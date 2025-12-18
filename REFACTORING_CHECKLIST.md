@@ -6,7 +6,8 @@
 
 **Purpose**: Complete item-by-item checklist for the refactoring task.
 
-**Instructions**: Check off each item as you complete it. Test after each major section.
+**Instructions**: Check off each item as you complete it. Test after each major
+section.
 
 ---
 
@@ -16,7 +17,8 @@
 
 **File**: `internal/database/store.go`
 
-- [ ] Line 219-220: Rename `type LibraryFolder struct` → `type ImportPath struct`
+- [ ] Line 219-220: Rename `type LibraryFolder struct` →
+      `type ImportPath struct`
 - [ ] Line 219 comment: Update "managed library folder" → "managed import path"
 - [ ] Line 56 comment: Update "// Library Folders" → "// Import Paths"
 
@@ -24,12 +26,18 @@
 
 **File**: `internal/database/store.go`
 
-- [ ] Line 57: `GetAllLibraryFolders() ([]LibraryFolder, error)` → `GetAllImportPaths() ([]ImportPath, error)`
-- [ ] Line 58: `GetLibraryFolderByID(id int) (*LibraryFolder, error)` → `GetImportPathByID(id int) (*ImportPath, error)`
-- [ ] Line 59: `GetLibraryFolderByPath(path string) (*LibraryFolder, error)` → `GetImportPathByPath(path string) (*ImportPath, error)`
-- [ ] Line 60: `CreateLibraryFolder(path, name string) (*LibraryFolder, error)` → `CreateImportPath(path, name string) (*ImportPath, error)`
-- [ ] Line 61: `UpdateLibraryFolder(id int, folder *LibraryFolder) error` → `UpdateImportPath(id int, importPath *ImportPath) error`
-- [ ] Line 62: `DeleteLibraryFolder(id int) error` → `DeleteImportPath(id int) error`
+- [ ] Line 57: `GetAllLibraryFolders() ([]LibraryFolder, error)` →
+      `GetAllImportPaths() ([]ImportPath, error)`
+- [ ] Line 58: `GetLibraryFolderByID(id int) (*LibraryFolder, error)` →
+      `GetImportPathByID(id int) (*ImportPath, error)`
+- [ ] Line 59: `GetLibraryFolderByPath(path string) (*LibraryFolder, error)` →
+      `GetImportPathByPath(path string) (*ImportPath, error)`
+- [ ] Line 60: `CreateLibraryFolder(path, name string) (*LibraryFolder, error)`
+      → `CreateImportPath(path, name string) (*ImportPath, error)`
+- [ ] Line 61: `UpdateLibraryFolder(id int, folder *LibraryFolder) error` →
+      `UpdateImportPath(id int, importPath *ImportPath) error`
+- [ ] Line 62: `DeleteLibraryFolder(id int) error` →
+      `DeleteImportPath(id int) error`
 
 ### 1.3 PebbleDB Store Implementation
 
@@ -37,22 +45,33 @@
 
 Key prefix changes:
 
-- [ ] Line 31 comment: `library:<id>` → `import_path:<id>`, update comment "LibraryFolder JSON" → "ImportPath JSON"
-- [ ] Line 42 comment: `counter:library` → `counter:import_path`, update "next library folder ID" → "next import path ID"
+- [ ] Line 31 comment: `library:<id>` → `import_path:<id>`, update comment
+      "LibraryFolder JSON" → "ImportPath JSON"
+- [ ] Line 42 comment: `counter:library` → `counter:import_path`, update "next
+      library folder ID" → "next import path ID"
 
 Method implementations:
 
 - [ ] Line 1027 comment: "Library Folder operations" → "Import Path operations"
-- [ ] Line 1029: Function `GetAllLibraryFolders` → `GetAllImportPaths`, return type `[]LibraryFolder` → `[]ImportPath`
-- [ ] Line 1030: Variable `var folders []LibraryFolder` → `var importPaths []ImportPath`
-- [ ] Line 1046: Variable `var folder LibraryFolder` → `var importPath ImportPath`
-- [ ] Line 1056: Function `GetLibraryFolderByID` → `GetImportPathByID`, return type `*LibraryFolder` → `*ImportPath`
-- [ ] Line 1067: Variable `var folder LibraryFolder` → `var importPath ImportPath`
-- [ ] Line 1074: Function `GetLibraryFolderByPath` → `GetImportPathByPath`, return type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 1029: Function `GetAllLibraryFolders` → `GetAllImportPaths`, return
+      type `[]LibraryFolder` → `[]ImportPath`
+- [ ] Line 1030: Variable `var folders []LibraryFolder` →
+      `var importPaths []ImportPath`
+- [ ] Line 1046: Variable `var folder LibraryFolder` →
+      `var importPath ImportPath`
+- [ ] Line 1056: Function `GetLibraryFolderByID` → `GetImportPathByID`, return
+      type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 1067: Variable `var folder LibraryFolder` →
+      `var importPath ImportPath`
+- [ ] Line 1074: Function `GetLibraryFolderByPath` → `GetImportPathByPath`,
+      return type `*LibraryFolder` → `*ImportPath`
 - [ ] Line 1090: Call `p.GetLibraryFolderByID(id)` → `p.GetImportPathByID(id)`
-- [ ] Line 1093: Function `CreateLibraryFolder` → `CreateImportPath`, return type `*LibraryFolder` → `*ImportPath`
-- [ ] Line 1099: Variable `folder := &LibraryFolder{` → `importPath := &ImportPath{`
-- [ ] Line 1133: Function `UpdateLibraryFolder` → `UpdateImportPath`, parameter `folder *LibraryFolder` → `importPath *ImportPath`
+- [ ] Line 1093: Function `CreateLibraryFolder` → `CreateImportPath`, return
+      type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 1099: Variable `folder := &LibraryFolder{` →
+      `importPath := &ImportPath{`
+- [ ] Line 1133: Function `UpdateLibraryFolder` → `UpdateImportPath`, parameter
+      `folder *LibraryFolder` → `importPath *ImportPath`
 - [ ] Line 1144: Function `DeleteLibraryFolder` → `DeleteImportPath`
 - [ ] Line 1145: Call `p.GetLibraryFolderByID(id)` → `p.GetImportPathByID(id)`
 
@@ -67,36 +86,51 @@ Database keys (search and replace in pebble_store.go):
 
 Table schema:
 
-- [ ] Line 168: `CREATE TABLE IF NOT EXISTS library_folders` → `CREATE TABLE IF NOT EXISTS import_paths`
-- [ ] Line 178: `CREATE INDEX IF NOT EXISTS idx_library_folders_path ON library_folders(path)` → `CREATE INDEX IF NOT EXISTS idx_import_paths_path ON import_paths(path)`
+- [ ] Line 168: `CREATE TABLE IF NOT EXISTS library_folders` →
+      `CREATE TABLE IF NOT EXISTS import_paths`
+- [ ] Line 178:
+      `CREATE INDEX IF NOT EXISTS idx_library_folders_path ON library_folders(path)`
+      → `CREATE INDEX IF NOT EXISTS idx_import_paths_path ON import_paths(path)`
 
 Method implementations:
 
 - [ ] Line 858 comment: "Library Folder operations" → "Import Path operations"
-- [ ] Line 860: Function `GetAllLibraryFolders` → `GetAllImportPaths`, return type `[]LibraryFolder` → `[]ImportPath`
+- [ ] Line 860: Function `GetAllLibraryFolders` → `GetAllImportPaths`, return
+      type `[]LibraryFolder` → `[]ImportPath`
 - [ ] Line 862: SQL `FROM library_folders` → `FROM import_paths`
-- [ ] Line 869: Variable `var folders []LibraryFolder` → `var importPaths []ImportPath`
-- [ ] Line 871: Variable `var folder LibraryFolder` → `var importPath ImportPath`
-- [ ] Line 881: Function `GetLibraryFolderByID` → `GetImportPathByID`, return type `*LibraryFolder` → `*ImportPath`
-- [ ] Line 882: Variable `var folder LibraryFolder` → `var importPath ImportPath`
+- [ ] Line 869: Variable `var folders []LibraryFolder` →
+      `var importPaths []ImportPath`
+- [ ] Line 871: Variable `var folder LibraryFolder` →
+      `var importPath ImportPath`
+- [ ] Line 881: Function `GetLibraryFolderByID` → `GetImportPathByID`, return
+      type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 882: Variable `var folder LibraryFolder` →
+      `var importPath ImportPath`
 - [ ] Line 884: SQL `FROM library_folders WHERE` → `FROM import_paths WHERE`
-- [ ] Line 896: Function `GetLibraryFolderByPath` → `GetImportPathByPath`, return type `*LibraryFolder` → `*ImportPath`
-- [ ] Line 897: Variable `var folder LibraryFolder` → `var importPath ImportPath`
+- [ ] Line 896: Function `GetLibraryFolderByPath` → `GetImportPathByPath`,
+      return type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 897: Variable `var folder LibraryFolder` →
+      `var importPath ImportPath`
 - [ ] Line 899: SQL `FROM library_folders WHERE` → `FROM import_paths WHERE`
-- [ ] Line 911: Function `CreateLibraryFolder` → `CreateImportPath`, return type `*LibraryFolder` → `*ImportPath`
+- [ ] Line 911: Function `CreateLibraryFolder` → `CreateImportPath`, return type
+      `*LibraryFolder` → `*ImportPath`
 - [ ] Line 912: SQL `INSERT INTO library_folders` → `INSERT INTO import_paths`
 - [ ] Line 920: Variable `return &LibraryFolder{` → `return &ImportPath{`
-- [ ] Line 930: Function `UpdateLibraryFolder` → `UpdateImportPath`, parameter `folder *LibraryFolder` → `importPath *ImportPath`
+- [ ] Line 930: Function `UpdateLibraryFolder` → `UpdateImportPath`, parameter
+      `folder *LibraryFolder` → `importPath *ImportPath`
 - [ ] Line 931: SQL `UPDATE library_folders SET` → `UPDATE import_paths SET`
 - [ ] Line 937: Function `DeleteLibraryFolder` → `DeleteImportPath`
-- [ ] Line 938: SQL `DELETE FROM library_folders WHERE` → `DELETE FROM import_paths WHERE`
+- [ ] Line 938: SQL `DELETE FROM library_folders WHERE` →
+      `DELETE FROM import_paths WHERE`
 
 ### 1.5 Database Initialization
 
 **File**: `internal/database/database.go`
 
-- [ ] Line 109 comment: "Create library_folders table" → "Create import_paths table"
-- [ ] Line 111: SQL `CREATE TABLE IF NOT EXISTS library_folders` → `CREATE TABLE IF NOT EXISTS import_paths`
+- [ ] Line 109 comment: "Create library_folders table" → "Create import_paths
+      table"
+- [ ] Line 111: SQL `CREATE TABLE IF NOT EXISTS library_folders` →
+      `CREATE TABLE IF NOT EXISTS import_paths`
 
 ### 1.6 Web Helper Functions
 
@@ -104,14 +138,20 @@ Method implementations:
 
 - [ ] Line 12 comment: "LibraryFolder" → "ImportPath"
 - [ ] Line 15 comment: "Library folder operations" → "Import path operations"
-- [ ] Line 17-18: Function `GetLibraryFolders() ([]LibraryFolder, error)` → `GetImportPaths() ([]ImportPath, error)`
+- [ ] Line 17-18: Function `GetLibraryFolders() ([]LibraryFolder, error)` →
+      `GetImportPaths() ([]ImportPath, error)`
 - [ ] Line 21: SQL `FROM library_folders` → `FROM import_paths`
-- [ ] Line 30: Variable `var folders []LibraryFolder` → `var importPaths []ImportPath`
+- [ ] Line 30: Variable `var folders []LibraryFolder` →
+      `var importPaths []ImportPath`
 - [ ] Line 32: Variable `var folder LibraryFolder` → `var importPath ImportPath`
-- [ ] Line 46-47: Function `AddLibraryFolder(path, name string) (*LibraryFolder, error)` → `AddImportPath(path, name string) (*ImportPath, error)`
+- [ ] Line 46-47: Function
+      `AddLibraryFolder(path, name string) (*LibraryFolder, error)` →
+      `AddImportPath(path, name string) (*ImportPath, error)`
 - [ ] Line 49: SQL `INSERT INTO library_folders` → `INSERT INTO import_paths`
 - [ ] Line 62: Call `GetLibraryFolderByID` → `GetImportPathByID`
-- [ ] Line 65-66: Function `GetLibraryFolderByID(id int) (*LibraryFolder, error)` → `GetImportPathByID(id int) (*ImportPath, error)`
+- [ ] Line 65-66: Function
+      `GetLibraryFolderByID(id int) (*LibraryFolder, error)` →
+      `GetImportPathByID(id int) (*ImportPath, error)`
 - [ ] Line 69: SQL `FROM library_folders` → `FROM import_paths`
 - [ ] Line 74: Variable `var folder LibraryFolder` → `var importPath ImportPath`
 - [ ] Line 86-87: Function `UpdateLibraryFolder` → `UpdateImportPath`
@@ -123,30 +163,41 @@ Method implementations:
 
 **File**: `internal/database/migrations.go`
 
-- [ ] Line 49: Description "Add library folders and operations tables" → "Add import paths and operations tables"
-- [ ] Line 187 comment: "adds library folders and operations support" → "adds import paths and operations support"
-- [ ] Line 190: Log message "Adding library folders and operations support" → "Adding import paths and operations support"
+- [ ] Line 49: Description "Add library folders and operations tables" → "Add
+      import paths and operations tables"
+- [ ] Line 187 comment: "adds library folders and operations support" → "adds
+      import paths and operations support"
+- [ ] Line 190: Log message "Adding library folders and operations support" →
+      "Adding import paths and operations support"
 
 ### 1.8 Database Tests
 
 **File**: `internal/database/pebble_store_test.go`
 
-- [ ] Line 580: Comment "TestPebbleLibraryFolders tests library folder management" → "TestPebbleImportPaths tests import path management"
-- [ ] Line 581: Function name `TestPebbleLibraryFolders` → `TestPebbleImportPaths`
+- [ ] Line 580: Comment "TestPebbleLibraryFolders tests library folder
+      management" → "TestPebbleImportPaths tests import path management"
+- [ ] Line 581: Function name `TestPebbleLibraryFolders` →
+      `TestPebbleImportPaths`
 - [ ] Line 586 comment: "Create library folder" → "Create import path"
 - [ ] Line 587: Call `CreateLibraryFolder` → `CreateImportPath`
-- [ ] Line 589: Error message "Failed to create library folder" → "Failed to create import path"
-- [ ] Line 594: Error message "Expected non-zero library folder ID" → "Expected non-zero import path ID"
+- [ ] Line 589: Error message "Failed to create library folder" → "Failed to
+      create import path"
+- [ ] Line 594: Error message "Expected non-zero library folder ID" → "Expected
+      non-zero import path ID"
 - [ ] Line 597 comment: "Get library folder by ID" → "Get import path by ID"
 - [ ] Line 598: Call `GetLibraryFolderByID` → `GetImportPathByID`
-- [ ] Line 600: Error message "Failed to get library folder" → "Failed to get import path"
+- [ ] Line 600: Error message "Failed to get library folder" → "Failed to get
+      import path"
 - [ ] Line 607 comment: "Get library folder by path" → "Get import path by path"
 - [ ] Line 608: Call `GetLibraryFolderByPath` → `GetImportPathByPath`
-- [ ] Line 610: Error message "Failed to get library folder by path" → "Failed to get import path by path"
+- [ ] Line 610: Error message "Failed to get library folder by path" → "Failed
+      to get import path by path"
 - [ ] Line 617 comment: "List all library folders" → "List all import paths"
 - [ ] Line 618: Call `GetAllLibraryFolders` → `GetAllImportPaths`
-- [ ] Line 620: Error message "Failed to get all library folders" → "Failed to get all import paths"
-- [ ] Line 624: Error message "Expected 1 library folder" → "Expected 1 import path"
+- [ ] Line 620: Error message "Failed to get all library folders" → "Failed to
+      get all import paths"
+- [ ] Line 624: Error message "Expected 1 library folder" → "Expected 1 import
+      path"
 
 **Testing after Part 1**:
 
@@ -169,48 +220,76 @@ go test ./internal/database/... -v
 Route definitions:
 
 - [ ] Line 253 comment: "Library folder routes" → "Import path routes"
-- [ ] Line 254: Route `api.GET("/library/folders", s.listLibraryFolders)` → `api.GET("/import-paths", s.listImportPaths)`
-- [ ] Line 255: Route `api.POST("/library/folders", s.addLibraryFolder)` → `api.POST("/import-paths", s.addImportPath)`
-- [ ] Line 256: Route `api.DELETE("/library/folders/:id", s.removeLibraryFolder)` → `api.DELETE("/import-paths/:id", s.removeImportPath)`
+- [ ] Line 254: Route `api.GET("/library/folders", s.listLibraryFolders)` →
+      `api.GET("/import-paths", s.listImportPaths)`
+- [ ] Line 255: Route `api.POST("/library/folders", s.addLibraryFolder)` →
+      `api.POST("/import-paths", s.addImportPath)`
+- [ ] Line 256: Route
+      `api.DELETE("/library/folders/:id", s.removeLibraryFolder)` →
+      `api.DELETE("/import-paths/:id", s.removeImportPath)`
 
 Handler functions:
 
 - [ ] Line 870: Function `listLibraryFolders` → `listImportPaths`
-- [ ] Line 875: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 875: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
 - [ ] Line 883: Type `[]database.LibraryFolder{}` → `[]database.ImportPath{}`
 - [ ] Line 889: Function `addLibraryFolder` → `addImportPath`
-- [ ] Line 903: Call `database.GlobalStore.CreateLibraryFolder` → `database.GlobalStore.CreateImportPath`
-- [ ] Line 910: Call `database.GlobalStore.UpdateLibraryFolder` → `database.GlobalStore.UpdateImportPath`
-- [ ] Line 985: Call `database.GlobalStore.UpdateLibraryFolder` → `database.GlobalStore.UpdateImportPath`
-- [ ] Line 1034: Call `database.GlobalStore.UpdateLibraryFolder` → `database.GlobalStore.UpdateImportPath`
+- [ ] Line 903: Call `database.GlobalStore.CreateLibraryFolder` →
+      `database.GlobalStore.CreateImportPath`
+- [ ] Line 910: Call `database.GlobalStore.UpdateLibraryFolder` →
+      `database.GlobalStore.UpdateImportPath`
+- [ ] Line 985: Call `database.GlobalStore.UpdateLibraryFolder` →
+      `database.GlobalStore.UpdateImportPath`
+- [ ] Line 1034: Call `database.GlobalStore.UpdateLibraryFolder` →
+      `database.GlobalStore.UpdateImportPath`
 - [ ] Line 1042: Function `removeLibraryFolder` → `removeImportPath`
-- [ ] Line 1050: Error message "invalid library folder id" → "invalid import path id"
-- [ ] Line 1053: Call `database.GlobalStore.DeleteLibraryFolder` → `database.GlobalStore.DeleteImportPath`
+- [ ] Line 1050: Error message "invalid library folder id" → "invalid import
+      path id"
+- [ ] Line 1053: Call `database.GlobalStore.DeleteLibraryFolder` →
+      `database.GlobalStore.DeleteImportPath`
 
 References in other server functions:
 
-- [ ] Line 146: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 146: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
 - [ ] Line 148: Log message "Got %d library folders" → "Got %d import paths"
-- [ ] Line 150: Log message "Failed to get library folders" → "Failed to get import paths"
-- [ ] Line 981 comment: "Update book count for this library folder" → "Update book count for this import path"
-- [ ] Line 1107: Log message "Full rescan: including library folder %s" → "Full rescan: including library path %s"
-- [ ] Line 1110 comment: "Add all library folders (import paths)" → "Add all import paths"
-- [ ] Line 1111: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
-- [ ] Line 1113: Error message "failed to get library folders" → "failed to get import paths"
-- [ ] Line 1239 comment: "Update book count for this library folder" → "Update book count for this import path"
-- [ ] Line 1240: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
-- [ ] Line 1244: Call `database.GlobalStore.UpdateLibraryFolder` → `database.GlobalStore.UpdateImportPath`
-- [ ] Line 1379 comment: "Trigger automatic rescan of library folder" → "Trigger automatic rescan of import paths"
-- [ ] Line 1381: Log message "Starting automatic rescan of library folder" → "Starting automatic rescan of import paths"
-- [ ] Line 1654: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
-- [ ] Line 1656: Log message "Failed to get library folders" → "Failed to get import paths"
-- [ ] Line 1657: Variable `importFolders = []database.LibraryFolder{}` → `importPaths = []database.ImportPath{}`
+- [ ] Line 150: Log message "Failed to get library folders" → "Failed to get
+      import paths"
+- [ ] Line 981 comment: "Update book count for this library folder" → "Update
+      book count for this import path"
+- [ ] Line 1107: Log message "Full rescan: including library folder %s" → "Full
+      rescan: including library path %s"
+- [ ] Line 1110 comment: "Add all library folders (import paths)" → "Add all
+      import paths"
+- [ ] Line 1111: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 1113: Error message "failed to get library folders" → "failed to get
+      import paths"
+- [ ] Line 1239 comment: "Update book count for this library folder" → "Update
+      book count for this import path"
+- [ ] Line 1240: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 1244: Call `database.GlobalStore.UpdateLibraryFolder` →
+      `database.GlobalStore.UpdateImportPath`
+- [ ] Line 1379 comment: "Trigger automatic rescan of library folder" → "Trigger
+      automatic rescan of import paths"
+- [ ] Line 1381: Log message "Starting automatic rescan of library folder" →
+      "Starting automatic rescan of import paths"
+- [ ] Line 1654: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 1656: Log message "Failed to get library folders" → "Failed to get
+      import paths"
+- [ ] Line 1657: Variable `importFolders = []database.LibraryFolder{}` →
+      `importPaths = []database.ImportPath{}`
 - [ ] Line 1659: Log message "Got %d library folders" → "Got %d import paths"
-- [ ] Line 1695 comment: "Disk usage for library folders (cached)" → "Disk usage for import paths (cached)"
+- [ ] Line 1695 comment: "Disk usage for library folders (cached)" → "Disk usage
+      for import paths (cached)"
 
 Variable renames:
 
-- [ ] All `importFolders` → `importPaths` (or keep as is if referring to folders in general)
+- [ ] All `importFolders` → `importPaths` (or keep as is if referring to folders
+      in general)
 - [ ] All `folder` variables that refer to import paths → `importPath`
 - [ ] All `folders` variables that refer to import path lists → `importPaths`
 
@@ -218,7 +297,8 @@ Variable renames:
 
 **File**: `internal/server/server_test.go`
 
-- [ ] Line 295 comment: "TestListLibraryFolders tests listing library folders" → "TestListImportPaths tests listing import paths"
+- [ ] Line 295 comment: "TestListLibraryFolders tests listing library folders" →
+      "TestListImportPaths tests listing import paths"
 - [ ] Line 296: Function `TestListLibraryFolders` → `TestListImportPaths`
 - [ ] Line 300: URL `/api/v1/library/folders` → `/api/v1/import-paths`
 - [ ] Line 590 comment: "List library folders" → "List import paths"
@@ -230,8 +310,10 @@ Variable renames:
 **File**: `cmd/root.go`
 
 - [ ] Line 247 comment: "Log library folders count" → "Log import paths count"
-- [ ] Line 248: Call `database.GlobalStore.GetAllLibraryFolders()` → `database.GlobalStore.GetAllImportPaths()`
-- [ ] Line 249: Message "Library folders (scan paths): %d configured" → "Import paths (scan paths): %d configured"
+- [ ] Line 248: Call `database.GlobalStore.GetAllLibraryFolders()` →
+      `database.GlobalStore.GetAllImportPaths()`
+- [ ] Line 249: Message "Library folders (scan paths): %d configured" → "Import
+      paths (scan paths): %d configured"
 
 **Testing after Part 2**:
 
@@ -261,7 +343,8 @@ curl -s http://localhost:8888/api/v1/import-paths | jq .
 
 **File**: `internal/models/audiobook.go`
 
-- [ ] Line 128: Field `LibraryFolders int` tag `json:"library_folders"` → Field `ImportPaths int` tag `json:"import_paths"`
+- [ ] Line 128: Field `LibraryFolders int` tag `json:"library_folders"` → Field
+      `ImportPaths int` tag `json:"import_paths"`
 
 **File**: `internal/models/audiobook_test.go`
 
@@ -272,7 +355,8 @@ curl -s http://localhost:8888/api/v1/import-paths | jq .
 **File**: `internal/metrics/metrics.go`
 
 - [ ] Line 51: Metric name `"library_folders_total"` → `"import_paths_total"`
-- [ ] Line 52: Help text "Current total number of enabled library folders" → "Current total number of enabled import paths"
+- [ ] Line 52: Help text "Current total number of enabled library folders" →
+      "Current total number of enabled import paths"
 
 **Testing after Part 3**:
 
@@ -294,33 +378,44 @@ go test ./... -v
 
 Interface definition:
 
-- [ ] Line 64: `export interface LibraryFolder {` → `export interface ImportPath {`
+- [ ] Line 64: `export interface LibraryFolder {` →
+      `export interface ImportPath {`
 
 API functions:
 
 - [ ] Line 274 comment: "Library Folders (Import Paths)" → "Import Paths"
-- [ ] Line 275: Function `getLibraryFolders(): Promise<LibraryFolder[]>` → `getImportPaths(): Promise<ImportPath[]>`
+- [ ] Line 275: Function `getLibraryFolders(): Promise<LibraryFolder[]>` →
+      `getImportPaths(): Promise<ImportPath[]>`
 - [ ] Line 276: URL `${API_BASE}/library/folders` → `${API_BASE}/import-paths`
-- [ ] Line 277: Error "Failed to fetch library folders" → "Failed to fetch import paths"
+- [ ] Line 277: Error "Failed to fetch library folders" → "Failed to fetch
+      import paths"
 - [ ] Line 282: Function `addLibraryFolder` → `addImportPath`
 - [ ] Line 285: Return type `Promise<LibraryFolder>` → `Promise<ImportPath>`
 - [ ] Line 286: URL `${API_BASE}/library/folders` → `${API_BASE}/import-paths`
-- [ ] Line 291: Error "Failed to add library folder" → "Failed to add import path"
+- [ ] Line 291: Error "Failed to add library folder" → "Failed to add import
+      path"
 - [ ] Line 293 comment: "{ folder: LibraryFolder" → "{ importPath: ImportPath"
-- [ ] Line 295: Cast `data.folder` → `data.importPath`, type `LibraryFolder` → `ImportPath`
-- [ ] Line 299: Interface `AddLibraryFolderDetailedResponse` → `AddImportPathDetailedResponse`
+- [ ] Line 295: Cast `data.folder` → `data.importPath`, type `LibraryFolder` →
+      `ImportPath`
+- [ ] Line 299: Interface `AddLibraryFolderDetailedResponse` →
+      `AddImportPathDetailedResponse`
 - [ ] Line 300: Field `folder: LibraryFolder;` → `importPath: ImportPath;`
 - [ ] Line 304: Function `addLibraryFolderDetailed` → `addImportPathDetailed`
-- [ ] Line 307: Return type `Promise<AddLibraryFolderDetailedResponse>` → `Promise<AddImportPathDetailedResponse>`
+- [ ] Line 307: Return type `Promise<AddLibraryFolderDetailedResponse>` →
+      `Promise<AddImportPathDetailedResponse>`
 - [ ] Line 308: URL `${API_BASE}/library/folders` → `${API_BASE}/import-paths`
-- [ ] Line 313: Error "Failed to add library folder" → "Failed to add import path"
+- [ ] Line 313: Error "Failed to add library folder" → "Failed to add import
+      path"
 - [ ] Line 324: Function `removeLibraryFolder` → `removeImportPath`
-- [ ] Line 325: URL `${API_BASE}/library/folders/${id}` → `${API_BASE}/import-paths/${id}`
-- [ ] Line 328: Error "Failed to remove library folder" → "Failed to remove import path"
+- [ ] Line 325: URL `${API_BASE}/library/folders/${id}` →
+      `${API_BASE}/import-paths/${id}`
+- [ ] Line 328: Error "Failed to remove library folder" → "Failed to remove
+      import path"
 
 ### 4.2 Component: LibraryFolderCard → ImportPathCard
 
-**File**: Rename `web/src/components/filemanager/LibraryFolderCard.tsx` → `web/src/components/filemanager/ImportPathCard.tsx`
+**File**: Rename `web/src/components/filemanager/LibraryFolderCard.tsx` →
+`web/src/components/filemanager/ImportPathCard.tsx`
 
 - [ ] Line 1: File path comment `LibraryFolderCard.tsx` → `ImportPathCard.tsx`
 - [ ] Line 26: Interface `LibraryFolder` → `ImportPath`
@@ -328,7 +423,8 @@ API functions:
 - [ ] Line 37: Field `folder: LibraryFolder` → `importPath: ImportPath`
 - [ ] Line 38: Parameter `(folder: LibraryFolder)` → `(importPath: ImportPath)`
 - [ ] Line 39: Parameter `(folder: LibraryFolder)` → `(importPath: ImportPath)`
-- [ ] Line 42: Component name `LibraryFolderCard` → `ImportPathCard`, props type `LibraryFolderCardProps` → `ImportPathCardProps`
+- [ ] Line 42: Component name `LibraryFolderCard` → `ImportPathCard`, props type
+      `LibraryFolderCardProps` → `ImportPathCardProps`
 - [ ] Update all `folder` references to `importPath` inside component
 
 ### 4.3 Page: FileManager
@@ -338,26 +434,32 @@ API functions:
 - [ ] Line 33: Import `LibraryFolderCard` → `ImportPathCard`
 - [ ] Line 34: Import `LibraryFolder` → `ImportPath`
 - [ ] Line 35: Import path `LibraryFolderCard` → `ImportPathCard`
-- [ ] Line 38: State `libraryFolders` → `importPaths`, type `LibraryFolder[]` → `ImportPath[]`
+- [ ] Line 38: State `libraryFolders` → `importPaths`, type `LibraryFolder[]` →
+      `ImportPath[]`
 - [ ] Line 50: Comment `library-folders` → `import-paths`
 - [ ] Line 56: Type `newFolder: LibraryFolder` → `newPath: ImportPath`
 - [ ] Line 63: `setLibraryFolders` → `setImportPaths`
-- [ ] Line 67: Error message "Failed to add library folder" → "Failed to add import path"
+- [ ] Line 67: Error message "Failed to add library folder" → "Failed to add
+      import path"
 - [ ] Line 71: Parameter `folder: LibraryFolder` → `importPath: ImportPath`
-- [ ] Line 72: Message "Remove library folder: ${folder.path}?" → "Remove import path: ${importPath.path}?"
+- [ ] Line 72: Message "Remove library folder: ${folder.path}?" → "Remove import
+      path: ${importPath.path}?"
 - [ ] Line 76: Comment `library-folders` → `import-paths`
 - [ ] Line 80: `setLibraryFolders` → `setImportPaths`
-- [ ] Line 82: Error message "Failed to remove library folder" → "Failed to remove import path"
+- [ ] Line 82: Error message "Failed to remove library folder" → "Failed to
+      remove import path"
 - [ ] Line 86: Parameter `folder: LibraryFolder` → `importPath: ImportPath`
 - [ ] Line 89: Comment `library-folders` → `import-paths`
 - [ ] Line 93: `setLibraryFolders` → `setImportPaths`
 - [ ] Line 105: `setLibraryFolders` → `setImportPaths`
-- [ ] Line 122: Error message "Failed to scan library folder" → "Failed to scan import path"
+- [ ] Line 122: Error message "Failed to scan library folder" → "Failed to scan
+      import path"
 - [ ] Line 123: `setLibraryFolders` → `setImportPaths`
 - [ ] Line 191: Button text "Add Library Folder" → "Add Import Path"
 - [ ] Line 211: Heading "Library Folders" → "Import Paths"
 - [ ] Line 213: `libraryFolders.length` → `importPaths.length`
-- [ ] Line 215: Text "No library folders added yet. Click "Add Library Folder"" → "No import paths added yet. Click "Add Import Path""
+- [ ] Line 215: Text "No library folders added yet. Click "Add Library Folder""
+      → "No import paths added yet. Click "Add Import Path""
 - [ ] Line 220: Map `libraryFolders.map` → `importPaths.map`
 - [ ] Line 222: Component `<LibraryFolderCard` → `<ImportPathCard`
 - [ ] Line 287: Dialog title "Add Library Folder" → "Add Import Path"
@@ -367,10 +469,12 @@ API functions:
 **File**: `web/src/pages/Library.tsx`
 
 - [ ] Line 73: State `hasLibraryFolders` → `hasImportPaths`
-- [ ] Line 249 comment: "audiobooks and library folders" → "audiobooks and import paths"
+- [ ] Line 249 comment: "audiobooks and library folders" → "audiobooks and
+      import paths"
 - [ ] Line 254: Call `api.getLibraryFolders()` → `api.getImportPaths()`
 - [ ] Line 306: `setHasLibraryFolders` → `setHasImportPaths`
-- [ ] Line 487: Call `api.addLibraryFolderDetailed` → `api.addImportPathDetailed`
+- [ ] Line 487: Call `api.addLibraryFolderDetailed` →
+      `api.addImportPathDetailed`
 - [ ] Line 518: Call `api.getLibraryFolders()` → `api.getImportPaths()`
 - [ ] Line 555: Call `api.removeLibraryFolder` → `api.removeImportPath`
 - [ ] Line 572: Call `api.getLibraryFolders()` → `api.getImportPaths()`
@@ -380,11 +484,14 @@ API functions:
 
 **File**: `web/src/pages/Settings.tsx`
 
-- [ ] Line 87: State `importFolders` type `api.LibraryFolder[]` → `api.ImportPath[]`
+- [ ] Line 87: State `importFolders` type `api.LibraryFolder[]` →
+      `api.ImportPath[]`
 - [ ] Line 395: Call `api.getLibraryFolders()` → `api.getImportPaths()`
 - [ ] Line 406: Call `api.addLibraryFolder` → `api.addImportPath`
 - [ ] Line 421: Call `api.removeLibraryFolder` → `api.removeImportPath`
-- [ ] Line 1702: Text "Select the library folder where organized audiobooks will be stored" → "Select the library path where organized audiobooks will be stored"
+- [ ] Line 1702: Text "Select the library folder where organized audiobooks will
+      be stored" → "Select the library path where organized audiobooks will be
+      stored"
 
 ### 4.6 Page: Dashboard
 
@@ -421,7 +528,8 @@ API functions:
 
 **File**: `web/src/pages/Logs.tsx`
 
-- [ ] Line 82: Example log "Scanning library folder: /audiobooks/import" → "Scanning import path: /audiobooks/import"
+- [ ] Line 82: Example log "Scanning library folder: /audiobooks/import" →
+      "Scanning import path: /audiobooks/import"
 
 **Testing after Part 4**:
 
@@ -454,8 +562,10 @@ cd /Users/owner/ao-library
 **File**: `README.md`
 
 - [ ] Update glossary section if it contains any outdated references
-- [ ] Search for "library folder" and update to "import path" where referring to monitored folders
-- [ ] Ensure distinction between "Library" (root_dir) and "Import Path" (monitored folders) is clear
+- [ ] Search for "library folder" and update to "import path" where referring to
+      monitored folders
+- [ ] Ensure distinction between "Library" (root_dir) and "Import Path"
+      (monitored folders) is clear
 
 ### 5.2 Code Comments
 
@@ -528,7 +638,8 @@ curl -X POST http://localhost:8888/api/v1/import-paths \
 
 ### 6.4 Database Migration
 
-**Important**: This refactoring does NOT require a database migration if done correctly. The table/key names change but data structure remains the same.
+**Important**: This refactoring does NOT require a database migration if done
+correctly. The table/key names change but data structure remains the same.
 
 However, if you want to rename the actual database table/keys:
 
@@ -585,7 +696,8 @@ func migrateLibraryFolderKeys(db *pebble.DB) error {
 }
 ```
 
-**Note**: This migration is optional. The refactoring can work with the old database by just changing code references. Decide based on project requirements.
+**Note**: This migration is optional. The refactoring can work with the old
+database by just changing code references. Decide based on project requirements.
 
 ---
 
@@ -651,25 +763,31 @@ Create PR on GitHub with:
 ```markdown
 ## Summary
 
-Renames `LibraryFolder` to `ImportPath` throughout the codebase to resolve confusing terminology where "library folders" actually referred to monitored import paths, not the main library.
+Renames `LibraryFolder` to `ImportPath` throughout the codebase to resolve
+confusing terminology where "library folders" actually referred to monitored
+import paths, not the main library.
 
 ## Motivation
 
-- The database table `library_folders` stored import paths (external monitored directories)
+- The database table `library_folders` stored import paths (external monitored
+  directories)
 - This confused the concept of "library" (the root_dir organized collection)
 - Terminology now matches the glossary in README.md
 
 ## Changes
 
 ### Backend (Go)
+
 - Renamed `LibraryFolder` type → `ImportPath` in `internal/database/store.go`
-- Updated all Store interface methods (`GetAllLibraryFolders` → `GetAllImportPaths`, etc.)
+- Updated all Store interface methods (`GetAllLibraryFolders` →
+  `GetAllImportPaths`, etc.)
 - Changed PebbleDB key prefixes: `library:` → `import_path:`
 - Changed SQLite table: `library_folders` → `import_paths`
 - Updated API routes: `/api/v1/library/folders` → `/api/v1/import-paths`
 - Updated handler functions: `listLibraryFolders` → `listImportPaths`
 
 ### Frontend (TypeScript/React)
+
 - Renamed `LibraryFolder` interface → `ImportPath`
 - Updated API client functions: `getLibraryFolders` → `getImportPaths`
 - Renamed component: `LibraryFolderCard` → `ImportPathCard`
@@ -677,6 +795,7 @@ Renames `LibraryFolder` to `ImportPath` throughout the codebase to resolve confu
 - Updated UI text: "Library Folders" → "Import Paths"
 
 ### Tests
+
 - Updated all test names and assertions
 - All tests passing after refactoring
 
@@ -691,6 +810,7 @@ Renames `LibraryFolder` to `ImportPath` throughout the codebase to resolve confu
 ## Breaking Changes
 
 ⚠️ **API endpoints changed**:
+
 - Old: `GET /api/v1/library/folders`
 - New: `GET /api/v1/import-paths`
 
@@ -698,7 +818,8 @@ Frontend automatically updated to use new endpoints.
 
 ## Database Migration
 
-No database migration required - data structure unchanged. Table/key names can be migrated optionally (see REFACTORING_CHECKLIST.md).
+No database migration required - data structure unchanged. Table/key names can
+be migrated optionally (see REFACTORING_CHECKLIST.md).
 
 ## Checklist
 
