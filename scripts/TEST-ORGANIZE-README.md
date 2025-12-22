@@ -29,7 +29,7 @@ The test script validates that the audiobook-organizer can:
 ### Process the full file list
 
 ```bash
-cd /path/to/audiobook-organizer
+cd ~/repos/audiobook-organizer
 ./scripts/test-organize-import.py /Users/owner/repos/scratch/file-list-books
 ```
 

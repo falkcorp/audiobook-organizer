@@ -268,7 +268,12 @@ if __name__ == "__main__":
 
 def main():
     """Main entry point."""
-    workflow_dir = "/Users/owner/repos/github.com/jdfalk/ghcommon/.github/workflows"
+    # Dynamically determine workflow directory
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.dirname(os.path.dirname(script_dir))
+    # Look for ghcommon in parent directory
+    ghcommon_path = os.path.join(os.path.dirname(repo_root), "ghcommon")
+    workflow_dir = os.path.join(ghcommon_path, ".github", "workflows")
 
     if not os.path.exists(workflow_dir):
         print(f"Workflow directory {workflow_dir} does not exist")
