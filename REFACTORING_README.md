@@ -1,8 +1,11 @@
 <!-- file: REFACTORING_README.md -->
-<!-- version: 1.0.0 -->
+<!-- version: 1.0.1 -->
 <!-- guid: d1c2b3a4-e5f6-7a8b-9c0d-1e2f3a4b5c6d -->
 
-# LibraryFolder → ImportPath Refactoring Package
+# LibraryFolder → ImportPath Refactoring Package (Archived)
+
+> Archived: This document has moved to
+> docs/archive/refactoring-libraryfolder-importpath/REFACTORING_README.md
 
 **Welcome!** This directory contains complete documentation for refactoring the
 audiobook-organizer codebase to rename `LibraryFolder` to `ImportPath`

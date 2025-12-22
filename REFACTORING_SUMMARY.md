@@ -1,8 +1,11 @@
 <!-- file: REFACTORING_SUMMARY.md -->
-<!-- version: 1.0.0 -->
+<!-- version: 1.0.1 -->
 <!-- guid: e1f2a3b4-c5d6-7e8f-9a0b-1c2d3e4f5a6b -->
 
-# LibraryFolder → ImportPath Refactoring - Quick Reference
+# LibraryFolder → ImportPath Refactoring - Quick Reference (Archived)
+
+> Archived: This document has moved to
+> docs/archive/refactoring-libraryfolder-importpath/REFACTORING_SUMMARY.md
 
 **Date**: November 23, 2025 **Read This First**: Quick overview before diving
 into detailed checklists
@@ -270,7 +273,7 @@ If stuck:
 
 **PebbleDB** (key-value):
 
-```
+```text
 import_path:1 → {"id":1,"path":"/Downloads/test_books","name":"Test Books",...}
 import_path:2 → {"id":2,"path":"/tmp/imports","name":"Temp",...}
 counter:import_path → 3
@@ -292,7 +295,7 @@ CREATE TABLE import_paths (
 
 ### API Flow
 
-```
+```text
 Frontend Request:
 GET /api/v1/import-paths
 

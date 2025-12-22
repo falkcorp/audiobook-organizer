@@ -1,4 +1,7 @@
-# Rebase Completion Log - feat/task-3-multi-format-support
+# Rebase Completion Log - feat/task-3-multi-format-support (Archived)
+
+> Archived: This document has moved to
+> docs/archive/rebase-logs/REBASE_COMPLETION_LOG.md
 
 ## Session Summary
 
@@ -141,7 +144,7 @@ Complete implementation across both backends:
 
 ## Build Verification Results
 
-```
+```text
 ✅ go build ./internal/database - PASSED
 ✅ go build ./internal/server - PASSED
 ✅ All packages compile successfully
@@ -150,16 +153,19 @@ Complete implementation across both backends:
 ## Files Modified During Rebase
 
 1. `internal/database/pebble_store.go` (2305 → 2223 lines)
+
    - Resolved 10 conflict markers
    - Added GetDuplicateBooks implementation
    - Verified blocklist methods
 
 2. `internal/database/sqlite_store.go` (1332 lines)
+
    - Resolved 6 whitespace conflicts
    - GetDuplicateBooks method verified
    - Blocklist methods using INSERT OR REPLACE
 
 3. `internal/server/server_test.go`
+
    - Removed duplicate tests
    - Cleaned test organization
 
