@@ -1,5 +1,5 @@
 # file: Dockerfile
-# version: 2.4.0
+# version: 2.5.0
 # guid: audiobook-organizer-dockerfile-production
 
 # Multi-stage production Dockerfile for audiobook-organizer
@@ -24,12 +24,40 @@ FROM golang:1.26-alpine AS go-builder
 WORKDIR /build
 
 ENV GOEXPERIMENT=jsonv2
-RUN apk add --no-cache git gcc musl-dev sqlite-dev ca-certificates tzdata
+RUN apk add --no-cache git gcc g++ musl-dev sqlite-dev ca-certificates tzdata \
+    cmake make curl zlib-dev zlib-static
+
+# Build TagLib static libraries for native CGO bindings
+RUN set -ex \
+    && mkdir -p /tmp/taglib-build/install/lib /tmp/taglib-build/install/include \
+    && cd /tmp/taglib-build \
+    # utfcpp (header-only taglib dependency)
+    && curl -sL https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.6.tar.gz | tar xz \
+    # taglib (uses system zlib from apk)
+    && curl -sL https://github.com/taglib/taglib/releases/download/v2.0.2/taglib-2.0.2.tar.gz | tar xz \
+    && mkdir -p build && cd build \
+    && cmake ../taglib-2.0.2 \
+         -DCMAKE_INSTALL_PREFIX=/tmp/taglib-build/install \
+         -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \
+         -DWITH_ZLIB=ON \
+         -Dutf8cpp_INCLUDE_DIR=/tmp/taglib-build/utfcpp-4.0.6/source \
+         -DCMAKE_C_FLAGS="-fPIC" -DCMAKE_CXX_FLAGS="-fPIC" \
+         >/dev/null 2>&1 \
+    && make -j$(nproc) >/dev/null 2>&1 \
+    && make install >/dev/null 2>&1
 
 COPY go.mod go.sum ./
 RUN go mod download && go mod verify
 
 COPY . .
+
+# Install TagLib static libs into vendored location
+RUN mkdir -p third_party/taglib/lib third_party/taglib/include \
+    && cp /tmp/taglib-build/install/lib/libtag.a third_party/taglib/lib/ \
+    && cp /tmp/taglib-build/install/lib/libtag_c.a third_party/taglib/lib/ \
+    && cp /usr/lib/libz.a third_party/taglib/lib/ \
+    && cp /tmp/taglib-build/install/include/taglib/tag_c.h third_party/taglib/include/ \
+    && rm -rf /tmp/taglib-build
 
 # Copy built frontend into web/dist so go:embed picks it up
 COPY --from=frontend-builder /build/web/dist ./web/dist
@@ -37,9 +65,9 @@ COPY --from=frontend-builder /build/web/dist ./web/dist
 # Accept version from build arg (since .git is excluded via .dockerignore)
 ARG APP_VERSION=dev
 
-# Build statically-linked binary with CGO (for FTS5) and embedded frontend
+# Build statically-linked binary with CGO (for FTS5 + native TagLib) and embedded frontend
 RUN CGO_ENABLED=1 go build \
-    -tags "embed_frontend fts5" \
+    -tags "embed_frontend fts5 native_taglib" \
     -ldflags="-s -w -linkmode external -extldflags '-static' -X main.version=${APP_VERSION}" \
     -o audiobook-organizer \
     .
