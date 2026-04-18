@@ -29,8 +29,12 @@ import requests
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(SCRIPT_DIR)
-AGREED_PATH = os.path.join(ROOT_DIR, "testdata", "dedup-bench", "agreed_suggestions.json")
-GROUPS_PATH = os.path.join(ROOT_DIR, "testdata", "dedup-bench", "2026-03-07T18-56-37", "groups.json")
+AGREED_PATH = os.path.join(
+    ROOT_DIR, "testdata", "dedup-bench", "agreed_suggestions.json"
+)
+GROUPS_PATH = os.path.join(
+    ROOT_DIR, "testdata", "dedup-bench", "2026-03-07T18-56-37", "groups.json"
+)
 
 DEFAULT_SERVER = "https://192.0.2.30:8484"
 
@@ -80,17 +84,27 @@ def api(method, server, endpoint, body=None, dry_run=False):
 def apply_merge(server, keep_id, merge_ids, canonical_name, dry_run):
     """Merge variant authors into the canonical one."""
     # First rename the kept author to the canonical name
-    ok, _ = api("PUT", server, f"/authors/{keep_id}/name", {"name": canonical_name}, dry_run)
+    ok, _ = api(
+        "PUT", server, f"/authors/{keep_id}/name", {"name": canonical_name}, dry_run
+    )
     if not ok:
         return False
     # Then merge the variants into it
-    ok, _ = api("POST", server, "/authors/merge", {"keep_id": keep_id, "merge_ids": merge_ids}, dry_run)
+    ok, _ = api(
+        "POST",
+        server,
+        "/authors/merge",
+        {"keep_id": keep_id, "merge_ids": merge_ids},
+        dry_run,
+    )
     return ok
 
 
 def apply_rename(server, author_id, new_name, dry_run):
     """Rename an author."""
-    ok, _ = api("PUT", server, f"/authors/{author_id}/name", {"name": new_name}, dry_run)
+    ok, _ = api(
+        "PUT", server, f"/authors/{author_id}/name", {"name": new_name}, dry_run
+    )
     return ok
 
 
@@ -103,7 +117,9 @@ def apply_split(server, author_id, names, dry_run):
 
 def apply_reclassify(server, author_id, dry_run):
     """Reclassify an author as narrator/publisher (moves to narrator)."""
-    ok, _ = api("POST", server, f"/authors/{author_id}/reclassify-as-narrator", dry_run=dry_run)
+    ok, _ = api(
+        "POST", server, f"/authors/{author_id}/reclassify-as-narrator", dry_run=dry_run
+    )
     return ok
 
 
@@ -111,7 +127,13 @@ def apply_alias(server, keep_id, alias_names, dry_run):
     """Create aliases for an author."""
     all_ok = True
     for alias_name in alias_names:
-        ok, _ = api("POST", server, f"/authors/{keep_id}/aliases", {"alias_name": alias_name}, dry_run)
+        ok, _ = api(
+            "POST",
+            server,
+            f"/authors/{keep_id}/aliases",
+            {"alias_name": alias_name},
+            dry_run,
+        )
         if not ok:
             all_ok = False
     return all_ok
@@ -120,6 +142,7 @@ def apply_alias(server, keep_id, alias_names, dry_run):
 # ---------------------------------------------------------------------------
 # g51_groups: suggestions reference group_index → groups.json for author IDs
 # ---------------------------------------------------------------------------
+
 
 def apply_g51_groups(agreed, groups, server, dry_run, id_to_name=None):
     """Apply gpt-5.1 groups suggestions (174 items)."""
@@ -164,7 +187,9 @@ def apply_g51_groups(agreed, groups, server, dry_run, id_to_name=None):
                 apply_rename(server, canonical_id, canonical_name, dry_run)
             # Merge variants into canonical
             if variant_ids:
-                ok = apply_merge(server, canonical_id, variant_ids, canonical_name, dry_run)
+                ok = apply_merge(
+                    server, canonical_id, variant_ids, canonical_name, dry_run
+                )
             else:
                 ok = True
 
@@ -172,12 +197,16 @@ def apply_g51_groups(agreed, groups, server, dry_run, id_to_name=None):
             # Reclassify all IDs (canonical + variants) as narrator/publisher.
             # But first, split any compound entries so real authors aren't lost.
             all_entries = [(canonical_id, group["canonical"].get("name", ""))]
-            all_entries += [(v["id"], v.get("name", "")) for v in group.get("variants", [])]
+            all_entries += [
+                (v["id"], v.get("name", "")) for v in group.get("variants", [])
+            ]
             ok = True
             for aid, aname in all_entries:
                 live_name = id_to_name.get(aid, aname)
                 if is_compound_entry(aid, live_name):
-                    print(f"           splitting compound entry first: id={aid} \"{live_name}\"")
+                    print(
+                        f'           splitting compound entry first: id={aid} "{live_name}"'
+                    )
                     apply_split(server, aid, None, dry_run)
                     # After split, the original ID may no longer exist — skip reclassify
                     continue
@@ -199,6 +228,7 @@ def apply_g51_groups(agreed, groups, server, dry_run, id_to_name=None):
 # o4_full: suggestions have author_ids directly
 # ---------------------------------------------------------------------------
 
+
 def apply_o4_full(agreed, server, dry_run):
     """Apply o4-mini full suggestions (115 items)."""
     stats = {"ok": 0, "fail": 0, "skip": 0}
@@ -209,7 +239,9 @@ def apply_o4_full(agreed, server, dry_run):
         canonical_name = s.get("canonical_name", "")
         roles = s.get("roles", {})
 
-        print(f"  [{action.upper():12s}] ids={author_ids}: {canonical_name or '(compound)'}")
+        print(
+            f"  [{action.upper():12s}] ids={author_ids}: {canonical_name or '(compound)'}"
+        )
 
         ok = False
         if action == "rename":
@@ -258,7 +290,9 @@ def apply_o4_full(agreed, server, dry_run):
                     alias_names = roles["author"]["variants"]
                 # Merge all IDs into the first, then add aliases
                 if len(author_ids) > 1:
-                    ok = apply_merge(server, keep_id, author_ids[1:], canonical_name or "", dry_run)
+                    ok = apply_merge(
+                        server, keep_id, author_ids[1:], canonical_name or "", dry_run
+                    )
                 if alias_names:
                     apply_alias(server, keep_id, alias_names, dry_run)
                 ok = True
@@ -332,7 +366,7 @@ MARVEL_SPLIT_IDS = [2147, 2910, 4629, 6035]
 #     4227, 4250, 4258, 4262 = GraphicAudio entries, not Marvel
 
 # C. B. Lee: simple merge
-CB_LEE_KEEP = 2732   # "C. B. Lee"
+CB_LEE_KEEP = 2732  # "C. B. Lee"
 CB_LEE_MERGE = [922]  # "C.B. Lee"
 
 
@@ -346,8 +380,12 @@ def apply_missed_items(items, server, dry_run):
     stats = {"ok": 0, "fail": 0, "skip": 0}
 
     # --- 1. GraphicAudio: merge pure variants ---
-    print(f"  [MERGE       ] GraphicAudio: merge {len(GRAPHICAUDIO_PURE_IDS)} pure variants into id={GRAPHICAUDIO_KEEP_ID}")
-    ok = apply_merge(server, GRAPHICAUDIO_KEEP_ID, GRAPHICAUDIO_PURE_IDS, "GraphicAudio", dry_run)
+    print(
+        f"  [MERGE       ] GraphicAudio: merge {len(GRAPHICAUDIO_PURE_IDS)} pure variants into id={GRAPHICAUDIO_KEEP_ID}"
+    )
+    ok = apply_merge(
+        server, GRAPHICAUDIO_KEEP_ID, GRAPHICAUDIO_PURE_IDS, "GraphicAudio", dry_run
+    )
     stats["ok" if ok else "fail"] += 1
     time.sleep(0.1)
 
@@ -359,7 +397,9 @@ def apply_missed_items(items, server, dry_run):
         time.sleep(0.1)
 
     # --- 3. GraphicAudio: reclassify the main entry as publisher ---
-    print(f"  [RECLASSIFY  ] GraphicAudio: reclassify id={GRAPHICAUDIO_KEEP_ID} as narrator/publisher")
+    print(
+        f"  [RECLASSIFY  ] GraphicAudio: reclassify id={GRAPHICAUDIO_KEEP_ID} as narrator/publisher"
+    )
     ok = apply_reclassify(server, GRAPHICAUDIO_KEEP_ID, dry_run)
     stats["ok" if ok else "fail"] += 1
     time.sleep(0.1)
@@ -385,7 +425,9 @@ def apply_missed_items(items, server, dry_run):
     time.sleep(0.1)
 
     # --- 7. Michael-Scott Earle: skip (medium confidence) ---
-    print(f"  [SKIP        ] Michael-Scott Earle: medium confidence, needs manual review")
+    print(
+        f"  [SKIP        ] Michael-Scott Earle: medium confidence, needs manual review"
+    )
     stats["skip"] += 1
 
     return stats
@@ -395,14 +437,35 @@ def apply_missed_items(items, server, dry_run):
 # Main
 # ---------------------------------------------------------------------------
 
+
 def main():
-    parser = argparse.ArgumentParser(description="Apply agreed AI dedup suggestions to the database")
-    parser.add_argument("--dry-run", action="store_true", help="Print what would be done without making changes")
-    parser.add_argument("--server", default=DEFAULT_SERVER, help=f"Server URL (default: {DEFAULT_SERVER})")
-    parser.add_argument("--agreed", default=AGREED_PATH, help="Path to agreed_suggestions.json")
-    parser.add_argument("--groups", default=GROUPS_PATH, help="Path to groups.json for g51 group index lookups")
-    parser.add_argument("--section", choices=["g51", "o4", "missed", "all"], default="all",
-                        help="Which section to apply (default: all)")
+    parser = argparse.ArgumentParser(
+        description="Apply agreed AI dedup suggestions to the database"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print what would be done without making changes",
+    )
+    parser.add_argument(
+        "--server",
+        default=DEFAULT_SERVER,
+        help=f"Server URL (default: {DEFAULT_SERVER})",
+    )
+    parser.add_argument(
+        "--agreed", default=AGREED_PATH, help="Path to agreed_suggestions.json"
+    )
+    parser.add_argument(
+        "--groups",
+        default=GROUPS_PATH,
+        help="Path to groups.json for g51 group index lookups",
+    )
+    parser.add_argument(
+        "--section",
+        choices=["g51", "o4", "missed", "all"],
+        default="all",
+        help="Which section to apply (default: all)",
+    )
     args = parser.parse_args()
 
     print(f"Server:  {args.server}")
@@ -419,13 +482,17 @@ def main():
     id_to_name = {}
     try:
         print("Fetching current authors from server...")
-        resp = requests.get(f"{args.server}/api/v1/authors?limit=10000", verify=False, timeout=60)
+        resp = requests.get(
+            f"{args.server}/api/v1/authors?limit=10000", verify=False, timeout=60
+        )
         if resp.status_code == 200:
             for a in resp.json().get("items", []):
                 id_to_name[a["id"]] = a["name"]
             print(f"Loaded {len(id_to_name)} authors from server")
         else:
-            print(f"WARNING: Could not fetch authors (HTTP {resp.status_code}), compound detection disabled")
+            print(
+                f"WARNING: Could not fetch authors (HTTP {resp.status_code}), compound detection disabled"
+            )
     except Exception as e:
         print(f"WARNING: Could not fetch authors ({e}), compound detection disabled")
     print()
@@ -434,23 +501,33 @@ def main():
 
     if args.section in ("g51", "all"):
         print("=" * 60)
-        print(f"Applying gpt-5.1 groups agreements ({len(agreed['g51_groups_agreed'])} items)")
+        print(
+            f"Applying gpt-5.1 groups agreements ({len(agreed['g51_groups_agreed'])} items)"
+        )
         print("=" * 60)
-        all_stats["g51_groups"] = apply_g51_groups(agreed["g51_groups_agreed"], groups, args.server, args.dry_run, id_to_name)
+        all_stats["g51_groups"] = apply_g51_groups(
+            agreed["g51_groups_agreed"], groups, args.server, args.dry_run, id_to_name
+        )
         print()
 
     if args.section in ("o4", "all"):
         print("=" * 60)
-        print(f"Applying o4-mini full agreements ({len(agreed['o4_full_agreed'])} items)")
+        print(
+            f"Applying o4-mini full agreements ({len(agreed['o4_full_agreed'])} items)"
+        )
         print("=" * 60)
-        all_stats["o4_full"] = apply_o4_full(agreed["o4_full_agreed"], args.server, args.dry_run)
+        all_stats["o4_full"] = apply_o4_full(
+            agreed["o4_full_agreed"], args.server, args.dry_run
+        )
         print()
 
     if args.section in ("missed", "all"):
         print("=" * 60)
         print(f"Applying missed items ({len(agreed['missed_items'])} items)")
         print("=" * 60)
-        all_stats["missed"] = apply_missed_items(agreed["missed_items"], args.server, args.dry_run)
+        all_stats["missed"] = apply_missed_items(
+            agreed["missed_items"], args.server, args.dry_run
+        )
         print()
 
     # Summary
@@ -459,11 +536,15 @@ def main():
     print("=" * 60)
     total_ok = total_fail = total_skip = 0
     for section, stats in all_stats.items():
-        print(f"  {section:20s}  ok={stats['ok']:3d}  fail={stats['fail']:3d}  skip={stats['skip']:3d}")
+        print(
+            f"  {section:20s}  ok={stats['ok']:3d}  fail={stats['fail']:3d}  skip={stats['skip']:3d}"
+        )
         total_ok += stats["ok"]
         total_fail += stats["fail"]
         total_skip += stats["skip"]
-    print(f"  {'TOTAL':20s}  ok={total_ok:3d}  fail={total_fail:3d}  skip={total_skip:3d}")
+    print(
+        f"  {'TOTAL':20s}  ok={total_ok:3d}  fail={total_fail:3d}  skip={total_skip:3d}"
+    )
 
     if total_fail > 0:
         print(f"\n⚠️  {total_fail} operations failed. Check output above for details.")
