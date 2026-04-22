@@ -226,9 +226,11 @@ type Config struct {
 	ITunesAutoWriteBack    bool            `json:"itunes_auto_write_back"`    // Auto write-back on every edit (batched)
 
 	// Deluge integration
-	DelugeWebURL         string `json:"deluge_web_url"`          // e.g. "http://192.0.2.30:8112"
-	DelugeWebPassword    string `json:"deluge_web_password"`     // Web UI password (default: "deluge")
-	DelugeDiscoveryLabel string `json:"deluge_discovery_label"`  // label to filter for discovery (e.g. "audiobooks")
+	DelugeWebURL              string `json:"deluge_web_url"`               // e.g. "http://192.0.2.30:8112"
+	DelugeWebPassword         string `json:"deluge_web_password"`          // Web UI password (default: "deluge")
+	DelugeDiscoveryLabel      string `json:"deluge_discovery_label"`       // label to filter for discovery (e.g. "audiobooks")
+	DelugeDiscoveryEnabled    bool   `json:"deluge_discovery_enabled"`     // enable /discover endpoint (identify unimported torrents)
+	DelugeMoveEnabled         bool   `json:"deluge_move_enabled"`          // enable MoveStorage calls when books are reorganized
 
 	// Auto-update
 	AutoUpdateEnabled      bool   `json:"auto_update_enabled"`
