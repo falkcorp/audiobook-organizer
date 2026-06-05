@@ -1,0 +1,27 @@
+# file: .github/workflows/hard-burndown.yml
+# version: 1.0.0
+name: Hard burndown (failed-batch retry)
+
+on:
+  schedule:
+    - cron: "0 10 * * 0"  # Sundays 10:00 UTC
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run | draft-only | full"
+        required: false
+        default: draft-only
+        type: choice
+        options:
+          - dry-run
+          - draft-only
+          - full
+
+jobs:
+  burndown:
+    uses: jdfalk/ghcommon/.github/workflows/reusable-burndown.yml@cc57f803033a5a77f1f87cbc0ed81ef79863a9e0
+    with:
+      mode: ${{ inputs.mode || 'draft-only' }}
+      task_filter: failed-batch
+      powerful_only: true
+    secrets: inherit

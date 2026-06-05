@@ -1,5 +1,5 @@
 # file: .github/workflows/nightly-burndown.yml
-# version: 1.6.0
+# version: 1.7.0
 name: Nightly burndown
 
 on:
@@ -19,7 +19,7 @@ on:
 
 jobs:
   burndown:
-    uses: jdfalk/ghcommon/.github/workflows/reusable-burndown.yml@2d3ef226277f250cff9f018e1dd874c2f9245e8f
+    uses: jdfalk/ghcommon/.github/workflows/reusable-burndown.yml@cc57f803033a5a77f1f87cbc0ed81ef79863a9e0
     with:
       mode: ${{ inputs.mode || 'draft-only' }}
     secrets: inherit
