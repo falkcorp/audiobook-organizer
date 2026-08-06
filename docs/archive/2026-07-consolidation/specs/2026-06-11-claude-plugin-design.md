@@ -110,7 +110,7 @@ Existing docs contain private values that must be replaced before the repo is pu
 
 | Current value | Replacement |
 |--------------|------------|
-| `192.0.2.30` | `<your-server-ip>` |
+| `<server>` | `<your-server-ip>` |
 | `u0-host` | `<your-hostname>` |
 | Personal email | `<your-email>` |
 
