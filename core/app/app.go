@@ -379,6 +379,8 @@ func kernelConfig(opts Options, mods []module.Module) (kernel.Config, error) {
 		FromRelease:           opts.FromRelease,
 		ExtendStart:           opts.R1ExtendStart,
 		IdentityBoot:          opts.IdentityBoot,
+		TasksBoot:             opts.TasksBoot,
+		Interim:               kernel.InterimBackends(opts.InterimBackends),
 		ResolveAtom:           opts.ResolveAtom,
 		RouteCoRequirements:   slices.Clone(opts.RouteCoRequirements),
 		DisplayName:           opts.DisplayName,
