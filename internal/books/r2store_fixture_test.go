@@ -36,7 +36,8 @@ import (
 // floor" copy it with copyR2Store instead of booting the R0 corpus through the
 // cutover: the cutover code is deleted in R3-02e, after which nothing can build
 // an R2 store from the corpus. This file reads the fixture and imports nothing
-// of the cutover; r2store_gen_test.go is what writes it.
+// of the cutover. The generator that wrote it went with the cutover code
+// (R3-02e-1), so the committed files are the only copy.
 //
 // The directory holds a store as serve lays it out, db/ beside state/: the
 // Pebble store and its sidecars, the search index's marker files, the key
@@ -53,7 +54,8 @@ const (
 // r2StoreManifest is testdata/r2store.json, which the generator writes beside
 // the fixture.
 type r2StoreManifest struct {
-	// Command regenerates the fixture.
+	// Command is what regenerated the fixture while its generator existed. The
+	// generator is gone (R3-02e-1); nothing reads this.
 	Command string `json:"command"`
 	// BuildDir is the synthetic directory the generator built under: the paths
 	// the store holds name it.
@@ -90,14 +92,15 @@ func (m r2StoreManifest) byPath() map[string]string {
 func readR2StoreManifest(t *testing.T) r2StoreManifest {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.FromSlash(r2StoreManifestRel))
-	require.NoError(t, err, "testdata/r2store.json is missing: regenerate the fixture with %s", r2storeRegenCommand)
+	require.NoError(t, err, "testdata/r2store.json is missing: %s", r2storeRestoreHint)
 	var m r2StoreManifest
 	require.NoError(t, json.Unmarshal(raw, &m))
 	return m
 }
 
-// r2storeRegenCommand is the one command that rewrites the fixture.
-const r2storeRegenCommand = "go test -count=1 -tags regen_r2fixture -run TestRegenerateR2Fixture ./internal/books/"
+// r2storeRestoreHint is what to do when the fixture does not match its manifest.
+// There is no regenerating it: the generator went with the cutover code.
+const r2storeRestoreHint = "restore testdata/r2store and testdata/r2store.json from git; the generator was deleted with the cutover code (R3-02e-1), so they cannot be rebuilt"
 
 // r2StoreSteps are the data steps a store must have done to pass books' R3
 // floor: M2 to M6, copies of internal/books/confignames's stepids.go. The IDs are
@@ -315,7 +318,7 @@ func r2StoreBootConfig(t *testing.T, work string) (func(*config.Config), func(*a
 
 // TestR2StoreFixtureIsIntact: the committed files are the ones the generator
 // wrote. A file edited by hand, one the generator did not write, or one missing
-// fails here, naming the file; regenerate with r2storeRegenCommand.
+// fails here, naming the file; see r2storeRestoreHint.
 func TestR2StoreFixtureIsIntact(t *testing.T) {
 	m := readR2StoreManifest(t)
 	require.NotEmpty(t, m.Files, "the manifest names no file")
@@ -349,7 +352,7 @@ func TestR2StoreFixtureIsIntact(t *testing.T) {
 		}
 	}
 	sort.Strings(problems)
-	assert.Empty(t, problems, "the fixture is not what the generator wrote; regenerate it: %s", r2storeRegenCommand)
+	assert.Empty(t, problems, "the fixture is not what was committed: %s", r2storeRestoreHint)
 }
 
 // TestR2StoreFixtureIsAnR2Store: the fixture is a store that passes books'
@@ -467,6 +470,38 @@ func r2StoreTasksDB(t *testing.T) (*storage.DB, string) {
 	}
 	require.NoError(t, err)
 	return db, path
+}
+
+// readR2StoreClocks is every scheduler clock the fixture holds, by kind, read
+// through core's own reader from a copy of the fixture: what the first boot of
+// an R2 store hands the scheduler.
+func readR2StoreClocks(t *testing.T) map[tasks.Kind]tasks.Clock {
+	t.Helper()
+	ctx := context.Background()
+	dir := copyR2Store(t)
+	db, _ := r2StoreTasksDB(t)
+	defer func() { require.NoError(t, db.Close()) }()
+	ro, err := db.Admin().OpenReadOnly(ctx, r2StoreDB(dir))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, ro.Close()) }()
+	ks, err := ro.Keyspace(r2StoreTasksOwner)
+	require.NoError(t, err)
+	clocks := tasks.NativeStores(ks).Clocks
+	out := map[tasks.Kind]tasks.Clock{}
+	// Every kind of the fixture's own list, and the unclocked one, which reads
+	// as absent.
+	kinds := []tasks.Kind{r2StoreUnclocked}
+	for _, row := range r2StoreClockRows() {
+		kinds = append(kinds, row.Kind)
+	}
+	for _, k := range kinds {
+		c, ok, err := clocks.Get(ctx, k)
+		require.NoError(t, err, k)
+		if ok {
+			out[k] = c
+		}
+	}
+	return out
 }
 
 // TestR2StoreFixtureHoldsSchedulerClocks: the fixture holds the clocks of
