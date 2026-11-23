@@ -169,6 +169,9 @@ func dmDone(t *testing.T, path string, ids ...string) map[string]bool {
 	return out
 }
 
+// dmStateKey is the row core storage keeps a data migration's state in.
+func dmStateKey(id string) string { return "c/storage/" + string(storage.DataMigrationKey(id)) }
+
 func floorStepIDs() []string {
 	return []string{floorConfigCutoverID, floorIdentityCutoverID, floorTasksCutoverID, floorLogCutoverID, floorIntegrationsCutoverID}
 }
