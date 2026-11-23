@@ -14,13 +14,12 @@ import (
 	"testing"
 )
 
-// The registry dump M4's kind-rename generator reads (F5-16; 05-tasks §5T.8.2,
-// "Inputs"). The generator is a plain program: it cannot boot a server, and
-// the canonical-ID-to-alias table (rule 3) exists only in a booted registry.
-// This test boots one the way TestOpIDs_NoRenameWithoutAlias does and checks
+// The registry dump the kind-rename map was generated from (F5-16; 05-tasks
+// §5T.8.2, "Inputs"): the canonical-ID-to-alias table (rule 3) exists only in a
+// booted registry. This test boots one the way TestOpIDs_NoRenameWithoutAlias does and checks
 // the registry against the checked-in dump, so the dump cannot drift from the
 // registry. The map's generator is gone (R3), so the dump's only reader is the
-// M4 step's tests; it goes with them.
+// web test web/src/services/api.wrapTriggerIds.core.test.ts.
 //
 // The dump lists every canonical ID ("id <ID>") and every alias
 // ("alias <OLD> <CANONICAL>"), sorted. Regenerate it with
@@ -35,7 +34,7 @@ const kindRenameRegistryHeader = `# file: internal/books/headoracle/testdata/hea
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reports them (internal/server/kindrename_inputs_test.go writes and checks
-# it). Read by the M4 step's tests (internal/books/cutover/m4); they go with it.
+# it). Read by web/src/services/api.wrapTriggerIds.core.test.ts.
 # Regenerate: UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run TestKindRenameInputs_RegistryDump
 `
 

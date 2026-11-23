@@ -5,7 +5,7 @@
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reports them (internal/server/kindrename_inputs_test.go writes and checks
-# it). Read by the M4 step's tests (internal/books/cutover/m4); they go with it.
+# it). Read by web/src/services/api.wrapTriggerIds.core.test.ts.
 # Regenerate: UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run TestKindRenameInputs_RegistryDump
 alias library.optimize maintenance.library-optimize
 alias maintenance.dedup-llm-review dedup.llm-review
