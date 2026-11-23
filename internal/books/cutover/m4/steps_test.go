@@ -19,10 +19,10 @@ import (
 // the first.
 func TestSteps_ChainedAfterOneAnother(t *testing.T) {
 	r := newRig(t)
-	level := cutover.BooksLevelStepRef(r.levelVersion())
+	level := confignames.BooksLevelStepRef(r.levelVersion())
 	cfg := m4Config(r)
-	ids := m4.StepIDs{Runs: cutover.TasksCutoverID, Activity: cutover.TasksCutoverID + "-activity"}
-	steps, err := m4.Steps(cfg, r.activityConfig(), ids, cutover.BooksCutoverLevel, []storage.StepRef{level})
+	ids := m4.StepIDs{Runs: confignames.TasksCutoverID, Activity: confignames.TasksCutoverID + "-activity"}
+	steps, err := m4.Steps(cfg, r.activityConfig(), ids, confignames.BooksCutoverLevel, []storage.StepRef{level})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestSteps_ChainedAfterOneAnother(t *testing.T) {
 	// The run families' step is the cutover; the feed's rewrite is an in-place
 	// rewrite of rows that stay where they are.
 	for i, s := range steps {
-		if s.RaisesLevel != cutover.BooksCutoverLevel || s.Cutover != (i == 0) {
+		if s.RaisesLevel != confignames.BooksCutoverLevel || s.Cutover != (i == 0) {
 			t.Errorf("%s: RaisesLevel %d, Cutover %v", s.ID, s.RaisesLevel, s.Cutover)
 		}
 	}
@@ -46,7 +46,7 @@ func TestSteps_ChainedAfterOneAnother(t *testing.T) {
 	// The caller's slice is not shared with either step.
 	after := make([]storage.StepRef, 1, 4) // spare capacity: an append would write into it
 	after[0] = level
-	steps, err = m4.Steps(cfg, r.activityConfig(), ids, cutover.BooksCutoverLevel, after)
+	steps, err = m4.Steps(cfg, r.activityConfig(), ids, confignames.BooksCutoverLevel, after)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,26 +55,26 @@ func TestSteps_ChainedAfterOneAnother(t *testing.T) {
 		t.Error("a step's After aliases the caller's slice")
 	}
 
-	if _, err := m4.Steps(cfg, r.activityConfig(), m4.StepIDs{Runs: "books.tasks-a", Activity: "books.tasks-a"}, cutover.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
+	if _, err := m4.Steps(cfg, r.activityConfig(), m4.StepIDs{Runs: "books.tasks-a", Activity: "books.tasks-a"}, confignames.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
 		t.Error("two steps with one ID were accepted")
 	}
-	if _, err := m4.Steps(cfg, r.activityConfig(), m4.StepIDs{Runs: "books.tasks-a"}, cutover.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
+	if _, err := m4.Steps(cfg, r.activityConfig(), m4.StepIDs{Runs: "books.tasks-a"}, confignames.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
 		t.Error("an empty activity step ID was accepted")
 	}
 	if _, err := m4.Steps(cfg, r.activityConfig(), ids, 0, []storage.StepRef{level}); err == nil {
 		t.Error("RaisesLevel 0 was accepted")
 	}
-	if _, err := m4.Steps(cfg, r.activityConfig(), ids, cutover.BooksCutoverLevel, nil); err == nil {
+	if _, err := m4.Steps(cfg, r.activityConfig(), ids, confignames.BooksCutoverLevel, nil); err == nil {
 		t.Error("no After was accepted")
 	}
 	// Each refusal above must come from the argument it names, so the activity
 	// config those calls pass is a valid one; this call is the one that is not.
-	if _, err := m4.Steps(cfg, m4.ActivityConfig{}, ids, cutover.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
+	if _, err := m4.Steps(cfg, m4.ActivityConfig{}, ids, confignames.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
 		t.Error("an ActivityConfig without Runs was accepted")
 	}
 	bad := cfg
 	bad.Importer = nil
-	if _, err := m4.Steps(bad, r.activityConfig(), ids, cutover.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
+	if _, err := m4.Steps(bad, r.activityConfig(), ids, confignames.BooksCutoverLevel, []storage.StepRef{level}); err == nil {
 		t.Error("a Config without an Importer was accepted")
 	}
 }

@@ -24,9 +24,9 @@ import (
 // table carries as concrete targets.
 func SecretAdmit() func(secrets.Name) bool {
 	var patterns [][]string
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, t := range r.Targets {
-			if t.Kind == cutover.TargetSecret && t.Path != "" {
+			if t.Kind == confignames.TargetSecret && t.Path != "" {
 				patterns = append(patterns, strings.Split(t.Path, "."))
 			}
 		}

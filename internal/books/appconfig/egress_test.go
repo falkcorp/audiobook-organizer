@@ -391,8 +391,8 @@ func TestEgress_EveryCredentialRowIsClassified(t *testing.T) {
 	for h := range egressBoundSecrets {
 		bound[h] = true
 	}
-	for _, r := range cutover.Table().Rows {
-		if r.Class != cutover.ClassSecret || strings.ContainsAny(r.Head, "[]<>") {
+	for _, r := range confignames.Table().Rows {
+		if r.Class != confignames.ClassSecret || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
 		_, exempt := egressSecretExempt[r.Head]
@@ -404,12 +404,12 @@ func TestEgress_EveryCredentialRowIsClassified(t *testing.T) {
 		}
 	}
 	for h := range egressSecretExempt {
-		if _, ok := cutover.Table().Row(h); !ok {
+		if _, ok := confignames.Table().Row(h); !ok {
 			t.Errorf("exemption for %s names no row", h)
 		}
 	}
 	for _, p := range egressProviders {
-		if _, ok := cutover.Table().Row(p.secret); !ok {
+		if _, ok := confignames.Table().Row(p.secret); !ok {
 			t.Errorf("provider %s names the row %s, which the table lacks", p.id, p.secret)
 		}
 	}
@@ -422,7 +422,7 @@ func TestEgress_EveryURLRowIsClassified(t *testing.T) {
 	for _, r := range egressRules {
 		covered[r.url] = true
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		if !r.URL || covered[r.Head] {
 			continue
 		}
@@ -437,7 +437,7 @@ func TestEgress_EveryURLRowIsClassified(t *testing.T) {
 	}
 	for _, h := range slices.Sorted(maps.Keys(egressExempt)) {
 		found := false
-		for _, r := range cutover.Table().Rows {
+		for _, r := range confignames.Table().Rows {
 			found = found || r.Head == h
 		}
 		if !found {

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/head_bind_test.go
+// file: internal/books/confignames/head_bind_test.go
 // version: 1.0.0
 // guid: e33ae35e-b405-4f99-aeba-3cf8ac6c0168
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

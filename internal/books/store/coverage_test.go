@@ -112,7 +112,7 @@ func TestEncryptionHelpersAndSettings(t *testing.T) {
 
 // decryptForTest opens a value EncryptValue sealed: base64 of the GCM nonce
 // followed by the ciphertext, under the package key. HEAD's stored secrets
-// are in this format and the cutover reads them (internal/books/cutover's
+// are in this format and the cutover reads them (internal/books/confignames's
 // headDecrypt), so the round trip pins it; production no longer decrypts
 // here (F3-07 deleted DecryptValue with HEAD's settings loader).
 func decryptForTest(encrypted string) (string, error) {

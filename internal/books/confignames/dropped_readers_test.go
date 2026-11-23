@@ -1,9 +1,9 @@
-// file: internal/books/cutover/dropped_readers_test.go
+// file: internal/books/confignames/dropped_readers_test.go
 // version: 1.0.0
 // guid: 7e3a9c14-2b85-4f60-9d1a-6c0b48e7f325
 // last-edited: 2026-11-20
 
-package cutover
+package confignames
 
 import (
 	"fmt"
@@ -137,8 +137,8 @@ func TestNoReaderOfADroppedField(t *testing.T) {
 
 	var hits []string
 	for _, p := range pkgs {
-		if p.PkgPath == configPkg || strings.HasSuffix(p.PkgPath, "/internal/books/cutover") ||
-			strings.Contains(p.PkgPath, "/internal/books/cutover/") {
+		if p.PkgPath == configPkg || strings.HasSuffix(p.PkgPath, "/internal/books/confignames") ||
+			strings.Contains(p.PkgPath, "/internal/books/confignames/") {
 			continue
 		}
 		for id, obj := range p.TypesInfo.Uses {

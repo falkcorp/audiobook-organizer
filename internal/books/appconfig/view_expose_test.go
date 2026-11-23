@@ -142,8 +142,8 @@ func TestView_ValuesAreWhatHEADMarshalled(t *testing.T) {
 	if err := json.Unmarshal(raw, &tree); err != nil {
 		t.Fatal(err)
 	}
-	class := map[string]cutover.Class{}
-	for _, r := range cutover.Table().Rows {
+	class := map[string]confignames.Class{}
+	for _, r := range confignames.Table().Rows {
 		class[r.Head] = r.Class
 	}
 	var got, want []string
@@ -151,7 +151,7 @@ func TestView_ValuesAreWhatHEADMarshalled(t *testing.T) {
 		if kv.Value != nil {
 			got = append(got, kv.Name)
 		}
-		if class[kv.Name] != cutover.ClassSecret && hasPath(tree, strings.Split(kv.Name, ".")) {
+		if class[kv.Name] != confignames.ClassSecret && hasPath(tree, strings.Split(kv.Name, ".")) {
 			want = append(want, kv.Name)
 		}
 	}

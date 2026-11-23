@@ -114,7 +114,7 @@ func (e *Engine) expandHolders(before config.Config, set map[string]json.RawMess
 			if _, named := set[sub]; named {
 				continue
 			}
-			v, has, err := cutover.MemberOf(raw, strings.Join(segs[len(p.segs):], "."))
+			v, has, err := confignames.MemberOf(raw, strings.Join(segs[len(p.segs):], "."))
 			if err != nil || !has {
 				continue
 			}
@@ -194,7 +194,7 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 				invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: errors.New("the value does not fit the setting")})
 				return
 			}
-			out, _, err := cutover.Convert(p.target, raw)
+			out, _, err := confignames.Convert(p.target, raw)
 			if err != nil {
 				invalid = append(invalid, &coreconfig.FieldError{Path: coreconfig.Path(head), Err: err})
 				return
@@ -258,12 +258,12 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			}
 			resSet[head] = raw
 			return
-		case p.target.Kind == cutover.TargetPassthrough:
+		case p.target.Kind == confignames.TargetPassthrough:
 			readOnly = append(readOnly, head)
 			return
 		}
 		path := coreconfig.Path(p.target.Path)
-		if p.target.Kind == cutover.TargetSecret {
+		if p.target.Kind == confignames.TargetSecret {
 			if by, isLocked := locks[head]; isLocked {
 				// An operator-supplied secret locks the setting. Core's lock covers a
 				// registered key; a passthrough secret has no key for it to cover.
@@ -301,8 +301,8 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			patch.Unset = append(patch.Unset, path)
 			return
 		}
-		out, _, err := cutover.Convert(p.target, raw)
-		if errors.Is(err, cutover.ErrNotStaged) {
+		out, _, err := confignames.Convert(p.target, raw)
+		if errors.Is(err, confignames.ErrNotStaged) {
 			readOnly = append(readOnly, head)
 			return
 		}
@@ -525,7 +525,7 @@ func runHook(ctx context.Context, h namedHook, before, after config.Config) (ops
 }
 
 // badLibraryRoot reports whether p is a library root M6 would quarantine at F7
-// (internal/books/cutover/m6/roots.go badRootPath): one that holds a NUL or is
+// (internal/books/confignames/m6/roots.go badRootPath): one that holds a NUL or is
 // not an absolute path. Blank is HEAD's "no root" and is not refused. root_dir
 // is a residual row with no quarantine on the write path, so what M6 cannot
 // move is refused when it is saved rather than stored and set aside later.

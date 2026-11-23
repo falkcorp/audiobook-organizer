@@ -19,7 +19,7 @@ import (
 )
 
 // foldAIBackend is the new ai_endpoints list for an Update's ai_backend.* values:
-// cutover.FoldAIBackend over the list as it stands (or as the same Update already
+// confignames.FoldAIBackend over the list as it stands (or as the same Update already
 // sets it). A value the list cannot hold is a field error naming the field (the
 // first, when several fail the same way), never a partial write. It returns nil
 // when the list comes out as it went in (a form that re-sends the values it was
@@ -33,10 +33,10 @@ func (e *Engine) foldAIBackend(ctx context.Context, vals map[string]json.RawMess
 		}
 		prev = loaded["ai_endpoints"]
 	}
-	out, err := cutover.FoldAIBackend(vals, prev)
+	out, err := confignames.FoldAIBackend(vals, prev)
 	if err != nil {
 		first := "ai_backend." + slices.Sorted(maps.Keys(vals))[0]
-		if errors.Is(err, cutover.ErrConvertInput) || errors.Is(err, cutover.ErrNotRepresentable) {
+		if errors.Is(err, confignames.ErrConvertInput) || errors.Is(err, confignames.ErrNotRepresentable) {
 			return nil, &coreconfig.FieldError{Path: coreconfig.Path(first), Err: err}
 		}
 		return nil, err

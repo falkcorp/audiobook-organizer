@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_strip.go
+// file: internal/books/confignames/config_strip.go
 // version: 1.3.3
 // guid: c7391f62-422d-4a79-8fa6-f679c490c72a
 // last-edited: 2026-11-12
 
-package cutover
+package confignames
 
 import (
 	"bytes"

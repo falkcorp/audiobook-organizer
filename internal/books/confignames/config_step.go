@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_step.go
+// file: internal/books/confignames/config_step.go
 // version: 1.3.0
 // guid: 6b15d3f6-9b1f-4a8b-8f43-50f9c0d2b9aa
 // last-edited: 2026-11-12
 
-package cutover
+package confignames
 
 import (
 	"bytes"

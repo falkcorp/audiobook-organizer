@@ -1,9 +1,9 @@
-// file: internal/books/cutover/perimeter_rules_test.go
+// file: internal/books/confignames/perimeter_rules_test.go
 // version: 1.0.0
 // guid: b3d6f1a8-2c47-4e95-8a10-5f9e7d2c4b63
 // last-edited: 2026-11-20
 
-package cutover
+package confignames
 
 import (
 	"slices"

@@ -61,13 +61,13 @@ type latestCheckpoint interface {
 // operation failed"), so the guard keeps its own refusal (refused) for run to
 // return: the operator needs to read why, and it carries no value.
 type checkpointGuard struct {
-	cutover.FileOps
+	confignames.FileOps
 	path    string
 	cps     latestCheckpoint
 	refused error
 }
 
-func (g *checkpointGuard) WriteTempFile(dir, pattern string, data []byte, meta cutover.FileMeta) (string, error) {
+func (g *checkpointGuard) WriteTempFile(dir, pattern string, data []byte, meta confignames.FileMeta) (string, error) {
 	if err := g.verify(); err != nil {
 		return "", err
 	}
@@ -134,7 +134,7 @@ func (g *checkpointGuard) check() error {
 	return nil
 }
 
-// secretMetaOf is cutover.SecretMeta over the App's secret access: ListSecrets
+// secretMetaOf is confignames.SecretMeta over the App's secret access: ListSecrets
 // returns the metadata of every set secret the manifest admits, never a value,
 // so the strip decrypts nothing. A name the manifest does not admit, or that is
 // not set, is "holds nothing": the file's value is kept, the safe answer.
@@ -160,7 +160,7 @@ type gapFillStrip struct {
 	legacy      storage.Reader
 	done        func(ctx context.Context) (bool, error) // M2a committed
 	checkpoints latestCheckpoint
-	files       cutover.FileOps // nil: the OS
+	files       confignames.FileOps // nil: the OS
 }
 
 // run is the step: nothing before M2a has committed, then StripGapFill through
@@ -177,9 +177,9 @@ func (s *gapFillStrip) run(ctx context.Context) error {
 	}
 	files := s.files
 	if files == nil {
-		files = cutover.OSFiles()
+		files = confignames.OSFiles()
 	}
-	holder := cutover.NewGapFillHolder(secretMetaOf{s.acc}, s.legacy, func(_ context.Context, p config.Path) (json.RawMessage, error) {
+	holder := confignames.NewGapFillHolder(secretMetaOf{s.acc}, s.legacy, func(_ context.Context, p config.Path) (json.RawMessage, error) {
 		st, ok := s.acc.Lookup(p)
 		if !ok {
 			return nil, fmt.Errorf("%s is not a registered key", p)
@@ -187,14 +187,14 @@ func (s *gapFillStrip) run(ctx context.Context) error {
 		return st.Effective, nil
 	})
 	guard := &checkpointGuard{FileOps: files, path: s.path, cps: s.checkpoints}
-	rep, err := cutover.StripGapFill(ctx, guard, s.path, holder)
+	rep, err := confignames.StripGapFill(ctx, guard, s.path, holder)
 	if guard.refused != nil {
 		return guard.refused
 	}
 	if err != nil {
 		return err
 	}
-	if rep.Result == cutover.StripStripped || rep.Result == cutover.StripDeleted || rep.TempsRemoved > 0 {
+	if rep.Result == confignames.StripStripped || rep.Result == confignames.StripDeleted || rep.TempsRemoved > 0 {
 		bootLog.Info("config.yaml %s (kept %d key(s), %d temp file(s) removed)", rep.Result, len(rep.Kept), rep.TempsRemoved)
 	}
 	var problems []string
@@ -212,7 +212,7 @@ func (s *gapFillStrip) run(ctx context.Context) error {
 
 // newGapFillStrip builds the step's inputs; admin is the storage admin Attach
 // received, whose DataMigrationDone is the M2a gate.
-func newGapFillStrip(dbPath string, acc module.ConfigAccess, legacy storage.Reader, admin *storage.Admin, files cutover.FileOps) (*gapFillStrip, error) {
+func newGapFillStrip(dbPath string, acc module.ConfigAccess, legacy storage.Reader, admin *storage.Admin, files confignames.FileOps) (*gapFillStrip, error) {
 	abs, err := filepath.Abs(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("books: database_path %q: %w", dbPath, err)
@@ -223,7 +223,9 @@ func newGapFillStrip(dbPath string, acc module.ConfigAccess, legacy storage.Read
 	}
 	return &gapFillStrip{
 		path: gapFillPath(abs), acc: acc, legacy: legacy, checkpoints: cps, files: files,
-		done: func(ctx context.Context) (bool, error) { return admin.DataMigrationDone(ctx, cutover.ConfigCutoverID) },
+		done: func(ctx context.Context) (bool, error) {
+			return admin.DataMigrationDone(ctx, confignames.ConfigCutoverID)
+		},
 	}, nil
 }
 

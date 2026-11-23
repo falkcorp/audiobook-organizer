@@ -100,7 +100,7 @@ func readR2StoreManifest(t *testing.T) r2StoreManifest {
 const r2storeRegenCommand = "go test -count=1 -tags regen_r2fixture -run TestRegenerateR2Fixture ./internal/books/"
 
 // r2StoreSteps are the data steps a store must have done to pass books' R3
-// floor: M2 to M6, copies of internal/books/cutover's stepids.go. The IDs are
+// floor: M2 to M6, copies of internal/books/confignames's stepids.go. The IDs are
 // recorded in every cutover store, so they never change.
 var r2StoreSteps = []string{
 	"books.config-cutover",

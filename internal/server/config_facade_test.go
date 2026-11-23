@@ -125,13 +125,13 @@ func facadeFieldName(f reflect.StructField) string {
 
 // facadeRow is the rename-table row of a settable HEAD key, and whether the
 // Facade serves it at all.
-func facadeRow(head string) (*cutover.Row, bool) {
-	r, ok := cutover.Table().Row(head)
+func facadeRow(head string) (*confignames.Row, bool) {
+	r, ok := confignames.Table().Row(head)
 	if !ok || r.Container || r.Removed || r.Process || strings.ContainsAny(r.Head, "[]<>") {
 		return nil, false
 	}
 	switch r.Class {
-	case cutover.ClassKey, cutover.ClassSecret, cutover.ClassInput, cutover.ClassEnv:
+	case confignames.ClassKey, confignames.ClassSecret, confignames.ClassInput, confignames.ClassEnv:
 		return r, true
 	}
 	return nil, false
@@ -141,8 +141,8 @@ func (f *serverConfigFacade) View() config.View {
 	cur := config.Snapshot()
 	locks := f.Locks()
 	var keys []config.KeyView
-	for i := range cutover.Table().Rows {
-		r := &cutover.Table().Rows[i]
+	for i := range confignames.Table().Rows {
+		r := &confignames.Table().Rows[i]
 		if _, ok := facadeRow(r.Head); !ok {
 			continue
 		}
@@ -152,7 +152,7 @@ func (f *serverConfigFacade) View() config.View {
 		}
 		kv := config.KeyView{Name: r.Head, Class: config.KeyClass(r.Class), LockedBy: locks[r.Head], Admin: r.Admin}
 		switch {
-		case r.Class == cutover.ClassSecret:
+		case r.Class == confignames.ClassSecret:
 			kv.Secret = &config.SecretMeta{Set: !fv.IsZero()}
 		case sf.Tag.Get("json") == "-":
 			// HEAD's JSON never carried this field.
@@ -209,7 +209,7 @@ func (f *serverConfigFacade) Update(_ context.Context, a config.Actor, u config.
 		return config.UpdateResult{}, fmt.Errorf("%w: %s", coreconfig.ErrUnknownKey, strings.Join(unknown, ", "))
 	}
 	for _, k := range applied {
-		if r, _ := facadeRow(k); r.Class == cutover.ClassEnv {
+		if r, _ := facadeRow(k); r.Class == confignames.ClassEnv {
 			return config.UpdateResult{}, config.ErrKeyReadOnly
 		}
 	}
@@ -224,7 +224,7 @@ func (f *serverConfigFacade) Update(_ context.Context, a config.Actor, u config.
 			continue
 		}
 		raw := u.Set[k]
-		if r, _ := facadeRow(k); r.Class == cutover.ClassSecret {
+		if r, _ := facadeRow(k); r.Class == confignames.ClassSecret {
 			var plain string
 			if err := json.Unmarshal(raw, &plain); err != nil {
 				verrs = append(verrs, &coreconfig.FieldError{Path: coreconfig.Path(k), Err: errors.New("a secret is a string")})

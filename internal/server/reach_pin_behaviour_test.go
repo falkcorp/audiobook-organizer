@@ -29,7 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
-// The reach oracle (internal/books/cutover, F4-07) hides 11 cells behind
+// The reach oracle (internal/books/confignames, F4-07) hides 11 cells behind
 // `reachHandlerAdmin`: `GET /users/:id/footprint` and `GET /users/merges` for
 // five principals and `PUT /users/:id/email` for one, because the route's
 // `users.manage` admits them and the HANDLER's own admin test refuses them.

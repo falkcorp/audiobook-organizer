@@ -1,9 +1,9 @@
-// file: internal/books/cutover/retired_env_list_test.go
+// file: internal/books/confignames/retired_env_list_test.go
 // version: 0.1.0
 // guid: 226a7043-afdf-49b8-bded-e05a1b7acefd
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"fmt"
@@ -72,11 +72,11 @@ func retiredEnvListText(t testing.TB, enforced bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# file: %s\n# version: %s\n# guid: %s\n# last-edited: %s\n#\n", retiredEnvListPath, retiredEnvListVersion, retiredEnvListGUID, retiredEnvListEdited)
 	b.WriteString("# The env names the rename table retires (05-config §1.3.6), generated from it by\n")
-	b.WriteString("# internal/books/cutover/retired_env_list_test.go. scripts/deploy_env_check.py reads\n")
+	b.WriteString("# internal/books/confignames/retired_env_list_test.go. scripts/deploy_env_check.py reads\n")
 	b.WriteString("# this file and refuses a deploy whose deploy/local.conf sets one of them: a binary\n")
 	b.WriteString("# that has the flip never reads it (verdict warn: ignored with a warning) or refuses\n")
 	b.WriteString("# to boot on it (verdict refuse).\n")
-	b.WriteString("# Regenerate: go test ./internal/books/cutover -run TestRetiredEnvList -update\n")
+	b.WriteString("# Regenerate: go test ./internal/books/confignames -run TestRetiredEnvList -update\n")
 	b.WriteString("#\n")
 	b.WriteString("# enforced says whether the app hands these names to core (F3-07). While it is\n")
 	b.WriteString("# false the binary still reads them and the check only reports; it is derived from\n")
@@ -90,13 +90,13 @@ func retiredEnvListText(t testing.TB, enforced bool) string {
 }
 
 // retiredNamesWired reports whether any non-test Go file outside this package
-// uses cutover.RetiredConfigNames: the app handing the table's retired names
+// uses confignames.RetiredConfigNames: the app handing the table's retired names
 // to core. Found by import resolution, so a renamed import still counts and
 // the field of the same name on app.Options does not.
 func retiredNamesWired(t testing.TB, root string) bool {
 	t.Helper()
 	skip := map[string]bool{".git": true, ".worktrees": true, "node_modules": true, "web": true, "vendor": true, ".standards": true}
-	own := filepath.Join("internal", "books", "cutover")
+	own := filepath.Join("internal", "books", "confignames")
 	fset := token.NewFileSet()
 	wired := false
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -120,8 +120,8 @@ func retiredNamesWired(t testing.TB, root string) bool {
 		local := ""
 		for _, imp := range f.Imports {
 			p := strings.Trim(imp.Path.Value, `"`)
-			if p == "internal/books/cutover" || strings.HasSuffix(p, "/internal/books/cutover") {
-				local = "cutover"
+			if p == "internal/books/confignames" || strings.HasSuffix(p, "/internal/books/confignames") {
+				local = "confignames"
 				if imp.Name != nil {
 					local = imp.Name.Name
 				}
@@ -161,7 +161,7 @@ func TestRetiredEnvList_InSync(t *testing.T) {
 		t.Fatalf("read %s: %v (run with -update to create it)", retiredEnvListPath, err)
 	}
 	if string(want) != got {
-		t.Fatalf("%s differs from the rename table (or from whether the app wires RetiredConfigNames): regenerate it with go test ./internal/books/cutover -run TestRetiredEnvList -update\n%s", retiredEnvListPath, firstDiff(string(want), got))
+		t.Fatalf("%s differs from the rename table (or from whether the app wires RetiredConfigNames): regenerate it with go test ./internal/books/confignames -run TestRetiredEnvList -update\n%s", retiredEnvListPath, firstDiff(string(want), got))
 	}
 }
 
@@ -181,7 +181,7 @@ func TestRetiredEnvList_EnforcedMatchesWhetherTheAppWiresRetiredNames(t *testing
 		t.Fatalf("%s has no `# enforced: true|false` line", retiredEnvListPath)
 	}
 	if wired := retiredNamesWired(t, root); wired != enforced {
-		t.Fatalf("the app wires cutover.RetiredConfigNames: %v, but %s says enforced: %v. Regenerate it (go test ./internal/books/cutover -run TestRetiredEnvList -update) so `make deploy` refuses a deploy/local.conf that sets a name the new binary ignores", wired, retiredEnvListPath, enforced)
+		t.Fatalf("the app wires confignames.RetiredConfigNames: %v, but %s says enforced: %v. Regenerate it (go test ./internal/books/confignames -run TestRetiredEnvList -update) so `make deploy` refuses a deploy/local.conf that sets a name the new binary ignores", wired, retiredEnvListPath, enforced)
 	}
 }
 

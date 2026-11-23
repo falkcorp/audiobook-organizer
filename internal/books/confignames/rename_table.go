@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_table.go
+// file: internal/books/confignames/rename_table.go
 // version: 1.1.1
 // guid: 5f0dc15e-6a07-4d86-8d7f-28b5bd6aa771
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"fmt"

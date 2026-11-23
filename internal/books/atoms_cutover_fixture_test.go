@@ -16,7 +16,7 @@ import (
 )
 
 // TestAtomTable_MatchesIdentityCutoverFixture: the identity cutover's tests run
-// M3 over a fixture atom table that internal/books/cutover/testdata holds as a
+// M3 over a fixture atom table that internal/books/confignames/testdata holds as a
 // golden (that package cannot import this one). A row added to, dropped from
 // or reordered in AtomTable fails here until the golden, and through it the
 // cutover's fixture, follows.

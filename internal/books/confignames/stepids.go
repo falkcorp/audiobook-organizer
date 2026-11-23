@@ -1,9 +1,9 @@
-// file: internal/books/cutover/stepids.go
+// file: internal/books/confignames/stepids.go
 // version: 1.0.0
 // guid: 359f1b3d-0f5d-41f1-b089-851054b4b811
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"github.com/falkcorp/mediacore/storage"

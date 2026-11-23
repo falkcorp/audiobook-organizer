@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_schedule_placement_test.go
+// file: internal/books/confignames/config_schedule_placement_test.go
 // version: 0.1.0
 // guid: 6f2c8d41-9a3e-4b57-8e10-c4d7a92b5f36
 // last-edited: 2026-11-21
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

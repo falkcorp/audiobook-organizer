@@ -20,9 +20,9 @@ import (
 func TestSecretAdmit_IsTheTableAndNothingElse(t *testing.T) {
 	admit := SecretAdmit()
 	var n int
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetSecret {
+			if tg.Kind != confignames.TargetSecret {
 				continue
 			}
 			n++

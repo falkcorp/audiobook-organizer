@@ -65,14 +65,14 @@ func TestUpgradeFloorDeclaration(t *testing.T) {
 	}, f.Requires, "M2, M3, M4, M5 and M6, in that order")
 	assert.NotEmpty(t, f.InstallFirst)
 
-	// The copies in floor.go are what outlive internal/books/cutover (R3-02e
+	// The copies in floor.go are what outlive internal/books/confignames (R3-02e
 	// deletes the package and this cell with it): until then they must be the
 	// IDs the steps record.
-	assert.Equal(t, cutover.ConfigCutoverID, floorConfigCutoverID)
-	assert.Equal(t, cutover.IdentityCutoverID, floorIdentityCutoverID)
-	assert.Equal(t, cutover.TasksCutoverID, floorTasksCutoverID)
-	assert.Equal(t, cutover.LogCutoverID, floorLogCutoverID)
-	assert.Equal(t, cutover.IntegrationsCutoverID, floorIntegrationsCutoverID)
+	assert.Equal(t, confignames.ConfigCutoverID, floorConfigCutoverID)
+	assert.Equal(t, confignames.IdentityCutoverID, floorIdentityCutoverID)
+	assert.Equal(t, confignames.TasksCutoverID, floorTasksCutoverID)
+	assert.Equal(t, confignames.LogCutoverID, floorLogCutoverID)
+	assert.Equal(t, confignames.IntegrationsCutoverID, floorIntegrationsCutoverID)
 
 	for name, spec := range map[string]storage.Spec{
 		"manifest":   Module().Manifest().Storage,

@@ -15,7 +15,7 @@ import (
 
 // 01-P80 removed eleven settings that were loaded and persisted but never
 // read. An old config.yaml carrying them is now the cutover's input, and M2's
-// handling of them is pinned in internal/books/cutover (headRemovedKeys,
+// handling of them is pinned in internal/books/confignames (headRemovedKeys,
 // head_gapfill_test.go).
 
 // A stored config blob written before the removal still carries the keys in its

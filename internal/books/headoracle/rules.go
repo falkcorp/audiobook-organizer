@@ -1,4 +1,4 @@
-// file: internal/books/cutover/headoracle/rules.go
+// file: internal/books/confignames/headoracle/rules.go
 // version: 1.0.0
 // guid: 7c41e8a2-5d0b-4936-a8f3-2e9d6b1c0f74
 // last-edited: 2026-11-18

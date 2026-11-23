@@ -1,9 +1,9 @@
-// file: internal/books/cutover/credential_names.go
+// file: internal/books/confignames/credential_names.go
 // version: 1.0.0
 // guid: 4b8e1d93-7a20-4c65-8f3b-9d0c5e2a6f17
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"fmt"

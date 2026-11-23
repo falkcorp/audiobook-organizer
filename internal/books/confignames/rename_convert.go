@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_convert.go
+// file: internal/books/confignames/rename_convert.go
 // version: 1.0.0
 // guid: 97a7e8c6-6bb0-4d2f-b96e-0d0a74a0a2fc
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"bytes"

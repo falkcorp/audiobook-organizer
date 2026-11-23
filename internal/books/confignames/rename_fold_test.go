@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_fold_test.go
+// file: internal/books/confignames/rename_fold_test.go
 // version: 1.0.1
 // guid: 91c4e7b2-5d38-4a6e-b0f3-7e2a1d8c4f56
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_cutover_gapfill_test.go
+// file: internal/books/confignames/config_cutover_gapfill_test.go
 // version: 1.2.0
 // guid: c47a9e03-5b18-4d62-a0f7-83e1d6b25c94
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"bytes"

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_cutover_test.go
+// file: internal/books/confignames/config_cutover_test.go
 // version: 1.0.0
 // guid: 7c1e9d52-3b64-4f08-a9d1-5e2b8f6c1a06
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"context"

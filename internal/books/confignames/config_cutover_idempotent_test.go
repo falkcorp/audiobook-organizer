@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_cutover_idempotent_test.go
+// file: internal/books/confignames/config_cutover_idempotent_test.go
 // version: 1.0.0
 // guid: 0e9b4d6a-71c3-4f85-9a2d-b36c58e1f407
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"bytes"

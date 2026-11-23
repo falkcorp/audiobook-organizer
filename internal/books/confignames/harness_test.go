@@ -1,9 +1,9 @@
-// file: internal/books/cutover/harness_test.go
+// file: internal/books/confignames/harness_test.go
 // version: 1.4.3
 // guid: 2f6d7b3a-71c4-4a7c-b6a3-1e4f2b9c0d05
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"bytes"

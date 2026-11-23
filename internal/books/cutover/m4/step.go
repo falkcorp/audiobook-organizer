@@ -6,14 +6,14 @@
 // Package m4 is books' cutover step M4, Tasks (03 §3.8 row M4; 05-tasks
 // §5T.8.3; F5-16): HEAD's operation families into core's task store through
 // tasks.Importer, each run's rows imported in one batch with their source rows
-// deleted, the HEAD def IDs mapped to task kinds by internal/books/cutover/
+// deleted, the HEAD def IDs mapped to task kinds by internal/books/confignames/
 // headoracle.
 //
 // The step is dark until F5-18 registers it: nothing here is reached from
-// internal/books/cutover's step list or from main. It takes the Importer, the
+// internal/books/confignames's step list or from main. It takes the Importer, the
 // legacy reader and HEAD's reconcile as parameters, and neither imports
 // internal/books/store (a cutover step is a leaf: layering) nor
-// internal/books/cutover (which imports this package once the step list exists),
+// internal/books/confignames (which imports this package once the step list exists),
 // so the step ID comes in as a parameter too.
 package m4
 
@@ -165,7 +165,7 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 }
 
 // StepIDs are the IDs of M4's two steps. They are the caller's: F3-06 reserved
-// M4's step ID in internal/books/cutover/stepids.go, and a later flip adds
+// M4's step ID in internal/books/confignames/stepids.go, and a later flip adds
 // the activity rewrite's beside it.
 type StepIDs struct {
 	// Runs is the step that imports the operation families into core's task

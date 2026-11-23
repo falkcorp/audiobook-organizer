@@ -9,7 +9,7 @@
 //
 // HEAD's Config is one flat struct that 215 files read through
 // config.AppConfig. From the flip its values live in core config keys and the
-// secret store, under the names the rename table (internal/books/cutover)
+// secret store, under the names the rename table (internal/books/confignames)
 // gives them. The Engine projects them back into the flat Config, through the
 // table and its inverse converters, on every core generation change, and
 // publishes the result through config.Project. A write goes the other way:

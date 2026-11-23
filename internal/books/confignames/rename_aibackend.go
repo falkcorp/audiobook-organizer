@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_aibackend.go
+// file: internal/books/confignames/rename_aibackend.go
 // version: 1.0.1
 // guid: 6C0A3B0B-B2A8-42A4-9C8B-C6F557EF5F42
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"bytes"

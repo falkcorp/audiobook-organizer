@@ -1,9 +1,9 @@
-// file: internal/books/cutover/deployfiles_test.go
+// file: internal/books/confignames/deployfiles_test.go
 // version: 1.0.0
 // guid: 0e521908-0e3b-400f-a678-3669e4b04d98
 // last-edited: 2026-11-18
 
-package cutover
+package confignames
 
 import (
 	"fmt"
