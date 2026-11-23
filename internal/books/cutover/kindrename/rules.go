@@ -10,15 +10,12 @@
 // and so does the activity-feed rewrite beside it. It is books code; core
 // holds none of it (03 R1(c)).
 //
-// The map is generated (map_gen.go) from HEAD's op-ID ledger, the booted
+// The map (map_gen.go) was generated from HEAD's op-ID ledger, the booted
 // registry's alias table, opscatalog.Tombstones and the scheduler's
-// taskV2DefIDs, by the program in ./gen (go generate); this file holds
-// everything the generator and the step share by hand: the rules'
-// constants, the one table the generator cannot derive (the T4 core kinds),
-// the run-level rules, and the lookups. The package imports core and the
-// standard library only, so it is a layer-0 leaf.
-//
-//go:generate go run ./gen/cmd
+// taskV2DefIDs; R3 deleted the generator, so it is frozen data now. This file holds the rules' constants, the one table
+// that was not derived (the T4 core kinds), the run-level rules, and the
+// lookups. The package imports core and the standard library only, so it is a
+// layer-0 leaf.
 package kindrename
 
 import (

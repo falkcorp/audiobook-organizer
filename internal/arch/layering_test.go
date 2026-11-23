@@ -95,11 +95,8 @@ var layerOf = map[string]int{
 	"internal/books/adapters/metadata": 3, // computed: max of imports=3 (internal/metadata), floored at 3
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/aidispatch, checked below)
-	"internal/books/cutover":           0, // override: imports only core and its own leaf m3 (its tests import internal/books/store)
-	"internal/books/cutover/m3":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
-	"internal/books/cutover/m5":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
+	"internal/books/cutover":           0, // computed: imports no module package (core only; its tests import internal/books/store)
 	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves kindrename and operations/state (see layerOverride)
-	"internal/books/cutover/m6":        0, // computed: imports no module package (core only; a leaf under cutover that names no books package)
 	"internal/books/roots":             0, // computed: imports no module package (core only; books' native roots, dark until the F7 fold)
 	"internal/books/topics":            0, // computed: imports no module package (core only)
 	"internal/cache":                   0, // table: leaf
@@ -152,11 +149,8 @@ var layerOf = map[string]int{
 	"internal/trackseq":                0, // computed: imports no module package
 	"internal/util":                    0, // table: leaf
 
-	// Layer 0: the kind-rename map and its generator (F5-16, M4's input). The
-	// map imports core only; the generator imports the map (an override below).
-	"internal/books/cutover/kindrename":         0, // computed: imports no module package (core only)
-	"internal/books/cutover/kindrename/gen":     0, // override: imports only kindrename (layer 0)
-	"internal/books/cutover/kindrename/gen/cmd": 0, // override: imports only kindrename/gen (layer 0)
+	// Layer 0: the kind-rename map (F5-16, M4's input). It imports core only.
+	"internal/books/cutover/kindrename": 0, // computed: imports no module package (core only)
 
 	// Layer 1: config
 	"internal/config": 1, // table: config
@@ -533,18 +527,10 @@ var layerOverride = map[string]int{
 	"internal/matcher": 0,
 	// fingerprint imports only internal/audioutil (no module imports, layer 0).
 	"internal/fingerprint": 0,
-	// cutover imports core packages and internal/books/cutover/m3, which names
-	// no module package (go list -f '{{.Imports}}' on both): the ImportFloor
-	// would put it at 3 for importing one leaf of its own.
-	"internal/books/cutover": 0,
-	// The kind-rename generator imports kindrename, which imports no module
-	// package (go list -f '{{.Imports}}' on both): the ImportFloor would put
-	// each at 3 for importing one leaf of its own.
 	// M4 imports kindrename and internal/operations/state, both layer 0 with no
-	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
-	"internal/books/cutover/m4":                 0,
-	"internal/books/cutover/kindrename/gen":     0,
-	"internal/books/cutover/kindrename/gen/cmd": 0,
+	// module imports (go list -f '{{.Imports}}' on each): the ImportFloor would
+	// put it at 3 for importing two leaves of its own.
+	"internal/books/cutover/m4": 0,
 }
 
 // familyLayer returns the layer of a directory family, or false.
