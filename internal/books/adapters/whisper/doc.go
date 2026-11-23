@@ -35,6 +35,6 @@
 // This package is a layer-0 leaf: it imports core only (not internal/transcribe,
 // whose dispatcher, journal and global config stay books'). The package is dark
 // until the F7 flip: nothing registers either descriptor, books does through
-// Registrar.Adapter at the fold. M6 (internal/books/cutover/m6) already writes
+// Registrar.Adapter at the fold. M6 (internal/books/confignames/m6) already writes
 // instances of both adapter IDs.
 package whisper

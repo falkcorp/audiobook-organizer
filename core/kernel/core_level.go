@@ -13,7 +13,7 @@ import (
 // Core's half of M7 (03 section 3.8 row M7; 05-storage section 5S.3.7; F3-04's
 // "Flip mechanism"). A flip that adds a cutover step raises every owner's level
 // it changes with a level step, one per level owner, named for the target level;
-// books registers its own (internal/books/cutover.BooksLevelStep), the kernel
+// books registers its own (internal/books/confignames.BooksLevelStep), the kernel
 // registers core's here, when a manifest declares a cutover (Manifest.Cutover),
 // so a build that declares none (hello, an app with no pre-core rows) raises no
 // level and stamps nothing.

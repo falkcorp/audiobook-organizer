@@ -1,9 +1,9 @@
-// file: internal/books/cutover/ai_continuity_test.go
+// file: internal/books/confignames/ai_continuity_test.go
 // version: 2.0.0
 // guid: 8b14c6e2-47d9-4a30-9e5f-62d1a0c73b58
 // last-edited: 2026-11-20
 
-package cutover
+package confignames
 
 import (
 	"bytes"

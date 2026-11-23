@@ -1,11 +1,11 @@
-// file: internal/books/cutover/head_gapfill.go
+// file: internal/books/confignames/head_gapfill.go
 // version: 1.2.0
 // guid: 86ad29a6-334d-4bed-aa94-a282e32106c3
 // last-edited: 2026-11-12
 
 // FROZEN COPY of HEAD (748fd787a) config.yaml gap-fill reader and managed-key strip; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package confignames
 
 import (
 	"math"

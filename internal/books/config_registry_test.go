@@ -41,8 +41,8 @@ const booksPrefix = "modules.books."
 // entry whose <id> exists only at runtime (05-config 1.12.3,
 // modules.books.plugins.<id>.settings, "a secret record, no key"). Each is a
 // reviewed row; a target with an <id> that is not listed here fails.
-var booksRecordRows = map[string]cutover.TargetKind{
-	"modules.books.plugins.<id>.settings": cutover.TargetSecret,
+var booksRecordRows = map[string]confignames.TargetKind{
+	"modules.books.plugins.<id>.settings": confignames.TargetSecret,
 }
 
 type booksStore struct {
@@ -96,9 +96,9 @@ func (b booksStore) under(prefix config.Path) []config.KeyState {
 // booksTarget is one books target of one rename-table row.
 type booksTarget struct {
 	head   string
-	class  cutover.Class
+	class  confignames.Class
 	admin  bool
-	target cutover.Target
+	target confignames.Target
 	path   config.Path // Target.Path with a trailing ".*" removed
 	whole  bool        // the row names a container ("<section>.*"): every key below it
 }
@@ -108,9 +108,9 @@ type booksTarget struct {
 func booksTargets(t *testing.T) []booksTarget {
 	t.Helper()
 	var out []booksTarget
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, tg := range r.Targets {
-			if !strings.HasPrefix(tg.Path, booksPrefix) || (tg.Kind != cutover.TargetKey && tg.Kind != cutover.TargetSecret) {
+			if !strings.HasPrefix(tg.Path, booksPrefix) || (tg.Kind != confignames.TargetKey && tg.Kind != confignames.TargetSecret) {
 				continue
 			}
 			p, whole := strings.CutSuffix(tg.Path, ".*")
@@ -160,9 +160,9 @@ func TestRenameTable_EveryKeyRegistered_Books(t *testing.T) {
 		switch {
 		case !ok:
 			t.Errorf("%s (HEAD %s) is a container in the registry, but its row names one key", bt.path, bt.head)
-		case bt.target.Kind == cutover.TargetSecret && ks.Secret == nil:
+		case bt.target.Kind == confignames.TargetSecret && ks.Secret == nil:
 			t.Errorf("%s (HEAD %s) is a secret target but a plain key in the registry", bt.path, bt.head)
-		case bt.target.Kind == cutover.TargetKey && ks.Secret != nil:
+		case bt.target.Kind == confignames.TargetKey && ks.Secret != nil:
 			t.Errorf("%s (HEAD %s) is a key target but a secret in the registry", bt.path, bt.head)
 		}
 	}
@@ -269,7 +269,7 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 	imp := b.st.Importer()
 	exact, zero, converted := 0, 0, 0
 	for _, bt := range booksTargets(t) {
-		if bt.whole || bt.class != cutover.ClassKey && bt.class != cutover.ClassEnv {
+		if bt.whole || bt.class != confignames.ClassKey && bt.class != confignames.ClassEnv {
 			continue
 		}
 		gotRaw, err := imp.Default(bt.path)
@@ -284,7 +284,7 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 		var want any
 		switch {
 		case bt.target.Convert != "":
-			out, _, err := cutover.Convert(bt.target, scheduleInput(t, defaults, bt.head))
+			out, _, err := confignames.Convert(bt.target, scheduleInput(t, defaults, bt.head))
 			if err != nil {
 				t.Errorf("%s: convert %s of HEAD's default: %v", bt.path, bt.target.Convert, err)
 				continue
@@ -414,13 +414,13 @@ func TestBooksSettings_StagedValuesDecode(t *testing.T) {
 	unprobed := map[config.Path]bool{"modules.books.whisper.endpoints": true}
 	staged, skipped := 0, 0
 	for _, bt := range booksTargets(t) {
-		if bt.whole || bt.class != cutover.ClassKey && bt.class != cutover.ClassEnv || bt.target.Kind != cutover.TargetKey {
+		if bt.whole || bt.class != confignames.ClassKey && bt.class != confignames.ClassEnv || bt.target.Kind != confignames.TargetKey {
 			continue
 		}
 		var v json.RawMessage
 		if bt.target.Convert != "" {
 			in := json.RawMessage(`{"enabled":true,"interval":90,"period_hours":6}`)
-			out, _, err := cutover.Convert(bt.target, in)
+			out, _, err := confignames.Convert(bt.target, in)
 			if err != nil {
 				t.Errorf("%s: convert %s: %v", bt.path, bt.target.Convert, err)
 				continue
@@ -505,7 +505,7 @@ func TestBooksSettings_ProtectionMatchesTable(t *testing.T) {
 		return len(below) > 0, refuse
 	}
 	compared, adminRows := 0, 0
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, re := range r.Retired {
 			if !strings.HasPrefix(string(re.Canonical), booksPrefix) || strings.Contains(string(re.Canonical), "<") {
 				continue
@@ -515,13 +515,13 @@ func TestBooksSettings_ProtectionMatchesTable(t *testing.T) {
 				continue // TestRenameTable_EveryKeyRegistered_Books reports it
 			}
 			compared++
-			if got := re.Verdict == cutover.VerdictRefuse; got != want {
+			if got := re.Verdict == confignames.VerdictRefuse; got != want {
 				t.Errorf("retired name %s of %s: the table's verdict is %s, config refuses=%v", re.Name, re.Canonical, re.Verdict, want)
 			}
 		}
 	}
 	for _, bt := range booksTargets(t) {
-		if bt.whole || strings.Contains(string(bt.path), "<") || bt.class == cutover.ClassSecret {
+		if bt.whole || strings.Contains(string(bt.path), "<") || bt.class == confignames.ClassSecret {
 			continue
 		}
 		ks, ok := b.keys[bt.path]
@@ -697,7 +697,7 @@ func TestBooksSettings_ScheduleKeysAreScheduleConfig(t *testing.T) {
 // TestHeadMaintenanceWindowIsCoresNightly: the window name the cutover writes
 // into a scheduled entry's placement is core's nightly window.
 func TestHeadMaintenanceWindowIsCoresNightly(t *testing.T) {
-	if got, want := cutover.HeadMaintenanceWindow, tasks.NightlyWindow().Name; got != want {
-		t.Fatalf("cutover.HeadMaintenanceWindow = %q, core's nightly window is %q", got, want)
+	if got, want := confignames.HeadMaintenanceWindow, tasks.NightlyWindow().Name; got != want {
+		t.Fatalf("confignames.HeadMaintenanceWindow = %q, core's nightly window is %q", got, want)
 	}
 }

@@ -23,7 +23,7 @@ import (
 // step named in Requires as done, registered by the build or not.
 
 // The IDs of the cutover data steps M2-M6, as the floor's Requires names them.
-// They are copies of internal/books/cutover's stepids.go (ConfigCutoverID and
+// They are copies of internal/books/confignames's stepids.go (ConfigCutoverID and
 // the four after it, the one place F3-06 reserved them): R3-02e deletes that
 // package, and these constants are all that remain of the steps. The IDs are
 // recorded in every cutover store, so they never change.

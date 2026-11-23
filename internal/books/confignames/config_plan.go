@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_plan.go
+// file: internal/books/confignames/config_plan.go
 // version: 1.5.0
 // guid: 0f2f4b87-3f6d-4a4c-8e0a-7c7f2c64b0d1
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"bytes"

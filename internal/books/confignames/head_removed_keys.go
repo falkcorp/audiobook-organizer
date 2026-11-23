@@ -1,11 +1,11 @@
-// file: internal/books/cutover/head_removed_keys.go
+// file: internal/books/confignames/head_removed_keys.go
 // version: 1.0.0
 // guid: 95ea50e0-6907-4194-ba49-1273ad632242
 // last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) removed-setting key table; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package confignames
 
 import "strings"
 

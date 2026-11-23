@@ -134,7 +134,7 @@ func (r *configResidual) withCredentials(ctx context.Context, list json.RawMessa
 		if id == "" {
 			continue
 		}
-		prefix := cutover.MetadataCredentialPrefix(id)
+		prefix := confignames.MetadataCredentialPrefix(id)
 		metas, err := r.acc.ListSecrets(ctx, prefix)
 		if err != nil {
 			return nil, fmt.Errorf("listing the credentials of metadata source %s: %w", id, err)
@@ -148,7 +148,7 @@ func (r *configResidual) withCredentials(ctx context.Context, list json.RawMessa
 			if err != nil {
 				return nil, fmt.Errorf("reading %s: %w", m.Name, err)
 			}
-			creds[cutover.MetadataCredentialKey(strings.TrimPrefix(string(m.Name), prefix))] = v.Reveal()
+			creds[confignames.MetadataCredentialKey(strings.TrimPrefix(string(m.Name), prefix))] = v.Reveal()
 		}
 		if len(creds) > 0 {
 			src["credentials"] = creds
@@ -167,7 +167,7 @@ func (r *configResidual) withPluginSecrets(ctx context.Context, plugins json.Raw
 	if m == nil {
 		m = map[string]map[string]any{}
 	}
-	hooks, err := r.acc.ListSecrets(ctx, cutover.WebhookSecretPrefix)
+	hooks, err := r.acc.ListSecrets(ctx, confignames.WebhookSecretPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("listing the webhook secrets: %w", err)
 	}
@@ -189,12 +189,12 @@ func (r *configResidual) withPluginSecrets(ctx context.Context, plugins json.Raw
 		settings["secret"] = v.Reveal()
 		entry["settings"] = settings
 	}
-	records, err := r.acc.ListSecrets(ctx, cutover.PluginSettingsPrefix)
+	records, err := r.acc.ListSecrets(ctx, confignames.PluginSettingsPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("listing the plugin settings: %w", err)
 	}
 	for _, meta := range records {
-		id, ok := cutover.PluginIDOf(meta.Name)
+		id, ok := confignames.PluginIDOf(meta.Name)
 		if !ok || id == "webhook" {
 			continue
 		}
@@ -284,7 +284,7 @@ func (r *configResidual) splitCredentials(ctx context.Context, v any) (any, erro
 			default:
 				return nil, fmt.Errorf("metadata source %s: credential %q must be a string or null", id, k)
 			}
-			if err := cutover.MetadataCredentialName(id, k).Validate(); err != nil {
+			if err := confignames.MetadataCredentialName(id, k).Validate(); err != nil {
 				return nil, fmt.Errorf("metadata source %s: credential key %q cannot be a secret name: %w", id, k, err)
 			}
 		}
@@ -300,7 +300,7 @@ func (r *configResidual) splitCredentials(ctx context.Context, v any) (any, erro
 		}
 		keep[id] = true
 		for _, k := range slices.Sorted(maps.Keys(creds)) {
-			name := cutover.MetadataCredentialName(id, k)
+			name := confignames.MetadataCredentialName(id, k)
 			switch c := creds[k].(type) {
 			case nil:
 				if err := r.acc.DeleteSecret(ctx, name, "config:residual"); err != nil {
@@ -362,7 +362,7 @@ func (r *configResidual) splitPluginSecrets(ctx context.Context, v any) (any, er
 		if on, _ := entry["enabled"].(bool); on {
 			return nil, fmt.Errorf("plugins.%s.enabled cannot be stored: only the webhook plugin keeps an enabled flag after the cutover", id)
 		}
-		if err := cutover.PluginSettingsName(id).Validate(); err != nil {
+		if err := confignames.PluginSettingsName(id).Validate(); err != nil {
 			return nil, fmt.Errorf("plugin id %q cannot be a secret name: %w", id, err)
 		}
 	}
@@ -380,7 +380,7 @@ func (r *configResidual) splitPluginSecrets(ctx context.Context, v any) (any, er
 			out[id] = entry
 			continue
 		}
-		name := cutover.PluginSettingsName(id)
+		name := confignames.PluginSettingsName(id)
 		if len(settings) == 0 {
 			continue
 		}
@@ -398,12 +398,12 @@ func (r *configResidual) splitPluginSecrets(ctx context.Context, v any) (any, er
 			return nil, err
 		}
 	}
-	records, err := r.acc.ListSecrets(ctx, cutover.PluginSettingsPrefix)
+	records, err := r.acc.ListSecrets(ctx, confignames.PluginSettingsPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("listing the plugin settings: %w", err)
 	}
 	for _, m := range records {
-		if id, ok := cutover.PluginIDOf(m.Name); ok && id != "webhook" && !keepRecords[string(m.Name)] {
+		if id, ok := confignames.PluginIDOf(m.Name); ok && id != "webhook" && !keepRecords[string(m.Name)] {
 			if err := r.acc.DeleteSecret(ctx, m.Name, "config:residual"); err != nil {
 				return nil, fmt.Errorf("deleting %s: %w", m.Name, err)
 			}
@@ -425,7 +425,7 @@ func (r *configResidual) setWebhookSecrets(ctx context.Context, settings map[str
 			}
 		}
 	}
-	existing, err := r.acc.ListSecrets(ctx, cutover.WebhookSecretPrefix)
+	existing, err := r.acc.ListSecrets(ctx, confignames.WebhookSecretPrefix)
 	if err != nil {
 		return fmt.Errorf("listing the webhook secrets: %w", err)
 	}
@@ -446,8 +446,8 @@ func (r *configResidual) setWebhookSecrets(ctx context.Context, settings map[str
 		value = v.Reveal()
 	}
 	for i := 1; i <= n && value != ""; i++ {
-		if _, err := r.acc.PutSecret(ctx, cutover.WebhookSecretName(i), secrets.NewValue(value), "config:residual"); err != nil {
-			return fmt.Errorf("storing %s: %w", cutover.WebhookSecretName(i), err)
+		if _, err := r.acc.PutSecret(ctx, confignames.WebhookSecretName(i), secrets.NewValue(value), "config:residual"); err != nil {
+			return fmt.Errorf("storing %s: %w", confignames.WebhookSecretName(i), err)
 		}
 	}
 	for _, m := range existing {
@@ -463,7 +463,7 @@ func (r *configResidual) setWebhookSecrets(ctx context.Context, settings map[str
 // webhookIndex is n of integrations.notify.webhook-<n>.secret, 0 when name is
 // not one.
 func webhookIndex(name secrets.Name) int {
-	mid, ok := strings.CutPrefix(string(name), cutover.WebhookSecretPrefix)
+	mid, ok := strings.CutPrefix(string(name), confignames.WebhookSecretPrefix)
 	if !ok {
 		return 0
 	}

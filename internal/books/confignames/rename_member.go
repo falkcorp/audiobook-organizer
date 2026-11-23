@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_member.go
+// file: internal/books/confignames/rename_member.go
 // version: 1.0.0
 // guid: 5d0c8f3a-2b6e-4a71-9c14-e7a3b8d2f605
 // last-edited: 2026-11-20
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

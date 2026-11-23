@@ -1,9 +1,9 @@
-// file: internal/books/cutover/head_gapfill_viper_test.go
+// file: internal/books/confignames/head_gapfill_viper_test.go
 // version: 1.0.0
 // guid: d30c7726-d9e9-47af-86af-a1f5e2192757
 // last-edited: 2026-11-12
 
-package cutover
+package confignames
 
 import (
 	"maps"

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_plan_residual.go
+// file: internal/books/confignames/config_plan_residual.go
 // version: 1.0.0
 // guid: f88edc09-9c1d-47b6-95d8-894908b1ab26
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"fmt"

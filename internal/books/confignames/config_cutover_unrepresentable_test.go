@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_cutover_unrepresentable_test.go
+// file: internal/books/confignames/config_cutover_unrepresentable_test.go
 // version: 1.0.0
 // guid: 43c89a58-0dda-4151-bdb2-b215c2ae4818
 // last-edited: 2026-11-12
 
-package cutover
+package confignames
 
 import (
 	"errors"

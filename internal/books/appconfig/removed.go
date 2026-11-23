@@ -16,7 +16,7 @@ import (
 // because dropping it silently would tell a client its change applied, and a
 // stale Settings page or an old settings export still sends them. The names and
 // texts are HEAD's removedConfigKeys, kept here because the importer's frozen copy
-// of the table (internal/books/cutover/head_removed_keys.go) is deleted in R3 and
+// of the table (internal/books/confignames/head_removed_keys.go) is deleted in R3 and
 // this refusal is not.
 
 const removedSqliteRemovedMessage = "the enable_sqlite setting (the --enable-sqlite3-i-know-the-risks flag) " +

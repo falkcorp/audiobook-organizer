@@ -82,14 +82,14 @@ type stripRig struct {
 	acc   *stripAcc
 	cps   *fakeCheckpoints
 	done  bool
-	files cutover.FileOps
+	files confignames.FileOps
 }
 
 const stripFileHead = "port: 8080\nopenai_api_key: harley-quinn-token\nroot_dir: /arkham/library\n"
 
 func openAIName(t *testing.T) secrets.Name {
 	t.Helper()
-	row, ok := cutover.Table().Row("openai_api_key")
+	row, ok := confignames.Table().Row("openai_api_key")
 	require.True(t, ok)
 	return secrets.Name(row.Targets[0].Path)
 }
@@ -103,7 +103,7 @@ func newStripRig(t *testing.T, fileText string) *stripRig {
 	require.NoError(t, os.MkdirAll(filepath.Join(cpDir, "state"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(cpDir, "state", gapFillStateLabel), []byte(fileText), 0o600))
 	sum := sha256.Sum256([]byte(fileText))
-	root, ok := cutover.Table().Row("root_dir")
+	root, ok := confignames.Table().Row("root_dir")
 	require.True(t, ok)
 	return &stripRig{
 		path: path, done: true,
@@ -202,7 +202,7 @@ func TestGapFillStrip_RefusesWithoutAProvenCheckpoint(t *testing.T) {
 func TestGapFillStrip_GuardsEveryWayTheStripChangesTheFile(t *testing.T) {
 	t.Run("rewrite in place when the directory is not writable", func(t *testing.T) {
 		r := newStripRig(t, stripFileHead)
-		r.files = noTempFiles{cutover.OSFiles()}
+		r.files = noTempFiles{confignames.OSFiles()}
 		err := r.strip().run(t.Context())
 		require.Error(t, err, "an in-place rewrite is reported on /health")
 		assert.Contains(t, err.Error(), "in place")
@@ -210,7 +210,7 @@ func TestGapFillStrip_GuardsEveryWayTheStripChangesTheFile(t *testing.T) {
 	})
 	t.Run("in-place rewrite refused without a checkpoint", func(t *testing.T) {
 		r := newStripRig(t, stripFileHead)
-		r.files = noTempFiles{cutover.OSFiles()}
+		r.files = noTempFiles{confignames.OSFiles()}
 		r.cps.ok = false
 		require.ErrorIs(t, r.strip().run(t.Context()), errStripUnguarded)
 		assert.Equal(t, stripFileHead, r.file(t))
@@ -219,7 +219,7 @@ func TestGapFillStrip_GuardsEveryWayTheStripChangesTheFile(t *testing.T) {
 		// The checkpoint is there for the rewrite and gone for the in-place
 		// write that follows it: each changing call verifies for itself.
 		r := newStripRig(t, stripFileHead)
-		r.files = noTempFiles{cutover.OSFiles()}
+		r.files = noTempFiles{confignames.OSFiles()}
 		r.cps.goneFrom = 2
 		require.ErrorIs(t, r.strip().run(t.Context()), errStripUnguarded)
 		assert.Equal(t, stripFileHead, r.file(t))
@@ -240,9 +240,9 @@ func TestGapFillStrip_GuardsEveryWayTheStripChangesTheFile(t *testing.T) {
 }
 
 // noTempFiles is a directory the process cannot create files in.
-type noTempFiles struct{ cutover.FileOps }
+type noTempFiles struct{ confignames.FileOps }
 
-func (noTempFiles) WriteTempFile(string, string, []byte, cutover.FileMeta) (string, error) {
+func (noTempFiles) WriteTempFile(string, string, []byte, confignames.FileMeta) (string, error) {
 	return "", fs.ErrPermission
 }
 

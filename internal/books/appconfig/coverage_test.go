@@ -80,10 +80,10 @@ func TestEngine_EveryConfigFieldHasARow(t *testing.T) {
 		// A field the table retires (class x) has no key by decision and nothing
 		// writes it; one with a row stored in env/file only is not a Mutate target.
 		head := strings.Join(segs, ".")
-		if r, ok := cutover.Table().Row(head); ok && (r.Class == cutover.ClassDropped || r.Stored == cutover.StoredEnvFile) {
+		if r, ok := confignames.Table().Row(head); ok && (r.Class == confignames.ClassDropped || r.Stored == confignames.StoredEnvFile) {
 			continue
 		}
-		if top, ok := cutover.Table().Row(segs[0]); ok && top.Class == cutover.ClassDropped {
+		if top, ok := confignames.Table().Row(segs[0]); ok && top.Class == confignames.ClassDropped {
 			continue
 		}
 		before := e.Snapshot()

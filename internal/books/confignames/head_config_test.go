@@ -1,9 +1,9 @@
-// file: internal/books/cutover/head_config_test.go
+// file: internal/books/confignames/head_config_test.go
 // version: 1.0.0
 // guid: 8e6da0f2-704f-4b05-94cc-d806ec66ea26
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"reflect"

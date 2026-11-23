@@ -21,7 +21,7 @@ import (
 // The Facade is the per-App value that sits behind this package's exported
 // names (AppConfig, Snapshot, Mutate, Generation). Today those read a process-wide Config that HEAD's viper
 // loader fills. From the flip they read the Facade's projection: HEAD's flat
-// Config rebuilt, through the rename table (internal/books/cutover), from core
+// Config rebuilt, through the rename table (internal/books/confignames), from core
 // config's keys and the secret store, on every core generation change. A write
 // is one coreconfig.Store.Apply, so a key's protection, operator lock,
 // validation and audit are core's.
@@ -70,7 +70,7 @@ var InternalActor = Actor{
 // the first account exists without the window opening any other admin key.
 const FirstRunPerm = "books:first-run-setup"
 
-// KeyClass is a rename-table row's class (cutover.Class), as the settings page
+// KeyClass is a rename-table row's class (confignames.Class), as the settings page
 // needs it: how a key is stored decides how it is edited.
 type KeyClass string
 

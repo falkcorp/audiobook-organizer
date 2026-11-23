@@ -169,7 +169,7 @@ var toolsRowsThatAreNotPaths = []string{"tools.allow_periodic_ollama", "tools.ol
 // mode row is admin in the rename table.
 func TestExecPaths_EveryToolsRowIsClassified(t *testing.T) {
 	seen := map[string]bool{}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		if !strings.HasPrefix(r.Head, "tools.") {
 			continue
 		}

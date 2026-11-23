@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_plan_test.go
+// file: internal/books/confignames/config_plan_test.go
 // version: 1.0.1
 // guid: e5a1c730-8b42-4d19-a6f3-0d97b2c48e15
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_cutover_secrets_test.go
+// file: internal/books/confignames/config_cutover_secrets_test.go
 // version: 1.0.3
 // guid: 3a8e5c71-2d90-4c6b-b5f4-7e1a9d3c4b08
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"bytes"

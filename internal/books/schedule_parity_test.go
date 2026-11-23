@@ -53,7 +53,7 @@ import (
 // scheduler (the taskstest/schedule harness) over one stub definition per
 // books.ScheduledKinds() kind, each carrying NewSchedules' schedule. Both read
 // one HEAD-shaped config per row: HEAD reads it as config.AppConfig, and core
-// reads what M2 makes of it (cutover.Table's rows through cutover.Convert),
+// reads what M2 makes of it (confignames.Table's rows through confignames.Convert),
 // plus schedulerDefaults() for the keys HEAD had no setting for. A step is one
 // instant; at each, the two must enqueue the same kinds with the same triggers,
 // open the window with the same members in the same order, and leave every
@@ -190,7 +190,7 @@ type coreView struct {
 }
 
 // coreViewOf converts head the way M2 does: every key target of the rename
-// table that names a schedule key or a gate input takes cutover.Convert of
+// table that names a schedule key or a gate input takes confignames.Convert of
 // the row's HEAD value. A schedule key no row names is one of the keys HEAD
 // had no setting for and takes schedulerDefaults(); a gate input no row names
 // fails the test.
@@ -205,9 +205,9 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		want[string(p)] = true
 	}
 	v := coreView{schedules: map[string]tasks.ScheduleConfig{}, inputs: map[config.Path]json.RawMessage{}}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetKey || !want[tg.Path] {
+			if tg.Kind != confignames.TargetKey || !want[tg.Path] {
 				continue
 			}
 			hv, ok := treeAt(tree, r.Head)
@@ -218,7 +218,7 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out, _, err := cutover.Convert(tg, in)
+			out, _, err := confignames.Convert(tg, in)
 			if err != nil {
 				t.Fatalf("convert %s -> %s: %v", r.Head, tg.Path, err)
 			}
@@ -945,9 +945,9 @@ func toggles(t testing.TB, c hconfig.Config, on bool) map[string]any {
 	for _, p := range scheduleGateInputs {
 		gate[string(p)] = true
 	}
-	for _, r := range cutover.Table().Rows {
+	for _, r := range confignames.Table().Rows {
 		for _, tg := range r.Targets {
-			if tg.Kind != cutover.TargetKey || !gate[tg.Path] {
+			if tg.Kind != confignames.TargetKey || !gate[tg.Path] {
 				continue
 			}
 			if v, ok := treeAt(tree, r.Head); ok {
@@ -1619,8 +1619,8 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	owners := func(cut bool) []storage.OwnerSpec {
 		spec := database.BooksSpec(nil)
 		if cut {
-			spec.Level = cutover.BooksCutoverLevel
-			spec.Migrations = append(spec.Migrations, cutover.BooksLevelStep(level, cutover.BooksCutoverLevel))
+			spec.Level = confignames.BooksCutoverLevel
+			spec.Migrations = append(spec.Migrations, confignames.BooksLevelStep(level, confignames.BooksCutoverLevel))
 			for i := range spec.Claims {
 				for _, p := range m4.SourcePrefixes() {
 					if strings.HasPrefix(spec.Claims[i].Prefix, p) {
@@ -1643,7 +1643,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 			ser = append(ser, string(keys.Prefix(keys.Str(fam))))
 		}
 		return []storage.OwnerSpec{
-			{Owner: cutover.BooksOwner, Spec: spec, Enabled: true},
+			{Owner: confignames.BooksOwner, Spec: spec, Enabled: true},
 			{Owner: ownerTasks, Spec: storage.Spec{Keyspace: true, Serialized: ser}, Enabled: true},
 		}
 	}
@@ -1659,7 +1659,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	if err != nil {
 		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
 	}
-	lr, _ := db.Legacy(cutover.BooksOwner)
+	lr, _ := db.Legacy(confignames.BooksOwner)
 	for k, v := range settings {
 		row, err := json.Marshal(database.Setting{Key: k, Value: v, Type: "string"})
 		if err != nil {
@@ -1679,7 +1679,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 		Importer: imp, Legacy: func() storage.Reader { return legacy },
 		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
 		Reconcile: func(context.Context) error { return nil }, Logger: discard,
-	}, cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(level)})
+	}, confignames.TasksCutoverID, confignames.BooksCutoverLevel, []storage.StepRef{confignames.BooksLevelStepRef(level)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1703,7 +1703,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	defer func() { _ = db.Close() }()
 	ks, _ := db.Keyspace(ownerTasks)
 	imp.Importer = tasks.NativeImporter(ks)
-	legacy, _ = db.Legacy(cutover.BooksOwner)
+	legacy, _ = db.Legacy(confignames.BooksOwner)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatalf("M4: %v", err)
 	}

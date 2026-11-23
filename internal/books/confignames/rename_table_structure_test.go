@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_table_structure_test.go
+// file: internal/books/confignames/rename_table_structure_test.go
 // version: 1.1.0
 // guid: 4d7b2c10-93aa-4a33-8f0f-6c6a1d2e5b04
 // last-edited: 2026-11-11
 
-package cutover
+package confignames
 
 import (
 	"slices"

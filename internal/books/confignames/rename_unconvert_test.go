@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_unconvert_test.go
+// file: internal/books/confignames/rename_unconvert_test.go
 // version: 1.0.1
 // guid: 6b0f2c1e-3a54-4f0e-9a37-2f5d1c7e8b41
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"
@@ -534,7 +534,7 @@ func TestUnfoldOIDC_ExtrasAreIgnored(t *testing.T) {
 
 // ---- the library roots ----
 
-// forwardRoots mirrors what M6 (F7-08, internal/books/cutover/m6/roots.go,
+// forwardRoots mirrors what M6 (F7-08, internal/books/confignames/m6/roots.go,
 // PR #4755 at 51d3ed94e) stages for root_dir, path_aliases and the
 // import_path rows: library.RootSpec values, in plan order (books-library,
 // then the import roots by ID), each path_aliases member attached to the

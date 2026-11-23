@@ -18,7 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
-// The reach oracle (internal/books/cutover, F4-07) compares what a principal may
+// The reach oracle (internal/books/confignames, F4-07) compares what a principal may
 // reach on R0 with what the migrated corpus gives it under books' route
 // requirements. Eight of its cells are gains of the auth-disabled principal that
 // are not a change of policy: the route is AnyAuthenticated, which the
@@ -29,7 +29,7 @@ import (
 // each is an obligation on F4-08 to prove again on the registered path
 // (docs/agent-tasks/platform-core/seams.d/F4-07.md).
 //
-// The eight cells (reachHandlerRefusals in internal/books/cutover):
+// The eight cells (reachHandlerRefusals in internal/books/confignames):
 //
 //	GET    /api/v1/auth/me
 //	GET    /api/v1/auth/sessions

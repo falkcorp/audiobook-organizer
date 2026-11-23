@@ -1,4 +1,4 @@
-// file: internal/books/cutover/headoracle/map_gen.go
+// file: internal/books/confignames/headoracle/map_gen.go
 // version: 1.0.0
 // guid: e29b4f7a-30c1-4d68-9a15-c8d7f0a2b146
 // last-edited: 2026-11-18

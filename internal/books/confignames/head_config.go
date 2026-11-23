@@ -1,11 +1,11 @@
-// file: internal/books/cutover/head_config.go
+// file: internal/books/confignames/head_config.go
 // version: 1.0.0
 // guid: b63ba9c0-3c3d-4916-9e05-9bede14d5e3a
 // last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) config.Config and every type it references; read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package confignames
 
 // Types only: field names, json and mapstructure tags and field order are
 // byte-identical to HEAD's internal/config/config.go, plus ai_endpoints.go

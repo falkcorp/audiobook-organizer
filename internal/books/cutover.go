@@ -35,9 +35,9 @@ import (
 // flipConfigNames are the config lists app.Options carries: the retired env
 // names and file keys (HEAD's names, which core config replaces) and the OPENAI
 // ecosystem bindings, with the predicate that lets core config place those
-// bindings onto paths no registered section owns (cutover.ConfigPassthrough).
+// bindings onto paths no registered section owns (confignames.ConfigPassthrough).
 func flipConfigNames() (retired []coreconfig.RetiredName, bindings []coreconfig.EnvName, passthrough func(coreconfig.Path) bool) {
-	return cutover.RetiredConfigNames(), cutover.ConfigEnvBindings(), cutover.ConfigPassthrough
+	return confignames.RetiredConfigNames(), confignames.ConfigEnvBindings(), confignames.ConfigPassthrough
 }
 
 // booksLevelStepVersion is the version books.level-1 takes: books' next

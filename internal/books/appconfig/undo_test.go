@@ -34,7 +34,7 @@ type undoRig struct {
 
 func secretName(t *testing.T, head string) secrets.Name {
 	t.Helper()
-	row, ok := cutover.Table().Row(head)
+	row, ok := confignames.Table().Row(head)
 	if !ok || len(row.Targets) == 0 {
 		t.Fatalf("no row for %s", head)
 	}

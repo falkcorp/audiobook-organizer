@@ -1,9 +1,9 @@
-// file: internal/books/cutover/config_oauth_refusal_test.go
+// file: internal/books/confignames/config_oauth_refusal_test.go
 // version: 0.1.0
 // guid: 3b7e9a12-6c4d-4f80-9e25-d1a8c6b04f73
 // last-edited: 2026-11-20
 
-package cutover
+package confignames
 
 import (
 	"encoding/json"

@@ -1,9 +1,9 @@
-// file: internal/books/cutover/passthrough.go
+// file: internal/books/confignames/passthrough.go
 // version: 1.0.0
 // guid: 6c1e4b97-2d83-4a05-9f7e-b3a8d05c1e42
 // last-edited: 2026-11-19
 
-package cutover
+package confignames
 
 import (
 	"strings"

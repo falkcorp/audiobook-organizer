@@ -33,7 +33,7 @@ import (
 // core Apply commits.
 type Engine struct {
 	acc    Store
-	tab    *cutover.RenameTable
+	tab    *confignames.RenameTable
 	rows   []projRow
 	byHead map[string]projRow
 	// foldHeads are the HEAD fields written through core's OIDC provider list,
@@ -107,7 +107,7 @@ func New(acc Store, publish func(config.Config), opts ...Option) *Engine {
 	for _, o := range opts {
 		o(e)
 	}
-	tab := cutover.Table()
+	tab := confignames.Table()
 	rows := plan(tab, e.res != nil)
 	byHead := make(map[string]projRow, len(rows))
 	for _, p := range rows {
@@ -123,7 +123,7 @@ func New(acc Store, publish func(config.Config), opts ...Option) *Engine {
 		for _, id := range []string{"github", "google"} {
 			if r.Head == "oauth_"+id+"_client_secret" {
 				for _, t := range r.Targets {
-					if t.Kind == cutover.TargetSecret {
+					if t.Kind == confignames.TargetSecret {
 						e.oidcSecret[id] = t.Path
 					}
 				}
@@ -159,9 +159,9 @@ func (e *Engine) Start(ctx context.Context) error {
 // projRow is one rename-table row the projection reads: where its value is
 // stored and which HEAD field it fills.
 type projRow struct {
-	row      *cutover.Row
+	row      *confignames.Row
 	segs     []string // Head split into the JSON path of the field
-	target   cutover.Target
+	target   confignames.Target
 	residual bool // class i: read from and written to the Residual, no core key
 	kind     rowKind
 }
@@ -183,7 +183,7 @@ const (
 	kindAI
 	// kindMember is a row stored as a member of a registered map-valued key
 	// (core.tasks.windows.nightly.start): read by decoding the whole map, written
-	// by merging the member into it (cutover.MemberOf, WithMember).
+	// by merging the member into it (confignames.MemberOf, WithMember).
 	kindMember
 )
 
@@ -192,17 +192,17 @@ const (
 // a map/array element) and a concrete canonical location of class k, s or o. The
 // fold and entry rows, and the class-i fields that stay in the residual blob,
 // have their own readers.
-func plan(tab *cutover.RenameTable, residual bool) []projRow {
+func plan(tab *confignames.RenameTable, residual bool) []projRow {
 	var out []projRow
 	for i := range tab.Rows {
 		r := &tab.Rows[i]
 		if r.Head == "ai_backend" && residual {
 			// A class-x row HEAD still saves five scalars of: served as a fold of
-			// ai_endpoints (cutover.UnfoldAIBackend / FoldAIBackend). Admin only,
+			// ai_endpoints (confignames.UnfoldAIBackend / FoldAIBackend). Admin only,
 			// like the endpoint list it edits.
-			for _, name := range cutover.AIBackendNames() {
+			for _, name := range confignames.AIBackendNames() {
 				row := *r
-				row.Head, row.Class, row.Admin, row.Targets = "ai_backend."+name, cutover.ClassInput, true, nil
+				row.Head, row.Class, row.Admin, row.Targets = "ai_backend."+name, confignames.ClassInput, true, nil
 				out = append(out, projRow{row: &row, segs: []string{"ai_backend", name}, kind: kindAI})
 			}
 			continue
@@ -210,7 +210,7 @@ func plan(tab *cutover.RenameTable, residual bool) []projRow {
 		if r.Container || r.Removed || r.Process || strings.ContainsAny(r.Head, "[]<>") {
 			continue
 		}
-		if r.Class == cutover.ClassInput {
+		if r.Class == confignames.ClassInput {
 			// root_dir and path_aliases among them: M2 leaves them in the blob for
 			// M6, which F7 ships, so until then the blob is their home for reads
 			// and writes (05-config 1.12.1 "Class-i fields"); core.library.roots
@@ -220,18 +220,22 @@ func plan(tab *cutover.RenameTable, residual bool) []projRow {
 			}
 			continue
 		}
-		var want func(cutover.Target) bool
+		var want func(confignames.Target) bool
 		switch r.Class {
-		case cutover.ClassKey:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetKey || t.Kind == cutover.TargetMember }
-		case cutover.ClassSecret:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetSecret }
-		case cutover.ClassEnv:
-			want = func(t cutover.Target) bool { return t.Kind == cutover.TargetKey || t.Kind == cutover.TargetPassthrough }
+		case confignames.ClassKey:
+			want = func(t confignames.Target) bool {
+				return t.Kind == confignames.TargetKey || t.Kind == confignames.TargetMember
+			}
+		case confignames.ClassSecret:
+			want = func(t confignames.Target) bool { return t.Kind == confignames.TargetSecret }
+		case confignames.ClassEnv:
+			want = func(t confignames.Target) bool {
+				return t.Kind == confignames.TargetKey || t.Kind == confignames.TargetPassthrough
+			}
 		default:
 			continue
 		}
-		if r.Class == cutover.ClassKey && foldsIntoOIDC(r) && !hasKeyTarget(r) {
+		if r.Class == confignames.ClassKey && foldsIntoOIDC(r) && !hasKeyTarget(r) {
 			// A field only the provider list stores: no key of its own.
 			if segs := strings.Split(r.Head, "."); hasField(segs) {
 				out = append(out, projRow{row: r, segs: segs, kind: kindFold})
@@ -241,7 +245,7 @@ func plan(tab *cutover.RenameTable, residual bool) []projRow {
 		for _, t := range r.Targets {
 			if want(t) && concrete(t.Path) {
 				pr := projRow{row: r, segs: strings.Split(r.Head, "."), target: t}
-				if t.Kind == cutover.TargetMember {
+				if t.Kind == confignames.TargetMember {
 					pr.kind = kindMember
 				}
 				out = append(out, pr)
@@ -352,11 +356,11 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 			// operator value authoritative and locked, as HEAD's envLockedSettings
 			// did. The blob holds only what no operator layer sets.
 			for _, t := range p.row.Targets {
-				if t.Kind != cutover.TargetPassthrough {
+				if t.Kind != confignames.TargetPassthrough {
 					continue
 				}
 				if ov, ok := pass[coreconfig.Path(t.Path)]; ok {
-					if op, err := cutover.Unconvert(t, ov.Value); err == nil {
+					if op, err := confignames.Unconvert(t, ov.Value); err == nil {
 						val, by, state = op, ov.By, readOK
 					}
 				}
@@ -365,10 +369,10 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 			val, by, state, rerr = e.read(ctx, p, pass)
 		}
 		switch {
-		case errors.Is(rerr, cutover.ErrNotRepresentable):
+		case errors.Is(rerr, confignames.ErrNotRepresentable):
 			notHeld = append(notHeld, unheldRow{head: p.row.Head, path: p.target.Path, err: rerr})
 			continue
-		case errors.Is(rerr, cutover.ErrNotApplicable):
+		case errors.Is(rerr, confignames.ErrNotApplicable):
 			continue // never stored: the base holds it
 		case rerr != nil:
 			return nil, fmt.Errorf("appconfig: row %s: %w", p.row.Head, rerr)
@@ -421,12 +425,12 @@ func (e *Engine) projectAI(out *projection, set func(string, json.RawMessage) er
 	if e.res == nil || len(list) == 0 {
 		return nil
 	}
-	vals, err := cutover.UnfoldAIBackend(list)
+	vals, err := confignames.UnfoldAIBackend(list)
 	if err != nil {
 		e.noteUnrepresentable(out, "ai_backend", err)
 		return nil
 	}
-	for _, name := range cutover.AIBackendNames() {
+	for _, name := range confignames.AIBackendNames() {
 		if v, ok := vals[name]; ok {
 			if err := set("ai_backend."+name, v); err != nil {
 				return err
@@ -446,14 +450,14 @@ const (
 )
 
 // projectFolds unfolds the OIDC providers into the oauth_* fields, with the
-// inverse function of M2's planner (cutover.UnfoldOIDC).
+// inverse function of M2's planner (confignames.UnfoldOIDC).
 func (e *Engine) projectFolds(out *projection, set func(string, json.RawMessage) error) error {
 	if st, ok := e.acc.Lookup(oidcProvidersKey); !ok {
 		out.missing["oauth_enabled"] = true
 	} else if len(st.Effective) > 0 {
-		heads, err := cutover.UnfoldOIDC(st.Effective)
+		heads, err := confignames.UnfoldOIDC(st.Effective)
 		switch {
-		case errors.Is(err, cutover.ErrNotRepresentable):
+		case errors.Is(err, confignames.ErrNotRepresentable):
 			e.noteUnrepresentable(out, "oauth_enabled", err)
 		case err != nil:
 			return fmt.Errorf("appconfig: %s: %w", oidcProvidersKey, err)
@@ -488,9 +492,9 @@ func (e *Engine) projectRoots(out *projection, set func(string, json.RawMessage)
 	if !ok || st.LockedBy == "" || len(st.Effective) == 0 {
 		return nil
 	}
-	rootDir, aliases, err := cutover.UnfoldRoots(st.Effective)
+	rootDir, aliases, err := confignames.UnfoldRoots(st.Effective)
 	switch {
-	case errors.Is(err, cutover.ErrNotRepresentable):
+	case errors.Is(err, confignames.ErrNotRepresentable):
 		e.noteUnrepresentable(out, "root_dir", err)
 		return nil
 	case err != nil:
@@ -538,7 +542,7 @@ const (
 func (e *Engine) read(ctx context.Context, p projRow, pass map[coreconfig.Path]coreconfig.OperatorValue) (json.RawMessage, string, readState, error) {
 	t := p.target
 	switch t.Kind {
-	case cutover.TargetSecret:
+	case confignames.TargetSecret:
 		// A passthrough secret's path is no registered key, so core hands the
 		// operator's value (env, or the config file) to the integrations and not to
 		// the secret store, and the store never learns of it. HEAD read the same
@@ -561,36 +565,36 @@ func (e *Engine) read(ctx context.Context, p projRow, pass map[coreconfig.Path]c
 		}
 		raw, merr := json.Marshal(v.Reveal())
 		return raw, secretLock(meta), readOK, merr
-	case cutover.TargetPassthrough:
+	case confignames.TargetPassthrough:
 		ov, ok := pass[coreconfig.Path(t.Path)]
 		if !ok {
 			return nil, "", readUnset, nil
 		}
-		out, err := cutover.Unconvert(t, ov.Value)
+		out, err := confignames.Unconvert(t, ov.Value)
 		if err == nil {
 			out, err = passthroughTyped(p.row.Head, t.Path, ov.By, out)
 		}
 		return out, ov.By, readOK, err
-	case cutover.TargetMember:
+	case confignames.TargetMember:
 		st, ok := e.acc.Lookup(coreconfig.Path(t.Map))
 		if !ok {
 			return nil, "", readMissing, nil
 		}
-		raw, has, err := cutover.MemberOf(st.Effective, strings.TrimPrefix(t.Path, t.Map+"."))
+		raw, has, err := confignames.MemberOf(st.Effective, strings.TrimPrefix(t.Path, t.Map+"."))
 		if err != nil {
 			return nil, "", readOK, err
 		}
 		if !has {
 			return nil, "", readUnset, nil
 		}
-		out, err := cutover.Unconvert(t, raw)
+		out, err := confignames.Unconvert(t, raw)
 		return out, st.LockedBy, readOK, err
 	default:
 		st, ok := e.acc.Lookup(coreconfig.Path(t.Path))
 		if !ok {
 			return nil, "", readMissing, nil
 		}
-		out, err := cutover.Unconvert(t, st.Effective)
+		out, err := confignames.Unconvert(t, st.Effective)
 		return out, st.LockedBy, readOK, err
 	}
 }
@@ -669,7 +673,7 @@ func (e *Engine) View() config.View {
 					kv.Value = e.res.Redact(p.row.Head, raw)
 				}
 			}
-		case p.target.Kind == cutover.TargetSecret:
+		case p.target.Kind == confignames.TargetSecret:
 			// A secret HEAD's GET never returned (json:"-") shows not even whether
 			// it is set or its fingerprint.
 			if shown {
@@ -730,9 +734,9 @@ func hasField(segs []string) bool {
 
 // foldsIntoOIDC reports whether a row is one of the HEAD fields that live in
 // core's OIDC provider list (a fold target of that list).
-func foldsIntoOIDC(r *cutover.Row) bool {
+func foldsIntoOIDC(r *confignames.Row) bool {
 	for _, t := range r.Targets {
-		if t.Kind == cutover.TargetFold && t.List == oidcProvidersKey {
+		if t.Kind == confignames.TargetFold && t.List == oidcProvidersKey {
 			return true
 		}
 	}
@@ -741,9 +745,9 @@ func foldsIntoOIDC(r *cutover.Row) bool {
 
 // hasKeyTarget reports whether a row also has an ordinary key of its own (the
 // allow-list: M2 writes it to the Cloudflare Access key besides the fold).
-func hasKeyTarget(r *cutover.Row) bool {
+func hasKeyTarget(r *confignames.Row) bool {
 	for _, t := range r.Targets {
-		if t.Kind == cutover.TargetKey && concrete(t.Path) {
+		if t.Kind == confignames.TargetKey && concrete(t.Path) {
 			return true
 		}
 	}

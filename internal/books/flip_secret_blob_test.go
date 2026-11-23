@@ -106,8 +106,8 @@ func plantAt(v reflect.Value, segs []string, sentinel string) bool {
 func TestSecretFields_NeverReachTheSettingsBlob(t *testing.T) {
 	c := bootFlippedFresh(t)
 	var planted []string
-	for _, row := range cutover.Table().Rows {
-		if row.Class != cutover.ClassSecret || row.Stored == cutover.StoredEnvFile || row.Removed {
+	for _, row := range confignames.Table().Rows {
+		if row.Class != confignames.ClassSecret || row.Stored == confignames.StoredEnvFile || row.Removed {
 			continue
 		}
 		head, sentinel := row.Head, sentinelFor(row.Head)

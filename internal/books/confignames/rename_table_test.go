@@ -1,9 +1,9 @@
-// file: internal/books/cutover/rename_table_test.go
+// file: internal/books/confignames/rename_table_test.go
 // version: 1.0.3
 // guid: 3b8c8f9e-e2d4-4c55-8d7b-6a0f0e1f8a52
 // last-edited: 2026-11-18
 
-package cutover
+package confignames
 
 import (
 	"flag"
@@ -65,7 +65,7 @@ func getenvScan(t testing.TB, root string) (literals, dynamic []string) {
 	t.Helper()
 	skipDir := map[string]bool{
 		".git": true, ".worktrees": true, "node_modules": true, "web": true, "vendor": true, ".standards": true,
-		"core": true, filepath.Join("internal", "config"): true, filepath.Join("internal", "books", "cutover"): true,
+		"core": true, filepath.Join("internal", "config"): true, filepath.Join("internal", "books", "confignames"): true,
 	}
 	type parsed struct {
 		rel  string
@@ -194,9 +194,9 @@ func formatTable(t testing.TB, tab *RenameTable, literals, dynamic []string) str
 			subs++
 		}
 	}
-	fmt.Fprintf(&b, "# file: internal/books/cutover/%s\n# version: %s\n# guid: %s\n# last-edited: %s\n#\n", goldenPath, goldenVersion, goldenGUID, goldenEdited)
+	fmt.Fprintf(&b, "# file: internal/books/confignames/%s\n# version: %s\n# guid: %s\n# last-edited: %s\n#\n", goldenPath, goldenVersion, goldenGUID, goldenEdited)
 	fmt.Fprintln(&b, "# Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.")
-	fmt.Fprintln(&b, "# Regenerate: go test ./internal/books/cutover -run TestRenameTable_Golden -update")
+	fmt.Fprintln(&b, "# Regenerate: go test ./internal/books/confignames -run TestRenameTable_Golden -update")
 	fmt.Fprintf(&b, "# top-level rows: %d (k=%d s=%d i=%d o=%d x=%d); rows with two targets: %d\n", top,
 		counts[ClassKey], counts[ClassSecret], counts[ClassInput], counts[ClassEnv], counts[ClassDropped], twoTarget)
 	fmt.Fprintf(&b, "# sub-key rows: %d; virtual rows: %d; removed-key rows: %d; process-name rows: %d; rows: %d\n", subs, virt, removed, process, len(tab.Rows))

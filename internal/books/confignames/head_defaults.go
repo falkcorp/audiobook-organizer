@@ -1,11 +1,11 @@
-// file: internal/books/cutover/head_defaults.go
+// file: internal/books/confignames/head_defaults.go
 // version: 1.1.0
 // guid: ea8d2a0e-bf7a-49fb-b3f7-30318998436f
 // last-edited: 2026-11-11
 
 // FROZEN COPY of HEAD (748fd787a) registered viper defaults (the key set of registerConfigDefaults, recorded by running it); read-only; deleted in R3 with the other HEAD-format readers (05-config §1.12.2, 03 §3.8).
 
-package cutover
+package confignames
 
 import (
 	_ "embed"

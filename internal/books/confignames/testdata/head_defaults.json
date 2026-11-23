@@ -1,6 +1,6 @@
 {
   "_header": {
-    "file": "internal/books/cutover/testdata/head_defaults.json",
+    "file": "internal/books/confignames/testdata/head_defaults.json",
     "version": "1.0.0",
     "guid": "b831828c-5e91-41f0-80c5-8229a14ac97b",
     "last-edited": "2026-11-11"

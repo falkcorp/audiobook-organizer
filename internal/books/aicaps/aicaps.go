@@ -15,7 +15,7 @@
 // not what any capability asks of an endpoint.
 //
 // The package imports core only. Its tests import internal/aidispatch to prove the
-// carry; the step that reads the map at the cutover (internal/books/cutover/m6)
+// carry; the step that reads the map at the cutover (internal/books/confignames/m6)
 // keeps its own copy until the flip pins the two together.
 package aicaps
 
