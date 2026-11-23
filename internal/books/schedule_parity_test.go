@@ -8,7 +8,6 @@ package books
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -29,10 +28,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
-	"github.com/cockroachdb/pebble/v2/vfs"
-
 	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/headoracle"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
@@ -40,10 +36,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/mediacore/config"
-	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/rbac"
-	"github.com/falkcorp/mediacore/storage"
-	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest/schedule"
 )
@@ -644,13 +637,6 @@ type parityScenario struct {
 	// sweepLag compares core's scan-full an hour later (difference (c)):
 	// set when the scenario starts with no sweep on record.
 	sweepLag bool
-	// settings are HEAD's settings rows before its first boot.
-	settings map[string]string
-	// pre is HEAD's history before the cutover: HEAD alone runs these
-	// instants (one boot), then M4 imports its settings rows into core's
-	// task store and both sides start at steps[0] (core with the imported
-	// clocks, HEAD restarted over its own rows).
-	pre []time.Time
 }
 
 // hourly is the steps every hour from parityStart for n hours.
@@ -669,9 +655,6 @@ type parityResult struct {
 	headTasks  map[string]int // HEAD fires by task name
 	diffs      []string
 	known      map[string]int // the recorded differences seen, by name
-	imported   map[tasks.Kind]tasks.Clock
-	headPre    []headRecord
-	settings   map[string]string // HEAD's settings rows at the cutover
 	defs       []tasks.Definition
 	sched      func(tasks.Kind) *tasks.Schedule
 }
@@ -716,23 +699,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 	res := parityResult{headParams: map[tasks.Kind][]json.RawMessage{}, known: map[string]int{}, headTasks: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
 	rig := newHeadRig(t, sc.setup)
 	defer rig.stop()
-	maps.Copy(rig.settings, sc.settings)
 	coreClock := map[tasks.Kind]time.Time{}
-	if len(sc.pre) > 0 {
-		rig.boot(sc.pre[0])
-		for _, at := range sc.pre {
-			rig.step(at)
-		}
-		res.headPre = rig.take()
-		rig.stop()
-		rig.mu.Lock()
-		res.settings = maps.Clone(rig.settings)
-		rig.mu.Unlock()
-		res.imported = m4Import(t, res.settings, parityZone)
-		for k, c := range res.imported {
-			coreClock[k] = c.LastDue
-		}
-	}
 	var steps []schedule.Step
 	headClocks := make([]map[tasks.Kind]time.Time, len(sc.steps))
 	stepViews := make([]coreView, len(sc.steps))
@@ -768,9 +735,6 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		res.head = append(res.head, headLines(recs))
 		headClocks[i] = rig.clocks()
 		step := schedule.Step{At: st.at, Edit: edit, Finish: finish, Boot: boot && i > 0}
-		if i == 0 && res.imported != nil {
-			step.Clocks = maps.Clone(res.imported)
-		}
 		steps = append(steps, step)
 	}
 	rig.stop()
@@ -829,12 +793,12 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		if boot {
 			for _, e := range byStep[i] {
 				_, headHas := headClocks[i][e.Kind]
-				if i == 0 && len(sc.pre) == 0 && headHas {
+				if i == 0 && headHas {
 					continue
 				}
 				if e.Type == schedule.EventEnqueue && e.Trigger == tasks.TriggerOnStart && coreClock[e.Kind].Equal(st.at) {
 					rephase[e.Kind] = st.at
-					if i > 0 || len(sc.pre) > 0 {
+					if i > 0 {
 						res.known[knownRephase]++
 					} else {
 						res.known["a first-boot start run stamped a clock HEAD never writes"]++
@@ -1589,208 +1553,122 @@ func kindDeclarations(t *testing.T, root string, dirs ...string) map[tasks.Kind]
 	return out
 }
 
-// ---- the first boot after the cutover ----
+// ---- the first boot of an R2 store ----
 
-// lateImporter is tasks.NativeImporter over core's task keyspace, bound after
-// the store opens (M4's Config takes the importer before).
-type lateImporter struct{ tasks.Importer }
-
-// m4Import cuts a books store holding HEAD's settings rows over with M4 alone
-// (books' storage spec raised to its cutover level behind its level step, M4's
-// families retired, the kernel's data-migration runner and preflight, the way
-// internal/books/cutover/m4's rig does) and returns the clock M4 imported for
-// every scheduled kind, core.storage.compact, core.log.journal.prune and the
-// nightly window.
-func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map[tasks.Kind]tasks.Clock {
+// runCoreFromClocks plays steps on core's scheduler alone, starting it over
+// clocks (the first step's boot loads them) and returning what fired at each
+// step as coreLines renders it. It is runParity's core half with HEAD's side
+// taken away: HEAD's scheduler is not run, so what it did before the store was
+// cut over is what the fixture's clocks say, not something this builds.
+func runCoreFromClocks(t *testing.T, head hconfig.Config, setup paritySetup, steps []parityStep, clocks map[tasks.Kind]tasks.Clock) [][]string {
 	t.Helper()
-	ctx := context.Background()
-	const dir, path, ownerTasks = "/batcave/db", "/batcave/db/audiobooks.pebble", "core/tasks"
-	discard := slog.New(slog.DiscardHandler)
-	mem := vfs.NewCrashableMem()
-	mem.TestingSetDiskUsage(vfs.DiskUsage{AvailBytes: 1 << 40, TotalBytes: 1 << 41, UsedBytes: 1 << 40})
-	if err := mem.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
+	view := coreViewOf(t, head)
+	reads := &fakeReads{}
+	reads.set(view.inputs)
+	deps := ScheduleDeps{
+		Config: reads, Log: slog.New(slog.DiscardHandler),
+		HasDedupPlugin: setup.has(setup.dedup), HasActivitySvc: setup.has(setup.activity),
+		HasMetadataFetchSvc:   setup.has(setup.metadata),
+		IdentificationPending: setup.identPending(), CollectionsRefreshPending: setup.collections,
 	}
-	level := 0
-	for _, m := range database.BooksSpec(nil).Migrations {
-		level = max(level, m.Version)
-	}
-	level++
-	owners := func(cut bool) []storage.OwnerSpec {
-		spec := database.BooksSpec(nil)
-		if cut {
-			spec.Level = confignames.BooksCutoverLevel
-			spec.Migrations = append(spec.Migrations, confignames.BooksLevelStep(level, confignames.BooksCutoverLevel))
-			for i := range spec.Claims {
-				for _, p := range m4.SourcePrefixes() {
-					if strings.HasPrefix(spec.Claims[i].Prefix, p) {
-						spec.Claims[i].Mode = storage.ClaimRetired
-						break
-					}
-				}
-			}
-			for _, p := range m4.SourcePrefixes() {
-				if strings.HasPrefix(p, "setting:") {
-					spec.Claims = append(spec.Claims, storage.Claim{Prefix: p, Mode: storage.ClaimRetired, Description: "M4 source: " + p})
-				}
-			}
-			for _, k := range m4.SourceKeys() {
-				spec.Claims = append(spec.Claims, storage.Claim{Key: k, Mode: storage.ClaimRetired, Description: "M4 source: " + k})
-			}
-		}
-		var ser []string
-		for _, fam := range []string{"run", "debounce", "sched", "idem"} {
-			ser = append(ser, string(keys.Prefix(keys.Str(fam))))
-		}
-		return []storage.OwnerSpec{
-			{Owner: confignames.BooksOwner, Spec: spec, Enabled: true},
-			{Owner: ownerTasks, Spec: storage.Spec{Keyspace: true, Serialized: ser}, Enabled: true},
-		}
-	}
+	defs := stubDefs(deps)
+	finish := slices.Clone(ScheduledKinds())
+	finish = append(finish, tasks.WindowKind("nightly"))
 
-	o, err := storage.Open(ctx, storage.OpenOptions{Path: path, FS: storage.FSOf(mem), Owners: owners(false), Build: "batcomputer-1", FreeSpaceMargin: 1})
-	if err != nil {
-		t.Fatalf("seed open: %v", err)
-	}
-	db, err := o.Prepare(ctx)
-	if err == nil {
-		err = db.Migrate(ctx)
-	}
-	if err != nil {
-		t.Fatalf("seed boot: %v", errors.Join(err, o.Close()))
-	}
-	lr, _ := db.Legacy(confignames.BooksOwner)
-	for k, v := range settings {
-		row, err := json.Marshal(database.Setting{Key: k, Value: v, Type: "string"})
-		if err != nil {
-			t.Fatal(err)
+	var run []schedule.Step
+	for i, st := range steps {
+		var edit func(*schedule.Config)
+		if st.edit != nil {
+			head = withHead(t, head, st.edit)
+			next := coreViewOf(t, head)
+			edit = func(c *schedule.Config) {
+				c.Schedules = next.schedules
+				c.Windows = map[string]schedule.Window{"nightly": next.window}
+				reads.set(next.inputs)
+			}
 		}
-		if err := lr.Set(ctx, []byte("setting:"+k), row); err != nil {
-			t.Fatalf("seed %s: %v", k, err)
+		step := schedule.Step{At: st.at, Edit: edit, Finish: finish, Boot: (st.boot || st.edit != nil) && i > 0}
+		if i == 0 {
+			step.Clocks = maps.Clone(clocks)
 		}
+		run = append(run, step)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	imp := &lateImporter{}
-	var legacy storage.Reader
-	dm, err := m4.New(m4.Config{
-		Importer: imp, Legacy: func() storage.Reader { return legacy },
-		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
-		Reconcile: func(context.Context) error { return nil }, Logger: discard,
-	}, confignames.TasksCutoverID, confignames.BooksCutoverLevel, []storage.StepRef{confignames.BooksLevelStepRef(level)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dms, err := kernel.NewDataMigrations(kernel.DataMigrationsConfig{ChunkItems: 64, Build: "batcomputer-2", Logger: discard,
-		Quarantine: storage.QuarantineWriter(nil), Preflight: kernel.CutoverPreflight(discard)}, owners(true), dm)
-	if err != nil {
-		t.Fatal(err)
-	}
-	o, err = storage.Open(ctx, storage.OpenOptions{Path: path, FS: storage.FSOf(mem), Owners: owners(true), Build: "batcomputer-2",
-		FreeSpaceMargin: 1, DataSteps: dms.Steps()})
-	if err != nil {
-		t.Fatalf("cutover open: %v", err)
-	}
-	if err := dms.Preflight(ctx, o); err != nil {
-		t.Fatalf("preflight: %v", errors.Join(err, o.Close()))
-	}
-	db, err = o.Prepare(ctx)
-	if err != nil {
-		t.Fatalf("cutover prepare: %v", errors.Join(err, o.Close()))
-	}
-	defer func() { _ = db.Close() }()
-	ks, _ := db.Keyspace(ownerTasks)
-	imp.Importer = tasks.NativeImporter(ks)
-	legacy, _ = db.Legacy(confignames.BooksOwner)
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatalf("M4: %v", err)
-	}
-	clocks := tasks.NativeStores(ks).Clocks
-	out := map[tasks.Kind]tasks.Clock{}
-	for _, k := range append(ScheduledKinds(), "core.storage.compact", "core.log.journal.prune", tasks.WindowKind("nightly")) {
-		c, ok, err := clocks.Get(ctx, k)
-		if err != nil {
-			t.Fatal(err)
+	// An edit's inputs must be in place for the step that applies it and not
+	// before: replay from the first view, as runParity does.
+	reads.set(view.inputs)
+	evs := schedule.Run(t, defs, schedule.Config{
+		Schedules: view.schedules,
+		Windows:   map[string]schedule.Window{"nightly": view.window},
+		Poll:      time.Minute,
+		Zone:      parityZone,
+	}, run)
+	byStep := make([][]schedule.Event, len(steps))
+	for _, e := range evs {
+		i := slices.IndexFunc(steps, func(st parityStep) bool { return st.at.Equal(e.At) })
+		if i < 0 {
+			t.Fatalf("core event at %s, which is no step's instant: %s", e.At, e)
 		}
-		if ok {
-			out[k] = c
-		}
+		byStep[i] = append(byStep[i], e)
+	}
+	out := make([][]string, len(steps))
+	for i := range steps {
+		out[i] = coreLines(byStep[i])
 	}
 	return out
 }
 
-// TestCutover_NoCatchUpStorm: HEAD runs a day and a half (its window
-// 23:00-24:00 Gotham, run once at 23:30 on the last evening; db_optimize on;
-// the last weekly sweep 160 hours before the cutover), M4 imports its settings
-// rows, and core's scheduler starts over the imported clocks at 23:45 beside
-// HEAD restarted over its own rows, with metadata_refresh switched on at that
-// restart so one enabled kind has no clock at all (seeded at the boot's
-// first poll, first run one interval later). On that first boot only the on-start
-// kinds fire; no kind fires before its next due instant from HEAD's clock
-// (LastDue + every) and each fires exactly then: the full sweep at last_run +
-// 168h, both db_optimize halves at the last tick + 24h, with no gap; the
-// window, imported west of UTC as the run's local midnight, does not open
-// again that evening and opens the next one at 23:00.
+// TestCutover_NoCatchUpStorm: an R2 store's scheduler clocks (the fixture's
+// sixteen: a day and a half of HEAD running with its window 23:00-24:00
+// Gotham, last run 23:30 on the last evening, db_optimize on, the last weekly
+// sweep 160 hours before the boot) are what core's scheduler starts over at
+// 23:45, with metadata_refresh switched on at that boot so one enabled kind has
+// no clock at all (seeded at the boot's first poll, first run one interval
+// later). On that first boot only the on-start kinds fire; no kind fires before
+// its next due instant from its clock (LastDue + every) and each fires exactly
+// then: the full sweep at last_run + 168h, both db_optimize halves at the last
+// tick + 24h, with no gap; the window, whose clock is the run's local midnight,
+// does not open again that evening and opens the next one at 23:00.
+//
+// It was a HEAD-versus-core comparison while HEAD's scheduler could be run
+// beside it; the HEAD half is dropped because the clocks it stood on are a
+// fixture now, and every assertion about core is kept.
 func TestCutover_NoCatchUpStorm(t *testing.T) {
 	head := withHead(t, parityBase(t), map[string]any{
 		"maintenance.window_start": 23, "maintenance.window_end": 0,
 		"scheduled.db_optimize.enabled": true,
 	})
 	cut := time.Date(2030, 3, 5, 23, 45, 0, 0, parityZone) // Tuesday
-	var pre []time.Time
-	for at := parityStart; !at.After(time.Date(2030, 3, 5, 22, 0, 0, 0, parityZone)); at = at.Add(time.Hour) {
-		pre = append(pre, at)
-	}
-	windowRun := time.Date(2030, 3, 5, 23, 30, 0, 0, parityZone)
-	pre = append(pre, windowRun)
 	sweepDue := time.Date(2030, 3, 6, 8, 0, 0, 0, parityZone)
 	lastSweep := sweepDue.Add(-168 * time.Hour)
-	// metadata_refresh is switched on with the cutover's restart, so HEAD's
-	// rows hold no clock for it: the first poll seeds it and the first run
-	// is one interval later, on both sides.
+	// metadata_refresh is switched on with the boot, so the store holds no clock
+	// for it: the first poll seeds it and the first run is one interval later.
 	enableAtCut := map[string]any{"scheduled.metadata_refresh.enabled": true, "scheduled.metadata_refresh.interval": 120}
 	const unclocked tasks.Kind = "books.maintenance.metadata-refresh"
 	steps := []parityStep{{at: cut, edit: enableAtCut}}
 	for at := time.Date(2030, 3, 6, 0, 0, 0, 0, parityZone); !at.After(time.Date(2030, 3, 7, 1, 0, 0, 0, parityZone)); at = at.Add(time.Hour) {
 		steps = append(steps, parityStep{at: at})
 	}
-	res := runParity(t, parityScenario{
-		head: head, setup: paritySetup{dedup: true, activity: true, metadata: true}, steps: steps, pre: pre,
-		settings: map[string]string{"library_scan_full_last_run": lastSweep.UTC().Format(time.RFC3339)},
-	})
-	for _, d := range res.diffs {
-		t.Error(d)
-	}
+	clocks := readR2StoreClocks(t)
+	got := runCoreFromClocks(t, head, paritySetup{dedup: true, activity: true, metadata: true}, steps, clocks)
 
-	// HEAD's history did what the scenario says.
-	if got := res.settings["maintenance_window_last_run"]; got != "2030-03-05" {
-		t.Fatalf("HEAD's window clock = %q, want its 23:30 run's local date 2030-03-05", got)
-	}
-	compactTick, err := time.Parse(time.RFC3339, res.settings["scheduled_task_last_tick.db_optimize"])
-	if err != nil {
-		t.Fatalf("HEAD's db_optimize clock: %v", err)
-	}
-
-	// The imported clocks.
+	// The clocks the boot starts over.
 	clock := func(k tasks.Kind) tasks.Clock {
-		c, ok := res.imported[k]
+		c, ok := clocks[k]
 		if !ok {
-			t.Fatalf("M4 imported no clock for %s", k)
+			t.Fatalf("the R2 store holds no clock for %s", k)
 		}
 		return c
 	}
-	if c := clock(tasks.WindowKind("nightly")); !c.LastDue.Equal(time.Date(2030, 3, 5, 0, 0, 0, 0, parityZone)) {
-		t.Errorf("window clock LastDue = %s, want the run's local midnight 2030-03-05T00:00-05:00", c.LastDue)
+	windowMidnight := time.Date(2030, 3, 5, 0, 0, 0, 0, parityZone)
+	if c := clock(tasks.WindowKind("nightly")); !c.LastDue.Equal(windowMidnight) || !c.LastRun.Equal(windowMidnight) {
+		t.Errorf("window clock = %+v, want LastDue and LastRun the run's local midnight %s", c, windowMidnight)
 	}
 	if c := clock(headoracle.FullSweepKind); !c.LastDue.Equal(lastSweep) {
 		t.Errorf("full sweep clock LastDue = %s, want last_run %s", c.LastDue, lastSweep)
 	}
-	for _, k := range []tasks.Kind{"core.storage.compact", "books.maintenance.aux-store-compact"} {
-		if c := clock(k); !c.LastDue.Equal(compactTick) {
-			t.Errorf("%s clock LastDue = %s, want db_optimize's tick %s", k, c.LastDue, compactTick)
-		}
+	compactTick := clock("core.storage.compact").LastDue
+	if c := clock("books.maintenance.aux-store-compact"); !c.LastDue.Equal(compactTick) {
+		t.Errorf("books.maintenance.aux-store-compact clock LastDue = %s, want db_optimize's tick %s", c.LastDue, compactTick)
 	}
 
 	// First boot: only the on-start kinds.
@@ -1799,24 +1677,24 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		"enqueue books.maintenance.temp-file-cleanup on_start",
 		"enqueue books.maintenance.transcode-temp-cleanup on_start",
 	}
-	if !slices.Equal(res.core[0], wantBoot) || !slices.Equal(res.head[0], wantBoot) {
-		t.Errorf("first boot at %s: core %v, HEAD %v, want only %v", cut.Format(time.RFC3339), res.core[0], res.head[0], wantBoot)
+	if !slices.Equal(got[0], wantBoot) {
+		t.Errorf("first boot at %s: core %v, want only %v", cut.Format(time.RFC3339), got[0], wantBoot)
 	}
 
-	// Every imported interval clock: nothing before LastDue + every, then a
-	// fire at the first step at or after it. A kind core ran at the boot
-	// (difference (l)) is re-anchored there: its first scheduled fire is one
-	// interval after the cutover's boot, and never before HEAD's due instant.
-	if _, ok := res.imported[unclocked]; ok {
-		t.Fatalf("M4 imported a clock for %s, which HEAD never ran", unclocked)
+	// Every clocked interval kind: nothing before LastDue + every, then a fire
+	// at the first step at or after it. A kind core ran at the boot (difference
+	// (l)) is re-anchored there: its first scheduled fire is one interval after
+	// the boot, and never before its clock's due instant.
+	if _, ok := clocks[unclocked]; ok {
+		t.Fatalf("the R2 store holds a clock for %s, which HEAD never ran", unclocked)
 	}
 	view := coreViewOf(t, withHead(t, head, enableAtCut))
 	startedAtBoot := func(k tasks.Kind) bool {
-		return slices.Contains(res.core[0], fmt.Sprintf("enqueue %s on_start", k))
+		return slices.Contains(got[0], fmt.Sprintf("enqueue %s on_start", k))
 	}
 	firstFire := func(k tasks.Kind) (time.Time, bool) {
 		for i, st := range steps {
-			if slices.Contains(res.core[i], fmt.Sprintf("enqueue %s schedule", k)) {
+			if slices.Contains(got[i], fmt.Sprintf("enqueue %s schedule", k)) {
 				return st.at, true
 			}
 		}
@@ -1824,7 +1702,7 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 	}
 	checked := map[tasks.Kind]time.Time{}
 	for _, d := range scheduleDecls {
-		c, ok := res.imported[d.kind]
+		c, ok := clocks[d.kind]
 		sc := view.schedules[scheduleKeyPrefix+d.key]
 		if !sc.Enabled || sc.Every <= 0 {
 			continue
@@ -1839,9 +1717,9 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		if ok && !startedAtBoot(d.kind) {
 			base = c.LastDue
 		}
-		headDue := base.Add(every)
+		clockDue := base.Add(every)
 		if ok {
-			headDue = c.LastDue.Add(every)
+			clockDue = c.LastDue.Add(every)
 		}
 		due := base.Add(every)
 		want := time.Time{}
@@ -1851,14 +1729,14 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 				break
 			}
 		}
-		got, fired := firstFire(d.kind)
+		at, fired := firstFire(d.kind)
 		switch {
-		case fired && got.Before(headDue):
-			t.Errorf("%s fired at %s, before HEAD's next due instant %s", d.kind, got, headDue)
+		case fired && at.Before(clockDue):
+			t.Errorf("%s fired at %s, before its clock's next due instant %s", d.kind, at, clockDue)
 		case want.IsZero() && fired:
-			t.Errorf("%s fired at %s, before its next due instant %s", d.kind, got, due)
-		case !want.IsZero() && (!fired || !got.Equal(want)):
-			t.Errorf("%s: first scheduled fire %s (%v), want %s (from %s + %s)", d.kind, got, fired, want, base, every)
+			t.Errorf("%s fired at %s, before its next due instant %s", d.kind, at, due)
+		case !want.IsZero() && (!fired || !at.Equal(want)):
+			t.Errorf("%s: first scheduled fire %s (%v), want %s (from %s + %s)", d.kind, at, fired, want, base, every)
 		}
 		checked[d.kind] = want
 	}
@@ -1867,14 +1745,14 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		"books.maintenance.aux-store-compact": compactTick.Add(24 * time.Hour),
 		unclocked:                             time.Date(2030, 3, 6, 2, 0, 0, 0, parityZone), // seeded 23:45, due 01:45
 	} {
-		if got, ok := checked[k]; !ok || !got.Equal(want) {
-			t.Errorf("%s: due %s (checked %v), want %s", k, got, ok, want)
+		if at, ok := checked[k]; !ok || !at.Equal(want) {
+			t.Errorf("%s: due %s (checked %v), want %s", k, at, ok, want)
 		}
 	}
 
 	// The window: not again that evening, the next one at 23:00.
 	for i, st := range steps {
-		opened := slices.ContainsFunc(res.core[i], func(l string) bool { return strings.HasPrefix(l, "window ") })
+		opened := slices.ContainsFunc(got[i], func(l string) bool { return strings.HasPrefix(l, "window ") })
 		if want := st.at.Equal(time.Date(2030, 3, 6, 23, 0, 0, 0, parityZone)); opened != want {
 			t.Errorf("%s: window opened %v, want %v", st.at.Format(time.RFC3339), opened, want)
 		}
