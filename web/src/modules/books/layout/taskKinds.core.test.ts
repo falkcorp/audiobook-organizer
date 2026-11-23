@@ -6,7 +6,7 @@
 // The books taskKinds against the kind-rename table. The Go source is the oracle,
 // as core/web/packages/shell/test/taskRuns.core.test.ts does for the run states:
 // no TypeScript list of the table exists, so this test parses
-// internal/books/cutover/kindrename/{map_gen,rules}.go and fails the moment a
+// internal/books/headoracle/{map_gen,rules}.go and fails the moment a
 // label's kind is not where the table sends its legacy def id, or a kind the
 // table no longer produces is still labelled.
 
@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { OPERATION_DEF_LABELS } from '../../../components/layout/operationLabels';
 import { BOOKS_KIND_LABELS, booksTaskKinds } from './taskKinds';
 
-const dir = resolve(import.meta.dirname, '../../../../../internal/books/cutover/kindrename');
+const dir = resolve(import.meta.dirname, '../../../../../internal/books/headoracle');
 const mapGen = readFileSync(resolve(dir, 'map_gen.go'), 'utf8');
 const rules = readFileSync(resolve(dir, 'rules.go'), 'utf8');
 

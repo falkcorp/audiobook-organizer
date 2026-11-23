@@ -5,7 +5,7 @@
 
 // The def-id label table against the kind-rename table. The Go source is the oracle,
 // as taskKinds.core.test.ts does for the books task kinds: this parses
-// internal/books/cutover/kindrename/map_gen.go (every def id the server ever
+// internal/books/headoracle/map_gen.go (every def id the server ever
 // resolved: registered, retired, former) and testdata/head_registry.golden (which of
 // those are registered, and which are former ids of which), and fails when a def has
 // no label, two defs share one, or a label names a def that is not there. It replaces
@@ -21,7 +21,7 @@ import {
 } from './operationLabels';
 import { operationDisplayName } from './operationsFormat';
 
-const dir = resolve(import.meta.dirname, '../../../../internal/books/cutover/kindrename');
+const dir = resolve(import.meta.dirname, '../../../../internal/books/headoracle');
 const mapGen = readFileSync(resolve(dir, 'map_gen.go'), 'utf8');
 const registry = readFileSync(resolve(dir, 'testdata/head_registry.golden'), 'utf8');
 

@@ -259,7 +259,7 @@ func TestOpIDs_EveryAliasResolves(t *testing.T) {
 // alias can never be removed. Test files are exempt (the alias tests name them
 // on purpose), as are FormerIDs declarations and comments.
 //
-// One package is exempt as a whole, by path: internal/books/cutover/kindrename.
+// One package is exempt as a whole, by path: internal/books/headoracle.
 // Its generated map (map_gen.go) must name every stored alias, because rule 3 of
 // 05-tasks 5T.8.2 maps each alias a HEAD store may still hold (an operation row,
 // an activity entry, a scheduler clock) to the kind its canonical ID maps to. That
@@ -285,7 +285,7 @@ func TestOpIDs_CodeNeverNamesAnAlias(t *testing.T) {
 				if e.Name() == "node_modules" || e.Name() == "testdata" {
 					return filepath.SkipDir
 				}
-				if strings.HasSuffix(filepath.ToSlash(path), "internal/books/cutover/kindrename") {
+				if strings.HasSuffix(filepath.ToSlash(path), "internal/books/headoracle") {
 					return filepath.SkipDir // the kind-rename map names every alias on purpose (see above)
 				}
 				return nil

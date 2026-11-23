@@ -26,16 +26,16 @@ import (
 // ("alias <OLD> <CANONICAL>"), sorted. Regenerate it with
 // UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run
 // TestKindRenameInputs_RegistryDump; the header comment lines are kept.
-const kindRenameRegistryPath = "../books/cutover/kindrename/testdata/head_registry.golden"
+const kindRenameRegistryPath = "../books/headoracle/testdata/head_registry.golden"
 
-const kindRenameRegistryHeader = `# file: internal/books/cutover/kindrename/testdata/head_registry.golden
+const kindRenameRegistryHeader = `# file: internal/books/headoracle/testdata/head_registry.golden
 # version: 1.0.0
 # guid: 0b6d3f81-72a4-4c59-8e1d-93f5a2c7b640
 # last-edited: 2026-11-18
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reports them (internal/server/kindrename_inputs_test.go writes and checks
-# it). Read by the kind-rename generator (internal/books/cutover/kindrename/gen).
+# it). Read by the kind-rename generator (internal/books/headoracle/gen).
 # Regenerate: UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run TestKindRenameInputs_RegistryDump
 `
 
@@ -101,6 +101,6 @@ func TestKindRenameInputs_RegistryDump(t *testing.T) {
 		t.Fatalf("read %s: %v (regenerate with UPDATE_KINDRENAME_REGISTRY=1)", path, err)
 	}
 	if got := dumpBody(string(raw)); got != want {
-		t.Fatalf("%s no longer matches the booted registry; regenerate it with UPDATE_KINDRENAME_REGISTRY=1 and re-run go generate ./internal/books/cutover/kindrename/\n--- file\n%s\n--- registry\n%s", path, got, want)
+		t.Fatalf("%s no longer matches the booted registry; regenerate it with UPDATE_KINDRENAME_REGISTRY=1 and re-run go generate ./internal/books/headoracle/\n--- file\n%s\n--- registry\n%s", path, got, want)
 	}
 }
