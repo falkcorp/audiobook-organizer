@@ -96,7 +96,7 @@ var layerOf = map[string]int{
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/aidispatch, checked below)
 	"internal/books/cutover":           0, // computed: imports no module package (core only; its tests import internal/books/store)
-	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves kindrename and operations/state (see layerOverride)
+	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves headoracle and operations/state (see layerOverride)
 	"internal/books/roots":             0, // computed: imports no module package (core only; books' native roots, dark until the F7 fold)
 	"internal/books/topics":            0, // computed: imports no module package (core only)
 	"internal/cache":                   0, // table: leaf
@@ -527,7 +527,7 @@ var layerOverride = map[string]int{
 	"internal/matcher": 0,
 	// fingerprint imports only internal/audioutil (no module imports, layer 0).
 	"internal/fingerprint": 0,
-	// M4 imports kindrename and internal/operations/state, both layer 0 with no
+	// M4 imports headoracle and internal/operations/state, both layer 0 with no
 	// module imports (go list -f '{{.Imports}}' on each): the ImportFloor would
 	// put it at 3 for importing two leaves of its own.
 	"internal/books/cutover/m4": 0,

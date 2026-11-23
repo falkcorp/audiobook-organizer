@@ -7,7 +7,7 @@
 // §5T.8.3; F5-16): HEAD's operation families into core's task store through
 // tasks.Importer, each run's rows imported in one batch with their source rows
 // deleted, the HEAD def IDs mapped to task kinds by internal/books/cutover/
-// kindrename.
+// headoracle.
 //
 // The step is dark until F5-18 registers it: nothing here is reached from
 // internal/books/cutover's step list or from main. It takes the Importer, the

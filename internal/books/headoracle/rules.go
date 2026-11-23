@@ -1,22 +1,23 @@
-// file: internal/books/cutover/kindrename/rules.go
+// file: internal/books/cutover/headoracle/rules.go
 // version: 1.0.0
 // guid: 7c41e8a2-5d0b-4936-a8f3-2e9d6b1c0f74
 // last-edited: 2026-11-18
 
-// Package kindrename is the kind-rename map of the R2 tasks cutover
-// (05-tasks §5T.8.2): HEAD's stored vocabulary (operation definition IDs,
-// scheduler task names) to the task kinds the native task engine registers.
-// M4 (internal/books/cutover/m4) applies it once to every stored reference,
-// and so does the activity-feed rewrite beside it. It is books code; core
-// holds none of it (03 R1(c)).
+// Package headoracle is HEAD's frozen scheduler vocabulary: the map from HEAD's
+// stored names (operation definition IDs, scheduler task names) to the task
+// kinds the native task engine registers (05-tasks §5T.8.2), and the rules that
+// decided it. It is data and nothing else, read by the tests that hold HEAD's
+// scheduler as their oracle (the schedule parity test and the journal-prune
+// golden) and by M4 until M4 goes. F5-18 deletes it with the scheduler it
+// describes. It is books code; core holds none of it (03 R1(c)).
 //
 // The map (map_gen.go) was generated from HEAD's op-ID ledger, the booted
 // registry's alias table, opscatalog.Tombstones and the scheduler's
-// taskV2DefIDs; R3 deleted the generator, so it is frozen data now. This file holds the rules' constants, the one table
-// that was not derived (the T4 core kinds), the run-level rules, and the
-// lookups. The package imports core and the standard library only, so it is a
-// layer-0 leaf.
-package kindrename
+// taskV2DefIDs; R3 deleted the generator, so it is frozen data now. This file
+// holds the rules' constants, the one table that was not derived (the T4 core
+// kinds), the run-level rules, and the lookups. The package imports core and
+// the standard library only, so it is a layer-0 leaf.
+package headoracle
 
 import (
 	"encoding/json"
@@ -161,7 +162,7 @@ func FlipRetired() []string {
 
 // ErrInvalidKind is wrapped by every refusal of rule 6: the ID or the param
 // that names the kind fails the kind grammar, so the run is quarantined.
-var ErrInvalidKind = errors.New("kindrename: not a valid kind")
+var ErrInvalidKind = errors.New("headoracle: not a valid kind")
 
 // Lookup returns the generated entry for a HEAD def ID. ok is false for an ID
 // the ledger and the registry never knew; Resolve applies rules 5 and 6 to it.

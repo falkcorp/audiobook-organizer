@@ -149,7 +149,7 @@ func convert(rr *runRows) (*converted, string) {
 			return nil, reasonProg
 		}
 	}
-	tg, err := kindrename.Resolve(row.DefID)
+	tg, err := headoracle.Resolve(row.DefID)
 	if err != nil {
 		return nil, reasonKind
 	}
@@ -179,7 +179,7 @@ func convert(rr *runRows) (*converted, string) {
 	case "live":
 		rec.Mode = tasks.ModeLive
 	}
-	if tg.Marker == kindrename.MarkerRepairsPlan || tg.Marker == kindrename.MarkerRepairsApply {
+	if tg.Marker == headoracle.MarkerRepairsPlan || tg.Marker == headoracle.MarkerRepairsApply {
 		rec.Mode = rt.Mode // rule 2: a plan is Preview, an apply is Live, whatever the record said
 	}
 	rec.Trigger = trigger(row.Trigger)
@@ -761,14 +761,14 @@ func convertV1(rr *runRows) (*converted, string) {
 // only). A def ID whose kind needs a run's params (the repairs defs) cannot be
 // a v1 operation's type and keeps the retired kind too.
 func v1Kind(typ string) (tasks.Kind, error) {
-	tg, err := kindrename.Resolve(typ)
+	tg, err := headoracle.Resolve(typ)
 	if err != nil {
 		return "", err
 	}
 	if rt, err := tg.ForRun(nil); err == nil {
 		return rt.Kind, nil
 	}
-	return kindrename.RetiredKind(typ)
+	return headoracle.RetiredKind(typ)
 }
 
 // jsonOrString is a v1 text field as a JSON value: itself when it is valid

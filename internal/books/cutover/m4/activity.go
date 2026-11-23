@@ -188,12 +188,12 @@ func NewActivity(cfg ActivityConfig, id string, raisesLevel int, after []storage
 // type. repairs.plan and repairs.apply have a Marker and no Kind (the fixer
 // names it per run): they report repairs true, and the caller asks the run.
 func kindOf(id string) (kind string, repairs, ok bool) {
-	t, found := kindrename.Lookup(id)
+	t, found := headoracle.Lookup(id)
 	if !found {
 		return "", false, false
 	}
 	if t.Kind == "" {
-		return "", t.Marker == kindrename.MarkerRepairsPlan || t.Marker == kindrename.MarkerRepairsApply, false
+		return "", t.Marker == headoracle.MarkerRepairsPlan || t.Marker == headoracle.MarkerRepairsApply, false
 	}
 	return string(t.Kind), false, true
 }
@@ -289,7 +289,7 @@ func (k *kinds) kind(def, opID string) (string, bool, error) {
 		return "", false, errNoRepairsKind
 	case err != nil:
 		return "", false, fmt.Errorf("m4: read run %q for an activity row: %w", opID, err)
-	case !strings.HasPrefix(string(rec.Kind), kindrename.RepairsKindPrefix):
+	case !strings.HasPrefix(string(rec.Kind), headoracle.RepairsKindPrefix):
 		k.cache[opID] = ""
 		return "", false, errNoRepairsKind
 	}

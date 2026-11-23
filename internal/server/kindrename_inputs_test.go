@@ -35,7 +35,7 @@ const kindRenameRegistryHeader = `# file: internal/books/headoracle/testdata/hea
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reports them (internal/server/kindrename_inputs_test.go writes and checks
-# it). Read by the kind-rename generator (internal/books/headoracle/gen).
+# it). Read by the M4 step's tests (internal/books/cutover/m4); they go with it.
 # Regenerate: UPDATE_KINDRENAME_REGISTRY=1 go test ./internal/server -run TestKindRenameInputs_RegistryDump
 `
 
