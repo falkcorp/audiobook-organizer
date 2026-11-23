@@ -8,7 +8,7 @@
 // ID, because the def-id tail is not unique: acoustid.scan, reconcile.scan and
 // library.scan all end in "scan", and a table keyed on the tail gave all three the
 // label "Library Scan". operationLabels.core.test.ts checks this table against every
-// def id the kind-rename table (internal/books/cutover/kindrename) knows that is
+// def id the kind-rename table (internal/books/headoracle) knows that is
 // registered or retired: every such def has a label, no two defs share one, and no key
 // names a def that does not exist.
 //

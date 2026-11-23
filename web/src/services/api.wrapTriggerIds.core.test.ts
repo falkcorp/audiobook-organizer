@@ -20,7 +20,7 @@ const apiSource = readFileSync(resolve(import.meta.dirname, 'api.ts'), 'utf8');
 const registry = readFileSync(
   resolve(
     import.meta.dirname,
-    '../../../internal/books/cutover/kindrename/testdata/head_registry.golden'
+    '../../../internal/books/headoracle/testdata/head_registry.golden'
   ),
   'utf8'
 );

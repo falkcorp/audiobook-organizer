@@ -11,7 +11,7 @@
 // Each entry names its legacy def id AND its kind. The kind is what the shell
 // looks up; the def id is only the evidence for it, and taskKinds.core.test.ts
 // resolves every def id through the kind-rename table
-// (internal/books/cutover/kindrename: rules.go and the generated map_gen.go) and
+// (internal/books/headoracle: rules.go and the generated map_gen.go) and
 // fails when the kind written here is not where the table sends that id. Nothing
 // here is typed from memory of the table.
 //

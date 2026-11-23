@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/books/headoracle"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	mlog "github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"

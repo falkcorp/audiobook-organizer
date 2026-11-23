@@ -74,7 +74,7 @@ func TestActivityRewrite_SecondPassChangesNothing(t *testing.T) {
 // store's ':' and '%' escape (see typeIndexKey), which is sound only while
 // neither a def ID the map knows nor a kind it maps to contains either.
 func TestActivityKinds_NoKindIsADefID(t *testing.T) {
-	raw, err := os.ReadFile("../kindrename/testdata/head_registry.golden")
+	raw, err := os.ReadFile("../../headoracle/testdata/head_registry.golden")
 	if err != nil {
 		t.Fatal(err)
 	}

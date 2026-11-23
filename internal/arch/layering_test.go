@@ -150,7 +150,7 @@ var layerOf = map[string]int{
 	"internal/util":                    0, // table: leaf
 
 	// Layer 0: the kind-rename map (F5-16, M4's input). It imports core only.
-	"internal/books/cutover/kindrename": 0, // computed: imports no module package (core only)
+	"internal/books/headoracle": 0, // computed: imports no module package (core only)
 
 	// Layer 1: config
 	"internal/config": 1, // table: config
