@@ -57,7 +57,7 @@ type journalPruneGolden struct {
 
 type journalPruneRow struct {
 	Name string `json:"name"`
-	// Clock is what M4 imported for Kind from HEAD's settings rows.
+	// Clock is the instant HEAD's settings row held for Kind's last tick, which is what M4 imported.
 	Clock time.Time          `json:"clock"`
 	Steps []journalPruneStep `json:"steps"`
 }
@@ -182,12 +182,10 @@ func TestJournalPruneParity_HeadGolden(t *testing.T) {
 			head = withHead(t, head, rw.set)
 		}
 		settings := map[string]string{"scheduled_task_last_tick." + task: clock.UTC().Format(time.RFC3339)}
-		imported := m4Import(t, settings, parityZone)
-		c, ok := imported[target.Kind]
-		if !ok {
-			t.Fatalf("%s: M4 imported no clock for %s", rw.name, target.Kind)
-		}
-		row := journalPruneRow{Name: rw.name, Clock: c.LastDue.In(parityZone)}
+		// The clock core starts from is HEAD's tick instant: the M4 step that
+		// imported it (R2) read the settings row's RFC3339 time as the kind's
+		// LastDue, and nothing else.
+		row := journalPruneRow{Name: rw.name, Clock: clock.In(parityZone)}
 
 		rig := newHeadRig(t, paritySetup{})
 		maps.Copy(rig.settings, settings)

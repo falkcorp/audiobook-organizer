@@ -12,7 +12,6 @@ import (
 
 	"github.com/falkcorp/mediacore/library"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m6"
 	"github.com/falkcorp/audiobook-organizer/internal/books/roots"
 )
 
@@ -49,47 +48,44 @@ func TestNextImportN(t *testing.T) {
 	}
 }
 
-// The shapes here are the ones M6 writes; a drift between the two is a
-// migrated row the live code cannot read.
-func TestRootscanShapePinnedToM6(t *testing.T) {
-	if roots.PrefixRootScan != m6.PrefixRootScan {
-		t.Errorf("prefix %q != m6 %q", roots.PrefixRootScan, m6.PrefixRootScan)
+// The shapes here are the ones the M6 step wrote into every store R2 left (its
+// package is deleted; the literals are what it wrote): a drift is a migrated
+// row the live code cannot read.
+func TestRootscanShapeIsWhatM6Wrote(t *testing.T) {
+	if roots.PrefixRootScan != "rootscan:" {
+		t.Errorf("prefix %q, M6 wrote rootscan:", roots.PrefixRootScan)
 	}
-	if roots.BooksLibraryRoot != m6.BooksLibraryRoot {
-		t.Errorf("books-library root %q != m6 %q", roots.BooksLibraryRoot, m6.BooksLibraryRoot)
+	if roots.BooksLibraryRoot != "books-library" {
+		t.Errorf("books-library root %q, M6 wrote books-library", roots.BooksLibraryRoot)
 	}
-	for _, n := range []int{0, 1, 12, 345} {
-		if roots.RootIDFor(n) != m6.RootID(n) {
-			t.Errorf("RootIDFor(%d) = %q; m6 %q", n, roots.RootIDFor(n), m6.RootID(n))
+	for n, want := range map[int]library.RootID{0: "import-0", 1: "import-1", 12: "import-12", 345: "import-345"} {
+		if got := roots.RootIDFor(n); got != want {
+			t.Errorf("RootIDFor(%d) = %q, M6 wrote %q", n, got, want)
 		}
 	}
-	for _, id := range []library.RootID{"import-5", "import-05", "books-library", "import-"} {
+	for id, want := range map[library.RootID]struct {
+		n  int
+		ok bool
+	}{"import-5": {5, true}, "import-05": {}, "books-library": {}, "import-": {}} {
 		gn, gok := roots.ImportPathID(id)
-		wn, wok := m6.ImportPathID(id)
-		if gn != wn || gok != wok {
-			t.Errorf("ImportPathID(%q) = %d,%v; m6 %d,%v", id, gn, gok, wn, wok)
+		if gn != want.n || gok != want.ok {
+			t.Errorf("ImportPathID(%q) = %d,%v; M6 read %d,%v", id, gn, gok, want.n, want.ok)
 		}
 	}
 	at := time.Date(2026, 11, 20, 3, 4, 5, 0, time.UTC)
 	last := at.Add(time.Hour)
 	live := roots.ScanState{Enabled: true, CreatedAt: at, LastScan: &last, BookCount: 12}
-	frozen := m6.RootScan{Enabled: true, CreatedAt: at, LastScan: &last, BookCount: 12}
 	a, err := json.Marshal(live)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(frozen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(a) != string(b) {
-		t.Errorf("row bytes differ:\n live   %s\n m6     %s", a, b)
+	if want := `{"enabled":true,"created_at":"2026-11-20T03:04:05Z","last_scan":"2026-11-20T04:04:05Z","book_count":12}`; string(a) != want {
+		t.Errorf("row bytes:\n live %s\n M6   %s", a, want)
 	}
 	// And the no-LastScan form (omitempty).
-	live.LastScan, frozen.LastScan = nil, nil
+	live.LastScan = nil
 	a, _ = json.Marshal(live)
-	b, _ = json.Marshal(frozen)
-	if string(a) != string(b) {
-		t.Errorf("row bytes differ without LastScan:\n live   %s\n m6     %s", a, b)
+	if want := `{"enabled":true,"created_at":"2026-11-20T03:04:05Z","book_count":12}`; string(a) != want {
+		t.Errorf("row bytes without LastScan:\n live %s\n M6   %s", a, want)
 	}
 }

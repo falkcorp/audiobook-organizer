@@ -19,8 +19,8 @@ import (
 // the canonical-ID-to-alias table (rule 3) exists only in a booted registry.
 // This test boots one the way TestOpIDs_NoRenameWithoutAlias does and checks
 // the registry against the checked-in dump, so the dump cannot drift from the
-// registry any more than the map can drift from the dump
-// (kindrename.TestKindRenameMap_UpToDate checks that half).
+// registry. The map's generator is gone (R3), so the dump's only reader is the
+// M4 step's tests; it goes with them.
 //
 // The dump lists every canonical ID ("id <ID>") and every alias
 // ("alias <OLD> <CANONICAL>"), sorted. Regenerate it with
