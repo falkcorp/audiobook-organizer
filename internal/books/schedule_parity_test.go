@@ -85,7 +85,7 @@ func taskKind(task string) (tasks.Kind, bool) {
 	if task == "db_optimize" {
 		return "books.maintenance.aux-store-compact", true
 	}
-	tg, ok := kindrename.SchedulerKind(task)
+	tg, ok := headoracle.SchedulerKind(task)
 	if !ok || tg.Dropped || strings.HasPrefix(string(tg.Kind), "core.") {
 		return "", false
 	}
@@ -562,7 +562,7 @@ func (r *headRig) clocks() map[tasks.Kind]time.Time {
 		if err != nil {
 			r.t.Fatalf("library_scan_full_last_run holds %q", v)
 		}
-		out[kindrename.FullSweepKind] = at
+		out[headoracle.FullSweepKind] = at
 	}
 	return out
 }
@@ -788,12 +788,12 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		at := e.At
 		// Difference (c): every scan-full event is compared an hour later
 		// (see the clock check below); one past the last step is dropped.
-		if sc.sweepLag && e.Kind == kindrename.FullSweepKind {
+		if sc.sweepLag && e.Kind == headoracle.FullSweepKind {
 			at = at.Add(fullSweepSeedLag)
 		}
 		i := slices.IndexFunc(sc.steps, func(st parityStep) bool { return st.at.Equal(at) })
 		if i < 0 {
-			if sc.sweepLag && e.Kind == kindrename.FullSweepKind && at.After(sc.steps[len(sc.steps)-1].at) {
+			if sc.sweepLag && e.Kind == headoracle.FullSweepKind && at.After(sc.steps[len(sc.steps)-1].at) {
 				continue
 			}
 			t.Fatalf("core event at %s, which is no step's instant: %s", e.At, e)
@@ -879,7 +879,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 			if _, ok := headClocks[i][k]; ok || !declared[k] || rephase[k] != (time.Time{}) {
 				continue
 			}
-			if sc.sweepLag && k == kindrename.FullSweepKind {
+			if sc.sweepLag && k == headoracle.FullSweepKind {
 				res.known["scan-full seeded an hour earlier on core"]++
 				continue
 			}
@@ -897,7 +897,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 			// check, an hour after boot; core seeds it at boot. Every sweep
 			// after is then an hour earlier on core: its events are
 			// compared at +fullSweepSeedLag above, and its clock here.
-			if sc.sweepLag && ok && k == kindrename.FullSweepKind && hc.Equal(cc.Add(fullSweepSeedLag)) {
+			if sc.sweepLag && ok && k == headoracle.FullSweepKind && hc.Equal(cc.Add(fullSweepSeedLag)) {
 				res.known["scan-full seeded an hour earlier on core"]++
 				continue
 			}
@@ -1230,11 +1230,11 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 		}
 	}
 	core := map[tasks.Kind]bool{tasks.WindowKind("nightly"): true}
-	for _, k := range kindrename.CoreKinds() {
+	for _, k := range headoracle.CoreKinds() {
 		core[k] = true
 	}
 	for task := range scheduler.TaskV2DefIDs() {
-		if tg, ok := kindrename.SchedulerKind(task); ok && strings.HasPrefix(string(tg.Kind), "core.") {
+		if tg, ok := headoracle.SchedulerKind(task); ok && strings.HasPrefix(string(tg.Kind), "core.") {
 			core[tg.Kind] = true
 		}
 	}
@@ -1784,7 +1784,7 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 	if c := clock(tasks.WindowKind("nightly")); !c.LastDue.Equal(time.Date(2030, 3, 5, 0, 0, 0, 0, parityZone)) {
 		t.Errorf("window clock LastDue = %s, want the run's local midnight 2030-03-05T00:00-05:00", c.LastDue)
 	}
-	if c := clock(kindrename.FullSweepKind); !c.LastDue.Equal(lastSweep) {
+	if c := clock(headoracle.FullSweepKind); !c.LastDue.Equal(lastSweep) {
 		t.Errorf("full sweep clock LastDue = %s, want last_run %s", c.LastDue, lastSweep)
 	}
 	for _, k := range []tasks.Kind{"core.storage.compact", "books.maintenance.aux-store-compact"} {
@@ -1863,7 +1863,7 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		checked[d.kind] = want
 	}
 	for k, want := range map[tasks.Kind]time.Time{
-		kindrename.FullSweepKind:              sweepDue,
+		headoracle.FullSweepKind:              sweepDue,
 		"books.maintenance.aux-store-compact": compactTick.Add(24 * time.Hour),
 		unclocked:                             time.Date(2030, 3, 6, 2, 0, 0, 0, parityZone), // seeded 23:45, due 01:45
 	} {

@@ -148,7 +148,7 @@ func overlayCases(t testing.TB) []manifestCase {
 // for library.scan, the generated map's answer for every other def ID.
 func expectedKind(t *testing.T, p *preRun) tasks.Kind {
 	t.Helper()
-	tg, err := kindrename.Resolve(p.def)
+	tg, err := headoracle.Resolve(p.def)
 	if err != nil {
 		t.Fatalf("def %q: %v", p.def, err)
 	}
@@ -276,7 +276,7 @@ func TestCutover_TasksFixtureFromR0(t *testing.T) {
 						t.Fatal(err)
 					}
 					for _, id := range defToken.FindAllString(string(kv.Key)+" "+string(kv.Value), -1) {
-						if tg, ok := kindrename.Lookup(id); ok && tg.Kind != "" && string(tg.Kind) != id {
+						if tg, ok := headoracle.Lookup(id); ok && tg.Kind != "" && string(tg.Kind) != id {
 							fam, _, _ := strings.Cut(string(kv.Key), ":")
 							hits[fam+" "+id]++
 						}
@@ -390,7 +390,7 @@ func TestCutover_RepairsRowsAndMarksImported(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.HasPrefix(string(prec.Kind), kindrename.RepairsKindPrefix) || prec.Kind != arec.Kind {
+		if !strings.HasPrefix(string(prec.Kind), headoracle.RepairsKindPrefix) || prec.Kind != arec.Kind {
 			t.Errorf("kinds %q and %q: want one books.repairs.<fixer> kind for both runs", prec.Kind, arec.Kind)
 		}
 		if prec.Mode != tasks.ModePreview || prec.State != tasks.StateAwaitingDecision {

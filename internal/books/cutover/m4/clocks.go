@@ -113,7 +113,7 @@ const (
 	clockNotSource                   // not a clock row
 )
 
-// Two of HEAD's clocks are not one kind's clock as kindrename names them
+// Two of HEAD's clocks are not one kind's clock as headoracle names them
 // (05-tasks §5T.8.2 and §5T.3.8):
 //
 //   - library_scan_full's interval clock is the hourly due check
@@ -129,7 +129,7 @@ const (
 //     the last run of both halves, so both get it (splitKinds).
 const (
 	fullSweepTickTask = "library_scan_full"
-	// storageCompactKind is what kindrename names every db-optimize source
+	// storageCompactKind is what headoracle names every db-optimize source
 	// (the def, its former ID and the db_optimize task).
 	storageCompactKind tasks.Kind = "core.storage.compact"
 	// auxStoreCompactKind is books' half of db-optimize
@@ -155,11 +155,11 @@ func (m *Migration) classifyClock(kv storage.KV) (clockSource, clockClass, strin
 		if json.Unmarshal(kv.Value, &s) != nil {
 			return src, clockBad, reasonSched
 		}
-		tg, err := kindrename.Resolve(s.DefID)
+		tg, err := headoracle.Resolve(s.DefID)
 		if err != nil || tg.Kind == "" {
 			return src, clockBad, reasonSched
 		}
-		if tg.Rule == kindrename.RuleRetired {
+		if tg.Rule == headoracle.RuleRetired {
 			return src, clockDrop, ""
 		}
 		src.kinds, src.missed = splitKinds(tg.Kind), s.Missed
@@ -175,7 +175,7 @@ func (m *Migration) classifyClock(kv storage.KV) (clockSource, clockClass, strin
 		return src, clockGood, ""
 	case strings.HasPrefix(key, settingTick):
 		task := strings.TrimPrefix(key, settingTick)
-		target, ok := kindrename.SchedulerKind(task)
+		target, ok := headoracle.SchedulerKind(task)
 		if !ok {
 			return src, clockBad, reasonTickTask
 		}
@@ -195,7 +195,7 @@ func (m *Migration) classifyClock(kv storage.KV) (clockSource, clockClass, strin
 		if !ok || err != nil {
 			return src, clockBad, reasonTickTime
 		}
-		src.kinds, src.due = []tasks.Kind{kindrename.FullSweepKind}, at.UTC()
+		src.kinds, src.due = []tasks.Kind{headoracle.FullSweepKind}, at.UTC()
 		return src, clockGood, ""
 	case key == keyWindow:
 		v, ok := settingValue(kv.Value)
@@ -206,7 +206,7 @@ func (m *Migration) classifyClock(kv storage.KV) (clockSource, clockClass, strin
 		if !ok || err != nil {
 			return src, clockBad, reasonWindowDate
 		}
-		tg, err := kindrename.Resolve("maintenance.window")
+		tg, err := headoracle.Resolve("maintenance.window")
 		if err != nil {
 			return src, clockBad, reasonWindowDate
 		}

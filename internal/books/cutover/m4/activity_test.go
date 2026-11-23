@@ -485,7 +485,7 @@ func kindReferencesCorpus(t *testing.T) {
 		now := decodeAct(t, got)
 		oldType, _ := old["type"].(string)
 		wantType := oldType
-		if tg, ok := kindrename.Lookup(oldType); ok && tg.Kind != "" {
+		if tg, ok := headoracle.Lookup(oldType); ok && tg.Kind != "" {
 			wantType = string(tg.Kind)
 		}
 		if now["type"] != wantType {
@@ -533,7 +533,7 @@ func kindReferencesCorpus(t *testing.T) {
 		}
 	}
 	for id, n := range seen {
-		tg, known := kindrename.Lookup(id)
+		tg, known := headoracle.Lookup(id)
 		switch {
 		case strings.HasPrefix(id, "books.") || strings.HasPrefix(id, "core."):
 			// A kind already.

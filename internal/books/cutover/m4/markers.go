@@ -133,11 +133,11 @@ func (m *Migration) stepBucket(ctx context.Context, kv storage.KV, w *datamigrat
 		}
 		return nil
 	}
-	tg, err := kindrename.Resolve(opType)
+	tg, err := headoracle.Resolve(opType)
 	switch {
 	case err != nil || tg.Kind == "":
 		return m.quarantineBucket(rows, w, reasonBatchKind)
-	case tg.Rule == kindrename.RuleRetired:
+	case tg.Rule == headoracle.RuleRetired:
 		// A retired kind's pending starts would start nothing.
 		for _, row := range rows {
 			if err := w.Delete(row.Key); err != nil {

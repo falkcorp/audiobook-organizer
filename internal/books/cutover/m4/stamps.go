@@ -182,14 +182,14 @@ func (m *Migration) stepSubjectStamps(ctx context.Context, kv storage.KV, w *dat
 			}
 			continue
 		}
-		tg, err := kindrename.Resolve(k.opType)
+		tg, err := headoracle.Resolve(k.opType)
 		if err != nil || tg.Kind == "" {
 			if err := m.quarantineOne(row, w, reasonCompletionKind); err != nil {
 				return err
 			}
 			continue
 		}
-		if tg.Rule == kindrename.RuleRetired || v.Rev < curRev {
+		if tg.Rule == headoracle.RuleRetired || v.Rev < curRev {
 			// A retired kind is never required again, and a stale completion is
 			// exactly a requirement that is not met.
 			w.Count(OutcomeStampStale)
