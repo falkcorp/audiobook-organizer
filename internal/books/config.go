@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	appconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"

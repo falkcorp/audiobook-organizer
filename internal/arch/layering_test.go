@@ -95,7 +95,7 @@ var layerOf = map[string]int{
 	"internal/books/adapters/metadata": 3, // computed: max of imports=3 (internal/metadata), floored at 3
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
 	"internal/books/aicaps":            0, // computed: imports no module package (core only; its tests import internal/aidispatch, checked below)
-	"internal/books/cutover":           0, // computed: imports no module package (core only; its tests import internal/books/store)
+	"internal/books/confignames":       0, // computed: imports no module package (core only; its tests import internal/books/store)
 	"internal/books/cutover/m4":        0, // override: imports the layer-0 leaves headoracle and operations/state (see layerOverride)
 	"internal/books/roots":             0, // computed: imports no module package (core only; books' native roots, dark until the F7 fold)
 	"internal/books/topics":            0, // computed: imports no module package (core only)

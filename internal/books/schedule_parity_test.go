@@ -31,7 +31,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/audiobook-organizer/internal/books/headoracle"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"

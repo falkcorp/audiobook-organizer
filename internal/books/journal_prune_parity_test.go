@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	"github.com/falkcorp/audiobook-organizer/internal/books/headoracle"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	mlog "github.com/falkcorp/mediacore/log"
