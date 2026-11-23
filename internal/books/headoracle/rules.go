@@ -8,7 +8,7 @@
 // kinds the native task engine registers (05-tasks §5T.8.2), and the rules that
 // decided it. It is data and nothing else, read by the tests that hold HEAD's
 // scheduler as their oracle (the schedule parity test and the journal-prune
-// golden) and by M4 until M4 goes. F5-18 deletes it with the scheduler it
+// golden). F5-18 deletes it with the scheduler it
 // describes. It is books code; core holds none of it (03 R1(c)).
 //
 // The map (map_gen.go) was generated from HEAD's op-ID ledger, the booted
