@@ -14,7 +14,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
 

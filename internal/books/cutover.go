@@ -8,7 +8,7 @@ package books
 import (
 	"slices"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/kernel"

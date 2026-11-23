@@ -8,7 +8,7 @@ package m4_test
 import (
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
+	"github.com/falkcorp/audiobook-organizer/internal/books/confignames"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	"github.com/falkcorp/mediacore/storage"
 )

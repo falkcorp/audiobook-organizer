@@ -31,8 +31,8 @@ const viperImport = "github.com/spf13/viper"
 // oracle is the evidence that the import keeps HEAD's values; it is test-only,
 // so viper stays in go.mod as a test dependency.
 var viperTestOracles = map[string]string{
-	"internal/books/cutover/head_gapfill_viper_test.go":             "M2 gap-fill differential against viper's cast of HEAD's config.yaml",
-	"internal/books/cutover/config_cutover_unrepresentable_test.go": "M2 refuses what viper would have read differently",
+	"internal/books/confignames/head_gapfill_viper_test.go":             "M2 gap-fill differential against viper's cast of HEAD's config.yaml",
+	"internal/books/confignames/config_cutover_unrepresentable_test.go": "M2 refuses what viper would have read differently",
 }
 
 // TestNoViperImports fails while a Go file of the root module other than the
