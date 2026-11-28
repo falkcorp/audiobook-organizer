@@ -185,7 +185,7 @@ func TestExecutor_PublishesRunChangedAfterCommit(t *testing.T) {
 		p := &tape{}
 		h := tapeHarness(t, p, []tasks.Definition{taskDef("gotham.patrol", okBody, readOnly("gotham.patrol"))},
 			func(o *Options) { o.Catalog = catalogWith(t, "gotham:run") }, true) // gotham's system actor may start its kinds
-		stager := h.x.(tasks.Stager)
+		stager := kitStager(t, h.x)
 		staged, release := make(chan struct{}), make(chan struct{})
 		var ref tasks.RunRef
 		errc := make(chan error, 1)
@@ -419,7 +419,7 @@ func TestExecutor_NoPublishWhenCommitFails(t *testing.T) {
 		p := &tape{}
 		h := tapeHarness(t, p, []tasks.Definition{taskDef("gotham.patrol", okBody, readOnly("gotham.patrol"))},
 			func(o *Options) { o.Catalog = catalogWith(t, "gotham:run") }, true)
-		return h, p, h.x.(tasks.Stager)
+		return h, p, kitStager(t, h.x)
 	}
 	stage := func(st tasks.Stager, refs *[]tasks.RunID, after func(b *storage.Batch) error) func(ctx context.Context, b *storage.Batch) error {
 		return func(ctx context.Context, b *storage.Batch) error {
@@ -633,7 +633,7 @@ func TestExecutor_StreamPayloadHasBlockedByBlank(t *testing.T) {
 	}
 
 	// Commit a change to the deferred queued run: a merge-fold into it.
-	ref, err := h.x.Start(context.Background(), "gotham.forgery", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: json.RawMessage(`{"case":"second"}`)})
+	ref, err := h.x.Start(asAll(), "gotham.forgery", tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: json.RawMessage(`{"case":"second"}`)})
 	if err != nil || ref.ID != waiter || !ref.Existing {
 		t.Fatalf("second start = %+v, %v; want a fold into %s", ref, err, waiter)
 	}

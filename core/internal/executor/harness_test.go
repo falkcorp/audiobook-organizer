@@ -95,6 +95,7 @@ func newHarness(t testing.TB, defs []tasks.Definition, edit func(*Options)) *har
 func onStores(t testing.TB, fs *vfs.MemFS, stores tasks.Stores, ks storage.Keyspace, defs []tasks.Definition, edit func(*Options), run bool) *harness {
 	t.Helper()
 	o := Options{Stores: stores, Keyspace: &ks, Definitions: defs, InstrumentsOff: true, Config: testConfig(), Logger: quietLogger()}
+	withPrincipal(&o) // every harness reads callers from asUser/asAll contexts: a start names who made it
 	if edit != nil {
 		edit(&o)
 	}
@@ -134,7 +135,7 @@ func (h *harness) start(kind string, req tasks.StartRequest) tasks.RunID {
 	if req.Mode == tasks.ModeRequestUnset {
 		req.Mode = tasks.ModeRequestLive
 	}
-	ref, err := h.x.Start(context.Background(), tasks.Kind(kind), req)
+	ref, err := h.x.Start(asAll(), tasks.Kind(kind), req)
 	if err != nil {
 		h.t.Fatalf("start %s: %v", kind, err)
 	}

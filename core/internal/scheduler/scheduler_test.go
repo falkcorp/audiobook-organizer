@@ -751,7 +751,7 @@ func TestSchedule_FoldIsTheExecutors(t *testing.T) {
 	// DedupePolicy needs identical params), so the scheduled fire adds its
 	// own run beside it.
 	f.finish(patrol, tasks.StateSucceeded)
-	if _, err := f.x.Start(context.Background(), patrol, tasks.StartRequest{
+	if _, err := f.x.Start(operatorCtx(), patrol, tasks.StartRequest{
 		Mode: tasks.ModeRequestLive, Params: []byte(`{}`),
 	}); err != nil {
 		t.Fatal(err)
