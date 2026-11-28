@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -198,6 +199,16 @@ func (s *Server) collectionRefreshNative(deps t7Deps, sched func(tasks.Kind) *ta
 	kind := t7KindFor(collectionRefreshOpID)
 	c := t7Common(s.collectionRefreshDef(), sched)
 	c.Effects = t7Writes(ops.ResCollections)
+	// Start is collections.manage AND scan, the gate of HEAD's raw start routes
+	// (POST /operations/v2 and /api/v3/ops/runs: def perm collections.manage plus
+	// the operations start's scan.trigger; wire_operations_routes.go:40,
+	// handlers/operations_v2.go:706-734). The translation of the def's atom alone
+	// (books:collections.manage) admitted a caller holding collections.manage without
+	// scan, which those routes refused. OPEN, with the route-arm design: the
+	// settings.manage arm (POST /tasks/collections_refresh/run, fixed params) is
+	// refused here; core cannot express AnyOf over AllOf arms and a run cannot see
+	// its arm.
+	c.Perms.Start = rbac.AllOf("books:collections.manage", "books:scan")
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

@@ -549,12 +549,23 @@ func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks
 	kind := t7KindFor(candidateFetchOpID)
 	c := t7Common(s.candidateFetchDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
-	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
+	// operations is the per-book result rows; metadata_cache is the candidate cache
+	// row each fetch replaces; indexes is the ident: rows those writes stage
+	// (PutMetadataCache and DeleteMetadataCache are {metadata_cache, indexes}) and
+	// the identification dirty marks the safety net writes (MarkIdentDirty,
+	// books/store/ident_state.go:374). HEAD's declaration named the first two.
+	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			p, err := t7DecodeNative[metadataCandidateFetchOpParams](kind, raw)
 			if err != nil {
+				return struct{}{}, err
+			}
+			// Start is books:edit, the gate of POST /metadata/batch-fetch-candidates;
+			// a manual start is held to the params that route enqueues. The scheduled
+			// task's Unfetched shape is admitted for a start that is not manual.
+			if err := booksT7CheckCandidateFetchParams(kind, rc.Trigger(), p); err != nil {
 				return struct{}{}, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
