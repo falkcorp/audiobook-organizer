@@ -156,6 +156,8 @@ jobs:
       go: ${{ steps.classify.outputs.go }}
       web: ${{ steps.classify.outputs.web }}
       race: ${{ steps.race.outputs.race }}
+      short_shards: ${{ steps.shards.outputs.short }}
+      fixture_shards: ${{ steps.shards.outputs.fixture }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,6 +240,16 @@ jobs:
           esac
           echo "race=$race (event $EVENT)"
           echo "race=$race" >> "$GITHUB_OUTPUT"
+
+      # The shard matrices of go-test-short-shards and fixture-tests below, from
+      # the one definition nightly.yml's shard jobs read too: the counts in
+      # short_test_shards.py (SHORT_SHARDS) and fixture_test_packages.py
+      # (SHARDS). A matrix written out in this file would be a second copy for
+      # the nightly to drift from; scripts/tests/test_go_shard_matrix.py fails
+      # on one. Job names are unchanged, they only take the shard value.
+      - name: Go test shard matrices
+        id: shards
+        run: python3 scripts/ci/go_shard_matrix.py --github-output "$GITHUB_OUTPUT"
 
   # Parallel fast jobs via reusable minimal workflow
   ci:
@@ -1283,7 +1295,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4', 'core/4']
+        shard: ${{ fromJSON(needs.changes.outputs.short_shards) }}
     # 35, not 20. `make test-short-shard` runs go test with `-timeout 25m`
     # (every shard; Makefile SHARD_TIMEOUT says why not 20m), and Go's timeout is the
     # only thing that prints a goroutine dump naming the stuck test, so the
@@ -1401,9 +1413,9 @@ jobs:
         id: gocache
         uses: ./.github/actions/go-build-cache/restore
         with:
-          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || matrix.shard == 'core/4' && 'race-short-core' || 'race-short' }}
+          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || startsWith(matrix.shard, 'core/') && 'race-short-core' || 'race-short' }}
           save: ${{ needs.changes.outputs.race == 'true' && 'main-and-pr' || 'never' }}
-          module-dir: ${{ needs.changes.outputs.race == 'true' && matrix.shard == 'core/4' && 'core' || '.' }}
+          module-dir: ${{ needs.changes.outputs.race == 'true' && startsWith(matrix.shard, 'core/') && 'core' || '.' }}
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1458,7 +1470,7 @@ jobs:
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload shard coverage profile
-        if: ${{ matrix.shard != 'core/4' }}
+        if: ${{ !startsWith(matrix.shard, 'core/') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ steps.shard.outputs.n }}
@@ -1590,7 +1602,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        shard: ${{ fromJSON(needs.changes.outputs.fixture_shards) }}
     # INVARIANT (same as go-test-short-shards): the job cap must stay strictly greater
     # than the 25m `-timeout` (FIXTURE_TIMEOUT's default) that `make test-fixtures` passes to go test, plus
     # setup, or the runner kills the job before Go prints the goroutine dump.
