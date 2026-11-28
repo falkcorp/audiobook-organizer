@@ -2183,7 +2183,7 @@ func (s *Server) seedRolesAndTokens() {
 				slog.Info("Failed to init startup read-only key", "err", err)
 			}
 		}
-		slog.Info("start-up credentials settled")
+		lifecycleLog.Info("start-up credentials settled")
 	}
 }
 
