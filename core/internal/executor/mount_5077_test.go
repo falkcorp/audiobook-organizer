@@ -11,12 +11,14 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/falkcorp/mediacore/archtest"
 	"github.com/falkcorp/mediacore/archtest/typedload"
 )
 
@@ -128,6 +130,17 @@ func routeMethods(server *types.Named) map[string]bool {
 	return out
 }
 
+// byPos orders findings by file, line and text.
+func byPos(a, b mountUse) int {
+	if c := strings.Compare(a.file, b.file); c != 0 {
+		return c
+	}
+	if a.line != b.line {
+		return a.line - b.line
+	}
+	return strings.Compare(a.what, b.what)
+}
+
 // mountScan reads the non-test files of pkgs (taskhttp itself excluded) for
 // every reference to a route-exposing method of *taskhttp.Server, every read of
 // a field holding the server (a store into it is the P7 build, not a read), and
@@ -199,15 +212,6 @@ func mountScan(root string, pkgs []*packages.Package) (reach, builds []mountUse,
 			})
 		}
 	}
-	byPos := func(a, b mountUse) int {
-		if c := strings.Compare(a.file, b.file); c != 0 {
-			return c
-		}
-		if a.line != b.line {
-			return a.line - b.line
-		}
-		return strings.Compare(a.what, b.what)
-	}
 	slices.SortFunc(reach, byPos)
 	slices.SortFunc(builds, byPos)
 	return reach, builds, nil
@@ -223,33 +227,149 @@ func mapKeys(m map[string]bool) func(yield func(string) bool) {
 	}
 }
 
-// loadCore type-checks the packages patterns name under the module at root,
-// non-test files only. overlay, when non-nil, replaces or adds files (the
-// regression probes below). It fails closed: any load or type error is an error,
-// never a skip.
-func loadCore(root string, overlay map[string][]byte, patterns ...string) ([]*packages.Package, error) {
-	pkgs, err := typedload.Load(&packages.Config{
-		Dir:     root,
-		Overlay: overlay,
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports |
-			packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
-	}, patterns...)
+// coreTagSets are the (GOOS, CGO, tags) combinations CI and goreleaser build
+// (archtest.TagSets) that include core's packages. A file behind a build tag is
+// compiled by some of them and invisible to the others, so the scan runs over
+// every one: a route read behind a tag is as live as one in a plain file. A set
+// restricted to a package directory core does not have (the Windows mTLS bridge
+// lives in the root module) is not core's and is the one thing left out.
+func coreTagSets(root string) []archtest.TagSet {
+	var out []archtest.TagSet
+	for _, set := range archtest.TagSets() {
+		if set.Patterns != nil && !slices.ContainsFunc(set.Patterns, func(pat string) bool {
+			fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(strings.TrimSuffix(strings.TrimPrefix(pat, "./"), "/..."))))
+			return err == nil && fi.IsDir()
+		}) {
+			continue
+		}
+		out = append(out, set)
+	}
+	return out
+}
+
+// embedMissing matches the package error of an embed pattern with no file.
+var embedMissing = regexp.MustCompile(`pattern (?:all:)?(\S+): no matching files found`)
+
+// toleratedEmbedErrors are the missing build outputs core commits as allowed to
+// be absent in a source tree (archtest.EmbedOutputsFile): an image-tag package
+// embeds a built frontend that a test checkout has not built.
+func toleratedEmbedErrors(root string) ([]string, error) {
+	b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(archtest.EmbedOutputsFile)))
 	if err != nil {
 		return nil, err
+	}
+	var out []string
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, strings.TrimPrefix(line, "./"))
+		}
+	}
+	return out, nil
+}
+
+// loadCore type-checks the packages patterns name under the module at root, for
+// one tag set, non-test files only. overlay, when non-nil, replaces or adds
+// files (the regression probes below). It fails closed: any load or type error
+// is an error, never a skip; the one exception is the missing build output core
+// lists as allowed to be absent, which is the same error archtest.Load tolerates.
+func loadCore(root string, set archtest.TagSet, overlay map[string][]byte, patterns ...string) ([]*packages.Package, error) {
+	cfg := &packages.Config{
+		Dir:     root,
+		Overlay: overlay,
+		Env:     os.Environ(),
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedImports |
+			packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo,
+	}
+	if set.GOOS != "" {
+		cfg.Env = append(cfg.Env, "GOOS="+set.GOOS)
+	}
+	if set.CGOEnabled != "" {
+		cfg.Env = append(cfg.Env, "CGO_ENABLED="+set.CGOEnabled)
+	}
+	if len(set.Tags) > 0 {
+		cfg.BuildFlags = []string{"-tags", strings.Join(set.Tags, ",")}
+	}
+	if set.Patterns != nil && len(patterns) == 1 && patterns[0] == "./..." {
+		patterns = set.Patterns
+	}
+	pkgs, err := typedload.Load(cfg, patterns...)
+	if err != nil {
+		return nil, fmt.Errorf("tag set %s: %w", set.Name, err)
+	}
+	outputs, err := toleratedEmbedErrors(root)
+	if err != nil {
+		return nil, fmt.Errorf("tag set %s: %w", set.Name, err)
 	}
 	var errs []string
 	for _, p := range pkgs {
 		for _, e := range p.Errors {
+			if m := embedMissing.FindStringSubmatch(e.Msg); m != nil && embedOutputListed(root, p, m[1], outputs) {
+				continue
+			}
 			errs = append(errs, e.Error())
 		}
 	}
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("%d package error(s):\n  %s", len(errs), strings.Join(errs, "\n  "))
+		return nil, fmt.Errorf("tag set %s: %d package error(s):\n  %s", set.Name, len(errs), strings.Join(errs, "\n  "))
 	}
 	if len(pkgs) == 0 {
-		return nil, fmt.Errorf("no package matched %v", patterns)
+		return nil, fmt.Errorf("tag set %s: no package matched %v", set.Name, patterns)
 	}
 	return pkgs, nil
+}
+
+// embedOutputListed reports whether pattern, an embed pattern of p, names (or
+// lies under) one of the listed build outputs, module-relative.
+func embedOutputListed(root string, p *packages.Package, pattern string, outputs []string) bool {
+	if len(p.GoFiles) == 0 {
+		return false
+	}
+	rel, err := filepath.Rel(root, filepath.Dir(p.GoFiles[0]))
+	if err != nil {
+		return false
+	}
+	norm := filepath.ToSlash(filepath.Clean(filepath.Join(rel, filepath.FromSlash(pattern))))
+	return slices.ContainsFunc(outputs, func(o string) bool { return norm == o || strings.HasPrefix(norm, o+"/") })
+}
+
+// scanCore is the whole check's input: the scan of core's non-test packages
+// (patterns) over every tag set in sets, the findings unioned and deduplicated
+// by position (a plain file is seen by every set). Any set that does not load
+// fails the scan.
+//
+// Not covered, and documented rather than hidden: a *taskhttp.Server passed or
+// returned whole (an escape that needs data-flow analysis, not a reference to
+// one of its methods), and a route read through reflection.
+func scanCore(root string, overlay map[string][]byte, sets []archtest.TagSet, patterns ...string) (reach, builds []mountUse, err error) {
+	if len(sets) == 0 {
+		return nil, nil, fmt.Errorf("no tag set: the scan would pass without looking")
+	}
+	seenReach, seenBuild := map[mountUse]bool{}, map[mountUse]bool{}
+	for _, set := range sets {
+		pkgs, err := loadCore(root, set, overlay, patterns...)
+		if err != nil {
+			return nil, nil, err
+		}
+		r, b, err := mountScan(root, pkgs)
+		if err != nil {
+			return nil, nil, fmt.Errorf("tag set %s: %w", set.Name, err)
+		}
+		for _, u := range r {
+			if !seenReach[u] {
+				seenReach[u] = true
+				reach = append(reach, u)
+			}
+		}
+		for _, u := range b {
+			if !seenBuild[u] {
+				seenBuild[u] = true
+				builds = append(builds, u)
+			}
+		}
+	}
+	slices.SortFunc(reach, byPos)
+	slices.SortFunc(builds, byPos)
+	return reach, builds, nil
 }
 
 // coreRoot is core's module root: two directories above this package.
@@ -293,16 +413,14 @@ func mountCondition(reach []mountUse, builds []mountUse, wider bool) error {
 	return nil
 }
 
-// TestMountWaitsFor5077 pins the condition over the real core packages.
+// TestMountWaitsFor5077 pins the condition over the real core packages, under
+// every build-tag set core is built with (coreTagSets). Escape analysis (a
+// *taskhttp.Server handed on whole) and reflection are not covered.
 func TestMountWaitsFor5077(t *testing.T) {
 	root := coreRoot(t)
-	pkgs, err := loadCore(root, nil, "./...")
+	reach, builds, err := scanCore(root, nil, coreTagSets(root), "./...")
 	if err != nil {
-		t.Fatalf("loading core to scan for the task routes' mount: %v", err)
-	}
-	reach, builds, err := mountScan(root, pkgs)
-	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("scanning core for the task routes' mount: %v", err)
 	}
 	if len(builds) == 0 || builds[0].file != p7Build {
 		t.Fatalf("the scan met taskhttp.New at %v, not at %s: it would pass without looking at the P7 build", builds, p7Build)
@@ -357,11 +475,7 @@ func TestMountScan_SeesEverySpelling(t *testing.T) {
 			"func probeEmbedded(p probeEmbeds) { _ = p.Handler() }\n"),
 		filepath.Join(dir, "zz_probe_store.go"): probe("func probeStore(kt *kernelTasks, srv *taskhttp.Server) { kt.server = srv }\n"),
 	}
-	pkgs, err := loadCore(root, over, "./kernel", "./internal/taskhttp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	reach, builds, err := mountScan(root, pkgs)
+	reach, builds, err := scanCore(root, over, archtest.DefaultTagSet(), "./kernel", "./internal/taskhttp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +507,7 @@ func TestMountScan_SeesEverySpelling(t *testing.T) {
 // here.
 func TestRouteMethods_DerivedFromTheType(t *testing.T) {
 	root := coreRoot(t)
-	pkgs, err := loadCore(root, nil, "./internal/taskhttp")
+	pkgs, err := loadCore(root, archtest.TagSet{Name: "default"}, nil, "./internal/taskhttp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,5 +523,29 @@ func TestRouteMethods_DerivedFromTheType(t *testing.T) {
 	got := slices.Sorted(mapKeys(routeMethods(server)))
 	if want := []string{"Handler", "Routes"}; !slices.Equal(got, want) {
 		t.Errorf("route-exposing methods of *taskhttp.Server = %v, want %v (a new one is a mount path: add a probe above and update this)", got, want)
+	}
+}
+
+// TestMountScan_SeesATagGatedRead: a read behind a build tag that only some tag
+// sets compile is seen by the scan over core's tag sets, and is invisible to the
+// default set alone (the control that shows the tag loop is what finds it).
+func TestMountScan_SeesATagGatedRead(t *testing.T) {
+	root := coreRoot(t)
+	over := map[string][]byte{
+		filepath.Join(root, "kernel", "zz_probe_tagged.go"): []byte("//go:build bench\n\npackage kernel\n\n" +
+			"import \"" + taskhttpPath + "\"\n\nfunc probeTagged(srv *taskhttp.Server) { _ = srv.Handler() }\n"),
+	}
+	seen := func(sets []archtest.TagSet) bool {
+		reach, _, err := scanCore(root, over, sets, "./kernel", "./internal/taskhttp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(reach, func(u mountUse) bool { return u.file == "kernel/zz_probe_tagged.go" })
+	}
+	if seen(archtest.DefaultTagSet()) {
+		t.Error("the default tag set compiled a file constrained to the bench tag: the probe is not tag-gated")
+	}
+	if !seen(coreTagSets(root)) {
+		t.Error("a route read behind the bench tag was not seen by the scan over core's tag sets")
 	}
 }
