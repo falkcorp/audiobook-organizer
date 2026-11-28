@@ -178,7 +178,8 @@ Operations (the stub name, then the subcommand):
                      --from <scratch rows file>` or `delete hex:<key> --confirm`
                      (the helper adds --confirm). The command's output is
                      delivered as aorg-cutover-blockers-result-<stamp>.txt and,
-                     on success, the request is removed (same inode only). The
+                     on success, the request is removed only if it is still the file that
+                     was read, unchanged (see _blockers_apply). The
                      unit's stdout is a sequence of `AORGBLOCKERS1 <part>
                      <length> <sha256>` frames. A failed apply cannot say
                      nothing changed: it says to list, and keeps the request.
@@ -2927,12 +2928,14 @@ def _blockers_parse_request(raw: bytes) -> dict[str, str]:
     return out
 
 
-def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, int]:
+def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, int, os.stat_result]:
     """The fixed-name request file, opened by name relative to the checked
     export_dir fd (never by a path): a regular file, one link, owned by the
     deploy user, mode exactly 0600, 1..BLOCKERS_PART_LIMIT bytes. Returns its
-    bytes and the file's own descriptor, still open: the caller closes it after
-    the removal decision. It stays open because a (st_dev, st_ino) pair noted at
+    bytes, the file's own descriptor, still open (the caller closes it after the
+    removal decision) and the fstat taken before the read (the caller compares it
+    with a fresh one: ctime and size change when the file is rewritten in place).
+    The descriptor stays open because a (st_dev, st_ino) pair noted at
     read time cannot tell the file from a replacement made under the same name
     (ext4 hands a freed inode number out again at once, so a request removed and
     recreated during the apply looked like the one that was read), whereas the
@@ -2969,7 +2972,7 @@ def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, int]:
                 "while it was read; nothing was run"
             )
         handed_over = True
-        return data, fd
+        return data, fd, st
     finally:
         if not handed_over:
             os.close(fd)
@@ -3118,7 +3121,7 @@ def _blockers_apply(args: list[str], state: dict[str, bool]) -> int:
         where = cfg["export_dir"]
         _blockers_require_stopped(cfg)
         _export_require_idle("blockers")
-        raw, req_fd = _blockers_read_request(dfd, where)
+        raw, req_fd, read_st = _blockers_read_request(dfd, where)
         request = _blockers_parse_request(raw)
         # From here the store may change, so a failure cannot say "nothing
         # changed": it says to look, and the request is left where it is.
@@ -3143,13 +3146,22 @@ def _blockers_apply(args: list[str], state: dict[str, bool]) -> int:
                 "output follows on stderr"
             )
             sys.stderr.write(parts["result"].decode("utf-8", "replace"))
-        # The apply succeeded: the request goes whatever became of the result,
-        # only if the name still is the file that was read.
+        # The apply succeeded: the request goes whatever became of the result, but
+        # only if the name still leads to the file that was read (the open
+        # descriptor keeps its inode number from being reused by another file) and
+        # that file is unchanged since (ctime and size catch a rewrite in place).
+        # The moment between the last stat and the unlink is not closed. It crosses
+        # no privilege boundary: export_dir is checked as owned by SUDO_UID with
+        # mode 0700 and every step goes through its descriptor with one fixed name,
+        # so what root's unlink can do there, the directory's owner could do
+        # without sudo.
         try:
             now = os.stat(BLOCKERS_REQUEST, dir_fd=dfd, follow_symlinks=False)
             read = os.fstat(req_fd)
             if (now.st_dev, now.st_ino) != (read.st_dev, read.st_ino):
                 raise OSError("it is no longer the file that was read")
+            if (read.st_ctime_ns, read.st_size) != (read_st.st_ctime_ns, read_st.st_size):
+                raise OSError("it was changed after it was read")
             os.unlink(BLOCKERS_REQUEST, dir_fd=dfd)
             lines.append(f"REQUEST-REMOVED {BLOCKERS_REQUEST}")
         except OSError as e:

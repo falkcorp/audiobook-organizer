@@ -55,11 +55,13 @@ STUBS = (
     "cutover-blockers-list",
     "cutover-blockers-apply",
 )
+# Unrelated sudoers lines after the grants: enough bytes (~1 MB) to outrun any pipe buffer.
+LONG_LISTING = 20000
 
 _PY = sys.executable
 _STAT = f"""#!{_PY}
 import os, sys
-a = [x for x in sys.argv[1:] if x != "--"]
+a = [x for x in sys.argv[1:] if x not in ("--", "-L")]
 st = os.stat(a[-1])
 uid = str(st.st_uid)
 if os.environ.get("SHIM_FAKE_UID_FOR") and os.environ["SHIM_FAKE_UID_FOR"] in a[-1]:
@@ -151,6 +153,24 @@ def script_copy(dest: Path, name: str, **sub: str) -> Path:
     out.write_text(text)
     out.chmod(0o755)
     return out
+
+
+def holds_open_probe(path: Path, marker: Path) -> str:
+    """Shell text for a fake helper: write `marker` if a process above it (the owner
+    script that ran it) has `path` open. The inode of a file that is held open
+    cannot be reused, which is what the owner script relies on."""
+    return (
+        f'want="{path}"\npid=$PPID\nn=0\n'
+        'while [ "$pid" -gt 1 ] && [ "$n" -lt 3 ]; do\n'
+        '  if [ -d "/proc/$pid/fd" ]; then\n'
+        '    names=$(for f in /proc/$pid/fd/*; do readlink "$f"; done 2>/dev/null)\n'
+        "  else\n"
+        "    names=$(lsof -p \"$pid\" -Fn 2>/dev/null | sed -n 's/^n//p')\n"
+        "  fi\n"
+        '  for f in $names; do [ "$f" -ef "$want" ] && echo held > "' + str(marker) + '"; done\n'
+        '  pid=$(ps -o ppid= -p "$pid" | tr -d " ")\n'
+        "  n=$((n+1))\ndone\n"
+    )
 
 
 class Sandbox:
@@ -312,7 +332,8 @@ class ListScript(BlockersBase):
             self.assertIn("never stops or starts it", p.stderr, str(state))
             self.assertEqual(self.box.sudo_calls(), [], str(state))
         self.box.set_state("inactive")
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
 
     def test_export_directory_problems_refuse_before_sudo(self) -> None:
         host = self.host()
@@ -820,6 +841,35 @@ class ApplyScript(BlockersBase):
         self.assertIn("is not one this run placed", p.stderr)
         self.assertEqual(self.exported(), [REQUEST])
 
+    def test_the_placed_request_is_held_open_until_the_removal_decision(self) -> None:
+        # The helper runs while the script decides nothing yet; at that moment the
+        # script must have the file it placed open, so no other file can take over
+        # its inode number before the decision.
+        host = self.host()
+        marker = self.box.root / "held"
+        self.fake_stub(
+            "cutover-blockers-apply",
+            holds_open_probe(host.export / REQUEST, marker) + "echo NOT-RUN\nexit 4",
+        )
+        p = self.run_script(str(self.request()))
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertTrue(
+            marker.exists(), "the script did not hold the placed request open\n" + text(p)
+        )
+        self.assertIn("the request this run placed was removed", p.stderr)
+
+    def test_a_not_run_leaves_a_request_that_was_rewritten_in_place(self) -> None:
+        # Same file (same inode), different bytes: not what this run placed.
+        host = self.host()
+        self.fake_stub(
+            "cutover-blockers-apply",
+            f'printf another > "{host.export}/{REQUEST}"\necho NOT-RUN\nexit 4',
+        )
+        p = self.run_script(str(self.request()))
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertIn("is not one this run placed", p.stderr)
+        self.assertEqual((host.export / REQUEST).read_text(), "another")
+
     def test_a_not_run_never_removes_a_file_that_is_not_the_one_this_run_placed(self) -> None:
         host = self.host()
         # The helper says NOT-RUN, but by then the fixed name holds a different
@@ -1067,10 +1117,13 @@ class P6Base(unittest.TestCase):
     def installs(self) -> list[str]:
         return self.installlog.read_text().splitlines() if self.installlog.exists() else []
 
-    def grants(self, stubs) -> None:
+    def grants(self, stubs, tail: int = 0) -> None:
         # The host's own grants are always in a real listing; an empty one is a different case.
+        # tail: that many unrelated lines AFTER the grants, a listing long enough that a
+        # reader which stops at its first match is still being written to.
         lines = [f'    (root) NOPASSWD: {LIBDIR_REAL}/restore-offline "" ']
         lines += [f'    (root) NOPASSWD: {LIBDIR_REAL}/{s} ""' for s in stubs]
+        lines += [f'    (root) NOPASSWD: /usr/bin/padding-{i} ""' for i in range(tail)]
         (self.box.shims / "sudo-l").write_text("\n".join(lines) + "\n")
 
 
@@ -1123,7 +1176,19 @@ class ReinstallScript(P6Base):
         for s in STUBS:
             self.assertIn(f"ok: sudoers grants {s} with no arguments", p.stdout)
         # Run again: still fine.
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
+
+    def test_a_long_sudo_listing_does_not_turn_a_present_grant_into_a_missing_one(self) -> None:
+        # `grep -q` stops at its first match; fed by a pipe under pipefail, the writer
+        # then dies of SIGPIPE on a long listing and a grant that IS there read as missing.
+        self.after_conf()
+        self.grants(STUBS, tail=LONG_LISTING)
+        p = self.run_script()
+        self.assertEqual(p.returncode, 0, text(p))
+        for s in STUBS:
+            self.assertIn(f"ok: sudoers grants {s} with no arguments", p.stdout)
+        self.assertNotIn("MISSING: sudoers line", p.stdout)
 
     def test_the_pre_p6_state_is_saved_once_before_the_install(self) -> None:
         self.after_conf()
@@ -1162,7 +1227,8 @@ class ReinstallScript(P6Base):
         self.after_conf()
         self.grants(STUBS)
         self.installed_helper.unlink()
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
         self.assertEqual((self.saved / "libdir.sha256").read_text().strip(), "absent")
 
     def test_every_file_in_the_helper_directory_is_hashed_not_only_the_helper(self) -> None:
@@ -1171,7 +1237,8 @@ class ReinstallScript(P6Base):
         (self.libdir / "extra-stub").write_text("#!/bin/sh\n")
         (self.libdir / "__pycache__").mkdir()  # a directory is not a file: ignored
         (self.libdir / "__pycache__" / "x.pyc").write_bytes(b"x")
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
         saved = (self.saved / "libdir.sha256").read_text()
         self.assertEqual(saved, self.libdir_manifest())
         self.assertEqual(
@@ -1182,7 +1249,8 @@ class ReinstallScript(P6Base):
     def test_sudo_is_asked_for_the_password_before_the_listing_is_saved(self) -> None:
         self.after_conf()
         self.grants(STUBS)
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
         calls = self.box.sudo_calls()
         self.assertEqual(calls[0], "sudo -v")
         self.assertLess(calls.index("sudo -v"), calls.index("sudo -n -l"))
@@ -1257,7 +1325,8 @@ class ReinstallScript(P6Base):
     def test_a_commit_not_on_main_or_a_dirty_checkout_refuses(self) -> None:
         self.after_conf()
         self.grants(STUBS)
-        self.assertEqual(self.run_script("--dry-run").returncode, 0)
+        again = self.run_script("--dry-run")
+        self.assertEqual(again.returncode, 0, text(again))
         src = self.box.home / "aorg-owner" / "src"
         (src / "Makefile").write_text("# edited\n")
         p = self.run_script("--dry-run")
@@ -1464,7 +1533,8 @@ class UndoScript(P6Base):
         self.refused_before_anything("a duplicate line", "does not name the files")
         # Not touched by any of that, and the whole list still passes.
         self.save_before()
-        self.assertEqual(self.run_script("--dry-run").returncode, 0)
+        again = self.run_script("--dry-run")
+        self.assertEqual(again.returncode, 0, text(again))
 
     def test_files_that_are_in_the_helper_directory_but_not_installed_are_not_expected(
         self,
@@ -1475,7 +1545,8 @@ class UndoScript(P6Base):
             self.save_before(manifest=self.pin_manifest(**{extra: sha(b"# not installed\n")}))
             self.refused_before_anything(extra, "does not name the files")
         self.save_before()
-        self.assertEqual(self.run_script("--dry-run").returncode, 0)
+        again = self.run_script("--dry-run")
+        self.assertEqual(again.returncode, 0, text(again))
 
     def test_installed_files_that_are_not_the_saved_ones_fail_loudly(self) -> None:
         for label, env, why in (
@@ -1507,7 +1578,8 @@ class UndoScript(P6Base):
         self.save_before()
         self.undone()
         self.export_dir.mkdir(mode=0o700, exist_ok=True)
-        self.assertEqual(self.run_script().returncode, 0)
+        again = self.run_script()
+        self.assertEqual(again.returncode, 0, text(again))
 
     def test_a_dry_run_does_not_look_at_installed_files(self) -> None:
         self.break_install = {"LIBDIR_BREAK": "restore-offline"}
@@ -1560,6 +1632,30 @@ class UndoScript(P6Base):
         self.save_before()
         (self.saved / "complete").unlink()
         self.assertNotEqual(self.run_script("--dry-run").returncode, 0)
+
+    def test_a_long_listing_with_the_hosts_own_grants_is_still_proof(self) -> None:
+        # The same SIGPIPE shape at the restore-offline presence check: a listing that has
+        # the line, first, then a long tail, must not read as "cannot tell".
+        self.grants((), tail=LONG_LISTING)
+        listing = (self.box.shims / "sudo-l").read_text()
+        self.save_before(listing=listing)
+        self.run_with_listing(listing)
+        p = self.last
+        self.assertEqual(p.returncode, 0, text(p))
+        self.assertNotIn("CANNOT TELL", p.stdout)
+        self.assertIn("sudo -n -l lists what it listed before P6", p.stdout)
+
+    def test_a_long_listing_that_still_grants_a_stub_is_reported_as_still_granted(self) -> None:
+        # Inverted by the same bug: the grant is there, the reader stops early, and the
+        # script said "no longer grants".
+        self.grants((STUBS[0],), tail=LONG_LISTING)
+        listing = (self.box.shims / "sudo-l").read_text()
+        self.run_with_listing(listing)
+        p = self.last
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertIn(f"STILL GRANTED: sudoers line for {STUBS[0]}", p.stdout)
+        self.assertNotIn(f"ok: sudoers no longer grants {STUBS[0]}", p.stdout)
+        self.assertTrue(self.saved.exists(), "a failed undo keeps the save")
 
     def test_a_listing_that_is_empty_or_lacks_the_hosts_own_grants_is_not_proof(self) -> None:
         for label, body in (
@@ -1898,7 +1994,8 @@ class Hygiene(unittest.TestCase):
             text_ = (OWNER / name).read_text()
             calls = re.findall(r'sudo -n "[^"]*"[^\n]*', text_)
             for c in calls:
-                self.assertRegex(c, r'^sudo -n "\$LIBDIR/\$STUB"\)? ?(\|\| RC=\$\?)?$', c)
+                # No arguments; the one allowed redirection closes the held request (fd 9).
+                self.assertRegex(c, r'^sudo -n "\$LIBDIR/\$STUB"( 9<&-)?\)? ?(\|\| RC=\$\?)?$', c)
             self.assertEqual(len(calls), 1, name)
         # The service scripts run one thing as root: the granted systemctl line.
         for verb in ("stop", "start"):

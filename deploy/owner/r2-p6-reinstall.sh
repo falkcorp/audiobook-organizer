@@ -166,7 +166,7 @@ else
 fi
 grants=$(sudo -n -l 2>/dev/null || true)
 for s in "${STUBS[@]}"; do
-  if printf '%s\n' "$grants" | grep -q "/usr/local/libexec/audiobook-organizer/rollback/$s \"\""; then
+  if grep -q "/usr/local/libexec/audiobook-organizer/rollback/$s \"\"" <<<"$grants"; then
     echo "    ok: sudoers grants $s with no arguments"
   else
     echo "    MISSING: sudoers line for $s"; bad=1

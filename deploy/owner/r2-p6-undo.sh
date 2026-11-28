@@ -205,11 +205,11 @@ else
 fi
 grants=$(sudo -n -l 2>/dev/null || true)
 # An empty or partial listing proves nothing: the host's own grants must be in it.
-if ! printf '%s\n' "$grants" | grep -q "/usr/local/libexec/audiobook-organizer/rollback/restore-offline"; then
+if ! grep -q "/usr/local/libexec/audiobook-organizer/rollback/restore-offline" <<<"$grants"; then
   echo "    CANNOT TELL: 'sudo -n -l' printed no restore-offline line, so the listing is empty or incomplete and cannot show that the four helpers are no longer granted"; bad=1
 fi
 for s in "${STUBS[@]}"; do
-  if printf '%s\n' "$grants" | grep -q "/usr/local/libexec/audiobook-organizer/rollback/$s \"\""; then
+  if grep -q "/usr/local/libexec/audiobook-organizer/rollback/$s \"\"" <<<"$grants"; then
     echo "    STILL GRANTED: sudoers line for $s"; bad=1
   else
     echo "    ok: sudoers no longer grants $s"

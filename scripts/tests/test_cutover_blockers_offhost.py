@@ -537,6 +537,21 @@ class Targets(unittest.TestCase):
         self.assertEqual(self.remote_files(host), [REQUEST])
         self.assertEqual((host.export / REQUEST).read_text(), "another request\n")
 
+    def test_a_not_run_does_not_remove_a_request_that_was_rewritten_in_place(self) -> None:
+        # The same file (same inode) with different bytes is not what this run sent:
+        # an inode number cannot tell, the content can.
+        host = self.host()
+        stub = host.libexec / "cutover-blockers-apply"
+        stub.write_text(
+            f'#!/bin/sh\nprintf another > "{host.export}/{REQUEST}"\necho NOT-RUN\nexit 4\n'
+        )
+        stub.chmod(0o755)
+        req = self.request(host)
+        p = host.make("cutover-blockers-apply", OFFHOST_DIR=str(host.dest), REQUEST=str(req))
+        self.assertNotEqual(p.returncode, 0, out(p))
+        self.assertIn("was not removed", out(p))
+        self.assertEqual((host.export / REQUEST).read_text(), "another")
+
     def test_a_not_run_needs_both_the_exit_status_and_exactly_the_line(self) -> None:
         for label, resp in (
             ("status 4, no line", {"exit": 4}),
@@ -597,7 +612,7 @@ class Targets(unittest.TestCase):
             ("size", "600", len(data) + 1, right),
             ("sha256", "600", len(data), "0" * 64),
         ):
-            forged = f"{mode} {size} {os.getuid()} 7\n{sha}  {REQUEST}\n"
+            forged = f"{mode} {size} {os.getuid()}\n{sha}  {REQUEST}\n"
             host = self.host(
                 rules=[{"match": r"^chmod -- 600 ", "responses": [{"stdout": forged}]}]
             )
