@@ -301,7 +301,7 @@ func TestOutbox_LostSettleLogCarriesNoErrorText(t *testing.T) {
 	self.Store(r)
 
 	r.stage("wayne-manor", Dispatch{Villain: "Joker"})
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	must(t, err)
 	r.waitRun(ref.ID, tasks.StateCanceled)
 	const lost = "a settle did not commit after the run stopped"

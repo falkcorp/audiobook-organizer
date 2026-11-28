@@ -8,6 +8,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -180,14 +181,12 @@ func TestServiceStage_NeedsACoreRun(t *testing.T) {
 	})
 	if !errors.Is(res.err, ErrNotPermitted) {
 		t.Errorf("a stage made from a run of gotham: %v, want ErrNotPermitted", res.err)
-	} // A kind the system actor holds is staged from there too, and its run records
-	// no origin: the service's origin is not claimed where it does not apply.
-	ref, err := r.stageInto(context.Background(), st, "gotham.runner")
-	if err != nil {
-		t.Fatalf("a holdable kind staged outside any run: %v, want started", err)
 	}
-	if rec := r.get(ref.ID); rec.Origin != "" {
-		t.Errorf("a stage made outside any run records origin %q, want none", rec.Origin)
+	// A kind the system actor holds is refused from there too: the service's
+	// origin is not claimed where it does not apply, and a system actor with no
+	// origin is not started (the start rule, not the kind's flag, refuses it).
+	if _, err := r.stageInto(context.Background(), st, "gotham.runner"); !errors.Is(err, ErrNotPermitted) {
+		t.Errorf("a holdable kind staged outside any run: %v, want ErrNotPermitted (system actor with no origin)", err)
 	}
 }
 
@@ -323,8 +322,10 @@ func TestServiceStager_RefusesWhatItCannotRecord(t *testing.T) {
 // Client.Start acts as req.Actor as given, so module code can name its own
 // module's system actor. That names an actor, not an origin: the origin is a
 // field of the starter that only a minted handle fills, so the start of a flagged
-// kind its system actor cannot hold is refused on every trigger it claims, and a
-// start of a kind the actor does hold records no origin.
+// kind its system actor cannot hold is refused on every trigger it claims, and so
+// is a start of a kind the actor does hold: Start admits a system actor only
+// through its module's checker (a ModuleClient) or an origin, and a forged Actor
+// brings neither.
 func TestForgedSystemActorIsJudgedOnStartAlone(t *testing.T) {
 	r := newServiceRig(t)
 	for _, kind := range []tasks.Kind{"gotham.ai.apply", "gotham.ai.other", "gotham.relocate"} {
@@ -336,11 +337,7 @@ func TestForgedSystemActorIsJudgedOnStartAlone(t *testing.T) {
 		}
 	}
 	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerSchedule, Actor: gothamSystem}
-	ref, err := r.x.Start(context.Background(), "gotham.runner", req)
-	if err != nil {
-		t.Fatalf("Client.Start of a kind the system actor holds: %v, want started", err)
-	}
-	if rec := r.get(ref.ID); rec.Origin != "" {
-		t.Errorf("a forged system actor's start records origin %q, want none", rec.Origin)
+	if _, err := r.x.Start(context.Background(), "gotham.runner", req); !errors.Is(err, ErrNotPermitted) || !strings.Contains(err.Error(), "no origin") {
+		t.Errorf("Client.Start of a kind the system actor holds, naming it: %v, want ErrNotPermitted (system actor with no origin)", err)
 	}
 }
