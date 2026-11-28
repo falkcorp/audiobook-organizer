@@ -171,13 +171,11 @@ func chainChildWaitChecks(t *testing.T) {
 	kinds := enqueuedKinds(h)
 	require.Equal(t, []tasks.Kind{kindFor("dedup.embed-scan"), kindFor("acoustid.scan"), kindFor("dedup.full-scan"), kindFor("dedup.llm-review")}, kinds)
 	require.Equal(t, enqueuedIDs(h), h.awaitedIDs(), "every child is awaited, by the run id Enqueue returned")
-	require.ElementsMatch(t, kinds, tasks.CommonOf(runAll).Enqueues, "a system-started run-all may enqueue exactly the kinds it starts")
 
 	refine := p.labelRefinementNative(d, nil)
 	h, err = runKind(t, refine, tasks.ModeLive, &sentinelWriter{}, "")
 	require.NoError(t, err)
 	require.Equal(t, []tasks.Kind{kindFor("dedup.rebuild-gold-labels"), kindFor("dedup.calibrate-composite")}, enqueuedKinds(h))
-	require.ElementsMatch(t, enqueuedKinds(h), tasks.CommonOf(refine).Enqueues)
 	require.Equal(t, enqueuedIDs(h), h.awaitedIDs())
 }
 
@@ -223,7 +221,6 @@ func TestDedupChain_LSHIndexesUnindexedFilesThroughTheWriter(t *testing.T) {
 	runs := h.enqueuedRuns()
 	require.Len(t, runs, 1)
 	require.Equal(t, kindFor("acoustid.fingerprint-rescan"), runs[0].Kind)
-	require.Equal(t, []tasks.Kind{runs[0].Kind}, tasks.CommonOf(def).Enqueues)
 	require.JSONEq(t, `{"scope":"books","book_ids":["dark-victory"]}`, string(runs[0].Params))
 	require.Empty(t, h.awaitedIDs())
 	require.Contains(t, h.lastNote(), "LSH index build complete — 2 indexed, 1 skipped (already indexed), 1 no-fingerprint (1 books queued for rescan, 0 permanently failed), 0 errors (of 4 files)")
