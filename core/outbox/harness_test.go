@@ -334,7 +334,7 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	if opts.rawRuns {
 		ob.BindRuns(x)
 	} else {
-		runs, err := executor.OutboxRuns(x)
+		runs, err := executor.OutboxRuns(x, outbox.RelayKind)
 		must(t, err)
 		ob.BindRuns(runs)
 	}

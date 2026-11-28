@@ -253,7 +253,7 @@ func (e *env) startRelay() {
 	})
 	mustDo(t, err)
 	// The kernel's binding: the handle that carries the relay nudge's own origin.
-	runs, err := executor.OutboxRuns(x)
+	runs, err := executor.OutboxRuns(x, outbox.RelayKind)
 	mustDo(t, err)
 	ob.BindRuns(runs)
 	mustDo(t, x.Run(ctx))
