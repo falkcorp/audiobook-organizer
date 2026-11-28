@@ -9,6 +9,10 @@
 # helpers to act on them. make rollback and make rollback-restore read this
 # file (it holds no secret) and refuse when bin, db or unit differ from
 # DEPLOY_BIN, DEPLOY_DB or DEPLOY_UNIT.
+# The directory holding bin, and every directory above it, must be a real
+# directory (no symlink in the path) owned by root and closed to group and
+# others: the install operations refuse otherwise, and so does the installer's
+# dry run.
 bin = /usr/local/bin/audiobook-organizer
 db = /path/to/audiobooks.pebble
 state_dir = /var/lib/audiobook-organizer
