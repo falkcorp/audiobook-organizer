@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"runtime"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/falkcorp/mediacore/app"
@@ -208,6 +208,11 @@ func storeUnmigrated(err error) bool {
 	return false
 }
 
+// userStateLog carries the probe's close failures to stderr, through the
+// logger's sanitizer like every other cmd log line. Each carries a class,
+// never the error's text or a path.
+var userStateLog = logger.New("cli.diagnostics.user-state")
+
 // userStateClass is err as a bare class (^[a-z_]{1,32}$), never its text.
 func userStateClass(err error) string {
 	var pend *storage.OfflinePendingError
@@ -269,7 +274,7 @@ func runUserState(ctx context.Context, booksFile string, stdout io.Writer) error
 		// The report is already written by then; a close failure is logged as
 		// a class (stderr), never its text, and does not change the answer.
 		if cerr := closeStore(); cerr != nil {
-			slog.Warn("diagnostics user-state: closing the store failed", "class", userStateClass(cerr))
+			userStateLog.Warn("diagnostics user-state: closing the store failed: class=%s", userStateClass(cerr))
 		}
 	}()
 
@@ -347,7 +352,7 @@ func readSampleBooks(path string) ([]string, string) {
 		// Read-only: everything read was read; the failure is logged as a
 		// class, never the path or the error's text.
 		if cerr := f.Close(); cerr != nil {
-			slog.Warn("diagnostics user-state: closing the books file failed", "class", userStateClass(cerr))
+			userStateLog.Warn("diagnostics user-state: closing the books file failed: class=%s", userStateClass(cerr))
 		}
 	}()
 	seen := map[string]bool{}
