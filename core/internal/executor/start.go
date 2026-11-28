@@ -39,6 +39,10 @@ type starter struct {
 	// whose body makes an rc.Enqueue (parent is that run's definition).
 	parentOrigin string
 	parentRun    tasks.RunID
+	// parentInfo is the run context rc.Enqueue was made from (runOf of the
+	// attempt's context, set only by startAttempt): its childrenChecked is what the
+	// person who started that run tree was checked for (childReach).
+	parentInfo runInfo
 }
 
 // startMode is how a start resolves an unset mode.
@@ -150,6 +154,8 @@ type prepared struct {
 	// windowChecked is the RunRecord.WindowChecked the start stages: the members
 	// permitWindow checked the caller's grants against (a window a caller started).
 	windowChecked []tasks.Kind
+	// childrenChecked is the RunRecord.ChildrenChecked the start stages (childReach).
+	childrenChecked []tasks.Kind
 }
 
 // prepare validates a start before anything is staged: the kind, held,
@@ -220,7 +226,8 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if prio == 0 {
 		prio = tasks.PriorityNormal
 	}
-	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor), windowChecked: windowChecked}, nil
+	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor), windowChecked: windowChecked,
+		childrenChecked: e.childReach(d, req.Actor, s)}, nil
 }
 
 // permitPriority refuses a priority past PrioritySystem on any kind and
@@ -245,10 +252,21 @@ func permitPriority(d *def, p tasks.Priority) error {
 // module system actor, the child must be within both modules' reach, so a
 // module that starts another module's kind must list that kind's whole
 // child closure in its own TaskStarts (fail closed). When the parent's
-// actor is a user, only the module rule applies: the run's context carries
-// no request principal, so the user's own grants cannot be checked there,
-// and a child whose Perms.Start needs core:admin or an AuthRequired scope
-// is started directly, never enqueued.
+// actor is a person (a user or an API key), the module rule applies and the
+// module's system actor, which holds no core:admin and no AuthRequired scope,
+// is not asked for a child the person was checked for: the run's context
+// carries no request principal, so the person's own grants are read at the
+// start of the run tree instead (childReach). At a person's start the executor
+// computes, with that person's own checker, which kinds of the transitive
+// closure of the parent's Enqueues hold a Start requirement the person holds,
+// and records them on the run (RunRecord.ChildrenChecked); every run enqueued
+// from it inherits the list unchanged. A child of the run's own module that is
+// listed there AND is declared in its immediate parent's Enqueues skips the
+// system actor's requirement (the person holds it); any other child, an
+// undeclared kind or a declared one the person did not hold when the run began,
+// is judged by the module rule alone, so a child whose Perms.Start needs
+// core:admin or an AuthRequired scope the person does not hold is refused, and
+// a run's children are never wider than what the starter could start by hand.
 //
 // Who may be a system actor is not the request's to say. A start by the system
 // actor of a module is admitted only where the executor vouches for it (vouchesFor):
@@ -265,7 +283,11 @@ func permitPriority(d *def, p tasks.Priority) error {
 // is judged on Perms.Start alone.
 func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 	if p := s.parent; p != nil {
-		if err := e.moduleReach(p.module, d, s.admitsSystemStart(d, actor)); err != nil {
+		checked := s.checkedByStarter(d, actor)
+		if err := e.moduleReach(p.module, d, s.admitsSystemStart(d, actor) || checked); err != nil {
+			if actor.AuthMethod != systemMethod && !checked && slices.Contains(p.c.Enqueues, d.kind) {
+				return fmt.Errorf("%w (enqueued by %s): %s is a declared child of %s, but the person who started the run did not hold its start requirement when the run began", err, p.kind, d.kind, p.kind)
+			}
 			return fmt.Errorf("%w (enqueued by %s)", err, p.kind)
 		}
 		// A run the system started enqueues only what its definition declares: its
@@ -306,6 +328,57 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		return fmt.Errorf("%w: start %s", ErrNotPermitted, d.kind)
 	}
 	return nil
+}
+
+// childReach is the RunRecord.ChildrenChecked a start stages. A person's own
+// start (a checker, an actor that is no module's system actor) of a run computes
+// it: the kinds of the transitive closure of d's Enqueues, each checked once,
+// that the starter's own checker satisfies the Start requirement of. A kind the
+// starter lacks is not entered, so what only it would enqueue is never listed
+// either. A child of such a run (s.parent set, the actor still no system actor)
+// inherits the parent's list unchanged: the set is fixed for the run tree, so a
+// grandchild is judged against what the person was checked for at the start, not
+// against anything a body or a later grant changed. Every other start lists none.
+func (e *executor) childReach(d *def, actor tasks.Actor, s starter) []tasks.Kind {
+	if actor.AuthMethod == systemMethod {
+		return nil
+	}
+	if s.parent != nil {
+		return slices.Clone(s.parentInfo.childrenChecked)
+	}
+	if s.who == nil {
+		return nil
+	}
+	var (
+		out   []tasks.Kind
+		seen  = map[tasks.Kind]bool{}
+		queue = slices.Clone(d.c.Enqueues)
+	)
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		cd, ok := e.defs[k]
+		if !ok || !s.who.Satisfies(cd.c.Perms.Start) {
+			continue
+		}
+		out = append(out, k)
+		queue = append(queue, cd.c.Enqueues...)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// checkedByStarter reports whether an rc.Enqueue of d, made by a run a person
+// started, is one the person was checked for: d is in the list recorded at the
+// start (RunRecord.ChildrenChecked) and is declared by the run making the
+// enqueue, so a sibling's declared child is not reachable from here.
+func (s starter) checkedByStarter(d *def, actor tasks.Actor) bool {
+	return actor.AuthMethod != systemMethod && s.parent != nil &&
+		slices.Contains(s.parent.c.Enqueues, d.kind) && slices.Contains(s.parentInfo.childrenChecked, d.kind)
 }
 
 // vouchesFor reports whether the executor itself vouches for a start by the
@@ -587,7 +660,7 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 	rec := tasks.RunRecord{
 		ID: id, Kind: kind, Mode: p.mode, State: tasks.StateQueued, Actor: p.req.Actor,
 		Trigger: p.req.Trigger, Parent: p.req.Parent, PlanRef: p.req.PlanRef, Created: e.now(),
-		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked,
+		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked, ChildrenChecked: p.childrenChecked,
 	}
 	if rec.Trigger == "" {
 		rec.Trigger = tasks.TriggerManual
