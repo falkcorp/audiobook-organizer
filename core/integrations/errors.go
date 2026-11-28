@@ -191,7 +191,11 @@ var (
 	// principal) it does not pass: setting Local, keeping it across a
 	// destination change, a Test with Local=true, or a Put that stores or
 	// clears a secret field (as HEAD's config write, which takes every
-	// secret key from an interactive core:admin only).
+	// top-level secret key from an interactive core:admin only; the secret
+	// rule also asks for the role named admin, as HEAD does). A Put that moves
+	// the destination of an instance holding a stored secret, or repairs the
+	// malformed row of one, is held to the same secret rule, as HEAD's egress
+	// rule refuses the move.
 	ErrForbidden = errors.New("integrations: forbidden")
 	// ErrVersionConflict (409): the Put's Version is not the stored row's,
 	// or another writer committed first.

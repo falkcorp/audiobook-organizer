@@ -187,21 +187,67 @@ func secretWritten(ref Ref, fs fieldSet, inst InstanceConfig, secretsIn map[stri
 }
 
 // secretsFor applies the secret rule Put shares with HEAD's config write
-// (appconfig/write.go: every secret key needs an interactive core:admin): a
-// write that stores or clears a secret field needs the ProtectAdmin check,
-// whatever core:integrations.manage grants. An API key, even one holding
-// core:admin, never passes it, and neither does a manager without core:admin.
-// A write that touches no secret is not held to it (SEC2-7: an API key may
-// still write a URL), and Test sends body secrets without storing them, so
-// it is not held to it either.
+// (appconfig/write.go: every top-level secret key needs an interactive admin):
+// a write that stores or clears a secret field needs w.secrets, which is the
+// ProtectAdmin check (core:admin on an interactive principal) and the role
+// named admin, whatever core:integrations.manage grants. An API key, even one
+// holding core:admin, never passes it, and neither does a manager without
+// core:admin or one whose core:admin comes from a custom role. A write that
+// touches no secret is not held to it, and Test sends body secrets without
+// storing them, so it is not held to it either. Moving the destination of an
+// instance that holds a secret is held to the same rule (secretHeld).
+//
+// This is stricter than HEAD for two kinds of secret. HEAD's engine admits a
+// webhook secret (under plugins) and a custom metadata source's credentials
+// (under metadata_sources) from every caller holding the route's
+// settings.manage, so an admin API key, a settings-atom key and a non-admin
+// interactive manager lose a write they had; the rule is acceptable only
+// while PUT /api/v1/config stays mounted, which keeps that path (see the
+// todo.d fragment for retiring it).
 func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn map[string]secrets.Value) error {
-	if w.admin {
+	if w.secrets {
 		return nil
 	}
 	if f, ok := secretWritten(ref, fs, inst, secretsIn); ok {
-		return fmt.Errorf("%w: writing secret field %q of %s needs core:admin and an interactive principal", ErrForbidden, f, ref)
+		return fmt.Errorf("%w: writing secret field %q of %s needs core:admin, the admin role and an interactive principal", ErrForbidden, f, ref)
 	}
 	return nil
+}
+
+// secretHeld reports the first secret field of the stored instance whose
+// secret a write that moves the destination, or repairs a malformed row,
+// would drop: HEAD's egress rule (appconfig/egress.go) refuses a host change
+// while a credential is stored unless the same write replaces or clears it,
+// and a write that may not store or clear secrets (w.secrets) can do neither,
+// so for it the move is refused. Without the refusal it could destroy a
+// secret it was refused the clearing of (move the URL away and back).
+//
+// A readable row holds a secret when its settings carry the field's own ref.
+// A malformed row cannot say, nor which destination its secret was written
+// for, so a record sitting under a secret field's name counts: the repair
+// would delete it. Only the field's stored record counts, never an operator
+// value, which is withheld rather than dropped.
+func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored *StoredInstance) (string, bool, error) {
+	if stored == nil {
+		return "", false, nil
+	}
+	for _, f := range fs.secrets {
+		name := secretName(ref, f)
+		if stored.Malformed == "" {
+			if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && sr.Name() == name {
+				return f, true, nil
+			}
+			continue
+		}
+		held, err := r.staleRecord(ctx, name)
+		if err != nil {
+			return "", false, err
+		}
+		if held {
+			return f, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // keepRule is the stored-secret rule Put and Test share (M1.3 Put, M1.4
@@ -217,6 +263,9 @@ func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn m
 // dropped. destChanged compares effective origins; it is also the stored
 // layer's test, because a locked field keeps its stored value and an
 // unlocked field's stored value is its effective one.
+//
+// A Put by a writer that may not write secrets (writer.secrets) never reaches the drop
+// with a stored secret: secretHeld refuses its destination change first.
 type keepRule struct {
 	keep   bool   // the stored secrets the write does not clear are kept
 	serve  bool   // and served: their SecretsOrigin is today's destinations
@@ -354,6 +403,17 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 	oldO, newO := fs.origins(overlayValues(fs, storedSettings, ops)), fs.origins(sh.view)
 	readable := stored != nil && stored.Malformed == ""
 	destChanged := readable && !sameOrigins(keys, oldO, newO)
+	if !w.secrets && (destChanged || (stored != nil && !readable)) {
+		// Nothing is staged yet and nothing has dialed: the refusal leaves the
+		// row, the secrets and the audit log as they were.
+		f, held, err := r.secretHeld(ctx, ref, fs, stored)
+		if err != nil {
+			return putPlan{}, err
+		}
+		if held {
+			return putPlan{}, fmt.Errorf("%w: %s holds a stored secret (field %q); changing its destination, or repairing its row, would drop it, which needs core:admin, the admin role and an interactive principal", ErrForbidden, ref, f)
+		}
+	}
 	kept := secretsKept(stored, destChanged, oldO, newO, suppliesSecret(ref, fs, secretsIn))
 
 	var p putPlan
