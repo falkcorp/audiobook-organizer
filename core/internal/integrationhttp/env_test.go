@@ -405,8 +405,13 @@ func in[R any](ctx context.Context, req R) *httpapi.In[R] {
 
 // The instances the cases use.
 const (
-	kindNotify = "notify"
-	roofID     = "gcpd-roof"
+	kindNotify   = "notify"
+	kindMetadata = "metadata"
+	roofID       = "gcpd-roof"
+	// computerID is a metadata instance (hello.oracle): the only kind whose test
+	// core serves (kindreach.go), so the cases that run a test through a handler
+	// use it.
+	computerID = "gcpd-computer"
 )
 
 func truth() *bool { b := true; return &b }
@@ -420,6 +425,23 @@ func signalBody(id, url, password string) IntegrationInstanceBody {
 	}
 	if url != "" {
 		b.Settings["url"] = url
+	}
+	if password != "" {
+		b.Secrets = map[string]string{"password": password}
+	}
+	return b
+}
+
+// oracleAt is a hello.oracle (metadata) body aimed at host with the credential
+// password (empty: none). The fake adapter calls http://<host>/, and a change of
+// host is a change of destination origin, as a change of a notify body's url is.
+func oracleAt(id, host, password string) IntegrationInstanceBody {
+	b := IntegrationInstanceBody{
+		ID: id, Adapter: string(oracle), Name: "GCPD computer", Enabled: truth(),
+		Settings: map[string]any{"port": float64(8080)},
+	}
+	if host != "" {
+		b.Settings["host"] = host
 	}
 	if password != "" {
 		b.Secrets = map[string]string{"password": password}
