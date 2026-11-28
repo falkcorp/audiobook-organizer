@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/falkcorp/mediacore/storage"
@@ -58,6 +59,9 @@ type startOrigin struct {
 	service   string
 	declares  func(tasks.Kind) bool
 	parentRun tasks.RunID
+	// admitted belongs to originWindowMember only: the kinds the person who
+	// started the window run was checked for (that run's RunRecord.WindowChecked).
+	admitted []tasks.Kind
 }
 
 // Recorded origins (tasks.RunRecord.Origin).
@@ -126,6 +130,15 @@ func (s starter) admitsSystemStart(d *def, actor tasks.Actor) bool {
 		return true
 	case originService:
 		return s.origin.declares != nil && s.origin.parentRun != "" && s.origin.declares(d.kind)
+	case originWindowMember:
+		// A member of a window a person started, and only a member that person
+		// was checked for at the window's start (permitWindow): the person holds
+		// its Perms.Start, so the exemption stands in for the AuthRequired scope
+		// the system actor cannot hold, no wider than the person's own start. A
+		// kind without a Schedule is no member, and a run of this origin is no
+		// system parent (systemOrigin), so what it enqueues is judged without the
+		// flag.
+		return d.c.Schedule != nil && slices.Contains(s.origin.admitted, d.kind)
 	}
 	p := s.parent
 	return p != nil && p.module == actor.System && systemOrigin(s.parentOrigin)
@@ -159,9 +172,28 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 		// to start, not the schedule's, and their children must not read as the
 		// system's. The run's context names it (set only by startAttempt); the
 		// scheduler's own poll is made outside any run and keeps its origin.
-		if p, ok := runOf(ctx); ok {
+		p, inRun := runOf(ctx)
+		if req.Parent != "" && (!inRun || p.id != req.Parent) {
+			// Fail closed. A start that names a parent is a window member start (the
+			// scheduler's own poll names none), and what origin a member takes
+			// depends on the window run the context names; with that run missing or
+			// another run, the start would read as the poll and take the full
+			// schedule origin, and a person-started window's member would be the
+			// system's. A caller that holds this handle and names a parent it is
+			// not running inside is refused instead.
+			return tasks.RunRef{}, fmt.Errorf("%w: start %s: names parent run %q but the context names %s: a window member is started from inside its window run",
+				ErrNotPermitted, kind, req.Parent, runLabel(p, inRun))
+		}
+		if inRun {
 			if _, isWindow := tasks.WindowName(p.kind); !isWindow || p.origin != recordedSchedule {
 				o = startOrigin{kind: originWindowMember, parentRun: p.id}
+				if isWindow {
+					// The members a person was checked for at the window's start.
+					// A window record written before the field existed (or one
+					// whose start recorded none) leaves it empty: its members
+					// take no exemption.
+					o.admitted = p.windowChecked
+				}
 			}
 		}
 	}
@@ -179,6 +211,14 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 	return h.e.startIn(ctx, b, kind, req, o)
 }
 
+// runLabel names the run a context carries, for a refusal's message.
+func runLabel(p runInfo, inRun bool) string {
+	if !inRun {
+		return "no run"
+	}
+	return "run " + string(p.id)
+}
+
 // runKey is the context key under which an attempt's context carries which run
 // it is. It is unexported and set only by startAttempt.
 type runKey struct{}
@@ -189,6 +229,8 @@ type runInfo struct {
 	module string
 	kind   tasks.Kind
 	origin string // the run's recorded origin (RunRecord.Origin)
+	// windowChecked is the run's RunRecord.WindowChecked (a window a caller started).
+	windowChecked []tasks.Kind
 }
 
 func runOf(ctx context.Context) (runInfo, bool) {

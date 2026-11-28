@@ -147,6 +147,9 @@ type prepared struct {
 	batchFold bool
 	// origin is the RunRecord.Origin the start stages (starter.recordOrigin).
 	origin string
+	// windowChecked is the RunRecord.WindowChecked the start stages: the members
+	// permitWindow checked the caller's grants against (a window a caller started).
+	windowChecked []tasks.Kind
 }
 
 // prepare validates a start before anything is staged: the kind, held,
@@ -166,7 +169,8 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if err := e.permitStart(d, req.Actor, s); err != nil {
 		return prepared{}, err
 	}
-	if err := e.permitWindow(d, s); err != nil {
+	windowChecked, err := e.permitWindow(d, s)
+	if err != nil {
 		return prepared{}, err
 	}
 	mode, ok := req.Mode.Mode()
@@ -216,7 +220,7 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if prio == 0 {
 		prio = tasks.PriorityNormal
 	}
-	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor)}, nil
+	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor), windowChecked: windowChecked}, nil
 }
 
 // permitPriority refuses a priority past PrioritySystem on any kind and
@@ -318,36 +322,45 @@ func (s starter) vouchesFor(actor tasks.Actor) bool {
 // scheduler's own start has no checker and is not asked). The check does not
 // look at req.Trigger: the caller states that, and a client-supplied
 // TriggerWindow must not skip it. It fails closed on a missing member list
-// and on a member with no definition. The membership is read at start; a
-// member that joins the window later runs under the schedule's authority
-// (the window is a schedule, 5T.3.8), which is how it already ran.
-func (e *executor) permitWindow(d *def, s starter) error {
+// and on a member with no definition. The membership is read at start and the
+// members it checked are returned, for the run record (RunRecord.WindowChecked):
+// a member of that run takes its kind's Perms.SystemStart only if it is listed
+// there, because the person was checked for exactly those kinds. A member that
+// joins the window after the start is not listed, so it is judged on its
+// Perms.Start like any start of the system actor and, when that asks for an
+// AuthRequired scope, refused: it fails closed instead of running under an
+// authority the person never had. A window the schedule opens records none: its
+// members take the schedule's own origin (the window is a schedule, 5T.3.8).
+func (e *executor) permitWindow(d *def, s starter) ([]tasks.Kind, error) {
 	name, ok := tasks.WindowName(d.kind)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	if s.who == nil {
 		// No checker to hold the members' Perms.Start: only the scheduler's own
 		// window start, which carries the schedule origin, is admitted. Keyed on the
 		// origin, never on the absence of a checker.
 		if s.origin.kind != originSchedule {
-			return fmt.Errorf("%w: start %s: a window starts only from the schedule or from a caller who holds its members' start requirements", ErrNotPermitted, d.kind)
+			return nil, fmt.Errorf("%w: start %s: a window starts only from the schedule or from a caller who holds its members' start requirements", ErrNotPermitted, d.kind)
 		}
-		return nil
+		return nil, nil
 	}
 	if e.opts.WindowMembers == nil {
-		return fmt.Errorf("%w: start %s: the executor was built without a window member list", ErrNotPermitted, d.kind)
+		return nil, fmt.Errorf("%w: start %s: the executor was built without a window member list", ErrNotPermitted, d.kind)
 	}
-	for _, k := range e.opts.WindowMembers(name) {
+	members := e.opts.WindowMembers(name)
+	checked := make([]tasks.Kind, 0, len(members))
+	for _, k := range members {
 		m, ok := e.defs[k]
 		if !ok {
-			return fmt.Errorf("%w: start %s: member %s has no definition to check", ErrNotPermitted, d.kind, k)
+			return nil, fmt.Errorf("%w: start %s: member %s has no definition to check", ErrNotPermitted, d.kind, k)
 		}
 		if !s.who.Satisfies(m.c.Perms.Start) {
-			return fmt.Errorf("%w: start %s: the window runs %s, whose start requirement the caller does not hold", ErrNotPermitted, d.kind, k)
+			return nil, fmt.Errorf("%w: start %s: the window runs %s, whose start requirement the caller does not hold", ErrNotPermitted, d.kind, k)
 		}
+		checked = append(checked, k)
 	}
-	return nil
+	return checked, nil
 }
 
 // moduleReach is SEC2-15's start rule for module: d is one of its own
@@ -566,7 +579,7 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 	rec := tasks.RunRecord{
 		ID: id, Kind: kind, Mode: p.mode, State: tasks.StateQueued, Actor: p.req.Actor,
 		Trigger: p.req.Trigger, Parent: p.req.Parent, PlanRef: p.req.PlanRef, Created: e.now(),
-		Priority: p.prio, Params: p.params, Origin: p.origin,
+		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked,
 	}
 	if rec.Trigger == "" {
 		rec.Trigger = tasks.TriggerManual
