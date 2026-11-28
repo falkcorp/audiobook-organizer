@@ -206,7 +206,7 @@ func TestRegistry_LocalNeedsAdmin(t *testing.T) {
 	if res, err := r.Test(admin(), local, cred("alfred-1")); err != nil || !res.OK {
 		t.Errorf("an admin testing a Local config: %+v, %v", res, err)
 	}
-	mustPut(t, admin(), r, local, cred("alfred-1"))
+	mustPut(t, admin(), r, local, nil)
 	if row, _ := e.stored(t, signalRef); !row.Config.Local || row.LocalOrigin != "url=http://192.0.2.20:80" {
 		t.Errorf("the admin's Local = %v bound to %q", row.Config.Local, row.LocalOrigin)
 	}

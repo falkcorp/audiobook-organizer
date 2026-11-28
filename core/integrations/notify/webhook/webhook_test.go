@@ -36,6 +36,7 @@ import (
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
 	"github.com/falkcorp/mediacore/internal/instancestore"
 	"github.com/falkcorp/mediacore/internal/statefs"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -675,6 +676,102 @@ func TestWebhook_OneRequestPerSend(t *testing.T) {
 			}
 			if took := time.Since(start); took > 3*time.Second {
 				t.Errorf("Send took %v: it slept through the Retry-After", took)
+			}
+		})
+	}
+}
+
+// nonAdmins are the principals that hold core:integrations.manage and may
+// not write a secret: a manager, an admin's API key, and a custom role that
+// holds core:admin without being named admin.
+func nonAdmins() map[string]context.Context {
+	return map[string]context.Context{
+		"manager": manager(),
+		"admin key": integrationstest.As(context.Background(), auth.MethodAPIKey,
+			integrationstest.Manage, integrationstest.Admin),
+		"custom admin role": integrationstest.AsRoles(context.Background(), auth.MethodSession,
+			[]rbac.RoleName{"night-watch"}, integrationstest.Manage, integrationstest.Admin),
+	}
+}
+
+// batSignal is the webhook instance the secret cells write.
+func batSignal(url string) integrations.InstanceConfig {
+	return integrations.InstanceConfig{
+		Ref: roof, Adapter: webhook.AdapterID, Name: "commissioner", Enabled: true,
+		Settings: map[string]any{"url": url},
+	}
+}
+
+// Each of the adapter's two secret fields, secret and token, is held to the
+// secret-write rule (F7-09 W-2): only an interactive principal holding
+// core:admin and the admin role stores one. The adapter's field names are what
+// the Registry's rule is read against, so a cell that writes one field (or
+// only the first of the two, in sorted order) proves nothing about the other.
+// token is the second field: a rule that gates only the first entry of the
+// adapter's secret fields lets it through.
+func TestWebhook_SecretFieldsNeedInteractiveAdminWithTheAdminRole(t *testing.T) {
+	const url = "https://hooks.gotham.example/bat"
+	for _, field := range []string{"secret", "token"} {
+		for name, caller := range nonAdmins() {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				r := newRig(t)
+				_, err := r.reg.Put(caller, batSignal(url), map[string]secrets.Value{field: secrets.NewValue("hush-hush-batcave")})
+				if !errors.Is(err, integrations.ErrForbidden) || !strings.Contains(err.Error(), `"`+field+`"`) {
+					t.Fatalf("writing %s as %s: err = %v, want ErrForbidden naming the field", field, name, err)
+				}
+				if _, ok := r.reg.Config(roof); ok {
+					t.Errorf("the refused write left an instance")
+				}
+			})
+		}
+		t.Run(field+"/admin", func(t *testing.T) {
+			r := newRig(t)
+			if _, err := r.reg.Put(admin(), batSignal(url), map[string]secrets.Value{field: secrets.NewValue("hush-hush-batcave")}); err != nil {
+				t.Fatalf("an interactive admin writing %s: %v", field, err)
+			}
+		})
+	}
+}
+
+// Moving the URL of a webhook that holds a stored secret is refused to the
+// same principals, whichever of the two fields holds it (secretHeld reads
+// every secret field of the adapter, not the first), and the stored row is
+// left as it was; an interactive admin's move goes through and drops the
+// secret.
+func TestWebhook_MovingTheURLNeedsAdminWhileASecretIsHeld(t *testing.T) {
+	const url, elsewhere = "https://hooks.gotham.example/bat", "https://hooks.arkham.example/bat"
+	for _, field := range []string{"secret", "token"} {
+		for name, caller := range nonAdmins() {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				r := newRig(t)
+				if _, err := r.reg.Put(admin(), batSignal(url), map[string]secrets.Value{field: secrets.NewValue("hush-hush-batcave")}); err != nil {
+					t.Fatal(err)
+				}
+				cur, _ := r.reg.Config(roof)
+				cur.Settings = maps.Clone(cur.Settings)
+				cur.Settings["url"] = elsewhere
+				if _, err := r.reg.Put(caller, cur, nil); !errors.Is(err, integrations.ErrForbidden) {
+					t.Fatalf("moving the URL as %s over a stored %s: err = %v, want ErrForbidden", name, field, err)
+				}
+				if now, _ := r.reg.Config(roof); now.Settings["url"] != url || now.Settings[field] == nil {
+					t.Errorf("the refused move changed the instance: %v", now.Settings)
+				}
+			})
+		}
+		t.Run(field+"/admin", func(t *testing.T) {
+			r := newRig(t)
+			if _, err := r.reg.Put(admin(), batSignal(url), map[string]secrets.Value{field: secrets.NewValue("hush-hush-batcave")}); err != nil {
+				t.Fatal(err)
+			}
+			cur, _ := r.reg.Config(roof)
+			cur.Settings = maps.Clone(cur.Settings)
+			cur.Settings["url"] = elsewhere
+			now, err := r.reg.Put(admin(), cur, nil)
+			if err != nil {
+				t.Fatalf("an interactive admin moving the URL: %v", err)
+			}
+			if now.Settings["url"] != elsewhere || now.Settings[field] != nil {
+				t.Errorf("after the admin's move: %v", now.Settings)
 			}
 		})
 	}

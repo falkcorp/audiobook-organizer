@@ -646,6 +646,13 @@ func (r *Registry) Close(ctx context.Context) error {
 type writer struct {
 	p     *auth.Principal
 	admin bool // the ProtectAdmin check: core:admin and an interactive principal
+	// secrets is the rule for secret fields: admin, and the principal's user
+	// holds the role named admin (rbac.RoleAdmin), as HEAD's config write
+	// counts an admin (config_handler.go configCanBridged: core:admin alone,
+	// as a custom role grants it, is not HEAD's admin). It decides who may
+	// store, clear or drop a stored secret; Local and the operator-secret
+	// approvals stay with admin.
+	secrets bool
 }
 
 // writerOf reads the principal from ctx: absent, or without
@@ -662,7 +669,8 @@ func writerOf(ctx context.Context) (writer, error) {
 	if !p.Perms.Has(ManagePerm) {
 		return writer{}, fmt.Errorf("%w: %s is required", ErrForbidden, ManagePerm)
 	}
-	return writer{p: p, admin: p.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)}, nil
+	admin := p.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)
+	return writer{p: p, admin: admin, secrets: admin && p.User != nil && slices.Contains(p.User.Roles, rbac.RoleAdmin)}, nil
 }
 
 // origin is the Origin a write by w records: "api" for an API key, "ui" for

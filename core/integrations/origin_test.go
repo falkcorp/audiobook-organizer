@@ -72,10 +72,13 @@ func rewriteRow(t *testing.T, e *env, ref integrations.Ref, edit func(*integrati
 	}
 }
 
-// TestPut_PortChangeBesideOperatorHostDropsSecrets (SEC-15): with the host
-// set by the operator, a non-admin Put that changes only the port changes
-// the destination: the stored secret is dropped and the write is audited as
-// a destination change; a Test of that port sends no stored secret.
+// TestPut_PortChangeBesideOperatorHostDropsSecrets (SEC-15, F7-09 W-2): with
+// the host set by the operator, a Put that changes only the port changes the
+// destination. A write that may not store or clear secrets is refused while
+// a secret is stored (it could not keep the secret at the new port, and
+// dropping it is the clearing it is refused); an interactive admin's Put
+// drops the stored secret and is audited as a destination change. A Test of
+// that port sends no stored secret.
 func TestPut_PortChangeBesideOperatorHostDropsSecrets(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -100,15 +103,25 @@ func TestPut_PortChangeBesideOperatorHostDropsSecrets(t *testing.T) {
 		t.Errorf("a Test at a new port sent the stored secret (%d sends)", n)
 	}
 
-	mustPut(t, manager(), r, withPort(current(t, r, oracleRef), 9443), nil)
+	moved := withPort(current(t, r, oracleRef), 9443)
+	if _, err := r.Put(manager(), moved, nil); !errors.Is(err, integrations.ErrForbidden) {
+		t.Fatalf("a manager's port change over a stored secret: err = %v, want ErrForbidden", err)
+	}
+	if v := e.secret(t, oracleRef, "password"); v != "alfred-1" {
+		t.Errorf("the refused port change touched the stored secret: %q", v)
+	}
+	if row, _ := e.stored(t, oracleRef); row.SecretsOrigin != "host=smtp://192.0.2.60:9000" {
+		t.Errorf("the refused port change moved the row: %q", row.SecretsOrigin)
+	}
+	mustPut(t, admin(), r, moved, nil)
 	if a := lastAction(t, e); a != "core.integration.change_url secrets_dropped" {
 		t.Errorf("audit = %q", a)
 	}
 	if v := e.secret(t, oracleRef, "password"); v != "" {
 		t.Errorf("the stored secret survived the port change: %q", v)
 	}
-	if row, _ := e.stored(t, oracleRef); row.SecretsOrigin != "host=smtp://192.0.2.60:9443" || len(row.OperatorSecretOrigin) != 0 {
-		t.Errorf("origins after a manager's port change = %q / %v", row.SecretsOrigin, row.OperatorSecretOrigin)
+	if row, _ := e.stored(t, oracleRef); row.SecretsOrigin != "host=smtp://192.0.2.60:9443" || row.OperatorSecretOrigin["host"] != "smtp://192.0.2.60:9443" {
+		t.Errorf("origins after an admin's port change = %q / %v", row.SecretsOrigin, row.OperatorSecretOrigin)
 	}
 	_, _ = r.Health(ctx, oracleRef)
 	if n := sentWith(e, "alfred-1"); n != 2 {
@@ -117,8 +130,9 @@ func TestPut_PortChangeBesideOperatorHostDropsSecrets(t *testing.T) {
 }
 
 // TestPut_PortChangeWithHostUnsetDropsSecrets: with no host anywhere (the
-// adapter's default), the port alone is the destination; changing it drops
-// the stored secret, and a Test of it sends none.
+// adapter's default), the port alone is the destination; a manager may not
+// change it while a secret is stored, an admin's change drops the stored
+// secret, and a Test of it sends none.
 func TestPut_PortChangeWithHostUnsetDropsSecrets(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
@@ -136,7 +150,14 @@ func TestPut_PortChangeWithHostUnsetDropsSecrets(t *testing.T) {
 	if n := sentWith(e, "alfred-1"); n != 1 {
 		t.Errorf("a Test at a new port sent the stored secret (%d sends)", n)
 	}
-	mustPut(t, manager(), r, withPort(current(t, r, oracleRef), 9443), nil)
+	moved := withPort(current(t, r, oracleRef), 9443)
+	if _, err := r.Put(manager(), moved, nil); !errors.Is(err, integrations.ErrForbidden) {
+		t.Fatalf("a manager's port change over a stored secret: err = %v, want ErrForbidden", err)
+	}
+	if v := e.secret(t, oracleRef, "password"); v != "alfred-1" {
+		t.Errorf("the refused port change touched the stored secret: %q", v)
+	}
+	mustPut(t, admin(), r, moved, nil)
 	if a := lastAction(t, e); a != "core.integration.change_url secrets_dropped" {
 		t.Errorf("audit = %q", a)
 	}
