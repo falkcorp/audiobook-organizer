@@ -389,7 +389,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: executor: %w", err)
 	}
-	if probs := systemStartRuleProblems(x, defs, k.outboxTaskTargets()); len(probs) > 0 {
+	if probs := systemStartRuleProblems(x, defs, k.outboxTaskTargets(), k.stageServices()); len(probs) > 0 {
 		return joined(probs)
 	}
 	// The scheduler starts through the handle that carries the schedule origin

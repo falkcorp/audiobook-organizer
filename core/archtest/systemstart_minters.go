@@ -20,15 +20,17 @@ import (
 // executorPath is the package that mints the start-origin handles.
 const executorPath = mediacorePath + "/internal/executor"
 
-// systemStartMinters are the exported functions of the executor that hand out a
-// start with an origin (what lets a kind's Perms.SystemStart apply) or answer the
-// rule's question for P7: the scheduler's and the outbox's handles and the
-// check. Only the kernel, which wires each handle to its one consumer, may call
-// them.
-var systemStartMinters = map[string]bool{
-	"ScheduleStager":   true,
-	"OutboxRuns":       true,
-	"CheckSystemStart": true,
+// isSystemStartMinter reports whether name is one of the executor's exported
+// functions that hand out a start with an origin (what lets a kind's
+// Perms.SystemStart apply) or answer the rule's question for P7: the
+// scheduler's, the outbox's and a core service's handles and the checks. Only
+// the kernel, which wires each handle to its one consumer, may call them.
+func isSystemStartMinter(name string) bool {
+	switch name {
+	case "ScheduleStager", "OutboxRuns", "ServiceStager", "CheckSystemStart", "CheckServiceStart":
+		return true
+	}
+	return false
 }
 
 // systemStartMinterExempt reports the packages whose non-test files may use the
@@ -43,7 +45,7 @@ func systemStartMinterExempt(importPath string) bool {
 
 // SystemStartMinterCallers fails t when a non-test file outside core/kernel and
 // core/internal/executor names one of the executor's origin minters
-// (ScheduleStager, OutboxRuns, CheckSystemStart). A start carries an origin only
+// (ScheduleStager, OutboxRuns, ServiceStager, CheckSystemStart, CheckServiceStart). A start carries an origin only
 // through a handle those functions return, and the origin is what lets one
 // module's system actor start its own kind past Start (Permissions.SystemStart):
 // a second holder of a handle is a second way to that authority.
@@ -139,7 +141,7 @@ func systemStartMinterRefs(file string) ([]string, error) {
 		ast.Inspect(af, func(n ast.Node) bool {
 			if n, ok := n.(*ast.SelectorExpr); ok {
 				sels[n.Sel] = true
-				if x, ok := n.X.(*ast.Ident); ok && names[x.Name] && systemStartMinters[n.Sel.Name] {
+				if x, ok := n.X.(*ast.Ident); ok && names[x.Name] && isSystemStartMinter(n.Sel.Name) {
 					report(n.Pos(), n.Sel.Name)
 				}
 			}
@@ -147,7 +149,7 @@ func systemStartMinterRefs(file string) ([]string, error) {
 		})
 		if dot {
 			ast.Inspect(af, func(n ast.Node) bool {
-				if id, ok := n.(*ast.Ident); ok && systemStartMinters[id.Name] && !sels[id] {
+				if id, ok := n.(*ast.Ident); ok && isSystemStartMinter(id.Name) && !sels[id] {
 					report(id.Pos(), id.Name)
 				}
 				return true
@@ -161,7 +163,7 @@ func systemStartMinterRefs(file string) ([]string, error) {
 				continue
 			}
 			for field := range strings.FieldsSeq(rest) {
-				if name, ok := strings.CutPrefix(field, executorPath+"."); ok && systemStartMinters[name] {
+				if name, ok := strings.CutPrefix(field, executorPath+"."); ok && isSystemStartMinter(name) {
 					report(c.Pos(), name)
 					break
 				}

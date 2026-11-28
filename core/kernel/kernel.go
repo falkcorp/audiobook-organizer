@@ -318,6 +318,10 @@ type Kernel struct {
 	// bootseam.Seams (read at the start of the boot), for the layered store
 	// P0 builds and the core config built at P7; nil in every production boot.
 	sectionCache *config.SectionCache
+	// stageSvcs are the core services that stage module runs
+	// (stageServices): the ones a test's bootseam.Seams.StageServices
+	// declared; none in a production boot on a branch that wires no service.
+	stageSvcs []stageService
 	// configStoreSeen is bootseam.Seams.ConfigStore (newConfigStore); nil in
 	// every production boot.
 	configStoreSeen func(any)
