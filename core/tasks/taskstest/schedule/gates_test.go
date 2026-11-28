@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest/schedule"
 )
@@ -33,7 +34,7 @@ func TestScheduleHarness_TriggerGates(t *testing.T) {
 		gothamTask("gotham.cave-scan", tasks.ScheduleFromConfig(scanKey).OnStartWhen(func() bool { return scanOnStartup })),
 		gothamTask("gotham.tombstone", tasks.ScheduleFromConfig(tombKey).WindowWhen(func() bool { return toggle })),
 	}
-	cfg := schedule.Config{
+	cfg := schedule.Config{Starter: executor.ScheduleStager,
 		Schedules: map[string]tasks.ScheduleConfig{
 			scanKey: {Every: config.Duration(6 * time.Hour)}, // interval off
 			tombKey: {Enabled: true, Every: config.Duration(24 * time.Hour), Window: "nightly", Order: 7},
