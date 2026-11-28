@@ -125,6 +125,20 @@ class WaitReadyTest(unittest.TestCase):
         self.assertIn("install the release the log names first", proc.stderr)
         self.assertNotIn("crash", proc.stderr.lower())
 
+    def test_exit_78_names_both_refusals_and_the_journal(self) -> None:
+        """78 is also a configuration refusal (a retired setting name, HEAD's
+        old home settings file), where installing a release cannot help. The
+        message names both classes, and the journal for each."""
+        proc, _, _ = self.run_wait(
+            [fake_ssh.show("failed", "failed", status=78)], [WARMING], timeout="30"
+        )
+        self.assertEqual(proc.returncode, 78, proc.stderr)
+        self.assertIn("journalctl -u", proc.stderr)
+        self.assertIn("`install <release> first`", proc.stderr)
+        self.assertIn("A configuration refusal names a setting or a file", proc.stderr)
+        self.assertIn("rename or remove", proc.stderr)
+        self.assertNotIn("refused this store;", proc.stderr)
+
     def test_exit_78_under_a_unit_that_still_restarts_it(self) -> None:
         """A host still on the old unit (no RestartPreventExitStatus=78)
         restarts the refused binary; the rising NRestarts with status 78 is

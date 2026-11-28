@@ -18,6 +18,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/kernel"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -160,6 +161,48 @@ func TestBoot_RefusesTheHEADHomeFileOnceWithTheSameText(t *testing.T) {
 			assert.Equal(t, 1, strings.Count(err.Error(), p), "the file is named once")
 		})
 	}
+}
+
+// The HEAD home file refusal is a config refusal: the boot exits 78, as it does
+// for a retired name, so a supervisor that does not restart on 78 does not loop
+// on a file the operator must move (F7-09 D6 r4 m1). Before, only the retired
+// name carried config.ErrRetiredName, so the home file alone exited 1 and joined
+// with a retired name exited 78. Cells: the home file alone, a retired name
+// alone, both joined, and neither (not a config refusal). Mutant: return the
+// home-file refusal as a plain fmt.Errorf and the first cell fails.
+func TestRefuseOperatorLayers_ExitCodeClass(t *testing.T) {
+	setup := func(t *testing.T, homeFile, retiredEnv bool) error {
+		t.Helper()
+		_, _, home := bootPathsSandbox(t)
+		if homeFile {
+			require.NoError(t, os.WriteFile(filepath.Join(home, ".audiobook-organizer.yaml"), []byte("root_dir: /x\n"), 0o600))
+		}
+		if retiredEnv {
+			t.Setenv(oldOpenAIEnv, "https://gotham.invalid")
+		}
+		return RefuseOperatorLayers("", os.Environ())
+	}
+	for _, c := range []struct {
+		name              string
+		homeFile, retired bool
+		want              int
+	}{
+		{"the home file alone", true, false, kernel.ExitConfig},
+		{"a retired name alone", false, true, kernel.ExitConfig},
+		{"both, joined", true, true, kernel.ExitConfig},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := setup(t, c.homeFile, c.retired)
+			require.Error(t, err)
+			assert.Equal(t, c.want, kernel.ExitCode(err), "%v", err)
+		})
+	}
+	t.Run("neither is no refusal", func(t *testing.T) {
+		assert.NoError(t, setup(t, false, false))
+	})
+	t.Run("a plain error stays exit 1", func(t *testing.T) {
+		assert.Equal(t, 1, kernel.ExitCode(os.ErrNotExist))
+	})
 }
 
 // The key is looked for where the checkpoint's state-file table says it is,

@@ -364,8 +364,7 @@ func TestOperatorURLPaths_AreRealPassthroughPaths(t *testing.T) {
 // flattened as encoding/json does, each with its schema tag.
 func jsonFields(t reflect.Type) map[string]string {
 	out := map[string]string{}
-	for i := range t.NumField() {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if f.Anonymous && name == "" && f.Type.Kind() == reflect.Struct {
 			maps.Copy(out, jsonFields(f.Type))

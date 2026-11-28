@@ -606,6 +606,7 @@ class TestRollbackGuardRefusesAfterCutover(unittest.TestCase):
         p = host.make("rollback")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("install the release the log names first", out(p))
+        self.assertIn("A configuration refusal names a setting or a file", out(p))
 
 
 class HelperConfig(unittest.TestCase):

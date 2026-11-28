@@ -673,3 +673,32 @@ func TestServeStartupLinesGoToStdoutBeforeTheApp(t *testing.T) {
 		t.Error("serve did not restore the previous default logger")
 	}
 }
+
+// TestConfigCheck_RunsTheBootsProjection (F7-09 D6 r4 M1): a passthrough value
+// the boot's projection cannot read (a non-number where a setting is a whole
+// number) stops serve at initConfig, but no refusal row and no core check judges
+// it, so config check was green. It now runs the projection the boot runs
+// (books.ProjectOperatorSettings) once nothing else stopped the load: non-zero
+// exit, the variable named, the value never printed. Mutant: drop the projection
+// from the config-check path and this cell fails.
+func TestConfigCheck_RunsTheBootsProjection(t *testing.T) {
+	const sentinel = "penguin-gotham-5b2f"
+	const env = "ABO_INTEGRATIONS_NOTIFY_EMAIL_PORT"
+	isolateInitConfig(t)
+	t.Setenv(env, sentinel)
+	out, err := runConfigCheck(t)
+	if err == nil {
+		t.Fatalf("config check exited 0 on %s=<non-number>\n%s", env, out)
+	}
+	if !strings.Contains(out, env) {
+		t.Errorf("config check does not name %s:\n%s", env, out)
+	}
+	if strings.Contains(out, sentinel) {
+		t.Errorf("config check printed the value:\n%s", out)
+	}
+	// The boot's own load refuses the same value (so the cell is not asserting
+	// something serve accepts).
+	if ierr := initConfig(); ierr == nil {
+		t.Errorf("initConfig accepted %s=<non-number>: config check and the boot disagree", env)
+	}
+}
