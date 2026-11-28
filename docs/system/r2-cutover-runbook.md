@@ -64,7 +64,7 @@ What it taught us about boot time:
 
 ## Before you start: preconditions
 
-Do not start until each line holds. The first two are checked by the agents and written into the R2-01c PR; you
+Do not start until each line holds. P1, P2 and P7 are checked by the agents and written into the R2-01c PR; you
 only read them there.
 
 | # | Precondition | Where you see it |
@@ -75,6 +75,7 @@ only read them there.
 | P4 | Enough free space for R2's first boot (it may take a checkpoint and rewrite ranges). | `ssh <server> df -B1 --output=avail <db parent dir>` must be larger than `ssh <server> du -sb <db dir>`. If not, free space first, or the boot halts before it writes anything. |
 | P5 | The rollback helpers answer. | `make rollback-check` prints the generations list (no `sudo` password prompt, no refusal). |
 | P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers, an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment. **Do it before the prod-copy rehearsal**, not only before Step 7. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: P6 is in place`, after printing an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
+| P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | the R2-01c PR description |
 
 ### P6: reinstall the rollback helpers (owner, before the prod-copy rehearsal)
 
@@ -399,6 +400,21 @@ While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-or
 - A level step ran (Path B always; Path A only if R2 carries a new one): `make rollback-restore`. See
   [Roll back](#roll-back) for what that costs.
 
+**Last, before anything stops the service: compact the store.** This is the cutover's last step. A store the
+cutover has just written in bulk is mostly compaction debt, and a stop waits for a compaction that is still running.
+On a test store shaped like R2's (4.7 GB), the first stop after the bulk write took between 2.3 and 27.2 seconds,
+against the 25 seconds the app allows for shutting down, and one stop ended with `kernel: logging close: context
+deadline exceeded`. After one full compaction, stops took 2.3 to 2.9 seconds.
+
+In the web app, signed in as the owner, open the task list and start **Compact the main store**
+(`core.storage.compact`). R2-01c pins the exact button. Wait until that run shows as finished. Until then, do not
+stop, restart or redeploy the service.
+
+**Check:** the compaction run finished without an error.
+
+**Undo:** none needed. A compaction rewrites store files and changes no data. If you must stop the service before
+it finishes (a rollback), tell the agents first: that stop is the one the shutdown budget may not cover.
+
 ### Step 5: webhook receivers
 
 **Do** (Path B; Path A records the F7-09 deploy). Switch each webhook receiver to core's format: the
@@ -565,6 +581,9 @@ Still open:
    installs `.prev` and requires `.prev`'s storage levels to equal the archive's. Before Step 4 there is no R2
    checkpoint, so a Step 0 `delete` can only be undone that way, and it may be refused. A restore of an archive that
    leaves the binary alone is not built.
+6. **The shutdown budget after a bulk write.** Step 4's compaction keeps the first stop inside the budget, and
+   precondition P7 proves it on the prod copy. The product fix (the store's close gets its own budget, or a stop
+   cancels a running compaction) is open as `STOP-BUDGET-AFTER-BULK-WRITE` in `TODO.md`.
 
 ## Record
 
@@ -572,10 +591,10 @@ One tracking-issue comment, with no hosts, paths, secrets or values:
 
 ```
 OWNER-05 recorded <date>
-path: A | B; preconditions P1-P6: held
+path: A | B; preconditions P1-P7: held
 step 0: merges <n> finished/undone, blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
 dry run: done (<n> pending, <n> quarantined, <n> blocking); env check: clean
-deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes
+deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; compacted before the first stop: yes
 webhooks switched <n>; keyring exported: yes; invites re-sent <n>; smoke run: done | skipped
 decision: kept (R2 release <tag>, cut from <RC tag>; RELEASE_FREEZE cleared on <date>) | rolled back (<reason>)
 ```
