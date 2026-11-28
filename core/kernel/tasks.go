@@ -441,7 +441,9 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	kt.defs, kt.exec, kt.sched, kt.server, kt.ops = defs, x, s, srv, ops
 	run := s.RunWindow
 	kt.runWindow.Store(&run)
-	k.bindOutboxRuns(x)
+	if err := k.bindOutboxRuns(x); err != nil {
+		return err
+	}
 	return k.bindModuleTasks(x)
 }
 
