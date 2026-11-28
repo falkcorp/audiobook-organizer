@@ -72,6 +72,10 @@ steps:
       # -race and no -short: the cgo writers' tests use the checked-in
       # fixtures, and the metafetch tests decode audio.
       - go test -tags native_taglib -race -count=1 -timeout 30m ./internal/metadata/... ./internal/tagger/... ./internal/metafetch/...
+      # The schedule parity oracle, which the default test runs skip: it starts
+      # through the kernel's schedule stager, built only under -tags schedparity
+      # (core/kernel/schedparity_starter.go). Same target as `make test`/`make ci`.
+      - make --no-print-directory test-schedparity
 
   - name: cleanup
     # Runs on success and failure; see test-fixtures-1.yaml for each line.
