@@ -52,7 +52,8 @@ func testInterimAtoms() []InterimAtom {
 }
 
 // viaJSON is what a start request's params become by the time the run reads
-// them: the executor stores them as JSON, and ExportParams.Perms is omitempty.
+// them: the executor stores them as JSON, so an empty snapshot comes back as an
+// empty slice and a missing one as nil (ExportParams.Perms is `json:"perms"`).
 func viaJSON(t *testing.T, p diagnostics.ExportParams) diagnostics.ExportParams {
 	t.Helper()
 	raw, err := json.Marshal(p)

@@ -269,10 +269,12 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []
 
 // ErrInterimNoSnapshot is the refusal of an export whose start request left no
 // permission snapshot. core stamps one on every start (diagnostics.PermsOf never
-// returns nil), but ExportParams.Perms is `json:",omitempty"`, so an empty set
-// reaches the run as nil: a missing snapshot cannot be told from one that held
-// nothing, and neither may be read as "everything" (opActorPermissions' nil arm
-// is HEAD's legacy op-row reading, and does).
+// returns nil) and ExportParams.Perms is `json:"perms"`, so a snapshot that held
+// nothing reaches the run as an empty slice and a missing one as nil. Both are
+// refused, as core's own build refuses them (diagnostics.ErrNoPermsSnapshot): a
+// starter holds at least core:system.manage, so neither is a snapshot the route
+// could have taken, and neither may be read as "everything"
+// (opActorPermissions' nil arm is HEAD's legacy op-row reading, and does).
 var ErrInterimNoSnapshot = errors.New("server: the diagnostics export run carries no permission snapshot of its start request")
 
 // ErrInterimNoAtoms is the refusal of an export that was given no atom table:
