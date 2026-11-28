@@ -433,7 +433,7 @@ The mechanism is 05-rbac (§6 the migration, §6.1 the table) and 05-http-api §
     routes, and refuses the key on the four guest-service-token routes; no key is tried on the debug-write routes);
     `TestReachRegisteredPath_NonAdminCannotGrantAdminScopes` (a role and user manager without the permission cannot
     put it in a role, a key or a user's roles); and
-    `TestRegisteredHarness_EveryVerdictIsR0sOrNamed` (no seeded or migrated principal changes reach).
+    `TestRegisteredHarness_EveryVerdictIsR0sOrNamed_*` (no seeded or migrated principal changes reach).
   - Until B10g the bridge still applies the role-name test after the permission (`bridgedAdminGate`), and the
     allow-list in `internal/server/legacy_manifest_gin_allowlist_test.go` names each route until B10g deletes it.
 - **The reach oracle.** Allow and deny for every gin route (the ABS routes included), every seed and custom role,
