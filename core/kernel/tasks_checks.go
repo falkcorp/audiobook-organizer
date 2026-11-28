@@ -137,7 +137,14 @@ func (k *Kernel) taskProblems() []module.Problem {
 	probs = append(probs, k.laneProblems()...)
 	probs = append(probs, k.taskStartProblems()...)
 	probs = append(probs, k.startCoRequirementProblems()...)
-	probs = append(probs, systemStartDeclProblems(k.taskDefinitions(), k.outboxTaskTargets(), k.stageServices())...)
+	// The ConsumeIntoTask targets are complete only once the outbox froze, which
+	// is later in P7 (identityConsume): an app with an outbox runs the
+	// declaration check there, and a read here would see no consumer and refuse
+	// every flagged consumer target as an unused grant. An app with none has a
+	// final, empty set, so the check runs here for it, Describe included.
+	if k.flip() == nil {
+		probs = append(probs, systemStartDeclProblems(k.taskDefinitions(), k.outboxTaskTargets(), k.stageServices())...)
+	}
 	// ValidateSchedules judges the registered definitions' schedules over the
 	// declared keys, so with no definition there is nothing to judge and the
 	// config store is not built (Kernel.coreConfig). With one, a module kind's
