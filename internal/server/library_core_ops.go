@@ -803,7 +803,7 @@ func libraryTranscodeCore(ctx context.Context, p libraryTranscodeParams, env lib
 func (s *Server) libraryTranscodeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryTranscodeOpID)
 	c := t7Common(s.libraryTranscodeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
+	c.Effects = t7Writes(append(booksT7TranscodeRow(), booksT7RecordVersionRow()...)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

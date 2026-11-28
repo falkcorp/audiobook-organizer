@@ -20,7 +20,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // purgeSoftDeletedOpID is the manual "Purge soft-deleted" operation behind
@@ -248,7 +247,7 @@ func (s *Server) runPurgeSoftDeletedOp(ctx context.Context, raw json.RawMessage,
 func (s *Server) purgeSoftDeletedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(purgeSoftDeletedOpID)
 	c := t7Common(s.purgeSoftDeletedDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks)
+	c.Effects = t7Writes(booksT7PurgeRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, *audiobooks.PurgeResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (*audiobooks.PurgeResult, error) {

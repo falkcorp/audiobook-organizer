@@ -73,13 +73,17 @@ func booksT7OLRow() []ops.Resource { return []ops.Resource{ops.ResFiles} }
 
 // booksT7LibraryRows are the gated methods of this file, by method.
 func booksT7LibraryRows() writer.Rows {
-	return writer.Rows{
+	rows := writer.Rows{
 		"DownloadOLDump":   booksT7OLRow(),
 		"EnsureOLStore":    booksT7OLRow(),
 		"ImportOLDumps":    booksT7OLRow(),
 		"ExecuteReconcile": booksT7ExecuteReconcileRow(),
 		"ParseBooks":       booksT7ParseBooksRow(),
 	}
+	for m, row := range booksT7LibraryRowsA2() {
+		rows[m] = row
+	}
+	return rows
 }
 
 // DownloadOLDump is one gated files write: openlibrary.DownloadDump with the

@@ -36,25 +36,17 @@ import (
 	"context"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
-	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 )
 
 func (a *booksT7Store) CanMergeDeleteAuthors() bool {
 	booksT7Entered("CanMergeDeleteAuthors")
 	return false
-}
-
-func (a *booksT7Store) CollectDiagnosticsBooks() ([]database.BookCore, error) {
-	return nil, booksT7NotBuilt("CollectDiagnosticsBooks")
 }
 
 func (a *booksT7Store) DedupAvailable() bool {
@@ -96,10 +88,6 @@ func (a *booksT7Store) GetSeriesByID(_ int) (*database.Series, error) {
 
 func (a *booksT7Store) LoadRawRoleFlags(_ int) (aiscan.RawRoleFlags, error) {
 	return aiscan.RawRoleFlags{}, booksT7NotBuilt("LoadRawRoleFlags")
-}
-
-func (a *booksT7Store) RunPurgePreview(_ context.Context, _ audiobooks.PurgeOptions) (*audiobooks.PurgeResult, error) {
-	return nil, booksT7NotBuilt("RunPurgePreview")
 }
 
 func (a *booksT7Store) ScanApplyAvailable() bool {
@@ -168,10 +156,6 @@ func (a *booksT7Writer) JournalAppliedResult(_ string, _ int, _ int) (void func(
 	return nil, booksT7NotBuilt("JournalAppliedResult")
 }
 
-func (a *booksT7Writer) LogActivityBatch(_ string, _ string, _ string, _ activity.BatchItem) {
-	booksT7Entered("LogActivityBatch")
-}
-
 func (a *booksT7Writer) MarkOperationChangesReverted(_ string, _ []string) error {
 	return booksT7NotBuilt("MarkOperationChangesReverted")
 }
@@ -210,10 +194,6 @@ func (a *booksT7Writer) ReassignBooksFromAuthor(_ string, _ int, _ int) (errs []
 	return
 }
 
-func (a *booksT7Writer) RecordVersion(_ context.Context, _ *database.Book, _ string, _ int, _ string, _ func(level string, msg string)) (newBook *database.Book, inPlace bool, err error) {
-	return nil, false, booksT7NotBuilt("RecordVersion")
-}
-
 func (a *booksT7Writer) ReleaseScanApply(_ int, _ string) error {
 	return booksT7NotBuilt("ReleaseScanApply")
 }
@@ -224,10 +204,6 @@ func (a *booksT7Writer) RenameSeriesIfCurrent(_ int, _ string, _ string) error {
 
 func (a *booksT7Writer) RunAIAuthorScan(_ context.Context, _ int, _ aiscan.ProgressSink) error {
 	return booksT7NotBuilt("RunAIAuthorScan")
-}
-
-func (a *booksT7Writer) RunPurge(_ context.Context, _ audiobooks.PurgeOptions) (*audiobooks.PurgeResult, error) {
-	return nil, booksT7NotBuilt("RunPurge")
 }
 
 func (a *booksT7Writer) RunQueuedApply(_ context.Context, _ metadatahandler.QueuedApply, _ func(msg string)) error {
@@ -252,10 +228,6 @@ func (a *booksT7Writer) SetBookNarrators(_ string, _ []database.BookNarrator) er
 
 func (a *booksT7Writer) SetLastWrittenAt(_ string, _ time.Time) error {
 	return booksT7NotBuilt("SetLastWrittenAt")
-}
-
-func (a *booksT7Writer) Transcode(_ context.Context, _ transcode.TranscodeOpts, _ operations.ProgressReporter) (string, error) {
-	return "", booksT7NotBuilt("Transcode")
 }
 
 func (a *booksT7Writer) UpdateAuthorName(_ int, _ string) error {
