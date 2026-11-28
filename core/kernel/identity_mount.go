@@ -72,7 +72,7 @@ func (k *Kernel) mountIdentity(ctx context.Context) error {
 	if err := mountIdentityRoutes(k.router, in); err != nil {
 		return err
 	}
-	return nil
+	return k.mountEventsRoutes()
 }
 
 // identityRoutesInput is everything mountIdentityRoutes takes, from the boot.
@@ -285,6 +285,9 @@ func (k *Kernel) describeIdentity() error {
 		if err := describeLogRoutes(k.router.CoreGroup()); err != nil {
 			return err
 		}
+	}
+	if err := k.describeEventsRoutes(); err != nil {
+		return err
 	}
 	return mountIdentityRoutes(k.router, identityRoutes{
 		Auth: new(auth.Service), RBAC: new(rbac.Service), Review: review, Audit: new(audit.Store),

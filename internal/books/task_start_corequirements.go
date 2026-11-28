@@ -37,6 +37,7 @@ const (
 	reasonScheduledResidueBooks = "Scheduled (an on-start boot op), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
 	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its own Start carries the scan arm, books:scan (taskkit.ScanStartKinds), and the kept button route is its RouteStarts arm."
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
+	reasonCoreRelay             = "The events flip's outbox relay (F6-03): HEAD had no outbox, so there is no HEAD start to keep; the outbox nudger starts it and Start is its whole gate."
 	reasonScheduledResidue      = "Scheduled, so no floor (P7 row 11); its Start lacks books:settings.manage, which HEAD's settings.manage gate carried, and core cannot name an app scope. Stands only while it has no route arm and no generic-route start (ruling R-b (ii), cell C30)."
 )
 
@@ -63,6 +64,7 @@ var coreStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "core.log.journal.prune", None: reasonCoreNotInClass},
 	{Kind: "core.ai.batch-poll", None: reasonScheduledResidue},
 	{Kind: "core.diagnostics.export", None: reasonOwnerRoute},
+	{Kind: "core.outbox.relay", None: reasonCoreRelay},
 }
 
 // booksStartCoRequirements are the books.* rows, sorted by kind.
