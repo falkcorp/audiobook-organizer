@@ -39,7 +39,9 @@ type pathUpdateStore interface {
 // storageMover is the one Deluge call the core makes: core.move_storage. It is
 // not a store write; it stays in the core (F5-05 brief).
 type storageMover interface {
-	MoveStorage(torrentIDs []string, destPath string) error
+	// MoveStorage is bound to ctx, so a Deluge call that hangs cannot outlive
+	// the run that made it.
+	MoveStorage(ctx context.Context, torrentIDs []string, destPath string) error
 }
 
 // pathUpdateCoreParams is the core's params: HEAD's pathUpdateParams without
@@ -95,7 +97,7 @@ func moveWithRetry(ctx context.Context, env pathUpdateEnv, hash, dir string) err
 	}
 	var err error
 	for attempt := 1; attempt <= moveAttempts; attempt++ {
-		if err = env.Mover.MoveStorage([]string{hash}, dir); err == nil {
+		if err = env.Mover.MoveStorage(ctx, []string{hash}, dir); err == nil {
 			return nil
 		}
 		if !delugeclient.IsTransient(err) || attempt == moveAttempts {
