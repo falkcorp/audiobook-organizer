@@ -6,8 +6,11 @@
 package kernel
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/outbox"
@@ -21,14 +24,17 @@ import (
 // what StartIn does at run time:
 //
 //   - declarations (systemStartDeclProblems, pure, so Describe shows them): a
-//     flagged kind is declared by a Schedule of its own or by a ConsumeIntoTask
-//     consumer of its own module; a flag with neither is an unused grant and is
-//     refused, with the outbox wired or not. A consumer's target of another
-//     module is refused.
+//     flagged kind is declared by a Schedule of its own, by a ConsumeIntoTask
+//     consumer of its own module, or by a core service that stages it (the AI
+//     batch poll's apply kinds); a flag with none of them is an unused grant and
+//     is refused, with the outbox or the service wired or not. A consumer's
+//     target of another module is refused.
 //   - the rule (systemStartRuleProblems, with the built executor): every
 //     scheduled kind is started under CheckSchedule, every consumer's target
 //     under CheckOutbox, and each of them under CheckEnqueue, by
-//     executor.CheckSystemStart, the function permitStart answers. A scheduled
+//     executor.CheckSystemStart, the function permitStart answers, and every kind
+//     a core service declares is started under the service origin by
+//     executor.CheckServiceStart. A scheduled
 //     kind whose Start its module's system actor cannot hold and that has no
 //     flag is refused here, with the refusal StartIn would give, so a schedule
 //     that could never fire fails the boot instead of every tick.
@@ -36,6 +42,40 @@ import (
 // An rc.Enqueue by a running system-started run has no declaration of its own
 // (the SDK has no field that names what a run enqueues): a kind needs the
 // flag for it only as a scheduled kind or a consumer's target as well.
+
+// stageService is a core service that stages module runs through its own
+// service stager (executor.ServiceStager): its name, and its answer to "did the
+// kind's owner declare it for this service". The owner's declaration is the
+// service's own catalog (the AI batch poll's apply kinds are the kinds its
+// capabilities registered through BatchApplyTask), so no SDK field names it.
+type stageService struct {
+	name     string
+	declares func(tasks.Kind) bool
+}
+
+// stageServices lists the core services that stage module runs. No service is
+// wired on this branch: the AI router and its batch poll are F7-03 and F7-09's,
+// and the router's Stager is built from executor.ServiceStager with the
+// router's HasApplyKind as declares; F7-09 returns it here. A test declares
+// one through bootseam.Seams.StageServices.
+func (k *Kernel) stageServices() []stageService { return k.stageSvcs }
+
+// bootStageServices reads the services a test's boot declared.
+func bootStageServices(ctx context.Context) []stageService {
+	s := bootseam.From(ctx)
+	if s == nil {
+		return nil
+	}
+	var out []stageService
+	for _, d := range s.StageServices {
+		svc := stageService{name: d.Name}
+		if d.Declares != nil {
+			svc.declares = func(k tasks.Kind) bool { return d.Declares(string(k)) }
+		}
+		out = append(out, svc)
+	}
+	return out
+}
 
 // outboxTaskTargets is the ConsumeIntoTask consumers declared at boot. The
 // kernel's outbox is not built yet: nothing in boot.go builds a kernelOutbox
@@ -47,8 +87,14 @@ func (k *Kernel) outboxTaskTargets() []outbox.TaskConsumer { return nil }
 
 // systemStartDeclProblems is the declaration half of the check, over defs and
 // the declared consumer targets.
-func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsumer) []module.Problem {
+func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsumer, stages []stageService) []module.Problem {
 	var probs []module.Problem
+	for _, s := range stages {
+		if s.name == "" || strings.Contains(s.name, ":") || s.declares == nil {
+			probs = append(probs, module.NewProblem(coreModuleID, module.ProblemInvalidRegistration,
+				fmt.Errorf("a service that stages module runs needs a name without ':' and a declaration, got %q", s.name)))
+		}
+	}
 	target := make(map[tasks.Kind]bool, len(targets))
 	for _, c := range targets {
 		if c.Owner != c.Kind.Module() {
@@ -63,18 +109,28 @@ func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsu
 			continue
 		}
 		c := tasks.CommonOf(d)
-		if c.Perms.SystemStart == "" || c.Schedule != nil || target[d.Kind()] {
+		if c.Perms.SystemStart == "" || c.Schedule != nil || target[d.Kind()] || declaredByService(stages, d.Kind()) != "" {
 			continue
 		}
 		probs = append(probs, module.NewProblem(module.ID(d.Kind().Module()), module.ProblemInvalidRegistration,
-			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule and is no outbox consumer's target: the grant is unused", d.Kind())))
+			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule and is neither an outbox consumer's target nor a kind a core service declares: the grant is unused", d.Kind())))
 	}
 	return probs
 }
 
+// declaredByService is the name of the first service that declares kind, or "".
+func declaredByService(stages []stageService, kind tasks.Kind) string {
+	for _, s := range stages {
+		if s.declares != nil && s.declares(kind) {
+			return s.name
+		}
+	}
+	return ""
+}
+
 // systemStartRuleProblems is the rule half of the check: the executor's real
 // start rule over every declared start of every kind.
-func systemStartRuleProblems(x tasks.Executor, defs []tasks.Definition, targets []outbox.TaskConsumer) []module.Problem {
+func systemStartRuleProblems(x tasks.Executor, defs []tasks.Definition, targets []outbox.TaskConsumer, stages []stageService) []module.Problem {
 	var probs []module.Problem
 	check := func(owner string, kind tasks.Kind, from executor.CheckOrigin, what string) {
 		if err := executor.CheckSystemStart(x, owner, kind, from); err != nil {
@@ -89,6 +145,21 @@ func systemStartRuleProblems(x tasks.Executor, defs []tasks.Definition, targets 
 		owner := d.Kind().Module()
 		check(owner, d.Kind(), executor.CheckSchedule, "scheduled task kind")
 		check(owner, d.Kind(), executor.CheckEnqueue, "scheduled task kind")
+	}
+	for _, s := range stages {
+		if s.declares == nil {
+			continue // refused by systemStartDeclProblems
+		}
+		for _, d := range defs {
+			if d == nil || !s.declares(d.Kind()) {
+				continue
+			}
+			if err := executor.CheckServiceStart(x, s.name, s.declares, d.Kind()); err != nil {
+				owner := d.Kind().Module()
+				probs = append(probs, module.NewProblem(module.ID(owner), module.ProblemInvalidRegistration,
+					fmt.Errorf("task kind %s, declared for the %s service: its owner's system actor may not be started by that service (%w)", d.Kind(), s.name, err)))
+			}
+		}
 	}
 	for _, c := range targets {
 		if c.Owner != c.Kind.Module() {
