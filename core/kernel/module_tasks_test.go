@@ -91,7 +91,10 @@ func TestTaskStarts_UnknownKindRefusedAtBoot(t *testing.T) {
 				Resume: tasks.ResumeFromZero, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 			}))
 			return r.Err()
-		}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{"robin.signal"} })
+		}).with(func(m *module.Manifest) {
+			m.TaskLedger = []tasks.Kind{"robin.signal"}
+			m.Permissions = []rbac.PermissionSpec{{Name: "robin:signal", Title: "Signal"}}
+		})
 		c, _ := taskConfig(t, g, robin)
 		mustNew(t, c)
 	})
@@ -204,7 +207,10 @@ func TestModuleLanes_Checked(t *testing.T) {
 				r.Lanes(tc.lanes...)
 				r.Tasks(tc.def)
 				return r.Err()
-			}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{patrolKind} })
+			}).with(func(m *module.Manifest) {
+				m.TaskLedger = []tasks.Kind{patrolKind}
+				m.Permissions = gothamFixtureScopes()
+			})
 			c, _ := taskConfig(t, m)
 			if !tc.wantErr {
 				mustNew(t, c)
@@ -244,7 +250,10 @@ func TestModuleChangeSink_ReceivesTheKindsChanges(t *testing.T) {
 			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")}, Resume: tasks.ResumeFromZero, Run: body,
 		}))
 		return r.Err()
-	}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{patrolKind} })
+	}).with(func(m *module.Manifest) {
+		m.TaskLedger = []tasks.Kind{patrolKind}
+		m.Permissions = gothamFixtureScopes()
+	})
 	c, _ := taskConfig(t, m)
 	k := mustNew(t, c)
 	if err := k.StartTasks(t.Context()); err != nil {

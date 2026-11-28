@@ -40,7 +40,7 @@ func TestSystemStart_P7RuleAtBoot(t *testing.T) {
 		c := h.envConfig(nil)
 		c.Modules = append(c.Modules, gotham([]tasks.Kind{patrolKind}, def).with(func(m *module.Manifest) {
 			m.Settings = []module.SettingsSection{module.Settings(rooftopSection)}
-			m.Permissions = []rbac.PermissionSpec{{Name: "gotham:vault", Title: "Vault", AuthRequired: true}}
+			m.Permissions = []rbac.PermissionSpec{{Name: "gotham:patrol", Title: "Patrol"}, {Name: "gotham:vault", Title: "Vault", AuthRequired: true}}
 		}))
 		_, err := h.boot(c)
 		return err
