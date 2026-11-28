@@ -7,6 +7,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // testInterimAtoms is books' atom table (internal/books/atoms.go, row for row,
@@ -252,4 +254,72 @@ func TestExportHolds_ARoleNarrowedAfterTheStartLosesTheRight(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, after(auth.PermUsersManage), "the narrowed role must not keep users.manage")
 	assert.True(t, after(auth.PermSettingsManage))
+}
+
+// setAuth swaps config.AppConfig.EnableAuth for one test: the interim export's
+// answer must not depend on it, so the tests set it against the actor's method.
+func setAuth(t *testing.T, on bool) {
+	t.Helper()
+	old := config.AppConfig.EnableAuth
+	config.AppConfig.EnableAuth = on
+	t.Cleanup(func() { config.AppConfig.EnableAuth = old })
+}
+
+// (f) What an export run holds under auth-off is read from the actor the executor
+// stamped, never from the live auth mode. A person's or a key's run that started
+// while auth was on is still bound by its snapshot and its account's roles when
+// the mode is switched off before it runs; a run stamped auth_disabled has no
+// account and is bound by its snapshot alone. Not parallel: it swaps config.
+func TestExportHolds_AuthOffIsKeyedOnTheStampedMethod(t *testing.T) {
+	x := newExportAuthorityFixture(t)
+	atoms := testInterimAtoms()
+	noUsers := scopesOf(atoms, "core:users.manage", "core:roles.view")
+	for _, live := range []bool{false, true} {
+		t.Run(fmt.Sprintf("EnableAuth=%v", live), func(t *testing.T) {
+			setAuth(t, live)
+			// A key's run (token) whose snapshot lacks the users.manage scopes does not
+			// hold users.manage, whatever mode the server is in now.
+			holds, err := x.f.srv.exportHolds(tasks.Actor{UserID: x.admin.ID, AuthMethod: "token"}, noUsers, atoms)
+			require.NoError(t, err)
+			assert.False(t, holds(auth.PermUsersManage), "a token run without the users.manage scopes holds it")
+			assert.True(t, holds(auth.PermSettingsManage), "its other scopes are still held")
+
+			// The same for the run stamped auth_disabled, which has no account.
+			holds, err = x.f.srv.exportHolds(tasks.Actor{AuthMethod: "auth_disabled"}, noUsers, atoms)
+			require.NoError(t, err)
+			assert.False(t, holds(auth.PermUsersManage), "an auth-off run without the users.manage scopes holds it")
+			assert.True(t, holds(auth.PermSettingsManage), "an auth-off run holds what its snapshot holds, with no account to look up")
+
+			// A snapshot that holds them is held by the auth-off run (no account
+			// to deny it) and by the account that has the role.
+			holds, err = x.f.srv.exportHolds(tasks.Actor{AuthMethod: "auth_disabled"}, scopesOf(atoms), atoms)
+			require.NoError(t, err)
+			assert.True(t, holds(auth.PermUsersManage))
+		})
+	}
+}
+
+// (f2) The auth-off branch comes after the refusals: an auth_disabled run with no
+// snapshot, or with no atom table, is refused like any other.
+func TestExportHolds_AuthOffRunStillNeedsASnapshotAndATable(t *testing.T) {
+	x := newExportAuthorityFixture(t)
+	off := tasks.Actor{AuthMethod: "auth_disabled"}
+	_, err := x.f.srv.exportHolds(off, nil, testInterimAtoms())
+	assert.ErrorIs(t, err, ErrInterimNoSnapshot)
+	_, err = x.f.srv.exportHolds(off, []string{"core:admin"}, nil)
+	assert.ErrorIs(t, err, ErrInterimNoAtoms)
+}
+
+// (g) An actor whose user id names no account holds nothing, whatever its
+// snapshot lists: core's id and HEAD's account must agree before anything is read.
+func TestExportHolds_AnUnknownUserIDHoldsNothing(t *testing.T) {
+	x := newExportAuthorityFixture(t)
+	atoms := testInterimAtoms()
+	for _, method := range []string{"session", "token"} {
+		holds, err := x.f.srv.exportHolds(tasks.Actor{UserID: "01NOSUCHACCOUNT0000000X", AuthMethod: method}, []string{"core:admin"}, atoms)
+		require.NoError(t, err)
+		for _, a := range atoms {
+			assert.False(t, holds(a.Atom), "%s: %s held by an account that does not exist", method, a.Atom)
+		}
+	}
 }
