@@ -38,6 +38,7 @@ type Common struct {
 	Cancel          CancelContract // zero = shape default (5T.3.6)
 	ConcurrencyKey  Key            // zero = Key(Kind)
 	NotWhile        []Kind         // v2 DependsOn: must not be running
+	Enqueues        []Kind         // the kinds a run of this one may rc.Enqueue as children when the system started it (see below)
 	Priority        Priority       // zero = PriorityNormal
 	Timeout         time.Duration  // per attempt; 0 = shape default; > 24h refused
 	ProgressTimeout time.Duration  // watchdog gap; 0 = derived (5T.3.6)
@@ -50,6 +51,20 @@ type Common struct {
 	Debounce        *Debounce      // v2 Batchable/BatchWindow/BatchMaxWait
 	Yields          bool           // may be quiesced by a stand-down (requires ResumeContinue), 5T.3.7
 	Notify          Notify
+	// Enqueues declares what a run of this kind may rc.Enqueue when the system
+	// itself started that run (the scheduler's tick, the outbox relay's dispatch,
+	// or a child of such a run). A run a person or an API key started is not
+	// limited by it: its children are judged on Start like any other start.
+	//
+	// The limit exists because a child of a system-started run of the same module
+	// takes the system's authority (Permissions.SystemStart applies to it), so a
+	// body that could enqueue any kind of its module could reach every flagged
+	// kind the module owns. A kind with no Enqueues enqueues nothing under the
+	// system's authority: such an rc.Enqueue is refused, and the refusal names
+	// this field. Declare exactly the kinds the body enqueues. Registration
+	// refuses a target that is not registered, and one that is neither a kind of
+	// the declaring module nor listed in its manifest's TaskStarts.
+	//
 	// There is no alias field (D10): a Kind is the one name its runs, clocks
 	// and Requires stamps are stored and labelled under. A rename is a data
 	// migration of the owner's that rewrites the stored kind (5T.8.3).
@@ -343,6 +358,13 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 			d.problem("NotWhile: %v", err)
 		}
 	}
+	for i, k := range c.Enqueues {
+		if _, err := ParseKind(string(k)); err != nil {
+			d.problem("Enqueues: %v", err)
+		} else if slices.Contains(c.Enqueues[:i], k) {
+			d.problem("Enqueues: %s is listed twice", k)
+		}
+	}
 	if c.Priority > PrioritySystem {
 		d.problem("unknown Priority %d", c.Priority)
 	}
@@ -411,10 +433,11 @@ func CommonOf(d Definition) Common {
 }
 
 // clone deep-copies the pointers and slices of c, so a definition and the
-// caller that built it never share Schedule, Approval, Debounce, NotWhile,
+// caller that built it never share Schedule, Approval, Debounce, NotWhile, Enqueues,
 // Ready or Lanes.
 func (c Common) clone() Common {
 	c.NotWhile = slices.Clone(c.NotWhile)
+	c.Enqueues = slices.Clone(c.Enqueues)
 	c.Ready = slices.Clone(c.Ready)
 	c.Lanes = slices.Clone(c.Lanes)
 	c.Schedule = c.Schedule.clone()
