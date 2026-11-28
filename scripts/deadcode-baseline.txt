@@ -1524,6 +1524,7 @@ internal/plugins/acoustid.booksReceiver
 internal/plugins/acoustid.gatedResetter.ClearAllAcoustIDFingerprints
 internal/plugins/acoustid.newBooksKindDeps
 internal/plugins/dedup.BooksTaskLists
+internal/plugins/dedup.EngineKinds
 internal/plugins/dedup.Plugin.applyBandThresholds
 internal/plugins/dedup.Plugin.computeRebuildDiff
 internal/plugins/dedup.Plugin.scanOrphanEmbeddings
@@ -1599,6 +1600,7 @@ internal/plugins/itunes.loggerWrapper.Warn
 internal/plugins/itunes.loggerWrapper.With
 internal/plugins/maintenance.BooksHeldTaskLists
 internal/plugins/maintenance.BooksTaskLists
+internal/plugins/maintenance.NewAuthorityRunReader
 internal/plugins/maintenance.Plugin.activityFilterIndexBackfillNative
 internal/plugins/maintenance.Plugin.aiDedupBatchKind
 internal/plugins/maintenance.Plugin.authorConjunctionRepairNative
@@ -1710,6 +1712,7 @@ internal/plugins/maintenance.authorSplitScanParallelism
 internal/plugins/maintenance.authorStripMergeNativeParams.UnmarshalJSON
 internal/plugins/maintenance.authorityBuildNativeParams.UnmarshalJSON
 internal/plugins/maintenance.authorityBuildParallelism
+internal/plugins/maintenance.authorityRunsOverList.Get
 internal/plugins/maintenance.autoMatchTranscribedNativeParams.UnmarshalJSON
 internal/plugins/maintenance.autoMatchTranscribedParallelism
 internal/plugins/maintenance.auxRunReporter.Log
