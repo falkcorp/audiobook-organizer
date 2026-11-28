@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"path/filepath"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -191,32 +190,20 @@ func (s *Server) RegisterOLImportOp(reg *opsregistry.Registry) error {
 	return reg.RegisterOp(s.olImportDef())
 }
 
-// olNativeParams is the param set HEAD's dedicated routes
-// (POST /api/v1/openlibrary/download and /import, openlibrary_service.go:73 and
-// :107) accepted, applied inside the native kinds: the dump types are the
-// listed ones (none means all three, as those routes defaulted), and the
-// directory is the configured one, which the routes read from config and never
-// from the caller. Anything else is refused with a named error. The import
-// route did not check the types itself, but an unknown type failed at
-// OLStore.ImportDump (store.go:123) after joining it onto the directory, so
-// refusing it here has the same outcome without the join.
-func olNativeParams(kind tasks.Kind, types []string, targetDir string) ([]string, string, error) {
-	if len(types) == 0 {
-		types = []string{"editions", "authors", "works"}
-	}
+// olRefuseUnknownTypes refuses a dump type outside the known set before the
+// import kind joins it onto the dump directory. HEAD's import route did not
+// check the types itself, but an unknown type failed at OLStore.ImportDump
+// (store.go:123) after that join, so refusing it first has the same outcome
+// without the join. It reads no config: the set is a package constant. Nothing
+// else about the params is narrowed here (the directory and the empty-types
+// default stay as the raw-params arm had them, as HEAD's Start accepted).
+func olRefuseUnknownTypes(kind tasks.Kind, types []string) error {
 	for _, t := range types {
 		if !metafetch.ValidDumpTypes[t] {
-			return nil, "", fmt.Errorf("%s: invalid dump type: %s", kind, t)
+			return fmt.Errorf("%s: invalid dump type: %s", kind, t)
 		}
 	}
-	dir := metafetch.GetOLDumpDir()
-	if dir == "" {
-		return nil, "", fmt.Errorf("%s: openlibrary_dump_dir not configured", kind)
-	}
-	if targetDir != "" && filepath.Clean(targetDir) != filepath.Clean(dir) {
-		return nil, "", fmt.Errorf("%s: target_dir %q is not the configured dump directory; the directory comes from configuration, not params", kind, targetDir)
-	}
-	return types, dir, nil
+	return nil
 }
 
 // olDownloadNative is the native books.openlibrary.download kind. HEAD runs it
@@ -235,9 +222,6 @@ func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 			}
 			p, err := t7DecodeNative[olDownloadOpParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
-			}
-			if p.Types, p.TargetDir, err = olNativeParams(kind, p.Types, p.TargetDir); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
@@ -267,7 +251,7 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 			if err != nil {
 				return struct{}{}, err
 			}
-			if p.Types, p.TargetDir, err = olNativeParams(kind, p.Types, p.TargetDir); err != nil {
+			if err := olRefuseUnknownTypes(kind, p.Types); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)

@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -25,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -289,6 +293,18 @@ func TestBooksT7A1_GatedMethods(t *testing.T) {
 	}
 	t.Run("OL methods", func(t *testing.T) {
 		defs := a1Defs(a1Server(&a1GuardStore{}))
+		// The download's sources are the process's own list. Point them at a local
+		// server that counts requests, so an ungated DownloadOLDump (the mutant)
+		// fails on the count instead of reaching a public host and hanging.
+		var downloads atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			downloads.Add(1)
+			http.NotFound(w, nil)
+		}))
+		t.Cleanup(srv.Close)
+		prevSources := openlibrary.DumpSources
+		openlibrary.DumpSources = []string{srv.URL}
+		t.Cleanup(func() { openlibrary.DumpSources = prevSources })
 		for _, tc := range []struct {
 			name string
 			kind tasks.Kind
@@ -302,13 +318,17 @@ func TestBooksT7A1_GatedMethods(t *testing.T) {
 		} {
 			t.Run(tc.name+"/outside effects", func(t *testing.T) {
 				fence := writertest.ForSet(tc.kind, tasks.CommonOf(defs["books.reconcile.scan"]).Effects.WriteSet(), tasks.ModeLive)
+				downloads.Store(0)
 				err := tc.call(a1Server(&a1GuardStore{}).booksT7Deps("").NewWriter(fence))
 				require.ErrorIs(t, err, tasks.ErrOutsideEffects)
+				require.Zero(t, downloads.Load(), "no download was attempted")
 			})
 			t.Run(tc.name+"/preview", func(t *testing.T) {
 				fence := writertest.ForSet(tc.kind, tasks.CommonOf(defs[tc.kind]).Effects.WriteSet(), tasks.ModePreview)
+				downloads.Store(0)
 				err := tc.call(a1Server(&a1GuardStore{}).booksT7Deps("").NewWriter(fence))
 				require.ErrorIs(t, err, tasks.ErrPreview)
+				require.Zero(t, downloads.Load(), "no download was attempted")
 			})
 			t.Run(tc.name+"/no service", func(t *testing.T) {
 				fence := writertest.ForSet(tc.kind, tasks.CommonOf(defs[tc.kind]).Effects.WriteSet(), tasks.ModeLive)
@@ -335,16 +355,18 @@ func TestBooksT7A1_ReconcileScanReadsTheStore(t *testing.T) {
 	require.Empty(t, tasks.CommonOf(a1Defs(s)["books.reconcile.scan"]).Effects.WriteSet(), "the kind is read-only")
 }
 
-// Cell: the OpenLibrary kinds validate params to what HEAD's dedicated routes
-// accepted (openlibrary_service.go:73 and :107): the listed dump types (none
-// means all three), and the configured directory, which a caller never names. An
-// out-of-set type or directory is refused with the core's writer untouched; the
-// accepted set starts and reaches the writer with the configured directory.
-// Mutants, each killed by the named FAIL: skip olNativeParams in the download
-// kind (TestBooksT7A1_OLParams/books.openlibrary.download/an out-of-set type:
-// "refused before the writer"); accept any target_dir (".../a foreign directory:
-// "refused before the writer"); do not default empty types (".../the defaults
-// start: "all three types").
+// Cell: the OpenLibrary kinds take their params as HEAD's native Start did, raw.
+// The one narrowing is the import kind refusing a dump type outside the known set
+// before the writer (HEAD failed it later, at OLStore.ImportDump after joining it
+// onto the directory); the directory and the empty-types default are NOT narrowed
+// in the kind (the integrations.manage validated route belongs to the routestart
+// adapter). The download kind narrows nothing.
+// Mutants, each killed by the named FAIL: drop olRefuseUnknownTypes from the import
+// kind (TestBooksT7A1_OLParams/books.openlibrary.import/an out-of-set type:
+// "refused before the writer"); add a directory check to either kind
+// (".../params pass through raw: the caller's directory" , "the writer got the
+// caller's directory"); default empty types in either kind (".../params pass
+// through raw: no types", "no types stays no types").
 func TestBooksT7A1_OLParams(t *testing.T) {
 	dir := t.TempDir()
 	prev := config.AppConfig.OpenLibraryDumpDir
@@ -368,32 +390,21 @@ func TestBooksT7A1_OLParams(t *testing.T) {
 				_, err := t7RunKind(t, def, tasks.ModeLive, a1Fence(def, tasks.ModeLive), params)
 				return rec, err
 			}
-			t.Run("an out-of-set type", func(t *testing.T) {
-				rec, err := run(`{"types":["editions","../authors"]}`)
-				require.ErrorContains(t, err, "invalid dump type")
-				require.Empty(t, rec.calls, "refused before the writer")
-			})
-			t.Run("a foreign directory", func(t *testing.T) {
-				rec, err := run(fmt.Sprintf(`{"types":["works"],"target_dir":%q}`, t.TempDir()))
-				require.ErrorContains(t, err, "not the configured dump directory")
-				require.Empty(t, rec.calls, "refused before the writer")
-			})
-			t.Run("an unset directory", func(t *testing.T) {
-				config.AppConfig.OpenLibraryDumpDir, config.AppConfig.RootDir = "", ""
-				defer func() { config.AppConfig.OpenLibraryDumpDir = dir }()
-				rec, err := run(`{"types":["works"]}`)
-				require.ErrorContains(t, err, "openlibrary_dump_dir not configured")
-				require.Empty(t, rec.calls, "refused before the writer")
-			})
-			t.Run("the accepted set starts", func(t *testing.T) {
-				rec, err := run(fmt.Sprintf(`{"types":["works","editions"],"target_dir":%q}`, dir))
+			if kind == "books.openlibrary.import" {
+				t.Run("an out-of-set type", func(t *testing.T) {
+					rec, err := run(`{"types":["editions","../authors"]}`)
+					require.ErrorContains(t, err, "invalid dump type")
+					require.Empty(t, rec.calls, "refused before the writer")
+				})
+			}
+			t.Run("params pass through raw", func(t *testing.T) {
+				other := t.TempDir()
+				rec, err := run(fmt.Sprintf(`{"types":["works","editions"],"target_dir":%q}`, other))
 				require.NoError(t, err)
-				require.Equal(t, []string{"works|" + dir, "editions|" + dir}, rec.typed(kind), "the listed types in order, with the configured directory")
-			})
-			t.Run("the defaults start", func(t *testing.T) {
-				rec, err := run(``)
+				require.Equal(t, []string{"works|" + other, "editions|" + other}, rec.typed(kind), "the writer got the caller's directory, types in order")
+				rec, err = run(`{"target_dir":""}`)
 				require.NoError(t, err)
-				require.Equal(t, []string{"editions|" + dir, "authors|" + dir, "works|" + dir}, rec.typed(kind), "all three types")
+				require.Empty(t, rec.typed(kind), "no types stays no types")
 			})
 		})
 	}
