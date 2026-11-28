@@ -35,7 +35,6 @@ func TestKernelConfig_PlumbsRouteCoRequirements(t *testing.T) {
 		t.Fatalf("kernel.Config.RouteCoRequirements = %+v, want signalBat route-wide and cave[kind=bat]", got)
 	}
 	co[0].Route, co[1].Value = "edited", "edited"
-	co = append(co[:1], co[1:]...)
 	if on.RouteCoRequirements[0].Route != "signalBat" || on.RouteCoRequirements[1].Value != "bat" {
 		t.Errorf("the kernel's list follows the app's after New: %+v", on.RouteCoRequirements)
 	}
