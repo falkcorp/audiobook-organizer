@@ -19,7 +19,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // libraryAIParseParams carries one queued batch of books to AI-parse.
@@ -199,11 +198,15 @@ func (s *Server) libraryAIParseDef() opsregistry.OperationDef {
 
 // libraryAIParseNative is the native books.library.ai-parse kind. HEAD runs it
 // only live (no preview, a library-write capability), so a Preview run is
-// refused. It fills the candidates' book rows from the LLM's parse.
+// refused. It fills the candidates' book rows from the LLM's parse. Its write set
+// is booksT7ParseBooksRow, traced from scanner.RunAIParseForBooks: HEAD declared
+// books alone, but the parse also creates authors and series, credits the book's
+// authors, stamps the scan cache on the book and its file row, and keeps the
+// model's answers in the AI result journal.
 func (s *Server) libraryAIParseNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryAIParseOpID)
 	c := t7Common(s.libraryAIParseDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks)
+	c.Effects = t7Writes(booksT7ParseBooksRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

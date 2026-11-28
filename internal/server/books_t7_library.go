@@ -43,7 +43,6 @@ import (
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
-	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
@@ -103,10 +102,6 @@ func (a *booksT7Store) RunPurgePreview(_ context.Context, _ audiobooks.PurgeOpti
 	return nil, booksT7NotBuilt("RunPurgePreview")
 }
 
-func (a *booksT7Store) RunReconcileScan(_ context.Context, _ reconcile.SaveResultFunc, _ operations.ProgressReporter, _ reconcile.ScanHooks) error {
-	return booksT7NotBuilt("RunReconcileScan")
-}
-
 func (a *booksT7Store) ScanApplyAvailable() bool {
 	booksT7Entered("ScanApplyAvailable")
 	return false
@@ -153,28 +148,12 @@ func (a *booksT7Writer) DeleteAuthor(_ int) error {
 	return booksT7NotBuilt("DeleteAuthor")
 }
 
-func (a *booksT7Writer) DownloadOLDump(_ string, _ string) error {
-	return booksT7NotBuilt("DownloadOLDump")
-}
-
 func (a *booksT7Writer) EnsureKeepIDs(_ int) error {
 	return booksT7NotBuilt("EnsureKeepIDs")
 }
 
-func (a *booksT7Writer) EnsureOLStore(_ string) error {
-	return booksT7NotBuilt("EnsureOLStore")
-}
-
-func (a *booksT7Writer) ExecuteReconcile(_ context.Context, _ string, _ reconcile.SaveResultFunc, _ []reconcile.ReconcileApplyItem, _ logger.Logger) error {
-	return booksT7NotBuilt("ExecuteReconcile")
-}
-
 func (a *booksT7Writer) ImportITunesLibrary(_ context.Context, _ string, _ itunesservice.ImportRequest, _ logger.Logger) error {
 	return booksT7NotBuilt("ImportITunesLibrary")
-}
-
-func (a *booksT7Writer) ImportOLDumps(_ context.Context, _ operations.ProgressReporter, _ string, _ []string) error {
-	return booksT7NotBuilt("ImportOLDumps")
 }
 
 func (a *booksT7Writer) InvalidateAuthorCaches() {
@@ -212,10 +191,6 @@ func (a *booksT7Writer) ModifyBook(_ string, _ func(*database.Book) error) (*dat
 
 func (a *booksT7Writer) OrganizeAfterWriteBack(_ string, _ string) (bool, error) {
 	return false, booksT7NotBuilt("OrganizeAfterWriteBack")
-}
-
-func (a *booksT7Writer) ParseBooks(_ context.Context, _ []scanner.AIParseCandidate, _ logger.Logger) (scanner.AIPhaseSummary, error) {
-	return scanner.AIPhaseSummary{}, booksT7NotBuilt("ParseBooks")
 }
 
 func (a *booksT7Writer) PerformOrganize(_ context.Context, _ *OrganizeRequest, _ logger.Logger) error {

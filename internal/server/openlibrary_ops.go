@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -190,6 +191,34 @@ func (s *Server) RegisterOLImportOp(reg *opsregistry.Registry) error {
 	return reg.RegisterOp(s.olImportDef())
 }
 
+// olNativeParams is the param set HEAD's dedicated routes
+// (POST /api/v1/openlibrary/download and /import, openlibrary_service.go:73 and
+// :107) accepted, applied inside the native kinds: the dump types are the
+// listed ones (none means all three, as those routes defaulted), and the
+// directory is the configured one, which the routes read from config and never
+// from the caller. Anything else is refused with a named error. The import
+// route did not check the types itself, but an unknown type failed at
+// OLStore.ImportDump (store.go:123) after joining it onto the directory, so
+// refusing it here has the same outcome without the join.
+func olNativeParams(kind tasks.Kind, types []string, targetDir string) ([]string, string, error) {
+	if len(types) == 0 {
+		types = []string{"editions", "authors", "works"}
+	}
+	for _, t := range types {
+		if !metafetch.ValidDumpTypes[t] {
+			return nil, "", fmt.Errorf("%s: invalid dump type: %s", kind, t)
+		}
+	}
+	dir := metafetch.GetOLDumpDir()
+	if dir == "" {
+		return nil, "", fmt.Errorf("%s: openlibrary_dump_dir not configured", kind)
+	}
+	if targetDir != "" && filepath.Clean(targetDir) != filepath.Clean(dir) {
+		return nil, "", fmt.Errorf("%s: target_dir %q is not the configured dump directory; the directory comes from configuration, not params", kind, targetDir)
+	}
+	return types, dir, nil
+}
+
 // olDownloadNative is the native books.openlibrary.download kind. HEAD runs it
 // only live (no preview, a files-write capability), so a Preview run is refused.
 // It writes dump files on disk.
@@ -206,6 +235,9 @@ func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 			}
 			p, err := t7DecodeNative[olDownloadOpParams](kind, raw)
 			if err != nil {
+				return struct{}{}, err
+			}
+			if p.Types, p.TargetDir, err = olNativeParams(kind, p.Types, p.TargetDir); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
@@ -233,6 +265,9 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 			}
 			p, err := t7DecodeNative[olImportOpParams](kind, raw)
 			if err != nil {
+				return struct{}{}, err
+			}
+			if p.Types, p.TargetDir, err = olNativeParams(kind, p.Types, p.TargetDir); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
