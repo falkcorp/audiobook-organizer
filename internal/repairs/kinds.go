@@ -187,23 +187,50 @@ func (k *repairKind) common() tasks.Common {
 		ConcurrencyKey: ApplyConcurrencyKey,
 		Approval:       &tasks.Approval{PlanRequired: true},
 	}
-	if req := k.requirement(); !req.IsZero() {
-		// HEAD gates starting, approving and READING the plan rows with the
-		// same permission set (opaccess), so View is the requirement too, not
-		// the default task viewer.
-		c.Perms = tasks.Permissions{Start: req, Approve: req, View: req}
+	// A kind whose fixer atoms or whose route gate do not resolve is left with
+	// no Perms, which Problems reports as a missing Start: it fails closed
+	// rather than registering with the default viewer rule.
+	if req, view := k.requirement(), k.viewRequirement(); !req.IsZero() && !view.IsZero() {
+		c.Perms = tasks.Permissions{Start: req, Approve: req, View: view}
 	}
 	return c
 }
 
+// RouteGate is the permission HEAD's Repairs run-read routes demand before the
+// fixer check runs (opsv3's GET /api/v3/ops/runs and its siblings are
+// pAtom("library.view"), legacy_manifest.go). It is one constant for both
+// places a Repairs run's read rule is written: the live definition's
+// Perms.View here and the stamp books records for the kind's imported runs
+// (books' fixerView), so the two cannot name different gates.
+const RouteGate = auth.PermLibraryView
+
 // requirement is RequiredPermissions(f) as one AllOf over the native scopes
 // of every atom. A zero Requirement when an atom does not resolve.
 func (k *repairKind) requirement() rbac.Requirement {
+	return k.requirementOf(RequiredPermissions(k.f))
+}
+
+// viewRequirement is the rule a run of this kind is READ under: HEAD passed
+// two checks to read a Repairs run, the route's gate (RouteGate) and then the
+// fixer's own check (opaccess), and core's run-read routes have a floor of
+// "signed in" only, so the route half is part of the kind's rule or a holder
+// of the fixer's atoms without library.view reads every fixer's runs. A live
+// definition decides before any stored snapshot (the executor's decide), so
+// this is the rule that applies once the kind is registered. The gate comes
+// first and AllOf drops duplicates, which is the order and the set books'
+// fixerView stamps. Start and Approve stay the fixer's check.
+func (k *repairKind) viewRequirement() rbac.Requirement {
+	return k.requirementOf(append([]auth.Permission{RouteGate}, RequiredPermissions(k.f)...))
+}
+
+// requirementOf is atoms as one AllOf over their native scopes: the zero
+// Requirement when Scopes is unset or an atom does not resolve.
+func (k *repairKind) requirementOf(atoms []auth.Permission) rbac.Requirement {
 	if k.deps.Scopes == nil {
 		return rbac.Requirement{}
 	}
 	var scopes []rbac.Permission
-	for _, atom := range RequiredPermissions(k.f) {
+	for _, atom := range atoms {
 		s, ok := k.deps.Scopes(atom)
 		if !ok || len(s) == 0 {
 			return rbac.Requirement{}

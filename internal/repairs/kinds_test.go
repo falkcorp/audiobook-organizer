@@ -114,9 +114,16 @@ func (w *fakeTaskWriter) RowApplied(_ context.Context, id string) (bool, error) 
 	return w.marked[id], nil
 }
 
-// scopes resolves the two atoms the tests use.
+// testRouteScopes is what testScopes resolves library.view (RouteGate) to: books'
+// two scopes for it, in the atom table's order.
+var testRouteScopes = []rbac.Permission{"books:view", "core:tasks.view"}
+
+// scopes resolves the atoms the tests use: the two fixer atoms and the route
+// gate every kind's read rule also needs.
 func testScopes(atom auth.Permission) ([]rbac.Permission, bool) {
 	switch atom {
+	case RouteGate:
+		return testRouteScopes, true
 	case auth.PermLibraryEditMetadata:
 		return []rbac.Permission{"books:edit"}, true
 	case auth.PermUsersManage:
@@ -1218,7 +1225,11 @@ func TestRepairsKinds_DefinitionShape(t *testing.T) {
 	require.Equal(t, 6*time.Hour, c.Timeout)
 	require.Equal(t, []rbac.Permission{"books:edit"}, c.Perms.Start.Permissions())
 	require.Equal(t, c.Perms.Start.Permissions(), c.Perms.Approve.Permissions())
-	require.Equal(t, c.Perms.Start.Permissions(), c.Perms.View.Permissions(), "reading the plan rows needs what applying it does")
+	// Reading the plan rows needs the route's gate (library.view, HEAD's
+	// route) AND what applying it does: HEAD passed both, and a live
+	// definition decides before any stored snapshot, so a View of the fixer's
+	// atoms alone lets a books:edit holder without library.view read the runs.
+	require.Equal(t, append(slices.Clone(testRouteScopes), "books:edit"), c.Perms.View.Permissions(), "reading the plan rows needs the route gate and what applying it does")
 
 	// A fixer that names a stronger permission gets every scope of it, for
 	// starting, approving and reading.
@@ -1226,7 +1237,7 @@ func TestRepairsKinds_DefinitionShape(t *testing.T) {
 	want := []rbac.Permission{"core:users.manage", "core:roles.view"}
 	require.Equal(t, want, scoped.Perms.Start.Permissions())
 	require.Equal(t, want, scoped.Perms.Approve.Permissions())
-	require.Equal(t, want, scoped.Perms.View.Permissions())
+	require.Equal(t, append(slices.Clone(testRouteScopes), want...), scoped.Perms.View.Permissions())
 }
 
 type scopedPermFixer struct{ *trimFixer }
@@ -1250,6 +1261,23 @@ func TestRepairsKinds_UnresolvedPermissionFailsClosed(t *testing.T) {
 		require.NotEmpty(t, probs, name)
 		require.ErrorContains(t, errors.Join(probs...), "Perms.Start", name)
 	}
+}
+
+// A route gate the resolver does not know leaves the kind unregistrable too,
+// not readable under the fixer's atoms alone (the rule that has no library.view
+// in it).
+func TestRepairsKinds_UnresolvedRouteGateFailsClosed(t *testing.T) {
+	s := newMemStore()
+	noGate := func(atom auth.Permission) ([]rbac.Permission, bool) {
+		if atom == RouteGate {
+			return nil, false
+		}
+		return testScopes(atom)
+	}
+	defs := Kinds([]Fixer{&trimFixer{s: s}}, KindDeps{Guard: s, Scopes: noGate})
+	probs := tasks.Problems(defs[0])
+	require.NotEmpty(t, probs)
+	require.ErrorContains(t, errors.Join(probs...), "Perms.Start")
 }
 
 type unknownPermFixer struct{ *trimFixer }
