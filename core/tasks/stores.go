@@ -79,6 +79,24 @@ type RunRecord struct {
 	// system actor of the kind's own module and the kind must carry the flag and a
 	// Schedule (admitsSystemStart).
 	WindowChecked []Kind `json:",omitempty"`
+	// ChildrenChecked is, for a run a person (or an API key) started, the kinds in
+	// the transitive closure of the run's Enqueues whose Start requirement that
+	// starter's own checker held at the start, and the executor trusts it for one
+	// thing only: letting permitStart skip the module system actor's start
+	// requirement for exactly those kinds when the run or a descendant of it
+	// rc.Enqueues them. A run enqueued from such a run inherits its parent's list
+	// unchanged; a run no person started, and a record written before the field
+	// existed, has none, so nothing is skipped (fail closed). The executor alone
+	// writes it, in stageStart (computed at a person's start, inherited at a
+	// child's), and no StartRequest field or API reaches it; the importer refuses a
+	// record that names one. A restored store carries its rows as they were, so a
+	// stored list may act only because a restore drops or sets aside every
+	// non-terminal run before the dispatcher starts (the restore ordering promise,
+	// #32), and that sweep clears or ignores the field. Only startAttempt reads the stored field (into the run's
+	// context); childReach (inheritance) and permitStart (the rule) read that
+	// context copy. Every site is pinned by the executor's
+	// TestChildrenChecked_ReadersArePinned.
+	ChildrenChecked []Kind `json:",omitempty"`
 }
 
 // RunSeqs is a run's per-page sequence counters.

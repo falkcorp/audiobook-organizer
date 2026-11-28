@@ -102,6 +102,9 @@ func (im *nativeImporter) Run(ctx context.Context, b *storage.Batch, r RunRecord
 	if len(r.WindowChecked) > 0 {
 		return fmt.Errorf("tasks: import of run %s carries a window-checked member list: only the executor sets it", r.ID)
 	}
+	if len(r.ChildrenChecked) > 0 {
+		return fmt.Errorf("tasks: import of run %s carries a checked-children list: only the executor sets it", r.ID)
+	}
 	if r.State == StateRunning || r.State == StateStopping {
 		r.State = StateInterrupted
 	}
