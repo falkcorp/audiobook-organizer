@@ -483,7 +483,7 @@ func TestDefSnapshot_RoundTripsEveryView(t *testing.T) {
 // out the runs of a kind because it has no usable View snapshot, the log
 // says so once per kind per request, with the kind and the reason and nothing
 // of a run. An admin listing the runs of a kind with a version-1 snapshot gets
-// the line and no run data. Killed by dropping the Info call.
+// the line and no run data. Killed by dropping the Debug call.
 func TestMayView_NamesTheKindItHides(t *testing.T) {
 	lc := logcapture.New(t)
 	h := reachHarness(t, func(o *Options) { o.Logger = lc.Logger() })
