@@ -49,6 +49,18 @@ const (
 	// one per row, in the chunk that imports the run and deletes the op_result:
 	// rows.
 	OutcomeCandidateResultsCarried = "candidate-results-carried"
+
+	// OutcomeCandidateResultsQuarantined counts the per-book result rows of a
+	// candidate-fetch run that do not decode as a result: each is quarantined
+	// with its bytes instead of carried, so nothing undecodable enters the
+	// family. The rehearsal reads this count by name.
+	OutcomeCandidateResultsQuarantined = "candidate-results-quarantined"
+
+	// OutcomeV1CandidateFetchQuarantined counts the v1 operations of HEAD's real
+	// candidate-fetch type (headV1CandidateFetchType) that the step quarantined,
+	// with their op_result: rows. The rehearsal reads this number to decide
+	// what to do about them (ruling 4(d)); the step itself carries none of them.
+	OutcomeV1CandidateFetchQuarantined = "v1-candidate-fetch-quarantined"
 )
 
 // Config is what the step needs besides its declaration.
@@ -351,10 +363,17 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 		}
 		m.logger.Info("m4: item outcomes carried as superseded", "run", id, "count", c.superseded)
 	}
-	if err := carryCandidates(w, c); err != nil {
+	// A result row that does not decode is quarantined by the carry (it is the
+	// quarantine that removes its source key), so the delete loop skips it.
+	bad, err := carryCandidates(w, c)
+	if err != nil {
 		return err
 	}
+	m.rowsQuarantined.Add(int64(len(bad)))
 	for _, row := range rr.all() {
+		if bad[string(row.Key)] {
+			continue
+		}
 		if strings.HasPrefix(string(row.Key), prefixOpState1) && strings.HasSuffix(string(row.Key), ":params") {
 			// The chunk journal of a running backfill is live state (HEAD's
 			// keyfamilies.go says so) that nothing here consumes: set aside
@@ -391,14 +410,33 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 // of a key nothing else writes in this step (one row per run and book), so a
 // re-run of the chunk after a crash rewrites the same bytes (m3/guestpolicy.go's
 // shape).
-func carryCandidates(w *datamigrate.StepWriter, c *converted) error {
+//
+// A row that does not decode as a result is not carried: only that row (not the
+// run) is quarantined, bytes kept, and counted by name. The run stays imported
+// because its other rows are good candidates and the run's own history is
+// intact; the quarantine record keeps what a reader would otherwise have to
+// refuse. The returned set holds the source keys it quarantined, which removes
+// them, so the caller must not delete them again.
+func carryCandidates(w *datamigrate.StepWriter, c *converted) (quarantined map[string]bool, err error) {
 	for _, cr := range c.candidates {
+		var shape candidateRowShape
+		if json.Unmarshal(cr.raw, &shape) != nil {
+			if err := w.Quarantine([]byte(cr.source), cr.raw, reasonCandidateRow); err != nil {
+				return nil, fmt.Errorf("m4: quarantine the candidate result %q: %w", cr.source, err)
+			}
+			w.Count(OutcomeCandidateResultsQuarantined)
+			if quarantined == nil {
+				quarantined = map[string]bool{}
+			}
+			quarantined[cr.source] = true
+			continue
+		}
 		if err := w.Set([]byte(cr.key), cr.raw); err != nil {
-			return fmt.Errorf("m4: carry the candidate result %q: %w", cr.key, err)
+			return nil, fmt.Errorf("m4: carry the candidate result %q: %w", cr.key, err)
 		}
 		w.Count(OutcomeCandidateResultsCarried)
 	}
-	return nil
+	return quarantined, nil
 }
 
 // quarantineRun sets the run record and everything the run owns aside, with the
@@ -420,7 +458,26 @@ func (m *Migration) quarantineRun(rr *runRows, w *datamigrate.StepWriter, reason
 			m.rowsQuarantined.Add(1)
 		}
 	}
+	if isHeadV1CandidateFetch(rr) {
+		w.Count(OutcomeV1CandidateFetchQuarantined)
+	}
 	return nil
+}
+
+// headV1CandidateFetchType is the Type HEAD's v1 operation row carries for a
+// candidate-fetch run (internal/metabatch/fetch_ops_index.go candidateFetchOpType,
+// a7a7a53d9). It is not a spelling kindrename knows, so such a run is
+// quarantined with reasonKind and its op_result: rows go with it.
+const headV1CandidateFetchType = "metadata_candidate_fetch"
+
+// isHeadV1CandidateFetch reports whether rr is a v1 operation (no v3 record) of
+// HEAD's candidate-fetch type, whatever the reason it was quarantined for.
+func isHeadV1CandidateFetch(rr *runRows) bool {
+	if rr.run != nil || rr.op1 == nil {
+		return false
+	}
+	var op op1Row
+	return json.Unmarshal(rr.op1.Value, &op) == nil && op.Type == headV1CandidateFetchType
 }
 
 // collect reads every row HEAD stores for run id, cloned. run is the driver row
