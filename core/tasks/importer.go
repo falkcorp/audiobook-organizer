@@ -91,6 +91,14 @@ type nativeImporter struct {
 
 // Run implements Importer.Run.
 func (im *nativeImporter) Run(ctx context.Context, b *storage.Batch, r RunRecord) error {
+	// RunRecord.Origin is the executor's record of a start it established
+	// itself, and a child's start rule reads it. HEAD rows carry none, so an
+	// imported record that names one is a cutover mapping that put a value in a
+	// field no HEAD row has; refuse it rather than rewrite it, so the mapping
+	// is fixed instead of hidden.
+	if r.Origin != "" {
+		return fmt.Errorf("tasks: import of run %s carries origin %q: only the executor sets a run's origin", r.ID, r.Origin)
+	}
 	if r.State == StateRunning || r.State == StateStopping {
 		r.State = StateInterrupted
 	}
