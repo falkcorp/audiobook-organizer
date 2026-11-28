@@ -389,8 +389,17 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: executor: %w", err)
 	}
-	if probs := systemStartRuleProblems(x, defs, k.outboxTaskTargets(), k.stageServices()); len(probs) > 0 {
+	targets := k.outboxTaskTargets()
+	if probs := systemStartRuleProblems(x, defs, targets, k.stageServices()); len(probs) > 0 {
 		return joined(probs)
+	}
+	// The set the check above just read is the set the outbox origin admits: a
+	// ConsumeIntoTask handler may name any registered kind through
+	// (*outbox.Tx).StartRun, so the executor takes a kind's SystemStart from the
+	// outbox only for a declared target. Bound once, here, before anything can mint
+	// the relay's handle (executor.OutboxRuns refuses until it is).
+	if err := executor.BindOutboxTargets(x, outboxTargetKinds(targets)); err != nil {
+		return fmt.Errorf("kernel: tasks: outbox targets: %w", err)
 	}
 	// The scheduler starts through the handle that carries the schedule origin
 	// (executor.ScheduleStager), the one thing that lets a scheduled kind's
