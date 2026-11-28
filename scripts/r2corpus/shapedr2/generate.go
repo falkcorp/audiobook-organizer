@@ -1,0 +1,654 @@
+// file: scripts/r2corpus/shapedr2/generate.go
+// version: 0.1.0
+// guid: 1d5c8b36-e4a0-4f72-9a18-70b3c6d2e5f9
+// last-edited: 2026-11-22
+
+//go:build r2corpus_shaped_r2
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"math"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
+	"github.com/cockroachdb/pebble/v2"
+	"golang.org/x/sync/errgroup"
+)
+
+const (
+	// A worker's batch is committed at this many rows or bytes.
+	batchRows  = 20000
+	batchBytes = 8 << 20
+	// A task is this many entries or operations: operations carry ~1900 log
+	// rows each at scale 1, so a task of a few operations is a few batches.
+	entriesPerTask = 4000
+	opsPerTask     = 6
+)
+
+// quota is the share of item i out of m for a total of n, so the shares sum to n
+// exactly and are spread evenly (Bresenham): item i takes floor((i+1)n/m) -
+// floor(in/m). before is the sum of the shares of items 0..i-1.
+func quota(i, m, n int64) int64 { return before(i+1, m, n) - before(i, m, n) }
+func before(i, m, n int64) int64 {
+	if m == 0 {
+		return 0
+	}
+	return i * n / m
+}
+
+const crock = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+// ulid is a ULID whose time part is ms and whose 80 random bits are the role and
+// the counter n: distinct per (role, n), and never equal to a fixture id (those
+// carry random bits).
+func ulid(ms int64, role int, n int64) string {
+	var o [26]byte
+	t := uint64(ms)
+	for i := 9; i >= 0; i-- {
+		o[i] = crock[t&31]
+		t >>= 5
+	}
+	hi, lo := uint64(0xA000+role), uint64(n)
+	for i := 25; i >= 10; i-- {
+		o[i] = crock[lo&31]
+		lo = lo>>5 | hi<<59
+		hi >>= 5
+	}
+	return string(o[:])
+}
+
+func msOf(ns int64) int64 { return ns / 1e6 }
+
+// famPlan is the work for one P1 family.
+type famPlan struct {
+	target, have, clones int64
+	// Value sizes: clone r takes valBase (+1 for the first valRem), so the
+	// generated value bytes add up to the family's P1 bytes less the fixture's.
+	valBase, valRem int64
+	note            string
+}
+
+func (p *famPlan) want(r int64) int {
+	v := p.valBase
+	if r < p.valRem {
+		v++
+	}
+	return int(v)
+}
+
+// scaled is the family's counts at scale, at least one key for a family that has any.
+func scaled(f p1Family, scale float64) (keys, keyBytes, valueBytes int64) {
+	if scale == 1 || f.Keys == 0 {
+		return f.Keys, f.RawKeyBytes, f.RawValueBytes
+	}
+	keys = max(1, int64(math.Round(float64(f.Keys)*scale)))
+	avgK := float64(f.RawKeyBytes) / float64(f.Keys)
+	avgV := float64(f.RawValueBytes) / float64(f.Keys)
+	return keys, int64(math.Round(avgK * float64(keys))), int64(math.Round(avgV * float64(keys)))
+}
+
+// gen is one generation run.
+type gen struct {
+	fx    *fixture
+	seed  *seedUnits
+	p1    []p1Family
+	scale float64
+	plans []famPlan
+
+	// Entry clones.
+	nEntry, nDebug, nEntryOp int64
+	entryStride, entryT0     int64
+	entryTpl                 map[string][2][]*unit // tier -> [no op, op]
+	// Operation clones.
+	nOps                                  int64
+	opT0, opStride                        int64
+	nState, nCkpt, nLog, nErr, nRow, nEvt int64
+	opsByDef                              map[string][]int64
+	// API key clones.
+	nKey  int64
+	keyT0 int64
+
+	// What the writers wrote, per family (index -1 is "other": idx:apikey: rows).
+	keys, keyBytes, valBytes []atomic.Int64
+	otherKeys                atomic.Int64
+	evtShort                 atomic.Int64 // events asked of a template with fewer
+}
+
+func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, error) {
+	g := &gen{fx: fx, seed: seed, p1: p1, scale: scale}
+	n := len(famTable)
+	g.keys, g.keyBytes, g.valBytes = make([]atomic.Int64, n), make([]atomic.Int64, n), make([]atomic.Int64, n)
+	g.plans = make([]famPlan, n)
+	for i, f := range p1 {
+		keys, _, valBytes := scaled(f, scale)
+		pl := &g.plans[i]
+		pl.target, pl.have = keys, fx.keys[i]
+		if famTable[i].disp == dispGrow {
+			pl.clones = max(0, keys-pl.have)
+			if pl.clones > 0 {
+				tot := valBytes - fx.valBytes[i]
+				if tot < 0 {
+					tot = 0
+					pl.note = "the fixture's values already exceed the P1 value bytes: generated values keep their template size"
+				}
+				pl.valBase, pl.valRem = tot/pl.clones, tot%pl.clones
+			}
+		}
+	}
+	c := func(p string) int64 { return g.plans[famOf(p)].clones }
+	g.nEntry, g.nDebug, g.nEntryOp = c("act:change:"), c("act:debug:"), c("act:op:")
+	g.nOps = c("opv2:op:")
+	g.nState, g.nCkpt, g.nLog, g.nErr, g.nRow, g.nEvt = c("opv2:state:"), c("opv3:ckpt:"), c("opv2:log:"), c("opv2:err:"), c("opv2:row:"), c("opv3:evt:")
+	g.nKey = c("apikey:")
+	if c("act:info:") > 0 {
+		return nil, fmt.Errorf("the fixture holds fewer act:info: rows than the target: info entries are not cloned")
+	}
+	if c("opv2:rowix:") != g.nRow {
+		return nil, fmt.Errorf("opv2:row: and opv2:rowix: grow by different counts (%d, %d)", g.nRow, c("opv2:rowix:"))
+	}
+
+	// Entries.
+	g.entryTpl = map[string][2][]*unit{}
+	for _, u := range seed.entries {
+		l := g.entryTpl[u.tier]
+		i := 0
+		if u.hasOp {
+			i = 1
+		}
+		l[i] = append(l[i], u)
+		g.entryTpl[u.tier] = l
+	}
+	m := g.nEntry + g.nDebug
+	g.entryT0 = seed.window.lo
+	g.entryStride = max(1000, (seed.window.hi-seed.window.lo)/(m+1))
+	if m > 0 {
+		for _, tier := range []string{"change", "debug"} {
+			if (tier == "change" && g.nEntry == 0) || (tier == "debug" && g.nDebug == 0) {
+				continue
+			}
+			l := g.entryTpl[tier]
+			if len(l[0]) == 0 {
+				return nil, fmt.Errorf("no %s entry without an operation in the fixture to clone", tier)
+			}
+			if g.nEntryOp > 0 && len(l[1]) == 0 {
+				return nil, fmt.Errorf("no %s entry with an operation in the fixture to clone", tier)
+			}
+		}
+	}
+
+	// Operations.
+	g.opT0 = seed.opWindow.lo
+	g.opStride = max(10e6, (seed.opWindow.hi-seed.opWindow.lo)/(g.nOps+1))
+	g.opsByDef = map[string][]int64{}
+	for i := int64(0); i < g.nOps; i++ {
+		d := g.opTpl(i).def
+		g.opsByDef[d] = append(g.opsByDef[d], i)
+	}
+	if g.nOps == 0 && (g.nState+g.nCkpt+g.nLog+g.nErr+g.nRow+g.nEvt > 0) {
+		return nil, fmt.Errorf("scale %v grows operation children but no operation: raise -scale so the operation families grow", scale)
+	}
+
+	// API keys.
+	g.keyT0 = seed.apikeys[0].base
+	for _, u := range seed.apikeys {
+		g.keyT0 = min(g.keyT0, u.base)
+	}
+	return g, nil
+}
+
+func (g *gen) opTpl(i int64) *unit { return g.seed.ops[i%int64(len(g.seed.ops))] }
+
+type opRef struct {
+	id    string
+	start int64
+	tpl   *unit
+}
+
+func (g *gen) opAt(i int64) opRef {
+	start := g.opT0 + (i+1)*g.opStride
+	return opRef{id: ulid(msOf(start), rOp, i), start: start, tpl: g.opTpl(i)}
+}
+
+// opFor is the operation an activity entry that carries one points at: a clone
+// operation of the template operation's definition when there is one, else any
+// clone operation, else (a scale with no operation clones) a fixture operation.
+func (g *gen) opFor(def string, ord int64) string {
+	if g.nOps == 0 {
+		return g.seed.ops[ord%int64(len(g.seed.ops))].id
+	}
+	if l := g.opsByDef[def]; len(l) > 0 {
+		return g.opAt(l[ord%int64(len(l))]).id
+	}
+	return g.opAt(ord % g.nOps).id
+}
+
+// sink is a worker's batch writer and its local counts.
+type sink struct {
+	db                       *pebble.DB
+	b                        *pebble.Batch
+	rows, bytes              int
+	keys, keyBytes, valBytes []int64
+	other                    int64
+}
+
+func (g *gen) newSink(db *pebble.DB) *sink {
+	n := len(famTable)
+	return &sink{db: db, b: db.NewBatch(), keys: make([]int64, n), keyBytes: make([]int64, n), valBytes: make([]int64, n)}
+}
+
+func (s *sink) put(fam int, k, v []byte) error {
+	if err := s.b.Set(k, v, nil); err != nil {
+		return err
+	}
+	if fam >= 0 {
+		s.keys[fam]++
+		s.keyBytes[fam] += int64(len(k))
+		s.valBytes[fam] += int64(len(v))
+	} else {
+		s.other++
+	}
+	s.rows++
+	s.bytes += len(k) + len(v)
+	if s.rows >= batchRows || s.bytes >= batchBytes {
+		return s.flush()
+	}
+	return nil
+}
+
+func (s *sink) flush() error {
+	if s.rows == 0 {
+		return nil
+	}
+	if err := s.b.Commit(pebble.NoSync); err != nil {
+		return err
+	}
+	s.b.Reset()
+	s.rows, s.bytes = 0, 0
+	return nil
+}
+
+func (g *gen) finish(s *sink) error {
+	if err := s.flush(); err != nil {
+		return err
+	}
+	_ = s.b.Close()
+	for i := range s.keys {
+		g.keys[i].Add(s.keys[i])
+		g.keyBytes[i].Add(s.keyBytes[i])
+		g.valBytes[i].Add(s.valBytes[i])
+	}
+	g.otherKeys.Add(s.other)
+	return nil
+}
+
+// worker is a task's reusable buffers.
+type worker struct {
+	g          *gen
+	s          *sink
+	vals       []string
+	kbuf, vbuf []byte
+}
+
+// emit writes one unit row for the clone whose slot values are vals, sized to
+// the family's P1 average for clone ordinal ord.
+func (w *worker) emit(r *urow, vals []string, ord int64) error {
+	w.kbuf = r.key.build(w.kbuf, vals, -1)
+	want := -1
+	if r.resize && r.fam >= 0 {
+		want = w.g.plans[r.fam].want(ord)
+	}
+	w.vbuf = r.val.build(w.vbuf, vals, want)
+	return w.s.put(r.fam, w.kbuf, w.vbuf)
+}
+
+func (w *worker) emitUnit(u *unit, p *params, ord int64) error {
+	w.vals = u.fill(w.vals, p)
+	for i := range u.rows {
+		if err := w.emit(&u.rows[i], w.vals, ord); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// generate grows the fixture store at storePath to the counts at scale.
+func generate(storePath, countsPath string, scale float64, workers int) (*generateReport, error) {
+	if workers < 1 {
+		workers = runtime.NumCPU()
+	}
+	if scale <= 0 {
+		return nil, fmt.Errorf("-scale %v: must be positive", scale)
+	}
+	p1, err := loadCounts(countsPath)
+	if err != nil {
+		return nil, err
+	}
+	cl := newClassifier()
+	fx, err := loadFixture(storePath, cl)
+	if err != nil {
+		return nil, err
+	}
+	if err := fx.checkAbsent(); err != nil {
+		return nil, err
+	}
+	seed, err := buildSeed(fx)
+	if err != nil {
+		return nil, err
+	}
+	g, err := newGen(fx, seed, p1, scale)
+	if err != nil {
+		return nil, err
+	}
+	db, err := openForWrite(storePath)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", storePath, err)
+	}
+	if err := g.write(db, workers); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := g.rewriteMeta(db); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := db.Flush(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	return g.report(), nil
+}
+
+func (g *gen) write(db *pebble.DB, workers int) error {
+	eg, ctx := errgroup.WithContext(context.Background())
+	eg.SetLimit(workers)
+	run := func(f func(w *worker) error) {
+		eg.Go(func() error {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			w := &worker{g: g, s: g.newSink(db)}
+			if err := f(w); err != nil {
+				return err
+			}
+			return g.finish(w.s)
+		})
+	}
+	m := g.nEntry + g.nDebug
+	for from := int64(0); from < m; from += entriesPerTask {
+		from, to := from, min(from+entriesPerTask, m)
+		run(func(w *worker) error { return g.entries(w, from, to) })
+	}
+	for from := int64(0); from < g.nOps; from += opsPerTask {
+		from, to := from, min(from+opsPerTask, g.nOps)
+		run(func(w *worker) error { return g.ops(w, from, to) })
+	}
+	if g.nKey > 0 {
+		run(func(w *worker) error { return g.apikeys(w) })
+	}
+	return eg.Wait()
+}
+
+// entries writes clone activity entries [from, to): each with its tier row and
+// its lvl, src, typ and (for a share of them) op index rows, all under one new
+// ULID, clock and id, so every index row points at a primary row that exists.
+func (g *gen) entries(w *worker, from, to int64) error {
+	m := g.nEntry + g.nDebug
+	var p params
+	for j := from; j < to; j++ {
+		tier := "change"
+		ord := j - before(j, m, g.nDebug)
+		if quota(j, m, g.nDebug) == 1 {
+			tier, ord = "debug", before(j, m, g.nDebug)
+		}
+		hasOp := 0
+		opOrd := before(j, m, g.nEntryOp)
+		if quota(j, m, g.nEntryOp) == 1 {
+			hasOp = 1
+		}
+		cands := g.entryTpl[tier][hasOp]
+		u := cands[j%int64(len(cands))]
+		ts := g.entryT0 + (j+1)*g.entryStride
+		p.ids[rEntry] = ulid(msOf(ts), rEntry, j)
+		p.num = g.seed.maxEntry + 1 + j
+		p.newBase = ts
+		if hasOp == 1 {
+			p.ids[rOp] = g.opFor(u.opDef, opOrd)
+		}
+		if err := w.emitUnit(u, &p, ord); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ops writes clone operations [from, to): the operation's own rows, its events,
+// optional state and checkpoint rows, and its share of the log, error and plan
+// row children, all keyed by the operation's new id and clocked from its start.
+func (g *gen) ops(w *worker, from, to int64) error {
+	var p params
+	for i := from; i < to; i++ {
+		oc := g.opAt(i)
+		p = params{newBase: oc.start}
+		p.ids[rOp] = oc.id
+		p.ids[rTrace] = ulid(msOf(oc.start), rTrace, i)
+		p.ids[rSpan] = ulid(msOf(oc.start), rSpan, i)
+		if err := w.emitUnit(oc.tpl, &p, i); err != nil {
+			return err
+		}
+		// The operation's event history: a prefix of the template's.
+		if e := quota(i, g.nOps, g.nEvt); e > 0 {
+			if e > int64(len(oc.tpl.evts)) {
+				g.evtShort.Add(e - int64(len(oc.tpl.evts)))
+				e = int64(len(oc.tpl.evts))
+			}
+			w.vals = oc.tpl.fill(w.vals, &p)
+			for k := int64(0); k < e; k++ {
+				if err := w.emit(&oc.tpl.evts[k], w.vals, i); err != nil {
+					return err
+				}
+			}
+		}
+		if quota(i, g.nOps, g.nState) == 1 {
+			su := g.seed.states[before(i, g.nOps, g.nState)%int64(len(g.seed.states))]
+			sp := params{newBase: oc.start}
+			sp.ids[rOp] = oc.id
+			if err := w.emitUnit(su, &sp, before(i, g.nOps, g.nState)); err != nil {
+				return err
+			}
+		}
+		if quota(i, g.nOps, g.nCkpt) == 1 {
+			cu := g.seed.ckpts[before(i, g.nOps, g.nCkpt)%int64(len(g.seed.ckpts))]
+			cp := params{newBase: oc.start}
+			cp.ids[rOp] = oc.id
+			if err := w.emitUnit(cu, &cp, before(i, g.nOps, g.nCkpt)); err != nil {
+				return err
+			}
+		}
+		if err := g.children(w, i, oc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// children writes operation i's log, error and plan row rows.
+func (g *gen) children(w *worker, i int64, oc opRef) error {
+	var p params
+	p.ids[rOp] = oc.id
+	p.ids[rDef] = strconv.Quote(oc.tpl.def)
+	p.ids[rPlugin] = strconv.Quote(oc.tpl.plugin)
+
+	logF, errF := famOf("opv2:log:"), famOf("opv2:err:")
+	nl, ol := quota(i, g.nOps, g.nLog), before(i, g.nOps, g.nLog)
+	for k := int64(0); k < nl; k++ {
+		u := g.seed.logs[(ol+k)%int64(len(g.seed.logs))]
+		ts := oc.start + (k+1)*1000
+		p.newBase = ts
+		w.vals = u.fill(w.vals, &p)
+		w.kbuf = fmt.Appendf(w.kbuf[:0], "opv2:log:%s:%020d:%010d", oc.id, ts, k+1)
+		w.vbuf = u.rows[0].val.build(w.vbuf, w.vals, g.plans[logF].want(ol+k))
+		if err := w.s.put(logF, w.kbuf, w.vbuf); err != nil {
+			return err
+		}
+	}
+	ne, oe := quota(i, g.nOps, g.nErr), before(i, g.nOps, g.nErr)
+	for k := int64(0); k < ne; k++ {
+		u := g.seed.errs[(oe+k)%int64(len(g.seed.errs))]
+		ts := oc.start + (k+1)*1000 + 500
+		p.newBase = ts
+		w.vals = u.fill(w.vals, &p)
+		w.kbuf = fmt.Appendf(w.kbuf[:0], "opv2:err:%s:%020d", oc.id, ts)
+		w.vbuf = u.rows[0].val.build(w.vbuf, w.vals, g.plans[errF].want(oe+k))
+		if err := w.s.put(errF, w.kbuf, w.vbuf); err != nil {
+			return err
+		}
+	}
+	rowF, ixF := famOf("opv2:row:"), famOf("opv2:rowix:")
+	nr, or := quota(i, g.nOps, g.nRow), before(i, g.nOps, g.nRow)
+	for k := int64(0); k < nr; k++ {
+		rp := &g.seed.rowPairs[(or+k)%int64(len(g.seed.rowPairs))]
+		name := fmt.Sprintf("row-%09d", or+k)
+		p.ids[rName] = name
+		w.vals = rp.row.fill(w.vals, &p)
+		w.kbuf = fmt.Appendf(w.kbuf[:0], "opv2:row:%s:%s%s", oc.id, rp.dir, name)
+		w.vbuf = rp.row.rows[0].val.build(w.vbuf, w.vals, g.plans[rowF].want(or+k))
+		if err := w.s.put(rowF, w.kbuf, w.vbuf); err != nil {
+			return err
+		}
+		w.kbuf = fmt.Appendf(w.kbuf[:0], "opv2:rowix:%s:%s%s", oc.id, rp.dir, name)
+		if err := w.s.put(ixF, w.kbuf, rp.rowix); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// apikeys writes the clone API keys with their idx:apikey: rows (the token hash
+// index and the per-user index), each under a new id and a new token hash. The
+// owning user stays the template's: it is a row that exists.
+func (g *gen) apikeys(w *worker) error {
+	for j := int64(0); j < g.nKey; j++ {
+		u := g.seed.apikeys[j%int64(len(g.seed.apikeys))]
+		start := g.keyT0 + (j+1)*1e6
+		sum := sha256.Sum256([]byte("shapedr2-apikey-" + strconv.FormatInt(j, 10)))
+		p := params{newBase: start}
+		p.ids[rKey] = ulid(msOf(start), rKey, j)
+		p.ids[rHash] = hex.EncodeToString(sum[:])
+		if err := w.emitUnit(u, &p, j); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rewriteMeta re-derives opv3:meta:counts, the aggregate of runs by state and by
+// definition, from the final run set: the fixture's counts plus the clones'.
+func (g *gen) rewriteMeta(db *pebble.DB) error {
+	type counts struct {
+		ByState map[string]int64 `json:"by_state"`
+		ByDef   map[string]int64 `json:"by_def"`
+		Total   int64            `json:"total"`
+	}
+	rows := g.fx.rows[famOf("opv3:meta:")]
+	if len(rows) != 1 {
+		return fmt.Errorf("opv3:meta: want one row, the fixture holds %d", len(rows))
+	}
+	var c counts
+	dec := json.NewDecoder(bytes.NewReader(rows[0].val))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		return fmt.Errorf("%s: %w (the generator re-derives only by_state, by_def and total)", rows[0].key, err)
+	}
+	for i := int64(0); i < g.nOps; i++ {
+		t := g.opTpl(i)
+		c.ByState[t.state]++
+		c.ByDef[t.def]++
+		c.Total++
+	}
+	out, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return db.Set(rows[0].key, out, pebble.NoSync)
+}
+
+// generateReport is the counts-only record of a run.
+type generateReport struct {
+	Scale    float64        `json:"scale"`
+	Families []familyReport `json:"families"`
+	// OtherKeys is the fixture's keys outside every counted family; OtherGenerated
+	// the keys the generator added there (the idx:apikey: rows of the API-key clones).
+	OtherKeys      int64 `json:"other_keys"`
+	OtherGenerated int64 `json:"other_generated_keys"`
+	// EventShortfall is the events asked of a template operation with fewer.
+	EventShortfall int64 `json:"event_shortfall"`
+}
+
+type familyReport struct {
+	Prefix      string      `json:"prefix"`
+	Disposition disposition `json:"disposition"`
+	Reason      string      `json:"reason,omitempty"`
+	P1Keys      int64       `json:"p1_keys"`
+	P1KeyBytes  int64       `json:"p1_raw_key_bytes"`
+	P1ValBytes  int64       `json:"p1_raw_value_bytes"`
+	TargetKeys  int64       `json:"target_keys"`
+	FixtureKeys int64       `json:"fixture_keys"`
+	Generated   int64       `json:"generated_keys"`
+	Keys        int64       `json:"keys"`
+	RawKeyBytes int64       `json:"raw_key_bytes"`
+	RawValBytes int64       `json:"raw_value_bytes"`
+	// Deviation is the target less the keys the store holds; non-zero only where
+	// Reason says why.
+	Deviation int64    `json:"deviation"`
+	Notes     []string `json:"notes,omitempty"`
+}
+
+func (g *gen) report() *generateReport {
+	rep := &generateReport{Scale: g.scale, OtherKeys: g.fx.other, OtherGenerated: g.otherKeys.Load(), EventShortfall: g.evtShort.Load()}
+	for i, f := range famTable {
+		fr := familyReport{
+			Prefix: f.prefix, Disposition: f.disp, Reason: f.reason,
+			P1Keys: g.p1[i].Keys, P1KeyBytes: g.p1[i].RawKeyBytes, P1ValBytes: g.p1[i].RawValueBytes,
+			TargetKeys: g.plans[i].target, FixtureKeys: g.fx.keys[i],
+			Generated: g.keys[i].Load(),
+		}
+		fr.Keys = fr.FixtureKeys + fr.Generated
+		fr.RawKeyBytes = g.fx.keyBytes[i] + g.keyBytes[i].Load()
+		fr.RawValBytes = g.fx.valBytes[i] + g.valBytes[i].Load()
+		if f.prefix == "opv3:meta:" {
+			fr.RawValBytes = 0 // re-derived in place: the size is not the fixture's
+		}
+		fr.Deviation = fr.TargetKeys - fr.Keys
+		if g.plans[i].note != "" {
+			fr.Notes = append(fr.Notes, g.plans[i].note)
+		}
+		if fr.Keys > 0 && g.p1[i].Keys > 0 && f.disp == dispGrow {
+			off := func(got, want int64) bool { return math.Abs(float64(got-want)) > 0.1*float64(want)+1 }
+			if off(fr.RawKeyBytes/fr.Keys, g.p1[i].RawKeyBytes/g.p1[i].Keys) {
+				fr.Notes = append(fr.Notes, fmt.Sprintf("average key %d bytes vs P1 %d", fr.RawKeyBytes/fr.Keys, g.p1[i].RawKeyBytes/g.p1[i].Keys))
+			}
+			if off(fr.RawValBytes/fr.Keys, g.p1[i].RawValueBytes/g.p1[i].Keys) {
+				fr.Notes = append(fr.Notes, fmt.Sprintf("average value %d bytes vs P1 %d (a template with no string to resize keeps its size)", fr.RawValBytes/fr.Keys, g.p1[i].RawValueBytes/g.p1[i].Keys))
+			}
+		}
+		if fr.Deviation != 0 && fr.Reason == "" && f.disp == dispGrow {
+			if strings.HasPrefix(f.prefix, "opv") || strings.HasPrefix(f.prefix, "act") {
+				fr.Notes = append(fr.Notes, "count differs from the target: see the family's neighbours (shares are assigned per entity)")
+			}
+		}
+		rep.Families = append(rep.Families, fr)
+	}
+	return rep
+}
