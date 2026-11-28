@@ -457,6 +457,68 @@ func (_c *MockOperationStore_GetBookChanges_Call) RunAndReturn(run func(bookID s
 	return _c
 }
 
+// GetCandidateResults provides a mock function for the type MockOperationStore
+func (_mock *MockOperationStore) GetCandidateResults(runID string) ([]store.OperationResult, error) {
+	ret := _mock.Called(runID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetCandidateResults")
+	}
+
+	var r0 []store.OperationResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]store.OperationResult, error)); ok {
+		return returnFunc(runID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []store.OperationResult); ok {
+		r0 = returnFunc(runID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.OperationResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(runID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockOperationStore_GetCandidateResults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetCandidateResults'
+type MockOperationStore_GetCandidateResults_Call struct {
+	*mock.Call
+}
+
+// GetCandidateResults is a helper method to define mock.On call
+//   - runID string
+func (_e *MockOperationStore_Expecter) GetCandidateResults(runID any) *MockOperationStore_GetCandidateResults_Call {
+	return &MockOperationStore_GetCandidateResults_Call{Call: _e.mock.On("GetCandidateResults", runID)}
+}
+
+func (_c *MockOperationStore_GetCandidateResults_Call) Run(run func(runID string)) *MockOperationStore_GetCandidateResults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOperationStore_GetCandidateResults_Call) Return(operationResults []store.OperationResult, err error) *MockOperationStore_GetCandidateResults_Call {
+	_c.Call.Return(operationResults, err)
+	return _c
+}
+
+func (_c *MockOperationStore_GetCandidateResults_Call) RunAndReturn(run func(runID string) ([]store.OperationResult, error)) *MockOperationStore_GetCandidateResults_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetInterruptedOperations provides a mock function for the type MockOperationStore
 func (_mock *MockOperationStore) GetInterruptedOperations() ([]store.Operation, error) {
 	ret := _mock.Called()
@@ -1427,6 +1489,57 @@ func (_c *MockOperationStore_PruneOperationLogs_Call) Return(n int, err error) *
 }
 
 func (_c *MockOperationStore_PruneOperationLogs_Call) RunAndReturn(run func(ctx context.Context, olderThan time.Time, onProgress store.PruneProgressFunc) (int, error)) *MockOperationStore_PruneOperationLogs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PutCandidateResult provides a mock function for the type MockOperationStore
+func (_mock *MockOperationStore) PutCandidateResult(result *store.OperationResult) error {
+	ret := _mock.Called(result)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PutCandidateResult")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*store.OperationResult) error); ok {
+		r0 = returnFunc(result)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockOperationStore_PutCandidateResult_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PutCandidateResult'
+type MockOperationStore_PutCandidateResult_Call struct {
+	*mock.Call
+}
+
+// PutCandidateResult is a helper method to define mock.On call
+//   - result *store.OperationResult
+func (_e *MockOperationStore_Expecter) PutCandidateResult(result any) *MockOperationStore_PutCandidateResult_Call {
+	return &MockOperationStore_PutCandidateResult_Call{Call: _e.mock.On("PutCandidateResult", result)}
+}
+
+func (_c *MockOperationStore_PutCandidateResult_Call) Run(run func(result *store.OperationResult)) *MockOperationStore_PutCandidateResult_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *store.OperationResult
+		if args[0] != nil {
+			arg0 = args[0].(*store.OperationResult)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockOperationStore_PutCandidateResult_Call) Return(err error) *MockOperationStore_PutCandidateResult_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockOperationStore_PutCandidateResult_Call) RunAndReturn(run func(result *store.OperationResult) error) *MockOperationStore_PutCandidateResult_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16025,6 +16138,68 @@ func (_c *MockStore_GetBooksByWorkID_Call) RunAndReturn(run func(workID string) 
 	return _c
 }
 
+// GetCandidateResults provides a mock function for the type MockStore
+func (_mock *MockStore) GetCandidateResults(runID string) ([]store.OperationResult, error) {
+	ret := _mock.Called(runID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetCandidateResults")
+	}
+
+	var r0 []store.OperationResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(string) ([]store.OperationResult, error)); ok {
+		return returnFunc(runID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(string) []store.OperationResult); ok {
+		r0 = returnFunc(runID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.OperationResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(string) error); ok {
+		r1 = returnFunc(runID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockStore_GetCandidateResults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetCandidateResults'
+type MockStore_GetCandidateResults_Call struct {
+	*mock.Call
+}
+
+// GetCandidateResults is a helper method to define mock.On call
+//   - runID string
+func (_e *MockStore_Expecter) GetCandidateResults(runID any) *MockStore_GetCandidateResults_Call {
+	return &MockStore_GetCandidateResults_Call{Call: _e.mock.On("GetCandidateResults", runID)}
+}
+
+func (_c *MockStore_GetCandidateResults_Call) Run(run func(runID string)) *MockStore_GetCandidateResults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 string
+		if args[0] != nil {
+			arg0 = args[0].(string)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_GetCandidateResults_Call) Return(operationResults []store.OperationResult, err error) *MockStore_GetCandidateResults_Call {
+	_c.Call.Return(operationResults, err)
+	return _c
+}
+
+func (_c *MockStore_GetCandidateResults_Call) RunAndReturn(run func(runID string) ([]store.OperationResult, error)) *MockStore_GetCandidateResults_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetChaptersForBook provides a mock function for the type MockStore
 func (_mock *MockStore) GetChaptersForBook(bookID string) ([]store.Chapter, error) {
 	ret := _mock.Called(bookID)
@@ -26081,6 +26256,57 @@ func (_c *MockStore_PruneSystemActivityLogs_Call) Return(n int, err error) *Mock
 }
 
 func (_c *MockStore_PruneSystemActivityLogs_Call) RunAndReturn(run func(ctx context.Context, olderThan time.Time, onProgress store.PruneProgressFunc) (int, error)) *MockStore_PruneSystemActivityLogs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// PutCandidateResult provides a mock function for the type MockStore
+func (_mock *MockStore) PutCandidateResult(result *store.OperationResult) error {
+	ret := _mock.Called(result)
+
+	if len(ret) == 0 {
+		panic("no return value specified for PutCandidateResult")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(*store.OperationResult) error); ok {
+		r0 = returnFunc(result)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockStore_PutCandidateResult_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'PutCandidateResult'
+type MockStore_PutCandidateResult_Call struct {
+	*mock.Call
+}
+
+// PutCandidateResult is a helper method to define mock.On call
+//   - result *store.OperationResult
+func (_e *MockStore_Expecter) PutCandidateResult(result any) *MockStore_PutCandidateResult_Call {
+	return &MockStore_PutCandidateResult_Call{Call: _e.mock.On("PutCandidateResult", result)}
+}
+
+func (_c *MockStore_PutCandidateResult_Call) Run(run func(result *store.OperationResult)) *MockStore_PutCandidateResult_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 *store.OperationResult
+		if args[0] != nil {
+			arg0 = args[0].(*store.OperationResult)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockStore_PutCandidateResult_Call) Return(err error) *MockStore_PutCandidateResult_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockStore_PutCandidateResult_Call) RunAndReturn(run func(result *store.OperationResult) error) *MockStore_PutCandidateResult_Call {
 	_c.Call.Return(run)
 	return _c
 }

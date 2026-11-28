@@ -283,6 +283,7 @@ func Table() map[string][]ops.Resource {
 		"DeleteOperationState":          {ops.ResOperations},
 		"SaveOperationSummaryLog":       {ops.ResOperations},
 		"CreateOperationResult":         {ops.ResOperations},
+		"PutCandidateResult":            {ops.ResMetadataCandidates},
 		"DeleteOperationWithLogs":       {ops.ResOperations},
 		"CreateOperationChange":         {ops.ResOperations},
 		"JournalStep":                   {ops.ResOperations},

@@ -278,6 +278,7 @@ var keyFamilies = []KeyFamily{
 	{"op:batch:", "op batch membership", "internal/books/store/pebble_store_ops_v2.go"},
 	{"op:completion:", "op completion records per subject", "internal/books/store/pebble_store_ops_v2.go"},
 	{"op:deprev:", "op dependency revisions per subject", "internal/books/store/pebble_store_ops_v2.go"},
+	{"metadata_candidate_result:", "per-book candidate results of a candidate-fetch run (HEAD's OperationResult JSON), keyed run then book; replaces op_result: for that kind", "internal/books/store/pebble_store_candidate_results.go"},
 	{"op_result:", "per-book operation results", "internal/books/store/pebble_store_operations.go"},
 	{"opchange:", "operation change journal", "internal/books/store/pebble_store_operations.go"},
 	{"opchange_by_book:", "operation change index by book", "internal/books/store/pebble_store_opchange_index.go"},
