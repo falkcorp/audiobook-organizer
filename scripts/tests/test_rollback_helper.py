@@ -3795,85 +3795,133 @@ class RollbackEnv(unittest.TestCase):
 
         return unittest.mock.patch.object(h.mod.os, "lstat", fake)
 
-    def bin_cfg(self, h, *below: str) -> dict:
-        """The loaded config with bin under h.root/bin/<below...>."""
-        d = h.bin.parent.joinpath(*below)
-        d.mkdir(parents=True, exist_ok=True)
-        return {**h.mod.load_config(), "bin": str(d / "audiobook-organizer")}
-
-    def refusal(self, h, cfg, euid=None) -> str:
-        """The text _check_bin_dir refuses with (fails the test if it passes)."""
-        try:
-            h.mod._check_bin_dir(cfg, euid)
-        except h.mod.RefusedError as e:
-            return str(e)
-        self.fail("_check_bin_dir passed a path it should refuse")
-
-    def assert_path_refused(self, h, cfg, culprit, euid=None):
-        err = self.refusal(h, cfg, euid)
-        self.assertIn(f"{culprit} (on the path to bin", err)
-        self.assertIn("must be a directory owned by root", err)
-
     STICKY = stat.S_IFDIR | 0o1777
 
-    def test_a_component_owned_by_another_uid_is_refused(self):
+    def deep_host(self):
+        """A first-install host whose bin sits one directory deeper
+        (<root>/sub/bin/audiobook-organizer), so `sub` is an ancestor that
+        is not the bin directory. Every cell below drives `install binary`,
+        the public entry, and judges the outcome (exit code, refusal text,
+        and whether the tree changed), never a helper function's signature."""
         h = self.host()
-        cfg = self.bin_cfg(h)
-        h.mod._check_bin_dir(cfg)  # the tree as it is passes
-        other = os.geteuid() + 1
-        for path in (h.root, h.bin.parent):
-            with self.subTest(path=str(path)), self.lstat_as(h, {str(path): {"uid": other}}):
-                self.assert_path_refused(h, cfg, path)
+        h.top = h.root / "sub"
+        d = h.top / "bin"
+        d.mkdir(parents=True)
+        h.top.chmod(0o755)
+        d.chmod(0o755)
+        h.deep_bin = d / "audiobook-organizer"
+        conf = Path(h.mod.CONFIG)
+        conf.write_text(conf.read_text().replace(f"bin = {h.bin}", f"bin = {h.deep_bin}"))
+        (self.stage / "audiobook-organizer").write_text("bat-signal-1")
+        return h
 
-    @unittest.skipIf(os.geteuid() == 0, "needs a component the test's own uid owns, not root")
-    def test_run_as_root_nothing_but_root_counts(self):
-        """Under sudo the effective uid is 0: a component the invoking user
-        owns is refused, though the same tree passes for that user itself."""
-        h = self.host()
-        cfg = self.bin_cfg(h)
-        h.mod._check_bin_dir(cfg)  # unpatched: the temp roots' allowance
-        with unittest.mock.patch.object(h.mod.os, "geteuid", return_value=0):
-            err = self.refusal(h, cfg)
+    def tree_of(self, d: Path) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(d)): p.read_bytes() if p.is_file() else b"<dir>"
+            for p in sorted(d.rglob("*"))
+        }
+
+    def assert_deep_refused(self, h, culprit: Path) -> None:
+        """`install binary` refuses, naming culprit, and changes nothing."""
+        before = self.tree_of(h.top)
+        code, _, err = h.run("install", "binary")
+        self.assertEqual(code, 1, err)
+        self.assertIn(f"{culprit} (on the path to bin", err)
         self.assertIn("must be a directory owned by root", err)
-        # The installer passes euid=0 itself, with the same effect.
-        with self.assertRaises(h.mod.RefusedError):
-            h.mod._check_bin_dir(cfg, euid=0)
+        self.assertIn("nothing changed", err)
+        self.assertEqual(self.tree_of(h.top), before, "nothing was created or replaced")
+        self.assertFalse(h.deep_bin.exists())
+
+    def assert_deep_installs(self, h) -> None:
+        code, _, err = h.run("install", "binary")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(h.deep_bin.read_text(), "bat-signal-1")
+
+    def test_a_component_owned_by_another_uid_is_refused(self):
+        other = os.geteuid() + 1
+        for name in ("an ancestor (the host root)", "an ancestor (sub)"):
+            with self.subTest(component=name):
+                h = self.deep_host()
+                path = h.root if "root" in name else h.top
+                with self.lstat_as(h, {str(path): {"uid": other}}):
+                    self.assert_deep_refused(h, path)
+        # The tree as it is passes.
+        self.assert_deep_installs(self.deep_host())
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a directory the test's own uid owns, not root")
+    def test_run_as_root_nothing_but_root_counts(self):
+        """Under sudo the effective uid is 0: a directory the invoking user
+        owns is refused, though the same tree installs for that user itself.
+        The bin directory is made to look root-owned, so only the walk over
+        the directories above it can refuse."""
+        h = self.deep_host()
+        root_owned_bin = {str(h.deep_bin.parent): {"uid": 0}}
+        before = self.tree_of(h.top)
+        # os.geteuid is patched at module level (the call shape is the same
+        # old and new), from the moment the config is loaded: the config file
+        # in this tree is owned by the test's uid, and a real root would own it.
+        real_geteuid, real_load, as_root = os.geteuid, h.mod.load_config, []
+
+        def load_then_become_root():
+            cfg = real_load()
+            as_root.append(True)
+            return cfg
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                unittest.mock.patch.object(
+                    h.mod.os, "geteuid", lambda: 0 if as_root else real_geteuid()
+                )
+            )
+            stack.enter_context(
+                unittest.mock.patch.object(h.mod, "load_config", load_then_become_root)
+            )
+            stack.enter_context(self.lstat_as(h, root_owned_bin))
+            code, _, err = h.run("install", "binary")
+        self.assertEqual(code, 1, err)
+        self.assertIn("(on the path to bin", err)
+        self.assertIn("must be a directory owned by root", err)
+        self.assertIn("nothing changed", err)
+        self.assertEqual(self.tree_of(h.top), before)
+        # Mirror: not run as root, the same tree installs.
+        self.assert_deep_installs(h)
 
     def test_a_root_owned_sticky_directory_above_is_allowed(self):
-        h = self.host()
-        cfg = self.bin_cfg(h)
+        h = self.deep_host()
         with self.lstat_as(h, {str(h.root): {"mode": self.STICKY, "uid": 0}}):
-            h.mod._check_bin_dir(cfg)
+            self.assert_deep_installs(h)
 
     def test_the_sticky_allowance_does_not_reach_the_child_below_it(self):
-        h = self.host()
-        cfg = self.bin_cfg(h)
-        sticky = {str(h.root): {"mode": self.STICKY, "uid": 0}}
+        sticky = lambda h: {str(h.root): {"mode": self.STICKY, "uid": 0}}  # noqa: E731
         # (a) a child owned by neither root nor this process
-        with self.lstat_as(h, {**sticky, str(h.bin.parent): {"uid": os.geteuid() + 1}}):
-            self.assert_path_refused(h, cfg, h.bin.parent)
+        h = self.deep_host()
+        with self.lstat_as(h, {**sticky(h), str(h.top): {"uid": os.geteuid() + 1}}):
+            self.assert_deep_refused(h, h.top)
         # (b) a child others can write
-        h.bin.parent.chmod(0o777)
-        self.addCleanup(h.bin.parent.chmod, 0o755)
-        with self.lstat_as(h, sticky):
-            self.assert_path_refused(h, cfg, h.bin.parent)
-        h.bin.parent.chmod(0o755)
-        # (c) a sticky directory below a sticky directory: the first has no
-        # passing child, so it is not allowed
-        deep = self.bin_cfg(h, "sub")
-        both = {**sticky, str(h.bin.parent): {"mode": self.STICKY, "uid": 0}}
+        h = self.deep_host()
+        h.top.chmod(0o777)
+        with self.lstat_as(h, sticky(h)):
+            self.assert_deep_refused(h, h.top)
+        # (c) a sticky directory below a sticky directory: the upper one has no
+        # passing child, so its allowance does not apply
+        h = self.deep_host()
+        both = {**sticky(h), str(h.top): {"mode": self.STICKY, "uid": 0}}
         with self.lstat_as(h, both):
-            self.assert_path_refused(h, deep, h.bin.parent)
+            self.assert_deep_refused(h, h.top)
+        # Mirror: a sticky root above a child that passes is allowed.
+        self.assert_deep_installs(self.deep_host())
 
-    def test_the_sticky_allowance_is_for_root_owned_directories_above_only(self):
-        h = self.host()
-        cfg = self.bin_cfg(h)
-        # sticky but owned by this process, not root
+    def test_a_sticky_directory_not_owned_by_root_is_not_allowed(self):
+        h = self.deep_host()
         with self.lstat_as(h, {str(h.root): {"mode": self.STICKY, "uid": os.geteuid()}}):
-            self.assert_path_refused(h, cfg, h.root)
-        # a root-owned sticky directory that IS the bin directory
-        with self.lstat_as(h, {str(h.bin.parent): {"mode": self.STICKY, "uid": 0}}):
-            self.assert_path_refused(h, cfg, h.bin.parent)
+            self.assert_deep_refused(h, h.root)
+
+    def test_a_sticky_bin_directory_itself_is_refused(self):
+        """The sticky allowance is for directories above the bin directory,
+        never the bin directory itself."""
+        h = self.deep_host()
+        with self.lstat_as(h, {str(h.deep_bin.parent): {"mode": self.STICKY, "uid": 0}}):
+            self.assert_deep_refused(h, h.deep_bin.parent)
 
     def test_a_missing_bin_dir_is_refused_by_install(self):
         h = self.host()
