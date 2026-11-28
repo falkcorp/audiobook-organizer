@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -314,17 +315,41 @@ func TestT6G1Kinds_WriterResourceMapCoversEveryWriterMethod(t *testing.T) {
 	}
 }
 
+// t6g1PinnedResources is the Resource vocabulary of pkg/ops/effects.go as this
+// package last reviewed it, by value. It is a pin, not the vocabulary: the
+// vocabulary is parsed from the source below, so a kind's Effects are checked
+// against what the source declares, and this list only makes a new constant a
+// deliberate edit. Each Resource is a name an op may declare in its write set
+// and so a name the executor gates on: a constant added to effects.go fails
+// t6g1OpsVocabulary until the same change lists its value here, which puts the
+// new name in front of the reviewer instead of passing through a bare count
+// (31 became 32 with metadata_candidates, F5-18 cand F1, by editing the number
+// and nothing else).
+var t6g1PinnedResources = []string{
+	"activity", "ai_journal", "ai_scans", "asin_misses", "auth_credentials",
+	"auth_sessions", "authority_lists", "authors", "aux_stores", "book_files",
+	"books", "catalog", "collections", "cover_text", "embeddings",
+	"external_ids", "field_states", "file_provenance", "files", "fingerprint_index",
+	"indexes", "metadata_cache", "metadata_candidates", "metrics", "operations",
+	"review_items", "series", "settings", "split_book_candidates", "sync_identity",
+	"user_state", "users",
+}
+
 // t6g1OpsVocabulary is every Resource constant pkg/ops/effects.go declares,
-// read from the source with go/ast, so adding a constant needs no edit here and
-// a name that is only a string literal in a kind is not in the set. The count pin
-// is deliberate: it catches a constant written without the Resource type, which
-// the enumeration skips, so adding a constant means bumping the count here.
+// read from the source with go/ast, so a kind's Effects are checked against the
+// source and a name that is only a string literal in a kind is not in the set.
+// It fails on two drifts, each naming the constants involved: a constant named
+// Res<Name> with a string value that is not declared with the Resource type (the
+// enumeration would skip it, so it would be missing from the vocabulary and
+// from every check below), and a difference between the declared values and
+// t6g1PinnedResources, in either direction.
 func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 	t.Helper()
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filepath.Join("..", "..", "..", "pkg", "ops", "effects.go"), nil, 0)
 	require.NoError(t, err)
 	valid := map[string]bool{}
+	var untyped []string
 	for _, d := range file.Decls {
 		gd, ok := d.(*ast.GenDecl)
 		if !ok || gd.Tok != token.CONST {
@@ -333,6 +358,11 @@ func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 		for _, sp := range gd.Specs {
 			vs := sp.(*ast.ValueSpec)
 			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
+				for i, n := range vs.Names {
+					if lit, isLit := valueAt(vs, i).(*ast.BasicLit); isLit && lit.Kind == token.STRING && strings.HasPrefix(n.Name, "Res") {
+						untyped = append(untyped, n.Name)
+					}
+				}
 				continue
 			}
 			for _, v := range vs.Values {
@@ -345,8 +375,33 @@ func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 		}
 	}
 	require.Contains(t, valid, string(ops.ResBooks), "the enumeration found no Resource constants")
-	require.Len(t, valid, 31, "pkg/ops declares a different number of Resource constants; update the count with the new constant")
+	require.Empty(t, untyped, "pkg/ops/effects.go declares Res* string constants without the Resource type, which the vocabulary skips; declare them as Resource")
+	declared := slices.Sorted(maps.Keys(valid))
+	pinned := slices.Sorted(slices.Values(t6g1PinnedResources))
+	require.Len(t, slices.Compact(slices.Clone(pinned)), len(pinned), "t6g1PinnedResources lists a value twice")
+	var added, removed []string
+	for _, n := range declared {
+		if !slices.Contains(pinned, n) {
+			added = append(added, n)
+		}
+	}
+	for _, n := range pinned {
+		if !valid[n] {
+			removed = append(removed, n)
+		}
+	}
+	require.True(t, len(added) == 0 && len(removed) == 0,
+		"pkg/ops Resource constants differ from t6g1PinnedResources: declared and not pinned %q, pinned and no longer declared %q; list a new constant's value (or drop a removed one) in the same change", added, removed)
 	return valid
+}
+
+// valueAt is the i-th value of a const spec, or nil when the spec has fewer
+// values than names (an implicit repeat of the previous spec).
+func valueAt(vs *ast.ValueSpec, i int) ast.Expr {
+	if i < len(vs.Values) {
+		return vs.Values[i]
+	}
+	return nil
 }
 
 // t6AllNativeKinds is every native kind of the package, from the seven group
