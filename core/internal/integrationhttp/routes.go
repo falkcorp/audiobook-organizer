@@ -326,8 +326,8 @@ func (a *api) listAdapters(_ context.Context, in *httpapi.In[listAdaptersReq]) (
 	return page(all, in.Req.PageParams), nil
 }
 
-func (a *api) listInstances(_ context.Context, in *httpapi.In[listInstancesReq]) (httpapi.Page[IntegrationInstance], error) {
-	if err := a.guardPerm(in.Principal, instancePerm()); err != nil {
+func (a *api) listInstances(ctx context.Context, in *httpapi.In[listInstancesReq]) (httpapi.Page[IntegrationInstance], error) {
+	if err := a.guardPerm(ctx, in.Principal, instancePerm()); err != nil {
 		return httpapi.Page[IntegrationInstance]{}, err
 	}
 	kind, err := kindRef(in.Req.Kind)
@@ -342,8 +342,8 @@ func (a *api) listInstances(_ context.Context, in *httpapi.In[listInstancesReq])
 	return page(all, in.Req.PageParams), nil
 }
 
-func (a *api) getInstance(_ context.Context, in *httpapi.In[instanceReq]) (IntegrationInstance, error) {
-	if err := a.guardPerm(in.Principal, instancePerm()); err != nil {
+func (a *api) getInstance(ctx context.Context, in *httpapi.In[instanceReq]) (IntegrationInstance, error) {
+	if err := a.guardPerm(ctx, in.Principal, instancePerm()); err != nil {
 		return IntegrationInstance{}, err
 	}
 	ref, err := instanceRef(in.Req.Kind, in.Req.ID)
@@ -359,7 +359,7 @@ func (a *api) getInstance(_ context.Context, in *httpapi.In[instanceReq]) (Integ
 
 func (a *api) createInstance(ctx context.Context, in *httpapi.In[createReq]) (httpapi.Created[IntegrationInstance], error) {
 	var zero httpapi.Created[IntegrationInstance]
-	if err := a.guardPerm(in.Principal, instancePerm()); err != nil {
+	if err := a.guardPerm(ctx, in.Principal, instancePerm()); err != nil {
 		return zero, err
 	}
 	kind, err := kindRef(in.Req.Kind)
@@ -382,7 +382,7 @@ func (a *api) createInstance(ctx context.Context, in *httpapi.In[createReq]) (ht
 func (a *api) updateInstance(ctx context.Context, in *httpapi.In[updateReq]) (IntegrationInstance, error) {
 	// The permission comes before the existence check below, so a caller
 	// without it learns nothing about which instances exist.
-	if err := a.guardPerm(in.Principal, instancePerm()); err != nil {
+	if err := a.guardPerm(ctx, in.Principal, instancePerm()); err != nil {
 		return IntegrationInstance{}, err
 	}
 	ref, err := instanceRef(in.Req.Kind, in.Req.ID)
@@ -434,7 +434,7 @@ func withheldOmitted(cur integrations.InstanceConfig, fi *fieldInfo, settings ma
 }
 
 func (a *api) deleteInstance(ctx context.Context, in *httpapi.In[instanceReq]) (httpapi.NoContent, error) {
-	if err := a.guardPerm(in.Principal, instancePerm()); err != nil {
+	if err := a.guardPerm(ctx, in.Principal, instancePerm()); err != nil {
 		return httpapi.NoContent{}, err
 	}
 	ref, err := instanceRef(in.Req.Kind, in.Req.ID)
@@ -448,7 +448,7 @@ func (a *api) deleteInstance(ctx context.Context, in *httpapi.In[instanceReq]) (
 }
 
 func (a *api) getHealth(ctx context.Context, in *httpapi.In[instanceReq]) (IntegrationHealth, error) {
-	if _, err := a.guardProbe(probeHealth, in.Principal, in.Req.Kind); err != nil {
+	if _, err := a.guardProbe(ctx, probeHealth, in.Principal, in.Req.Kind); err != nil {
 		return IntegrationHealth{}, err
 	}
 	ref, err := instanceRef(in.Req.Kind, in.Req.ID)
@@ -463,7 +463,7 @@ func (a *api) getHealth(ctx context.Context, in *httpapi.In[instanceReq]) (Integ
 }
 
 func (a *api) testNew(ctx context.Context, in *httpapi.In[testNewReq]) (IntegrationTestResult, error) {
-	kind, err := a.guardProbe(probeTest, in.Principal, in.Req.Kind)
+	kind, err := a.guardProbe(ctx, probeTest, in.Principal, in.Req.Kind)
 	if err != nil {
 		return IntegrationTestResult{}, err
 	}
@@ -474,7 +474,7 @@ func (a *api) testNew(ctx context.Context, in *httpapi.In[testNewReq]) (Integrat
 
 func (a *api) testInstance(ctx context.Context, in *httpapi.In[testInstanceReq]) (IntegrationTestResult, error) {
 	// The permission comes before the existence check below (see updateInstance).
-	if _, err := a.guardProbe(probeTest, in.Principal, in.Req.Kind); err != nil {
+	if _, err := a.guardProbe(ctx, probeTest, in.Principal, in.Req.Kind); err != nil {
 		return IntegrationTestResult{}, err
 	}
 	ref, err := instanceRef(in.Req.Kind, in.Req.ID)

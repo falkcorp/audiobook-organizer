@@ -6,6 +6,7 @@
 package integrationhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -106,20 +107,33 @@ func (a *api) guard(p *auth.Principal) error {
 // a caller without the permission is turned away before the answer can say
 // whether an instance exists.
 //
-// The refusal is the third of the three 403 shapes (kindreach.go): code
-// permission_denied, no required_permission, Detail "this needs <requirement>".
-func (a *api) guardPerm(p *auth.Principal, req rbac.Requirement) error {
+// The check is rbac.RequireRequirement over the checker bound into ctx (stage 12
+// binds the principal's own), so a refusal is audited as core.permission.deny and
+// counted exactly as stage 13's is (05-rbac, "every 403 is audited"), and it
+// names the first scope the caller does not hold. The refusal is the third of the
+// three 403 shapes (kindreach.go): code permission_denied, required_permission
+// that scope, Detail "this needs <requirement>". A ctx with no checker is
+// refused.
+func (a *api) guardPerm(ctx context.Context, p *auth.Principal, req rbac.Requirement) error {
 	if err := a.guard(p); err != nil {
 		return err
 	}
-	if p.Perms == nil || !p.Perms.Satisfies(req) {
-		return forbiddenFor(req)
+	if err := rbac.RequireRequirement(ctx, req); err != nil {
+		return forbiddenFor(req, err)
 	}
 	return nil
 }
 
-// forbiddenFor is the 403 of a backstop refusal; the text names the
-// requirement, which is route metadata, not request data.
-func forbiddenFor(req rbac.Requirement) error {
-	return &httpapi.Error{Status: http.StatusForbidden, Code: "permission_denied", Detail: "this needs " + req.String()}
+// forbiddenFor is the 403 of a backstop refusal. cause is RequireRequirement's
+// refusal; the scope it names is the first one the caller lacks, and the text
+// names the whole requirement, which is route metadata, not request data.
+func forbiddenFor(req rbac.Requirement, cause error) error {
+	e := httpapi.Forbidden("")
+	var d *rbac.DeniedError
+	if errors.As(cause, &d) {
+		e = httpapi.Forbidden(d.Permission)
+	}
+	e.Detail = "this needs " + req.String()
+	e.Err = cause
+	return e
 }

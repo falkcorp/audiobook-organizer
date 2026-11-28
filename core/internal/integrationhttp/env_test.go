@@ -99,6 +99,9 @@ type env struct {
 	reg     *integrations.Registry
 	holds   *fakeHolds
 	api     *api
+	// denials records the core.permission.deny events the handlers' backstop
+	// emits; reachRouter sets it.
+	denials *denyAudit
 	// allKinds registers an adapter of every kind (newEnvKinds), not just
 	// notify and metadata.
 	allKinds bool

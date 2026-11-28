@@ -60,13 +60,15 @@ const (
 )
 
 // As returns ctx carrying a principal authenticated by m and holding
-// perms. Every method but MethodAuthDisabled gets a user, Bruce Wayne.
+// perms, and the same checker bound for rbac.CheckerFrom, as the auth
+// middleware binds it for a request. Every method but MethodAuthDisabled gets a
+// user, Bruce Wayne.
 func As(ctx context.Context, m auth.Method, perms ...rbac.Permission) context.Context {
 	p := &auth.Principal{Method: m, Perms: Checker(perms), CredentialID: "cred-gotham"}
 	if m != auth.MethodAuthDisabled {
 		p.User = &auth.User{ID: "01GOTHAMBRUCEWAYNE0000000", Username: "bruce.wayne"}
 	}
-	return auth.WithPrincipal(ctx, p)
+	return rbac.WithChecker(auth.WithPrincipal(ctx, p), p.Perms)
 }
 
 // ---- a fake adapter -------------------------------------------------------

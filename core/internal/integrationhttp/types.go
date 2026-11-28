@@ -726,7 +726,9 @@ const (
 //
 // The Registry refuses userinfo when a URL-typed field is written, but an
 // operator-layer value is not a Put, and the instance answer is read by a holder
-// of core:integrations.manage and core:settings.manage.
+// of the instance requirement (rbac.OperatorRequirement: the seven core scopes of
+// HEAD's settings.manage atom, which include core:integrations.manage and
+// core:settings.manage).
 type screener struct {
 	left             int
 	text, parse, url bool
