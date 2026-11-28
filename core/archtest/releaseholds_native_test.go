@@ -6,6 +6,7 @@
 package archtest
 
 import (
+	"maps"
 	"reflect"
 	"testing"
 )
@@ -71,9 +72,7 @@ func TestNativeReleaseHoldsReachable_Files(t *testing.T) {
 			"kernel/core_kinds.go":                "package kernel\n\nfunc f(k *K) {\n\tif b := k.cfg.Interim.Holds; b != nil {\n\t\t_ = providerhttp.ReleaseHoldsTask(b)\n\t}\n}\n",
 			"kernel/core_kinds_test.go":           "package kernel\n\nfunc g(r *R) { r.ReleaseHolds() }\n",
 		}
-		for k, v := range extra {
-			files[k] = v
-		}
+		maps.Copy(files, extra)
 		return writeModule(t, files)
 	}
 	got, err := NativeReleaseHoldsReachable(tree(nil))
