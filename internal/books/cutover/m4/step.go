@@ -44,6 +44,11 @@ const (
 	// OutcomeItemSuperseded counts item outcomes carried whole as a checkpoint
 	// because another outcome of the same item won the item page.
 	OutcomeItemSuperseded = "item-outcome-superseded"
+	// OutcomeCandidateResultsCarried counts the per-book result rows of a
+	// candidate-fetch run staged under books' metadata_candidate_result: family,
+	// one per row, in the chunk that imports the run and deletes the op_result:
+	// rows.
+	OutcomeCandidateResultsCarried = "candidate-results-carried"
 )
 
 // Config is what the step needs besides its declaration.
@@ -346,6 +351,9 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 		}
 		m.logger.Info("m4: item outcomes carried as superseded", "run", id, "count", c.superseded)
 	}
+	if err := carryCandidates(w, c); err != nil {
+		return err
+	}
 	for _, row := range rr.all() {
 		if strings.HasPrefix(string(row.Key), prefixOpState1) && strings.HasSuffix(string(row.Key), ":params") {
 			// The chunk journal of a running backfill is live state (HEAD's
@@ -374,6 +382,22 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 	}
 	m.runs.Add(1)
 	w.Count(OutcomeRun)
+	return nil
+}
+
+// carryCandidates stages the per-book result rows of a candidate-fetch run
+// under books' metadata_candidate_result: family, in the chunk that imports the
+// run and deletes the op_result: rows, before the deletes. Each is a plain Set
+// of a key nothing else writes in this step (one row per run and book), so a
+// re-run of the chunk after a crash rewrites the same bytes (m3/guestpolicy.go's
+// shape).
+func carryCandidates(w *datamigrate.StepWriter, c *converted) error {
+	for _, cr := range c.candidates {
+		if err := w.Set([]byte(cr.key), cr.raw); err != nil {
+			return fmt.Errorf("m4: carry the candidate result %q: %w", cr.key, err)
+		}
+		w.Count(OutcomeCandidateResultsCarried)
+	}
 	return nil
 }
 
