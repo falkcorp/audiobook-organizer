@@ -135,6 +135,8 @@ func releaseHolds(rc *tasks.RC, reg holdRegistry) (providerhttp.ReleaseHoldsResu
 // batchPollSource is the part of BatchPoller the poll uses.
 type batchPollSource interface {
 	Poll(ctx context.Context) (int, error)
+	// Pending is Poll's listing with no side effect: what a Preview run reads.
+	Pending(ctx context.Context) (int, error)
 }
 
 type interimPoll struct{ get func() *Server }
@@ -156,11 +158,18 @@ func (p interimPoll) PollBatches(rc *tasks.RC, _ coreai.BatchPollParams) (coreai
 // pollBatches is HEAD's scheduler hook (SchedulerDeps.PollBatches) for a native
 // run: no batch poller is a run that did nothing, not an error, as the hook's
 // "may be nil when no batch poller is configured" says. The poller's count is
-// the jobs it advanced; staging each ready job's apply as an app run belongs to
+// the jobs it advanced (in a Preview run, the jobs a Live run would advance, read
+// without dispatching any); staging each ready job's apply as an app run belongs to
 // the native body F7 writes, so ApplyStaged and Failed stay zero here.
 func pollBatches(rc *tasks.RC, bp batchPollSource) (coreai.BatchPollResult, error) {
 	if bp == nil {
 		return coreai.BatchPollResult{}, nil
+	}
+	if rc.Mode() != tasks.ModeLive {
+		// A Preview run lists the jobs and dispatches no handler: Polled is how
+		// many a Live run would hand to one.
+		n, err := bp.Pending(rc.Context())
+		return coreai.BatchPollResult{Polled: n}, err
 	}
 	n, err := bp.Poll(rc.Context())
 	return coreai.BatchPollResult{Polled: n}, err
