@@ -51,8 +51,12 @@ func (e *executor) Get(ctx context.Context, id tasks.RunID) (tasks.RunView, erro
 // Runs implements tasks.Client.Runs, omitting runs the caller may not view.
 func (e *executor) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
 	_, who := e.caller(ctx)
-	v := e.viewer(ctx, who) // one rule per kind for the whole iteration
 	return func(yield func(tasks.RunView, error) bool) {
+		// One rule per kind for the whole iteration. The viewer's memo is a plain
+		// map and is never shared between reads, and an iter.Seq2 may be ranged
+		// more than once, and from more than one goroutine, so the viewer is
+		// built per range here and not once per call to Runs.
+		v := e.viewer(ctx, who)
 		for rec, err := range e.runs.List(ctx, q) {
 			if err != nil {
 				e.ins.undecodable("run")
