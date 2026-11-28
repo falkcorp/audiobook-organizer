@@ -54,7 +54,13 @@ type Common struct {
 	// Enqueues declares what a run of this kind may rc.Enqueue when the system
 	// itself started that run (the scheduler's tick, the outbox relay's dispatch,
 	// or a child of such a run). A run a person or an API key started is not
-	// limited by it: its children are judged on Start like any other start.
+	// limited by the system's authority, but the declaration still carries the
+	// person's: at the person's start the executor checks every declared kind,
+	// and the kinds those declare in turn, against that person's own checker and
+	// records the ones they hold (RunRecord.ChildrenChecked). Only a kind listed
+	// there, declared by the run enqueueing it, skips the module system actor's
+	// start requirement (which holds no AuthRequired scope); any other child is
+	// judged by the module's reach alone.
 	//
 	// The limit exists because a child of a system-started run of the same module
 	// takes the system's authority (Permissions.SystemStart applies to it), so a
