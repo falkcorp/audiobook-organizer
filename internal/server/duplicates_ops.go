@@ -46,6 +46,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	logging "github.com/falkcorp/mediacore/log"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 )
@@ -1137,10 +1138,23 @@ func (s *Server) authorDedupScanNative(deps t7Deps, sched func(tasks.Kind) *task
 			if _, err := t7DecodeNative[dedup.AuthorDedupScanParams](kind, raw); err != nil {
 				return authorDedupScanResult{}, err
 			}
+			// Start is books:edit, the gate of POST /authors/duplicates/refresh,
+			// which sends no params (handlers/duplicates/handler.go:484-486).
+			if err := booksT7CheckNoParams(kind, raw); err != nil {
+				return authorDedupScanResult{}, err
+			}
 			if err := t7NeedStore(kind, deps); err != nil {
 				return authorDedupScanResult{}, err
 			}
-			return authorDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			env := dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store}
+			// HEAD publishes the groups to the cached duplicate list the
+			// GET /authors/duplicates route serves (headDedupScanEnv's Cache), and the
+			// route answers needs_refresh until it is set. Not a store write, so it
+			// is not in Effects. The nil check keeps a typed nil out of the interface.
+			if s.dedupCache != nil {
+				env.Cache = s.dedupCache
+			}
+			return authorDedupScanCore(rc.Context(), env)
 		},
 	})
 }
@@ -1592,11 +1606,19 @@ func seriesPruneCore(ctx context.Context, env seriesPruneEnv) error {
 func (s *Server) seriesPruneNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesPruneOpID)
 	c := t7Common(s.seriesPruneDef(), sched)
-	c.Effects = t7Writes(ops.ResSeries)
+	// The row of PruneSeries, not series alone: the prune also repoints books between
+	// series (ModifyBook, dedup/series_prune_core.go:312) and journals its changes
+	// (RecordOperationChange, server/duplicates_helpers.go:214).
+	c.Effects = t7Writes(booksT7CatalogRows()["PruneSeries"]...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			if _, err := t7DecodeNative[dedup.SeriesPruneParams](kind, raw); err != nil {
+				return struct{}{}, err
+			}
+			// Start is books:edit, the gate of POST /series/prune, which sends
+			// {"detail":"series-prune"} (handlers/duplicates/handler.go:618-619).
+			if err := booksT7CheckSeriesPruneParams(kind, raw); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
@@ -2066,7 +2088,16 @@ func seriesNormalizeCore(ctx context.Context, env seriesNormalizeEnv) error {
 func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesNormalizeOpID)
 	c := t7Common(s.seriesNormalizeDef(), sched)
-	c.Effects = t7Writes(ops.ResSeries)
+	// The rows of its three gated writes: the rename and merge, the in-place organize
+	// and the tag write-back (the shared WriteBackBooks row).
+	c.Effects = booksT7SeriesNormalizeEffects()
+	// Start is books:edit AND scan, the gate of HEAD's raw start routes
+	// (POST /operations/v2 and /api/v3/ops/runs: library.edit_metadata plus the
+	// operations start's scan.trigger; wire_operations_routes.go:40,
+	// handlers/operations_v2.go:706-734). OPEN, with the route-arm design: the
+	// settings.manage arm (POST /tasks/series_normalize/run, fixed params) is refused
+	// here, and the raw-params edit+scan arm takes the kind's own params.
+	c.Perms.Start = rbac.AllOf("books:edit", "books:scan")
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
