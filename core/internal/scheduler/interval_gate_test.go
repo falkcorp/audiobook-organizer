@@ -8,6 +8,7 @@ package scheduler
 import (
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -78,26 +79,28 @@ func TestIntervalWhen_CloseAndReopenEdges(t *testing.T) {
 // enabled key is still a window member that the opening lists and the window
 // run starts, and an OnStart kind still starts at boot.
 func TestIntervalWhen_WindowAndStartUnaffected(t *testing.T) {
-	f := newFixture(t, []tasks.Definition{
-		gotham(tombstone, tasks.ScheduleFromConfig(tombstoneKey).OnStart().IntervalWhen(func() bool { return false })),
-	}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{tombstoneKey: bothCfg(6*time.Hour, 19)}, windows: nightly()})
-	f.boot(day(1, 12, 0))
-	f.expectSome(
-		"01-01T12:00 seed gotham.tombstone last_due=01-01T12:00",
-		"01-01T12:00 enqueue gotham.tombstone on_start",
-	)
-	f.finish(tombstone, tasks.StateSucceeded)
-	f.poll(day(1, 18, 0))
-	f.poll(day(2, 1, 0))
-	f.expectSome(
-		"01-01T18:00 advance gotham.tombstone last_due=01-01T12:00 closed",
-		"01-02T01:00 window nightly [gotham.tombstone]",
-	)
-	f.windowRun(day(2, 1, 1))
-	if rs := runsOf(t, f.st, tombstone); len(rs) != 2 || rs[1].Trigger != tasks.TriggerWindow {
-		t.Fatalf("runs %+v, want the on_start run and the window's", rs)
-	}
-	if got := f.scheduler().Members("nightly"); !slices.Equal(got, []tasks.Kind{tombstone}) {
-		t.Fatalf("Members = %v", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t, []tasks.Definition{
+			gotham(tombstone, tasks.ScheduleFromConfig(tombstoneKey).OnStart().IntervalWhen(func() bool { return false })),
+		}, fixtureOpts{schedules: map[string]tasks.ScheduleConfig{tombstoneKey: bothCfg(6*time.Hour, 19)}, windows: nightly()})
+		f.boot(day(1, 12, 0))
+		f.expectSome(
+			"01-01T12:00 seed gotham.tombstone last_due=01-01T12:00",
+			"01-01T12:00 enqueue gotham.tombstone on_start",
+		)
+		f.finish(tombstone, tasks.StateSucceeded)
+		f.poll(day(1, 18, 0))
+		f.poll(day(2, 1, 0))
+		f.expectSome(
+			"01-01T18:00 advance gotham.tombstone last_due=01-01T12:00 closed",
+			"01-02T01:00 window nightly [gotham.tombstone]",
+		)
+		f.windowRun(day(2, 1, 1))
+		if rs := runsOf(t, f.st, tombstone); len(rs) != 2 || rs[1].Trigger != tasks.TriggerWindow {
+			t.Fatalf("runs %+v, want the on_start run and the window's", rs)
+		}
+		if got := f.scheduler().Members("nightly"); !slices.Equal(got, []tasks.Kind{tombstone}) {
+			t.Fatalf("Members = %v", got)
+		}
+	})
 }
