@@ -157,3 +157,37 @@ func TestBatchMetadataHelper(t *testing.T) {
 	assert.Equal(t, 8, info.RequestCounts.Completed)
 	assert.Equal(t, 2, info.RequestCounts.Failed)
 }
+
+// Pending is Poll's listing with nothing else: it counts what Poll would hand to
+// a handler and calls no handler, no reconciler, and writes no handled mark.
+func TestBatchPoller_PendingListsAndDispatchesNothing(t *testing.T) {
+	client := &fakeBatchClient{batches: []ai.BatchInfo{
+		{ID: "batch_done", Type: "dedup_review", Status: "completed", OutputFileID: "file_1"},
+		{ID: "batch_open", Type: "dedup_review", Status: "in_progress"},
+		{ID: "batch_ownerless", Type: "diagnostics", Status: "completed", OutputFileID: "file_2"},
+	}}
+	bp := newTestPoller(t, newPollerTestStore(t), client)
+	handled, reconciled := 0, 0
+	bp.RegisterHandler("dedup_review", func(context.Context, string, string) error { handled++; return nil })
+	bp.RegisterReconciler("dedup_review", func(context.Context, []ai.BatchInfo, time.Time) error { reconciled++; return nil })
+
+	n, err := bp.Pending(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "one completed batch has a handler")
+	assert.Zero(t, handled, "Pending ran a handler")
+	assert.Zero(t, reconciled, "Pending ran a reconciler")
+	assert.False(t, bp.IsProcessed("batch_done"), "Pending journaled a handled mark")
+
+	// Poll, over the same listing, does all three.
+	n, err = bp.Poll(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	assert.Equal(t, 1, handled)
+	assert.Equal(t, 1, reconciled)
+	assert.True(t, bp.IsProcessed("batch_done"))
+
+	// A handled batch is no longer pending.
+	n, err = bp.Pending(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, n)
+}

@@ -134,9 +134,25 @@ func TestInterimHolds_CancelStopsBeforeTheNextRelease(t *testing.T) {
 type fakePoller struct {
 	n   int
 	err error
+	// pending is what Pending reports; polls and listings count the calls.
+	pending int
+	polls   *int
+	pends   *int
 }
 
-func (f fakePoller) Poll(context.Context) (int, error) { return f.n, f.err }
+func (f fakePoller) Poll(context.Context) (int, error) {
+	if f.polls != nil {
+		*f.polls++
+	}
+	return f.n, f.err
+}
+
+func (f fakePoller) Pending(context.Context) (int, error) {
+	if f.pends != nil {
+		*f.pends++
+	}
+	return f.pending, f.err
+}
 
 func TestInterimPoll_NoPollerIsARunThatDidNothing(t *testing.T) {
 	rc := newInterimRC(t, "core.ai.batch-poll", tasks.ModeLive, tasks.Actor{System: "scheduler"}, "r")
@@ -162,6 +178,28 @@ func TestInterimPoll_ReportsPolledAndPassesTheError(t *testing.T) {
 	res, err = pollBatches(rc, fakePoller{n: 1, err: boom})
 	require.ErrorIs(t, err, boom)
 	assert.Equal(t, 1, res.Polled)
+}
+
+// A Preview run of the poll lists the jobs and dispatches no handler: Poll
+// reconciles, claims and runs handlers, so a Preview that reached it would apply a
+// completed batch. A Live run still polls.
+func TestInterimPoll_PreviewDispatchesNothing(t *testing.T) {
+	for _, mode := range []tasks.Mode{tasks.ModePreview, tasks.Mode(0)} {
+		polls, pends := 0, 0
+		rc := newInterimRC(t, "core.ai.batch-poll", mode, tasks.Actor{UserID: "bruce"}, "r")
+		res, err := pollBatches(rc, fakePoller{n: 4, pending: 2, polls: &polls, pends: &pends})
+		require.NoError(t, err)
+		assert.Zero(t, polls, "mode %v: a run that is not Live dispatched a handler", mode)
+		assert.Equal(t, 1, pends, "mode %v: the listing is what it reads", mode)
+		assert.Equal(t, 2, res.Polled, "mode %v: Polled is what a Live run would hand to a handler", mode)
+	}
+	polls, pends := 0, 0
+	rc := newInterimRC(t, "core.ai.batch-poll", tasks.ModeLive, tasks.Actor{System: "scheduler"}, "r")
+	res, err := pollBatches(rc, fakePoller{n: 4, pending: 2, polls: &polls, pends: &pends})
+	require.NoError(t, err)
+	assert.Equal(t, 1, polls)
+	assert.Zero(t, pends)
+	assert.Equal(t, 4, res.Polled)
 }
 
 // ---- diagnostics export -----------------------------------------------------
