@@ -24,7 +24,7 @@ import (
 func TestWindow_RunsMembersUnderTheExecutor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate := true
-		f, parent := windowFixture(t, &gate)
+		f, parent := liveWindowFixture(t, &gate)
 		f.setNow(day(2, 1, 1))
 		if err := f.x.Run(context.Background()); err != nil {
 			t.Fatalf("executor Run: %v", err)
@@ -101,7 +101,7 @@ func TestWindow_MemberOriginFollowsTheWindowRun_RealScheduler(t *testing.T) {
 	t.Run("scheduled window", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			gate := true
-			f, parent := windowFixture(t, &gate)
+			f, parent := liveWindowFixture(t, &gate)
 			f.setNow(day(2, 1, 1))
 			if err := f.x.Run(context.Background()); err != nil {
 				t.Fatalf("executor Run: %v", err)
@@ -123,7 +123,7 @@ func TestWindow_MemberOriginFollowsTheWindowRun_RealScheduler(t *testing.T) {
 	t.Run("person-started window", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			gate := true
-			f, _ := windowFixtureOpening(t, &gate, false)
+			f, _ := liveWindowFixtureOpening(t, &gate, false)
 			f.setNow(day(2, 1, 1))
 			if err := f.x.Run(context.Background()); err != nil {
 				t.Fatalf("executor Run: %v", err)
