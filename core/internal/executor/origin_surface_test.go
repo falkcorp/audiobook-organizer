@@ -19,7 +19,7 @@ import (
 )
 
 // originTypes are the unexported types that carry or stamp a start's origin.
-var originTypes = []string{"originKind", "startOrigin", "starter", "stagerHandle", "runsHandle"}
+var originTypes = []string{"originKind", "startOrigin", "starter", "stagerHandle", "runsHandle", "runKey", "runInfo"}
 
 // TestOriginIsUnreachableFromExportedSurface: no exported function, method,
 // struct field, interface method, variable or constant of this package names a

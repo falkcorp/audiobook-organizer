@@ -23,13 +23,15 @@ func minterTree(t *testing.T, extra map[string]string) string {
 func ScheduleStager(x any) (any, error)   { return x, nil }
 func OutboxRuns(x any) (any, error)       { return x, nil }
 func CheckSystemStart(x any, m string) error { return nil }
+func ServiceStager(x any, s string, d func(string) bool) (any, error) { return x, nil }
+func CheckServiceStart(x any, s string, d func(string) bool, k string) error { return nil }
 func New() any                              { return nil }
 `,
 		"kernel/tasks.go": `package kernel
 
 import "github.com/falkcorp/mediacore/internal/executor"
 
-func Wire() { _, _ = executor.ScheduleStager(nil); _, _ = executor.OutboxRuns(nil); _ = executor.CheckSystemStart(nil, "") }
+func Wire() { _, _ = executor.ScheduleStager(nil); _, _ = executor.OutboxRuns(nil); _ = executor.CheckSystemStart(nil, ""); _, _ = executor.ServiceStager(nil, "", nil); _ = executor.CheckServiceStart(nil, "", nil, "") }
 `,
 		"gotham/gotham.go": `package gotham
 
@@ -88,6 +90,22 @@ import ex "github.com/falkcorp/mediacore/internal/executor"
 
 func Signal() any { r, _ := ex.OutboxRuns(nil); return r }
 `}, "gotham/gotham.go", "OutboxRuns")
+	})
+	t.Run("a service stager is reported", func(t *testing.T) {
+		one(t, map[string]string{"gotham/gotham.go": `package gotham
+
+import "github.com/falkcorp/mediacore/internal/executor"
+
+func Signal() any { s, _ := executor.ServiceStager(nil, "ai", nil); return s }
+`}, "gotham/gotham.go", "ServiceStager")
+	})
+	t.Run("the service check is reported", func(t *testing.T) {
+		one(t, map[string]string{"gotham/gotham.go": `package gotham
+
+import "github.com/falkcorp/mediacore/internal/executor"
+
+func Signal() error { return executor.CheckServiceStart(nil, "ai", nil, "gotham.x") }
+`}, "gotham/gotham.go", "CheckServiceStart")
 	})
 	t.Run("a dot import is reported", func(t *testing.T) {
 		one(t, map[string]string{"gotham/gotham.go": `package gotham
