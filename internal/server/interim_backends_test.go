@@ -377,3 +377,15 @@ func TestInterimExport_RefusesSections(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "sections")
 }
+
+// The app's release-holds backend is the interim one, never the native
+// providerhttp.Registry: the native body refuses a named provider (F7-09 (a)),
+// and HEAD's task takes one. Wiring the Registry here before that filter exists
+// would turn a named release into a refusal for every operator.
+func TestInterimBackends_HoldsIsNotTheNativeRegistry(t *testing.T) {
+	b := NewInterimBackends(func() *Server { return nil }, func() []InterimAtom { return nil })
+	_, native := b.Holds.(*providerhttp.Registry)
+	assert.False(t, native, "Holds is %T; the native Registry cannot release one provider's holds yet", b.Holds)
+	_, interim := b.Holds.(interimHolds)
+	assert.True(t, interim, "Holds is %T, want the interim body", b.Holds)
+}
