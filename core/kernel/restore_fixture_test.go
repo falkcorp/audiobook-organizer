@@ -27,8 +27,10 @@ import (
 	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/rbacstore"
+	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // rxApp is the archive prefix every fixture journal carries.
@@ -106,6 +108,7 @@ type rxFx struct {
 	auth    *authstore.Store
 	roles   *rbacstore.Store
 	aud     *audit.Store
+	tasks   *kernelTasks
 }
 
 // newRxFx boots a store at /gotham/main.pebble with every owner step 2 and 3
@@ -142,6 +145,7 @@ func rxOwners() []storage.OwnerSpec {
 		{Owner: authstore.Owner, Spec: authstore.StorageSpec(), Enabled: true},
 		{Owner: rbacstore.Owner, Spec: rbacstore.StorageSpec(), Enabled: true},
 		auditOwnerSpec(),
+		taskOwnerSpec(),
 	}
 }
 
@@ -197,6 +201,11 @@ func (fx *rxFx) attach(db *storage.DB, path string) {
 	if fx.aud, err = buildAudit(fx.ctx, db, slog.New(slog.DiscardHandler), fx.clock.now); err != nil {
 		fx.t.Fatal(err)
 	}
+	tks, ok := db.Keyspace(taskstore.Owner)
+	if !ok {
+		fx.t.Fatal("no c/tasks/ keyspace")
+	}
+	fx.tasks = &kernelTasks{ks: tks, st: taskstore.New(tks), stores: tasks.NativeStores(tks)}
 }
 
 // restart is a process restart over the same store: the component is closed
@@ -211,7 +220,7 @@ func (fx *rxFx) bks() storage.Keyspace {
 func (fx *rxFx) journalPath() string { return filepath.Join(fx.backup, "gotham_revocations.journal") }
 
 func (fx *rxFx) stores() hookStores {
-	return hookStores{Auth: fx.auth, Roles: fx.roles, Audit: fx.aud, Journal: fx.comp, Clock: fx.clock.now, Log: slog.New(slog.DiscardHandler)}
+	return hookStores{Auth: fx.auth, Roles: fx.roles, Audit: fx.aud, Tasks: fx.tasks, Journal: fx.comp, Clock: fx.clock.now, Log: slog.New(slog.DiscardHandler)}
 }
 
 // input is step 2's input for this boot; mut adjusts it.
