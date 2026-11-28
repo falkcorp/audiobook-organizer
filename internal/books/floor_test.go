@@ -246,8 +246,8 @@ func TestPreR2StoreRefusedByR3(t *testing.T) {
 // store is exempt from the floor, and its one fresh-install batch records
 // books' versions up to the floor as applied and M2-M6 as done whether or not
 // the build registers the steps, so the second boot (now a non-empty store)
-// passes. The second build here is the pre-flip module, which registers none of
-// the cutover steps: the records come from the floor's Requires, not from the
+// passes. The second build here registers none of the cutover steps
+// (noCutoverSteps): the records come from the floor's Requires, not from the
 // steps.
 func TestFreshInstallPostFloorBootsTwice(t *testing.T) {
 	for _, tc := range []struct {
@@ -255,7 +255,7 @@ func TestFreshInstallPostFloorBootsTwice(t *testing.T) {
 		wrap []func(module.Module) module.Module
 	}{
 		{"the flipped build", nil},
-		{"a build that registers none of M2-M6", []func(module.Module) module.Module{func(m module.Module) module.Module { return preFlip{m} }}},
+		{"a build that registers none of M2-M6", []func(module.Module) module.Module{func(m module.Module) module.Module { return noCutoverSteps{m} }}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(tempDir(t), "gotham.pebble")
@@ -269,6 +269,20 @@ func TestFreshInstallPostFloorBootsTwice(t *testing.T) {
 			require.NoError(t, bootOnDisk(t, path, state, tc.wrap...), "third boot")
 		})
 	}
+}
+
+// noCutoverSteps wraps the flipped books module with its cutover steps (M2-M6)
+// and its store rewrite removed, keeping its storage declaration. It is not
+// preFlip: the identity flip is always on (identityOn), so Register refuses a
+// store whose spec does not retire the u: family (refuseUnmarkedStore), and
+// preFlip's pre-flip spec keeps u: read-write. A build that registers no
+// cutover step can still boot only with the flipped spec, which retires u:.
+type noCutoverSteps struct{ module.Module }
+
+func (n noCutoverSteps) Manifest() module.Manifest {
+	m := n.Module.Manifest()
+	m.Cutover, m.Rewrite = nil, nil
+	return m
 }
 
 // TestFactoryResetPostFloorBoots (R3-02 I-floor-2; 05-storage 5S.3.15; DATA7-7):
