@@ -31,12 +31,14 @@ import (
 //     the kind took Perms.View's default (core:tasks.view). This is an explicit
 //     record, never an absent field.
 //   - ViewRequires: the snapshot recorded the View requirement.
-//   - ViewUnknown: there is no snapshot, it does not decode, it predates View
-//     (version < 2: its writer never recorded one, so "unrestricted" cannot be
-//     told from "restricted"), it names a View kind this build does not know, or
-//     the store could not be read. Fail closed.
+//   - ViewPredates: a version-1 snapshot. It decodes, but its writer never
+//     recorded a View, so "unrestricted" cannot be told from "restricted".
+//     Fail closed; it is not a decode failure.
+//   - ViewUnknown: there is no snapshot, it does not decode, it names a View
+//     kind this build does not know, or the store could not be read. Fail
+//     closed.
 //
-// Rows written before version 2 are ViewUnknown if their kind is not
+// Rows written before version 2 are ViewPredates if their kind is not
 // registered now. That costs nothing for a registered kind: its live
 // definition decides, and the next boot's upsert rewrites its snapshot at
 // version 2 (kernel.upsertDefinitions compares bytes). The kinds at prod are
@@ -53,6 +55,8 @@ const (
 	ViewDefault
 	// ViewRequires: recorded with an explicit requirement.
 	ViewRequires
+	// ViewPredates: a version-1 snapshot, which has no View record. Closed.
+	ViewPredates
 )
 
 // The View record's kinds.
@@ -113,12 +117,19 @@ func EncodeView(r rbac.Requirement) DefView {
 	}
 }
 
-// DecodeView is a snapshot value's View, or ViewUnknown. It never returns a
-// requirement it did not rebuild whole: a malformed one (rbac.AllOf of no or a
-// bad scope is the zero Requirement) is ViewUnknown, not "anyone".
+// DecodeView is a snapshot value's View, ViewPredates for a version-1 value,
+// or ViewUnknown. It never returns a requirement it did not rebuild whole: a
+// malformed one (rbac.AllOf of no or a bad scope is the zero Requirement) is
+// ViewUnknown, not "anyone".
 func DecodeView(raw []byte) (rbac.Requirement, ViewState) {
 	var s DefSnapshot
-	if err := json.Unmarshal(raw, &s); err != nil || s.V < DefSnapshotVersion || s.View == nil {
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return rbac.Requirement{}, ViewUnknown
+	}
+	if s.V == 1 {
+		return rbac.Requirement{}, ViewPredates
+	}
+	if s.V < DefSnapshotVersion || s.View == nil {
 		return rbac.Requirement{}, ViewUnknown
 	}
 	perms := make([]rbac.Permission, len(s.View.Perms))
