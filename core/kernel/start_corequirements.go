@@ -16,13 +16,15 @@ import (
 	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/internal/storagetasks"
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
 // CoreTaskKinds names every kind registerCoreKinds can register (window kinds
 // aside, which take core's built-in exemption): the F5-03 kinds and the three
-// interim late-owner kinds, each registered only when its backend is supplied.
+// interim late-owner kinds, each registered only when its backend is supplied,
+// and the events flip's outbox relay (eventsTaskDefinitions).
 // An app's start co-requirement table may name any of them whether or not this
 // boot registers it, so a table written for the tasks flip passes P7 with the
 // flip off, with an interim backend absent, and under Describe (which does not
@@ -37,6 +39,7 @@ func CoreTaskKinds() []tasks.Kind {
 		providerhttp.ReleaseHoldsKind,
 		ai.BatchPollKind,
 		diagnostics.ExportKind,
+		outbox.RelayKind,
 	}
 }
 
