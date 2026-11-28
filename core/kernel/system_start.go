@@ -39,9 +39,13 @@ import (
 //     flag is refused here, with the refusal StartIn would give, so a schedule
 //     that could never fire fails the boot instead of every tick.
 //
-// An rc.Enqueue by a running system-started run has no declaration of its own
-// (the SDK has no field that names what a run enqueues): a kind needs the
-// flag for it only as a scheduled kind or a consumer's target as well.
+// An rc.Enqueue by a running system-started run is declared by the run's own
+// definition (tasks.Common.Enqueues): the executor refuses a child of a
+// system-started run that its parent does not name, and registration refuses a
+// name that is not registered or that the declaring module could not reach. A
+// kind therefore needs the flag for an enqueue only as a scheduled kind or a
+// consumer's target as well, and a flagged kind is reached by a system-started
+// run of its module only where that run's definition lists it.
 
 // stageService is a core service that stages module runs through its own
 // service stager (executor.ServiceStager): its name, and its answer to "did the

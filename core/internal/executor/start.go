@@ -264,6 +264,13 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		if err := e.moduleReach(p.module, d, s.admitsSystemStart(d, actor)); err != nil {
 			return fmt.Errorf("%w (enqueued by %s)", err, p.kind)
 		}
+		// A run the system started enqueues only what its definition declares: its
+		// children take the system's authority, so what they may be is the
+		// definition's to say (Common.Enqueues), not the body's.
+		if systemOrigin(s.parentOrigin) && !slices.Contains(p.c.Enqueues, d.kind) {
+			return fmt.Errorf("%w: %s enqueued by %s: a run the system started may enqueue only the kinds its definition declares in Enqueues, and %s does not declare %s",
+				ErrNotPermitted, d.kind, p.kind, p.kind, d.kind)
+		}
 	}
 	if actor.AuthMethod == systemMethod && actor.System != "" {
 		// A system actor is a claim the request cannot be trusted to make: the
