@@ -323,8 +323,7 @@ func TestT6G1Kinds_WriterResourceMapCoversEveryWriterMethod(t *testing.T) {
 // and so a name the executor gates on: a constant added to effects.go fails
 // t6g1OpsVocabulary until the same change lists its value here, which puts the
 // new name in front of the reviewer instead of passing through a bare count
-// (31 became 32 with metadata_candidates, F5-18 cand F1, by editing the number
-// and nothing else).
+// that fails with "31 vs 32" and says nothing about which name arrived.
 var t6g1PinnedResources = []string{
 	"activity", "ai_journal", "ai_scans", "asin_misses", "auth_credentials",
 	"auth_sessions", "authority_lists", "authors", "aux_stores", "book_files",
@@ -359,7 +358,7 @@ func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 			vs := sp.(*ast.ValueSpec)
 			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "Resource" {
 				for i, n := range vs.Names {
-					if lit, isLit := valueAt(vs, i).(*ast.BasicLit); isLit && lit.Kind == token.STRING && strings.HasPrefix(n.Name, "Res") {
+					if lit, isLit := t6g1ValueAt(vs, i).(*ast.BasicLit); isLit && lit.Kind == token.STRING && strings.HasPrefix(n.Name, "Res") {
 						untyped = append(untyped, n.Name)
 					}
 				}
@@ -395,9 +394,9 @@ func t6g1OpsVocabulary(t *testing.T) map[string]bool {
 	return valid
 }
 
-// valueAt is the i-th value of a const spec, or nil when the spec has fewer
+// t6g1ValueAt is the i-th value of a const spec, or nil when the spec has fewer
 // values than names (an implicit repeat of the previous spec).
-func valueAt(vs *ast.ValueSpec, i int) ast.Expr {
+func t6g1ValueAt(vs *ast.ValueSpec, i int) ast.Expr {
 	if i < len(vs.Values) {
 		return vs.Values[i]
 	}
