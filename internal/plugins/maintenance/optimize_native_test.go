@@ -217,8 +217,9 @@ func TestT6G6Optimize_ChildrenInOrder(t *testing.T) {
 }
 
 // The sweep declares every kind it starts (Common.Enqueues): the executor refuses
-// a child a system-started run does not declare, and the sweep is scheduled, so a
-// missing name fails at the tick and not under a person's start. With both gates
+// a child a system-started run does not declare, whatever the origin that made
+// the run the system's (a schedule, the outbox, or being a child of such a run),
+// so a missing name fails there and not under a person's start. With both gates
 // open the declared set is the started set.
 func TestT6G6Optimize_DeclaresEveryChildItStarts(t *testing.T) {
 	t6g6OptimizeFlags(t, true, true)
