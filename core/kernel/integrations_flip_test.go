@@ -427,7 +427,9 @@ func TestBuildIntegrations_LibraryFloorIsTheEffectiveDefault(t *testing.T) {
 	}
 	if err := f.Truncate(1 << 43); err != nil { // 8 TiB, sparse
 		_ = f.Close()
-		t.Skipf("the temp filesystem cannot hold a sparse file this size: %v", err)
+		// Never a skip: a skipped run reads as a pass, and this is the only cell
+		// that proves the floor is applied. CI's temp filesystem must hold the file.
+		t.Fatalf("the temp filesystem cannot hold a sparse file this size: %v", err)
 	}
 	_ = f.Close()
 
