@@ -57,6 +57,36 @@ func (s *bdiStore) CreateOperationResult(r *database.OperationResult) error {
 
 const bdiOpID = "op-bulk-deluge-1"
 
+// bdiCtxInto is the run context with the operation id and a Result setter. The
+// job no longer writes op_result: rows; it saves one Result whose Detail.Items
+// list each file. The setter re-expresses those items as the per-file records
+// the tests below were written against (status, the book file's id, the item's
+// JSON), appended to results, so those tests keep asserting what the job did
+// with each file. The Result's own shape is pinned in bulk_deluge_import_result_test.go.
+func bdiCtxInto(t *testing.T, results *[]*database.OperationResult) context.Context {
+	t.Helper()
+	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	return maintenance.WithResultSetter(ctx, func(v any) error {
+		raw, err := json.Marshal(v)
+		require.NoError(t, err)
+		var res struct {
+			Detail struct {
+				Items []json.RawMessage `json:"items"`
+			} `json:"detail"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &res))
+		for _, it := range res.Detail.Items {
+			var head struct {
+				Status string `json:"status"`
+				FileID string `json:"file_id"`
+			}
+			require.NoError(t, json.Unmarshal(it, &head))
+			*results = append(*results, &database.OperationResult{OperationID: bdiOpID, BookID: head.FileID, ResultJSON: string(it), Status: head.Status})
+		}
+		return nil
+	})
+}
+
 // bdiFixture builds the one-pending-file world shared by the hydrate-failure
 // and hydrate-success tests. Only GetBookFileByIDFunc differs between them, so
 // a green happy-path run is the positive control proving the failure tests'
@@ -117,7 +147,7 @@ func runBDI(
 	// The operation ID must be in the context: CreateOperationResult is gated
 	// on opID != "", so without it the job records nothing and every
 	// assertion below would run against an empty slice.
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	ctx := bdiCtxInto(t, &store.results)
 	reporter := &bdiReporter{}
 
 	j := &bulkDelugeImportJob{}
@@ -323,7 +353,7 @@ func TestBulkDelugeImportJob_LinkedRowMarkedInPlace(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, pending, 1, "fixture: the linked row is pending")
 
-			ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+			ctx := bdiCtxInto(t, &store.results)
 			j := &bulkDelugeImportJob{}
 
 			// Preview: says already_in_library, writes nothing.
@@ -449,7 +479,7 @@ func TestBulkDelugeImportJob_InPlaceProtectedLeftPending(t *testing.T) {
 			row := &database.BookFile{BookID: book.ID, FilePath: filepath.Join(dir, "01.mp3"), DelugeHash: "0123456789abcdef0123456789abcdef01234567"}
 			require.NoError(t, ps.CreateBookFile(row))
 
-			ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+			ctx := bdiCtxInto(t, &store.results)
 			j := &bulkDelugeImportJob{}
 
 			wantStatus := bdiStatusProtected
@@ -524,7 +554,7 @@ func TestBulkDelugeImportJob_SameBasenameSameBytesSecondRefused(t *testing.T) {
 	}
 	dest := filepath.Join(root, "01.mp3")
 
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	ctx := bdiCtxInto(t, &store.results)
 	require.NoError(t, (&bulkDelugeImportJob{}).Run(ctx, store, &bdiReporter{}, false))
 
 	require.Len(t, store.results, 2)
@@ -581,7 +611,7 @@ func TestBulkDelugeImportJob_StaticProtectedSourceNotCopied(t *testing.T) {
 	row := &database.BookFile{BookID: book.ID, FilePath: src, DelugeHash: "0123456789abcdef0123456789abcdef01234567"}
 	require.NoError(t, ps.CreateBookFile(row))
 
-	ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+	ctx := bdiCtxInto(t, &store.results)
 	j := &bulkDelugeImportJob{}
 	require.NoError(t, j.Run(ctx, store, &bdiReporter{}, true))
 	require.Len(t, store.results, 1)
@@ -620,7 +650,7 @@ func TestBulkDelugeImportJob_UnloadedListProbedOnce(t *testing.T) {
 			row := &database.BookFile{BookID: book.ID, FilePath: filepath.Join(dir, fmt.Sprintf("%02d.mp3", i+1)), DelugeHash: fmt.Sprintf("%040d", i+1)}
 			require.NoError(t, ps.CreateBookFile(row))
 		}
-		ctx := maintenance.WithOperationID(context.Background(), bdiOpID)
+		ctx := bdiCtxInto(t, &store.results)
 		require.NoError(t, (&bulkDelugeImportJob{}).Run(ctx, store, &bdiReporter{}, dryRun))
 		require.Len(t, store.results, n)
 		for _, r := range store.results {

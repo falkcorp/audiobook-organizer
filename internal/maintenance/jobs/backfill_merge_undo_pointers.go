@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -37,15 +36,19 @@ var bmupLog = logger.New("backfill-merge-undo-pointers")
 //
 // Each journal gets a fresh correlation id of its own, never this job's
 // operation id: reverting the backfill must never undo every historical
-// combine at once. The ids are recorded as this job's operation results
-// (journal -> operation_id), and the pointer is on the survivor, so GET
-// /audiobooks/:id/changes lists it too.
+// combine at once. The ids are in this run's Result (journal -> operation_id),
+// and the pointer is on the survivor, so GET /audiobooks/:id/changes lists it
+// too.
 //
-// Every journal gets an operation result with its verdict: written (with the
-// new id), would_write (preview), has_pointer (with the existing pointer's
-// id), or not_undoable (with the reason: undone, aborted, a CombineBooks
-// journal left pending, a refused combine's emptied journal). A preview
-// writes no pointer.
+// Every journal gets a verdict: written (with the new id), would_write
+// (preview), has_pointer (with the existing pointer's id), not_undoable (with
+// the reason: undone, aborted, a CombineBooks journal left pending, a refused
+// combine's emptied journal) or failed. The run's Result carries the exact
+// count of each, and lists the journals under the shared cap
+// (cappedItems): failed journals in full and first, every other verdict up to
+// resultItemCap, with the number omitted per verdict stated. A preview writes
+// no pointer. Per-journal rows used to be written as op_result: rows; they are
+// not (the tasks flip retires that family, and no reader of them existed).
 //
 // Every combine journal old enough to need a pointer predates the
 // survivor-numbering marker (CombineJournal.SurvivorNumbering is ""), which
@@ -82,6 +85,32 @@ func (j *backfillMergeUndoPointersJob) Policy() maintenance.ExecutionPolicy {
 	return maintenance.DefaultPolicy()
 }
 
+// backfillPointerItem is one journal in the run's Result: what the backfill
+// decided, and the error when it failed.
+type backfillPointerItem struct {
+	merge.PointerBackfillItem
+	Error string `json:"error,omitempty"`
+}
+
+// backfillPointerResult is the run's Result. Size: an item is about 350 bytes
+// (ids, a verdict, a short reason), so the four capped verdicts list at most
+// 4 x resultItemCap x 350 B = about 350 KB, plus every failed journal in full
+// (about 550 B each with its error), against the 256 MiB a run record may
+// carry (core/storage/boot.go:144, core/storage/batch.go:538).
+type backfillPointerResult struct {
+	Job    string                                 `json:"job"`
+	DryRun bool                                   `json:"dry_run"`
+	Counts backfillPointerCounts                  `json:"counts"`
+	Detail cappedItemsResult[backfillPointerItem] `json:"detail"`
+}
+
+// backfillPointerStatuses are the verdicts the Result groups by: failed is
+// listed in full and first, the rest are capped.
+var (
+	backfillPointerPriority = []string{"failed"}
+	backfillPointerCapped   = []string{merge.PointerBackfillWritten, merge.PointerBackfillWouldWrite, merge.PointerBackfillHasPointer, merge.PointerBackfillNotUndoable}
+)
+
 // backfillPointerCounts tallies the run's verdicts.
 type backfillPointerCounts struct {
 	Journals    int `json:"journals"`
@@ -113,15 +142,24 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 	if err != nil {
 		return fmt.Errorf("backfill-merge-undo-pointers: %w", err)
 	}
-	opID := maintenance.OperationIDFromCtx(ctx)
 	reporter.SetTotal(len(items))
 	bmupLog.Info("starting journals=%d dry_run=%t", len(items), dryRun)
 
 	counts := backfillPointerCounts{Journals: len(items)}
+	detail := newCappedItems[backfillPointerItem](resultItemCap, backfillPointerPriority, backfillPointerCapped)
+	// finish saves the Result: on every exit past this point, a cancelled run
+	// included, because the journals decided so far are what an operator needs.
+	finish := func(runErr error) error {
+		res := backfillPointerResult{Job: j.ID(), DryRun: dryRun, Counts: counts, Detail: detail.result()}
+		if err := maintenance.SetResult(ctx, res); err != nil {
+			return errors.Join(runErr, err)
+		}
+		return runErr
+	}
 	var failures []error
 	for _, item := range items {
 		if err := ctx.Err(); err != nil {
-			return err
+			return finish(err)
 		}
 		out, berr := pb.Backfill(idx, item, dryRun)
 		reporter.Increment()
@@ -130,7 +168,7 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 			failures = append(failures, fmt.Errorf("journal %s: %w", item.JournalID, berr))
 			bmupLog.Warn("journal failed journal=%s type=%s err=%s",
 				logger.SanitizeLogValue(item.JournalID), item.ChangeType, logger.SanitizeLogValue(berr.Error()))
-			j.recordResult(store, opID, out, "failed", berr.Error())
+			detail.add("failed", backfillPointerItem{PointerBackfillItem: out, Error: berr.Error()})
 			continue
 		}
 		switch out.Verdict {
@@ -143,10 +181,10 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 		case merge.PointerBackfillNotUndoable:
 			counts.NotUndoable++
 		}
-		// Every journal gets a result row, so the run lists each one's undo
-		// id: the one written, or the existing pointer's (has_pointer), or
-		// why it has none (not_undoable).
-		j.recordResult(store, opID, out, out.Verdict, "")
+		// Every journal is counted under its verdict, and listed up to the cap:
+		// the undo id written, or the existing pointer's (has_pointer), or why
+		// it has none (not_undoable).
+		detail.add(out.Verdict, backfillPointerItem{PointerBackfillItem: out})
 	}
 
 	summary, _ := json.Marshal(counts)
@@ -154,33 +192,7 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 	bmupLog.Info("%s", msg)
 	reporter.Log("info", msg, nil)
 	if len(failures) > 0 {
-		return fmt.Errorf("backfill-merge-undo-pointers: %d of %d journals failed: %w", len(failures), len(items), errors.Join(failures...))
+		return finish(fmt.Errorf("backfill-merge-undo-pointers: %d of %d journals failed: %w", len(failures), len(items), errors.Join(failures...)))
 	}
-	return nil
-}
-
-// recordResult writes one operation result: the journal, its survivor, its
-// verdict and, where there is one, the operation id that reverts the merge. A run with
-// no operation id (a direct call outside the registry) records nothing.
-func (j *backfillMergeUndoPointersJob) recordResult(store maintenance.JobStore, opID string, item merge.PointerBackfillItem, status, errMsg string) {
-	if opID == "" {
-		return
-	}
-	rec := struct {
-		merge.PointerBackfillItem
-		Error string `json:"error,omitempty"`
-	}{item, errMsg}
-	raw, err := json.Marshal(rec)
-	if err != nil {
-		bmupLog.Error("result not encoded journal=%s err=%s", logger.SanitizeLogValue(item.JournalID), logger.SanitizeLogValue(err.Error()))
-		return
-	}
-	if err := store.CreateOperationResult(&database.OperationResult{
-		OperationID: opID,
-		BookID:      item.SurvivorID,
-		ResultJSON:  string(raw),
-		Status:      status,
-	}); err != nil {
-		bmupLog.Error("result not written journal=%s err=%s", logger.SanitizeLogValue(item.JournalID), logger.SanitizeLogValue(err.Error()))
-	}
+	return finish(nil)
 }
