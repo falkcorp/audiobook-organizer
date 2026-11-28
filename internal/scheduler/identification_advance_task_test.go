@@ -128,3 +128,43 @@ func TestIdentificationAdvanceTask(t *testing.T) {
 	assert.Nil(t, op, "an active run skips the tick")
 	assert.Empty(t, *inserted)
 }
+
+// pagerStore is a bare value with the dirty-set capability and nothing else.
+type pagerStore struct {
+	page []database.IdentDirtyEntry
+	err  error
+}
+
+func (p pagerStore) IdentDirtyPage(string, int) ([]database.IdentDirtyEntry, error) {
+	return p.page, p.err
+}
+
+// IdentDirtySetNonEmpty is the one reading the tick and the books schedule share:
+// no store is false, a store without the set is true (the op refuses with the
+// reason in its log), and a store with it answers from one key read, errors
+// included.
+func TestIdentDirtySetNonEmpty_Shapes(t *testing.T) {
+	got, err := IdentDirtySetNonEmpty(nil)
+	require.NoError(t, err)
+	assert.False(t, got, "no store")
+
+	var narrow SchedulerStore // a nil interface value, as a scheduler with no store hands over
+	got, err = IdentDirtySetNonEmpty(narrow)
+	require.NoError(t, err)
+	assert.False(t, got, "a nil SchedulerStore is no store")
+
+	got, err = IdentDirtySetNonEmpty(struct{}{})
+	require.NoError(t, err)
+	assert.True(t, got, "a store without the capability cannot say, so the op refuses visibly")
+
+	got, err = IdentDirtySetNonEmpty(pagerStore{})
+	require.NoError(t, err)
+	assert.False(t, got, "an empty dirty set")
+
+	got, err = IdentDirtySetNonEmpty(pagerStore{page: []database.IdentDirtyEntry{{BookID: "book-knightfall", Epoch: 1}}})
+	require.NoError(t, err)
+	assert.True(t, got, "a book in the dirty set")
+
+	_, err = IdentDirtySetNonEmpty(pagerStore{err: assert.AnError})
+	assert.ErrorIs(t, err, assert.AnError)
+}

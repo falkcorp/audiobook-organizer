@@ -49,9 +49,11 @@ type taskListInputs struct {
 }
 
 // bookTaskLists is every task definition the books module registers through
-// Registrar.Tasks at the F5-18 flip, built over in. It is NOT called by
-// Module(): until the flip's registration commit nothing reaches it, so no
-// native kind is registered by it (F5-18 A6, dark).
+// Registrar.Tasks, built over in. Its one caller is registerTaskLists
+// (tasks_register.go), which Register reaches only with the tasks-flip predicate
+// on (tasksFlipOn); with it off nothing reaches this function and no native kind
+// is registered. Manifest is pure and never builds the lists
+// (taskLedgerForManifest carries their kinds).
 //
 // Not built yet (F5-18 A6 carries them, each its own slice of work, named in
 // notYetBuilt in tasklists_test.go with the kinds it will bring):
