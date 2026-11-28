@@ -216,6 +216,18 @@ func TestT6G6Optimize_ChildrenInOrder(t *testing.T) {
 	require.Equal(t, map[string]any{"scope": "missing"}, h.params[1])
 }
 
+// The sweep declares every kind it starts (Common.Enqueues): the executor refuses
+// a child a system-started run does not declare, and the sweep is scheduled, so a
+// missing name fails at the tick and not under a person's start. With both gates
+// open the declared set is the started set.
+func TestT6G6Optimize_DeclaresEveryChildItStarts(t *testing.T) {
+	t6g6OptimizeFlags(t, true, true)
+	h := newT6G6OptimizeHost(t)
+	require.NoError(t, t6g6RunOptimize(t, h))
+	def := t6g6ByKind(t, (&Plugin{}).t6g6Kinds(newT6G6Probe(t).deps(), nil), optimizeKind)
+	require.ElementsMatch(t, h.kinds(), tasks.CommonOf(def).Enqueues)
+}
+
 // The two gates drop their child up front.
 func TestT6G6Optimize_GatedChildrenDropped(t *testing.T) {
 	t6g6OptimizeFlags(t, false, false)
