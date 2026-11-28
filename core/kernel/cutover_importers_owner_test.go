@@ -81,7 +81,7 @@ func stampIn(t *testing.T, k *Kernel, imp module.Importers, kind tasks.Kind) (er
 //
 // Killed by: dropping the owner check in lateTasks.StampView (the foreign and
 // core cells stamp); an owner check that compares against "" or always admits
-// "core" (the core cell, and every cell under the unscoped values()); a scoped
+// "core" (the core cell, and every cell under valuesFor("")); a scoped
 // importer that hands every entry the first entry's ID (oswald's own-kind cell).
 func TestImporters_StampViewIsScopedToTheStampingModule(t *testing.T) {
 	oc := &ownerCapture{}
@@ -153,13 +153,13 @@ func TestImporters_StampViewIsScopedToTheStampingModule(t *testing.T) {
 }
 
 // TestImporters_UnscopedValuesRefuseEveryStamp: the importers with no module
-// behind them (values) stamp nothing, a kind of any namespace, so a path that
+// behind them (valuesFor("")) stamp nothing, a kind of any namespace, so a path that
 // built them for a Cutover func would fail closed rather than stamp as anyone.
 // Killed by an owner check that lets an empty owner through.
 func TestImporters_UnscopedValuesRefuseEveryStamp(t *testing.T) {
 	l := &lateImporters{}
 	l.bindNative(&stampRecorder{}, nil, nil)
-	st := l.values().Tasks.(tasks.ViewStamper)
+	st := l.valuesFor("").Tasks.(tasks.ViewStamper)
 	for _, kind := range []tasks.Kind{"gotham.retired.batcave", "core.diagnostics.export"} {
 		if err := st.StampView(t.Context(), nil, kind, tasks.KindView{}); !errors.Is(err, ErrStampNotOwned) {
 			t.Errorf("unscoped StampView of %s = %v, want ErrStampNotOwned", kind, err)
