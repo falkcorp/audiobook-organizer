@@ -25,7 +25,7 @@ import (
 // reads nowhere.
 func TestImporters_TasksAndLogRefuseUntilBound(t *testing.T) {
 	ctx := context.Background()
-	imp := (&lateImporters{}).values()
+	imp := (&lateImporters{}).valuesFor("books")
 	errs := []error{
 		imp.Tasks.Run(ctx, nil, tasks.RunRecord{}),
 		imp.Tasks.RunData(ctx, nil, "", tasks.RunData{}),
@@ -62,7 +62,7 @@ func TestBoot_BindsTasksAndLogImportersOverTheirKeyspaces(t *testing.T) {
 	h := newSwapHost(t)
 	k := h.mustBoot(h.envConfig(nil))
 	defer h.close(k)
-	imp := k.importers().values()
+	imp := k.importers().valuesFor("books")
 
 	at := time.Date(2026, 11, 22, 3, 0, 0, 0, time.UTC)
 	rec := log.ImportedRecord{Time: at, Level: slog.LevelInfo, Module: "books", Message: "The Long Halloween", SourceID: "syslog:2026-11-22T03:00:00Z:batcave"}
