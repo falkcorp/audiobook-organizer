@@ -84,6 +84,26 @@ const (
 	CheckpointV1Operation = "head-v1-operation"
 )
 
+// CandidateFetchKind is the kind whose per-book result rows are not kept as
+// head-v1-result checkpoints: they are the candidates the review list and the
+// apply read, so they are carried to books' own family instead
+// (prefixCandidateResult). Every other kind's op_result: rows keep the
+// checkpoint copy.
+const CandidateFetchKind tasks.Kind = "books.metadata.candidate-fetch"
+
+// prefixCandidateResult is books' family for those rows
+// (store.CandidateResultPrefix, pinned by
+// TestCandidateResultCarry_PrefixIsTheStores): metadata_candidate_result:<run
+// id>:<book id>. The value is HEAD's op_result: row byte for byte, so every
+// reader's decoder reads it unchanged.
+const prefixCandidateResult = "metadata_candidate_result:"
+
+// candidateResult is one row to stage under the family.
+type candidateResult struct {
+	key string
+	raw []byte
+}
+
 // V1Unfinished is the reason a v1 operation that never finished is imported
 // as interrupted_dropped: v1 operations had no resume, so the run is history.
 const V1Unfinished = "v1_unfinished"
@@ -128,6 +148,10 @@ type converted struct {
 	// superseded is how many item outcomes were carried as checkpoints because
 	// another outcome of the same item won the item page (see items).
 	superseded int
+	// candidates are the run's per-book result rows to stage under
+	// prefixCandidateResult: set for CandidateFetchKind only, whose rows are
+	// not copied to checkpoints.
+	candidates []candidateResult
 }
 
 // convert builds the importer's record and data for a run, or the reason the
@@ -630,6 +654,12 @@ func (c *converted) rows(rr *runRows) string {
 func (c *converted) v1Extras(rr *runRows) {
 	for _, kv := range rr.res1 {
 		book := strings.TrimPrefix(string(kv.Key), prefixOpRes1+rr.id+":")
+		if c.rec.Kind == CandidateFetchKind {
+			// Carried to the books family instead (stepRun stages it): the rows
+			// are live data, and a checkpoint copy would be a second, dead one.
+			c.candidates = append(c.candidates, candidateResult{key: prefixCandidateResult + rr.id + ":" + book, raw: bytes.Clone(kv.Value)})
+			continue
+		}
 		c.data.Checkpoints[CheckpointV1ResultPrefix+book] = bytes.Clone(kv.Value)
 	}
 	if rr.sum1 != nil {

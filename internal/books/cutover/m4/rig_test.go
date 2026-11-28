@@ -495,9 +495,12 @@ func (r *rig) bootAll(ctx context.Context, fsys vfs.FS, dms []datamigrate.DataMi
 // ---- reading a store back ----
 
 type snap struct {
-	legacy     storage.Reader
-	Act        map[string]string // every row of the activity feed's act: families
-	Left       map[string]string // rows still in books' source families
+	legacy storage.Reader
+	Act    map[string]string // every row of the activity feed's act: families
+	Left   map[string]string // rows still in books' source families
+	// Candidates are the rows of books' metadata_candidate_result: family, the
+	// destination of a candidate-fetch run's per-book results.
+	Candidates map[string]string
 	Tasks      map[string]string // every row of core's task keyspace
 	Quarantine []quarantined
 	State      string
@@ -510,7 +513,7 @@ type quarantined struct{ Key, Reason, Step string }
 
 func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.DataMigration) (*snap, error) {
 	t.Helper()
-	s := &snap{Left: map[string]string{}, Act: map[string]string{}, Tasks: map[string]string{}, db: db}
+	s := &snap{Left: map[string]string{}, Candidates: map[string]string{}, Act: map[string]string{}, Tasks: map[string]string{}, db: db}
 	lr, _ := db.Legacy(cutover.BooksOwner)
 	s.legacy = lr
 	for kv, err := range lr.Scan(ctx, storage.ScanOptions{Start: []byte("act:"), End: []byte("act;")}) {
@@ -546,6 +549,12 @@ func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.Data
 			}
 			s.Left[string(kv.Key)] = string(kv.Value)
 		}
+	}
+	for kv, err := range lr.Scan(ctx, storage.ScanOptions{Start: []byte("metadata_candidate_result:"), End: []byte("metadata_candidate_result;")}) {
+		if err != nil {
+			return nil, err
+		}
+		s.Candidates[string(kv.Key)] = string(kv.Value)
 	}
 	ks, _ := db.Keyspace(ownerTasks)
 	for kv, err := range ks.Scan(ctx, storage.ScanOptions{}) {
