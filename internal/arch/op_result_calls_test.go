@@ -31,8 +31,8 @@ import (
 // interface (iface_ops.go).
 //
 // What counts as a site, read from the syntax of every non-test Go file:
-//   - a selection of CreateOperationResult or GetOperationResults, whether a
-//     call or a method value (so `f := s.CreateOperationResult` is a site);
+//   - a selection of CreateOperationResult, GetOperationResults or
+//     GetOperationResultsPage, whether a call or a method value (so `f := s.CreateOperationResult` is a site);
 //   - a string literal that contains "op_result:".
 //
 // An interface method spec, a method declaration and a comment are not sites.
@@ -41,8 +41,9 @@ import (
 
 // opResultMethods are the store methods that write or read the family.
 var opResultMethods = map[string]bool{
-	"CreateOperationResult": true,
-	"GetOperationResults":   true,
+	"CreateOperationResult":   true,
+	"GetOperationResults":     true,
+	"GetOperationResultsPage": true,
 }
 
 // opResultKeyLiteral is the family prefix a string literal must not spell
@@ -280,6 +281,11 @@ func TestOpResultScanFailsWhereItShould(t *testing.T) {
 			name:  "a method expression at package level fails",
 			files: map[string]string{"w/d.go": "package w\n\ntype T struct{}\n\nfunc (T) GetOperationResults(string) error { return nil }\n\nvar fn = T.GetOperationResults\n"},
 			want:  []string{"w/d.go:7: new GetOperationResults site in <init>"},
+		},
+		{
+			name:  "a paged read fails by file:line",
+			files: map[string]string{"w/i.go": "package w\n\nfunc pg(s interface {\n\tGetOperationResultsPage(string, int, int) ([]int, int, error)\n}) {\n\t_, _, _ = s.GetOperationResultsPage(\"x\", 10, 0)\n}\n"},
+			want:  []string{"w/i.go:6: new GetOperationResultsPage site in pg"},
 		},
 		{
 			name:  "a key literal fails",
