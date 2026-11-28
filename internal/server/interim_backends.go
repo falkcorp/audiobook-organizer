@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/health/diagnostics"
@@ -88,19 +89,39 @@ type holdRegistry interface {
 
 type interimHolds struct{ get func() *Server }
 
-func (h interimHolds) ReleaseHolds(rc *tasks.RC, _ providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error) {
+func (h interimHolds) ReleaseHolds(rc *tasks.RC, p providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error) {
 	if h.get() == nil {
 		return providerhttp.ReleaseHoldsResult{}, ErrInterimNoServer
 	}
-	return releaseHolds(rc, metadata.DefaultThrottleRegistry())
+	return releaseHolds(rc, metadata.DefaultThrottleRegistry(), p)
 }
 
 // releaseHolds is maintenance.throttle-reset's body (runThrottleResetOn) for a
-// native run: the same listing, and in a Live run the same ReleaseHold call per
-// hold. A Preview run lists and releases nothing. The params are empty, so every
-// active hold is the scope (HEAD's empty provider).
-func releaseHolds(rc *tasks.RC, reg holdRegistry) (providerhttp.ReleaseHoldsResult, error) {
+// native run: the same listing, the same optional provider (empty is every active
+// hold; a provider with no active hold is an error naming what is held), and in a
+// Live run the same ReleaseHold call per hold. A Preview run lists and releases
+// nothing.
+func releaseHolds(rc *tasks.RC, reg holdRegistry, p providerhttp.ReleaseHoldsParams) (providerhttp.ReleaseHoldsResult, error) {
+	provider := strings.TrimSpace(p.Provider)
 	holds := reg.List()
+	if provider != "" {
+		var match []metadata.ProviderThrottle
+		held := make([]string, 0, len(holds))
+		for _, h := range holds {
+			held = append(held, h.ProviderID)
+			if h.ProviderID == provider {
+				match = append(match, h)
+			}
+		}
+		if len(match) == 0 {
+			names := "none"
+			if len(held) > 0 {
+				names = strings.Join(held, ", ")
+			}
+			return providerhttp.ReleaseHoldsResult{}, fmt.Errorf("release-holds: provider %q has no active hold (held: %s)", provider, names)
+		}
+		holds = match
+	}
 	res := providerhttp.ReleaseHoldsResult{Listed: len(holds)}
 	live := rc.Mode() == tasks.ModeLive
 	failed := 0
