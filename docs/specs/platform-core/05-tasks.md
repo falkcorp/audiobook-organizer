@@ -656,11 +656,14 @@ type Permissions struct {
 	// tasks.owner_route_only after the Start check and lists can_start false.
 	OwnerRouteOnly string
 
-	// OutboxSystemStart is a reviewed reason the OWNER module's system actor may
-	// start this kind from one of the owner's own outbox consumers
-	// (outbox.ConsumeIntoTask), although that actor cannot hold Start. Empty =
-	// not granted. Added by F6-03 (B1); see "Outbox-triggered starts" below.
-	OutboxSystemStart string
+	// SystemStart is a reviewed reason the OWNER module's system actor may
+	// start this kind, past Start, when the executor itself began the start on
+	// the system's behalf (the scheduler's tick, the relay's dispatch of one of
+	// the owner's outbox consumers, a child of such a run, a core service's
+	// stage of a kind its owner declared for it). Empty = not granted. Added by
+	// F6-03 as an outbox-only flag, generalised by F5-18 (B1); see "System-started
+	// kinds" below.
+	SystemStart string
 }
 
 type Approval struct {
@@ -703,25 +706,31 @@ actor); a schedule edit is a write of its config key and is recorded as `core.se
    5E.4, COR2-5). The rule-2 default never applies to `Trigger: Outbox`. The relay's own nudge start
    is `ModeLive` (5E.5.3).
 
-**Outbox-triggered starts (`Perms.OutboxSystemStart`, F6-03 B1).** A module's system actor never holds
-`core:admin` or an `AuthRequired` scope (SEC2-15), so a kind whose `Perms.Start` names one (a converted ABO
+**System-started kinds (`Perms.SystemStart`; the outbox origin is F6-03 B1).** A module's system actor never
+holds `core:admin` or an `AuthRequired` scope (SEC2-15), so a kind whose `Perms.Start` names one (a converted ABO
 kind's `Start` is the native requirement of HEAD's `settings.manage` atom, which includes
 `core:system.manage`) can never be started by the system actor an outbox consumer runs as. The state-change
-follow-up that is the point of `ConsumeIntoTask` would then be a dead letter on every message. The rule:
+follow-up that is the point of `ConsumeIntoTask` would then be a dead letter on every message. The rule
+(`executor.admitsSystemStart`, one rule for every origin):
 
-1. `Perms.OutboxSystemStart` is a reviewed reason, empty by default. Set, it lets the **owner module's own
-   system actor** start the kind through `Executor.StartIn` with `Trigger: Outbox`, and nothing else: the
-   kind's `Start` is not widened for any person, key or other module.
-2. `Client.Start`, the HTTP route (`POST /definitions/{kind}/runs`), `rc.Enqueue`, a schedule, a window and
-   another module's `TaskStarts` entry never honour it; they keep checking `Perms.Start` as before. `Client.Start`
-   does not trust a caller-supplied `Trigger`: the outbox trigger is set by `StartIn`'s own path only.
-3. The kernel refuses at boot (P7, after the executor is built) a `ConsumeIntoTask` whose kind its owner's
-   system actor cannot start under this rule: an unregistered kind, or a kind with neither a satisfiable `Start`
-   nor `OutboxSystemStart`. The failure is the boot's, never a dead letter
-   (`TestEventsFlip_OutboxKindTheOwnerCannotStartFailsBoot`, `TestEventsFlip_OutboxKindNobodyRegisteredFailsBoot`).
+1. `Perms.SystemStart` is a reviewed reason, empty by default. Set, it lets the **owner module's own system
+   actor** start the kind when the executor itself began the start, and nothing else: the kind's `Start` is not
+   widened for any person, key or other module. The origin is a handle the executor mints
+   (`executor.OutboxRuns` for the relay, `ScheduleStager`, `ServiceStager`) that only the kernel may hold
+   (`archtest.SystemStartMinterCallers`); no `StartRequest` field, header or context value can claim one.
+2. For the outbox origin the start must come through the handle bound to the outbox
+   (`executor.OutboxRuns`, `StartIn`). `Client.Start`, the HTTP route (`POST /definitions/{kind}/runs`), a
+   schedule of another module, a window and another module's `TaskStarts` entry never honour the flag; they keep
+   checking `Perms.Start` as before. A request that merely names `Trigger: Outbox` is judged on `Start` alone.
+3. The kernel refuses at boot (P7) a `ConsumeIntoTask` whose kind its owner's system actor cannot start under
+   this rule: an unregistered kind, a kind of another module, or a kind with neither a satisfiable `Start` nor
+   `SystemStart`; and a flagged kind that no schedule, consumer or core service declares (an unused grant).
+   The consumers are read after the outbox froze (`outboxTaskTargets`), so the failure is the boot's, never a
+   dead letter (`TestEventsFlip_OutboxKindTheOwnerCannotStartFailsBoot`,
+   `TestEventsFlip_OutboxKindNobodyRegisteredFailsBoot`).
 4. Only `Perms.Start` is relaxed. The run's recorded actor is the owner module's system actor
-   (`{AuthMethod: "system", System: <module>}`), its trigger is `Outbox`, and the Live-mode and approval rules
-   apply unchanged.
+   (`{AuthMethod: "system", System: <module>}`), its trigger is `Outbox`, its origin is `outbox`, and the
+   Live-mode and approval rules apply unchanged.
 
 **Stand-down** (generalises the `library.scan` special case, `dispatcher.go:155-161`): a def that
 declares `Common.Yields = true` (meaning: it is `ResumeContinue` and safe to quiesce) can be stood
