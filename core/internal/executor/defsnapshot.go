@@ -41,14 +41,20 @@ const (
 //
 // Only a snapshot that cannot be read or decoded counts as undecodable_records:
 // a missing one and a version-1 one are ordinary states of a retired kind, not
-// damage.
+// damage, and neither is a read the request's own context cut short (the kind
+// is still hidden: the executor does not guess a rule it could not read).
 func (e *executor) storedView(ctx context.Context, kind tasks.Kind) (rbac.Requirement, taskstore.ViewState, string, error) {
 	if e.idem == nil {
 		return rbac.Requirement{}, taskstore.ViewUnknown, reasonNoViewSnapshot, nil
 	}
 	raw, found, err := e.idem.Get(ctx, taskstore.DefKey(string(kind)))
 	if err != nil {
-		e.ins.undecodable("definition_snapshot")
+		// A read cut short by the request's own context (canceled, or past its
+		// deadline) says nothing about the snapshot, so it is not damage; any
+		// other read error is.
+		if ctx.Err() == nil {
+			e.ins.undecodable("definition_snapshot")
+		}
 		return rbac.Requirement{}, taskstore.ViewUnknown, reasonViewUnreadable, err
 	}
 	if !found {
