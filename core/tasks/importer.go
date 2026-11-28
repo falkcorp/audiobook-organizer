@@ -97,6 +97,9 @@ func (im *nativeImporter) Run(ctx context.Context, b *storage.Batch, r RunRecord
 	if r.Origin != "" {
 		return fmt.Errorf("tasks: import of run %s carries origin %q: only the executor sets a run's origin", r.ID, r.Origin)
 	}
+	if len(r.WindowChecked) > 0 {
+		return fmt.Errorf("tasks: import of run %s carries a window-checked member list: only the executor sets it", r.ID)
+	}
 	if r.State == StateRunning || r.State == StateStopping {
 		r.State = StateInterrupted
 	}
