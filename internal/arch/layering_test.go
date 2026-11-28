@@ -147,6 +147,7 @@ var layerOf = map[string]int{
 	"internal/syncapi/conformance":     0, // computed: imports no module package
 	"internal/syncapi/progress":        0, // computed: imports no module package
 	"internal/taskkit":                 0, // computed: imports no module package (core's tasks only; every books task constructor's SetSchedule helper)
+	"internal/taskkit/enqtest":         0, // computed: imports no module package (core's tasks and taskstest only; the kit cell that runs every Enqueues parent's body)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
 	"internal/testutil/durtest":        0, // computed: imports no module package
