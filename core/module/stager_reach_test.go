@@ -47,8 +47,7 @@ func reachesStager(root reflect.Type) string {
 			}
 		}
 		methods := func(mt reflect.Type) string {
-			for i := range mt.NumMethod() {
-				m := mt.Method(i)
+			for m := range mt.Methods() {
 				ft := m.Type
 				if mt.Kind() != reflect.Interface {
 					// a concrete type's method type has its receiver first; the
@@ -59,14 +58,14 @@ func reachesStager(root reflect.Type) string {
 						}
 					}
 				} else {
-					for j := range ft.NumIn() {
-						if r := walk(ft.In(j), path+"."+m.Name+"(arg)"); r != "" {
+					for in := range ft.Ins() {
+						if r := walk(in, path+"."+m.Name+"(arg)"); r != "" {
 							return r
 						}
 					}
 				}
-				for j := range ft.NumOut() {
-					if r := walk(ft.Out(j), path+"."+m.Name+"()"); r != "" {
+				for out := range ft.Outs() {
+					if r := walk(out, path+"."+m.Name+"()"); r != "" {
 						return r
 					}
 				}
@@ -90,19 +89,18 @@ func reachesStager(root reflect.Type) string {
 			}
 			return walk(t.Elem(), path)
 		case reflect.Func:
-			for i := range t.NumIn() {
-				if r := walk(t.In(i), path+"(arg)"); r != "" {
+			for in := range t.Ins() {
+				if r := walk(in, path+"(arg)"); r != "" {
 					return r
 				}
 			}
-			for i := range t.NumOut() {
-				if r := walk(t.Out(i), path+"()"); r != "" {
+			for out := range t.Outs() {
+				if r := walk(out, path+"()"); r != "" {
 					return r
 				}
 			}
 		case reflect.Struct:
-			for i := range t.NumField() {
-				f := t.Field(i)
+			for f := range t.Fields() {
 				if !f.IsExported() {
 					continue
 				}
