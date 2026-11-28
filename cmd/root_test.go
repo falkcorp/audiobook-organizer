@@ -313,6 +313,29 @@ func TestConfigCheck_RefusesWhatTheBootRefuses(t *testing.T) {
 	})
 }
 
+// TestConfigCheck_RefusesTheRetiredWebhookSecret (F7-09 D6 of #5080): the rename
+// table marks PLUGINS.WEBHOOK.SETTINGS.SECRET refuse, and core's retiredJudge now
+// honours that for a name with no canonical key, so config check exits non-zero
+// on it as the boot does, naming it and never printing the value. Mutant: restore
+// the old case order in retiredJudge and the env cell fails.
+func TestConfigCheck_RefusesTheRetiredWebhookSecret(t *testing.T) {
+	const sentinel = "sentinel-gotham-7a1c.invalid"
+	t.Run("by env", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK.SETTINGS.SECRET", sentinel)
+		out, err := runConfigCheck(t)
+		if err == nil {
+			t.Fatalf("config check exited 0 on PLUGINS.WEBHOOK.SETTINGS.SECRET\n%s", out)
+		}
+		if !strings.Contains(out, "PLUGINS.WEBHOOK.SETTINGS.SECRET") {
+			t.Errorf("config check does not name the variable:\n%s", out)
+		}
+		if strings.Contains(out, sentinel) {
+			t.Errorf("config check printed the value:\n%s", out)
+		}
+	})
+}
+
 // TestConfigCheck_CleanLayersCreateNothing: with nothing retired set, config
 // check passes and still creates nothing in the working directory.
 func TestConfigCheck_CleanLayersCreateNothing(t *testing.T) {

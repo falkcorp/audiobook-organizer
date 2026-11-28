@@ -215,22 +215,6 @@ func observeSpellings(t *testing.T, names []string, viaFile bool) map[string]spe
 	return out
 }
 
-// tableRefusesCoreWarns are the retired names whose table verdict is refuse and
-// whose observed behaviour is a warning: the one finding of this table beyond
-// round 1's F1. plugins.webhook.settings.secret becomes a secret under
-// integrations.notify.webhook-<n>.secret, a family path with no concrete
-// canonical form, so the row's Canonical is "" and core's retiredJudge answers
-// retiredWarn for an empty Canonical before it reads the app's Refuse statement
-// (core/config/retired.go, the first case of retiredJudge). The name is warned,
-// loudly, never silent; but the row says refuse and the generated deploy list
-// carries refuse for it. Making the two agree changes what a live boot does
-// (core's order of cases, or the table's verdict and the list row), so it is
-// reported, not made, here: this entry is pinned so the cell fails the day the
-// two agree, and the entry must then be deleted.
-var tableRefusesCoreWarns = map[string]string{
-	"PLUGINS.WEBHOOK.SETTINGS.SECRET": "table verdict refuse, core warns (Canonical empty): not changed in round 1 of #5080",
-}
-
 type spellingCase struct {
 	row      string // the rename-table row, or the refused family
 	name     string // the env variable
@@ -270,9 +254,6 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 			want := outWarned
 			if e.Verdict == cutover.VerdictRefuse {
 				want = outRefused
-				if _, ok := tableRefusesCoreWarns[e.Name]; ok {
-					want = outWarned
-				}
 			}
 			add(r.Head, e.Name, false, "S5", want)
 		}

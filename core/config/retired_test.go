@@ -187,6 +187,30 @@ func TestRetiredName_OtherWarns(t *testing.T) {
 	}
 }
 
+// TestRetiredName_EmptyCanonicalFollowsTheAppsRefuse (05-config §1.3.6): a retired
+// name with no canonical key has no key class to judge, so the app's own Refuse
+// decides it, before anything else: refused when the app says so, a warning
+// when it does not. Mutant: answer warn for an empty Canonical first and the
+// refused cell fails.
+func TestRetiredName_EmptyCanonicalFollowsTheAppsRefuse(t *testing.T) {
+	r := retiredRig(t, []string{"GOTHAM_JOKER_LAUGH=on"}, "",
+		config.RetiredName{Name: "GOTHAM_JOKER_LAUGH", Refuse: true})
+	_, err := r.st.Boot(context.Background())
+	if !errors.Is(err, config.ErrRetiredName) || !strings.Contains(err.Error(), "GOTHAM_JOKER_LAUGH") {
+		t.Fatalf("Boot: err = %v, want a retired-name refusal naming GOTHAM_JOKER_LAUGH", err)
+	}
+
+	warn := retiredRig(t, []string{"GOTHAM_RIDDLE=on"}, "",
+		config.RetiredName{Name: "GOTHAM_RIDDLE"})
+	warn.start()
+	if got := warn.st.RetiredSet(); len(got) != 1 || got[0].Name != "GOTHAM_RIDDLE" {
+		t.Errorf("RetiredSet = %+v, want GOTHAM_RIDDLE warned", got)
+	}
+	if n := warn.logs.count("name=GOTHAM_RIDDLE"); n != 1 {
+		t.Errorf("GOTHAM_RIDDLE warned %d times, want once", n)
+	}
+}
+
 // TestRetiredName_RefusalCarriesTheMessage (05-config §1.3.6): the app's
 // reason for a retired name travels with its use, so a refused boot's error
 // prints it beside the canonical name (the operator reads the reason where
