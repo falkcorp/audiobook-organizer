@@ -25,11 +25,19 @@ type batcave struct {
 	archive2 string // a second copy of it, for a second restore
 }
 
-func newBatcave(t *testing.T) *batcave { return newBatcaveWith(t, nil) }
+func newBatcave(t *testing.T) *batcave { return newBatcaveFull(t, nil, nil) }
 
 // newBatcaveWith is newBatcave over the given journal keyring (nil is the
 // fixture's): another host's install.
-func newBatcaveWith(t *testing.T, keys journal.Keys) *batcave {
+func newBatcaveWith(t *testing.T, keys journal.Keys) *batcave { return newBatcaveFull(t, keys, nil) }
+
+// newBatcaveSeeded is newBatcave with seed run over the store just before the
+// archive is snapshotted, so what it writes is in the archive.
+func newBatcaveSeeded(t *testing.T, seed func(*rxFx)) *batcave { return newBatcaveFull(t, nil, seed) }
+
+// newBatcaveFull is newBatcave over keys (nil is the fixture's keyring) with
+// seed (nil for none) run just before the archive is snapshotted.
+func newBatcaveFull(t *testing.T, keys journal.Keys, seed func(*rxFx)) *batcave {
 	t.Helper()
 	fx := newRxFx(t, keys)
 	fx.boot(nil, nil) // served_boot 1
@@ -37,6 +45,9 @@ func newBatcaveWith(t *testing.T, keys journal.Keys) *batcave {
 	fx.key("key-redrobin", g.robin, auth.KeyActive)
 	fx.key("key-spoiler", g.robin, auth.KeyActive)
 	fx.key("key-batmobile", g.robin, auth.KeyActive)
+	if seed != nil {
+		seed(fx)
+	}
 	g.archive, g.archive2 = fx.snapshot("archive"), fx.snapshot("archive2")
 	fx.revokeKey("key-spoiler") // journal line 1, head 1
 	fx.restart()
