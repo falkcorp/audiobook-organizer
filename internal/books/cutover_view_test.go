@@ -108,11 +108,39 @@ func mayView(v tasks.KindView, held map[rbac.Permission]bool) bool {
 	}
 }
 
-// TestImportedKindView_RepairsKindsMatchHEADsReader: for each fixer id, each
-// holder set, the stamped rule and HEAD's reader agree.
-func TestImportedKindView_RepairsKindsMatchHEADsReader(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	viewOf := importedKindView(headFixers)
+// headMayRead is HEAD's whole verdict for a Repairs run of fixer id read by a
+// holder of held: the route's gate (library.view, opsv3/handler.go:237-244,
+// legacy_manifest.go:794,896-902,820,824) and then the fixer check
+// (opaccess.Reader.MayReadFixer, the code that decides a Repairs run's
+// readability at HEAD). Either refusing refuses the read.
+func headMayRead(t testing.TB, id string, held []auth.Permission) bool {
+	t.Helper()
+	if !slices.Contains(held, auth.PermLibraryView) {
+		return false
+	}
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/x", nil)
+	return opaccess.NewRepairs(headFixers(), noOpRows{}, func(_ *gin.Context, p auth.Permission) bool {
+		return slices.Contains(held, p)
+	}).For(c).MayReadFixer("repairs.apply", id)
+}
+
+// fixerAtoms is the atoms HEAD's fixer check asks for: a registered fixer's,
+// a retired one's, or every atom for a fixer it does not know.
+func fixerAtoms(id string) []auth.Permission {
+	if f, ok := headFixers().Get(id); ok {
+		return repairs.RequiredPermissions(f)
+	}
+	if retired, ok := repairs.RetiredFixerPermissions(id); ok {
+		return retired
+	}
+	return auth.All()
+}
+
+// repairsKindIDs is every fixer id the cells run over: HEAD's registry plus a
+// retired and two unknown ones.
+func repairsKindIDs(t testing.TB) []string {
+	t.Helper()
 	ids := []string{"batcave.penguin-sweep", "maintenance.relink-stale-series", "dedup.split-books"}
 	for _, f := range headRegistry().List() {
 		ids = append(ids, f.ID())
@@ -120,28 +148,63 @@ func TestImportedKindView_RepairsKindsMatchHEADsReader(t *testing.T) {
 	if len(ids) < 10 {
 		t.Fatalf("only %d fixer ids to compare, want HEAD's registry plus the retired and unknown ones", len(ids))
 	}
+	return ids
+}
+
+// TestImportedKindView_RepairsKindsMatchHEADsReader: for each fixer id, each
+// holder set, the stamped rule and HEAD's whole read gate (route and fixer
+// check) agree.
+func TestImportedKindView_RepairsKindsMatchHEADsReader(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	viewOf := importedKindView(headFixers)
 	sets := holderSets()
 	cells := 0
-	for _, id := range ids {
+	for _, id := range repairsKindIDs(t) {
 		kind := tasks.Kind("books.repairs." + id)
 		view, stamp, err := viewOf(kind)
 		if err != nil || !stamp {
 			t.Fatalf("%s: ViewOf = %+v, stamp %v, %v; want a stamped rule", kind, view, stamp, err)
 		}
+		own := fixerAtoms(id)
+		withoutRoute := slices.DeleteFunc(slices.Clone(own), func(p auth.Permission) bool { return p == auth.PermLibraryView })
+		// The two holders the route half tells apart: the fixer's atoms without
+		// library.view (HEAD's route refuses them, core's run-read routes have only
+		// a signed-in floor), and the same with library.view added.
+		holders := map[string][]auth.Permission{
+			"the fixer's atoms, no library.view":  withoutRoute,
+			"the fixer's atoms plus library.view": append(slices.Clone(withoutRoute), auth.PermLibraryView),
+		}
 		for name, held := range sets {
-			c, _ := gin.CreateTestContext(httptest.NewRecorder())
-			c.Request = httptest.NewRequest(http.MethodGet, "/x", nil)
-			head := opaccess.NewRepairs(headFixers(), noOpRows{}, func(_ *gin.Context, p auth.Permission) bool {
-				return slices.Contains(held, p)
-			}).For(c).MayReadFixer("repairs.apply", id)
+			holders[name] = held
+		}
+		for name, held := range holders {
+			head := headMayRead(t, id, held)
 			native := mayView(view, nativeScopes(t, held))
 			if head != native {
-				t.Errorf("%s, holder %q: HEAD's reader says %v, the stamped rule %s says %v", kind, name, head, view.Requires, native)
+				t.Errorf("%s, holder %q: HEAD's gate says %v, the stamped rule %s says %v", kind, name, head, view.Requires, native)
 			}
 			cells++
 		}
 	}
 	t.Logf("%d (fixer, holder) cells compared", cells)
+}
+
+// TestImportedKindView_RepairsRuleNeedsTheRouteGate names the property on its
+// own: no Repairs kind's rule is satisfied by a holder who lacks library.view,
+// whatever else they hold. HEAD's route refused such a caller before the fixer
+// check ran; core's run-read routes only ask for a sign-in.
+func TestImportedKindView_RepairsRuleNeedsTheRouteGate(t *testing.T) {
+	viewOf := importedKindView(headFixers)
+	noRoute := slices.DeleteFunc(auth.All(), func(p auth.Permission) bool { return p == auth.PermLibraryView })
+	for _, id := range repairsKindIDs(t) {
+		view, _, err := viewOf(tasks.Kind("books.repairs." + id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mayView(view, nativeScopes(t, noRoute)) {
+			t.Errorf("fixer %s: every atom but library.view reads the run under %s", id, view.Requires)
+		}
+	}
 }
 
 // TestImportedKindView_OtherKindsTakeTheDefault: a kind that is not a Repairs
