@@ -188,3 +188,103 @@ func TestSystemStart_ServiceStageRuleAtBoot(t *testing.T) {
 		t.Fatalf("a flagged kind no service declares: %v, want the unused-grant refusal", err)
 	}
 }
+
+// sweepKind is gotham's unscheduled kind that a scheduled parent enqueues (sweeper
+// builds it): its Start
+// is an AuthRequired scope, so gotham's system actor cannot hold it (the shape of
+// the label-refinement children, whose Start asks for core:system.manage).
+const sweepKind tasks.Kind = "gotham.sweep"
+
+func vaultSweep(kind tasks.Kind, systemStart string) tasks.Definition {
+	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
+		Title: "Sweep the rooftops", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+		Perms: tasks.Permissions{Start: rbac.Need("gotham:vault"), SystemStart: systemStart},
+		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+	})
+}
+
+// enqueuing is a gotham kind that declares targets in Enqueues, scheduled or not.
+func enqueuing(kind tasks.Kind, scheduled bool, targets ...tasks.Kind) tasks.Definition {
+	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
+		Title: "Patrol and sweep", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+		Enqueues: targets,
+		Schedule: func() *tasks.Schedule {
+			if scheduled {
+				return tasks.ScheduleFromConfig("modules.gotham.tasks.schedules.patrol").Live()
+			}
+			return nil
+		}(),
+		Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+	})
+}
+
+// TestSystemStart_EnqueuesTargetGrantP7: a kind that a system-started run of its
+// own module declares in Enqueues may carry SystemStart (the declaration is the
+// grant's, as a Schedule or a consumer is); a flag on a kind nothing of these
+// declares is still an unused grant, whether the kind is declared by a run that
+// cannot be system-started, by a run of another module, or by no one.
+func TestSystemStart_EnqueuesTargetGrantP7(t *testing.T) {
+	const arkhamKind tasks.Kind = "arkham.sweep"
+	const midKind tasks.Kind = "gotham.mid"
+	unused := "the grant is unused"
+	cases := []struct {
+		name    string
+		defs    []tasks.Definition
+		problem string // substring; "" means none
+	}{
+		{"a flagged target of a scheduled parent of its module",
+			[]tasks.Definition{enqueuing("gotham.patrol", true, sweepKind), vaultSweep(sweepKind, vaultReason)}, ""},
+		{"a flagged target two links down a scheduled chain",
+			[]tasks.Definition{enqueuing("gotham.patrol", true, midKind), enqueuing(midKind, false, sweepKind), vaultSweep(sweepKind, vaultReason)}, ""},
+		{"a flagged kind no one declares",
+			[]tasks.Definition{enqueuing("gotham.patrol", true), vaultSweep(sweepKind, vaultReason)}, unused},
+		{"a flagged target of a parent nothing system-starts",
+			[]tasks.Definition{enqueuing("gotham.patrol", false, sweepKind), vaultSweep(sweepKind, vaultReason)}, unused},
+		{"a flagged target of ANOTHER module's scheduled parent",
+			[]tasks.Definition{enqueuing("gotham.patrol", true, arkhamKind), vaultSweep(arkhamKind, vaultReason)}, unused},
+		{"an unflagged target is no declaration problem",
+			[]tasks.Definition{enqueuing("gotham.patrol", true, sweepKind), vaultSweep(sweepKind, "")}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			probs := systemStartDeclProblems(tc.defs, nil, nil)
+			switch {
+			case tc.problem == "" && len(probs) != 0:
+				t.Fatalf("problems = %v, want none", probs)
+			case tc.problem != "" && !slices.ContainsFunc(probs, func(p module.Problem) bool { return strings.Contains(p.Error(), tc.problem) }):
+				t.Fatalf("problems = %v, want one containing %q", probs, tc.problem)
+			}
+		})
+	}
+}
+
+// TestSystemStart_EnqueuesPairRuleAtBoot: P7 runs the executor's real start rule
+// for every (parent, target) pair of a system-startable parent, so a target the
+// parent's module system actor cannot start fails the boot naming the pair and
+// not at the first tick, and the flag the grant allows makes the same pair boot.
+func TestSystemStart_EnqueuesPairRuleAtBoot(t *testing.T) {
+	boot := func(t *testing.T, defs ...tasks.Definition) error {
+		h := newSwapHost(t)
+		c := h.envConfig(nil)
+		c.Modules = append(c.Modules, gotham([]tasks.Kind{patrolKind, sweepKind}, defs...).with(func(m *module.Manifest) {
+			m.Settings = []module.SettingsSection{module.Settings(rooftopSection)}
+			m.Permissions = []rbac.PermissionSpec{{Name: "gotham:patrol", Title: "Patrol"}, {Name: "gotham:vault", Title: "Vault", AuthRequired: true}}
+		}))
+		_, err := h.boot(c)
+		return err
+	}
+	parent := func() tasks.Definition { return enqueuing(patrolKind, true, sweepKind) }
+	if err := boot(t, parent(), vaultSweep(sweepKind, vaultReason)); err != nil {
+		t.Fatalf("a flagged target the system actor cannot hold: %v, want it booted", err)
+	}
+	err := boot(t, parent(), vaultSweep(sweepKind, ""))
+	if !hasKind(err, module.ProblemInvalidRegistration) || !strings.Contains(err.Error(), "gotham.patrol declares Enqueues gotham.sweep") {
+		t.Fatalf("an unflagged target the system actor cannot hold: %v, want an invalid registration naming the pair", err)
+	}
+	// The same target, enqueued by a parent nothing system-starts, is not asked:
+	// a person's run's children are judged on Start where they run.
+	if err := boot(t, enqueuing(patrolKind, false, sweepKind), vaultSweep(sweepKind, "")); err != nil {
+		t.Fatalf("an unflagged target of a parent nothing system-starts: %v, want it booted", err)
+	}
+}

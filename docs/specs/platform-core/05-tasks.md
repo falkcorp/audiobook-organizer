@@ -155,6 +155,7 @@ type Common struct {
 	Debounce        *Debounce      // v2 Batchable/BatchWindow/BatchMaxWait
 	Yields          bool           // may be quiesced by a stand-down (requires ResumeContinue), 5T.3.7
 	Notify          Notify
+	Enqueues        []Kind         // the kinds a run of this kind may rc.Enqueue when the system started it (5T.3.10); nil = none
 	// There is no alias field (D10): a Kind is the one name its runs, clocks
 	// and Requires stamps are stored and labelled under. A rename is a data
 	// migration of the owner's that rewrites the stored kind (5T.8.3).
@@ -1127,6 +1128,43 @@ func (s RunState) Terminal() bool
 // core:admin and every AuthRequired scope, which it never holds. A start of
 // any other kind, or of a listed kind whose Perms.Start needs an excluded
 // scope, is refused with 403 tasks.actor_not_permitted.
+
+// Enqueues: what a system-started run may start (F5-18). A run the system
+// started (recorded origin schedule or outbox, or a child of such a run) takes
+// the module system actor's authority, and so do the children it rc.Enqueues.
+// That authority is limited by the definition and not by the body: a child of
+// a system-started run is refused unless its kind is listed in the parent
+// definition's Common.Enqueues, and a kind with no Enqueues enqueues nothing
+// under the system's authority (the refusal names the field). The limit
+// applies to every child of such a run, whether or not the child relies on
+// Perms.SystemStart. A run a person or an API key started is not limited by it:
+// its children are judged as before. The limit follows the chain, because a
+// child of a system-started run is itself system-started.
+//
+// Registration checks the declaration. A target must be registered, or held
+// (its module disabled, so its definition is absent this boot), and must be a
+// kind of the declaring module or one the declaring module lists in
+// Manifest.TaskStarts. A declaration the executor could not honour fails the
+// boot (executor.New) and not the first run. Enabling a held module is a new
+// boot, so its declarations are checked again against what is then registered.
+//
+// P7 (06 §6.5.1) evaluates the real start rule for every (parent, target) pair
+// where the parent can be system-started: a kind with a Schedule, an outbox
+// consumer's target, a kind a core service stages, or, transitively, a kind
+// such a parent declares in Enqueues. A pair the parent's module system actor
+// cannot start (a Perms.Start it cannot hold and no Perms.SystemStart, or a
+// foreign kind the module does not list) fails the boot and names the pair.
+//
+// The Perms.SystemStart grant. SystemStart is necessary and never sufficient:
+// it lifts the requirement that the module's system actor hold a kind's
+// Perms.Start only for a start whose origin the executor itself established,
+// by the module that owns the kind. A kind may carry it when one of these
+// declares it: its own Schedule, a ConsumeIntoTask consumer of its own module,
+// a core service that stages it, or a system-started run of ITS OWN module
+// that lists it in Enqueues (a listed foreign kind never takes the exemption,
+// so a flag there is an unused grant). Any other flag is refused at P7 as an
+// unused grant. A person's or an API key's start of a flagged kind is judged on
+// Perms.Start alone.
 
 // Stager is the kernel-provided handle a core service gets when it must start
 // a module kind built for it (05-ai's batch poll starting
