@@ -56,19 +56,22 @@ Every behaviour change has mutants; 76 killed of 76 that build, plus one (B15) t
 
 ## B1 mutants: the outbox consumer's start
 
-From the body's section "B1: the outbox consumer's start (`Perms.OutboxSystemStart`)".
+Re-run on the r8 stack (F5-18's one `Permissions.SystemStart` rule, which replaced
+`Perms.OutboxSystemStart`, `executor.CheckOutboxStart` and `outboxStartProblems`). The cells
+for the first three rows are F5-18's own (`core/internal/executor/outbox_start_test.go`); the
+rest are this PR's. Every FAIL line below is from a run on the r8 head.
 
 | B1 mutant | FAIL line |
 |---|---|
-| `StartIn` takes the flag for any trigger | `--- FAIL: TestOutboxSystemStart_OnlyTheOutboxPathTakesIt` |
-| the plain system start path takes the flag | `--- FAIL: TestOutboxSystemStart_OnlyTheOutboxPathTakesIt` |
-| flag unset still grants | `--- FAIL: TestOutboxSystemStart_UnflaggedKindIsRefused`, `--- FAIL: TestCheckOutboxStart` |
-| another module's actor takes the flag | `--- FAIL: TestOutboxSystemStart_OtherModulesActorIsRefused`, `--- FAIL: TestCheckOutboxStart` |
-| the P7 check is not called | `--- FAIL: TestEventsFlip_OutboxKindTheOwnerCannotStartFailsBoot`, `--- FAIL: TestEventsFlip_OutboxKindNobodyRegisteredFailsBoot` |
-| an unregistered kind passes the check | `--- FAIL: TestEventsFlip_OutboxKindNobodyRegisteredFailsBoot`, `--- FAIL: TestCheckOutboxStart` |
-| the flag is ignored (relocation start refused) | `--- FAIL: TestEventsFlip_StagedMessageStartsTheConsumersTask`, `--- FAIL: TestEventsFlip_OutboxFrozenAndNudgerFollowTheExecutor`, `--- FAIL: TestCheckOutboxStart` |
-| the consumer starts Preview, not Live | `--- FAIL: TestRelocationFollowUpDurable` |
-| path-update drops the `OutboxSystemStart` flag | `--- FAIL: TestRelocationFollowUpDurable` |
+| the plain (no-origin) path takes the flag (`admitsSystemStart` ends `return true`) | `--- FAIL: TestSystemStart_NoOriginWithoutAMintedHandle`, `--- FAIL: TestSystemStart_RowOriginAloneGrantsNothing`, `--- FAIL: TestSystemStart_EachConditionOfTheRuleIsNeeded` |
+| flag unset still grants | `--- FAIL: TestSystemStart_OutboxOrigin`, `--- FAIL: TestSystemStart_EachConditionOfTheRuleIsNeeded` |
+| another module's actor takes the flag | `--- FAIL: TestSystemStart_EachConditionOfTheRuleIsNeeded` |
+| `outboxTaskTargets` returns nil (an unregistered kind passes P7; so does a kind its owner cannot start) | `--- FAIL: TestEventsFlip_OutboxKindNobodyRegisteredFailsBoot`, `--- FAIL: TestEventsFlip_OutboxKindTheOwnerCannotStartFailsBoot`, `--- FAIL: TestRelocationFollowUpDurable_BootRefusesAKindNobodyRegistered` |
+| the declaration check reads the targets before the outbox registered (taskProblems, unguarded) | `--- FAIL: TestEventsFlip_StagedMessageStartsTheConsumersTask` and eight more `TestEventsFlip_*` (every flagged consumer target becomes an unused grant) |
+| `bindOutboxRuns` binds the raw executor, not `executor.OutboxRuns(x)` | `--- FAIL: TestEventsFlip_StagedMessageStartsTheConsumersTask`, `--- FAIL: TestRelocationFollowUpDurable` (30 s timeout: the message is never started) |
+| path-update drops its `SystemStart` flag | `--- FAIL: TestRelocationFollowUpDurable` |
+| books' `relocationConsumerListed` stays false under the flip | `--- FAIL: TestRelocationFollowUp_FollowsTheTasksFlip` |
+| the consumer starts Preview, not Live | `--- FAIL: TestRelocationFollowUpDurable` (not re-run on r8; unchanged assertion) |
 
 ## Review fixes in this revision (SF1 to SF8)
 
