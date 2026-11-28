@@ -1,5 +1,5 @@
 <!-- file: docs/specs/platform-core/05-config.md -->
-<!-- version: 1.14.5 -->
+<!-- version: 1.14.6 -->
 <!-- guid: fb637cbc-bbfa-4aea-807c-71f02534b3c9 -->
 <!-- last-edited: 2026-11-28 -->
 
@@ -302,9 +302,12 @@ type EnvName struct {
 type RetiredName struct {
 	Name      string // the env name, or the flat top-level file key (its nested keys included)
 	File      bool   // true: an operator-file key; false: an env name
-	Canonical Path   // the key it became; "" when the key was dropped (its use warns, unless the app marks it Refuse)
-	// Refuse is read only when Canonical is a passthrough path: config cannot see an instance field's class, so
-	// the app states it (ABO's generator sets it for secret and destination fields, 05-metadata M1.3).
+	Canonical Path   // the key it became; "" when the key was dropped or has no concrete path (its use warns, unless the app marks it Refuse)
+	// Refuse is the app's own statement that a use refuses the boot. It decides where core cannot judge by a key's
+	// class: a passthrough Canonical (config cannot see an instance field's class, so the app states it; ABO's
+	// generator sets it for secret and destination fields, 05-metadata M1.3), and an empty Canonical (a family path
+	// with no concrete form, which follows Refuse first and warns only when it is false). For a Canonical that is a
+	// core or module key, core judges by the key's class and Refuse is not read.
 	Refuse    bool
 	Message   string // optional reason (ABO: HEAD's removed-key messages, internal/config/removed_keys.go)
 }
@@ -631,11 +634,19 @@ passthrough keys, both before storage opens (§1.4 steps 2–3):
 
 | Retired name set for… | Effect |
 |---|---|
-| a key at `ProtectAdmin` or higher (`ProtectOwner` and `ProtectOperator` included), a secret key (`secrets.Ref`), a passthrough path the app marks `Refuse` (a secret or destination field of an instance), or a file key whose subtree holds one of these | **boot fails** with `*RetiredNameError` listing every such name with its canonical env name and file path, so one boot names them all; nothing has opened or been written |
-| any other key, or a dropped key (`Canonical` empty) | the value is **ignored**; one warning per boot names the retired name and the canonical name (or the drop message); health raises `config_retired_name_ignored` (warn, 05-health) while one is set |
+| a key at `ProtectAdmin` or higher (`ProtectOwner` and `ProtectOperator` included), a secret key (`secrets.Ref`), a passthrough path the app marks `Refuse` (a secret or destination field of an instance), a name with no concrete canonical path (`Canonical` empty) that the app marks `Refuse`, or a file key whose subtree holds one of these | **boot fails** with `*RetiredNameError` listing every such name with its canonical env name and file path, so one boot names them all; nothing has opened or been written |
+| any other key, or a dropped key (`Canonical` empty) the app does not mark `Refuse` | the value is **ignored**; one warning per boot names the retired name and the canonical name (or the drop message); health raises `config_retired_name_ignored` (warn, 05-health) while one is set |
 
 A retired file key whose subtree spans several keys (`itunes:` holding a library path and plain settings) is
-judged by its most protected key. `RetiredSet()` lists every use, and `<app> config check` (an offline command that
+judged by its most protected key.
+
+A retired env name's `<NAME>_FILE` form is judged like the name, for every retired row. Core reads any env name as
+`<NAME>_FILE=<path>` (§1.3.5), so a non-empty `<NAME>_FILE` of a retired name counts as the name set and gets the
+same verdict (a refuse row refuses, a warn row warns, with the health signal and gauge a warn row has), reported
+under the variable the operator set (`RetiredUse.ViaFile`). It is judged, never opened: the retired value is not
+read, so a missing or unreadable file changes nothing, and the path `null` is a file (the literal `null` is unset
+only for the variable itself). An empty `<NAME>_FILE` is unset, as the direct spelling is, and the direct
+spelling is judged first when both are set. `RetiredSet()` lists every use, and `<app> config check` (an offline command that
 opens no store and reads only the operator layers, an entry of `app.OfflineCommands` from F3, 06 §6.4.5) prints it with the canonical names, so an operator converts a unit or compose file before deploying.
 **Storage additionally refuses to create a store** at the resolved path while a retired database-path name is set
 ([05-storage](05-storage.md)), so even a misclassified list never opens an empty store in place of the real one.
@@ -1038,7 +1049,8 @@ the dependency as adopted.
 | `TestEnv_StrictDecode` | `ABO_CORE_AUTH_MODE=yes`, a bare integer for a duration, a space-separated list for an array → boot error naming the variable; the same through the file key |
 | `TestEnvBinding_EcosystemNames` | `OTEL_EXPORTER_OTLP_ENDPOINT` sets `core.tracing.otlp.endpoint`; with the canonical name also set and different: canonical wins on a `ProtectNone` key with `config_binding_conflict`, boot fails on a `ProtectAdmin` key naming both; a binding equal to a canonical name fails `Register` |
 | `TestRetiredName_ProtectedOrSecretRefusesBoot` | a fixture retired list: a set retired env name or file key of a `ProtectAdmin`, `ProtectOwner`, `ProtectOperator` or secret key → `*RetiredNameError` listing every such use with its canonical env name and file path, before storage opens (a recording fake storage sees no open); a file key whose subtree holds one protected key refuses too |
-| `TestRetiredName_OtherWarns` | a set retired name of a `ProtectNone` key or of a dropped key → ignored, one warning naming the canonical name or the drop message, `RetiredSet()` lists it, health `config_retired_name_ignored`, gauge 1 |
+| `TestRetiredName_FileFormIsJudgedLikeTheName` / `_FileFormNullPathIsSetNotUnset` | a retired name set only as `<NAME>_FILE` (the file missing): a refuse row → `*RetiredNameError` naming the `_FILE` variable (`ViaFile`), never its path; a warn row → one warning and `RetiredSet()` with `ViaFile`; an empty `<NAME>_FILE` is unset; `<NAME>_FILE=null` on a refuse row is refused |
+| `TestRetiredName_OtherWarns` | a set retired name of a `ProtectNone` key or of a dropped key the app does not mark `Refuse` → ignored, one warning naming the canonical name or the drop message, `RetiredSet()` lists it, health `config_retired_name_ignored`, gauge 1 |
 | `TestOverride_IgnoredWhenOperatorLocked` | DB row kept, not applied, reported in `AttachReport.Ignored` and logged once |
 | `TestApply_RefusesLocked` / `_Protected` / `_Forbidden` / `_UnknownKey` / `_Invalid` | error type, nothing persisted, generation unchanged |
 | `TestApply_SettingsManageCannotChangeAdminKeys` | actor with `core:settings.manage`, interactive, no `core:admin` → `*ProtectedError{Need: ProtectAdmin}` on a sign-in, proxy and updater key |

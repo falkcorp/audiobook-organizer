@@ -1,5 +1,5 @@
 <!-- file: docs/configuration.md -->
-<!-- version: 1.8.0 -->
+<!-- version: 1.8.1 -->
 <!-- guid: 0ec741a2-f3cf-4a0e-a59f-07cd513eb86b -->
 <!-- last-edited: 2026-11-28 -->
 
@@ -202,9 +202,14 @@ Releases before the config flip read unprefixed names (`ROOT_DIR`,
 Before deploying, run `audiobook-organizer config check`. It opens no store,
 reads only the environment and the operator file, and prints each retired name
 with its replacement. It exits non-zero when a name would stop the server, or a
-value does not decode. It runs the same two checks the start runs: core's list
-of retired names, and the two operator settings below, so it is not green on a
-host the start refuses.
+value does not decode. It runs the checks the start runs over the operator
+layers: core's list of retired names, the two operator settings below, HEAD's
+flat keys in the `--config` file, and the old home settings file
+(`~/.audiobook-organizer.yaml`). It deliberately does not run the two start
+refusals that need a store or a module: an `./audiobooks.pebble` left in the
+working directory while no layer names a store (`refuseOrphanedStore`), and
+`core.auth.owner.required` set to false (`refuseOwnerRequiredOff`), so it can be
+green on a host those two refuse.
 
 Two operator settings are refused at start (and by `config check`) in every
 spelling, by key name, never printing the value, and not only as an exact
