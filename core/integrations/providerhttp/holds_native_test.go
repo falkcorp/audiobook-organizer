@@ -8,10 +8,12 @@ package providerhttp_test
 import (
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/archtest"
 	"github.com/falkcorp/mediacore/coretest/logcapture"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
@@ -176,5 +178,110 @@ func TestReleaseHolds_LogCarriesNoScopeOrDetailText(t *testing.T) {
 	}
 	if !got {
 		t.Error("a default-scope hold is not logged as its Ref")
+	}
+}
+
+// namedHolds is a Registry holding an auth hold on alfred and a quota hold on
+// barbara, over a store the test can read back.
+func namedHolds(t *testing.T) (*providerhttp.Registry, providerhttp.GateStore) {
+	t.Helper()
+	gs := providerhttp.NativeGateStore(store(t))
+	r := newRegistry(t, newClock(), func(o *providerhttp.Options) { o.Store = gs })
+	for n, c := range map[string]integrations.Class{"alfred": integrations.ClassAuth, "barbara": integrations.ClassQuota} {
+		g := r.GateFor(ref(n), providerhttp.Policy{Limits: limits(100, 100)})
+		tk, err := g.Acquire(context.Background(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tk.Done(&integrations.Error{Class: c, Status: 429})
+	}
+	return r, gs
+}
+
+// TestReleaseHolds_NativeRefusesANamedProvider: HEAD's release-holds takes an
+// optional provider and releases only that one's holds. The native body has no
+// such filter, so a run that names a provider is refused before any hold is
+// read or touched, in a Live and a Preview run alike, and the error prints no
+// scope. An empty or blank provider still releases every hold, as at HEAD.
+func TestReleaseHolds_NativeRefusesANamedProvider(t *testing.T) {
+	ctx := context.Background()
+	r, gs := namedHolds(t)
+	before, err := gs.Holds(ctx)
+	if err != nil || len(before) != 2 {
+		t.Fatalf("setup: %d holds, %v", len(before), err)
+	}
+	for _, mode := range []struct {
+		name string
+		rc   *tasks.RC
+	}{
+		{"live", taskstest.NewFakeRun(ctx, providerhttp.ReleaseHoldsKind).RC()},
+		{"preview", tasks.NewRC(previewRun{taskstest.NewFakeRun(ctx, providerhttp.ReleaseHoldsKind)})},
+	} {
+		for _, name := range []string{"alfred", " barbara ", "nobody"} {
+			res, err := r.ReleaseHolds(mode.rc, providerhttp.ReleaseHoldsParams{Provider: name})
+			if err == nil || res.Listed != 0 || res.Released != 0 {
+				t.Errorf("%s run naming %q: %+v, %v; want a refusal that listed and released nothing", mode.name, name, res, err)
+				continue
+			}
+			for _, h := range before {
+				if strings.Contains(err.Error(), h.Scope) {
+					t.Errorf("%s run naming %q: the error prints a hold's scope: %v", mode.name, name, err)
+				}
+			}
+		}
+	}
+	after, err := gs.Holds(ctx)
+	if err != nil || len(after) != 2 {
+		t.Fatalf("a refused run left %d holds in the store (%v), want both", len(after), err)
+	}
+	var inMemory int
+	for range r.Holds() {
+		inMemory++
+	}
+	if inMemory != 2 {
+		t.Fatalf("a refused run left %d holds in memory, want both", inMemory)
+	}
+
+	// An empty provider is every hold, a blank one too (the interim trims it).
+	for _, blank := range []string{"", "  "} {
+		r2, gs2 := namedHolds(t)
+		res, err := r2.ReleaseHolds(taskstest.NewFakeRun(ctx, providerhttp.ReleaseHoldsKind).RC(), providerhttp.ReleaseHoldsParams{Provider: blank})
+		if err != nil || res.Listed != 2 || res.Released != 2 {
+			t.Errorf("provider %q: %+v, %v; want 2 released", blank, res, err)
+		}
+		if hs, _ := gs2.Holds(ctx); len(hs) != 0 {
+			t.Errorf("provider %q left %d holds", blank, len(hs))
+		}
+	}
+}
+
+// TestNativeReleaseHolds_PromiseF7_09 is the ordering promise of the refusal
+// above: the native body refuses a named provider until F7-09 (a) writes the
+// filter (the provider instance Ref only, never Policy.Scope, and no scope in any
+// error or log line). The day a non-test file outside this package wires the
+// native body (a Registry handed to ReleaseHoldsTask, or a selected ReleaseHolds)
+// while it still refuses a named provider, this fails: replace the refusal with
+// the instance-Ref filter before the body goes live. With nothing wiring it, the
+// cell skips and names the work.
+func TestNativeReleaseHolds_PromiseF7_09(t *testing.T) {
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := archtest.ModuleRoot(wd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wired, err := archtest.NativeReleaseHoldsReachable(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wired) == 0 {
+		t.Skip("F7-09 (a): the native provider filter; nothing outside providerhttp wires the native release-holds body yet")
+	}
+	r, _ := namedHolds(t)
+	res, err := r.ReleaseHolds(taskstest.NewFakeRun(context.Background(), providerhttp.ReleaseHoldsKind).RC(), providerhttp.ReleaseHoldsParams{Provider: "alfred"})
+	if err != nil && res.Released == 0 {
+		t.Fatalf("the native release-holds body is wired (%s) while it still refuses a named provider: replace the refusal with the provider-instance-Ref filter (F7-09 (a)): never Policy.Scope, never print a scope", strings.Join(wired, "; "))
 	}
 }
