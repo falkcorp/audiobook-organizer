@@ -37,8 +37,8 @@ failed apply cannot say nothing changed: the request stays on the host, the
 message says so, and the result file (when one was written) is still fetched.
 The exception is a refusal before the helper started anything: it prints one
 `NOT-RUN` line and exits 4, nothing ran and nothing changed, and this recipe
-removes the request it placed (only if the file there is still the one it
-placed, by inode) so a corrected request can be sent.
+removes the request it placed (only if the file there still has the sha256 of
+what it sent, and is no symlink) so a corrected request can be sent.
 
 Names the host prints are held to a fixed grammar before they reach scp or
 `rm`; host text is printed with control characters removed. Exit status: 0 done;
@@ -215,7 +215,7 @@ def pull(guard, host: str, export_dir: str, dest: Path, files: dict) -> tuple[in
 
 def upload_request(guard, host: str, export_dir: str, path: Path, data: bytes) -> tuple[str, str]:
     """Put the request on the host under the fixed name, mode 0600, and check it
-    there. ("", inode of the placed file) on success, else (why, ""). An
+    there. ("", sha256 of what was sent) on success, else (why, ""). An
     existing remote request is never replaced."""
     remote = f"{export_dir}/{REQUEST_NAME}"
     q = shlex.quote(remote)
@@ -243,13 +243,13 @@ def upload_request(guard, host: str, export_dir: str, path: Path, data: bytes) -
             "",
         )
     sha = hashlib.sha256(data).hexdigest()
-    cmd = f"chmod -- 600 {q} && stat -c '%a %s %u %i' -- {q} && sha256sum -- {q}"
+    cmd = f"chmod -- 600 {q} && stat -c '%a %s %u' -- {q} && sha256sum -- {q}"
     r = guard.run_remote(host, cmd, timeout=60)
     lines = guard.clean(r.stdout).strip().splitlines()
     ok = (
         r.rc == 0
         and len(lines) == 2
-        and re.fullmatch(r"600 [0-9]+ [0-9]+ [0-9]+", lines[0]) is not None
+        and re.fullmatch(r"600 [0-9]+ [0-9]+", lines[0]) is not None
         and int(lines[0].split()[1]) == len(data)
         and lines[1].split()[0] == sha
     )
@@ -258,16 +258,26 @@ def upload_request(guard, host: str, export_dir: str, path: Path, data: bytes) -
             f"the request on {host} is not the file that was sent (mode, size or sha256 differ; "
             f"ssh exit {r.rc}). Nothing was run. {cleanup}"
         ), ""
-    return "", lines[0].split()[3]
+    return "", sha
 
 
-def take_back_request(guard, host: str, export_dir: str, inode: str) -> str:
+def take_back_request(guard, host: str, export_dir: str, sha: str) -> str:
     """Remove the request this run placed, but only if the file at the fixed
-    name is still that file (same inode, not a symlink). Says what happened."""
+    name is no symlink and still has the sha256 of what was sent. Says what
+    happened.
+
+    The file is named by its content, not by an inode number: this runs in a
+    later ssh session than the placement, nothing there can keep the placed file
+    open in between, and an inode number can be reused by a different file once
+    the placed one is gone. A file with different bytes is never removed (an
+    in-place rewrite included); one with the same bytes is the same request. What
+    remains is the moment between the check and the rm, inside export_dir, which
+    is the deploy user's own 0700 directory and is removed as that user, so it
+    crosses no privilege boundary."""
     remote = f"{export_dir}/{REQUEST_NAME}"
     q = shlex.quote(remote)
     cmd = (
-        f'[ ! -L {q} ] && [ "$(stat -c %i -- {q})" = {int(inode)} ] && rm -f -- {q} '
+        f'[ ! -L {q} ] && [ "$(sha256sum -- {q} | cut -d" " -f1)" = {sha} ] && rm -f -- {q} '
         "&& echo REMOVED || echo KEPT"
     )
     r = guard.run_remote(host, cmd, timeout=60)
@@ -315,7 +325,7 @@ def main() -> int:
     except OSError as e:
         return fail(f"cannot make the local directory ({e.strerror}); nothing was copied")
     key, want, optional = WHAT[what]
-    placed = ""
+    placed = ""  # the sha256 of the request this run sent
     if request is not None:
         why, placed = upload_request(guard, o.host, o.export_dir, *request)
         if why:

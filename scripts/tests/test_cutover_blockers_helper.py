@@ -165,6 +165,14 @@ if mode == "swap-request":
     fd = os.open(req, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.write(fd, b"{}")
     os.close(fd)
+if mode == "rewrite-request":
+    # The same file (same inode), the same size, one byte different.
+    req = @@REQUEST@@
+    data = bytearray(open(req, "rb").read())
+    data[-2] ^= 1
+    fd = os.open(req, os.O_WRONLY)
+    os.write(fd, bytes(data))
+    os.close(fd)
 if mode == "symlink-request":
     req = @@REQUEST@@
     os.rename(req, req + ".orig")
@@ -934,6 +942,21 @@ class Blockers(unittest.TestCase):
         self.assertIn(f"aorg-cutover-blockers-result-{STAMP}.txt", self.exported())
         self.assertIn("EXPORTED", out)
         self.assertNotIn("REQUEST-REMOVED", out)
+
+    def test_a_request_rewritten_in_place_during_the_apply_is_not_removed(self):
+        # Same inode, same size, one byte changed: the name still leads to the file
+        # that was read, so only its ctime says it is not what was read.
+        self.fix_request()
+        before = self.request.read_bytes()
+        self.mode(bin_="rewrite-request")
+        code, out, err = self.h.run("cutover-blockers-apply")
+        self.assertEqual(code, 1, err)
+        self.assertIn("was not removed", err)
+        self.assertIn("it was changed after it was read", err)
+        self.assertNotEqual(self.request.read_bytes(), before, "the rewrite happened")
+        self.assertEqual(len(self.request.read_bytes()), len(before))
+        self.assertNotIn("REQUEST-REMOVED", out)
+        self.assertIn(f"aorg-cutover-blockers-result-{STAMP}.txt", self.exported())
 
     @staticmethod
     def open_fd_count() -> int:

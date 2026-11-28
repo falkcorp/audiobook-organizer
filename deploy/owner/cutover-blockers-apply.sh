@@ -146,7 +146,8 @@ else
     echo "    removed leftovers of an interrupted run:"; printf '      %s\n' "$GONE"
   fi
 fi
-PLACED_INO=
+# Set to 1 once this run has placed the request and holds it open on fd 9 (see below).
+PLACED=0
 if [ -n "$REQ" ]; then
   check_request "$REQ"
   WANT=$(sha_of "$REQ")
@@ -163,7 +164,12 @@ if [ -n "$REQ" ]; then
     ln -- "$TMP" "$IN_PLACE" || { rm -f -- "$TMP"; fail "could not place the request as $IN_PLACE"; }
     rm -f -- "$TMP"
     [ "$(stat -c %s "$IN_PLACE")" = "$(stat -c %s "$REQ")" ] && [ "$(sha_of "$IN_PLACE")" = "$WANT" ] || fail "the request in $EXPORT_DIR is not the file you gave. Nothing was run."
-    PLACED_INO=$(stat -c %i "$IN_PLACE")
+    # Hold the placed file open from here to the decision below. An inode number
+    # noted now could be reused by a different file once this one is deleted, but
+    # the inode of a file that is held open cannot be freed, so comparing the name
+    # with this descriptor tells "the file this run placed" from "some other file".
+    exec 9<"$IN_PLACE" || fail "cannot hold the placed request open"
+    PLACED=1
     echo "    $REQ placed as $IN_PLACE"
   fi
 else
@@ -180,7 +186,8 @@ fi
 # 4. The helper.
 say "4/5 applying (the helper runs as root)"
 RC=0
-OUT=$(sudo -n "$LIBDIR/$STUB") || RC=$?
+# fd 9 (the placed request) is not handed to the helper.
+OUT=$(sudo -n "$LIBDIR/$STUB" 9<&-) || RC=$?
 
 RESULT_NAME=; RESULT_SIZE=; RESULT_SHA=; REMOVED=0; NOT_RUN=0
 re='^EXPORTED ([A-Za-z0-9._-]+) ([0-9]{1,8}) ([0-9a-f]{64})$'
@@ -204,19 +211,27 @@ while IFS= read -r line; do
 done <<<"$OUT"
 
 # The helper refused before it started anything: nothing ran, nothing changed.
-# Take back the request this run placed (the same file, by inode), so a corrected
-# request can be placed next time.
+# Take back the request this run placed, so a corrected request can be placed next
+# time. It is removed only if the name still leads to the file held on fd 9 (the
+# one this run placed) and that file still has the bytes that were placed (an
+# in-place rewrite keeps the file, so the bytes are checked too). What is left is
+# the moment between this check and the rm; both happen in your own 0700 export
+# directory as you, so nothing there crosses a privilege boundary.
 if [ "$RC" -eq 4 ] && [ "$NOT_RUN" -eq 1 ]; then
   echo >&2
-  if [ -n "$PLACED_INO" ] && [ -f "$IN_PLACE" ] && [ ! -L "$IN_PLACE" ] \
-    && [ "$(stat -c %i "$IN_PLACE")" = "$PLACED_INO" ]; then
+  if [ "$PLACED" -eq 1 ] && [ -f "$IN_PLACE" ] && [ ! -L "$IN_PLACE" ] \
+    && [ "$(stat -c %i "$IN_PLACE")" = "$(stat -L -c %i /dev/fd/9)" ] \
+    && [ "$(sha_of "$IN_PLACE")" = "$WANT" ]; then
     rm -f -- "$IN_PLACE"
+    exec 9<&-
     echo "NOT RUN: the helper refused before it started (its message is above). Nothing changed, and the request this run placed was removed." >&2
   else
+    exec 9<&-
     echo "NOT RUN: the helper refused before it started (its message is above). Nothing changed. The request in $EXPORT_DIR is not one this run placed (it was there before, or it was replaced), so it was left." >&2
   fi
   exit 1
 fi
+exec 9<&-
 
 # 5. The result.
 say "5/5 the result"
