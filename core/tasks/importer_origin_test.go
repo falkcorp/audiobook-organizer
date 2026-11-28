@@ -46,3 +46,25 @@ func TestNativeImporter_RefusesAnOrigin(t *testing.T) {
 		t.Fatalf("imported run read back as %+v, %v", got, err)
 	}
 }
+
+// TestNativeImporter_RefusesAWindowCheckedList: RunRecord.WindowChecked is the
+// executor's record of the members a person was checked for at a window's
+// start, and a window member's exemption reads it. A HEAD row has none, so an
+// imported record that carries one is refused and stores nothing, as an origin is;
+// a record without one is imported unchanged.
+func TestNativeImporter_RefusesAWindowCheckedList(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	imp := tasks.NativeImporter(h.ks)
+	r := runOf("01IMPORTWINDOWCHECKED", tasks.StateQueued)
+	r.WindowChecked = []tasks.Kind{"gotham.member"}
+	b := h.ks.NewIndexedBatch()
+	err := imp.Run(ctx, b, r)
+	_ = b.Close()
+	if err == nil {
+		t.Fatal("import of a run carrying WindowChecked succeeded")
+	}
+	if _, gerr := h.native.Runs.Get(ctx, r.ID); gerr == nil {
+		t.Error("a refused run carrying WindowChecked is stored")
+	}
+}
