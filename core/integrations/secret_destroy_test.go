@@ -282,6 +282,75 @@ func TestPut_MalformedRepairNamingOtherAdapterRefusedWhileRecordHeld(t *testing.
 	before.assertUntouched(t, e)
 }
 
+// Cell 19: the stored-refs half of the enumeration behind the delete rule. A
+// readable row of an adapter this binary lacks (ReasonAdapterNotInBinary) holds
+// its record under a field no registered adapter declares, so only the
+// settings' own refs reach it. A writer without secret rights is refused and
+// the record survives; an interactive admin deletes it with the row.
+func TestDelete_UnknownAdapterRecordFoundByStoredRefs(t *testing.T) {
+	setup := func(t *testing.T) (*env, *integrations.Registry) {
+		t.Helper()
+		e := newEnv(t)
+		owl := owlRegistry(t, e)
+		mustPut(t, admin(), owl, integrations.InstanceConfig{
+			Ref: signalRef, Adapter: owlcourt, Name: "Court of Owls", Enabled: true,
+			Settings: map[string]any{"url": "http://192.0.2.20/"},
+		}, map[string]secrets.Value{"token": secrets.NewValue("alfred-1")})
+		r := e.registry(t, nil, nil)
+		row, ok := e.stored(t, signalRef)
+		if !ok || row.Malformed != "" {
+			t.Fatalf("setup: row = %+v, ok = %v", row, ok)
+		}
+		if h, _ := r.Health(context.Background(), signalRef); h.Message != integrations.ReasonAdapterNotInBinary {
+			t.Fatalf("setup: health = %+v, want the adapter missing from this binary", h)
+		}
+		return e, r
+	}
+	for name, caller := range unrulyCallers {
+		t.Run(name, func(t *testing.T) {
+			e, r := setup(t)
+			if err := r.Delete(caller(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("%s deleting a row of an adapter not in this binary: err = %v, want ErrForbidden", name, err)
+			}
+			if got := e.secret(t, signalRef, "token"); got != "alfred-1" {
+				t.Errorf("the refused delete changed the record: %q", got)
+			}
+			if _, ok := e.stored(t, signalRef); !ok {
+				t.Error("the refused delete removed the row")
+			}
+		})
+	}
+	e, r := setup(t)
+	if err := r.Delete(admin(), signalRef); err != nil {
+		t.Fatalf("an interactive admin's delete: %v", err)
+	}
+	if got := e.secret(t, signalRef, "token"); got != "" {
+		t.Errorf("the admin's delete left the record (%d bytes)", len(got))
+	}
+}
+
+// Cell 20: a repair or create by a writer with secret rights removes every
+// record under the instance, including one under another adapter's field than
+// the adapter it writes. A record left behind stays unreferenced and would
+// refuse every later delete by a writer without secret rights.
+func TestPut_AdminRepairRemovesRecordsOfOtherAdapters(t *testing.T) {
+	e := newEnv(t)
+	mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+	malformRow(t, e)
+	r := owlRegistry(t, e)
+	repair := integrations.InstanceConfig{
+		Ref: signalRef, Adapter: owlcourt, Name: "Court of Owls", Enabled: true, Version: 7,
+		Settings: map[string]any{"url": "http://192.0.2.66/"},
+	}
+	mustPut(t, admin(), r, repair, nil)
+	if got := e.secret(t, signalRef, "password"); got != "" {
+		t.Errorf("the repair left the record under the old adapter's field (%d bytes)", len(got))
+	}
+	if err := r.Delete(manager(), signalRef); err != nil {
+		t.Errorf("a manager's delete of the repaired instance, which holds no secret: %v", err)
+	}
+}
+
 // Cell 18 (R4, Local): Local needs secret rights, not core:admin alone: a
 // custom-role core:admin and an admin-role API key are refused on Put and on
 // Test, before anything is written or dialed; the interactive admin with the

@@ -44,6 +44,9 @@ func TestIntegrationHTTP_DeleteRefusedWhileSecretHeld(t *testing.T) {
 	if _, ok := e.reg.Config(integrations.Ref{Kind: integrations.KindNotify, Instance: roofID}); !ok {
 		t.Fatal("the refused delete removed the instance")
 	}
+	if got := e.secretValue(t, kindNotify, string(roofID), "password"); got != "alfred-1" {
+		t.Errorf("the refused delete changed the secret record: %q", got)
+	}
 	adm := adminCtx()
 	if _, err := e.api.deleteInstance(adm, in(adm, ir)); err != nil {
 		t.Fatalf("the interactive admin's delete: %v", err)

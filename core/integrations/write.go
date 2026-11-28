@@ -507,6 +507,27 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 			dropped = true
 		}
 	}
+	if !readable {
+		// No readable row says what belongs to the instance, so a writer with
+		// secret rights (the gate above refused anyone else while a record
+		// exists) removes every record under it, not only the ones under the
+		// written adapter's fields: a record left under another adapter's
+		// field would stay unreferenced and make every later delete of the
+		// instance need secret rights.
+		held, err := r.recordsUnderInstance(ctx, ref, stored)
+		if err != nil {
+			return putPlan{}, err
+		}
+		planned := make(map[secrets.Name]bool, len(p.writes))
+		for _, sw := range p.writes {
+			planned[sw.Name] = true
+		}
+		for _, n := range held {
+			if !planned[n] {
+				p.writes = append(p.writes, secrets.Write{Name: n, Delete: true, By: by})
+			}
+		}
+	}
 	local, localOrigin, err := localFor(w, inst.Local, stored, destChanged, newO)
 	if err != nil {
 		return putPlan{}, err
@@ -713,17 +734,26 @@ func (r *Registry) applyRow(ref Ref, row *StoredInstance) {
 // delete removes the record, which is the dropping of a secret the write is
 // otherwise refused (secretsFor, secretHeld). held are the stored records the
 // delete would remove. Ruling 1 (the owner's answer pending, todo item 32)
-// is the uniform rule: any record. Narrowing it to fields an adapter marks
-// admin-clearable is a change to this one function.
+// is the uniform rule: any record. Turning the uniform rule on or off is a
+// change to this one function. Narrowing it to fields an adapter marks
+// admin-clearable is larger: the predicate needs a new signature (the record
+// names plus the adapters' field sets, or the flags), its call site in
+// deletedRecords must pass them, the adapter schema needs the tags, and the
+// P2 and n2 gates (secretHeld) need a separate decision on whether they
+// follow the same flags.
 func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
 
 // deletedRecords is the stored secret records delete of ref would remove, as
 // the writes that delete them, or ErrForbidden when w may not remove them
 // (deleteNeedsSecretRights). It stages nothing: the refusal leaves the row,
-// the records and the audit log as they were. The records are every one under
-// the instance (recordsUnderInstance), so a malformed row's, whose settings
-// name none, are neither left orphaned by the delete nor deleted later by the
-// create that reuses the ID.
+// the records and the audit log as they were. The records are the ones
+// recordsUnderInstance finds: the refs in the stored settings, plus the secret
+// fields of every registered adapter of the kind. There is no listing by
+// prefix, so a record that neither reaches is not found: one written for an
+// adapter this binary no longer registers or a field it renamed, on a row
+// whose settings do not reference it (a malformed row), or one whose name an
+// operator value shadows. It stays encrypted and unreferenced, and is never
+// destroyed or served.
 func (r *Registry) deletedRecords(ctx context.Context, w writer, ref Ref, stored *StoredInstance) ([]secrets.Write, error) {
 	held, err := r.recordsUnderInstance(ctx, ref, stored)
 	if err != nil {
