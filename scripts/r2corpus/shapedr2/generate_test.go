@@ -90,3 +90,16 @@ func TestNamespace_ASourceHoldingGeneratedIDsIsRefused(t *testing.T) {
 	clean := &seedUnits{ops: []*unit{{id: "x", slots: []slot{{lit: "01M72KQH0F5807X9C134F6NXN8", kind: kRole, role: rOp}}}}}
 	assert.NoError(t, clean.checkNamespace())
 }
+
+func TestPad_NeverCutsIntoASlotValue(t *testing.T) {
+	// The named field's content starts with a slot: shrinking the value must stop
+	// at the segment boundary and leave the clone's own ID whole.
+	id := "01M72KQH0F5807X9C134F6NXN8"
+	raw := []byte(`{"id":"x","summary":"` + id + ` tail"}`)
+	tpl := compile(raw, []slot{{lit: id, kind: kRole, role: rOp}}, "summary")
+	require.True(t, tpl.sized)
+	vals := []string{ulid(1794310390546, rOp, 7)} // indexed by slot
+	got := tpl.build(nil, vals, 10) // far below the template's own size
+	require.True(t, json.Valid(got), "%s", got)
+	assert.Contains(t, string(got), vals[0])
+}

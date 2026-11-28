@@ -12,6 +12,8 @@
 # (run_production_shaped_store.sh) cannot be booted past the floor, so this job
 # is what keeps a full-library-scale boot test alive when R3-02e-1 deletes that
 # one. It:
+#   0. runs the row writer's own unit tests (only the one named free-text field of a
+#      family grows, a source holding generated IDs is refused);
 #   1. runs the generator's own cell: the generator at a tenth of the P1 counts,
 #      through the scale invariants (every family's count, every reference, a
 #      boot that rewrites nothing) and the mutants that must break them, in about
@@ -38,13 +40,14 @@ mkdir -p "$R2STORE_SHAPED_OUT"
 df -h "$work" || true
 
 # run_test <timeout> <-run regex> <expected PASS line prefix>...: runs the go test
-# without a pipe (a pipe would hide go test's exit status), shows its result
-# lines, and fails unless every expected "--- PASS: <name> " line is present.
+# in $pkg (default internal/books) without a pipe (a pipe would hide go test's exit
+# status), shows its result lines, and fails unless every expected
+# "--- PASS: <name> " line is present.
 run_test() {
   local timeout="$1" regex="$2"
   shift 2
   local rc=0 out
-  out="$(go test ./internal/books/ -run "$regex" -count=1 -v -timeout "$timeout" 2>&1)" || rc=$?
+  out="$(go test ${tags:+-tags "$tags"} "${pkg:-./internal/books/}" -run "$regex" -count=1 -v -timeout "$timeout" 2>&1)" || rc=$?
   grep -E -- '^\s*(--- |PASS|FAIL|ok)|_test\.go:[0-9]+: ' <<<"$out" || true
   if [ "$rc" -ne 0 ]; then
     echo "$out"
@@ -58,6 +61,13 @@ run_test() {
     fi
   done
 }
+
+# 0. The row writer's unit tests (a main package behind the r2corpus_shaped_r2 tag).
+tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace)_' \
+  TestPad_OnlyTheNamedFieldGrows \
+  TestPad_TypedFieldsAreNeverPadPoints \
+  TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot \
+  TestNamespace_ASourceHoldingGeneratedIDsIsRefused
 
 # 1. The generator's cell. The mutant and refusal subtests prove the invariants
 # can fail; the cell passes only when each of them passed.
