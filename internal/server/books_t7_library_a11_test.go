@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library_a11_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3e8a5c17-9d42-4b60-8f1e-7a2d0c6b9e53
 // last-edited: 2026-11-28
 
@@ -45,17 +45,31 @@ type a11Log struct {
 
 func newA11Log() *a11Log { return &a11Log{StandardLogger: logger.New("t7-a11")} }
 
-func (l *a11Log) Info(msg string, args ...any) {
+func (l *a11Log) record(msg string, args ...any) {
 	l.mu.Lock()
 	l.lines = append(l.lines, fmt.Sprintf(msg, args...))
 	l.mu.Unlock()
 }
 
-func (l *a11Log) reached(folder string) bool {
+func (l *a11Log) Info(msg string, args ...any)  { l.record(msg, args...) }
+func (l *a11Log) Warn(msg string, args ...any)  { l.record(msg, args...) }
+func (l *a11Log) Error(msg string, args ...any) { l.record(msg, args...) }
+
+// has reports whether a line equal to want was logged.
+func (l *a11Log) has(want string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return slices.Contains(l.lines, "Starting scan of folder: "+folder)
+	return slices.Contains(l.lines, want)
 }
+
+// hasPrefix reports whether a line starting with prefix was logged.
+func (l *a11Log) hasPrefix(prefix string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.lines, func(line string) bool { return strings.HasPrefix(line, prefix) })
+}
+
+func (l *a11Log) reached(folder string) bool { return l.has("Starting scan of folder: " + folder) }
 
 // a11Fixture is the a8 fixture (a real store, and a1Server's scan service over it)
 // with the scanner's package store and a root directory of its own, so a scan walks
@@ -65,11 +79,14 @@ func a11Fixture(t *testing.T) (*a8Fixture, string) {
 	f := newA8Fixture(t)
 	scanner.SetStore(f.st)
 	root := t.TempDir()
-	oldRoot, oldAuto := config.AppConfig.RootDir, config.AppConfig.AutoOrganize
-	config.AppConfig.RootDir, config.AppConfig.AutoOrganize = root, false
+	saved := config.Snapshot()
+	config.SetForTest(func(c *config.Config) {
+		c.RootDir, c.AutoOrganize = root, false
+		c.SupportedExtensions = []string{".mp3", ".m4b"}
+	})
 	t.Cleanup(func() {
 		scanner.SetStore(nil)
-		config.AppConfig.RootDir, config.AppConfig.AutoOrganize = oldRoot, oldAuto
+		config.ReplaceForTest(saved)
 	})
 	return f, root
 }

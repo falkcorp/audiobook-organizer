@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library.go
-// version: 1.6.3
+// version: 1.6.4
 // guid: a3ced322-1920-49c4-bdb7-bbd69ed85636
 // last-edited: 2026-11-28
 
@@ -35,40 +35,8 @@ package server
 import (
 	"context"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 )
-
-func (a *booksT7Store) DedupAvailable() bool {
-	booksT7Entered("DedupAvailable")
-	return false
-}
-
-func (a *booksT7Store) GetBookByFilePath(_ string) (*database.Book, error) {
-	return nil, booksT7NotBuilt("GetBookByFilePath")
-}
-
-func (a *booksT7Store) GetImportPathByID(_ int) (*database.ImportPath, error) {
-	return nil, booksT7NotBuilt("GetImportPathByID")
-}
-
-func (a *booksT7Store) ScanFolder(_ context.Context, _ string, _ int, _ logger.Logger) ([]scanner.Book, error) {
-	return nil, booksT7NotBuilt("ScanFolder")
-}
-
-func (a *booksT7Writer) AutoOrganizeScanned(_ context.Context, _ []scanner.Book, _ logger.Logger) {
-	booksT7Entered("AutoOrganizeScanned")
-}
-
-func (a *booksT7Writer) CheckBookDuplicates(_ context.Context, _ string) (bool, error) {
-	return false, booksT7NotBuilt("CheckBookDuplicates")
-}
-
-func (a *booksT7Writer) ProcessScanned(_ context.Context, _ []scanner.Book, _ int, _ logger.Logger, _ func(msg string)) error {
-	return booksT7NotBuilt("ProcessScanned")
-}
 
 func (a *booksT7Writer) RunQueuedApply(_ context.Context, _ metadatahandler.QueuedApply, _ func(msg string)) error {
 	return booksT7NotBuilt("RunQueuedApply")
@@ -80,8 +48,4 @@ func (a *booksT7Writer) RunQueuedOpResultCandidate(_ context.Context, _ metadata
 
 func (a *booksT7Writer) RunQueuedOrganize(_ context.Context, _ string, _ func(msg string)) error {
 	return booksT7NotBuilt("RunQueuedOrganize")
-}
-
-func (a *booksT7Writer) UpdateImportPath(_ int, _ *database.ImportPath) error {
-	return booksT7NotBuilt("UpdateImportPath")
 }

@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_reach.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: c2f262f4-9999-4a01-949b-e9cecee7dc53
 // last-edited: 2026-11-28
 
@@ -80,7 +80,6 @@ var booksT7Needs = map[string][]string{
 	"AuthorsResolved":                 {"authorsCache", "dedupCache"},
 	"AutoOrganizeScanned":             {"organizeService", "store"},
 	"CanMergeDeleteAuthors":           {"store"},
-	"CheckBookDuplicates":             {"dedupEngine"},
 	"ClaimScanForApply":               {"aiScanStore"},
 	"CleanupMergeCandidates":          {"dedupEngine"},
 	"CollectDiagnosticsBooks":         {"diagnosticsService", "store"},
@@ -90,7 +89,6 @@ var booksT7Needs = map[string][]string{
 	"CreateNarrator":                  {"store"},
 	"CreateOperationChange":           {"store"},
 	"CreateOperationResult":           {"store"},
-	"DedupAvailable":                  {"dedupEngine"},
 	"DeleteAuthor":                    {"store"},
 	"DownloadOLDump":                  {"olService"},
 	"EnsureKeepIDs":                   {"pipelineManager"},
