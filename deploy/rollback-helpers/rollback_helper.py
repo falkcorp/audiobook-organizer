@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
 # file: deploy/rollback-helpers/rollback_helper.py
-# version: 1.13.1
+# version: 1.13.0
 # guid: 1d8f47fb-8f03-4fc9-af45-4b16e6ef75aa
-# last-edited: 2026-11-28
+# last-edited: 2026-11-18
 
 """Root-owned helpers for `make deploy`, `make rollback` and `make rollback-restore` (R1-27).
 
