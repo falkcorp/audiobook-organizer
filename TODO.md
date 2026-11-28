@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.61 -->
+<!-- version: 10.78.62 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-11-24 -->
+<!-- last-edited: 2026-11-28 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,61 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
+      user input") alerts surfaced on #5061 (F4-08 re-cut; CodeQL could not separate new
+      from pre-existing alerts on that diff). Sanitise or structure the logged values at
+      each site in its own small PR, not in the identity flip. Sites: core/kernel/reset.go:138;
+      tools/cmd/reconcile-book-counts/main.go:115; internal/versions/ingest.go:519;
+      internal/server/version_lifecycle.go:328; internal/server/library_list_warmer.go:731,975;
+      internal/server/handlers/scheduler_admin.go:471; internal/server/handlers/diagnostics.go:782;
+      internal/server/handlers/dedup/handler.go:1397; internal/server/embedding_backfill.go:63;
+      internal/repairs/rcreporter.go:97; internal/reconcile/reconcile.go:1354;
+      internal/plugins/metafetch/env.go:217; internal/plugins/maintenance/repoint_missing_to_folder_audio.go:419;
+      internal/plugins/itunes/adapter.go:38,42,46,50; internal/plugins/deluge/link_backfill.go:1796,1799;
+      internal/plugins/deluge/env.go:242; internal/plugins/deluge/centralization.go:299;
+      internal/plugins/dedup/env.go:243; internal/plugins/acoustid/env.go:358;
+      internal/organizer/service.go:2495; internal/metafetch/service_apply.go:695;
+      internal/merge/sync_follow.go:546; internal/maintenance/jobs/backfill_itunes_positions.go:327;
+      internal/maintenance/jobs/abs_backfill_reporter.go:69; internal/itunes/service/importer.go:794,1535,1537,1539,1541;
+      internal/dedup/engine.go:1622,4429,4433; internal/books/store/pebble_store_scancache.go:478;
+      internal/books/store/pebble_store_authors.go:1038; internal/books/store/memdb_sync.go:211,228,246;
+      internal/audiobooks/service_query.go:582,1271; internal/audiobooks/service_filtering.go:1087.
+      Line numbers are at #5061 head 796e90873; re-locate with CodeQL before editing.
+
+- [ ] **FLIP-HOLD-CHECK** Make the `hold-rehearsal` label a real gate. Today it
+      is only a label on unrehearsed flip PRs, and the F4-08 flip (#5061) was
+      merged on 2026-11-27 with 19 failing checks and no passing prod-copy
+      rehearsal. Add a required check that fails while the label is present, so
+      neither a manual merge nor the merge queue can take a held PR. Done means
+      a labelled PR cannot be merged without removing the label.
+- [ ] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
+      and predate the F4-08 flip: #2244 (clear-text logging,
+      `core/internal/authhttp/errors.go`), and #2283, #2242, #2241 (reflected
+      XSS in `core/ui/handler.go`, `core/internal/httpmw/writer.go` and
+      `compress.go`). #2244 is in sign-in code and goes first. Each one is
+      either fixed in code or dismissed with a written reason.
+
+- [ ] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
+      poor results, while the phone app's Recently Added shelf (the ABS API,
+      `addedAt` mapped to `created_at` in `internal/server/handlers/abs/browse.go`)
+      shows the right books. Find why the web Library view disagrees with that
+      shelf for the same sort (a different field, a stale index, or search
+      ranking overriding the sort), and make the two agree. Done means the first
+      page of the Library view sorted by date added, newest first, lists the
+      same books in the same order as the phone app's Recently Added. Low
+      priority: after the platform-core plan (owner, 2026-11-27).
+
+- [ ] **META-TTL** Stop expiring found metadata answers after 180 days
+      (`DefaultMetadataFetchCacheTTLDays` in `internal/config/config.go`, and
+      the matching rule in `internal/plugins/metafetch/pcache_sweep.go`). A
+      book's metadata does not change, so a found answer should be kept
+      (default 0, never expire, or a multi-year value). A new search is a new
+      key, so an edited title followed by a search, and "Search again", still
+      fetch fresh results; check that this holds. Decide separately whether
+      not-found answers (`metadata_fetch.negative_ttl_days`) keep their short
+      life, since a book missing today may be listed later. Low priority:
+      after the platform-core plan (owner, 2026-11-27).
 
 - [ ] **TODO-F5-18H-O37-V1-JOBS-PER-BATCH** Give `backfill-file-hashes`, `recompute-book-aggregates` and `scan-composer-tags` (`internal/maintenance/jobs`) the per-batch child pattern of `internal/plugins/maintenance/batch_sweep.go` (F5-18h, O37 sibling row). F5-18h converted the three native whole-library file kinds (`extract-wav-clips`, `intro-migrate-single-file`, `transcribe-file-intros`) to a parent that declares no row writes plus a per-100-books child whose `Common.Subjects` name only that batch's book and book_file refs. These three jobs could not take the same shape in that slice: they are v1 `maintenance.Job` registrations (`ID()`, `Run(ctx, store, reporter, dryRun)`, `Policy()`) with no native `tasks.Definition`, and `backfill-file-hashes` alone is a 1,200-line body with its own resume cursor and aggregate-recompute pass. The per-batch pattern needs a native kind to hang a parent and child off, so each needs its native conversion first (a group-4-style shell over a shared core), then the batch split: scope the core to a batch (an unexported `batch` field, never decoded), a child kind whose Effects are the narrowest set it writes, and a parent that enqueues one child at a time and rolls the results up. `recompute-book-aggregates` and `backfill-file-hashes` write the aggregate fields of `books`, so their child Subjects name the batch's `book` refs only, and `scan-composer-tags` also writes audio tags on disk, so its child needs the whole-kind `books/files` ref the wav child holds. Owner call on batch size (100 was decided for the three native kinds on 2026-11-18).
 
