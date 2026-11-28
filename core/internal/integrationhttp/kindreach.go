@@ -63,12 +63,14 @@ const (
 
 // probeReach is the per-kind rule of the health and test routes.
 //
-//   - ai, notify (health and test) and metadata (test): the instance requirement
-//     (the seven scopes of HEAD's settings.manage atom). HEAD's probes were
+//   - ai and notify health, and metadata test: the instance requirement (the
+//     seven scopes of HEAD's settings.manage atom). HEAD's probes were
 //     settings.manage (GET /ai/endpoints/status, POST /metadata-sources/test,
-//     GET /plugins/:id/health); the notify test has no HEAD route and asks the
-//     same, so the integrations atom, which HEAD never gave a notify route, does
-//     not gain one.
+//     GET /plugins/:id/health).
+//   - notify test: not served, for every principal, until the owner rules on it.
+//     HEAD has no webhook test route, so serving one is new capability that the
+//     ruling "exact HEAD reach per kind" does not grant; no legacy route exists
+//     to name.
 //   - metadata health: not served. Its payload carries the provider hold, which
 //     HEAD reads at GET /metadata/providers/throttles behind library.view
 //     ({books:view, core:tasks.view}); a settings-atom key is refused there, and
@@ -81,7 +83,12 @@ const (
 //   - indexer: not served. HEAD has no indexer surface and no ruling gives one.
 func probeReach(k integrations.Kind, p probe) reach {
 	switch k {
-	case integrations.KindAI, integrations.KindNotify:
+	case integrations.KindAI:
+		return reach{known: true, served: true, req: instancePerm()}
+	case integrations.KindNotify:
+		if p == probeTest {
+			return reach{known: true}
+		}
 		return reach{known: true, served: true, req: instancePerm()}
 	case integrations.KindMetadata:
 		if p == probeHealth {

@@ -114,7 +114,7 @@ per-kind rule.
 | ai | `POST /ai/test-connection` (`legacy_manifest.go:443`, `wire_media_routes.go:50`) | `library.edit_metadata` | instance requirement (no widening to the integrations atom; settings-atom keys already hold nothing of `edit_metadata` so they gain a test endpoint, recorded) | **yes, `/ai/test-connection` stays** for `edit_metadata` holders | `TestReach_HealthAndTestPerKind`, `TestLegacyReach_PerKindPredecessorsStayAlive` |
 | download | `POST /deluge/test-connection` (`legacy_manifest.go:667`) | `integrations.manage` atom | **not served: 404** (the integrations atom would gain nothing it lacks, but the settings atom must not gain the atom's route) | **yes** | `TestReach_HealthAndTestPerKind` |
 | metadata | `POST /metadata-sources/test` (`legacy_manifest.go:731`, `wire_media_routes.go:62`) | `settings.manage` | instance requirement | stays | `TestReach_HealthAndTestPerKind` |
-| notify | none (HEAD has no webhook test route) | n/a | instance requirement (the integrations atom must not reach a new "send a request to a target" path; the settings atom's reach equals its notify config writes) | n/a | `TestReach_HealthAndTestPerKind` (integrations atom refused, settings atom passes) |
+| notify | none (HEAD has no webhook test route) | n/a | **not served: 404** for every principal that passes the floor, `core:admin` and the settings atom included, until the owner rules on it (round 3, coordinator). A notify test would be a new "send a request to a target" path, which "exact HEAD reach per kind" does not grant; no legacy route exists to name | n/a | `TestReach_NotifyTestIs404ForEveryPrincipal`, `TestReach_HealthAndTestPerKind` |
 | indexer | none | n/a | **not served: 404** | n/a | `TestKindReach_EveryKindIsDecided` |
 
 The integrations atom gains no test endpoint it lacks at HEAD: it holds none
@@ -167,10 +167,13 @@ The only places that listed these routes as retired were prose in
 3. **Indexer** has no HEAD surface and no ruling: instance routes ask the
    instance requirement (nothing existed to widen), health and test are not
    served (404).
-4. **Notify test** is new capability for settings-atom holders (HEAD has no
-   webhook test route). Coordinator's clarification (peer message to this lane):
-   ask the instance requirement, never the integrations atom. Flagged for
-   owner confirmation.
+4. **Notify test** would be new capability (HEAD has no webhook test route).
+   Round 2 served it under the instance requirement (coordinator's
+   clarification); round 3 (coordinator ruling) withdraws that: it is 404 for
+   every principal until the owner says yes, pinned by
+   `TestReach_NotifyTestIs404ForEveryPrincipal`. Owner may rule that the
+   settings atom may test a notify target, which would serve it under the
+   instance requirement.
 5. **Release hold** has one HEAD predecessor, the throttle-reset op
    (`internal/plugins/maintenance/throttle_reset.go`, op default
    `settings.manage`), for metadata only. Core asks the instance requirement
