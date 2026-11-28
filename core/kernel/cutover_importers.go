@@ -364,8 +364,8 @@ func (l *lateImporters) native() (tasks.Importer, runGetter, log.Importer) {
 // lateTasks forwards to the native task importer and refuses with
 // module.ErrImporterNotBound until bindNative ran.
 //
-// owner is the module whose Cutover func holds this value (valuesFor): the one
-// kind-bearing call it scopes is StampView, below.
+// owner is the module whose Cutover func holds this value (valuesFor): the
+// kind-bearing calls it scopes are StampView and RenameKind, below.
 type lateTasks struct {
 	l     *lateImporters
 	owner module.ID
@@ -374,6 +374,10 @@ type lateTasks struct {
 // ErrStampNotOwned is lateTasks.StampView's refusal of a kind the stamping
 // module does not own.
 var ErrStampNotOwned = errors.New("kernel: a module may stamp only its own kinds' View rules")
+
+// ErrRenameNotOwned is lateTasks.RenameKind's refusal of a rename where the
+// renaming module owns neither or only one of the two kinds.
+var ErrRenameNotOwned = errors.New("kernel: a module may rename only its own kinds, both from and to")
 
 func (t lateTasks) get() (tasks.Importer, error) {
 	if imp, _, _ := t.l.native(); imp != nil {
@@ -438,7 +442,19 @@ func (t lateTasks) Stamp(ctx context.Context, b *storage.Batch, subject entity.R
 	return imp.Stamp(ctx, b, subject, k, at)
 }
 
+// RenameKind forwards the move of a kind's runs and snapshot from one kind name
+// to another, and only when BOTH names are the owner's own kinds. The rename
+// carries from's definition snapshot, and with it the View rule that decides who
+// may read every run, onto to (renameSingle), so a module that could name a
+// foreign kind on either side could move its own runs under another module's
+// kind (read there by that kind's rule) or take another module's runs and rule
+// as its own. core.* is refused for the reason StampView refuses it: no
+// manifest's ID is "core". The same owner as StampView's, and refused before
+// anything is staged and before the unbound check.
 func (t lateTasks) RenameKind(ctx context.Context, b *storage.Batch, from, to tasks.Kind, cursor string, limit int) (string, error) {
+	if t.owner == "" || from.Module() != string(t.owner) || to.Module() != string(t.owner) {
+		return "", fmt.Errorf("%w: module %q renamed %s to %s", ErrRenameNotOwned, t.owner, from, to)
+	}
 	imp, err := t.get()
 	if err != nil {
 		return "", err
