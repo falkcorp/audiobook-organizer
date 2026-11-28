@@ -199,13 +199,16 @@ func scoringKinds(p *Plugin, d ScoringKindDeps, sched func(tasks.Kind) *tasks.Sc
 // mergeWrites is what a candidate merge (merge.Service.MergeBooks through
 // Engine.MergeJournaled, plus EnsureSingletonBookTag and the candidate cleanup)
 // writes: internal/maintenance/resources Table row "MergeBooks" (ModifyBook on
-// every member: books, authors, metadata_cache, indexes; the losers' external
-// ids, listening state and sync ids: external_ids, user_state, sync_identity;
-// the undo journal: operations), plus the candidate rows the cleanup rewrites
-// (embeddings). No merge path hard-deletes a book (the losers are soft-deleted
-// through ModifyBook), so Table row "DeleteBook" does not apply.
+// every member: books, metadata_cache, indexes; the losers' external ids,
+// listening state and sync ids: external_ids, user_state, sync_identity; the
+// undo journal: operations), plus the candidate rows the cleanup rewrites
+// (embeddings). No `authors`: the ModifyBook row lost it in F5-18j (the store
+// stopped staging author_books_legacy: rows) and MergeBooks never calls
+// SetBookAuthors; TestBookWrites_TouchNoAuthorsFamilyKey is the store-side proof.
+// No merge path hard-deletes a book (the losers are soft-deleted through
+// ModifyBook), so Table row "DeleteBook" does not apply.
 var mergeWrites = []ops.Resource{
-	ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes,
+	ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes,
 	ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
 	ops.ResEmbeddings,
 }
@@ -435,10 +438,11 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	c.Help = "Soft-deletes single short books whose generic title collides with many others " +
 		"(idents/credits/intros the scanner imported as standalone books). Dry-run by default."
 	// Writes found: ModifyBook (soft-delete) carries the whole book row per
-	// internal/maintenance/resources Table "ModifyBook": books, authors,
-	// metadata_cache, indexes; versionprimary.EnsureSinglePrimary hands the group's
-	// primary off through the same ModifyBook. Reads: GetBookFiles (book_files).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResAuthors, ops.ResMetadataCache, ops.ResIndexes)...).
+	// internal/maintenance/resources Table "ModifyBook": books, metadata_cache,
+	// indexes (no `authors` since F5-18j); versionprimary.EnsureSinglePrimary hands
+	// the group's primary off through the same ModifyBook. Reads: GetBookFiles
+	// (book_files).
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
 		AlsoReads(res(ops.ResBookFiles)...)
 	c.Resume = tasks.ResumeDrop
 	c.Priority = tasks.PriorityNormal
@@ -541,16 +545,19 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 	c.Title = "Merge reviewed split-book candidates"
 	c.Help = splitBookBulkMergeHelp
 	// Writes found: MergeSplitBookClusterRechecked moves the sources' files onto
-	// the keep (book_files), soft-deletes the sources and fills the keep through
-	// ModifyBook (books, authors, metadata_cache, indexes: Table "ModifyBook"),
-	// reassigns external ids, listening state and sync ids (external_ids,
-	// user_state, sync_identity) and journals the undo under the run's id
-	// (operations); the merged candidate's row is deleted (split_book_candidates).
-	// HEAD declared only books and book_files. The wider set is deliberate (a row
-	// errs wide, resources.go). It deviates from rule R7's verbatim mapping of a
-	// non-empty HEAD Writes, in the safe direction; the coordinator's sign-off on
-	// that deviation is still pending (seams.d/F5-04.md).
-	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResMetadataCache,
+	// the keep (book_files), soft-deletes the sources and sets the keep's duration
+	// and title through ModifyBook (books, metadata_cache, indexes: Table
+	// "ModifyBook"), reassigns external ids, listening state and sync ids
+	// (external_ids, user_state, sync_identity) and journals the undo under the
+	// run's id (operations); the merged candidate's row is deleted by the kind's
+	// own Delete call (split_book_candidates). No `authors`: the merge writes the
+	// keep's credit list only through FillEmpty, which the writer never sets
+	// (only the chapter-group job does), and ModifyBook has lost `authors` since
+	// F5-18j. HEAD declared only books and book_files. The wider set is deliberate
+	// (a row errs wide, resources.go). It deviates from rule R7's verbatim mapping
+	// of a non-empty HEAD Writes, in the safe direction; the coordinator's
+	// sign-off on that deviation is still pending (seams.d/F5-04.md).
+	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
 		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
 		ops.ResSplitBookCandidates)...)
 	c.Resume = tasks.ResumeAsk

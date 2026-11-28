@@ -52,8 +52,15 @@ import (
 //     write is UpdateCandidateScores: embeddings;
 //   - PersistedScoreConfig only reads the config snapshot: an empty row, so it
 //     stays outside the fence as a read does;
-//   - the split-book candidate rows are split_book_candidates, and the merge is
-//     the bulk-merge kind's declared set.
+//   - the split-book candidate rows are split_book_candidates (SaveAll and Delete);
+//   - the split-book merge is MergeSplitBookClusterRechecked: the sources' files
+//     move onto the keep (MoveBookFilesToBook, UpdateBookFile: book_files, books,
+//     indexes, metadata_cache), the sources are soft-deleted and the keep's
+//     duration and title set (ModifyBook), external ids are reassigned
+//     (external_ids), listening state and sync ids follow
+//     (user_state, sync_identity) and the undo is journaled (operations). It never
+//     writes `authors` (FillEmpty is never set by this writer) and never deletes
+//     the candidate row (the kind's own Delete call does), so neither is in its row.
 func booksKindRows() (writer.Rows, error) {
 	shared := writer.SharedRows()
 	rows := writer.Rows{}
@@ -87,9 +94,8 @@ func booksKindRows() (writer.Rows, error) {
 	rows["SaveSplitBookCandidates"] = one(ops.ResSplitBookCandidates)
 	rows["DeleteSplitBookCandidate"] = one(ops.ResSplitBookCandidates)
 	rows["MergeSplitBookClusterRechecked"] = []ops.Resource{
-		ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResMetadataCache,
+		ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
 		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
-		ops.ResSplitBookCandidates,
 	}
 	return rows, nil
 }

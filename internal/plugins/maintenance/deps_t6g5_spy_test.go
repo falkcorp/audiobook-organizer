@@ -117,6 +117,34 @@ func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *te
 		"SetUserPreferenceForUser": "ops.SetUserPreferenceForUser(user,k,v)",
 	}
 	calls := g5Calls(id)
+	// The calls whose arguments g5Calls leaves empty or equal (one book id for
+	// source and target, nil lists): a swapped or dropped argument would pass them.
+	calls["MoveBookFilesToBook"] = func(w t6g5Writer) error {
+		return w.MoveBookFilesToBook([]string{"file-a", "file-b"}, "book-src", "book-dst")
+	}
+	calls["MoveBookFilesToBookBulk"] = func(w t6g5Writer) error {
+		return w.MoveBookFilesToBookBulk([]database.BookFileMove{{FileIDs: []string{"file-a"}, SourceBookID: "book-src"}}, "book-dst")
+	}
+	calls["SetBookAuthors"] = func(w t6g5Writer) error {
+		return w.SetBookAuthors(id, []database.BookAuthor{{BookID: id, AuthorID: 1}, {BookID: id, AuthorID: 2}})
+	}
+	calls["SetBookNarrators"] = func(w t6g5Writer) error {
+		return w.SetBookNarrators(id, []database.BookNarrator{{BookID: id, NarratorID: 1}})
+	}
+	calls["DeleteBookFilesByIDs"] = func(w t6g5Writer) error {
+		_, err := w.DeleteBookFilesByIDs([]database.BookFileRef{{}, {}, {}})
+		return err
+	}
+	calls["UpdateBookFiles"] = func(w t6g5Writer) error {
+		_, err := w.UpdateBookFiles(context.Background(), []*database.BookFile{{}, {}}, nil)
+		return err
+	}
+	want["MoveBookFilesToBook"] = "ops.MoveBookFilesToBook(2,book-src,book-dst)"
+	want["MoveBookFilesToBookBulk"] = "ops.MoveBookFilesToBookBulk(1,book-dst)"
+	want["SetBookAuthors"] = "ops.SetBookAuthors(" + id + ",2)"
+	want["SetBookNarrators"] = "ops.SetBookNarrators(" + id + ",1)"
+	want["DeleteBookFilesByIDs"] = "ops.DeleteBookFilesByIDs(3)"
+	want["UpdateBookFiles"] = "ops.UpdateBookFiles(2)"
 	for method, expect := range want {
 		t.Run(method, func(t *testing.T) {
 			rec.take()
