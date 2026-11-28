@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/task-start-app-corequirement-design.md -->
-<!-- version: 1.5.0 -->
+<!-- version: 1.5.1 -->
 <!-- guid: b87e569b-e3b4-4bd0-9fb1-e7e465d2b3a7 -->
 <!-- last-edited: 2026-11-28 -->
 
@@ -58,9 +58,13 @@ rulings:
 Revision 1.4.1 corrects cross-references, cites and cell fixtures in that
 amendment. It changes no ruling.
 
-**Amendment 4 (1.5.0, 2026-11-28 14:58 EST).** This revision applies the
-coordinator's rulings R-b (i), R-b (ii) and R-c, and the F5-18 news below. R-a is
-accepted, and its wording is not yet in this revision (section 13, Remaining).
+**Amendment 4 (1.5.0, 2026-11-28 14:58 EST; R-a applied in 1.5.1).** This revision
+applies the coordinator's rulings R-a, R-b (i), R-b (ii) and R-c, and the F5-18 news
+below.
+
+- R-a: the row totals are accepted as D2's intended effect: 65 floors and 76 `None`
+  out of 141, or 66 and 75 if C30 fails. The earlier "0 of 141 rows change" predated
+  D2 and is corrected in sections 2 and 2.1.
 
 - R-b (i): the core gates PR also takes census's six other core scopes, by the same
   rule it applies to release-holds, with a cell (C31). Risk 10's census half is
@@ -277,8 +281,10 @@ ruling on items 20 and 24 does not reach these kinds (ruling D3).
 
 The 10 kinds whose settings arm the owner dropped (section 2.1) are among the 120
 kinds not yet registered. None of the 13 arm kinds is registered at 2c2eb3713, and
-the F5-18 dump and the t7 native-start table share no kind. So the ruling changes
-**0 of the 141 rows**.
+the F5-18 dump and the t7 native-start table share no kind. So the items 20/24
+ruling changes **0 rows**. That count predated D2: D2 floors census and
+release-holds, which gives 65 floors and 76 `None` out of 141 (66 and 75 if C30
+fails, ruling R-a).
 
 ### 2.1 Owner ruling, items 20/24 (2026-11-28, about 12:30 EST)
 
@@ -312,7 +318,8 @@ and on the window. Every other parity rule stands.
   keeps its fixed Starts. The window keeps `core:tasks.manage` plus `permitWindow`.
   These Starts already require "trigger scans", or every member's Start for the
   window, which is the owner's rule.
-- **Rows.** 0 of the 141 rows change (above). The rule for a dropped-arm kind's row,
+- **Rows.** The items 20/24 ruling changes 0 rows (above); the 65/76 totals come
+  from D2 (66/75 if C30 fails). The rule for a dropped-arm kind's row,
   when it registers, is in section 8.
 
 ## 3. The API
@@ -1415,7 +1422,7 @@ order lands.
 | Approve of a route-started plan (amendment 2) | Unreachable: F5-18's P7 makes `RouteStarts` and `Approval` exclusive, and F5-18 owns that cell. A defence-in-depth branch in `Executor.Approve` refuses it. Every apply is judged on Start plus floor against the approver. | 4.3, 6.4, C26 |
 | Class D reason; nil table (amendment 2) | A nil table is an empty one. The class-D `None` reason is withdrawn by D2. | 3.4 row 10, 8 |
 | Origins | The floor-skip predicate covers `schedule`, `outbox` and `child:<run>`; `service:<service>:<core run>` only when declared (D5); `relay-nudge` only for its own kind. `route:<name>` skips for the 6 kept arms and is judged on the arm's `Req`. An origin cannot be imported (`importer.go:97-99`); restore staging is promise 15. | 4.1, 4.6, 4.7, C11, C24, C25, C28 |
-| Items 20/24 (owner, amendment 3) | Require both. The 10 settings arms and the window arm are dropped; 6 arms are kept; 0 of 141 rows change. | 2.1, 4.1, 4.2, 8, C10, C12c, C20, C25, risk 14 |
+| Items 20/24 (owner, amendment 3) | Require both. The 10 settings arms and the window arm are dropped; 6 arms are kept; the ruling changes 0 rows (that count predated D2; D2 gives 65 floors and 76 `None` of 141). | 2.1, 4.1, 4.2, 8, C10, C12c, C20, C25, risk 14 |
 | D1 (amendment 3) = (a) | Step 4′ is a floor-only refusal, stricter than Start at 2c2eb3713. The claim that B1's Start applies the same rule is removed. Both states of Start are described (addendum). | 1, 4.1 step 4′, C22a-c |
 | D2 (amendment 3) | Census and release-holds are floored `AllOf(books:scan, books:settings.manage)`. Batch-poll stays `None` with `reasonScheduledResidue`, conditional on C30 (R-b (ii)). Census's core residue is owned by the core gates PR (R-b (i)). | 2, 8, C17c, C20, C30, C31, risk 10 |
 | D3 (amendment 3) | "Require both" narrows only the 10 dual-arm cases and the window. The 50 single-arm settings kinds keep HEAD's rule, and C19d derives that from the HEAD oracle. | 2, 8, C19d |
@@ -1426,7 +1433,7 @@ order lands.
 | R-b (ii) (2026-11-28 14:58 EST, coordinator) | Batch-poll's `None` is accepted only with a cell proving that, under the flip, it has no route arm and no generic-route start. If either cannot be proven, it gets a class D style floor matching its HEAD residue. Core rows are 2 floors and 5 `None`, conditional on C30. | 8, risk 10, C30 |
 | R-c (2026-11-28 14:58 EST, coordinator) | The build does not wait for F5-18 ordering promise 15. The C24 part that depends on it fails until promise 15 lands. Replaces the "not ruled" sentence. | Status, 4.6, 4.7, risk 2, C24 |
 | F5-18 news (2026-11-28 14:58 EST, coordinator) | The owner refused a guard exemption for the schedule kit. `Enqueues` becomes a declared `tasks.Common` field. B1 is re-pinned when R1 lands. This note had assumed no guard exemption. | 4.1 step 3, 4.4, Remaining |
-| R-a (2026-11-28 14:58 EST, coordinator) | Accepted. Its wording had not arrived when revision 1.5.0 was written, and is not in this revision. | Remaining |
+| R-a (2026-11-28 14:58 EST, coordinator) | Accepted as written. Question (asked 13:52): row totals changed; applying D2 floors census and release-holds, so the 7 core rows are 2 floors and 5 `None`, and the totals are 65 floors and 76 `None` of 141 (the earlier "0 of 141 changing" predated D2). Ruling: accepted as D2's intended effect. With R-b (ii)'s fallback the totals read 66 floors and 75 `None` if C30 fails. The batch-poll row 11 question stays undecided until C30's result. | Amendment 4, 2, 2.1, 8 |
 | Unified start rule (amendment 3 addendum, ruled 13:10 EST) | Start admits a system actor only when the executor vouches for it. Step 4′ stays as the floor's own refusal. | 4.1 step 4′, C22 |
 | `relay-nudge` (amendment 3 addendum) | Recommended taken: it skips the floor only for the kind it is minted for, never for another kind, and confers no parent credit. | 4.1, 4.4, 4.2 S6, C28 |
 
@@ -1436,12 +1443,11 @@ order lands.
    and the step 4′ and step 6 states against the R1+R2 commit.
 2. When B1 mints `relay-nudge`, confirm that the handle names its kind (section 4.1).
    If it does not, the predicate gives no skip.
-3. **R-a:** accepted. Its wording is to arrive by message and is not yet applied.
-4. When B1's R1 lands, re-pin B1's cites and re-read how `Enqueues` is declared in
+3. When B1's R1 lands, re-pin B1's cites and re-read how `Enqueues` is declared in
    `tasks.Common` (section 4.4).
-5. If C30 cannot be proven, decide the batch-poll fallback floor and its row 11
+4. If C30 cannot be proven, decide the batch-poll fallback floor and its row 11
    exception (section 8). Until then the row stays `None`.
-6. F5-18 ordering promise 15 is **not** a wait (ruling R-c). C24 part 4 fails until
+5. F5-18 ordering promise 15 is **not** a wait (ruling R-c). C24 part 4 fails until
    it lands.
 
 **Re-pins from earlier bases to 2c2eb3713:**
