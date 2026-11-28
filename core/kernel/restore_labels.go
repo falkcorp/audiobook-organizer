@@ -79,6 +79,9 @@ const (
 	labelHookAuth  = "kernel.hooks.auth"
 	labelHookRBAC  = "kernel.hooks.rbac"
 	labelHookAudit = "kernel.hooks.audit"
+	// labelHookTasks is the tasks hook (executor.SweepRestoredRuns): one synced
+	// batch per run it ends.
+	labelHookTasks = "kernel.hooks.tasks"
 )
 
 // ReapplyLabels is every label of P4d step 2's own store commits (the
@@ -98,7 +101,7 @@ func ReapplyLabels() []string {
 func HookRunLabels() []string {
 	return []string{
 		labelHooksRunClear, labelHooksMarkHooked, labelHooksHeldHead, labelHooksReport,
-		labelHookAuth, labelHookRBAC, labelHookAudit,
+		labelHookAuth, labelHookRBAC, labelHookTasks, labelHookAudit,
 	}
 }
 
