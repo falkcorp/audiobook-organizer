@@ -314,10 +314,14 @@ func (s *Server) configAtomsFor(perm string) []string {
 }
 
 // configFirstRun reports the first-run window: no user exists and setup is not
-// complete. A store that cannot count users is not the window.
+// complete. A store that cannot count users is not the window. Under core
+// identity there is no window: core's bootstrap creates the first account and
+// the setup wizard writes as that signed-in admin (configCanBridged grants
+// FirstRunPerm to nobody), and HEAD's count reads books' user rows, which M3
+// drains, so it would open the window on every migrated install.
 func (s *Server) configFirstRun() bool {
 	store := s.storeForWiring()
-	if store == nil || config.Snapshot().SetupComplete {
+	if s.identity != nil || store == nil || config.Snapshot().SetupComplete {
 		return false
 	}
 	n, err := store.CountUsers()
@@ -2102,25 +2106,43 @@ func (s *Server) seedRolesAndTokens() {
 	// Seed / refresh the multi-user roles (spec 3.7). Idempotent: if
 	// the permission set in auth.SeedRoles has grown since last boot,
 	// existing roles pick up the new entries automatically.
-	if created, updated, err := auth.SeedRoles(s.storeForWiring()); err != nil {
-		slog.Warn("seed roles", "err", err)
-	} else if created > 0 || updated > 0 {
-		slog.Info("seed roles created, updated", "created", created, "updated", updated)
-	}
-	if err := auth.SeedSystemUser(s.storeForWiring()); err != nil {
-		slog.Warn("seed system user", "err", err)
+	//
+	// Under core identity neither seed runs: core owns the roles and its boot
+	// has already seeded its system user, and the role: and u: claims are
+	// retired (M3 drained them), so either write would be refused and logged
+	// as a WARN on every start (the 2026-11-24 rehearsal's "seed roles" and
+	// "seed system user" lines). TestIdentityBoot_NoLegacySeedWarnings pins it.
+	if s.identity == nil {
+		if created, updated, err := auth.SeedRoles(s.storeForWiring()); err != nil {
+			slog.Warn("seed roles", "err", err)
+		} else if created > 0 || updated > 0 {
+			slog.Info("seed roles created, updated", "created", created, "updated", updated)
+		}
+
+		if err := auth.SeedSystemUser(s.storeForWiring()); err != nil {
+			slog.Warn("seed system user", "err", err)
+		}
 	}
 
 	// Every API key expires since 2026-10-07. Keys created before that with
 	// no expiry are listed and given one (now + 30 days), once; see
 	// stampNeverExpiringAPIKeys. Non-fatal: a failure retries next start.
-	if _, err := stampNeverExpiringAPIKeys(s.storeForWiring(), time.Now()); err != nil {
-		slog.Error("api key expiry stamp failed; will retry next start", "err", err)
+	//
+	// Under core identity neither runs: keys and passwords are core's records
+	// (M3 imported every key with its expiry and every password hash), books'
+	// k: and u: rows are drained and their claims retired, so the stamp would
+	// write into a retired claim and the count would report 0 forever.
+	if s.identity == nil {
+		if _, err := stampNeverExpiringAPIKeys(s.storeForWiring(), time.Now()); err != nil {
+			slog.Error("api key expiry stamp failed; will retry next start", "err", err)
+		}
 	}
 	logBootstrapKeyTTLConfig()
 	// How many legacy bcrypt passwords remain (a count, no names), so the owner
 	// can see when bcrypt verification can be dropped.
-	logLegacyBcryptPasswordCount(s.storeForWiring())
+	if s.identity == nil {
+		logLegacyBcryptPasswordCount(s.storeForWiring())
+	}
 
 	// Initialize the one-time bootstrap token and startup read-only key.
 	//
@@ -2140,14 +2162,28 @@ func (s *Server) seedRolesAndTokens() {
 		slog.Error("Failed to create the state directory; no bootstrap token will be written",
 			"dir", dataDir, "err", err)
 	} else {
-		if err := InitBootstrapToken(s.storeForWiring(), dataDir); err != nil {
-			slog.Info("Failed to init bootstrap token", "err", err)
+		// Under core identity the token is core's: auth.BootWrites writes
+		// <state dir>/.bootstrap-token (Options.Auth.BootstrapTokenFile) and core
+		// verifies the redemption against its own record. HEAD's writer would
+		// replace that file on every start with a token only the retired
+		// /auth/bootstrap handler could redeem, so a second writer under the same
+		// name leaves the operator holding a token nothing accepts.
+		if s.identity == nil {
+			if err := InitBootstrapToken(s.storeForWiring(), dataDir); err != nil {
+				slog.Info("Failed to init bootstrap token", "err", err)
+			}
 		}
-		if s.life.startConfig.writeStartupReadOnlyKey {
+		// Under core identity the startup read-only key is core's too: M6 renames
+		// write_startup_readonly_key to core.auth.bootstrap.readonly_key.enabled
+		// and auth.BootWrites mints it (label auth.readonly_key). HEAD's writer
+		// would add a books k: row, a claim M3 retires, so the write would be
+		// refused on every start.
+		if s.identity == nil && s.life.startConfig.writeStartupReadOnlyKey {
 			if err := InitStartupReadOnlyKey(s.storeForWiring(), dataDir); err != nil {
 				slog.Info("Failed to init startup read-only key", "err", err)
 			}
 		}
+		lifecycleLog.Info("start-up credentials settled")
 	}
 }
 
@@ -2699,10 +2735,37 @@ func allSet(keys []string, settingTrue func(key string) bool) bool {
 }
 
 func (s *Server) perm(p auth.Permission) gin.HandlerFunc {
+	if gateTraceForTest != nil {
+		return gateTraceForTest(gateInfo{Kind: gatePerm, Atom: string(p)})
+	}
+	// Under core identity (WithIdentity, F4-08 B7) the atom's table entry
+	// decides, through the principal stage 12 bound. Books' EnableAuth is not
+	// read: core's mode is what makes a request anonymous, and the
+	// auth-disabled principal is judged by its own checker.
+	if s.identity != nil {
+		return s.identity.Bridge.RequirePerm(string(p))
+	}
 	if !config.AppConfig.EnableAuth {
 		return func(c *gin.Context) { c.Next() }
 	}
 	return servermiddleware.RequirePermission(s.storeForWiring(), p)
+}
+
+// requireAuth is HEAD's RequireAuth on a gin route, or its adapter under core
+// identity (F4-08 B7): the bridge authenticates nothing itself, it hands HEAD's
+// handlers the user stage 12 resolved. With auth disabled and no identity it is
+// a pass-through, as it was.
+func (s *Server) requireAuth() gin.HandlerFunc {
+	if gateTraceForTest != nil {
+		return gateTraceForTest(gateInfo{Kind: gateAuth})
+	}
+	if s.identity != nil {
+		return s.identity.Bridge.Authenticate(servermiddleware.BindCurrentUser)
+	}
+	if !config.AppConfig.EnableAuth {
+		return func(c *gin.Context) { c.Next() }
+	}
+	return servermiddleware.RequireAuth(s.storeForWiring())
 }
 
 // versionedAPIPrefix matches the paths reserved for versioned APIs,
@@ -2750,7 +2813,11 @@ func (s *Server) itunesSvcGuard(fn gin.HandlerFunc) gin.HandlerFunc {
 	}
 }
 
-func (s *Server) setupRoutes() {
+// setupRoutes registers every route on s.router. It returns the error of the
+// one registration that can refuse the boot, the Audiobookshelf surface
+// (wireABSRoutes), and stops at it: NewServer then fails with it and releases
+// the server, so a router left half-registered is never served.
+func (s *Server) setupRoutes() error {
 	// The legacy mount's post-match check (05-http-api §4.8, SEC2-22) runs
 	// before every route-level middleware and handler: gin binds a route's
 	// chain when the route is registered, so it is installed before any route
@@ -2792,10 +2859,7 @@ func (s *Server) setupRoutes() {
 	// is demanded: the payload is aggregate counters and Go runtime stats with
 	// no per-book or per-user labels, so gating it further would add operator
 	// friction without protecting anything more.
-	metricsAuth := gin.HandlerFunc(func(c *gin.Context) { c.Next() })
-	if config.AppConfig.EnableAuth {
-		metricsAuth = servermiddleware.RequireAuth(s.storeForWiring())
-	}
+	metricsAuth := s.requireAuth()
 	s.router.GET("/metrics", buildTopLevelAuthChain(cfMW, metricsAuth,
 		gin.WrapH(s.MetricsHandler()))...)
 
@@ -2820,18 +2884,17 @@ func (s *Server) setupRoutes() {
 	// because the shared authMiddleware is constructed later in this function
 	// (and routes registered before a router.Use() don't inherit it).
 	//
-	// cfMW runs FIRST and fail-open, exactly as it does on /api/v1: it binds the
-	// user resolved from a valid Cf-Access-Jwt-Assertion so the RequireAuth below
-	// short-circuits, and otherwise passes through untouched. Without it this
+	// cfMW runs FIRST and fail-open, exactly as it does on /api/v1: without core
+	// identity it binds the user resolved from a valid Cf-Access-Jwt-Assertion so
+	// the RequireAuth below short-circuits, and otherwise passes through
+	// untouched; under core identity it only verifies and marks the request
+	// (accessMiddleware) and core's principal authenticates. Without it this
 	// route was the one authenticated endpoint the Cloudflare Access passthrough
 	// never reached, because a browser under Access SSO has NO session cookie —
 	// identity arrives only in that header — so EventSource 401'd in a reconnect
 	// loop and the UI showed a permanent "Connection lost" banner while every
 	// /api/v1 call succeeded.
-	eventsAuth := gin.HandlerFunc(func(c *gin.Context) { c.Next() })
-	if config.AppConfig.EnableAuth {
-		eventsAuth = servermiddleware.RequireAuth(s.storeForWiring())
-	}
+	eventsAuth := s.requireAuth()
 	// endStreamsOnShutdown first: the stream ends when the stop closes the
 	// event streams, before the listener drains (R1-15).
 	s.router.GET("/api/events", append([]gin.HandlerFunc{s.endStreamsOnShutdown()},
@@ -2839,8 +2902,12 @@ func (s *Server) setupRoutes() {
 
 	// Public temp-login consumer at the root so URLs are short and
 	// browser-friendly. Validates the token, deletes it (single-use),
-	// creates a 24h session, sets the cookie, redirects to the SPA.
-	s.router.GET("/auth/temp-login", s.consumeTempLoginToken)
+	// creates a 24h session, sets the cookie, redirects to the SPA. Deleted
+	// under core identity (routesDeletedAtTheFlip): the SPA's /login/temp#token=
+	// consumes the link through core's POST /api/core/v1/auth/temp-login/consume.
+	if !s.deletedAtTheFlip(http.MethodGet, "/auth/temp-login") {
+		s.router.GET("/auth/temp-login", s.consumeTempLoginToken)
+	}
 
 	// Redirect /api/* to /api/v1/* for v1 compatibility. The rule is
 	// legacyAPIRedirect, which books' legacy mount also carries as its
@@ -2868,12 +2935,8 @@ func (s *Server) setupRoutes() {
 	if apiGroupHookForTest != nil {
 		bodyLimitMiddleware = chainHandlers(apiGroupHookForTest, bodyLimitMiddleware)
 	}
-	authMiddleware := gin.HandlerFunc(func(c *gin.Context) {
-		c.Next()
-	})
-	if config.AppConfig.EnableAuth {
-		authMiddleware = servermiddleware.RequireAuth(s.storeForWiring())
-	} else {
+	authMiddleware := s.requireAuth()
+	if s.identity == nil && !config.AppConfig.EnableAuth {
 		slog.Warn("authentication is disabled (enable_authfalse) — do not expose this server to untrusted networks")
 	}
 	if !config.AppConfig.EnableRateLimit && config.AppConfig.APIRateLimitPerMinute > 0 {
@@ -2888,12 +2951,16 @@ func (s *Server) setupRoutes() {
 	// fail-open Cloudflare-Access behaviour applied to /api/v1 below, where an
 	// unverifiable assertion falls through to RequireAuth. Feature-flagged off by
 	// default; registers nothing unless ABS_API_ENABLED is set. See wire_abs_routes.go.
-	s.wireABSRoutes()
+	if err := s.wireABSRoutes(); err != nil {
+		return err
+	}
 
 	// API routes (auth + request-size limits; the rate limit is core's). The Cloudflare Access
-	// middleware runs early and FAIL-OPEN: when a valid Cf-Access-Jwt-Assertion is
-	// present it binds the resolved user so the downstream RequireAuth skips its
-	// session check; otherwise it passes through. Harmless on public routes.
+	// middleware runs early and FAIL-OPEN: without core identity, when a valid
+	// Cf-Access-Jwt-Assertion is present it binds the resolved user so the
+	// downstream RequireAuth skips its session check; under core identity it only
+	// verifies and marks the request (accessMiddleware) and binds no one; otherwise
+	// it passes through. Harmless on public routes.
 	api := s.router.Group("/api/v1")
 	if cfMW != nil {
 		api.Use(bodyLimitMiddleware, cfMW)
@@ -3172,6 +3239,7 @@ func (s *Server) setupRoutes() {
 	// cfRecoveryMW (nil without Cloudflare Access) runs on the SPA page fallback:
 	// the one place browser page navigations are served. See cf_recovery.go.
 	s.setupStaticFiles(cfRecoveryMW)
+	return nil
 }
 
 func isStaleOperationStatus(status string) bool {

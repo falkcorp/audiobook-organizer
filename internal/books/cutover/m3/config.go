@@ -9,10 +9,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/mediacore/audit"
@@ -93,9 +93,7 @@ type Config struct {
 type Migration struct {
 	cfg    Config
 	log    *slog.Logger
-	atoms  map[string][]rbac.Permission
-	names  []string          // atom names in table order
-	every  []rbac.Permission // the union of every row's scopes, table order
+	scoper *KeyScoper // the key-scope rule, shared with books' key route (keyscope.go)
 	seeds  map[string]SeedRole
 	legacy func() storage.Reader
 
@@ -114,6 +112,21 @@ type Migration struct {
 	// of them to Step as the chunk's first item, after begin pulled it forward;
 	// that item has nothing left to do.
 	chunkPulled map[string]struct{}
+	// chunkSystem is how this chunk treated the HEAD _system row (systemuser.go):
+	// only the chunk that pulls the user rows sees it, and it pulls every key and
+	// identity that names the row forward with it.
+	chunkSystem systemUsers
+
+	// read, imported and quarantined are this boot's counts of Source rows,
+	// the counts Verify reports (05-storage §5S.3.13; M5's rule: a boot that
+	// resumed reports only the rows it stepped). read is every Source row the
+	// step handled, pulled forward or stepped; a row deleted by rule (a session,
+	// an invite, a seed role, an idx: row, a bootstrap row) is read and neither
+	// imported nor quarantined. A row outside Source (a merge journal, HEAD's
+	// expiry flag) is never counted. Counted at the row's outcome (sourceRow,
+	// quarantine); a chunk that fails fails the boot, so no count outlives an
+	// uncommitted chunk into a report.
+	read, imported, quarantined atomic.Int64
 }
 
 // New validates cfg and builds M3. It never writes.
@@ -136,24 +149,13 @@ func New(cfg Config) (*Migration, error) {
 	case len(cfg.Ambient) == 0:
 		return nil, errors.New("m3: Config.Ambient is the ambient scope list")
 	}
-	m := &Migration{cfg: cfg, log: cfg.Logger, atoms: map[string][]rbac.Permission{}, seeds: map[string]SeedRole{}, legacy: cfg.Legacy}
+	scoper, err := NewKeyScoper(cfg.Atoms, cfg.Catalog, cfg.Ambient)
+	if err != nil {
+		return nil, err
+	}
+	m := &Migration{cfg: cfg, log: cfg.Logger, scoper: scoper, seeds: map[string]SeedRole{}, legacy: cfg.Legacy}
 	if m.log == nil {
 		m.log = slog.New(slog.DiscardHandler)
-	}
-	for _, a := range cfg.Atoms {
-		if a.Name == "" || len(a.Scopes) == 0 {
-			return nil, fmt.Errorf("m3: atom %q has no scopes", a.Name)
-		}
-		if _, dup := m.atoms[a.Name]; dup {
-			return nil, fmt.Errorf("m3: atom %q is listed twice", a.Name)
-		}
-		m.atoms[a.Name] = slices.Clone(a.Scopes)
-		m.names = append(m.names, a.Name)
-		for _, s := range a.Scopes {
-			if !slices.Contains(m.every, s) {
-				m.every = append(m.every, s)
-			}
-		}
 	}
 	for _, s := range cfg.SeedRoles {
 		if s.ID == "" {

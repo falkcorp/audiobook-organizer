@@ -40,8 +40,12 @@ const (
 // around each (06 §6.5.1 P4d step 4). A region is a no-op in production (no
 // boot carries a Labeler). The token and key files keep their own state
 // filesystem labels (BootstrapTokenLabel, ReadOnlyKeyLabel): the regions wrap
-// the commits only. No boot calls BootWrites until F4-08 wires P4d step 4; the
-// row in core/coretest/crashmatrix is Unbound until then.
+// the commits only. The identity boot calls BootWrites at P4d step 4:
+// core/kernel/boot.go (phase P4d) -> runP4dSteps (core/kernel/p4d_steps.go)
+// -> the BootWrites step that core/kernel/identity_p4d.go wires. Its rows in
+// core/coretest/crashmatrix are bound (no Unbound reason); the labels no
+// fixture's fault-free boot reaches are listed with their reasons in
+// IdentityUnreachedLabels.
 const (
 	// LabelBootSystemUser is the _system user's seed.
 	LabelBootSystemUser = "auth.boot.system_user"
@@ -97,6 +101,9 @@ func defaultReadOnlyScopes() []rbac.Permission { return []rbac.Permission{"core:
 // the credential it carries is inert without it.
 func BootWrites(ctx context.Context, d RestoreDeps) error {
 	if err := d.check("Revocations"); err != nil {
+		return err
+	}
+	if err := checkBootstrapTokenFile(d.BootstrapTokenFile); err != nil {
 		return err
 	}
 	if err := d.commitAt(ctx, LabelBootSystemUser, func(b *storage.Batch) error { return stageSystemUser(ctx, d, b) }); err != nil {
@@ -157,11 +164,12 @@ func bootstrapToken(ctx context.Context, d RestoreDeps) error {
 	if err != nil {
 		return err
 	}
-	if err := d.StateFiles.WriteFile(BootstrapTokenLabel, BootstrapTokenFile, []byte(raw+"\n"), 0o600); err != nil {
-		d.log().Warn("auth: bootstrap token file not written", "file", BootstrapTokenFile, "err", err)
+	name := bootstrapTokenName(d.BootstrapTokenFile)
+	if err := d.StateFiles.WriteFile(BootstrapTokenLabel, name, []byte(raw+"\n"), 0o600); err != nil {
+		d.log().Warn("auth: bootstrap token file not written", "file", name, "err", err)
 		return nil
 	}
-	d.log().Info("auth: bootstrap token written", "file", BootstrapTokenFile, "expires_at", expires.Format(time.RFC3339))
+	d.log().Info("auth: bootstrap token written", "file", name, "expires_at", expires.Format(time.RFC3339))
 	return nil
 }
 
@@ -201,8 +209,9 @@ func retireBootstrapToken(ctx context.Context, d RestoreDeps) error {
 	if d.StateFiles == nil {
 		return nil
 	}
-	if err := d.StateFiles.Remove(BootstrapTokenLabel, BootstrapTokenFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		d.log().Warn("auth: bootstrap token file not removed", "file", BootstrapTokenFile, "err", err)
+	name := bootstrapTokenName(d.BootstrapTokenFile)
+	if err := d.StateFiles.Remove(BootstrapTokenLabel, name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		d.log().Warn("auth: bootstrap token file not removed", "file", name, "err", err)
 	}
 	return nil
 }

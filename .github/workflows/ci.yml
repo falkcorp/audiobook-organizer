@@ -5,8 +5,65 @@
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
-# in parallel — all with manual actions/cache (no setup-go built-in cache).
+# in parallel. Go jobs cache through .github/actions/go-build-cache (no
+# setup-go built-in cache); the flavour table below.
 # Full suite (property tests, coverage, E2E) runs via nightly.yml.
+#
+# Go build cache flavours (2026-11-28). Every Go job written in ci.yml,
+# core-ci.yml, extraction-gates.yml and nightly.yml restores ONE flavour
+# through .github/actions/go-build-cache/restore; scripts/ci/check_go_cache_scheme.py
+# fails the build on a Go job that does not, on setup-go's own cache, and on
+# a direct actions/cache step over the Go build cache. The two jobs that call
+# github-common reusable workflows (ci.yml `ci`, Minimal CI; nightly.yml
+# `full-ci`) are outside it, listed in the check's REUSABLE_ALLOWED and
+# tracked in todo.d GO-CACHE-OUTSIDE-CI. A flavour is one set of
+# build inputs. Exactly one job (or one matrix) saves each flavour, and its
+# inputs are the row's; every other job of the flavour is `save: never` and
+# only reads it, so a reader that differs on a column reuses what overlaps but
+# can never become the entry. Keys carry the exact `go env GOVERSION`.
+#
+#   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
+#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
+#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.3 (setup-go)
+#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.3 (setup-go)
+#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.3 (setup-go)
+#   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
+#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.3 (setup-go)
+#   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
+#
+#   flavour          saver (events that save)                       readers, save: never (column they differ on)
+#   plain            nightly.yml production-shaped-store (main)     full-size-parsers, coverage, extraction-gates'
+#                                                                   check-commits-build, boot-crash-matrix-abo,
+#                                                                   production-shaped-store, r2-cutover-suite
+#                                                                   (none); interface-width, errcheck-ratchet,
+#                                                                   deadcode-ratchet, mocks-check (also build a
+#                                                                   tool binary: golangci-lint, deadcode,
+#                                                                   mockery); repo-guards (adds -tags bench and
+#                                                                   -tags pprof steps); dashboard-reference (also
+#                                                                   builds promtool's module, GOFLAGS=-mod=mod);
+#                                                                   root short shards in the merge queue (cover);
+#                                                                   core/4 in the merge queue (module, cover).
+#   darwin           vet-darwin (main, PR)                          none
+#   integration      vet-integration (main, PR)                     none
+#   race-short       short shards 1/4-4/4 (main, PR; race runs)     none; the four shards differ only in which
+#                                                                   packages are under test (cover-instrumented)
+#   race-short-core  short shard core/4 (main, PR; race runs)       none
+#   race-fixture     fixture shards 1/6-6/6 (main, PR)              none; shards differ only in packages under test
+#   core-ci          core-ci.yml core-ci (main, PR; race runs)      nightly.yml core-nightly (cover); core-ci in
+#                                                                   the merge queue (race). The saver also runs
+#                                                                   plain go build and go vet, -tags pprof vet
+#                                                                   and test, a golangci-lint install and, when
+#                                                                   core/go.mod changed, a root go build: extra
+#                                                                   objects in the entry, none displacing these.
+#
+# Main saves under <flavour>-<go>-<go.sum>-main-<6-hour slot>; a pull request
+# saves once under <...>-pr<N> and restores its own entry, then main's newest.
+# A matrix flavour's first shard to finish saves; the rest find the key taken.
+# The repo cache is capped at 10 GB and shared with buildkit and setup-go
+# caches from other workflows, so main's entries can be evicted until that
+# crowding is moved off it: post-green follow-up PR 2, branch
+# agent/platform-core-f4-08-cache-crowding (todo.d BUILDKIT-GHA-CACHE-CROWDING
+# and GO-CACHE-OUTSIDE-CI).
 name: Continuous Integration
 
 # No `paths-ignore` here, on purpose (07-C2, 2026-10-09). The `changes` job
@@ -282,16 +339,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -353,16 +406,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -414,20 +463,14 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      # Restore only, never save: this job builds two packages' worth of
-      # objects, and actions/cache's post step would save that small set under
-      # the shared go.sum key if it finished first on a key miss, leaving every
-      # later job a thinner cache. The shards save theirs on main.
-      - name: Restore Go cache (restore only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore only: this job builds two packages' worth of objects, a thin
+      # set that must never become the plain flavour's entry.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       # No -short and no -race: that is the point. -count=1 so a cached result
       # from an earlier run of the same sources is not reported as this one.
@@ -465,16 +508,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install deadcode (pinned, tools/deadcode/go.mod)
         run: |
@@ -541,7 +580,11 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15, as a stopgap (2026-11-28): the vitest suite took 8-15 minutes on
+    # hosted runners that day and was cancelled at 15 with every file passing. The
+    # fix is todo FRONTEND-VITEST-SHARDS (2 shards plus an aggregator under this
+    # name); that change puts this back to 15.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -661,16 +704,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       # libtag1-dev (cgo) for the Go guards and ffmpeg for the Whisper worker
       # tests below, in ONE cached install. No live mirror on a warm cache: the
@@ -770,6 +809,13 @@ jobs:
       - name: Generated run-status table is fresh
         run: make ops-check
 
+      # web/src/generated/permissions.ts is generated from books.AtomTable()
+      # (cmd/permsgen). A permission added or renamed without regenerating
+      # leaves the SPA gating on a string the server no longer grants. Same make
+      # target `make ci` runs.
+      - name: Generated permission constants are fresh
+        run: make permissions-check
+
       # web/src/types/generated is generated from Go structs by tygo (tygo.yaml).
       # A renamed json tag without regenerating leaves the SPA compiling against
       # the old shape. Same make target `make ci` runs.
@@ -794,6 +840,13 @@ jobs:
         run: |
           python3 -m unittest discover -s .github/workflows/scripts -p 'test_*.py' -v
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
+
+      # Every Go job in ci.yml, core-ci.yml, extraction-gates.yml and
+      # nightly.yml restores one flavour through .github/actions/go-build-cache
+      # (the table in this file's header); no setup-go cache, no direct
+      # actions/cache over the Go build cache, no old shared key.
+      - name: Go build cache scheme
+        run: python3 scripts/ci/check_go_cache_scheme.py
 
       # The Metal Whisper worker's contract tests need fastapi+httpx to drive a
       # real HTTP surface, so the stdlib unittest discovery above SKIPS them.
@@ -869,19 +922,30 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (darwin)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: darwin
+          save: main-and-pr
 
+      # The step's own limit sits inside the job's (15 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
       - name: go vet (darwin, no cgo, no embed_frontend)
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 15 || 13 }}
         run: make vet-darwin
+
+      - name: Save Go build cache (darwin)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
   # -tags integration compiles the integration tests no other gate builds. It
   # keeps cgo on (the Linux default), so the TagLib headers must be installed.
@@ -904,22 +968,33 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (integration)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: integration
+          save: main-and-pr
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
+      # The step's own limit sits inside the job's (15 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
       - name: go vet -tags integration
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 15 || 13 }}
         run: make vet-integration
+
+      - name: Save Go build cache (integration)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
   # Project-specific: verify mockery mocks are not stale
   mocks-check:
@@ -952,16 +1027,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -1148,67 +1219,33 @@ jobs:
           go-version: '1.27.3'
           cache: false
 
-      # Not the shared `Restore Go cache (manual)` step the other jobs use.
-      # That cache is keyed on go.sum alone, so once any job has saved it for
-      # a go.sum, every later job hits the exact key and actions/cache never
-      # saves again: it holds only the first saver's build objects, which were
-      # not built with -race -covermode=atomic, so each shard recompiled the
-      # whole module graph race-instrumented from scratch. On PR #3882
-      # (2026-10-09) the split-package `go test -list` alone took 9 min 18 s per
-      # shard before the first test ran, against ~6 min of tests.
+      # 07-C3's race cache, now flavours of the go-build-cache scheme (the
+      # flavour table is in this file's header). The four root shards share
+      # race-short: they compile the same race-instrumented dependency graph,
+      # and on PR #3882 that shared entry took a shard from 9 min 18 s of
+      # compile before the first test to about 4.5 min for the whole shard.
+      # The first root shard to finish saves the slot's entry; the others find
+      # the key reserved and skip. core/4 runs `go -C core test`, a separate
+      # module, so none of its packages are in a root shard's entry: it is its
+      # own flavour, race-short-core, saved by core/4 alone. Before 2026-11-28
+      # it shared the root key, a root shard always won the save, and core/4
+      # compiled its own packages cold on every run.
       #
-      # So the shards keep their own race-flavoured cache, keyed by a six-hour
-      # slot so it refreshes: a shard restores the current slot's entry, else
-      # the newest earlier one (then the shared cache, for the module download
-      # at least), and a shard on main saves it after its run when the slot's
-      # key is new. The four shards race for that one save; the first to
-      # finish wins and the others find the key reserved and skip, so it is at
-      # most four saves a day of one shard's objects plus the shared dependency
-      # graph. PR runs read main's entries (a PR can read its base branch's
-      # caches) and never save, so PR branches add no cache churn against the
-      # 10 GB repo cap. Why not a day: main merges ten-plus PRs a day, and a
-      # refactor that touches a package most of the tree imports (three of
-      # them landed within three hours of the first save on 2026-10-09) makes
-      # a day-old entry mostly cold; measured, a shard went from 4.5 to 8.5
-      # minutes against the same entry.
+      # Without -race (the merge queue) the race-instrumented objects are
+      # useless: restore the plain flavour instead, whose dependency objects a
+      # -covermode=atomic build reuses (it instruments only the packages under
+      # test). Restore only: the merge queue's ref is never read again.
       # Before the cache restore: scripts/ci/free_runner_disk.sh says why.
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Slot stamp for the race build cache
-        id: stamp
-        run: echo "slot=$(date -u +%F)-$(( $(date -u +%-H) / 6 ))" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Go race build cache
-        id: race-cache
-        if: ${{ needs.changes.outputs.race == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (short shard flavour)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-race-short-${{ hashFiles('**/go.sum') }}-${{ steps.stamp.outputs.slot }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-race-short-${{ hashFiles('**/go.sum') }}-
-            ${{ runner.os }}-go-1.27-race-short-
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
-
-      # Without -race (the merge queue) the race-instrumented objects above are
-      # useless: restore the shared go.sum cache instead, whose dependency
-      # objects a plain -covermode=atomic build reuses. Restore only; the race
-      # flavour is the one that saves, on main.
-      - name: Restore Go build cache (no race)
-        if: ${{ needs.changes.outputs.race != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || matrix.shard == 'core/4' && 'race-short-core' || 'race-short' }}
+          save: ${{ needs.changes.outputs.race == 'true' && 'main-and-pr' || 'never' }}
+          module-dir: ${{ needs.changes.outputs.race == 'true' && matrix.shard == 'core/4' && 'core' || '.' }}
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1216,8 +1253,17 @@ jobs:
       # SHARD_RACE empty = no race detector (the merge queue). `'-race' || ''`
       # and not `'' || '-race'`: an empty string is falsy in an expression, so
       # the second form would always yield -race.
+      # The step's own limit sits inside the job's (35 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
+      # 32 is still above go test's own 25 m -timeout plus a warm compile, so
+      # Go's timeout and its goroutine dump fire first on a warm run.
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 35 || 32 }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
@@ -1225,18 +1271,15 @@ jobs:
           echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
           make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
 
-      # !cancelled(), not the default success(): a red run's compiled objects
-      # are as reusable as a green run's, and the next run is what pays.
-      # Race flavour only: a no-race run (workflow_dispatch race=false on main)
-      # must not save plain objects under the race key.
-      - name: Save Go race build cache (main, first run of the slot)
-        if: ${{ !cancelled() && needs.changes.outputs.race == 'true' && github.ref == 'refs/heads/main' && steps.race-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The action saves only when the restore's save input allows it, so a
+      # no-race run never saves plain objects under a race key.
+      - name: Save Go build cache (short shard flavour)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.race-cache.outputs.cache-primary-key }}
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload shard coverage profile
         if: ${{ matrix.shard != 'core/4' }}
@@ -1305,16 +1348,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1431,16 +1470,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (race-fixture)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: race-fixture
+          save: main-and-pr
 
       # ffmpeg (ffmpeg + ffprobe) and libchromaprint-tools (fpcalc): the
       # selected packages include internal/audiobooks, internal/organizer,
@@ -1493,7 +1528,7 @@ jobs:
           path: ~/apt-debs-fixture-system-deps
           key: apt-debs-fixture-system-deps-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-${{ steps.aptkey.outputs.image }}
 
-      # internal/books' TestR0OpensR1Store runs the R0 release binary. Restore
+      # internal/books' TestR0RefusesPostFlipStore runs the R0 release binary. Restore
       # its archive from cache and fetch it here (gh, retrying, checksum
       # pinned) so the test never downloads in CI: a runner proxy 504 failed it
       # on every in-test retry. Keep the key in step with r0store_test.go.
@@ -1523,10 +1558,25 @@ jobs:
       # the artifact below feeds scripts/ci/fixture_shard_weights.py, which
       # recalibrates scripts/ci/fixture_weights.json (shard weights). Woodpecker
       # prints the same numbers as `::timing::` lines in its step log instead.
+      # The step's own limit sits inside the job's (35 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 35 || 32 }}
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
         run: make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+
+      - name: Save Go build cache (race-fixture)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
         if: ${{ !cancelled() }}

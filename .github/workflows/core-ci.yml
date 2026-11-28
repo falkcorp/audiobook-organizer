@@ -31,6 +31,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/core-ci.yml'
+      - '.github/actions/go-build-cache/**'
   push:
     branches: [main]
     paths:
@@ -38,6 +39,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.github/workflows/core-ci.yml'
+      - '.github/actions/go-build-cache/**'
   merge_group:
   workflow_dispatch:
     inputs:
@@ -84,21 +86,24 @@ jobs:
           # full cold start with no fallback.
           cache: false
 
-      # Prefix fallback (restore-keys): a go.sum change restores the previous
-      # module and build cache and re-downloads only the difference. Key
-      # prefix is core-specific so ci.yml's cache is not shared or evicted.
-      - name: Restore Go cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-core-ci-go-1.27-${{ hashFiles('go.sum', 'core/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-core-ci-go-1.27-
-
       - name: Pin
         run: echo "GOTOOLCHAIN=$(make -s -C core print-toolchain)" >> "$GITHUB_ENV"
+
+      # The core-ci flavour of the go-build-cache scheme (flavour table in
+      # ci.yml's header). After Pin, so the key names the toolchain core's
+      # GOTOOLCHAIN pin selects. Saved on main and on pull requests (as the old
+      # key's post step did on a green run), from the last step: `make -C core
+      # ci` takes about 35 of the job's 45 minutes, so a PR's re-run needs its
+      # own warm entry.
+      - name: Restore Go build cache (core-ci)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: core-ci
+          # Same condition as TEST_SHORT_RACE below: a no-race run never saves
+          # under this race flavour's key.
+          save: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && 'main-and-pr' || 'never' }}
+          module-dir: core
 
       # core's errcheck and interface-width ratchets (core/scripts/ci) drive
       # golangci-lint. Same pin as ci.yml's ratchet jobs: a version bump can
@@ -113,7 +118,14 @@ jobs:
       # as ci.yml's `race` step in its changes job: -race stays on pull
       # requests and pushes. `'-race' || ''`, not `'' || '-race'`: an empty
       # string is falsy in an expression.
+      # The step's own limit sits inside the job's (45 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
       - name: make -C core ci
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 40 }}
         env:
           TEST_SHORT_RACE: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && '-race' || '' }}
         run: make -C core ci TEST_SHORT_RACE="$TEST_SHORT_RACE"
@@ -140,3 +152,11 @@ jobs:
 
       - name: genproto exclude, root mode
         run: make genproto-exclude-root
+
+      - name: Save Go build cache (core-ci)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}

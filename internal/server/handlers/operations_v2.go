@@ -30,6 +30,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/gin-gonic/gin"
 )
 
@@ -43,10 +44,12 @@ var opsV2Log = logger.New("handlers.operations_v2")
 // the third decision, is on OperationsRegistry beside Cancel.) Split out so
 // OperationsRegistry stays within the interface-width limit.
 type OperationsDecisions interface {
-	// RetryInterrupted re-queues an interrupted run in place (same id). Errors:
-	// opsregistry.ErrOpNotFound (404), opsregistry.ErrOpActive and
-	// opsregistry.ErrOpNotRetryable (409).
-	RetryInterrupted(ctx context.Context, opID, actor string) error
+	// RetryInterrupted re-queues an interrupted run in place (same id). opts
+	// are the retrying request's, judged by the definition's start
+	// precondition. Errors: opsregistry.ErrOpNotFound (404),
+	// opsregistry.ErrOpActive and opsregistry.ErrOpNotRetryable (409), and an
+	// opsregistry.StartRefusedError (409 with its reason).
+	RetryInterrupted(ctx context.Context, opID, actor string, opts ...opsregistry.EnqueueOption) error
 	// FinishWithoutResuming is the third decision on an interrupted_ask run,
 	// next to RetryInterrupted and Discard: run the def's Finish over the rows
 	// already applied, without leasing any more work. Errors:
@@ -733,7 +736,7 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 
 	opID, err := h.registry.EnqueueOp(c.Request.Context(), body.DefID, body.Params, servermiddleware.ActorOptions(c)...)
 	if err != nil {
-		httputil.InternalError(c, "enqueue failed", err)
+		servermiddleware.RespondEnqueueError(c, "enqueue failed", err)
 		return
 	}
 
@@ -779,7 +782,11 @@ func (h *OperationsV2Handler) repairsStartAllowed(c *gin.Context, defID string, 
 // An unknown def_id deliberately skips the check and falls through to
 // EnqueueOp, preserving today's error response. Nothing runs either way.
 func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) bool {
-	if !h.enforcePerms {
+	// Under core identity (F4-08 B7) auth off is the auth-disabled principal,
+	// not the wiring flag, and each permission is judged through the principal
+	// stage 12 bound; enforcePerms (books' EnableAuth at wiring) is not read.
+	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	if !bridged && !h.enforcePerms {
 		return true
 	}
 	def, ok := h.registry.Def(defID)
@@ -791,7 +798,11 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) b
 		required = []auth.Permission{auth.PermSettingsManage}
 	}
 	for _, p := range required {
-		if !auth.Can(c.Request.Context(), p) {
+		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
+		if !bridged {
+			held = auth.Can(c.Request.Context(), p)
+		}
+		if !held {
 			httputil.RespondWithForbidden(c, "permission denied: "+string(p))
 			return false
 		}
@@ -894,7 +905,7 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 
 	newID, err := h.registry.EnqueueOp(c.Request.Context(), row.DefID, params, servermiddleware.ActorOptions(c)...)
 	if err != nil {
-		httputil.InternalError(c, "enqueue failed", err)
+		servermiddleware.RespondEnqueueError(c, "enqueue failed", err)
 		return
 	}
 
@@ -922,7 +933,7 @@ func (h *OperationsV2Handler) retryInterruptedInPlace(c *gin.Context, row *datab
 	if u, ok := auth.UserFromContext(c.Request.Context()); ok && u.Username != "" {
 		actor = u.Username
 	}
-	err := h.registry.RetryInterrupted(c.Request.Context(), row.ID, actor)
+	err := h.registry.RetryInterrupted(c.Request.Context(), row.ID, actor, servermiddleware.ActorOptions(c)...)
 	switch {
 	case err == nil:
 	case errors.Is(err, opsregistry.ErrOpNotFound):
@@ -932,7 +943,9 @@ func (h *OperationsV2Handler) retryInterruptedInPlace(c *gin.Context, row *datab
 		httputil.RespondWithConflict(c, err.Error())
 		return
 	default:
-		httputil.InternalError(c, "retry failed", err)
+		// A start the definition refuses is a 409 with its reason, as on every
+		// start route; anything else is an internal error.
+		servermiddleware.RespondEnqueueError(c, "retry failed", err)
 		return
 	}
 	slog.Info("retry: re-queued interrupted operation in place",
