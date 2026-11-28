@@ -344,6 +344,11 @@ func (k *Kernel) identityConsume(ctx context.Context) error {
 	if probs = k.freezeOutbox(); len(probs) > 0 {
 		return joined(probs)
 	}
+	// The declaration half of the SystemStart check (taskProblems runs it for an
+	// app with no outbox): the consumers' targets are known only now.
+	if probs = systemStartDeclProblems(k.taskDefinitions(), k.outboxTaskTargets(), k.stageServices()); len(probs) > 0 {
+		return joined(probs)
+	}
 	if err := id.svc.RBAC.CommitSeeds(ctx); err != nil {
 		return fmt.Errorf("kernel: identity: seed roles: %w", err)
 	}
