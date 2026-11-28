@@ -82,14 +82,43 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 		coreconfig.ErrRetiredName, strings.Join(parts, "; "))
 }
 
-// RefuseOperatorLayers is every refusal the boot makes over the operator layers
-// that core's retired list cannot hold, for config check: the HEAD flat keys of
-// the --config file (refuseHEADKeyedConfigFile, which names the file and the
-// keys) and the retired operator settings (RefuseRetiredOperatorSettings). Both
-// are reported when both apply, and neither prints a value. nil when the boot
-// would refuse neither.
+// RefuseOperatorLayers is every refusal the boot makes over the operator layers,
+// in one place: ResolveBootPaths and OperatorAppConfig call it for the boot and
+// config check calls it for the same answer, so the three cannot drift. It runs
+// the three checks that read the layers raw, before core:
+//
+//   - refuseHEADHomeFile: the HEAD settings file at the home directory, which
+//     HEAD read by default and nothing reads now (only when no --config is given);
+//   - refuseHEADKeyedConfigFile: HEAD's flat keys in the --config file;
+//   - RefuseRetiredOperatorSettings: the retired operator settings, by
+//     environment name, by <NAME>_FILE or by key of the operator file.
+//
+// Every one that applies is reported, joined, and none prints a value. When
+// exactly one applies its error is returned as it is, so the boot's text for a
+// single refusal is what it was before the three were joined. nil when the boot
+// would refuse none of them.
+//
+// What it does not hold is by design (config check does no storage resolution
+// and never runs a module's Register): refuseOrphanedStore needs the resolved
+// store path, and refuseOwnerRequiredOff reads core's loaded config.
+// TestRefuseOperatorLayers_IsTheOnlyCallerOfEveryOperatorLayerRefusal derives the
+// list from this package's source, so a refusal added to the boot path without
+// being added here fails a test instead of leaving config check green.
 func RefuseOperatorLayers(configFile string, environ []string) error {
-	return errors.Join(refuseHEADKeyedConfigFile(configFile), RefuseRetiredOperatorSettings(configFile, environ))
+	var errs []error
+	for _, err := range []error{
+		refuseHEADHomeFile(configFile),
+		refuseHEADKeyedConfigFile(configFile),
+		RefuseRetiredOperatorSettings(configFile, environ),
+	} {
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == 1 {
+		return errs[0]
+	}
+	return errors.Join(errs...)
 }
 
 // operatorFileSettings lists the dotted paths of every set leaf under the

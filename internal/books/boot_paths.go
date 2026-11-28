@@ -72,13 +72,7 @@ func ConfigCheckOptions(boot BootInputs) app.Options {
 // swap slot are looked for where core put the rest of the state. It creates
 // the state directory when it is absent, as the boot would.
 func ResolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs) (dbPath, stateDir string, err error) {
-	if err := refuseHEADHomeFile(boot.ConfigFile); err != nil {
-		return "", "", err
-	}
-	if err := refuseHEADKeyedConfigFile(boot.ConfigFile); err != nil {
-		return "", "", err
-	}
-	if err := RefuseRetiredOperatorSettings(boot.ConfigFile, os.Environ()); err != nil {
+	if err := RefuseOperatorLayers(boot.ConfigFile, os.Environ()); err != nil {
 		return "", "", err
 	}
 	dbPath, stateDir, err = app.ResolveStorage(ctx, bootOptions(boot), []module.Module{mod}, "")
