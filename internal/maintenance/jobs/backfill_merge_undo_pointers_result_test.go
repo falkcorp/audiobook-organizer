@@ -46,7 +46,7 @@ func TestBackfillMergeUndoPointers_ResultCountsAreExactAndFailuresSurviveTheCap(
 	t.Cleanup(func() { _ = ps.Close() })
 	store := &bmupUnreadableStore{PebbleStore: ps, bad: map[string]bool{}}
 
-	const wouldWrite, notUndoable, failed = resultItemCap + 20, resultItemCap + 10, 3
+	const wouldWrite, notUndoable, failed = resultItemCap + 20, resultItemCap + 10, resultItemCap + 5
 	past := time.Now().Add(-time.Hour).UTC()
 	write := func(absorbed bool) string {
 		j := merge.NewCombineJournal("book-bruce-wayne")
@@ -89,7 +89,7 @@ func TestBackfillMergeUndoPointers_ResultCountsAreExactAndFailuresSurviveTheCap(
 	require.Equal(t, failed, d.Totals["failed"])
 	require.Equal(t, wouldWrite-resultItemCap, d.Omitted[merge.PointerBackfillWouldWrite], "omission is stated per verdict")
 	require.Equal(t, notUndoable-resultItemCap, d.Omitted[merge.PointerBackfillNotUndoable])
-	require.Equal(t, 0, d.Omitted["failed"])
+	require.Equal(t, 0, d.Omitted["failed"], "failed journals are never cut, though they outnumber the cap")
 
 	require.Len(t, d.Items, failed+2*resultItemCap)
 	for i, it := range d.Items {

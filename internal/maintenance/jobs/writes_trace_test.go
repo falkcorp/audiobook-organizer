@@ -430,7 +430,7 @@ var jobWritesPinned = map[string]string{
 	"backfill-merge-undo-pointers":    "operations",
 	"backfill-metadata-source-hash":   "books indexes metadata_cache",
 	"backfill-sync-ids":               "sync_identity",
-	"bulk-deluge-import":              "book_files books files indexes metadata_cache operations",
+	"bulk-deluge-import":              "book_files books files indexes metadata_cache",
 	"cleanup-empty-folders":           "files",
 	"cleanup-organize-mess":           "files",
 	"cleanup-series":                  "books indexes metadata_cache series",
