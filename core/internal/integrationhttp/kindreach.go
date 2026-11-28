@@ -59,6 +59,7 @@ type reach struct {
 const (
 	untilCoRequirement = "the per-kind co-requirement lands"
 	untilBooksView     = "a core route can express library.view (books:view)"
+	untilOwnerRules    = "the owner rules on who may reach it"
 )
 
 // probeReach is the per-kind rule of the health and test routes.
@@ -67,6 +68,11 @@ const (
 //     seven scopes of HEAD's settings.manage atom). HEAD's probes were
 //     settings.manage (GET /ai/endpoints/status, POST /metadata-sources/test,
 //     GET /plugins/:id/health).
+//   - ai test: not served, for every principal, until the owner rules on it.
+//     HEAD's POST /ai/test-connection asks library.edit_metadata, which core
+//     cannot express; a settings-atom key is refused there (verdicts.json), and
+//     the instance requirement would give that principal the route. The legacy
+//     route stays alive.
 //   - notify test: not served, for every principal, until the owner rules on it.
 //     HEAD has no webhook test route, so serving one is new capability that the
 //     ruling "exact HEAD reach per kind" does not grant; no legacy route exists
@@ -84,6 +90,9 @@ const (
 func probeReach(k integrations.Kind, p probe) reach {
 	switch k {
 	case integrations.KindAI:
+		if p == probeTest {
+			return reach{known: true, legacy: "POST /api/v1/ai/test-connection", until: untilOwnerRules}
+		}
 		return reach{known: true, served: true, req: instancePerm()}
 	case integrations.KindNotify:
 		if p == probeTest {
