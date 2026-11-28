@@ -47,6 +47,10 @@ type pairRegistration struct {
 	module.Module
 	kinds []tasks.Kind // filled by Register, read by the test
 	defs  []tasks.Definition
+	// client is the module's Deps.Tasks, taken at Register: a call with a
+	// request principal in its context acts as that principal (the person
+	// cell, tasks_person_children_test.go).
+	client tasks.Client
 }
 
 func dedupKindsForPairCell(deps module.Deps) []tasks.Definition {
@@ -75,6 +79,7 @@ func (p *pairRegistration) Register(r *module.Registrar) error {
 	if err := p.Module.Register(r); err != nil {
 		return err
 	}
+	p.client = r.Deps().Tasks
 	p.defs = dedupKindsForPairCell(r.Deps())
 	// run-all declares books.acoustid.scan as a child, and bookTaskLists withholds
 	// that kind (withheldKinds): the real definition is built from the same
