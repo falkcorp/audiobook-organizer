@@ -340,6 +340,31 @@ func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from Che
 	return e.permitStart(d, actor, s)
 }
 
+// CheckChildStart is the question the kernel asks at P7 of every kind a
+// system-started run declares in Common.Enqueues: nil when a run of parent that
+// the system started (recorded origin schedule, the actor its module's system
+// actor) could rc.Enqueue kind under the executor's real start rule (permitStart
+// with the parent's own definition, so the declaration limit, the module reach
+// and kind's SystemStart are all asked), else the refusal the enqueue would
+// return. Unlike CheckSystemStart's CheckEnqueue it names the real parent, so a
+// pair the parent does not declare is refused too.
+func CheckChildStart(x tasks.Executor, parent, kind tasks.Kind) error {
+	e, err := executorOf(x)
+	if err != nil {
+		return fmt.Errorf("cannot check the enqueue of %s by %s: %w", kind, parent, err)
+	}
+	p, ok := e.defs[parent]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownKind, parent)
+	}
+	d, ok := e.defs[kind]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownKind, kind)
+	}
+	actor := tasks.Actor{AuthMethod: systemMethod, System: p.module}
+	return e.permitStart(d, actor, starter{parent: p, parentOrigin: recordedSchedule})
+}
+
 // CheckServiceStart is CheckSystemStart for a core service's stage: nil when the
 // start rule would admit the service's stage of kind (the kind's owner's system
 // actor, from the service origin, with declares naming it), else the refusal
