@@ -22,7 +22,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	diag "github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -217,10 +216,7 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []
 	if err != nil {
 		return diagnostics.ExportResult{}, err
 	}
-	ds := s.diagnosticsService
-	if ds == nil {
-		ds = diag.NewService(s.storeForWiring(), nil, config.AppConfig.ITunes.LibraryReadPath)
-	}
+	ds := s.diagnosticsServiceOrNew()
 	zipPath, err := ds.GenerateExport(rc.Context(), exportBundleCategory, "",
 		s.diagnosticsExportOptionsFor(holds),
 		func(current, total int, _ string) {
