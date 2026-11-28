@@ -240,6 +240,8 @@ type runInfo struct {
 	origin string // the run's recorded origin (RunRecord.Origin)
 	// windowChecked is the run's RunRecord.WindowChecked (a window a caller started).
 	windowChecked []tasks.Kind
+	// childrenChecked is the run's RunRecord.ChildrenChecked (a run a person started).
+	childrenChecked []tasks.Kind
 }
 
 func runOf(ctx context.Context) (runInfo, bool) {
