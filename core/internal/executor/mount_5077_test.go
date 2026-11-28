@@ -27,8 +27,9 @@ import (
 // then cancel and discard of an imported run are wider than HEAD for the run's
 // own actor (widerUntil5077 lists the cells). The routes are built at P7 and
 // held in kernelTasks.server, which nothing outside tests reads yet. The day
-// non-test code in core reaches the route table of the *taskhttp.Server (its
-// Handler or Routes, in any spelling) is the day the routes are live, and from
+// non-test code in core reaches the *taskhttp.Server through any exported
+// method (today Handler and Routes, in any spelling) is the day the routes are
+// live, and from
 // then widerUntil5077 must answer false for every cell, which means it is
 // deleted along with the arm.
 //
@@ -36,10 +37,11 @@ import (
 // spelling of the read; it missed a method called through the local the P7
 // build holds the server in, a method value, and a second build of the server
 // anywhere in core. So the packages are type-checked and the questions are put
-// to the type information: which methods of *taskhttp.Server hand out a route
-// (derived from the type, not a list of two names), where any of them is
-// referenced, where a field holding the server is read, and how many places
-// build a server.
+// to the type information: every exported method of *taskhttp.Server counts as
+// reaching the routes (read off the type, and pinned by name so a new one is
+// reviewed), where any of them is referenced, where a field holding the server
+// is read, and how many places build a server (any taskhttp function that
+// returns one).
 
 const (
 	taskhttpPath = "github.com/falkcorp/mediacore/internal/taskhttp"
@@ -72,62 +74,89 @@ func isTaskhttpServer(t types.Type) bool {
 	return o.Pkg() != nil && o.Pkg().Path() == taskhttpPath && o.Name() == "Server"
 }
 
-// exposesRoutes reports whether a value of type t hands its holder a route or
-// the whole route table: it can serve HTTP (an http.Handler, a mux), or it is,
-// or is built of, a type declared in taskhttp (a Route, a slice of them).
-func exposesRoutes(t types.Type, seen map[types.Type]bool) bool {
-	if seen[t] {
-		return false
-	}
-	seen[t] = true
-	if obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "ServeHTTP"); obj != nil {
-		if _, ok := obj.(*types.Func); ok {
-			return true
-		}
-	}
-	switch u := types.Unalias(t).(type) {
-	case *types.Pointer:
-		return exposesRoutes(u.Elem(), seen)
-	case *types.Slice:
-		return exposesRoutes(u.Elem(), seen)
-	case *types.Array:
-		return exposesRoutes(u.Elem(), seen)
-	case *types.Map:
-		return exposesRoutes(u.Key(), seen) || exposesRoutes(u.Elem(), seen)
-	case *types.Named:
-		if o := u.Obj(); o.Pkg() != nil && o.Pkg().Path() == taskhttpPath {
-			return true
-		}
-		return exposesRoutes(u.Underlying(), seen)
-	case *types.Struct:
-		for f := range u.Fields() {
-			if exposesRoutes(f.Type(), seen) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// routeMethods returns the names of the exported methods of *taskhttp.Server
-// that expose routes, read off the type: today Handler and Routes, and any
-// method added later that returns a handler or a route list.
-func routeMethods(server *types.Named) map[string]bool {
+// serverMethods returns the names of every exported method of *taskhttp.Server,
+// read off the type. Every one counts as reaching the routes: the server is
+// nothing but its routes, so a method that returns a handler, takes a mux to
+// mount on, or serves HTTP itself is a mount path. An earlier version judged
+// methods by whether their results expose a route, which missed the last two.
+// Today the set is exactly Handler and Routes (wantServerMethods).
+func serverMethods(server *types.Named) map[string]bool {
 	out := map[string]bool{}
-	ms := types.NewMethodSet(types.NewPointer(server))
-	for m := range ms.Methods() {
-		fn, ok := m.Obj().(*types.Func)
-		if !ok || !fn.Exported() {
-			continue
-		}
-		res := fn.Signature().Results()
-		for r := range res.Variables() {
-			if exposesRoutes(r.Type(), map[types.Type]bool{}) {
-				out[fn.Name()] = true
-			}
+	for m := range types.NewMethodSet(types.NewPointer(server)).Methods() {
+		if fn, ok := m.Obj().(*types.Func); ok && fn.Exported() {
+			out[fn.Name()] = true
 		}
 	}
 	return out
+}
+
+// wantServerMethods is the reviewed exported method set of *taskhttp.Server. A
+// method added to it is counted as a mount path by the scan, but how it mounts
+// (a ServeHTTP the server is handed to a mux by, a method taking the mux) needs
+// an overlay probe in TestMountScan_SeesEverySpelling, so the set is pinned by
+// name and TestRouteMethods_DerivedFromTheType fails until the new method is
+// reviewed.
+var wantServerMethods = []string{"Handler", "Routes"}
+
+// pinnedMethods is nil when the exported methods of server are exactly
+// wantServerMethods.
+func pinnedMethods(server *types.Named) error {
+	got := slices.Sorted(mapKeys(serverMethods(server)))
+	if !slices.Equal(got, wantServerMethods) {
+		return fmt.Errorf("exported methods of *taskhttp.Server = %v, want %v: a new one is a mount path nobody has reviewed; add an overlay probe for how it mounts to TestMountScan_SeesEverySpelling, then update wantServerMethods", got, wantServerMethods)
+	}
+	return nil
+}
+
+// findServer is taskhttp.Server in pkgs. A missing package or type, or one that
+// is not a named type, is an error and never a nil: the scan would pass without
+// looking.
+func findServer(pkgs []*packages.Package) (*types.Named, error) {
+	for _, p := range pkgs {
+		if p.PkgPath != taskhttpPath {
+			continue
+		}
+		if p.Types == nil {
+			return nil, fmt.Errorf("%s was loaded without type information: the scan would pass without looking", taskhttpPath)
+		}
+		obj := p.Types.Scope().Lookup("Server")
+		if obj == nil {
+			return nil, fmt.Errorf("%s declares no Server: the guard's subject was renamed or moved, and the scan would pass without looking", taskhttpPath)
+		}
+		n, ok := obj.Type().(*types.Named)
+		if !ok {
+			return nil, fmt.Errorf("%s.Server is a %T, not a named type: the scan does not know how to read it", taskhttpPath, obj.Type())
+		}
+		return n, nil
+	}
+	return nil, fmt.Errorf("%s is not among the %d loaded packages: the scan would pass without looking", taskhttpPath, len(pkgs))
+}
+
+// handlerInterface is net/http's Handler, taken from the packages taskhttp
+// imports, so Server can be asked whether it is one.
+func handlerInterface(server *types.Named) (*types.Interface, error) {
+	for _, ip := range server.Obj().Pkg().Imports() {
+		if ip.Path() != "net/http" {
+			continue
+		}
+		if obj := ip.Scope().Lookup("Handler"); obj != nil {
+			if iface, ok := obj.Type().Underlying().(*types.Interface); ok {
+				return iface, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("%s does not import net/http: the scan cannot ask whether Server is an http.Handler", taskhttpPath)
+}
+
+// returnsServer reports whether the package-level function fn has a *Server (or
+// Server) among its results: it builds one, whatever it is called.
+func returnsServer(fn *types.Func) bool {
+	for r := range fn.Signature().Results().Variables() {
+		if isTaskhttpServer(r.Type()) {
+			return true
+		}
+	}
+	return false
 }
 
 // byPos orders findings by file, line and text.
@@ -142,26 +171,38 @@ func byPos(a, b mountUse) int {
 }
 
 // mountScan reads the non-test files of pkgs (taskhttp itself excluded) for
-// every reference to a route-exposing method of *taskhttp.Server, every read of
+// every reference to an exported method of *taskhttp.Server, every read of
 // a field holding the server (a store into it is the P7 build, not a read), and
-// every reference to taskhttp.New. root makes the reported paths relative.
+// every reference to a taskhttp function that returns a server (a build: New
+// today, and any NewX or MustNew added later). root makes the reported paths
+// relative. A struct literal of the server (taskhttp.Server{}) is not counted;
+// it cannot be completed outside the package.
 func mountScan(root string, pkgs []*packages.Package) (reach, builds []mountUse, err error) {
-	var server *types.Named
-	for _, p := range pkgs {
-		if p.PkgPath == taskhttpPath && p.Types != nil {
-			server, _ = p.Types.Scope().Lookup("Server").Type().(*types.Named)
-		}
+	server, err := findServer(pkgs)
+	if err != nil {
+		return nil, nil, err
 	}
-	if server == nil {
-		return nil, nil, fmt.Errorf("taskhttp.Server is not among the %d loaded packages: the scan would pass without looking", len(pkgs))
-	}
-	methods := routeMethods(server)
+	methods := serverMethods(server)
 	if !methods["Handler"] || !methods["Routes"] {
-		return nil, nil, fmt.Errorf("the route-exposing methods read off taskhttp.Server are %v, expected at least Handler and Routes: the type walk is not seeing the type", slices.Sorted(mapKeys(methods)))
+		return nil, nil, fmt.Errorf("the exported methods read off taskhttp.Server are %v, expected at least Handler and Routes: the type walk is not seeing the type", slices.Sorted(mapKeys(methods)))
+	}
+	// A Server that is itself an http.Handler is mounted by handing the value to
+	// a mux (mux.Handle(path, srv)), which names no method and so is invisible to
+	// a scan for method references. The scan cannot tell that from any other use
+	// of the value, so it refuses to run rather than pass over a mount.
+	iface, err := handlerInterface(server)
+	if err != nil {
+		return nil, nil, err
+	}
+	if types.Implements(types.NewPointer(server), iface) || types.Implements(server, iface) {
+		return nil, nil, fmt.Errorf("taskhttp.Server implements http.Handler: it can be mounted by passing the value itself, which names no method, and this scan cannot see that; teach the scan to see a Server value used as a handler, then drop this refusal")
 	}
 	for _, p := range pkgs {
-		if p.PkgPath == taskhttpPath || p.TypesInfo == nil {
+		if p.PkgPath == taskhttpPath {
 			continue
+		}
+		if p.TypesInfo == nil {
+			return nil, nil, fmt.Errorf("package %s was loaded without type information: the scan would pass without looking at it", p.PkgPath)
 		}
 		for _, f := range p.Syntax {
 			name := p.Fset.File(f.Pos()).Name()
@@ -197,8 +238,8 @@ func mountScan(root string, pkgs []*packages.Package) (reach, builds []mountUse,
 					fn = fn.Origin()
 					recv := fn.Signature().Recv()
 					switch {
-					case recv == nil && fn.Name() == "New":
-						builds = append(builds, at(x, "references taskhttp.New"))
+					case recv == nil && returnsServer(fn):
+						builds = append(builds, at(x, "references taskhttp."+fn.Name()+", which returns a server"))
 					case recv != nil && isTaskhttpServer(recv.Type()) && methods[fn.Name()]:
 						reach = append(reach, at(x, "references (*taskhttp.Server)."+fn.Name()))
 					}
@@ -247,8 +288,10 @@ func coreTagSets(root string) []archtest.TagSet {
 	return out
 }
 
-// embedMissing matches the package error of an embed pattern with no file.
-var embedMissing = regexp.MustCompile(`pattern (?:all:)?(\S+): no matching files found`)
+// embedMissing matches the package error of an embed pattern with no file. It is
+// anchored as archtest's own (load.go) is: the whole message, so a package error
+// that merely mentions the phrase is not tolerated as a missing build output.
+var embedMissing = regexp.MustCompile(`^pattern (?:all:)?(\S+): no matching files found$`)
 
 // toleratedEmbedErrors are the missing build outputs core commits as allowed to
 // be absent in a source tree (archtest.EmbedOutputsFile): an image-tag package
@@ -475,6 +518,16 @@ func TestMountScan_SeesEverySpelling(t *testing.T) {
 			"func probeEmbedded(p probeEmbeds) { _ = p.Handler() }\n"),
 		filepath.Join(dir, "zz_probe_store.go"): probe("func probeStore(kt *kernelTasks, srv *taskhttp.Server) { kt.server = srv }\n"),
 	}
+	// Probes that need the taskhttp package to have another way in: a method that
+	// takes the mux to mount on (called with the server as receiver, no result
+	// involved), and a constructor that is not called New. Each is added to
+	// taskhttp as an overlay, with a caller in kernel.
+	over[filepath.Join(root, "internal", "taskhttp", "zz_probe_api.go")] = []byte("package taskhttp\n\nimport \"net/http\"\n\n" +
+		"func (s *Server) MountOn(mux *http.ServeMux) { mux.Handle(\"/\", s.Handler()) }\n\n" +
+		"func MustNewProbe() *Server { return nil }\n")
+	over[filepath.Join(dir, "zz_probe_param_mount.go")] = []byte("package kernel\n\nimport (\n\t\"net/http\"\n\n\t\"" + taskhttpPath + "\"\n)\n\n" +
+		"func probeParamMount(srv *taskhttp.Server, mux *http.ServeMux) { srv.MountOn(mux) }\n")
+	over[filepath.Join(dir, "zz_probe_must_new.go")] = probe("func probeMustNew() { _ = taskhttp.MustNewProbe() }\n")
 	reach, builds, err := scanCore(root, over, archtest.DefaultTagSet(), "./kernel", "./internal/taskhttp")
 	if err != nil {
 		t.Fatal(err)
@@ -486,15 +539,17 @@ func TestMountScan_SeesEverySpelling(t *testing.T) {
 		return slices.ContainsFunc(builds, func(u mountUse) bool { return u.file == "kernel/"+file })
 	}
 	for _, f := range []string{"zz_probe_call_local.go", "zz_probe_method_value.go", "zz_probe_method_expr.go",
-		"zz_probe_field_call.go", "zz_probe_field_read.go", "zz_probe_embedded.go"} {
+		"zz_probe_field_call.go", "zz_probe_field_read.go", "zz_probe_embedded.go", "zz_probe_param_mount.go"} {
 		if !inReach(f) {
 			t.Errorf("%s reaches the routes and the scan did not see it (reach: %v)", f, reach)
 		}
 	}
-	if !inBuilds("zz_probe_second_new.go") {
-		t.Errorf("a second taskhttp.New in %s was not seen (builds: %v)", "zz_probe_second_new.go", builds)
+	for _, f := range []string{"zz_probe_second_new.go", "zz_probe_must_new.go"} {
+		if !inBuilds(f) {
+			t.Errorf("a second server built in %s was not seen (builds: %v)", f, builds)
+		}
 	}
-	if inReach("zz_probe_store.go") || inReach("zz_probe_second_new.go") || inReach("tasks.go") {
+	if inReach("zz_probe_store.go") || inReach("zz_probe_second_new.go") || inReach("zz_probe_must_new.go") || inReach("tasks.go") {
 		t.Errorf("a store into the field, a build, or the P7 build alone counts as reaching the routes (reach: %v)", reach)
 	}
 	if !inBuilds("tasks.go") {
@@ -502,27 +557,99 @@ func TestMountScan_SeesEverySpelling(t *testing.T) {
 	}
 }
 
-// TestRouteMethods_DerivedFromTheType: the route-exposing methods are read off
-// *taskhttp.Server, so a method added to it later is covered without an edit
-// here.
+// TestRouteMethods_DerivedFromTheType: the exported methods of *taskhttp.Server
+// are read off the type and pinned by name (wantServerMethods). The scan counts
+// every one as a mount path, so a method added later is not missed, but how it
+// mounts may need a probe the scan was not written with (a ServeHTTP, a method
+// taking a mux), so a new method fails here until it is reviewed.
 func TestRouteMethods_DerivedFromTheType(t *testing.T) {
 	root := coreRoot(t)
 	pkgs, err := loadCore(root, archtest.TagSet{Name: "default"}, nil, "./internal/taskhttp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var server *types.Named
-	for _, p := range pkgs {
-		if p.PkgPath == taskhttpPath {
-			server, _ = p.Types.Scope().Lookup("Server").Type().(*types.Named)
+	server, err := findServer(pkgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pinnedMethods(server); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestMountScan_RefusesWhatItCannotSee: the scan fails closed on a taskhttp it
+// cannot judge, instead of passing over it. Each case is an overlay on the
+// taskhttp package itself (nothing on disk).
+func TestMountScan_RefusesWhatItCannotSee(t *testing.T) {
+	root := coreRoot(t)
+	taskhttpDir := filepath.Join(root, "internal", "taskhttp")
+	probe := func(body string) map[string][]byte {
+		return map[string][]byte{
+			filepath.Join(taskhttpDir, "zz_probe.go"): []byte("package taskhttp\n\nimport \"net/http\"\n\nvar _ http.Handler\n\n" + body),
 		}
 	}
-	if server == nil {
-		t.Fatal("taskhttp.Server not loaded")
+
+	// A ServeHTTP method makes the Server an http.Handler: mux.Handle(p, srv)
+	// mounts it with no method named.
+	over := probe("func (s *Server) ServeHTTP(http.ResponseWriter, *http.Request) {}\n")
+	if _, _, err := scanCore(root, over, archtest.DefaultTagSet(), "./internal/taskhttp"); err == nil {
+		t.Error("a ServeHTTP method on taskhttp.Server made it an http.Handler and the scan did not refuse")
+	} else if !strings.Contains(err.Error(), "implements http.Handler") {
+		t.Errorf("the ServeHTTP probe failed for another reason: %v", err)
 	}
-	got := slices.Sorted(mapKeys(routeMethods(server)))
-	if want := []string{"Handler", "Routes"}; !slices.Equal(got, want) {
-		t.Errorf("route-exposing methods of *taskhttp.Server = %v, want %v (a new one is a mount path: add a probe above and update this)", got, want)
+
+	// An exported method added without a pin update breaks the pin, which is the
+	// review gate: a ServeHTTP, and a method that takes the mux to mount on.
+	for name, body := range map[string]string{
+		"ServeHTTP": "func (s *Server) ServeHTTP(http.ResponseWriter, *http.Request) {}\n",
+		"MountOn":   "func (s *Server) MountOn(mux *http.ServeMux) {}\n",
+	} {
+		pkgs, err := loadCore(root, archtest.TagSet{Name: "default"}, probe(body), "./internal/taskhttp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		server, err := findServer(pkgs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pinnedMethods(server) == nil {
+			t.Errorf("an exported method %s was added to taskhttp.Server and the pin did not fail", name)
+		}
+	}
+
+	// A taskhttp package with no Server is a designed failure, not a nil dereference.
+	noServer := map[string][]byte{}
+	entries, err := os.ReadDir(taskhttpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".go") && !strings.HasSuffix(e.Name(), "_test.go") {
+			noServer[filepath.Join(taskhttpDir, e.Name())] = []byte("package taskhttp\n")
+		}
+	}
+	if _, _, err := scanCore(root, noServer, archtest.DefaultTagSet(), "./internal/taskhttp"); err == nil || !strings.Contains(err.Error(), "declares no Server") {
+		t.Errorf("a taskhttp with no Server: err = %v, want the designed refusal", err)
+	}
+}
+
+// TestEmbedMissing_IsAnchored: only a package error that is exactly an embed
+// pattern with no file names a missing build output.
+func TestEmbedMissing_IsAnchored(t *testing.T) {
+	for msg, want := range map[string]string{
+		"pattern all:web/dist: no matching files found":               "web/dist",
+		"pattern web/dist: no matching files found":                   "web/dist",
+		"x.go:3:12: pattern web/dist: no matching files found":        "",
+		"pattern web/dist: no matching files found, and more":         "",
+		"could not import: pattern web/dist: no matching files found": "",
+	} {
+		got := ""
+		if m := embedMissing.FindStringSubmatch(msg); m != nil {
+			got = m[1]
+		}
+		if got != want {
+			t.Errorf("embedMissing on %q = %q, want %q", msg, got, want)
+		}
 	}
 }
 
