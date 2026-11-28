@@ -33,6 +33,11 @@ import (
 // change this test in the same commit: until then this test is the proof that
 // the base is dark, so other lanes can stack on it without reading the diff
 // (F6-03/F7-09 landing plan, 2026-11-28).
+//
+// F3-07's rehearsal launcher (.claude/notes/pc-tools/rehearsal/launch.py) detects
+// a tree carrying the F5-18 stack by `func tasksFlipOn(` in internal/books. A
+// commit that removes or renames tasksFlipOn trips the "declares no" check below
+// and must also move that marker in the same change.
 
 const tasksFlipPredicate = "tasksFlipOn"
 
