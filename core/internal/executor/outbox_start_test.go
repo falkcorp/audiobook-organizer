@@ -147,8 +147,12 @@ func (r *systemStartRig) scheduleHandle(t *testing.T) tasks.Stager {
 	return st
 }
 
+// outboxHandle binds the outbox target set the rig's consumers declare (the one
+// flagged kind with no Schedule, gotham.relocate) when the test has not, then
+// mints the relay's handle.
 func (r *systemStartRig) outboxHandle(t *testing.T) tasks.Stager {
 	t.Helper()
+	bindTargetsOnce(t, r.x, "gotham.relocate")
 	st, err := OutboxRuns(r.x, "gotham.relocate")
 	if err != nil {
 		t.Fatal(err)
@@ -245,13 +249,16 @@ func TestSystemStart_OtherModulesActorIsRefused(t *testing.T) {
 	for _, listed := range []bool{false, true} {
 		r := newSystemStartRig(t, listed)
 		d := r.e.defs["arkham.relocate"]
-		for _, o := range []startOrigin{{kind: originSchedule}, {kind: originOutbox}} {
+		// The outbox origin declares arkham.relocate as a target, so the refusal is
+		// the module rule's and not the target set's.
+		declared := map[tasks.Kind]struct{}{"arkham.relocate": {}}
+		for _, o := range []startOrigin{{kind: originSchedule}, {kind: originOutbox, targets: declared}} {
 			if err := r.e.permitStart(d, gothamSystem, starter{origin: o}); !errors.Is(err, ErrNotPermitted) {
 				t.Errorf("TaskStarts listed=%v origin %v: gotham's actor for arkham's kind: %v, want ErrNotPermitted", listed, o.kind, err)
 			}
 		}
 		arkham := tasks.Actor{AuthMethod: systemMethod, System: "arkham"}
-		if err := r.e.permitStart(d, arkham, starter{origin: startOrigin{kind: originOutbox}}); err != nil {
+		if err := r.e.permitStart(d, arkham, starter{origin: startOrigin{kind: originOutbox, targets: declared}}); err != nil {
 			t.Errorf("TaskStarts listed=%v: the owner's actor on the relay's origin: %v, want permitted", listed, err)
 		}
 	}
@@ -424,7 +431,8 @@ func TestSystemStart_EachConditionOfTheRuleIsNeeded(t *testing.T) {
 	r := newSystemStartRig(t, false)
 	own, other := r.e.defs["gotham.relocate"], r.e.defs["arkham.relocate"]
 	plain, scheduled := r.e.defs["gotham.plain"], r.e.defs["gotham.sched"]
-	relay, tick := starter{origin: startOrigin{kind: originOutbox}}, starter{origin: startOrigin{kind: originSchedule}}
+	targets := map[tasks.Kind]struct{}{"gotham.relocate": {}, "arkham.relocate": {}, "gotham.plain": {}}
+	relay, tick := starter{origin: startOrigin{kind: originOutbox, targets: targets}}, starter{origin: startOrigin{kind: originSchedule}}
 	arkham := tasks.Actor{AuthMethod: systemMethod, System: "arkham"}
 	person := tasks.Actor{UserID: "barbara", AuthMethod: "session"}
 	// A hand-built actor that names a module without being a system actor.
@@ -441,6 +449,7 @@ func TestSystemStart_EachConditionOfTheRuleIsNeeded(t *testing.T) {
 	}{
 		{"relay, own flagged kind, its system actor", relay, own, gothamSystem, true},
 		{"the flag is needed", relay, plain, gothamSystem, false},
+		{"the declaration is needed: a flagged own kind that is no target", relay, scheduled, gothamSystem, false},
 		{"the kind's own module is needed", relay, other, gothamSystem, false},
 		{"the owner's actor is admitted for its own kind", relay, other, arkham, true},
 		{"a person is no system actor", relay, own, person, false},

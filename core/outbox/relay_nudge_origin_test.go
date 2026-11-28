@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/outbox"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // TestOutbox_RefusedRelayNudgeIsWarnedAndDegradesHealth (F5-18 start rule,
@@ -59,6 +60,7 @@ func TestOutbox_RefusedRelayNudgeIsWarnedAndDegradesHealth(t *testing.T) {
 	}
 
 	// The kernel's binding: the next nudge is admitted and clears the reason.
+	must(t, executor.BindOutboxTargets(r.x, []tasks.Kind{})) // no consumer starts a flagged kind here
 	runs, err := executor.OutboxRuns(r.x, outbox.RelayKind)
 	must(t, err)
 	r.ob.BindRuns(runs)
