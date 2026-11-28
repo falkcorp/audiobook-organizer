@@ -24,6 +24,7 @@ var operatorLayerExclusions = map[string]string{
 	"refuseOrphanedStore":    "needs the resolved store path and state directory; config check does no storage resolution",
 	"refuseOwnerRequiredOff": "is Register's check over core's loaded config; config check never runs a module's Register",
 	"refuseStoreRoot":        "guards the reset hook's store root, a destructive-command argument, not an operator layer",
+	"refuseUnmarkedStore":    "is Register's check over the opened store's spec (the identity flip's marker); it needs the store and reads no operator layer",
 }
 
 // operatorLayersFunc is the single function.

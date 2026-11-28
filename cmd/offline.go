@@ -8,7 +8,9 @@ package cmd
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/mediacore/app"
+	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/module"
 )
 
@@ -63,24 +66,60 @@ var configCheckRefusal = func() error {
 
 // configCheckProjection is the projection of the operator layers the boot's
 // initConfig runs after its refusals (books.ProjectOperatorSettings), run by
-// config check once no refusal stopped the load. A var so a test can see it used.
-var configCheckProjection = func() error {
+// config check once no refusal stopped the load. own is the command's own
+// arguments: core's check decodes the --set flags in them, so the projection
+// reads the same ones (configCheckSetFlags). A var so a test can see it used.
+var configCheckProjection = func(own []string) error {
 	boot, err := rootBootInputs()
 	if err != nil {
 		return err
 	}
+	set, err := configCheckSetFlags(own)
+	if err != nil {
+		return err
+	}
+	if len(set) > 0 {
+		// As core's check does (core/app/offline_config.go): --set flags replace
+		// the root flags as the flag layer, so the projection reads the layer the
+		// check decoded.
+		boot.Flags = set
+	}
 	_, err = books.ProjectOperatorSettings(context.Background(), books.Module(), boot)
 	return err
+}
+
+// configCheckSetFlags is the --set <path>=<value> flags of config check's own
+// arguments, parsed by the grammar core's check parses them with (the standard
+// flag package: --set p=v, --set=p=v, -set p=v). Core has already refused a
+// malformed or repeated one by the time the projection runs, so an error here is
+// a flag core accepts and this does not; it is returned, not dropped.
+func configCheckSetFlags(own []string) (map[coreconfig.Path]string, error) {
+	fl := flag.NewFlagSet(configCheckName, flag.ContinueOnError)
+	fl.SetOutput(io.Discard)
+	set := map[coreconfig.Path]string{}
+	fl.Func("set", "", func(v string) error {
+		p, val, ok := strings.Cut(v, "=")
+		if !ok || p == "" {
+			return fmt.Errorf("--set wants <path>=<value>")
+		}
+		set[coreconfig.Path(p)] = val
+		return nil
+	})
+	if err := fl.Parse(own); err != nil {
+		return nil, fmt.Errorf("%s: reading --set for the projection: %w", configCheckName, err)
+	}
+	return set, nil
 }
 
 // errConfigCheckProjection is config check's own refusal for configCheckProjection:
 // the error printed above it names the setting, never its value.
 var errConfigCheckProjection = errors.New("config check: an operator setting cannot be read as the service reads it, so it would stop at boot")
 
-// errConfigCheckRetiredOperator is config check's own refusal for configCheckRefusal,
-// beside core's count of retired names: the settings themselves are printed
-// (names only, never a value) above it.
-var errConfigCheckRetiredOperator = errors.New("config check: the host sets retired operator settings the service no longer reads, so it would stop at boot")
+// errConfigCheckOperatorRefusal is config check's own refusal for configCheckRefusal,
+// beside core's count of retired names: what the boot refuses (a retired setting,
+// HEAD's flat keys in the --config file, or HEAD's old home settings file) is
+// printed above it, by name and never a value, and the line fits each of them.
+var errConfigCheckOperatorRefusal = errors.New("config check: the host's operator settings or settings files are ones the service refuses to start with, so it would stop at boot")
 
 // addOfflineCommands wraps each entry of app.OfflineCommands as a cobra
 // command under root (06 §6.4.5; MOD2-4, R9-9, COR9-6): core's offline
@@ -154,11 +193,11 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 				for _, oc := range app.OfflineCommands(opts, mods(opts)...) {
 					if oc.Name == name {
 						runErr := oc.Run(cmd.Context(), own, cmd.OutOrStdout())
-						if name == configCheckName && operatorRefusal == nil && runErr == nil {
+						if name == configCheckName && operatorRefusal == nil && runErr == nil && !wantsHelp(own) {
 							// Nothing refused and core found nothing: run the
 							// projection the boot runs after both, so a value it
 							// cannot read is reported here, not first by serve.
-							if perr := configCheckProjection(); perr != nil {
+							if perr := configCheckProjection(own); perr != nil {
 								// Printed once, here, beside core's report; the error
 								// returned is the count line alone, as for a refusal.
 								runErr = errConfigCheckProjection
@@ -171,7 +210,7 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 							if _, werr := fmt.Fprintln(cmd.OutOrStdout(), operatorRefusal); werr != nil {
 								runErr = errors.Join(runErr, werr)
 							}
-							runErr = errors.Join(runErr, errConfigCheckRetiredOperator)
+							runErr = errors.Join(runErr, errConfigCheckOperatorRefusal)
 						}
 						return runErr
 					}
