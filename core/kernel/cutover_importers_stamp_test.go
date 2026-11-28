@@ -39,7 +39,7 @@ func (s *stampRecorder) StampView(_ context.Context, _ *storage.Batch, k tasks.K
 func TestImporters_TasksStampViewForwardsOnlyOnceBoundAndToAStamper(t *testing.T) {
 	ctx := context.Background()
 	l := &lateImporters{}
-	st, ok := l.values().Tasks.(tasks.ViewStamper)
+	st, ok := l.valuesFor("books").Tasks.(tasks.ViewStamper)
 	if !ok {
 		t.Fatal("Importers.Tasks cannot record a kind's View rule")
 	}

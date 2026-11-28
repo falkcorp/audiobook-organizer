@@ -60,12 +60,22 @@ type lateImporters struct {
 	logImp   log.Importer
 }
 
-// values are the importers a Cutover func is handed.
-func (l *lateImporters) values() module.Importers {
+// values are the importers with no module behind them: Importers.Tasks refuses
+// every StampView (its owner is empty, which no kind's module is). Nothing in
+// the boot hands these to a Cutover func (they take valuesFor); they are what
+// the tests that exercise one importer in isolation use.
+func (l *lateImporters) values() module.Importers { return l.valuesFor("") }
+
+// valuesFor are the importers module id's Cutover func is handed: the same
+// forwarding values, with Importers.Tasks scoped to id (lateTasks.StampView).
+// Every call site that builds a migration list goes through manifestMigrations,
+// which takes the lateImporters and not a built value, so none can hand a
+// Cutover func an importer scoped to a different module, or to none.
+func (l *lateImporters) valuesFor(id module.ID) module.Importers {
 	return module.Importers{
 		Config: lateConfig{l}, Secrets: lateSecrets{l},
 		Auth: lateAuth{l}, Roles: lateRoles{l}, Audit: lateAudit{l},
-		Tasks: lateTasks{l}, Log: lateLog{l},
+		Tasks: lateTasks{l: l, owner: id}, Log: lateLog{l},
 		Legacy: l.legacyReader, AllowKeyRegen: l.allowKeyRegen,
 		OperatorSet: l.operatorSet,
 	}
@@ -357,7 +367,17 @@ func (l *lateImporters) native() (tasks.Importer, runGetter, log.Importer) {
 
 // lateTasks forwards to the native task importer and refuses with
 // module.ErrImporterNotBound until bindNative ran.
-type lateTasks struct{ l *lateImporters }
+//
+// owner is the module whose Cutover func holds this value (valuesFor): the one
+// kind-bearing call it scopes is StampView, below.
+type lateTasks struct {
+	l     *lateImporters
+	owner module.ID
+}
+
+// ErrStampNotOwned is lateTasks.StampView's refusal of a kind the stamping
+// module does not own.
+var ErrStampNotOwned = errors.New("kernel: a module may stamp only its own kinds' View rules")
 
 func (t lateTasks) get() (tasks.Importer, error) {
 	if imp, _, _ := t.l.native(); imp != nil {
@@ -435,6 +455,17 @@ func (t lateTasks) RenameKind(ctx context.Context, b *storage.Batch, from, to ta
 // its definition snapshot. It refuses with module.ErrImporterNotBound until
 // bindNative ran, and when the bound importer cannot stamp.
 func (t lateTasks) StampView(ctx context.Context, b *storage.Batch, k tasks.Kind, v tasks.KindView) error {
+	// A snapshot decides who may read every run of its kind, so a module's
+	// cutover may stamp only the kinds in its own namespace (Kind.Module() is the
+	// text before the first '.'; the registration rule is the same,
+	// ProblemTaskKindNamespace). The owner is the compiled manifest entry's ID,
+	// enabled or not: a disabled module's cutover still runs (core_level.go), and
+	// books' stamps books.retired.* and books.repairs.* as books. "core" is no
+	// manifest's ID, so a core.* kind is refused here too, and so is every stamp
+	// through an importer scoped to no module. Refused before anything is staged.
+	if t.owner == "" || k.Module() != string(t.owner) {
+		return fmt.Errorf("%w: module %q stamped %s", ErrStampNotOwned, t.owner, k)
+	}
 	imp, err := t.get()
 	if err != nil {
 		return err
