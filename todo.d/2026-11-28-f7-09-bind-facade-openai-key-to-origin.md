@@ -5,7 +5,7 @@
       keeps HEAD's behaviour, unchanged from main: the key is read in
       `internal/books/appconfig/engine.go` (about lines 548-571) and sent by
       `internal/ai/register.go` (line 79), `internal/ai/openai_parser.go` (lines 338-340),
-      `internal/ai/ai_metrics_models.go` (lines 119-122) and `server/bench.go` (line 404) to
+      `internal/ai/ai_metrics_models.go` (lines 119-122) and `internal/server/bench.go` (line 404) to
       whatever `OPENAI_BASE_URL` or `ABO_INTEGRATIONS_AI_OPENAI_URL` names, so an operator
       layer that moves the URL sends the stored key to the new host. Design: record the
       origin (scheme, host, port) when the key is stored, withhold the key from any request

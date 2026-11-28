@@ -33,9 +33,12 @@ systemctl show needs none):
   75 is the restart the service asks for after staging a restore (05-backup
   §5B.3.4), so the wait goes on. Two or more at once are a crash loop.
 - ExecMainStatus 78 on a failed, inactive or restarted unit is a refusal, not
-  a crash: the binary will not open this store (the level guard or the
-  upgrade floor, 05-storage §5S.3.7, 09 §9.2.2) and its last log line names
-  the release to install. It is reported by name, with exit 78. The status
+  a crash, and restarting cannot help. Two things exit 78: the binary will
+  not open this store (the level guard or the upgrade floor, 05-storage
+  §5S.3.7, 09 §9.2.2; its last log line is `install <release> first`), or it
+  refuses a configuration source (a retired setting name, or HEAD's old home
+  settings file; the journal names the setting or file to rename or remove).
+  Both are reported by name, with exit 78, and point at the journal. The status
   is not read while the unit is starting, because systemd keeps the previous
   run's status until the new main process exits.
 - Once the unit is `active` it polls BASE_URL/health until the body's
@@ -56,7 +59,7 @@ once with exit 2 (that binary predates readiness reporting). DEPLOY_WAIT_INTERVA
 (default 5).
 
 Exit status: 0 ready; 1 not ready (TIMEOUT passed, or the unit failed or
-crashed); 2 a bad answer or bad arguments; 78 the binary refused the store.
+crashed); 2 a bad answer or bad arguments; 78 the binary refused to start, over the store or over its configuration.
 
 Text read from the host is printed with its control characters removed.
 
@@ -97,7 +100,7 @@ def clean(text: str) -> str:
 
 
 EX_TEMPFAIL = 75  # a restart the service requested
-EX_CONFIG = 78  # the binary refused the store
+EX_CONFIG = 78  # the binary refused the store or its configuration
 
 
 def _env_seconds(name: str, default: float) -> float:
@@ -217,9 +220,14 @@ def wait(url: str, timeout: float, host: str, unit: str, previous: str | None = 
                 if state in ("failed", "inactive") or rose:
                     if status == EX_CONFIG:
                         print(
-                            f"ERROR: {unit} on {host} exited with status 78: the binary refused this store; "
-                            "install the release the log names first "
-                            f"(`journalctl -u {unit} -n 20` ends with `install <release> first`). ({desc})",
+                            f"ERROR: {unit} on {host} exited with status 78: the binary refused to start, "
+                            "and restarting it cannot help. Read the journal "
+                            f"(`journalctl -u {unit} -n 20`); its last lines say which of two refusals it is. "
+                            "A store refusal ends with `install <release> first`: "
+                            "install the release the log names first. "
+                            "A configuration refusal names a setting or a file: "
+                            "rename or remove the one it names, then start the service again. "
+                            f"({desc})",
                             file=sys.stderr,
                         )
                         return EX_CONFIG

@@ -82,8 +82,8 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 		coreconfig.ErrRetiredName, strings.Join(parts, "; "))
 }
 
-// RefuseOperatorLayers is every refusal the boot makes over the operator layers,
-// in one place: ResolveBootPaths and OperatorAppConfig call it for the boot and
+// RefuseOperatorLayers is the refusals the boot makes over the operator layers
+// that read them raw, in one place: ResolveBootPaths and OperatorAppConfig call it for the boot and
 // config check calls it for the same answer, so the three cannot drift. It runs
 // the three checks that read the layers raw, before core:
 //
@@ -98,12 +98,23 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 // single refusal is what it was before the three were joined. nil when the boot
 // would refuse none of them.
 //
-// What it does not hold is by design (config check does no storage resolution
-// and never runs a module's Register): refuseOrphanedStore needs the resolved
-// store path, and refuseOwnerRequiredOff reads core's loaded config.
+// What it does not hold, and so what config check does not learn from it:
+//
+//   - by design, because config check does no storage resolution and never runs a
+//     module's Register: refuseOrphanedStore needs the resolved store path, and
+//     refuseOwnerRequiredOff reads core's loaded config;
+//   - what is not a refusal: ProjectOperatorSettings, the projection that fails on
+//     a value it cannot read. config check runs it separately, after this and
+//     after core's own check, when neither stopped;
+//   - what needs the store or the host, which config check cannot judge at all:
+//     errABSFlagDrift (the stored ABS setting against the operator's), an unusable
+//     state directory (found when core opens it) and guardAgainstKeyRegeneration
+//     (the key file against the store).
+//
 // TestRefuseOperatorLayers_IsTheOnlyCallerOfEveryOperatorLayerRefusal derives the
-// list from this package's source, so a refusal added to the boot path without
-// being added here fails a test instead of leaving config check green.
+// list of refuse* functions from this package's source, so one added to the boot
+// path under that naming without being added here fails a test instead of leaving
+// config check green. It does not see a refusal written under another name.
 func RefuseOperatorLayers(configFile string, environ []string) error {
 	var errs []error
 	for _, err := range []error{

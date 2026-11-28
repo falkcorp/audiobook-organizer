@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -157,9 +158,8 @@ func observeSpellings(t *testing.T, names []string, viaFile bool) map[string]spe
 		opts.Logger = slog.New(logs)
 		acc, err := app.OperatorConfig(t.Context(), opts, []module.Module{Module()})
 		if err != nil {
-			var rn *coreconfig.RetiredNameError
 			attributed := false
-			if errors.As(err, &rn) {
+			if rn, ok := errors.AsType[*coreconfig.RetiredNameError](err); ok {
 				for _, u := range rn.Uses {
 					if slices.Contains(pending, u.Var()) {
 						resolve(u.Var(), outRefused)
@@ -388,15 +388,11 @@ func TestOperatorSpellings_EveryAcceptedSpellingIsMappedOrRefused(t *testing.T) 
 	for key, names := range groups {
 		if strings.HasPrefix(key, "S3") {
 			for _, n := range names { // a binding and a canonical name of one path conflict
-				for k, o := range observeSpellings(t, []string{n}, strings.HasSuffix(key, "/file")) {
-					got[k] = o
-				}
+				maps.Copy(got, observeSpellings(t, []string{n}, strings.HasSuffix(key, "/file")))
 			}
 			continue
 		}
-		for k, o := range observeSpellings(t, names, strings.HasSuffix(key, "/file")) {
-			got[k] = o
-		}
+		maps.Copy(got, observeSpellings(t, names, strings.HasSuffix(key, "/file")))
 	}
 	var bad []string
 	counts := map[spellingOutcome]int{}

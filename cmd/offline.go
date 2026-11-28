@@ -6,6 +6,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -59,6 +60,22 @@ var configCheckRefusal = func() error {
 	}
 	return books.RefuseOperatorLayers(boot.ConfigFile, os.Environ())
 }
+
+// configCheckProjection is the projection of the operator layers the boot's
+// initConfig runs after its refusals (books.ProjectOperatorSettings), run by
+// config check once no refusal stopped the load. A var so a test can see it used.
+var configCheckProjection = func() error {
+	boot, err := rootBootInputs()
+	if err != nil {
+		return err
+	}
+	_, err = books.ProjectOperatorSettings(context.Background(), books.Module(), boot)
+	return err
+}
+
+// errConfigCheckProjection is config check's own refusal for configCheckProjection:
+// the error printed above it names the setting, never its value.
+var errConfigCheckProjection = errors.New("config check: an operator setting cannot be read as the service reads it, so it would stop at boot")
 
 // errConfigCheckRetiredOperator is config check's own refusal for configCheckRefusal,
 // beside core's count of retired names: the settings themselves are printed
@@ -137,6 +154,19 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 				for _, oc := range app.OfflineCommands(opts, mods(opts)...) {
 					if oc.Name == name {
 						runErr := oc.Run(cmd.Context(), own, cmd.OutOrStdout())
+						if name == configCheckName && operatorRefusal == nil && runErr == nil {
+							// Nothing refused and core found nothing: run the
+							// projection the boot runs after both, so a value it
+							// cannot read is reported here, not first by serve.
+							if perr := configCheckProjection(); perr != nil {
+								// Printed once, here, beside core's report; the error
+								// returned is the count line alone, as for a refusal.
+								runErr = errConfigCheckProjection
+								if _, werr := fmt.Fprintln(cmd.OutOrStdout(), perr); werr != nil {
+									runErr = errors.Join(runErr, werr)
+								}
+							}
+						}
 						if operatorRefusal != nil {
 							if _, werr := fmt.Fprintln(cmd.OutOrStdout(), operatorRefusal); werr != nil {
 								runErr = errors.Join(runErr, werr)
