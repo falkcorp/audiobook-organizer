@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"runtime"
@@ -399,16 +400,13 @@ func generate(storePath, countsPath string, scale float64, workers int, settle b
 		return nil, fmt.Errorf("open %s: %w", storePath, err)
 	}
 	if err := g.write(db, workers); err != nil {
-		_ = db.Close()
-		return nil, err
+		return nil, closing(db, err)
 	}
 	if err := g.rewriteMeta(db); err != nil {
-		_ = db.Close()
-		return nil, err
+		return nil, closing(db, err)
 	}
 	if err := db.Flush(); err != nil {
-		_ = db.Close()
-		return nil, err
+		return nil, closing(db, err)
 	}
 	// A bulk-loaded store is all compaction debt: the boot's own background
 	// compactions would chew through it, and Pebble's Close waits for a running
@@ -419,8 +417,7 @@ func generate(storePath, countsPath string, scale float64, workers int, settle b
 	// measured stop-time spread.
 	if settle {
 		if err := db.Compact(context.Background(), []byte{0x00}, bytes.Repeat([]byte{0xff}, 16), true); err != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("settle the LSM: %w", err)
+			return nil, closing(db, fmt.Errorf("settle the LSM: %w", err))
 		}
 	}
 	if err := db.Close(); err != nil {
@@ -428,6 +425,10 @@ func generate(storePath, countsPath string, scale float64, workers int, settle b
 	}
 	return g.report(), nil
 }
+
+// closing is err with db's own close error joined on, for a failure path that
+// must still close the store.
+func closing(db *pebble.DB, err error) error { return errors.Join(err, db.Close()) }
 
 func (g *gen) write(db *pebble.DB, workers int) error {
 	eg, ctx := errgroup.WithContext(context.Background())
