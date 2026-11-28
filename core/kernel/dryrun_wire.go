@@ -62,7 +62,7 @@ func WireDryRun(ctx context.Context, c Config, opt DryRunOptions) (DryRunOptions
 	w := &dryRunWiring{k: k, imp: k.importers()}
 	var migs []datamigrate.DataMigration
 	for _, e := range k.entries {
-		migs = append(migs, manifestMigrations(e.man, w.imp.values())...)
+		migs = append(migs, manifestMigrations(e.man, w.imp)...)
 	}
 	opt.Migrations, opt.Rewrite = migs, k.rewriteStep()
 	// The live boot seals into the secret store (storageOptions).
