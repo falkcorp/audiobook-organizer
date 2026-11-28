@@ -40,10 +40,11 @@ import (
 type originKind uint8
 
 const (
-	originNone     originKind = iota // Client.Start, Executor.StartIn, Approve: no origin
-	originSchedule                   // the scheduler's tick or window
-	originOutbox                     // the outbox relay's dispatch of a ConsumeIntoTask consumer
-	originService                    // a core service's stage of a kind its owner declared for it, from a core run
+	originNone       originKind = iota // Client.Start, Executor.StartIn, Approve: no origin
+	originSchedule                     // the scheduler's tick or window
+	originOutbox                       // the outbox relay's dispatch of a ConsumeIntoTask consumer
+	originService                      // a core service's stage of a kind its owner declared for it, from a core run
+	originRelayNudge                   // the outbox relay's start of its own relay run (runsHandle.Start)
 )
 
 // startOrigin is the unexported origin a minted handle stamps on its starts.
@@ -61,8 +62,12 @@ type startOrigin struct {
 const (
 	recordedSchedule = "schedule"
 	recordedOutbox   = "outbox"
-	recordedChild    = "child:"   // + the parent run's ID
-	recordedService  = "service:" // + the service's name, ":", and the core run that staged it
+	// recordedRelayNudge is the origin of the relay run the nudge starts. It is
+	// not a system origin (systemOrigin), takes no Perms.SystemStart, and is not
+	// the outbox's: the relay run is not a consumer's dispatch.
+	recordedRelayNudge = "relay-nudge"
+	recordedChild      = "child:"   // + the parent run's ID
+	recordedService    = "service:" // + the service's name, ":", and the core run that staged it
 )
 
 // recorded is the string stored in RunRecord.Origin for a start of this origin.
@@ -72,6 +77,8 @@ func (o startOrigin) recorded() string {
 		return recordedSchedule
 	case originOutbox:
 		return recordedOutbox
+	case originRelayNudge:
+		return recordedRelayNudge
 	case originService:
 		return recordedService + o.service + ":" + string(o.parentRun)
 	}
@@ -177,7 +184,12 @@ type runsHandle struct {
 }
 
 func (h runsHandle) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
-	return h.e.Start(ctx, kind, req)
+	// The relay's nudge: the system actor of the kind's module (the relay is a
+	// kind of core), with an origin of its own that grants nothing past a start
+	// the actor could make anyway. It is not the outbox origin, so the relay run
+	// is never read as a system parent and takes no Perms.SystemStart.
+	req.Actor = tasks.Actor{AuthMethod: systemMethod, System: kind.Module()}
+	return h.e.startAs(ctx, kind, req, starter{origin: startOrigin{kind: originRelayNudge}})
 }
 
 // Runs is what OutboxRuns returns: the relay's handle (outbox.Runs).
