@@ -7,6 +7,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -178,16 +179,23 @@ func (h stagerHandle) WriteRuns(ctx context.Context, open func() *storage.Batch,
 }
 
 // runsHandle is stagerHandle plus Client.Start, the shape the outbox's Runs
-// interface asks for. Its Start has no origin.
+// interface asks for. Its Start is bound, at mint, to the one kind the relay
+// nudges: it stamps a system actor, so a handle that started any kind it was
+// handed would be a system-actor start of any kind.
 type runsHandle struct {
 	stagerHandle
+	relay tasks.Kind
 }
 
 func (h runsHandle) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	// The relay's nudge: the system actor of the kind's module (the relay is a
 	// kind of core), with an origin of its own that grants nothing past a start
 	// the actor could make anyway. It is not the outbox origin, so the relay run
-	// is never read as a system parent and takes no Perms.SystemStart.
+	// is never read as a system parent and takes no Perms.SystemStart. The handle
+	// starts only the relay kind it was minted for.
+	if kind != h.relay {
+		return tasks.RunRef{}, fmt.Errorf("%w: start %s: the outbox handle starts only %s", ErrNotPermitted, kind, h.relay)
+	}
 	req.Actor = tasks.Actor{AuthMethod: systemMethod, System: kind.Module()}
 	return h.e.startAs(ctx, kind, req, starter{origin: startOrigin{kind: originRelayNudge}})
 }
@@ -240,13 +248,18 @@ func ServiceStager(x tasks.Executor, service string, declares func(tasks.Kind) b
 }
 
 // OutboxRuns returns the handle the outbox relay binds (outbox.Outbox.BindRuns):
-// its StartIn carries the outbox origin. The kernel is its one caller.
-func OutboxRuns(x tasks.Executor) (Runs, error) {
+// its StartIn carries the outbox origin and its Start starts only relay, the one
+// kind the relay nudges (outbox.RelayKind), as the system actor of that kind's
+// module. The kernel is its one caller.
+func OutboxRuns(x tasks.Executor, relay tasks.Kind) (Runs, error) {
 	e, err := executorOf(x)
 	if err != nil {
 		return nil, err
 	}
-	return runsHandle{stagerHandle{e: e, o: startOrigin{kind: originOutbox}}}, nil
+	if relay == "" {
+		return nil, errors.New("executor: an outbox handle needs the relay kind it starts")
+	}
+	return runsHandle{stagerHandle{e: e, o: startOrigin{kind: originOutbox}}, relay}, nil
 }
 
 // CheckOrigin names an origin for CheckSystemStart. It only SELECTS which rule
