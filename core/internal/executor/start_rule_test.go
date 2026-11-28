@@ -181,7 +181,7 @@ func TestStartRule_WindowWithNoCallerNeedsTheScheduleOrigin(t *testing.T) {
 	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}
 	b := h.ks.NewIndexedBatch()
 	defer func() { _ = b.Close() }()
-	outbox, err := OutboxRuns(h.x)
+	outbox, err := OutboxRuns(h.x, "gotham.relay")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,11 @@ func TestStartRule_WindowWithNoCallerNeedsTheScheduleOrigin(t *testing.T) {
 // what the relay's Warn and health reason report (core/outbox).
 func TestStartRule_RelayNudgeHasItsOwnOrigin(t *testing.T) {
 	r := newSystemStartRig(t, false)
-	runs, err := OutboxRuns(r.x)
+	runs, err := OutboxRuns(r.x, "gotham.child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flagged, err := OutboxRuns(r.x, "gotham.relocate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,10 +221,32 @@ func TestStartRule_RelayNudgeHasItsOwnOrigin(t *testing.T) {
 	if systemOrigin(recordedRelayNudge) {
 		t.Error("the relay-nudge origin reads as a system origin: its run's children would take SystemStart")
 	}
-	if _, err := runs.Start(context.Background(), "gotham.relocate", req); !isErr(err, ErrNotPermitted) {
+	if _, err := flagged.Start(context.Background(), "gotham.relocate", req); !isErr(err, ErrNotPermitted) {
 		t.Errorf("the nudge of a SystemStart-flagged kind: %v, want ErrNotPermitted (the nudge is not the outbox origin)", err)
 	}
 	if _, err := r.x.Start(context.Background(), "gotham.child", req); !isNoOrigin(err) {
 		t.Errorf("the same nudge through the raw executor: %v, want ErrNotPermitted (system actor with no origin)", err)
+	}
+}
+
+// TestStartRule_RelayHandleStartsOnlyItsKind: the handle OutboxRuns mints is bound
+// to the one kind the relay nudges. It stamps a system actor, so a start of any
+// other kind it is handed is refused by the handle itself, even a kind the
+// module's system actor could start anyway (gotham.parent holds only gotham:run).
+// The refusal names the bound kind, so a start refused by the permission rule
+// instead (a flagged kind) does not pass for it.
+func TestStartRule_RelayHandleStartsOnlyItsKind(t *testing.T) {
+	r := newSystemStartRig(t, false)
+	runs, err := OutboxRuns(r.x, "gotham.child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerOutbox}
+	_, err = runs.Start(context.Background(), "gotham.parent", req)
+	if !isErr(err, ErrNotPermitted) || !strings.Contains(err.Error(), "the outbox handle starts only gotham.child") {
+		t.Errorf("a handle bound to gotham.child starting gotham.parent: %v, want the handle's own ErrNotPermitted naming gotham.child", err)
+	}
+	if _, err := OutboxRuns(r.x, ""); err == nil {
+		t.Error("OutboxRuns with no relay kind: want an error")
 	}
 }
