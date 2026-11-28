@@ -143,6 +143,9 @@ type executor struct {
 	refs     *refTable
 	ins      *instruments
 	pub      *publisher // nil: Options.Events and the test sink are both unset
+	// outboxTargets is the ConsumeIntoTask target set the kernel bound once at
+	// P7 (BindOutboxTargets); nil until then, and never replaced.
+	outboxTargets atomic.Pointer[map[tasks.Kind]struct{}]
 
 	startMu sync.Mutex // serialises dedupe-folding starts (taken before WriteRuns)
 	folds   foldViews  // StartIn's per-batch reads of the queue (fold_view.go)

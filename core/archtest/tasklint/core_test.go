@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/mediacore/archtest"
 	"github.com/falkcorp/mediacore/archtest/guards"
 	"github.com/falkcorp/mediacore/archtest/tasklint"
 )
@@ -45,6 +46,18 @@ func TestTasklint_Core(t *testing.T) {
 func TestTasklint_CoreGuards(t *testing.T) {
 	guards.RunItemsDeclareParallelism(t, core+"/...")
 	guards.ResumeContinueCheckpoints(t, nil, core+"/...") // core allows no from-zero kind
+}
+
+// TestTasklint_OutboxCallSites pins the non-test callers of (*outbox.Tx).StartRun
+// and executor.BindOutboxTargets over core, under every build configuration of
+// the tag-set union (see guards.AssertOutboxCallSites).
+func TestTasklint_OutboxCallSites(t *testing.T) {
+	guards.AssertOutboxCallSites(t, archtest.TagSets(), []guards.OutboxCallSite{
+		// The ConsumeIntoTask consumer's own start: the kind is the consumer's registered target.
+		{Callee: "(*Tx).StartRun", Pkg: "outbox", File: "consumer.go", Func: "startRun"},
+		// The tasks boot binds the target set the P7 start-rule check just read.
+		{Callee: "BindOutboxTargets", Pkg: "kernel", File: "tasks.go", Func: "constructTasks"},
+	}, core+"/...")
 }
 
 // TestTasklint_TestSupportOnly: no non-test core package imports

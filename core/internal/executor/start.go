@@ -282,6 +282,14 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		if !s.vouchesFor(actor) {
 			return fmt.Errorf("%w: start %s: system actor with no origin", ErrNotPermitted, d.kind)
 		}
+		if _, declared := s.origin.targets[d.kind]; s.origin.kind == originOutbox && d.c.Perms.SystemStart != "" && d.module == actor.System && !declared {
+			// A flagged kind of the actor's own module that no ConsumeIntoTask
+			// consumer declared: a consumer's handler named it through
+			// (*outbox.Tx).StartRun. Refused here, not left to the reach rule, which
+			// would admit it whenever the module's system actor holds its Start
+			// outright, and said apart because the cause is the declaration.
+			return fmt.Errorf("%w: start %s: an outbox start takes a kind's SystemStart only for a declared ConsumeIntoTask target, and no consumer declares %s", ErrNotPermitted, d.kind, d.kind)
+		}
 		return e.moduleReach(actor.System, d, s.admitsSystemStart(d, actor))
 	}
 	if s.who == nil {
