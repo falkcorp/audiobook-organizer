@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -178,6 +179,9 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 // and reinserts the fresh set. label-refinement starts it as a child.
 func (p *Plugin) rebuildGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(rebuildGoldLabelsKind, sched, false)
+	// label-refinement (scheduled) starts this kind as a child: the grant core's P7
+	// requires for a child whose Start the system actor cannot hold.
+	taskkit.SetEnqueuedBy(&c, labelRefinementKind, sched)
 	c.Title = "Rebuild mechanically-derived gold labels"
 	c.Help = rebuildGoldLabelsHelp
 	// Writes found: EmbeddingStore.DeleteLabeledExamplesBySource and
@@ -255,6 +259,9 @@ func (p *Plugin) rescoreLabeledExamplesNative(d LabelKindDeps, sched func(tasks.
 // starts this kind in Preview with no apply key.
 func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(calibrateCompositeKind, sched, false)
+	// label-refinement (scheduled) starts this kind as a child: the grant core's P7
+	// requires for a child whose Start the system actor cannot hold.
+	taskkit.SetEnqueuedBy(&c, labelRefinementKind, sched)
 	c.Title = "Calibrate composite scorer (report; apply gated)"
 	c.Help = calibrateCompositeHelp
 	// Writes found (apply only): PersistBandThresholds writes the
