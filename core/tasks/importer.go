@@ -224,15 +224,28 @@ type ViewStamper interface {
 // cannot carry.
 var ErrViewNotRecordable = errors.New("tasks: a View requirement the definition snapshot cannot record")
 
+// ErrViewTooWide is StampView's refusal of a requirement that restricts no one:
+// rbac.Public (anyone, signed in or not) or rbac.AnyAuthenticated (any signed-in
+// caller). An import records who may read the runs of a kind HEAD gated, and a
+// rule that lets every caller read is never what a gate translates to; the
+// unrestricted default is the zero KindView (core:tasks.view).
+var ErrViewTooWide = errors.New("tasks: a View requirement that restricts no one cannot be stamped")
+
 var _ ViewStamper = (*nativeImporter)(nil)
 
 // StampView implements ViewStamper. A requirement a snapshot cannot carry (a
 // legacy atom, a delegated requirement) is refused: recording it would close
-// the kind to everyone without anyone having said so.
+// the kind to everyone without anyone having said so. One that restricts no one
+// (rbac.Public, rbac.AnyAuthenticated) is refused the other way round: it would
+// open the kind to callers the gate it replaces refused.
 func (im *nativeImporter) StampView(_ context.Context, b *storage.Batch, k Kind, v KindView) error {
 	view := taskstore.EncodeView(v.Requires)
 	if !v.Requires.IsZero() && view.Kind == "unsatisfiable" {
 		return fmt.Errorf("%w: StampView %s: the requirement %s cannot be recorded in a snapshot", ErrViewNotRecordable, k, v.Requires)
+	}
+	switch v.Requires.Kind() {
+	case rbac.KindPublic, rbac.KindAuthenticated:
+		return fmt.Errorf("%w: StampView %s: %s", ErrViewTooWide, k, v.Requires)
 	}
 	raw, err := json.Marshal(taskstore.DefSnapshot{V: taskstore.DefSnapshotVersion, Title: string(k), View: &view})
 	if err != nil {
