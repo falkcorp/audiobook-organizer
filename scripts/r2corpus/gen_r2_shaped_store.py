@@ -25,10 +25,16 @@ The script:
    ``r2corpus_shaped_r2``), which clones the fixture's own entity groups (an
    activity entry with its index rows, an operation with its run, index, event and
    progress rows) until each family reaches its P1 count at ``--scale``;
-4. writes ``<out>/store_manifest.json``, every file of the generated store except
+   identity is not among them: the R2 cutover moved it into core's ``c/auth/``,
+   which the row writer never writes;
+4. runs the identity stage, ``TestShapedR2Identity_Mint`` (internal/books): it
+   boots the composition on the store and mints the API keys P1 holds beyond the
+   fixture's through core's own ``AdminCreateAPIKey``, then prunes what the boots
+   left (checkpoints, logs) down to the files the fixture keeps;
+5. writes ``<out>/store_manifest.json``, every file of the generated store except
    itself as ``{"path", "size", "sha256"}``, which the boot-time measurement checks
    before it boots;
-5. writes ``--report``, a counts-only record: per family what P1 asked for and what
+6. writes ``--report``, a counts-only record: per family what P1 asked for and what
    the store holds, and, for each family the generator leaves as the fixture had it
    because no R2 writer ever wrote a row of it, its P1 key count and its share of
    the P1 bytes (what the shaped store lacks of production, in numbers).
@@ -59,6 +65,21 @@ SHAPED_PKG = "./scripts/r2corpus/shapedr2"
 SHAPED_TAG = "r2corpus_shaped_r2"
 STORE_MANIFEST = "store_manifest.json"
 PEBBLE_REL = "db/audiobooks.pebble"
+# What the fixture keeps of a store that has been booted, relative to its root
+# (internal/books/r2store_gen_test.go r2StoreKept): everything else a boot leaves
+# holds this machine's paths or times and is not a store.
+KEPT = (
+    "db/audiobooks.pebble",
+    "db/audiobooks.pebble.storage-format",
+    "db/audiobooks.pebble.storage-levels",
+    "db/config.yaml",
+    "db/library.bleve",
+    "db/library.bleve.mapping",
+    "db/library.bleve.rebuilding",
+    "state/.encryption_key",
+    "state/secrets.keyring",
+)
+IDENTITY_TEST = "TestShapedR2Identity_Mint"
 
 
 class GenerateError(RuntimeError):
@@ -149,6 +170,42 @@ def skipped_summary(report: dict) -> list[dict]:
     return out
 
 
+def prune_to_kept(root: pathlib.Path) -> list[str]:
+    """Delete every file under db/ and state/ that is not (under) a KEPT path;
+    returns what it removed. A boot leaves checkpoints, logs and journals there."""
+    removed = []
+    for top in ("db", "state"):
+        base = root / top
+        if not base.is_dir():
+            continue
+        for path in sorted(base.iterdir()):
+            rel = path.relative_to(root).as_posix()
+            if rel in KEPT:
+                continue
+            removed.append(rel)
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+    return removed
+
+
+def run_identity_stage(go: str, store: pathlib.Path, scale: float, out_json: pathlib.Path) -> dict:
+    """Run TestShapedR2Identity_Mint over the store in place and return its counts.
+    The test must print its own PASS line: a skipped or renamed test exits 0."""
+    env = dict(os.environ)
+    env["R2STORE_SHAPED_IDENTITY_STORE"] = str(store)
+    env["R2STORE_SHAPED_IDENTITY_SCALE"] = repr(float(scale))
+    env["R2STORE_SHAPED_IDENTITY_OUT"] = str(out_json)
+    cmd = [go, "test", f"./{BOOKS_REL}/", "-run", f"^{IDENTITY_TEST}$", "-count=1", "-v", "-timeout", "20m"]
+    proc = subprocess.run(cmd, cwd=REPO_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if proc.returncode != 0:
+        raise GenerateError(f"the identity stage exited {proc.returncode}:\n{proc.stdout[-4000:]}")
+    if f"--- PASS: {IDENTITY_TEST} " not in proc.stdout:
+        raise GenerateError(f"the identity stage did not run and pass (skipped, renamed or removed?):\n{proc.stdout[-2000:]}")
+    return json.loads(out_json.read_text(encoding="utf-8"))
+
+
 def build_row_writer(go: str, dest: pathlib.Path) -> pathlib.Path:
     exe = dest / "shapedr2"
     subprocess.run([go, "build", "-tags", SHAPED_TAG, "-o", str(exe), SHAPED_PKG], cwd=REPO_ROOT, check=True)
@@ -168,11 +225,18 @@ def print_report(report: dict, skipped: list[dict], out=None) -> None:
         )
         for note in f.get("notes") or []:
             print(f"{'':40}   note: {note}", file=out)
+    ident = report["identity_stage"]
+    print(
+        f"identity (core's c/auth/): apikey: P1 {ident['p1_keys']}, target {ident['target_keys']}, "
+        f"fixture {ident['fixture_keys']}, minted {ident['minted_keys']} ({ident['minted_revoked']} revoked), "
+        f"now {ident['keys']} over {ident['owners']} owners",
+        file=out,
+    )
     print(f"skipped families ({len(skipped)}):", file=out)
     for s in skipped:
         print(f"  {s['prefix']:40} p1 keys {s['p1_keys']:>8}  p1 byte share {s['p1_byte_share']:.6f}", file=out)
     print(f"fixture keys outside every family, left as they were: {report['other_keys']}", file=out)
-    print(f"keys the generator added outside every family (API-key indexes): {report['other_generated_keys']}", file=out)
+
 
 
 def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
@@ -213,7 +277,9 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
         if proc.returncode != 0:
             raise GenerateError(f"the row writer exited {proc.returncode}:\n{proc.stderr[-4000:]}")
         report = json.loads((tmp_dir / "report.json").read_text(encoding="utf-8"))
+        report["identity_stage"] = run_identity_stage(args.go, out, args.scale, tmp_dir / "identity.json")
 
+    report["pruned_after_boot"] = prune_to_kept(out)
     entries = store_files(out, exclude=frozenset({STORE_MANIFEST}))
     (out / STORE_MANIFEST).write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     skipped = skipped_summary(report)

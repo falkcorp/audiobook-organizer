@@ -67,7 +67,7 @@ R2STORE_SHAPED_GENERATOR_CELL=1 run_test 15m '^TestShapedR2Generator_Cell$' \
   TestShapedR2Generator_Cell/generated_store_holds_the_invariants \
   TestShapedR2Generator_Cell/mutant_corrupt_reference_is_caught \
   TestShapedR2Generator_Cell/mutant_drop_family_is_caught \
-  TestShapedR2Generator_Cell/mutant_pad_typed_field_is_caught \
+  TestShapedR2Generator_Cell/mutant_drop_api_key_index_is_caught \
   TestShapedR2Generator_Cell/unpinned_family_without_template_is_refused
 
 # 2. The full-size store.

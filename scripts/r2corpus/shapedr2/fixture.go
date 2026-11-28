@@ -23,9 +23,6 @@ type fxRow struct{ key, val []byte }
 // read once (the fixture holds a few thousand), with the census of what it holds.
 type fixture struct {
 	rows [][]fxRow // by famTable index
-	// idxAPIKey holds the idx:apikey: rows: a registered family of its own,
-	// outside every P1 count, that the API-key clones must keep consistent.
-	idxAPIKey []fxRow
 
 	keys, keyBytes, valBytes []int64 // per famTable index
 	other                    int64   // keys outside every counted family
@@ -49,9 +46,6 @@ func loadFixture(path string, cl *classifier) (*fixture, error) {
 		fam := cl.of(k)
 		if fam < 0 {
 			fx.other++
-			if strings.HasPrefix(string(k), "idx:apikey:") {
-				fx.idxAPIKey = append(fx.idxAPIKey, fxRow{append([]byte(nil), k...), append([]byte(nil), v...)})
-			}
 			continue
 		}
 		fx.keys[fam]++
@@ -73,7 +67,7 @@ func (fx *fixture) checkAbsent() error {
 	var bad []string
 	for i, f := range famTable {
 		switch {
-		case f.disp == dispAbsent && fx.keys[i] != 0:
+		case (f.disp == dispAbsent || f.disp == dispCore) && fx.keys[i] != 0:
 			bad = append(bad, fmt.Sprintf("%s is pinned absent but the fixture holds %d rows: give it a disposition", f.prefix, fx.keys[i]))
 		case f.disp == dispGrow && fx.keys[i] == 0:
 			bad = append(bad, fmt.Sprintf("%s is grown but the fixture holds no row to clone: it is not in the pinned absent set", f.prefix))

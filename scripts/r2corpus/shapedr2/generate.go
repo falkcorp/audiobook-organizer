@@ -10,8 +10,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -113,13 +111,9 @@ type gen struct {
 	opT0, opStride                        int64
 	nState, nCkpt, nLog, nErr, nRow, nEvt int64
 	opsByDef                              map[string][]int64
-	// API key clones.
-	nKey  int64
-	keyT0 int64
 
-	// What the writers wrote, per family (index -1 is "other": idx:apikey: rows).
+	// What the writers wrote, per family .
 	keys, keyBytes, valBytes []atomic.Int64
-	otherKeys                atomic.Int64
 	evtShort                 atomic.Int64 // events asked of a template with fewer
 }
 
@@ -148,7 +142,6 @@ func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, e
 	g.nEntry, g.nDebug, g.nEntryOp = c("act:change:"), c("act:debug:"), c("act:op:")
 	g.nOps = c("opv2:op:")
 	g.nState, g.nCkpt, g.nLog, g.nErr, g.nRow, g.nEvt = c("opv2:state:"), c("opv3:ckpt:"), c("opv2:log:"), c("opv2:err:"), c("opv2:row:"), c("opv3:evt:")
-	g.nKey = c("apikey:")
 	if c("act:info:") > 0 {
 		return nil, fmt.Errorf("the fixture holds fewer act:info: rows than the target: info entries are not cloned")
 	}
@@ -197,11 +190,6 @@ func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, e
 		return nil, fmt.Errorf("scale %v grows operation children but no operation: raise -scale so the operation families grow", scale)
 	}
 
-	// API keys.
-	g.keyT0 = seed.apikeys[0].base
-	for _, u := range seed.apikeys {
-		g.keyT0 = min(g.keyT0, u.base)
-	}
 	return g, nil
 }
 
@@ -286,7 +274,6 @@ func (g *gen) finish(s *sink) error {
 		g.keyBytes[i].Add(s.keyBytes[i])
 		g.valBytes[i].Add(s.valBytes[i])
 	}
-	g.otherKeys.Add(s.other)
 	return nil
 }
 
@@ -393,9 +380,6 @@ func (g *gen) write(db *pebble.DB, workers int) error {
 	for from := int64(0); from < g.nOps; from += opsPerTask {
 		from, to := from, min(from+opsPerTask, g.nOps)
 		run(func(w *worker) error { return g.ops(w, from, to) })
-	}
-	if g.nKey > 0 {
-		run(func(w *worker) error { return g.apikeys(w) })
 	}
 	return eg.Wait()
 }
@@ -535,24 +519,6 @@ func (g *gen) children(w *worker, i int64, oc opRef) error {
 	return nil
 }
 
-// apikeys writes the clone API keys with their idx:apikey: rows (the token hash
-// index and the per-user index), each under a new id and a new token hash. The
-// owning user stays the template's: it is a row that exists.
-func (g *gen) apikeys(w *worker) error {
-	for j := int64(0); j < g.nKey; j++ {
-		u := g.seed.apikeys[j%int64(len(g.seed.apikeys))]
-		start := g.keyT0 + (j+1)*1e6
-		sum := sha256.Sum256([]byte("shapedr2-apikey-" + strconv.FormatInt(j, 10)))
-		p := params{newBase: start}
-		p.ids[rKey] = ulid(msOf(start), rKey, j)
-		p.ids[rHash] = hex.EncodeToString(sum[:])
-		if err := w.emitUnit(u, &p, j); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // rewriteMeta re-derives opv3:meta:counts, the aggregate of runs by state and by
 // definition, from the final run set: the fixture's counts plus the clones'.
 func (g *gen) rewriteMeta(db *pebble.DB) error {
@@ -588,10 +554,9 @@ func (g *gen) rewriteMeta(db *pebble.DB) error {
 type generateReport struct {
 	Scale    float64        `json:"scale"`
 	Families []familyReport `json:"families"`
-	// OtherKeys is the fixture's keys outside every counted family; OtherGenerated
-	// the keys the generator added there (the idx:apikey: rows of the API-key clones).
-	OtherKeys      int64 `json:"other_keys"`
-	OtherGenerated int64 `json:"other_generated_keys"`
+	// OtherKeys is the fixture's keys outside every counted family; the generator
+	// adds none there.
+	OtherKeys int64 `json:"other_keys"`
 	// EventShortfall is the events asked of a template operation with fewer.
 	EventShortfall int64 `json:"event_shortfall"`
 }
@@ -616,7 +581,7 @@ type familyReport struct {
 }
 
 func (g *gen) report() *generateReport {
-	rep := &generateReport{Scale: g.scale, OtherKeys: g.fx.other, OtherGenerated: g.otherKeys.Load(), EventShortfall: g.evtShort.Load()}
+	rep := &generateReport{Scale: g.scale, OtherKeys: g.fx.other, EventShortfall: g.evtShort.Load()}
 	for i, f := range famTable {
 		fr := familyReport{
 			Prefix: f.prefix, Disposition: f.disp, Reason: f.reason,
