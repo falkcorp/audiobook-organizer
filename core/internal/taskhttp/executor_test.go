@@ -113,7 +113,9 @@ func realRigWith(t *testing.T, all []tasks.Definition, extra ...rbac.Permission)
 	if err := x.Run(context.Background()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	g := newRig(t, func(d *Deps) { d.Client, d.Approver, d.Runs, d.Definitions = x, x, stores.Runs, all })
+	g := newRig(t, func(d *Deps) {
+		d.Client, d.Approver, d.Runs, d.Definitions, d.Counts = x, x, stores.Runs, all, executor.VisibleCounts(x)
+	})
 	return g
 }
 
