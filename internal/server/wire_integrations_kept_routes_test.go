@@ -6,7 +6,13 @@
 package server
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,20 +60,130 @@ func TestKeptIntegrationPredecessors_AreRegisteredAndNotGone(t *testing.T) {
 	}
 }
 
+// retiredRouteList is one retired*Routes list reduced to the routes it names:
+// method and the pattern the router registers (the pattern field, or the path
+// for the two lists that carry only a path, whose routes have no path params).
+type retiredRouteList struct {
+	name   string
+	routes [][2]string
+}
+
+// retiredRouteLists is every retired*Routes list of the package's tests. The lists
+// have different struct shapes, so each is converted by hand; the cell below
+// (TestRetiredRouteLists_AreAllIterated) fails when a list exists that this
+// function does not return, or names one that no longer exists, so a tenth list
+// cannot slip past the kept-route guard.
+func retiredRouteLists() []retiredRouteList {
+	var out []retiredRouteList
+	add := func(name string, n int, at func(i int) [2]string) {
+		l := retiredRouteList{name: name}
+		for i := range n {
+			l.routes = append(l.routes, at(i))
+		}
+		out = append(out, l)
+	}
+	add("retiredMergeUndoRoutes", len(retiredMergeUndoRoutes), func(i int) [2]string {
+		return [2]string{retiredMergeUndoRoutes[i].method, retiredMergeUndoRoutes[i].pattern}
+	})
+	add("retiredBookDuplicatesRoutes", len(retiredBookDuplicatesRoutes), func(i int) [2]string {
+		return [2]string{retiredBookDuplicatesRoutes[i].method, retiredBookDuplicatesRoutes[i].path}
+	})
+	add("retiredVersionAliasRoutes", len(retiredVersionAliasRoutes), func(i int) [2]string {
+		return [2]string{retiredVersionAliasRoutes[i].method, retiredVersionAliasRoutes[i].pattern}
+	})
+	add("retiredLifecycleRoutes", len(retiredLifecycleRoutes), func(i int) [2]string {
+		return [2]string{retiredLifecycleRoutes[i].method, retiredLifecycleRoutes[i].pattern}
+	})
+	add("retiredCatalogReviewRoutes", len(retiredCatalogReviewRoutes), func(i int) [2]string {
+		return [2]string{retiredCatalogReviewRoutes[i].method, retiredCatalogReviewRoutes[i].pattern}
+	})
+	add("retiredAudiobookRoutes", len(retiredAudiobookRoutes), func(i int) [2]string {
+		return [2]string{retiredAudiobookRoutes[i].method, retiredAudiobookRoutes[i].pattern}
+	})
+	add("retiredLibraryRoutes", len(retiredLibraryRoutes), func(i int) [2]string {
+		return [2]string{retiredLibraryRoutes[i].method, retiredLibraryRoutes[i].path}
+	})
+	add("retiredEntityRoutes", len(retiredEntityRoutes), func(i int) [2]string {
+		return [2]string{retiredEntityRoutes[i].method, retiredEntityRoutes[i].pattern}
+	})
+	add("retiredMetadataRoutes", len(retiredMetadataRoutes), func(i int) [2]string {
+		return [2]string{retiredMetadataRoutes[i].method, retiredMetadataRoutes[i].pattern}
+	})
+	return out
+}
+
 // TestKeptIntegrationPredecessors_AreInNoRetiredList: no retired*Routes list
-// names a kept route, so adding GET throttles (or another) to one fails by name
-// before the 410 stub is even wired. The two lists that name neighbours of these
-// routes are checked: the provider-throttle resets (DELETE only) and the
-// catalog-review diagnostics.
+// names a kept route, so adding GET throttles (or another) to any of them fails
+// by name before the 410 stub is even wired. Every list is checked, not only the
+// ones that name neighbours of these routes.
 func TestKeptIntegrationPredecessors_AreInNoRetiredList(t *testing.T) {
-	retired := map[string]bool{}
-	for _, r := range retiredMetadataRoutes {
-		retired[r.method+" "+r.pattern] = true
+	for _, l := range retiredRouteLists() {
+		retired := map[string]bool{}
+		for _, r := range l.routes {
+			retired[r[0]+" "+r[1]] = true
+		}
+		for _, k := range keptIntegrationPredecessors {
+			assert.False(t, retired[k.method+" "+k.pattern], "%s %s is kept for the per-kind reach and must not be in %s", k.method, k.pattern, l.name)
+		}
 	}
-	for _, r := range retiredCatalogReviewRoutes {
-		retired[r.method+" "+r.pattern] = true
+}
+
+// TestRetiredRouteLists_AreAllIterated keeps the guard above whole: it parses the
+// package's test files for every top-level `var retired<Name>Routes` and requires
+// retiredRouteLists to return exactly that set, so a list added to a *_gone_test.go
+// and not to the function fails here by name, and so does a list the function
+// still names after it was deleted.
+func TestRetiredRouteLists_AreAllIterated(t *testing.T) {
+	dir, err := os.Getwd() // not runtime.Caller: CI builds with -trimpath
+	require.NoError(t, err)
+	declared, err := declaredRetiredRouteLists(dir)
+	require.NoError(t, err)
+	require.NotEmpty(t, declared, "the scan found no retired*Routes list: the pattern or the directory is wrong")
+
+	iterated := map[string]bool{}
+	for _, l := range retiredRouteLists() {
+		iterated[l.name] = true
 	}
-	for _, k := range keptIntegrationPredecessors {
-		assert.False(t, retired[k.method+" "+k.pattern], "%s %s is kept for the per-kind reach and must not be retired", k.method, k.pattern)
+	for name := range declared {
+		assert.True(t, iterated[name], "%s is declared in %s but retiredRouteLists does not return it: the kept-route guard skips it", name, declared[name])
 	}
+	for name := range iterated {
+		_, ok := declared[name]
+		assert.True(t, ok, "retiredRouteLists returns %s, which no test file declares", name)
+	}
+}
+
+// retiredListName matches the lists the guard covers.
+var retiredListName = regexp.MustCompile(`^retired\w+Routes$`)
+
+// declaredRetiredRouteLists is the top-level vars of dir's *_test.go files named
+// retired<...>Routes, with the file each is in. It reads the source rather than
+// the package, because Go cannot enumerate package-level variables at run time.
+func declaredRetiredRouteLists(dir string) (map[string]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	if err != nil {
+		return nil, err
+	}
+	found := map[string]string{}
+	fset := token.NewFileSet()
+	for _, f := range files {
+		file, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range file.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || gd.Tok != token.VAR {
+				continue
+			}
+			for _, sp := range gd.Specs {
+				for _, n := range sp.(*ast.ValueSpec).Names {
+					if retiredListName.MatchString(n.Name) {
+						found[n.Name] = filepath.Base(f)
+					}
+				}
+			}
+		}
+	}
+	return found, nil
 }
