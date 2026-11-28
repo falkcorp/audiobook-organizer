@@ -9,6 +9,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -31,18 +32,18 @@ type scanReport struct {
 // scanStore is -mode scan: what a store holds, per counted family. It is a
 // separate code path from generate on purpose: the generator's tests check what
 // generate wrote with it.
-func scanStore(path string) (*scanReport, error) {
+func scanStore(path string) (rep *scanReport, err error) {
 	cl := newClassifier()
 	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	it, err := db.NewIter(nil)
 	if err != nil {
 		return nil, err
 	}
-	rep := &scanReport{Families: make([]scanFamily, len(famTable))}
+	rep = &scanReport{Families: make([]scanFamily, len(famTable))}
 	for i, f := range famTable {
 		rep.Families[i].Prefix = f.prefix
 	}
