@@ -222,7 +222,10 @@ func AssertOutboxCallSites(t testing.TB, sets []archtest.TagSet, want []OutboxCa
 	}
 }
 
-var embedMissing = regexp.MustCompile(`pattern (?:all:)?(\S+): no matching files found`)
+// embedMissing matches the package error an embed pattern with no file raises.
+func embedMissing() *regexp.Regexp {
+	return regexp.MustCompile(`pattern (?:all:)?(\S+): no matching files found`)
+}
 
 // missingEmbedOutputs returns a predicate for the one package error a tree may
 // legitimately carry: an embed pattern that names a build output core's committed
@@ -249,7 +252,7 @@ func missingEmbedOutputs() (func(packages.Error) bool, error) {
 		}
 	}
 	return func(e packages.Error) bool {
-		m := embedMissing.FindStringSubmatch(e.Msg)
+		m := embedMissing().FindStringSubmatch(e.Msg)
 		if m == nil {
 			return false
 		}
