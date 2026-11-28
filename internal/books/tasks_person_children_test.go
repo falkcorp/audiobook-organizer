@@ -27,12 +27,27 @@ import (
 
 // What this cell measures (F5-18 finding 3). A person starts a parent by hand;
 // the parent's body calls rc.Enqueue for each child it declares. The executor
-// judges that enqueue with permitStart under the parent's definition and the
-// parent's recorded origin (none, for a person's start): the module reach rule
-// (moduleReach), which asks the OWNING MODULE'S SYSTEM ACTOR, not the person,
-// whether it holds the child's Start requirement. The system actor holds no
-// core:admin and no AuthRequired scope (systemPerms), so a child whose Start
-// asks for one is refused to a person's run, whatever the person holds.
+// judges that enqueue with permitStart under the parent's definition: the module
+// reach rule (moduleReach) asks the OWNING MODULE'S SYSTEM ACTOR whether it holds
+// the child's Start requirement, and that actor holds no core:admin and no
+// AuthRequired scope (systemPerms). Every one of these children's Start asks for
+// the settings.manage expansion, which names the AuthRequired core:system.manage,
+// so before the checked-children record a person's run could enqueue none of them
+// (11 of 11 refused, owner and settings.manage person alike, while HEAD admits all
+// of them: v3Host.Enqueue, internal/operations/registry/v3_adapter.go, passes only
+// WithParent).
+//
+// The rule now reads the person: at the person's start the executor checks every
+// declared child (and what those declare) against the person's OWN checker and
+// records the ones they hold (RunRecord.ChildrenChecked), and a declared child on
+// that list skips the system actor's requirement. This cell pins the resulting
+// verdict for the real parents' definitions: all 11 (parent, child) pairs are
+// ADMITTED for the owner and for a settings.manage person, and a person holding
+// the atom less core:system.manage cannot start the parents at all. The
+// executor's TestChildrenChecked_* cells carry the rule's other rows (a person who
+// lacks one child's requirement, an undeclared child or grandchild, the record's
+// readers); the cutover cell TestIdentityCutover_SettingsManagersKeepSystemManage
+// pins that every HEAD settings manager is a settings.manage person after M3.
 //
 // The five parents are measured through test-only stand-ins: kind names
 // "books.pcell.*" whose Common is a copy of the REAL parent's (module, Perms,
@@ -43,16 +58,6 @@ import (
 // bodies do (a library walk, a fingerprint scan, a network call) runs. The
 // real parents' Enqueues are checked equal to the table, so a drift fails here.
 // Nothing registers outside this test.
-//
-// THE PINNED VERDICT IS THE CURRENT RULE'S, NOT A DESIGN GOAL. Measured at this
-// tip: every (parent, child) pair, 11 of 11 (5 parents), is REFUSED for the owner and for a
-// person holding settings.manage alike, because the child is judged on the
-// module's system actor and not on the person (core/internal/executor/start.go
-// permitStart, moduleReach), and every one of these children's Start asks for
-// the settings.manage expansion, which names the AuthRequired core:system.manage.
-// HEAD admits all of them (v3Host.Enqueue, internal/operations/registry/
-// v3_adapter.go, passes only WithParent). A ruling that admits them replaces
-// these rows; this cell is the one that must change with it.
 
 // personPair is one parent and the children its Enqueues declare.
 var personPairs = []struct {
@@ -325,16 +330,12 @@ func TestPersonStartedParents_ChildrenAreJudged(t *testing.T) {
 			reg.mu.Lock()
 			for _, ck := range pr.children {
 				err := reg.verdict[st.name+"|"+string(pr.parent)+"|"+string(ck)]
-				switch {
-				case err == nil:
-					lines = append(lines, "ADMITTED "+string(ck))
-					t.Errorf("[%s] %s enqueued %s and it was ADMITTED: the pinned verdict is REFUSED (the module's system actor cannot hold the settings.manage expansion, which names the AuthRequired core:system.manage). If a ruling widens the start rule this row flips and the ruling's cell replaces it", st.name, pr.parent, ck)
-				case !strings.Contains(err.Error(), "system actor does not hold"):
-					lines = append(lines, fmt.Sprintf("REFUSED(other) %s: %v", ck, err))
-					t.Errorf("[%s] %s enqueued %s: refused for another reason than the module reach rule: %v", st.name, pr.parent, ck, err)
-				default:
+				if err != nil {
 					lines = append(lines, fmt.Sprintf("REFUSED %s: %v", ck, err))
+					t.Errorf("[%s] %s enqueued %s and it was refused: %v (the starter held every child's Start requirement when the run began, so the checked-children record admits it)", st.name, pr.parent, ck, err)
+					continue
 				}
+				lines = append(lines, "ADMITTED "+string(ck))
 			}
 			reg.mu.Unlock()
 			sort.Strings(lines)
