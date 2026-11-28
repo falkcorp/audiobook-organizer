@@ -34,6 +34,9 @@ const g1TestKey = tasks.Key("books.test.library-scan")
 // fetch kinds need, and a fetch source that answers fixedly.
 func g1TestInputs(s *database.PebbleStore, results []metadata.BookMetadata) G1Inputs {
 	return G1Inputs{
+		// A recording activity store, so the four activity-filter writes execute
+		// (without one each returns errG1NoActivity before reaching a store).
+		Activity:   &g1ActivitySpy{rec: &storeRec{}},
 		FetchStore: s,
 		NewFetchService: func(gated metafetch.Store) *metafetch.Service {
 			svc := metafetch.NewService(gated)
@@ -293,7 +296,12 @@ func TestBooksT6G1Deps_OptionalInputsStayUnset(t *testing.T) {
 
 	d, err := newT6G1Deps(s, g1NoRuns{}, in, g1TestKey)
 	require.NoError(t, err)
-	require.Nil(t, d.ActivityFilter, "no activity store, no reads of one")
+	require.NotNil(t, d.ActivityFilter, "an activity store is wired")
+	noAct := g1TestInputs(s, nil)
+	noAct.Activity = nil
+	dn, err := newT6G1Deps(s, g1NoRuns{}, noAct, g1TestKey)
+	require.NoError(t, err)
+	require.Nil(t, dn.ActivityFilter, "no activity store, no reads of one")
 	require.NotNil(t, d.NewMetadataFetcher)
 	require.NotNil(t, d.NewTranscriptionRunners)
 	require.Equal(t, g1TestKey, d.StandDownKey)

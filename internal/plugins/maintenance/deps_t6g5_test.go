@@ -36,6 +36,10 @@ type g5TestHost struct {
 	clones     atomic.Int64
 	invalidate atomic.Int64
 	noCache    bool
+	// us and cache, when set, stand in for the store as the merge user-state store
+	// and the metadata cache, so a spy sees the calls the writer makes to them.
+	us    merge.UserStateRepairStore
+	cache database.MetadataCacheStore
 }
 
 func (h *g5TestHost) RootDir() string { return h.root }
@@ -59,10 +63,18 @@ func (h *g5TestHost) CloneBookIntoLibrary(*database.Book, []database.BookFile, s
 	h.clones.Add(1)
 	return "clone-id", nil
 }
-func (h *g5TestHost) MergeUserStateStore() merge.UserStateRepairStore { return h.s }
+func (h *g5TestHost) MergeUserStateStore() merge.UserStateRepairStore {
+	if h.us != nil {
+		return h.us
+	}
+	return h.s
+}
 func (h *g5TestHost) MetadataCacheStore() database.MetadataCacheStore {
 	if h.noCache {
 		return nil
+	}
+	if h.cache != nil {
+		return h.cache
 	}
 	return h.s
 }
