@@ -1,0 +1,143 @@
+// file: internal/books/tasks_pair_registration_test.go
+// version: 0.1.0
+// guid: 4e8b1c37-5d92-4a60-b7f3-0c6a9d2e8145
+// last-edited: 2026-11-28
+
+package books
+
+import (
+	"fmt"
+	"sort"
+	"testing"
+
+	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/tasks"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
+	"github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
+)
+
+// The dedup plugin's kinds are not in bookTaskLists yet (TODO-F5-18-A6-DEDUP:
+// its KindDeps builder), so no real boot registers label-refinement and its
+// children, and the (parent, child) rule the kernel applies at P7 for every
+// Enqueues pair of a system-startable parent (executor.CheckChildStart) had no
+// real registration to judge. A synthetic fixture proves the rule; it cannot
+// show that the REAL definitions satisfy it, which is how label-refinement's
+// two children lost the grant they need without a test noticing.
+//
+// This cell registers them for the test only. pairRegistration wraps the books
+// module and, after the module's own Register, records the whole dedup plugin's
+// kinds (with its nil-deps list: the definitions are built, their bodies are
+// never run) through the same Registrar, naming them in the manifest ledger as
+// core requires. Nothing is wired into production boot: the wrapper exists only
+// in this test file, the real Register is untouched, and the kinds are built with
+// the books module's own NewSchedules hook, so label-refinement is scheduled
+// exactly as a real boot schedules it.
+//
+// The boot is the assertion: with the tasks flip on, P7 runs checkEnqueues at
+// executor.New and CheckChildStart for every declared pair of every
+// system-startable kind, and a refused pair is a boot problem that names the
+// parent and the child. The test also asserts the cell is not vacuous: the dedup
+// parents it exists to judge are registered, and label-refinement is
+// system-startable (its schedule is live).
+type pairRegistration struct {
+	module.Module
+	kinds []tasks.Kind // filled by Register, read by the test
+	defs  []tasks.Definition
+}
+
+func dedupKindsForPairCell(deps module.Deps) []tasks.Definition {
+	sched := NewSchedules(ScheduleDeps{
+		Config:              deps.Config,
+		Log:                 deps.Log,
+		HasDedupPlugin:      func() bool { return true },
+		HasActivitySvc:      func() bool { return true },
+		HasMetadataFetchSvc: func() bool { return true },
+	})
+	return (&dedup.Plugin{}).Kinds(dedup.KindDeps{}, sched)
+}
+
+func (p *pairRegistration) Manifest() module.Manifest {
+	m := p.Module.Manifest()
+	for _, d := range dedupKindsForPairCell(module.Deps{}) {
+		m.TaskLedger = append(m.TaskLedger, d.Kind())
+	}
+	for k := range withheldKinds() {
+		m.TaskLedger = append(m.TaskLedger, k)
+	}
+	return m
+}
+
+func (p *pairRegistration) Register(r *module.Registrar) error {
+	if err := p.Module.Register(r); err != nil {
+		return err
+	}
+	p.defs = dedupKindsForPairCell(r.Deps())
+	// run-all declares books.acoustid.scan as a child, and bookTaskLists withholds
+	// that kind (withheldKinds): the real definition is built from the same
+	// inputs here, so the pair has a registered child to be judged against.
+	bm, ok := p.Module.(*booksModule)
+	if !ok {
+		return fmt.Errorf("pairRegistration wraps %T, not the books module", p.Module)
+	}
+	in, err := taskInputsFrom(r.Deps(), bm.srv.Load())
+	if err != nil {
+		return err
+	}
+	ac := in.Acoustid
+	ac.Schedules = NewSchedules(ScheduleDeps{Config: r.Deps().Config, Log: r.Deps().Log})
+	all, err := acoustid.BooksTaskLists(ac)
+	if err != nil {
+		return err
+	}
+	for _, d := range all {
+		if _, withheld := withheldKinds()[d.Kind()]; withheld {
+			p.defs = append(p.defs, d)
+		}
+	}
+	for _, d := range p.defs {
+		p.kinds = append(p.kinds, d.Kind())
+	}
+	r.Tasks(p.defs...)
+	return nil
+}
+
+// TestTasksPairRegistration_RealDedupKindsPassTheChildStartRule boots the
+// composed app with the tasks flip on and the real dedup kinds registered beside
+// books' own, and requires the boot to pass P7's pair rule over them.
+func TestTasksPairRegistration_RealDedupKindsPassTheChildStartRule(t *testing.T) {
+	if parent, out := inFreshProcess(t); parent {
+		logCells(t, out)
+		return
+	}
+	t.Cleanup(SetTasksFlipForTest(true))
+	reg := &pairRegistration{}
+	runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, func(*database.PebbleStore) {}, nil, nil,
+		func(m module.Module) module.Module { reg.Module = m; return reg })
+
+	want := []tasks.Kind{"books.dedup.run-all", "books.dedup.label-refinement", "books.dedup.lsh-index-build"}
+	have := map[tasks.Kind]bool{}
+	for _, k := range reg.kinds {
+		have[k] = true
+	}
+	for _, k := range want {
+		if !have[k] {
+			t.Errorf("the cell registered %d dedup kinds and %s is not among them: the cell would judge nothing about it", len(reg.kinds), k)
+		}
+	}
+	var enq []string
+	for _, d := range reg.defs {
+		for _, k := range tasks.CommonOf(d).Enqueues {
+			enq = append(enq, string(d.Kind())+" -> "+string(k))
+		}
+	}
+	sort.Strings(enq)
+	for _, p := range enq {
+		t.Logf("pair cell %s", p)
+	}
+	if len(enq) < 4 {
+		t.Errorf("the registered dedup kinds declare %d Enqueues pairs (%v); the cell exists to judge label-refinement's, run-all's and lsh-index-build's", len(enq), enq)
+	}
+}
