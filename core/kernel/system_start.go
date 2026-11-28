@@ -77,13 +77,19 @@ func bootStageServices(ctx context.Context) []stageService {
 	return out
 }
 
-// outboxTaskTargets is the ConsumeIntoTask consumers declared at boot. The
-// kernel's outbox is not built yet: nothing in boot.go builds a kernelOutbox
-// until F6-03 wires Manifest.OutboxConsumers and Registrar.OutboxHandler
-// (outbox.go), so there is none to list and no kind may carry SystemStart for a
-// consumer; the owner sets the flag only when it declares the consumer (books:
-// KindDeps.RelocationConsumer). F6-03 returns ko.ob.TaskConsumers() here.
-func (k *Kernel) outboxTaskTargets() []outbox.TaskConsumer { return nil }
+// outboxTaskTargets is the ConsumeIntoTask consumers registered with the
+// kernel's outbox (outbox.TaskConsumers: a fresh slice under the outbox's mutex),
+// or nil when the app built no outbox. The set is complete only after the outbox
+// froze (identityConsume: declare, register, freeze): B1's one-shot
+// executor.BindOutboxTargets binds whatever the read in constructTasks returns,
+// and a read before the freeze sees the consumers registered so far and no more.
+func (k *Kernel) outboxTaskTargets() []outbox.TaskConsumer {
+	f := k.flip()
+	if f == nil {
+		return nil
+	}
+	return f.outbox.ob.TaskConsumers()
+}
 
 // systemStartDeclProblems is the declaration half of the check, over defs and
 // the declared consumer targets.
