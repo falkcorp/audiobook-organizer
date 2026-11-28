@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/task-start-app-corequirement-design.md -->
-<!-- version: 1.4.0 -->
+<!-- version: 1.4.1 -->
 <!-- guid: b87e569b-e3b4-4bd0-9fb1-e7e465d2b3a7 -->
 <!-- last-edited: 2026-11-28 -->
 
@@ -54,6 +54,9 @@ rulings:
 - the unified start rule (ruled 13:10 EST) and the `relay-nudge` origin;
 - a re-pin of every cite to B1 2c2eb3713.
 
+Revision 1.4.1 corrects cross-references, cites and cell fixtures in that
+amendment. It changes no ruling.
+
 The rulings log is section 13.
 
 **B1's origin, as read at 2c2eb3713:**
@@ -68,7 +71,8 @@ The rulings log is section 13.
 - `Client.Start` builds `starter{who: who}` with no origin (`start.go:61`), and the
   plain `StartIn` passes none (`start.go:79-80`).
 - An `rc.Enqueue` carries the parent run's recorded origin as `parentOrigin`
-  (`attempt.go:345`).
+  (`attempt.go:345`). The child runs as the parent run's recorded actor
+  (`attempt.go:327`), and no option may change it (`attempt.go:335-337`).
 - `recordOrigin` (`origin.go:120-128`) writes `RunRecord.Origin` (`start.go:210,508`).
 - The recorded spellings are `schedule`, `outbox`, `child:<parent run>` and
   `service:<service>:<core run>` (`origin.go:61-66,69-79`).
@@ -253,15 +257,17 @@ the F5-18 dump and the t7 native-start table share no kind. So the ruling change
 scans". The owner approved this narrowing for settings-only holders, on those kinds
 and on the window. Every other parity rule stands.
 
-- **Dropped** (refused under the flip, with a named error):
+- **Dropped: the settings-only start arm on each of these.**
   - `POST /tasks/:name/run` for organize, scan, scan-full, reconcile.scan,
     refresh-relative-dynamic, series-normalize, author-scan, series-prune and
-    candidate-fetch;
+    candidate-fetch. Under the flip it is refused for every name, with a named
+    error;
   - `POST /import-paths` for folder-auto-scan. Adding an import path keeps HEAD's
     gate and still succeeds. Its auto-scan, if one is started, is an ordinary request
     start judged on `books:scan`, with no arm;
-  - `POST /maintenance-window/run`. The window starts natively, on
-    `core:tasks.manage` plus every member's Start (`permitWindow`).
+  - `POST /maintenance-window/run`, refused under the flip with a named error. The
+    window starts natively, on `core:tasks.manage` plus every member's Start
+    (`permitWindow`).
 - **Kept: 6 arms over 6 HEAD routes**, each with its HEAD gate:
 
   | Arm | HEAD route | HEAD gate | HEAD file:line |
@@ -379,7 +385,7 @@ so ABO's own test (C21) is a second check, not the only one.
   carries a table: core's `examples/hello` and the `coretest` harness default get
   `None` rows with reasons for the kinds they register. That is part of the core
   cost (section 10), and so is a kernel test helper for the existing tests that
-  build `kernel.Config` directly (S8).
+  build `kernel.Config` directly.
 - **Window kinds.** `core.window.<name>` is config-driven
   (`kernel/core_kinds.go:105`, `scheduler.WindowDefinition`). Its start is judged
   against every member's `Perms.Start` (`permitWindow`, `start.go:272-290`). Core
@@ -395,7 +401,7 @@ so ABO's own test (C21) is a second check, not the only one.
 
 ### 4.1 The rule (keyed on the recorded origin)
 
-**Where it runs (S1).** The floor cannot be appended inside `permitStart`
+**Where it runs.** The floor cannot be appended inside `permitStart`
 (`start.go:245-258`). That function returns at `start.go:251-253` for every system
 actor, so an appended step would never run for one. The build therefore adds:
 
@@ -416,7 +422,7 @@ origin they simulate skips the floor:
 - `child:`, since `CheckEnqueue` gives a system actor a `schedule` parent;
 - a declared `service:`.
 
-**The named floor-skip predicate (BL-2, D5, addendum).** The build does not reuse
+**The named floor-skip predicate (rulings D5 and the addendum).** The build does not reuse
 `systemOrigin`. That function answers a different question: may an `rc.Enqueue`
 child be the system's? It leaves out `service:`, and it will leave out
 `relay-nudge`. The floor gets its own predicate:
@@ -481,8 +487,9 @@ func floorSkip(d *def, s starter, r string) bool {
    coverage rule in section 4.4 applies. It reads the **parent's** recorded origin
    (`s.parentOrigin`, `attempt.go:345`), never the child's.
    - This step runs **before** steps 4-6. An `rc.Enqueue` has `who == nil` and
-     carries the parent run's actor, a person's for a user-started parent
-     (`attempt.go:345`). Without this ordering it would read as step 6.
+     carries the parent run's recorded actor, a person's for a user-started parent
+     (`attempt.go:327`; an option cannot change it, `:335-337`). Without this
+     ordering it would read as step 6.
    - B1's R1 must exempt the same shape.
 4. **Not a child; the actor is a module system actor; a checker is present.** This
    is a `ModuleClient` call outside a request, which carries `moduleChecker`
@@ -545,9 +552,9 @@ func floorSkip(d *def, s starter, r string) bool {
    closed.
    - At 2c2eb3713, Start admits this shape (`s.who != nil && …`, `start.go:254`).
    - Once B1's R1 lands, R1 refuses it inside the Start judgement, before the floor
-     runs, with a plain `ErrNotPermitted`. Step 6 then becomes defence in depth
-     (BL-3). Cell C23 is written to hold in both states, and the direct cell C23d
-     pins step 6 itself.
+     runs, with a plain `ErrNotPermitted`. Step 6 then becomes defence in depth.
+     Cell C23 is written to hold in both states, and the direct cell C23d pins
+     step 6 itself.
 
 **The refusal.** It is a `*StartCoRequirementError{Kind, Missing, AuthOff}` that
 unwraps to `ErrNotPermitted`. `AuthOff` is set when the actor's method is the
@@ -716,8 +723,9 @@ repricing is needed.
 **The rule (step 3 of section 4.1).** A child with no skip origin is admitted only
 when its floor's scopes are a subset of the literal scopes of the **parent's
 admitted requirement**. That requirement is read from the **parent's** recorded
-origin (`s.parentOrigin`) and from the parent run's actor, which the child carries
-(`attempt.go:345`):
+origin (`s.parentOrigin`, `attempt.go:345`) and from the parent run's recorded
+actor. The child carries that actor (`attempt.go:327`), and no option may change it
+(`attempt.go:335-337`), so a child cannot choose its row:
 
 | Parent | Parent's admitted requirement (the coverage set) | Note |
 |---|---|---|
@@ -801,9 +809,9 @@ a `legacy-abo/0` archive that carries a core-owned keyspace row. Refusing that a
 staging is **TO ADD** in B1, after commit 6 (F5-18 ordering promise 15). Until it
 lands, "a restored row grants nothing" is not yet true for that archive shape.
 
-- **Ordering promise (build dependency):** the floor build names promise 15 as a
-  precondition. Its build cell asserts the `legacy-abo/0` staging refusal exists, and
-  FAILs (not skips) when it is absent.
+- **Ordering promise:** this note names promise 15 as the restore half of "a
+  stored origin grants nothing". Whether the floor build is gated on it, as it is
+  gated on R1, is not ruled; this note does not add that gate.
 - A stored origin carries no marker of where it came from, so the executor cannot
   tell a planted `schedule` from a native one. Only the importer and the staging
   refusal can keep one out.
@@ -824,7 +832,7 @@ Cell C24 has three parts:
   A seeded declared arm cannot be told apart from a real route run, so keeping one
   out rests on the importer refusal and promise 15.
 
-### 4.7 Landing order with F5-18 RouteStarts (BL-5)
+### 4.7 Landing order with F5-18 RouteStarts
 
 Either PR may land first. Ordering promise 9 says the `route:` floor skip is added by
 whichever of #5087 and RouteStarts lands second.
@@ -835,7 +843,7 @@ whichever of #5087 and RouteStarts lands second.
 | `route:` recorded constant (`origin.go`) | added by RouteStarts | added by RouteStarts |
 | Step 2 (route skip, undeclared arm refused) | added by RouteStarts, in `permitFloor` | added by the #5087 build |
 | 4.4 route row (arm `Req`, fail closed) | added by RouteStarts | added by the #5087 build |
-| C12c, C25 (one case per kept arm, 6 each) | added by RouteStarts | added by the #5087 build |
+| C12c, C25 (one case per kept arm, 6 each); C24 part 3; C12b's route-parent arm | added by RouteStarts | added by the #5087 build |
 | C26's route branch (`Executor.Approve` refuses a `route:` plan) | added by RouteStarts | added by the #5087 build |
 | Mirror cell | #5087 carries C29: it skips while `tasks.Permissions` has no `RouteStarts` field (read through `reflect`), and FAILs (not skips) once the field exists and step 2 does not. | RouteStarts carries its own cell, which skips while the floor symbol is absent and FAILs once the floor exists without the route skip. The #5087 build then makes C29 pass by adding step 2. |
 
@@ -946,7 +954,7 @@ Each has a cell in section 9.
 
     It then answers 501 "approval is not wired to a runner" (`:450-452`), because
     `d.Approver` is nil (HEAD `internal/server/wire_ops_v3_routes.go:53-54`).
-  - **Defence in depth, failing closed, in the executor only (S3).**
+  - **Defence in depth, failing closed, in the executor only.**
     `Executor.Approve` (`executor/control.go:419-420`) reads the plan run, and it
     refuses an accept whose plan records `route:<name>`. Such a plan is never judged
     on the planner's grants or on the arm's `Req`.
@@ -980,7 +988,8 @@ AllOf's AuthRequired members and refuses an AllOf made only of them
 - (b) **A floor made only of AuthRequired scopes refuses auth-off**, which only
   narrows.
 
-`books:scan` and `books:edit` are neither AuthRequired nor Sensitive
+`books:scan`, `books:edit` and `books:settings.manage` are neither AuthRequired nor
+Sensitive
 (`internal/books/identity_declarations.go:85-105`), so auth-off holds them
 (`AuthDisabled`, `authz.go:167-180`) and passes ABO's floors. That is HEAD's
 auth-off behaviour. The refusal shape follows W6 (section 5).
@@ -1089,10 +1098,15 @@ the row:
 - `books:scan` where HEAD's fresh start needed `scan.trigger` and the native Start
   does not carry it;
 - `books:edit` likewise for `library.edit_metadata`;
-- **a kind with a dropped settings arm (section 2.1; BL-4).** It takes its scan arm as
+- **a kind with a dropped settings arm (section 2.1).** It takes its scan arm as
   Start (F5-18 RouteStarts brief v0.5.0, the scan-arm rule) and gets a `None` row,
-  `reasonStartCarriesScan`. Example: `books.reconcile.scan`. Two shapes are never
-  allowed:
+  `reasonStartCarriesScan`. Example: `books.reconcile.scan`. In that brief's table,
+  every one of the 10 dropped-arm kinds has a Start naming `books:scan`:
+  - the scan kinds: `books:scan`;
+  - group B: `AllOf(…, books:scan)`.
+
+  The build re-checks each kind as it registers, and C20 fails one that does not.
+  Two shapes are never allowed:
   - a settings Start with `None`: that widens against the ruling;
   - a settings Start with a `books:scan` floor: that refuses HEAD's scan-only holder
     of the direct route, a narrowing nobody ruled.
@@ -1112,7 +1126,10 @@ test pass its own rows.
 
 The core cells use Batman fixtures: module `gotham`, kinds `gotham.sweep` (floored)
 and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scope
-`gotham:vault`. The ABO cells use real kinds.
+`gotham:vault`. C27 adds three kinds: `gotham.beacon` (parent, Start
+`gotham:signal`, floor `gotham:cape`), `gotham.lookout` (child, row `None`, Start
+`AllOf(gotham:watch)`) and `gotham.rooftop` (grandchild, floor `gotham:watch`). The
+ABO cells use real kinds.
 
 **Direct cells.** Some refusals happen in Start once B1's R1 and R2 land: step 6
 under R1, step 4′ under R2. A mutant that drops such a floor step then survives
@@ -1141,7 +1158,7 @@ direct cell on `permitFloor` (C22c, C23d) as well as a through-Start cell.
 | C11e | Scheduled window run (`schedule`) starts a floored member → starts (executor-level, as C11a) | judge the floor whatever the recorded origin |
 | C11f | A child of a declared `service:` run (system actor), `rc.Enqueue` of a floored child: covered by `systemChecker(actor.System)` → starts; not covered → refused, naming the child (section 4.4) | give `service:` parents `child:` credit (skip); separately, judge against the kind's module instead of the actor's |
 | C12a | User parent, `rc.Enqueue` of a floored child whose floor ⊆ parent's AllOf Start ∪ parent's floor → starts; not ⊆ → refused, naming the child, `Missing` = the first uncovered scope (ruling D1(i)) | let children inherit (no check); separately, read the child's own origin (`""`) instead of the parent's |
-| C12b | ABO: every known parent → child enqueue pair is covered: the 3 `.batch` children; lsh-index-build → `acoustid.fingerprint-rescan` once lsh-index-build is registered; the dedup and group-6 children. A route parent's coverage is its **arm's `Req`**, one parent requirement per arm, not Start plus floor (S7). A failing pair **FAILs the PR and is escalated**, never fixed by flooring the parent. A D1(i) refusal is a coordinator-ruled narrowing. | change a child's row to a floor its parent does not carry; separately, credit a route parent with Start ∪ floor |
+| C12b | ABO: every known parent → child enqueue pair is covered: the 3 `.batch` children; lsh-index-build → `acoustid.fingerprint-rescan` once lsh-index-build is registered; the dedup and group-6 children. A route parent's coverage is its **arm's `Req`**, one parent requirement per arm, not Start plus floor. A failing pair **FAILs the PR and is escalated**, never fixed by flooring the parent. A D1(i) refusal is a coordinator-ruled narrowing. | change a child's row to a floor its parent does not carry; separately, credit a route parent with Start ∪ floor |
 | C12c | Route parent (`route:<name>`), **one case per kept arm (6)**: floored child covered by `RouteStarts[name].Req` → starts; not covered → refused; parent's origin names an arm the parent's kind no longer declares → refused. **Owner:** per section 4.7. | fall back to the user-parent rule on a missing arm |
 | C13a | Holder of Cancel / Start but not the floor cancels and discards a floored run | fold the floor into `Perms.Start` at registration (the hybrid) |
 | C13b | Holder of Approve / Start but not the floor decides resume, finish and drop | same, and separately: add the floor to `Decide` |
@@ -1159,17 +1176,17 @@ direct cell on `permitFloor` (C22c, C23d) as well as a through-Start cell.
 | C19b | ABO: the same role + `books:scan` → 202 | make the floor `AllOf(books:scan, books:edit)` |
 | C19c | ABO: settings role without `books:edit` → `books.repairs.reconcile.missing-files` refused naming `books:edit` | drop the class-C row |
 | C19d | ABO (ruling D3). The expected set is **derived from the HEAD oracle**, never a hand list of 50. Read `internal/books/rbacreach/verdicts.json` (its `tasks` and `routes` sections and the settings-only key principal, `key:admin:settings`) together with the atom table (`internal/books/atoms.go`, the settings.manage row). A registered kind belongs to the set when HEAD admitted a settings-only principal to its fresh start and its native Start does not name `books:scan`. **Assert:** every kind in the set has a `None` row, and the set is not empty. The failure prints the set and its size; 50 is a cross-check, not the expectation. **Positive arm:** a settings-only role starts `books.maintenance.purge-deleted` (a `reasonSettingsRoute` kind) → admitted. | floor one row of the set → named FAIL; separately, empty the derivation |
-| C20 | ABO table: kinds == `taskLedgerKinds` ∪ static core list; every class A-C kind (except user-merge) floored as above; class D floored `AllOf(books:scan, books:settings.manage)`; every other kind `None`. As each dual-arm kind registers: Start = its scan arm and a `None` row (section 8, BL-4). | delete a row; add `books:scan` to a non-class kind (narrowing against HEAD); give a dual-arm kind a settings Start with `None`, or a settings Start with a `books:scan` floor |
+| C20 | ABO table: kinds == `taskLedgerKinds` ∪ static core list; every class A-C kind (except user-merge) floored as above; class D floored `AllOf(books:scan, books:settings.manage)`; every other kind `None`. As each dual-arm kind registers: Start = its scan arm and a `None` row (section 8). | delete a row; add `books:scan` to a non-class kind (narrowing against HEAD); give a dual-arm kind a settings Start with `None`, or a settings Start with a `books:scan` floor |
 | C21 | ABO: `books.Options` sets the field with the flip off and on, and both boots pass P7 | gate the field on the flip |
 | C22a | `TestStartFloorForgedSystemActorRefused` (core): a no-principal `Client.Start` of `gotham.sweep` with a forged `Actor{System: "gotham"}` → refused, in both states of Start (at 2c2eb3713 by step 4′; after R1+R2 by Start first) | **key the skip on `Actor.System`** (the start passes, so the cell FAILs) |
-| C22b | `TestBooksStartFloorForgedBooksActorRefused` (ABO): a no-principal `Client.Start` of a `books:scan`-floored books kind (`books.maintenance.title-repair`) with a forged `Actor{System: "books"}` → refused in both states. **Precondition (S5):** the cell reads whether the real books system checker holds `books:scan`. At 2c2eb3713 it does not, because no registered books kind names `books:scan` in its Start. While it does not, the drop-4′ mutant is blind here: step 4 would refuse anyway. The cell then asserts that the precondition is false, and C22c carries that mutant. When a scan kind registers, the precondition turns true. The cell then FAILs (not skips) until its drop-4′ arm is enabled. P4b flips from refused to admitted that same day. | **key the skip on `Actor.System`** → FAIL; **drop step 4′**: FAIL once the precondition holds (before that, C22c) |
+| C22b | `TestBooksStartFloorForgedBooksActorRefused` (ABO): a no-principal `Client.Start` of a `books:scan`-floored books kind (`books.maintenance.title-repair`) with a forged `Actor{System: "books"}` → refused in both states. **Precondition:** the cell reads whether the real books system checker holds `books:scan`. At 2c2eb3713 it does not, because no registered books kind names `books:scan` in its Start. While it does not, the drop-4′ mutant is blind here: step 4 would refuse anyway. The cell then asserts that the precondition is false, and C22c carries that mutant. When a scan kind registers, the precondition turns true. The cell then FAILs (not skips) until its drop-4′ arm is enabled. P4b flips from refused to admitted that same day. | **key the skip on `Actor.System`** → FAIL; **drop step 4′**: FAIL once the precondition holds (before that, C22c) |
 | C22c | Direct cell on `permitFloor`: actor `{system, gotham}`, no checker, no skip origin, `gotham.sweep` → typed error, `Missing == gotham:watch`. This kills "drop step 4′" in both states of Start (after R1+R2, Start refuses first, so only a direct cell sees the floor). | drop step 4′ (judge at step 4 against a `systemChecker` that holds `gotham:watch` in the fixture) |
 | C23 | `TestStartFloorNoCheckerNoOriginRefused`: a no-principal `Client.Start` of `gotham.sweep` naming a person (P8) → `errors.Is(err, ErrNotPermitted)`. It asserts only that, so it holds in both states: at 2c2eb3713 step 6 refuses with the typed error; after R1, Start refuses first with a plain `ErrNotPermitted`. It does **not** assert `Missing` through Start, because after R1 that assertion would let the "drop step 6" mutant survive. | **key the skip on "checker absent"** (the start passes, so the cell FAILs) |
 | C23d | Direct cell on `permitFloor`: a person's actor, no checker, not a child, `gotham.sweep` → typed error, `Missing == gotham:watch`; the same with `s.parent` set and the parent's Start ∪ floor covering `gotham:watch` → admitted (step 3 runs before step 6) | drop step 6; separately, order step 6 before step 3 |
 | C24 | Imported and seeded origins (section 4.6): part 1 cites B1's `TestNativeImporter_RefusesAnOrigin`; parts 2 and 3 seed through the store in an executor-package test: a person's run with `Origin: "schedule"` enqueues `gotham.sweep` → judged as a user parent's child and refused when not covered; with RouteStarts, an undeclared seeded `route:<name>` → child refused, a declared one → child covered by the arm's `Req` only | treat a stored system spelling as a grant regardless of the actor |
 | C25 | Route start (`route:<name>`), **one case per kept arm (6)**, by a holder of the arm's `Req` who lacks `books:scan` (ABO) / `gotham:watch` (core) → admitted; an origin naming an undeclared arm → refused. **Owner:** per section 4.7. | apply the floor to route origins |
 | C26 | Executor only (section 6.4): direct `Executor.Approve` on a plan run seeded through the store with `Origin: "route:<name>"` → refused, even when the approver holds Start, the floor and the arm's `Req`. F5-18 owns the P7 cell that makes this unreachable (`RouteStarts` and `Approval` exclusive). **Owner:** per section 4.7. | judge the route-origin plan's apply on Start plus floor, or on the arm's `Req` |
-| C27 | Depth 2 (ruling D4(i)): a user holding parent `P`'s Start and floor, but not `gotham:watch`, starts `P`; `P` enqueues child `C1` (row `None`, Start `AllOf(gotham:watch)`, admitted on gotham's system grants, `start.go:246-249`); `C1` enqueues `C2` with floor `gotham:watch` ⊆ `C1`'s Start → **admitted**, though the person never held `gotham:watch`; with `C2`'s floor outside `C1`'s Start ∪ floor → refused | credit only the top-level user parent's requirement (that is option (ii), unruled) |
+| C27 | Depth 2 (ruling D4(i)): a user holding `gotham:signal` and `gotham:cape` but not `gotham:watch` starts `gotham.beacon`; it enqueues `gotham.lookout` (row `None`; its Start is judged on gotham's system grants, `start.go:246-249`); `gotham.lookout` enqueues `gotham.rooftop`, whose floor `gotham:watch` ⊆ `gotham.lookout`'s Start → **admitted**, though the person never held `gotham:watch`. With the grandchild's floor outside `gotham.lookout`'s Start ∪ floor → refused. | credit only the top-level user parent's requirement (that is option (ii), unruled) |
 | C28 | `relay-nudge` (addendum): a relay-nudge start of the kind its handle was minted for → no floor; the same origin on any other floored kind → refused at step 4′; a floored child of a relay-nudge run → refused (no parent credit). **Owner:** whichever of the #5087 build and B1's `relay-nudge` handle lands second adds the predicate case and this cell. | skip on the `relay-nudge` string alone; separately, give `relay-nudge` parents `child:` credit |
 | C29 | Mirror cell (section 4.7): skips while `tasks.Permissions` has no `RouteStarts` field (`reflect`), FAILs (not skips) once the field exists without step 2 | (self-pruning: the FAIL forces the un-skip) |
 
@@ -1186,7 +1203,7 @@ direct cell on `permitFloor` (C22c, C23d) as well as a through-Start cell.
 | `executor/start.go` / `attempt.go` + tests | D1(i): coverage by the parent's admitted requirement, read from the parent's origin, including the `service:` and `relay-nudge` parent rows; C12a, C27 (C12c with RouteStarts) | 0.3 d |
 | `core/internal/taskhttp/routes.go`, `start.go`, `control.go`, `definitions.go`, `problem.go` + tests | Deps field; `startRun` / `approveRun` pre-checks + `Denied` for floor **and** Start refusals (Q6); `can_*`; `mapError` | 0.6 d |
 | `core/coretest/harness.go`, `core/examples/hello` | rows option plus a default `None` table; `hello`'s `None` rows (Q1) | 0.1 d |
-| Test fallout from always-armed completeness (S8) | Completeness breaks every test that boots a kernel with a registered kind and builds `kernel.Config` directly: at least 7 test files in `core/kernel` and 3 in `internal/books`. Plan a kernel test helper that supplies `None` rows for a test's registered kinds, rather than editing each file by hand. | 0.25 d |
+| Test fallout from always-armed completeness | Completeness breaks every test that boots a kernel with a registered kind and builds `kernel.Config` directly: at least 7 test files in `core/kernel` and 3 in `internal/books`. Plan a kernel test helper that supplies `None` rows for a test's registered kinds, rather than editing each file by hand. | 0.25 d |
 | **Core subtotal** | | **≈ 3.3 d** |
 | `internal/books/task_start_corequirements.go` (new) | 141 rows + reason constants; class D's two floors (D2) | 0.3 d |
 | `internal/books/options.go` + `task_start_corequirements_test.go` | unconditional field; C12b pair coverage, C19-C21 (C19d's oracle join), C22b | 0.45 d |
@@ -1207,7 +1224,7 @@ order lands.
 2. **Restore is an ordering promise.** The importer refusal has landed
    (`importer.go:97-99`). A `legacy-abo/0` archive carrying a core-owned keyspace row
    could still restore a run with an origin until B1's staging refusal lands (F5-18
-   ordering promise 15, TO ADD). The floor build names that promise as a precondition
+   ordering promise 15, TO ADD). Whether the floor build waits for it is not ruled
    (section 4.6).
 3. **Steps 4′ and 6 refuse what Start admits at 2c2eb3713.**
    - A no-principal `Client.Start` with no origin passes Start there
@@ -1334,6 +1351,8 @@ order lands.
    and the step 4′ and step 6 states against the R1+R2 commit.
 2. When B1 mints `relay-nudge`, confirm that the handle names its kind (section 4.1).
    If it does not, the predicate gives no skip.
+3. Whether the floor build also waits for F5-18 ordering promise 15 (the
+   `legacy-abo/0` staging refusal) is not ruled (section 4.6).
 
 **Re-pins from earlier bases to 2c2eb3713:**
 
