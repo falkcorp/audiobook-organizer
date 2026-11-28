@@ -172,7 +172,19 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 		// to start, not the schedule's, and their children must not read as the
 		// system's. The run's context names it (set only by startAttempt); the
 		// scheduler's own poll is made outside any run and keeps its origin.
-		if p, ok := runOf(ctx); ok {
+		p, inRun := runOf(ctx)
+		if req.Parent != "" && (!inRun || p.id != req.Parent) {
+			// Fail closed. A start that names a parent is a window member start (the
+			// scheduler's own poll names none), and what origin a member takes
+			// depends on the window run the context names; with that run missing or
+			// another run, the start would read as the poll and take the full
+			// schedule origin, and a person-started window's member would be the
+			// system's. A caller that holds this handle and names a parent it is
+			// not running inside is refused instead.
+			return tasks.RunRef{}, fmt.Errorf("%w: start %s: names parent run %q but the context names %s: a window member is started from inside its window run",
+				ErrNotPermitted, kind, req.Parent, runLabel(p, inRun))
+		}
+		if inRun {
 			if _, isWindow := tasks.WindowName(p.kind); !isWindow || p.origin != recordedSchedule {
 				o = startOrigin{kind: originWindowMember, parentRun: p.id}
 				if isWindow {
@@ -197,6 +209,14 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 		}
 	}
 	return h.e.startIn(ctx, b, kind, req, o)
+}
+
+// runLabel names the run a context carries, for a refusal's message.
+func runLabel(p runInfo, inRun bool) string {
+	if !inRun {
+		return "no run"
+	}
+	return "run " + string(p.id)
 }
 
 // runKey is the context key under which an attempt's context carries which run
