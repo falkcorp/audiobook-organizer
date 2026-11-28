@@ -1,0 +1,1 @@
+Added a test that pins how the library scan keeps a backup directory without a leading dot out of the scan: the operator's backup directory setting is read from the settings store, projected into the books config, and used by the scan to skip that folder by path.
