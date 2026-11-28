@@ -41,11 +41,12 @@ import (
 type originKind uint8
 
 const (
-	originNone       originKind = iota // Client.Start, Executor.StartIn, Approve: no origin
-	originSchedule                     // the scheduler's tick or window
-	originOutbox                       // the outbox relay's dispatch of a ConsumeIntoTask consumer
-	originService                      // a core service's stage of a kind its owner declared for it, from a core run
-	originRelayNudge                   // the outbox relay's start of its own relay run (runsHandle.Start)
+	originNone         originKind = iota // Client.Start, Executor.StartIn, Approve: no origin
+	originSchedule                       // the scheduler's tick or window
+	originOutbox                         // the outbox relay's dispatch of a ConsumeIntoTask consumer
+	originService                        // a core service's stage of a kind its owner declared for it, from a core run
+	originRelayNudge                     // the outbox relay's start of its own relay run (runsHandle.Start)
+	originWindowMember                   // a member the scheduler starts from a window run that did not begin from the schedule
 )
 
 // startOrigin is the unexported origin a minted handle stamps on its starts.
@@ -69,6 +70,10 @@ const (
 	recordedRelayNudge = "relay-nudge"
 	recordedChild      = "child:"   // + the parent run's ID
 	recordedService    = "service:" // + the service's name, ":", and the core run that staged it
+	// recordedWindowMember (+ the window run) is the origin of a member started
+	// from a window run a person began. It is not a system origin: the person's
+	// start of the window never made its members the schedule's.
+	recordedWindowMember = "window-member:"
 )
 
 // recorded is the string stored in RunRecord.Origin for a start of this origin.
@@ -80,6 +85,8 @@ func (o startOrigin) recorded() string {
 		return recordedOutbox
 	case originRelayNudge:
 		return recordedRelayNudge
+	case originWindowMember:
+		return recordedWindowMember + string(o.parentRun)
 	case originService:
 		return recordedService + o.service + ":" + string(o.parentRun)
 	}
@@ -145,6 +152,19 @@ type stagerHandle struct {
 
 func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
 	o := h.o
+	if o.kind == originSchedule {
+		// The scheduler starts a window's members from inside the window run. The
+		// schedule origin passes to them only when that run itself began from the
+		// schedule: a window a person started has members that are the person's
+		// to start, not the schedule's, and their children must not read as the
+		// system's. The run's context names it (set only by startAttempt); the
+		// scheduler's own poll is made outside any run and keeps its origin.
+		if p, ok := runOf(ctx); ok {
+			if _, isWindow := tasks.WindowName(p.kind); !isWindow || p.origin != recordedSchedule {
+				o = startOrigin{kind: originWindowMember, parentRun: p.id}
+			}
+		}
+	}
 	if o.kind == originService {
 		// A service's stage carries its origin only when it is made from a run of
 		// core itself: the run's context names it, and only the executor puts that
@@ -167,6 +187,8 @@ type runKey struct{}
 type runInfo struct {
 	id     tasks.RunID
 	module string
+	kind   tasks.Kind
+	origin string // the run's recorded origin (RunRecord.Origin)
 }
 
 func runOf(ctx context.Context) (runInfo, bool) {
