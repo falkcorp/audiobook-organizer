@@ -301,10 +301,20 @@ var ErrInterimNoAtoms = errors.New("server: the diagnostics export has no atom t
 //
 // A key revoked after the run started is not seen: the executor stamps no key
 // identity on the actor, so that needs a core change (reported, not built).
-// A run started under auth-off (stamped method auth_disabled) has no account:
-// it holds what its stored snapshot holds and nothing from the user lookup. No
-// snapshot or no table is refused before that, and an actor whose user id names
-// no account holds nothing (off core identity) or fails the run (under it).
+// Under core identity an export is built for an account (the start refuses one
+// that has none, in core's route and in the kernel's enqueuer), so a run whose
+// stamped method is auth_disabled, or that has no actor, is errNoExportActor:
+// the same answer opActorHolds gives a job with no account. Whole exports under
+// auth-off are an owner decision that has not been made (todo.d AUTH-OFF-EXPORT).
+// Off core identity a run started under auth-off (stamped method auth_disabled)
+// has no account: it holds what its stored snapshot holds and nothing from the
+// user lookup, as HEAD's export does with auth off. No snapshot or no table is
+// refused before either, and an actor whose user id names no account holds
+// nothing (off core identity) or fails the run (under it).
+//
+// Core's principal for the account is not interactive (opActorPermissionsCore),
+// so under core identity a Sensitive scope is never held through the live set,
+// whatever method started the run: the export is narrowed by it, never widened.
 //
 // ctx is the run's context, which core's account read needs; runID is the run's
 // id, which names the run in a failed account read's message (the row built here
@@ -326,11 +336,15 @@ func (s *Server) exportHolds(ctx context.Context, runID string, actor tasks.Acto
 			interactiveOnly[a.Atom] = true
 		}
 	}
+	if s.identity != nil && (actor.UserID == "" || actor.AuthMethod == string(coreauth.MethodAuthDisabled)) {
+		return nil, errNoExportActor
+	}
 	interactive := coreauth.Method(actor.AuthMethod).Interactive()
 	if actor.AuthMethod == string(coreauth.MethodAuthDisabled) {
-		// The stamped method, not the live auth mode, says the run was started
-		// under auth-off: the synthetic principal has no account to read, and what
-		// it was allowed is exactly its stored snapshot (the off checker holds no
+		// Off core identity only (the check above refuses it under identity). The
+		// stamped method, not the live auth mode, says the run was started under
+		// auth-off: the synthetic principal has no account to read, and what it
+		// was allowed is exactly its stored snapshot (the off checker holds no
 		// AuthRequired or Sensitive scope, so those atoms stay out).
 		return func(p auth.Permission) bool { return stored[p] && (interactive || !interactiveOnly[p]) }, nil
 	}
