@@ -7,6 +7,8 @@ package integrationhttp
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -30,12 +32,10 @@ type kindFixture struct {
 	health, test probeWant
 }
 
-// probeWant is the table's row for one kind and probe: served, or the 404 and the
-// legacy route it names ("" for a kind with none) and what core waits for.
-type probeWant struct {
-	served        bool
-	legacy, until string
-}
+// probeWant is the table's row for one kind and probe: served, or the 404. The
+// legacy route a 404 names is not core's to know: the application passes it
+// (WithLegacyRoutes), here testLegacy.
+type probeWant struct{ served bool }
 
 func (k kindFixture) want(p probe) probeWant {
 	if p == probeTest {
@@ -44,24 +44,55 @@ func (k kindFixture) want(p probe) probeWant {
 	return k.health
 }
 
-var (
-	servedWant  = probeWant{served: true}
-	delugeUntil = "the per-kind co-requirement lands"
-	aiTestUntil = "the owner rules on who may reach it"
-)
+var servedWant = probeWant{served: true}
 
 func kindFixtures() []kindFixture {
 	return []kindFixture{
-		{kind: integrations.KindAI, adapter: sage, health: servedWant,
-			test: probeWant{legacy: "POST /api/v1/ai/test-connection", until: aiTestUntil}},
-		{kind: integrations.KindDownload, adapter: seeder,
-			health: probeWant{legacy: "GET /api/v1/deluge/status", until: delugeUntil},
-			test:   probeWant{legacy: "POST /api/v1/deluge/test-connection", until: delugeUntil}},
+		{kind: integrations.KindAI, adapter: sage, health: servedWant},
+		{kind: integrations.KindDownload, adapter: seeder},
 		{kind: integrations.KindIndexer, adapter: finder},
-		{kind: integrations.KindMetadata, adapter: oracle,
-			health: probeWant{legacy: "GET /api/v1/metadata/providers/throttles", until: "a core route can express library.view (books:view)"},
-			test:   servedWant},
+		{kind: integrations.KindMetadata, adapter: oracle, test: servedWant},
 		{kind: integrations.KindNotify, adapter: batsignal, health: servedWant},
+	}
+}
+
+// testLegacy is what the tests' application passes WithLegacyRoutes. Core holds
+// no route text of its own (TestReach_NoLegacyOption_NamesNoRoute), so the cells
+// give it Gotham's: a route that is alive in this city, and what it waits for.
+// The kinds with no entry (indexer, and the served probes) have no legacy route.
+var testLegacy = map[integrations.Kind]KindLegacy{
+	integrations.KindAI: {
+		Test: LegacyRoute{Route: "POST /gotham/sage/probe", Until: "the commissioner rules on who may reach it"},
+	},
+	integrations.KindDownload: {
+		Health: LegacyRoute{Route: "GET /gotham/seeder/status", Until: "the co-requirement lands"},
+		Test:   LegacyRoute{Route: "POST /gotham/seeder/probe", Until: "the co-requirement lands"},
+	},
+	integrations.KindMetadata: {
+		Health: LegacyRoute{Route: "GET /gotham/oracle/holds", Until: "a core route can express the oracle's view"},
+	},
+}
+
+// legacy is the legacy route testLegacy gives the kind's probe, the zero value
+// when it gives none.
+func (k kindFixture) legacy(p probe) LegacyRoute {
+	if p == probeTest {
+		return testLegacy[k.kind].Test
+	}
+	return testLegacy[k.kind].Health
+}
+
+// wantNotServed fails t unless p is the 404 of a probe core does not serve for
+// kind: not_found, with a Detail that names lr when the application gave one and
+// otherwise says only that core does not serve it yet.
+func wantNotServed(t *testing.T, p httpapi.Problem, kind integrations.Kind, lr LegacyRoute, who string) {
+	t.Helper()
+	want := "core does not serve this for kind " + string(kind) + " yet"
+	if lr.Route != "" {
+		want = "this is served by the legacy route " + lr.Route + " until " + lr.Until
+	}
+	if p.Code != "not_found" || p.Detail != want {
+		t.Errorf("%s: problem = code %q detail %q, want not_found %q", who, p.Code, p.Detail, want)
 	}
 }
 
@@ -118,9 +149,6 @@ func TestKindReach_EveryKindIsDecided(t *testing.T) {
 			if r.served && r.req.String() != instancePerm().String() {
 				t.Errorf("probeReach(%s, %d) asks %s, want the instance requirement %s", kind, p, r.req, instancePerm())
 			}
-			if r.legacy != w.legacy || r.until != w.until {
-				t.Errorf("probeReach(%s, %d) names legacy %q until %q, want %q until %q", kind, p, r.legacy, r.until, w.legacy, w.until)
-			}
 		}
 	}
 	if len(fixtures) != len(integrations.Kinds()) {
@@ -176,17 +204,7 @@ func TestReach_HealthAndTestPerKind(t *testing.T) {
 							t.Errorf("as %s = %d %s, want 404: core does not serve %s %s", c.name, rec.Code, rec.Body.String(), k.kind, call.name)
 							continue
 						}
-						p := problemOf(t, rec)
-						if p.Code != "not_found" {
-							t.Errorf("as %s: code %q, want not_found", c.name, p.Code)
-						}
-						if w := k.want(call.probe); w.legacy != "" {
-							if !strings.Contains(p.Detail, w.legacy) || !strings.Contains(p.Detail, "until "+w.until) {
-								t.Errorf("as %s: detail %q does not name %q until %q", c.name, p.Detail, w.legacy, w.until)
-							}
-						} else if strings.Contains(p.Detail, "legacy route") {
-							t.Errorf("as %s: detail %q names a legacy route the kind does not have", c.name, p.Detail)
-						}
+						wantNotServed(t, problemOf(t, rec), k.kind, k.legacy(call.probe), "as "+c.name)
 					case passes(c):
 						if rec.Code != http.StatusOK {
 							t.Errorf("as %s = %d %s, want 200", c.name, rec.Code, rec.Body.String())
@@ -229,9 +247,7 @@ func TestReach_DownloadHealthIs404ForEveryPrincipal(t *testing.T) {
 				t.Errorf("as %s, %s: %d %s, want 404", c.name, id, rec.Code, rec.Body.String())
 				continue
 			}
-			if d := problemOf(t, rec).Detail; !strings.Contains(d, "GET /api/v1/deluge/status") {
-				t.Errorf("as %s, %s: detail %q does not name the legacy route", c.name, id, d)
-			}
+			wantNotServed(t, problemOf(t, rec), integrations.KindDownload, testLegacy[integrations.KindDownload].Health, "as "+c.name+", "+id)
 		}
 	}
 }
@@ -327,17 +343,7 @@ func wantTestIs404ForEveryPrincipal(t *testing.T, kind integrations.Kind) {
 				t.Errorf("%s as %s = %d %s, want 404: core does not serve the %s test", call.path, c.name, rec.Code, rec.Body.String(), kind)
 				continue
 			}
-			p := problemOf(t, rec)
-			if p.Code != "not_found" {
-				t.Errorf("%s as %s: code %q, want not_found", call.path, c.name, p.Code)
-			}
-			if w := k.want(probeTest); w.legacy != "" {
-				if !strings.Contains(p.Detail, w.legacy) || !strings.Contains(p.Detail, "until "+w.until) {
-					t.Errorf("%s as %s: detail %q does not name %q until %q", call.path, c.name, p.Detail, w.legacy, w.until)
-				}
-			} else if strings.Contains(p.Detail, "legacy route") {
-				t.Errorf("%s as %s: detail %q names a legacy route the kind does not have", call.path, c.name, p.Detail)
-			}
+			wantNotServed(t, problemOf(t, rec), kind, k.legacy(probeTest), call.path+" as "+c.name)
 		}
 	}
 	if sent := e.out.Sent(); len(sent) != 0 {
@@ -374,23 +380,25 @@ func TestReach_AITestIs404ForEveryPrincipal(t *testing.T) {
 func TestReach_RouteDocsNameThePerKindRule(t *testing.T) {
 	operator := rbac.OperatorRequirement().String()
 	wantHealth := "ai asks " + operator +
-		"; download is not served here (404), use GET /api/v1/deluge/status" +
+		"; download is not served here (404), use GET /gotham/seeder/status" +
 		"; indexer is not served (404)" +
-		"; metadata is not served here (404), use GET /api/v1/metadata/providers/throttles" +
+		"; metadata is not served here (404), use GET /gotham/oracle/holds" +
 		"; notify asks " + operator + "."
-	wantTest := "ai is not served here (404), use POST /api/v1/ai/test-connection" +
-		"; download is not served here (404), use POST /api/v1/deluge/test-connection" +
+	wantTest := "ai is not served here (404), use POST /gotham/sage/probe" +
+		"; download is not served here (404), use POST /gotham/seeder/probe" +
 		"; indexer is not served (404)" +
 		"; metadata asks " + operator +
 		"; notify is not served (404)."
-	if got := docFor(probeHealth); got != wantHealth {
+	withLegacy := &api{legacy: testLegacy}
+	if got := withLegacy.docFor(probeHealth); got != wantHealth {
 		t.Errorf("docFor(health) = %q, want %q", got, wantHealth)
 	}
-	if got := docFor(probeTest); got != wantTest {
+	if got := withLegacy.docFor(probeTest); got != wantTest {
 		t.Errorf("docFor(test) = %q, want %q", got, wantTest)
 	}
 	// And the routes carry them.
-	r := registered(t)
+	r := httpapi.NewRouter(httpapi.Options{}, httpapi.Deps{Log: slog.New(slog.DiscardHandler)})
+	Register(r.CoreGroup(), nil, nil, nil, WithLegacyRoutes(testLegacy))
 	doc, err := r.OpenAPI("core")
 	if err != nil {
 		t.Fatal(err)
@@ -403,6 +411,80 @@ func TestReach_RouteDocsNameThePerKindRule(t *testing.T) {
 		if !strings.Contains(string(raw), jsonEscaped(want)) {
 			t.Errorf("the OpenAPI document does not carry %q", want)
 		}
+	}
+}
+
+// TestReach_NoLegacyOption_NamesNoRoute is the L5 cell: core ships no route text of
+// its own. Registered without WithLegacyRoutes, every probe core does not serve
+// answers that it does not serve it yet, the documentation says "(404)" and
+// names no route, and no string of testLegacy (or of any application) appears in
+// the Detail, the documentation or the OpenAPI document. A kind with an entry for
+// the other probe only still names nothing for this one.
+func TestReach_NoLegacyOption_NamesNoRoute(t *testing.T) {
+	operator := rbac.OperatorRequirement().String()
+	bare := &api{}
+	wantHealth := "ai asks " + operator + "; download is not served (404); indexer is not served (404); metadata is not served (404); notify asks " + operator + "."
+	wantTest := "ai is not served (404); download is not served (404); indexer is not served (404); metadata asks " + operator + "; notify is not served (404)."
+	if got := bare.docFor(probeHealth); got != wantHealth {
+		t.Errorf("docFor(health) = %q, want %q", got, wantHealth)
+	}
+	if got := bare.docFor(probeTest); got != wantTest {
+		t.Errorf("docFor(test) = %q, want %q", got, wantTest)
+	}
+
+	r := httpapi.NewRouter(httpapi.Options{}, httpapi.Deps{Log: slog.New(slog.DiscardHandler)})
+	Register(r.CoreGroup(), nil, nil, nil)
+	doc, err := r.OpenAPI("core")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{wantHealth, wantTest} {
+		if !strings.Contains(string(raw), jsonEscaped(want)) {
+			t.Errorf("the OpenAPI document does not carry %q", want)
+		}
+	}
+	for _, lr := range []LegacyRoute{testLegacy[integrations.KindAI].Test, testLegacy[integrations.KindDownload].Health, testLegacy[integrations.KindMetadata].Health} {
+		if strings.Contains(string(raw), lr.Route) || strings.Contains(string(raw), lr.Until) {
+			t.Errorf("the OpenAPI document names %+v without WithLegacyRoutes", lr)
+		}
+	}
+
+	e := allKindsEnv(t)
+	for _, k := range kindFixtures() {
+		for _, call := range probeCalls(k) {
+			if k.want(call.probe).served {
+				continue
+			}
+			rec := reachDo(t, reachRouter(t, e, reachAdminOnly, func(g *httpapi.Group, _ *api) { Register(g, e.reg, e.holds, e.log) }), call.method, call.path, call.body)
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s = %d %s, want 404", k.kind, call.name, rec.Code, rec.Body.String())
+				continue
+			}
+			wantNotServed(t, problemOf(t, rec), k.kind, LegacyRoute{}, string(k.kind)+" "+call.name)
+		}
+	}
+
+	// An entry for one probe names nothing for the other.
+	only := &api{legacy: map[integrations.Kind]KindLegacy{integrations.KindDownload: {Health: LegacyRoute{Route: "GET /gotham/seeder/status"}}}}
+	if lr := only.legacyOf(integrations.KindDownload, probeTest); lr != (LegacyRoute{}) {
+		t.Errorf("a download entry with only Health names %+v for the test probe", lr)
+	}
+	if got := only.docFor(probeTest); strings.Contains(got, "gotham") {
+		t.Errorf("docFor(test) = %q names the health route", got)
+	}
+}
+
+// TestReach_LegacyOptionWithoutUntilNamesTheRoute: an entry that gives a route and
+// no Until names the route and does not say "until".
+func TestReach_LegacyOptionWithoutUntilNamesTheRoute(t *testing.T) {
+	err := errNotServed(integrations.KindDownload, LegacyRoute{Route: "GET /gotham/seeder/status"})
+	var he *httpapi.Error
+	if !errors.As(err, &he) || he.Detail != "this is served by the legacy route GET /gotham/seeder/status" {
+		t.Errorf("errNotServed = %v, want the route named with no until", err)
 	}
 }
 
