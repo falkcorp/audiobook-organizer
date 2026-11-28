@@ -40,7 +40,7 @@ import (
 //     freeze; each step returns module problems, so a bad registration fails
 //     boot with the rest of P7's problems;
 //   - building Deps: writer(id) is the module's staging handle (Deps.Outbox);
-//   - Run, once the executor exists: ko.ob.BindRuns(executor.OutboxRuns(x)) (the
+//   - Run, once the executor exists: ko.ob.BindRuns(executor.OutboxRuns(x, outbox.RelayKind)) (the
 //     handle that carries the outbox origin, never the raw executor: only a start
 //     through it can take a kind's Permissions.SystemStart; staging needs no
 //     executor; the relay and the consumers that start runs do), the executor
