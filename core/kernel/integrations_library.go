@@ -68,8 +68,8 @@ func sectionIsZero(v any) bool { return valueIsZero(reflect.ValueOf(v)) }
 func valueIsZero(v reflect.Value) bool {
 	switch v.Kind() {
 	case reflect.Struct:
-		for f := range v.NumField() {
-			if !valueIsZero(v.Field(f)) {
+		for _, field := range v.Fields() {
+			if !valueIsZero(field) {
 				return false
 			}
 		}
