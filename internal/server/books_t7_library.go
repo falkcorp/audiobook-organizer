@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library.go
-// version: 1.1.0
+// version: 1.6.1
 // guid: a3ced322-1920-49c4-bdb7-bbd69ed85636
 // last-edited: 2026-11-28
 
@@ -34,19 +34,12 @@ package server
 
 import (
 	"context"
-	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
 )
-
-func (a *booksT7Store) CanMergeDeleteAuthors() bool {
-	booksT7Entered("CanMergeDeleteAuthors")
-	return false
-}
 
 func (a *booksT7Store) DedupAvailable() bool {
 	booksT7Entered("DedupAvailable")
@@ -57,41 +50,8 @@ func (a *booksT7Store) GetBookByFilePath(_ string) (*database.Book, error) {
 	return nil, booksT7NotBuilt("GetBookByFilePath")
 }
 
-func (a *booksT7Store) GetBookNarrators(_ string) ([]database.BookNarrator, error) {
-	return nil, booksT7NotBuilt("GetBookNarrators")
-}
-
-func (a *booksT7Store) GetBooksByAuthorIDForRelinkCore(_ int) ([]database.BookCore, error) {
-	return nil, booksT7NotBuilt("GetBooksByAuthorIDForRelinkCore")
-}
-
 func (a *booksT7Store) GetImportPathByID(_ int) (*database.ImportPath, error) {
 	return nil, booksT7NotBuilt("GetImportPathByID")
-}
-
-func (a *booksT7Store) GetNarratorByName(_ string) (*database.Narrator, error) {
-	return nil, booksT7NotBuilt("GetNarratorByName")
-}
-
-func (a *booksT7Store) GetScan(_ int) (*database.Scan, error) {
-	return nil, booksT7NotBuilt("GetScan")
-}
-
-func (a *booksT7Store) GetScanResults(_ int) ([]database.ScanResult, error) {
-	return nil, booksT7NotBuilt("GetScanResults")
-}
-
-func (a *booksT7Store) GetSeriesByID(_ int) (*database.Series, error) {
-	return nil, booksT7NotBuilt("GetSeriesByID")
-}
-
-func (a *booksT7Store) LoadRawRoleFlags(_ int) (aiscan.RawRoleFlags, error) {
-	return aiscan.RawRoleFlags{}, booksT7NotBuilt("LoadRawRoleFlags")
-}
-
-func (a *booksT7Store) ScanApplyAvailable() bool {
-	booksT7Entered("ScanApplyAvailable")
-	return false
 }
 
 func (a *booksT7Store) ScanFolder(_ context.Context, _ string, _ int, _ logger.Logger) ([]scanner.Book, error) {
@@ -102,74 +62,12 @@ func (a *booksT7Store) ValidateImportPath(_ string) (string, error) {
 	return "", booksT7NotBuilt("ValidateImportPath")
 }
 
-func (a *booksT7Writer) ApplyScanResult(_ context.Context, _ string, _ database.ScanResult, _ aiscan.RawRoleFlags, _ bool, _ scanLeaseRenewer, _ func() bool) (scanApplyResult, bool) {
-	booksT7Entered("ApplyScanResult")
-	return scanApplyResult{}, false
-}
-
 func (a *booksT7Writer) AutoOrganizeScanned(_ context.Context, _ []scanner.Book, _ logger.Logger) {
 	booksT7Entered("AutoOrganizeScanned")
 }
 
 func (a *booksT7Writer) CheckBookDuplicates(_ context.Context, _ string) (bool, error) {
 	return false, booksT7NotBuilt("CheckBookDuplicates")
-}
-
-func (a *booksT7Writer) ClaimScanForApply(_ int, _ string) error {
-	return booksT7NotBuilt("ClaimScanForApply")
-}
-
-func (a *booksT7Writer) CreateAuthorAlias(_ int, _ string, _ string) (*database.AuthorAlias, error) {
-	return nil, booksT7NotBuilt("CreateAuthorAlias")
-}
-
-func (a *booksT7Writer) CreateNarrator(_ string) (*database.Narrator, error) {
-	return nil, booksT7NotBuilt("CreateNarrator")
-}
-
-func (a *booksT7Writer) CreateOperationChange(_ *database.OperationChange) error {
-	return booksT7NotBuilt("CreateOperationChange")
-}
-
-func (a *booksT7Writer) DeleteAuthor(_ int) error {
-	return booksT7NotBuilt("DeleteAuthor")
-}
-
-func (a *booksT7Writer) EnsureKeepIDs(_ int) error {
-	return booksT7NotBuilt("EnsureKeepIDs")
-}
-
-func (a *booksT7Writer) InvalidateAuthorCaches() {
-	booksT7Entered("InvalidateAuthorCaches")
-}
-
-func (a *booksT7Writer) InvalidateSeriesCaches() {
-	booksT7Entered("InvalidateSeriesCaches")
-}
-
-func (a *booksT7Writer) JournalAppliedResult(_ string, _ int, _ int) (void func() error, err error) {
-	return nil, booksT7NotBuilt("JournalAppliedResult")
-}
-
-func (a *booksT7Writer) MarkOperationChangesReverted(_ string, _ []string) error {
-	return booksT7NotBuilt("MarkOperationChangesReverted")
-}
-
-func (a *booksT7Writer) MarkResultApplied(_ int, _ int) error {
-	return booksT7NotBuilt("MarkResultApplied")
-}
-
-func (a *booksT7Writer) MergeDeleteAuthor(_ string, _ int, _ int, _ string) []string {
-	booksT7Entered("MergeDeleteAuthor")
-	return nil
-}
-
-func (a *booksT7Writer) ModifyBook(_ string, _ func(*database.Book) error) (*database.Book, error) {
-	return nil, booksT7NotBuilt("ModifyBook")
-}
-
-func (a *booksT7Writer) OrganizeAfterWriteBack(_ string, _ string) (bool, error) {
-	return false, booksT7NotBuilt("OrganizeAfterWriteBack")
 }
 
 func (a *booksT7Writer) PerformOrganize(_ context.Context, _ *OrganizeRequest, _ logger.Logger) error {
@@ -184,23 +82,6 @@ func (a *booksT7Writer) ProcessScanned(_ context.Context, _ []scanner.Book, _ in
 	return booksT7NotBuilt("ProcessScanned")
 }
 
-func (a *booksT7Writer) ReassignBooksFromAuthor(_ string, _ int, _ int) (errs []string, problems []string, booksFailed int) {
-	booksT7Entered("ReassignBooksFromAuthor")
-	return
-}
-
-func (a *booksT7Writer) ReleaseScanApply(_ int, _ string) error {
-	return booksT7NotBuilt("ReleaseScanApply")
-}
-
-func (a *booksT7Writer) RenameSeriesIfCurrent(_ int, _ string, _ string) error {
-	return booksT7NotBuilt("RenameSeriesIfCurrent")
-}
-
-func (a *booksT7Writer) RunAIAuthorScan(_ context.Context, _ int, _ aiscan.ProgressSink) error {
-	return booksT7NotBuilt("RunAIAuthorScan")
-}
-
 func (a *booksT7Writer) RunQueuedApply(_ context.Context, _ metadatahandler.QueuedApply, _ func(msg string)) error {
 	return booksT7NotBuilt("RunQueuedApply")
 }
@@ -213,26 +94,6 @@ func (a *booksT7Writer) RunQueuedOrganize(_ context.Context, _ string, _ func(ms
 	return booksT7NotBuilt("RunQueuedOrganize")
 }
 
-func (a *booksT7Writer) SetBookAuthors(_ string, _ []database.BookAuthor) error {
-	return booksT7NotBuilt("SetBookAuthors")
-}
-
-func (a *booksT7Writer) SetBookNarrators(_ string, _ []database.BookNarrator) error {
-	return booksT7NotBuilt("SetBookNarrators")
-}
-
-func (a *booksT7Writer) SetLastWrittenAt(_ string, _ time.Time) error {
-	return booksT7NotBuilt("SetLastWrittenAt")
-}
-
-func (a *booksT7Writer) UpdateAuthorName(_ int, _ string) error {
-	return booksT7NotBuilt("UpdateAuthorName")
-}
-
 func (a *booksT7Writer) UpdateImportPath(_ int, _ *database.ImportPath) error {
 	return booksT7NotBuilt("UpdateImportPath")
-}
-
-func (a *booksT7Writer) WriteBackBook(_ context.Context, _ string) (int, error) {
-	return 0, booksT7NotBuilt("WriteBackBook")
 }

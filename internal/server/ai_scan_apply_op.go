@@ -1,7 +1,7 @@
 // file: internal/server/ai_scan_apply_op.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 2d9f4b80-7a13-4c65-8e0b-5f31a6c92d74
-// last-edited: 2026-11-19
+// last-edited: 2026-11-28
 
 // ai_scan_apply_op registers ai.author-scan-apply: the op behind "Apply selected"
 // in the Authors & series lane's AI scans sub-view. Until 2026-10-13 that button
@@ -32,7 +32,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // scanApplyStore is what applying a result needs: the shared author merge and the
@@ -660,7 +659,10 @@ type aiScanApplyNativeParams struct {
 func (s *Server) aiScanApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIScanApplyDefID)
 	c := t7Common(s.aiScanApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations, ops.ResAIScans)
+	// The effects are the union of the apply's gated rows (booksT7AIScanApplyRow,
+	// traced in books_t7_library_a8.go). HEAD declared books, authors, operations
+	// and ai_scans: indexes and metadata_cache are the under-declarations.
+	c.Effects = t7Writes(booksT7AIScanApplyRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, scanApplyReport]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (scanApplyReport, error) {

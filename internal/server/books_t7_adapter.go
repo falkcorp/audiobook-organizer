@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_adapter.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 7571e5c9-96d7-4d5e-b964-9cd8c8e6b193
 // last-edited: 2026-11-28
 
@@ -114,10 +114,6 @@ func (a *booksT7Store) GetAllImportPaths() ([]database.ImportPath, error) {
 		return nil, err
 	}
 	return a.a.s.store.GetAllImportPaths()
-}
-
-func (a *booksT7Store) GetAuthorAliases(_ int) ([]database.AuthorAlias, error) {
-	return nil, booksT7NotBuilt("GetAuthorAliases")
 }
 
 func (a *booksT7Store) GetAuthorByID(id int) (*database.Author, error) {

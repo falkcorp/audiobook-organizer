@@ -1,7 +1,7 @@
 // file: internal/server/batch_save_op.go
-// version: 1.16.0
+// version: 1.16.1
 // guid: 3f2a1b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c
-// last-edited: 2026-11-18
+// last-edited: 2026-11-28
 //
 // batch_save_op registers the "metadata.batch-save" v2 OperationDef.
 // The HTTP handler batchWriteBackAudiobooks creates a v1 op record for
@@ -363,7 +363,13 @@ func (s *Server) RegisterBatchSaveToFilesOp(reg *opsregistry.Registry) error {
 func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchSaveOpID)
 	c := t7Common(s.batchSaveDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResActivity)
+	// The effects are the union of the three gated writes the run makes (the
+	// rows of WriteBackBook, SetLastWrittenAt and OrganizeAfterWriteBack, traced
+	// in books_t7_library_a4.go) and the activity log. HEAD declared books,
+	// book_files, files and activity: the trace adds the rest of the landing's and
+	// the tag write's rows (authors, series, user_state, operations,
+	// sync_identity, file_provenance, field_states, indexes, metadata_cache).
+	c.Effects = t7Writes(append(booksT7BatchSaveRow(), ops.ResActivity)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

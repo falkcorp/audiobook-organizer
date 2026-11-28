@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_itunes_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2f6b8d41-9c37-4e05-b8a2-d1c47e0a5f36
 // last-edited: 2026-11-28
 
@@ -63,7 +63,8 @@ func TestBooksT7A3_DoorBuildsTheKind(t *testing.T) {
 // "SaveLibraryFingerprint" from booksT7ITunesImportWrites
 // (TestBooksT7A3_EffectsAreTheRow: "the pinned set"; the pinned set has the
 // fingerprint resource); restore HEAD's Effects in itunesImportNative
-// (".../the kind declares the row").
+// (".../the kind declares the row"); drop "FileTagWrite" from
+// booksT7ITunesLocalRows (".../traced writes with no row").
 func TestBooksT7A3_EffectsAreTheRow(t *testing.T) {
 	pin := func(rs []ops.Resource) []string {
 		var out []string
@@ -74,6 +75,8 @@ func TestBooksT7A3_EffectsAreTheRow(t *testing.T) {
 		return out
 	}
 	want := []string{"authors", "book_files", "books", "external_ids", "field_states", "file_provenance", "files", "indexes", "itunes_fingerprint", "metadata_cache", "series"}
+	_, missing := booksT7RowOf(booksT7ITunesImportWrites, booksT7ITunesLocalRows())
+	require.Empty(t, missing, "traced writes with no row")
 	require.Equal(t, want, pin(booksT7ITunesImportRow()), "the pinned set")
 	require.Contains(t, pin(booksT7ITunesImportRow()), string(ops.ResITunesFingerprint), "the importer's fingerprint save has a resource")
 	require.Equal(t, want, pin(booksT7WriterRows()["ImportITunesLibrary"]), "the writer's row")

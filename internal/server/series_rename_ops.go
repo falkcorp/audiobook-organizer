@@ -1,7 +1,7 @@
 // file: internal/server/series_rename_ops.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: f9b6a9b0-62cc-40eb-8c93-e281b6dce050
-// last-edited: 2026-11-18
+// last-edited: 2026-11-28
 
 // series_rename_ops registers entities.series-rename, the queued operation
 // behind PUT /series/:id/name and PATCH /series/:id. Both endpoints used to
@@ -28,7 +28,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	ulid "github.com/oklog/ulid/v2"
 )
 
@@ -366,7 +365,10 @@ func (s *Server) RegisterSeriesRenameOp(reg *opsregistry.Registry) error {
 func (s *Server) seriesRenameNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(seriesRenameOpID)
 	c := t7Common(s.seriesRenameDef(), sched)
-	c.Effects = t7Writes(ops.ResSeries)
+	// The effects are the union of the kind's gated rows (booksT7SeriesRenameRow,
+	// traced in books_t7_library_a5.go). HEAD declared series alone: the undo
+	// journal the op writes under its own id is the operations resource.
+	c.Effects = t7Writes(booksT7SeriesRenameRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
