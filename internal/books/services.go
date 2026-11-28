@@ -83,11 +83,12 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 // relocationConsumerListed reports whether the books manifest lists the
 // relocation consumer (deluge.RelocationConsumer) in OutboxConsumers. It is the
 // one predicate that decides it and that path-update's Permissions.SystemStart
-// follows, so the flag exists exactly when the consumer that needs it does. The
-// manifest lists none on this branch (the events flip, F6-03, does), so it is
-// false and path-update carries no flag; the flip replaces this body with its
-// predicate (identity and tasks flip) and lists the consumer from the same call.
-func relocationConsumerListed() bool { return false }
+// follows, so the flag exists exactly when the consumer that needs it does: the
+// kernel refuses a flag with no declaration at boot, and refuses a declared
+// consumer whose kind its owner's system actor cannot start. The events flip
+// (F6-03) lists the consumer under relocationFollowUpOn (identity and tasks
+// flip), so this is that predicate; module.go lists the consumer from the same one.
+func relocationConsumerListed() bool { return relocationFollowUpOn() }
 
 // awaitingDecision is ScheduleDeps.AwaitingDecision over the module's own run
 // rows: whether a run of kind is in awaiting_decision (an interrupted ResumeAsk
