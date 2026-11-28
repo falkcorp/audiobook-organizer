@@ -100,15 +100,35 @@ func TestExportHolds_CoreIdentityReadFailureIsReturned(t *testing.T) {
 	assert.Nil(t, h)
 }
 
-// The auth-off stamped branch reads no account under core identity either: a
-// run started with core's auth off holds its snapshot and nothing else, however
-// the accounts stand.
-func TestExportHolds_CoreIdentityAuthOffRunReadsNoAccount(t *testing.T) {
+// Under core identity an export is built for an account, as opActorHolds
+// requires: a run stamped auth_disabled, or with no actor, is errNoExportActor,
+// never the snapshot alone. Gordon stands and Selina does not, so the cells tell
+// "refused for the stamp" from "refused for the account". Off core identity the
+// stamped-method branch is unchanged (TestExportHolds_AuthOffIsKeyedOnTheStampedMethod).
+func TestExportHolds_CoreIdentityAuthOffRunHasNoAccountToBuildFor(t *testing.T) {
 	w := drainedWorld(t)
 	atoms := testInterimAtoms()
-	h, err := w.core.exportHolds(context.Background(), "run-gotham", tasks.Actor{UserID: selinaID, AuthMethod: "auth_disabled"}, scopesOf(atoms), atoms)
-	require.NoError(t, err)
-	assert.True(t, h(auth.PermLibraryView))
+	all := scopesOf(atoms)
+	for name, id := range map[string]string{"standing": gordonID, "disabled": selinaID, "none": ""} {
+		h, err := w.core.exportHolds(context.Background(), "run-gotham", tasks.Actor{UserID: id, AuthMethod: "auth_disabled"}, all, atoms)
+		assert.ErrorIsf(t, err, errNoExportActor, "%s actor: an auth-off run under core identity was not refused for having no account", name)
+		assert.NotErrorIsf(t, err, errExportActorNotStanding, "%s actor: refused for the account's standing, not the stamp", name)
+		assert.Nilf(t, h, "%s actor: a permission check came back with the refusal", name)
+	}
+
+	// Through the export: with a named actor the run reaches exportHolds and is
+	// refused there.
+	rc := newInterimRC(t, diagnostics.ExportKind, tasks.ModeLive, tasks.Actor{UserID: gordonID, AuthMethod: "auth_disabled"}, "run-gotham")
+	_, err := NewInterimBackends(func() *Server { return w.core }, testInterimAtoms).Export.Export(rc,
+		viaJSON(t, diagnostics.ExportParams{ActorID: gordonID, Perms: all}))
+	assert.ErrorIs(t, err, errNoExportActor, "an auth-off export under core identity was built")
+
+	// With no actor at all the export is refused one step earlier, by the
+	// actor-mismatch check every run passes (exportBundle), not by exportHolds.
+	rc = newInterimRC(t, diagnostics.ExportKind, tasks.ModeLive, tasks.Actor{AuthMethod: "auth_disabled"}, "run-gotham")
+	_, err = NewInterimBackends(func() *Server { return w.core }, testInterimAtoms).Export.Export(rc,
+		viaJSON(t, diagnostics.ExportParams{Perms: all}))
+	assert.ErrorIs(t, err, diagnostics.ErrActorMismatch)
 }
 
 // (d) Off core identity the live set is still books' roles: the same call on a
