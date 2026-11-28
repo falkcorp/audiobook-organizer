@@ -37,13 +37,7 @@ import (
 // that would refuse the boot refuses here, naming it, and so do the HEAD-era
 // settings files ResolveBootPaths refuses.
 func OperatorAppConfig(ctx context.Context, mod module.Module, boot BootInputs) (_ config.Config, err error) {
-	if err := refuseHEADHomeFile(boot.ConfigFile); err != nil {
-		return config.Config{}, err
-	}
-	if err := refuseHEADKeyedConfigFile(boot.ConfigFile); err != nil {
-		return config.Config{}, err
-	}
-	if err := RefuseRetiredOperatorSettings(boot.ConfigFile, os.Environ()); err != nil {
+	if err := RefuseOperatorLayers(boot.ConfigFile, os.Environ()); err != nil {
 		return config.Config{}, err
 	}
 	opts := bootOptions(boot)

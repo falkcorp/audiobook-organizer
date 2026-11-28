@@ -402,6 +402,37 @@ func TestConfigCheck_RefusesHEADFlatKeysOfTheOperatorFile(t *testing.T) {
 	})
 }
 
+// TestConfigCheck_RefusesTheHEADHomeFile (F7-09 D6 r3 item 1): the boot refuses
+// while a HEAD settings file sits at ~/.audiobook-organizer.yaml (books
+// refuseHEADHomeFile), and config check, which says it runs every refusal the boot
+// makes over the operator layers, was green. It now runs the one function the
+// boot runs (books.RefuseOperatorLayers): non-zero exit with no --config, the file
+// named, and no value of it printed. Mutant: drop refuseHEADHomeFile from
+// RefuseOperatorLayers and this cell fails.
+func TestConfigCheck_RefusesTheHEADHomeFile(t *testing.T) {
+	const sentinel = "sentinel-gotham-7c1e.invalid"
+	for _, name := range []string{".audiobook-organizer.yaml", ".audiobook-organizer.yml"} {
+		t.Run(name, func(t *testing.T) {
+			isolateInitConfig(t)
+			home := os.Getenv("HOME")
+			p := filepath.Join(home, name)
+			if err := os.WriteFile(p, []byte("root_dir: /srv/"+sentinel+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runConfigCheck(t)
+			if err == nil {
+				t.Fatalf("config check exited 0 with a HEAD settings file at %s\n%s", p, out)
+			}
+			if !strings.Contains(out, p) {
+				t.Errorf("config check does not name the home file %s:\n%s", p, out)
+			}
+			if strings.Contains(out, sentinel) {
+				t.Errorf("config check printed a value of the file:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestConfigCheck_CleanLayersCreateNothing: with nothing retired set, config
 // check passes and still creates nothing in the working directory.
 func TestConfigCheck_CleanLayersCreateNothing(t *testing.T) {
