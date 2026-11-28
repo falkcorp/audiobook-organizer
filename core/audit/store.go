@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +65,18 @@ type Store struct {
 	abandonCtx    context.Context
 	abandonCancel context.CancelFunc
 	stopOnce      sync.Once
+	// stopBy is the deadline of the Stop context that asked for the stop, the
+	// one bound on the shutdown drain; zero when the stop had no caller (the
+	// start context ended) or the Stop context had no deadline, and the drain
+	// then falls back to drainBudget. It is written inside stopOnce, before
+	// stop is closed, and read by the writer after it saw stop closed (or its
+	// own stopOnce.Do returned), so no lock is needed.
+	stopBy time.Time
+	cut    *time.Timer // ends abandonCtx at the batches' bound; set with stopBy
+	// stopDropped counts the records this store lost to its stop: the batches
+	// the drain could not write and what its budget left unwritten. Not the
+	// queue-full drops of a running store (ctr.dropped counts those too).
+	stopDropped atomic.Int64
 }
 
 // state is where the async writer is in its life; it only moves forward.

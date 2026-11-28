@@ -588,6 +588,7 @@ replaced by this key and the phase slices below (a hook's stop gets the hooks ph
 | total `core.shutdown.budget` | 25 s; **8 s** when `sysinfo.Info.Container` is set and no layer sets the key (Docker's default grace is 10 s; OPS2-23) | phases unbounded as a sum (up to 45 s) |
 | listeners / HTTP drain | `min(core.shutdown.http_drain=10s, remaining)` | 30 s (`server_lifecycle.go:582`) — a behaviour change R1's release note lists |
 | scheduler stop, tasks drain | `min(core.tasks.shutdown_drain=10s, remaining)` | 10 s (`:611`) |
+| audit writer drain | `clamp(remaining - reserve, min(3 s, remaining), remaining)`, `reserve` = `core.events.close_drain` (2 s) + 5 s module share (the workers' and hooks' stop time, 5 s being HEAD's activity-flush cap, `:178`: a configured cap, not a measurement). The drain ends by the grant's deadline, less a slice of at most 500 ms and a quarter of the grant for one `core.audit.records_lost` record; a drain that drops anything logs one ERROR with the count (05-rbac §5 item 7) | a fixed 3 s (`auditStopSlice`), and a second, hidden 5 s cap inside the writer |
 | `Bus.Close` | `min(core.events.close_drain=2s, remaining)` | — |
 | workers, module hooks, realtime | remainder, split in that order | activity flush 5 s (`:178`) |
 | storage close | always runs, after the cap if need be (Pebble's WAL keeps committed batches) | — |

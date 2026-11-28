@@ -429,12 +429,57 @@ func (k *Kernel) startCoreServices(ctx context.Context) error {
 	return nil
 }
 
-// auditStopSlice is the longest the kernel lets the audit writer drain at
-// stop. The writer has a drain budget of its own (5 s); this is the kernel's,
-// below it, so a store that cannot take the queue never costs the module
-// workers and hooks that stop after it more than this (05-health §5H.4: each
-// stop step has a slice, none is handed the whole remainder).
-const auditStopSlice = 3 * time.Second
+// The audit writer's stop grant (05-health §5H.4, the "audit writer drain"
+// row): clamp(remaining - reserve, min(auditStopFloor, remaining), remaining).
+// The reserve is what the steps that FOLLOW the writer need from the shared
+// deadline: Bus.Close (the bus's own close_drain, 2 s by default) and the
+// workers and module hooks (moduleStopShare).
+//
+// Steps after the writer, in Run's order, and what the reserve does not cover:
+//   - Bus.Close, then the workers, then the hooks: all cut at the one shared
+//     deadline, so the grant is exactly what the writer takes from them.
+//   - closeCore: always runs, with at least lateStopFloor. Its storage close
+//     takes no deadline and sits OUTSIDE the budget (it counts against the
+//     supervisor's stop timeout, 05-health §5H.4), and so does the logging
+//     close after it, whose context is fixed at closeCore's entry
+//     (atLeastFloor(deadline)), before the storage close runs. So the reserve
+//     neither covers nor can cover them. Measured on a settled fixture they
+//     cost ~30 ms; settled on a production-size store storage close is 2-3 s;
+//     after a bulk write it is unbounded (Pebble waits for a running
+//     compaction) and has not been measured here. That is the storage-close
+//     budget's to solve, not this grant's.
+const (
+	// auditStopFloor is the least the writer is granted whatever the reserve
+	// leaves: the 3 s it always had, so a small budget (the 8 s container
+	// default) does not take it away.
+	auditStopFloor = 3 * time.Second
+	// moduleStopShare is the share of the shared deadline kept for the
+	// workers and module hooks that stop after the writer. It is the 5 s
+	// activity-flush cap 05-health §5H.4's "Today" column cites (HEAD's
+	// server_lifecycle.go:178): a configured cap taken from HEAD, not a
+	// measurement of any module's stop.
+	moduleStopShare = 5 * time.Second
+)
+
+// stopReserve is the time the writer's grant leaves for the steps after it:
+// the bus's close drain and the modules' share.
+func stopReserve(eventsCloseDrain time.Duration) time.Duration {
+	return eventsCloseDrain + moduleStopShare
+}
+
+// auditGrant is the instant the writer's stop must end, with now as the time
+// it starts: deadline less reserve, but never less than auditStopFloor from
+// now and never past deadline.
+func auditGrant(now, deadline time.Time, reserve time.Duration) time.Time {
+	end := deadline.Add(-reserve)
+	if floor := now.Add(auditStopFloor); end.Before(floor) {
+		end = floor
+	}
+	if end.After(deadline) {
+		end = deadline
+	}
+	return end
+}
 
 // stopCoreServices stops what startCoreServices started, in reverse: the
 // scheduler, the executor's drain, then the audit writer. The writer stops
@@ -446,23 +491,23 @@ func (k *Kernel) stopCoreServices(ctx context.Context, deadline time.Time) error
 	if k.audit != nil {
 		auditStop = func(ctx context.Context) error { return stopAudit(ctx, k.audit) }
 	}
-	return runCoreStops(ctx, deadline, k.stopTasks, auditStop)
+	drain := defaultCloseDrain
+	if k.events != nil {
+		drain = k.events.closeDrain
+	}
+	return runCoreStops(ctx, deadline, stopReserve(drain), k.stopTasks, auditStop)
 }
 
 // runCoreStops is stopCoreServices' order and its budget: the tasks stop
-// within what remains of deadline, then the audit writer within the lesser of
-// auditStopSlice and what remains after them, so a writer that cannot drain
-// leaves the workers and hooks their share.
-func runCoreStops(ctx context.Context, deadline time.Time, stopTasks, stopAuditWriter func(context.Context) error) error {
+// within what remains of deadline, then the audit writer within auditGrant,
+// so a writer that cannot drain leaves the events, workers and hooks their
+// reserve, and one that can is not cut at a fixed 3 s.
+func runCoreStops(ctx context.Context, deadline time.Time, reserve time.Duration, stopTasks, stopAuditWriter func(context.Context) error) error {
 	ctx = context.WithoutCancel(ctx)
 	tctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	errs := []error{stopTasks(tctx)}
-	slice := time.Now().Add(auditStopSlice)
-	if deadline.Before(slice) {
-		slice = deadline
-	}
-	actx, acancel := context.WithDeadline(ctx, slice)
+	actx, acancel := context.WithDeadline(ctx, auditGrant(time.Now(), deadline, reserve))
 	defer acancel()
 	errs = append(errs, stopAuditWriter(actx))
 	return errors.Join(errs...)
