@@ -213,7 +213,9 @@ func (r *rig) get(p *auth.Principal, query url.Values) result {
 func (r *rig) do(p *auth.Principal, method, target string) result {
 	req := httptest.NewRequest(method, target, nil)
 	if p != nil {
-		req = req.WithContext(auth.WithPrincipal(req.Context(), p))
+		// auth's middleware binds the principal and its checker; a principal
+		// with no Perms binds none.
+		req = req.WithContext(rbac.WithChecker(auth.WithPrincipal(req.Context(), p), p.Perms))
 	}
 	rec := httptest.NewRecorder()
 	r.srv.Handler().ServeHTTP(rec, req)
@@ -230,6 +232,7 @@ func (res result) decode(t *testing.T, into any) {
 type problemResp struct {
 	Code     string `json:"code"`
 	Status   int    `json:"status"`
+	Detail   string `json:"detail"`
 	Required string `json:"required_permission"`
 }
 
@@ -250,6 +253,9 @@ func q(kv ...string) url.Values {
 	}
 	return v
 }
+
+// operatorText is rbac.OperatorRequirement's text, which a refusal's Detail names.
+const operatorText = "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
 
 // scopeBrowse and scopeSettings are two of the seven scopes browseLibrary asks
 // (rbac.OperatorRequirement); the cells that name them hold fewer than seven.
@@ -333,8 +339,8 @@ func TestBrowse_WithoutPermission_403(t *testing.T) {
 				t.Fatalf("%s %v = %d %s", name, query, res.code, res.body)
 			}
 			pr := res.problem(t)
-			if pr.Code != "permission_denied" || pr.Required != "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)" {
-				t.Errorf("%s problem = %+v", name, pr)
+			if pr.Code != "permission_denied" || pr.Required != "core:settings.manage" || pr.Detail != "this needs "+operatorText {
+				t.Errorf("%s problem = %+v, want permission_denied naming core:settings.manage with the requirement in Detail", name, pr)
 			}
 		}
 	}

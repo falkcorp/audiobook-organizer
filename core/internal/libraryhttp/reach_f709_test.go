@@ -27,10 +27,12 @@ import (
 // does; the registered-roots confinement is browse.go's and is unchanged.
 //
 // Three 403 shapes come out of core's integration and library routes: the
-// router's (required_permission), this package's (the body's "required" holds
-// the requirement string, asserted below) and integrationhttp's backstop (Detail
-// "this needs ..."); web/src/services/coreHttp/transport.ts:301 reads
-// required_permission.
+// router's (stage 13), this package's own check and integrationhttp's backstop.
+// The last two both go through rbac.RequireRequirement, so each is permission_denied
+// with required_permission the first scope the caller lacks (httpapi defines the
+// member as "the missing scope", and web/src/services/coreHttp/transport.ts:301
+// reads it as one) and Detail "this needs <requirement>". The cells below assert
+// the scope per caller from the compiled checker, and the requirement in Detail.
 
 func TestBrowse_ReachIsHEADsSettingsManageAtom(t *testing.T) {
 	cat, err := rbac.NewCatalog(append(rbac.CoreScopes(),
@@ -72,8 +74,15 @@ func TestBrowse_ReachIsHEADsSettingsManageAtom(t *testing.T) {
 				return
 			}
 			pr := res.problem(t)
-			if pr.Code != "permission_denied" || pr.Required != "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)" {
-				t.Errorf("problem = %+v, want permission_denied naming the operator requirement", pr)
+			var firstUnheld rbac.Permission
+			for _, s := range rbac.OperatorRequirement().Permissions() {
+				if !p.Perms.Has(s) {
+					firstUnheld = s
+					break
+				}
+			}
+			if pr.Code != "permission_denied" || pr.Required != string(firstUnheld) || pr.Detail != "this needs "+operatorText {
+				t.Errorf("problem = %+v, want permission_denied naming %s (the first scope the caller lacks) with %q in Detail", pr, firstUnheld, "this needs "+operatorText)
 			}
 		})
 	}
