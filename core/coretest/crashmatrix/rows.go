@@ -155,7 +155,7 @@ func Rows() []Row {
 		// conflicts trivially. The boot wires them behind app.Options.IdentityBoot
 		// (F4-08 B3); IdentityUnreachedLabels is what no fixture reaches yet.
 		{Phase: "P4d 2", Writer: "the kernel: the re-apply's store commits: each tail chunk's two batches (auth's revocations, then rbac's with the head), each drained chunk's two (the second with the dequeue of its entries), the head of the boot's own line committed alone, a restore boot's restore line with its head, the unapplied queue's batches, the dequeue of the entries a kept admin held, the kept admins' restriction, the withheld head, MarkUnappliedClosed, and served_boot (on a restore boot after the hooks) (restore_reapply.go; 05-backup §5B.3.6 \"Boot re-apply\")", Labels: kernel.ReapplyLabels()},
-		{Phase: "P4d 3", Writer: "the kernel: the delete of a stale c/backup/restore_run row an older build or an archive carried (journal.ClearLegacyHookRun; the run ID itself is a state-directory file, see the journal rows), the hooks' report that the restore health tokens read, recorded before restore_hooked/<seq> (journal.PutRestoreReport), restore_hooked/<seq> once the hooks completed (journal.MarkHooked), the head a replaced store's restore line held back (journal.CommitHead), and the commits of auth's, rbac's and audit's restore hooks, each under its own region (restore_hooks.go)", Labels: kernel.HookRunLabels()},
+		{Phase: "P4d 3", Writer: "the kernel: the delete of a stale c/backup/restore_run row an older build or an archive carried (journal.ClearLegacyHookRun; the run ID itself is a state-directory file, see the journal rows), the hooks' report that the restore health tokens read, recorded before restore_hooked/<seq> (journal.PutRestoreReport), restore_hooked/<seq> once the hooks completed (journal.MarkHooked), the head a replaced store's restore line held back (journal.CommitHead), and the commits of auth's, rbac's, the tasks sweep's and audit's restore hooks, each under its own region (restore_hooks.go)", Labels: kernel.HookRunLabels()},
 		{Phase: "P4d 4", Writer: "auth: BootWrites' commits: the _system user's seed, the bootstrap token's mint or the deletion of the stored ones, and the start-up key's revoke and mint (05-authn §3.2, §4.6)", Labels: auth.BootWritesLabels()},
 		{Phase: "P4d 2 (before the journal opens)", Writer: "the kernel: the effective backup directory created in the boot's journal filesystem, so the journal file can be created inside it (identity_p4d.go ensureBackupDir; a no-operation when the directory exists)", Labels: []string{kernel.LabelBackupDirMkdir}},
 		{Phase: "P4d 4", Writer: "auth: BootWrites' state files, each a temporary file written and fsynced, renamed into place and the state directory fsynced: the bootstrap token (written, or removed when bootstrap is disabled) and the start-up key's file (05-authn §4.6; auth.StateFiles over the labelled state directory)", Labels: []string{auth.BootstrapTokenLabel, auth.ReadOnlyKeyLabel}},
@@ -194,6 +194,7 @@ func IdentityUnreachedLabels() map[string]string {
 		appendOK = "a revocation line is appended only when something is revoked, which no fault-free boot does; core/backup/journal's own crash cells and the kernel's restore_* tests break the append"
 		held     = "the held head is committed only when a replaced store's restore line could not be journaled (a keyring that cannot sign it), a state no fixture builds: the kernel's TestReapplyRegions_EveryCommitSiteCarriesItsLabel reaches it"
 		rbacHook = "rbac's restore hook commits only when it changes a role assignment (a re-applied demotion, a restriction); the scenario's revert restore has none to re-apply, and the kernel's restore_* tests break the hook's batch"
+		tasksHk  = "the tasks hook commits only when a restored store holds a run that is not terminal (executor.SweepRestoredRuns), which the scenario's store does not; the kernel's TestPromise32_* cells break its batch and its marker with a crash"
 		cleanup  = "the failed location temporary file's removal runs only after the temporary file's write failed; the error mode of journal.location.tmp reaches it from the next boot's cleanup, and no fault-free boot does"
 	)
 	out := map[string]string{}
@@ -226,6 +227,7 @@ func IdentityUnreachedLabels() map[string]string {
 	out[backupjournal.LabelHookRunCleanup] = hookfail
 	out["kernel.hooks.held_head"] = held
 	out["kernel.hooks.rbac"] = rbacHook
+	out["kernel.hooks.tasks"] = tasksHk
 	out[auth.LabelBootBootstrapDelete] = disabled
 	out[auth.LabelBootStartupKey] = startup
 	out[auth.ReadOnlyKeyLabel] = startup
