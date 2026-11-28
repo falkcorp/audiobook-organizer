@@ -7,6 +7,7 @@ package kernel
 
 import (
 	"context"
+	"time"
 
 	"github.com/falkcorp/mediacore/integrations/download"
 	"github.com/falkcorp/mediacore/library"
@@ -32,21 +33,23 @@ func (l liveMapper) Mappings(source string) []library.Mapping { return l.m.Mappe
 
 // buildDownloads builds the download Pool over the Registry, with the
 // library's mapper as its path mapper (05-download 4.4: one mapper, one set of
-// matching rules) and core.download.caps_ttl. The TTL is read once, here:
-// PoolOptions.CapsTTL is a plain Duration, so the key is reload:"restart" (see
-// downloadSettings) rather than a live key that would not take effect.
+// matching rules) and core.download.caps_ttl. The TTL is read at every cache
+// lookup, not here: PoolOptions.CapsTTL is a reader, so a reload of the key
+// reaches the running Pool (05-download §7, "yes"), as the AI router reads its
+// Config.
 func (s *integrationsServices) buildDownloads(_ context.Context) error {
 	sc, err := s.scope("download", "adapter", "instance")
 	if err != nil {
 		return err
 	}
-	var d downloadSettings
-	if s.in.Download != nil {
-		d = s.in.Download()
-	}
 	p, err := download.NewPool(s.registry, download.PoolOptions{
-		Paths:   liveMapper{m: s.library},
-		CapsTTL: d.CapsTTL.Std(),
+		Paths: liveMapper{m: s.library},
+		CapsTTL: func() time.Duration {
+			if s.in.Download == nil {
+				return 0
+			}
+			return s.in.Download().CapsTTL.Std()
+		},
 		Metrics: sc,
 		Now:     s.in.now(),
 		Logger:  s.in.logger("download"),
