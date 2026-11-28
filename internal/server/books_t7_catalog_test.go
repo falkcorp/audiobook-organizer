@@ -205,6 +205,13 @@ func (s *booksT7SeriesSpy) MarkIdentDirty(bookID string) (uint64, error) {
 	return 1, nil
 }
 
+// ListCollections answers the collection refresh's first read, so a refresh that
+// ran without the gate shows as a store call and not as a nil dereference.
+func (s *booksT7SeriesSpy) ListCollections(string, int, int) ([]database.Collection, int, error) {
+	s.rec("ListCollections", nil)
+	return nil, 0, nil
+}
+
 func (s *booksT7SeriesSpy) GetAllAuthorBookCounts() (map[int]int, error) {
 	s.rec("GetAllAuthorBookCounts", nil)
 	return map[int]int{7: 4242}, nil
@@ -674,12 +681,11 @@ func booksT7SeedRolePerms(role string) ([]auth.Permission, bool) {
 // admitted series-normalize. The kind's own Start is also pinned, so a principal
 // the recording does not hold is not the only guard.
 //
-// OPEN, recorded here by ruling and not built: HEAD also let a settings.manage
-// holder start both kinds through POST /tasks/:name/run with fixed params, and an
-// edit+scan holder start series-normalize through the raw route with the kind's own
-// params. Start is one AllOf requirement and a run cannot see which route admitted
-// it (rbac.AnyOf cannot nest AllOf arms), so the settings.manage arm is refused
-// here: a narrowing against HEAD, reported to the lead.
+// The settings.manage arm (POST /tasks/:name/run, fixed params) is dropped by
+// owner ruling 20/24 (2026-11-28): /tasks/:name/run refuses every name under the
+// flip. Still OPEN for the routestart build: the three direct edit arms (POST
+// /authors/duplicates/refresh, /series/prune, /metadata/batch-fetch-candidates),
+// held meanwhile at books:edit plus in-kind params validation.
 //
 // Mutants, each killed by the named FAIL: translate the def's atom alone
 // (Start = AllOf(books:collections.manage)) for collections.refresh

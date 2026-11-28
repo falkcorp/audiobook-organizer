@@ -24,9 +24,12 @@ import (
 // {"detail":"series-prune"}; author scan: POST /authors/duplicates/refresh sends
 // {}; candidate fetch: POST /metadata/batch-fetch-candidates sends a validated
 // book list). Past those, HEAD needed edit AND scan through the raw v2/v3 routes
-// or settings.manage through the task routes. A native Start of books:edit alone
-// cannot tell which arm admitted a caller, so the kind holds every start to the
-// direct route's set.
+// (the settings.manage task-route arm is dropped by owner ruling 20/24,
+// 2026-11-28: /tasks/:name/run refuses every name under the flip). A native Start
+// of books:edit alone cannot tell which arm admitted a caller, so the kind holds
+// every start to the direct route's set. OPEN for the routestart build: the three
+// direct edit arms (POST /authors/duplicates/refresh, /series/prune,
+// /metadata/batch-fetch-candidates).
 var ErrT7ParamsOutsideRoute = errors.New("params are outside what the route for this permission accepted")
 
 func t7RouteParamsError(kind tasks.Kind, format string, args ...any) error {
