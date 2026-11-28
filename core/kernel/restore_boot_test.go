@@ -30,8 +30,13 @@ type restoreScene struct {
 }
 
 func newRestoreScene(t *testing.T, prep func(*batcave)) *restoreScene {
+	return newRestoreSceneSeeded(t, nil, prep)
+}
+
+// newRestoreSceneSeeded is newRestoreScene whose archive holds what seed wrote.
+func newRestoreSceneSeeded(t *testing.T, seed func(*rxFx), prep func(*batcave)) *restoreScene {
 	t.Helper()
-	g := newBatcave(t)
+	g := newBatcaveSeeded(t, seed)
 	if prep != nil {
 		prep(g)
 	}
