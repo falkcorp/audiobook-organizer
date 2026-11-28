@@ -67,7 +67,8 @@ func importedKindView(fixers func() fixerLookup) func(k tasks.Kind) (tasks.KindV
 // repairsRouteGate is the permission HEAD's run-read routes demand before the
 // Repairs fixer check runs (opsv3's GET /api/v3/ops/runs and its siblings are
 // pAtom("library.view")). Resolved through the atom table like every other atom.
-const repairsRouteGate = auth.PermLibraryView
+// It is repairs.RouteGate, which the live definition's View also uses.
+const repairsRouteGate = repairs.RouteGate
 
 // fixerView is the rule a Repairs fixer's runs are read under: the route gate
 // (repairsRouteGate) and fixerPermitted's check for fixer id, as one requirement.
