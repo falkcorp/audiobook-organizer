@@ -59,7 +59,7 @@ func TestOutbox_RefusedRelayNudgeIsWarnedAndDegradesHealth(t *testing.T) {
 	}
 
 	// The kernel's binding: the next nudge is admitted and clears the reason.
-	runs, err := executor.OutboxRuns(r.x)
+	runs, err := executor.OutboxRuns(r.x, outbox.RelayKind)
 	must(t, err)
 	r.ob.BindRuns(runs)
 	r.stage("wayne-manor", Dispatch{Villain: "Penguin"})
