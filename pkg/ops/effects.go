@@ -37,6 +37,14 @@ const (
 	ResMetadataCache Resource = "metadata_cache"
 	ResFieldStates   Resource = "field_states"
 
+	// ResMetadataCandidates is the per-book candidate results of a candidate-fetch
+	// run (metadata_candidate_result:<run id>:<book id> rows, internal/books/store):
+	// what the review list, the batch apply and the reject routes read and the
+	// candidate-fetch and apply kinds write. It is not ResMetadataCache (the cached
+	// provider answers) and not ResOperations (the undo journal and the retired
+	// op_result: rows).
+	ResMetadataCandidates Resource = "metadata_candidates"
+
 	// ResIndexes is the store's ident: rows (the identity index,
 	// ident:state/by/dirty/reason/meta): the derived state the identification
 	// driver reads. That is the whole definition, and it is exactly what the

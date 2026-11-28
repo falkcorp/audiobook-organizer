@@ -394,6 +394,8 @@ type MockStore struct {
 	CreateOperationResultFunc        func(result *OperationResult) error
 	GetOperationResultsFunc          func(operationID string) ([]OperationResult, error)
 	GetOperationResultsPageFunc      func(operationID string, limit, offset int) ([]OperationResult, int, error)
+	PutCandidateResultFunc           func(result *OperationResult) error
+	GetCandidateResultsFunc          func(runID string) ([]OperationResult, error)
 	GetRecentCompletedOperationsFunc func(limit int) ([]Operation, error)
 	GetBookUserTagsFunc              func(bookID string) ([]string, error)
 	SetBookUserTagsFunc              func(bookID string, tags []string) error
@@ -3161,6 +3163,18 @@ func (m *MockStore) GetOperationResultsPage(operationID string, limit, offset in
 		return m.GetOperationResultsPageFunc(operationID, limit, offset)
 	}
 	return nil, 0, nil
+}
+func (m *MockStore) PutCandidateResult(result *OperationResult) error {
+	if m.PutCandidateResultFunc != nil {
+		return m.PutCandidateResultFunc(result)
+	}
+	return nil
+}
+func (m *MockStore) GetCandidateResults(runID string) ([]OperationResult, error) {
+	if m.GetCandidateResultsFunc != nil {
+		return m.GetCandidateResultsFunc(runID)
+	}
+	return nil, nil
 }
 func (m *MockStore) GetRecentCompletedOperations(limit int) ([]Operation, error) {
 	if m.GetRecentCompletedOperationsFunc != nil {

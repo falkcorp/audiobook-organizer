@@ -67,6 +67,14 @@ type OperationResultStore interface {
 	// GetOperationResultsPage returns one page of results plus the total count for the operation.
 	// limit=0 means no cap (returns everything from offset onward).
 	GetOperationResultsPage(operationID string, limit, offset int) ([]OperationResult, int, error)
+	// Candidate results (metadata_candidate_result:<runID>:<bookID>): the books-owned
+	// family of a candidate-fetch run's per-book results, which replaces op_result:
+	// for that kind. The value is the same OperationResult JSON.
+	// PutCandidateResult restamps CreatedAt on every write, like CreateOperationResult.
+	// GetCandidateResults returns a run's rows in book-ID order and fails on a row
+	// that does not decode.
+	PutCandidateResult(result *OperationResult) error
+	GetCandidateResults(runID string) ([]OperationResult, error)
 }
 
 // OperationPruner covers retention: pruning and per-run deletion. The

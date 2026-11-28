@@ -137,6 +137,7 @@ var rowsPinned = map[string]string{
 	"AddBookUserTag":                 "user_state",
 	"CreateBookmark":                 "user_state",
 	"CreateOperationResult":          "operations",
+	"PutCandidateResult":             "metadata_candidates",
 	"DeleteOperationState":           "operations",
 	"DeleteOperationWithLogs":        "operations",
 	"DeleteRaw/dead_book_index":      "books",

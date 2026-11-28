@@ -95,6 +95,7 @@ func taskResourceKinds() []string {
 		string(ops.ResExternalIDs),
 		string(ops.ResUserState),
 		string(ops.ResMetadataCache),
+		string(ops.ResMetadataCandidates),
 		string(ops.ResFieldStates),
 		string(ops.ResIndexes),
 		string(ops.ResAIJournal),
