@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library_a1.go
-// version: 1.0.7
+// version: 1.0.8
 // guid: 0c7d2f4e-6b1a-4e83-9d52-7a3e8b1f4c60
 // last-edited: 2026-11-28
 
@@ -107,6 +107,9 @@ func booksT7LibraryRows() writer.Rows {
 	for m, row := range booksT7LibraryRowsA10() {
 		rows[m] = row
 	}
+	for m, row := range booksT7LibraryRowsA11() {
+		rows[m] = row
+	}
 	for m, row := range booksT7LibraryRowsA4() {
 		rows[m] = row
 	}
@@ -126,6 +129,9 @@ func booksT7LibraryRows() writer.Rows {
 		rows[m] = row
 	}
 	for m, row := range booksT7LibraryRowsA10() {
+		rows[m] = row
+	}
+	for m, row := range booksT7LibraryRowsA11() {
 		rows[m] = row
 	}
 	return rows

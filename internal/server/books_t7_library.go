@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: a3ced322-1920-49c4-bdb7-bbd69ed85636
 // last-edited: 2026-11-28
 
@@ -58,20 +58,12 @@ func (a *booksT7Store) ScanFolder(_ context.Context, _ string, _ int, _ logger.L
 	return nil, booksT7NotBuilt("ScanFolder")
 }
 
-func (a *booksT7Store) ValidateImportPath(_ string) (string, error) {
-	return "", booksT7NotBuilt("ValidateImportPath")
-}
-
 func (a *booksT7Writer) AutoOrganizeScanned(_ context.Context, _ []scanner.Book, _ logger.Logger) {
 	booksT7Entered("AutoOrganizeScanned")
 }
 
 func (a *booksT7Writer) CheckBookDuplicates(_ context.Context, _ string) (bool, error) {
 	return false, booksT7NotBuilt("CheckBookDuplicates")
-}
-
-func (a *booksT7Writer) PerformScan(_ context.Context, _ *scanner.ScanRequest, _ logger.Logger) error {
-	return booksT7NotBuilt("PerformScan")
 }
 
 func (a *booksT7Writer) ProcessScanned(_ context.Context, _ []scanner.Book, _ int, _ logger.Logger, _ func(msg string)) error {
