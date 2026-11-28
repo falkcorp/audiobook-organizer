@@ -82,6 +82,14 @@ const (
 // under.
 func windowFixture(t *testing.T, gate *bool) (*fixture, tasks.RunID) {
 	t.Helper()
+	return windowFixtureOpening(t, gate, true)
+}
+
+// windowFixtureOpening is windowFixture, and when open is false it stops before
+// the poll that opens the window, so no scheduled window run exists (the run ID
+// returned is empty): a test that starts the window itself needs the kind idle.
+func windowFixtureOpening(t *testing.T, gate *bool, open bool) (*fixture, tasks.RunID) {
+	t.Helper()
 	key := func(k tasks.Kind) string {
 		return "modules.gotham.night.schedules." + strings.TrimPrefix(string(k), "gotham.")
 	}
@@ -104,6 +112,10 @@ func windowFixture(t *testing.T, gate *bool) (*fixture, tasks.RunID) {
 	})
 	f.boot(day(1, 12, 0))
 	f.poll(day(1, 12, 0))
+	if !open {
+		f.rec.take()
+		return f, ""
+	}
 	f.poll(day(2, 1, 0))
 	rs := runsOf(t, f.st, tasks.WindowNightly)
 	if len(rs) != 1 || rs[0].Trigger != tasks.TriggerWindow {
