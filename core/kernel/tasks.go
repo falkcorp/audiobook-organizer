@@ -418,7 +418,9 @@ func (k *Kernel) stopTasks(ctx context.Context) error {
 // outlives Run's: Run's context ends when the process is told to stop, and a
 // writer bound to it would stop then, before the listener has drained and the
 // executor has finished its runs, so every record they emit afterwards would
-// be dropped. Only stopAudit ends the writer.
+// be dropped. Only stopAudit ends the writer. It is idempotent, as startTasks
+// and startAudit are: a harness boot that started the services and a later
+// App.Run must not fail on the second start.
 func (k *Kernel) startCoreServices(ctx context.Context) error {
 	if err := k.startTasks(ctx); err != nil {
 		return err
@@ -468,18 +470,11 @@ func runCoreStops(ctx context.Context, deadline time.Time, stopTasks, stopAuditW
 	return errors.Join(errs...)
 }
 
-// StartTasks starts the executor and the scheduler without Run, for
-// coretest's harness, which never calls App.Run: the same step Run takes
-// before it opens the listener. A kernel whose start rule did not hold has
-// none, and StartTasks does nothing. Stop is Close's.
-func (k *Kernel) StartTasks(ctx context.Context) error { return k.startTasks(ctx) }
-
-// StartCoreServices is StartTasks plus the audit writer, Run's steps (5), (6)
-// and the audit writer of (7) without the listener: coretest's harness calls it
-// so the denials stage 13 emits (audit.Store.Emit, async) are written and a
-// test can read them back, where a store whose writer never started drops its
-// queue at Stop. Called once per kernel, in place of StartTasks (a second
-// start of the writer is refused). Stop is Close's.
+// StartCoreServices is startCoreServices without Run's listener: coretest's
+// harness calls it so the denials stage 13 emits (audit.Store.Emit, async) are
+// written and a test can read them back, where a store whose writer never
+// started drops its queue at Stop. Safe to call again, and before App.Run,
+// whose own start of the core services is then a no-op. Stop is Close's.
 func (k *Kernel) StartCoreServices(ctx context.Context) error { return k.startCoreServices(ctx) }
 
 // TaskClient is the client over the executor, nil when the start rule did not

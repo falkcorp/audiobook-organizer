@@ -102,7 +102,10 @@ func auditMetrics(p *metrics.Provider, s *audit.Store) (*metrics.Scope, error) {
 // passes one that Run's cancellation does not reach (startCoreServices), so
 // the writer outlives the listener's and the executor's drain.
 func startAudit(ctx context.Context, s *audit.Store) error {
-	if err := s.Start(ctx); err != nil {
+	// A writer that is already running is the state this step asks for, as
+	// startTasks answers nil for tasks that already started. A stopped writer
+	// (ErrStopped) is still an error.
+	if err := s.Start(ctx); err != nil && !errors.Is(err, audit.ErrStarted) {
 		return fmt.Errorf("kernel: audit writer: %w", err)
 	}
 	return nil

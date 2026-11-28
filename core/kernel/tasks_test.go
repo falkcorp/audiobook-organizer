@@ -152,7 +152,7 @@ func TestKernelTasks_NothingStartsWithoutKindsOrRuns(t *testing.T) {
 		k := mustNew(t, c)
 		assertNoTasks(t, k)
 		// The run, kind and ledger are known without anything starting.
-		if err := k.StartTasks(t.Context()); err != nil {
+		if err := k.startTasks(t.Context()); err != nil {
 			t.Fatalf("StartTasks with nothing built: %v", err)
 		}
 	})
@@ -205,10 +205,10 @@ func TestKernelTasks_StartsWhenAKindIsRegistered(t *testing.T) {
 	if bytes.Contains(val, []byte(patrolKind)) || bytes.Contains(val, []byte("gotham")) {
 		t.Errorf("the snapshot %s embeds the kind (RenameKind moves it as bytes)", val)
 	}
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("a second StartTasks: %v", err)
 	}
 	ref, err := k.TaskClient().Start(asAdmin(t.Context()), patrolKind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerManual})
@@ -369,7 +369,7 @@ func TestKernelTasks_StartsWhenRunsAreHeld(t *testing.T) {
 	if len(k.tasks.defs) != 0 {
 		t.Errorf("%d definitions registered by a disabled module", len(k.tasks.defs))
 	}
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var got []tasks.RunView
