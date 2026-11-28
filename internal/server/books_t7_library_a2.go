@@ -10,9 +10,7 @@ package server
 // implementation HEAD's head* shell calls (headLibraryTranscode,
 // headPurgeSoftDeleted, headDiagnosticsAIStore), and each write goes through the
 // run's gate, stamped with the traced row of that call. books.itunes.import is
-// not in this cluster: the importer's fingerprint family has no resource to
-// declare yet, so ImportITunesLibrary stays unbuilt and the door leaves the kind
-// out.
+// not in this cluster; it is the third (books_t7_itunes.go).
 
 import (
 	"context"

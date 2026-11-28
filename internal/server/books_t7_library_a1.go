@@ -80,6 +80,9 @@ func booksT7LibraryRows() writer.Rows {
 		"ExecuteReconcile": booksT7ExecuteReconcileRow(),
 		"ParseBooks":       booksT7ParseBooksRow(),
 	}
+	for m, row := range booksT7LibraryRowsA3() {
+		rows[m] = row
+	}
 	for m, row := range booksT7LibraryRowsA2() {
 		rows[m] = row
 	}
