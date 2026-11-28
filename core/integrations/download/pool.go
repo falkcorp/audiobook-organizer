@@ -40,9 +40,13 @@ type PoolOptions struct {
 	// nil maps nothing: every item's LocalPath stays zero and Relocate is
 	// refused (fail closed).
 	Paths library.PathMapper
-	// CapsTTL is how long the Pool keeps an instance's Caps (core.download.caps_ttl,
-	// default 1h). The key is not declared here; the kernel passes its value.
-	CapsTTL time.Duration
+	// CapsTTL reads how long the Pool keeps an instance's Caps
+	// (core.download.caps_ttl, default 1h). It is called at every cache lookup,
+	// not once at construction, so a reload of the key takes effect on the next
+	// use (the same shape as ai.RouterOptions.Config). nil, or a value <= 0,
+	// means the default. The key is not declared here; the kernel passes a
+	// reader of it.
+	CapsTTL func() time.Duration
 	// Parallelism bounds Relocate's fan-out over instances (default 4).
 	Parallelism int
 	// Metrics is the core "download" scope, created with the labels adapter
@@ -84,9 +88,6 @@ type capsEntry struct {
 func NewPool(reg *integrations.Registry, o PoolOptions) (*Pool, error) {
 	if reg == nil {
 		return nil, errors.New("download: NewPool needs a Registry")
-	}
-	if o.CapsTTL <= 0 {
-		o.CapsTTL = defaultCapsTTL
 	}
 	if o.Parallelism < 1 {
 		o.Parallelism = defaultParallelism
@@ -305,6 +306,17 @@ func (p *Pool) capable(ctx context.Context, ref integrations.Ref, c Client, op s
 	return nil
 }
 
+// capsTTL is the current core.download.caps_ttl, read per lookup so a reload
+// of the key reaches a running Pool.
+func (p *Pool) capsTTL() time.Duration {
+	if p.o.CapsTTL != nil {
+		if d := p.o.CapsTTL(); d > 0 {
+			return d
+		}
+	}
+	return defaultCapsTTL
+}
+
 // capsOf is c's Caps from the cache, or fetched and cached.
 func (p *Pool) capsOf(ctx context.Context, ref integrations.Ref, c Client) (Caps, error) {
 	cfg, _ := p.reg.Config(ref)
@@ -312,7 +324,7 @@ func (p *Pool) capsOf(ctx context.Context, ref integrations.Ref, c Client) (Caps
 	p.mu.Lock()
 	e, ok := p.caps[ref]
 	p.mu.Unlock()
-	if ok && now.Sub(e.at) < p.o.CapsTTL && e.version == cfg.Version && e.adapter == cfg.Adapter {
+	if ok && now.Sub(e.at) < p.capsTTL() && e.version == cfg.Version && e.adapter == cfg.Adapter {
 		return e.caps, nil
 	}
 	caps, err := c.Caps(ctx)

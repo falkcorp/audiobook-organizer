@@ -137,6 +137,7 @@ type integRig struct {
 	mu       sync.Mutex
 	integ    integrationsSettings
 	library  librarySettings
+	download downloadSettings
 	signalHC func(context.Context, *integrationstest.FakeInstance) integrations.Health
 }
 
@@ -148,6 +149,12 @@ func (r *integRig) setIntegrations(f func(*integrationsSettings)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	f(&r.integ)
+}
+
+func (r *integRig) setDownload(f func(*downloadSettings)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f(&r.download)
 }
 
 func (r *integRig) setLibrary(f func(*librarySettings)) {
@@ -248,6 +255,11 @@ func newIntegRig(t *testing.T, edit func(*integrationsInputs)) (*integRig, integ
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return r.library
+		},
+		Download: func() downloadSettings {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.download
 		},
 		Metrics:   prov,
 		Catalog:   bus.Catalog,

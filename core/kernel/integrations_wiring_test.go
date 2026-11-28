@@ -38,6 +38,13 @@ type integAlfred struct {
 	mu    sync.Mutex
 	envs  []integrations.Env
 	paths []string // the RemotePath of each item the client reports
+	caps  int      // how many times a client reported its Caps
+}
+
+func (a *integAlfred) capsCalls() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.caps
 }
 
 // env is the Env of the most recent build.
@@ -63,7 +70,10 @@ func (integAlfredClient) Health(context.Context) integrations.Health {
 	return integrations.Health{Status: integrations.HealthOK}
 }
 func (integAlfredClient) Close() error { return nil }
-func (integAlfredClient) Caps(context.Context) (download.Caps, error) {
+func (c integAlfredClient) Caps(context.Context) (download.Caps, error) {
+	c.a.mu.Lock()
+	c.a.caps++
+	c.a.mu.Unlock()
 	return download.Caps{Protocol: download.Torrent}, nil
 }
 func (integAlfredClient) Status(context.Context) (download.ClientStatus, error) {
@@ -167,6 +177,42 @@ func TestBuildIntegrations_PoolFollowsTheReloadedMapper(t *testing.T) {
 	}
 	if got["/dl/complete/Year One"] != (library.Path{}) {
 		t.Fatalf("the Pool still maps through the replaced mapping (%v)", got)
+	}
+}
+
+// TestBuildIntegrations_PoolFollowsTheReloadedCapsTTL: core.download.caps_ttl
+// is a live key (05-download §7), so a change reaches the built Pool without a
+// rebuild. The Pool's clock is the rig's; a cached Caps of age 30m is reused
+// under a 1h TTL and fetched again once the key is reloaded to 10m.
+func TestBuildIntegrations_PoolFollowsTheReloadedCapsTTL(t *testing.T) {
+	var (
+		cmu sync.Mutex
+		now = time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	)
+	clock := func() time.Time { cmu.Lock(); defer cmu.Unlock(); return now }
+	advance := func(d time.Duration) { cmu.Lock(); now = now.Add(d); cmu.Unlock() }
+	r, in := newIntegRig(t, func(in *integrationsInputs) { in.Now = clock })
+	r.setDownload(func(v *downloadSettings) { v.CapsTTL = dur(time.Hour) })
+	s, a := r.buildWithAlfred(in)
+	ctx := context.Background()
+	use := func() {
+		t.Helper()
+		// Files consults Caps; this client lists no files, so it is refused, which
+		// is beside the point here.
+		_, _ = s.downloads.Files(ctx, download.ItemRef{Instance: integAlfredRef, ID: "bat-a"})
+	}
+
+	use()
+	base := a.capsCalls()
+	advance(30 * time.Minute)
+	use()
+	if got := a.capsCalls(); got != base {
+		t.Fatalf("caps fetched %d times, want %d: a 30m-old entry is inside the 1h TTL", got, base)
+	}
+	r.setDownload(func(v *downloadSettings) { v.CapsTTL = dur(10 * time.Minute) })
+	use()
+	if got := a.capsCalls(); got != base+1 {
+		t.Fatalf("caps fetched %d times after caps_ttl was reloaded to 10m, want %d: the Pool kept the build-time TTL", got, base+1)
 	}
 }
 
