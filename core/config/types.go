@@ -97,9 +97,10 @@ type EnvName struct {
 type RetiredName struct {
 	Name      string // the env name, or the flat top-level file key (its nested keys included)
 	File      bool   // true: an operator-file key; false: an env name
-	Canonical Path   // the key it became; "" when the key was dropped (its use only warns)
-	// Refuse is read only when Canonical is a passthrough path: config cannot
-	// see an instance field's class, so the app states it.
+	Canonical Path   // the key it became; "" when the key was dropped (its use warns, unless the app marks it Refuse)
+	// Refuse is read when Canonical is a passthrough path or empty: config
+	// cannot see an instance field's class, nor judge a dropped key, so the app
+	// states it.
 	Refuse  bool
 	Message string // optional reason (ABO: HEAD's removed-key messages)
 }

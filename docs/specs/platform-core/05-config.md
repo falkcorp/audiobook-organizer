@@ -302,7 +302,7 @@ type EnvName struct {
 type RetiredName struct {
 	Name      string // the env name, or the flat top-level file key (its nested keys included)
 	File      bool   // true: an operator-file key; false: an env name
-	Canonical Path   // the key it became; "" when the key was dropped (its use only warns)
+	Canonical Path   // the key it became; "" when the key was dropped (its use warns, unless the app marks it Refuse)
 	// Refuse is read only when Canonical is a passthrough path: config cannot see an instance field's class, so
 	// the app states it (ABO's generator sets it for secret and destination fields, 05-metadata M1.3).
 	Refuse    bool

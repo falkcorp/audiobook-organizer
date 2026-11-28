@@ -15,7 +15,8 @@ import (
 // app read before core, handed in through Options.Retired. A retired name is
 // never read. When one is set, config decides from the key it became: a
 // ProtectAdmin+ key, a secret key, a passthrough path the app marks Refuse,
-// a file key whose subtree holds one, or a key of a core section or of an
+// a name with no canonical key that the app marks Refuse, a file key
+// whose subtree holds one, or a key of a core section or of an
 // enabled module that the app's list names but no section declares refuses
 // boot with *RetiredNameError naming every such use; anything else is
 // ignored with one warning per boot (a module key of a module that registers
@@ -161,7 +162,10 @@ func (s *Store) retiredJudge(r RetiredName, final bool) retiredVerdict {
 	c := r.Canonical
 	switch {
 	case c == "":
-		return retiredWarn
+		// No canonical key to judge by (a family path with no concrete form):
+		// the app's own statement decides, so a name the app refuses is refused
+		// and only a name it does not refuse is warned.
+		return verdict(r.Refuse)
 	case s.passthrough(c):
 		if !final {
 			return retiredLater
