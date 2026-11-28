@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -264,6 +265,17 @@ func TestMergeChapterGroups_RealMergeIsCorrectAuditedAndUndoable(t *testing.T) {
 		t.Fatalf("ModifyBook: %v", err)
 	}
 
+	// Each source's one file id, read before the merge moves them: the
+	// play order is the chapters in order.
+	wantOrder := make([]string, 0, 3)
+	for _, b := range books {
+		fs, _ := s.GetBookFiles(b.ID)
+		if len(fs) != 1 {
+			t.Fatalf("book %s: %d files", b.ID, len(fs))
+		}
+		wantOrder = append(wantOrder, fs[0].ID)
+	}
+
 	res := chPreviewThenApply(t, s)
 	if res.DryRun || res.GroupsFound != 2 || res.BooksMerged != 3 || res.BooksSkipped != 0 || res.GroupsFailed != 0 {
 		t.Fatalf("merge summary wrong: %+v", res)
@@ -293,22 +305,28 @@ func TestMergeChapterGroups_RealMergeIsCorrectAuditedAndUndoable(t *testing.T) {
 		}
 	}
 
-	// Audit: one row per group, naming primary, sources, moved files, old titles, journal.
-	rows, err := s.GetOperationResults("op-chapter-test")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("audit rows = %d (%v), want 2", len(rows), err)
+	// The per-group audit used to be an op_result: row. It is not written any
+	// more (the row is refused under the tasks flip): the run's Result carries
+	// the same facts and the combine journal carries the pre-merge play order.
+	if rows, err := s.GetOperationResults("op-chapter-test"); err != nil || len(rows) != 0 {
+		t.Fatalf("op_result rows = %d (%v), want none: the audit moved to the Result and the journal", len(rows), err)
 	}
-	var audit chapterMergeAudit
-	for _, r := range rows {
-		if r.BookID == books[0].ID {
-			if err := json.Unmarshal([]byte(r.ResultJSON), &audit); err != nil {
-				t.Fatalf("audit json: %v", err)
-			}
+	var audit chapterGroupOutcome
+	for _, g := range res.Groups {
+		if g.PrimaryBookID == books[0].ID {
+			audit = g
 		}
 	}
-	if audit.JournalID == "" || audit.PrimaryTitleBefore != "01 - Tale" || len(audit.SourceBookIDs) != 2 ||
-		len(audit.MovedFileIDs[books[1].ID]) != 1 || audit.SourceTitles[books[2].ID] != "03 - Tale" {
-		t.Fatalf("audit record incomplete: %+v", audit)
+	if audit.JournalID == "" || audit.PrimaryTitle != "01 - Tale" || len(audit.SourceBookIDs) != 2 || len(audit.Members) != 3 ||
+		audit.Members[2].Title != "03 - Tale" || audit.BooksMerged != 2 || audit.FilesMoved != 2 || audit.TitleAction != "set" {
+		t.Fatalf("group outcome incomplete: %+v", audit)
+	}
+	if !slices.Equal(audit.FileOrder, wantOrder) {
+		t.Fatalf("Result file_order = %v, want %v (chapter order)", audit.FileOrder, wantOrder)
+	}
+	jr, err := merge.NewService(s).GetCombineJournal(audit.JournalID)
+	if err != nil || !slices.Equal(jr.PlannedPlayOrder, wantOrder) {
+		t.Fatalf("journal %s planned_play_order = %v (%v), want %v", audit.JournalID, jr, err, wantOrder)
 	}
 
 	// (d) a re-run finds nothing: sources are soft-deleted, primary is alone.

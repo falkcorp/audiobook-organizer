@@ -492,22 +492,14 @@ func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chap
 	suggested, action := chapterTitleDecision(st.books[0], out.CommonTitle)
 	out.TitleAction = action
 
+	// The play order worked out before the lock. It is handed to the merge,
+	// which records it on the group's combine journal BEFORE the first write
+	// (SplitMergeOptions.PlannedPlayOrder), so it survives a crash after this
+	// group commits and before the run's Result is saved. The Result carries
+	// it too (out.FileOrder, set below once the merge ran). The merge
+	// recomputes the order under the lock (OrderByBooks); the fingerprint
+	// check in precheck proves this one describes what is merged.
 	order := chapterFileOrder(st)
-	audit := chapterMergeAudit{
-		PrimaryBookID:      sel.PrimaryBookID,
-		PrimaryTitleBefore: st.books[0].Title,
-		SourceBookIDs:      out.SourceBookIDs,
-		SourceTitles:       make(map[string]string, len(out.SourceBookIDs)),
-		MovedFileIDs:       make(map[string][]string, len(out.SourceBookIDs)),
-		FileOrder:          order,
-		Fingerprint:        sel.Fingerprint,
-	}
-	for _, b := range st.books[1:] {
-		audit.SourceTitles[b.ID] = b.Title
-		for _, f := range st.files[b.ID] {
-			audit.MovedFileIDs[b.ID] = append(audit.MovedFileIDs[b.ID], f.ID)
-		}
-	}
 
 	// Re-verify UNDER the merge lock (Precheck runs after
 	// merge.LockMergeRMW): the reads above are outside it, so a file, title or
@@ -546,7 +538,7 @@ func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chap
 		// id (one started outside the registry) is not refused: the merge
 		// mints an id of its own and returns it, recorded on the outcome
 		// below, so that merge is still undoable on its own.
-		dedup.SplitMergeOptions{OrderByBooks: true, FillEmpty: true, Precheck: precheck, OperationID: opID})
+		dedup.SplitMergeOptions{OrderByBooks: true, FillEmpty: true, Precheck: precheck, OperationID: opID, PlannedPlayOrder: order})
 	if stepErr, ok := errors.AsType[*chapterStepError](merr); ok {
 		out.Status = stepErr.status
 		out.Blockers = stepErr.blockers
@@ -555,6 +547,10 @@ func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chap
 		}
 		return
 	}
+	// The merge ran (or failed past its precheck): the play order it was
+	// handed is part of the group's outcome. It is the only audit fact that
+	// the Result did not already hold when the per-group op_result row went.
+	out.FileOrder = order
 	switch {
 	case merr != nil:
 		out.Status = "failed"
@@ -577,36 +573,9 @@ func (j *mergeChapterGroupsJob) applyOne(store maintenance.JobStore, lister chap
 			out.Status = "failed"
 		}
 	}
-	if out.TitleAction == "set" && out.Status != "failed" {
-		audit.NewTitle = suggested
-	}
-	audit.TitleAction = out.TitleAction
-	audit.BooksMerged = out.BooksMerged
-	audit.FilesMoved = out.FilesMoved
-	audit.JournalID = out.JournalID
-	audit.Errors = out.Errors
-
 	if out.Status == "failed" {
 		chapterLog.Warn("merge-chapter-groups group failed primary=%s errors=%s",
 			logger.SanitizeLogValue(out.PrimaryBookID), logger.SanitizeLogValue(fmt.Sprint(out.Errors)))
-	}
-	if opID == "" {
-		return
-	}
-	raw, jerr := json.Marshal(audit)
-	if jerr != nil {
-		out.Errors = append(out.Errors, "audit record not written: "+jerr.Error())
-		return
-	}
-	if cerr := store.CreateOperationResult(&database.OperationResult{
-		OperationID: opID,
-		BookID:      out.PrimaryBookID,
-		ResultJSON:  string(raw),
-		Status:      out.Status,
-	}); cerr != nil {
-		out.Errors = append(out.Errors, "audit record not written: "+cerr.Error())
-		chapterLog.Error("merge-chapter-groups audit write failed primary=%s err=%s",
-			logger.SanitizeLogValue(out.PrimaryBookID), logger.SanitizeLogValue(cerr.Error()))
 	}
 }
 

@@ -147,6 +147,14 @@ type CombineJournal struct {
 	// survivor where the survivor's field was EMPTY (never an overwrite).
 	// Undo empties each such field again if it still holds the filled value.
 	FilledEmpty *CombineFillEmpty `json:"filled_empty,omitempty"`
+	// PlannedPlayOrder is the play order (book_file ids) the caller worked out
+	// BEFORE the merge, from the members' disc, track and path. A split-book
+	// merge writes it with the first Pending journal, so it is on disk before
+	// the first mutation and survives a crash at any later point. It is a
+	// record of the caller's intent, never an input to undo: the merge
+	// recomputes the order under the lock, and the numbers the rows carried are
+	// in the DiscBefore/TrackBefore fields.
+	PlannedPlayOrder []string `json:"planned_play_order,omitempty"`
 	// StepJournaled is set by writers that journal every step before or as
 	// it runs (dedup.MergeSplitBookClusterWithOptions, and CombineBooks since
 	// #4064). Only such a journal can be undone while still Pending: it names

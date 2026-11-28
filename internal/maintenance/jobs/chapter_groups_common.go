@@ -148,6 +148,13 @@ type chapterGroupOutcome struct {
 	BooksMerged int    `json:"books_merged,omitempty"`
 	FilesMoved  int    `json:"files_moved,omitempty"`
 	JournalID   string `json:"journal_id,omitempty"`
+	// FileOrder is the play order (book_file ids) worked out before the merge
+	// took its lock: members in chapter order, each member's files by (disc,
+	// track, path). The merge recomputes the order under the lock; this is the
+	// pre-lock intent, and the same list is on the group's combine journal
+	// (CombineJournal.PlannedPlayOrder), written before the merge's first
+	// write. Set on a real run once the merge was attempted.
+	FileOrder []string `json:"file_order,omitempty"`
 	// UndoOperationID is the operation the merge journaled its undo pointer
 	// under: reverting it (POST /operations/:id/revert) undoes this group's
 	// merge. It is the run's own id, or, for a run with none, the id the merge
@@ -393,26 +400,6 @@ func chapterFileOrder(st *chapterGroupState) []string {
 		}
 	}
 	return out
-}
-
-// chapterMergeAudit is the per-group audit record a real merge writes as an
-// OperationResult row (GET /operations/:id/results), keyed by the primary. The
-// undo itself is the combine journal JournalID names (merge.Service.UndoCombine);
-// this row is what lets an operator review a merge without reading the journal.
-type chapterMergeAudit struct {
-	PrimaryBookID      string              `json:"primary_book_id"`
-	PrimaryTitleBefore string              `json:"primary_title_before"`
-	NewTitle           string              `json:"new_title,omitempty"`
-	TitleAction        string              `json:"title_action"`
-	SourceBookIDs      []string            `json:"source_book_ids"`
-	SourceTitles       map[string]string   `json:"source_titles"`
-	MovedFileIDs       map[string][]string `json:"moved_file_ids"`
-	FileOrder          []string            `json:"file_order"`
-	Fingerprint        string              `json:"fingerprint"`
-	BooksMerged        int                 `json:"books_merged"`
-	FilesMoved         int                 `json:"files_moved"`
-	JournalID          string              `json:"journal_id,omitempty"`
-	Errors             []string            `json:"errors,omitempty"`
 }
 
 // chapterFileCountBlockers refuses a group with a member that is not a
