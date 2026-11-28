@@ -341,7 +341,7 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	must(t, err)
 	r.x = x
 	// The kernel's binding: the handle that carries the relay nudge's own origin.
-	runs, err := executor.OutboxRuns(x)
+	runs, err := executor.OutboxRuns(x, outbox.RelayKind)
 	must(t, err)
 	ob.BindRuns(runs)
 	must(t, x.Run(ctx))
