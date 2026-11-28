@@ -30,6 +30,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -102,8 +103,13 @@ func (a *booksT7Store) GetRaw(_ string) ([]byte, error) {
 	return nil, booksT7NotBuilt("GetRaw")
 }
 
-func (a *booksT7Store) GetUserPreference(_ string) (*database.UserPreference, error) {
-	return nil, booksT7NotBuilt("GetUserPreference")
+// GetUserPreference is the store's preference read, as HEAD's headDedupScan does
+// (the book scan reads its dismissed groups through it).
+func (a *booksT7Store) GetUserPreference(key string) (*database.UserPreference, error) {
+	if err := a.a.need("GetUserPreference", "store"); err != nil {
+		return nil, err
+	}
+	return a.a.s.store.GetUserPreference(key)
 }
 
 func (a *booksT7Store) HasAuthorKey(_ string) (bool, error) {
@@ -160,8 +166,13 @@ func (a *booksT7Store) PreviewRefreshRelativeDynamic(ctx context.Context, progre
 	return a.a.s.collectionHandler().RefreshRelativeDynamic(ctx, true, progress)
 }
 
-func (a *booksT7Store) PreviewSeriesDedup(_ context.Context, _ string, _ dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {
-	return dedup.SeriesDedupResult{}, booksT7NotBuilt("PreviewSeriesDedup")
+// PreviewSeriesDedup is HEAD's headDedupOps.PreviewSeriesDedup: dedup.DedupSeries
+// with dry_run true, which acquires no stand-down and writes and journals nothing.
+func (a *booksT7Store) PreviewSeriesDedup(ctx context.Context, opID string, progress dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {
+	if err := a.a.need("PreviewSeriesDedup", "store"); err != nil {
+		return dedup.SeriesDedupResult{}, err
+	}
+	return dedup.DedupSeries(ctx, a.a.s.store, opID, a.a.s, progress, true)
 }
 
 func (a *booksT7Store) Ready() bool {
@@ -173,8 +184,13 @@ func (a *booksT7Store) ResolveFilter(_ context.Context, _ operations.FilterSpec,
 	return nil, booksT7NotBuilt("ResolveFilter")
 }
 
-func (a *booksT7Store) ScanBookDuplicates(_ context.Context, _ map[string]bool, _ dedup.ProgressReporter) (dedup.BookScanResult, error) {
-	return dedup.BookScanResult{}, booksT7NotBuilt("ScanBookDuplicates")
+// ScanBookDuplicates is dedup.ScanBookDuplicates over the store, as HEAD's
+// headDedupScan: it reads the library and reports groups.
+func (a *booksT7Store) ScanBookDuplicates(ctx context.Context, dismissed map[string]bool, progress dedup.ProgressReporter) (dedup.BookScanResult, error) {
+	if err := a.a.need("ScanBookDuplicates", "store"); err != nil {
+		return dedup.BookScanResult{}, err
+	}
+	return dedup.ScanBookDuplicates(ctx, a.a.s.store, dismissed, progress)
 }
 
 func (a *booksT7Store) ScanPrefix(_ string) ([]database.KVPair, error) {
@@ -185,12 +201,27 @@ func (a *booksT7Store) ScanPrefixPage(_ string, _ string, _ int) (pairs []databa
 	return nil, "", booksT7NotBuilt("ScanPrefixPage")
 }
 
-func (a *booksT7Store) ScanSeriesDuplicates(_ context.Context, _ dedup.ProgressReporter) (dedup.SeriesScanResult, error) {
-	return dedup.SeriesScanResult{}, booksT7NotBuilt("ScanSeriesDuplicates")
+// ScanSeriesDuplicates is dedup.ScanSeriesDuplicates over the store, as HEAD's
+// headDedupScan.
+func (a *booksT7Store) ScanSeriesDuplicates(ctx context.Context, progress dedup.ProgressReporter) (dedup.SeriesScanResult, error) {
+	if err := a.a.need("ScanSeriesDuplicates", "store"); err != nil {
+		return dedup.SeriesScanResult{}, err
+	}
+	return dedup.ScanSeriesDuplicates(ctx, a.a.s.store, progress)
 }
 
 // SelectUnfetched resolves an Unfetched run's books, leaving out books another
 // candidate fetch is already fetching, as HEAD's headCandidateFetch does.
+//
+// DEAD UNDER THE FLIP (candidate-results build): the in-flight guard comes from
+// metabatch.ActiveCandidateFetchBookIDs (metabatch/fetch_ops_index.go:228-251), which
+// reads opv2 rows, and M4 deletes those rows under the tasks flip, so the guard is
+// silently EMPTY there and two fetch runs could select the same books. Core's RunView
+// carries no Params, so the queued book lists cannot come from tasks.Client either;
+// the fix is a books-side row, part of the candidate-results build
+// (.claude/notes/pc-tools/f518-candidate-results-design.md). candidate-fetch stays on
+// HOLD, so this is not reachable from a built kind today; the skipped cell
+// TestBooksT7Catalog_SelectUnfetchedGuardDeadUnderFlip names the gap.
 func (a *booksT7Store) SelectUnfetched(ctx context.Context) (unfetchedSelection, error) {
 	if err := a.a.need("SelectUnfetched", "store", "metadataFetchService", "opRegistry"); err != nil {
 		return unfetchedSelection{}, err
@@ -202,8 +233,17 @@ func (a *booksT7Store) ValidateCachedIdentityForBook(_ *metafetch.MetadataCandid
 	return booksT7NotBuilt("ValidateCachedIdentityForBook")
 }
 
-func (a *booksT7Writer) ApplySeriesDedup(_ context.Context, _ string, _ dedup.ScanStandDownController, _ dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {
-	return dedup.SeriesDedupResult{}, booksT7NotBuilt("ApplySeriesDedup")
+// ApplySeriesDedup is HEAD's headDedupOps.ApplySeriesDedup: dedup.DedupSeries with
+// dry_run false (the books it repoints, the series it deletes, the journal rows of
+// both), under the stand-down scan the run holds, as one gated write of the row of
+// booksT7SeriesWrites.
+func (a *booksT7Writer) ApplySeriesDedup(ctx context.Context, opID string, scan dedup.ScanStandDownController, progress dedup.ProgressReporter) (dedup.SeriesDedupResult, error) {
+	if err := a.a.need("ApplySeriesDedup", "store"); err != nil {
+		return dedup.SeriesDedupResult{}, err
+	}
+	return writer.Value(ctx, a.gate, "ApplySeriesDedup", writer.Ref(string(ops.ResSeries), ""), func() (dedup.SeriesDedupResult, error) {
+		return dedup.DedupSeries(ctx, a.a.s.store, opID, scan, progress, false)
+	})
 }
 
 func (a *booksT7Writer) AssignPublisher(_ string, _ string) error {
@@ -313,8 +353,17 @@ func (a *booksT7Writer) MergeBooks(_ string, _ string, _ []string) (*merge.Resul
 	return nil, nil, booksT7NotBuilt("MergeBooks")
 }
 
-func (a *booksT7Writer) MergeSeries(_ context.Context, _ string, _ int, _ []int, _ string, _ dedup.ProgressReporter, _ dedup.MergeSeriesOptions) (dedup.SeriesMergeResult, error) {
-	return dedup.SeriesMergeResult{}, booksT7NotBuilt("MergeSeries")
+// MergeSeries is HEAD's headDedupOps.MergeSeries: dedup.MergeSeries (the optional
+// rename of the kept series, the books it repoints, the series it deletes, the
+// authors it re-links and the journal rows of each), with the stand-down scan in
+// opts, as one gated write of the row of booksT7SeriesMergeWrites.
+func (a *booksT7Writer) MergeSeries(ctx context.Context, opID string, keepID int, mergeIDs []int, customName string, progress dedup.ProgressReporter, opts dedup.MergeSeriesOptions) (dedup.SeriesMergeResult, error) {
+	if err := a.a.need("MergeSeries", "store"); err != nil {
+		return dedup.SeriesMergeResult{}, err
+	}
+	return writer.Value(ctx, a.gate, "MergeSeries", writer.Ref(string(ops.ResSeries), strconv.Itoa(keepID)), func() (dedup.SeriesMergeResult, error) {
+		return dedup.MergeSeries(ctx, a.a.s.store, opID, keepID, mergeIDs, customName, progress, opts)
+	})
 }
 
 // NormalizeSeries is HEAD's executeSeriesNormalizeCore: the rename and merge of
@@ -405,6 +454,18 @@ var booksT7SeriesWrites = []string{
 	"RecordOperationChange", // server/duplicates_helpers.go:214 (prune), :819 (normalize)
 }
 
+// booksT7SeriesMergeWrites are the store writes of MergeSeries (dedup.MergeSeries)
+// beyond the shared series ones: the rename of the kept series and the re-link of
+// the merged books' authors. UpdateSeriesName's row is booksT7OwnWriteRows'.
+var booksT7SeriesMergeWrites = []string{
+	"CreateOperationChange", // books/store/change_type_class.go:208
+	"DeleteSeries",          // dedup/series_dedup.go:1150
+	"ModifyBook",            // dedup/series_dedup.go:1075
+	"RecordOperationChange", // dedup/series_journal_record.go:20
+	"SetBookAuthors",        // dedup/series_dedup.go:1224
+	"UpdateSeriesName",      // dedup/series_dedup.go:882
+}
+
 // booksT7NormalizeOnlyWrites are the store writes of NormalizeSeries that
 // PruneSeries does not make: the rename of a contaminated series
 // (server/duplicates_helpers.go:809, store.UpdateSeriesName). The shared table has
@@ -469,9 +530,13 @@ func booksT7CatalogRows() writer.Rows {
 		// handlers/collections_refresh.go:194); the shared table has no row for it.
 		"RefreshRelativeDynamic": {ops.ResCollections},
 		"PruneSeries":            union(booksT7SeriesWrites),
-		"NormalizeSeries":        union(slices.Concat(booksT7SeriesWrites, booksT7NormalizeOnlyWrites)),
-		"OrganizeBook":           union(booksT7OrganizeBookWrites),
-		"FetchCandidate":         union(booksT7FetchCandidateWrites, ops.ResMetadataCache),
+		// dedup.DedupSeries's apply (series_dedup.go:606,647,698,711) makes the same
+		// writes as the prune.
+		"ApplySeriesDedup": union(booksT7SeriesWrites),
+		"MergeSeries":      union(booksT7SeriesMergeWrites),
+		"NormalizeSeries":  union(slices.Concat(booksT7SeriesWrites, booksT7NormalizeOnlyWrites)),
+		"OrganizeBook":     union(booksT7OrganizeBookWrites),
+		"FetchCandidate":   union(booksT7FetchCandidateWrites, ops.ResMetadataCache),
 		// ident:dirty: is the indexes family (books/store/ident_state.go:374).
 		"MarkIdentDirty": {ops.ResIndexes},
 	}
@@ -504,7 +569,9 @@ func init() {
 
 // booksT7CatalogBuilt is the methods group B has built, cluster by cluster.
 var booksT7CatalogBuilt = []string{
-	"ClaimBook", "FetchCandidate", "FilterReviewedAuthorGroups", "GetAllAuthorBookCounts",
-	"InvalidateSeriesCache", "MarkIdentDirty", "NewFolderMemo", "NormalizeSeries", "OrganizeBook",
-	"PreviewRefreshRelativeDynamic", "PruneSeries", "RefreshRelativeDynamic", "SelectUnfetched",
+	"ApplySeriesDedup", "ClaimBook", "FetchCandidate", "FilterReviewedAuthorGroups",
+	"GetAllAuthorBookCounts", "GetUserPreference", "InvalidateSeriesCache", "MarkIdentDirty",
+	"MergeSeries", "NewFolderMemo", "NormalizeSeries", "OrganizeBook", "PreviewRefreshRelativeDynamic",
+	"PreviewSeriesDedup", "PruneSeries", "RefreshRelativeDynamic", "ScanBookDuplicates",
+	"ScanSeriesDuplicates", "SelectUnfetched",
 }

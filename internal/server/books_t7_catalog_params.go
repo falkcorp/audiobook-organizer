@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
 
@@ -120,6 +121,66 @@ func booksT7CandidateRouteShape(kind tasks.Kind, p metabatch.FetchOpParams) erro
 		return t7RouteParamsError(kind, "book_ids is empty: the route starts nothing without books")
 	case p.TotalBooks != 0 && p.TotalBooks != len(p.BookIDs):
 		return t7RouteParamsError(kind, "total_books %d is not the %d book_ids", p.TotalBooks, len(p.BookIDs))
+	}
+	return nil
+}
+
+// seriesDedupRouteDetail is the label POST /series/deduplicate sends
+// (handlers/duplicates/handler.go:590-596); its dry_run is the run's mode here.
+const seriesDedupRouteDetail = "series-deduplicate"
+
+// booksT7CheckSeriesDedupParams admits {} and {"detail": ""|"series-deduplicate"}:
+// the route builds exactly Detail and DryRun, and dry_run never reaches the kind
+// (t7DecodeNative refuses a mode key before this runs).
+func booksT7CheckSeriesDedupParams(kind tasks.Kind, raw json.RawMessage) error {
+	keys, err := t7ParamKeys(kind, raw)
+	if err != nil {
+		return err
+	}
+	for k, v := range keys {
+		if k != "detail" {
+			return t7RouteParamsError(kind, "unknown param %q", k)
+		}
+		var detail string
+		if err := json.Unmarshal(v, &detail); err != nil {
+			return t7RouteParamsError(kind, "detail must be a string")
+		}
+		if detail != "" && detail != seriesDedupRouteDetail {
+			return t7RouteParamsError(kind, "detail must be empty or %q", seriesDedupRouteDetail)
+		}
+	}
+	return nil
+}
+
+// booksT7SeriesMergeRouteDetail is the label POST /series/merge sends
+// (handlers/duplicates/handler.go:648-651).
+func booksT7SeriesMergeRouteDetail(p dedup.SeriesMergeParams) string {
+	return fmt.Sprintf("merge-series:keep=%d,merge=%v", p.KeepID, p.MergeIDs)
+}
+
+// booksT7CheckSeriesMergeParams holds a start to what POST /series/merge enqueues
+// (handlers/duplicates/handler.go:625-651): a keep_id and a non-empty merge_ids
+// (its binding and its explicit check), custom_name and honor_locks as given, and
+// the detail it builds from the two ids. Any other key is not one the route builds.
+func booksT7CheckSeriesMergeParams(kind tasks.Kind, raw json.RawMessage, p dedup.SeriesMergeParams) error {
+	keys, err := t7ParamKeys(kind, raw)
+	if err != nil {
+		return err
+	}
+	for k := range keys {
+		switch k {
+		case "keep_id", "merge_ids", "custom_name", "honor_locks", "detail":
+		default:
+			return t7RouteParamsError(kind, "unknown param %q", k)
+		}
+	}
+	switch {
+	case p.KeepID == 0:
+		return t7RouteParamsError(kind, "keep_id is required")
+	case len(p.MergeIDs) == 0:
+		return t7RouteParamsError(kind, "merge_ids must not be empty")
+	case p.Detail != "" && p.Detail != booksT7SeriesMergeRouteDetail(p):
+		return t7RouteParamsError(kind, "detail must be empty or %q", booksT7SeriesMergeRouteDetail(p))
 	}
 	return nil
 }
