@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library_a1_test.go
-// version: 1.0.0
+// version: 1.0.4
 // guid: 7e2a9c41-5d03-4b86-a1f7-3c8e0d62b5a9
 // last-edited: 2026-11-28
 
@@ -16,16 +16,20 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
+	"github.com/falkcorp/audiobook-organizer/internal/cache"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -123,6 +127,14 @@ func a1Server(g database.Store) *Server {
 		// services of every cluster built so far are here.
 		audiobookService:   audiobooks.NewAudiobookService(g),
 		diagnosticsService: diagnostics.NewService(g, nil, ""),
+		organizeService:    audiobooks.NewOrganizeService(g),
+		dedupCache:         cache.New[gin.H]("t7-a-dedup", time.Hour),
+		seriesCache:        cache.New[*audiobooks.SeriesWithCountsResponse]("t7-a-series", time.Hour),
+		authorsCache:       cache.New[*audiobooks.AuthorWithCountListResponse]("t7-a-authors", time.Hour),
+		// The door only checks the AI scan store and the pipeline manager for being
+		// set; the cells that use them (a8) replace both with real ones.
+		aiScanStore:     &database.AIScanStore{},
+		pipelineManager: &aiscan.PipelineManager{},
 	}
 }
 
@@ -545,4 +557,24 @@ func TestBooksT7A1_GuardNamesRetiredFamilies(t *testing.T) {
 	for _, f := range a1Retired {
 		require.NotEqual(t, "opchange:", f)
 	}
+}
+
+// requireDoorNeeds asserts the door refused kind, by name, for the missing field.
+// The door joins one refusal per kind it cannot build, and a server missing a shared
+// field (the pipeline manager, the series cache) fails every kind that reaches it, so
+// a bare "needs Server.<field>" is satisfied by a neighbouring kind's refusal and
+// cannot tell whether this kind's own Needs entry is there.
+func requireDoorNeeds(t *testing.T, err error, kind tasks.Kind, field string) {
+	t.Helper()
+	require.Error(t, err)
+	prefix := "books t7: kind " + string(kind) + " needs Server."
+	for _, line := range strings.Split(err.Error(), "\n") {
+		if !strings.HasPrefix(line, prefix) {
+			continue
+		}
+		fields := strings.Split(strings.TrimPrefix(strings.SplitN(line, ", which is not set", 2)[0], prefix), ", Server.")
+		require.Contains(t, fields, field, "the door's refusal of %s names the field", kind)
+		return
+	}
+	require.Failf(t, "the door did not refuse the kind", "no refusal of %s in %q", kind, err.Error())
 }

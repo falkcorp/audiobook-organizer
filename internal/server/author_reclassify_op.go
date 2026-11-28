@@ -1,7 +1,7 @@
 // file: internal/server/author_reclassify_op.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 40643c5c-2000-4271-813a-297ab2aa23e1
-// last-edited: 2026-11-18
+// last-edited: 2026-11-28
 
 // author_reclassify_op registers entities.author-reclassify: the op behind the
 // Authors view's "reclassify as narrator" button (POST
@@ -29,7 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // authorReclassifyOpParams is the wire shape, defined once in package entities.
@@ -208,7 +207,11 @@ func (s *Server) runAuthorReclassify(ctx context.Context, opID string, authorID 
 func (s *Server) authorReclassifyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(entities.AuthorReclassifyOpID)
 	c := t7Common(s.authorReclassifyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations)
+	// The effects are the union of the rows of every write the core can make
+	// (booksT7AuthorReclassifyRow, traced in books_t7_library_a7.go). HEAD declared
+	// books, authors and operations: indexes and metadata_cache are the
+	// under-declarations.
+	c.Effects = t7Writes(booksT7AuthorReclassifyRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

@@ -1,7 +1,7 @@
 // file: internal/server/ai_ops.go
-// version: 1.12.0
+// version: 1.12.1
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-11-18
+// last-edited: 2026-11-28
 
 // ai_ops registers the ai.author-review and ai.author-merge-apply
 // OperationDefs that previously went through the legacy BridgeQueue.
@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // The params for both ops are handlers.AIReviewOpParams and
@@ -387,7 +386,10 @@ func (s *Server) RegisterAIAuthorMergeApplyOp(reg *opsregistry.Registry) error {
 func (s *Server) aiMergeApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(handlers.AIAuthorMergeApplyDefID)
 	c := t7Common(s.aiMergeApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResAuthors, ops.ResOperations)
+	// The effects are the union of the apply's gated rows (booksT7AIMergeApplyRow,
+	// traced in books_t7_library_a6.go). HEAD declared books, authors and
+	// operations: indexes and metadata_cache are the under-declarations.
+	c.Effects = t7Writes(booksT7AIMergeApplyRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

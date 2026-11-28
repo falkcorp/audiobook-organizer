@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_itunes.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7c3e9a15-4d82-4b60-a1f7-0e5b8d2c6a93
 // last-edited: 2026-11-28
 
@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -96,26 +95,12 @@ func booksT7ITunesLocalRows() writer.Rows {
 }
 
 // booksT7ITunesImportRow is the union of the rows of booksT7ITunesImportWrites,
-// each looked up in the shared table, then the metafetch apply rows, the raw
-// family rows and the local rows. A call with no row is a panic at build time,
-// not a silently smaller union.
+// looked up by booksT7RowOf (the shared table, the metafetch apply rows, the raw
+// family rows, then the local rows). A write with no row is left out of the union,
+// so the gate refuses it, and TestBooksT7ITunes_EffectsAreTheRow fails on it.
 func booksT7ITunesImportRow() []ops.Resource {
-	sources := []writer.Rows{writer.SharedRows(), writer.MetafetchApplyRows(), writer.RawRows(), booksT7ITunesLocalRows()}
-	var rows [][]ops.Resource
-	for _, m := range booksT7ITunesImportWrites {
-		found := false
-		for _, src := range sources {
-			if row, ok := src[m]; ok {
-				rows = append(rows, row)
-				found = true
-				break
-			}
-		}
-		if !found {
-			panic("books t7: itunes import write " + m + " has no row")
-		}
-	}
-	return resources.Union(rows...)
+	row, _ := booksT7RowOf(booksT7ITunesImportWrites, booksT7ITunesLocalRows())
+	return row
 }
 
 // booksT7LibraryRowsA3 are this file's gated methods, by method.
