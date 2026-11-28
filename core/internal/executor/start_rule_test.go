@@ -181,6 +181,7 @@ func TestStartRule_WindowWithNoCallerNeedsTheScheduleOrigin(t *testing.T) {
 	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}
 	b := h.ks.NewIndexedBatch()
 	defer func() { _ = b.Close() }()
+	bindTargetsOnce(t, h.x)
 	outbox, err := OutboxRuns(h.x, "gotham.relay")
 	if err != nil {
 		t.Fatal(err)
@@ -201,6 +202,7 @@ func TestStartRule_WindowWithNoCallerNeedsTheScheduleOrigin(t *testing.T) {
 // what the relay's Warn and health reason report (core/outbox).
 func TestStartRule_RelayNudgeHasItsOwnOrigin(t *testing.T) {
 	r := newSystemStartRig(t, false)
+	bindTargetsOnce(t, r.x)
 	runs, err := OutboxRuns(r.x, "gotham.child")
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +239,7 @@ func TestStartRule_RelayNudgeHasItsOwnOrigin(t *testing.T) {
 // instead (a flagged kind) does not pass for it.
 func TestStartRule_RelayHandleStartsOnlyItsKind(t *testing.T) {
 	r := newSystemStartRig(t, false)
+	bindTargetsOnce(t, r.x)
 	runs, err := OutboxRuns(r.x, "gotham.child")
 	if err != nil {
 		t.Fatal(err)
