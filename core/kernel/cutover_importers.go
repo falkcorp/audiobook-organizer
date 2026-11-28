@@ -60,14 +60,10 @@ type lateImporters struct {
 	logImp   log.Importer
 }
 
-// values are the importers with no module behind them: Importers.Tasks refuses
-// every StampView (its owner is empty, which no kind's module is). Nothing in
-// the boot hands these to a Cutover func (they take valuesFor); they are what
-// the tests that exercise one importer in isolation use.
-func (l *lateImporters) values() module.Importers { return l.valuesFor("") }
-
-// valuesFor are the importers module id's Cutover func is handed: the same
+// valuesFor are the importers module id's Cutover func is handed: the
 // forwarding values, with Importers.Tasks scoped to id (lateTasks.StampView).
+// An empty id is the importers with no module behind them: every StampView
+// refuses. Nothing in the boot passes one (a test does, to pin the refusal).
 // Every call site that builds a migration list goes through manifestMigrations,
 // which takes the lateImporters and not a built value, so none can hand a
 // Cutover func an importer scoped to a different module, or to none.
