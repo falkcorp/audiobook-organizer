@@ -115,6 +115,15 @@ type dedupScanEnv struct {
 	Activity t7ActivityWriter
 }
 
+// t7DedupCache is the server's dedup list cache as the scans' sink, nil when the
+// server has none: a typed nil pointer would otherwise pass the cores' nil check.
+func (s *Server) t7DedupCache() dedupCacheSink {
+	if s.dedupCache == nil {
+		return nil
+	}
+	return s.dedupCache
+}
+
 // headDedupScanEnv is the scan env HEAD's shells hand a core.
 func (s *Server) headDedupScanEnv(rep opsregistry.Reporter) dedupScanEnv {
 	return dedupScanEnv{
@@ -335,8 +344,9 @@ func bookDedupScanCore(ctx context.Context, env dedupScanEnv) (bookDedupScanResu
 
 // bookDedupScanNative is the native books.dedup.book-scan kind. It reads the
 // library and writes nothing (HEAD declares no Writes and only library.read), so
-// it is ReadOnly. The dedup list cache and the activity row are HEAD shell
-// concerns, so the Task returns the result.
+// it is ReadOnly. The dedup list cache is handed to the core (in-process, not a
+// store row); the activity row is a HEAD shell concern, so the Task returns the
+// result.
 func (s *Server) bookDedupScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupBookScanOpID)
 	c := t7Common(s.bookDedupScanDef(), sched)
@@ -350,7 +360,10 @@ func (s *Server) bookDedupScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			if err := t7NeedStore(kind, deps); err != nil {
 				return bookDedupScanResult{}, err
 			}
-			return bookDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			// HEAD caches the scan under "book-dedup-scan" (bookDedupScanCore's
+			// env.Cache.SetWithTTL); series_rename_ops.go:156 invalidates it. In-process
+			// memory, not a store row, so Effects stay ReadOnly.
+			return bookDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.t7DedupCache()})
 		},
 	})
 }
@@ -1146,15 +1159,11 @@ func (s *Server) authorDedupScanNative(deps t7Deps, sched func(tasks.Kind) *task
 			if err := t7NeedStore(kind, deps); err != nil {
 				return authorDedupScanResult{}, err
 			}
-			env := dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store}
 			// HEAD publishes the groups to the cached duplicate list the
 			// GET /authors/duplicates route serves (headDedupScanEnv's Cache), and the
 			// route answers needs_refresh until it is set. Not a store write, so it
-			// is not in Effects. The nil check keeps a typed nil out of the interface.
-			if s.dedupCache != nil {
-				env.Cache = s.dedupCache
-			}
-			return authorDedupScanCore(rc.Context(), env)
+			// is not in Effects.
+			return authorDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.t7DedupCache()})
 		},
 	})
 }
@@ -1260,10 +1269,17 @@ func (s *Server) seriesDedupScanNative(deps t7Deps, sched func(tasks.Kind) *task
 			if _, err := t7DecodeNative[dedup.SeriesDedupScanParams](kind, raw); err != nil {
 				return seriesDedupScanResult{}, err
 			}
+			// Start is books:edit, the gate of POST /series/duplicates/refresh, which
+			// sends no params (handlers/duplicates/handler.go:504-507).
+			if err := booksT7CheckNoParams(kind, raw); err != nil {
+				return seriesDedupScanResult{}, err
+			}
 			if err := t7NeedStore(kind, deps); err != nil {
 				return seriesDedupScanResult{}, err
 			}
-			return seriesDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store})
+			// The scan publishes to "series-duplicates", the list GET /series/duplicates
+			// serves (handlers/duplicates/handler.go:492); in-process, so not in Effects.
+			return seriesDedupScanCore(rc.Context(), dedupScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Cache: s.t7DedupCache()})
 		},
 	})
 }
@@ -1454,16 +1470,25 @@ func seriesDedupCore(ctx context.Context, env seriesDedupEnv) (dedup.SeriesDedup
 
 // seriesDedupNative is the native books.dedup.series-dedup kind. HEAD's
 // dry_run (default true) becomes the run's mode: Preview runs the dry-run loop
-// through the store and builds no writer, Live applies. Its write set is
-// inferred: the repointed books, the deleted series and the undo journal.
+// through the store and builds no writer, Live applies. Its write set is the row of
+// ApplySeriesDedup: the repointed books, the deleted series and the undo journal.
 func (s *Server) seriesDedupNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesDedupOpID)
 	c := t7Common(s.seriesDedupDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResSeries, ops.ResOperations)
+	// The row of ApplySeriesDedup (dedup.DedupSeries: ModifyBook series_dedup.go:606,
+	// DeleteSeries :698, the opchange: journal rows :647,:711), which also carries
+	// the indexes and metadata_cache the book write touches.
+	c.Effects = t7Writes(booksT7CatalogRows()["ApplySeriesDedup"]...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, dedup.SeriesDedupResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (dedup.SeriesDedupResult, error) {
 			if _, err := t7DecodeNative[seriesDedupNativeParams](kind, raw); err != nil {
+				return dedup.SeriesDedupResult{}, err
+			}
+			// Start is books:edit, the gate of POST /series/deduplicate, which sends
+			// {"detail":"series-deduplicate","dry_run":<bool|nil>}
+			// (handlers/duplicates/handler.go:590-596); dry_run is the run's mode.
+			if err := booksT7CheckSeriesDedupParams(kind, raw); err != nil {
 				return dedup.SeriesDedupResult{}, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
@@ -1785,16 +1810,27 @@ func seriesMergeCore(ctx context.Context, p dedup.SeriesMergeParams, env seriesM
 }
 
 // seriesMergeNative is the native books.dedup.series-merge kind. HEAD declares
-// Writes(series), carried as is.
+// Writes(series) alone, which under-declares what dedup.MergeSeries writes (books,
+// authors and the opchange: journal besides the series rows); Effects are the row of
+// the MergeSeries method.
 func (s *Server) seriesMergeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(dedupSeriesMergeOpID)
 	c := t7Common(s.seriesMergeDef(), sched)
-	c.Effects = t7Writes(ops.ResSeries)
+	// The row of MergeSeries, not series alone: it renames the kept series
+	// (UpdateSeriesName, dedup/series_dedup.go:882), repoints books (ModifyBook :1075),
+	// deletes the merged series (DeleteSeries :1150), re-links authors (SetBookAuthors
+	// :1224) and journals each step (opchange: rows).
+	c.Effects = t7Writes(booksT7CatalogRows()["MergeSeries"]...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
 			p, err := t7DecodeNative[dedup.SeriesMergeParams](kind, raw)
 			if err != nil {
+				return struct{}{}, err
+			}
+			// Start is books:edit, the gate of POST /series/merge
+			// (handlers/duplicates/handler.go:625-651).
+			if err := booksT7CheckSeriesMergeParams(kind, raw, p); err != nil {
 				return struct{}{}, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)

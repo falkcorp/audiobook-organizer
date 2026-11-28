@@ -24,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
@@ -318,3 +319,115 @@ func TestBooksT7Catalog_OrganizeBookMovesAndJournals(t *testing.T) {
 type errString string
 
 func (e errString) Error() string { return string(e) }
+
+// Cell (REQUIRED, flip-on, cluster 2): with the tasks flip's retired claims in
+// force, series-dedup's apply, series-merge and the two scans run on the real store
+// with ZERO refusals of the retired families, write their opchange: journal rows
+// (opchange: is not retired) and leave no "in a retired claim of" line in the
+// captured app log. The self-check shows the same store refuses op_result:.
+// Mutant: restore a CreateOperationResult call at the end of a successful
+// DedupSeries apply or MergeSeries: killed by FAIL
+// TestBooksT7Catalog_FlipOnClusterTwoTouchesNoRetiredClaim/ApplySeriesDedup or
+// .../MergeSeries: "no refusal in a retired claim of".
+func TestBooksT7Catalog_FlipOnClusterTwoTouchesNoRetiredClaim(t *testing.T) {
+	sink := booksT7CaptureLog(t)
+	ps := booksT7FlippedStore(t)
+	err := ps.CreateOperationResult(&database.OperationResult{OperationID: "op-self-check", BookID: "book-year-one", Status: "ok"})
+	require.ErrorIs(t, err, storage.ErrClaimMode, "self-check: the flipped store refuses op_result:")
+	sink0 := sink.String()
+
+	s := &Server{store: ps}
+	deps := s.booksT7Deps("")
+	noRefusal := func(t *testing.T, err error) {
+		t.Helper()
+		if err != nil {
+			require.NotContains(t, err.Error(), retiredClaimLine, "no refusal in a retired claim of")
+		}
+	}
+	mkSeries := func(name string, bookID string) *database.Series {
+		ser, err := ps.CreateSeries(name, nil)
+		require.NoError(t, err)
+		_, err = ps.CreateBook(&database.Book{ID: bookID, Title: bookID, FilePath: "/library/" + bookID + ".m4b", SeriesID: &ser.ID})
+		require.NoError(t, err)
+		return ser
+	}
+
+	t.Run("ApplySeriesDedup", func(t *testing.T) {
+		// Same name under two authors is two rows the dedup groups by normalized name.
+		a1, aerr := ps.CreateAuthor("Greg Rucka")
+		require.NoError(t, aerr)
+		a2, aerr := ps.CreateAuthor("Ed Brubaker")
+		require.NoError(t, aerr)
+		mk := func(authorID int, bookID string) *database.Series {
+			ser, err := ps.CreateSeries("Gotham Central", &authorID)
+			require.NoError(t, err)
+			_, err = ps.CreateBook(&database.Book{ID: bookID, Title: bookID, FilePath: "/library/" + bookID + ".m4b", SeriesID: &ser.ID})
+			require.NoError(t, err)
+			return ser
+		}
+		keep := mk(a1.ID, "book-gc-1")
+		dupe := mk(a2.ID, "book-gc-2")
+		require.NotEqual(t, keep.ID, dupe.ID)
+		_, err := deps.NewWriter(booksT7CatalogFence(t, booksT7SeriesDedupKind, tasks.ModeLive)).
+			ApplySeriesDedup(t.Context(), "op-dedup-flip", &booksT7FakeScan{}, nil)
+		noRefusal(t, err)
+		require.NoError(t, err)
+		gone, gerr := ps.GetSeriesByID(dupe.ID)
+		require.NoError(t, gerr)
+		require.Nil(t, gone, "the duplicate series was deleted")
+		kept, gerr := ps.GetSeriesByID(keep.ID)
+		require.NoError(t, gerr)
+		require.NotNil(t, kept)
+		changes, cerr := ps.GetOperationChanges("op-dedup-flip")
+		require.NoError(t, cerr)
+		require.NotEmpty(t, changes, "the opchange: ledger rows were written")
+	})
+
+	t.Run("MergeSeries", func(t *testing.T) {
+		keep := mkSeries("Batman Eternal", "book-be-1")
+		merged := mkSeries("Batman: Eternal", "book-be-2")
+		_, err := deps.NewWriter(booksT7CatalogFence(t, booksT7SeriesMergeKind, tasks.ModeLive)).
+			MergeSeries(t.Context(), "op-merge-flip", keep.ID, []int{merged.ID}, "Batman Eternal (2014)", nil,
+				dedup.MergeSeriesOptions{Scan: &booksT7FakeScan{}})
+		noRefusal(t, err)
+		require.NoError(t, err)
+		renamed, gerr := ps.GetSeriesByID(keep.ID)
+		require.NoError(t, gerr)
+		require.Equal(t, "Batman Eternal (2014)", renamed.Name, "the kept series was renamed")
+		gone, gerr := ps.GetSeriesByID(merged.ID)
+		require.NoError(t, gerr)
+		require.Nil(t, gone, "the merged series was deleted")
+		changes, cerr := ps.GetOperationChanges("op-merge-flip")
+		require.NoError(t, cerr)
+		require.NotEmpty(t, changes, "the opchange: ledger rows were written")
+	})
+
+	t.Run("Scans", func(t *testing.T) {
+		st := deps.Store
+		_, err := st.ScanBookDuplicates(t.Context(), nil, nil)
+		noRefusal(t, err)
+		require.NoError(t, err)
+		_, err = st.ScanSeriesDuplicates(t.Context(), nil)
+		noRefusal(t, err)
+		require.NoError(t, err)
+		_, err = st.PreviewSeriesDedup(t.Context(), "", nil)
+		noRefusal(t, err)
+		require.NoError(t, err)
+	})
+
+	logged := strings.TrimPrefix(sink.String(), sink0)
+	require.NotContains(t, logged, retiredClaimLine, "no refusal in a retired claim of (captured app log)")
+}
+
+// Cell (SKIPPED, names a known gap): with the tasks flip's retired claims in force,
+// SelectUnfetched's in-flight guard must still leave out books a running candidate
+// fetch holds. Today it cannot: the guard reads opv2 rows (metabatch/
+// fetch_ops_index.go:228-251), which M4 deletes under the flip, so it returns an
+// empty set. The fix is the candidate-results build (a books-side row for the queued
+// book lists; core's RunView carries no Params), so this cell skips until then and
+// must be un-skipped by that build. candidate-fetch is on HOLD and is not built, so
+// no built kind reaches the gap.
+func TestBooksT7Catalog_SelectUnfetchedGuardDeadUnderFlip(t *testing.T) {
+	t.Skip("dead under the flip: ActiveCandidateFetchBookIDs reads opv2 rows that M4 deletes; " +
+		"the fix is the candidate-results build (f518-candidate-results-design.md), candidate-fetch is on HOLD")
+}
