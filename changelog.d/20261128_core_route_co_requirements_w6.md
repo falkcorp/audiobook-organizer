@@ -59,6 +59,26 @@ documented gap, pinned by a fixture. It replaces the AST-only
 packages (including the packages below a `<pkg>/<pkg>test` suite) and
 `examples/` are exempt.
 
+#### `coretest.WithAuthDisabled` — serve the harness with authentication off (W6, review round 2)
+
+Boots the App with `core.auth.mode` `disabled` through the operator environment
+layer (`<APPID>_CORE_AUTH_MODE`, over a loopback `core.http.listen`), so every
+request reaches stage 13 as the auth-disabled principal. The auth-off cell of the
+co-requirement tests now serves a real request to each core route whose own
+requirement is only `AuthRequired` scopes (enumerated from `Routes()` and the
+catalog, with a floor of 4) and proves stage 13 refused it, not the handler:
+the audit routes' handlers refuse the auth-disabled principal with the same 403
+`interactive_required`, so the cell reads the `core.permission.deny` records
+stage 13 wrote through the real `GET /audit` of an auth-on reboot over the same
+store. A router that handed stage 13 the merged requirement now fails that cell
+by route name.
+
+#### `kernel.Kernel.StartCoreServices`
+
+`StartTasks` plus the audit writer, the way `Run` starts them before it listens.
+`coretest`'s harness calls it in place of `StartTasks`, so the denials stage 13
+emits are stored; a store whose writer never started drops its queue at close.
+
 ### Changed
 
 #### Route co-requirements are a list, not a map
@@ -67,3 +87,11 @@ packages (including the packages below a `<pkg>/<pkg>test` suite) and
 `app.Options.RouteCoRequirements` are `[]httpapi.CoRequirement` instead of
 `map[string]rbac.Requirement`, and `httpapi.AuthzRequest.CoPerm` is `CoPerms`.
 No shim: the map form shipped in the same PR train and had no caller outside it.
+
+#### One test-support predicate for the layering guard and `CoreScopesOnly` (W6, review round 2)
+
+`archtest.CoreTestSupport` is now true for every package below a `<pkg>/<pkg>test`
+suite as well as the suite directory itself (`tasks/taskstest/parity`,
+`tasks/taskstest/schedule`), and `guards.coreScopeExempt` calls it instead of
+keeping a private copy of the walk. The layering guard therefore also bans
+non-test imports of those two packages, which none has today.
