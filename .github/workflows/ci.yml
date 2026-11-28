@@ -1115,7 +1115,7 @@ jobs:
   #
   # How the split works: scripts/ci/short_test_shards.py (via
   # `make test-short-shard SHARD=k/4`) takes every package `go list ./...`
-  # reports. A package heavier than 150 s (scripts/ci/short_test_weights.json)
+  # reports. A package heavier than 450 s (scripts/ci/short_test_weights.json)
   # is split into groups of top-level test names, balanced by the per-test
   # seconds in scripts/ci/go_test_timings.json, each run as its own
   # `go test -run '^(...)$'`; every other package runs whole. Units are dealt
@@ -1168,6 +1168,18 @@ jobs:
     # 32): it keeps 25m only until it is split into two shards (F4-08 PR B),
     # and until then a cold core cache can time that shard out; re-run it once
     # warm. If you raise any test timeout, raise these limits too.
+    #
+    # What the invariant does NOT cover: `-timeout` bounds each test binary
+    # from its own start, so it protects a split group (one package, one
+    # binary). Each shard also runs one `go test` over its ~50 whole packages,
+    # and go queues those behind -p: that call's wall time is bounded by
+    # nothing but this step. Measured over 14 shard runs (2026-11-28) it is
+    # 0.39-0.54x the sum of its packages' seconds; the planner keeps that sum
+    # at 1252-1682 s per root shard, about 680-910 s of wall, so a cold shard
+    # needs about 10 + 15 + merge minutes. A whole-package call that grows
+    # past ~21 minutes cold is still killed here with no goroutine dump; a
+    # shard deadline in short_test_shards.py that SIGQUITs its calls first is
+    # the fix (F4-08 PR B).
     #
     # CORRECTION (2026-08-12): an earlier version of this comment credited the
     # #2311/#2315 `conclusion=cancelled` failures to this job's predecessor
@@ -1269,9 +1281,10 @@ jobs:
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
       # 32 is above go test's 20m -timeout plus a cold prelude (up to 10
-      # minutes measured) plus the merge, so Go's timeout and its goroutine
-      # dump fire first even on a cold run (see the INVARIANT above; the core
-      # shard's 25m is the stated exception until PR B).
+      # minutes measured) plus the merge, so for a split group Go's timeout
+      # and its goroutine dump fire first even on a cold run. The whole-package
+      # call is bounded only by this limit (see the INVARIANT above, which also
+      # names the core shard's 25m as the exception until PR B).
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
         timeout-minutes: ${{ github.event_name == 'merge_group' && 35 || 32 }}
