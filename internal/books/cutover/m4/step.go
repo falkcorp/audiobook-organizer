@@ -58,9 +58,20 @@ const (
 
 	// OutcomeV1CandidateFetchQuarantined counts the v1 operations of HEAD's real
 	// candidate-fetch type (headV1CandidateFetchType) that the step quarantined,
-	// with their op_result: rows. The rehearsal reads this number to decide
-	// what to do about them (ruling 4(d)); the step itself carries none of them.
+	// with their op_result: rows: one per operation. The rehearsal reads this
+	// number to decide what to do about them (ruling 4(d)); the step itself
+	// carries none of them.
 	OutcomeV1CandidateFetchQuarantined = "v1-candidate-fetch-quarantined"
+
+	// OutcomeV1CandidateFetchResultsQuarantined counts the op_result: rows of
+	// those same operations: one per row, driver and every other kind of row
+	// (log lines, summary, checkpoint journal) excluded. It pairs with
+	// OutcomeV1CandidateFetchQuarantined as n_rows to n_ops, and the rehearsal
+	// reads both by name against the census of the prod copy. Each row is also
+	// counted once in the generic quarantined outcome, which this one overlays.
+	// Like every outcome it is the count of this boot's chunks: a boot that
+	// resumed after a crash reports only the runs it stepped.
+	OutcomeV1CandidateFetchResultsQuarantined = "v1-candidate-fetch-results-quarantined"
 )
 
 // Config is what the step needs besides its declaration.
@@ -443,6 +454,8 @@ func carryCandidates(w *datamigrate.StepWriter, c *converted) (quarantined map[s
 // reason class, so none of it is left to read as an orphan.
 func (m *Migration) quarantineRun(rr *runRows, w *datamigrate.StepWriter, reason string) error {
 	m.logger.Warn("m4: a run is quarantined", "run", rr.id, "reason", reason)
+	v1cf := isHeadV1CandidateFetch(rr)
+	resultPrefix := prefixOpRes1 + rr.id + ":"
 	for _, row := range rr.all() {
 		driver := string(row.Key) == prefixRun+rr.id || (rr.run == nil && string(row.Key) == prefixOp1+rr.id)
 		why := reasonOfRunQuar
@@ -457,8 +470,13 @@ func (m *Migration) quarantineRun(rr *runRows, w *datamigrate.StepWriter, reason
 		} else {
 			m.rowsQuarantined.Add(1)
 		}
+		// One count per op_result: row, counted with its own Quarantine so the
+		// chunk that sets it aside is the chunk that counts it.
+		if v1cf && strings.HasPrefix(string(row.Key), resultPrefix) {
+			w.Count(OutcomeV1CandidateFetchResultsQuarantined)
+		}
 	}
-	if isHeadV1CandidateFetch(rr) {
+	if v1cf {
 		w.Count(OutcomeV1CandidateFetchQuarantined)
 	}
 	return nil
