@@ -22,7 +22,9 @@ import (
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/internal/bootseam"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/rbacstore"
+	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -557,6 +559,9 @@ type hookStores struct {
 	Auth  *authstore.Store
 	Roles *rbacstore.Store
 	Audit *audit.Store
+	// Tasks is the P4c task store handle: the tasks hook ends every non-terminal
+	// run a restore brought back (executor.SweepRestoredRuns). Required.
+	Tasks *kernelTasks
 	// Journal is the journal component: where the fail-closed fallback and the
 	// last-admin restriction journal what they derive.
 	Journal journal.RevocationJournal
@@ -660,11 +665,11 @@ func userIDs(ids []string) []auth.UserID {
 }
 
 // restoreHookList is the Hooks builder over live P4c handles: auth's
-// PostRestore, then rbac's, then audit's.
+// PostRestore, then rbac's, then the tasks sweep, then audit's.
 func restoreHookList(s hookStores) func(env hookEnv) ([]journal.RestoreHook, error) {
 	return func(env hookEnv) ([]journal.RestoreHook, error) {
-		if s.Auth == nil || s.Roles == nil || s.Audit == nil {
-			return nil, errors.New("the auth, rbac and audit stores are all required")
+		if s.Auth == nil || s.Roles == nil || s.Audit == nil || s.Tasks == nil {
+			return nil, errors.New("the auth, rbac, tasks and audit stores are all required")
 		}
 		authDeps := auth.RestoreDeps{Store: s.Auth, NewBatch: s.Auth.NewBatch, Revocations: env.Journal, Journaled: journaledOf(s.Journal),
 			RunKey: hookRunKey(env), Clock: s.Clock, Log: s.Log}
@@ -710,6 +715,17 @@ func restoreHookList(s hookStores) func(env hookEnv) ([]journal.RestoreHook, err
 				}
 				env.Report.add(rep.KeptAdmins, rep.AdminsToReview)
 				return rep.Counts, nil
+			},
+			// Tasks runs before audit so its counts are in rc.Counts when audit
+			// writes core.restore.revoke (the activity log's record of the restore),
+			// and before any executor, scheduler or outbox relay exists: P4d is
+			// ahead of P7, so no run can be dispatched before this returns.
+			func(ctx context.Context, _ journal.RestoreContext) (map[string]int, error) {
+				defer bootseam.Region(ctx, labelHookTasks)()
+				return executor.SweepRestoredRuns(ctx, executor.RestoreSweepDeps{
+					Runs: s.Tasks.stores.Runs, NewBatch: s.Tasks.st.NewBatch, Now: s.Clock, Log: s.Log,
+					IDs: func(ctx context.Context) iter.Seq2[string, error] { return s.Tasks.st.IDs(ctx, taskstore.RunPrefix()) },
+				})
 			},
 			func(ctx context.Context, rc journal.RestoreContext) (map[string]int, error) {
 				defer bootseam.Region(ctx, labelHookAudit)()
