@@ -334,6 +334,7 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	if opts.rawRuns {
 		ob.BindRuns(x)
 	} else {
+		must(t, executor.BindOutboxTargets(x, []tasks.Kind{})) // no consumer starts a flagged kind here
 		runs, err := executor.OutboxRuns(x, outbox.RelayKind)
 		must(t, err)
 		ob.BindRuns(runs)
