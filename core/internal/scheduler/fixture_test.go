@@ -252,6 +252,14 @@ func newFixture(t *testing.T, defs []tasks.Definition, o fixtureOpts) *fixture {
 		Stores: f.st, NewBatch: f.nb, Definitions: f.defs, InstrumentsOff: true, Catalog: cat,
 		Logger: quietLog(), Now: f.clock, Getenv: func(string) string { return "" },
 		Principal: operatorPrincipal,
+		// What a person's start of a window is checked against (permitWindow): the
+		// members the scheduler lists, once it exists.
+		WindowMembers: func(window string) []tasks.Kind {
+			if s := f.scheduler(); s != nil {
+				return s.Members(window)
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
