@@ -319,6 +319,19 @@ func (p *Plugin) runAuthorSplitScan(ctx context.Context, raw json.RawMessage, re
 	return authorSplitScanCore(ctx, env)
 }
 
+// storeTypeName is the %T of the store an operator knows (the one the server
+// built), not of the adapter this package wraps it in: the refusals name the
+// store, and wrapping it for the gate must not change what they say.
+func storeTypeName(s any) string {
+	switch w := s.(type) {
+	case t6g1HeadStore:
+		return fmt.Sprintf("%T", w.OpsStore)
+	case booksT6G1Store:
+		return fmt.Sprintf("%T", w.src)
+	}
+	return fmt.Sprintf("%T", s)
+}
+
 // authorSplitScanKind is rule R3's kind for the def above.
 const authorSplitScanKind = tasks.Kind("books.maintenance.author-split-scan")
 
@@ -470,7 +483,7 @@ func authorSplitScanCore(ctx context.Context, env authorSplitEnv) (retErr error)
 	// store that is only reads (the one the native kind is given) has no write
 	// to resolve the capability from.
 	if !store.CanModifyBookCredits() {
-		return fmt.Errorf("author-split-scan apply refused before writing anything: %w: store is %T", database.ErrBookCreditsUnsupported, store)
+		return fmt.Errorf("author-split-scan apply refused before writing anything: %w: store is %s", database.ErrBookCreditsUnsupported, storeTypeName(store))
 	}
 
 	// The apply rewrites author and book rows, so the library scan stands down

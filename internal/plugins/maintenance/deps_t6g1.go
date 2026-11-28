@@ -134,6 +134,12 @@ func newT6G1Deps(src OpsStore, runs AuthorityRunLister, in G1Inputs, standDownKe
 	}
 	rows := groupRows(map[string]string{"SetRaw": "SetRaw/authority_lists"}, t6g1WriterTypes()...)
 	store := booksT6G1Store{src: src}
+	// A typed nil activity store (a nil *PebbleActivityStore in the interface) is
+	// no store: it would pass the writer's presence check and panic at the call.
+	activity := in.Activity
+	if !isSet(activity) {
+		activity = nil
+	}
 	d := t6g1Deps{
 		Stores: t6g1Stores{
 			TitleFragment: store, WhitespaceCollision: store, PurgeEmpty: store,
@@ -142,7 +148,7 @@ func newT6G1Deps(src OpsStore, runs AuthorityRunLister, in G1Inputs, standDownKe
 			PathLink: store, StripMerge: store, AutoMatch: store,
 		},
 		NewWriters: func(w tasks.Writer) t6g1Writers {
-			bw := &booksT6G1Writer{src: src, activity: in.Activity, gate: newBooksGate(w, rows)}
+			bw := &booksT6G1Writer{src: src, activity: activity, gate: newBooksGate(w, rows)}
 			return t6g1Writers{
 				PruneAIJournal: bw, ActivityFilter: bw, AuthorSplit: bw, Merge: bw, IDRepair: bw,
 				PathLink: bw, PurgeEmpty: bw, AuthorityBuild: bw, StripMerge: bw,
@@ -157,10 +163,13 @@ func newT6G1Deps(src OpsStore, runs AuthorityRunLister, in G1Inputs, standDownKe
 	if isSet(runs) {
 		d.PlanRuns = NewAuthorityRunReader(runs)
 	}
-	if in.Activity != nil {
-		d.ActivityFilter = booksT6G1Activity{s: in.Activity}
+	if activity != nil {
+		d.ActivityFilter = booksT6G1Activity{s: activity}
 	}
-	if in.FetchStore != nil && in.NewFetchService != nil {
+	// The fetch service is optional: with no store or no factory the fetcher and
+	// the runners stay unset, and the kinds that fetch refuse by name at their
+	// start, as HEAD does when its metadata fetch service is nil.
+	if isSet(in.FetchStore) && in.NewFetchService != nil {
 		fetchOf := func(w tasks.Writer) *metafetch.Service {
 			gate := newBooksGate(w, fetchRows).g
 			return in.NewFetchService(metafetchgate.Wrap(runless(), in.FetchStore, gate))
@@ -169,8 +178,19 @@ func newT6G1Deps(src OpsStore, runs AuthorityRunLister, in G1Inputs, standDownKe
 			return booksT6G1Fetcher{svc: fetchOf(w)}
 		}
 		if in.NewTranscriptionRunners != nil {
+			// A service the factory did not build, or runners it did not hand
+			// back (nil, or a typed nil in the interface), is no runners at all:
+			// the kind then refuses as without a service, where a typed nil
+			// would pass the shell's presence check and panic at the first book.
 			d.NewTranscriptionRunners = func(w tasks.Writer) TranscriptionRunners {
-				return in.NewTranscriptionRunners(fetchOf(w))
+				svc := fetchOf(w)
+				if svc == nil {
+					return nil
+				}
+				if r := in.NewTranscriptionRunners(svc); isSet(r) {
+					return r
+				}
+				return nil
 			}
 		}
 	}
@@ -182,9 +202,15 @@ func newT6G1Deps(src OpsStore, runs AuthorityRunLister, in G1Inputs, standDownKe
 // over, handing back only the author id the book ends with.
 type booksT6G1Fetcher struct{ svc *metafetch.Service }
 
-func (booksT6G1Fetcher) HasService() bool { return true }
+// HasService is whether NewFetchService built a service for this run. A factory
+// that hands back none leaves the apply to refuse "metadata fetch service not
+// initialized", not to dereference it.
+func (f booksT6G1Fetcher) HasService() bool { return f.svc != nil }
 
 func (f booksT6G1Fetcher) FetchByTitle(ctx context.Context, bookID string) (*int, error) {
+	if f.svc == nil {
+		return nil, fmt.Errorf("metadata fetch service not initialized")
+	}
 	// Unattended: a retired book comes back as metafetch.ErrBookRetired for the
 	// caller to count as a skip.
 	resp, err := f.svc.FetchMetadataForBookByTitle(ctx, bookID, metafetch.Unattended)

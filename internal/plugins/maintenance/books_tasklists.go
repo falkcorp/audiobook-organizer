@@ -132,21 +132,22 @@ func (n need) err(what string) error {
 // dependency values.
 func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	var n need
-	n.check("Jobs", in.Jobs != nil)
-	n.check("G2Source", in.G2Source != nil)
-	n.check("G2Host", in.G2Host != nil)
+	n.check("Jobs", isSet(in.Jobs))
+	n.check("G2Source", isSet(in.G2Source))
+	n.check("G2Host", isSet(in.G2Host))
 	n.check("RootDir", in.RootDir != nil)
-	n.check("G3Source", in.G3Source != nil)
-	n.check("G3Host", in.G3Host != nil)
-	n.check("Runs", in.Runs != nil)
-	n.check("Ops", in.Ops != nil)
-	n.check("G4Host", in.G4Host != nil)
-	n.check("AuxStores", in.AuxStores != nil)
+	n.check("G3Source", isSet(in.G3Source))
+	n.check("G3Host", isSet(in.G3Host))
+	n.check("Runs", isSet(in.Runs))
+	n.check("Ops", isSet(in.Ops))
+	n.check("G4Host", isSet(in.G4Host))
+	n.check("AuxStores", isSet(in.AuxStores))
 	n.check("StandDownKey", in.StandDownKey != "")
 	n.check("Schedules", in.Schedules != nil)
-	n.check("G1.FetchStore", isSet(in.G1.FetchStore))
-	n.check("G1.NewFetchService", in.G1.NewFetchService != nil)
-	n.check("G1.NewTranscriptionRunners", in.G1.NewTranscriptionRunners != nil)
+	// G1.FetchStore, G1.NewFetchService and G1.NewTranscriptionRunners are
+	// optional: a server with no metadata fetch service boots, and the kinds that
+	// fetch (resolve-production-authors apply, auto-match-transcribed) refuse at
+	// their start, by name, as HEAD does without one (newT6G1Deps).
 	n.check("G1.ManualOnly.Files", isSet(in.G1.ManualOnly.Files))
 	n.check("G1.ManualOnly.Series", isSet(in.G1.ManualOnly.Series))
 	n.check("G1.ManualOnly.Authors", isSet(in.G1.ManualOnly.Authors))
@@ -225,7 +226,7 @@ type HeldTaskInputs struct {
 // call this; the flip does, once slice e has merged.
 func BooksHeldTaskLists(in HeldTaskInputs) ([]tasks.Definition, error) {
 	var n need
-	n.check("Ops", in.Ops != nil)
+	n.check("Ops", isSet(in.Ops))
 	n.check("Host", in.Host != nil)
 	n.check("ActivityFullDetailDays", in.ActivityFullDetailDays != nil)
 	n.check("StandDownKey", in.StandDownKey != "")

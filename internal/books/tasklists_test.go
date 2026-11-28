@@ -584,6 +584,63 @@ func TestF5_MissingMaintenanceInputRefusesByName(t *testing.T) {
 	}
 }
 
+// A typed nil in an interface input (a nil *PebbleStore or *listsG2Host handed
+// over as the interface) is != nil but is not a dependency: it is refused by name
+// at build time, as a nil is, where it would otherwise register the kinds and
+// dereference nothing at the first run. One cell per interface input.
+func TestF5_TypedNilMaintenanceInputRefusesByName(t *testing.T) {
+	var store *database.PebbleStore
+	for name, mutate := range map[string]func(*taskListInputs){
+		"Jobs":                  func(in *taskListInputs) { in.Maintenance.Jobs = store },
+		"G2Source":              func(in *taskListInputs) { in.Maintenance.G2Source = store },
+		"G2Host":                func(in *taskListInputs) { in.Maintenance.G2Host = (*listsG2Host)(nil) },
+		"G3Source":              func(in *taskListInputs) { in.Maintenance.G3Source = store },
+		"G3Host":                func(in *taskListInputs) { in.Maintenance.G3Host = (*listsG3Host)(nil) },
+		"Runs":                  func(in *taskListInputs) { in.Maintenance.Runs = (*listsRuns)(nil) },
+		"Ops":                   func(in *taskListInputs) { in.Maintenance.Ops = store },
+		"G4Host":                func(in *taskListInputs) { in.Maintenance.G4Host = (*listsG4Host)(nil) },
+		"AuxStores":             func(in *taskListInputs) { in.Maintenance.AuxStores = (*listsAux)(nil) },
+		"G5Host":                func(in *taskListInputs) { in.Maintenance.G5Host = (*listsG5Host)(nil) },
+		"G1.ManualOnly.Files":   func(in *taskListInputs) { in.Maintenance.G1.ManualOnly.Files = store },
+		"G1.ManualOnly.Series":  func(in *taskListInputs) { in.Maintenance.G1.ManualOnly.Series = store },
+		"G1.ManualOnly.Authors": func(in *taskListInputs) { in.Maintenance.G1.ManualOnly.Authors = store },
+		"G1.ManualOnly.Tags":    func(in *taskListInputs) { in.Maintenance.G1.ManualOnly.Tags = store },
+		"G7.Reads":              func(in *taskListInputs) { in.Maintenance.G7.Reads = store },
+		"G7.Writes":             func(in *taskListInputs) { in.Maintenance.G7.Writes = store },
+		"Dedup.Source":          func(in *taskListInputs) { in.Dedup.Source = store },
+		"Dedup.Indexes":         func(in *taskListInputs) { in.Dedup.Indexes = store },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := listsFixture(t)
+			mutate(&in)
+			_, err := bookTaskLists(in)
+			require.Error(t, err)
+			if field, ok := strings.CutPrefix(name, "Dedup."); ok {
+				require.Contains(t, err.Error(), "dedup: BooksTaskLists: missing input(s): ["+field+"]")
+				return
+			}
+			require.Contains(t, err.Error(), name)
+		})
+	}
+}
+
+// A server with no metadata fetch service sets none of the three fetch inputs and
+// still boots: both fetch kinds are in the lists (their start refuses by name, as
+// HEAD's do without the service; maintenance's
+// TestBooksT6G1Deps_NoFetchServiceRefusesTheFetchKindsByName runs that start).
+func TestF5_BootWithNoFetchServiceRegistersTheFetchKinds(t *testing.T) {
+	in := listsFixture(t)
+	in.Maintenance.G1.FetchStore = nil
+	in.Maintenance.G1.NewFetchService = nil
+	in.Maintenance.G1.NewTranscriptionRunners = nil
+	got := kindsOf(t, in)
+	want := kindsOf(t, listsFixture(t))
+	require.Equal(t, want, got, "a server with no fetch service registers the same kinds")
+	for _, k := range []tasks.Kind{"books.maintenance.resolve-production-authors", "books.maintenance.auto-match-transcribed"} {
+		require.True(t, got[k], k)
+	}
+}
+
 // listsFixerStores is a real (non-nil) fixer-stores value for the fixture's
 // BindStores. No fixer runs here, so the embedded interface is never called.
 type listsFixerStores struct{ maintenance.FixerStores }
