@@ -434,6 +434,54 @@ jobs:
       - name: Run applygate and seqnum tests at full size
         run: go test -count=1 -timeout 8m ./internal/applygate ./internal/seqnum
 
+  # The schedule parity oracle (F5-14): HEAD's scheduler beside core's over every
+  # scheduled kind. Core's side starts through the kernel's schedule stager, which
+  # core/kernel/schedparity_starter.go builds only under -tags schedparity, so the
+  # default test run skips these tests and this job (`make test-schedparity`) is
+  # the one that runs them. The tag is for this job alone: core/archtest's
+  # TestScheduleParityTag_InNoReleaseBuild and internal/arch's
+  # TestScheduleParityTag_OnlyTestRunsPassIt fail if a release or default build
+  # carries it.
+  schedule-parity:
+    name: Schedule Parity (schedparity tag)
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      # Before the cache restore, in every job that restores it:
+      # scripts/ci/free_runner_disk.sh says why.
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # Restore only, never save: see full-size-parsers.
+      - name: Restore Go cache (restore only)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-1.27-
+            ${{ runner.os }}-go-
+
+      - name: Run the schedule parity oracle (tagged build)
+        run: make test-schedparity
+
   # Ratchet on production functions unreachable from every main (01-P9, D18).
   # One-way like errcheck-ratchet (D47): only a NEW unreachable identifier
   # fails. The tool is pinned in tools/deadcode/go.mod and built from it (as

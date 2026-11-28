@@ -694,6 +694,9 @@ func setHeadConfig(t *testing.T, cfg hconfig.Config) {
 
 // runParity plays sc on both sides and reports every step where they differ.
 func runParity(t *testing.T, sc parityScenario) parityResult {
+	if parityStarter == nil {
+		t.Skip("the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`")
+	}
 	t.Helper()
 	saved := hconfig.Snapshot()
 	t.Cleanup(func() { setHeadConfig(t, saved) })
@@ -782,6 +785,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		Windows:   map[string]schedule.Window{"nightly": view.window},
 		Poll:      time.Minute,
 		Zone:      parityZone,
+		Starter:   parityStarter,
 	}, steps)
 	byStep := make([][]schedule.Event, len(sc.steps))
 	for _, e := range evs {
@@ -998,6 +1002,12 @@ func withoutDryRun(t testing.TB, raw json.RawMessage) string {
 // off; catalog_harvest disabled and re-enabled by an edit; each idle gate
 // empty, non-empty and failing; and purge with a zero retention.
 func TestScheduleParity_AllDefinitions(t *testing.T) {
+	// Every row below runs through runParity, which skips without the kernel's
+	// schedule stager; the aggregate checks after the rows would then fail on
+	// rows that never ran. Skip the whole test the same way (`make test-schedparity`).
+	if parityStarter == nil {
+		t.Skip("the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`")
+	}
 	type row struct {
 		name  string
 		set   map[string]any
