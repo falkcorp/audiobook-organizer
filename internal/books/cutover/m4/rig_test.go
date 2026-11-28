@@ -212,6 +212,13 @@ type rig struct {
 	// each run it names (ActivityConfig.Runs). Unset, the activity step reads
 	// the booted task store, which holds whatever M4 imported in the boot.
 	actRuns map[string]tasks.Kind
+	// items is the last boot's per-outcome item counts of every data migration,
+	// by migration ID, read from the runner's report (what RecordMetrics emits
+	// as storage_data_migration_items_total) after Migrate, whether it
+	// succeeded or not. A killed boot reports the chunks it committed.
+	items map[string]map[string]int64
+	// kdms is the kernel's migration set of the last open.
+	kdms *kernel.DataMigrations
 	// runs is the booted task store's run reader, bound between Prepare and
 	// Migrate.
 	runs atomic.Pointer[tasks.RunStore]
@@ -453,6 +460,7 @@ func (r *rig) open(ctx context.Context, fsys vfs.FS, migs []datamigrate.DataMigr
 	if err != nil {
 		return nil, err
 	}
+	r.kdms = dms
 	o, err := storage.Open(ctx, storage.OpenOptions{Path: rigStore, FS: storage.FSOf(fsys), Owners: owners, Build: rigBuildNew,
 		FreeSpaceMargin: 1, DataSteps: dms.Steps(), Clock: crashmatrix.Now})
 	if err != nil {
@@ -486,6 +494,16 @@ func (r *rig) bootAll(ctx context.Context, fsys vfs.FS, dms []datamigrate.DataMi
 	lr, _ := db.Legacy(cutover.BooksOwner)
 	r.legacy.Store(&lr)
 	err = db.Migrate(ctx)
+	r.items = map[string]map[string]int64{}
+	if stats, serr := r.kdms.Stats(ctx, db); serr != nil {
+		if err == nil { // a killed boot's own error is the one the test wants
+			err = serr
+		}
+	} else {
+		for _, st := range stats {
+			r.items[st.ID] = st.Items
+		}
+	}
 	if err == nil && observe != nil {
 		err = observe(ctx, db)
 	}
