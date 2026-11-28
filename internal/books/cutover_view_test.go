@@ -207,6 +207,54 @@ func TestImportedKindView_RepairsRuleNeedsTheRouteGate(t *testing.T) {
 	}
 }
 
+// TestImportedKindView_LiveRepairsViewEqualsTheStampedRule: for EVERY registered
+// Repairs fixer, the View the live definition carries (built by the real
+// bookTaskLists) is the very requirement the import stamps for the kind's runs
+// (importedKindView). A live definition decides before any stored snapshot, so
+// the two are the rule before and after the kind registers; if they could differ,
+// a holder of the fixer's atoms without library.view would read a run through
+// one and not the other. The cell fails when either side drops the route gate
+// (repairs.RouteGate) or reorders it.
+func TestImportedKindView_LiveRepairsViewEqualsTheStampedRule(t *testing.T) {
+	defs, err := bookTaskLists(listsFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewOf := importedKindView(headFixers)
+	live := map[tasks.Kind]tasks.Definition{}
+	for _, d := range defs {
+		if strings.HasPrefix(string(d.Kind()), repairs.KindPrefix) {
+			live[d.Kind()] = d
+		}
+	}
+	registered := headRegistry().List()
+	if len(live) != len(registered) {
+		t.Fatalf("bookTaskLists builds %d Repairs kinds, HEAD's registry has %d fixers", len(live), len(registered))
+	}
+	for _, f := range registered {
+		kind := tasks.Kind(repairs.KindPrefix + f.ID())
+		d, ok := live[kind]
+		if !ok {
+			t.Errorf("%s: no live definition", kind)
+			continue
+		}
+		stamped, stamp, err := viewOf(kind)
+		if err != nil || !stamp {
+			t.Fatalf("%s: ViewOf = %+v, stamp %v, %v; want a stamped rule", kind, stamped, stamp, err)
+		}
+		got := tasks.CommonOf(d).Perms.View
+		if got.Kind() != stamped.Requires.Kind() || !slices.Equal(got.Permissions(), stamped.Requires.Permissions()) {
+			t.Errorf("%s: live Perms.View = %s, the stamped requirement is %s", kind, got, stamped.Requires)
+		}
+		route, _ := atomScopes(repairs.RouteGate)
+		for _, s := range route {
+			if !slices.Contains(got.Permissions(), s) {
+				t.Errorf("%s: live Perms.View %s lacks the route gate's scope %s", kind, got, s)
+			}
+		}
+	}
+}
+
 // TestImportedKindView_OtherKindsTakeTheDefault: a kind that is not a Repairs
 // fixer is stamped unrestricted (HEAD's MayRead is true for it), and core's own
 // kinds are left to core.
