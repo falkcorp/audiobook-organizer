@@ -71,10 +71,20 @@ type InterimPoll interface {
 // The kernel registers it at P6 only when the app supplies a backend. Its
 // fields are 05-tasks 5T.8.2's row: Writes on the owner's own core resource,
 // ResumeFromZero (each poll re-reads the open jobs and a staged apply run is
-// deduped by its job, so a restart from zero is exact), ten minutes,
-// core:integrations.manage to start, scheduled live from BatchPollScheduleKey.
-// A nil b yields a definition whose Run is nil, which tasks.Problems reports
-// ("Task has no Run"), so registration fails closed.
+// deduped by its job, so a restart from zero is exact), ten minutes, scheduled
+// live from BatchPollScheduleKey. A nil b yields a definition whose Run is nil,
+// which tasks.Problems reports ("Task has no Run"), so registration fails closed.
+//
+// The start requirement is the operator requirement, not core:integrations.manage
+// alone: HEAD's manual batch poll is an operator action (the settings.manage
+// atom, which core spells as the seven scopes of rbac.OperatorRequirement), and a
+// person holding integrations.manage alone could not run it. That requirement
+// holds AuthRequired scopes the scheduler's system actor cannot, so the kind
+// carries SystemStart for the schedule (batchPollScheduledStartReason). Under the
+// F5-18 flip a person's manual poll goes through core's native start route for
+// this kind; HEAD's POST /tasks/:name/run (settings.manage) is a per-kind table
+// of declared route starts under the flip (f518-routestart-brief.md) and
+// batch_poller is not in it, so that route refuses the name rather than mapping it.
 func BatchPollTask(b InterimPoll) tasks.Definition {
 	var run func(rc *tasks.RC, p BatchPollParams) (BatchPollResult, error)
 	if b != nil {
@@ -84,12 +94,26 @@ func BatchPollTask(b InterimPoll) tasks.Definition {
 		Title:    "Poll AI batch jobs",
 		Help:     "Advances provider batch jobs and stages the apply run of each job whose results are ready.",
 		Effects:  tasks.Writes(tasks.Res("core", "ai")),
-		Perms:    tasks.Permissions{Start: rbac.Need("core:integrations.manage")},
+		Perms:    batchPollPerms(),
 		Resume:   tasks.ResumeFromZero,
 		Timeout:  BatchPollTimeout,
 		Schedule: tasks.ScheduleFromConfig(BatchPollScheduleKey).Live(),
 		Run:      run,
 	})
+}
+
+// batchPollScheduledStartReason is the reviewed reason core.ai.batch-poll carries
+// (tasks.Permissions.SystemStart): HEAD's scheduled batch_poller (internal/scheduler
+// tasks.go, every 5 minutes, on start) becomes this kind's schedule, and the
+// scheduler starts it as core's system actor, which cannot hold the operator
+// requirement (core:system.manage is AuthRequired). A person's or an API key's
+// start keeps the whole requirement.
+const batchPollScheduledStartReason = "started by the scheduler's tick as core's system actor (HEAD's scheduled batch_poller), which cannot hold the operator requirement (core:system.manage is AuthRequired); a person's or an API key's start keeps it"
+
+// batchPollPerms is the kind's permissions: the operator requirement to start,
+// and SystemStart because the kind is scheduled.
+func batchPollPerms() tasks.Permissions {
+	return tasks.Permissions{Start: rbac.OperatorRequirement(), SystemStart: batchPollScheduledStartReason}
 }
 
 // ---- the native poll -------------------------------------------------------------
