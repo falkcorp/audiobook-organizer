@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/tools/go/packages"
@@ -56,14 +57,35 @@ func enqueueSelections(t *testing.T, root string) map[string]map[token.Position]
 	t.Helper()
 	found := map[string]map[token.Position]bool{}
 	seenPlans := map[string]bool{}
-	for _, set := range archtest.TagSets() {
-		if set.Patterns != nil {
-			continue // the windows bridge: a command with no tasks
+
+	// One go list per tag set, all at once: they were the bulk of this test's time
+	// when run one after another (about 50 of 62 s on the Mac), and archtest.Load
+	// itself fans a multi-set call out the same way. A fixed fan-out over the one
+	// tag-set list, not a library-scale loop.
+	sets := slices.DeleteFunc(archtest.TagSets(), func(s archtest.TagSet) bool {
+		return s.Patterns != nil // the windows bridge: a command with no tasks
+	})
+	type listing struct {
+		pkgs map[string]*archtest.Package
+		err  error
+	}
+	listings := make([]listing, len(sets))
+	var wg sync.WaitGroup
+	for i, set := range sets {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pkgs, err := archtest.Load(archtest.LoadOptions{Dir: root, TagSets: []archtest.TagSet{set}})
+			listings[i] = listing{pkgs, err}
+		}()
+	}
+	wg.Wait()
+
+	for i, set := range sets {
+		if listings[i].err != nil {
+			t.Fatalf("list the root module under tag set %s: %v", set.Name, listings[i].err)
 		}
-		listed, err := archtest.Load(archtest.LoadOptions{Dir: root, TagSets: []archtest.TagSet{set}})
-		if err != nil {
-			t.Fatalf("list the root module under tag set %s: %v", set.Name, err)
-		}
+		listed := listings[i].pkgs
 		var patterns []string
 		var plan []string
 		for path, p := range listed {
