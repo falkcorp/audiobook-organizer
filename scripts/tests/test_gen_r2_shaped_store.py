@@ -128,6 +128,36 @@ class SkippedSummary(unittest.TestCase):
         self.assertEqual(gen.skipped_summary(report), [])
 
 
+class FoldStageCounts(unittest.TestCase):
+    def report(self):
+        return {"families": [
+            {"prefix": "act:debug:", "keys": 23},
+            {"prefix": "opv2:op:", "keys": 5},
+        ]}
+
+    def scan(self, debug, op):
+        return {"families": [{"prefix": "act:debug:", "keys": debug}, {"prefix": "opv2:op:", "keys": op}]}
+
+    def test_a_stage_that_adds_an_activity_entry_is_folded_in(self):
+        rep = self.report()
+        self.assertEqual(gen.fold_stage_counts(rep, self.scan(24, 5)), [])
+        self.assertEqual(rep["families"][0]["keys"], 24)
+        self.assertEqual(rep["families"][0]["keys_generated"], 23)
+        self.assertEqual(rep["families"][0]["stage_added_keys"], 1)
+        self.assertEqual(rep["families"][1]["stage_added_keys"], 0)
+
+    def test_a_stage_that_loses_keys_is_a_problem(self):
+        self.assertEqual(len(gen.fold_stage_counts(self.report(), self.scan(22, 5))), 1)
+
+    def test_a_stage_that_adds_operation_rows_is_a_problem(self):
+        problems = gen.fold_stage_counts(self.report(), self.scan(23, 6))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("opv2:op:", problems[0])
+
+    def test_a_stage_that_adds_many_activity_entries_is_a_problem(self):
+        self.assertEqual(len(gen.fold_stage_counts(self.report(), self.scan(23 + 101, 5))), 1)
+
+
 class JobScript(unittest.TestCase):
     """The script runs the cell, the generator, the boot and the invariants, in that
     order, and nothing it runs is loosened."""

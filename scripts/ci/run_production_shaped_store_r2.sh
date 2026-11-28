@@ -13,7 +13,8 @@
 # is what keeps a full-library-scale boot test alive when R3-02e-1 deletes that
 # one. It:
 #   0. runs the row writer's own unit tests (only the one named free-text field of a
-#      family grows, a source holding generated IDs is refused);
+#      family grows, a source holding generated IDs is refused, every cloned
+#      operation's run record names its own row so the boot's migration skips it);
 #   1. runs the generator's own cell: the generator at a tenth of the P1 counts,
 #      through the scale invariants (every family's count, every reference, a
 #      boot that rewrites nothing) and the mutants that must break them, in about
@@ -63,11 +64,14 @@ run_test() {
 }
 
 # 0. The row writer's unit tests (a main package behind the r2corpus_shaped_r2 tag).
-tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace)_' \
+tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace|RunHash)_' \
   TestPad_OnlyTheNamedFieldGrows \
   TestPad_TypedFieldsAreNeverPadPoints \
   TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot \
-  TestNamespace_ASourceHoldingGeneratedIDsIsRefused
+  TestNamespace_ASourceHoldingGeneratedIDsIsRefused \
+  TestPad_NeverCutsIntoASlotValue \
+  TestRunHash_FixtureRunsNameTheirRows \
+  TestRunHash_EveryCloneNamesItsOwnRow
 
 # 1. The generator's cell. The mutant and refusal subtests prove the invariants
 # can fail; the cell passes only when each of them passed.

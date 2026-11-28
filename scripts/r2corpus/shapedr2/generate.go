@@ -10,6 +10,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -283,27 +285,84 @@ type worker struct {
 	s          *sink
 	vals       []string
 	kbuf, vbuf []byte
+	hbuf       []byte
+	opHash     string // opsV3RowHash of the unit's opv2:op row, "" outside an operation
+}
+
+var (
+	famOpV2   = famOf("opv2:op:")
+	famProgV3 = famOf("opv3:prog:")
+)
+
+// opsV3RowHash is store.opsV3RowHash: the first 128 bits of the SHA-256 of the
+// opv2:op row's bytes, hex (internal/books/store/pebble_store_ops_v3_migrate.go).
+// The operation's opv3:prog record carries it as v2_row_hash (RunRecord.V2RowHash,
+// iface_ops_v3.go: stored on opv3:prog: by the "RUN RECORD SPLIT"), and the boot's
+// opv3 migration (MigrateOpsV2ToV3) skips a run whose hash matches its row and
+// re-derives, with a "migrate" event, one whose does not. A clone's row has its
+// own ids, clock and padding, so the template's hash would name no row of the
+// clone's and a boot would rewrite every clone.
+func opsV3RowHash(row []byte) string {
+	sum := sha256.Sum256(row)
+	return hex.EncodeToString(sum[:16])
+}
+
+var hashField = []byte(`"v2_row_hash":"`)
+
+// stampRunHash overwrites the 32 hex digits of v2_row_hash in a built opv3:prog
+// value with hash. The field is the same width in every record, so the value's
+// length (and the family's byte share) is unchanged.
+func stampRunHash(val []byte, hash string) error {
+	i := bytes.Index(val, hashField)
+	if i < 0 {
+		return nil // a record with no hash: nothing names the row
+	}
+	at := i + len(hashField)
+	if at+len(hash) >= len(val) || val[at+len(hash)] != '"' {
+		return fmt.Errorf("opv3:prog value: v2_row_hash is not %d characters", len(hash))
+	}
+	copy(val[at:], hash)
+	return nil
+}
+
+// value builds one unit row's value for the clone whose slot values are vals,
+// sized to the family's P1 average for clone ordinal ord.
+func (w *worker) value(dst []byte, r *urow, vals []string, ord int64) []byte {
+	want := -1
+	if r.val.sized && r.fam >= 0 {
+		want = w.g.plans[r.fam].want(ord)
+	}
+	return r.val.build(dst, vals, want)
 }
 
 // emit writes one unit row for the clone whose slot values are vals, sized to
 // the family's P1 average for clone ordinal ord.
 func (w *worker) emit(r *urow, vals []string, ord int64) error {
 	w.kbuf = r.key.build(w.kbuf, vals, -1)
-	want := -1
-	if r.val.sized && r.fam >= 0 {
-		want = w.g.plans[r.fam].want(ord)
+	w.vbuf = w.value(w.vbuf, r, vals, ord)
+	if r.fam == famProgV3 && w.opHash != "" {
+		if err := stampRunHash(w.vbuf, w.opHash); err != nil {
+			return err
+		}
 	}
-	w.vbuf = r.val.build(w.vbuf, vals, want)
 	return w.s.put(r.fam, w.kbuf, w.vbuf)
 }
 
 func (w *worker) emitUnit(u *unit, p *params, ord int64) error {
 	w.vals = u.fill(w.vals, p)
+	w.opHash = ""
+	for i := range u.rows {
+		if u.rows[i].fam == famOpV2 {
+			w.hbuf = w.value(w.hbuf, &u.rows[i], w.vals, ord)
+			w.opHash = opsV3RowHash(w.hbuf)
+		}
+	}
 	for i := range u.rows {
 		if err := w.emit(&u.rows[i], w.vals, ord); err != nil {
 			return err
 		}
 	}
+	w.opHash = ""
 	return nil
 }
 

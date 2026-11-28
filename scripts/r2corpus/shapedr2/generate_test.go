@@ -9,9 +9,13 @@ package main
 
 import (
 	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -99,7 +103,83 @@ func TestPad_NeverCutsIntoASlotValue(t *testing.T) {
 	tpl := compile(raw, []slot{{lit: id, kind: kRole, role: rOp}}, "summary")
 	require.True(t, tpl.sized)
 	vals := []string{ulid(1794310390546, rOp, 7)} // indexed by slot
-	got := tpl.build(nil, vals, 10) // far below the template's own size
+	got := tpl.build(nil, vals, 10)               // far below the template's own size
 	require.True(t, json.Valid(got), "%s", got)
 	assert.Contains(t, string(got), vals[0])
+}
+
+// fixtureDir and p1CountsPath are the committed inputs, from this package's directory.
+const (
+	fixtureDir   = "../../../internal/books/testdata/r2store"
+	p1CountsPath = "../../../internal/books/testdata/r2corpus/p1_counts.json"
+)
+
+// copyFixture copies the committed R2 store into a temporary directory and returns
+// the Pebble directory inside it.
+func copyFixture(t *testing.T) string {
+	t.Helper()
+	dst := t.TempDir()
+	require.NoError(t, filepath.WalkDir(fixtureDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(fixtureDir, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, 0o644)
+	}))
+	return filepath.Join(dst, "db", "audiobooks.pebble")
+}
+
+// runHashMismatches returns the ids of operations whose opv3:prog record names a
+// v2_row_hash other than the hash of the stored opv2:op row, and the number of
+// operations checked.
+func runHashMismatches(t *testing.T, path string) (bad []string, checked int) {
+	t.Helper()
+	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
+	require.NoError(t, err)
+	defer db.Close()
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv2:op:"), UpperBound: []byte("opv2:op:\xff")})
+	require.NoError(t, err)
+	defer it.Close()
+	for ok := it.First(); ok; ok = it.Next() {
+		id := strings.TrimPrefix(string(it.Key()), "opv2:op:")
+		raw, closer, err := db.Get([]byte("opv3:prog:" + id))
+		require.NoError(t, err, id)
+		var run struct {
+			Hash string `json:"v2_row_hash"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &run))
+		_ = closer.Close()
+		checked++
+		if run.Hash != opsV3RowHash(it.Value()) {
+			bad = append(bad, id)
+		}
+	}
+	require.NoError(t, it.Error())
+	return bad, checked
+}
+
+func TestRunHash_FixtureRunsNameTheirRows(t *testing.T) {
+	bad, checked := runHashMismatches(t, copyFixture(t))
+	require.Equal(t, 57, checked, "the fixture's operations")
+	assert.Empty(t, bad, "the fixture's own runs disagree with opsV3RowHash, so the derivation here is wrong")
+}
+
+func TestRunHash_EveryCloneNamesItsOwnRow(t *testing.T) {
+	path := copyFixture(t)
+	_, err := generate(path, p1CountsPath, 0.01, 2)
+	require.NoError(t, err)
+	bad, checked := runHashMismatches(t, path)
+	assert.Greater(t, checked, 200, "the clones were generated")
+	assert.Empty(t, bad, "a clone whose prog record names another row is rewritten by every boot")
 }

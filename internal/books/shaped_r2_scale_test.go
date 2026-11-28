@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/mediacore/app"
 )
 
 // The scale invariants of the R2-shaped store, and the cell that proves they can
@@ -36,11 +35,11 @@ import (
 //   - references: every activity index row names an entry that exists, every
 //     operation row names an operation that exists, every API key has its hash
 //     and per-user index rows and every index row has its key;
-//   - boot: a boot of a copy of the store (app.New, then a clean Close) removes
-//     no key, changes no value and adds no key, except the rows core itself
-//     rewrites at boot (shapedR2BootRewrites), so every family's key count and
-//     every ID, the API keys' among them, is the same after the boot as before;
-//     the families no boot writes stay byte-identical, read as a stream.
+//   - boot: a composed boot of a copy of the store and a clean stop (the boot-time
+//     test's own boot) removes no watched key and adds none, so every family's key
+//     count and every ID, the API keys' among them, is the same after the boot as
+//     before; a watched family outside shapedR2BootWritten is byte-identical, read
+//     as a stream. Watched is every P1 family plus core's identity rows (c/auth/).
 //
 // The cell (TestShapedR2Generator_Cell, gated on R2STORE_SHAPED_GENERATOR_CELL
 // as the R0 job's cell is) runs the generator at a tenth of the P1 counts through
@@ -53,20 +52,87 @@ const (
 	shapedR2CellScale  = 0.1
 )
 
-// shapedR2BootRewrites are the keys a boot of the fixture rewrites on its own: the
-// storage epoch core stamps at open. A key outside this set that changes, appears
-// or disappears across a boot is a finding.
-var shapedR2BootRewrites = []string{
-	"c/storage/epoch",
+// shapedR2InFlight is the operations the fixture was frozen with in flight
+// (opv2:open holds 8): a boot's recovery sweep interrupts them, which rewrites
+// their rows and clears them from the active-operation registries. The generator
+// clones finished operations only, so a boot of a grown store touches no more than
+// these; a boot that rewrites more (as it did for every clone before the
+// generator stamped each clone's v2_row_hash) fails the invariant.
+const shapedR2InFlight = 8
+
+// shapedR2BootMay is what a boot may do to a watched family besides append to it:
+// change up to Changed values, remove up to Removed keys (Changed and Removed of
+// shapedR2Unbounded: any number). Every other watched family is byte-identical and
+// loses nothing across a boot.
+type shapedR2BootMay struct {
+	Changed, Removed int64
+	Why              string
 }
 
-func shapedR2IsBootRewrite(k []byte) bool {
-	for _, p := range shapedR2BootRewrites {
-		if bytes.HasPrefix(k, []byte(p)) {
-			return true
-		}
-	}
-	return false
+const shapedR2Unbounded = 1 << 62
+
+var shapedR2BootWritten = map[string]shapedR2BootMay{
+	"opv2:def:":  {Changed: shapedR2Unbounded, Why: "the registry re-registers every definition at start"},
+	"opv2:op:":   {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' rows"},
+	"opv3:run:":  {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' records"},
+	"opv3:prog:": {Changed: shapedR2InFlight, Why: "the interrupted in-flight operations' records"},
+	"opv3:ckpt:": {Changed: shapedR2InFlight, Why: "the legacy checkpoint is restaged for each interrupted operation"},
+	"opv3:meta:": {Changed: 1, Why: "the run counts by state, re-derived after the sweep"},
+	"setting:":   {Changed: 2, Why: "config_blob is pointed at the copy by the harness (shapedRepointRoot); one more setting a boot writes"},
+
+	"opv2:open:":     {Removed: shapedR2InFlight, Why: "the active-operation registry, cleared by the sweep"},
+	"opv2:act:":      {Removed: shapedR2InFlight, Why: "the active-operation registry, cleared by the sweep"},
+	"opv3:ix:state:": {Removed: shapedR2InFlight, Why: "the state index moves each interrupted operation"},
+	"opv2:done:":     {Removed: shapedR2InFlight, Why: "an interrupted operation's done row is rewritten under a new time"},
+	"opv3:ix:done:":  {Removed: shapedR2InFlight, Why: "an interrupted operation's done index is rewritten under a new time"},
+}
+
+// shapedR2BootAppended are the families a boot may add keys to, and only add: the
+// operation and activity families. A composed boot starts the registry, which runs
+// the maintenance.* operations that are due at start (a fixture boot ran 8 of them,
+// among them maintenance.author-books-legacy-retire and
+// maintenance.activity-filter-index-backfill), and each run writes its operation
+// rows, its log and the activity entries and index rows that describe it. A boot
+// never removes a key of a watched family, in these or any other, and what it adds
+// is bounded (shapedR2BootAppendCap).
+var shapedR2BootAppended = map[string]string{
+	"act:change:":    "activity entries for the boot's operations",
+	"act:debug:":     "activity entries for the boot's operations",
+	"act:info:":      "activity entries for the boot's operations",
+	"act:lvl:":       "index of the activity entries",
+	"act:op:":        "index of the activity entries",
+	"act:src:":       "index of the activity entries",
+	"act:typ:":       "index of the activity entries",
+	"opv2:def:":      "definitions the registry registers at start",
+	"opv2:done:":     "the boot's operation runs",
+	"opv2:err:":      "the boot's operation runs",
+	"opv2:log:":      "the boot's operation runs",
+	"opv2:op:":       "the boot's operation runs",
+	"opv2:row:":      "the boot's operation runs",
+	"opv2:rowix:":    "the boot's operation runs",
+	"opv2:state:":    "the boot's operation runs",
+	"opv3:ckpt:":     "the boot's operation runs",
+	"opv3:evt:":      "the boot's operation runs",
+	"opv3:ix:def:":   "the boot's operation runs",
+	"opv3:ix:done:":  "the boot's operation runs",
+	"opv3:ix:state:": "the boot's operation runs",
+	"opv3:prog:":     "the boot's operation runs",
+	"opv3:run:":      "the boot's operation runs",
+}
+
+// shapedR2BootAppendCap bounds what a boot may add to one appended family: 10% of
+// what the family held, and at least a thousand keys (a small family still gets the
+// boot's own handful of operations). A boot that appends more than that is doing
+// work the gate should look at.
+func shapedR2BootAppendCap(before int64) int64 { return max(1000, before/10) }
+
+// shapedR2Watched is what the boot invariant covers: every P1 family and core's
+// identity records (users, API keys with their indexes, external identities, the
+// invite allow-list). The rest of c/ is core's own bookkeeping, which a boot
+// rewrites freely (it rotates the one-time bootstrap token, for one) and the scale
+// gate has no business pinning.
+var shapedR2IdentityPrefixes = []string{
+	"c/auth/apikey\x00\x01", "c/auth/user\x00\x01", "c/auth/identity\x00\x01", "c/auth/inviteallow\x00\x01",
 }
 
 // shapedR2P1Prefixes are the P1 family prefixes, longest first for classification.
@@ -283,26 +349,30 @@ func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []stri
 // shapedR2AuthKey is the prefix of core's API-key rows.
 const shapedR2AuthKey = "c/auth/apikey\x00\x01"
 
-// shapedR2BootFindings boots a copy of the store at src (app.New, then a clean
-// Close: the kernel's whole migration and storage open, none of Run's workers)
-// and streams both stores in key order, reporting every key that was removed,
-// changed or added outside shapedR2BootRewrites.
+// shapedR2BootFindings boots a copy of the store at src the way the boot-time test
+// does (the whole composed boot, then a clean stop) and streams both stores in key
+// order, reporting every watched key that was removed or added, every family whose
+// key count changed, and every value that changed outside shapedR2BootWritten.
 func shapedR2BootFindings(t *testing.T, src string) []string {
 	t.Helper()
 	work := t.TempDir()
-	shapedR2CopyStore(t, src, work)
+	shapedR2CopyStoreWritable(t, src, work)
 	shapedRepointRoot(t, work)
-	edit, opt := shapedBootConfig(t, work)
-	mod, opts, _ := composedOptions(t, false, r2StoreState(work), edit, nil)
-	opt(&opts)
-	opts.ProcessDefaults = false
-	a, err := app.New(t.Context(), opts, mod)
-	require.NoError(t, err, "the boot of a copy of the store")
-	require.NoError(t, a.Close(t.Context()))
-	Release(mod)
+	bootShapedR2Store(t, work, shapedR2DefaultWait)
 
 	var fd shapedR2Findings
 	prefixes := shapedR2P1Prefixes(t)
+	watch := func(k []byte) (string, bool) {
+		if p := shapedR2FamilyOf(prefixes, k); p != "" {
+			return p, true
+		}
+		for _, ip := range shapedR2IdentityPrefixes {
+			if bytes.HasPrefix(k, []byte(ip)) {
+				return ip, true
+			}
+		}
+		return "", false
+	}
 	dbA, err := pebble.Open(r2StoreDB(src), &pebble.Options{ReadOnly: true})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, dbA.Close()) }()
@@ -313,13 +383,22 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	require.NoError(t, err)
 	ib, err := dbB.NewIter(nil)
 	require.NoError(t, err)
-	oka, okb := ia.First(), ib.First()
-	famBefore, famAfter := map[string]int64{}, map[string]int64{}
-	fam := func(counts map[string]int64, k []byte) {
-		if p := shapedR2FamilyOf(prefixes, k); p != "" {
-			counts[p]++
-		}
+
+	// What changed, per family, with one example key each: a boot that rewrites
+	// 100k rows is one finding per family, not 100k lines.
+	type tally struct {
+		n  int
+		eg string
 	}
+	removed, added, changed := map[string]*tally{}, map[string]*tally{}, map[string]*tally{}
+	before := map[string]int64{}
+	note := func(m map[string]*tally, p string, k []byte) {
+		if m[p] == nil {
+			m[p] = &tally{eg: string(k)}
+		}
+		m[p].n++
+	}
+	oka, okb := ia.First(), ib.First()
 	for oka || okb {
 		var c int
 		switch {
@@ -332,22 +411,22 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 		}
 		switch {
 		case c < 0:
-			fam(famBefore, ia.Key())
-			if !shapedR2IsBootRewrite(ia.Key()) {
-				fd.add("the boot removed %q", ia.Key())
+			if p, ok := watch(ia.Key()); ok {
+				before[p]++
+				note(removed, p, ia.Key())
 			}
 			oka = ia.Next()
 		case c > 0:
-			fam(famAfter, ib.Key())
-			if !shapedR2IsBootRewrite(ib.Key()) {
-				fd.add("the boot added %q", ib.Key())
+			if p, ok := watch(ib.Key()); ok {
+				note(added, p, ib.Key())
 			}
 			okb = ib.Next()
 		default:
-			fam(famBefore, ia.Key())
-			fam(famAfter, ib.Key())
-			if !bytes.Equal(ia.Value(), ib.Value()) && !shapedR2IsBootRewrite(ia.Key()) {
-				fd.add("the boot changed the value of %q", ia.Key())
+			if p, ok := watch(ia.Key()); ok {
+				before[p]++
+				if !bytes.Equal(ia.Value(), ib.Value()) {
+					note(changed, p, ia.Key())
+				}
 			}
 			oka, okb = ia.Next(), ib.Next()
 		}
@@ -356,11 +435,30 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	require.NoError(t, ib.Error())
 	require.NoError(t, ia.Close())
 	require.NoError(t, ib.Close())
-	for p, n := range famBefore {
-		if famAfter[p] != n {
-			fd.add("family %s held %d keys before the boot and %d after", p, n, famAfter[p])
+	for p, tl := range removed {
+		if may, ok := shapedR2BootWritten[p]; ok && int64(tl.n) <= may.Removed {
+			t.Logf("boot removed %d keys of %s (%s)", tl.n, p, may.Why)
+			continue
+		}
+		fd.add("the boot removed %d keys of family %s, e.g. %q", tl.n, p, tl.eg)
+	}
+	for p, tl := range added {
+		if _, ok := shapedR2BootAppended[p]; !ok {
+			fd.add("the boot added %d keys to family %s, which is not a boot-appended family, e.g. %q", tl.n, p, tl.eg)
+		} else if int64(tl.n) > shapedR2BootAppendCap(before[p]) {
+			fd.add("the boot added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, before[p], shapedR2BootAppendCap(before[p]), tl.eg)
+		} else {
+			t.Logf("boot appended %d keys to %s", tl.n, p)
 		}
 	}
+	for p, tl := range changed {
+		if may, ok := shapedR2BootWritten[p]; ok && int64(tl.n) <= may.Changed {
+			t.Logf("boot rewrote %d values of %s (%s)", tl.n, p, may.Why)
+			continue
+		}
+		fd.add("the boot changed %d values of family %s, e.g. %q", tl.n, p, tl.eg)
+	}
+	sort.Strings(fd.list)
 	return fd.result()
 }
 
@@ -392,10 +490,9 @@ func TestShapedR2Store_ScaleInvariants(t *testing.T) {
 
 // shapedR2CellGenerate generates the store at the cell's scale into dir with the
 // job's own driver, and returns the store and its report.
-func shapedR2CellGenerate(t *testing.T) (store, report string) {
+func shapedR2CellGenerate(t *testing.T, dir string) (store, report string) {
 	t.Helper()
 	root := r2RepoRoot(t)
-	dir := t.TempDir()
 	store, report = filepath.Join(dir, "store"), filepath.Join(dir, shapedR2ReportFile)
 	cmd := exec.Command("python3", filepath.Join(root, "scripts", "r2corpus", "gen_r2_shaped_store.py"),
 		"--out", store, "--report", report, "--scale", fmt.Sprint(shapedR2CellScale))
@@ -416,6 +513,8 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 	}
 	root := r2RepoRoot(t)
 	var store, report string
+	// The generated store outlives the subtest that makes it: the mutants copy it.
+	genDir := t.TempDir()
 
 	t.Run("fixture holds the invariants", func(t *testing.T) {
 		// The committed fixture itself: the invariants must not reject the store
@@ -427,7 +526,7 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 	})
 
 	t.Run("generated store holds the invariants", func(t *testing.T) {
-		store, report = shapedR2CellGenerate(t)
+		store, report = shapedR2CellGenerate(t, genDir)
 		assert.Empty(t, shapedR2Invariants(t, store, report))
 	})
 	require.NotEmpty(t, store, "no generated store to mutate")
