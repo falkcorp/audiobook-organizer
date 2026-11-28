@@ -63,6 +63,22 @@ type RunRecord struct {
 	// is the system actor of the kind's own module AND the kind carries the flag
 	// (permitStart). Origin is a record and one input to that rule, not authority.
 	Origin string
+	// WindowChecked is, for a window run (WindowKind) that a caller with a checker
+	// started, the member kinds permitWindow checked that caller's own grants
+	// against at the window's start: the members the person may start. The
+	// scheduler's own start of a window records none (its members take the
+	// schedule's origin). A member started from the window run takes its kind's
+	// Perms.SystemStart only when it is listed here, so a flagged member the person
+	// was not checked for (one that joined after the start) is judged on Start like
+	// any system start without an origin, and a record written before the field
+	// existed decodes it empty: its members FAIL CLOSED. The executor alone sets
+	// it, inside the start's own batch; no StartRequest field reaches it. It is
+	// stored with the rest of the record (codec.JSON, version 1), and the importer
+	// refuses a record that names one. Like Origin it is a record and one input to
+	// the start rule, not authority by itself: the run's actor must also be the
+	// system actor of the kind's own module and the kind must carry the flag and a
+	// Schedule (admitsSystemStart).
+	WindowChecked []Kind `json:",omitempty"`
 }
 
 // RunSeqs is a run's per-page sequence counters.
