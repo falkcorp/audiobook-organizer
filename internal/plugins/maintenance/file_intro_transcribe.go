@@ -516,6 +516,8 @@ func (p *Plugin) fileIntroTranscribeKind(deps t6g4Deps, sched *tasks.Schedule) t
 		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
 		Subjects: batchParentHolds,
 		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement()}, sched),
+		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).
+		Enqueues: []tasks.Kind{fileIntroBatchChildKind},
 		Resume:   tasks.ResumeContinue,
 		Priority: tasks.PriorityLow,
 		// HEAD's 30 days is above tasks.MaxTimeout. A timeout is terminal, so the
