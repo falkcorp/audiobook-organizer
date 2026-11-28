@@ -279,9 +279,34 @@ func TestNativeReleaseHolds_PromiseF7_09(t *testing.T) {
 	if len(wired) == 0 {
 		t.Skip("F7-09 (a): the native provider filter; nothing outside providerhttp wires the native release-holds body yet")
 	}
-	r, _ := namedHolds(t)
-	res, err := r.ReleaseHolds(taskstest.NewFakeRun(context.Background(), providerhttp.ReleaseHoldsKind).RC(), providerhttp.ReleaseHoldsParams{Provider: "alfred"})
-	if err != nil && res.Released == 0 {
+	// Wired: the body must do the work, not merely stop refusing. A run naming
+	// alfred releases alfred's hold (the auth one) and leaves barbara's (the quota
+	// one) in the store. A body that dropped the refusal and released every hold
+	// would return no error too, so the count and the survivor are what this
+	// asserts. The survivor is named by its class, so no scope is printed.
+	ctx := context.Background()
+	r, gs := namedHolds(t)
+	res, err := r.ReleaseHolds(taskstest.NewFakeRun(ctx, providerhttp.ReleaseHoldsKind).RC(), providerhttp.ReleaseHoldsParams{Provider: "alfred"})
+	if err != nil {
 		t.Fatalf("the native release-holds body is wired (%s) while it still refuses a named provider: replace the refusal with the provider-instance-Ref filter (F7-09 (a)): never Policy.Scope, never print a scope", strings.Join(wired, "; "))
 	}
+	if res.Released != 1 {
+		t.Errorf("a run naming alfred released %d holds (%+v), want exactly 1: the filter must leave the other providers' holds alone", res.Released, res)
+	}
+	left, err := gs.Holds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0].Class != integrations.ClassQuota {
+		t.Errorf("after a run naming alfred the store holds %d holds %v, want only barbara's quota hold", len(left), classesOf(left))
+	}
+}
+
+// classesOf names holds by class, never by scope.
+func classesOf(hs []integrations.Hold) []string {
+	out := make([]string, len(hs))
+	for i, h := range hs {
+		out[i] = h.Class.String()
+	}
+	return out
 }
