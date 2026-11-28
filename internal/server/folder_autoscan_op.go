@@ -1,7 +1,7 @@
 // file: internal/server/folder_autoscan_op.go
-// version: 1.11.2
+// version: 1.11.3
 // guid: 7b3e9f2a-4c1d-4e85-a6b8-2f0d5c8e1a93
-// last-edited: 2026-11-19
+// last-edited: 2026-11-28
 //
 // folder_autoscan_op registers the "library.folder-auto-scan" UOS v2 OperationDef.
 // This op is enqueued when a new import path is added to the library; it replicates
@@ -140,21 +140,6 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 		env.Writer.AutoOrganizeScanned(ctx, books, scanLog)
 	}
 
-	// Trigger dedup check on newly scanned books (non-blocking goroutine).
-	if env.Store.DedupAvailable() && len(books) > 0 {
-		go func() {
-			for _, b := range books {
-				dbBook, err := env.Store.GetBookByFilePath(b.FilePath)
-				if err != nil || dbBook == nil {
-					continue
-				}
-				if _, err := env.Writer.CheckBookDuplicates(ctx, dbBook.ID); err != nil {
-					slog.Warn("dedup check failed for scanned book", "dbBook", dbBook.ID, "err", err)
-				}
-			}
-		}()
-	}
-
 	// Update book count and last-scan timestamp for this import path.
 	if p.FolderID != 0 {
 		folder, err := env.Store.GetImportPathByID(p.FolderID)
@@ -166,6 +151,27 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 			folder.LastScan = &now
 			if err := env.Writer.UpdateImportPath(folder.ID, folder); err != nil {
 				env.Log(slog.LevelWarn, fmt.Sprintf("Failed to update book count: %v", err))
+			}
+		}
+	}
+
+	// Dedup check on the newly scanned books, in the run. It used to be a goroutine
+	// this function started and did not wait for; every write the check makes is a
+	// gated write, and the gate refuses once the run's context is done (which is the
+	// moment this function returns), so a detached check would be refused under the
+	// native kind. One book after another, as the goroutine ran: CheckBook may
+	// auto-merge, and two workers must not merge the two halves of one pair.
+	if env.Store.DedupAvailable() && len(books) > 0 {
+		for _, b := range books {
+			if ctx.Err() != nil {
+				break
+			}
+			dbBook, err := env.Store.GetBookByFilePath(b.FilePath)
+			if err != nil || dbBook == nil {
+				continue
+			}
+			if _, err := env.Writer.CheckBookDuplicates(ctx, dbBook.ID); err != nil {
+				slog.Warn("dedup check failed for scanned book", "dbBook", dbBook.ID, "err", err)
 			}
 		}
 	}
@@ -267,7 +273,7 @@ func (s *Server) RegisterFolderAutoScanOp(reg *opsregistry.Registry) error {
 func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(folderAutoScanOpID)
 	c := t7Common(s.folderAutoScanDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResSettings, ops.ResActivity, ops.ResEmbeddings)
+	c.Effects = t7Writes(append(booksT7LibraryFolderRow(), ops.ResActivity)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
