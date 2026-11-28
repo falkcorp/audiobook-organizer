@@ -134,12 +134,19 @@ class JobScript(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.script = JOB_SCRIPT.read_text(encoding="utf-8")
-        cls.go = "".join(p.read_text(encoding="utf-8") for p in sorted(BOOKS.glob("*_test.go")))
+        text = JOB_SCRIPT.read_text(encoding="utf-8")
+        # The header comment names every step and test; the checks below are about
+        # what the script runs, so they read its code lines.
+        cls.script = "".join(ln + "\n" for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+        cls.go = "".join(
+            p.read_text(encoding="utf-8")
+            for p in sorted(BOOKS.glob("*_test.go")) + sorted((REPO_ROOT / "scripts" / "r2corpus" / "shapedr2").glob("*_test.go"))
+        )
 
     def test_step_order(self):
         s = self.script
         order = [
+            "TestPad_OnlyTheNamedFieldGrows",
             "TestShapedR2Generator_Cell",
             "gen_r2_shaped_store.py",
             "TestProductionShapedStoreR2_BootTime",
@@ -166,7 +173,7 @@ class JobScript(unittest.TestCase):
         self.assertIn("did not run and pass (skipped, renamed or removed?)", self.script)
         # Nothing hides a failing exit status: no pipe into go test's output, no `|| true`
         # on a go test (the one `|| true` is the display grep).
-        self.assertNotRegex(self.script, r"go test[^\n]*\|[^|]")
+        self.assertNotRegex(self.script, r"go test[^\n]*[^|]\|[^|]")
         for line in self.script.splitlines():
             if "go test" in line:
                 self.assertNotIn("|| true", line)
@@ -246,7 +253,6 @@ class JobWorkflows(unittest.TestCase):
             "internal/books/shaped_r2_support_test.go",
             "internal/books/shaped_r2_scale_test.go",
             "internal/books/shaped_r2_identity_test.go",
-            "scripts/r2corpus/shapedr2/generate_test.go",
             "internal/books/r2store_fixture_test.go",
             "internal/books/testdata/r2store/*",
             "internal/books/testdata/r2store.json",

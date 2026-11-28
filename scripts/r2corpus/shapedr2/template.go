@@ -115,7 +115,9 @@ func compile(raw []byte, slots []slot, pad string) tmpl {
 	for i, sg := range t.segs {
 		if padAt >= off && padAt <= off+len(sg) {
 			t.padSeg, t.padOff = i, padAt-off
-			t.sized, t.removable = true, removableTail(raw[:padAt])
+			// Only bytes of this segment may be dropped: the bytes before the
+			// segment start are a slot's value (the clone's own), never cut.
+			t.sized, t.removable = true, min(removableTail(raw[:padAt]), t.padOff)
 			break
 		}
 		if i < len(kept) {
