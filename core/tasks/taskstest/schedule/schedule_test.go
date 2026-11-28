@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest/schedule"
@@ -38,7 +39,7 @@ func TestScheduleHarness_RecordsSequence(t *testing.T) {
 		gothamTask("gotham.patrol", tasks.ScheduleFromConfig("modules.gotham.watch.schedules.patrol")),
 		gothamTask("gotham.batcave-sweep", tasks.ScheduleFromConfig("modules.gotham.cave.schedules.sweep")),
 	}
-	cfg := schedule.Config{
+	cfg := schedule.Config{Starter: executor.ScheduleStager,
 		Schedules: map[string]tasks.ScheduleConfig{
 			"modules.gotham.watch.schedules.patrol": {Enabled: true, Every: config.Duration(6 * time.Hour)},
 			"modules.gotham.cave.schedules.sweep":   {Enabled: true, Window: "nightly", Order: 1},
@@ -89,7 +90,7 @@ func TestScheduleHarness_RestartHeldImportEdit(t *testing.T) {
 		gothamTask("gotham.cave-lights", tasks.ScheduleFromConfig("modules.gotham.cave.schedules.lights").OnStart()),
 		gothamTask("gotham.ghost", tasks.ScheduleFromConfig("modules.gotham.watch.schedules.ghost")),
 	}
-	cfg := schedule.Config{Schedules: map[string]tasks.ScheduleConfig{
+	cfg := schedule.Config{Starter: executor.ScheduleStager, Schedules: map[string]tasks.ScheduleConfig{
 		"modules.gotham.watch.schedules.patrol": {Enabled: true, Every: config.Duration(time.Hour)},
 		"modules.gotham.cave.schedules.lights":  {Enabled: true, Every: config.Duration(24 * time.Hour)},
 	}}
@@ -125,7 +126,7 @@ func TestScheduleHarness_RestartHeldImportEdit(t *testing.T) {
 func TestScheduleHarness_DisabledAtFirstSightWaitsOnePeriod(t *testing.T) {
 	const key = "modules.gotham.watch.schedules.patrol"
 	defs := []tasks.Definition{gothamTask("gotham.patrol", tasks.ScheduleFromConfig(key))}
-	cfg := schedule.Config{Schedules: map[string]tasks.ScheduleConfig{key: {Every: config.Duration(time.Hour)}}}
+	cfg := schedule.Config{Starter: executor.ScheduleStager, Schedules: map[string]tasks.ScheduleConfig{key: {Every: config.Duration(time.Hour)}}}
 	on := func(c *schedule.Config) {
 		c.Schedules[key] = tasks.ScheduleConfig{Enabled: true, Every: config.Duration(time.Hour)}
 	}
@@ -151,7 +152,7 @@ func TestScheduleHarness_DisabledAtFirstSightWaitsOnePeriod(t *testing.T) {
 // previous opening.
 func TestScheduleHarness_WrapWindowEveryNight(t *testing.T) {
 	defs := []tasks.Definition{gothamTask("gotham.batcave-sweep", tasks.ScheduleFromConfig("modules.gotham.cave.schedules.sweep"))}
-	cfg := schedule.Config{
+	cfg := schedule.Config{Starter: executor.ScheduleStager,
 		Schedules: map[string]tasks.ScheduleConfig{"modules.gotham.cave.schedules.sweep": {Enabled: true, Window: "nightly"}},
 		Windows:   map[string]schedule.Window{"nightly": {Start: 23, End: 4, Enabled: true}},
 	}

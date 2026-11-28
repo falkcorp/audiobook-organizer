@@ -17,6 +17,7 @@ import (
 
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
@@ -208,7 +209,7 @@ func TestTransferRecoverTask_ScheduleHarness(t *testing.T) {
 	r, _ := transferRig(t, rigOpts{})
 	defs := []tasks.Definition{TransferRecoverTask(r.m)}
 	day := func(d, h, m int) time.Time { return time.Date(2026, 1, d, h, m, 0, 0, time.UTC) }
-	cfg := schedule.Config{Schedules: map[string]tasks.ScheduleConfig{
+	cfg := schedule.Config{Starter: executor.ScheduleStager, Schedules: map[string]tasks.ScheduleConfig{
 		TransferRecoverScheduleKey: {Enabled: true, Every: config.Duration(24 * time.Hour)},
 	}}
 	steps := []schedule.Step{
