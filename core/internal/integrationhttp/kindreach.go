@@ -7,6 +7,7 @@ package integrationhttp
 
 import (
 	"context"
+	"maps"
 	"net/http"
 
 	"github.com/falkcorp/mediacore/auth"
@@ -57,16 +58,46 @@ type reach struct {
 	served bool
 	// req is the requirement a caller must satisfy, when served.
 	req rbac.Requirement
-	// legacy names the legacy route that serves this kind's probe until core
-	// does, "" when the kind has none; until says what core is waiting for.
-	legacy, until string
 }
 
-const (
-	untilCoRequirement = "the per-kind co-requirement lands"
-	untilBooksView     = "a core route can express library.view (books:view)"
-	untilOwnerRules    = "the owner rules on who may reach it"
-)
+// LegacyRoute points a client at the route that serves a probe core does not
+// answer for a kind yet. Both members are the application's words: core names no
+// route of any application, so it holds none (see WithLegacyRoutes).
+type LegacyRoute struct {
+	// Route is the method and path, as the client would write them
+	// ("GET /some/path").
+	Route string
+	// Until says what core is waiting for, "" when it says nothing.
+	Until string
+}
+
+// KindLegacy is a kind's legacy route for each probe.
+type KindLegacy struct{ Health, Test LegacyRoute }
+
+// Option configures Register.
+type Option func(*api)
+
+// WithLegacyRoutes gives the 404 of a probe core does not serve for a kind, and
+// the route documentation, the legacy route that serves it until core does. Only
+// a probe that is not served reads it; a kind with no entry, or an entry with an
+// empty probe, answers "core does not serve this for kind K yet" and the
+// documentation says "(404)" and names no route. The map is copied.
+//
+// Core keeps no route text of its own: the application that mounts these routes
+// knows which of its routes stay alive per kind, so it passes them here.
+func WithLegacyRoutes(m map[integrations.Kind]KindLegacy) Option {
+	cp := maps.Clone(m)
+	return func(a *api) { a.legacy = cp }
+}
+
+// legacyOf is the legacy route given for k's probe p, the zero value when none.
+func (a *api) legacyOf(k integrations.Kind, p probe) LegacyRoute {
+	kl := a.legacy[k]
+	if p == probeTest {
+		return kl.Test
+	}
+	return kl.Health
+}
 
 // probeReach is the per-kind rule of the health and test routes.
 //
@@ -75,29 +106,31 @@ const (
 //     settings.manage (GET /ai/endpoints/status, POST /metadata-sources/test,
 //     GET /plugins/:id/health).
 //   - ai test: not served, for every principal, until the owner rules on it.
-//     HEAD's POST /ai/test-connection asks library.edit_metadata, which core
-//     cannot express; a settings-atom key is refused there (verdicts.json), and
-//     the instance requirement would give that principal the route. The legacy
-//     route stays alive.
+//     HEAD's ai test route asks library.edit_metadata, which core cannot express;
+//     a settings-atom key is refused there (verdicts.json), and the instance
+//     requirement would give that principal the route. The legacy route stays
+//     alive.
 //   - notify test: not served, for every principal, until the owner rules on it.
 //     HEAD has no webhook test route, so serving one is new capability that the
 //     ruling "exact HEAD reach per kind" does not grant; no legacy route exists
 //     to name.
 //   - metadata health: not served. Its payload carries the provider hold, which
-//     HEAD reads at GET /metadata/providers/throttles behind library.view
-//     ({books:view, core:tasks.view}); a settings-atom key is refused there, and
-//     core cannot express books:view yet, so serving it would widen. The legacy
-//     route stays alive.
-//   - download: not served. HEAD's /deluge/status and /deluge/test-connection ask
-//     the integrations.manage atom (core and books scopes), which core cannot
+//     HEAD reads behind library.view ({books:view, core:tasks.view}); a
+//     settings-atom key is refused there, and core cannot express books:view yet,
+//     so serving it would widen. The legacy route stays alive.
+//   - download: not served. HEAD's download health and test routes ask the
+//     integrations.manage atom (core and books scopes), which core cannot
 //     express per kind until the W6 per-kind co-requirement lands; the legacy
 //     routes stay alive for the atom's holders.
 //   - indexer: not served. HEAD has no indexer surface and no ruling gives one.
+//
+// Which legacy route serves a probe that is not served is the application's to
+// say (WithLegacyRoutes); this lookup names none.
 func probeReach(k integrations.Kind, p probe) reach {
 	switch k {
 	case integrations.KindAI:
 		if p == probeTest {
-			return reach{known: true, legacy: "POST /api/v1/ai/test-connection", until: untilOwnerRules}
+			return reach{known: true}
 		}
 		return reach{known: true, served: true, req: instancePerm()}
 	case integrations.KindNotify:
@@ -107,33 +140,33 @@ func probeReach(k integrations.Kind, p probe) reach {
 		return reach{known: true, served: true, req: instancePerm()}
 	case integrations.KindMetadata:
 		if p == probeHealth {
-			return reach{known: true, legacy: "GET /api/v1/metadata/providers/throttles", until: untilBooksView}
+			return reach{known: true}
 		}
 		return reach{known: true, served: true, req: instancePerm()}
 	case integrations.KindDownload:
-		legacy := "GET /api/v1/deluge/status"
-		if p == probeTest {
-			legacy = "POST /api/v1/deluge/test-connection"
-		}
-		return reach{known: true, legacy: legacy, until: untilCoRequirement}
+		return reach{known: true}
 	case integrations.KindIndexer:
 		return reach{known: true}
 	}
 	return reach{}
 }
 
-// errNotServed is the 404 of a kind whose probe core does not answer yet.
-func errNotServed(k integrations.Kind, r reach) error {
+// errNotServed is the 404 of a kind whose probe core does not answer yet. It
+// names the legacy route only when the application gave one (WithLegacyRoutes).
+func errNotServed(k integrations.Kind, lr LegacyRoute) error {
 	detail := "core does not serve this for kind " + string(k) + " yet"
-	if r.legacy != "" {
-		detail = "this is served by the legacy route " + r.legacy + " until " + r.until
+	if lr.Route != "" {
+		detail = "this is served by the legacy route " + lr.Route
+		if lr.Until != "" {
+			detail += " until " + lr.Until
+		}
 	}
 	return &httpapi.Error{Status: http.StatusNotFound, Code: "not_found", Detail: detail}
 }
 
 // docFor is the per-kind rule as route documentation, generated from the same
 // lookup the backstop reads.
-func docFor(p probe) string {
+func (a *api) docFor(p probe) string {
 	out := ""
 	for _, k := range integrations.Kinds() {
 		r := probeReach(k, p)
@@ -143,8 +176,8 @@ func docFor(p probe) string {
 		switch {
 		case r.served:
 			out += string(k) + " asks " + r.req.String()
-		case r.legacy != "":
-			out += string(k) + " is not served here (404), use " + r.legacy
+		case a.legacyOf(k, p).Route != "":
+			out += string(k) + " is not served here (404), use " + a.legacyOf(k, p).Route
 		default:
 			out += string(k) + " is not served (404)"
 		}
@@ -168,7 +201,7 @@ func (a *api) guardProbe(ctx context.Context, p probe, principal *auth.Principal
 	}
 	r := probeReach(k, p)
 	if !r.served {
-		return "", errNotServed(k, r)
+		return "", errNotServed(k, a.legacyOf(k, p))
 	}
 	if err := a.guardPerm(ctx, principal, r.req); err != nil {
 		return "", err

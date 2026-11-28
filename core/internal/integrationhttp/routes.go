@@ -73,10 +73,11 @@ const maxBody = 64 << 10
 
 // api is what the handlers share. Its fields are fixed at Register.
 type api struct {
-	reg   *integrations.Registry
-	holds HoldReleaser
-	audit audit.Logger
-	base  string // the group's base path, for Location and the audit route
+	reg    *integrations.Registry
+	holds  HoldReleaser
+	audit  audit.Logger
+	base   string                           // the group's base path, for Location and the audit route
+	legacy map[integrations.Kind]KindLegacy // WithLegacyRoutes: the legacy route per kind and probe, nil when none was given
 }
 
 // Register registers the integration routes on g, which must be the router's
@@ -90,8 +91,15 @@ type api struct {
 // test routes answer 503 before any probe is sent. Create, update,
 // change_url, write_secret and delete are the Registry's, recorded in the
 // batch that commits the change.
-func Register(g *httpapi.Group, reg *integrations.Registry, holds HoldReleaser, auditLog audit.Logger) {
+//
+// opts configure what core cannot know: WithLegacyRoutes names the legacy route
+// that serves a probe core does not answer for a kind. Without it the 404 and the
+// route documentation name no route.
+func Register(g *httpapi.Group, reg *integrations.Registry, holds HoldReleaser, auditLog audit.Logger, opts ...Option) {
 	a := &api{reg: reg, holds: holds, audit: auditLog, base: g.Base()}
+	for _, o := range opts {
+		o(a)
+	}
 	// instance is every instance route's requirement, for every kind: the seven
 	// scopes of HEAD's settings.manage atom, not the wider core:integrations.manage
 	// alone. The health and test routes mount the floor and answer a per-kind
@@ -139,17 +147,17 @@ func mount(g *httpapi.Group, a *api, p routePerms) {
 	httpapi.Handle(g, httpapi.Route{
 		Method: http.MethodPost, Path: "/integrations/{kind}/test", Name: "testIntegration", Perm: floor, Tags: tags,
 		MaxBody: maxBody, RateClass: httpapi.RateExpensive, Summary: "Test an unsaved configuration",
-		Doc: "No stored instance is involved: only the body's secrets are sent. The answer is ok, class and status, never remote text. Per kind: " + docFor(probeTest),
+		Doc: "No stored instance is involved: only the body's secrets are sent. The answer is ok, class and status, never remote text. Per kind: " + a.docFor(probeTest),
 	}, a.testNew)
 	httpapi.Handle(g, httpapi.Route{
 		Method: http.MethodPost, Path: "/integrations/{kind}/instances/{id}/test", Name: "testIntegrationInstance", Perm: floor, Tags: tags,
 		MaxBody: maxBody, RateClass: httpapi.RateExpensive, Summary: "Test an unsaved body for a stored instance",
-		Doc: "A secret the body omits is filled from the stored one only while no destination origin changes. Per kind: " + docFor(probeTest),
+		Doc: "A secret the body omits is filled from the stored one only while no destination origin changes. Per kind: " + a.docFor(probeTest),
 	}, a.testInstance)
 	httpapi.Handle(g, httpapi.Route{
 		Method: http.MethodGet, Path: "/integrations/{kind}/instances/{id}/health", Name: "getIntegrationInstanceHealth", Perm: floor, Tags: tags,
 		RateClass: httpapi.RateExpensive, Summary: "Probe an instance and report its health",
-		Doc: "Per kind: " + docFor(probeHealth),
+		Doc: "Per kind: " + a.docFor(probeHealth),
 	}, a.getHealth)
 	httpapi.Handle(g, httpapi.Route{
 		Method: http.MethodDelete, Path: "/integrations/{kind}/instances/{id}/hold", Name: "releaseIntegrationInstanceHold", Perm: instance, Tags: tags,

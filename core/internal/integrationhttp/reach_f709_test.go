@@ -307,9 +307,9 @@ func reachRouter(t *testing.T, e *env, c reachCaller, mountFn func(*httpapi.Grou
 		t.Fatal(err)
 	}
 	if mountFn == nil {
-		Register(r.CoreGroup(), e.reg, e.holds, e.log)
+		Register(r.CoreGroup(), e.reg, e.holds, e.log, WithLegacyRoutes(testLegacy))
 	} else {
-		mountFn(r.CoreGroup(), &api{reg: e.reg, holds: e.holds, audit: e.log, base: r.CoreGroup().Base()})
+		mountFn(r.CoreGroup(), &api{reg: e.reg, holds: e.holds, audit: e.log, base: r.CoreGroup().Base(), legacy: testLegacy})
 	}
 	h, err := r.Build()
 	if err != nil {
