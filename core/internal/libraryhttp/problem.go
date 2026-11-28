@@ -64,8 +64,7 @@ func forbidden(need rbac.Requirement, cause error) problem {
 	if !need.IsZero() {
 		p.Detail = "this needs " + need.String()
 	}
-	var d *rbac.DeniedError
-	if errors.As(cause, &d) {
+	if d, ok := errors.AsType[*rbac.DeniedError](cause); ok {
 		p.Required = string(d.Permission)
 	}
 	return p
