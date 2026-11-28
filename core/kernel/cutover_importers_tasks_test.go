@@ -36,7 +36,9 @@ func TestImporters_TasksAndLogRefuseUntilBound(t *testing.T) {
 		imp.Tasks.Stamp(ctx, nil, entity.Ref{}, "", time.Time{}),
 		imp.Log.Import(ctx, []log.ImportedRecord{{}}),
 	}
-	_, err := imp.Tasks.RenameKind(ctx, nil, "", "", "", 1)
+	// An own-kind rename (books' own names): the ownership check passes and the
+	// call reaches the unbound importer.
+	_, err := imp.Tasks.RenameKind(ctx, nil, "books.retired.batcave", "books.renamed.batcave", "", 1)
 	errs = append(errs, err)
 	r, ok := imp.Tasks.(interface {
 		Get(context.Context, tasks.RunID) (tasks.RunRecord, error)
