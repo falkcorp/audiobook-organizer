@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -127,6 +128,36 @@ func TestResolveBootPaths_HEADHomeSettingsFileIsRefused(t *testing.T) {
 			if err != nil {
 				assert.NotContains(t, err.Error(), p)
 			}
+		})
+	}
+}
+
+// The boot refuses the HEAD home file once, with the text it has always had
+// (F7-09 D6 r3 item 1): ResolveBootPaths and OperatorAppConfig reach the refusal
+// through the one function config check also runs, so the wording is pinned here
+// byte for byte (the golden is the text at 4475396e9, with the file's path).
+func TestBoot_RefusesTheHEADHomeFileOnceWithTheSameText(t *testing.T) {
+	for name, boot := range map[string]func(t *testing.T) error{
+		"ResolveBootPaths": func(t *testing.T) error {
+			_, _, err := resolveBoot(t, BootInputs{})
+			return err
+		},
+		"OperatorAppConfig": func(t *testing.T) error {
+			_, err := OperatorAppConfig(t.Context(), Module(), BootInputs{})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, home := bootPathsSandbox(t)
+			p := filepath.Join(home, ".audiobook-organizer.yaml")
+			require.NoError(t, os.WriteFile(p, []byte("root_dir: /x\n"), 0o600))
+			err := boot(t)
+			require.Error(t, err)
+			want := "books: " + p + " is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: " +
+				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file> or ABO_CONFIG), " +
+				"then delete it"
+			assert.Equal(t, want, err.Error())
+			assert.Equal(t, 1, strings.Count(err.Error(), p), "the file is named once")
 		})
 	}
 }
