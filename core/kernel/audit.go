@@ -108,11 +108,15 @@ func startAudit(ctx context.Context, s *audit.Store) error {
 	return nil
 }
 
-// stopAudit ends the writer: the queue is drained (at most 5 s) and what is
-// left is counted as dropped, so it runs while the storage handle is open.
+// stopAudit ends the writer: the queue is drained within ctx's deadline (the
+// grant runCoreStops cut, auditGrant) and what is left is counted as dropped,
+// logged once by the writer and recorded as core.audit.records_lost, so it
+// runs while the storage handle is open. A stop that ran out of its grant
+// returns the context's error with the report's count.
 func stopAudit(ctx context.Context, s *audit.Store) error {
-	if err := s.Stop(ctx); err != nil {
-		return fmt.Errorf("kernel: audit writer stop: %w", err)
+	rep, err := s.Shutdown(ctx)
+	if err != nil {
+		return fmt.Errorf("kernel: audit writer stop: %w (%d records dropped by the stop, writer settled: %t)", err, rep.Dropped, rep.Settled)
 	}
 	return nil
 }
