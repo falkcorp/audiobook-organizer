@@ -70,3 +70,80 @@ func TestWindow_RunsMembersUnderTheExecutor(t *testing.T) {
 		}
 	})
 }
+
+// waitWindowRun waits, in bubble time, for the run to end and returns its record.
+func waitWindowRun(t *testing.T, f *fixture, id tasks.RunID) tasks.RunRecord {
+	t.Helper()
+	var win tasks.RunRecord
+	for range 200 {
+		time.Sleep(100 * time.Millisecond) // bubble time: one dispatch tick
+		synctest.Wait()
+		r, err := f.st.Runs.Get(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if win = r; r.State.Terminal() {
+			return win
+		}
+	}
+	t.Fatalf("window run %s still %s", id, win.State)
+	return win
+}
+
+// TestWindow_MemberOriginFollowsTheWindowRun_RealScheduler: the origin a window's
+// members record, through the real RunWindow body, the executor's run context and
+// a real *tasks.RC (not a simulated body). A window the schedule opens starts its
+// members with the schedule origin; a window a person starts starts them with the
+// window-member origin of that run, which is no system origin and so never lets a
+// member's Perms.SystemStart apply.
+func TestWindow_MemberOriginFollowsTheWindowRun_RealScheduler(t *testing.T) {
+	members := []tasks.Kind{bravo, charlie, alpha, delta}
+	t.Run("scheduled window", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gate := true
+			f, parent := windowFixture(t, &gate)
+			f.setNow(day(2, 1, 1))
+			if err := f.x.Run(context.Background()); err != nil {
+				t.Fatalf("executor Run: %v", err)
+			}
+			if win := waitWindowRun(t, f, parent); win.State != tasks.StateSucceeded || win.Origin != "schedule" {
+				t.Fatalf("window run %s origin %q (%q), want succeeded from the schedule", win.State, win.Origin, win.Error)
+			}
+			for _, k := range members {
+				rs := runsOf(t, f.st, k)
+				if len(rs) != 1 || rs[0].Origin != "schedule" {
+					t.Errorf("%s runs %+v, want one with origin %q", k, rs, "schedule")
+				}
+			}
+			if err := f.x.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+	t.Run("person-started window", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gate := true
+			f, _ := windowFixtureOpening(t, &gate, false)
+			f.setNow(day(2, 1, 1))
+			if err := f.x.Run(context.Background()); err != nil {
+				t.Fatalf("executor Run: %v", err)
+			}
+			ref, err := f.x.Start(operatorCtx(), tasks.WindowNightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerManual})
+			if err != nil {
+				t.Fatalf("a person's start of the window: %v", err)
+			}
+			if win := waitWindowRun(t, f, ref.ID); win.State != tasks.StateSucceeded || win.Origin != "" {
+				t.Fatalf("window run %s origin %q (%q), want succeeded with no origin", win.State, win.Origin, win.Error)
+			}
+			for _, k := range members {
+				rs := runsOf(t, f.st, k)
+				if len(rs) != 1 || rs[0].Origin != "window-member:"+string(ref.ID) {
+					t.Errorf("%s runs %+v, want one with origin window-member:%s, never \"schedule\"", k, rs, ref.ID)
+				}
+			}
+			if err := f.x.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+}
