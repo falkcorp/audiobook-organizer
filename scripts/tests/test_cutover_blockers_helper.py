@@ -935,6 +935,60 @@ class Blockers(unittest.TestCase):
         self.assertIn("EXPORTED", out)
         self.assertNotIn("REQUEST-REMOVED", out)
 
+    @staticmethod
+    def open_fd_count() -> int:
+        n = 0
+        for fd in range(256):
+            try:
+                os.fstat(fd)
+            except OSError:
+                continue
+            n += 1
+        return n
+
+    def test_the_request_stays_open_until_the_removal_so_its_inode_cannot_be_reused(self):
+        # A (st_dev, st_ino) pair noted at read time cannot tell the request from a
+        # file made under its name later: ext4 hands a freed inode number out again
+        # at once (CI saw the swapped-in file get the old number, so the removal ran).
+        # Whether the numbers collide depends on the filesystem, so this pins the
+        # cause: while the apply runs the helper still holds the file it read open,
+        # and an open file's inode cannot be freed, so no replacement can carry it.
+        self.fix_request()
+        self.mode(bin_="swap-request")
+        before = self.open_fd_count()
+        seen: list[bool] = []
+        real = self.h.mod._blockers_collect
+
+        def collect(*a, **kw):
+            st = os.stat(self.request)
+            out = real(*a, **kw)  # the fake binary swaps the request in here
+            held = False
+            for fd in range(256):
+                try:
+                    fst = os.fstat(fd)
+                except OSError:
+                    continue
+                held = held or (fst.st_dev, fst.st_ino) == (st.st_dev, st.st_ino)
+            seen.append(held)
+            return out
+
+        with unittest.mock.patch.object(self.h.mod, "_blockers_collect", collect):
+            code, out, err = self.h.run("cutover-blockers-apply")
+        self.assertEqual(seen, [True], "the file that was read is still open after the swap")
+        self.assertEqual(code, 1)
+        self.assertIn("was not removed", err)
+        self.assertEqual(self.request.read_bytes(), b"{}")
+        self.assertEqual(self.open_fd_count(), before, "and it is closed again afterwards")
+        # A normal apply closes it too, after removing the request.
+        self.mode(bin_="normal")
+        for left in self.export.glob("aorg-cutover-blockers-*"):
+            left.unlink()
+        self.fix_request()
+        code, out, err = self.h.run("cutover-blockers-apply")
+        self.assertEqual(code, 0, err)
+        self.assertIn("REQUEST-REMOVED", out)
+        self.assertEqual(self.open_fd_count(), before)
+
     def test_a_symlink_swapped_in_for_the_request_is_not_followed_to_remove_it(self):
         # The original file is moved aside and a link to it takes its name: the
         # link points at the very inode that was read, so only an lstat-style

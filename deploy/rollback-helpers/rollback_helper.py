@@ -2927,11 +2927,17 @@ def _blockers_parse_request(raw: bytes) -> dict[str, str]:
     return out
 
 
-def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, tuple[int, int]]:
+def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, int]:
     """The fixed-name request file, opened by name relative to the checked
     export_dir fd (never by a path): a regular file, one link, owned by the
     deploy user, mode exactly 0600, 1..BLOCKERS_PART_LIMIT bytes. Returns its
-    bytes and (st_dev, st_ino), for the removal after a successful apply."""
+    bytes and the file's own descriptor, still open: the caller closes it after
+    the removal decision. It stays open because a (st_dev, st_ino) pair noted at
+    read time cannot tell the file from a replacement made under the same name
+    (ext4 hands a freed inode number out again at once, so a request removed and
+    recreated during the apply looked like the one that was read), whereas the
+    inode of a file that is still open cannot be freed, so no other file can
+    carry its number."""
     try:
         fd = os.open(BLOCKERS_REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
     except OSError as e:
@@ -2939,6 +2945,7 @@ def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, tuple[int, int]
             f"cannot open the request {where}/{BLOCKERS_REQUEST}: {e.strerror} (a symlink is "
             "refused). Put your request there first; nothing was run"
         ) from e
+    handed_over = False
     try:
         st = os.fstat(fd)
         uid = _deploy_uid()
@@ -2961,9 +2968,11 @@ def _blockers_read_request(dfd: int, where: str) -> tuple[bytes, tuple[int, int]
                 f"the request {where}/{BLOCKERS_REQUEST} grew past {BLOCKERS_PART_LIMIT} bytes "
                 "while it was read; nothing was run"
             )
-        return data, (st.st_dev, st.st_ino)
+        handed_over = True
+        return data, fd
     finally:
-        os.close(fd)
+        if not handed_over:
+            os.close(fd)
 
 
 def _blockers_frames(op: str, raw: bytes) -> dict[str, bytes]:
@@ -3104,11 +3113,12 @@ def _blockers_apply(args: list[str], state: dict[str, bool]) -> int:
     _arity(args, 0, "cutover-blockers-apply (no arguments)")
     cfg = load_config()
     dfd = _export_dir_fd(cfg, "nothing was run")
+    req_fd = -1  # the request file as read, held open until the removal decision
     try:
         where = cfg["export_dir"]
         _blockers_require_stopped(cfg)
         _export_require_idle("blockers")
-        raw, ident = _blockers_read_request(dfd, where)
+        raw, req_fd = _blockers_read_request(dfd, where)
         request = _blockers_parse_request(raw)
         # From here the store may change, so a failure cannot say "nothing
         # changed": it says to look, and the request is left where it is.
@@ -3137,7 +3147,8 @@ def _blockers_apply(args: list[str], state: dict[str, bool]) -> int:
         # only if the name still is the file that was read.
         try:
             now = os.stat(BLOCKERS_REQUEST, dir_fd=dfd, follow_symlinks=False)
-            if (now.st_dev, now.st_ino) != ident:
+            read = os.fstat(req_fd)
+            if (now.st_dev, now.st_ino) != (read.st_dev, read.st_ino):
                 raise OSError("it is no longer the file that was read")
             os.unlink(BLOCKERS_REQUEST, dir_fd=dfd)
             lines.append(f"REQUEST-REMOVED {BLOCKERS_REQUEST}")
@@ -3148,6 +3159,8 @@ def _blockers_apply(args: list[str], state: dict[str, bool]) -> int:
                 "yourself."
             )
     finally:
+        if req_fd >= 0:
+            os.close(req_fd)
         os.close(dfd)
     print("\n".join(lines))
     if problem:
