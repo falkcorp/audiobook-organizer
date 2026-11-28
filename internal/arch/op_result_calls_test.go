@@ -70,7 +70,6 @@ var opResultAllowed = map[string]opResultSite{
 	"internal/books/cutover/m4/head.go:<init>":                                                            {1, "M4 migration reader of the v1 key; retires with the v1 family (F1 step 4 carries candidate rows, the rest stay quarantined or dropped)"},
 	"internal/maintenance/jobs/backfill_merge_undo_pointers.go:backfillMergeUndoPointersJob.recordResult": {1, "F1 non-candidate writer/reader, see f518-op-result-writers-table.md; home decided in the table"},
 	"internal/maintenance/jobs/bulk_deluge_import.go:bulkDelugeImportJob.Run":                             {1, "F1 non-candidate writer/reader, see f518-op-result-writers-table.md; home decided in the table"},
-	"internal/maintenance/jobs/merge_chapter_groups.go:mergeChapterGroupsJob.applyOne":                    {1, "F1 non-candidate writer/reader, see f518-op-result-writers-table.md; home decided in the table"},
 	"internal/maintenance/jobs/revert_metadata_fetch.go:revertMetadataFetchJob.Run":                       {1, "F1 non-candidate writer/reader, see f518-op-result-writers-table.md; home decided in the table"},
 	"internal/maintenance/jobs/scan_composer_tags.go:scanComposerTagsJob.Run":                             {3, "F1 non-candidate writer/reader, see f518-op-result-writers-table.md; home decided in the table"},
 	"internal/metabatch/candidates.go:LatestMatchedBookIDs":                                               {1, "F2: metabatch run lookups re-pointed to tasks.Client and the new family"},
