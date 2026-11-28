@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shapedr2/template.go
 // version: 0.1.0
 // guid: 3b8e5c17-92d4-4f0a-8a6b-1c7d2e9f40a5
-// last-edited: 2026-11-22
+// last-edited: 2026-11-28
 
 //go:build r2corpus_shaped_r2
 
