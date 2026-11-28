@@ -160,40 +160,98 @@ func (bp *BatchPoller) RegisterTracker(batchType string, t BatchTracker) {
 // tick is where the poller first runs anyway. It is cheap — one job-row read per
 // listed batch carrying an owner key.
 func (bp *BatchPoller) Poll(ctx context.Context) (int, error) {
-	tracked := make(map[string]string) // batch id -> type
-	var since time.Time
-	trackersOK := true
+	l := bp.list(ctx)
+	// A zero since means the listing read a single page, which proves nothing
+	// about older batches — only a non-zero since that the walk reached
+	// without error is a complete view.
+	var coveredFrom time.Time
+	if l.trackersOK && l.listErr == nil && !l.since.IsZero() {
+		coveredFrom = l.since
+	}
+	bp.reconcile(ctx, l.batches, coveredFrom)
+
+	processed := 0
+	for _, b := range l.batches {
+		if !dispatchable(b) {
+			continue
+		}
+		if bp.dispatch(ctx, b) {
+			processed++
+		}
+	}
+	if l.listErr != nil && len(l.tracked) == 0 {
+		return processed, l.listErr
+	}
+	return processed, nil
+}
+
+// Pending is Poll's listing and nothing else: the number of listed batches Poll
+// would hand to a registered handler now (completed, not yet handled, a handler
+// for its type). It runs no reconciler, claims nothing, dispatches nothing and
+// journals nothing, which is what a Preview run of the poll kind may do.
+func (bp *BatchPoller) Pending(ctx context.Context) (int, error) {
+	l := bp.list(ctx)
+	pending := 0
+	for _, b := range l.batches {
+		if !dispatchable(b) || bp.IsProcessed(b.ID) {
+			continue
+		}
+		if _, ok := bp.handlers[b.Type]; ok {
+			pending++
+		}
+	}
+	if l.listErr != nil && len(l.tracked) == 0 {
+		return pending, l.listErr
+	}
+	return pending, nil
+}
+
+// batchListing is what one tick reads before it acts: the project's batches,
+// the ones the trackers name, and how far back that listing is complete.
+type batchListing struct {
+	batches    []ai.BatchInfo
+	tracked    map[string]string // batch id -> type
+	since      time.Time
+	trackersOK bool
+	listErr    error
+}
+
+// list is Poll's read half, shared with Pending: the trackers' ids, the project
+// listing from the oldest unlinked record, and a fetch by id of each tracked
+// batch the listing missed. It writes nothing.
+func (bp *BatchPoller) list(ctx context.Context) batchListing {
+	l := batchListing{tracked: make(map[string]string), trackersOK: true}
 	for typ, track := range bp.trackers {
 		ids, oldest, err := track(ctx)
 		if err != nil {
 			batchPollerLog.Error("track %s batches: %v", typ, err)
 			// Its oldest unlinked record never reaches since, so this tick's
 			// listing cannot be called complete.
-			trackersOK = false
+			l.trackersOK = false
 			continue
 		}
 		for _, id := range ids {
-			tracked[id] = typ
+			l.tracked[id] = typ
 		}
-		if !oldest.IsZero() && (since.IsZero() || oldest.Before(since)) {
-			since = oldest
+		if !oldest.IsZero() && (l.since.IsZero() || oldest.Before(l.since)) {
+			l.since = oldest
 		}
 	}
-	if !since.IsZero() {
-		since = since.Add(-orphanListSlack)
+	if !l.since.IsZero() {
+		l.since = l.since.Add(-orphanListSlack)
 	}
 
-	batches, listErr := bp.client.ListProjectBatches(ctx, since)
-	if listErr != nil {
+	l.batches, l.listErr = bp.client.ListProjectBatches(ctx, l.since)
+	if l.listErr != nil {
 		// Tracked batches are still fetched by id below; the listing only
 		// feeds discovery.
-		batchPollerLog.Error("list project batches: %v", listErr)
+		batchPollerLog.Error("list project batches: %v", l.listErr)
 	}
-	listed := make(map[string]bool, len(batches))
-	for _, b := range batches {
+	listed := make(map[string]bool, len(l.batches))
+	for _, b := range l.batches {
 		listed[b.ID] = true
 	}
-	for id := range tracked {
+	for id := range l.tracked {
 		if listed[id] || bp.IsProcessed(id) {
 			continue
 		}
@@ -202,31 +260,9 @@ func (bp *BatchPoller) Poll(ctx context.Context) (int, error) {
 			batchPollerLog.Error("get tracked batch %s: %v", id, err)
 			continue
 		}
-		batches = append(batches, b)
+		l.batches = append(l.batches, b)
 	}
-
-	// A zero since means the listing read a single page, which proves nothing
-	// about older batches — only a non-zero since that the walk reached
-	// without error is a complete view.
-	var coveredFrom time.Time
-	if trackersOK && listErr == nil && !since.IsZero() {
-		coveredFrom = since
-	}
-	bp.reconcile(ctx, batches, coveredFrom)
-
-	processed := 0
-	for _, b := range batches {
-		if !dispatchable(b) {
-			continue
-		}
-		if bp.dispatch(ctx, b) {
-			processed++
-		}
-	}
-	if listErr != nil && len(tracked) == 0 {
-		return processed, listErr
-	}
-	return processed, nil
+	return l
 }
 
 // dispatch runs one completed batch through its handler and reports whether it
