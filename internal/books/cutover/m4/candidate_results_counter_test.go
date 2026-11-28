@@ -66,13 +66,24 @@ func TestCandidateResultCarry_CountsV1ResultRowsThroughTheRunner(t *testing.T) {
 			t.Fatalf("quarantined %d rows and carried %d, want %d and none", len(s.Quarantine), len(s.Candidates), v1CandidateCensusRows)
 		}
 	})
-	items := r.items[cutover.TasksCutoverID]
+	// The strings are spelled out: the rehearsal harness (F3-07) and the metric
+	// read them by value, so a changed constant must fail here.
+	if cutover.TasksCutoverID != "books.tasks-cutover" ||
+		m4.OutcomeV1CandidateFetchQuarantined != "v1-candidate-fetch-quarantined" ||
+		m4.OutcomeV1CandidateFetchResultsQuarantined != "v1-candidate-fetch-results-quarantined" {
+		t.Fatalf("the migration id or an outcome name changed: %q %q %q", cutover.TasksCutoverID,
+			m4.OutcomeV1CandidateFetchQuarantined, m4.OutcomeV1CandidateFetchResultsQuarantined)
+	}
+	items := r.items["books.tasks-cutover"]
 	requireItems(t, "flip boot", items, map[string]int64{
-		m4.OutcomeV1CandidateFetchQuarantined:        2,
-		m4.OutcomeV1CandidateFetchResultsQuarantined: 7,
-		m4.OutcomeCandidateResultsCarried:            0,
-		datamigrate.OutcomeQuarantined:               v1CandidateCensusRows,
+		"v1-candidate-fetch-quarantined":         2,
+		"v1-candidate-fetch-results-quarantined": 7,
+		"candidate-results-carried":              0,
+		"quarantined":                            v1CandidateCensusRows,
 	})
+	if datamigrate.OutcomeQuarantined != "quarantined" {
+		t.Errorf("the generic outcome is %q, the rehearsal reads \"quarantined\"", datamigrate.OutcomeQuarantined)
+	}
 }
 
 // TestCandidateResultCarry_V1ResultCounterSurvivesCrashes: killed at every row
