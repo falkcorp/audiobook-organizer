@@ -212,9 +212,9 @@ type InstanceConfig struct {
 	Origin   Origin // set by the Registry from the writing principal, never by the caller
 	// Local allows the hosts of the instance's configured URL-typed fields (and
 	// no other host) to be loopback or private addresses (M2 egress guard,
-	// M2.4; SEC4-15). Setting it, or keeping it across a URL change, needs the
-	// ProtectAdmin check: core:admin AND an interactive principal (05-config
-	// §1.3.7; SEC-15, SEC2-7). Any other writer's instance reaches public
+	// M2.4; SEC4-15). Setting it, or keeping it across a URL change, needs
+	// secret rights: core:admin, an interactive principal AND the admin role
+	// (05-config §1.3.7; SEC-15, SEC2-7). Any other writer's instance reaches public
 	// addresses plus the hosts in core.integrations.egress.lan_allow only.
 	Local    bool
 	Settings map[string]any // validated against Meta.Settings; secret fields hold secrets.Ref only
