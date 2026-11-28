@@ -314,6 +314,43 @@ func TestMayView_KindWithoutALiveDefinition(t *testing.T) {
 	}
 }
 
+// TestMayView_CoreAdminIsClosedToo (R3, M1): the closed answer for a snapshot
+// that says nothing usable is for everyone, a holder of core:admin included. An
+// admin that read these runs would see work HEAD's gate could not be told for,
+// and nothing would say so. The caller holds core:admin and, as a real admin
+// checker does, every scope it implies.
+func TestMayView_CoreAdminIsClosedToo(t *testing.T) {
+	admin := func() context.Context {
+		return asUser("alfred", rbac.CoreAdmin, scopeTasksView, scopeTasksManage, scopeSettings)
+	}
+	cells := []struct {
+		name     string
+		snapshot []byte // nil: none stored
+	}{
+		{"no snapshot at all", nil},
+		{"snapshot that does not decode", []byte(`{"v":2,"view":`)},
+		{"version-1 snapshot (predates View)", []byte(`{"v":1,"shape":"task","title":"x"}`)},
+		{"version-2 snapshot with no View field", []byte(`{"v":2,"shape":"task","title":"x"}`)},
+		{"View kind this build does not know", []byte(`{"v":2,"shape":"task","title":"x","view":{"kind":"quantum"}}`)},
+	}
+	for _, c := range cells {
+		t.Run(c.name, func(t *testing.T) {
+			h := reachHarness(t, nil)
+			const kind = tasks.Kind("gotham.retired")
+			if c.snapshot != nil {
+				putSnapshot(t, h, kind, c.snapshot)
+			}
+			importRuns(t, h, []tasks.RunRecord{doneRun("retired-1", kind, tasks.StateSucceeded)})
+			if _, err := h.x.Get(admin(), "retired-1"); !isErr(err, tasks.ErrRunNotFound) {
+				t.Errorf("core:admin Get = %v, want ErrRunNotFound", err)
+			}
+			for _, err := range h.x.Runs(admin(), tasks.RunQuery{}) {
+				t.Errorf("core:admin Runs listed a run (err %v), want none", err)
+			}
+		})
+	}
+}
+
 // TestMayView_NoKeyspaceIsClosed (R3): an executor built with no Keyspace has
 // no snapshot to read, so a kind it has no definition for is hidden from
 // every signed-in caller.
