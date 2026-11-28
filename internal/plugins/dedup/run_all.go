@@ -167,6 +167,18 @@ var runAllSteps = []runAllStep{
 	{ID: "rescore-preview", Label: "Checking scores"},
 }
 
+// runAllChildKinds is the kinds run-all starts as children: one per step that
+// has a DefID (the rescore preview has none).
+func runAllChildKinds() []tasks.Kind {
+	var out []tasks.Kind
+	for _, s := range runAllSteps {
+		if s.DefID != "" {
+			out = append(out, kindFor(s.DefID))
+		}
+	}
+	return out
+}
+
 func lookupRunAllStep(id string) (runAllStep, bool) {
 	for _, s := range runAllSteps {
 		if s.ID == id {

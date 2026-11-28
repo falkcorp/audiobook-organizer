@@ -201,7 +201,9 @@ func (p *Plugin) introMigrateSingleFileKind(deps t6g4Deps, sched *tasks.Schedule
 		// cursor, the child in flight and the rolled-up counts are checkpointed
 		// (batch_sweep.go), so a restart resumes at the cursor, and the kernel only
 		// honours ErrContinueInPlace for a ResumeContinue kind.
-		Resume:          tasks.ResumeContinue,
+		Resume: tasks.ResumeContinue,
+		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).
+		Enqueues:        []tasks.Kind{introMigrateBatchChildKind},
 		Priority:        tasks.PriorityLow,
 		ConcurrencyKey:  tasks.Key("books.maintenance.intro-migrate-single-file"),
 		Timeout:         tasks.MaxTimeout,
