@@ -111,6 +111,7 @@ func taskResourceKinds() []string {
 		string(ops.ResUsers),
 		string(ops.ResAuthCredentials),
 		string(ops.ResAuthSessions),
+		string(ops.ResITunesFingerprint),
 	}
 }
 

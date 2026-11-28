@@ -328,8 +328,11 @@ func Table() map[string][]ops.Resource {
 		// indexes, which keyfamilies.go registers as children of the book: family.
 		"DeleteRaw/dead_book_index": {ops.ResBooks},
 		// The settings row and the metrics store.
-		"SetSetting":          {ops.ResSettings},
-		"SweepExpiredMetrics": {ops.ResMetrics},
+		"SetSetting": {ops.ResSettings},
+		// SaveLibraryFingerprint writes the one itunes:fingerprint:<path> row (the
+		// iTunes import saves it once it finishes); nothing else writes that family.
+		"SaveLibraryFingerprint": {ops.ResITunesFingerprint},
+		"SweepExpiredMetrics":    {ops.ResMetrics},
 		// MarkBookAggregatesBackfillDone writes system:backfill:book_aggregates_v1_done,
 		// an index backfill marker the store maintains itself and the storediff map
 		// excludes as no kind's resource: an explicit empty row.

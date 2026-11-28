@@ -38,7 +38,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/aiscan"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
@@ -138,10 +137,6 @@ func (a *booksT7Writer) DeleteAuthor(_ int) error {
 
 func (a *booksT7Writer) EnsureKeepIDs(_ int) error {
 	return booksT7NotBuilt("EnsureKeepIDs")
-}
-
-func (a *booksT7Writer) ImportITunesLibrary(_ context.Context, _ string, _ itunesservice.ImportRequest, _ logger.Logger) error {
-	return booksT7NotBuilt("ImportITunesLibrary")
 }
 
 func (a *booksT7Writer) InvalidateAuthorCaches() {

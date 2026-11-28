@@ -154,6 +154,7 @@ var rowsPinned = map[string]string{
 	"SaveOperationSummaryLog":        "operations",
 	"SetRaw/group_redirect":          "books",
 	"SetRaw/merge_journal":           "operations",
+	"SaveLibraryFingerprint":         "itunes_fingerprint",
 	"SetSetting":                     "settings",
 	"SweepExpiredMetrics":            "metrics",
 	"UpdateBookFileHashes":           "book_files books indexes metadata_cache",

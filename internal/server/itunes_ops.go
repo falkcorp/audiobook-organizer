@@ -132,7 +132,7 @@ func (s *Server) itunesImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 	kind := t7KindFor(itunesImportOpID)
 	c := t7Common(s.itunesImportDef(), sched)
 	t7StartWithScan(&c)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResExternalIDs, ops.ResUserState, ops.ResSettings, ops.ResActivity)
+	c.Effects = t7Writes(append(booksT7ITunesImportRow(), ops.ResActivity)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

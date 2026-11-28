@@ -118,6 +118,13 @@ const (
 	// ResAuthSessions is the signed-in sessions of an account, web and
 	// Audiobookshelf: the user merge revokes the merged-away account's.
 	ResAuthSessions Resource = "auth_sessions"
+	// ResITunesFingerprint is the stored fingerprint of the iTunes library file
+	// (itunes:fingerprint:<path> rows, internal/books/store/pebble_store_stats.go,
+	// the "itunes:" family of keyfamilies.go): the size, mtime and checksum the
+	// import saves once it finishes, and the library-changed check reads. Only
+	// the iTunes import writes it. It is not ResSettings (the config blob), not
+	// ResExternalIDs (the per-track id mappings) and not ResMetadataCache.
+	ResITunesFingerprint Resource = "itunes_fingerprint"
 )
 
 // deletePrefix marks a Resource built by Deletes.
