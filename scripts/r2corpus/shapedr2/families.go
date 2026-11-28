@@ -33,6 +33,12 @@ const (
 	// clone and the generator invents none. The set is pinned below; a family
 	// outside it with no row is an error.
 	dispAbsent disposition = "absent"
+	// dispCore: the family's rows moved into core's c/auth/ keyspace at R2, so the
+	// fixture holds none under the old prefix and this row writer writes none (it
+	// never writes under c/). The reason names where core holds them; the API-key
+	// family is grown there by the identity stage through core's own service, not
+	// by this program.
+	dispCore disposition = "core"
 )
 
 type famDef struct {
@@ -44,15 +50,16 @@ type famDef struct {
 }
 
 // The mapping of every P1 family (internal/books/testdata/r2corpus/p1_counts.json)
-// to what this generator does with it. The R2 cutover renamed none of them, so the
-// mapping is the identity: the identity, tasks, log and integrations steps moved
-// no row on the fixture (r2store.json "topped_up"), and the books claims record
-// (c/storage/claims) still lists every one of these prefixes read-write. The one
-// step that moved rows, config-cutover, drained the four retired named keys of
-// setting: (claims mode "retired": openai_api_key, google_books_api_key,
+// to what this generator does with it. The R2 cutover renamed none of the
+// activity, operation and setting families, so those map to themselves: the books
+// claims record (c/storage/claims) still lists their prefixes read-write. The
+// identity families (apikey:, u:, role:, invite:, oauthid:) are the exception:
+// books.identity-cutover moved their rows into core's c/auth/ keyspace and the
+// fixture holds none under the old prefixes. The generator never writes under c/,
+// so they are pinned absent here. The step that drained config, config-cutover,
+// moved four retired named keys of setting: (openai_api_key, google_books_api_key,
 // hardcover_api_token, basic_auth_password) into c/config and c/secrets; the
-// setting: family keeps its other keys. Only the c/ families are new at R2, and
-// they are floor state, not scale: the generator never writes under c/.
+// setting: family keeps its other keys.
 var famTable = []famDef{
 	{"act:change:", dispGrow, ""},
 	{"act:debug:", dispGrow, ""},
@@ -62,10 +69,10 @@ var famTable = []famDef{
 	{"act:op:", dispGrow, "one row per activity entry that carries an operation"},
 	{"act:src:", dispGrow, "one row per activity entry; see act:lvl:"},
 	{"act:typ:", dispGrow, "one row per activity entry; see act:lvl:"},
-	{"apikey:", dispGrow, ""},
-	{"idx:", dispKept, "indexes of owners outside the P1 families (abs_sess, ubs, upl and similar): nothing here to clone them from; the API-key indexes are the registered idx:apikey: family, which grows with apikey: and is outside this count"},
-	{"invite:", dispKept, "the fixture already holds P1's count"},
-	{"oauthid:", dispKept, "the fixture already holds P1's count"},
+	{"apikey:", dispCore, "moved to core as c/auth/apikey (record, token-hash index, per-user index): the fixture holds fewer than P1's 584; the identity stage mints the rest through auth.Service.AdminCreateAPIKey"},
+	{"idx:", dispKept, "indexes of owners outside the P1 families (abs_sess, ubs, upl and similar): nothing here to clone them from"},
+	{"invite:", dispCore, "moved to core as c/auth/inviteallow: the fixture holds P1's count; nothing to add"},
+	{"oauthid:", dispCore, "moved to core as c/auth/identity (record and per-user index): the fixture holds P1's count; nothing to add"},
 	{"opv2:act:", dispKept, "the fixture already holds P1's count; an open-operation index, and cloned operations are all finished"},
 	{"opv2:def:", dispKept, "the operation-definition registry: the build rewrites it from its own catalogue at every boot, and P1's extra definitions are stale ones this build never registered"},
 	{"opv2:done:", dispGrow, "finished operations; the fixture's non-terminal operations (8) are not cloned, so the count stops 7 short of P1 at scale 1"},
@@ -85,12 +92,12 @@ var famTable = []famDef{
 	{"opv3:meta:", dispKept, "a derived aggregate (runs by state and by definition): re-derived from the final run set, not cloned"},
 	{"opv3:prog:", dispGrow, ""},
 	{"opv3:run:", dispGrow, ""},
-	{"role:", dispKept, "the fixture already holds more than P1's count"},
+	{"role:", dispCore, "moved to core as c/rbac/role: the fixture holds P1's count and more; nothing to add"},
 	{"setting:", dispKept, "named configuration keys, not entities (and the R2 config cutover drained four of them into core): a clone would be a key nothing reads; the fixture's rows stay"},
 	{"setting:repairs_last_apply_op:", dispAbsent, "written only by the repairs apply handler (internal/server/handlers/repairs/handler.go); no repair ran in the fixture's generation run, so no R2 writer ever wrote one"},
 	{"setting:repairs_last_completed_plan_op:", dispAbsent, "written only by the repairs.plan op (recordCompletedPlan in internal/plugins/maintenance/repairs_ops.go); no repair ran in the fixture's generation run, so no R2 writer ever wrote one"},
 	{"setting:repairs_last_plan_op:", dispAbsent, "written only by the repairs plan handler and the repairs.apply op's replan (internal/plugins/maintenance/repairs_ops.go); no repair ran in the fixture's generation run, so no R2 writer ever wrote one"},
-	{"u:", dispKept, "the fixture already holds more than P1's count"},
+	{"u:", dispCore, "moved to core as c/auth/user: the fixture holds at least P1's count; nothing to add"},
 }
 
 // padFields names, per family, the one top-level string field of free text a

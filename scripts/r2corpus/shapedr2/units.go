@@ -24,8 +24,6 @@ const (
 	rOp           // an operation's ULID
 	rTrace
 	rSpan
-	rKey    // an API key's ULID
-	rHash   // an API key's token hash
 	rDef    // an operation's definition id, quoted
 	rPlugin // an operation's plugin, quoted
 	rName   // a plan row's name
@@ -152,7 +150,6 @@ type seedUnits struct {
 	logs     []*unit                // opv2:log: rows (value templates)
 	errs     []*unit                // opv2:err: rows
 	rowPairs []rowPair              // opv2:row: and opv2:rowix: pairs
-	apikeys  []*unit                // an apikey: row with its two idx:apikey: rows
 	window   struct{ lo, hi int64 } // fixture entries' clock window
 	opWindow struct{ lo, hi int64 } // fixture operations' clock window
 	maxEntry int64                  // largest activity id in the fixture
@@ -177,9 +174,6 @@ func buildSeed(fx *fixture) (*seedUnits, error) {
 	if err := s.buildOpChildren(fx); err != nil {
 		return nil, err
 	}
-	if err := s.buildAPIKeys(fx); err != nil {
-		return nil, err
-	}
 	if err := s.checkNamespace(); err != nil {
 		return nil, err
 	}
@@ -198,7 +192,6 @@ func (s *seedUnits) checkNamespace() error {
 	units = append(units, s.ops...)
 	units = append(units, s.states...)
 	units = append(units, s.ckpts...)
-	units = append(units, s.apikeys...)
 	for _, u := range s.allOps {
 		units = append(units, u)
 	}
@@ -498,38 +491,6 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 		rp.row.slots = []slot{{lit: base, kind: kRole, role: rName}}
 		rp.row.rows = []urow{{fam: rf, val: compile(r.val, rp.row.slots, padOf(rf))}}
 		s.rowPairs = append(s.rowPairs, rp)
-	}
-	return nil
-}
-
-func (s *seedUnits) buildAPIKeys(fx *fixture) error {
-	af := famOf("apikey:")
-	rows := append([]fxRow(nil), fx.rows[af]...)
-	sort.Slice(rows, func(i, j int) bool { return bytes.Compare(rows[i].key, rows[j].key) < 0 })
-	hashRE := regexp.MustCompile(`"token_hash":"([0-9a-f]{64})"`)
-	for _, r := range rows {
-		id := string(r.key[len("apikey:"):])
-		m := hashRE.FindSubmatch(r.val)
-		if m == nil {
-			return fmt.Errorf("apikey:%s holds no token_hash", id)
-		}
-		hash := string(m[1])
-		u := &unit{id: id}
-		u.slots = []slot{{lit: id, kind: kRole, role: rKey}, {lit: hash, kind: kRole, role: rHash}}
-		raws := []urowRaw{{fam: af, key: r.key, val: r.val}}
-		var nIdx int
-		for _, ir := range fx.idxAPIKey {
-			k := string(ir.key)
-			if k == "idx:apikey:hash:"+hash || strings.HasSuffix(k, ":"+id) && strings.HasPrefix(k, "idx:apikey:user:") {
-				raws = append(raws, urowRaw{fam: -1, key: ir.key, val: ir.val})
-				nIdx++
-			}
-		}
-		if nIdx != 2 {
-			return fmt.Errorf("apikey:%s has %d idx:apikey: rows, want 2 (hash and user)", id, nIdx)
-		}
-		u.finish(raws, nil)
-		s.apikeys = append(s.apikeys, u)
 	}
 	return nil
 }
