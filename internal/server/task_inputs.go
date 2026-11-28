@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
@@ -173,9 +172,8 @@ func seriesNamerOver(st interface {
 // (runAIDedupBatch). nil, the untyped nil the caller tests for, when AI parsing
 // is not enabled.
 func (s *Server) AIBatchSubmitter() maintenanceplugin.AIBatchSubmitter {
-	cfg := config.Snapshot()
-	parser := ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)
-	if !parser.IsEnabled() {
+	parser, enabled := batchSubmitParser()
+	if !enabled {
 		// The untyped nil: a nil *OpenAIParser in the interface would pass the
 		// caller's nil check and be called.
 		return nil
