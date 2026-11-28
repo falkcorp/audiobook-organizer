@@ -47,11 +47,13 @@ func (k kindFixture) want(p probe) probeWant {
 var (
 	servedWant  = probeWant{served: true}
 	delugeUntil = "the per-kind co-requirement lands"
+	aiTestUntil = "the owner rules on who may reach it"
 )
 
 func kindFixtures() []kindFixture {
 	return []kindFixture{
-		{kind: integrations.KindAI, adapter: sage, health: servedWant, test: servedWant},
+		{kind: integrations.KindAI, adapter: sage, health: servedWant,
+			test: probeWant{legacy: "POST /api/v1/ai/test-connection", until: aiTestUntil}},
 		{kind: integrations.KindDownload, adapter: seeder,
 			health: probeWant{legacy: "GET /api/v1/deluge/status", until: delugeUntil},
 			test:   probeWant{legacy: "POST /api/v1/deluge/test-connection", until: delugeUntil}},
@@ -151,9 +153,8 @@ func probeCalls(k kindFixture) []probeCall {
 // kind as the principals that reach the handler (the floor holders). For ai and
 // notify health, and for metadata's test, the settings atom (as a session and as an
 // API key) and core:admin reach it and the integrations atom is refused by the
-// backstop; for download and indexer, and for the notify test, every one of them
-// gets the 404 (download's names the legacy route that serves it), core:admin
-// included. A caller below the floor is
+// backstop; for download and indexer, and for the ai and notify tests, every one
+// of them gets the 404 (those with a legacy route name it), core:admin included. A caller below the floor is
 // the router's 403 for every kind, whatever the kind.
 func TestReach_HealthAndTestPerKind(t *testing.T) {
 	atFloor := []reachCaller{reachSettingsAtom, reachSettingsKey, reachAdminOnly, reachIntegrationsAtom, reachIntegrationsKey, reachNativeTwoScopes}
@@ -322,8 +323,16 @@ func wantTestIs404ForEveryPrincipal(t *testing.T, kind integrations.Kind) {
 				t.Errorf("%s as %s = %d %s, want 404: core does not serve the %s test", call.path, c.name, rec.Code, rec.Body.String(), kind)
 				continue
 			}
-			if p := problemOf(t, rec); p.Code != "not_found" {
+			p := problemOf(t, rec)
+			if p.Code != "not_found" {
 				t.Errorf("%s as %s: code %q, want not_found", call.path, c.name, p.Code)
+			}
+			if w := k.want(probeTest); w.legacy != "" {
+				if !strings.Contains(p.Detail, w.legacy) || !strings.Contains(p.Detail, "until "+w.until) {
+					t.Errorf("%s as %s: detail %q does not name %q until %q", call.path, c.name, p.Detail, w.legacy, w.until)
+				}
+			} else if strings.Contains(p.Detail, "legacy route") {
+				t.Errorf("%s as %s: detail %q names a legacy route the kind does not have", call.path, c.name, p.Detail)
 			}
 		}
 	}
@@ -344,6 +353,16 @@ func TestReach_NotifyTestIs404ForEveryPrincipal(t *testing.T) {
 	wantTestIs404ForEveryPrincipal(t, integrations.KindNotify)
 }
 
+// TestReach_AITestIs404ForEveryPrincipal is the S1 cell. HEAD's POST
+// /ai/test-connection asks library.edit_metadata, and verdicts.json refuses a
+// settings-atom key there; core's ai test would ask the instance requirement, so
+// that principal would gain a route it lacks. Until the owner rules, the ai test
+// is 404 for every principal that passes the floor, core:admin included, naming
+// the kept legacy route. Kill cell for a probeReach that serves the ai test.
+func TestReach_AITestIs404ForEveryPrincipal(t *testing.T) {
+	wantTestIs404ForEveryPrincipal(t, integrations.KindAI)
+}
+
 // TestReach_RouteDocsNameThePerKindRule: the routes' documentation is built from
 // the lookup the backstop reads, so what the OpenAPI says is what is enforced. The
 // expected texts are literal here, so a lookup that changed is a failure by name
@@ -355,7 +374,7 @@ func TestReach_RouteDocsNameThePerKindRule(t *testing.T) {
 		"; indexer is not served (404)" +
 		"; metadata is not served here (404), use GET /api/v1/metadata/providers/throttles" +
 		"; notify asks " + operator + "."
-	wantTest := "ai asks " + operator +
+	wantTest := "ai is not served here (404), use POST /api/v1/ai/test-connection" +
 		"; download is not served here (404), use POST /api/v1/deluge/test-connection" +
 		"; indexer is not served (404)" +
 		"; metadata asks " + operator +

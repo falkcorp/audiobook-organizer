@@ -111,16 +111,18 @@ per-kind rule.
 
 | Kind | HEAD predecessor | HEAD requirement | Core requirement | Legacy route kept alive? | Pinning cell |
 |---|---|---|---|---|---|
-| ai | `POST /ai/test-connection` (`legacy_manifest.go:443`, `wire_media_routes.go:50`) | `library.edit_metadata` | instance requirement (no widening to the integrations atom; settings-atom keys already hold nothing of `edit_metadata` so they gain a test endpoint, recorded) | **yes, `/ai/test-connection` stays** for `edit_metadata` holders | `TestReach_HealthAndTestPerKind`, `TestLegacyReach_PerKindPredecessorsStayAlive` |
+| ai | `POST /ai/test-connection` (`legacy_manifest.go:443`, `wire_media_routes.go:50`) | `library.edit_metadata` | **not served: 404** for every principal that passes the floor, `core:admin` included, naming the legacy route. `internal/books/rbacreach/verdicts.json` refuses `key:admin:settings` (the settings atom) on HEAD's route, and the instance requirement would give that principal a test endpoint it lacks: a widening, so it waits for the owner (round 3, S1) | **yes, `/ai/test-connection` stays** for `edit_metadata` holders | `TestReach_AITestIs404ForEveryPrincipal`, `TestReach_HealthAndTestPerKind`, `TestLegacyReach_PerKindPredecessorsStayAlive` |
 | download | `POST /deluge/test-connection` (`legacy_manifest.go:667`) | `integrations.manage` atom | **not served: 404** (the integrations atom would gain nothing it lacks, but the settings atom must not gain the atom's route) | **yes** | `TestReach_HealthAndTestPerKind` |
-| metadata | `POST /metadata-sources/test` (`legacy_manifest.go:731`, `wire_media_routes.go:62`) | `settings.manage` | instance requirement | stays | `TestReach_HealthAndTestPerKind` |
+| metadata | `POST /metadata-sources/test` (`legacy_manifest.go:731`, `wire_media_routes.go:62`) | `settings.manage` | instance requirement (the only kind whose test core serves) | stays | `TestReach_HealthAndTestPerKind`, `TestReach_InstanceAndProbeRoutes` |
 | notify | none (HEAD has no webhook test route) | n/a | **not served: 404** for every principal that passes the floor, `core:admin` and the settings atom included, until the owner rules on it (round 3, coordinator). A notify test would be a new "send a request to a target" path, which "exact HEAD reach per kind" does not grant; no legacy route exists to name | n/a | `TestReach_NotifyTestIs404ForEveryPrincipal`, `TestReach_HealthAndTestPerKind` |
 | indexer | none | n/a | **not served: 404** | n/a | `TestKindReach_EveryKindIsDecided` |
 
-The integrations atom gains no test endpoint it lacks at HEAD: it holds none
-of ai, metadata, notify (instance requirement) and gets 404 on download and
-indexer. The one HEAD endpoint it has, `/deluge/test-connection`, stays on the
-legacy route.
+Only metadata's test is served. The integrations atom gains no test endpoint
+it lacks at HEAD: it holds none of the instance requirement (metadata) and gets
+404 on ai, download, indexer and notify. The one HEAD endpoint it has,
+`/deluge/test-connection`, stays on the legacy route. The settings atom gains
+none either: ai and notify tests are 404 for it, and metadata's test is HEAD's
+own `POST /metadata-sources/test` reach.
 
 ## Table 4: library browse (`GET /api/core/v1/library/browse`)
 
@@ -133,7 +135,7 @@ legacy route.
 | Legacy route | Why it stays | Retired when | Guard cell |
 |---|---|---|---|
 | `GET /metadata/providers/throttles` (`legacy_manifest.go:747`) | `library.view` holders read it; core cannot express `books:view` | a core route can express `books:view` (todo.d `f7-09-retire-throttles-route`) | `TestLegacyReach_PerKindPredecessorsStayAlive` (a `library.view` key still gets it), `TestKeptIntegrationPredecessors_AreInNoRetiredList`, `TestKeptIntegrationPredecessors_AreRegisteredAndNotGone` (internal/server) |
-| `POST /ai/test-connection` (`:443`) | `library.edit_metadata` holders | a core route can express it | same |
+| `POST /ai/test-connection` (`:443`) | `library.edit_metadata` holders, and the only HTTP route to an ai test until the owner rules on core serving it | a core route can express it, or the owner rules the settings atom may test an ai endpoint | same |
 | `GET /deluge/status`, `POST /deluge/test-connection` (`:666-667`) | the integrations atom's only reach to download health and test | W6 per-kind co-requirement lands (todo.d `f7-09-enable-core-download-health`) | same |
 
 There is no coded retirement list: retirement means deleting a row from
@@ -178,6 +180,14 @@ The only places that listed these routes as retired were prose in
    (`internal/plugins/maintenance/throttle_reset.go`, op default
    `settings.manage`), for metadata only. Core asks the instance requirement
    for every kind; no kind other than metadata had a hold surface at HEAD.
+6. **AI test** (round 3, S1). Round 2 served it under the instance requirement,
+   which gives the settings atom a route `internal/books/rbacreach/verdicts.json`
+   refuses it at HEAD (`POST /ai/test-connection` asks `library.edit_metadata`).
+   The lead decision (recommended, the non-widening option; the coordinator may
+   reverse it): 404 for every principal, naming the kept legacy route, pinned
+   by `TestReach_AITestIs404ForEveryPrincipal`. Owner may rule that the settings
+   atom may test an ai endpoint, which would serve it under the instance
+   requirement.
 
 ## Three 403 shapes
 
