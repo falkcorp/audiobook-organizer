@@ -398,8 +398,12 @@ test-short: vet
 ## shard. It must stay inside ci.yml's 32-minute step limit together with the
 ## prelude before go test starts (compiling the split packages for
 ## `go test -list`), measured at up to 9m49s on a cold cache on 2026-11-28:
-## 10 + 20 + the profile merge fits in 32, so a slow or hung unit prints Go's
-## goroutine dump instead of dying on the step limit. The core shard keeps 25m
+## 10 + 20 + the profile merge fits in 32, so a slow or hung split group (one
+## package, one test binary) prints Go's goroutine dump instead of dying on the
+## step limit. The -timeout bounds each binary from its own start, not the
+## shard's one `go test` over its whole packages, which go queues behind -p:
+## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
+## a shard deadline that dumps first is F4-08 PR B). The core shard keeps 25m
 ## until it is split in two (F4-08 PR B): its slowest package
 ## (examples/hello, 1029 s) has too little room under 20m, and on a cold core
 ## cache that shard can still hit the step limit until then.
