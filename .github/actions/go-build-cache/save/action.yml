@@ -1,0 +1,87 @@
+# file: .github/actions/go-build-cache/save/action.yml
+# version: 1.0.0
+# guid: 5f666af7-5548-4cc9-b8e1-8ba1793c3447
+# last-edited: 2026-11-28
+
+# Saves the Go build and module cache under the key ../restore computed, from
+# the job's own step right after its build, not from a post step: a post step
+# never runs for a run that is cancelled or fails later, and pushes to main
+# cancel each other. Call it with `if: ${{ !cancelled() }}`: a red run's
+# compiled objects are as reusable as a green run's.
+#
+# It saves nothing when the restore matched its key exactly (the entry exists
+# and is immutable), when the event or ref may not save, or when the build
+# cache is below a size floor. The floor is the fix for the 2026-11 poisoning:
+# the old shared key was first saved by a job that compiled almost nothing
+# (about 7 KB), and every later job hit that key exactly and never saved, so
+# every job compiled cold. An entry below the floor can never hold a key.
+name: Save Go build cache (flavour)
+description: Save ~/.cache/go-build and ~/go/pkg/mod under ../restore's key, above a size floor.
+
+inputs:
+  key:
+    description: steps.<restore>.outputs.key
+    required: true
+  cache-hit:
+    description: steps.<restore>.outputs.cache-hit
+    required: true
+  save-allowed:
+    description: steps.<restore>.outputs.save-allowed
+    required: true
+  floor-mb:
+    description: Minimum size of ~/.cache/go-build, in MiB, worth saving.
+    required: false
+    default: "200"
+
+runs:
+  using: composite
+  steps:
+    - name: Go build cache size floor
+      id: floor
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+        HIT: ${{ inputs.cache-hit }}
+        ALLOWED: ${{ inputs.save-allowed }}
+        FLOOR: ${{ inputs.floor-mb }}
+      run: |
+        set -euo pipefail
+        save=false
+        if [ "$ALLOWED" != true ]; then
+          echo "go build cache: this event/ref/job does not save ($KEY)"
+        elif [ "$HIT" = true ]; then
+          echo "go build cache: $KEY already exists"
+        else
+          mb="$(du -sm "$HOME/.cache/go-build" 2>/dev/null | cut -f1 || true)"
+          mb="${mb:-0}"
+          if [ "$mb" -lt "$FLOOR" ]; then
+            echo "::warning::go build cache: ${mb} MiB is below the ${FLOOR} MiB floor, not saving $KEY"
+          else
+            echo "go build cache: saving ${mb} MiB of build cache as $KEY"
+            save=true
+          fi
+        fi
+        echo "save=$save" >> "$GITHUB_OUTPUT"
+
+    # A matrix flavour's shards race for one key: the first to finish saves,
+    # and actions/cache/save would still tar a gigabyte or more in every later
+    # shard before finding the key taken. Look first, without downloading.
+    - name: Look up the Go build cache key
+      id: lookup
+      if: steps.floor.outputs.save == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ inputs.key }}
+        lookup-only: true
+
+    - name: Save Go build cache
+      if: steps.floor.outputs.save == 'true' && steps.lookup.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ inputs.key }}
