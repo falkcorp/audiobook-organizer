@@ -20,9 +20,13 @@ const ReleaseHoldsKind tasks.Kind = "core.integrations.release-holds"
 // reset).
 const ReleaseHoldsTimeout = time.Minute
 
-// ReleaseHoldsParams is the kind's params type. It is empty: the run lists
-// every active hold of every scope.
-type ReleaseHoldsParams struct{}
+// ReleaseHoldsParams is the kind's params type, HEAD's maintenance.throttle-reset
+// params without the mode (the run's mode carries that). Provider names one hold,
+// as the Throttle panel shows it; empty is every active hold. A named provider
+// with no active hold is an error.
+type ReleaseHoldsParams struct {
+	Provider string `json:"provider,omitempty"`
+}
 
 // ReleaseHoldsResult is the kind's result type (05-metadata M2.4). Each listed
 // hold (scope, class, until, reason) is a line of the run's log, not a field
@@ -48,8 +52,9 @@ type InterimHolds interface {
 // ReleaseHoldsTask returns the final definition of core.integrations.release-holds
 // over b. The kernel registers it at P6 only when the app supplies a backend.
 // Its fields are 05-tasks 5T.8.2's row: Writes on the owner's own core
-// resource, ResumeDrop, one minute, core:integrations.manage to start, high
-// priority, no schedule. A nil b yields a definition whose Run is nil, which
+// resource, ResumeDrop, one minute, the operator requirement to start (HEAD's
+// throttle reset was an operation behind settings.manage), high priority, no
+// schedule. A nil b yields a definition whose Run is nil, which
 // tasks.Problems reports ("Task has no Run"), so registration fails closed.
 func ReleaseHoldsTask(b InterimHolds) tasks.Definition {
 	var run func(rc *tasks.RC, p ReleaseHoldsParams) (ReleaseHoldsResult, error)
@@ -58,9 +63,9 @@ func ReleaseHoldsTask(b InterimHolds) tasks.Definition {
 	}
 	return tasks.Task(ReleaseHoldsKind, tasks.TaskSpec[ReleaseHoldsParams, ReleaseHoldsResult]{
 		Title:    "Release provider holds",
-		Help:     "Lists every active provider hold and, in a Live run, releases each. Quota counters and breaker state are left as they are.",
+		Help:     "Lists the active provider holds, or one provider's when params.provider names it, and in a Live run releases them. Quota counters and breaker state are left as they are.",
 		Effects:  tasks.Writes(tasks.Res("core", "providerhttp")),
-		Perms:    tasks.Permissions{Start: rbac.Need("core:integrations.manage")},
+		Perms:    tasks.Permissions{Start: rbac.OperatorRequirement()},
 		Resume:   tasks.ResumeDrop,
 		Timeout:  ReleaseHoldsTimeout,
 		Priority: tasks.PriorityHigh,
