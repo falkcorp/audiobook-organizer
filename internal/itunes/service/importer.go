@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -40,30 +39,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
-
-// logCheckpointErr records a failed resume-state write.
-//
-// These are deliberately NOT fatal — a checkpoint failure must not abort an
-// import that is otherwise succeeding. But they were `_ =` discards, and that
-// is a different thing from "non-fatal": if every checkpoint write fails, the
-// import still reports success while its resume state says it never got past
-// the phase it last managed to record. A crash then resumes from the wrong
-// phase, re-running work that already happened, and nothing anywhere said the
-// checkpoint was not being written.
-//
-// Logged rather than counted: unlike a per-item loop, there are five of these
-// on distinct phase boundaries, so the phase name is the useful signal.
-//
-// (Wave 0 of the silent-failure plan introduces a shared helper for this shape.
-// This is local to the file on purpose so Wave 1 does not pre-empt that design;
-// fold it in when Wave 0 lands.)
-func logCheckpointErr(err error, opID, phase string) {
-	if err == nil {
-		return
-	}
-	slog.Warn("itunes import: checkpoint write failed; resume will restart from an earlier phase",
-		"op_id", opID, "phase", phase, "err", err)
-}
 
 // albumGroup holds tracks belonging to the same album (book).
 type albumGroup struct {
@@ -141,17 +116,6 @@ type itunesImportState interface {
 	SaveLibraryFingerprint(path string, size int64, modTime time.Time, crc32 uint32) error
 }
 
-// importerCheckpointStore is the resume surface. internal/operations deliberately
-// declares these one method at a time so each helper takes only what it uses;
-// this groups the three the import pipeline reaches via LoadCheckpoint,
-// SaveCheckpoint and ClearState. PathReconciler and PathRepairer
-// carry their own OperationStateDeleter rather than sharing this.
-type importerCheckpointStore interface {
-	operations.OperationStateWriter
-	operations.OperationStateReader
-	operations.OperationStateDeleter
-}
-
 // importerVersionStore is what the version-primary hand-off
 // (versionprimary.EnsureSinglePrimary) reads beyond bookLookup: a retired
 // book's group and each member's chapter rows.
@@ -166,7 +130,6 @@ type importerStore interface {
 	bookWriter
 	contributorWriter
 	itunesImportState
-	importerCheckpointStore
 	importerVersionStore
 }
 
@@ -364,13 +327,6 @@ func (imp *Importer) Execute(ctx context.Context, opID string, req ImportRequest
 	for _, pm := range req.PathMappings {
 		pathMappings[pm.From] = pm.To
 	}
-	checkpoint, _ := operations.LoadCheckpoint(imp.store, opID)
-	resumeIndex := 0
-	if checkpoint != nil && checkpoint.Phase == "importing" {
-		resumeIndex = checkpoint.PhaseIndex
-		log.Info("Resuming import from album %d/%d", resumeIndex, checkpoint.PhaseTotal)
-	}
-
 	status := imp.statusMap.load(opID)
 	log.UpdateProgress(0, 0, "Parsing iTunes XML library...")
 	log.Info("Parsing iTunes XML library: %s", req.LibraryPath)
@@ -378,10 +334,9 @@ func (imp *Importer) Execute(ctx context.Context, opID string, req ImportRequest
 	library, err := itunes.ParseLibrary(req.LibraryPath)
 	if err != nil {
 		recordImportError(status, fmt.Sprintf("failed to parse library: %v", err))
-		operations.ClearState(imp.store, opID)
 		return fmt.Errorf("failed to parse library: %w", err)
 	}
-	return imp.executeLibrary(ctx, opID, req, library, resumeIndex, log)
+	return imp.executeLibrary(ctx, opID, req, library, log)
 }
 
 // executeLibrary applies an already-parsed library. It is split from Execute
@@ -402,7 +357,7 @@ func (imp *Importer) Execute(ctx context.Context, opID string, req ImportRequest
 // A link refreshes only the book's iTunes fields (linkITunesMetadata). It
 // never moves a file and never changes a stored FilePath, on the book or on
 // any book_file row.
-func (imp *Importer) executeLibrary(ctx context.Context, opID string, req ImportRequest, library *itunes.Library, resumeIndex int, log logger.Logger) error {
+func (imp *Importer) executeLibrary(ctx context.Context, opID string, req ImportRequest, library *itunes.Library, log logger.Logger) error {
 	status := imp.statusMap.load(opID)
 
 	log.UpdateProgress(0, 0, fmt.Sprintf("Parsed %d tracks, grouping into albums...", len(library.Tracks)))
@@ -416,7 +371,6 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 	log.Info("Found %d audiobook albums to import (from grouped tracks)", totalGroups)
 	if totalGroups == 0 {
 		log.UpdateProgress(0, 0, "No audiobooks found in library")
-		operations.ClearState(imp.store, opID)
 		return nil
 	}
 
@@ -428,11 +382,7 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 
 	var newBookIDs []string
 	processed := 0
-	for i, group := range groups {
-		if i < resumeIndex {
-			processed++
-			continue
-		}
+	for _, group := range groups {
 		if log.IsCanceled() {
 			log.Info("iTunes import canceled")
 			return nil
@@ -627,10 +577,6 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 		}
 
 		updateImportProgress(log, status, processed, totalGroups, book.Title)
-
-		if processed%10 == 0 {
-			logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "importing", processed, totalGroups), opID, "importing")
-		}
 	}
 
 	quickSummary := buildImportSummary(status)
@@ -639,7 +585,6 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 
 	// Phase 3: Hash validation
 	if len(newBookIDs) > 0 && req.SkipDuplicates {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "hash_validation", 0, len(newBookIDs)), opID, "hash_validation")
 		log.UpdateProgress(totalGroups, totalGroups, fmt.Sprintf("Hash validation: checking %d new books...", len(newBookIDs)))
 		log.Info("Starting hash validation for %d new books...", len(newBookIDs))
 
@@ -728,19 +673,15 @@ func (imp *Importer) executeLibrary(ctx context.Context, opID string, req Import
 
 	// Phase 4: Metadata enrichment
 	if req.FetchMetadata {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "enriching", 0, 0), opID, "enriching")
 		log.Info("Starting metadata enrichment phase...")
 		imp.enrichImportedBooks(ctx, newBookIDs, status, log)
 	}
 
 	// Phase 5: Organize
 	if importMode == itunes.ImportModeOrganize && !req.PreserveLocation {
-		logCheckpointErr(operations.SaveCheckpoint(imp.store, opID, "itunes_import", "organizing", 0, 0), opID, "organizing")
 		log.Info("Starting organize phase...")
 		imp.organizeImportedBooks(ctx, newBookIDs, status, log)
 	}
-
-	logCheckpointErr(operations.ClearState(imp.store, opID), opID, "clear-state")
 
 	if fp, err := itunes.ComputeFingerprint(req.LibraryPath); err == nil {
 		_ = imp.store.SaveLibraryFingerprint(fp.Path, fp.Size, fp.ModTime, fp.CRC32)
@@ -1509,9 +1450,8 @@ func (imp *Importer) organizeDestKey(book *database.Book, files []database.BookF
 // existing logger.Logger, so organizeImportedBooks can drive
 // registry.RunItems without changing its logger.Logger-based signature.
 // Checkpoint/RunPhase/Trigger/SetCurrentItem are inert no-ops:
-// organizeImportedBooks doesn't do per-item checkpointing (the caller
-// already calls operations.SaveCheckpoint once for the whole "organizing"
-// phase — see Execute) or emit registry-level trigger events.
+// organizeImportedBooks doesn't do per-item checkpointing or emit
+// registry-level trigger events.
 type loggerReporterAdapter struct {
 	log logger.Logger
 

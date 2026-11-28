@@ -56,7 +56,6 @@ func TestExecute_NewBookIsPrimaryOfItsOwnVersionGroup(t *testing.T) {
 
 	var captured *database.Book
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-primary").Return(nil, nil).Once()
 	m.EXPECT().GetAuthorByName(mock.Anything).Return(authorRecord, nil).Maybe()
 	m.EXPECT().GetSeriesByName(mock.Anything, mock.Anything).Return(nil, nil).Maybe()
 	m.EXPECT().CreateSeries(mock.Anything, mock.Anything).Return(&database.Series{ID: 7, Name: "Primary Book"}, nil).Maybe()
@@ -70,7 +69,6 @@ func TestExecute_NewBookIsPrimaryOfItsOwnVersionGroup(t *testing.T) {
 	m.EXPECT().CreateBook(mock.Anything).
 		Run(func(book *database.Book) { captured = book }).
 		Return(nil, fmt.Errorf("stop after capture")).Once()
-	m.EXPECT().DeleteOperationState("op-primary").Return(nil).Once()
 	m.EXPECT().SaveLibraryFingerprint(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})

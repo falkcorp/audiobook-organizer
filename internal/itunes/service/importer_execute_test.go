@@ -70,10 +70,7 @@ func TestExecute_EmptyLibrary(t *testing.T) {
 	require.NoError(t, os.WriteFile(xmlPath, []byte(xmlContent), 0o644))
 
 	m := dbmocks.NewMockStore(t)
-	// Execute calls LoadCheckpoint → GetOperationState
-	// With zero groups, it calls ClearState → DeleteOperationState and returns nil.
-	m.EXPECT().GetOperationState("test-op").Return(nil, nil).Once()
-	m.EXPECT().DeleteOperationState("test-op").Return(nil).Once()
+	// With zero groups Execute writes nothing through the store and returns nil.
 
 	imp := newImporter(Deps{
 		Store:  m,
@@ -99,8 +96,6 @@ func TestExecute_ParseFailure(t *testing.T) {
 	require.NoError(t, os.WriteFile(badXMLPath, []byte("not xml at all"), 0o644))
 
 	m := dbmocks.NewMockStore(t)
-	m.EXPECT().GetOperationState("op-fail").Return(nil, nil).Once()
-	m.EXPECT().DeleteOperationState("op-fail").Return(nil).Once()
 
 	imp := newImporter(Deps{Store: m, Config: Config{}})
 	log := logger.New("test")
