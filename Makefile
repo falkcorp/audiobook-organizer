@@ -473,7 +473,7 @@ vet-integration:
 ## TestScheduleParityTag_OnlyTestRunsPassIt fail if one does).
 test-schedparity:
 	@echo "🧪 Running the schedule parity oracle (-tags schedparity)..."
-	@go test -tags schedparity -count=1 -timeout 25m -run 'TestScheduleParity|TestCutover_NoCatchUpStorm' ./internal/books
+	@AO_SCHEDPARITY_REQUIRED=1 go test -tags schedparity -count=1 -timeout 25m -run '^(TestScheduleParity_AllDefinitions|TestCutover_NoCatchUpStorm)$$' ./internal/books
 	@go -C core vet -tags schedparity ./kernel
 	@echo "✅ Schedule parity oracle passed"
 
