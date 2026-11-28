@@ -257,6 +257,26 @@ func TestRetiredName_FileFormIsJudgedLikeTheName(t *testing.T) {
 	}
 }
 
+// TestRetiredName_FileFormNullPathIsSetNotUnset (F7-09 D6 r3 item 2): for
+// <NAME>_FILE the value is a file path, and only the empty string is unset. The
+// literal null is unset for the variable itself (§1.3.5) but a path "null" for the
+// _FILE form, a file the env reader would try to open, so a refuse row set as
+// GOTHAM_JOKER_LAUGH_FILE=null is refused, via its _FILE form, and never skipped.
+// Mutant: retiredSetForm's _FILE test `!= ""` becomes `!envUnset(...)` and this
+// cell fails.
+func TestRetiredName_FileFormNullPathIsSetNotUnset(t *testing.T) {
+	r := retiredRig(t, []string{"GOTHAM_JOKER_LAUGH_FILE=null"}, "",
+		config.RetiredName{Name: "GOTHAM_JOKER_LAUGH", Refuse: true})
+	_, err := r.st.Boot(context.Background())
+	re, ok := errors.AsType[*config.RetiredNameError](err)
+	if !ok || !strings.Contains(err.Error(), "GOTHAM_JOKER_LAUGH_FILE") {
+		t.Fatalf("Boot: err = %v, want a refusal naming GOTHAM_JOKER_LAUGH_FILE", err)
+	}
+	if len(re.Uses) != 1 || !re.Uses[0].ViaFile || re.Uses[0].Name != "GOTHAM_JOKER_LAUGH" {
+		t.Errorf("Uses = %+v, want one use of GOTHAM_JOKER_LAUGH via its _FILE form", re.Uses)
+	}
+}
+
 // TestRetiredName_RefusalCarriesTheMessage (05-config §1.3.6): the app's
 // reason for a retired name travels with its use, so a refused boot's error
 // prints it beside the canonical name (the operator reads the reason where

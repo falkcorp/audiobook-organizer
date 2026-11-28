@@ -287,8 +287,9 @@ func (s *Store) retiredFileKeys() ([]string, error) {
 }
 
 // AnyRetiredNameSet reports whether any name of Options.Retired is set in the
-// operator layers: an env name with a value that is not unset, or a top-level
-// key of the operator file (flags take canonical paths only, so no retired
+// operator layers: an env name with a value that is not unset, its <NAME>_FILE
+// form with a non-empty value (retiredSetForm; the file is never opened), or a
+// top-level key of the operator file (flags take canonical paths only, so no retired
 // name is ever a flag). It reads no section and needs none registered.
 //
 // It is the precondition of every retired-name judgement: judgeRetired skips
