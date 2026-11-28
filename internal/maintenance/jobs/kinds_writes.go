@@ -76,7 +76,7 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		// journal (merge:combine-journal:); which family each receiver writes is
 		// traceAliases in writes_trace_test.go.
 		Methods: []string{
-			"ClearUserPositions", "CopyBookmarkIfAbsent", "CreateOperationResult", "DeleteRaw/user_state",
+			"ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteRaw/user_state",
 			"MintOrGetSyncID", "ModifyBook", "MoveBookFilesToBook", "ReassignExternalIDs", "RecordOperationChange",
 			"RecordSyncMerge", "RepointSyncFileToBook", "SetBookAuthors", "SetRaw/merge_journal",
 			"SetRaw/user_state", "SetUserBookState", "SetUserPosition", "SetUserPositionAt", "UpdateBookFile",

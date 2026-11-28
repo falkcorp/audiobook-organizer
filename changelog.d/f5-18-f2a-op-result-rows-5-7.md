@@ -1,0 +1,1 @@
+The `merge-chapter-groups` maintenance job no longer writes a per-group `op_result:` audit row. Each group's pre-merge play order is recorded on the group's undo journal before the merge starts (`planned_play_order`) and in the run's Result (`file_order`); every other audit field was already in the Result.
