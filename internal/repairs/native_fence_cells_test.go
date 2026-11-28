@@ -276,5 +276,10 @@ func TestNativeFence_RepairsApply_LeaseLossControlAppliesBothRowsUnderALiveHold(
 // tasks.ErrHoldLost on a lapse. Re-run this cell, un-skipped, after #5062 is on
 // the base: its body is the cancel cell with the stop being the lapse.
 func TestNativeFence_RepairsApply_LeaseLostMidRowAfterPR5062(t *testing.T) {
+	// The skip below must not outlive its reason: #5062 adds Renew to
+	// tasks.Hold. Once the base has it, this cell fails until it is un-skipped.
+	if _, ok := reflect.TypeOf((*tasks.Hold)(nil)).Elem().MethodByName("Renew"); ok {
+		t.Fatal("tasks.Hold has Renew, so #5062 is in the base: un-skip this cell and give it its body (the cancel cell with the stop being the lapse)")
+	}
 	t.Skip("needs #5062 (Hold.Renew and the lapse cancel with tasks.ErrHoldLost), which is not on the base: until a lapse ends the run context, the repairs fence (it reads the context) cannot see a lapse, and the repairs writer's own writes do not pass core's Writer.Do, so a write inside a row's own Apply after the lapse is not refused until the next row. The flip's switch commit is cut on a main that contains #5062; un-skip this cell there: its body is the cancel cell with the stop being the lapse (standDownLeaseOpt, a Fixer that takes a hold and outlasts the lease before its write).")
 }
