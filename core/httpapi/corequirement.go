@@ -252,10 +252,8 @@ func checkCoParam(c CoRequirement, pattern string) error {
 	case strings.ContainsAny(c.Value, "/{}"):
 		return fmt.Errorf("%w: %s: Value %q must be a literal with no \"/\", \"{\" or \"}\"", ErrCoRequirementParam, label, c.Value)
 	}
-	for _, w := range patternWildcards(pattern) {
-		if w == c.Param {
-			return nil
-		}
+	if slices.Contains(patternWildcards(pattern), c.Param) {
+		return nil
 	}
 	return fmt.Errorf("%w: %s: %q is not a single-segment wildcard of %s", ErrCoRequirementParam, label, c.Param, pattern)
 }
@@ -265,7 +263,7 @@ func checkCoParam(c CoRequirement, pattern string) error {
 // single-segment wildcards a value can name).
 func patternWildcards(pattern string) []string {
 	var out []string
-	for _, seg := range strings.Split(pattern, "/") {
+	for seg := range strings.SplitSeq(pattern, "/") {
 		if len(seg) < 3 || seg[0] != '{' || seg[len(seg)-1] != '}' {
 			continue
 		}

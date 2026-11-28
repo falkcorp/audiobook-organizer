@@ -7,15 +7,18 @@ package coretest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/mediacore/app"
-	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/httpapi"
-	"github.com/falkcorp/mediacore/internal/authz"
 	"github.com/falkcorp/mediacore/rbac"
 )
 
@@ -141,24 +144,21 @@ func TestRouteCoRequirement_PerValueEntryReachesTheRouter(t *testing.T) {
 
 func compact(s string) string { return strings.NewReplacer(" ", "", "\n", "", "\t", "").Replace(s) }
 
-// TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute is the
-// real-route-table cell of the auth-off blocker. The list is built from the
-// routes a boot with NO map actually mounts: every core native or raw route
-// whose own requirement is an AllOf of scopes the real catalog flags
-// AuthRequired. For each, a co-scope that is not AuthRequired must leave the
-// auth-disabled principal's answer where it was (refused), judged by
-// httpapi.Authorize over the route's real Perm and Guards with
-// authz.AuthDisabled over the real catalog.
-//
-// This is Authorize over the real table, not a served auth-off boot: the
-// harness has no way to serve auth-off (core.auth.mode is core config, which
-// WithConfig does not accept yet). The served path of the same decision is
-// covered by httpapi's TestCoRequirement_AuthDisabledIsNotWidened.
-func TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute(t *testing.T) {
-	h := New(t, WithModules(greeter{}))
-	cat := h.id.rbac.Catalog()
-	off := &auth.Principal{Method: auth.MethodAuthDisabled, Perms: authz.AuthDisabled(cat)}
+// authOffRouteFloor is how many AuthRequired-only core routes the real table
+// holds today (acknowledgeAdminReview, listAudit, exportAudit, factoryReset).
+// The cell fails below it, so a route that stops being judged (a catalog flag
+// dropped, a route renamed out of the filter) is a failure and not a quieter
+// pass. Raise it when loghttp, outboxhttp, backuphttp, healthhttp or the
+// updater get mounted: each has AuthRequired-only core routes that join the
+// enumeration on their own.
+const authOffRouteFloor = 4
 
+// authRequiredOnlyCoreRoutes is every core native or raw route a boot with NO
+// co-requirement map mounts whose own requirement is an AllOf of scopes the
+// real catalog flags AuthRequired, read from Routes() and the catalog so a
+// newly mounted route joins on its own.
+func authRequiredOnlyCoreRoutes(h *Harness) []httpapi.RouteInfo {
+	cat := h.id.rbac.Catalog()
 	var routes []httpapi.RouteInfo
 	for ri := range h.App().Routes() {
 		if ri.Owner != "core" || (ri.Kind != httpapi.RouteKindNative && ri.Kind != httpapi.RouteKindRaw) || ri.Perm.Kind() != rbac.KindAllOf {
@@ -174,8 +174,90 @@ func TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute(t *test
 			routes = append(routes, ri)
 		}
 	}
+	return routes
+}
+
+// pathWildcard is a {name} or {name...} segment of a route pattern.
+var pathWildcard = regexp.MustCompile(`\{[^}]+\}`)
+
+// authOffAuditor is the principal that reads the audit log of the auth-on
+// reboot: core:audit.view and core:users.manage (a core.permission.deny record
+// is withheld from a caller without the latter).
+const authOffAuditor = "lucius"
+
+// auditedDenials reboots h with authentication ON over the store the auth-off
+// boot wrote and returns every core.permission.deny record of it, by route
+// label ("METHOD /pattern", what stage 13 records). Closing the auth-off App
+// drains the audit writer, so every denial stage 13 emitted is stored.
+func auditedDenials(t *testing.T, off *Harness) map[string][]string {
+	t.Helper()
+	on := off.Reboot(t, WithModules(greeter{}), WithUser(authOffAuditor, "core:audit.view", "core:users.manage"))
+	type record struct {
+		Action, Outcome, Route, Reason string
+	}
+	var page struct {
+		Items      []record `json:"items"`
+		NextCursor string   `json:"next_cursor"`
+	}
+	denials := map[string][]string{}
+	cursor := ""
+	for range 100 {
+		page.Items, page.NextCursor = nil, ""
+		path := coreAuditPath + "?action=core.permission.deny&limit=200"
+		if cursor != "" {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		if got := on.As(authOffAuditor).GetJSON(t, path, &page); got != http.StatusOK {
+			t.Fatalf("auth-on reboot: GET %s = %d, want 200: the cell cannot read what stage 13 audited", path, got)
+		}
+		for _, r := range page.Items {
+			if r.Action == "core.permission.deny" && r.Outcome == "denied" {
+				denials[r.Route] = append(denials[r.Route], r.Reason)
+			}
+		}
+		if page.NextCursor == "" {
+			return denials
+		}
+		cursor = page.NextCursor
+	}
+	t.Fatal("auth-on reboot: the audit log never ended")
+	return nil
+}
+
+const coreAuditPath = "/api/core/v1/audit"
+
+// TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute is the
+// served, real-route-table cell of the auth-off blocker. The list comes from
+// Routes() and the catalog of a boot with no map (authRequiredOnlyCoreRoutes).
+// Then, for each of two co-requirements that are NOT AuthRequired (a plain
+// scope, and that scope with another), a boot with core.auth.mode "disabled"
+// (WithAuthDisabled) carries one co-requirement entry per enumerated route and
+// each route is served a real request through the real router.
+//
+// Each must answer 403 interactive_required (AuthOffRefusal) AND be refused by
+// stage 13, not by its handler. The first alone proves nothing: the audit
+// routes' handlers refuse the auth-disabled principal with the same status,
+// code and detail (httpapi.UserRequired), and a guarded route's guard answers
+// before Perm, so a router that handed stage 13 the merged requirement
+// (auth-off drops the AuthRequired members of an AllOf and admits what is
+// left) would still show the client the same 403. What differs is the record:
+// stage 13 audits the 403 it writes as core.permission.deny naming the route,
+// a handler's refusal writes none. So the boot is closed (draining the audit
+// writer), rebooted with authentication ON over the same store, and the audit
+// log is read through the real GET /audit as a user holding core:audit.view
+// and core:users.manage; every enumerated route must have a deny record of
+// reason interactive_required. A control boot with NO map runs the same
+// procedure first, so an audit read that sees nothing fails there, not
+// silently here.
+func TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute(t *testing.T) {
+	base := New(t, WithModules(greeter{}))
+	cat := base.id.rbac.Catalog()
+	routes := authRequiredOnlyCoreRoutes(base)
 	if len(routes) == 0 {
 		t.Fatal("no core route has an entirely AuthRequired own requirement: the cell found nothing to judge")
+	}
+	if len(routes) < authOffRouteFloor {
+		t.Fatalf("judged %d AuthRequired-only core routes, want at least %d: a route stopped being enumerated", len(routes), authOffRouteFloor)
 	}
 	spec, ok := cat.Lookup(permRead)
 	if !ok || spec.AuthRequired || spec.Sensitive || spec.Confining {
@@ -188,26 +270,67 @@ func TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute(t *test
 		if ri.Guards == (httpapi.Guards{}) {
 			unguarded++
 		}
-		for _, co := range []rbac.Requirement{rbac.Need(permRead), rbac.AllOf(permRead, permAdmin)} {
-			req := httpapi.AuthzRequest{Perm: ri.Perm, Guards: ri.Guards, Principal: off}
-			want := httpapi.Authorize(req, httpapi.AuthzOptions{Catalog: cat})
-			if want.Refusal == nil {
-				t.Fatalf("%s: with no co-requirement the auth-disabled principal is admitted: the premise of the cell is wrong", ri.Name)
-			}
-			req.CoPerms = []rbac.Requirement{co}
-			got := httpapi.Authorize(req, httpapi.AuthzOptions{Catalog: cat})
-			if got.Refusal == nil {
-				t.Errorf("%s (own %s) with co %s: the auth-disabled principal is ADMITTED; it is refused with no co-requirement", ri.Name, ri.Perm, co)
-				continue
-			}
-			if got.Refusal.Status != want.Refusal.Status || got.Refusal.Code != want.Refusal.Code {
-				t.Errorf("%s with co %s: refused %d %s, want the no-map answer %d %s", ri.Name, co,
-					got.Refusal.Status, got.Refusal.Code, want.Refusal.Status, want.Refusal.Code)
-			}
-		}
 	}
 	if unguarded == 0 {
 		t.Fatalf("every AuthRequired-only route (%v) is guarded, and a guard refuses before Perm is judged: the cell cannot tell a merged check from a separate one", names)
 	}
-	t.Logf("judged %d AuthRequired-only core routes (%d unguarded): %v", len(routes), unguarded, names)
+	t.Logf("judging %d AuthRequired-only core routes (%d unguarded): %v", len(routes), unguarded, names)
+
+	// serveAll serves every route to the auth-disabled principal of off and
+	// requires its 403 interactive_required.
+	serveAll := func(t *testing.T, off *Harness) {
+		t.Helper()
+		for _, ri := range routes {
+			path := pathWildcard.ReplaceAllString(ri.Pattern, "alfred")
+			req, err := http.NewRequestWithContext(t.Context(), ri.Method, path, nil)
+			if err != nil {
+				t.Fatalf("%s: %v", ri.Name, err)
+			}
+			resp := off.Anonymous().Do(req)
+			var p httpapi.Problem
+			err = json.NewDecoder(resp.Body).Decode(&p)
+			_ = resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusForbidden || p.Code != "interactive_required" {
+				t.Errorf("%s %s (own %s): auth-disabled answer %d %q (decode %v), want 403 interactive_required", ri.Method, path, ri.Perm, resp.StatusCode, p.Code, err)
+			}
+		}
+	}
+	// requireStage13 requires a stage-13 deny record for every route.
+	requireStage13 := func(t *testing.T, off *Harness) {
+		t.Helper()
+		denials := auditedDenials(t, off)
+		for _, ri := range routes {
+			label := ri.Method + " " + ri.Pattern
+			if !slices.Contains(denials[label], "interactive_required") {
+				t.Errorf("%s (own %s): the auth-disabled request was not refused by stage 13 (no core.permission.deny interactive_required for %q; routes denied: %v): the handler was reached", ri.Name, ri.Perm, label, slices.Sorted(maps.Keys(denials)))
+			}
+		}
+	}
+	user := WithUser(authOffAuditor, "core:audit.view", "core:users.manage")
+
+	t.Run("control: no co-requirement map", func(t *testing.T) {
+		off := New(t, WithModules(greeter{}), WithAuthDisabled(), user)
+		serveAll(t, off)
+		requireStage13(t, off)
+	})
+	for _, co := range []rbac.Requirement{rbac.Need(permRead), rbac.AllOf(permRead, permAdmin)} {
+		t.Run("co "+co.String(), func(t *testing.T) {
+			entries := make([]httpapi.CoRequirement, 0, len(routes))
+			for _, ri := range routes {
+				entries = append(entries, httpapi.CoRequirement{Route: ri.Name, Need: co})
+			}
+			off := New(t, WithModules(greeter{}), WithAuthDisabled(), user, WithRouteCoRequirements(entries))
+			reached := 0
+			for ri := range off.App().Routes() {
+				if ri.CoPerm.String() == co.String() {
+					reached++
+				}
+			}
+			if reached != len(routes) {
+				t.Fatalf("%d routes report co-requirement %s, want %d: the entries did not reach the router", reached, co, len(routes))
+			}
+			serveAll(t, off)
+			requireStage13(t, off)
+		})
+	}
 }
