@@ -138,6 +138,8 @@ var booksT7Needs = map[string][]string{
 	"RecordVersion":                  {"store"},
 	"ReleaseScanApply":               {"aiScanStore"},
 	"ResolveFilter":                  {"audiobookService", "store"},
+	"RunPurge":                       {"audiobookService"},
+	"RunPurgePreview":                {"audiobookService"},
 	"RunQueuedApply":                 {"applyWhenScannedHandler"},
 	"RunQueuedOpResultCandidate":     {"metadataFetchService", "store"},
 	"RunQueuedOrganize":              {"queuedOrganizeRunner"},

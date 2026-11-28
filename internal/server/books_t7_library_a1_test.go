@@ -22,10 +22,12 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
@@ -114,8 +116,14 @@ func (s *a1GuardStore) GetAllBooksCore(int, int) ([]database.BookCore, error) {
 
 // a1Server is a Server over the guard store with the services the cluster's
 // kinds need, and the door's defs built over its adapter.
-func a1Server(g *a1GuardStore) *Server {
-	return &Server{store: g, metadataFetchService: metafetch.NewService(g), olService: &metafetch.OpenLibraryService{}}
+func a1Server(g database.Store) *Server {
+	return &Server{
+		store: g, metadataFetchService: metafetch.NewService(g), olService: &metafetch.OpenLibraryService{},
+		// The door refuses a server missing a service any built kind needs, so the
+		// services of every cluster built so far are here.
+		audiobookService:   audiobooks.NewAudiobookService(g),
+		diagnosticsService: diagnostics.NewService(g, nil, ""),
+	}
 }
 
 func a1Defs(s *Server) map[tasks.Kind]tasks.Definition {
