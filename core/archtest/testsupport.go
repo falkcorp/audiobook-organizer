@@ -8,24 +8,39 @@ package archtest
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
 
 // CoreTestSupport reports whether rel, a package path relative to the core
 // module root, is one of 03 R4's test-support packages: coretest and archtest
-// and their sub-packages, and every <pkg>/<pkg>test conformance suite (e.g.
-// tasks/taskstest, storage/index/indextest). Only test binaries link them.
-// The layering table (core/internal/archtest_layers_test.go) and the
-// guards that exempt test-only code share this one rule.
+// and their sub-packages, every <pkg>/<pkg>test conformance suite (e.g.
+// tasks/taskstest, storage/index/indextest), and every package below such a
+// suite (tasks/taskstest/parity, tasks/taskstest/schedule: part of the suite,
+// they import its fixtures and name an app's scopes). Only test binaries link
+// them. The layering table (core/internal/archtest_layers_test.go), the guards
+// that exempt test-only code (guards.CoreScopesOnly) and the walks that skip it
+// (NoLoweredHashCost) share this one rule, so a package that is test support
+// for one is test support for all of them.
 func CoreTestSupport(rel string) bool {
-	for _, root := range []string{"coretest", "archtest"} {
-		if rel == root || strings.HasPrefix(rel, root+"/") {
+	for dir := rel; dir != "" && dir != "."; dir = path.Dir(dir) {
+		if isTestSupportRoot(dir) {
 			return true
 		}
 	}
-	if i := strings.LastIndex(rel, "/"); i > 0 {
-		parent, last := rel[:i], rel[i+1:]
+	return false
+}
+
+// isTestSupportRoot reports whether dir is itself a test-support root:
+// coretest or archtest (their sub-packages are found by the walk up in
+// CoreTestSupport) or a <pkg>/<pkg>test suite directory.
+func isTestSupportRoot(dir string) bool {
+	if dir == "coretest" || dir == "archtest" {
+		return true
+	}
+	if i := strings.LastIndex(dir, "/"); i > 0 {
+		parent, last := dir[:i], dir[i+1:]
 		return last == parent[strings.LastIndex(parent, "/")+1:]+"test"
 	}
 	return false
