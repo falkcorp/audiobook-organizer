@@ -100,7 +100,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _SPLIT_CAP = 150.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
-_DEFAULT_SHARDS = 4
+# The number of root shards (K/N, N = this) every workflow runs, plus the one
+# core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
+# nightly.yml's matrices from this constant: change it here and both follow.
+SHORT_SHARDS = 4
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
@@ -595,7 +598,7 @@ def main(
     if a.shard:
         index, count = _parse_shard(a.shard)
     elif a.check:
-        index, count = 0, _DEFAULT_SHARDS
+        index, count = 0, SHORT_SHARDS
     else:
         ap.error("--shard K/N is required (except with --check or --merge)")
     if not (a.plan or a.check or a.out):
