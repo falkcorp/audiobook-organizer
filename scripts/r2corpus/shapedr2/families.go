@@ -93,6 +93,30 @@ var famTable = []famDef{
 	{"u:", dispKept, "the fixture already holds more than P1's count"},
 }
 
+// padFields names, per family, the one top-level string field of free text a
+// clone may grow or shrink to reach the family's byte share: a message, a summary,
+// a reason no step reads. Every other field of every other family is cloned as the
+// template had it, whatever the byte share: the report says how far each family
+// lands from P1 instead of forcing a typed value (a hash, an ID, a timestamp, an
+// enum, a base64 blob) to the size.
+var padFields = map[string]string{
+	"act:change:": "summary",
+	"act:debug:":  "summary",
+	"opv2:err:":   "Message",
+	"opv2:log:":   "Message",
+	"opv2:op:":    "ProgressMessage",
+	"opv2:row:":   "reason",
+	"opv3:run:":   "error",
+}
+
+// padOf is the pad field of family index f (-1: none).
+func padOf(f int) string {
+	if f < 0 {
+		return ""
+	}
+	return padFields[famTable[f].prefix]
+}
+
 // p1Family is one row of p1_counts.json: a key prefix and the owner's measured
 // keys, raw key bytes and raw value bytes under it (counts only; 09 section 9.7 P1).
 type p1Family struct {

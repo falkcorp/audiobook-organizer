@@ -24,6 +24,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/storage"
 )
 
 // The production-shaped store's boot-time measurement (F2-14; 09 §9.3 "Boot
@@ -207,15 +208,38 @@ func storedBlobRoot(t *testing.T, s *database.PebbleStore) string {
 	return blob.RootDir
 }
 
+// shapedBootEnv is the shaped boot's environment-authoritative config: the
+// corpus was written by an R0 that served the ABS surface (the boot spec's
+// ABS_API_ENABLED, ABS_AUTH_MODES and ABS_JWT_SECRET), the stored settings
+// say so, and a boot that names it differently is refused (errABSFlagDrift).
+func shapedBootEnv(c *config.Config) {
+	c.ABSAPIEnabled = true
+	c.ABSAuthModes = "jwt"
+	c.ABSJWTSecret = "synthetic-shaped-store-secret-0123456789abcdef"
+}
+
 // bootShapedStore boots the composition on the store copy at work as serve runs
 // it (on disk, the stored settings loaded, the key the corpus was written with)
 // and returns the boot's phase samples and the seconds from the start of the
-// boot to "ready":true on /health. The boot config is shapedBootConfig's: the
-// store is an R2 store, not the R0 corpus.
-func bootShapedStore(t *testing.T, work string, wait time.Duration) ([]shapedPhase, float64) {
+// boot to "ready":true on /health.
+func bootShapedStore(t *testing.T, work string, key []byte, wait time.Duration) ([]shapedPhase, float64) {
 	t.Helper()
 	stateDir := filepath.Join(work, "state")
-	edit, opt := shapedBootConfig(t, work)
+	// The corpus' stored path settings name the directories its builder ran
+	// in (a scratch checkout of stage 1): point each at the copy's real
+	// location, so the boot never touches, or depends on, the builder's
+	// (pointEnvAtStore, as the cutover suite's boot does).
+	pointEnvAtStore(t, work)
+	edit := func(c *config.Config) {
+		pointConfigAtStore(c, work)
+		shapedBootEnv(c)
+	}
+	opt := func(o *app.Options) {
+		o.StorageFS = storage.FS{}
+		// The harness writes its own key into the state directory; the corpus'
+		// secrets are encrypted under the one stage 1 holds.
+		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(stateDir), key, 0o600))
+	}
 	start := time.Now()
 	r := runComposedIn(t, stateDir, edit, nil, opt, nil)
 	var ready bool
@@ -280,6 +304,8 @@ func TestProductionShapedStore_BootTime(t *testing.T) {
 	if t.Failed() {
 		t.Fatal("the copy does not match store_manifest.json: not booting on a partial store")
 	}
+	key, err := os.ReadFile(database.EncryptionKeyPath(filepath.Join(work, "state")))
+	require.NoError(t, err, "the store holds no settings key")
 
 	// root_dir has no environment name: the flipped boot reads it from the
 	// settings blob, which names the builder's library. The copy's blob is
@@ -289,9 +315,9 @@ func TestProductionShapedStore_BootTime(t *testing.T) {
 	// builder's root, and after the first boot the store is at a level the
 	// offline opener refuses. No operator layer names the root, as in
 	// production.
-	shapedRepointRoot(t, work)
-	phases, ready := bootShapedStore(t, work, wait)
-	_, steady := bootShapedStore(t, work, wait)
+	repointCorpusPaths(t, work)
+	phases, ready := bootShapedStore(t, work, key, wait)
+	_, steady := bootShapedStore(t, work, key, wait)
 
 	assert.True(t, slices.ContainsFunc(phases, func(p shapedPhase) bool { return p.Phase == "P4b" }),
 		"no P4b sample on kernel_boot_phase_seconds: %v", phases)

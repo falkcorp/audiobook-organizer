@@ -54,9 +54,13 @@ type tmpl struct {
 
 type occurrence struct{ pos, n, slot int }
 
-// compile cuts raw at the occurrences of the slots' literals. resize marks a JSON
-// value whose longest string takes the padding.
-func compile(raw []byte, slots []slot, resize bool) tmpl {
+// compile cuts raw at the occurrences of the slots' literals. pad names the one
+// top-level string field of a JSON value that may grow or shrink (padFields); ""
+// leaves the value at its own size, and so does a value that has no such field.
+// Nothing else is ever resized: a hash, an ID, a timestamp, an enum or a blob is
+// typed, and a clone that padded one would decode as a different value or not at
+// all (the R0 generator padded an API key's token hash until it was no SHA-256).
+func compile(raw []byte, slots []slot, pad string) tmpl {
 	var occ []occurrence
 	for si, s := range slots {
 		if s.lit == "" {
@@ -98,28 +102,26 @@ func compile(raw []byte, slots []slot, resize bool) tmpl {
 	for _, s := range t.segs {
 		t.baseLen += len(s)
 	}
-	if !resize || !json.Valid(raw) {
+	if pad == "" || !json.Valid(raw) {
 		return t
 	}
-	skip := map[string]bool{}
-	for _, s := range slots {
-		skip[s.lit] = true
-	}
-	pad, ok := padPoint(raw, skip)
+	_, padAt, ok := stringField(raw, pad)
 	if !ok {
 		return t
 	}
+	// Map the field's closing quote (an offset into raw) to a segment. A closing
+	// quote inside a slot's literal is the clone's own value: never padded.
 	off := 0
-	for i, s := range t.segs {
-		if pad.at >= off && pad.at <= off+len(s) {
-			t.padSeg, t.padOff = i, pad.at-off
+	for i, sg := range t.segs {
+		if padAt >= off && padAt <= off+len(sg) {
+			t.padSeg, t.padOff = i, padAt-off
+			t.sized, t.removable = true, removableTail(raw[:padAt])
 			break
 		}
 		if i < len(kept) {
-			off += len(s) + kept[i].n
+			off += len(sg) + kept[i].n
 		}
 	}
-	t.sized, t.removable = true, pad.removable
 	return t
 }
 
@@ -192,57 +194,64 @@ func appendPad(dst []byte, n int, seed uint64) []byte {
 	return dst
 }
 
-type padding struct{ at, removable int }
-
-// padPoint finds the longest string value of a JSON document (never an object
-// key, never a string in skip) and returns where to resize it.
-func padPoint(doc []byte, skip map[string]bool) (padding, bool) {
-	type frame struct{ obj, expectKey bool }
-	var (
-		stack []frame
-		best  padding
-		bestN = -1
-	)
+// stringField finds the top-level field name of a JSON object whose value is a
+// string and returns the offsets of the string's content: start just after its
+// opening quote, end at its closing quote. A later duplicate of the name wins,
+// as it does for encoding/json.
+func stringField(doc []byte, name string) (start, end int, ok bool) {
 	dec := json.NewDecoder(bytes.NewReader(doc))
-	valueDone := func() {
-		if n := len(stack); n > 0 && stack[n-1].obj {
-			stack[n-1].expectKey = true
-		}
-	}
+	depth := 0
+	expectKey := false
+	key := ""
 	for {
+		before := int(dec.InputOffset())
 		tok, err := dec.Token()
 		if err == io.EOF {
-			break
+			return start, end, ok
 		}
 		if err != nil {
-			return padding{}, false
+			return 0, 0, false
 		}
 		switch v := tok.(type) {
 		case json.Delim:
 			switch v {
 			case '{':
-				stack = append(stack, frame{obj: true, expectKey: true})
+				depth++
+				expectKey = depth == 1
 			case '[':
-				stack = append(stack, frame{})
+				depth++
 			default:
-				stack = stack[:len(stack)-1]
-				valueDone()
+				depth--
+				if depth == 1 {
+					expectKey = true
+				}
 			}
 		case string:
-			if n := len(stack); n > 0 && stack[n-1].obj && stack[n-1].expectKey {
-				stack[n-1].expectKey = false
+			if depth == 1 && expectKey {
+				key, expectKey = v, false
 				continue
 			}
-			if end := int(dec.InputOffset()); !skip[v] && len(v) > bestN && end >= 1 && doc[end-1] == '"' {
-				best = padding{at: end - 1, removable: removableTail(doc[:end-1])}
-				bestN = len(v)
+			if depth == 1 && key == name {
+				// Token's offsets: the string ends where the decoder now is;
+				// the opening quote is the last '"' before the content.
+				after := int(dec.InputOffset())
+				q := bytes.IndexByte(doc[before:after], '"')
+				if q >= 0 && doc[after-1] == '"' {
+					start, end, ok = before+q+1, after-1, true
+				}
 			}
-			valueDone()
+			if depth == 1 {
+				expectKey = true
+			}
 		default:
-			valueDone()
+			if depth == 1 {
+				if key == name {
+					ok = false // a later duplicate of the name that is not a string
+				}
+				expectKey = true
+			}
 		}
 	}
-	return best, bestN >= 0
 }
 
 // removableTail is how many bytes at the end of a string's content may be
