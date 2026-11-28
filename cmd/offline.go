@@ -48,14 +48,14 @@ var configCheckOptions = func() (app.Options, error) {
 // configCheckRefusal is what the books boot refuses over the operator layers that
 // core's retired list cannot hold (the old openai path and the metadata
 // credentials family, by environment variable, by <NAME>_FILE or by key of the
-// --config file): config check runs the same check, so it is not green on a
+// --config file) and over HEAD's flat keys in the --config file: config check runs the same check, so it is not green on a
 // setting the boot refuses. A var so a test can see it used.
 var configCheckRefusal = func() error {
 	boot, err := rootBootInputs()
 	if err != nil {
 		return err
 	}
-	return books.RefuseRetiredOperatorSettings(boot.ConfigFile, os.Environ())
+	return books.RefuseOperatorLayers(boot.ConfigFile, os.Environ())
 }
 
 // errConfigCheckRetiredOperator is config check's own refusal for configCheckRefusal,

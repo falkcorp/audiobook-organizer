@@ -149,7 +149,7 @@ func writeRetiredReport(w io.Writer, uses []config.RetiredUse) error {
 				verdict = "NOT CHECKED (module settings are not registered by config check yet; a start with the module enabled judges it and may refuse)"
 				unchecked++
 			}
-			fmt.Fprintf(&b, "%s %s: %s; ", kind, u.Name, verdict)
+			fmt.Fprintf(&b, "%s %s: %s; ", kind, u.Var(), verdict)
 			if u.Canonical == "" {
 				b.WriteString("the setting was removed")
 			} else {

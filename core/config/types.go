@@ -109,6 +109,7 @@ type RetiredName struct {
 type RetiredUse struct {
 	Name         string
 	File         bool
+	ViaFile      bool   // the env name was set as <NAME>_FILE, not directly
 	Canonical    Path   // "" for a dropped key
 	CanonicalEnv string // the canonical env name, "" for a dropped key
 	Refused      bool   // a protected or secret key: this boot was refused
@@ -119,6 +120,15 @@ type RetiredUse struct {
 	// enabled at this boot, or config check without the module's sections),
 	// so its class is unknown; the use is ignored with a warning.
 	Unchecked bool
+}
+
+// Var is the variable as the operator set it: Name, or Name_FILE for an env
+// name set as <NAME>_FILE. A file key is its Name.
+func (u RetiredUse) Var() string {
+	if u.ViaFile {
+		return u.Name + fileSuffix
+	}
+	return u.Name
 }
 
 // BootView exposes the resolved ReloadBoot and ProtectOperator keys of core

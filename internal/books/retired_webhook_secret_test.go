@@ -27,13 +27,18 @@ func TestRetiredOperatorSettings_WebhookSecretRefusesBoot(t *testing.T) {
 		_, err := bootWith(t, fileSet("plugins.webhook.settings.secret", sentinelKey))
 		requireRefused(t, err, "plugins")
 	})
-	// Pinned as observed, not as wanted: the _FILE form of a retired env name is no
-	// spelling core reads (retiredIsSet reads the name alone, and HEAD never read
-	// <NAME>_FILE), so the boot does not refuse it, while scripts/deploy_env_check.py
-	// refuses it before install. See the PR body: the gap is not closed here.
-	t.Run("the _FILE form is not refused at boot (gap, pinned)", func(t *testing.T) {
-		if _, err := bootWith(t, envSet(webhookSecretEnv+"_FILE", valueFile(t, sentinelKey))); err != nil {
-			t.Fatalf("the _FILE form is now refused (%v): drop this pin and assert the refusal", err)
+	t.Run("as a file", func(t *testing.T) {
+		_, err := bootWith(t, envSet(webhookSecretEnv+"_FILE", valueFile(t, sentinelKey)))
+		requireRefused(t, err, webhookSecretEnv+"_FILE")
+	})
+	t.Run("a warn row's _FILE form warns and does not refuse", func(t *testing.T) {
+		if _, err := bootWith(t, envSet("PLUGINS.WEBHOOK_FILE", valueFile(t, sentinelKey))); err != nil {
+			t.Fatalf("PLUGINS.WEBHOOK_FILE (a warn row) was refused: %v", err)
+		}
+	})
+	t.Run("an empty _FILE value is unset", func(t *testing.T) {
+		if _, err := bootWith(t, envSet(webhookSecretEnv+"_FILE", "")); err != nil {
+			t.Fatalf("an empty %s_FILE was refused: %v", webhookSecretEnv, err)
 		}
 	})
 	t.Run("an empty value is unset", func(t *testing.T) {
