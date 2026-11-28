@@ -25,6 +25,13 @@ import (
 // run, rewritten as each is reviewed).
 const CandidateResultPrefix = "metadata_candidate_result:"
 
+// ErrCandidateRowUndecodable is wrapped (errors.Is) by the error
+// GetCandidateResults returns when a stored row does not decode. HEAD's reader
+// skipped such a row; this one fails closed, and the sentinel lets each reader
+// choose its own answer (block, or report and carry on) without matching error
+// text.
+var ErrCandidateRowUndecodable = errors.New("candidate result row does not decode")
+
 func candidateResultKey(runID, bookID string) []byte {
 	return []byte(CandidateResultPrefix + runID + ":" + bookID)
 }
@@ -81,7 +88,7 @@ func (p *PebbleStore) GetCandidateResults(runID string) ([]OperationResult, erro
 	for iter.First(); iter.Valid(); iter.Next() {
 		var r OperationResult
 		if err := json.Unmarshal(iter.Value(), &r); err != nil {
-			return nil, fmt.Errorf("candidate results of run %q: row %q does not decode: %w", runID, iter.Key(), err)
+			return nil, fmt.Errorf("candidate results of run %q: row %q: %w: %v", runID, iter.Key(), ErrCandidateRowUndecodable, err)
 		}
 		results = append(results, r)
 	}
