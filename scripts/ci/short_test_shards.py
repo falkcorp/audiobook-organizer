@@ -537,7 +537,7 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     The default matters for the timeout invariant in ci.yml: each call has its
     own -timeout (20m for a root shard, 25m for the core shard), and a call
     queued behind another for a free slot could start late enough that the
-    step's 32-minute limit kills it before Go's own timeout prints the
+    step's 37-minute limit kills it before Go's own timeout prints the
     goroutine dump. go_test_shards.py defaults the same way. The -timeout
     bounds one test binary from its own start: it covers a split group, not
     the whole-package call, whose packages go itself queues behind -p. That
