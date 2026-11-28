@@ -452,7 +452,8 @@ func TestBooksT7Stubs_AgreeWithBuilt(t *testing.T) {
 	}
 }
 
-// Cell (slow, skipped under -short): the call map is complete. For each kind
+// Cell (about 6 s; skipped under -race only, NOT under -short, so the per-PR
+// -short run is the freshness gate): the call map is complete. For each kind
 // of t7KindList it walks the kind's constructor in the SSA of this package the
 // way the map was derived (static callees, closures and method values in this
 // package; a call leaving the package reaches every t7 method of an
@@ -461,9 +462,11 @@ func TestBooksT7Stubs_AgreeWithBuilt(t *testing.T) {
 // not a failure.
 // Mutant: delete a method from a row (killed by FAIL
 // TestBooksT7Reaches_MatchTheCores, "reaches <method>, which its row omits").
+// Mutant: restore the testing.Short() skip (killed by the -short run printing
+// "--- SKIP: TestBooksT7Reaches_MatchTheCores" where it must print PASS).
 func TestBooksT7Reaches_MatchTheCores(t *testing.T) {
-	if testing.Short() {
-		t.Skip("loads and builds the SSA of the server package and its dependencies")
+	if booksT7RaceEnabled {
+		t.Skip("loads and builds the SSA of the server package; it analyses code and runs none, so the race detector adds only cost")
 	}
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.LoadAllSyntax, Dir: "."}, ".")
 	require.NoError(t, err)
