@@ -61,7 +61,7 @@ type G5Host interface {
 // down. A nil src or host leaves Store and NewWriter unset: t6g5Kinds refuses a
 // group with no store at the first run, and BooksTaskLists refuses them by name.
 func newT6G5Deps(src OpsStore, host G5Host, scanKey tasks.Key) t6g5Deps {
-	if src == nil || host == nil {
+	if !isSet(src) || !isSet(host) {
 		return t6g5Deps{ScanKey: scanKey}
 	}
 	rows := groupRows(nil, reflect.TypeFor[t6g5Writer]())
