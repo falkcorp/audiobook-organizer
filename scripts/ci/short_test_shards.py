@@ -52,7 +52,13 @@ more. The previous values were Mac `-short` seconds from October (appendix A.7
 of docs/proposals/2026-10-holistic/07-design-decisions-and-modularity.md and
 later Mac runs) and had gone stale by up to 100x: internal/books/cutover
 weighed 250 and took 2480 s, internal/applygate weighed the 10 s default and
-took 793 s, so shard 4/4 ran out its 32-minute step on main. `_SPLIT_CAP` is in
+took 793 s, so shard 4/4 ran out its 32-minute step on main. One entry is not a
+plain measurement: internal/books/cutover is 2600, its measured 2480 scaled up
+for the verdict sweep's partition (CUTOVER-FIXTURE-TIME). The old sweep booted
+the harness twice (auth on, auth off); the six partition tests boot once each
+and the cover test once more, so the package pays five more boots, about 210
+of its 5811 u0 seconds at the cover test's 42 s per boot (2026-11-28):
+2480 x 5811 / 5601 = 2573, rounded up. `_SPLIT_CAP` is in
 the same unit. The drift guard in run_shard (`_DRIFT_FACTOR`) now fails a shard
 when a root package's measured time leaves its weight far behind, so a stale
 weight is caught on the run that goes stale, not when a shard times out.
@@ -97,9 +103,12 @@ import go_test_shards as gts  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # In the same unit as the weights: GitHub seconds under -short -race. A unit
-# above this is split. 450 s keeps the slowest unit, at the 1.76x run-to-run
+# above this is split. 450 s keeps a split group, at the 1.76x run-to-run
 # spread measured on 2026-11-28, at 792 s: inside the root shards' 20m
-# -timeout with about a third to spare.
+# -timeout with about a third to spare. A single top-level test cannot be
+# split and can exceed the cap: on 2026-11-28 the largest were m4's
+# TestCutover_ResumableCrashMatrix (about 538 s) and cutover's
+# TestRegisteredReach_Oracle (about 522 s), 947 s and 919 s at that spread.
 _SPLIT_CAP = 450.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
@@ -529,7 +538,11 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     own -timeout (20m for a root shard, 25m for the core shard), and a call
     queued behind another for a free slot could start late enough that the
     step's 32-minute limit kills it before Go's own timeout prints the
-    goroutine dump. go_test_shards.py defaults the same way.
+    goroutine dump. go_test_shards.py defaults the same way. The -timeout
+    bounds one test binary from its own start: it covers a split group, not
+    the whole-package call, whose packages go itself queues behind -p. That
+    call is bounded only by the step limit (ci.yml's INVARIANT says how much
+    room it has; a shard deadline here that SIGQUITs it first is PR B's).
 
     After the calls, the drift guard (see _DRIFT_FACTOR) fails the shard when a
     root package took far longer than its weight says.
