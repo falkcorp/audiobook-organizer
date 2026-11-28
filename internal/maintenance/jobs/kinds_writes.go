@@ -54,11 +54,11 @@ var jobTraces = map[string]jobTrace{"backfill-book-files": {Methods: []string{"B
 		Files: true,
 	},
 	"backfill-itunes-positions":     {Methods: []string{"CreateBookmark", "SetUserBookState", "SetUserPosition"}},
-	"backfill-merge-undo-pointers":  {Methods: []string{"CreateOperationResult", "RecordOperationChange"}},
+	"backfill-merge-undo-pointers":  {Methods: []string{"RecordOperationChange"}},
 	"backfill-metadata-source-hash": {Methods: []string{"ModifyBook"}},
 	"backfill-sync-ids":             {Methods: []string{"MintOrGetSyncFileID", "MintOrGetSyncID"}},
 	"bulk-deluge-import": {
-		Methods: []string{"CreateOperationResult", "ModifyBookFile", "UpdateBookFile"},
+		Methods: []string{"ModifyBookFile", "UpdateBookFile"},
 		Files:   true,
 	},
 	"cleanup-empty-folders":    {Files: true},

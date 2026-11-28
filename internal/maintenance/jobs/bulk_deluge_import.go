@@ -33,6 +33,62 @@ var bdiLog = logger.New("bulk-deluge-import")
 
 type bulkDelugeImportJob struct{}
 
+// bdiItem is one pending book file in the run's Result: what the live run did
+// with it, or, in a preview, what it would do. Status is the verdict the Result
+// groups by.
+type bdiItem struct {
+	Status string `json:"status"`
+	FileID string `json:"file_id"`
+	Path   string `json:"path"`
+	// Action is what the live run would do (a preview only): the same words as
+	// Status, so a preview row and its live twin read alike.
+	Action  string `json:"action,omitempty"`
+	NewPath string `json:"new_path,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// Reason is why a protected file was left pending.
+	Reason string `json:"reason,omitempty"`
+	// LeftAt names a copy the library kept because a failed import could not
+	// remove it.
+	LeftAt string `json:"left_at,omitempty"`
+}
+
+// bdiResult is the run's Result. Totals are exact per status. Failures and
+// protected files (with their reasons) are listed in full and first; every
+// other status lists at most resultItemCap files and states how many it
+// omitted (cappedItems).
+//
+// Size: an item is about 300 bytes (two ids and a path, 100-200 bytes for the
+// path in practice, up to 4 KiB for the longest a filesystem allows). The four
+// capped statuses list at most 4 x resultItemCap x 300 B = about 300 KB, and
+// the failed and protected files are listed whole: at worst every pending file
+// (a library of 100,000 files is 30 MB), against the 256 MiB a run record may
+// carry (core/storage/boot.go:144, core/storage/batch.go:538).
+type bdiResult struct {
+	Job    string `json:"job"`
+	DryRun bool   `json:"dry_run"`
+	// Pending is the number of files the run looked at.
+	Pending int `json:"pending"`
+	// ProtectedListLoaded is false when the Deluge protected-path list never
+	// loaded this run: in-place files are then reported as
+	// protected_list_not_loaded and left pending.
+	ProtectedListLoaded bool                       `json:"protected_list_loaded"`
+	Detail              cappedItemsResult[bdiItem] `json:"detail"`
+}
+
+// The statuses of a bdiResult. A file the live run could not import (bdiStatusError) and a protected one are listed
+// in full and first. The preview reports the live run's own statuses, with
+// bdiStatusWouldImport for the files it would copy.
+const (
+	bdiStatusError       = "error"
+	bdiStatusImported    = "imported"
+	bdiStatusWouldImport = "would_import"
+)
+
+var (
+	bdiResultPriority = []string{bdiStatusError, bdiStatusProtected}
+	bdiResultCapped   = []string{bdiStatusImported, bdiStatusWouldImport, bdiStatusInPlace, bdiStatusListNotLoaded}
+)
+
 type bdi_params struct {
 	DryRun   bool `json:"dry_run"`
 	MaxBooks int  `json:"max_books,omitempty"`
@@ -104,24 +160,26 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 	slog.Info("bulk-deluge-import files pending (dry_run)", "opID", opID, "total", total, "dryRun", dryRun)
 	reporter.SetTotal(total)
 
-	record := func(f *database.BookFileCore, status string, payload map[string]any) {
-		if opID == "" {
-			return
+	detail := newCappedItems[bdiItem](resultItemCap, bdiResultPriority, bdiResultCapped)
+	record := func(f *database.BookFileCore, item bdiItem) {
+		item.FileID, item.Path = f.ID, f.FilePath
+		detail.add(item.Status, item)
+	}
+	// finish saves the Result on every exit past this point, a cancelled run
+	// included: what was decided so far is what an operator needs.
+	finish := func(runErr error) error {
+		res := bdiResult{Job: j.ID(), DryRun: dryRun, Pending: total, ProtectedListLoaded: listLoaded, Detail: detail.result()}
+		if err := maintenance.SetResult(ctx, res); err != nil {
+			return errors.Join(runErr, err)
 		}
-		resultJSON, _ := json.Marshal(payload)
-		_ = store.CreateOperationResult(&database.OperationResult{
-			OperationID: opID,
-			BookID:      f.ID,
-			ResultJSON:  string(resultJSON),
-			Status:      status,
-		})
+		return runErr
 	}
 
 	imported, inPlace, protectedN, notLoadedN, failed := 0, 0, 0, 0, 0
 	for i := range pending {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return finish(ctx.Err())
 		default:
 		}
 		f := &pending[i]
@@ -132,7 +190,11 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 			// list has not loaded), refuse a source under a static protected
 			// prefix, and copy the rest.
 			action := bdi_previewAction(&config.AppConfig, protected, listLoaded, f.FilePath)
-			record(f, "dry_run", map[string]any{"path": f.FilePath, "action": action})
+			status := action
+			if action == bdiActionCopy {
+				status = bdiStatusWouldImport
+			}
+			record(f, bdiItem{Status: status, Action: action})
 			switch action {
 			case bdiStatusInPlace:
 				inPlace++
@@ -156,7 +218,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 					errMsg = hydrateErr.Error()
 				}
 				slog.Warn("bulk-deluge-import hydrate failed", "opID", opID, "f", f.FilePath, "err", errMsg)
-				record(f, "error", map[string]any{"path": f.FilePath, "error": errMsg})
+				record(f, bdiItem{Status: bdiStatusError, Error: errMsg})
 				failed++
 				continue
 			}
@@ -166,33 +228,33 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 				// Protected (its own library destination under a protected
 				// path, or a source under a static protected prefix): left
 				// pending, nothing written, as /discovery/import leaves it.
-				payload := map[string]any{"path": f.FilePath}
+				item := bdiItem{Status: bdiStatusProtected}
 				if importErr != nil {
-					payload["reason"] = importErr.Error()
+					item.Reason = importErr.Error()
 				}
-				record(f, bdiStatusProtected, payload)
+				record(f, item)
 				protectedN++
 			case bdiListNotLoaded:
 				// Unknown whether it is seeding: left pending, nothing
 				// written, until a run finds the list loaded.
-				record(f, bdiStatusListNotLoaded, map[string]any{"path": f.FilePath})
+				record(f, bdiItem{Status: bdiStatusListNotLoaded})
 				notLoadedN++
 			case bdiInPlace:
 				// Already in the library: marked imported, nothing copied.
-				record(f, bdiStatusInPlace, map[string]any{"path": f.FilePath, "new_path": newPath})
+				record(f, bdiItem{Status: bdiStatusInPlace, NewPath: newPath})
 				inPlace++
 			case bdiFailed:
 				bdiLog.Warn("bulk-deluge-import: %s: %v", logger.SanitizeLogValue(f.FilePath), importErr)
-				payload := map[string]any{"path": f.FilePath, "error": importErr.Error()}
+				item := bdiItem{Status: bdiStatusError, Error: importErr.Error()}
 				if newPath != "" {
 					// ImportToLibraryWith could not remove a copy it made:
 					// name the file left in the library.
-					payload["left_at"] = newPath
+					item.LeftAt = newPath
 				}
-				record(f, "error", payload)
+				record(f, item)
 				failed++
 			default:
-				record(f, "imported", map[string]any{"path": f.FilePath, "new_path": newPath})
+				record(f, bdiItem{Status: bdiStatusImported, NewPath: newPath})
 				imported++
 			}
 		}
@@ -202,7 +264,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 	slog.Info("bulk-deluge-import done. imported failed", "opID", opID, "imported", imported, "already_in_library", inPlace, "protected", protectedN, "failed", failed)
 	bdiLog.Info("bulk-deluge-import: %d imported, %d already in library, %d protected, %d left pending (protected list not loaded), %d failed, of %d",
 		imported, inPlace, protectedN, notLoadedN, failed, total)
-	return nil
+	return finish(nil)
 }
 
 // bdi_buildDelugeClient creates a Deluge client from application config.
@@ -316,16 +378,21 @@ func bdi_inPlaceUnloaded(cfg *config.Config, src string) bdiOutcome {
 	return bdiListNotLoaded
 }
 
+// bdiActionCopy is the preview's action for a file the live run would copy into
+// the library (and, when it cannot say, the default). It was reported as
+// "dry_run" in the per-file rows; the Result calls it bdiStatusWouldImport.
+const bdiActionCopy = "dry_run"
+
 // bdi_previewAction is the dry run's verdict on one pending file, from the
 // live run's own predicates.
 func bdi_previewAction(cfg *config.Config, protected tagger.PathChecker, listLoaded bool, path string) string {
 	if path == "" {
-		return "dry_run"
+		return bdiActionCopy
 	}
 	src := filepath.Clean(path)
 	dest, derr := bdi_destination(cfg.RootDir, src)
 	if derr != nil {
-		return "dry_run"
+		return bdiActionCopy
 	}
 	if dest != src {
 		// A static protected source is refused by ImportToLibraryWith. When
@@ -338,7 +405,7 @@ func bdi_previewAction(cfg *config.Config, protected tagger.PathChecker, listLoa
 		if deluge.StaticProtection(cfg, checker, src) != "" {
 			return bdiStatusProtected
 		}
-		return "dry_run"
+		return bdiActionCopy
 	}
 	if !listLoaded {
 		if bdi_inPlaceUnloaded(cfg, src) == bdiProtected {
