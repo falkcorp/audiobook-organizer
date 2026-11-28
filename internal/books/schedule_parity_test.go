@@ -692,11 +692,30 @@ func setHeadConfig(t *testing.T, cfg hconfig.Config) {
 	hconfig.Mutate(func(c *hconfig.Config) { *c = cfg })
 }
 
+// parityRequiredEnv is set by `make test-schedparity` (the one target that
+// passes -tags schedparity). With it set, a test run that lacks the tag FAILS
+// instead of skipping, so a recipe that loses the tag cannot stay green: the
+// skip is for a plain `go test`, where the oracle is somebody else's target.
+const parityRequiredEnv = "AO_SCHEDPARITY_REQUIRED"
+
+// skipWithoutParityStarter skips the calling test when this build has no kernel
+// schedule stager (no schedparity tag), or fails it when the run says the oracle
+// is required.
+func skipWithoutParityStarter(t *testing.T) {
+	t.Helper()
+	if parityStarter != nil {
+		return
+	}
+	const msg = "the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`"
+	if os.Getenv(parityRequiredEnv) == "1" {
+		t.Fatalf("%s is set but this build has no schedule stager (the schedparity tag is missing from the test command): %s", parityRequiredEnv, msg)
+	}
+	t.Skip(msg)
+}
+
 // runParity plays sc on both sides and reports every step where they differ.
 func runParity(t *testing.T, sc parityScenario) parityResult {
-	if parityStarter == nil {
-		t.Skip("the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`")
-	}
+	skipWithoutParityStarter(t)
 	t.Helper()
 	saved := hconfig.Snapshot()
 	t.Cleanup(func() { setHeadConfig(t, saved) })
@@ -1005,9 +1024,7 @@ func TestScheduleParity_AllDefinitions(t *testing.T) {
 	// Every row below runs through runParity, which skips without the kernel's
 	// schedule stager; the aggregate checks after the rows would then fail on
 	// rows that never ran. Skip the whole test the same way (`make test-schedparity`).
-	if parityStarter == nil {
-		t.Skip("the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`")
-	}
+	skipWithoutParityStarter(t)
 	type row struct {
 		name  string
 		set   map[string]any
