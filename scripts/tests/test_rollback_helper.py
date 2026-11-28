@@ -158,6 +158,13 @@ class Host:
         self.systemd = self.root / "systemd"
         self.mod = load()
         self.mod.CONFIG = str(self.etc / "rollback.conf")
+        real_load_config = self.mod.load_config
+
+        def guarded_load_config():
+            self.check_bin()
+            return real_load_config()
+
+        self.mod.load_config = guarded_load_config
         self.mod.SYSTEMD_DIR = str(self.systemd)
         self.mod.RUN_DIR = str(self.run_dir)
         self.mod.TOOLS = {
@@ -215,13 +222,14 @@ class Host:
                 return value.strip()
         return ""
 
-    def run(self, *argv: str) -> tuple[int, str, str]:
-        # The guard: the helper creates files beside bin (the generation
-        # directory and its lock, .new, .prev), so a config whose bin lies
-        # outside this host's temp root would write to a real directory (and
-        # concurrent runs would collide on its lock). A test that names a
-        # system path as a string only, one the helper refuses before it
-        # touches the disk, sets bin_is_string_only.
+    def check_bin(self) -> None:
+        """The guard: the helper creates files beside bin (the generation
+        directory and its lock, .new, .prev), so a config whose bin lies
+        outside this host's temp root would write to a real directory (and
+        concurrent runs would collide on its lock). Run whenever the helper
+        loads its config, in process: through run() or a direct call. A test
+        that names a system path as a string only, one the helper refuses
+        before it touches the disk, sets bin_is_string_only."""
         b = self.config_bin()
         if (
             os.path.isabs(b)
@@ -231,6 +239,8 @@ class Host:
             raise AssertionError(
                 f"the test config's bin {b!r} is outside the temp root {self.root}"
             )
+
+    def run(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = self.mod.main(list(argv))
@@ -328,7 +338,7 @@ class Config(unittest.TestCase):
             self.assertEqual(h.tools(), [], (key, value))
 
     def test_a_config_naming_a_system_bin_is_refused_by_the_guard(self):
-        """Host.run refuses to hand the helper a bin outside the host's temp
+        """The host refuses to hand the helper a bin outside the host's temp
         root: the helper would create its generation directory and lock in a
         real directory, and concurrent runs would collide on that lock."""
         for bad in ("/usr/local/bin/audiobook-organizer", "/tmp/audiobook-organizer"):
@@ -873,7 +883,7 @@ REFUSED_LINES = [
 
 
 # The binary path the committed unit names. A string only: it is never a path
-# a test hands the helper (see Host.run's guard); committed_unit() rewrites it
+# a test hands the helper (see Host.check_bin); committed_unit() rewrites it
 # to the test host's own bin.
 COMMITTED_UNIT_BIN = "/usr/local/bin/audiobook-organizer"
 
@@ -994,7 +1004,7 @@ class InstallStaged(unittest.TestCase):
 
     # -- the unit: the owner's root-owned copy, nothing staged --------------
 
-    def test_every_install_staged_host_keeps_its_bin_under_its_root(self):
+    def test_the_default_install_staged_host_keeps_its_bin_under_its_root(self):
         h = self.host()
         self.assertTrue(Path(h.config_bin()).is_relative_to(h.root), h.config_bin())
         self.assertEqual(h.run("probe")[0], 0)
@@ -1324,6 +1334,7 @@ class InstallStaged(unittest.TestCase):
 
     def test_the_committed_config_example_loads(self):
         h = Host(self)
+        h.bin_is_string_only = True  # the example names the system path; only loaded
         Path(h.mod.CONFIG).write_text(
             (REPO_ROOT / "deploy" / "rollback-helpers" / "rollback.conf.example").read_text()
         )
@@ -1378,7 +1389,7 @@ class InstallStaged(unittest.TestCase):
         ino = os.stat(self.host_conf_path).st_ino
         owner_ok = h.mod._owner_ok
         with unittest.mock.patch.object(
-            h.mod, "_owner_ok", lambda st: st.st_ino != ino and owner_ok(st)
+            h.mod, "_owner_ok", lambda st, *a: st.st_ino != ino and owner_ok(st, *a)
         ):
             self.assert_local_conf_refused(h)
 
@@ -3242,7 +3253,7 @@ class RollbackEnv(unittest.TestCase):
             with self.subTest(argv=argv):
                 code, _, err = self.roll(h, *argv)
                 self.assertEqual(code, 1)
-                self.assertIn("group or world writable", err)
+                self.assertIn("must be a directory owned by root", err)
         self.assertEqual(self.b.read_text(), "bat-signal-2")
 
     def test_a_malformed_generation_is_listed_as_unreadable_not_a_traceback(self):
@@ -3606,10 +3617,12 @@ class RollbackEnv(unittest.TestCase):
             for p in sorted(d.rglob("*"))
         }
 
-    def assert_bin_dir_refused(self, h, *argv: str) -> None:
+    def assert_bin_dir_refused(self, h, *argv: str, d: Path | None = None) -> None:
         """The operation refuses a directory others can write, for each mode,
-        and changes nothing."""
-        d = h.bin.parent
+        and changes nothing. d: the directory made writable (default the bin
+        directory itself; or one above it)."""
+        d = d or h.bin.parent
+        was = stat.S_IMODE(d.stat().st_mode)
         before = self.bin_dir_state(h)
         calls = len(h.tools())
         for mode in self.UNSAFE_BIN_DIR_MODES:
@@ -3617,10 +3630,11 @@ class RollbackEnv(unittest.TestCase):
                 d.chmod(mode)
                 code, _, err = h.run(*argv)
                 self.assertEqual(code, 1, err)
-                self.assertIn("group or world writable; nothing changed", err)
+                self.assertIn("must be a directory owned by root", err)
+                self.assertIn("nothing changed", err)
                 self.assertEqual(self.bin_dir_state(h), before)
                 self.assertEqual(len(h.tools()), calls, "no systemctl call")
-        d.chmod(0o755)
+        d.chmod(was)
 
     def test_install_binary_validates_the_bin_dir(self):
         h = self.env_host()
@@ -3705,12 +3719,171 @@ class RollbackEnv(unittest.TestCase):
         for mode in self.UNSAFE_BIN_DIR_MODES:
             with self.subTest(mode=oct(mode)):
                 h.bin.parent.chmod(mode)
-                with self.assertRaisesRegex(h.mod.RefusedError, "group or world writable"):
+                with self.assertRaisesRegex(
+                    h.mod.RefusedError, "must be a directory owned by root"
+                ):
                     h.mod._read_generation(cfg, sha, named=False)
         h.bin.parent.chmod(0o755)
         # A good directory gets past the check, to the generation itself.
         with self.assertRaisesRegex(h.mod.RefusedError, "no kept environment"):
             h.mod._read_generation(cfg, sha, named=False)
+
+    # -- every directory above the bin directory is checked too -----------------
+
+    def stage_every_install(self, h) -> list[tuple[str, ...]]:
+        """What each install operation needs staged, and their argv."""
+        (self.stage / "audiobook-organizer").write_text("bat-signal-2")
+        self.stage_conf(self.NEW_CONF)
+        return [
+            ("install", "binary"),
+            ("install", "prev"),
+            ("install", "unit"),
+            ("install", "local-conf"),
+            ("install", "rollback", "list"),
+            ("install", "rollback", "apply", self.text_sha("bat-signal-1")),
+        ]
+
+    def test_a_writable_directory_above_the_bin_dir_is_refused(self):
+        h = self.env_host()
+        for argv in self.stage_every_install(h):
+            with self.subTest(argv=argv):
+                self.assert_bin_dir_refused(h, *argv, d=h.root)
+        self.assertEqual(self.b.read_text(), "bat-signal-1")
+
+    def test_a_symlink_in_the_bin_path_is_refused_not_followed(self):
+        """A symlink as the bin directory, and one as a directory above it
+        (here to the host's own root, so the path still lands inside it)."""
+        for name, make_bin in (
+            ("the bin dir", lambda h: (h.root / "binlink", h.bin.parent)),
+            ("an ancestor", lambda h: (h.root / "up", h.root)),
+        ):
+            with self.subTest(link=name):
+                h = self.host()
+                h.bin.write_text("bat-signal-1")
+                (self.stage / "audiobook-organizer").write_text("bat-signal-2")
+                link, target = make_bin(h)
+                os.symlink(target, link)
+                via = (
+                    f"{link}/audiobook-organizer"
+                    if name == "the bin dir"
+                    else f"{link}/bin/audiobook-organizer"
+                )
+                conf = Path(h.mod.CONFIG)
+                conf.write_text(conf.read_text().replace(f"bin = {h.bin}", f"bin = {via}"))
+                before = self.bin_dir_state(h)
+                code, _, err = h.run("install", "binary")
+                self.assertEqual(code, 1, err)
+                self.assertIn(str(link), err)
+                self.assertIn("not a symlink", err.replace("and not a symlink", "not a symlink"))
+                self.assertEqual(self.bin_dir_state(h), before, "nothing was created or replaced")
+                self.assertEqual(h.bin.read_text(), "bat-signal-1")
+
+    def lstat_as(self, h, changes: dict):
+        """Patch os.lstat so the paths in changes report the given "mode" and
+        "uid"; everything else is read as it is."""
+        real = os.lstat
+
+        def fake(path, *a, **kw):
+            st = real(path, *a, **kw)
+            c = changes.get(str(path))
+            if not c:
+                return st
+            fields = list(st)
+            fields[0] = c.get("mode", st.st_mode)
+            fields[4] = c.get("uid", st.st_uid)
+            return os.stat_result(fields)
+
+        return unittest.mock.patch.object(h.mod.os, "lstat", fake)
+
+    def bin_cfg(self, h, *below: str) -> dict:
+        """The loaded config with bin under h.root/bin/<below...>."""
+        d = h.bin.parent.joinpath(*below)
+        d.mkdir(parents=True, exist_ok=True)
+        return {**h.mod.load_config(), "bin": str(d / "audiobook-organizer")}
+
+    def refusal(self, h, cfg, euid=None) -> str:
+        """The text _check_bin_dir refuses with (fails the test if it passes)."""
+        try:
+            h.mod._check_bin_dir(cfg, euid)
+        except h.mod.RefusedError as e:
+            return str(e)
+        self.fail("_check_bin_dir passed a path it should refuse")
+
+    def assert_path_refused(self, h, cfg, culprit, euid=None):
+        err = self.refusal(h, cfg, euid)
+        self.assertIn(f"{culprit} (on the path to bin", err)
+        self.assertIn("must be a directory owned by root", err)
+
+    STICKY = stat.S_IFDIR | 0o1777
+
+    def test_a_component_owned_by_another_uid_is_refused(self):
+        h = self.host()
+        cfg = self.bin_cfg(h)
+        h.mod._check_bin_dir(cfg)  # the tree as it is passes
+        other = os.geteuid() + 1
+        for path in (h.root, h.bin.parent):
+            with self.subTest(path=str(path)), self.lstat_as(h, {str(path): {"uid": other}}):
+                self.assert_path_refused(h, cfg, path)
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a component the test's own uid owns, not root")
+    def test_run_as_root_nothing_but_root_counts(self):
+        """Under sudo the effective uid is 0: a component the invoking user
+        owns is refused, though the same tree passes for that user itself."""
+        h = self.host()
+        cfg = self.bin_cfg(h)
+        h.mod._check_bin_dir(cfg)  # unpatched: the temp roots' allowance
+        with unittest.mock.patch.object(h.mod.os, "geteuid", return_value=0):
+            err = self.refusal(h, cfg)
+        self.assertIn("must be a directory owned by root", err)
+        # The installer passes euid=0 itself, with the same effect.
+        with self.assertRaises(h.mod.RefusedError):
+            h.mod._check_bin_dir(cfg, euid=0)
+
+    def test_a_root_owned_sticky_directory_above_is_allowed(self):
+        h = self.host()
+        cfg = self.bin_cfg(h)
+        with self.lstat_as(h, {str(h.root): {"mode": self.STICKY, "uid": 0}}):
+            h.mod._check_bin_dir(cfg)
+
+    def test_the_sticky_allowance_does_not_reach_the_child_below_it(self):
+        h = self.host()
+        cfg = self.bin_cfg(h)
+        sticky = {str(h.root): {"mode": self.STICKY, "uid": 0}}
+        # (a) a child owned by neither root nor this process
+        with self.lstat_as(h, {**sticky, str(h.bin.parent): {"uid": os.geteuid() + 1}}):
+            self.assert_path_refused(h, cfg, h.bin.parent)
+        # (b) a child others can write
+        h.bin.parent.chmod(0o777)
+        self.addCleanup(h.bin.parent.chmod, 0o755)
+        with self.lstat_as(h, sticky):
+            self.assert_path_refused(h, cfg, h.bin.parent)
+        h.bin.parent.chmod(0o755)
+        # (c) a sticky directory below a sticky directory: the first has no
+        # passing child, so it is not allowed
+        deep = self.bin_cfg(h, "sub")
+        both = {**sticky, str(h.bin.parent): {"mode": self.STICKY, "uid": 0}}
+        with self.lstat_as(h, both):
+            self.assert_path_refused(h, deep, h.bin.parent)
+
+    def test_the_sticky_allowance_is_for_root_owned_directories_above_only(self):
+        h = self.host()
+        cfg = self.bin_cfg(h)
+        # sticky but owned by this process, not root
+        with self.lstat_as(h, {str(h.root): {"mode": self.STICKY, "uid": os.geteuid()}}):
+            self.assert_path_refused(h, cfg, h.root)
+        # a root-owned sticky directory that IS the bin directory
+        with self.lstat_as(h, {str(h.bin.parent): {"mode": self.STICKY, "uid": 0}}):
+            self.assert_path_refused(h, cfg, h.bin.parent)
+
+    def test_a_missing_bin_dir_is_refused_by_install(self):
+        h = self.host()
+        (self.stage / "audiobook-organizer").write_text("bat-signal-2")
+        h.bin.parent.rmdir()
+        code, _, err = h.run("install", "binary")
+        self.assertEqual(code, 1, err)
+        self.assertIn("cannot read", err)
+        self.assertIn("nothing changed", err)
+        self.assertFalse(h.bin.parent.exists(), "the helper made nothing")
 
 
 KEYRING = b"batcave keyring export v1\n" + bytes(range(32))

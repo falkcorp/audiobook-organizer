@@ -1057,7 +1057,14 @@ or owner-email settings. So the deploy keeps the environment with the binary.
 - **One at a time, and durable.** `install-staged binary|prev|unit|local-conf`,
   and `rollback apply` hold one lock (`<bin>.envgen/lock`) for their
   duration and refuse, changing nothing, while another holds it. The renames they
-  make are followed by an fsync of the containing directory.
+  make are followed by an fsync of the containing directory. The directory
+  holding `bin` and every directory above it must be real directories (no
+  symlink in the path), owned by root and closed to group and others (run as
+  root, the helper counts nothing but root; a root-owned sticky directory such
+  as `/tmp` above it is the one exception), or every `install-staged`
+  operation refuses before it creates the lock. `make install-rollback-helpers`
+  runs the same check in its dry run, as root would, and installs nothing when
+  it refuses.
 - **`host.conf` is not in the snapshot.** It is written once by the owner and no
   deploy touches it, so a rollback restores the unit and `local.conf` but leaves
   `host.conf` as it is. The flip must therefore keep `host.conf` valid for BOTH

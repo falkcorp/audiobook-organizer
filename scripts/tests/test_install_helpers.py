@@ -144,6 +144,45 @@ class InstallHelpers(unittest.TestCase):
         self.assertIn("sudoers drop-in", p.stdout)
         self.assertIn("APPLY=1", p.stdout, "says how to apply")
 
+    def test_a_dry_run_refuses_a_bin_path_the_helper_would_refuse(self) -> None:
+        """The same check as the helper's, run as the deploy user from a
+        checkout (no sudo, no --root: the path is the real one): a writable
+        directory on the path to bin stops it before anything is shown or
+        installed, and the apply path stops at the same place."""
+        bad = self.tmp / "open"
+        (bad / "bin").mkdir(parents=True)
+        bad.chmod(0o777)
+        self.addCleanup(bad.chmod, 0o755)
+        args = [a for a in ARGS if not a.startswith("--bin=")]
+        for extra in ((), ("--apply",)):
+            with self.subTest(extra=extra):
+                p = subprocess.run(
+                    [
+                        sys.executable,
+                        str(self.tool),
+                        *args,
+                        f"--bin={bad / 'bin' / 'audiobook-organizer'}",
+                        f"--visudo={self.visudo}",
+                        *extra,
+                    ],
+                    env={**os.environ, "VISUDO_LOG": str(self.log)},
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                out = p.stdout + p.stderr
+                self.assertNotEqual(p.returncode, 0, out)
+                if extra:
+                    # The apply path may stop at its checkout check first; either
+                    # way nothing was installed.
+                    self.assertTrue("REFUSING" in out or "Nothing was installed" in out, out)
+                else:
+                    self.assertIn(str(bad), out)
+                    self.assertIn("must be a directory owned by root", out)
+                    self.assertIn("Nothing was installed", out)
+                    self.assertNotIn("Rollback helper bundle", out, "no plan was shown")
+                self.assertFalse(self.log.exists(), "visudo was not run")
+
     # -- apply ---------------------------------------------------------------
 
     def test_apply_installs_the_bundle_conf_and_sudoers(self) -> None:
