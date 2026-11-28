@@ -132,7 +132,7 @@ func (r *systemStartRig) scheduleHandle(t *testing.T) tasks.Stager {
 
 func (r *systemStartRig) outboxHandle(t *testing.T) tasks.Stager {
 	t.Helper()
-	st, err := OutboxRuns(r.x)
+	st, err := OutboxRuns(r.x, "gotham.relocate")
 	if err != nil {
 		t.Fatal(err)
 	}
