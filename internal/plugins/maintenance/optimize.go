@@ -235,6 +235,14 @@ func (p *Plugin) optimizeNative(_ t6g6Deps, sched func(tasks.Kind) *tasks.Schedu
 	c.Help = optimizeHelp
 	c.Effects = tasks.ReadOnly()
 	c.Resume = tasks.ResumeContinue
+	// The four children optimizeCore starts (the rescan, scan and backfill are
+	// each owned by acoustid, the cleanup by this plugin).
+	c.Enqueues = []tasks.Kind{
+		t6g6KindFor(optimizeChildTempFileCleanup),
+		t6g6KindFor(optimizeChildFingerprintRescan),
+		t6g6KindFor(optimizeChildAcoustIDScan),
+		t6g6KindFor(optimizeChildAcoustIDBackfill),
+	}
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.maintenance.library-optimize")
 	// The kernel refuses a Timeout over tasks.MaxTimeout (24h). HEAD's 36h is kept

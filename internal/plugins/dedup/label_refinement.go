@@ -70,6 +70,15 @@ var labelRefinementSteps = []labelRefinementStep{
 	{Label: "Calibrating composite scorer", DefID: "dedup.calibrate-composite"},
 }
 
+// labelRefinementChildKinds is the kinds the chain starts as children.
+func labelRefinementChildKinds() []tasks.Kind {
+	out := make([]tasks.Kind, 0, len(labelRefinementSteps))
+	for _, s := range labelRefinementSteps {
+		out = append(out, kindFor(s.DefID))
+	}
+	return out
+}
+
 // labelRefinementChildParams is the body both children are enqueued with. It is
 // EMPTY ON PURPOSE: see MODE in the file comment.
 type labelRefinementChildParams struct{}

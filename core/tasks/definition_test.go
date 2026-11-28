@@ -270,7 +270,7 @@ func TestBatchErrorPolicy_ZeroContinueExplicitStop(t *testing.T) {
 // TestCommon_NoAliasing: one base schedule seeds a Live and a Preview
 // definition without either seeing the other's mode, and neither the
 // caller's later edits nor edits to CommonOf's result reach a definition's
-// Approval, Debounce, NotWhile, Ready or Lanes.
+// Approval, Debounce, NotWhile, Enqueues, Ready or Lanes.
 func TestCommon_NoAliasing(t *testing.T) {
 	task := func(c tasks.Common) tasks.Definition {
 		return tasks.Task("gotham.cases.close", tasks.TaskSpec[struct{}, struct{}]{
@@ -302,18 +302,21 @@ func TestCommon_NoAliasing(t *testing.T) {
 	c.Approval = &tasks.Approval{PlanRequired: true}
 	c.Debounce = &tasks.Debounce{Window: time.Second}
 	c.NotWhile = []tasks.Kind{"gotham.cases.sweep"}
+	c.Enqueues = []tasks.Kind{"gotham.cases.child"}
 	c.Ready = []tasks.ReadySignal{tasks.SignalStorage}
 	c.Lanes = []tasks.LaneID{"gotham.lab"}
 	d := task(c)
 	c.Approval.PlanRequired = false
 	c.Debounce.Window = time.Hour
 	c.NotWhile[0], c.Ready[0], c.Lanes[0] = "joker.gas.vent", "joker.gas", "joker.lab"
+	c.Enqueues[0] = "joker.gas.child"
 	got := tasks.CommonOf(d)
 	got.Approval.MaxPlanAge = time.Minute
 	got.NotWhile[0] = "joker.gas.vent"
+	got.Enqueues[0] = "joker.gas.child"
 	got = tasks.CommonOf(d)
 	if !got.Approval.PlanRequired || got.Approval.MaxPlanAge != 0 || got.Debounce.Window != time.Second ||
-		got.NotWhile[0] != "gotham.cases.sweep" || got.Ready[0] != tasks.SignalStorage || got.Lanes[0] != "gotham.lab" {
+		got.NotWhile[0] != "gotham.cases.sweep" || got.Enqueues[0] != "gotham.cases.child" || got.Ready[0] != tasks.SignalStorage || got.Lanes[0] != "gotham.lab" {
 		t.Fatalf("a definition's Common changed after construction: %+v", got)
 	}
 }
@@ -367,6 +370,8 @@ func TestConstructors_CommonRules(t *testing.T) {
 		"progress_negative":  {func(c *tasks.Common) { c.ProgressTimeout = -1 }, "ProgressTimeout"},
 		"bad_key":            {func(c *tasks.Common) { c.ConcurrencyKey = "nokey" }, "ConcurrencyKey"},
 		"bad_notwhile":       {func(c *tasks.Common) { c.NotWhile = []tasks.Kind{"Bad"} }, "NotWhile"},
+		"bad_enqueues":       {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"Bad"} }, "Enqueues"},
+		"dup_enqueues":       {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"gotham.cases.a", "gotham.cases.a"} }, "listed twice"},
 		"bad_priority":       {func(c *tasks.Common) { c.Priority = 9 }, "Priority"},
 		"approval_no_perm":   {func(c *tasks.Common) { c.Approval = &tasks.Approval{} }, "Perms.Approve"},
 		"approval_neg_age":   {func(c *tasks.Common) { c.Approval = &tasks.Approval{MaxPlanAge: -1} }, "MaxPlanAge"},
