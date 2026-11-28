@@ -119,11 +119,19 @@ func (k *Kernel) taskDefinitions() []tasks.Definition {
 // the boot off no module section is registered, so every such key is refused).
 func (k *Kernel) taskProblems() []module.Problem {
 	var probs []module.Problem
+	// SEC-9 reads the live catalog: core's scopes and every enabled module's
+	// declared permissions (earlyCatalog, the catalog the role importer and the
+	// executor's system actors use), not core's alone. A catalog that does not
+	// build is reported once and SEC-9 is skipped: its scopes are what is wrong.
+	viewer, err := newViewerView(k.identityModules())
+	if err != nil {
+		probs = append(probs, module.NewProblem("", module.ProblemInvalidRegistration, err))
+	}
 	for _, e := range k.taskEntries() {
 		if !e.enabled {
 			continue
 		}
-		probs = append(probs, k.moduleTaskProblems(e)...)
+		probs = append(probs, k.moduleTaskProblems(e, viewer)...)
 	}
 	probs = append(probs, k.laneProblems()...)
 	probs = append(probs, k.taskStartProblems()...)
@@ -145,8 +153,9 @@ func (k *Kernel) taskProblems() []module.Problem {
 	return probs
 }
 
-// moduleTaskProblems is taskProblems for one module.
-func (k *Kernel) moduleTaskProblems(e *entry) []module.Problem {
+// moduleTaskProblems is taskProblems for one module. viewer is SEC-9's view of
+// the live catalog, nil when that catalog did not build.
+func (k *Kernel) moduleTaskProblems(e *entry, viewer *viewerView) []module.Problem {
 	id := e.man.ID
 	var probs []module.Problem
 	bad := func(kind module.ProblemKind, format string, args ...any) {
@@ -182,11 +191,12 @@ func (k *Kernel) moduleTaskProblems(e *entry) []module.Problem {
 				bad(module.ProblemPermissionNamespace, "task kind %q starts under %q, outside module %s's namespace and core's", kind, p, id)
 			}
 		}
-		// SEC-9: a view-class scope starts nothing unless the definition gives a
-		// reviewed reason. Only core's scopes are in the catalog at F2; a module's
-		// PermissionSpec.Class arrives with its manifest's permissions (F4).
-		if c.Perms.StartableByViewers == "" {
-			scopes, open := k.viewStartScopes(c.Perms.Start)
+		// SEC-9: a Start that a viewer alone satisfies is refused unless the
+		// definition gives a reviewed reason. It is judged over the live catalog,
+		// so a module's own view scopes, a scope the viewer seed holds (core:self),
+		// a scope no module declared and everything a held scope implies all count.
+		if c.Perms.StartableByViewers == "" && viewer != nil {
+			scopes, open := viewer.startScopes(c.Perms.Start)
 			for _, p := range scopes {
 				bad(module.ProblemInvalidRegistration, "task kind %q starts under the view-class scope %q (Permissions.StartableByViewers is empty, SEC-9)", kind, p)
 			}
@@ -211,44 +221,85 @@ func (k *Kernel) moduleTaskProblems(e *entry) []module.Problem {
 	return probs
 }
 
-// viewerHolds is the question SEC-9 asks of one scope: could a principal that
-// holds only what a viewer can hold have it? It is true for every view-class
-// scope, for every scope a seed viewer is granted by default (core:self is
-// action-class and the built-in viewer role holds it), and for a scope the
-// catalog does not hold (a module's own scope: its class is not known at P7, so
-// the answer fails closed). The class and the grants are core's catalog, not a
-// list kept here.
-func (k *Kernel) viewerHolds(p rbac.Permission) bool {
-	spec, ok := k.rbacCat.Lookup(p)
-	return !ok || spec.Class == rbac.ClassView || slices.Contains(spec.DefaultGrants, rbac.RoleViewer)
+// viewerView is SEC-9's model of a viewer: the scopes a principal holds when it
+// holds only what a viewer can hold, over one catalog.
+type viewerView struct {
+	cat  *rbac.Catalog
+	held map[rbac.Permission]bool
 }
 
-// viewerSatisfies reports whether a principal holding every scope viewerHolds
-// accepts and no other satisfies req: an AllOf needs every one of its scopes
-// held, an AnyOf one of them, and Public and AnyAuthenticated need nothing a
-// viewer lacks. Delegated, the legacy kinds and the zero Requirement are not
-// scope checks and are false here, as they are for core's checker.
-func (k *Kernel) viewerSatisfies(req rbac.Requirement) bool {
+// newViewerView builds the view over the live catalog of mods (earlyCatalog:
+// core's scopes and every declared permission). A viewer holds every view-class
+// scope, every scope a seed viewer is granted by default (core:self is
+// action-class and the built-in viewer role holds it; a module may grant its own
+// scope to the viewer role the same way), and everything those scopes imply,
+// transitively: an implied scope is held, so a requirement for it is satisfied.
+// The class, the grants and the implications are the catalog's, not a list kept
+// here.
+func newViewerView(mods []identityModule) (*viewerView, error) {
+	cat, err := earlyCatalog(mods)
+	if err != nil {
+		return nil, err
+	}
+	v := &viewerView{cat: cat, held: map[rbac.Permission]bool{}}
+	var add func(p rbac.Permission)
+	add = func(p rbac.Permission) {
+		if v.held[p] {
+			return
+		}
+		v.held[p] = true
+		if spec, ok := cat.Lookup(p); ok {
+			for _, implied := range spec.Implies {
+				add(implied)
+			}
+		}
+	}
+	for spec := range cat.All() {
+		if spec.Class == rbac.ClassView || slices.Contains(spec.DefaultGrants, rbac.RoleViewer) {
+			add(spec.Name)
+		}
+	}
+	return v, nil
+}
+
+// holds is the question SEC-9 asks of one scope: could a principal that holds
+// only what a viewer can hold have it? A scope the catalog does not hold fails
+// closed (true): its class is not known, so it may be a viewer's.
+func (v *viewerView) holds(p rbac.Permission) bool {
+	if _, ok := v.cat.Lookup(p); !ok {
+		return true
+	}
+	return v.held[p]
+}
+
+// satisfies reports whether a principal holding every scope holds accepts and no
+// other satisfies req: an AllOf needs every one of its scopes held, an AnyOf one
+// of them, and Public and AnyAuthenticated need nothing a viewer lacks.
+// Delegated, the legacy kinds and the zero Requirement are not scope checks and
+// are false here, as they are for core's checker.
+func (v *viewerView) satisfies(req rbac.Requirement) bool {
 	switch req.Kind() {
 	case rbac.KindPublic, rbac.KindAuthenticated:
 		return true
 	case rbac.KindAllOf:
 		ps := req.Permissions()
-		return len(ps) > 0 && !slices.ContainsFunc(ps, func(p rbac.Permission) bool { return !k.viewerHolds(p) })
+		return len(ps) > 0 && !slices.ContainsFunc(ps, func(p rbac.Permission) bool { return !v.holds(p) })
 	case rbac.KindAnyOf:
-		return slices.ContainsFunc(req.Permissions(), k.viewerHolds)
+		return slices.ContainsFunc(req.Permissions(), v.holds)
 	}
 	return false
 }
 
-// viewStartScopes is SEC-9's finding for one Start requirement: whether a viewer
-// alone could start the kind (viewerSatisfies), and then which view-class scopes
-// of req let it. open is true for Public and AnyAuthenticated, which name no
-// scope and are satisfied by everyone. A requirement a viewer cannot satisfy,
-// such as the AllOf of core:system.view and an action-class scope the settings
-// atoms list, needs no reviewed reason: the view scope in it widens nothing.
-func (k *Kernel) viewStartScopes(req rbac.Requirement) (scopes []rbac.Permission, open bool) {
-	if !k.viewerSatisfies(req) {
+// startScopes is SEC-9's finding for one Start requirement: nothing when a
+// viewer alone cannot satisfy it (such as the AllOf of core:system.view and an
+// action-class scope the settings atoms list: the view scope in it widens
+// nothing). When one can, the view-class scopes of req that let it, and open
+// when no view-class scope is the reason: Public and AnyAuthenticated name no
+// scope, core:self and any other scope the viewer seed holds are action-class,
+// and a scope no module declared or that a held scope implies has no class that
+// says so. The kind is refused either way.
+func (v *viewerView) startScopes(req rbac.Requirement) (scopes []rbac.Permission, open bool) {
+	if !v.satisfies(req) {
 		return nil, false
 	}
 	switch req.Kind() {
@@ -256,11 +307,11 @@ func (k *Kernel) viewStartScopes(req rbac.Requirement) (scopes []rbac.Permission
 		return nil, true
 	}
 	for _, p := range req.Permissions() {
-		if spec, ok := k.rbacCat.Lookup(p); ok && spec.Class == rbac.ClassView {
+		if spec, ok := v.cat.Lookup(p); ok && spec.Class == rbac.ClassView {
 			scopes = append(scopes, p)
 		}
 	}
-	return scopes, false
+	return scopes, len(scopes) == 0
 }
 
 // laneProblems is P7's check of Registrar.Lanes (05-tasks 5T.3.9): a lane is

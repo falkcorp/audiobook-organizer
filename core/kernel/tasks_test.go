@@ -66,7 +66,21 @@ func gotham(ledger []tasks.Kind, defs ...tasks.Definition) testModule {
 	return mod("gotham", func(r *module.Registrar) error {
 		r.Tasks(defs...)
 		return r.Err()
-	}).with(func(m *module.Manifest) { m.TaskLedger = ledger })
+	}).with(func(m *module.Manifest) {
+		m.TaskLedger = ledger
+		m.Permissions = gothamFixtureScopes()
+	})
+}
+
+// gothamFixtureScopes are the scopes gotham's test kinds start under, declared in
+// its manifest as a real module declares its own: SEC-9 reads the live catalog,
+// and a Start under a scope no module declared fails closed as startable by a
+// viewer. Both are action-class and no seed role holds them.
+func gothamFixtureScopes() []rbac.PermissionSpec {
+	return []rbac.PermissionSpec{
+		{Name: "gotham:patrol", Title: "Patrol"},
+		{Name: "gotham:vault", Title: "Vault"},
+	}
 }
 
 // holdsAll is a checker that holds every permission.
@@ -355,7 +369,10 @@ func TestKernelTasks_StoppedBeforeWorkers(t *testing.T) {
 			return ctx.Err()
 		}})
 		return r.Err()
-	}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{patrolKind} })
+	}).with(func(m *module.Manifest) {
+		m.TaskLedger = []tasks.Kind{patrolKind}
+		m.Permissions = gothamFixtureScopes()
+	})
 	c := supervised(t, rec, m)
 	c.StoragePath, c.StorageFS = "/gotham/storage/main.pebble", storage.MemFS()
 	k = mustNew(t, c)
@@ -543,7 +560,10 @@ func TestKernelTasks_RegistrationRules(t *testing.T) {
 				s.Effects = tasks.Writes(tasks.Res("gotham", "signal")).AlsoReads(tasks.Res("batcave", "log"))
 			}))
 			return r.Err()
-		}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{patrolKind} })
+		}).with(func(m *module.Manifest) {
+			m.TaskLedger = []tasks.Kind{patrolKind}
+			m.Permissions = gothamFixtureScopes()
+		})
 		c, _ := taskConfig(t, m)
 		mustNew(t, c)
 	})
