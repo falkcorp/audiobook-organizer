@@ -1,0 +1,111 @@
+# file: .github/actions/go-build-cache/restore/action.yml
+# version: 1.0.0
+# guid: 7ea746fa-8178-45d3-88fc-9b9bb3f19d1a
+# last-edited: 2026-11-28
+
+# Restores the Go build and module cache for one build FLAVOUR. Every Go job in
+# ci.yml, core-ci.yml, extraction-gates.yml and nightly.yml restores through
+# this action (scripts/ci/check_go_cache_scheme.py fails the build otherwise);
+# the flavour table, and why the scheme looks like this, is in ci.yml's header
+# comment. A job that may save adds ../save right after its build step.
+#
+# Keys, all with the runner OS and arch, the flavour and the exact Go version
+# (`go env GOVERSION` in module-dir, so a GOTOOLCHAIN pin set by an earlier step
+# is what the key names):
+#
+#   main (push, schedule, workflow_dispatch on refs/heads/main):
+#     <prefix>-<go.sum digest>-main-<UTC date>-<6-hour slot>
+#   pull_request:
+#     <prefix>-<go.sum digest>-pr<number>   (no slot: saved once per PR)
+#   anything else (merge_group, other branches): main's key, never saved.
+#
+# restore-keys go from this run's own entry to main's newest entry for the
+# same flavour and go.sum, then main's newest for the same flavour. GitHub
+# searches the run's own ref before the base branch, so a PR's own entry wins
+# over main's once it exists. Never across flavours or Go versions.
+name: Restore Go build cache (flavour)
+description: Restore ~/.cache/go-build and ~/go/pkg/mod under a per-flavour key.
+
+inputs:
+  flavour:
+    description: Build flavour name from ci.yml's flavour table.
+    required: true
+  save:
+    description: >-
+      Who may save this flavour from this job: "main" (only runs on main),
+      "main-and-pr" (main and pull requests) or "never" (restore-only; the
+      static check requires a job with no save step to say so here).
+    required: true
+  module-dir:
+    description: Module directory whose toolchain the key names.
+    required: false
+    default: "."
+
+outputs:
+  key:
+    description: The primary key this run restores and may save under.
+    value: ${{ steps.key.outputs.key }}
+  cache-hit:
+    description: "'true' when the primary key matched exactly."
+    value: ${{ steps.restore.outputs.cache-hit }}
+  save-allowed:
+    description: "'true' when this run may save (event, ref and the save input)."
+    value: ${{ steps.key.outputs.save }}
+
+runs:
+  using: composite
+  steps:
+    - name: Go build cache key
+      id: key
+      shell: bash
+      env:
+        FLAVOUR: ${{ inputs.flavour }}
+        SAVE: ${{ inputs.save }}
+        MODULE_DIR: ${{ inputs.module-dir }}
+        EVENT: ${{ github.event_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        set -euo pipefail
+        case "$SAVE" in main|main-and-pr|never) ;; *)
+          echo "::error::go-build-cache: save must be main, main-and-pr or never, got '$SAVE'"; exit 1 ;;
+        esac
+        case "$FLAVOUR" in ''|*[!a-z0-9-]*)
+          echo "::error::go-build-cache: flavour must be lowercase letters, digits and dashes, got '$FLAVOUR'"; exit 1 ;;
+        esac
+        ver="$(go -C "$MODULE_DIR" env GOVERSION)"
+        arch="$(go env GOHOSTARCH)"
+        # Every tracked go.sum, in a fixed order: the same set hashFiles('**/go.sum')
+        # covered, without depending on untracked files a step may have written.
+        sums="$(git ls-files -z -- '*go.sum' | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
+        slot="$(date -u +%F)-$(( 10#$(date -u +%H) / 6 ))"
+        prefix="${RUNNER_OS}-${arch}-gocache-${FLAVOUR}-${ver}"
+        save=false
+        if [ "$EVENT" = pull_request ] && [ -n "$PR_NUMBER" ]; then
+          key="${prefix}-${sums}-pr${PR_NUMBER}"
+          [ "$SAVE" = main-and-pr ] && save=true
+        else
+          key="${prefix}-${sums}-main-${slot}"
+          case "$EVENT" in push|schedule|workflow_dispatch)
+            if [ "$GITHUB_REF" = refs/heads/main ] && [ "$SAVE" != never ]; then save=true; fi ;;
+          esac
+        fi
+        {
+          echo "key=$key"
+          echo "save=$save"
+          echo "restore-keys<<EOF_RESTORE_KEYS"
+          echo "${prefix}-${sums}-main-"
+          echo "${prefix}-${sums}-"
+          echo "${prefix}-"
+          echo "EOF_RESTORE_KEYS"
+        } >> "$GITHUB_OUTPUT"
+        echo "go build cache: flavour=$FLAVOUR key=$key save=$save"
+
+    - name: Restore Go build cache
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.restore-keys }}

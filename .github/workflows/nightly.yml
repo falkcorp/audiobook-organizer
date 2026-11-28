@@ -80,12 +80,23 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.3'
-          cache-dependency-path: |
-            go.sum
-            core/go.sum
+          # The go-build-cache scheme instead (flavour table in ci.yml's header).
+          cache: false
 
       - name: Pin
         run: echo "GOTOOLCHAIN=$(make -s -C core print-toolchain)" >> "$GITHUB_ENV"
+
+      # Restore only, from core-ci's entry: the nightly run differs from it on
+      # coverage (no -covermode) but shares its race-instrumented dependency
+      # graph, and one nightly run a day saving an entry of its own would cost
+      # cache space for a single reader.
+      - name: Restore Go build cache (core-ci, restore only)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: core-ci
+          save: never
+          module-dir: core
 
       - name: make -C core test-nightly
         run: make -C core test-nightly
@@ -115,16 +126,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: main
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -133,6 +140,14 @@ jobs:
         env:
           R2_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-out
         run: scripts/ci/run_production_shaped_store.sh
+
+      - name: Save Go build cache (plain)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload boot_time.json
         if: ${{ always() }}
