@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/tasks"
@@ -136,7 +137,7 @@ func TestJournalPruneParity(t *testing.T) {
 			}
 			setTo(0)
 			def := logjournal.PruneDefinition(nopJournal{}, func() logjournal.Settings { return cur }, nil)
-			cfg := schedule.Config{
+			cfg := schedule.Config{Starter: executor.ScheduleStager,
 				Schedules: map[string]tasks.ScheduleConfig{logjournal.PruneScheduleKey: sched},
 				Windows:   window(0),
 				Zone:      zone,
