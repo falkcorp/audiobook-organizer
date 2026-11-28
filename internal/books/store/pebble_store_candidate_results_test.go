@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -146,6 +148,7 @@ func TestCandidateResults_UndecodableRowFailsTheRead(t *testing.T) {
 	_, err := s.GetCandidateResults("run-gotham")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "metadata_candidate_result:run-gotham:book-2")
+	assert.ErrorIs(t, err, ErrCandidateRowUndecodable, "a reader chooses its answer by the sentinel, not the text")
 
 	head, err := s.GetOperationResults("run-gotham")
 	require.NoError(t, err)
@@ -157,4 +160,47 @@ func mustJSON(t *testing.T, v any) []byte {
 	b, err := json.Marshal(v)
 	require.NoError(t, err)
 	return b
+}
+
+// TestCandidateResults_PutIsSyncedToDisk: a row PutCandidateResult has returned
+// for is on disk. The store opens on a crashable in-memory filesystem, a crash
+// image is taken right after the Put (what survives a power cut: only synced
+// bytes), and a store reopened on that image holds the row. With the write
+// unsynced the image has no row.
+func TestCandidateResults_PutIsSyncedToDisk(t *testing.T) {
+	mem := vfs.NewCrashableMem()
+	s, err := OpenStandalone("db", StandaloneOptions{FS: storage.FSOf(mem)})
+	require.NoError(t, err)
+	require.NoError(t, s.PutCandidateResult(batmanRow("run-gotham", "book-1", "matched")))
+	crashed := mem.CrashClone(vfs.CrashCloneCfg{})
+	require.NoError(t, s.Close())
+
+	re, err := OpenStandalone("db", StandaloneOptions{FS: storage.FSOf(crashed)})
+	require.NoError(t, err)
+	t.Cleanup(func() { re.Close() })
+	got, err := re.GetCandidateResults("run-gotham")
+	require.NoError(t, err)
+	assert.Len(t, got, 1, "the crash image holds the row the Put returned for")
+}
+
+// TestCandidateResults_ColonRunIDIsRefusedOnPut: a run id holding ':' cannot be
+// written, so no row ever sits at a key that reads as another run's. The
+// attempt leaves run "R1" with no rows.
+func TestCandidateResults_ColonRunIDIsRefusedOnPut(t *testing.T) {
+	s := newCandidateResultStore(t)
+	require.Error(t, s.PutCandidateResult(batmanRow("R1:b1", "x", "matched")))
+	got, err := s.GetCandidateResults("R1")
+	require.NoError(t, err)
+	assert.Empty(t, got, "the refused row did not land under run R1")
+}
+
+// TestCandidateResults_ColonRunIDIsRefusedOnGet: a read of a run id holding ':'
+// errors rather than answering with the rows of the shorter run it spells. The
+// row is seeded raw, past the Put-side refusal, so the cell stands on the read
+// side alone.
+func TestCandidateResults_ColonRunIDIsRefusedOnGet(t *testing.T) {
+	s := newCandidateResultStore(t)
+	require.NoError(t, s.db.Set([]byte("metadata_candidate_result:R1:b1:x"), []byte(`{"book_id":"x"}`), pebble.Sync))
+	_, err := s.GetCandidateResults("R1:b1")
+	assert.Error(t, err, "run id R1:b1 would read the row filed under run R1, book b1:x")
 }
