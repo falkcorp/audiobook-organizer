@@ -509,7 +509,7 @@ type snap struct {
 	db         *storage.DB
 }
 
-type quarantined struct{ Key, Reason, Step string }
+type quarantined struct{ Key, Reason, Step, Value string }
 
 func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.DataMigration) (*snap, error) {
 	t.Helper()
@@ -569,7 +569,7 @@ func read(ctx context.Context, t testing.TB, db *storage.DB, dm datamigrate.Data
 		return nil, err
 	}
 	for _, en := range entries {
-		s.Quarantine = append(s.Quarantine, quarantined{Key: string(en.Record.Key), Reason: en.Record.Reason, Step: en.Record.Step})
+		s.Quarantine = append(s.Quarantine, quarantined{Key: string(en.Record.Key), Reason: en.Record.Reason, Step: en.Record.Step, Value: string(en.Record.Value)})
 	}
 	slices.SortFunc(s.Quarantine, func(a, b quarantined) int { return strings.Compare(a.Key, b.Key) })
 	sks, _ := db.Keyspace("core/storage")

@@ -98,11 +98,30 @@ const CandidateFetchKind tasks.Kind = "books.metadata.candidate-fetch"
 // reader's decoder reads it unchanged.
 const prefixCandidateResult = "metadata_candidate_result:"
 
-// candidateResult is one row to stage under the family.
+// candidateResult is one row to stage under the family: source is the op_result:
+// key it comes from, key the family key it is carried to.
 type candidateResult struct {
-	key string
-	raw []byte
+	source, key string
+	raw         []byte
 }
+
+// candidateRowShape is the frozen shape of HEAD's op_result: row, the struct
+// store.GetCandidateResults decodes the family's rows into
+// (store.OperationResult). A row that does not decode into it is one the
+// family's reader would refuse, so it is not carried
+// (TestCandidateResultCarry_DecodeAgreesWithTheStores pins the agreement).
+type candidateRowShape struct {
+	ID          int       `json:"id"`
+	OperationID string    `json:"operation_id"`
+	BookID      string    `json:"book_id"`
+	ResultJSON  string    `json:"result_json"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// reasonCandidateRow is the quarantine reason of a candidate-fetch run's result
+// row that does not decode as a result: a fixed class, never a decoder's text.
+const reasonCandidateRow = "a candidate-fetch run's result row does not decode as a result"
 
 // V1Unfinished is the reason a v1 operation that never finished is imported
 // as interrupted_dropped: v1 operations had no resume, so the run is history.
@@ -657,7 +676,7 @@ func (c *converted) v1Extras(rr *runRows) {
 		if c.rec.Kind == CandidateFetchKind {
 			// Carried to the books family instead (stepRun stages it): the rows
 			// are live data, and a checkpoint copy would be a second, dead one.
-			c.candidates = append(c.candidates, candidateResult{key: prefixCandidateResult + rr.id + ":" + book, raw: bytes.Clone(kv.Value)})
+			c.candidates = append(c.candidates, candidateResult{source: string(kv.Key), key: prefixCandidateResult + rr.id + ":" + book, raw: bytes.Clone(kv.Value)})
 			continue
 		}
 		c.data.Checkpoints[CheckpointV1ResultPrefix+book] = bytes.Clone(kv.Value)
