@@ -156,7 +156,7 @@ func (k *Kernel) storageOptions(ctx context.Context) (storage.OpenOptions, error
 // store, level owner and cutover preflight (config_boot.go).
 func (k *Kernel) dataSteps(ctx context.Context, owners []storage.OwnerSpec, build string, clock func() time.Time) ([]storage.DataStep, error) {
 	var migs []datamigrate.DataMigration
-	imp := k.importers().values()
+	imp := k.importers()
 	for _, e := range k.entries {
 		migs = append(migs, manifestMigrations(e.man, imp)...)
 	}
