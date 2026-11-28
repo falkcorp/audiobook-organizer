@@ -109,7 +109,7 @@ GO_STRIP_LDFLAGS := -s -w
         web-deps web-install web-build web-typecheck web-dev web-test web-lint web-lint-memory \
         test test-short test-short-shard test-fixtures test-all test-all-short test-nightly test-frontend test-e2e test-e2e-demo \
         coverage coverage-check coverage-check-short ci \
-        vet vet-darwin vet-integration mocks mockery-install mocks-check staticcheck staticcheck-install deadcode-install lint-deadcode-ratchet tasklint sdkguard bench-check pprof-check fmt-check \
+        vet vet-darwin vet-integration test-schedparity mocks mockery-install mocks-check staticcheck staticcheck-install deadcode-install lint-deadcode-ratchet tasklint sdkguard bench-check pprof-check fmt-check \
         build-modules tidy-check genproto-exclude-root module-skew embed-check \
         docker docker-run docker-stop \
         release-dry-run release-snapshot version \
@@ -480,6 +480,20 @@ vet-integration:
 		go -C $$d vet -tags integration ./... || exit 1; \
 	done
 	@echo "✅ go vet -tags integration passed"
+
+## test-schedparity: Run the schedule parity oracle (internal/books/schedule_parity_test.go:
+## HEAD's scheduler beside core's over every scheduled kind) with the schedparity
+## build tag. The oracle starts through the kernel's schedule stager, which
+## core/kernel/schedparity_starter.go provides only under that tag; without it the
+## tests skip. The tag is for this target and its CI job (ci.yml's
+## schedule-parity) alone: no release or build target may pass it (core/archtest's
+## TestScheduleParityTag_InNoReleaseBuild and internal/arch's
+## TestScheduleParityTag_OnlyTestRunsPassIt fail if one does).
+test-schedparity:
+	@echo "🧪 Running the schedule parity oracle (-tags schedparity)..."
+	@go test -tags schedparity -count=1 -timeout 25m -run 'TestScheduleParity|TestCutover_NoCatchUpStorm' ./internal/books
+	@go -C core vet -tags schedparity ./kernel
+	@echo "✅ Schedule parity oracle passed"
 
 ## mutate: Run mutation testing on ONE package (PKG=./internal/scanner/).
 ## Mutation testing answers the question a green suite cannot: would these
@@ -949,7 +963,7 @@ coverage-check-short:
 	echo "✅ Coverage $$coverage% meets floor $$floor%"
 
 ## ci: Fast CI check (short tests — prop tests skipped; use test-nightly for full suite)
-ci: mocks-check staticcheck tasklint sdkguard ops-check permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
+ci: mocks-check staticcheck tasklint sdkguard ops-check permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root test-schedparity module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
 	@echo "✅ All CI checks passed!"
 
 ## ci-remote: Same gates as `make ci`, sharded across the CI_NODES runner pool
