@@ -110,6 +110,7 @@ var booksT7Present = map[string]func(*Server) bool{
 	"applyWhenScannedHandler": func(s *Server) bool { return s.applyWhenScannedHandler != nil },
 	"queuedOrganizeRunner":    func(s *Server) bool { return s.queuedOrganizeRunner != nil },
 	"audiobookService":        func(s *Server) bool { return s.audiobookService != nil },
+	"olService":               func(s *Server) bool { return s.olService != nil },
 }
 
 // booksT7MissingFields is the *Server fields the methods of a row need that s

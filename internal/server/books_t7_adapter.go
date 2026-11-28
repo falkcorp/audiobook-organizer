@@ -174,6 +174,9 @@ var booksT7WriterRows = sync.OnceValue(func() writer.Rows {
 		}
 	}
 	rows["WriteBackBooks"] = booksT7WriteBackBooksRow()
+	for m, row := range booksT7LibraryRows() {
+		rows[m] = row
+	}
 	return rows
 })
 

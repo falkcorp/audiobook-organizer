@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
-	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
 // Op ids of the reconcile definitions.
@@ -291,12 +290,16 @@ func reconcileApplyCore(ctx context.Context, p reconcileApplyOpParams, env recon
 
 // reconcileApplyNative is the native books.reconcile.apply kind. HEAD declares no
 // Writes, no Preview and a library write capability, so a Preview run is refused.
-// Its write set is inferred from what the apply writes: the book rows it
-// repoints, their book_file rows, the files it moves and the undo journal.
+// Its write set is booksT7ExecuteReconcileRow, traced from the apply's walk: the
+// book rows it repoints (with their stamp and ident rows), their book_file rows
+// and the undo journal. HEAD's declaration named the files resource too; the
+// apply stats the file (apply_file_rows.go:703) but moves nothing, so that was
+// an over-declaration, and it left out the indexes and metadata_cache rows
+// ModifyBook writes, an under-declaration.
 func (s *Server) reconcileApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(reconcileApplyOpID)
 	c := t7Common(s.reconcileApplyDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResOperations)
+	c.Effects = t7Writes(booksT7ExecuteReconcileRow()...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, error) {
