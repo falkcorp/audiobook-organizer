@@ -57,8 +57,17 @@ func (e *executor) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRe
 	if err != nil {
 		return tasks.RunRef{}, err
 	}
-	var ref tasks.RunRef
-	err = e.startLocked(ctx, kind, req, starter{who: who}, modeDefault, func(prep prepared) error {
+	return e.startAs(ctx, kind, req, starter{who: who})
+}
+
+// startAs is Start for a caller already resolved into s: the one body of Client.Start
+// and of the relay's nudge (runsHandle.Start), which differ only in who stamps s.
+func (e *executor) startAs(ctx context.Context, kind tasks.Kind, req tasks.StartRequest, s starter) (tasks.RunRef, error) {
+	var (
+		ref tasks.RunRef
+		err error
+	)
+	err = e.startLocked(ctx, kind, req, s, modeDefault, func(prep prepared) error {
 		return e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
 			var err error
 			ref, err = e.stageStart(ctx, b, prep)
@@ -237,6 +246,14 @@ func permitPriority(d *def, p tasks.Priority) error {
 // and a child whose Perms.Start needs core:admin or an AuthRequired scope
 // is started directly, never enqueued.
 //
+// Who may be a system actor is not the request's to say. A start by the system
+// actor of a module is admitted only where the executor vouches for it (vouchesFor):
+// the checker is that module's own (a ModuleClient call), a handle the executor
+// minted stamped an origin, or the start is an rc.Enqueue by a run. A start with
+// no principal, no origin and no parent that names a person, or names no one, is
+// refused ("no caller identity"): the executor does not wave through a call just
+// because nothing identifies it.
+//
 // One exception to "the system actor must hold Perms.Start": a start whose
 // origin the executor itself established, of a kind that carries
 // Perms.SystemStart, by the module that owns the kind (admitsSystemStart). No
@@ -249,12 +266,40 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		}
 	}
 	if actor.AuthMethod == systemMethod && actor.System != "" {
+		// A system actor is a claim the request cannot be trusted to make: the
+		// executor admits it only where it itself vouches for it.
+		if !s.vouchesFor(actor) {
+			return fmt.Errorf("%w: start %s: system actor with no origin", ErrNotPermitted, d.kind)
+		}
 		return e.moduleReach(actor.System, d, s.admitsSystemStart(d, actor))
 	}
-	if s.who != nil && !s.who.Satisfies(d.c.Perms.Start) {
+	if s.who == nil {
+		// No checker. The one start that is judged without a caller's grants is a
+		// child of a run (rc.Enqueue: the parent-reach rule above decided it, as the
+		// run's context carries no request principal). Every other start with no
+		// principal is a kernel-internal call that names no one, and is refused.
+		if s.parent == nil {
+			return fmt.Errorf("%w: start %s: no caller identity", ErrNotPermitted, d.kind)
+		}
+		return nil
+	}
+	if !s.who.Satisfies(d.c.Perms.Start) {
 		return fmt.Errorf("%w: start %s", ErrNotPermitted, d.kind)
 	}
 	return nil
+}
+
+// vouchesFor reports whether the executor itself vouches for a start by the
+// system actor of a module: its checker is that module's own (a ModuleClient
+// call, module_client.go principal), a handle it minted stamped an origin
+// (origin.go), or the start is an rc.Enqueue by a run (attempt.Enqueue is the
+// only place parent is set). A start that merely states {system, X} in its
+// request has none of the three.
+func (s starter) vouchesFor(actor tasks.Actor) bool {
+	if mc, ok := s.who.(moduleChecker); ok && mc.module == actor.System {
+		return true
+	}
+	return s.origin.kind != originNone || s.parent != nil
 }
 
 // permitWindow is the extra start rule of a window kind. A window's run
@@ -271,7 +316,16 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 // (the window is a schedule, 5T.3.8), which is how it already ran.
 func (e *executor) permitWindow(d *def, s starter) error {
 	name, ok := tasks.WindowName(d.kind)
-	if !ok || s.who == nil {
+	if !ok {
+		return nil
+	}
+	if s.who == nil {
+		// No checker to hold the members' Perms.Start: only the scheduler's own
+		// window start, which carries the schedule origin, is admitted. Keyed on the
+		// origin, never on the absence of a checker.
+		if s.origin.kind != originSchedule {
+			return fmt.Errorf("%w: start %s: a window starts only from the schedule or from a caller who holds its members' start requirements", ErrNotPermitted, d.kind)
+		}
 		return nil
 	}
 	if e.opts.WindowMembers == nil {

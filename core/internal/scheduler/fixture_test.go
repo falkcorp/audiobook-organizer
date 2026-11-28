@@ -251,6 +251,7 @@ func newFixture(t *testing.T, defs []tasks.Definition, o fixtureOpts) *fixture {
 	x, err := executor.New(executor.Options{
 		Stores: f.st, NewBatch: f.nb, Definitions: f.defs, InstrumentsOff: true, Catalog: cat,
 		Logger: quietLog(), Now: f.clock, Getenv: func(string) string { return "" },
+		Principal: operatorPrincipal,
 	})
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
@@ -313,9 +314,43 @@ func (f *fixture) scheduler() *Scheduler {
 	return f.sched
 }
 
+// starter is the handle the scheduler starts through in production: the one
+// that carries the schedule origin. A plain executor.StartIn carries none and is
+// refused for a system actor.
+func (f *fixture) starter() tasks.Stager {
+	f.t.Helper()
+	st, err := executor.ScheduleStager(f.x)
+	if err != nil {
+		f.t.Fatalf("ScheduleStager: %v", err)
+	}
+	return st
+}
+
+// operatorChecker is the caller of the fixture's own manual starts: a
+// signed-in test operator who holds every scope. A start names who made it.
+type operatorChecker struct{}
+
+func (operatorChecker) Has(rbac.Permission) bool        { return true }
+func (operatorChecker) Satisfies(rbac.Requirement) bool { return true }
+func (operatorChecker) Confined() bool                  { return false }
+func (operatorChecker) Concrete() []rbac.Permission     { return nil }
+
+type operatorKey struct{}
+
+func operatorCtx() context.Context {
+	return context.WithValue(context.Background(), operatorKey{}, true)
+}
+
+func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
+	if ctx.Value(operatorKey{}) == nil {
+		return tasks.Actor{}, nil, false
+	}
+	return tasks.Actor{UserID: "test-operator", AuthMethod: "session"}, operatorChecker{}, true
+}
+
 func (f *fixture) options() Options {
 	o := Options{
-		Stores: f.st, Starter: f.x, NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
+		Stores: f.st, Starter: f.starter(), NewBatch: f.nb, Definitions: f.defs, Config: f.cfg,
 		Poll: time.Minute, Location: f.zone, Held: f.isHeld, Observer: f.rec, Metrics: f.rec,
 		Logger: quietLog(), Now: f.clock,
 	}
