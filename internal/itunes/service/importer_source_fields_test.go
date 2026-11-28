@@ -98,7 +98,7 @@ type playbackWant struct {
 func runImportLibrary(t *testing.T, imp *Importer, lib *itunes.Library) {
 	t.Helper()
 	req := ImportRequest{LibraryPath: filepath.Join(t.TempDir(), "lib"), ImportMode: "import", PreserveLocation: true}
-	require.NoError(t, imp.executeLibrary(context.Background(), "op-"+t.Name(), req, lib, 0, logger.New("test")))
+	require.NoError(t, imp.executeLibrary(context.Background(), "op-"+t.Name(), req, lib, logger.New("test")))
 }
 
 func runImportAndRead(t *testing.T, carries itunes.SourceFields, track itunes.Track) *database.Book {
