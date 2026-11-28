@@ -152,6 +152,107 @@ func TestImporters_StampViewIsScopedToTheStampingModule(t *testing.T) {
 	}
 }
 
+// commitStamp stamps kind through imp.Tasks and commits it, so the kind has a
+// definition snapshot in the store for a later rename to move.
+func commitStamp(t *testing.T, k *Kernel, imp module.Importers, kind tasks.Kind) {
+	t.Helper()
+	b := k.tasks.ks.NewIndexedBatch()
+	defer func() { _ = b.Close() }()
+	if err := imp.Tasks.(tasks.ViewStamper).StampView(t.Context(), b, kind, tasks.KindView{}); err != nil {
+		t.Fatalf("stamp %s: %v", kind, err)
+	}
+	if err := b.Commit(t.Context(), storage.Sync); err != nil {
+		t.Fatalf("commit %s: %v", kind, err)
+	}
+}
+
+// snapshotIn reports whether b holds kind's definition snapshot.
+func snapshotIn(t *testing.T, b *storage.Batch, kind tasks.Kind) bool {
+	t.Helper()
+	raw, err := b.Get(t.Context(), taskstore.DefKey(string(kind)))
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("read back %s: %v", kind, err)
+	}
+	return len(raw) > 0
+}
+
+// TestImporters_RenameKindIsScopedToTheRenamingModule (F5-18 reach S1): a
+// rename moves from's definition snapshot, and so its View rule, onto to, so the
+// Importers a module's Cutover func gets rename only between that module's own
+// kinds. BOTH names must be the module's: an own kind moved under a foreign or
+// core name, and a foreign or core kind taken as an own name, are each refused
+// before anything is staged. The snapshots are committed first (the rename reads
+// committed state), then each refusal's batch is read back: no copy on to, and
+// from still there.
+//
+// Killed by: dropping the from half of the check (the foreign-to-own and
+// core-to-own cells rename), dropping the to half (the own-to-foreign and
+// own-to-core cells), and dropping the whole check.
+func TestImporters_RenameKindIsScopedToTheRenamingModule(t *testing.T) {
+	oc := &ownerCapture{}
+	c, _ := taskConfig(t, cutoverModule("gotham", true, oc), cutoverModule("oswald", false, oc))
+	oc.reset()
+	k, err := newK(t, c)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer func() { _ = k.closeCore(context.Background(), time.Now().Add(defaultShutdownBudget)) }()
+	gotham, oswald := oc.get(t, "gotham"), oc.get(t, "oswald")
+	commitStamp(t, k, gotham, "gotham.retired.batcave")
+	commitStamp(t, k, oswald, "oswald.retired.umbrella")
+
+	for _, tc := range []struct {
+		name     string
+		by       module.Importers
+		from, to tasks.Kind
+		refuse   bool
+	}{
+		{"own to own", gotham, "gotham.retired.batcave", "gotham.renamed.batcave", false},
+		{"own to a foreign name", gotham, "gotham.retired.batcave", "oswald.renamed.batcave", true},
+		{"a foreign kind to an own name", gotham, "oswald.retired.umbrella", "gotham.renamed.umbrella", true},
+		{"own to a core name", gotham, "gotham.retired.batcave", "core.diagnostics.export", true},
+		{"a core kind to an own name", gotham, "core.diagnostics.export", "gotham.renamed.export", true},
+		{"the other module's own to own", oswald, "oswald.retired.umbrella", "oswald.renamed.umbrella", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := k.tasks.ks.NewIndexedBatch()
+			defer func() { _ = b.Close() }()
+			_, err := tc.by.Tasks.RenameKind(t.Context(), b, tc.from, tc.to, "", 100)
+			switch {
+			case tc.refuse && !errors.Is(err, ErrRenameNotOwned):
+				t.Fatalf("RenameKind %s -> %s = %v, want ErrRenameNotOwned", tc.from, tc.to, err)
+			case tc.refuse && snapshotIn(t, b, tc.to):
+				t.Errorf("the refused rename left a snapshot on %s in the batch", tc.to)
+			case tc.refuse && tc.from.Module() != "core" && !snapshotIn(t, b, tc.from):
+				t.Errorf("the refused rename took %s's snapshot out of the batch", tc.from)
+			case !tc.refuse && err != nil:
+				t.Fatalf("RenameKind %s -> %s = %v, want no error", tc.from, tc.to, err)
+			case !tc.refuse && !snapshotIn(t, b, tc.to):
+				t.Errorf("the own rename staged no snapshot on %s", tc.to)
+			}
+		})
+	}
+}
+
+// TestImporters_UnscopedValuesRefuseEveryRename: the importers with no module
+// behind them rename nothing, whatever the kinds' namespaces, and the refusal
+// precedes the unbound check. Killed by an owner check that lets an empty owner
+// through (the dot-led names, whose module is the empty owner).
+func TestImporters_UnscopedValuesRefuseEveryRename(t *testing.T) {
+	l := &lateImporters{}
+	for _, tc := range []struct{ from, to tasks.Kind }{
+		{"gotham.retired.batcave", "gotham.renamed.batcave"},
+		{"core.diagnostics.export", "core.diagnostics.dump"},
+		// A name with no module part has the empty module, which an empty owner
+		// would equal: the empty owner is refused outright.
+		{".batcave", ".batcave-renamed"},
+	} {
+		if _, err := l.valuesFor("").Tasks.RenameKind(t.Context(), nil, tc.from, tc.to, "", 100); !errors.Is(err, ErrRenameNotOwned) {
+			t.Errorf("unscoped RenameKind %s -> %s = %v, want ErrRenameNotOwned", tc.from, tc.to, err)
+		}
+	}
+}
+
 // TestImporters_UnscopedValuesRefuseEveryStamp: the importers with no module
 // behind them (valuesFor("")) stamp nothing, a kind of any namespace, so a path that
 // built them for a Cutover func would fail closed rather than stamp as anyone.
