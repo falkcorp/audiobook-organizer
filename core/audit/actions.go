@@ -42,6 +42,7 @@ func coreActionTable() []actionRow {
 		{"core.apikey.set_status", UserScoped},
 		{"core.audit.export", VisibleToAll},
 		{"core.audit.prune", VisibleToAll},
+		{"core.audit.records_lost", VisibleToAll}, // counts only: how many events a shutdown could not write
 		{"core.auth.login", UserScoped},
 		{"core.auth.logout", UserScoped},
 		{"core.auth.setup", UserScoped},

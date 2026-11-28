@@ -10,7 +10,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,56 +130,24 @@ func TestStartTasks_RunAfterStopIsNotAnError(t *testing.T) {
 	}
 }
 
-// TestRunCoreStops_AuditGetsItsOwnCappedSlice (05-health §5H.4): the audit
-// writer stops after the tasks and under a deadline of its own, the lesser of
-// auditStopSlice and what remains, so a writer that cannot drain never takes
-// the whole budget from the workers and hooks that stop after it.
-func TestRunCoreStops_AuditGetsItsOwnCappedSlice(t *testing.T) {
-	deadlineOf := func(ctx context.Context) time.Time {
-		d, ok := ctx.Deadline()
-		if !ok {
-			t.Error("a stop step got a context with no deadline")
-		}
-		return d
-	}
-	run := func(budget time.Duration) (taskDeadline, auditDeadline, deadline time.Time, order []string) {
-		var td, ad atomic.Value
-		var seq stopLog
-		deadline = time.Now().Add(budget)
-		err := runCoreStops(t.Context(), deadline,
-			func(ctx context.Context) error { td.Store(deadlineOf(ctx)); seq.add("tasks"); return nil },
-			func(ctx context.Context) error { ad.Store(deadlineOf(ctx)); seq.add("audit"); return nil })
-		if err != nil {
-			t.Fatal(err)
-		}
-		return td.Load().(time.Time), ad.Load().(time.Time), deadline, seq.list()
-	}
-
-	// A long budget: the tasks get all of it, the audit writer only its slice.
-	td, ad, deadline, order := run(time.Hour)
-	if !slices.Equal(order, []string{"tasks", "audit"}) {
-		t.Errorf("order = %v, want tasks then audit", order)
-	}
-	if !td.Equal(deadline) {
-		t.Errorf("tasks deadline = %v, want the budget's %v", td, deadline)
-	}
-	if left := time.Until(ad); left > auditStopSlice || left < auditStopSlice-time.Second {
-		t.Errorf("audit deadline is %v away, want about auditStopSlice (%v), not the %v budget", left, auditStopSlice, time.Hour)
-	}
-
-	// A short budget: the audit writer never outlives it.
-	_, ad, deadline, _ = run(time.Second)
-	if ad.After(deadline) {
-		t.Errorf("audit deadline %v is past the budget's %v", ad, deadline)
-	}
-
-	// An earlier Run cancellation does not stop either step's context.
+// TestRunCoreStops_TasksThenAuditAndRunCancellationDoesNotReachThem: the
+// tasks stop first, then the audit writer, and an earlier Run cancellation
+// stops neither step's context (the stop order outlives Run). The writer's
+// grant is stopbudget_test.go's.
+func TestRunCoreStops_TasksThenAuditAndRunCancellationDoesNotReachThem(t *testing.T) {
+	var seq stopLog
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var cancelled int
-	_ = runCoreStops(ctx, time.Now().Add(time.Hour),
-		func(c context.Context) error { cancelled += btoi(c.Err() != nil); return nil },
-		func(c context.Context) error { cancelled += btoi(c.Err() != nil); return nil })
+	err := runCoreStops(ctx, time.Now().Add(time.Hour), stopReserve(defaultCloseDrain),
+		func(c context.Context) error { cancelled += btoi(c.Err() != nil); seq.add("tasks"); return nil },
+		func(c context.Context) error { cancelled += btoi(c.Err() != nil); seq.add("audit"); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seq.list(), []string{"tasks", "audit"}) {
+		t.Errorf("order = %v, want tasks then audit", seq.list())
+	}
 	if cancelled != 0 {
 		t.Errorf("%d stop steps ran under an already-cancelled context; the stop order must outlive Run's cancellation", cancelled)
 	}
