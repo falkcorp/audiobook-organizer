@@ -2,8 +2,9 @@
       (`internal/server/legacy_manifest.go:747`, `library.view`) and
       `POST /api/v1/ai/test-connection` (`:443`, `library.edit_metadata`) only
       once a core route can express `books:view` and `books:edit`. Core's
-      metadata health is 404 until then (its payload carries the hold) and its
-      ai test asks the settings atom's seven scopes, so `library.view` and
+      metadata health and its ai test are both 404 for every principal until
+      then (the health payload carries the hold; the ai test would give the
+      settings atom a route HEAD refuses it), so `library.view` and
       `edit_metadata` holders would lose these reads and tests if the legacy
       rows went. Enable core metadata health in the same PR. The SPA panels
       (`web/src/components/system/ThrottlePanel.tsx`,
