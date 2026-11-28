@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/task-start-app-corequirement-design.md -->
-<!-- version: 1.4.1 -->
+<!-- version: 1.5.0 -->
 <!-- guid: b87e569b-e3b4-4bd0-9fb1-e7e465d2b3a7 -->
 <!-- last-edited: 2026-11-28 -->
 
@@ -8,7 +8,8 @@
 Status: design only. This note changes no code. The owner answered items 20 and 24
 on 2026-11-28 at about 12:30 EST: **require both** (section 2.1). The build goes
 ahead on option (c). It waits for B1's R1 to land on B1's tip. It does not wait for
-B1's R2 (ruling D6).
+B1's R2 (ruling D6), and it does not wait for F5-18 ordering promise 15 (ruling
+R-c, section 4.7).
 
 ## Code basis
 
@@ -56,6 +57,28 @@ rulings:
 
 Revision 1.4.1 corrects cross-references, cites and cell fixtures in that
 amendment. It changes no ruling.
+
+**Amendment 4 (1.5.0, 2026-11-28 14:58 EST).** This revision applies the
+coordinator's rulings R-b (i), R-b (ii) and R-c, and the F5-18 news below. R-a is
+accepted, and its wording is not yet in this revision (section 13, Remaining).
+
+- R-b (i): the core gates PR also takes census's six other core scopes, by the same
+  rule it applies to release-holds, with a cell (C31). Risk 10's census half is
+  closed, and census's residue has an owner (section 2, class D).
+- R-b (ii): batch-poll's `None` is accepted **only** with cell C30, which proves
+  that, under the flip, batch-poll has no route arm and no generic-route start. If
+  either cannot be proven, batch-poll gets a floor instead (section 8). The core
+  row count is now conditional: 2 floors and 5 `None`, or 3 floors and 4 `None`.
+- R-c: the build does not wait for F5-18 ordering promise 15 (the restore staging
+  refusal). The C24 part that depends on it fails until promise 15 lands
+  (sections 4.6, 4.7).
+- F5-18 news: the owner refused a guard exemption for the schedule kit, and
+  `Enqueues` becomes a declared field in `tasks.Common`. Section 4.4 and the
+  enqueue rule now say that child admission is a declared `tasks.Common` field, and
+  that B1 is re-pinned when R1 lands. This note never assumed a guard exemption for
+  schedule kits (a grep of the note for "kit", "guard" and "exempt" finds none), so
+  there is nothing to correct on that point. The change is flagged here.
+- Scope: R-b (i) moves census's core work into the core gates PR (section 10).
 
 The rulings log is section 13.
 
@@ -158,7 +181,9 @@ The rulings log is section 13.
   - class D (census, release-holds) is floored at `AllOf(books:scan,
     books:settings.manage)` (ruling D2);
   - the other 5 are `None`;
-  - batch-poll's `None` names its residue.
+  - batch-poll's `None` names its residue, and it holds only while cell C30 proves
+    batch-poll has no route arm and no generic-route start (ruling R-b (ii)). If it
+    cannot, batch-poll takes a floor and the core rows are 3 floors and 4 `None`.
 
   `core.window.<name>` kinds take core's built-in exemption. The 50 settings-route
   kinds are `None`, and cell C19d derives that from the HEAD oracle (ruling D3).
@@ -189,7 +214,7 @@ core kind is in it. `internal/books/task_ledger_kinds.go` still lists 134 kinds 
 | A: ABO kinds whose HEAD start was ops v2 / v3 (`scan.trigger`) | 58 | `books:scan` |
 | B: native-only batch children (`batch_children.go:120,209,434`) | 3 | `books:scan` (their parent's) |
 | C: Repairs kinds (`internal/repairs/kinds.go:194`) | 3 | `books:edit` |
-| D: core kinds `core.integrations.release-holds` (Start `rbac.OperatorRequirement()`, `core/integrations/providerhttp/holds.go:68`) and `core.storage.census` (Start `core:system.manage`, `core/internal/storagetasks/kinds.go:199`) | 2 | `books:scan` and `books:settings.manage`; for census, also the six other `core:*` members of the settings.manage expansion |
+| D: core kinds `core.integrations.release-holds` (Start `rbac.OperatorRequirement()`, `core/integrations/providerhttp/holds.go:68`) and `core.storage.census` (Start `core:system.manage`, `core/internal/storagetasks/kinds.go:199`) | 2 | `books:scan` and `books:settings.manage`; for census, also the six other `core:*` members of the settings.manage expansion (restored by the core gates PR, ruling R-b (i)) |
 
 **Class C, verified at HEAD.** HEAD gated the Repairs plan and apply POSTs at
 `library.edit_metadata` on the route (HEAD `internal/server/wire_repairs_routes.go:30-56`).
@@ -219,10 +244,14 @@ to those routes, not to the fixer.
 
 So release-holds' residue is `books:scan` plus `books:settings.manage`. Both are app
 scopes, so a floor restores both. Census's Start is still `core:system.manage` alone.
-A floor restores its two app scopes. The six other core scopes stay dropped, because
-a floor may not name a `core:*` scope (section 3.4, row 6). Ruling 1's core gates PR
-covers release-holds, batch-poll and batch-apply, not census, so census's core
-residue has no owner yet (risk 10).
+A floor restores its two app scopes. The six other core scopes cannot be restored by a
+floor, because a floor may not name a `core:*` scope (section 3.4, row 6).
+
+**Ruling R-b (i) (2026-11-28 14:58 EST).** Ruling 1's core gates PR also takes
+census's six other core scopes, by the same rule it applies to release-holds. Census's
+Start becomes the full seven-scope settings.manage expansion once that PR lands. So
+census's core residue has an owner: the core gates PR, which carries cell C31 (a
+holder of `core:system.manage` alone is refused). Risk 10 is closed for census.
 
 `books:settings.manage` is a declared catalog scope (`internal/books/atoms.go:73`,
 `identity_declarations.go:71-84`). It is not Sensitive, Confining or AuthRequired
@@ -491,6 +520,8 @@ func floorSkip(d *def, s starter, r string) bool {
      (`attempt.go:327`; an option cannot change it, `:335-337`). Without this
      ordering it would read as step 6.
    - B1's R1 must exempt the same shape.
+   - The child's admission is declared through `Enqueues` in `tasks.Common`
+     (section 4.4). B1 is re-pinned when R1 lands.
 4. **Not a child; the actor is a module system actor; a checker is present.** This
    is a `ModuleClient` call outside a request, which carries `moduleChecker`
    (`module_client.go:44-46`).
@@ -670,6 +701,14 @@ the `permitFloor` call is caught by P4 and the direct-`Approve` cells (section 9
 
 ### 4.4 Non-points, and the enqueue rule (ruling D1, variant (i))
 
+**How enqueue is declared.** F5-18 makes `Enqueues` a declared field in
+`tasks.Common`. Child admission therefore rests on a declared field, not on a guard
+exemption: the owner refused a guard exemption for the schedule kit. The enqueue
+rule below reads the parent's recorded origin and the child's floor, and nothing in
+it depends on how a kind is exempted from a guard. B1 is re-pinned when R1 lands, so
+the `attempt.go` and `start.go` cites in this section are re-checked then
+(section 13, Remaining).
+
 | Not judged | Where | Why |
 |---|---|---|
 | Cancel / Discard | `executor/control.go:178-206` (`mayCancel` fallback `:202-205`), Discard `:508` | HEAD gated them at settings.manage only. The fallback reads `Perms.Cancel`, else `Perms.Start`, and never the floor. |
@@ -809,15 +848,17 @@ a `legacy-abo/0` archive that carries a core-owned keyspace row. Refusing that a
 staging is **TO ADD** in B1, after commit 6 (F5-18 ordering promise 15). Until it
 lands, "a restored row grants nothing" is not yet true for that archive shape.
 
-- **Ordering promise:** this note names promise 15 as the restore half of "a
-  stored origin grants nothing". Whether the floor build is gated on it, as it is
-  gated on R1, is not ruled; this note does not add that gate.
+- **Ordering promise (ruling R-c, 2026-11-28 14:58 EST):** this note names promise
+  15 as the restore half of "a stored origin grants nothing". The floor build does
+  **not** wait for promise 15. The C24 part that depends on it (part 4) fails until
+  promise 15 lands. That failure is the intended signal, not a defect in the
+  build.
 - A stored origin carries no marker of where it came from, so the executor cannot
   tell a planted `schedule` from a native one. Only the importer and the staging
   refusal can keep one out.
 - F5-18 adds a books cell showing that M4 never emits an origin.
 
-Cell C24 has three parts:
+Cell C24 has four parts:
 
 - part 1 cites B1's importer cell; no duplicate;
 - part 2 is an executor-package test that seeds a run **through the store** (not the
@@ -831,6 +872,10 @@ Cell C24 has three parts:
 
   A seeded declared arm cannot be told apart from a real route run, so keeping one
   out rests on the importer refusal and promise 15.
+- part 4 (depends on promise 15; ruling R-c): a `legacy-abo/0` archive that carries a
+  core-owned keyspace row with a non-empty `Origin` is refused at restore staging.
+  It **fails** until promise 15 lands, and the build does not wait for it. Parts 1-3
+  do not depend on promise 15, because they seed through the store, past staging.
 
 ### 4.7 Landing order with F5-18 RouteStarts
 
@@ -850,6 +895,12 @@ whichever of #5087 and RouteStarts lands second.
 In both orders, the #5087 build ships steps 1 and 3-6, the `service:` predicate
 case, and every cell that does not name a route. The `relay-nudge` case follows the
 same second-lander rule with B1's handle (section 4.1).
+
+**Dependencies the build does not wait for (ruling R-c).** The build waits for B1's
+R1 (D6) and for nothing else named in this note: not R2, and not F5-18 ordering
+promise 15, the restore staging refusal. C24 part 4 depends on promise 15 and fails
+until it lands. No other cell depends on it. The earlier sentence "whether the floor
+build waits for promise 15 is not ruled" is replaced by this ruling.
 
 ## 5. Refusal shape and audit
 
@@ -1027,13 +1078,16 @@ unconditionally (section 3.3).
 | Settings-route kinds (35 manual + 15 scheduled; includes F5-18 (ii)'s 16) | 50 | `None`: reasonSettingsRoute. Cell C19d derives this set from the HEAD oracle (ruling D3). |
 | `core.storage.census`, `core.integrations.release-holds` (class D) | 2 | `AllOf(books:scan, books:settings.manage)` (ruling D2). Neither declares a `Schedule` (`storagetasks/kinds.go:197`; `holds.go:55-74`), so row 11 allows the floor. |
 | `core.storage.compact`, `core.tasks.prune`, `core.log.journal.prune` | 3 | `None`: reasonCoreNotInClass |
-| `core.ai.batch-poll` | 1 | `None`: reasonScheduledResidue (ruling D2) |
+| `core.ai.batch-poll` | 1 | `None`: reasonScheduledResidue (ruling D2), **conditional**: accepted only while cell C30 proves no route arm and no generic-route start (ruling R-b (ii)). Otherwise the fallback floor below. |
 | `core.diagnostics.export` | 1 | `None`: reasonOwnerRoute |
 | `core.window.<name>` | n/a | core's built-in exemption |
 
 Totals: 134 `books.*` rows (60 floors `books:scan`, 3 floors `books:edit`, 71 `None`)
-and 7 core rows (2 floors `AllOf(books:scan, books:settings.manage)`, 5 `None`). That
-is 141 rows, of which 65 are floors and 76 are `None`.
+and 7 core rows (2 floors `AllOf(books:scan, books:settings.manage)`, 5 `None`; the 5
+includes batch-poll, which is conditional, see below). That is 141 rows, of which 65
+are floors and 76 are `None` if C30 passes. If C30 fails, batch-poll takes the
+fallback floor and the counts are 66 floors and 75 `None`, with 3 core floors and 4
+core `None`.
 
 **Class D (ruling D2).** Census and release-holds are floored now. Neither waits for
 the core gates PR.
@@ -1042,8 +1096,11 @@ the core gates PR.
   (`holds.go:68`), which covers HEAD's core scopes. With the floor, it is at HEAD's
   reach (section 2).
 - **Census.** Its Start is `core:system.manage` (`storagetasks/kinds.go:199`). The
-  floor restores its two app scopes. Its six other `core:*` scopes stay dropped
-  (risk 10).
+  floor restores its two app scopes. Its six other `core:*` scopes are restored by
+  the core gates PR, which takes them by the same rule it applies to release-holds
+  (ruling R-b (i)). After that PR, census's Start requires the full seven-scope
+  settings.manage expansion, and cell C31 (owned by the core gates PR) shows a holder
+  of `core:system.manage` alone is refused.
 - If the core gates PR gives release-holds a `SystemStart`, its system starts carry
   a minted origin and skip the floor. Row 11 bars only a `Schedule`.
 - **Batch-poll** declares a `Schedule` (`core/integrations/ai/batchpoll.go:90`), so
@@ -1055,6 +1112,16 @@ the core gates PR.
   Core cannot name an app scope in a Start (the R3 rule), so that app residue stays
   (risk 10). `reasonCoreNotInClass` was wrong for it, because batch-poll is short of
   HEAD.
+  - **Ruling R-b (ii) (2026-11-28 14:58 EST), the condition.** The `None` is accepted
+    **only** with cell C30, which proves that, under the flip, batch-poll has (a) no
+    route arm and (b) no generic-route start. Without a user start path, a person
+    cannot reach batch-poll's residue, so no floor is needed.
+  - **Fallback if either cannot be proven.** Batch-poll gets a floor, in the class D
+    style, that matches its HEAD residue: `AllOf(books:settings.manage)`. That is the
+    one app scope its Start lacks (above). **This floor conflicts with P7 row 11**,
+    because batch-poll declares a `Schedule`. Taking the fallback therefore needs a
+    row 11 exception for this kind, or a change to how batch-poll is scheduled. That
+    choice is not made here. It is raised for the coordinator if C30 fails.
 - AI batch-apply kinds are `books.*` kinds. Each gets its row in the PR that
   registers it.
 
@@ -1183,12 +1250,14 @@ direct cell on `permitFloor` (C22c, C23d) as well as a through-Start cell.
 | C22c | Direct cell on `permitFloor`: actor `{system, gotham}`, no checker, no skip origin, `gotham.sweep` → typed error, `Missing == gotham:watch`. This kills "drop step 4′" in both states of Start (after R1+R2, Start refuses first, so only a direct cell sees the floor). | drop step 4′ (judge at step 4 against a `systemChecker` that holds `gotham:watch` in the fixture) |
 | C23 | `TestStartFloorNoCheckerNoOriginRefused`: a no-principal `Client.Start` of `gotham.sweep` naming a person (P8) → `errors.Is(err, ErrNotPermitted)`. It asserts only that, so it holds in both states: at 2c2eb3713 step 6 refuses with the typed error; after R1, Start refuses first with a plain `ErrNotPermitted`. It does **not** assert `Missing` through Start, because after R1 that assertion would let the "drop step 6" mutant survive. | **key the skip on "checker absent"** (the start passes, so the cell FAILs) |
 | C23d | Direct cell on `permitFloor`: a person's actor, no checker, not a child, `gotham.sweep` → typed error, `Missing == gotham:watch`; the same with `s.parent` set and the parent's Start ∪ floor covering `gotham:watch` → admitted (step 3 runs before step 6) | drop step 6; separately, order step 6 before step 3 |
-| C24 | Imported and seeded origins (section 4.6): part 1 cites B1's `TestNativeImporter_RefusesAnOrigin`; parts 2 and 3 seed through the store in an executor-package test: a person's run with `Origin: "schedule"` enqueues `gotham.sweep` → judged as a user parent's child and refused when not covered; with RouteStarts, an undeclared seeded `route:<name>` → child refused, a declared one → child covered by the arm's `Req` only | treat a stored system spelling as a grant regardless of the actor |
+| C24 | Imported and seeded origins (section 4.6): part 1 cites B1's `TestNativeImporter_RefusesAnOrigin`; parts 2 and 3 seed through the store in an executor-package test: a person's run with `Origin: "schedule"` enqueues `gotham.sweep` → judged as a user parent's child and refused when not covered; with RouteStarts, an undeclared seeded `route:<name>` → child refused, a declared one → child covered by the arm's `Req` only; **part 4 (section 4.6, depends on F5-18 promise 15, ruling R-c)**: a `legacy-abo/0` archive carrying a core-owned row with an `Origin` is refused at restore staging. **Part 4 fails until promise 15 lands; the build does not wait for it.** | treat a stored system spelling as a grant regardless of the actor |
 | C25 | Route start (`route:<name>`), **one case per kept arm (6)**, by a holder of the arm's `Req` who lacks `books:scan` (ABO) / `gotham:watch` (core) → admitted; an origin naming an undeclared arm → refused. **Owner:** per section 4.7. | apply the floor to route origins |
 | C26 | Executor only (section 6.4): direct `Executor.Approve` on a plan run seeded through the store with `Origin: "route:<name>"` → refused, even when the approver holds Start, the floor and the arm's `Req`. F5-18 owns the P7 cell that makes this unreachable (`RouteStarts` and `Approval` exclusive). **Owner:** per section 4.7. | judge the route-origin plan's apply on Start plus floor, or on the arm's `Req` |
 | C27 | Depth 2 (ruling D4(i)): a user holding `gotham:signal` and `gotham:cape` but not `gotham:watch` starts `gotham.beacon`; it enqueues `gotham.lookout` (row `None`; its Start is judged on gotham's system grants, `start.go:246-249`); `gotham.lookout` enqueues `gotham.rooftop`, whose floor `gotham:watch` ⊆ `gotham.lookout`'s Start → **admitted**, though the person never held `gotham:watch`. With the grandchild's floor outside `gotham.lookout`'s Start ∪ floor → refused. | credit only the top-level user parent's requirement (that is option (ii), unruled) |
 | C28 | `relay-nudge` (addendum): a relay-nudge start of the kind its handle was minted for → no floor; the same origin on any other floored kind → refused at step 4′; a floored child of a relay-nudge run → refused (no parent credit). **Owner:** whichever of the #5087 build and B1's `relay-nudge` handle lands second adds the predicate case and this cell. | skip on the `relay-nudge` string alone; separately, give `relay-nudge` parents `child:` credit |
 | C29 | Mirror cell (section 4.7): skips while `tasks.Permissions` has no `RouteStarts` field (`reflect`), FAILs (not skips) once the field exists without step 2 | (self-pruning: the FAIL forces the un-skip) |
+| C30 | Batch-poll's `None` (ruling R-b (ii), section 8). Two assertions, both under the flip. (a) `core.ai.batch-poll` has **no route arm**: it declares no `RouteStarts` arm and is not one of the 6 kept arms. (b) It has **no generic-route start**: the generic start route does not admit a start of it for any principal. Both must hold for the `None` row to stand. Owner: the #5087 build, as an ABO-table cell beside C20; the route half follows section 4.7's second-lander rule. | grant batch-poll a route arm; separately, let the generic route start it. If either assertion cannot be written to pass, the fallback floor of section 8 applies instead. |
+| C31 | Census's core residue (ruling R-b (i), section 2). After the core gates PR, `core.storage.census`'s Start requires the full seven-scope settings.manage expansion, and a holder of `core:system.manage` alone is **refused**. **Owner:** the core gates PR. #5087 cites it and adds no duplicate, as C24 part 1 cites B1's importer cell. | leave census's Start at `core:system.manage` alone |
 
 ## 10. Cost per file
 
@@ -1206,9 +1275,15 @@ direct cell on `permitFloor` (C22c, C23d) as well as a through-Start cell.
 | Test fallout from always-armed completeness | Completeness breaks every test that boots a kernel with a registered kind and builds `kernel.Config` directly: at least 7 test files in `core/kernel` and 3 in `internal/books`. Plan a kernel test helper that supplies `None` rows for a test's registered kinds, rather than editing each file by hand. | 0.25 d |
 | **Core subtotal** | | **≈ 3.3 d** |
 | `internal/books/task_start_corequirements.go` (new) | 141 rows + reason constants; class D's two floors (D2) | 0.3 d |
-| `internal/books/options.go` + `task_start_corequirements_test.go` | unconditional field; C12b pair coverage, C19-C21 (C19d's oracle join), C22b | 0.45 d |
+| `internal/books/options.go` + `task_start_corequirements_test.go` | unconditional field; C12b pair coverage, C19-C21 (C19d's oracle join), C22b, C30 | 0.45 d |
 | **ABO subtotal** | | **≈ 0.75 d** |
 | Later | OpenAPI extension on `startTaskRun` when F2-16 mounts it; one row per new kind | 0.1 d + minutes per kind |
+
+**Scope moved by ruling R-b (i).** Census's six other core scopes are now work in
+the core gates PR, not in #5087. The core and ABO subtotals above are unchanged: this
+note's floor on census was already counted, and the six-scope Start is the core gates
+PR's cost, which this note does not estimate. C30 and C31 are small cells and fit in
+the existing estimates; C31 is the core gates PR's.
 
 F5-18's RouteStarts work (about 1.5 days for the 6 arms) is outside this note. The
 route items that move with it (section 4.7) are part of that estimate in whichever
@@ -1224,8 +1299,8 @@ order lands.
 2. **Restore is an ordering promise.** The importer refusal has landed
    (`importer.go:97-99`). A `legacy-abo/0` archive carrying a core-owned keyspace row
    could still restore a run with an origin until B1's staging refusal lands (F5-18
-   ordering promise 15, TO ADD). Whether the floor build waits for it is not ruled
-   (section 4.6).
+   ordering promise 15, TO ADD). **The floor build does not wait for it (ruling
+   R-c).** C24 part 4 fails until promise 15 lands (section 4.6).
 3. **Steps 4′ and 6 refuse what Start admits at 2c2eb3713.**
    - A no-principal `Client.Start` with no origin passes Start there
      (`start.go:251-254`), but the floor refuses it on a floored kind.
@@ -1265,12 +1340,17 @@ order lands.
    map `*StartCoRequirementError`. Otherwise the floor answers with a generic 403
    (`tasks.actor_not_permitted`).
 10. **Core residue that no floor can reach.**
-    - Census keeps `core:system.manage` alone as its Start. Its floor restores
-      `books:scan` and `books:settings.manage`, but the six other `core:*` scopes of
-      HEAD's settings.manage expansion stay dropped. Ruling 1's core gates PR does
-      not list census.
-    - Batch-poll is scheduled, so it has no floor. Its Start, even as
-      `rbac.OperatorRequirement()`, lacks `books:settings.manage`.
+    - **Closed for census (ruling R-b (i)).** Census's floor restores `books:scan`
+      and `books:settings.manage`. The core gates PR takes the six other `core:*`
+      scopes of HEAD's settings.manage expansion, by the same rule it applies to
+      release-holds, and carries cell C31. Owner: the core gates PR. The risk stays
+      only as a dependency: until that PR lands, census's Start is
+      `core:system.manage` alone.
+    - **Conditional for batch-poll (ruling R-b (ii)).** Batch-poll is scheduled, so
+      it has no floor. Its Start, even as `rbac.OperatorRequirement()`, lacks
+      `books:settings.manage`. The `None` stands only while cell C30 proves no route
+      arm and no generic-route start. If it cannot, the fallback floor of section 8
+      applies, and it needs a row 11 exception.
 11. **Describe sees module kinds only.** A missing core-kind row fails a real boot,
     not CI's describe. C14c and an ABO unit test (C20) close that.
 12. **Route arms depend on F5-18's proof, for the 6 kept arms.** The floor skips
@@ -1329,7 +1409,7 @@ order lands.
 | Q6 | A `Denied` record on `startRun` Start refusals too. | 5, C5c |
 | Q7 | Answered by the F5-18 lead: the skip is keyed on the recorded origin, never on the actor or on checker presence. | 4.1, 6.3, C22, C23 |
 | Q8 | Out of scope. The F5-18 lead restores `books:view` on the 3 Repairs kinds' `View` (`internal/repairs/kinds.go:194`). | 6.4 |
-| Q9 | Superseded by amendment 3 D2 for census and release-holds. Batch-poll keeps `None` with a corrected reason. | 8 |
+| Q9 | Superseded by amendment 3 D2 for census and release-holds. Batch-poll keeps `None` with a corrected reason, now conditional on C30 (ruling R-b (ii)). | 8 |
 | No checker, no origin (amendment 2) | Refused (step 6). Once B1's R1 lands, Start refuses it first and step 6 is defence in depth. | 4.1 step 6, risk 3, C23, C23d |
 | Step 4′ (amendment 2, as amended by D1(a)) | A system actor with no skip origin and no checker is refused by the floor. That is a floor-only refusal: at 2c2eb3713 it is stricter than Start, which admits the forged shape on kinds the module covers. After R1+R2, Start refuses it first. The cells cover a books kind and the floor function directly. | 4.1 step 4′, 4.2 P4c, risk 4, C22a-c |
 | Approve of a route-started plan (amendment 2) | Unreachable: F5-18's P7 makes `RouteStarts` and `Approval` exclusive, and F5-18 owns that cell. A defence-in-depth branch in `Executor.Approve` refuses it. Every apply is judged on Start plus floor against the approver. | 4.3, 6.4, C26 |
@@ -1337,11 +1417,16 @@ order lands.
 | Origins | The floor-skip predicate covers `schedule`, `outbox` and `child:<run>`; `service:<service>:<core run>` only when declared (D5); `relay-nudge` only for its own kind. `route:<name>` skips for the 6 kept arms and is judged on the arm's `Req`. An origin cannot be imported (`importer.go:97-99`); restore staging is promise 15. | 4.1, 4.6, 4.7, C11, C24, C25, C28 |
 | Items 20/24 (owner, amendment 3) | Require both. The 10 settings arms and the window arm are dropped; 6 arms are kept; 0 of 141 rows change. | 2.1, 4.1, 4.2, 8, C10, C12c, C20, C25, risk 14 |
 | D1 (amendment 3) = (a) | Step 4′ is a floor-only refusal, stricter than Start at 2c2eb3713. The claim that B1's Start applies the same rule is removed. Both states of Start are described (addendum). | 1, 4.1 step 4′, C22a-c |
-| D2 (amendment 3) | Census and release-holds are floored `AllOf(books:scan, books:settings.manage)`. Batch-poll stays `None` with `reasonScheduledResidue`. | 2, 8, C17c, C20, risk 10 |
+| D2 (amendment 3) | Census and release-holds are floored `AllOf(books:scan, books:settings.manage)`. Batch-poll stays `None` with `reasonScheduledResidue`, conditional on C30 (R-b (ii)). Census's core residue is owned by the core gates PR (R-b (i)). | 2, 8, C17c, C20, C30, C31, risk 10 |
 | D3 (amendment 3) | "Require both" narrows only the 10 dual-arm cases and the window. The 50 single-arm settings kinds keep HEAD's rule, and C19d derives that from the HEAD oracle. | 2, 8, C19d |
 | D4 (amendment 3) = (i) | At depth 2 the user-parent row credits a child-parent's Start, as HEAD did. Option (ii) is filed as a follow-up. | 4.4, C27 |
 | D5 (amendment 3) | The `service:` skip requires B1's declaration conditions. An undeclared stage is refused by step 4′. | 4.1, 6.3, C11d |
 | D6 (amendment 3) | The design does not wait on R2. The build waits for R1 on B1's tip. | Status, 4.5, risk 1 |
+| R-b (i) (2026-11-28 14:58 EST, coordinator) | The core gates PR also takes census's six other core scopes, by the same rule it applies to release-holds, with a cell: census's Start requires the full seven-scope settings.manage expansion after that PR, and a holder of `core:system.manage` alone is refused. Risk 10's census half is closed. Census's core work moves into the core gates PR. | 2, 8, 10, risk 10, C31 |
+| R-b (ii) (2026-11-28 14:58 EST, coordinator) | Batch-poll's `None` is accepted only with a cell proving that, under the flip, it has no route arm and no generic-route start. If either cannot be proven, it gets a class D style floor matching its HEAD residue. Core rows are 2 floors and 5 `None`, conditional on C30. | 8, risk 10, C30 |
+| R-c (2026-11-28 14:58 EST, coordinator) | The build does not wait for F5-18 ordering promise 15. The C24 part that depends on it fails until promise 15 lands. Replaces the "not ruled" sentence. | Status, 4.6, 4.7, risk 2, C24 |
+| F5-18 news (2026-11-28 14:58 EST, coordinator) | The owner refused a guard exemption for the schedule kit. `Enqueues` becomes a declared `tasks.Common` field. B1 is re-pinned when R1 lands. This note had assumed no guard exemption. | 4.1 step 3, 4.4, Remaining |
+| R-a (2026-11-28 14:58 EST, coordinator) | Accepted. Its wording had not arrived when revision 1.5.0 was written, and is not in this revision. | Remaining |
 | Unified start rule (amendment 3 addendum, ruled 13:10 EST) | Start admits a system actor only when the executor vouches for it. Step 4′ stays as the floor's own refusal. | 4.1 step 4′, C22 |
 | `relay-nudge` (amendment 3 addendum) | Recommended taken: it skips the floor only for the kind it is minted for, never for another kind, and confers no parent credit. | 4.1, 4.4, 4.2 S6, C28 |
 
@@ -1351,8 +1436,13 @@ order lands.
    and the step 4′ and step 6 states against the R1+R2 commit.
 2. When B1 mints `relay-nudge`, confirm that the handle names its kind (section 4.1).
    If it does not, the predicate gives no skip.
-3. Whether the floor build also waits for F5-18 ordering promise 15 (the
-   `legacy-abo/0` staging refusal) is not ruled (section 4.6).
+3. **R-a:** accepted. Its wording is to arrive by message and is not yet applied.
+4. When B1's R1 lands, re-pin B1's cites and re-read how `Enqueues` is declared in
+   `tasks.Common` (section 4.4).
+5. If C30 cannot be proven, decide the batch-poll fallback floor and its row 11
+   exception (section 8). Until then the row stays `None`.
+6. F5-18 ordering promise 15 is **not** a wait (ruling R-c). C24 part 4 fails until
+   it lands.
 
 **Re-pins from earlier bases to 2c2eb3713:**
 
