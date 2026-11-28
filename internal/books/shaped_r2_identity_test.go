@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -129,20 +129,24 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 	// the store's own. It is pointed back afterwards, so the measured boot's copy
 	// (which points it at itself) finds what it expects.
 	shapedRepointRoot(t, store)
-	edit, opt := shapedBootConfig(t, store)
-	tap := &gpTap{}
-	r := runComposedIn(t, r2StoreState(store), edit, nil, opt, nil,
-		func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
-	require.Eventually(t, func() bool {
-		ready, err := shapedReady(r.composed)
-		require.NoError(t, err)
-		return ready
-	}, shapedR2DefaultWait, 50*time.Millisecond, "/health never reported ready")
-	admin := tap.adminHandle()
-	require.NotNil(t, admin, "core handed books no Admin handle")
-
-	rep := mintShapedR2Keys(t, admin, p1, target)
-	require.NoError(t, r.stop())
+	var rep shapedR2IdentityReport
+	// The composition is built (core's storage open, every migration, Register) but
+	// never Run: Run starts the schedulers and maintenance, and the activity
+	// compaction and retention they run would rewrite the rows the generator just
+	// wrote. A subtest, so the cleanup that closes the store has run when the next
+	// step opens it.
+	t.Run("mint", func(t *testing.T) {
+		edit, opt := shapedBootConfig(t, store)
+		tap := &gpTap{}
+		bootComposedWith(t, false, r2StoreState(store), edit, nil, opt,
+			func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
+		admin := tap.adminHandle()
+		require.NotNil(t, admin, "core handed books no Admin handle")
+		rep = mintShapedR2Keys(t, admin, p1, target)
+	})
+	if t.Failed() {
+		t.FailNow()
+	}
 
 	// Back to the generator's build directory.
 	r2StoreSeed(t, store, func(st *database.PebbleStore) {

@@ -206,6 +206,43 @@ def run_identity_stage(go: str, store: pathlib.Path, scale: float, out_json: pat
     return json.loads(out_json.read_text(encoding="utf-8"))
 
 
+# What the identity stage's boot may add to the grown families: it builds the
+# composition (never runs it), which writes a few activity entries of its own.
+STAGE_MAY_ADD = ("act:",)
+STAGE_MAX_ADDED = 100
+
+
+def fold_stage_counts(report: dict, scan: dict) -> list[str]:
+    """After the identity stage, set every family's key count to what a scan of the
+    store holds (the scale invariants compare against the store as it stands when
+    the boot test copies it) and record what the stage added in `stage_added_keys`.
+    Returns the problems: a family that lost keys, or gained more than the stage may
+    add (a few activity entries)."""
+    by_prefix = {f["prefix"]: f for f in scan["families"]}
+    problems = []
+    for fam in report["families"]:
+        now = by_prefix[fam["prefix"]]["keys"]
+        delta = now - fam["keys"]
+        fam["keys_generated"] = fam["keys"]
+        fam["stage_added_keys"] = delta
+        fam["keys"] = now
+        if delta < 0:
+            problems.append(f"{fam['prefix']} lost {-delta} keys in the identity stage")
+        elif delta and not (fam["prefix"].startswith(STAGE_MAY_ADD) and delta <= STAGE_MAX_ADDED):
+            problems.append(f"{fam['prefix']} gained {delta} keys in the identity stage")
+    return problems
+
+
+def scan_store(exe: pathlib.Path, pebble_dir: pathlib.Path, out_json: pathlib.Path) -> dict:
+    proc = subprocess.run(
+        [str(exe), "-mode", "scan", "-store", str(pebble_dir), "-report", str(out_json)],
+        cwd=REPO_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    if proc.returncode != 0:
+        raise GenerateError(f"the row writer's scan exited {proc.returncode}:\n{proc.stderr[-4000:]}")
+    return json.loads(out_json.read_text(encoding="utf-8"))
+
+
 def build_row_writer(go: str, dest: pathlib.Path) -> pathlib.Path:
     exe = dest / "shapedr2"
     subprocess.run([go, "build", "-tags", SHAPED_TAG, "-o", str(exe), SHAPED_PKG], cwd=REPO_ROOT, check=True)
@@ -278,6 +315,9 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
             raise GenerateError(f"the row writer exited {proc.returncode}:\n{proc.stderr[-4000:]}")
         report = json.loads((tmp_dir / "report.json").read_text(encoding="utf-8"))
         report["identity_stage"] = run_identity_stage(args.go, out, args.scale, tmp_dir / "identity.json")
+        problems = fold_stage_counts(report, scan_store(exe, out / PEBBLE_REL, tmp_dir / "scan.json"))
+        if problems:
+            raise GenerateError("the identity stage changed the grown families:\n  " + "\n  ".join(problems))
 
     report["pruned_after_boot"] = prune_to_kept(out)
     entries = store_files(out, exclude=frozenset({STORE_MANIFEST}))
