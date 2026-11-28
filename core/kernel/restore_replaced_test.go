@@ -25,7 +25,11 @@ type batcave struct {
 	archive2 string // a second copy of it, for a second restore
 }
 
-func newBatcave(t *testing.T) *batcave {
+func newBatcave(t *testing.T) *batcave { return newBatcaveSeeded(t, nil) }
+
+// newBatcaveSeeded is newBatcave with seed run over the store just before the
+// archive is snapshotted, so what it writes is in the archive.
+func newBatcaveSeeded(t *testing.T, seed func(*rxFx)) *batcave {
 	t.Helper()
 	fx := newRxFx(t, nil)
 	fx.boot(nil, nil) // served_boot 1
@@ -33,6 +37,9 @@ func newBatcave(t *testing.T) *batcave {
 	fx.key("key-redrobin", g.robin, auth.KeyActive)
 	fx.key("key-spoiler", g.robin, auth.KeyActive)
 	fx.key("key-batmobile", g.robin, auth.KeyActive)
+	if seed != nil {
+		seed(fx)
+	}
 	g.archive, g.archive2 = fx.snapshot("archive"), fx.snapshot("archive2")
 	fx.revokeKey("key-spoiler") // journal line 1, head 1
 	fx.restart()
