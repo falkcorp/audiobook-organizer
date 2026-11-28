@@ -6,6 +6,7 @@
 package repairs_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -79,9 +80,9 @@ func TestRepairsKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})...)
 }
 
-// Every fixer keeps HEAD's gate on its kind: starting, approving and reading
-// the plan need the scopes of the permissions it names, and an admin-only
-// fixer is not left at the default.
+// Every fixer keeps HEAD's gate on its kind: starting and approving need the
+// scopes of the permissions it names, reading the plan needs those and the
+// route's library.view, and an admin-only fixer is not left at the default.
 func TestRepairsKinds_EveryFixersGateResolves(t *testing.T) {
 	fixers := registryAt(t).List()
 	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
@@ -95,6 +96,8 @@ func TestRepairsKinds_EveryFixersGateResolves(t *testing.T) {
 		}
 		require.ElementsMatch(t, want, c.Perms.Start.Permissions(), f.ID())
 		require.ElementsMatch(t, want, c.Perms.Approve.Permissions(), f.ID())
-		require.ElementsMatch(t, want, c.Perms.View.Permissions(), f.ID())
+		route, ok := atomScopes(repairs.RouteGate)
+		require.True(t, ok, "the route gate resolves")
+		require.ElementsMatch(t, append(slices.Clone(route), want...), c.Perms.View.Permissions(), f.ID())
 	}
 }
