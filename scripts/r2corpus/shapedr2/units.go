@@ -264,7 +264,10 @@ func (s *seedUnits) buildEntries(fx *fixture) error {
 			if m == nil {
 				return fmt.Errorf("%s: %q holds no numeric id", pfx, r.key)
 			}
-			id, _ := strconv.ParseInt(string(m[1]), 10, 64)
+			id, err := strconv.ParseInt(string(m[1]), 10, 64)
+			if err != nil {
+				return fmt.Errorf("%s: %q: entry id: %w", pfx, r.key, err)
+			}
 			s.maxEntry = max(s.maxEntry, id)
 			if first || ns < s.window.lo {
 				s.window.lo = ns
