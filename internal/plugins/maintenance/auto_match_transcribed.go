@@ -207,15 +207,23 @@ func (p *Plugin) autoMatchTranscribedNative(deps t6g1Deps, sched func(tasks.Kind
 			if ok && cp.LastBookID != "" {
 				params.LastBookID = cp.LastBookID
 			}
+			// Runners are present only when the factory is wired AND handed some
+			// back (nil, or a typed nil in the interface, is none): the core's
+			// service check then refuses the run by name instead of the first
+			// book dereferencing nothing.
+			var runners TranscriptionRunners
+			if deps.NewTranscriptionRunners != nil {
+				if r := deps.NewTranscriptionRunners(rc.Writer()); isSet(r) {
+					runners = r
+				}
+			}
 			env := autoMatchTranscribedEnv{
 				t6g1Env:        t6g1NativeEnv(rc),
 				ManualOnly:     deps.ManualOnly,
 				Items:          t6g1NativeItems(rc, autoMatchTranscribedParallelism()),
-				HasService:     func() bool { return deps.NewTranscriptionRunners != nil },
+				Runners:        runners,
+				HasService:     func() bool { return runners != nil },
 				SaveCheckpoint: func(state any) error { return rc.Checkpoint(state) },
-			}
-			if deps.NewTranscriptionRunners != nil {
-				env.Runners = deps.NewTranscriptionRunners(rc.Writer())
 			}
 			if deps.Stores.AutoMatch != nil {
 				env.Store = deps.Stores.AutoMatch
