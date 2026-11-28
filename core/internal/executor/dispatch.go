@@ -450,7 +450,7 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 	deadline := start.Add(a.d.timeout)
 	zeroFrom := e.zeroFrom(a.id, rec.Attempt)
 	base, cancel := context.WithCancelCause(context.WithoutCancel(e.bgCtx))
-	ctx, stop := context.WithDeadlineCause(base, deadline, tasks.ErrTimedOut)
+	ctx, stop := context.WithDeadlineCause(context.WithValue(base, runKey{}, runInfo{id: a.id, module: a.d.module}), deadline, tasks.ErrTimedOut)
 	a.lastReport.Store(start.UnixNano())
 	// Publish every field the gates, cancel, the watchdog and the metrics
 	// callback read in one critical section: they read them under e.mu

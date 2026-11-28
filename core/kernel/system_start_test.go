@@ -6,6 +6,7 @@
 package kernel
 
 import (
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"slices"
 	"strings"
 	"testing"
@@ -97,7 +98,7 @@ func TestSystemStart_DeclarationsP7(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			probs := systemStartDeclProblems([]tasks.Definition{tc.def}, tc.targets)
+			probs := systemStartDeclProblems([]tasks.Definition{tc.def}, tc.targets, nil)
 			switch {
 			case tc.problem == "" && len(probs) != 0:
 				t.Fatalf("problems = %v, want none", probs)
@@ -105,5 +106,85 @@ func TestSystemStart_DeclarationsP7(t *testing.T) {
 				t.Fatalf("problems = %v, want one containing %q", probs, tc.problem)
 			}
 		})
+	}
+}
+
+// serviceDeclares is a core service's declaration of exactly the named kinds.
+func serviceDeclares(name string, kinds ...tasks.Kind) []stageService {
+	return []stageService{{name: name, declares: func(k tasks.Kind) bool { return slices.Contains(kinds, k) }}}
+}
+
+// vaultApply is gotham's flagged kind with an AuthRequired Start and no Schedule:
+// the shape of an AI apply kind, declared by a core service and no one else.
+func vaultApply(systemStart string) tasks.Definition {
+	return patrol(func(s *tasks.TaskSpec[struct{}, struct{}]) {
+		s.Perms.Start = rbac.Need("gotham:vault")
+		s.Perms.SystemStart = systemStart
+	})
+}
+
+// TestSystemStart_ServiceDeclarationP7: a flagged kind with no Schedule and no
+// consumer is declared by a core service that stages it; a flag nothing declares
+// is still an unused grant, and a service that names no one is refused.
+func TestSystemStart_ServiceDeclarationP7(t *testing.T) {
+	def := flagged("gotham.patrol", vaultReason, false)
+	for _, c := range []struct {
+		name    string
+		stages  []stageService
+		problem string
+	}{
+		{"declared by the service", serviceDeclares("ai", "gotham.patrol"), ""},
+		{"declared by no service", serviceDeclares("ai", "gotham.other"), "the grant is unused"},
+		{"no service at all", nil, "the grant is unused"},
+		{"a service with no name", serviceDeclares("", "gotham.patrol"), "needs a name"},
+		{"a service name with a colon", serviceDeclares("a:b", "gotham.patrol"), "needs a name"},
+		{"a service with no declaration", []stageService{{name: "ai"}}, "needs a name"},
+	} {
+		probs := systemStartDeclProblems([]tasks.Definition{def}, nil, c.stages)
+		switch {
+		case c.problem == "" && len(probs) != 0:
+			t.Errorf("%s: problems = %v, want none", c.name, probs)
+		case c.problem != "" && !slices.ContainsFunc(probs, func(p module.Problem) bool { return strings.Contains(p.Error(), c.problem) }):
+			t.Errorf("%s: problems = %v, want one containing %q", c.name, probs, c.problem)
+		}
+	}
+}
+
+// TestSystemStart_ServiceStageRuleAtBoot: P7 runs the executor's real start rule
+// for every kind a service declares. A flagged kind the system actor cannot hold
+// boots when the service declares it; an unflagged one the service declares is
+// refused at boot with the refusal the poll's stage would get, instead of at the
+// first job; a flag nothing declares is refused.
+func TestSystemStart_ServiceStageRuleAtBoot(t *testing.T) {
+	boot := func(t *testing.T, def tasks.Definition, stages []stageService) error {
+		h := newSwapHost(t)
+		seams := &bootseam.Seams{BuildID: swapBuild}
+		for _, s := range stages {
+			seams.StageServices = append(seams.StageServices, bootseam.StageServiceSeed{Name: s.name, Declares: func(k string) bool { return s.declares(tasks.Kind(k)) }})
+		}
+		h.ctx = bootseam.With(h.ctx, seams)
+		c := h.envConfig(nil)
+		c.Modules = append(c.Modules, gotham([]tasks.Kind{patrolKind}, def).with(func(m *module.Manifest) {
+			m.Settings = []module.SettingsSection{module.Settings(rooftopSection)}
+			m.Permissions = []rbac.PermissionSpec{{Name: "gotham:vault", Title: "Vault", AuthRequired: true}}
+		}))
+		_, err := h.boot(c)
+		return err
+	}
+	if err := boot(t, vaultApply(vaultReason), serviceDeclares("ai", patrolKind)); err != nil {
+		t.Fatalf("a flagged kind a service declares: %v, want it booted", err)
+	}
+	// A service's declaration is asked only of the kinds it names: a service that
+	// declares some other kind leaves this unflagged kind to the ordinary rule.
+	if err := boot(t, vaultApply(""), serviceDeclares("ai", "gotham.other")); err != nil {
+		t.Fatalf("a kind no service declares, with no flag: %v, want it booted", err)
+	}
+	err := boot(t, vaultApply(""), serviceDeclares("ai", patrolKind))
+	if !hasKind(err, module.ProblemInvalidRegistration) || !strings.Contains(err.Error(), "declared for the ai service") {
+		t.Fatalf("an unflagged kind the service declares and the system actor cannot hold: %v, want an invalid registration naming the service", err)
+	}
+	err = boot(t, vaultApply(vaultReason), nil)
+	if !hasKind(err, module.ProblemInvalidRegistration) || !strings.Contains(err.Error(), "the grant is unused") {
+		t.Fatalf("a flagged kind no service declares: %v, want the unused-grant refusal", err)
 	}
 }
