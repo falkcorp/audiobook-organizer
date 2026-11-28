@@ -32,22 +32,37 @@ func (backfillReporter) SetTotal(int)                {}
 func (backfillReporter) Increment()                  {}
 func (backfillReporter) Log(string, string, *string) {}
 
-// runPointerBackfill runs the job under opID and returns its results by
-// journal id.
+// runPointerBackfill runs the job under opID and returns its listed journals by
+// journal id, read from the run's Result (the job no longer writes op_result:
+// rows). The fixtures hold a handful of journals, far under the Result's
+// per-verdict cap, so the list is whole; the test asserts the omitted counts
+// are zero to prove it.
 func runPointerBackfill(t *testing.T, store database.Store, opID string, dryRun bool) map[string]merge.PointerBackfillItem {
 	t.Helper()
 	job, err := maintenance.Get("backfill-merge-undo-pointers")
 	require.NoError(t, err)
+	var saved any
 	ctx := maintenance.WithOperationID(context.Background(), opID)
+	ctx = maintenance.WithResultSetter(ctx, func(v any) error { saved = v; return nil })
 	require.NoError(t, job.Run(ctx, store, backfillReporter{}, dryRun))
-	results, err := store.GetOperationResults(opID)
+	require.NotNil(t, saved, "the job saved no Result")
+	raw, err := json.Marshal(saved)
 	require.NoError(t, err)
+	var res struct {
+		Detail struct {
+			Omitted map[string]int              `json:"omitted"`
+			Items   []merge.PointerBackfillItem `json:"items"`
+		} `json:"detail"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &res))
+	for status, n := range res.Detail.Omitted {
+		require.Zero(t, n, "verdict %s omitted items from a tiny fixture", status)
+	}
+	rows, err := store.GetOperationResults(opID)
+	require.NoError(t, err)
+	require.Empty(t, rows, "the job wrote op_result rows")
 	out := map[string]merge.PointerBackfillItem{}
-	for _, r := range results {
-		var item merge.PointerBackfillItem
-		require.NoError(t, json.Unmarshal([]byte(r.ResultJSON), &item))
-		require.Equal(t, item.Verdict, r.Status)
-		require.Equal(t, item.SurvivorID, r.BookID)
+	for _, item := range res.Detail.Items {
 		out[item.JournalID] = item
 	}
 	return out
