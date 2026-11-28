@@ -90,42 +90,88 @@ func holdsFixture() *fakeHolds {
 	}}
 }
 
-func TestInterimHolds_LiveReleasesEveryHold(t *testing.T) {
-	f := holdsFixture()
-	f.gone = map[string]bool{"openlibrary": true} // expired between the listing and the release
-	res, err := releaseHolds(newInterimRC(t, "core.integrations.release-holds", tasks.ModeLive, tasks.Actor{UserID: "bruce"}, "r"), f)
-	require.NoError(t, err)
-	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 3, Released: 2}, res)
-	assert.Equal(t, []string{"audible", "googlebooks"}, f.released)
+func holdsRC(t *testing.T, mode tasks.Mode) *tasks.RC {
+	t.Helper()
+	return newInterimRC(t, "core.integrations.release-holds", mode, tasks.Actor{UserID: "bruce"}, "r")
 }
 
-// A Preview run lists and releases nothing.
+func provider(id string) providerhttp.ReleaseHoldsParams {
+	return providerhttp.ReleaseHoldsParams{Provider: id}
+}
+
+// A Live run releases the one provider it names and leaves every other hold in force.
+func TestInterimHolds_LiveReleasesOnlyTheNamedProvider(t *testing.T) {
+	f := holdsFixture()
+	res, err := releaseHolds(holdsRC(t, tasks.ModeLive), f, provider("openlibrary"))
+	require.NoError(t, err)
+	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 1, Released: 1}, res)
+	assert.Equal(t, []string{"openlibrary"}, f.released, "a hold of another provider was released")
+}
+
+// A hold that expired between the listing and the release is already gone.
+func TestInterimHolds_AHoldGoneBetweenListingAndReleaseCountsNothing(t *testing.T) {
+	f := holdsFixture()
+	f.gone = map[string]bool{"openlibrary": true}
+	res, err := releaseHolds(holdsRC(t, tasks.ModeLive), f, provider("openlibrary"))
+	require.NoError(t, err)
+	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 1}, res)
+}
+
+// A Preview run lists the provider's hold and releases nothing.
 func TestInterimHolds_PreviewReleasesNothing(t *testing.T) {
 	f := holdsFixture()
-	res, err := releaseHolds(newInterimRC(t, "core.integrations.release-holds", tasks.ModePreview, tasks.Actor{UserID: "bruce"}, "r"), f)
+	res, err := releaseHolds(holdsRC(t, tasks.ModePreview), f, provider("audible"))
 	require.NoError(t, err)
-	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 3}, res)
+	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 1}, res)
 	assert.Empty(t, f.released, "a Preview run released a hold")
 }
 
-// One hold that cannot be released fails the run after the others were tried.
-func TestInterimHolds_AFailedReleaseFailsTheRunAfterTryingTheRest(t *testing.T) {
+// A hold that cannot be released fails the run.
+func TestInterimHolds_AFailedReleaseFailsTheRun(t *testing.T) {
 	f := holdsFixture()
 	f.failFor = map[string]error{"audible": errors.New("store closed")}
-	res, err := releaseHolds(newInterimRC(t, "core.integrations.release-holds", tasks.ModeLive, tasks.Actor{UserID: "bruce"}, "r"), f)
+	res, err := releaseHolds(holdsRC(t, tasks.ModeLive), f, provider("audible"))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "1 of 3")
-	assert.Equal(t, 2, res.Released, "the holds after the failed one are still released")
+	assert.Contains(t, err.Error(), "1 of 1")
+	assert.Zero(t, res.Released)
 }
 
-// A cancelled run stops before the next release.
-func TestInterimHolds_CancelStopsBeforeTheNextRelease(t *testing.T) {
+// A cancelled run stops before the release.
+func TestInterimHolds_CancelStopsBeforeTheRelease(t *testing.T) {
 	f := holdsFixture()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	rc := tasks.NewRC(interimRun{FakeRun: taskstest.NewFakeRun(ctx, "core.x"), mode: tasks.ModeLive, actor: tasks.Actor{UserID: "bruce"}, id: "r"})
-	_, err := releaseHolds(rc, f)
+	_, err := releaseHolds(rc, f, provider("audible"))
 	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f.released)
+}
+
+// An empty provider is every active hold, as at HEAD, in a Live run; a blank one
+// is the same, and a Preview run with none releases nothing.
+func TestInterimHolds_NoProviderIsEveryHold(t *testing.T) {
+	for _, name := range []string{"", "  \t"} {
+		f := holdsFixture()
+		res, err := releaseHolds(holdsRC(t, tasks.ModeLive), f, provider(name))
+		require.NoError(t, err, "provider %q", name)
+		assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 3, Released: 3}, res)
+		assert.Equal(t, []string{"audible", "openlibrary", "googlebooks"}, f.released)
+	}
+	f := holdsFixture()
+	res, err := releaseHolds(holdsRC(t, tasks.ModePreview), f, provider(""))
+	require.NoError(t, err)
+	assert.Equal(t, providerhttp.ReleaseHoldsResult{Listed: 3}, res)
+	assert.Empty(t, f.released)
+}
+
+// A provider with no active hold is an error that names what is held, as at HEAD,
+// and releases nothing.
+func TestInterimHolds_AProviderWithNoHoldIsAnError(t *testing.T) {
+	f := holdsFixture()
+	_, err := releaseHolds(holdsRC(t, tasks.ModeLive), f, provider("hardcover"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `provider "hardcover" has no active hold`)
+	assert.Contains(t, err.Error(), "audible, openlibrary, googlebooks")
 	assert.Empty(t, f.released)
 }
 
