@@ -923,7 +923,6 @@ func (l *lockedBuffer) String() string {
 // manifest lists in TaskStarts, and never one that needs core:admin or an
 // AuthRequired scope.
 func TestModuleSystemActor_CannotStartUndeclaredKind(t *testing.T) {
-	gothamSystem := tasks.Actor{AuthMethod: systemMethod, System: "gotham"}
 	purge := func(c *tasks.Common) { c.Perms.Start = rbac.Need("core:system.manage") } // AuthRequired
 	defs := []tasks.Definition{
 		taskDef("gotham.dispatch", okBody),
@@ -948,7 +947,14 @@ func TestModuleSystemActor_CannotStartUndeclaredKind(t *testing.T) {
 				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
 				o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: c.starts}}
 			})
-			_, err := h.x.Start(context.Background(), c.kind, tasks.StartRequest{Mode: tasks.ModeRequestLive, Actor: gothamSystem})
+			// A module's system actor starts only through its ModuleClient (it carries
+			// the module's checker); a bare Executor.Start with a forged system Actor
+			// is refused as a system actor with no origin (the forged-actor cells in system_start_test.go).
+			mc, merr := ModuleClient(h.x, "gotham")
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			_, err := mc.Start(context.Background(), c.kind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 			if c.allowed && err != nil {
 				t.Fatalf("gotham's system actor starting %s: %v, want allowed", c.kind, err)
 			}
@@ -1150,7 +1156,15 @@ func TestEnqueue_SystemActorParentIsBoundedByBothModules(t *testing.T) {
 				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
 				o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: c.starts}}
 			})
-			pid := h.start("arkham.transfer", tasks.StartRequest{Actor: gothamSystem})
+			mc, merr := ModuleClient(h.x, "gotham")
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			ref, serr := mc.Start(context.Background(), "arkham.transfer", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			pid := ref.ID
 			err := <-got
 			h.waitState(pid, tasks.StateSucceeded)
 			kids := h.children(pid)

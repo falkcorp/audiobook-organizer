@@ -185,7 +185,7 @@ func TestOutbox_AckSurvivesCancelBetweenHandlerAndCommit(t *testing.T) {
 	r.stage("wayne-manor", Dispatch{Villain: "Joker"})
 	// Not startRelay: it waits for Running, and this run is canceled from inside
 	// its first delivery, so it can be over before that poll sees it.
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	must(t, err)
 	r.waitRun(ref.ID, tasks.StateCanceled)
 	eventually(t, "the relay to stop", func() bool { return !r.ob.Running() })
@@ -231,7 +231,7 @@ func TestOutbox_FailureSurvivesCancelBetweenHandlerAndCommit(t *testing.T) {
 	self.Store(r)
 
 	r.stage("wayne-manor", Dispatch{Villain: "Joker"})
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	must(t, err)
 	r.waitRun(ref.ID, tasks.StateCanceled)
 	eventually(t, "the relay to stop", func() bool { return !r.ob.Running() })
@@ -255,7 +255,7 @@ func TestOutbox_NudgerRespectsDialAndPreviewDoesNothing(t *testing.T) {
 	stays(t, "no relay started while the dial is off", 200*time.Millisecond, func() bool { return len(r.runsOf(outbox.RelayKind)) == 0 })
 
 	r.setConfig(func(c *outbox.Config) { c.RelayEnabled = true })
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestPreview})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestPreview})
 	must(t, err)
 	rec := r.waitRun(ref.ID, tasks.StateSucceeded)
 	if rec.Mode != tasks.ModePreview {
