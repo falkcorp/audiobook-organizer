@@ -44,20 +44,19 @@ fails the plan ("stale weight"): the entry would otherwise sit unread, and the
 balance it was written for would silently stop applying.
 
 Weights (short_test_weights.json, package -> seconds; JSON carries no header,
-so its provenance is recorded here). The values for internal/server (414 s),
-internal/metafetch (240 s) and internal/books/store (157 s) are the Mac `-short`
-numbers from appendix A.7 of
-docs/proposals/2026-10-holistic/07-design-decisions-and-modularity.md.
-internal/plugins/maintenance is 186 s, its package elapsed time under
-`go test -short -race` on the Mac on 2026-11-06, on a host at load average 50
-(it was 702 s there before its tests moved to in-memory stores, and its
-go_test_timings.json key predates that move). internal/scanner (A.7 timed out without a
-number) and internal/server/handlers/abs (not in A.7) use the sum of their
-go_test_timings.json entries, 292 s and 239 s. internal/books is 55 s, its
-package elapsed time under `go test -short -race` on the Mac on 2026-11-08 at
-load average 16 (R1-23's first-boot, claims and boot tests each boot the
-composed app on a real Pebble store; it is in neither A.7 nor
-go_test_timings.json, so it weighed the 10 s default). A package with tests that is in
+so its provenance is recorded here). Since 2026-11-28 every value is GitHub
+seconds under `go test -short -race`: the package's own `ok <pkg> <N>s` time
+(summed over its split groups), the larger of main's push run 46191351878 and
+#5067's run 46181238048, rounded up, for every root package that took 30 s or
+more. The previous values were Mac `-short` seconds from October (appendix A.7
+of docs/proposals/2026-10-holistic/07-design-decisions-and-modularity.md and
+later Mac runs) and had gone stale by up to 100x: internal/books/cutover
+weighed 250 and took 2480 s, internal/applygate weighed the 10 s default and
+took 793 s, so shard 4/4 ran out its 32-minute step on main. `_SPLIT_CAP` is in
+the same unit. The drift guard in run_shard (`_DRIFT_FACTOR`) now fails a shard
+when a root package's measured time leaves its weight far behind, so a stale
+weight is caught on the run that goes stale, not when a shard times out.
+A package with tests that is in
 neither file weighs _DEFAULT_WEIGHT (as in fixture_test_packages.py); a package
 without test files weighs _NO_TESTS_WEIGHT (it still runs, because `go test`
 reports its statements as uncovered and the coverage total depends on that).
@@ -65,7 +64,7 @@ A stale weight costs balance, never coverage.
 
 Usage:
   short_test_shards.py --shard K/N --out FILE [--jobs J] [--weights FILE]
-      [--timings FILE] -- -short -race -covermode=atomic -timeout 25m
+      [--timings FILE] -- -short -race -covermode=atomic -timeout 20m
   short_test_shards.py --shard core/N --out FILE -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard K/N --plan -- -short -race
   short_test_shards.py [--shard K/N] --check -- -short -race
@@ -97,7 +96,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import go_test_shards as gts  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_SPLIT_CAP = 150.0
+# In the same unit as the weights: GitHub seconds under -short -race. A unit
+# above this is split. 450 s keeps the slowest unit, at the 1.76x run-to-run
+# spread measured on 2026-11-28, at 792 s: inside the root shards' 20m
+# -timeout with about a third to spare.
+_SPLIT_CAP = 450.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
 _DEFAULT_SHARDS = 4
@@ -388,6 +391,10 @@ class Call:
     go_args: tuple[str, ...]  # flags for this call (no coverage flags for core)
     args: tuple[str, ...]  # -run pattern and import paths
     is_split: bool
+    # (import path, weights key, estimated seconds) of every package the call
+    # runs, for the drift guard: one entry per whole package, or the one split
+    # package with its group's share of the weight.
+    estimates: tuple[tuple[str, str, float], ...] = ()
 
 
 # Flags that turn on coverage. A core call drops them: core has no coverage
@@ -419,24 +426,113 @@ def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
     for module in dict.fromkeys(u.pkg.module for u in units):
         mine = [u for u in units if u.pkg.module == module]
         args = tuple(go_args) if module == "." else tuple(_without_coverage(go_args))
-        whole = [u.pkg.path for u in mine if u.group == 0]
+        whole = [u for u in mine if u.group == 0]
         if whole:
             label = f"{len(whole)} whole packages" + ("" if module == "." else f" of {module}")
-            calls.append(Call(label, module, args, tuple(whole), False))
+            calls.append(
+                Call(
+                    label,
+                    module,
+                    args,
+                    tuple(u.pkg.path for u in whole),
+                    False,
+                    tuple((u.pkg.path, u.pkg.key, u.weight) for u in whole),
+                )
+            )
         for u in sorted((u for u in mine if u.group), key=lambda u: -u.weight):
             calls.append(
-                Call(u.label, module, args, ("-run", run_pattern(u.names), u.pkg.path), True)
+                Call(
+                    u.label,
+                    module,
+                    args,
+                    ("-run", run_pattern(u.names), u.pkg.path),
+                    True,
+                    ((u.pkg.path, u.pkg.key, u.weight),),
+                )
             )
     return calls
+
+
+# Weight drift guard. The weights went stale by up to 100x before anything
+# noticed (2026-11-28: internal/books/cutover weighed 250 and took 2480 s, so
+# shard 4/4 ran out its step limit on main), because nothing compared them with
+# the durations every shard run already prints. So each root call's `ok <pkg>
+# <N>s` lines are checked against that package's estimate, and a package that
+# took at least _DRIFT_FLOOR seconds and more than _DRIFT_FACTOR times its
+# estimate fails the shard, naming the weights entry to re-base.
+#
+# Why 2.5: the weights are the larger of two measured GitHub runs, and the
+# widest run-to-run spread of one unit in those runs was 1.76x (internal/server
+# group 2: 277 s and 487 s). 2.5 leaves about 40% headroom over that spread and
+# still sits below the smallest drift that broke a shard (internal/books/store,
+# 4.0x). Revisit the factor once four more runs' spread is known.
+#
+# Why the floor is on the measured time, not the estimate: a package on the
+# 10 s default that grows to 300 s is exactly the drift to catch. Every package
+# measured at 30 s or more is re-based, so a slow runner (1.76x) cannot lift an
+# unmeasured one over the floor: 30 x 1.76 is 53 s.
+#
+# Core calls are not checked yet: core has no weights, so every core package
+# estimates the 10 s default, and core's own split lands with the two core
+# shards (F4-08 PR B, 2026-11-28).
+_DRIFT_FACTOR = 2.5
+_DRIFT_FLOOR = 60.0
+_OK_LINE = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s\b")
+
+
+def drift(call: Call, output: str) -> list[tuple[str, float, float]]:
+    """(weights key, estimate, measured) for every package of a root call that
+    go reports `ok` with a duration; cached results carry none and are skipped."""
+    if call.module != ".":
+        return []
+    est = {path: (key, e) for path, key, e in call.estimates}
+    rows = []
+    for ln in output.splitlines():
+        m = _OK_LINE.match(ln)
+        if m and m.group(1) in est:
+            key, e = est[m.group(1)]
+            rows.append((key, e, float(m.group(2))))
+    return rows
+
+
+def drifted(rows: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
+    return [r for r in rows if r[2] >= _DRIFT_FLOOR and r[2] > _DRIFT_FACTOR * r[1]]
+
+
+def _write_drift_summary(rows: list[tuple[str, float, float]]) -> None:
+    """Append the shard's measured-vs-estimate table to the job summary."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path or not rows:
+        return
+    lines = [
+        "### Short-shard weights: measured vs estimate",
+        "",
+        f"Fails above {_DRIFT_FACTOR}x for packages that took {_DRIFT_FLOOR:.0f} s or more.",
+        "",
+        "| package (unit) | estimate s | measured s | ratio |",
+        "|---|---:|---:|---:|",
+    ]
+    for key, e, m in sorted(rows, key=lambda r: -(r[2] / max(r[1], 0.001))):
+        flag = " **drift**" if (key, e, m) in drifted([(key, e, m)]) else ""
+        lines.append(f"| `{key}` | {e:.0f} | {m:.0f} | {m / max(e, 0.001):.1f}x{flag} |")
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+    except OSError as exc:
+        print(f"::warning::could not write the drift summary: {exc}", flush=True)
 
 
 def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) -> int:
     """Run a shard's go test calls; jobs <= 0 runs every call at once.
 
     The default matters for the timeout invariant in ci.yml: each call has its
-    own -timeout 25m, and a call queued behind another for a free slot could
-    start late enough that the job's 35-minute cap kills it before Go's own
-    timeout prints the goroutine dump. go_test_shards.py defaults the same way.
+    own -timeout (20m for a root shard, 25m for the core shard), and a call
+    queued behind another for a free slot could start late enough that the
+    step's 32-minute limit kills it before Go's own timeout prints the
+    goroutine dump. go_test_shards.py defaults the same way.
+
+    After the calls, the drift guard (see _DRIFT_FACTOR) fails the shard when a
+    root package took far longer than its weight says.
 
     Root calls write a coverage profile each and merge into `out`; core calls
     run `go -C core test` and write none, so a core-only shard writes no `out`.
@@ -446,7 +542,7 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
 
     tmp = tempfile.mkdtemp(prefix="short-shard-")
 
-    def run(i: int) -> tuple[str, int, float, str, bool, str | None]:
+    def run(i: int) -> tuple[str, int, float, str, bool, str | None, Call]:
         call = calls[i]
         base = ["go"] if call.module == "." else ["go", "-C", call.module]
         prof = os.path.join(tmp, f"{i}.out") if call.module == "." else None
@@ -460,15 +556,17 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
             res.stdout + res.stderr,
             call.is_split,
             prof,
+            call,
         )
 
-    failed, profiles = 0, []
+    failed, profiles, rows = 0, [], []
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
             for fut in concurrent.futures.as_completed(
                 [ex.submit(run, i) for i in range(len(calls))]
             ):
-                label, rc, secs, output, is_split, prof = fut.result()
+                label, rc, secs, output, is_split, prof, call = fut.result()
+                rows += drift(call, output)
                 if prof:
                     profiles.append(prof)
                 # A split group whose names matched nothing means -list saw a
@@ -488,6 +586,15 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
                     for ln in output.splitlines():
                         if ln.startswith(("ok", "---", "FAIL")):
                             print("    " + ln, flush=True)
+        _write_drift_summary(rows)
+        for key, e, m in drifted(rows):
+            failed += 1
+            print(
+                f"::error::{key} took {m:.0f}s against an estimate of {e:.0f}s "
+                f"(over {_DRIFT_FACTOR}x): re-base its entry in short_test_weights.json "
+                "(and its go_test_timings.json tests if it is split) from this run",
+                flush=True,
+            )
         if profiles:
             gts.merge_profiles(sorted(profiles), out)
         else:

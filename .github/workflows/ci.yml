@@ -1151,14 +1151,23 @@ jobs:
       fail-fast: false
       matrix:
         shard: ['1/4', '2/4', '3/4', '4/4', 'core/4']
-    # 35, not 20. `make test-short-shard` runs go test with `-timeout 25m`, so
-    # a cap of 20 would let the runner kill this job BEFORE Go's own timeout
-    # could fire — and Go's timeout is the only thing that prints a goroutine
-    # dump naming the stuck test.
+    # 35, not 20. `make test-short-shard` runs go test with `-timeout 20m`
+    # (root shards) or `-timeout 25m` (the core shard), and Go's timeout is the
+    # only thing that prints a goroutine dump naming the stuck test, so the
+    # runner must never kill the shard first.
     #
-    # INVARIANT: the job cap must stay strictly greater than the longest
-    # `-timeout` passed to any go test invocation in the steps below, plus
-    # setup. If you raise the test timeout, raise this too.
+    # INVARIANT: the shard step's limit (32, below) must stay strictly greater
+    # than the go test `-timeout` PLUS the prelude before go test starts
+    # (compiling the split packages for `go test -list`) PLUS the profile
+    # merge. The prelude was measured on 2026-11-28 at 17-23 s from this PR's
+    # own cache key, 4.5-6.5 min from a main key at another commit, and 9m49s
+    # cold, so budget 10 minutes: 10 + 20 + merge < 32 for the root shards.
+    # The comment here used to say "32 is above 25 m plus a warm compile";
+    # a cold run broke it (main push run 46191351878, shard 4/4 killed with no
+    # dump). The core shard's 25m does NOT meet the invariant cold (10 + 25 >
+    # 32): it keeps 25m only until it is split into two shards (F4-08 PR B),
+    # and until then a cold core cache can time that shard out; re-run it once
+    # warm. If you raise any test timeout, raise these limits too.
     #
     # CORRECTION (2026-08-12): an earlier version of this comment credited the
     # #2311/#2315 `conclusion=cancelled` failures to this job's predecessor
@@ -1259,8 +1268,10 @@ jobs:
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
-      # 32 is still above go test's own 25 m -timeout plus a warm compile, so
-      # Go's timeout and its goroutine dump fire first on a warm run.
+      # 32 is above go test's 20m -timeout plus a cold prelude (up to 10
+      # minutes measured) plus the merge, so Go's timeout and its goroutine
+      # dump fire first even on a cold run (see the INVARIANT above; the core
+      # shard's 25m is the stated exception until PR B).
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
         timeout-minutes: ${{ github.event_name == 'merge_group' && 35 || 32 }}

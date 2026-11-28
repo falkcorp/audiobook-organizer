@@ -376,7 +376,7 @@ test-short: vet
 	@echo "✅ Short backend tests passed, coverage profile generated"
 
 ## test-short-shard: Run shard SHARD=k/N of the same short suite as test-short
-## (same -short -race -covermode=atomic -timeout 25m), writing coverage-k.out.
+## (same -short -race -covermode=atomic), writing coverage-k.out.
 ## ci.yml's go-test-short-shards matrix runs this with N=4 and its coverage job
 ## merges the four profiles (`short_test_shards.py --merge`) into coverage.out
 ## for coverage-check-short. scripts/ci/short_test_shards.py splits the heavy
@@ -393,12 +393,23 @@ test-short: vet
 ## Woodpecker run (.woodpecker/race-nightly.yaml), not on the queued commit.
 ## The coverage profile is the same shape either way (-covermode=atomic), so
 ## the coverage job and its floor do not change.
+##
+## SHARD_TIMEOUT is go test's -timeout: 20m for a root shard, 25m for the core
+## shard. It must stay inside ci.yml's 32-minute step limit together with the
+## prelude before go test starts (compiling the split packages for
+## `go test -list`), measured at up to 9m49s on a cold cache on 2026-11-28:
+## 10 + 20 + the profile merge fits in 32, so a slow or hung unit prints Go's
+## goroutine dump instead of dying on the step limit. The core shard keeps 25m
+## until it is split in two (F4-08 PR B): its slowest package
+## (examples/hello, 1029 s) has too little room under 20m, and on a cold core
+## cache that shard can still hit the step limit until then.
 SHARD ?=
 SHARD_RACE ?= -race
+SHARD_TIMEOUT ?= $(if $(filter core/%,$(SHARD)),25m,20m)
 test-short-shard:
 	@if [ -z "$(SHARD)" ]; then echo "❌ usage: make test-short-shard SHARD=k/N"; exit 1; fi
 	@echo "🧪 Running short backend tests, shard $(SHARD) (with coverage$(if $(SHARD_RACE),,; no race detector))..."
-	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out coverage-$(firstword $(subst /, ,$(SHARD))).out -- -short $(SHARD_RACE) -covermode=atomic -timeout 25m
+	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out coverage-$(firstword $(subst /, ,$(SHARD))).out -- -short $(SHARD_RACE) -covermode=atomic -timeout $(SHARD_TIMEOUT)
 	@echo "✅ Short backend tests passed for shard $(SHARD): coverage-$(firstword $(subst /, ,$(SHARD))).out"
 
 ## test-fixtures: Run, WITHOUT -short and with -race, every package whose
