@@ -3773,15 +3773,23 @@ class RollbackEnv(unittest.TestCase):
                 before = self.bin_dir_state(h)
                 code, _, err = h.run("install", "binary")
                 self.assertEqual(code, 1, err)
-                self.assertIn(str(link), err)
-                self.assertIn("not a symlink", err.replace("and not a symlink", "not a symlink"))
+                # the culprit is the link itself, not the bin path echoed after it
+                self.assertIn(f"{link} (on the path to bin", err)
                 self.assertEqual(self.bin_dir_state(h), before, "nothing was created or replaced")
                 self.assertEqual(h.bin.read_text(), "bat-signal-1")
 
+    CLOSED_ROOT = {"mode": stat.S_IFDIR | 0o755, "uid": 0}
+
     def lstat_as(self, h, changes: dict):
         """Patch os.lstat so the paths in changes report the given "mode" and
-        "uid"; everything else is read as it is."""
+        "uid". Every directory above the host root reports a closed
+        root-owned directory unless changes names it, so the layout the cells
+        judge is the same on every platform (on Linux the temp root sits
+        directly under a real root-owned sticky /tmp, on macOS under
+        directories this uid owns). The host root and below are read as they
+        are."""
         real = os.lstat
+        changes = {**{str(p): self.CLOSED_ROOT for p in h.root.parents}, **changes}
 
         def fake(path, *a, **kw):
             st = real(path, *a, **kw)
@@ -3848,6 +3856,44 @@ class RollbackEnv(unittest.TestCase):
         # The tree as it is passes.
         self.assert_deep_installs(self.deep_host())
 
+    def test_every_directory_above_the_host_root_is_checked(self):
+        """Each directory from / down to the host's temp root, in turn,
+        owned by another uid: the walk reaches every one of them, / included,
+        not only the nearest few."""
+        other = os.geteuid() + 1
+        ancestors = list(self.host().root.parents)
+        self.assertEqual(str(ancestors[-1]), "/")
+        for i in range(len(ancestors)):
+            with self.subTest(component=str(ancestors[i])):
+                h = self.deep_host()
+                path = list(h.root.parents)[i]
+                with self.lstat_as(h, {str(path): {"mode": stat.S_IFDIR | 0o755, "uid": other}}):
+                    self.assert_deep_refused(h, path)
+        # Mirror: the same pinned layout with no change installs.
+        h = self.deep_host()
+        with self.lstat_as(h, {}):
+            self.assert_deep_installs(h)
+
+    def as_root_after_config(self, h):
+        """Patch os.geteuid to 0 from the moment the config is loaded (the
+        config file in this tree is owned by the test's uid; a real root
+        would own it). The call shape is the same in old and new helpers."""
+        real_geteuid, real_load, as_root = os.geteuid, h.mod.load_config, []
+
+        def load_then_become_root():
+            cfg = real_load()
+            as_root.append(True)
+            return cfg
+
+        stack = contextlib.ExitStack()
+        stack.enter_context(
+            unittest.mock.patch.object(
+                h.mod.os, "geteuid", lambda: 0 if as_root else real_geteuid()
+            )
+        )
+        stack.enter_context(unittest.mock.patch.object(h.mod, "load_config", load_then_become_root))
+        return stack
+
     @unittest.skipIf(os.geteuid() == 0, "needs a directory the test's own uid owns, not root")
     def test_run_as_root_nothing_but_root_counts(self):
         """Under sudo the effective uid is 0: a directory the invoking user
@@ -3857,29 +3903,12 @@ class RollbackEnv(unittest.TestCase):
         h = self.deep_host()
         root_owned_bin = {str(h.deep_bin.parent): {"uid": 0}}
         before = self.tree_of(h.top)
-        # os.geteuid is patched at module level (the call shape is the same
-        # old and new), from the moment the config is loaded: the config file
-        # in this tree is owned by the test's uid, and a real root would own it.
-        real_geteuid, real_load, as_root = os.geteuid, h.mod.load_config, []
-
-        def load_then_become_root():
-            cfg = real_load()
-            as_root.append(True)
-            return cfg
-
-        with contextlib.ExitStack() as stack:
-            stack.enter_context(
-                unittest.mock.patch.object(
-                    h.mod.os, "geteuid", lambda: 0 if as_root else real_geteuid()
-                )
-            )
-            stack.enter_context(
-                unittest.mock.patch.object(h.mod, "load_config", load_then_become_root)
-            )
-            stack.enter_context(self.lstat_as(h, root_owned_bin))
+        with self.as_root_after_config(h), self.lstat_as(h, root_owned_bin):
             code, _, err = h.run("install", "binary")
         self.assertEqual(code, 1, err)
-        self.assertIn("(on the path to bin", err)
+        # every directory above the host root is pinned root's, so the first
+        # one the test's uid owns is the host root itself
+        self.assertIn(f"{h.root} (on the path to bin", err)
         self.assertIn("must be a directory owned by root", err)
         self.assertIn("nothing changed", err)
         self.assertEqual(self.tree_of(h.top), before)
@@ -3893,6 +3922,10 @@ class RollbackEnv(unittest.TestCase):
 
     def test_the_sticky_allowance_does_not_reach_the_child_below_it(self):
         sticky = lambda h: {str(h.root): {"mode": self.STICKY, "uid": 0}}  # noqa: E731
+        # (a) and (b) pin that the child is still judged on its own turn: they
+        # are refused there whether or not the allowance looks at the next
+        # component. (c) is the one that depends on the next-component
+        # condition: a non-passing child is otherwise refused on its own turn.
         # (a) a child owned by neither root nor this process
         h = self.deep_host()
         with self.lstat_as(h, {**sticky(h), str(h.top): {"uid": os.geteuid() + 1}}):
@@ -3910,6 +3943,30 @@ class RollbackEnv(unittest.TestCase):
             self.assert_deep_refused(h, h.top)
         # Mirror: a sticky root above a child that passes is allowed.
         self.assert_deep_installs(self.deep_host())
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a directory the test's own uid owns, not root")
+    def test_under_sudo_a_sticky_parent_does_not_cover_an_invoking_user_child(self):
+        """/tmp under sudo: a root-owned sticky directory whose child the
+        invoking user owns (closed, 0755). Run as that user the child passes
+        and the tree installs; judged as root the child does not pass and is
+        the culprit. It pins the euid-0 judgement on the real /tmp shape, the
+        same on every platform; the next-component condition is pinned by
+        (c) in the cell above."""
+        h = self.deep_host()
+        layout = {
+            str(h.root): {"mode": self.STICKY, "uid": 0},
+            str(h.deep_bin.parent): {"uid": 0},
+        }
+        before = self.tree_of(h.top)
+        with self.as_root_after_config(h), self.lstat_as(h, layout):
+            code, _, err = h.run("install", "binary")
+        self.assertEqual(code, 1, err)
+        self.assertIn(f"{h.top} (on the path to bin", err)
+        self.assertIn("nothing changed", err)
+        self.assertEqual(self.tree_of(h.top), before)
+        # Mirror: not run as root, the same layout installs.
+        with self.lstat_as(h, layout):
+            self.assert_deep_installs(h)
 
     def test_a_sticky_directory_not_owned_by_root_is_not_allowed(self):
         h = self.deep_host()
