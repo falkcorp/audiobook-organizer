@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/eventhttp"
+	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/internal/outboxhttp"
 	"github.com/falkcorp/mediacore/log"
@@ -224,14 +225,30 @@ func (k *Kernel) eventsPublisher() events.Publisher {
 	return k.events.bus
 }
 
-// bindOutboxRuns hands the outbox the executor it starts runs through, once the
+// bindOutboxRuns hands the outbox the handle it starts runs through, once the
 // executor is built. Staging needs none; the relay's nudge and the consumers
-// that start runs do.
-func (k *Kernel) bindOutboxRuns(x tasks.Executor) {
+// that start runs do. The handle is executor.OutboxRuns(x), never the raw
+// executor: only a start through it carries the outbox origin, the one origin
+// that lets a consumer's kind take Permissions.SystemStart, and a raw bind would
+// refuse every follow-up a consumer starts (the archtest's minter guard keeps
+// the call in this package).
+//
+// TODO(F6-03 phase 2): buildTasks returns early with no executor (no task store
+// is open, or no kind is registered and no run is stored); on those paths this
+// must skip its bind, with no error and no raw x, once B1's
+// executor.BindOutboxTargets lands here (the kernel calls it once, from
+// constructTasks, over the set outboxTaskTargets reads). This function must not
+// call BindOutboxTargets itself.
+func (k *Kernel) bindOutboxRuns(x tasks.Executor) error {
 	if k.events == nil || k.events.flip == nil {
-		return
+		return nil
 	}
-	k.events.flip.outbox.ob.BindRuns(x)
+	runs, err := executor.OutboxRuns(x)
+	if err != nil {
+		return fmt.Errorf("kernel: tasks: outbox runs: %w", err)
+	}
+	k.events.flip.outbox.ob.BindRuns(runs)
+	return nil
 }
 
 // startOutboxNudger starts the goroutine that starts the relay when a Stage
