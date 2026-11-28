@@ -6,6 +6,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -140,11 +141,11 @@ func TestExportHolds_AMissingSnapshotIsRefused(t *testing.T) {
 			_, err := x.run(t, tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}, p)
 			assert.ErrorIs(t, err, ErrInterimNoSnapshot)
 
-			_, err = x.f.srv.exportHolds(tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}, p.Perms, testInterimAtoms())
+			_, err = x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}, p.Perms, testInterimAtoms())
 			assert.ErrorIs(t, err, ErrInterimNoSnapshot)
 		})
 	}
-	_, err := x.f.srv.exportHolds(tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}, []string{"core:admin"}, nil)
+	_, err := x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}, []string{"core:admin"}, nil)
 	assert.ErrorIs(t, err, ErrInterimNoAtoms, "no table: the scopes cannot be translated, so nothing is held")
 }
 
@@ -229,7 +230,7 @@ func TestExportHolds_OnlyASessionHoldsAnInteractiveOnlyAtom(t *testing.T) {
 		{"unclassified", false},
 	} {
 		t.Run("method="+c.method, func(t *testing.T) {
-			holds, err := x.f.srv.exportHolds(tasks.Actor{UserID: x.admin.ID, AuthMethod: c.method}, snapshot, atoms)
+			holds, err := x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{UserID: x.admin.ID, AuthMethod: c.method}, snapshot, atoms)
 			require.NoError(t, err)
 			assert.Equal(t, c.holds, holds(auth.PermUsersManage), "users.manage")
 			assert.True(t, holds(auth.PermSettingsManage), "an ordinary atom is held whatever the method")
@@ -244,14 +245,14 @@ func TestExportHolds_ARoleNarrowedAfterTheStartLosesTheRight(t *testing.T) {
 	actor := tasks.Actor{UserID: x.admin.ID, AuthMethod: "session"}
 	snapshot := []string{"core:admin"}
 
-	before, err := x.f.srv.exportHolds(actor, snapshot, testInterimAtoms())
+	before, err := x.f.srv.exportHolds(context.Background(), "run-authority", actor, snapshot, testInterimAtoms())
 	require.NoError(t, err)
 	require.True(t, before(auth.PermUsersManage))
 
 	x.admin.Roles = []string{"role-ops-manager"} // settings.manage, no users.manage
 	require.NoError(t, x.store.UpdateUser(x.admin))
 
-	after, err := x.f.srv.exportHolds(actor, snapshot, testInterimAtoms())
+	after, err := x.f.srv.exportHolds(context.Background(), "run-authority", actor, snapshot, testInterimAtoms())
 	require.NoError(t, err)
 	assert.False(t, after(auth.PermUsersManage), "the narrowed role must not keep users.manage")
 	assert.True(t, after(auth.PermSettingsManage))
@@ -280,20 +281,20 @@ func TestExportHolds_AuthOffIsKeyedOnTheStampedMethod(t *testing.T) {
 			setAuth(t, live)
 			// A key's run (token) whose snapshot lacks the users.manage scopes does not
 			// hold users.manage, whatever mode the server is in now.
-			holds, err := x.f.srv.exportHolds(tasks.Actor{UserID: x.admin.ID, AuthMethod: "token"}, noUsers, atoms)
+			holds, err := x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{UserID: x.admin.ID, AuthMethod: "token"}, noUsers, atoms)
 			require.NoError(t, err)
 			assert.False(t, holds(auth.PermUsersManage), "a token run without the users.manage scopes holds it")
 			assert.True(t, holds(auth.PermSettingsManage), "its other scopes are still held")
 
 			// The same for the run stamped auth_disabled, which has no account.
-			holds, err = x.f.srv.exportHolds(tasks.Actor{AuthMethod: "auth_disabled"}, noUsers, atoms)
+			holds, err = x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{AuthMethod: "auth_disabled"}, noUsers, atoms)
 			require.NoError(t, err)
 			assert.False(t, holds(auth.PermUsersManage), "an auth-off run without the users.manage scopes holds it")
 			assert.True(t, holds(auth.PermSettingsManage), "an auth-off run holds what its snapshot holds, with no account to look up")
 
 			// A snapshot that holds them is held by the auth-off run (no account
 			// to deny it) and by the account that has the role.
-			holds, err = x.f.srv.exportHolds(tasks.Actor{AuthMethod: "auth_disabled"}, scopesOf(atoms), atoms)
+			holds, err = x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{AuthMethod: "auth_disabled"}, scopesOf(atoms), atoms)
 			require.NoError(t, err)
 			assert.True(t, holds(auth.PermUsersManage))
 		})
@@ -305,9 +306,9 @@ func TestExportHolds_AuthOffIsKeyedOnTheStampedMethod(t *testing.T) {
 func TestExportHolds_AuthOffRunStillNeedsASnapshotAndATable(t *testing.T) {
 	x := newExportAuthorityFixture(t)
 	off := tasks.Actor{AuthMethod: "auth_disabled"}
-	_, err := x.f.srv.exportHolds(off, nil, testInterimAtoms())
+	_, err := x.f.srv.exportHolds(context.Background(), "run-authority", off, nil, testInterimAtoms())
 	assert.ErrorIs(t, err, ErrInterimNoSnapshot)
-	_, err = x.f.srv.exportHolds(off, []string{"core:admin"}, nil)
+	_, err = x.f.srv.exportHolds(context.Background(), "run-authority", off, []string{"core:admin"}, nil)
 	assert.ErrorIs(t, err, ErrInterimNoAtoms)
 }
 
@@ -317,7 +318,7 @@ func TestExportHolds_AnUnknownUserIDHoldsNothing(t *testing.T) {
 	x := newExportAuthorityFixture(t)
 	atoms := testInterimAtoms()
 	for _, method := range []string{"session", "token"} {
-		holds, err := x.f.srv.exportHolds(tasks.Actor{UserID: "01NOSUCHACCOUNT0000000X", AuthMethod: method}, []string{"core:admin"}, atoms)
+		holds, err := x.f.srv.exportHolds(context.Background(), "run-authority", tasks.Actor{UserID: "01NOSUCHACCOUNT0000000X", AuthMethod: method}, []string{"core:admin"}, atoms)
 		require.NoError(t, err)
 		for _, a := range atoms {
 			assert.False(t, holds(a.Atom), "%s: %s held by an account that does not exist", method, a.Atom)
