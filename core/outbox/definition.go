@@ -101,8 +101,15 @@ func (o *Outbox) RunNudger(ctx context.Context) {
 			Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerOutbox,
 			Actor: tasks.Actor{System: "core", AuthMethod: "system"},
 		})
-		if err != nil && ctx.Err() == nil {
-			o.log.Debug("outbox: relay nudge start refused", slog.Any("err", err))
+		switch {
+		case err == nil:
+			o.health.nudgeAdmitted()
+		case ctx.Err() == nil:
+			// Warn, never Debug: a relay that cannot be started delivers nothing and
+			// has no run to say so. After nudgeRefusedLimit in a row core.outbox
+			// reports Degraded (reasonNudgeRefused) until a nudge is admitted.
+			n := o.health.nudgeRefusal(err)
+			o.log.Warn("outbox: relay nudge start refused", slog.Any("err", err), slog.Int("consecutive", n))
 		}
 	}
 }

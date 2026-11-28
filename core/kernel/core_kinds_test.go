@@ -184,7 +184,7 @@ func TestTasksBoot_CoreKindsRun(t *testing.T) {
 	cl := k.TaskClient()
 	start := func(kind tasks.Kind) tasks.RunView {
 		t.Helper()
-		ref, err := cl.Start(t.Context(), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+		ref, err := cl.Start(asAdmin(t.Context()), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
 			t.Fatalf("Start %s: %v", kind, err)
 		}
