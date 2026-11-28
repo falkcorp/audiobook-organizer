@@ -8,6 +8,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -30,18 +31,18 @@ type fixture struct {
 }
 
 // loadFixture reads the store at path (read-only) with the classifier.
-func loadFixture(path string, cl *classifier) (*fixture, error) {
+func loadFixture(path string, cl *classifier) (fx *fixture, err error) {
 	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer db.Close()
+	defer func() { err = errors.Join(err, db.Close()) }()
 	it, err := db.NewIter(nil)
 	if err != nil {
 		return nil, err
 	}
 	n := len(famTable)
-	fx := &fixture{rows: make([][]fxRow, n), keys: make([]int64, n), keyBytes: make([]int64, n), valBytes: make([]int64, n)}
+	fx = &fixture{rows: make([][]fxRow, n), keys: make([]int64, n), keyBytes: make([]int64, n), valBytes: make([]int64, n)}
 	for ok := it.First(); ok; ok = it.Next() {
 		k, v := it.Key(), it.Value()
 		fam := cl.of(k)
