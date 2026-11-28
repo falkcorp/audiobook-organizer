@@ -113,7 +113,10 @@ func (e *RetiredNameError) Error() string {
 		if u.File {
 			kind = "file key"
 		}
-		part := fmt.Sprintf("%s %s (now env %s or file key %s)", kind, u.Name, u.CanonicalEnv, u.Canonical)
+		part := fmt.Sprintf("%s %s", kind, u.Var())
+		if u.Canonical != "" {
+			part += fmt.Sprintf(" (now env %s or file key %s)", u.CanonicalEnv, u.Canonical)
+		}
 		if u.Message != "" {
 			part += ": " + u.Message
 		}

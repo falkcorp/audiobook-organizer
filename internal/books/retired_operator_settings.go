@@ -6,6 +6,7 @@
 package books
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -79,6 +80,16 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 	}
 	return fmt.Errorf("books: the host sets operator settings the flipped service no longer reads, so it stops rather than run on a different setting than the host says (%w): %s",
 		coreconfig.ErrRetiredName, strings.Join(parts, "; "))
+}
+
+// RefuseOperatorLayers is every refusal the boot makes over the operator layers
+// that core's retired list cannot hold, for config check: the HEAD flat keys of
+// the --config file (refuseHEADKeyedConfigFile, which names the file and the
+// keys) and the retired operator settings (RefuseRetiredOperatorSettings). Both
+// are reported when both apply, and neither prints a value. nil when the boot
+// would refuse neither.
+func RefuseOperatorLayers(configFile string, environ []string) error {
+	return errors.Join(refuseHEADKeyedConfigFile(configFile), RefuseRetiredOperatorSettings(configFile, environ))
 }
 
 // operatorFileSettings lists the dotted paths of every set leaf under the

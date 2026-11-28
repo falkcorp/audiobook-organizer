@@ -320,6 +320,27 @@ func TestConfigCheck_RefusesWhatTheBootRefuses(t *testing.T) {
 // the old case order in retiredJudge and the env cell fails.
 func TestConfigCheck_RefusesTheRetiredWebhookSecret(t *testing.T) {
 	const sentinel = "sentinel-gotham-7a1c.invalid"
+	t.Run("as a file", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE", "/srv/"+sentinel)
+		out, err := runConfigCheck(t)
+		if err == nil {
+			t.Fatalf("config check exited 0 on PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE\n%s", out)
+		}
+		if !strings.Contains(out, "PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE") {
+			t.Errorf("config check does not name the variable:\n%s", out)
+		}
+		if strings.Contains(out, sentinel) {
+			t.Errorf("config check printed the path:\n%s", out)
+		}
+	})
+	t.Run("a warn row's _FILE form exits 0", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK_FILE", "/srv/"+sentinel)
+		if out, err := runConfigCheck(t); err != nil {
+			t.Fatalf("config check = %v\n%s", err, out)
+		}
+	})
 	t.Run("by env", func(t *testing.T) {
 		isolateInitConfig(t)
 		t.Setenv("PLUGINS.WEBHOOK.SETTINGS.SECRET", sentinel)
@@ -332,6 +353,51 @@ func TestConfigCheck_RefusesTheRetiredWebhookSecret(t *testing.T) {
 		}
 		if strings.Contains(out, sentinel) {
 			t.Errorf("config check printed the value:\n%s", out)
+		}
+	})
+}
+
+// TestConfigCheck_RefusesHEADFlatKeysOfTheOperatorFile (F7-09 D6 of #5080): the
+// boot refuses a --config file that holds HEAD's flat keys (books
+// refuseHEADKeyedConfigFile), and config check ran only core's report, which
+// calls such a key "ignored (a warning at start)" and exits 0. It now runs the
+// same refusal: non-zero exit, the file and the key named, no value printed.
+// The nested webhook secret sits under the flat key plugins, and playlist_dir
+// is another flat key the boot refuses. The same file read at 1ae27fe00 is
+// green by the same code path (core warns a retired file key with no canonical).
+// Mutant: drop RefuseOperatorLayers' flat-key call and each cell fails.
+func TestConfigCheck_RefusesHEADFlatKeysOfTheOperatorFile(t *testing.T) {
+	const sentinel = "sentinel-gotham-4b9d.invalid"
+	for _, c := range []struct{ name, doc, key string }{
+		{"the nested webhook secret", "plugins:\n  webhook:\n    settings:\n      secret: " + sentinel + "\n", "plugins"},
+		{"another flat key", "playlist_dir: /srv/" + sentinel + "\n", "playlist_dir"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolateInitConfig(t)
+			file := filepath.Join(t.TempDir(), "gotham.yaml")
+			if err := os.WriteFile(file, []byte(c.doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runConfigCheck(t, "--config", file)
+			if err == nil {
+				t.Fatalf("config check exited 0 on an operator file with HEAD's %s key\n%s", c.key, out)
+			}
+			if !strings.Contains(out, "HEAD's flat key names ("+c.key+")") || !strings.Contains(out, file) {
+				t.Errorf("config check does not name the file and %s:\n%s", c.key, out)
+			}
+			if strings.Contains(out, sentinel) {
+				t.Errorf("config check printed a value:\n%s", out)
+			}
+		})
+	}
+	t.Run("a canonical key is accepted", func(t *testing.T) {
+		isolateInitConfig(t)
+		file := filepath.Join(t.TempDir(), "gotham.yaml")
+		if err := os.WriteFile(file, []byte("integrations:\n  ai:\n    openai:\n      url: https://"+sentinel+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runConfigCheck(t, "--config", file); err != nil {
+			t.Fatalf("config check = %v\n%s", err, out)
 		}
 	})
 }

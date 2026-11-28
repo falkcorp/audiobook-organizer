@@ -48,9 +48,10 @@ import (
 //	   and its _FILE form: readWanted (env.go:308-314)
 //	S4 an INTEGRATIONS_* name with each "_" read as ".", "-" or "_" (a path core
 //	   cannot list, only test): passthrough (env.go:171-204)
-//	S5 a retired name, the exact HEAD spelling only: retiredIsSet reads
-//	   envVars[name] (retired.go), so a legacy name has no _FILE form. HEAD's own
-//	   reader (viper) never read <NAME>_FILE either, so there is nothing to keep.
+//	S5 a retired name, and its <NAME>_FILE form: retiredSetForm reads
+//	   envVars[name] and envVars[name_FILE] (retired.go), and judges both the
+//	   same. HEAD's own reader (viper) never read <NAME>_FILE, but core's env
+//	   reader would, so a host that set one is told rather than ignored.
 //	   (The empty value and the literal null are unset for S1, S3 and S4:
 //	   envUnset, env.go:369; for a _FILE the literal is tested against the file's
 //	   contents, not the variable.)
@@ -158,8 +159,8 @@ func observeSpellings(t *testing.T, names []string, viaFile bool) map[string]spe
 			attributed := false
 			if errors.As(err, &rn) {
 				for _, u := range rn.Uses {
-					if slices.Contains(pending, u.Name) {
-						resolve(u.Name, outRefused)
+					if slices.Contains(pending, u.Var()) {
+						resolve(u.Var(), outRefused)
 						attributed = true
 					}
 				}
@@ -256,6 +257,9 @@ func spellingCases(t *testing.T) (cases []spellingCase, covered map[string]bool,
 				want = outRefused
 			}
 			add(r.Head, e.Name, false, "S5", want)
+			// core reads a retired name's <NAME>_FILE form as the name itself
+			// (retiredSetForm), so the verdict is the same.
+			add(r.Head, e.Name, true, "S5", want)
 		}
 		// S1, S2, S4: each target's canonical name and its _FILE form. A key core
 		// declares is MAPPED by its lock; a passthrough path (an integrations path

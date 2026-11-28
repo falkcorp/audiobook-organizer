@@ -211,6 +211,52 @@ func TestRetiredName_EmptyCanonicalFollowsTheAppsRefuse(t *testing.T) {
 	}
 }
 
+// TestRetiredName_FileFormIsJudgedLikeTheName (05-config §1.3.6): core reads any
+// env name as <NAME>_FILE=<path>, so a retired name set that way is set, judged
+// by the same verdict as the name (a refuse row refuses, a warn row warns), and
+// reported under the variable the operator set. An empty variable is unset, and
+// the file is never opened. Mutants: drop the _FILE read (the refuse cell
+// fails); judge every _FILE form a refusal (the warn cell fails).
+func TestRetiredName_FileFormIsJudgedLikeTheName(t *testing.T) {
+	missing := "/gotham/no-such-file"
+	r := retiredRig(t, []string{"GOTHAM_JOKER_LAUGH_FILE=" + missing}, "",
+		config.RetiredName{Name: "GOTHAM_JOKER_LAUGH", Refuse: true})
+	_, err := r.st.Boot(context.Background())
+	re, ok := errors.AsType[*config.RetiredNameError](err)
+	if !ok || !strings.Contains(err.Error(), "GOTHAM_JOKER_LAUGH_FILE") {
+		t.Fatalf("Boot: err = %v, want a refusal naming GOTHAM_JOKER_LAUGH_FILE", err)
+	}
+	if strings.Contains(err.Error(), missing) {
+		t.Errorf("the refusal prints the file path: %v", err)
+	}
+	if len(re.Uses) != 1 || !re.Uses[0].ViaFile || re.Uses[0].Name != "GOTHAM_JOKER_LAUGH" {
+		t.Errorf("Uses = %+v, want one use of GOTHAM_JOKER_LAUGH via its _FILE form", re.Uses)
+	}
+
+	warn := retiredRig(t, []string{"GOTHAM_RIDDLE_FILE=" + missing}, "", config.RetiredName{Name: "GOTHAM_RIDDLE"})
+	warn.start()
+	if got := warn.st.RetiredSet(); len(got) != 1 || got[0].Name != "GOTHAM_RIDDLE" || !got[0].ViaFile || got[0].Refused {
+		t.Errorf("RetiredSet = %+v, want GOTHAM_RIDDLE via _FILE, warned", got)
+	}
+	if n := warn.logs.count("name=GOTHAM_RIDDLE_FILE"); n != 1 {
+		t.Errorf("GOTHAM_RIDDLE_FILE warned %d times, want once", n)
+	}
+
+	for _, env := range [][]string{{"GOTHAM_JOKER_LAUGH_FILE="}, {"GOTHAM_JOKER_LAUGH_FILE=", "GOTHAM_JOKER_LAUGH="}, {"GOTHAM_JOKER_LAUGH=null"}} {
+		empty := retiredRig(t, env, "", config.RetiredName{Name: "GOTHAM_JOKER_LAUGH", Refuse: true})
+		empty.start()
+		if got := empty.st.RetiredSet(); len(got) != 0 {
+			t.Errorf("env %v: RetiredSet = %+v, want none: an empty value is unset", env, got)
+		}
+	}
+
+	both := retiredRig(t, []string{"GOTHAM_RIDDLE=on", "GOTHAM_RIDDLE_FILE=" + missing}, "", config.RetiredName{Name: "GOTHAM_RIDDLE"})
+	both.start()
+	if got := both.st.RetiredSet(); len(got) != 1 || got[0].ViaFile {
+		t.Errorf("RetiredSet = %+v, want the one direct use when both spellings are set", got)
+	}
+}
+
 // TestRetiredName_RefusalCarriesTheMessage (05-config §1.3.6): the app's
 // reason for a retired name travels with its use, so a refused boot's error
 // prints it beside the canonical name (the operator reads the reason where
