@@ -62,12 +62,15 @@ The rulings log is section 13.
 - It is enforced in one place, the executor's `permitStart`, for **every start whose
   recorded origin is not a minted system origin**. The skip is keyed on B1's
   recorded origin (`starter.recordOrigin`). It is never keyed on `Actor.System`, and
-  never on whether a checker is present. A start with no checker and no origin is
-  refused, unless it is a child, which is judged against its parent's admitted
-  requirement (below).
+  never on whether a checker is present. With no origin:
+  - a child is judged against its parent's admitted requirement (below);
+  - a module system actor is judged against its module's system grants, as Start
+    is;
+  - any other start with no checker is refused (section 4.1, steps 3-6).
 - The system origins `schedule`, `outbox`, `child:<run>` and, from B1 1c,
-  `service:<module>:<run>` skip the floor. `route:<name>` (F5-18 RouteStarts) also
-  skips it: that start is judged on its arm's `Req` alone.
+  `service:<module>:<run>` skip the floor. A `child:<run>` skips whichever module
+  the child belongs to; Start's `moduleReach` still applies to it. `route:<name>`
+  (F5-18 RouteStarts) also skips it: that start is judged on its arm's `Req` alone.
 - An imported or restored row grants nothing through its origin, whatever the
   spelling (section 4.6).
 - The task HTTP handlers check the floor again before calling the executor, for the
@@ -92,9 +95,9 @@ The rulings log is section 13.
   **required whenever tasks boot** (ruling Q1). Boot fails naming every registered
   kind that has no row.
 - ABO's table has 134 `books.*` rows (60 `books:scan`, 3 `books:edit`, 71 `None`),
-  plus rows for the registered core kinds. The two class-D floors wait for Ruling 1's
-  core gates PR (ruling Q9). `core.window.<name>` kinds take core's built-in
-  exemption.
+  plus 7 core rows, all `None`. Class D (census, release-holds) ships as `None` with a
+  "pending Ruling 1's core gates PR" reason. Its rows are settled in that PR
+  (ruling Q9). `core.window.<name>` kinds take core's built-in exemption.
 - Cost: core about 2.9 days, ABO about 0.7 day. The 120 kinds not yet registered get
   their rows in the PR that registers each one, and P7 enforces that.
 
@@ -161,9 +164,10 @@ type StartCoRequirement struct {
 
 The same file holds the boot sentinels (section 3.4) and one pure validator. Its
 signature: `CheckStartCoRequirements(rows []StartCoRequirement, known func(Kind) bool,
-registered []Kind, exempt func(Kind) bool, cat *rbac.Catalog) []error`. Core owns
-the validator, as W6's `checkCoRequirement` lives in `httpapi`, so the kernel and
-`coretest` judge rows the same way.
+registered []Kind, exempt func(Kind) bool, scheduled func(Kind) bool, cat
+*rbac.Catalog) []error`. `scheduled` reports a registered kind that declares a
+`Schedule` (row 11). Core owns the validator, as W6's `checkCoRequirement` lives in
+`httpapi`, so the kernel and `coretest` judge rows the same way.
 
 ### 3.2 Where it is declared: `app.Options`, not the Registrar
 
@@ -173,7 +177,8 @@ The table is the **app's**. It goes beside W6's `app.Options.RouteCoRequirements
   Core cannot name `books:*` in its own definitions (the R3 rule enforced at P7,
   `kernel/tasks_checks.go:104-105`), and an app cannot reach core's Registrar
   (`kernel/core_kinds.go:116`). Only an app-level table can give
-  `core.storage.census` a `books:scan` floor.
+  `core.storage.census` a `books:scan` floor, if Ruling 1's core gates PR chooses one
+  (ruling Q9).
 - **A per-module Registrar field would be the hybrid under another name.** A module
   that can state a floor on its own kind can already state it in `Perms.Start`.
   What (c) adds is that the floor sits *outside* Perms, and that the app reviews one
@@ -238,9 +243,9 @@ so ABO's own test (C21) is a second check, not the only one.
   AuthRequired is allowed, as in W6, because it only narrows the auth-off principal.
 - **Completeness is always armed (ruling Q1).** There is no "only when set" mode. An
   app that registers a kind and gives no table fails boot naming every kind (rows 9
-  and 10). An app that registers no kind needs no table. Every app that boots tasks carries a table:
-  core's `examples/hello` and the `coretest` harness default get `None` rows with
-  reasons for the kinds they register. That is part of the core cost (section 10).
+  and 10). An app that registers no kind needs no table. Every app that boots tasks
+  carries a table: core's `examples/hello` and the `coretest` harness default get
+  `None` rows with reasons for the kinds they register. That is part of the core cost (section 10).
 - **Window kinds.** `core.window.<name>` is config-driven
   (`kernel/core_kinds.go:105`, `scheduler.WindowDefinition`). Its start is judged
   against every member's `Perms.Start` (`permitWindow`, `start.go:260-278`). Core
@@ -256,15 +261,22 @@ so ABO's own test (C21) is a second check, not the only one.
 
 ### 4.1 The rule (keyed on the recorded origin)
 
-`prepare` already computes the start's recorded origin, `o := s.recordOrigin(actor)`
-(B1 `start.go:210`, `origin.go:100-109`). The floor step runs in `permitStart`
-(B1 `start.go:245-258`) after the existing Start judgement, for a kind with a floor
-`F`:
+The floor step runs in `permitStart` (B1 `start.go:245-258`), after the existing
+Start judgement, for a kind with a floor `F`. It computes `o := s.recordOrigin(actor)`
+(B1 `origin.go:100-109`). That is the same pure function, and the same value, that
+`prepare` stores in `RunRecord.Origin` after the permit (B1 `start.go:157,210`):
 
 1. **`o` is a system origin** (`schedule`, `outbox`, `child:<run>`, or, after B1 1c,
    `service:<module>:<run>`; `systemOrigin`, B1 `origin.go:70-72`): **no floor.**
    Such an origin is written only through a minted handle or a system-origin parent,
    never from a request (B1 `origin.go:17-37`).
+   - `recordOrigin` writes `child:<run>` for a system actor under a system-origin
+     parent, with no same-module test (B1 `origin.go:105-106`). The floor skip
+     therefore covers a cross-module child of a system-started run as well, which is
+     intended: no person is in that chain.
+   - Such a child's Start is still judged. `moduleReach` applies, through
+     `TaskStarts` and `systemChecker` (B1 `start.go:246-252,298-308`). Only
+     `SystemStart`'s exemption is same-module (B1 `origin.go:97`).
 2. **`o` is `route:<name>`** (F5-18 RouteStarts, not yet in code): **no floor.** The
    start is judged on `Perms.RouteStarts[name].Req` alone, which replaces
    `Perms.Start` for that arm. The arm exists to keep a HEAD route's reach, so its
@@ -279,7 +291,8 @@ so ABO's own test (C21) is a second check, not the only one.
    module's system checker, `e.systemChecker(m)` (B1 `start.go:347`), which
    `moduleReach` uses for Start (B1 `start.go:251-252,298-`). A module system actor
    holds a floor scope only if one of its module's kinds names that scope in its
-   Start (`systemPerms`).
+   Start (`systemPerms`). On ABO the `books` system actor does hold `books:scan`
+   (risk 4); a stricter step 4′ is remaining question 3.
 5. **`o` is empty, not a child, actor not a system actor, and a checker is present**
    (session, API key, auth-off, Approve's apply run): `s.who.Satisfies(F)`.
 6. **`o` is empty, not a child, actor not a system actor, and no checker**
@@ -287,8 +300,10 @@ so ABO's own test (C21) is a second check, not the only one.
    the typed error and `Missing` = the first scope of `F`. Nothing can judge the
    floor, so it fails closed. B1's Start judgement waves this same case through
    (`s.who != nil && ...`, B1 `start.go:254`). The floor is deliberately stricter
-   (coordinator ruling: "a start with no checker and no origin is refused"). Whether
-   Start should match is B1's call (section 13).
+   because the amendment brief says "if no checker exists to judge it, the start is
+   refused, never waved through". That instruction cannot be met while also matching
+   B1's Start for this case. Whether Start should match is B1's call (section 13,
+   remaining question 1).
 
 The refusal is a `*StartCoRequirementError{Kind, Missing, AuthOff}` that unwraps to
 `ErrNotPermitted`. `Missing` is the first scope of `F`, in declared order, that the
@@ -325,7 +340,7 @@ depth. It narrows nothing against HEAD's settings-only `POST /maintenance-window
 | S1 | Scheduler | `schedule` (minted `ScheduleStager`) | **no** (step 1) | `internal/scheduler/scheduler.go:455`; B1 `origin.go:53,61` | yes |
 | S2 | Window members at run time | `schedule` (B1 `origin.go:44`: "the scheduler's tick or window") | **no** (step 1) | `internal/scheduler/window.go:136` | yes |
 | S3 | Outbox target (`ConsumeIntoTask`) | `outbox` (minted `OutboxRuns`) | **no** (step 1) | `core/outbox/consumer.go:97`; B1 `origin.go:54,63` | yes |
-| S4 | Same-module system Enqueue (child of a system-origin run) | `child:<run>` (B1 `origin.go:105-106`) | **no** (step 1) | B1 `attempt.go:345` | yes |
+| S4 | System Enqueue (child of a system-origin run, same module or through `TaskStarts`) | `child:<run>` (B1 `origin.go:105-106`) | **no** (step 1) | B1 `attempt.go:345` | yes |
 | S5 | Core-service `StartIn` (AI batch apply) | `service:<module>:<run>` once B1 1c lands; **until then none** | **no** after 1c; until then **yes** (step 4) | `core/integrations/ai/batchpoll.go:343` | yes |
 | S7 | P7 `CheckOutboxStart` | `outbox` | **no** (step 1) | `executor/start.go:305-316` | boot |
 
@@ -339,8 +354,11 @@ starts is fixed by registration, not by the request:
 - S5: the apply kind minted per AI capability (`ai/batch.go:489`).
 
 A request can make one of these happen, for example a write that stages an outbox
-message, but it cannot choose the kind. They are system origins, as the F5-18 lead
-requires.
+message, but it cannot choose the kind. S1, S2 and S3 start through a minted handle
+and record a system origin. S5 records one only once B1 1c gives it a
+`ServiceStager`. Until then its plain `StartIn` has no origin and is judged at step
+4, which affects nothing today, because its apply kinds carry no floor. These are the
+system origins the F5-18 lead requires.
 
 **Schedules.** A user cannot point a schedule at a floored kind.
 `PATCH /schedules/{kind}` answers 404 `tasks.no_schedule` for a kind with no
@@ -403,10 +421,20 @@ judged once, at the top-level start:
   judges no permission:
   - `def.Permissions` is only persisted for display (`:930,948`);
   - the actor options feed only `DedupeSameActorOnly` (`:1083-1088`) and the stored
-    `ActorPermissions` (`:1220`);
+    `ActorPermissions` (`:1220`). Outside the registry, the stored set is read in two
+    places, and neither is a start check. The diagnostics export uses it to narrow
+    what a run may read (`opActorHolds`, HEAD
+    `internal/server/wire_repairs_routes.go:266-327`, called at
+    `diagnostics_ops.go:72`). Bulk metadata fetch reads it to carry the same actor
+    onto its next chunk (HEAD `internal/server/metadata_ops.go:701-716,958`). A child
+    enqueued with no actor options carries none.
   - `def.Requires` is a data prerequisite, not a permission (`:1151-1160`;
     `types.go:206-211`).
-- The 3 `.batch` children had no HEAD form at all: they are native-only.
+- The 3 `.batch` children have no legacy enqueue site at HEAD. The legacy
+  `maintenance.extract-wav-clips` op (HEAD
+  `internal/plugins/maintenance/extract_wav_clips.go:37`) does its batches in its own
+  run and makes no `EnqueueOp` call (grep: 0 matches in that file). `.batch` kinds
+  appear only in the native `batch_children.go:123`.
 
 So variant (i) **stands**. It is equal to HEAD where the rows agree, and stricter
 where a child's floor is not covered by its parent's admitted requirement. No
@@ -432,9 +460,12 @@ recorded origin (`s.parentOrigin`) and the parent's actor:
     records `""`. Its children therefore land in the last row.
   - A person's run imported with a forged system origin lands in the third row: B1
     writes `child:` only for a system actor (B1 `origin.go:105`).
-  - One case is left: an imported run that carries **both** a system actor and a
-    system origin. Its children would record `child:<run>` and skip. The importer
-    refusal closes it (section 4.6), and this design depends on that refusal.
+  - Two imported cases are left, and both rest on the importer refusal (section 4.6):
+    - a run carrying **both** a system actor and a system origin: its children would
+      record `child:<run>` and skip;
+    - a person's run carrying `route:<name>` for an arm its kind declares: its
+      children would be covered by `RouteStarts[name].Req`, though the parent was
+      never admitted through that arm.
 - **Children reachable today:**
   - the 3 `.batch` children, whose parent carries the same floor (covered);
   - `acoustid.fingerprint-rescan`, queued by dedup lsh-index-build
@@ -447,8 +478,8 @@ recorded origin (`s.parentOrigin`) and the parent's actor:
 
 ### 4.5 Note on the B1 origins
 
-Every origin named by the F5-18 lead is S1-S5 above. Each has its own bypass cell in
-section 9 (C11a-e). The provisional basis is B1 18a4c5f76. The forged-actor cell
+Every origin named by the F5-18 lead is S1-S5 or R1 above. Each has its own bypass
+cell in section 9: C11a-e for S1-S5, and C25 for R1. The provisional basis is B1 18a4c5f76. The forged-actor cell
 `TestForgedSystemActorIsJudgedOnStartAlone` (B1
 `core/internal/executor/service_origin_test.go`) and B1's mutants A1-A3 land in B1
 commit 1c, which is not pushed yet. Re-pin the B1 line numbers when B1 lands on -r2.
@@ -467,20 +498,24 @@ design depends on it.
   PR. A stored origin carries no marker of where it came from, so the executor cannot
   tell an imported `schedule` from a native one. Only the importer can refuse it.
 - F5-18 adds a books cell showing that M4 never emits an origin.
-- Section 4.4's parent table already floors every imported case except "system actor
-  plus system origin", and that case is the importer's to refuse.
+- Section 4.4's parent table already floors every imported case except two: "system
+  actor plus system origin", and "a declared `route:<name>` on a person's run". Both
+  are the importer's to refuse.
 
-Cell C24 has two halves:
+Cell C24 has three parts:
 
 - an import carrying any origin spelling is refused;
 - a run seeded with a person's actor and a forged `Origin: "schedule"` enqueues a
-  floored child, and the child is floored, judged as a user parent.
+  floored child, and the child is floored, judged as a user parent;
+- once RouteStarts lands, an import carrying `route:<name>` is refused like any other
+  origin. The seeded case cannot be told apart from a real route run, so the importer
+  half is the only cell for it.
 
 ## 5. Refusal shape and audit
 
 | Point | Error (Go) | HTTP answer | Audit |
 |---|---|---|---|
-| `permitStart` | `*executor.StartCoRequirementError{Kind, Missing, AuthOff}`, `Unwrap() == ErrNotPermitted`; message `start <kind>: the app's start co-requirement <F> is not held (missing <scope>)` | via `mapError`: 403 `permission_denied`, `required_permission: <Missing>`; when `AuthOff`, 403 `interactive_required` with no scope, the shape of W6's `AuthOffRefusal` (`core/httpapi/authoff.go:35-37`) | The executor has no audit sink (by design). The calling route audits. For P4, ABO owner routes must map the typed error (risk 7). |
+| `permitStart` | `*executor.StartCoRequirementError{Kind, Missing, AuthOff}`, `Unwrap() == ErrNotPermitted`; message `start <kind>: the app's start co-requirement <F> is not held (missing <scope>)` | via `mapError`: 403 `permission_denied`, `required_permission: <Missing>`; when `AuthOff`, 403 `interactive_required` with no scope, the shape of W6's `AuthOffRefusal` (`core/httpapi/authoff.go:35-37`) | The executor has no audit sink (by design). The calling route audits. For P4, ABO owner routes must map the typed error (risk 9). |
 | `startRun` | (pre-check) | 403 `permission_denied`, `required_permission: <Missing>` (the floor's scope, never `Perms.Start.String()`); auth-off as above | **New**: a `Denied` record. Action `core.task.start`, target `core/task_definition/<kind>`, `Permission: <Missing>`, reason `co_requirement_not_held`, through `deny` (`taskhttp/control.go:75-86`), with a target variant for a start that has no run. |
 | `approveRun` (accept) | (pre-check) | same | `Denied`: action `core.task.approve`, target the plan run, reason `co_requirement_not_held` (existing `deny`) |
 | `can_start`, `can_approve` | n/a | n/a | none (display) |
@@ -519,8 +554,7 @@ ignored by the SEC-9 check.
 - **F5-18 RouteStarts (`route:<name>`)** is the general form of an owner route that
   keeps a HEAD route's reach. Its starts skip the floor and are judged on the arm's
   `Req` (section 4.1, step 2). The arm's `Req` must equal HEAD's route requirement,
-  and F5-18 proves that per arm. Either way the floor never stacks on top of an
-  arm's `Req`: an arm exists precisely to admit, for example, settings.manage
+  and F5-18 proves that per arm. The floor never stacks on top of an arm's `Req`: an arm exists precisely to admit, for example, settings.manage
   without `scan.trigger` where HEAD's direct route did.
 
 ### 6.3 `SystemStart` (B1)
@@ -592,7 +626,7 @@ auth-off behaviour. The refusal shape follows W6 (section 5).
 **File:** `internal/books/task_start_corequirements.go` (new). It holds a sorted
 literal table, a handful of named reason constants, and
 `taskStartCoRequirements() []tasks.StartCoRequirement`, which `books.Options` sets
-when the flip is on.
+unconditionally (section 3.3).
 
 | Rows | Count | Need / None |
 |---|---|---|
@@ -602,22 +636,25 @@ when the flip is on.
 | Group C (reconcile.missing-files, audible-read-status, master-list-import) | 3 | `AllOf(books:edit)` |
 | Repairs kinds whose Start is `books:edit` | 20 | `None`: reasonStartCarriesHEAD |
 | Settings-route kinds (35 manual + 15 scheduled; includes F5-18 (ii)'s 16) | 50 | `None`: reasonSettingsRoute |
-| `core.storage.census` | 1 | `AllOf(books:scan, books:settings.manage)`. Provisional: class D (ruling Q9, below). |
-| `core.integrations.release-holds` | 1 | `AllOf(books:scan, books:settings.manage)`, as for census: the native Start is `core:integrations.manage` alone (`providerhttp/holds.go:63`). Provisional: class D (ruling Q9, below). |
+| `core.storage.census`, `core.integrations.release-holds` | 2 | `None`: reasonPendingCoreGates (class D, ruling Q9, below). HEAD's residue that the core gates PR weighs is `AllOf(books:scan, books:settings.manage)` plus the `core:*` members of the settings.manage expansion. The native Starts are `core:system.manage` (`storagetasks/kinds.go:199`) and `core:integrations.manage` (`providerhttp/holds.go:63`). |
 | `core.storage.compact`, `core.tasks.prune`, `core.log.journal.prune`, `core.ai.batch-poll` | 4 | `None`: reasonCoreNotInClass |
 | `core.diagnostics.export` | 1 | `None`: reasonOwnerRoute |
 | `core.window.<name>` | n/a | core's built-in exemption |
 
 Totals: 134 `books.*` rows (60 floors `books:scan`, 3 floors `books:edit`, 71 `None`)
-and 7 core rows.
+and 7 core rows (all `None`).
 
 **Class D (ruling Q9).** Class D waits for Ruling 1's core gates PR. That PR moves
 the `Start` of release-holds, batch-poll and the AI batch-apply kinds to
 `OperatorRequirement` plus `SystemStart`. This note states only the rule:
 
 - A class-D kind's row is settled in that PR, against the kind's new `Start`.
-- Until it lands, the #5087 build carries the provisional rows above.
+- Until it lands, the #5087 build ships census and release-holds as `None` with
+  `reasonPendingCoreGates`. Completeness needs some row, and "waits" means no floor
+  is added before that PR.
 - The #5087 reviewer enumerates the class-D set. This note does not.
+- AI batch-apply kinds, when they are registered as their own kinds, get the same
+  `None` row in the PR that registers them.
 - Row 11 (no floor with a `Schedule`) already shapes it:
   - census declares no `Schedule` (`core/internal/storagetasks/kinds.go:197`, "Operator-run only");
   - release-holds declares none either;
@@ -634,6 +671,8 @@ The reason constants are short, reviewed sentences:
   gate; a floor would narrow it."
 - `reasonCoreNotInClass`: "Core kind whose HEAD start asked nothing beyond Start
   (sizing 2026-11-28)."
+- `reasonPendingCoreGates`: "Class D: the row is settled in Ruling 1's core gates PR,
+  which changes this kind's Start."
 
 Sample rows (shape):
 
@@ -646,7 +685,7 @@ Sample rows (shape):
 | `books.repairs.reconcile.missing-files` | `books:edit` | |
 | `books.repairs.duplicate-copies` | | reasonStartCarriesHEAD |
 | `books.maintenance.purge-deleted` | | reasonSettingsRoute |
-| `core.storage.census` | `books:scan`, `books:settings.manage` | |
+| `core.storage.census` | | reasonPendingCoreGates |
 | `core.tasks.prune` | | reasonCoreNotInClass |
 
 **The 120 kinds not yet registered.** P7 completeness fails the boot, and
@@ -688,10 +727,10 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
 | C7b | direct `Executor.Approve` (no handler) → typed error | remove the floor from `permitStart` (C1's mutant, via the apply path) |
 | C8 | `approveRun` **reject** without the floor → succeeds | apply the floor to reject |
 | C9 | `can_start` / `can_approve`: false without the floor, true with it (ruling Q3) | drop the floor from `definitionView` |
-| C10 | User starts a window whose member is floored, holding the members' Start but not the floor → refused, naming the member and its floor scope; holding both → starts | drop the floor from `permitWindow` |
+| C10 | (Executor-level, since P7 row 11 forbids a floored member at boot.) User starts a window whose member is floored, holding the members' Start but not the floor → refused, naming the member and its floor scope; holding both → starts | drop the floor from `permitWindow` |
 | C11a | Scheduler (`schedule` origin) starts a floored scheduled kind → starts. An executor-level cell, since P7 row 11 refuses this kind at boot. | judge the floor whatever the recorded origin |
 | C11b | Outbox (`outbox` origin) `ConsumeIntoTask` of a floored kind → starts; P7 `CheckOutboxStart` passes | same |
-| C11c | Parent with a system origin, same module, `rc.Enqueue` of a floored child (records `child:<run>`) → starts | same |
+| C11c | Parent with a system origin, `rc.Enqueue` of a floored child, in the same module and, separately, in another module through `TaskStarts` (both record `child:<run>`) → starts | same |
 | C11d | Core-service `StartIn` through B1 1c's `ServiceStager` (`service:<module>:<run>`) of a floored kind → starts. Before 1c, a plain `StartIn` of it is judged at step 4 (section 4.1). | same; and separately, treat a plain `StartIn` as a system origin |
 | C11e | Scheduled window run (`schedule`) starts a floored member → starts (executor-level, as C11a) | same |
 | C12a | User parent, `rc.Enqueue` of a floored child whose floor ⊆ parent's AllOf Start ∪ parent's floor → starts; not ⊆ → refused, naming the child (ruling D1(i)) | let children inherit (no check); separately, read the child's own origin (`""`) instead of the parent's |
@@ -700,9 +739,9 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
 | C13a | Holder of Cancel / Start but not the floor cancels and discards a floored run | fold the floor into `Perms.Start` at registration (the hybrid) |
 | C13b | Holder of Approve / Start but not the floor decides resume, finish and drop | same, and separately: add the floor to `Decide` |
 | C14a | P7: a registered kind with no row → boot fails naming it (and every other missing kind); **no table at all** with registered kinds → boot fails the same way (ruling Q1); `examples/hello` and the `coretest` default boot clean | skip completeness; separately, arm completeness only when the field is non-nil |
-| C14d | P7: a floored kind that declares a `Schedule` → refused (ruling Q4) | delete row 11 |
 | C14b | P7: a row for an unknown kind; a window-kind row; a duplicate; both or neither of Need/None → each refused | delete each rule (one mutant each) |
 | C14c | P7: rows naming conditional core kinds, flip on with no interim backend, and under Describe → no failure | build "known" from the registered kinds only |
+| C14d | P7: a floored kind that declares a `Schedule` → refused (ruling Q4) | delete row 11 |
 | C15 | P7: AnyOf; Public; AnyAuthenticated; `core:admin`; a `core:*` scope; an unregistered scope; no catalog; Sensitive; Confining → each refused | delete each rule (one mutant each) |
 | C16 | `core:admin` principal passes a floored start | judge the floor by literal membership instead of `Has` |
 | C17a | Auth-off, Start = AllOf(`gotham:vault`) (AuthRequired-only), floor = AllOf(`gotham:watch`) → refused | judge `Satisfies(AllOf(Start ∪ floor))` |
@@ -712,11 +751,11 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
 | C19a | ABO: a native custom role holding exactly the settings.manage expansion (8 scopes) → `books.maintenance.title-repair` refused, 403 `required_permission: books:scan` | change that kind's row to `None` |
 | C19b | ABO: the same role + `books:scan` → 202 | make the floor `AllOf(books:scan, books:edit)` |
 | C19c | ABO: settings role without `books:edit` → `books.repairs.reconcile.missing-files` refused naming `books:edit` | drop the class-C row |
-| C20 | ABO table: kinds == `taskLedgerKinds` ∪ static core list; every class kind (except user-merge) floored as above; every non-class kind `None` | delete a row; add `books:scan` to a non-class kind (narrowing against HEAD) |
+| C20 | ABO table: kinds == `taskLedgerKinds` ∪ static core list; every class A-C kind (except user-merge) floored as above; class D and every non-class kind `None` | delete a row; add `books:scan` to a non-class kind (narrowing against HEAD) |
 | C21 | ABO: `books.Options` sets the field with the flip off and on, and both boots pass P7 | gate the field on the flip |
 | C22 | `TestStartFloorForgedSystemActorIsJudged`: a no-principal `Client.Start` of `gotham.sweep` with a forged `Actor{System: "gotham"}`, where no `gotham` kind's Start names `gotham:watch` → refused (step 4, `systemChecker`) | **key the skip on `Actor.System`** (the start passes, so the cell FAILs) |
 | C23 | `TestStartFloorNoCheckerNoOriginRefused`: a no-principal `Client.Start` of `gotham.sweep` naming a person (P8) → refused, `Missing == gotham:watch` | **key the skip on "checker absent"** (the start passes, so the cell FAILs) |
-| C24 | Imported origins (section 4.6): an import with each origin spelling is refused; a seeded person's run with a forged `Origin: "schedule"` enqueues `gotham.sweep` → judged as a user parent and refused when not covered | treat a stored system spelling as a grant regardless of the actor |
+| C24 | Imported origins (section 4.6): an import with each origin spelling, `route:<name>` included, is refused; a seeded person's run with a forged `Origin: "schedule"` enqueues `gotham.sweep` → judged as a user parent and refused when not covered | treat a stored system spelling as a grant regardless of the actor |
 | C25 | Route start (`route:<name>`) by a holder of the arm's `Req` who lacks `books:scan` (ABO) / `gotham:watch` (core) → admitted. **Owner:** whichever of the #5087 build and F5-18's RouteStarts PR lands second; that PR adds the cell. | apply the floor to route origins |
 
 ## 10. Cost per file
@@ -744,21 +783,34 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
    B1's deep review and before commit 1c (`service:`). Line numbers and the origin
    spellings must be re-pinned when B1 lands on -r2. If B1 renames or adds an origin,
    section 4.1 step 1 and cells C11a-e change with it.
-2. **The importer refusal is a build dependency.** A run imported with both a system
-   actor and a system origin would let its children skip the floor (section 4.6).
-   The floor build must not land before the importer refusal.
+2. **The importer refusal is a build dependency.** Two imported shapes would grant
+   through a stored origin (section 4.6). A run with both a system actor and a system
+   origin would let its children skip the floor. A person's run carrying a declared
+   `route:<name>` would cover its children with the arm's `Req`. The floor build
+   must not land before the importer refusal.
 3. **Step 6 is stricter than B1's Start.** A no-principal `Client.Start` naming a
    person passes B1's Start judgement (B1 `start.go:254`, `s.who != nil && ...`) but
    is refused by the floor. Any kernel-internal or test caller that starts a floored
    kind that way breaks. None exists among the ABO class kinds at 9ae4c764b: no ABO
    caller of `tasks.Client` exists (section 4.2, P4). Whether B1's Start should match
    is B1's call.
-4. **A forged module system actor gets the module's own grants.** Step 4 judges the
-   floor against `systemChecker(m)`, as B1 judges Start. If any `books` kind's Start
-   names `books:scan`, the `books` system actor holds it, and module code that forges
-   `Actor{System: "books"}` passes the `books:scan` floor. This is the same reach
-   B1's Start already grants that actor. The floor removes the skip; it does not
-   change what a module's own code may do.
+4. **A forged `books` system actor passes the `books:scan` floor on ABO.** Step 4
+   judges the floor against `systemChecker(m)`, as B1 judges Start. `systemPerms` is
+   the union of the module's kinds' Starts (B1 `start.go:311-341`). `books` kinds
+   name `books:scan` in their Start. The t7 converter maps HEAD's `scan.trigger` to
+   `books:scan` (`internal/server/kinds_t7.go:721`, kinds prefixed `books.` at `:43`).
+   HEAD defs such as `library_core_ops.go:134` declare `scan.trigger`, and a
+   library.view-only list keeps `AllOf(books:scan, books:view)` (`:739`). So the
+   `books` system actor holds `books:scan`. Module code that forges
+   `Actor{System: "books"}` through a no-principal `Client.Start` is judged, as the
+   brief requires, and admitted. C22 refuses only on the `gotham` fixture, whose
+   Starts do not name the floor scope. It is the same reach B1's Start already gives
+   that actor.
+   - **Stricter option (step 4′, remaining question 3):** refuse the floor for a
+     system actor that has no origin **and no checker**. That is exactly the forged
+     shape. A genuine module start outside a request carries `moduleChecker`
+     (`module_client.go:44-46`). The only plain `StartIn` callers are S1, S2, S3 and
+     S5, all core, whose kinds carry no floor. It costs one condition and one cell.
 5. **D1(i) can narrow where rows disagree.** A child whose floor its parent's
    admitted requirement does not literally name is refused, where HEAD admitted it
    (HEAD ran no per-child check, section 4.4). C12b lists every known pair at boot,
@@ -774,8 +826,10 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
 9. **Owner-route answer shape.** An ABO owner route that calls `Client.Start` must
    map `*StartCoRequirementError`. Otherwise the floor answers with a generic 403
    (`tasks.actor_not_permitted`).
-10. **Class D is provisional.** The census and release-holds rows hold until Ruling
-    1's core gates PR settles them (ruling Q9).
+10. **Class D ships without a floor.** Census and release-holds keep the native Start
+    alone (`None`, `reasonPendingCoreGates`) until Ruling 1's core gates PR settles
+    them (ruling Q9). Until then they are short of HEAD's `books:*` and `core:*`
+    residue (section 2).
 11. **Describe sees module kinds only.** A missing core-kind row fails a real boot,
     not CI's describe. C14c and an ABO unit test (C20) close that.
 12. **Route arms depend on F5-18's proof.** The floor skips `route:<name>` on the
@@ -825,3 +879,13 @@ and `gotham.patrol` (not floored), floor scope `gotham:watch`, AuthRequired scop
    non-system, non-origin start (risk 3), so that Start and floor agree at step 6?
 2. **Re-pin:** confirm the `service:` spelling and the `ServiceStager` handle when B1
    1c is pushed. Section 4.2 S5 and cell C11d assume them.
+3. **Step 4′ (risk 4):** should a system actor with no origin and no checker be
+   refused at the floor? This is recommended. It closes the forged `books` actor on
+   ABO, and no legitimate caller has that shape at 9ae4c764b.
+4. **For the F5-18 lead:** an Approve of a plan run that was started through a route
+   arm starts an apply run with no origin. That apply run is judged on Start plus the
+   floor, not on the arm's `Req`. Is that intended for any RouteStarts kind that has
+   an Approve?
+5. **Q1 reading:** this note treats a nil table as an empty one. An app with stored
+   runs but no registered kind therefore boots tasks without a table. No fresh start
+   is possible there (no definition), so nothing is unguarded. Confirm the reading.
