@@ -57,7 +57,7 @@ func ledgerProblems(entries []*entry) []module.Problem {
 // storage.Owner(<the module's ID>) is a ProblemMigrationOrder. Their ordering
 // and the rest of 05-storage 5S.3.6's registration rules are NewDataMigrations'
 // (it lists every problem, once, when the store opens).
-func dataMigrationProblems(entries []*entry, imp module.Importers) []module.Problem {
+func dataMigrationProblems(entries []*entry, imp *lateImporters) []module.Problem {
 	var probs []module.Problem
 	for _, e := range entries {
 		for _, m := range manifestMigrations(e.man, imp) {
@@ -71,12 +71,14 @@ func dataMigrationProblems(entries []*entry, imp module.Importers) []module.Prob
 }
 
 // manifestMigrations is every migration a manifest declares: its
-// DataMigrations, then the steps its Cutover func returns for imp, in
-// declaration order (06 §6.4.2).
-func manifestMigrations(man module.Manifest, imp module.Importers) []datamigrate.DataMigration {
+// DataMigrations, then the steps its Cutover func returns for the importers
+// scoped to its module (imp.valuesFor), in declaration order (06 §6.4.2). It
+// takes the lateImporters, not a built module.Importers, so a call site cannot
+// give a manifest the importers of another module.
+func manifestMigrations(man module.Manifest, imp *lateImporters) []datamigrate.DataMigration {
 	migs := slices.Clone(man.DataMigrations)
 	if man.Cutover != nil {
-		migs = append(migs, man.Cutover(imp)...)
+		migs = append(migs, man.Cutover(imp.valuesFor(man.ID))...)
 	}
 	return migs
 }

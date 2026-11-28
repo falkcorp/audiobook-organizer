@@ -619,7 +619,7 @@ func (k *Kernel) catalog(describe bool) error {
 	// Every manifest's TaskLedger and DataMigrations, enabled or not: they stay
 	// known while the module is disabled (06 §6.4.2).
 	probs = append(probs, ledgerProblems(k.entries)...)
-	probs = append(probs, dataMigrationProblems(k.entries, k.importers().values())...)
+	probs = append(probs, dataMigrationProblems(k.entries, k.importers())...)
 	probs = append(probs, settingsProblems(k.entries)...)
 	probs = append(probs, rewriteProblems(k.entries)...)
 	return joined(probs)
