@@ -151,3 +151,37 @@ func TestExportKind_StartStaysOnSystemManage(t *testing.T) {
 		t.Fatalf("core:system.manage alone: Start = %v, want it started", err)
 	}
 }
+
+// TestBatchPoll_StartIsTheOperatorRequirementAndTheScheduleBoots: HEAD's manual
+// batch poll is an operator action, so a person holding core:integrations.manage
+// alone, or the operator set minus any one scope, is refused with no poll run;
+// the full set starts it. The kind is scheduled, and the operator set holds
+// AuthRequired scopes core's system actor cannot, so P7 boots it only because it
+// carries SystemStart: bootCoreKinds failing here is that boot cell.
+func TestBatchPoll_StartIsTheOperatorRequirementAndTheScheduleBoots(t *testing.T) {
+	cl, rec := bootCoreKinds(t)
+	refused := func(name string, held ...rbac.Permission) {
+		t.Helper()
+		if err := startAs(t, cl, asHolding(t.Context(), held...), ai.BatchPollKind, ""); !errors.Is(err, executor.ErrNotPermitted) {
+			t.Errorf("%s: Start = %v, want ErrNotPermitted", name, err)
+		}
+	}
+	refused("integrations.manage alone", "core:integrations.manage")
+	for _, drop := range operatorScopes() {
+		refused("operator set without "+string(drop), slices.DeleteFunc(slices.Clone(operatorScopes()), func(p rbac.Permission) bool { return p == drop })...)
+	}
+	rec.mu.Lock()
+	ran := rec.polls
+	rec.mu.Unlock()
+	if ran != 0 {
+		t.Fatalf("a refused start polled %d times", ran)
+	}
+	if err := startAs(t, cl, asHolding(t.Context(), operatorScopes()...), ai.BatchPollKind, ""); err != nil {
+		t.Fatalf("operator Start: %v", err)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.polls != 1 {
+		t.Fatalf("an operator start polled %d times, want 1", rec.polls)
+	}
+}
