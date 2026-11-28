@@ -1,0 +1,185 @@
+// file: scripts/r2corpus/shapedr2/generate_test.go
+// version: 0.1.0
+// guid: c8f31a56-0e92-4d7b-a4c3-6b15e9d02f78
+// last-edited: 2026-11-28
+
+//go:build r2corpus_shaped_r2
+
+package main
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cockroachdb/pebble/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The row writer's own rules, which the job's cell cannot reach from internal/books
+// (this is a main package): only the one named free-text field of a family grows,
+// a store that holds the generator's own output is refused, and the generated IDs
+// never collide with a fixture ID's shape.
+
+func TestPad_OnlyTheNamedFieldGrows(t *testing.T) {
+	raw := []byte(`{"id":1794310390546953248,"token_hash":"` + strings.Repeat("a", 64) + `","timestamp":"2026-11-10T11:33:10.752477143Z","summary":"started","tags":["x"],"level":"info"}`)
+	tpl := compile(raw, nil, "summary")
+	require.True(t, tpl.sized, "the named string field is the pad point")
+
+	for _, want := range []int{len(raw) + 500, len(raw) - 3, len(raw)} {
+		got := tpl.build(nil, nil, want)
+		require.True(t, json.Valid(got), "%d: %s", want, got)
+		var before, after map[string]any
+		require.NoError(t, json.Unmarshal(raw, &before))
+		require.NoError(t, json.Unmarshal(got, &after))
+		for k, v := range before {
+			if k == "summary" {
+				continue
+			}
+			assert.Equal(t, v, after[k], "field %q changed when the value was resized to %d", k, want)
+		}
+		assert.Len(t, after["token_hash"], 64, "a hash must stay a 64-character SHA-256")
+	}
+	assert.Equal(t, len(raw)+500, len(tpl.build(nil, nil, len(raw)+500)))
+}
+
+func TestPad_TypedFieldsAreNeverPadPoints(t *testing.T) {
+	raw := []byte(`{"id":7,"token_hash":"` + strings.Repeat("b", 64) + `","summary":"s","nested":{"summary":"inner"},"n":null}`)
+	for _, name := range []string{"id", "n", "missing", "nested.summary"} {
+		tpl := compile(raw, nil, name)
+		assert.Falsef(t, tpl.sized, "%q has no top-level string value and must not pad", name)
+		assert.Equal(t, string(raw), string(tpl.build(nil, nil, len(raw)+100)), "%q: an unpadded template builds the row as it was", name)
+	}
+	// The named field of a NESTED object is not the top-level one.
+	tpl := compile(raw, nil, "summary")
+	got := tpl.build(nil, nil, len(raw)+40)
+	var doc struct {
+		Summary string `json:"summary"`
+		Nested  struct {
+			Summary string `json:"summary"`
+		} `json:"nested"`
+	}
+	require.NoError(t, json.Unmarshal(got, &doc))
+	assert.Equal(t, "inner", doc.Nested.Summary)
+	assert.Greater(t, len(doc.Summary), 1)
+}
+
+func TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot(t *testing.T) {
+	for role := 0; role < nRoles; role++ {
+		for _, n := range []int64{0, 1, 584, 43_745_789, 1<<40 - 1} {
+			id := ulid(1794310390546, role, n)
+			assert.Truef(t, isGeneratedID(id), "ulid(role %d, n %d) = %s is not recognised", role, n, id)
+		}
+	}
+	// A fixture ID: random bits in the tail.
+	for _, id := range []string{"01M72KQH0F5807X9C134F6NXN8", "01M731PC0SK43T7036V3AHDJB4", "01M72KQHXM3TJDMDBTC8G90416"} {
+		assert.Falsef(t, isGeneratedID(id), "%s looks generated", id)
+	}
+	assert.False(t, isGeneratedID("short"))
+	assert.False(t, isGeneratedID(strings.Repeat("U", 26)), "U is not a Crockford digit")
+}
+
+func TestNamespace_ASourceHoldingGeneratedIDsIsRefused(t *testing.T) {
+	gen := ulid(1794310390546, rOp, 3)
+	s := &seedUnits{ops: []*unit{{id: gen, slots: []slot{{lit: gen, kind: kRole, role: rOp}}}}}
+	err := s.checkNamespace()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already holds")
+	assert.Contains(t, err.Error(), gen)
+
+	clean := &seedUnits{ops: []*unit{{id: "x", slots: []slot{{lit: "01M72KQH0F5807X9C134F6NXN8", kind: kRole, role: rOp}}}}}
+	assert.NoError(t, clean.checkNamespace())
+}
+
+func TestPad_NeverCutsIntoASlotValue(t *testing.T) {
+	// The named field's content starts with a slot: shrinking the value must stop
+	// at the segment boundary and leave the clone's own ID whole.
+	id := "01M72KQH0F5807X9C134F6NXN8"
+	raw := []byte(`{"id":"x","summary":"` + id + ` tail"}`)
+	tpl := compile(raw, []slot{{lit: id, kind: kRole, role: rOp}}, "summary")
+	require.True(t, tpl.sized)
+	vals := []string{ulid(1794310390546, rOp, 7)} // indexed by slot
+	got := tpl.build(nil, vals, 10)               // far below the template's own size
+	require.True(t, json.Valid(got), "%s", got)
+	assert.Contains(t, string(got), vals[0])
+}
+
+// fixtureDir and p1CountsPath are the committed inputs, from this package's directory.
+const (
+	fixtureDir   = "../../../internal/books/testdata/r2store"
+	p1CountsPath = "../../../internal/books/testdata/r2corpus/p1_counts.json"
+)
+
+// copyFixture copies the committed R2 store into a temporary directory and returns
+// the Pebble directory inside it.
+func copyFixture(t *testing.T) string {
+	t.Helper()
+	dst := t.TempDir()
+	require.NoError(t, filepath.WalkDir(fixtureDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(fixtureDir, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, 0o644)
+	}))
+	return filepath.Join(dst, "db", "audiobooks.pebble")
+}
+
+// runHashMismatches returns the ids of operations whose opv3:prog record names a
+// v2_row_hash other than the hash of the stored opv2:op row, and the number of
+// operations checked.
+func runHashMismatches(t *testing.T, path string) (bad []string, checked int) {
+	t.Helper()
+	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
+	require.NoError(t, err)
+	defer db.Close()
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv2:op:"), UpperBound: []byte("opv2:op:\xff")})
+	require.NoError(t, err)
+	defer it.Close()
+	for ok := it.First(); ok; ok = it.Next() {
+		id := strings.TrimPrefix(string(it.Key()), "opv2:op:")
+		raw, closer, err := db.Get([]byte("opv3:prog:" + id))
+		require.NoError(t, err, id)
+		var run struct {
+			Hash string `json:"v2_row_hash"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &run))
+		_ = closer.Close()
+		checked++
+		if run.Hash != opsV3RowHash(it.Value()) {
+			bad = append(bad, id)
+		}
+	}
+	require.NoError(t, it.Error())
+	return bad, checked
+}
+
+func TestRunHash_FixtureRunsNameTheirRows(t *testing.T) {
+	bad, checked := runHashMismatches(t, copyFixture(t))
+	require.Equal(t, 57, checked, "the fixture's operations")
+	assert.Empty(t, bad, "the fixture's own runs disagree with opsV3RowHash, so the derivation here is wrong")
+}
+
+func TestRunHash_EveryCloneNamesItsOwnRow(t *testing.T) {
+	path := copyFixture(t)
+	_, err := generate(path, p1CountsPath, 0.01, 2, true)
+	require.NoError(t, err)
+	bad, checked := runHashMismatches(t, path)
+	assert.Greater(t, checked, 200, "the clones were generated")
+	assert.Empty(t, bad, "a clone whose prog record names another row is rewritten by every boot")
+}
