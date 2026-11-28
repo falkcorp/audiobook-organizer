@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
@@ -40,7 +41,9 @@ func abAuthorFamilyKeys(t *testing.T, p *PebbleStore) []string {
 // RecomputeBookAggregates rows (internal/maintenance/resources): with an
 // AuthorID set, changed and cleared, none of them changes a key in any family
 // the store-key diff maps to `authors`. Until F5-18j every one of them staged an
-// author_books_legacy: row.
+// author_books_legacy: row. It also covers the writes of the dedup split-book merge
+// chain (file moves, a file rewrite, a soft-delete, external-id reassignment),
+// which the dedup plugin's merge row and its kinds declare without `authors`.
 func TestBookWrites_TouchNoAuthorsFamilyKey(t *testing.T) {
 	p := newAuthorBooksPebble(t)
 	bruce := abMakeAuthor(t, p, "Bruce Wayne")
@@ -92,6 +95,50 @@ func TestBookWrites_TouchNoAuthorsFamilyKey(t *testing.T) {
 		require.NoError(t, err)
 	})
 	step("RecomputeBookAggregates", func() { require.NoError(t, p.RecomputeBookAggregates(book.ID)) })
+
+	// The writes the dedup split-book merge chain makes (internal/dedup
+	// split_book_merge.go), which the dedup plugin's MergeSplitBookClusterRechecked
+	// row and its three kinds declare without `authors`: the sources' files move
+	// onto the keep, a file row is rewritten for the track order, the source is
+	// soft-deleted, and the external ids follow.
+	mkFile := func(owner *Book, path string) *BookFile {
+		f := &BookFile{BookID: owner.ID, FilePath: path, Duration: Secs(300), FileSize: 1 << 20, TrackNumber: 1, DiscNumber: 1}
+		require.NoError(t, p.CreateBookFile(f))
+		return f
+	}
+	keep := abMakeBook(t, p, "Batman: Year One", bruce)
+	srcA := abMakeBook(t, p, "Batman: Year One (2)", selina)
+	srcB := abMakeBook(t, p, "Batman: Year One (3)", selina)
+	fileA := mkFile(srcA, "/lib/batman/year-one-2.mp3")
+	fileB := mkFile(srcB, "/lib/batman/year-one-3.mp3")
+	require.NoError(t, p.CreateExternalIDMapping(&ExternalIDMapping{Source: "itunes", ExternalID: "PID-YEAR-ONE", BookID: srcA.ID}))
+	step("MoveBookFilesToBook", func() {
+		require.NoError(t, p.MoveBookFilesToBook([]string{fileA.ID}, srcA.ID, keep.ID))
+	})
+	step("MoveBookFilesToBookBulk", func() {
+		require.NoError(t, p.MoveBookFilesToBookBulk([]BookFileMove{{FileIDs: []string{fileB.ID}, SourceBookID: srcB.ID}}, keep.ID))
+	})
+	step("UpdateBookFile for the track order", func() {
+		moved, err := p.GetBookFileByID(keep.ID, fileA.ID)
+		require.NoError(t, err)
+		moved.TrackNumber = 2
+		require.NoError(t, p.UpdateBookFile(moved.ID, moved))
+	})
+	step("ModifyBook soft-deletes a source", func() {
+		_, err := p.ModifyBook(srcA.ID, func(b *Book) error {
+			now := time.Now()
+			yes := true
+			b.MarkedForDeletion = &yes
+			b.MarkedForDeletionAt = &now
+			return nil
+		})
+		require.NoError(t, err)
+	})
+	step("ReassignExternalIDs", func() { require.NoError(t, p.ReassignExternalIDs(srcA.ID, keep.ID)) })
+	step("ReassignExternalID", func() {
+		require.NoError(t, p.CreateExternalIDMapping(&ExternalIDMapping{Source: "itunes", ExternalID: "PID-HUSH", BookID: srcB.ID}))
+		require.NoError(t, p.ReassignExternalID("itunes", "PID-HUSH", keep.ID))
+	})
 }
 
 // abAllKeysExceptLegacy is every stored key outside the retired family, with
