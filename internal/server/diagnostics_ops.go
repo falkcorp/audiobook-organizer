@@ -16,7 +16,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -65,11 +64,7 @@ func (s *Server) RegisterDiagnosticsExportOp(reg *opsregistry.Registry) error {
 					return fmt.Errorf("diagnostics.export: decode params: %w", err)
 				}
 			}
-			store := s.storeForWiring()
-			ds := s.diagnosticsService
-			if ds == nil {
-				ds = diagnostics.NewService(store, nil, config.AppConfig.ITunes.LibraryReadPath)
-			}
+			ds := s.diagnosticsServiceOrNew()
 			// What the account holds is read once, here, and both the narrowing
 			// and the set recorded on the result come from that one reading, so
 			// the record is exactly what the archive was narrowed to.
