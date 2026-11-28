@@ -95,3 +95,5 @@ suite as well as the suite directory itself (`tasks/taskstest/parity`,
 `tasks/taskstest/schedule`), and `guards.coreScopeExempt` calls it instead of
 keeping a private copy of the walk. The layering guard therefore also bans
 non-test imports of those two packages, which none has today.
+
+`Kernel.StartCoreServices` (coretest's harness) and `App.Run` can now both start the core services: starting an audit writer that is already running is a no-op instead of failing the second start with `audit: the async writer was already started`. The unused exported `Kernel.StartTasks` is removed.

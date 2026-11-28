@@ -153,6 +153,16 @@ func compact(s string) string { return strings.NewReplacer(" ", "", "\n", "", "\
 // enumeration on their own.
 const authOffRouteFloor = 4
 
+// authOffUnguardedFloor is how many of those are unguarded (listAudit,
+// exportAudit today). Only an unguarded route discriminates a router that
+// hands stage 13 the merged requirement: a guarded one (factoryReset, POST
+// /users/{id}/review-admin) is refused by stage 13's Interactive guard with
+// interactive_required either way, so it cannot tell the mutant from the
+// real thing. The cell fails below it, so the guarded routes cannot grow to
+// hide the unguarded ones. Raise it, with authOffRouteFloor, when loghttp,
+// outboxhttp, backuphttp, healthhttp or the updater get mounted.
+const authOffUnguardedFloor = 2
+
 // authRequiredOnlyCoreRoutes is every core native or raw route a boot with NO
 // co-requirement map mounts whose own requirement is an AllOf of scopes the
 // real catalog flags AuthRequired, read from Routes() and the catalog so a
@@ -271,8 +281,8 @@ func TestRouteCoRequirement_AuthDisabledOnEveryAuthRequiredOnlyCoreRoute(t *test
 			unguarded++
 		}
 	}
-	if unguarded == 0 {
-		t.Fatalf("every AuthRequired-only route (%v) is guarded, and a guard refuses before Perm is judged: the cell cannot tell a merged check from a separate one", names)
+	if unguarded < authOffUnguardedFloor {
+		t.Fatalf("%d AuthRequired-only routes (%v) are unguarded, want at least %d: a guard refuses before Perm is judged, so only unguarded routes tell a merged check from a separate one", unguarded, names, authOffUnguardedFloor)
 	}
 	t.Logf("judging %d AuthRequired-only core routes (%d unguarded): %v", len(routes), unguarded, names)
 
