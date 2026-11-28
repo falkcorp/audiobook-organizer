@@ -1,7 +1,7 @@
 // file: internal/server/library_core_ops.go
-// version: 1.16.3
+// version: 1.16.4
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-19
+// last-edited: 2026-11-28
 
 // library_core_ops registers the scan, organize, and transcode OperationDefs
 // that previously went through the legacy BridgeQueue.
@@ -287,11 +287,11 @@ type libraryScanNativeParams struct {
 	IncludeRootDir *bool   `json:"include_root_dir,omitempty"`
 }
 
-// libraryScanEffects is what a scan writes: the library rows it creates and
-// updates, the files its organize hook moves, its activity entries and the
-// dedup candidates it files.
+// libraryScanEffects is what a scan writes: PerformScan's traced row
+// (booksT7LibraryScanRow: the library rows it creates and updates, what its
+// organize, auto-quarantine and dedup hooks write) and its activity entries.
 func libraryScanEffects() tasks.Effects {
-	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings)
+	return t7Writes(append(booksT7LibraryScanRow(), ops.ResActivity)...)
 }
 
 // libraryScanRun is the native shells' shared Run: restore the scan's

@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_library_a1_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 7e2a9c41-5d03-4b86-a1f7-3c8e0d62b5a9
 // last-edited: 2026-11-28
 
@@ -128,6 +128,7 @@ func a1Server(g database.Store) *Server {
 		audiobookService:   audiobooks.NewAudiobookService(g),
 		diagnosticsService: diagnostics.NewService(g, nil, ""),
 		organizeService:    audiobooks.NewOrganizeService(g),
+		scanService:        scanner.NewScanService(g),
 		dedupCache:         cache.New[gin.H]("t7-a-dedup", time.Hour),
 		seriesCache:        cache.New[*audiobooks.SeriesWithCountsResponse]("t7-a-series", time.Hour),
 		authorsCache:       cache.New[*audiobooks.AuthorWithCountListResponse]("t7-a-authors", time.Hour),
