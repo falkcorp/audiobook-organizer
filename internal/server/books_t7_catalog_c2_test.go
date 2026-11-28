@@ -47,10 +47,16 @@ type booksT7C2Spy struct {
 	booksT7SeriesSpy
 	dismissed string
 	groups    [][]database.Book
+	// haveSeries makes GetSeriesByID find the series, so MergeSeries goes on to the
+	// stand-down gate.
+	haveSeries bool
 }
 
 func (s *booksT7C2Spy) GetSeriesByID(id int) (*database.Series, error) {
 	s.rec("GetSeriesByID", id)
+	if s.haveSeries {
+		return &database.Series{ID: id, Name: "Gotham Central"}, nil
+	}
 	return nil, nil
 }
 
@@ -86,6 +92,14 @@ func (f *booksT7FakeScan) AcquireScanStandDown(_ context.Context, holder, _ stri
 }
 
 func (f *booksT7FakeScan) RenewScanStandDown(string) bool { return true }
+
+// booksT7BusyScan refuses the stand-down, as a scan that cannot be parked does.
+type booksT7BusyScan struct{ booksT7FakeScan }
+
+func (f *booksT7BusyScan) AcquireScanStandDown(_ context.Context, holder, _ string) (func(), error) {
+	f.acquired = append(f.acquired, holder)
+	return nil, errors.New("scan busy")
+}
 
 // booksT7C2ScanStore is the scans' store with nothing to find, and the reach
 // markers of the two the params cell starts.
@@ -199,7 +213,7 @@ func TestBooksT7CatalogC2_RowsAndEffects(t *testing.T) {
 // (".../PreviewSeriesDedup: a dry run needs no operation id"); drop the gate from
 // MergeSeries (".../MergeSeries/outside_effects: store untouched"); drop it from
 // ApplySeriesDedup (".../ApplySeriesDedup/preview: store untouched"); MergeSeries
-// forgets opts (".../MergeSeries/inside_effects: the stand-down is taken").
+// forgets opts (".../MergeSeries/stand-down: the stand-down is taken").
 func TestBooksT7CatalogC2_SeriesWritersAreGated(t *testing.T) {
 	mk := func(spy *booksT7C2Spy, fence tasks.Writer) t7Writer {
 		return (&Server{store: spy}).booksT7Deps("").NewWriter(fence)
@@ -272,6 +286,18 @@ func TestBooksT7CatalogC2_SeriesWritersAreGated(t *testing.T) {
 			require.Len(t, fence.Writes(), 1)
 			require.Equal(t, "books.MergeSeries", fence.Writes()[0].Name)
 			require.NoError(t, fence.RequireClean())
+		})
+		t.Run("stand-down", func(t *testing.T) {
+			// The opts HEAD's handler builds reach dedup.MergeSeries: the merge asks the
+			// scan controller for the stand-down under the run's id, and a refusal
+			// stops it before any write.
+			spy := &booksT7C2Spy{haveSeries: true}
+			fence := booksT7CatalogFence(t, booksT7SeriesMergeKind, tasks.ModeLive)
+			scan := &booksT7BusyScan{}
+			err := run(mk(spy, fence), scan)
+			require.ErrorContains(t, err, "while a library.scan is running or queued", "the stand-down is taken")
+			require.Equal(t, []string{"op-merge"}, scan.acquired, "under the run's id")
+			require.Equal(t, []string{"GetSeriesByID"}, spy.called(), "nothing written before the gate")
 		})
 		t.Run("outside effects", func(t *testing.T) {
 			spy := &booksT7C2Spy{}
