@@ -1,0 +1,1 @@
+Added a guard test (`TestNoOpResultCalls`) that lists every production site still using the `op_result:` per-run result key family (33 sites in 23 functions at this commit) and fails on a new one or on a listed site that no longer exists, so the list can only shrink as F5-18 moves those results off the family. Test-only: nothing in the shipped binary changes.
