@@ -35,6 +35,8 @@ type systemStartRig struct {
 	mu    sync.Mutex
 	enq   func(rc *tasks.RC) (tasks.RunRef, error)
 	enqed []enqResult
+	// chainErr is what gotham.chain's own rc.Enqueue of gotham.sibling returned.
+	chainErr error
 }
 
 type enqResult struct {
@@ -79,8 +81,23 @@ func newSystemStartRig(t *testing.T, listed bool) *systemStartRig {
 		taskDef("gotham.schedplain", okBody, manage, scheduled),
 		taskDef("gotham.relocate", okBody, flagged),
 		taskDef("gotham.plain", okBody, manage),
-		taskDef("gotham.parent", parentBody, holdable, scheduled, func(c *tasks.Common) { c.Perms.SystemStart = sysStartReason }),
+		taskDef("gotham.parent", parentBody, holdable, scheduled, func(c *tasks.Common) {
+			c.Perms.SystemStart = sysStartReason
+			// What the parent's body may enqueue under the system's authority: the
+			// kinds the cells below enqueue from it, but not gotham.sibling.
+			c.Enqueues = []tasks.Kind{"gotham.relocate", "gotham.operator", "gotham.child", "gotham.chain"}
+		}),
+		// gotham.chain is a declared child that itself enqueues a kind it does not
+		// declare: the limit has to hold one level down.
+		taskDef("gotham.chain", func(rc *tasks.RC, _ noParams) (string, error) {
+			_, err := rc.Enqueue("gotham.sibling", noParams{})
+			r.mu.Lock()
+			r.chainErr = err
+			r.mu.Unlock()
+			return "closed", nil
+		}, holdable),
 		taskDef("gotham.child", okBody, holdable),
+		taskDef("gotham.sibling", okBody, holdable),
 		taskDef("arkham.relocate", okBody, flagged),
 		taskDef("gotham.operator", okBody, func(c *tasks.Common) {
 			c.Perms.Start = rbac.OperatorRequirement()
@@ -340,7 +357,7 @@ func TestSystemStart_ModuleClientParentIsNoSystemOrigin(t *testing.T) {
 func TestSystemStart_RowOriginAloneGrantsNothing(t *testing.T) {
 	r := newSystemStartRig(t, false)
 	d := r.e.defs["gotham.relocate"]
-	parent := &def{module: "gotham"}
+	parent := &def{module: "gotham", c: tasks.Common{Enqueues: []tasks.Kind{"gotham.relocate"}}}
 	person := tasks.Actor{UserID: "barbara", AuthMethod: "session"}
 	arkham := tasks.Actor{AuthMethod: systemMethod, System: "arkham"}
 	for _, a := range []tasks.Actor{person, arkham} {

@@ -307,7 +307,10 @@ func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from Che
 	case CheckOutbox:
 		s.origin = startOrigin{kind: originOutbox}
 	case CheckEnqueue:
-		s.parent = &def{module: module}
+		// The rule asked here is the flag's and the reach's, not whether some run
+		// declares the kind: the parent stands for a system-started run of module
+		// that does declare it (the declaration is checked at registration).
+		s.parent = &def{module: module, c: tasks.Common{Enqueues: []tasks.Kind{kind}}}
 		s.parentOrigin = recordedSchedule
 	default:
 		return fmt.Errorf("executor: unknown origin %s", from)
