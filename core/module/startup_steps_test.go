@@ -28,7 +28,7 @@ func stepNames(rows []health.StartupStep) []string {
 // goroutine Register started) must not appear in a slice the kernel already
 // holds.
 func TestRegistrar_StartupStepsRecordedInCallOrder(t *testing.T) {
-	r := newTestRegistrar(t, false)
+	r := newTestRegistrar(t)
 	r.StartupSteps(
 		health.StartupStep{Name: "gotham.lamp", Class: health.Fatal, Reason: "the signal cannot light without it"},
 		health.StartupStep{Name: "gotham.archive", Class: health.Degraded, Token: "archive_stale", Reason: "serves without the archive"},
@@ -53,7 +53,7 @@ func TestRegistrar_StartupStepsRecordedInCallOrder(t *testing.T) {
 // A module that registers no rows records none, and the kernel's table is not
 // touched by a module that never calls StartupSteps.
 func TestRegistrar_NoStartupStepsByDefault(t *testing.T) {
-	r := newTestRegistrar(t, false)
+	r := newTestRegistrar(t)
 	if rec := r.Close(); len(rec.StartupSteps) != 0 {
 		t.Fatalf("recorded %v with no call", rec.StartupSteps)
 	}
@@ -80,7 +80,7 @@ func TestRegistrar_StartupStepsRefusals(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			r := newTestRegistrar(t, false)
+			r := newTestRegistrar(t)
 			if len(tc.prior) > 0 {
 				r.StartupSteps(tc.prior...)
 			}
