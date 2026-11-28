@@ -403,11 +403,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 499
+			want := 498
 			if abs {
-				want = 578
+				want = 577
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (500 and 579 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (499 and 578 with it)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)
