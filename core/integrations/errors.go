@@ -187,15 +187,19 @@ var (
 	// field, userinfo in a URL); nothing is written.
 	ErrInvalid = errors.New("integrations: invalid instance")
 	// ErrForbidden (403): the principal lacks core:integrations.manage, or a
-	// write needs the ProtectAdmin check (core:admin and an interactive
-	// principal) it does not pass: setting Local, keeping it across a
+	// write needs secret rights (core:admin, an interactive principal and the
+	// admin role) it does not have: setting Local, keeping it across a
 	// destination change, a Test with Local=true, or a Put that stores or
 	// clears a secret field (as HEAD's config write, which takes every
 	// top-level secret key from an interactive core:admin only; the secret
 	// rule also asks for the role named admin, as HEAD does). A Put that moves
-	// the destination of an instance holding a stored secret, or repairs the
-	// malformed row of one, is held to the same secret rule, as HEAD's egress
-	// rule refuses the move.
+	// the destination of an instance holding a stored secret, repairs the
+	// malformed row of one, or creates an instance over the stored secret
+	// records an earlier instance of that ID left, is held to the same secret
+	// rule, as HEAD's egress rule refuses the move; so is a Delete of an
+	// instance that has a stored secret record (the delete removes it). Local
+	// and an operator-supplied secret's approval onto a destination are held
+	// to it too.
 	ErrForbidden = errors.New("integrations: forbidden")
 	// ErrVersionConflict (409): the Put's Version is not the stored row's,
 	// or another writer committed first.

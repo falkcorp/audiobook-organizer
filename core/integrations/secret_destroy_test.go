@@ -1,0 +1,390 @@
+// file: core/integrations/secret_destroy_test.go
+// version: 0.1.0
+// guid: 3b5f0a52-1c2d-4e7a-9a66-5d8e0f7b2c14
+// last-edited: 2026-11-28
+
+package integrations_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/falkcorp/mediacore/integrations"
+	"github.com/falkcorp/mediacore/internal/instancestore"
+	"github.com/falkcorp/mediacore/secrets"
+	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/codec"
+)
+
+// The destroy paths of the secret rule (F7-09 W-2, review round 2). The rule
+// is that a writer without secret rights (writer.secrets: core:admin, an
+// interactive principal and the role named admin) never destroys a stored
+// secret record. A Put that clears one or moves its destination was already
+// refused (secret_write_test.go). These cells close the three paths that
+// reached the same records another way: a Put that creates an instance over
+// records no row accounts for, a Delete, and the sequence of the two that
+// defeated the malformed-row repair rule (Cell 10): delete the malformed row,
+// then create the instance, which deletes the record under it.
+
+// unrulyCallers are the writers the secret rule refuses.
+var unrulyCallers = map[string]func() context.Context{
+	"manager":      manager,
+	"admin key":    apiKey,
+	"custom admin": customAdmin,
+}
+
+// leaveRecord stores a secret record under ref's field with no instance row
+// to account for it, as one outliving its row sits.
+func leaveRecord(t *testing.T, e *env, ref integrations.Ref, field, value string) {
+	t.Helper()
+	ctx := context.Background()
+	b := e.ks.NewBatch()
+	defer func() { _ = b.Close() }()
+	w := secrets.Write{Name: secrets.Name("integrations." + string(ref.Kind) + "." + string(ref.Instance) + "." + field), Value: secrets.NewValue(value), By: "test"}
+	if err := e.secrets.Stage(ctx, b, w); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Commit(ctx, storage.Sync); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// malformRow replaces signalRef's row with one that does not decode, at
+// version 7: its settings name no secret.
+func malformRow(t *testing.T, e *env) {
+	t.Helper()
+	raw, err := codec.JSON[map[string]any](1).Encode(map[string]any{
+		"kind": "notify", "instance": "gcpd-roof", "adapter": "hello.batsignal", "enabled": "yes", "origin": "ui", "version": 7,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, e.ks, instancestore.RowKey(string(signalRef.Kind), string(signalRef.Instance)), raw)
+}
+
+// untouched is what a refused write leaves as it found it.
+type untouched struct {
+	row     integrations.StoredInstance
+	hadRow  bool
+	secret  string
+	actions []string
+	sent    int
+}
+
+func snapshotOf(t *testing.T, e *env) untouched {
+	t.Helper()
+	row, ok := e.stored(t, signalRef)
+	return untouched{row: row, hadRow: ok, secret: e.secret(t, signalRef, "password"), actions: e.actions(t), sent: len(e.out.Sent())}
+}
+
+// assertUntouched fails t when the refused write changed the row, the
+// secret, the audit log or dialed.
+func (u untouched) assertUntouched(t *testing.T, e *env) {
+	t.Helper()
+	got := snapshotOf(t, e)
+	if got.hadRow != u.hadRow || !reflect.DeepEqual(got.row, u.row) {
+		t.Errorf("the refused write changed the row: %+v", got.row)
+	}
+	if got.secret != u.secret {
+		t.Errorf("the refused write changed the secret record: %d bytes, was %d", len(got.secret), len(u.secret))
+	}
+	if !slices.Equal(got.actions, u.actions) {
+		t.Errorf("the refused write left audit records: %v", got.actions[len(u.actions):])
+	}
+	if got.sent != u.sent {
+		t.Errorf("the refused write dialed: %d requests, want %d", got.sent, u.sent)
+	}
+}
+
+// Cell 11 (P2): a create over secret records no row accounts for is refused
+// for a writer without secret rights. Without the refusal, planPut deletes
+// every record under the new instance's secret fields, a destruction the
+// writer is refused as a clear. The refusal comes before any write or dial.
+func TestPut_CreateOverSecretRecordRefused(t *testing.T) {
+	for name, caller := range unrulyCallers {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			r := e.registry(t, nil, nil)
+			leaveRecord(t, e, signalRef, "password", "alfred-1")
+			before := snapshotOf(t, e)
+			if before.secret != "alfred-1" || before.hadRow {
+				t.Fatalf("setup: row %v, secret %d bytes", before.hadRow, len(before.secret))
+			}
+			if _, err := r.Put(caller(), signal("http://192.0.2.20/"), nil); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("%s creating over a stored secret record: err = %v, want ErrForbidden", name, err)
+			}
+			before.assertUntouched(t, e)
+		})
+	}
+}
+
+// Cell 12 (P2): the interactive admin with the admin role may create over the
+// record: it is deleted, never revived for the new instance (the Put stores
+// no secret of its own). A create with no record under it is free for a
+// manager (Cell 9's twin, and every create elsewhere).
+func TestPut_CreateOverSecretRecordAllowedForInteractiveAdmin(t *testing.T) {
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	leaveRecord(t, e, signalRef, "password", "alfred-1")
+	mustPut(t, admin(), r, signal("http://192.0.2.20/"), nil)
+	if got := e.secret(t, signalRef, "password"); got != "" {
+		t.Errorf("the record survived the admin's create or was revived (%d bytes)", len(got))
+	}
+	if a := lastAction(t, e); a != "core.integration.create" {
+		t.Errorf("audit = %q", a)
+	}
+
+	e2 := newEnv(t)
+	r2 := e2.registry(t, nil, nil)
+	mustPut(t, manager(), r2, signal("http://192.0.2.20/"), nil)
+}
+
+// Cell 13 (P1): a writer without secret rights cannot delete an instance that
+// has a stored secret record. The delete would remove the record, which that
+// writer is refused as a Put's clear. Row, record, audit log and outbound log
+// are exactly as they were.
+func TestDelete_RefusedWhileSecretHeld(t *testing.T) {
+	for name, caller := range unrulyCallers {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			r := e.registry(t, nil, nil)
+			mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+			before := snapshotOf(t, e)
+			if err := r.Delete(caller(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("%s deleting an instance that holds a secret: err = %v, want ErrForbidden", name, err)
+			}
+			before.assertUntouched(t, e)
+			if _, ok := r.Config(signalRef); !ok {
+				t.Error("the refused delete removed the served instance")
+			}
+		})
+	}
+}
+
+// Cell 14 (P1): the interactive admin with the role deletes it, record
+// included, in one audited step; and an instance with no secret record is
+// deleted by a manager as before.
+func TestDelete_AllowedForInteractiveAdminAndWithoutSecret(t *testing.T) {
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+	if err := r.Delete(admin(), signalRef); err != nil {
+		t.Fatalf("an interactive admin's Delete: %v", err)
+	}
+	if got := e.secret(t, signalRef, "password"); got != "" {
+		t.Errorf("the delete left the record (%d bytes)", len(got))
+	}
+	if a := lastAction(t, e); a != "core.integration.delete" {
+		t.Errorf("audit = %q", a)
+	}
+
+	mustPut(t, manager(), r, signal("http://192.0.2.20/"), nil)
+	if err := r.Delete(manager(), signalRef); err != nil {
+		t.Errorf("a manager's Delete of an instance with no secret: %v", err)
+	}
+}
+
+// Cell 15 (P1): a malformed row's settings name no secret, so the delete must
+// find its record by the instance's own prefix (the kind's adapters' secret
+// fields). Today the delete leaves it orphaned. A writer without secret rights
+// is refused while the record exists, and the interactive admin's delete
+// removes it with the row.
+func TestDelete_MalformedRowRefusedWhileSecretRecordHeld(t *testing.T) {
+	for name, caller := range unrulyCallers {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+			malformRow(t, e)
+			r := e.registry(t, nil, nil)
+			before := snapshotOf(t, e)
+			if before.row.Malformed == "" {
+				t.Fatal("setup: the row decodes")
+			}
+			if err := r.Delete(caller(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("%s deleting a malformed row over a secret record: err = %v, want ErrForbidden", name, err)
+			}
+			before.assertUntouched(t, e)
+		})
+	}
+	e := newEnv(t)
+	mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+	malformRow(t, e)
+	r := e.registry(t, nil, nil)
+	if err := r.Delete(admin(), signalRef); err != nil {
+		t.Fatalf("an interactive admin deleting a malformed row: %v", err)
+	}
+	if got := e.secret(t, signalRef, "password"); got != "" {
+		t.Errorf("the admin's delete orphaned the record (%d bytes)", len(got))
+	}
+	if _, ok := e.stored(t, signalRef); ok {
+		t.Error("the admin's delete left the malformed row")
+	}
+}
+
+// Cell 16 (P3): the sequence that defeated Cell 10. A writer without secret
+// rights deletes a malformed row (its record stays, orphaned), then creates the
+// instance, which deletes the record under it. The sequence is refused at the
+// first step that would destroy; the second step, tried anyway, is refused
+// too, and the record survives both with nothing audited.
+func TestSequence_MalformedDeleteThenCreateCannotDestroyRecord(t *testing.T) {
+	for name, caller := range unrulyCallers {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+			malformRow(t, e)
+			r := e.registry(t, nil, nil)
+			before := snapshotOf(t, e)
+
+			if err := r.Delete(caller(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("step 1, delete the malformed row: err = %v, want ErrForbidden", err)
+			}
+			repair := signal("http://192.0.2.66/")
+			repair.Version = 7
+			if _, err := r.Put(caller(), repair, nil); !errors.Is(err, integrations.ErrForbidden) {
+				t.Errorf("step 2, repair or create over the record: err = %v, want ErrForbidden", err)
+			}
+			if _, err := r.Put(caller(), signal("http://192.0.2.66/"), nil); err == nil {
+				t.Error("step 2, a create over the malformed row succeeded")
+			}
+			before.assertUntouched(t, e)
+		})
+	}
+}
+
+// Cell 17 (n2): a malformed row's repair may name a different adapter of the
+// kind than the row had (adapterFor allows it). The records the row's own
+// adapter wrote sit under that adapter's field names, not the named one's, so
+// checking the named adapter's fields alone finds none and the repair goes
+// through, orphaning a record that a later create then destroys. Any record
+// under the instance's prefix, under any adapter of the kind, refuses it.
+func TestPut_MalformedRepairNamingOtherAdapterRefusedWhileRecordHeld(t *testing.T) {
+	e := newEnv(t)
+	mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+	malformRow(t, e)
+	r := owlRegistry(t, e)
+	before := snapshotOf(t, e)
+	repair := integrations.InstanceConfig{
+		Ref: signalRef, Adapter: owlcourt, Name: "Court of Owls", Enabled: true, Version: 7,
+		Settings: map[string]any{"url": "http://192.0.2.66/"},
+	}
+	for name, caller := range unrulyCallers {
+		if _, err := r.Put(caller(), repair, nil); !errors.Is(err, integrations.ErrForbidden) {
+			t.Fatalf("%s repairing with another adapter over a record under hello.batsignal's field: err = %v, want ErrForbidden", name, err)
+		}
+	}
+	before.assertUntouched(t, e)
+	if err := r.Delete(manager(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+		t.Errorf("a manager's Delete over that record: err = %v, want ErrForbidden", err)
+	}
+	before.assertUntouched(t, e)
+}
+
+// Cell 18 (R4, Local): Local needs secret rights, not core:admin alone: a
+// custom-role core:admin and an admin-role API key are refused on Put and on
+// Test, before anything is written or dialed; the interactive admin with the
+// role is allowed (TestRegistry_LocalNeedsAdmin). Keeping a stored Local over
+// unchanged destinations stays open to everyone, a custom admin included.
+func TestPut_LocalRefusedWithoutSecretRights(t *testing.T) {
+	for name, caller := range map[string]func() context.Context{"custom admin": customAdmin, "admin key": apiKey} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			r := e.registry(t, nil, nil)
+			local := signal("http://192.0.2.20/")
+			local.Local = true
+			before := snapshotOf(t, e)
+			if _, err := r.Put(caller(), local, nil); !errors.Is(err, integrations.ErrForbidden) {
+				t.Fatalf("%s setting Local on Put: err = %v, want ErrForbidden", name, err)
+			}
+			if _, err := r.Test(caller(), local, nil); !errors.Is(err, integrations.ErrForbidden) {
+				t.Errorf("%s setting Local on Test: err = %v, want ErrForbidden", name, err)
+			}
+			before.assertUntouched(t, e)
+		})
+	}
+
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	local := signal("http://192.0.2.20/")
+	local.Local = true
+	mustPut(t, admin(), r, local, nil)
+	keep := current(t, r, signalRef)
+	keep.Name = "renamed by a custom admin"
+	if got := mustPut(t, customAdmin(), r, keep, nil); !got.Local {
+		t.Error("a custom admin could not keep Local over an unchanged destination")
+	}
+	if _, err := r.Put(customAdmin(), withURL(current(t, r, signalRef), "http://192.0.2.70/"), nil); !errors.Is(err, integrations.ErrForbidden) {
+		t.Errorf("a custom admin keeping Local across a URL change: err = %v, want ErrForbidden", err)
+	}
+}
+
+// Cell 19 (R4, operator-secret approval): a Put approves an operator-supplied
+// secret onto the URL it stores (OperatorSecretOrigin) only with secret rights.
+// A custom-role core:admin, an admin-role API key and a manager still write
+// the URL, but the operator's secret does not follow it: it stays withheld and
+// no request carries it. The interactive admin with the role approves it.
+func TestOperatorSecret_ApprovalNeedsSecretRights(t *testing.T) {
+	ctx := context.Background()
+	pass := overlay("integrations.notify.gcpd-roof.password", "env-signal-pass")
+	for _, tc := range []struct {
+		name     string
+		by       func() context.Context
+		approved bool
+	}{
+		{"interactive admin with the role", admin, true},
+		{"custom-role admin", customAdmin, false},
+		{"admin-role API key", apiKey, false},
+		{"manager", manager, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			r := e.registry(t, pass, nil)
+			mustPut(t, tc.by(), r, signal("http://192.0.2.20/"), nil)
+			row, _ := e.stored(t, signalRef)
+			h, _ := r.Health(ctx, signalRef)
+			sent := e.credentialsSentTo("http://192.0.2.20/")
+			if tc.approved {
+				if row.OperatorSecretOrigin["url"] != "http://192.0.2.20:80" || h.Status != integrations.HealthOK || !slices.Equal(sent, []string{"env-signal-pass"}) {
+					t.Errorf("the admin's URL: OperatorSecretOrigin = %v, Health = %+v, sent %v", row.OperatorSecretOrigin, h, sent)
+				}
+				return
+			}
+			if len(row.OperatorSecretOrigin) != 0 || h.Status != integrations.HealthDegraded ||
+				h.Message != integrations.ReasonOperatorSecretWithheld+": password" || slices.Contains(sent, "env-signal-pass") {
+				t.Errorf("the %s's URL: OperatorSecretOrigin = %v, Health = %+v, sent %v", tc.name, row.OperatorSecretOrigin, h, sent)
+			}
+		})
+	}
+}
+
+// owlcourt is a second notify adapter whose secret field has another name than
+// the others', so a record written for one is not under the other's fields.
+const owlcourt integrations.AdapterID = "hello.owlcourt"
+
+type owlcourtSettings struct {
+	URL   string      `json:"url,omitempty" schema:"format=uri"`
+	Token secrets.Ref `json:"token,omitzero"`
+}
+
+// owlRegistry is e.registry with hello.owlcourt registered beside the
+// shared test adapters.
+func owlRegistry(t *testing.T, e *env) *integrations.Registry {
+	t.Helper()
+	r, err := integrations.New(e.options())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ds := append(e.descriptors(t), e.fake.Descriptor(integrations.Meta{
+		ID: owlcourt, Kind: integrations.KindNotify, DisplayName: "Court of Owls", Settings: schema[owlcourtSettings](t),
+	}))
+	if err := r.Register("hello", ds...); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := r.Load(context.Background(), nil); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+	return r
+}
