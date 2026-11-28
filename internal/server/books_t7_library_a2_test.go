@@ -93,8 +93,9 @@ func TestBooksT7A2_DoorBuildsTheCluster(t *testing.T) {
 // and user state rows, moves sync identity, and removes files.
 // Mutants, each killed by the named FAIL: restore HEAD's purge Effects
 // (TestBooksT7A2_EffectsAreTheRows/books.library.purge-soft-deleted: "declares
-// the row"); drop metadata_cache from booksT7RecordVersionRow (".../the pinned
-// set: RecordVersion").
+// the row"); map RecordVersion to booksT7TranscodeRow in booksT7LibraryRowsA2
+// (".../the writer's row: RecordVersion"); drop CreateBookFile from
+// booksT7RecordVersionRow (".../the pinned set: RecordVersion").
 func TestBooksT7A2_EffectsAreTheRows(t *testing.T) {
 	defs := a1Defs(a2Server(t, &a2GuardStore{}))
 	pin := func(rs []ops.Resource) []string {
@@ -121,6 +122,11 @@ func TestBooksT7A2_EffectsAreTheRows(t *testing.T) {
 	for m, want := range booksT7LibraryRowsA2() {
 		require.Equal(t, want, rows[m], "%s: the writer's row", m)
 	}
+	// The writer's table entry for each method is the row of its own call, pinned
+	// by literal set (the loop above compares the table with its own source).
+	require.Equal(t, []string{"files"}, pin(rows["Transcode"]), "the writer's row: Transcode")
+	require.Equal(t, []string{"book_files", "books", "indexes", "metadata_cache"}, pin(rows["RecordVersion"]), "the writer's row: RecordVersion")
+	require.Equal(t, pin(booksT7PurgeRow()), pin(rows["RunPurge"]), "the writer's row: RunPurge")
 }
 
 // a2Reached runs call and reports whether HEAD's implementation was reached.
