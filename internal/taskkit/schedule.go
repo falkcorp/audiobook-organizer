@@ -44,3 +44,26 @@ func Scheduled(p tasks.Permissions, sched *tasks.Schedule) tasks.Permissions {
 	}
 	return p
 }
+
+// EnqueuedByScheduledReason is the reviewed reason (tasks.Permissions.SystemStart)
+// of a kind that only a scheduled kind's run starts, as a child through
+// rc.Enqueue: the scheduled parent's run is system-started, so its child is
+// judged on the books system actor, which cannot hold a Start that asks for an
+// AuthRequired scope (core:system.manage in the settings.manage expansion). The
+// grant is not a schedule of its own and opens no other start: a person's or an
+// API key's start of the kind keeps Start, and nothing but a system-started run
+// of the declaring parent reaches the child as a system start (the parent
+// declares it in Enqueues, and core's P7 refuses the flag when it does not).
+const EnqueuedByScheduledReason = "started as a child by a run the scheduler's tick started (the parent declares it in Enqueues), as the books system actor, which cannot hold a Start that asks for an AuthRequired scope (core:system.manage in the settings.manage expansion); a person's or an API key's start of the kind keeps Start"
+
+// SetEnqueuedBy sets Perms.SystemStart on c to EnqueuedByScheduledReason when
+// the parent kind is scheduled (sched(parent) is non-nil), and changes nothing
+// otherwise: a parent that no schedule runs has no system-started run, so its
+// child needs no grant and core would refuse one as unused. It does not set a
+// schedule on c.
+func SetEnqueuedBy(c *tasks.Common, parent tasks.Kind, sched func(tasks.Kind) *tasks.Schedule) {
+	if sched == nil || sched(parent) == nil {
+		return
+	}
+	c.Perms.SystemStart = EnqueuedByScheduledReason
+}
