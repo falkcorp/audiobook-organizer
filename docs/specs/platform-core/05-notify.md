@@ -491,7 +491,7 @@ Round 7 (`docs/plans/platform-core/reviews/spec-round-7-dispositions.md`):
 
 Round 8 (`docs/plans/platform-core/reviews/spec-round-8-dispositions.md`):
 
-- R8-5 / SEC8-2 — §3.1 `core.email` row and §10 SMTP row: an operator-set `smtp_password` is served while the effective host and port equal the operator's (or the default) or the row's `OperatorSecretOrigin`, recorded by a ProtectAdmin `Put` (05-metadata M1.4 step 2).
+- R8-5 / SEC8-2 — §3.1 `core.email` row and §10 SMTP row: an operator-set `smtp_password` is served while the effective host and port equal the operator's (or the default) or the row's `OperatorSecretOrigin`, recorded by a `Put` by a writer with secret rights: ProtectAdmin and the role named admin (05-metadata M1.4 step 2).
 - R8-5 / SEC8-3 — §10 SMTP row: `notify/email` is native, so `ErrOperatorSecretBound` never applies to it.
 - R8-3 / SIMP8-2 — §5 `core.integrations.disabled` row: staging clears legacy URLs only; native channels are covered by the switch.
 - SIMP8-3 — §3 `RuleStore` comment: "the kernel asserts only the capabilities 03 §3.3 lists".
