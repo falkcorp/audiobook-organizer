@@ -17,6 +17,7 @@ import (
 
 	"github.com/falkcorp/mediacore/coretest/logcapture"
 	"github.com/falkcorp/mediacore/internal/taskstore"
+	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
@@ -351,6 +352,81 @@ func TestMayView_CoreAdminIsClosedToo(t *testing.T) {
 	}
 }
 
+// opsCounter is the counter family name of the ops scope in p, summed over the
+// samples whose label key has value (any when value is "").
+func opsCounter(t *testing.T, p *metrics.Provider, name, key, value string) float64 {
+	t.Helper()
+	var sum float64
+	if mf := family(t, p, "gotham_ops_"+name+"_total"); mf != nil {
+		for _, m := range mf.GetMetric() {
+			if value == "" || label(m, key) == value {
+				sum += m.GetCounter().GetValue()
+			}
+		}
+	}
+	return sum
+}
+
+// TestMayView_HiddenKindCounters (R3, N3): a read that hides a kind counts once
+// in hidden_kind_reads under the reason, and only damage counts as an
+// undecodable record. A version-1 snapshot is a decodable one that predates
+// View, and a missing one is not damage either; an undecodable one is.
+func TestMayView_HiddenKindCounters(t *testing.T) {
+	cells := []struct {
+		name        string
+		snapshot    []byte // nil: none stored
+		reason      string // hidden_kind_reads label
+		undecodable float64
+	}{
+		{"no snapshot", nil, reasonNoViewSnapshot, 0},
+		{"version-1 snapshot", []byte(`{"v":1,"shape":"task","title":"Stale"}`), reasonViewPredates, 0},
+		{"snapshot that does not decode", []byte(`{"v":2,"view":`), reasonViewUndecoded, 1},
+		{"View kind this build does not know", []byte(`{"v":2,"shape":"task","title":"x","view":{"kind":"quantum"}}`), reasonViewUndecoded, 1},
+	}
+	for _, c := range cells {
+		t.Run(c.name, func(t *testing.T) {
+			p, err := metrics.New(context.Background(), metrics.Options{AppID: "gotham", MetricNamespace: "gotham", Prometheus: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+			sc, err := p.Core("ops", Attributes()...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := reachHarness(t, func(o *Options) { o.Metrics, o.InstrumentsOff = sc, false })
+			const kind = tasks.Kind("gotham.retired")
+			if c.snapshot != nil {
+				putSnapshot(t, h, kind, c.snapshot)
+			}
+			var recs []tasks.RunRecord
+			for i := range 4 {
+				recs = append(recs, doneRun(fmt.Sprintf("retired-%d", i), kind, tasks.StateSucceeded))
+			}
+			importRuns(t, h, recs)
+			// One list of four runs of one hidden kind is one read of the kind.
+			for range h.x.Runs(adminCtx(), tasks.RunQuery{}) {
+				t.Fatal("a run of a hidden kind was listed")
+			}
+			if got := opsCounter(t, p, "hidden_kind_reads", "reason", c.reason); got != 1 {
+				t.Errorf("hidden_kind_reads{reason=%q} = %v after one list, want 1", c.reason, got)
+			}
+			if got := opsCounter(t, p, "hidden_kind_reads", "", ""); got != 1 {
+				t.Errorf("hidden_kind_reads over every reason = %v, want 1", got)
+			}
+			if got := opsCounter(t, p, "undecodable_records", "family", "definition_snapshot"); got != c.undecodable {
+				t.Errorf("undecodable_records{family=definition_snapshot} = %v, want %v", got, c.undecodable)
+			}
+			// A registered kind's read is not a hidden-kind read.
+			importRuns(t, h, []tasks.RunRecord{doneRun("patrol-1", "gotham.patrol", tasks.StateSucceeded)})
+			_, _ = h.x.Get(viewerCtx(), "patrol-1")
+			if got := opsCounter(t, p, "hidden_kind_reads", "", ""); got != 1 {
+				t.Errorf("hidden_kind_reads = %v after a registered kind's read, want it unchanged at 1", got)
+			}
+		})
+	}
+}
+
 // TestMayView_NoKeyspaceIsClosed (R3): an executor built with no Keyspace has
 // no snapshot to read, so a kind it has no definition for is hidden from
 // every signed-in caller.
@@ -423,6 +499,9 @@ func TestMayView_NamesTheKindItHides(t *testing.T) {
 			if r.Message != "task runs of a kind are hidden from every caller" {
 				continue
 			}
+			if r.Level != slog.LevelDebug {
+				t.Errorf("the hidden-kind line is logged at %v, want Debug (it is one per kind per read)", r.Level)
+			}
 			var kind, reason string
 			r.Attrs(func(a slog.Attr) bool {
 				switch a.Key {
@@ -447,7 +526,7 @@ func TestMayView_NamesTheKindItHides(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("admin listed %d runs of kinds with no usable snapshot, want none", n)
 	}
-	want := []string{"gotham.nosnap|no view snapshot", "gotham.stale|no view snapshot"}
+	want := []string{"gotham.nosnap|no view snapshot", "gotham.stale|snapshot predates view"}
 	if got := hidden(); !slices.Equal(got, want) {
 		t.Fatalf("one list of 10 runs of two hidden kinds logged %q, want exactly %q (once per kind)", got, want)
 	}

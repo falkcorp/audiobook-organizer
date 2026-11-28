@@ -23,30 +23,46 @@ func EncodeDefSnapshot(d tasks.Definition) ([]byte, error) {
 	return json.Marshal(taskstore.DefSnapshot{V: taskstore.DefSnapshotVersion, Shape: d.Shape().String(), Title: c.Title, Help: c.Help, View: &v})
 }
 
-// reasonNoViewSnapshot is the log reason for a kind whose runs are hidden
-// because its snapshot is missing, unreadable, version 1, or has no usable View.
-const reasonNoViewSnapshot = "no view snapshot"
+// The reasons a kind's runs are hidden from every caller because its snapshot
+// gives no usable View rule: the log line's reason and hidden_kind_reads'
+// reason label. reasonNoViewSnapshot is also the line's wording from before the
+// split, kept for a snapshot that is simply absent.
+const (
+	reasonNoViewSnapshot = "no view snapshot"
+	reasonViewPredates   = "snapshot predates view"
+	reasonViewUndecoded  = "snapshot undecodable"
+	reasonViewUnreadable = "snapshot unreadable"
+)
 
-// storedView is the View rule kind's snapshot records. A store that cannot be
-// read (the error is returned beside it), and an executor built with no
+// storedView is the View rule kind's snapshot records, and when it records
+// none, why (one of the reason constants above). A store that cannot be read
+// (the error is returned beside it), and an executor built with no
 // Options.Keyspace (no snapshot is reachable), answer taskstore.ViewUnknown.
-func (e *executor) storedView(ctx context.Context, kind tasks.Kind) (rbac.Requirement, taskstore.ViewState, error) {
+//
+// Only a snapshot that cannot be read or decoded counts as undecodable_records:
+// a missing one and a version-1 one are ordinary states of a retired kind, not
+// damage.
+func (e *executor) storedView(ctx context.Context, kind tasks.Kind) (rbac.Requirement, taskstore.ViewState, string, error) {
 	if e.idem == nil {
-		return rbac.Requirement{}, taskstore.ViewUnknown, nil
+		return rbac.Requirement{}, taskstore.ViewUnknown, reasonNoViewSnapshot, nil
 	}
 	raw, found, err := e.idem.Get(ctx, taskstore.DefKey(string(kind)))
 	if err != nil {
 		e.ins.undecodable("definition_snapshot")
-		return rbac.Requirement{}, taskstore.ViewUnknown, err
+		return rbac.Requirement{}, taskstore.ViewUnknown, reasonViewUnreadable, err
 	}
 	if !found {
-		return rbac.Requirement{}, taskstore.ViewUnknown, nil
+		return rbac.Requirement{}, taskstore.ViewUnknown, reasonNoViewSnapshot, nil
 	}
 	r, st := taskstore.DecodeView(raw)
-	if st == taskstore.ViewUnknown {
+	switch st {
+	case taskstore.ViewUnknown:
 		e.ins.undecodable("definition_snapshot")
+		return r, st, reasonViewUndecoded, nil
+	case taskstore.ViewPredates:
+		return r, st, reasonViewPredates, nil
 	}
-	return r, st, nil
+	return r, st, "", nil
 }
 
 // viewer answers mayView for one caller over one read (a Get, a Runs
@@ -93,7 +109,7 @@ func (v *viewer) decide(kind tasks.Kind) bool {
 		}
 		return v.who.Has(scopeTasksView)
 	}
-	req, st, err := v.e.storedView(v.ctx, kind)
+	req, st, reason, err := v.e.storedView(v.ctx, kind)
 	switch st {
 	case taskstore.ViewDefault:
 		return v.who.Has(scopeTasksView)
@@ -104,12 +120,15 @@ func (v *viewer) decide(kind tasks.Kind) bool {
 		return v.who.Satisfies(req)
 	default:
 		// The reason an admin sees an empty list: once per kind per read (the
-		// memo calls decide once per kind), never a run id or a param.
-		args := []any{"kind", string(kind), "reason", reasonNoViewSnapshot}
+		// memo calls decide once per kind), never a run id or a param. A read
+		// can be one of thousands (every poll of a list), so the line is Debug
+		// and the count is hidden_kind_reads.
+		v.e.ins.hiddenKindRead(reason)
+		args := []any{"kind", string(kind), "reason", reason}
 		if err != nil {
 			args = append(args, "err", err)
 		}
-		v.e.log.Info("task runs of a kind are hidden from every caller", args...)
+		v.e.log.Debug("task runs of a kind are hidden from every caller", args...)
 		return false
 	}
 }
