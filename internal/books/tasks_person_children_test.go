@@ -102,12 +102,19 @@ func personStarters() []personStarter {
 	}
 }
 
-// personSettingsManage is the scopes the settings.manage atom grants (atoms.go).
-var personSettingsManage = []rbac.Permission{
-	"core:settings.manage", "books:settings.manage", "core:tasks.manage",
-	"core:system.view", "core:system.manage", "core:library.manage", "core:library.browse",
-	"core:integrations.manage",
-}
+// personSettingsManage is the scopes the settings.manage atom grants, read from
+// the atom table itself (atoms.go) so the person here is exactly what HEAD's atom
+// maps to: internal/books/cutover's TestIdentityCutover_SettingsManagersKeepSystemManage
+// pins that M3 gives every HEAD holder of the atom those scopes, and this test
+// that a holder of them starts each parent below.
+var personSettingsManage = func() []rbac.Permission {
+	for _, a := range AtomTable() {
+		if a.Name == "settings.manage" {
+			return slices.Clone(a.Scopes)
+		}
+	}
+	panic("books: the atom table has no settings.manage row")
+}()
 
 // scopeHolder is the checker of a principal holding the scopes in held, or all.
 type scopeHolder struct {
