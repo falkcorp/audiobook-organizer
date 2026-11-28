@@ -43,16 +43,26 @@ const (
 	originNone     originKind = iota // Client.Start, Executor.StartIn, Approve: no origin
 	originSchedule                   // the scheduler's tick or window
 	originOutbox                     // the outbox relay's dispatch of a ConsumeIntoTask consumer
+	originService                    // a core service's stage of a kind its owner declared for it, from a core run
 )
 
 // startOrigin is the unexported origin a minted handle stamps on its starts.
-type startOrigin struct{ kind originKind }
+// service, declares and parentRun belong to originService only: the service's
+// name, the service's own answer to "did this kind's owner declare it for me",
+// and the core run the stage is made from.
+type startOrigin struct {
+	kind      originKind
+	service   string
+	declares  func(tasks.Kind) bool
+	parentRun tasks.RunID
+}
 
 // Recorded origins (tasks.RunRecord.Origin).
 const (
 	recordedSchedule = "schedule"
 	recordedOutbox   = "outbox"
-	recordedChild    = "child:" // + the parent run's ID
+	recordedChild    = "child:"   // + the parent run's ID
+	recordedService  = "service:" // + the service's name, ":", and the core run that staged it
 )
 
 // recorded is the string stored in RunRecord.Origin for a start of this origin.
@@ -62,11 +72,16 @@ func (o startOrigin) recorded() string {
 		return recordedSchedule
 	case originOutbox:
 		return recordedOutbox
+	case originService:
+		return recordedService + o.service + ":" + string(o.parentRun)
 	}
 	return ""
 }
 
-// systemOrigin reports whether a stored origin is one of the system's.
+// systemOrigin reports whether a stored origin is one of the system's for an
+// rc.Enqueue. A service-staged run (recordedService) is deliberately not: its
+// children are judged on Start like a person's run's, so the authority a core
+// service has to stage one declared kind does not reach what that kind enqueues.
 func systemOrigin(rec string) bool {
 	return rec == recordedSchedule || rec == recordedOutbox || strings.HasPrefix(rec, recordedChild)
 }
@@ -79,7 +94,9 @@ func systemOrigin(rec string) bool {
 //   - the relay's (the kernel refuses at boot a flagged kind that is no declared
 //     consumer's target);
 //   - an rc.Enqueue by a run of the SAME module whose recorded origin is a system
-//     origin (a child of a run the system started).
+//     origin (a child of a run the system started);
+//   - a core service's stage (ServiceStager) from a run of core itself, of a kind
+//     whose owner declared it for that service (the service's declares answers).
 //
 // Anything else, a person's or an API key's start of a flagged kind included,
 // is judged on Perms.Start alone.
@@ -92,6 +109,8 @@ func (s starter) admitsSystemStart(d *def, actor tasks.Actor) bool {
 		return d.c.Schedule != nil
 	case originOutbox:
 		return true
+	case originService:
+		return s.origin.declares != nil && s.origin.parentRun != "" && s.origin.declares(d.kind)
 	}
 	p := s.parent
 	return p != nil && p.module == actor.System && systemOrigin(s.parentOrigin)
@@ -117,7 +136,34 @@ type stagerHandle struct {
 }
 
 func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.Kind, req tasks.StartRequest) (tasks.RunRef, error) {
-	return h.e.startIn(ctx, b, kind, req, h.o)
+	o := h.o
+	if o.kind == originService {
+		// A service's stage carries its origin only when it is made from a run of
+		// core itself: the run's context names it, and only the executor puts that
+		// there (an unexported key). A stage made outside any run, or from a
+		// module's own run, has no origin and is judged on Perms.Start alone.
+		if p, ok := runOf(ctx); ok && p.module == coreModule {
+			o.parentRun = p.id
+		} else {
+			o = startOrigin{}
+		}
+	}
+	return h.e.startIn(ctx, b, kind, req, o)
+}
+
+// runKey is the context key under which an attempt's context carries which run
+// it is. It is unexported and set only by startAttempt.
+type runKey struct{}
+
+// runInfo is the run an attempt's context names.
+type runInfo struct {
+	id     tasks.RunID
+	module string
+}
+
+func runOf(ctx context.Context) (runInfo, bool) {
+	r, ok := ctx.Value(runKey{}).(runInfo)
+	return r, ok
 }
 
 func (h stagerHandle) WriteRuns(ctx context.Context, open func() *storage.Batch, stage func(ctx context.Context, b *storage.Batch) error) error {
@@ -157,6 +203,28 @@ func ScheduleStager(x tasks.Executor) (tasks.Stager, error) {
 		return nil, err
 	}
 	return stagerHandle{e: e, o: startOrigin{kind: originSchedule}}, nil
+}
+
+// ServiceStager returns the handle a core service stages module runs through:
+// the one place a service's stage carries an origin. service names the service
+// (it is recorded on the run), and declares is the service's own answer to "did
+// the kind's owner declare it for me" (for the AI batch poll, the catalog's apply
+// kinds). A stage is admitted past Start only when ALL hold: the kind carries
+// Perms.SystemStart; the actor is the system actor of the kind's own module
+// (startIn stamps it); declares(kind); and the stage is made from a run of core
+// itself (the poll's). The kernel is its one caller.
+func ServiceStager(x tasks.Executor, service string, declares func(tasks.Kind) bool) (tasks.Stager, error) {
+	e, err := executorOf(x)
+	if err != nil {
+		return nil, err
+	}
+	if service == "" || strings.Contains(service, ":") {
+		return nil, fmt.Errorf("executor: a service stager needs a name without ':', got %q", service)
+	}
+	if declares == nil {
+		return nil, fmt.Errorf("executor: service %s: a stager needs the service's declaration", service)
+	}
+	return stagerHandle{e: e, o: startOrigin{kind: originService, service: service, declares: declares}}, nil
 }
 
 // OutboxRuns returns the handle the outbox relay binds (outbox.Outbox.BindRuns):
@@ -219,5 +287,25 @@ func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from Che
 	default:
 		return fmt.Errorf("executor: unknown origin %s", from)
 	}
+	return e.permitStart(d, actor, s)
+}
+
+// CheckServiceStart is CheckSystemStart for a core service's stage: nil when the
+// start rule would admit the service's stage of kind (the kind's owner's system
+// actor, from the service origin, with declares naming it), else the refusal
+// StartIn would give. The kernel asks it at P7 of every kind a service declares.
+func CheckServiceStart(x tasks.Executor, service string, declares func(tasks.Kind) bool, kind tasks.Kind) error {
+	e, err := executorOf(x)
+	if err != nil {
+		return fmt.Errorf("cannot check the %s service's stage of %s: %w", service, kind, err)
+	}
+	d, ok := e.defs[kind]
+	if !ok {
+		return fmt.Errorf("%w: %s", ErrUnknownKind, kind)
+	}
+	actor := tasks.Actor{AuthMethod: systemMethod, System: kind.Module()}
+	// parentRun is a stand-in for the core run a real stage is made from: the
+	// rule only asks that there is one.
+	s := starter{origin: startOrigin{kind: originService, service: service, declares: declares, parentRun: "check"}}
 	return e.permitStart(d, actor, s)
 }

@@ -73,6 +73,7 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 		return nil, err
 	}
 	k.configStoreSeen = bootConfigStoreSeen(ctx)
+	k.stageSvcs = bootStageServices(ctx)
 	if err := k.phase(phaseP1, func() error { return k.catalog(describe) }); err != nil {
 		return nil, err
 	}

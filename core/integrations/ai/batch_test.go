@@ -837,3 +837,18 @@ func TestBatchPoll_AdvancesTheJobsListedBeforeADamagedRow(t *testing.T) {
 		t.Errorf("the job listed before the damaged row is %s, want Applying: it must not wait on the damage", j.State)
 	}
 }
+
+// TestBatchApplyTask_CarriesSystemStartAndKeepsStart: the apply kind carries the
+// reason the kernel's service stage needs, and its Start is still the integrations
+// atom (a person's start is judged on it, flag or not).
+func TestBatchApplyTask_CarriesSystemStartAndKeepsStart(t *testing.T) {
+	h := newHarness(t)
+	def := registerApply(t, h.capability("riddle_batch"), noopHandler)
+	perms := tasks.CommonOf(def).Perms
+	if perms.SystemStart == "" {
+		t.Error("the apply kind carries no SystemStart: the poll's service stage could never be admitted for it")
+	}
+	if got := perms.Start.Permissions(); len(got) != 1 || got[0] != "core:integrations.manage" {
+		t.Errorf("apply Start = %v, want core:integrations.manage alone (no change to who may start it by hand)", got)
+	}
+}
