@@ -11,7 +11,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"path"
 	"strings"
 	"testing"
 
@@ -25,22 +24,16 @@ import (
 const rbacPath = "github.com/falkcorp/mediacore/rbac"
 
 // coreScopeExempt reports the packages CoreScopesOnly does not read, by path
-// relative to the module: the test-support packages (CoreTestSupport:
-// coretest, archtest, every <pkg>/<pkg>test suite) and the packages below such
-// a suite (tasks/taskstest/parity is part of the taskstest suite and names an
-// app's arkham:run in its fixtures), which fixture scopes of their own, and
-// examples, which are apps built on core (hello names hello:admin) and not
-// core. A new entry is a decision.
+// relative to the module: the test-support packages (archtest.CoreTestSupport:
+// coretest, archtest, every <pkg>/<pkg>test suite and every package below one,
+// tasks/taskstest/parity among them, which names an app's arkham:run in its
+// fixtures), and examples, which are apps built on core (hello names
+// hello:admin) and not core. A new entry is a decision.
 func coreScopeExempt(rel string) bool {
 	if rel == "examples" || strings.HasPrefix(rel, "examples/") {
 		return true
 	}
-	for dir := rel; dir != "" && dir != "."; dir = path.Dir(dir) {
-		if archtest.CoreTestSupport(dir) {
-			return true
-		}
-	}
-	return false
+	return archtest.CoreTestSupport(rel)
 }
 
 // CoreScopesOnly fails t when, in the non-test code of the packages patterns
