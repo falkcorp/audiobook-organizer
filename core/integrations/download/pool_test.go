@@ -412,7 +412,7 @@ func TestPool_CapsAreCachedForTheTTL(t *testing.T) {
 	h := newHarness(t)
 	f := h.addFake(seedbox, crateAdapter, 0)
 	f.Add(item("aa", "Year One", "/remote/books", "completed", 1))
-	p := h.newPool(download.PoolOptions{Paths: standardMappings(), CapsTTL: time.Hour})
+	p := h.newPool(download.PoolOptions{Paths: standardMappings(), CapsTTL: func() time.Duration { return time.Hour }})
 	ctx := context.Background()
 	ref := download.ItemRef{Instance: seedbox, ID: "aa"}
 	files := func() {
