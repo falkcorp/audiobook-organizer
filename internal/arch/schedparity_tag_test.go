@@ -6,12 +6,51 @@
 package arch
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+// schedParityBuildFiles are the files that can pass a build tag: goreleaser and
+// Docker files at the root, every Makefile (the root's and core's), the workflow
+// and Woodpecker files, and every .sh and .py file under scripts/ and
+// .github/scripts (scripts/ci/go_test_shards.py is where the default test tags
+// are passed). filepath.Glob has no "**", so the script trees are walked.
+func schedParityBuildFiles(t *testing.T, root string) []string {
+	t.Helper()
+	var files []string
+	for _, pat := range []string{".goreleaser*", "Dockerfile*", "Makefile*", "core/Makefile*", ".github/workflows/*.yml", ".github/workflows/*.yaml", ".woodpecker/*.yaml", ".woodpecker/*.yml"} {
+		m, err := filepath.Glob(filepath.Join(root, pat))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, m...)
+	}
+	for _, dir := range []string{"scripts", ".github/scripts", "core/scripts"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "node_modules" || d.Name() == "__pycache__" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if ext := filepath.Ext(p); ext == ".sh" || ext == ".py" {
+				files = append(files, p)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
+}
 
 // schedParityToken matches the schedparity build tag as a token of a -tags
 // value (space, comma, quote or '=' on both sides), not the substring of the
@@ -28,12 +67,8 @@ var schedParityToken = regexp.MustCompile(`(^|[\s,"'=])schedparity($|[\s,"'])`)
 // holds the other half: no tag set that builds a release carries it.
 func TestScheduleParityTag_OnlyTestRunsPassIt(t *testing.T) {
 	root := repoRootForViper(t)
-	var files []string
-	for _, pat := range []string{".goreleaser*", "Dockerfile*", "Makefile*", ".github/workflows/*.yml", ".github/workflows/*.yaml", ".woodpecker/*.yaml", ".woodpecker/*.yml", "scripts/**/*.sh"} {
-		m, _ := filepath.Glob(filepath.Join(root, pat))
-		files = append(files, m...)
-	}
-	if len(files) < 5 {
+	files := schedParityBuildFiles(t, root)
+	if len(files) < 20 {
 		t.Fatalf("found %d build files: the cell would be vacuous", len(files))
 	}
 	noTagAtAll := func(rel string) bool {
