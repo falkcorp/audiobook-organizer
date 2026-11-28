@@ -1631,7 +1631,8 @@ class UndoScript(P6Base):
         self.assertEqual(self.installs(), [])
         self.save_before()
         (self.saved / "complete").unlink()
-        self.assertNotEqual(self.run_script("--dry-run").returncode, 0)
+        refused = self.run_script("--dry-run")
+        self.assertNotEqual(refused.returncode, 0, text(refused))
 
     def test_a_long_listing_with_the_hosts_own_grants_is_still_proof(self) -> None:
         # The same SIGPIPE shape at the restore-offline presence check: a listing that has
@@ -1955,7 +1956,8 @@ class ServiceScripts(unittest.TestCase):
                 p = self.go(verb)
                 self.assertNotEqual(p.returncode, 0, f"{label} {verb}\n{text(p)}")
         self.conf.unlink()
-        self.assertNotEqual(self.go("stop").returncode, 0)
+        refused = self.go("stop")
+        self.assertNotEqual(refused.returncode, 0, text(refused))
         self.assertEqual(self.box.sudo_calls(), [])
 
     def test_arguments(self) -> None:
