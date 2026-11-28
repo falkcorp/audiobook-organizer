@@ -129,8 +129,7 @@ func (a *api) guardPerm(ctx context.Context, p *auth.Principal, req rbac.Require
 // names the whole requirement, which is route metadata, not request data.
 func forbiddenFor(req rbac.Requirement, cause error) error {
 	e := httpapi.Forbidden("")
-	var d *rbac.DeniedError
-	if errors.As(cause, &d) {
+	if d, ok := errors.AsType[*rbac.DeniedError](cause); ok {
 		e = httpapi.Forbidden(d.Permission)
 	}
 	e.Detail = "this needs " + req.String()
