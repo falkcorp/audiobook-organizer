@@ -208,31 +208,12 @@ func (s *Server) ScheduleHooks() ScheduleHooks {
 	}
 }
 
-// identDirtyPager is the store capability the identification-advance schedule
-// reads (database.PebbleStore.IdentDirtyPage).
-type identDirtyPager interface {
-	IdentDirtyPage(after string, limit int) ([]database.IdentDirtyEntry, error)
-}
-
-// identificationPending is the scheduler's identDirtySetNonEmpty for the books
-// schedule: whether the identification dirty set holds a book (one key read).
-// A store that does not expose the set answers true, so the schedule fires and
-// the op refuses with the reason in its log rather than the schedule skipping
-// in silence forever. No store answers false.
+// identificationPending is whether the identification dirty set holds a book,
+// for the books schedule: scheduler.IdentDirtySetNonEmpty over the server's
+// store, the same reading HEAD's tick takes (a store without the set answers
+// true, no store answers false).
 func (s *Server) identificationPending() (bool, error) {
-	st := s.storeForWiring()
-	if st == nil {
-		return false, nil
-	}
-	pager, ok := database.AsCapability[identDirtyPager](st)
-	if !ok {
-		return true, nil
-	}
-	page, err := pager.IdentDirtyPage("", 1)
-	if err != nil {
-		return false, err
-	}
-	return len(page) > 0, nil
+	return scheduler.IdentDirtySetNonEmpty(s.storeForWiring())
 }
 
 // unavailableCandidates stands for the absent metadata fetch service as
