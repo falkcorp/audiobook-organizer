@@ -41,10 +41,9 @@ type params struct {
 
 // urow is one row of a unit. A nil key is built by the caller (children).
 type urow struct {
-	fam    int
-	key    *tmpl
-	val    tmpl
-	resize bool
+	fam int
+	key *tmpl
+	val tmpl
 }
 
 // unit is an entity group of the fixture: the rows that one entity owns, with
@@ -107,9 +106,9 @@ func (u *unit) finish(raws []urowRaw, evts []urowRaw) {
 		}
 	}
 	mk := func(r urowRaw) urow {
-		row := urow{fam: r.fam, val: compile(r.val, u.slots, r.resize), resize: r.resize}
+		row := urow{fam: r.fam, val: compile(r.val, u.slots, padOf(r.fam))}
 		if r.key != nil {
-			k := compile(r.key, u.slots, false)
+			k := compile(r.key, u.slots, "")
 			row.key = &k
 		}
 		return row
@@ -125,7 +124,6 @@ func (u *unit) finish(raws []urowRaw, evts []urowRaw) {
 type urowRaw struct {
 	fam      int
 	key, val []byte
-	resize   bool
 }
 
 var (
@@ -182,7 +180,55 @@ func buildSeed(fx *fixture) (*seedUnits, error) {
 	if err := s.buildAPIKeys(fx); err != nil {
 		return nil, err
 	}
+	if err := s.checkNamespace(); err != nil {
+		return nil, err
+	}
 	return s, nil
+}
+
+// checkNamespace refuses a source store that already holds an ID of the shape
+// ulid() generates: the clones would be written over it (or the store is a
+// previous run's output, whose rows must not be templates for a second one). A
+// real ID carries random bits in its tail; a generated one carries a role in the
+// tail's top 16 bits and a small counter in its low 64, which a random tail
+// matches with probability 2^-24 or less.
+func (s *seedUnits) checkNamespace() error {
+	var units []*unit
+	units = append(units, s.entries...)
+	units = append(units, s.ops...)
+	units = append(units, s.states...)
+	units = append(units, s.ckpts...)
+	units = append(units, s.apikeys...)
+	for _, u := range s.allOps {
+		units = append(units, u)
+	}
+	for _, u := range units {
+		for _, sl := range u.slots {
+			if sl.kind == kRole && isGeneratedID(sl.lit) {
+				return fmt.Errorf("the source store already holds %q, an ID of the shape the generator writes: refusing to grow it over its own output", sl.lit)
+			}
+		}
+	}
+	return nil
+}
+
+// isGeneratedID reports a 26-character Crockford ULID whose 80-bit tail is a
+// role (0xA000+r) over a counter below 2^40, as ulid() writes it.
+func isGeneratedID(id string) bool {
+	if len(id) != 26 {
+		return false
+	}
+	var hi, lo uint64
+	for i := 10; i < 26; i++ {
+		c := strings.IndexByte(crock, id[i])
+		if c < 0 {
+			return false
+		}
+		hi = hi<<5 | lo>>59
+		lo = lo<<5 | uint64(c)
+	}
+	hi &= 0xffff
+	return hi >= 0xA000 && hi < 0xA000+nRoles && lo < 1<<40
 }
 
 func (s *seedUnits) buildEntries(fx *fixture) error {
@@ -240,7 +286,7 @@ func (s *seedUnits) buildEntries(fx *fixture) error {
 				{lit: ulid, kind: kRole, role: rEntry},
 				{lit: string(m[1]), kind: kNum},
 			}
-			raws := []urowRaw{{fam: pf, key: r.key, val: r.val, resize: true}}
+			raws := []urowRaw{{fam: pf, key: r.key, val: r.val}}
 			for _, mb := range members[tier+":"+t20+":"+ulid] {
 				raws = append(raws, urowRaw{fam: mb.fam, key: mb.key, val: mb.val})
 				if mb.fam == f {
@@ -285,7 +331,7 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 		}
 		return g
 	}
-	add := func(prefix string, resize bool, idOf func(parts []string) string) {
+	add := func(prefix string, idOf func(parts []string) string) {
 		f := famOf(prefix)
 		for _, r := range fx.rows[f] {
 			id := idOf(strings.Split(string(r.key), ":"))
@@ -293,7 +339,7 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 				continue
 			}
 			g := get(id)
-			g.rows = append(g.rows, urowRaw{fam: f, key: r.key, val: r.val, resize: resize})
+			g.rows = append(g.rows, urowRaw{fam: f, key: r.key, val: r.val})
 			switch prefix {
 			case "opv3:ix:state:":
 				g.state = strings.Split(string(r.key), ":")[3]
@@ -303,13 +349,13 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 		}
 	}
 	last := func(parts []string) string { return parts[len(parts)-1] }
-	add("opv2:op:", true, func(p []string) string { return p[2] })
-	add("opv3:run:", true, func(p []string) string { return p[2] })
-	add("opv3:prog:", true, last)
-	add("opv3:ix:def:", false, last)
-	add("opv3:ix:state:", false, last)
-	add("opv2:done:", false, last)
-	add("opv3:ix:done:", false, last)
+	add("opv2:op:", func(p []string) string { return p[2] })
+	add("opv3:run:", func(p []string) string { return p[2] })
+	add("opv3:prog:", last)
+	add("opv3:ix:def:", last)
+	add("opv3:ix:state:", last)
+	add("opv2:done:", last)
+	add("opv3:ix:done:", last)
 	evF := famOf("opv3:evt:")
 	evRows := append([]fxRow(nil), fx.rows[evF]...)
 	sort.Slice(evRows, func(i, j int) bool { return bytes.Compare(evRows[i].key, evRows[j].key) < 0 })
@@ -365,7 +411,7 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 		return fmt.Errorf("the fixture holds no finished operation (succeeded, failed, canceled or dropped with a done row) to clone")
 	}
 	// States and checkpoints: one unit each, owned by an operation id.
-	one := func(prefix string, resize bool) []*unit {
+	one := func(prefix string) []*unit {
 		var out []*unit
 		f := famOf(prefix)
 		rows := append([]fxRow(nil), fx.rows[f]...)
@@ -374,13 +420,13 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 			id := strings.Split(string(r.key), ":")[2]
 			u := &unit{id: id}
 			u.slots = []slot{{lit: id, kind: kRole, role: rOp}}
-			u.finish([]urowRaw{{fam: f, key: r.key, val: r.val, resize: resize}}, nil)
+			u.finish([]urowRaw{{fam: f, key: r.key, val: r.val}}, nil)
 			out = append(out, u)
 		}
 		return out
 	}
-	s.states = one("opv2:state:", true)
-	s.ckpts = one("opv3:ckpt:", true)
+	s.states = one("opv2:state:")
+	s.ckpts = one("opv3:ckpt:")
 	return nil
 }
 
@@ -417,7 +463,7 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 			}
 			_, rfc := clockTokens(r.val)
 			u.slots = append(u.slots, rfc...)
-			u.rows = []urow{{fam: f, val: compile(r.val, u.slots, true), resize: true}}
+			u.rows = []urow{{fam: f, val: compile(r.val, u.slots, padOf(f))}}
 			out = append(out, u)
 		}
 		return out, nil
@@ -450,7 +496,7 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 		var rp rowPair
 		rp.dir, rp.rowix = dir, x
 		rp.row.slots = []slot{{lit: base, kind: kRole, role: rName}}
-		rp.row.rows = []urow{{fam: rf, val: compile(r.val, rp.row.slots, true), resize: true}}
+		rp.row.rows = []urow{{fam: rf, val: compile(r.val, rp.row.slots, padOf(rf))}}
 		s.rowPairs = append(s.rowPairs, rp)
 	}
 	return nil
@@ -470,7 +516,7 @@ func (s *seedUnits) buildAPIKeys(fx *fixture) error {
 		hash := string(m[1])
 		u := &unit{id: id}
 		u.slots = []slot{{lit: id, kind: kRole, role: rKey}, {lit: hash, kind: kRole, role: rHash}}
-		raws := []urowRaw{{fam: af, key: r.key, val: r.val, resize: true}}
+		raws := []urowRaw{{fam: af, key: r.key, val: r.val}}
 		var nIdx int
 		for _, ir := range fx.idxAPIKey {
 			k := string(ir.key)

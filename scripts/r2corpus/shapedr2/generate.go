@@ -303,7 +303,7 @@ type worker struct {
 func (w *worker) emit(r *urow, vals []string, ord int64) error {
 	w.kbuf = r.key.build(w.kbuf, vals, -1)
 	want := -1
-	if r.resize && r.fam >= 0 {
+	if r.val.sized && r.fam >= 0 {
 		want = w.g.plans[r.fam].want(ord)
 	}
 	w.vbuf = r.val.build(w.vbuf, vals, want)

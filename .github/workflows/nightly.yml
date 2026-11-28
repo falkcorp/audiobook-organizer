@@ -5,7 +5,8 @@
 
 # Nightly full CI: property tests, coverage check, E2E, staticcheck, core's
 # non-short tests (the core-nightly job) and the production-shaped store's
-# boot-time measurement (the production-shaped-store job).
+# boot-time measurement (the production-shaped-store job) and the same on the
+# R2-shaped store the R3 upgrade floor boots (the production-shaped-store-r2 job).
 # Runs the complete reusable-ci.yml suite on a schedule.
 # Does NOT run on PRs — use ci.yml (minimal/fast) for PR feedback.
 name: Nightly Full CI
@@ -140,4 +141,59 @@ jobs:
         with:
           name: production-shaped-boot-time
           path: ${{ runner.temp }}/r2-shaped-out
+          if-no-files-found: warn
+
+  # The R2-shaped scale gate, every night (R3-02e-1's survivor): the frozen R2
+  # fixture grown to the owner's P1 counts, the generator's own cell first, then
+  # the current build's boot on the full-size store and the scale invariants on
+  # it. production-shaped-store above boots an R0-derived store the R3 upgrade
+  # floor refuses and is retired with the cutover steps; this job is the one
+  # that stays. The same job runs on production-shaped-store's triggers in
+  # extraction-gates.yml, and both run scripts/ci/run_production_shaped_store_r2.sh.
+  production-shaped-store-r2:
+    name: production-shaped-store-r2
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      - name: Restore Go cache (manual)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-1.27-
+            ${{ runner.os }}-go-
+
+      - name: Install system packages
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: Generate the R2-shaped store and measure the boot
+        env:
+          R2STORE_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-r2-out
+        run: scripts/ci/run_production_shaped_store_r2.sh
+
+      - name: Upload boot_time.json and the generator report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-shaped-r2-boot-time
+          path: ${{ runner.temp }}/r2-shaped-r2-out
           if-no-files-found: warn
