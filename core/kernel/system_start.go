@@ -108,18 +108,75 @@ func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsu
 		}
 		target[c.Kind] = true
 	}
+	enqueued := enqueuedByOwnModule(defs, systemStartable(defs, targets, stages))
 	for _, d := range defs {
 		if d == nil {
 			continue
 		}
 		c := tasks.CommonOf(d)
-		if c.Perms.SystemStart == "" || c.Schedule != nil || target[d.Kind()] || declaredByService(stages, d.Kind()) != "" {
+		if c.Perms.SystemStart == "" || c.Schedule != nil || target[d.Kind()] || declaredByService(stages, d.Kind()) != "" || enqueued[d.Kind()] {
 			continue
 		}
 		probs = append(probs, module.NewProblem(module.ID(d.Kind().Module()), module.ProblemInvalidRegistration,
-			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule and is neither an outbox consumer's target nor a kind a core service declares: the grant is unused", d.Kind())))
+			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule and is neither an outbox consumer's target, nor a kind a core service declares, nor a kind a system-started run of its module declares in Enqueues: the grant is unused", d.Kind())))
 	}
 	return probs
+}
+
+// systemStartable is the kinds a run can have that the system started: a kind
+// with a Schedule, an outbox consumer's target, a kind a core service declares,
+// and, transitively, every kind such a kind declares in Enqueues (a child of a
+// system-started run is itself system-started, so what it enqueues is limited
+// the same way). It is keyed by kind and holds the kind's definition.
+func systemStartable(defs []tasks.Definition, targets []outbox.TaskConsumer, stages []stageService) map[tasks.Kind]tasks.Definition {
+	byKind := make(map[tasks.Kind]tasks.Definition, len(defs))
+	for _, d := range defs {
+		if d != nil {
+			byKind[d.Kind()] = d
+		}
+	}
+	consumer := make(map[tasks.Kind]bool, len(targets))
+	for _, c := range targets {
+		consumer[c.Kind] = true
+	}
+	out := make(map[tasks.Kind]tasks.Definition)
+	var queue []tasks.Definition
+	for _, d := range defs { // defs order, so the walk is deterministic
+		if d != nil && (tasks.CommonOf(d).Schedule != nil || consumer[d.Kind()] || declaredByService(stages, d.Kind()) != "") {
+			out[d.Kind()] = d
+			queue = append(queue, d)
+		}
+	}
+	for len(queue) > 0 {
+		p := queue[0]
+		queue = queue[1:]
+		for _, k := range tasks.CommonOf(p).Enqueues {
+			if c, ok := byKind[k]; ok && out[k] == nil {
+				out[k] = c
+				queue = append(queue, c)
+			}
+		}
+	}
+	return out
+}
+
+// enqueuedByOwnModule is the kinds a system-started run of the SAME module
+// declares in Enqueues: the only enqueued kinds whose Permissions.SystemStart
+// can apply (moduleReach lifts the requirement for a kind of the enqueuing
+// module's own, never for a listed foreign kind).
+func enqueuedByOwnModule(defs []tasks.Definition, startable map[tasks.Kind]tasks.Definition) map[tasks.Kind]bool {
+	out := make(map[tasks.Kind]bool)
+	for _, d := range defs {
+		if d == nil || startable[d.Kind()] == nil {
+			continue
+		}
+		for _, k := range tasks.CommonOf(d).Enqueues {
+			if k.Module() == d.Kind().Module() {
+				out[k] = true
+			}
+		}
+	}
+	return out
 }
 
 // declaredByService is the name of the first service that declares kind, or "".
@@ -171,6 +228,26 @@ func systemStartRuleProblems(x tasks.Executor, defs []tasks.Definition, targets 
 		}
 		check(c.Owner, c.Kind, executor.CheckOutbox, "outbox consumer "+c.Name+" target")
 		check(c.Owner, c.Kind, executor.CheckEnqueue, "outbox consumer "+c.Name+" target")
+	}
+	// Every (parent, target) pair a system-started run declares: the enqueue is
+	// started as the parent's module's system actor under the executor's real
+	// rule, so a target that actor could not start (no flag where it needs one,
+	// or a foreign kind the module does not list) refuses the boot, naming the
+	// pair, instead of failing the first time the parent runs.
+	startable := systemStartable(defs, targets, stages)
+	for _, p := range defs {
+		if p == nil || startable[p.Kind()] == nil {
+			continue
+		}
+		for _, k := range tasks.CommonOf(p).Enqueues {
+			if startable[k] == nil {
+				continue // not a definition: refused by the executor's registration
+			}
+			if err := executor.CheckChildStart(x, p.Kind(), k); err != nil {
+				probs = append(probs, module.NewProblem(module.ID(p.Kind().Module()), module.ProblemInvalidRegistration,
+					fmt.Errorf("task kind %s declares Enqueues %s: a run of it the system started could not enqueue it (%w)", p.Kind(), k, err)))
+			}
+		}
 	}
 	return probs
 }

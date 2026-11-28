@@ -150,3 +150,40 @@ func TestEnqueues_RegistrationRefusesWhatItCouldNotHonour(t *testing.T) {
 		})
 	}
 }
+
+// TestEnqueues_EnablingAHeldModuleRechecksItsDeclarations: a declaration of a
+// kind of a disabled module is accepted because the kind is held (its definition
+// is absent this boot), and enabling the module is a new boot that checks it
+// again against what is then registered. A target that has since become
+// unreachable (the enabled module no longer registers it) fails at that boot,
+// naming the declaration, instead of surviving on the earlier boot's answer.
+func TestEnqueues_EnablingAHeldModuleRechecksItsDeclarations(t *testing.T) {
+	parent := taskDef("gotham.parent", okBody, func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"blackgate.child"} })
+	boot := func(blackgateEnabled bool, defs ...tasks.Definition) error {
+		stores, ks := bootStores(t, vfs.NewCrashableMem())
+		o := Options{
+			Stores: stores, Keyspace: &ks, Definitions: append([]tasks.Definition{parent}, defs...),
+			Manifests: []Manifest{
+				{Module: "gotham", Enabled: true, TaskStarts: []tasks.Kind{"blackgate.child"}},
+				{Module: "blackgate", Enabled: blackgateEnabled, TaskLedger: []tasks.Kind{"blackgate.child"}},
+			},
+			InstrumentsOff: true, Config: testConfig(), Logger: quietLogger(),
+		}
+		withPrincipal(&o)
+		x, err := New(o)
+		if err == nil {
+			_ = x.Shutdown(context.Background())
+		}
+		return err
+	}
+	if err := boot(false); err != nil {
+		t.Fatalf("blackgate disabled, its child held: %v, want it to register", err)
+	}
+	if err := boot(true, taskDef("blackgate.child", okBody)); err != nil {
+		t.Fatalf("blackgate enabled and registering the child: %v, want it to register", err)
+	}
+	err := boot(true, taskDef("blackgate.renamed", okBody))
+	if err == nil || !strings.Contains(err.Error(), "gotham.parent declares Enqueues blackgate.child, which is not registered") {
+		t.Fatalf("blackgate enabled without the child: %v, want a refusal naming the declaration", err)
+	}
+}
