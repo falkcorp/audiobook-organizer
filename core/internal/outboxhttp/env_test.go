@@ -247,15 +247,18 @@ func (e *env) startRelay() {
 	mustDo(t, err)
 	x, err := executor.New(executor.Options{
 		Stores: tasks.NativeStores(taskKS), Keyspace: &taskKS, Definitions: []tasks.Definition{ob.RelayDefinition()},
-		InstrumentsOff: true, Catalog: cat, Logger: discardLogger(),
+		InstrumentsOff: true, Catalog: cat, Logger: discardLogger(), Principal: operatorPrincipal,
 		Config: executor.Config{DispatchTick: 20 * time.Millisecond, WatchdogInterval: time.Hour,
 			ProgressInterval: time.Nanosecond, MinCheckpointInterval: time.Nanosecond},
 	})
 	mustDo(t, err)
-	ob.BindRuns(x)
+	// The kernel's binding: the handle that carries the relay nudge's own origin.
+	runs, err := executor.OutboxRuns(x)
+	mustDo(t, err)
+	ob.BindRuns(runs)
 	mustDo(t, x.Run(ctx))
 	t.Cleanup(func() { _ = x.Shutdown(context.Background()) })
-	_, err = x.Start(ctx, outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	_, err = x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	mustDo(t, err)
 }
 
@@ -437,3 +440,25 @@ func bruce() *auth.Principal {
 }
 
 func discardLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// operatorChecker is the caller of the harness's own relay start: a signed-in
+// test operator who holds every scope. A start names who made it.
+type operatorChecker struct{}
+
+func (operatorChecker) Has(rbac.Permission) bool        { return true }
+func (operatorChecker) Satisfies(rbac.Requirement) bool { return true }
+func (operatorChecker) Confined() bool                  { return false }
+func (operatorChecker) Concrete() []rbac.Permission     { return nil }
+
+type operatorKey struct{}
+
+func operatorCtx() context.Context {
+	return context.WithValue(context.Background(), operatorKey{}, true)
+}
+
+func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
+	if ctx.Value(operatorKey{}) == nil {
+		return tasks.Actor{}, nil, false
+	}
+	return tasks.Actor{UserID: "test-operator", AuthMethod: "session"}, operatorChecker{}, true
+}
