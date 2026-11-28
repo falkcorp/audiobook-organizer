@@ -1,5 +1,5 @@
 // file: internal/server/library_core_ops.go
-// version: 1.16.2
+// version: 1.16.3
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
 // last-edited: 2026-11-19
 
@@ -627,7 +627,7 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(libraryOrganizeOpID)
 	c := t7Common(s.libraryOrganizeDef(), sched)
-	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity)
+	c.Effects = t7Writes(append(booksT7LibraryOrganizeRow(), ops.ResActivity)...)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
