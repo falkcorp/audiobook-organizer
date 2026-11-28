@@ -196,6 +196,7 @@ func (s *Server) RegisterOLImportOp(reg *opsregistry.Registry) error {
 func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(olDownloadOpID)
 	c := t7Common(s.olDownloadDef(), sched)
+	t7StartWithScan(&c)
 	c.Effects = t7Writes(ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -222,6 +223,7 @@ func (s *Server) olDownloadNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sch
 func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(olImportOpID)
 	c := t7Common(s.olImportDef(), sched)
+	t7StartWithScan(&c)
 	c.Effects = t7Writes(ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
