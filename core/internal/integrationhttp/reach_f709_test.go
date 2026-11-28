@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/integrations"
@@ -118,13 +119,20 @@ func (c reachCaller) principal(cat *rbac.Catalog) *auth.Principal {
 	}
 }
 
-// reachStage12 binds one principal, as stage 12 does for a valid credential.
-type reachStage12 struct{ p *auth.Principal }
+// reachStage12 binds one principal, as stage 12 does for a valid credential:
+// the principal, and its checker through the RBAC service (auth's middleware
+// calls svc.Bind(ctx, p.Perms), core/auth/middleware.go), so the handlers'
+// backstop can check and audit through rbac.RequireRequirement.
+type reachStage12 struct {
+	p   *auth.Principal
+	svc *rbac.Service
+}
 
 func (s reachStage12) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(auth.WithPrincipal(r.Context(), s.p)))
+			ctx := auth.WithPrincipal(r.Context(), s.p)
+			next.ServeHTTP(w, r.WithContext(s.svc.Bind(ctx, s.p.Perms)))
 		})
 	}
 }
@@ -138,8 +146,8 @@ var reachNoScope = reachCaller{name: "no scope (core:self)", scopes: []rbac.Perm
 
 // reachRefusal is a caller turned away and how: at stage 13, whose 403 names the
 // first scope the caller lacks in required_permission, or, when backstop is set,
-// by the handler (api.guardPerm), whose 403 carries no required_permission and
-// whose Detail names the requirement.
+// by the handler (api.guardPerm), whose 403 names that same scope and whose
+// Detail names the requirement, and which audits core.permission.deny.
 type reachRefusal struct {
 	caller   reachCaller
 	names    rbac.Permission
@@ -287,10 +295,12 @@ func reachServe(t *testing.T, rt reachRoute, c reachCaller) *httptest.ResponseRe
 func reachRouter(t *testing.T, e *env, c reachCaller, mountFn func(*httpapi.Group, *api)) http.Handler {
 	t.Helper()
 	cat := reachCatalog(t)
+	svc, denials := newDenyService(t)
+	e.denials = denials
 	r := httpapi.NewRouter(httpapi.Options{OpenAPI: httpapi.OpenAPIOptions{Version: "1.0.0", CookieName: "hello_session"}},
 		httpapi.Deps{Log: slog.New(slog.DiscardHandler)})
 	if err := r.SetAuth(httpapi.AuthWiring{
-		Service:     reachStage12{p: c.principal(cat)},
+		Service:     reachStage12{p: c.principal(cat), svc: svc},
 		ResolveAtom: func(string, bool) (rbac.Requirement, bool) { return rbac.Requirement{}, false },
 		Catalog:     cat,
 	}); err != nil {
@@ -415,7 +425,7 @@ func TestReach_InstanceAndProbeRoutes(t *testing.T) {
 					}
 					p := problemOf(t, rec)
 					if f.backstop {
-						wantBackstop(t, p, rt.want)
+						wantBackstop(t, p, rt.want, f.caller)
 					} else if p.Code != "permission_denied" || p.Required != string(f.names) {
 						t.Errorf("problem = code %q required %q, want the router's permission_denied naming %s", p.Code, p.Required, f.names)
 					}
@@ -426,18 +436,118 @@ func TestReach_InstanceAndProbeRoutes(t *testing.T) {
 	}
 }
 
-// wantBackstop fails t unless p is the handler's backstop refusal for want: code
-// permission_denied, no required_permission (that member is the router's) and
-// Detail "this needs <want>" (N2: a refusal that fell back to forbidden(nil),
-// whose text names core:integrations.manage and Local, fails here).
-func wantBackstop(t *testing.T, p httpapi.Problem, want rbac.Requirement) {
+// firstUnheld is the scope of want that c's checker does not hold, the one a
+// refusal of c names in required_permission. It reads the real checker, not a
+// literal, so the expectation moves with the catalog.
+func firstUnheld(t *testing.T, c reachCaller, want rbac.Requirement) rbac.Permission {
 	t.Helper()
-	if p.Code != "permission_denied" || p.Required != "" {
-		t.Errorf("problem = code %q required %q, want the handler's permission_denied (the router names required_permission)", p.Code, p.Required)
+	held := c.principal(reachCatalog(t)).Perms
+	for _, s := range want.Permissions() {
+		if !held.Has(s) {
+			return s
+		}
+	}
+	t.Fatalf("%s holds every scope of %s", c.name, want)
+	return ""
+}
+
+// wantBackstop fails t unless p is the handler's backstop refusal of c for want:
+// code permission_denied, required_permission the first scope c lacks (S3: the
+// backstop names it as stage 13 does) and Detail "this needs <want>" (N2: a
+// refusal that fell back to forbidden(nil), whose text names
+// core:integrations.manage and Local, fails here).
+func wantBackstop(t *testing.T, p httpapi.Problem, want rbac.Requirement, c reachCaller) {
+	t.Helper()
+	if scope := firstUnheld(t, c, want); p.Code != "permission_denied" || p.Required != string(scope) {
+		t.Errorf("problem = code %q required %q, want permission_denied naming %s (the first scope %s lacks)", p.Code, p.Required, scope, c.name)
 	}
 	if wantDetail := "this needs " + want.String(); p.Detail != wantDetail {
 		t.Errorf("detail = %q, want %q", p.Detail, wantDetail)
 	}
+}
+
+// wantDenyEvents fails t unless the RBAC service's audit saw exactly the
+// core.permission.deny events in want (scopes, in order).
+func wantDenyEvents(t *testing.T, what string, e *env, want ...rbac.Permission) {
+	t.Helper()
+	got := e.denials.seen()
+	if len(got) != len(want) {
+		t.Errorf("%s: %d deny events %+v, want %d", what, len(got), got, len(want))
+		return
+	}
+	for i, ev := range got {
+		if ev.Action != "core.permission.deny" || ev.Outcome != audit.Denied || ev.Permission != string(want[i]) {
+			t.Errorf("%s: event %d = {%s %v %q}, want core.permission.deny, denied, %s", what, i, ev.Action, ev.Outcome, ev.Permission, want[i])
+		}
+	}
+}
+
+// TestReach_BackstopRefusalIsAudited is the S3 cell. Stage 13 emits
+// core.permission.deny for every 403 (05-rbac), and the backstop is the primary
+// refusal for an integrations-atom caller on the health and test routes, so it
+// must emit one too, naming the scope it names in required_permission. A caller
+// the backstop admits, one the router refuses (the test's router has no audit
+// wired, so stage 13 emits nothing here) and a 404 emit none. Kill cell for a
+// guardPerm that stops asking rbac.RequireRequirement.
+func TestReach_BackstopRefusalIsAudited(t *testing.T) {
+	for _, rt := range reachRoutes() {
+		t.Run(rt.name, func(t *testing.T) {
+			for _, f := range rt.refused {
+				t.Run("refused/"+f.caller.name, func(t *testing.T) {
+					rec, e := reachServeWith(t, rt, f.caller, nil)
+					if rec.Code != http.StatusForbidden {
+						t.Fatalf("= %d %s, want 403", rec.Code, rec.Body.String())
+					}
+					if f.backstop {
+						wantDenyEvents(t, "the backstop's refusal", e, firstUnheld(t, f.caller, rt.want))
+					} else {
+						wantDenyEvents(t, "the router's refusal", e)
+					}
+				})
+			}
+			for _, c := range rt.allowed {
+				t.Run("allowed/"+c.name, func(t *testing.T) {
+					rec, e := reachServeWith(t, rt, c, nil)
+					if rec.Code != rt.status {
+						t.Fatalf("= %d %s, want %d", rec.Code, rec.Body.String(), rt.status)
+					}
+					wantDenyEvents(t, "an admitted request", e)
+				})
+			}
+		})
+	}
+}
+
+// TestReach_AIHealthBackstopRefusalIsAudited is the same cell on the case the
+// brief names: an integrations-atom caller on the health of an ai instance, a
+// route the atom reaches through the floor and the backstop alone turns away.
+// The 403 names the first scope the caller lacks, and one event records it; a 404
+// for a kind core does not serve records none.
+func TestReach_AIHealthBackstopRefusalIsAudited(t *testing.T) {
+	e := allKindsEnv(t)
+	const aiHealth = "/integrations/ai/instances/gotham-ai/health"
+	for _, c := range []reachCaller{reachIntegrationsAtom, reachIntegrationsKey, reachNativeTwoScopes} {
+		t.Run(c.name, func(t *testing.T) {
+			h := reachRouter(t, e, c, nil)
+			rec := reachDo(t, h, http.MethodGet, aiHealth, nil)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("= %d %s, want 403", rec.Code, rec.Body.String())
+			}
+			scope := firstUnheld(t, c, instancePerm())
+			if p := problemOf(t, rec); p.Required != string(scope) {
+				t.Errorf("required_permission = %q, want %s", p.Required, scope)
+			}
+			wantDenyEvents(t, "ai health", e, scope)
+		})
+	}
+	t.Run("a 404 is not a denial", func(t *testing.T) {
+		h := reachRouter(t, e, reachAdminOnly, nil)
+		rec := reachDo(t, h, http.MethodGet, "/integrations/download/instances/gotham-download/health", nil)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("= %d %s, want 404", rec.Code, rec.Body.String())
+		}
+		wantDenyEvents(t, "download health", e)
+	})
 }
 
 // TestReach_RouteTableAsksWhatTheCellsAssume ties the table above to the
@@ -487,8 +597,8 @@ func TestReach_RouteTableAsksWhatTheCellsAssume(t *testing.T) {
 // passes stage 13) and serves each caller the real rule refuses. The handler's
 // own backstop (api.guardPerm, with the requirement its route documents:
 // instancePerm, or probeReach(kind).req for health and test) must still turn
-// that caller away, as a 403 the handler writes (no required_permission: that
-// member is the router's) whose Detail names the requirement, before the
+// that caller away, as a 403 the handler writes (required_permission the first
+// scope the caller lacks) whose Detail names the requirement, before the
 // instance is read or changed. It is what stops a mounting mistake from
 // widening access, and it is what the route-only cells above cannot see.
 func TestReach_BackstopHoldsWhenTheRouteIsMountedWeaker(t *testing.T) {
@@ -503,7 +613,7 @@ func TestReach_BackstopHoldsWhenTheRouteIsMountedWeaker(t *testing.T) {
 					if rec.Code != http.StatusForbidden {
 						t.Fatalf("%s %s as %s = %d %s, want the backstop's 403", rt.method, rt.path, f.caller.name, rec.Code, rec.Body.String())
 					}
-					wantBackstop(t, problemOf(t, rec), rt.want)
+					wantBackstop(t, problemOf(t, rec), rt.want, f.caller)
 					rt.intact(t, e)
 				})
 			}

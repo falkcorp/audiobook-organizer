@@ -157,7 +157,11 @@ func probeCalls(k kindFixture) []probeCall {
 // of them gets the 404 (those with a legacy route name it), core:admin included. A caller below the floor is
 // the router's 403 for every kind, whatever the kind.
 func TestReach_HealthAndTestPerKind(t *testing.T) {
-	atFloor := []reachCaller{reachSettingsAtom, reachSettingsKey, reachAdminOnly, reachIntegrationsAtom, reachIntegrationsKey, reachNativeTwoScopes}
+	// reachAuthOff is at the floor too: the auth-disabled checker drops a requirement's
+	// AuthRequired scopes (05-rbac 4.11) and none of core's seven is one, so it
+	// satisfies the floor and the instance requirement, as passes below reads it from
+	// the real checker rather than assuming it.
+	atFloor := []reachCaller{reachSettingsAtom, reachSettingsKey, reachAdminOnly, reachIntegrationsAtom, reachIntegrationsKey, reachNativeTwoScopes, reachAuthOff}
 	belowFloor := []reachCaller{reachReadOnly, reachSettingsScopeOnly, reachNoScope}
 	passes := func(c reachCaller) bool { return c.principal(reachCatalog(t)).Perms.Satisfies(instancePerm()) }
 	for _, k := range kindFixtures() {
@@ -192,7 +196,7 @@ func TestReach_HealthAndTestPerKind(t *testing.T) {
 							t.Errorf("as %s = %d %s, want the backstop's 403", c.name, rec.Code, rec.Body.String())
 							continue
 						}
-						wantBackstop(t, problemOf(t, rec), instancePerm())
+						wantBackstop(t, problemOf(t, rec), instancePerm(), c)
 					}
 				}
 				for _, c := range belowFloor {
@@ -410,18 +414,30 @@ func jsonEscaped(s string) string {
 }
 
 // TestReach_UnknownKindIsA404BeforeAnyPermission: a kind that is none is the
-// route's 404 for a caller at the floor, never a 403 that says what is asked.
+// route's 404 for a caller at the floor, never a 403 that says what is asked;
+// a caller below the floor is the router's 403 (the floor is stage 13's, before
+// any handler, so the kind is not read for it).
 func TestReach_UnknownKindIsA404BeforeAnyPermission(t *testing.T) {
 	e := allKindsEnv(t)
-	for _, c := range []reachCaller{reachIntegrationsAtom, reachSettingsAtom} {
-		for _, path := range []string{"/integrations/gadgets/instances/x/health", "/integrations/gadgets/test"} {
-			method := http.MethodGet
-			var body func() any
-			if strings.HasSuffix(path, "/test") {
-				method, body = http.MethodPost, func() any { return signalBody("", "http://192.0.2.30/", "") }
-			}
+	for _, path := range []string{"/integrations/gadgets/instances/x/health", "/integrations/gadgets/test"} {
+		method := http.MethodGet
+		var body func() any
+		if strings.HasSuffix(path, "/test") {
+			method, body = http.MethodPost, func() any { return signalBody("", "http://192.0.2.30/", "") }
+		}
+		for _, c := range []reachCaller{reachIntegrationsAtom, reachSettingsAtom} {
 			if rec := reachDo(t, reachRouter(t, e, c, nil), method, path, body); rec.Code != http.StatusNotFound {
 				t.Errorf("%s as %s = %d %s, want 404", path, c.name, rec.Code, rec.Body.String())
+			}
+		}
+		for _, c := range []reachCaller{reachReadOnly, reachSettingsScopeOnly, reachNoScope} {
+			rec := reachDo(t, reachRouter(t, e, c, nil), method, path, body)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s below the floor, as %s = %d %s, want the router's 403", path, c.name, rec.Code, rec.Body.String())
+				continue
+			}
+			if p := problemOf(t, rec); p.Code != "permission_denied" || p.Required != string(integrations.ManagePerm) {
+				t.Errorf("%s below the floor, as %s: problem = code %q required %q, want permission_denied naming %s", path, c.name, p.Code, p.Required, integrations.ManagePerm)
 			}
 		}
 	}
