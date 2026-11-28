@@ -21,7 +21,7 @@ route's `Perm` is a floor, not the rule.
 
 | HEAD atom | core scopes it grants (`internal/books/atoms.go`) |
 |---|---|
-| `settings.manage` | `core:settings.manage`, `core:tasks.manage`, `core:system.view`, `core:system.manage`, `core:library.manage`, `core:library.browse`, `core:integrations.manage` (plus `books:settings.manage`, `books:integrations.manage`) |
+| `settings.manage` | `core:settings.manage`, `core:tasks.manage`, `core:system.view`, `core:system.manage`, `core:library.manage`, `core:library.browse`, `core:integrations.manage` (plus `books:settings.manage`; it has no `books:integrations.manage`, `internal/books/atoms.go:73-75`, which is why it is refused on `GET /deluge/status`) |
 | `integrations.manage` | `core:integrations.manage`, `books:integrations.manage` |
 
 **Instance requirement** = `rbac.OperatorRequirement()` (`core/rbac/operator.go`,
@@ -73,6 +73,14 @@ non-secret config. Secret fields are #5073's gate (`secretsFor`/`secretWritten`
 in `core/integrations/write.go`: admin and interactive); this PR does not
 duplicate it, and the boundary is that a non-secret write is an operator's
 (any key holding the seven scopes) and a secret write is #5073's.
+
+### Adapters list (`GET /integrations/adapters`)
+
+Not a per-kind route and unchanged by this PR.
+
+| Route | HEAD predecessor | Core requirement | Why | Pinning cell |
+|---|---|---|---|---|
+| `GET /integrations/adapters` | none maps to it (new in core; the nearest, `GET /plugins` at `legacy_manifest.go:809`, is `settings.manage` and lists plugin instances, not an adapter catalog) | `core:integrations.read` (`rbac.Need(permRead)`) | It lists the static adapter catalog (id, kind, display name, version, settings schema, egress, limits: `IntegrationAdapter`, `core/internal/integrationhttp/types.go:93-104`), no instance data, no setting value and no secret, so a reader may see it, as the other read routes of this surface. It is not an instance route, so it does not ask the instance requirement. | `TestReach_RouteTableAsksWhatTheCellsAssume` (`listIntegrationAdapters` is `rbac.Need(permRead)`) |
 
 ## Table 2: health (`GET /integrations/{kind}/instances/{id}/health`)
 
@@ -194,16 +202,22 @@ The only places that listed these routes as retired were prose in
 A caller refused by this surface sees one of three bodies:
 
 1. The **router's** stage-13 refusal: code `permission_denied` with
-   `required_permission` set (the route's `Perm`, e.g. the floor).
-   `web/src/services/coreHttp/transport.ts:301` reads `required_permission`.
-2. **libraryhttp's** own `all(...)` check: `required` set to the requirement
-   string, written by the package's handler.
-3. The **integrationhttp backstop**: code `permission_denied` with no
-   `required_permission`, `Detail` = `"this needs " + <requirement>.String()`,
-   because the per-kind requirement can be stronger than the route's `Perm`.
+   `required_permission` the first scope of the route's `Perm` the caller lacks
+   (the floor, for health and test). `web/src/services/coreHttp/transport.ts:301`
+   reads `required_permission` as a scope.
+2. **libraryhttp's** own check: code `permission_denied`, `required_permission`
+   the first scope of its route's requirement the caller lacks, `Detail` =
+   `"this needs " + <requirement>.String()`. (Round 2 wrote the requirement
+   string into `required_permission`, which httpapi defines as "the missing
+   scope"; round 3 puts it in `Detail`.)
+3. The **integrationhttp backstop**: the same members as shape 2, because the
+   per-kind requirement can be stronger than the route's `Perm`. (Round 2 had no
+   `required_permission` here.)
 
-A client that reads only `required_permission` sees nothing for shape 3 and
-should fall back to `Detail`.
+Shapes 2 and 3 both go through `rbac.RequireRequirement`, so each is audited as
+`core.permission.deny` and counted as stage 13's refusal is (before round 3 the
+backstop wrote no audit event and no deny metric), and a client that reads only
+`required_permission` gets a scope from all three.
 
 ## What this table does not yet pin: the verdicts.json oracle (S3)
 
@@ -223,3 +237,18 @@ them a request), and the evaluator that would judge them offline,
 module. The F4-07 hand evaluator that did this was retired in favour of
 registered-path cells for exactly that reason. It lands with the F7-09 mount, as
 a registered-path cell, or earlier if core exports an evaluator.
+
+### How the 404 names a legacy route (round 3, L5)
+
+Core holds no route of any application, so none of the paths in Table 5 is in
+`core/`. `integrationhttp.Register` takes `WithLegacyRoutes(map[Kind]KindLegacy)`,
+a legacy route and an "until" sentence per kind and probe, and renders them in
+the 404 Detail and the route documentation only for a probe core does not
+serve. Without the option (or for a kind or probe with no entry) the Detail is
+"core does not serve this for kind K yet" and the documentation says "(404)"
+and names no route. Books passes nothing yet: the routes are dark, so B3-a
+wires the option where it mounts them, with the three entries of Table 5 (ai
+test, download health and test, metadata health). Pinning cells:
+`TestReach_NoLegacyOption_NamesNoRoute`, `TestReach_RouteDocsNameThePerKindRule`,
+`TestReach_LegacyOptionWithoutUntilNamesTheRoute`; the arch gate
+`TestCoreHoldsNoAppKeyNames` runs over the package.
