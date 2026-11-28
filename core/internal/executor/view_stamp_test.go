@@ -117,3 +117,25 @@ func TestStampView_RefusesARequirementTheSnapshotCannotCarry(t *testing.T) {
 		t.Fatalf("StampView of a legacy atom = %v; want ErrViewNotRecordable", err)
 	}
 }
+
+// TestStampView_RefusesARequirementThatRestrictsNoOne (N1): rbac.Public and
+// rbac.AnyAuthenticated are errors, not records, and nothing is written, so the
+// kind stays closed rather than opening to callers the replaced gate refused.
+func TestStampView_RefusesARequirementThatRestrictsNoOne(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		req  rbac.Requirement
+	}{{"public", rbac.Public}, {"any authenticated", rbac.AnyAuthenticated}} {
+		t.Run(c.name, func(t *testing.T) {
+			h := reachHarness(t, nil)
+			const kind = tasks.Kind("books.retired.batcave")
+			if err := stampView(t, h, kind, tasks.KindView{Requires: c.req}); !errors.Is(err, tasks.ErrViewTooWide) {
+				t.Fatalf("StampView of %s = %v; want ErrViewTooWide", c.name, err)
+			}
+			importRuns(t, h, []tasks.RunRecord{doneRun("wide-1", kind, tasks.StateSucceeded)})
+			if _, err := h.x.Get(viewerCtx(), "wide-1"); !errors.Is(err, tasks.ErrRunNotFound) {
+				t.Errorf("after the refused stamp a viewer's Get = %v, want ErrRunNotFound (nothing was recorded)", err)
+			}
+		})
+	}
+}
