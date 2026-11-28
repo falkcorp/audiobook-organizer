@@ -37,6 +37,8 @@ type fixerLookup interface {
 //     has an unknown scope and needs every permission there is (auth.All()).
 //     Each atom is resolved to its native scopes through books' atom table, and
 //     the kind's rule is AllOf the lot, which is "holds every one of the atoms".
+//     HEAD also demanded the route's library.view before that check
+//     (repairsRouteGate), so it is one of the atoms.
 //   - every other kind (books.<id>, books.retired.<id>): HEAD's MayRead is true
 //     for an operation that is not a Repairs one, so the kind takes core's
 //     default View (core:tasks.view, which library.view carries).
@@ -62,7 +64,13 @@ func importedKindView(fixers func() fixerLookup) func(k tasks.Kind) (tasks.KindV
 	}
 }
 
-// fixerView is fixerPermitted's rule for fixer id as a requirement.
+// repairsRouteGate is the permission HEAD's run-read routes demand before the
+// Repairs fixer check runs (opsv3's GET /api/v3/ops/runs and its siblings are
+// pAtom("library.view")). Resolved through the atom table like every other atom.
+const repairsRouteGate = auth.PermLibraryView
+
+// fixerView is the rule a Repairs fixer's runs are read under: the route gate
+// (repairsRouteGate) and fixerPermitted's check for fixer id, as one requirement.
 func fixerView(fixers fixerLookup, id string) (rbac.Requirement, error) {
 	var atoms []auth.Permission
 	if f, ok := fixers.Get(id); ok && id != "" {
@@ -72,6 +80,12 @@ func fixerView(fixers fixerLookup, id string) (rbac.Requirement, error) {
 	} else {
 		atoms = auth.All()
 	}
+	// HEAD's read of a Repairs run passed two checks: the route's gate, library.view
+	// (opsv3/handler.go:237-244, legacy_manifest.go:794,896-902,820,824), and then
+	// the fixer check above. Core's run-read routes have a floor of "signed in"
+	// only, so the route half is part of the kind's rule or a holder of the
+	// fixer's atoms without library.view would read these runs.
+	atoms = append([]auth.Permission{repairsRouteGate}, atoms...)
 	var scopes []rbac.Permission
 	for _, a := range atoms {
 		ss, ok := atomScopes(a)
