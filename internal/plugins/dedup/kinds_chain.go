@@ -58,6 +58,8 @@ func (p *Plugin) lshIndexBuildNative(d ChainKindDeps, sched func(tasks.Kind) *ta
 	// HEAD Requeue: a restart runs it again from the start, and HasLSHIndex skips
 	// the files an earlier attempt indexed, so FromZero loses nothing.
 	c.Resume = tasks.ResumeFromZero
+	// QueueRescan hands the books whose files have no print to the rescan.
+	c.Enqueues = []tasks.Kind{kindFor("acoustid.fingerprint-rescan")}
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.lsh-index")
 	c.Timeout = 120 * time.Minute
@@ -220,6 +222,7 @@ func (p *Plugin) runAllNative(d ChainKindDeps, sched func(tasks.Kind) *tasks.Sch
 	// HEAD Restart, and its Run reads the checkpoint on restart to re-enter at the
 	// recorded step: Continue.
 	c.Resume = tasks.ResumeContinue
+	c.Enqueues = runAllChildKinds()
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.run-all")
 	c.Timeout = 24 * time.Hour
@@ -264,6 +267,7 @@ func (p *Plugin) labelRefinementNative(_ ChainKindDeps, sched func(tasks.Kind) *
 	c.Effects = tasks.ReadOnly()
 	c.Resume = tasks.ResumeDrop
 	// HEAD sets no DefaultPriority, and the registry's zero value is Low.
+	c.Enqueues = labelRefinementChildKinds()
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.label-refinement")
 	c.Timeout = 2 * time.Hour

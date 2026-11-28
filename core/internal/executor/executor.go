@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -217,6 +218,9 @@ func New(opts Options) (tasks.Executor, error) {
 			}
 		}
 	}
+	if err := e.checkEnqueues(); err != nil {
+		return nil, err
+	}
 	for _, l := range opts.Lanes {
 		e.lanes[l.ID] = newLane(l)
 	}
@@ -234,6 +238,29 @@ func New(opts Options) (tasks.Executor, error) {
 		e.ins = ins
 	}
 	return e, nil
+}
+
+// checkEnqueues is registration's check of Common.Enqueues: every target is
+// registered (or held, its module disabled: its definition is simply absent this
+// boot), and is a kind of the declaring module or listed in that module's
+// manifest TaskStarts, the reach rule an rc.Enqueue of it would face anyway
+// (moduleReach). A declaration the executor could never honour is a boot failure,
+// not a refusal at the first run.
+func (e *executor) checkEnqueues() error {
+	var probs []error
+	for _, k := range slices.Sorted(maps.Keys(e.defs)) {
+		d := e.defs[k]
+		for _, t := range d.c.Enqueues {
+			if _, ok := e.defs[t]; !ok && !e.held(t) {
+				probs = append(probs, fmt.Errorf("executor: %s declares Enqueues %s, which is not registered", k, t))
+				continue
+			}
+			if t.Module() != d.module && !slices.Contains(e.starts[d.module], t) {
+				probs = append(probs, fmt.Errorf("executor: %s declares Enqueues %s, a kind of module %s that module %s does not list in TaskStarts", k, t, t.Module(), d.module))
+			}
+		}
+	}
+	return errors.Join(probs...)
 }
 
 func (e *executor) config() Config { return *e.cfg.Load() }
