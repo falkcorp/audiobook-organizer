@@ -59,7 +59,7 @@ func kindFixtures() []kindFixture {
 		{kind: integrations.KindMetadata, adapter: oracle,
 			health: probeWant{legacy: "GET /api/v1/metadata/providers/throttles", until: "a core route can express library.view (books:view)"},
 			test:   servedWant},
-		{kind: integrations.KindNotify, adapter: batsignal, health: servedWant, test: servedWant},
+		{kind: integrations.KindNotify, adapter: batsignal, health: servedWant},
 	}
 }
 
@@ -149,10 +149,11 @@ func probeCalls(k kindFixture) []probeCall {
 
 // TestReach_HealthAndTestPerKind runs the health and the two test routes of every
 // kind as the principals that reach the handler (the floor holders). For ai and
-// notify, and for metadata's test, the settings atom (as a session and as an API key) and
-// core:admin reach it and the integrations atom is refused by the backstop; for
-// download and indexer every one of them gets the 404 (download's names the
-// legacy route that serves it), core:admin included. A caller below the floor is
+// notify health, and for metadata's test, the settings atom (as a session and as an
+// API key) and core:admin reach it and the integrations atom is refused by the
+// backstop; for download and indexer, and for the notify test, every one of them
+// gets the 404 (download's names the legacy route that serves it), core:admin
+// included. A caller below the floor is
 // the router's 403 for every kind, whatever the kind.
 func TestReach_HealthAndTestPerKind(t *testing.T) {
 	atFloor := []reachCaller{reachSettingsAtom, reachSettingsKey, reachAdminOnly, reachIntegrationsAtom, reachIntegrationsKey, reachNativeTwoScopes}
@@ -276,28 +277,71 @@ func TestReach_SettingsKeyWritesNonSecretConfigPerKind(t *testing.T) {
 	}
 }
 
-// TestReach_NotifyTestIsNotTheIntegrationsAtoms: HEAD has no webhook test route,
-// so notify's test is a new "send a request to a target" path. The integrations
-// atom (session and key) must not reach it, and the settings atom must (its
-// reach equals its notify config writes). Kill cell for a probeReach that asks
-// the floor alone for notify.
-func TestReach_NotifyTestIsNotTheIntegrationsAtoms(t *testing.T) {
-	e := allKindsEnv(t)
-	k := kindFixtures()[4]
-	if k.kind != integrations.KindNotify {
-		t.Fatalf("fixture 4 is %s, want notify", k.kind)
+// everyPrincipal is every caller shape of the reach table, the auth-disabled
+// principal included.
+func everyPrincipal() []reachCaller {
+	return []reachCaller{reachAdminOnly, reachSettingsAtom, reachSettingsKey, reachIntegrationsAtom, reachIntegrationsKey,
+		reachNativeTwoScopes, reachAuthOff}
+}
+
+// wantTestIs404ForEveryPrincipal runs both test routes of kind as every principal
+// of the table, for a stored instance and for one that does not exist: a principal
+// that passes the floor gets the 404 (the answer comes before the instance lookup,
+// so it says nothing about which instances exist), and one that does not gets the
+// router's 403. Whether a principal passes the floor is asked of the real
+// authorizer. No probe is sent and no test is recorded.
+func wantTestIs404ForEveryPrincipal(t *testing.T, kind integrations.Kind) {
+	t.Helper()
+	var k kindFixture
+	for _, f := range kindFixtures() {
+		if f.kind == kind {
+			k = f
+		}
 	}
-	for _, call := range probeCalls(k)[1:] {
-		for _, c := range []reachCaller{reachIntegrationsAtom, reachIntegrationsKey} {
+	if k.kind != kind {
+		t.Fatalf("no fixture for kind %s", kind)
+	}
+	if k.want(probeTest).served {
+		t.Fatalf("the fixture says core serves the %s test: this cell is for a kind whose test is 404", kind)
+	}
+	e := allKindsEnv(t)
+	cat := reachCatalog(t)
+	instance := probeCalls(k)[1]
+	missing := instance
+	missing.path = k.base() + "/instances/no-such-" + string(kind) + "/test"
+	for _, call := range []probeCall{instance, missing, probeCalls(k)[2]} {
+		for _, c := range everyPrincipal() {
 			rec := reachDo(t, reachRouter(t, e, c, nil), call.method, call.path, call.body)
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("%s as %s = %d %s, want 403", call.name, c.name, rec.Code, rec.Body.String())
+			if !c.principal(cat).Perms.Satisfies(floorPerm()) {
+				if rec.Code != http.StatusForbidden || problemOf(t, rec).Required != string(integrations.ManagePerm) {
+					t.Errorf("%s as %s = %d %s, want the router's 403 naming the floor", call.path, c.name, rec.Code, rec.Body.String())
+				}
+				continue
+			}
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s as %s = %d %s, want 404: core does not serve the %s test", call.path, c.name, rec.Code, rec.Body.String(), kind)
+				continue
+			}
+			if p := problemOf(t, rec); p.Code != "not_found" {
+				t.Errorf("%s as %s: code %q, want not_found", call.path, c.name, p.Code)
 			}
 		}
-		if rec := reachDo(t, reachRouter(t, e, reachSettingsAtom, nil), call.method, call.path, call.body); rec.Code != http.StatusOK {
-			t.Errorf("%s as the settings atom = %d %s, want 200", call.name, rec.Code, rec.Body.String())
-		}
 	}
+	if sent := e.out.Sent(); len(sent) != 0 {
+		t.Errorf("a %s test that is 404 sent %d requests", kind, len(sent))
+	}
+	if n := e.log.recordCalls(); n != 0 {
+		t.Errorf("a %s test that is 404 recorded %d audit events", kind, n)
+	}
+}
+
+// TestReach_NotifyTestIs404ForEveryPrincipal: HEAD has no webhook test route, so
+// notify's test is a new "send a request to a target" path, and no ruling gives
+// it to any principal (round 3, coordinator): it is 404 for every principal that
+// passes the floor, the settings atom and core:admin included, until the owner
+// rules on it. Kill cell for a probeReach that serves the notify test.
+func TestReach_NotifyTestIs404ForEveryPrincipal(t *testing.T) {
+	wantTestIs404ForEveryPrincipal(t, integrations.KindNotify)
 }
 
 // TestReach_RouteDocsNameThePerKindRule: the routes' documentation is built from
@@ -315,7 +359,7 @@ func TestReach_RouteDocsNameThePerKindRule(t *testing.T) {
 		"; download is not served here (404), use POST /api/v1/deluge/test-connection" +
 		"; indexer is not served (404)" +
 		"; metadata asks " + operator +
-		"; notify asks " + operator + "."
+		"; notify is not served (404)."
 	if got := docFor(probeHealth); got != wantHealth {
 		t.Errorf("docFor(health) = %q, want %q", got, wantHealth)
 	}

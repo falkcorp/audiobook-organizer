@@ -147,7 +147,8 @@ type reachRefusal struct {
 }
 
 // reachRoute is one changed route and the request that reaches its handler's
-// success. The instance gcpd-roof (version 1) is stored before every cell.
+// success. The notify instance gcpd-roof (version 1) and the metadata instance
+// gcpd-computer are stored before every cell.
 type reachRoute struct {
 	name, method, path string
 	body               func() any
@@ -164,6 +165,11 @@ type reachRoute struct {
 const reachRoof = "/integrations/notify/instances/" + roofID
 
 var reachRoofRef = integrations.Ref{Kind: integrations.KindNotify, Instance: roofID}
+
+// reachComputer is the stored metadata instance the test routes run against:
+// metadata is the one kind whose test core serves, so the backstop on a test
+// route is only reachable through it.
+const reachComputer = "/integrations/metadata/instances/" + computerID
 
 // roofIntact is the default: the stored instance is still there.
 func roofIntact(t *testing.T, e *env) {
@@ -253,14 +259,17 @@ func reachRoutes() []reachRoute {
 		// by the backstop; the settings atom reaches it.
 		{name: "getIntegrationInstanceHealth", method: http.MethodGet, path: reachRoof + "/health", status: http.StatusOK,
 			refused: probeRefused, allowed: instanceAllowed, want: want, intact: roofIntact},
-		// Test of a notify instance and of an unsaved notify body: HEAD has no
-		// webhook test route, so the integrations atom gains none and the
-		// settings atom's reach equals its notify config writes.
-		{name: "testIntegrationInstance", method: http.MethodPost, path: reachRoof + "/test", status: http.StatusOK,
-			body:    func() any { return signalBody("", "http://192.0.2.20/", "") },
+		// Test of a metadata instance and of an unsaved metadata body (HEAD
+		// POST /metadata-sources/test, settings.manage): the one kind whose test
+		// core serves. The integrations atom, which HEAD never gave that route, is
+		// refused by the backstop. The notify and ai tests are 404 for every
+		// principal (TestReach_NotifyTestIs404ForEveryPrincipal,
+		// TestReach_AITestIs404ForEveryPrincipal).
+		{name: "testIntegrationInstance", method: http.MethodPost, path: reachComputer + "/test", status: http.StatusOK,
+			body:    func() any { return oracleAt("", "192.0.2.20", "") },
 			refused: probeRefused, allowed: instanceAllowed, want: want, intact: roofIntact},
-		{name: "testIntegration", method: http.MethodPost, path: "/integrations/notify/test", status: http.StatusOK,
-			body:    func() any { return signalBody("", "http://192.0.2.20/", "alfred-1") },
+		{name: "testIntegration", method: http.MethodPost, path: "/integrations/metadata/test", status: http.StatusOK,
+			body:    func() any { return oracleAt("", "192.0.2.20", "alfred-1") },
 			refused: probeRefused, allowed: instanceAllowed, want: want, intact: roofIntact},
 	}
 }
@@ -326,6 +335,7 @@ func reachServeWith(t *testing.T, rt reachRoute, c reachCaller, mountFn func(*ht
 	t.Helper()
 	e := newEnv(t)
 	e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	e.create(t, adminCtx(), kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 	h := reachRouter(t, e, c, mountFn)
 	return reachDo(t, h, rt.method, rt.path, rt.body), e
 }
