@@ -81,6 +81,12 @@ type Seams struct {
 	// Typed any for the same reason as SectionCache. nil, and so never called,
 	// in every production boot.
 	ConfigStore func(sectionCache any)
+	// StageServices are core services that stage module runs through a service
+	// stager, for the boot's P7 start-rule check: a test boots with a service
+	// declared (the AI router's, on a branch that has none wired). Plain
+	// strings, because bootseam sits below the tasks package. nil, and so no
+	// service, in every production boot on a branch that wires none.
+	StageServices []StageServiceSeed
 	// Shared is the state the adapters a boot builds over FS share between
 	// them, so two adapters made from two Seams values over one boot (a
 	// recorder builds a new Seams on every call) still see one lock set:
@@ -105,6 +111,13 @@ func (s *Shared) LoadOrStore(key, val any) (actual any, loaded bool) {
 type TaskRunSeed struct {
 	Kind string
 	N    int
+}
+
+// StageServiceSeed is one service of Seams.StageServices: its name, and its
+// answer to whether the owner of a kind declared it for the service.
+type StageServiceSeed struct {
+	Name     string
+	Declares func(kind string) bool
 }
 
 // SwapLock is the swap lock held exclusively, as storage.ExclusiveSwapLock
