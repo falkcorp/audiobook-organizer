@@ -32,6 +32,10 @@ type TagSet struct {
 //
 // unitlifecycle is the tag of core/kernel/fakemigration_hook.go, the test-only
 // fake migration that 09 §9.2.1's unit-lifecycle job builds into its binary.
+// schedparity is the tag of core/kernel/schedparity_starter.go, the kernel's
+// schedule stager that the app's schedule parity test starts through
+// (internal/books, make test-schedparity); no other set carries it, and
+// TestScheduleParityTag_InNoReleaseBuild fails if one does.
 func TagSets() []TagSet {
 	return []TagSet{
 		{Name: "default"},
@@ -41,6 +45,7 @@ func TagSets() []TagSet {
 		{Name: "race", Tags: []string{"race"}},
 		{Name: "native_taglib", Tags: []string{"native_taglib"}},
 		{Name: "unitlifecycle", Tags: []string{"unitlifecycle"}},
+		{Name: "schedparity", Tags: []string{"schedparity"}},
 		{Name: "image", Tags: []string{"embed_frontend", "fts5", "native_taglib"}},
 		{Name: "darwin", GOOS: "darwin", CGOEnabled: "0", Tags: []string{"embed_frontend"}},
 		{Name: "windows-mtls-bridge", GOOS: "windows", Patterns: []string{"./cmd/mtls-bridge"}},
