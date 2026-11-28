@@ -325,7 +325,7 @@ audiobooth-decode:
 	@AUDIOBOOTH_FIXTURES_DIR="$(AUDIOBOOTH_DIR)/fixtures" go test ./internal/server/handlers/abs/ -run 'TestAudioBooth' -count=1
 	@cd "$(AUDIOBOOTH_DIR)" && swift test
 
-test: vet
+test: vet test-schedparity
 	@echo "🧪 Running backend tests (full suite)..."
 	@go test ./... -v -race -timeout 25m
 	@echo "✅ Backend tests passed"
@@ -485,9 +485,11 @@ vet-integration:
 ## HEAD's scheduler beside core's over every scheduled kind) with the schedparity
 ## build tag. The oracle starts through the kernel's schedule stager, which
 ## core/kernel/schedparity_starter.go provides only under that tag; without it the
-## tests skip. The tag is for this target and its CI job (ci.yml's
-## schedule-parity) alone: no release or build target may pass it (core/archtest's
-## TestScheduleParityTag_InNoReleaseBuild and internal/arch's
+## tests skip. It runs in `make test` and `make ci`, in ci.yml's required Repo Guards
+## job and in Woodpecker's test-native-taglib pipeline (internal/arch's
+## TestScheduleParityTag_RunsWhereItBlocks fails when any of the four stops).
+## The tag is for this target alone: no release or build target may pass it
+## (core/archtest's TestScheduleParityTag_InNoReleaseBuild and internal/arch's
 ## TestScheduleParityTag_OnlyTestRunsPassIt fail if one does).
 test-schedparity:
 	@echo "🧪 Running the schedule parity oracle (-tags schedparity)..."
