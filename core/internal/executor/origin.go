@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -62,6 +63,10 @@ type startOrigin struct {
 	// admitted belongs to originWindowMember only: the kinds the person who
 	// started the window run was checked for (that run's RunRecord.WindowChecked).
 	admitted []tasks.Kind
+	// targets belongs to originOutbox only: the kinds a ConsumeIntoTask consumer
+	// declared as its target, copied from the executor's bound set when the
+	// handle was minted (OutboxRuns). The map is never written after that.
+	targets map[tasks.Kind]struct{}
 }
 
 // Recorded origins (tasks.RunRecord.Origin).
@@ -110,8 +115,11 @@ func systemOrigin(rec string) bool {
 // actor of the kind's own module, and the start's origin is one of
 //
 //   - the scheduler's, for a kind that declares a Schedule;
-//   - the relay's (the kernel refuses at boot a flagged kind that is no declared
-//     consumer's target);
+//   - the relay's, for a kind in the declared ConsumeIntoTask target set the
+//     handle was minted with (OutboxRuns). P7 checks every declared target's flag
+//     and start rule, but a consumer's handler may call (*outbox.Tx).StartRun with
+//     any registered kind, so the set, not the P7 check, is what keeps an outbox
+//     start from taking the exemption for a kind no consumer declared;
 //   - an rc.Enqueue by a run of the SAME module whose recorded origin is a system
 //     origin (a child of a run the system started);
 //   - a core service's stage (ServiceStager; test build only until F7-09 adds its caller) from a run of core itself, of a kind
@@ -127,7 +135,8 @@ func (s starter) admitsSystemStart(d *def, actor tasks.Actor) bool {
 	case originSchedule:
 		return d.c.Schedule != nil
 	case originOutbox:
-		return true
+		_, declared := s.origin.targets[d.kind]
+		return declared
 	case originService:
 		return s.origin.declares != nil && s.origin.parentRun != "" && s.origin.declares(d.kind)
 	case originWindowMember:
@@ -289,10 +298,42 @@ func ScheduleStager(x tasks.Executor) (tasks.Stager, error) {
 	return stagerHandle{e: e, o: startOrigin{kind: originSchedule}}, nil
 }
 
+// BindOutboxTargets hands the executor the ConsumeIntoTask target set the kernel
+// froze at P7 (outbox.Outbox.TaskConsumers' kinds), once, before OutboxRuns mints
+// the relay's handle: the outbox origin then lets a start take a kind's
+// Perms.SystemStart only for a kind in the set. The kernel is its one caller
+// (archtest.OutboxTargetBinders); a module never reaches it, and the guard
+// archtest.SystemStartMinterCallers does not list it because it mints nothing.
+//
+// The set is fixed at boot. A nil targets is refused (an empty, non-nil slice is
+// an app with no task consumers), and so is a second call: a set that could be
+// replaced after the handle was minted would be a way to widen the origin. The
+// slice is copied, so the caller cannot change the set afterwards.
+func BindOutboxTargets(x tasks.Executor, targets []tasks.Kind) error {
+	e, err := executorOf(x)
+	if err != nil {
+		return err
+	}
+	if targets == nil {
+		return errors.New("executor: BindOutboxTargets needs the declared target set (an empty non-nil slice when no consumer starts a run)")
+	}
+	set := make(map[tasks.Kind]struct{}, len(targets))
+	for _, k := range targets {
+		set[k] = struct{}{}
+	}
+	if !e.outboxTargets.CompareAndSwap(nil, &set) {
+		return errors.New("executor: the outbox target set is already bound: it is fixed at boot")
+	}
+	return nil
+}
+
 // OutboxRuns returns the handle the outbox relay binds (outbox.Outbox.BindRuns):
 // its StartIn carries the outbox origin and its Start starts only relay, the one
 // kind the relay nudges (outbox.RelayKind), as the system actor of that kind's
-// module. The kernel is its one caller.
+// module. The kernel is its one caller. It copies the target set
+// BindOutboxTargets bound, so the origin admits exactly those kinds past a
+// kind's Start; with no set bound it returns an error, never a handle that
+// admits any kind, so a kernel that mints before it binds fails closed.
 func OutboxRuns(x tasks.Executor, relay tasks.Kind) (Runs, error) {
 	e, err := executorOf(x)
 	if err != nil {
@@ -301,7 +342,11 @@ func OutboxRuns(x tasks.Executor, relay tasks.Kind) (Runs, error) {
 	if relay == "" {
 		return nil, errors.New("executor: an outbox handle needs the relay kind it starts")
 	}
-	return runsHandle{stagerHandle{e: e, o: startOrigin{kind: originOutbox}}, relay}, nil
+	bound := e.outboxTargets.Load()
+	if bound == nil {
+		return nil, errors.New("executor: an outbox handle needs the declared target set: call BindOutboxTargets after P7's freeze and before OutboxRuns")
+	}
+	return runsHandle{stagerHandle{e: e, o: startOrigin{kind: originOutbox, targets: maps.Clone(*bound)}}, relay}, nil
 }
 
 // CheckOrigin names an origin for CheckSystemStart. It only SELECTS which rule
@@ -347,7 +392,9 @@ func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from Che
 	case CheckSchedule:
 		s.origin = startOrigin{kind: originSchedule}
 	case CheckOutbox:
-		s.origin = startOrigin{kind: originOutbox}
+		// The kernel asks this of each declared target, so the kind is in the
+		// target set by construction; what is asked is its flag and reach.
+		s.origin = startOrigin{kind: originOutbox, targets: map[tasks.Kind]struct{}{kind: {}}}
 	case CheckEnqueue:
 		// The rule asked here is the flag's and the reach's, not whether some run
 		// declares the kind: the parent stands for a system-started run of module
