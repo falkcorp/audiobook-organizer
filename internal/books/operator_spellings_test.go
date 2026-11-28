@@ -48,10 +48,12 @@ import (
 //	   and its _FILE form: readWanted (env.go:308-314)
 //	S4 an INTEGRATIONS_* name with each "_" read as ".", "-" or "_" (a path core
 //	   cannot list, only test): passthrough (env.go:171-204)
-//	S5 a retired name, and its <NAME>_FILE form: retiredSetForm reads
+//	S5 a retired name, and its <NAME>_FILE form: retiredSetForm tests
 //	   envVars[name] and envVars[name_FILE] (retired.go), and judges both the
-//	   same. HEAD's own reader (viper) never read <NAME>_FILE, but core's env
-//	   reader would, so a host that set one is told rather than ignored.
+//	   same. Core judges the _FILE form; it never reads it (the file is not
+//	   opened, its contents are not the retired value). HEAD's own reader
+//	   (viper) never read <NAME>_FILE, but core's env reader would, so a host
+//	   that set one is told rather than ignored.
 //	   (The empty value and the literal null are unset for S1, S3 and S4:
 //	   envUnset, env.go:369; for a _FILE the literal is tested against the file's
 //	   contents, not the variable.)
