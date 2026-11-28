@@ -1047,7 +1047,7 @@ class Blockers(unittest.TestCase):
     def test_the_apply_worker_refuses_a_request_on_stdin_over_the_cap(self):
         limit = self.h.mod.BLOCKERS_PART_LIMIT
         p = self.worker("apply", stdin=b" " * (limit + 4096 + 1))
-        self.assertNotEqual(p.returncode, 0)
+        self.assertNotEqual(p.returncode, 0, p.stderr.decode(errors="replace"))
         self.assertIn(b"the request on stdin is too large", p.stderr)
         self.assertEqual(self.bin_calls(), [])
 
