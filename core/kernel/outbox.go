@@ -34,11 +34,13 @@ import (
 //     the events bus froze its catalog (the outbox reads the Durable entries):
 //     newKernelOutbox; the core.outbox health component is registered from
 //     outboxHealthCheck();
-//   - P7: outboxTaskTargets returns ko.ob.TaskConsumers() and true (system_start.go
-//     checks each target's flag and start rule); declareConsumers with every manifest's OutboxConsumers (enabled or
+//   - P7: declareConsumers with every manifest's OutboxConsumers (enabled or
 //     not), then register for core and each enabled module's handlers, then
 //     freeze; each step returns module problems, so a bad registration fails
-//     boot with the rest of P7's problems;
+//     boot with the rest of P7's problems. Only after the freeze does
+//     outboxTaskTargets return ko.ob.TaskConsumers() complete (system_start.go
+//     checks each target's flag and start rule: identityConsume runs the
+//     declaration half, constructTasks the rule half);
 //   - building Deps: writer(id) is the module's staging handle (Deps.Outbox);
 //   - the tasks boot (tasks.go), right after the executor is built: the target set
 //     P7 checked is bound with executor.BindOutboxTargets(x, outboxTargetKinds(...)),
