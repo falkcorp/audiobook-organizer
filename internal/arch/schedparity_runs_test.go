@@ -40,6 +40,28 @@ func makeTargetPrereqs(t *testing.T, root, name string) ([]string, bool) {
 	return strings.Fields(string(m[1])), true
 }
 
+// parityRequiredEnvName is internal/books' parityRequiredEnv: the variable the
+// target sets so a run without the tag fails instead of skipping.
+const parityRequiredEnvName = "AO_SCHEDPARITY_REQUIRED"
+
+// makeRecipe returns the recipe lines (tab-indented, the leading tab and any
+// @ stripped) of the Makefile rule name.
+func makeRecipe(mk, name string) []string {
+	var out []string
+	in := false
+	for _, l := range strings.Split(mk, "\n") {
+		switch {
+		case strings.HasPrefix(l, name+":"):
+			in = true
+		case in && strings.HasPrefix(l, "\t"):
+			out = append(out, strings.TrimPrefix(strings.TrimPrefix(l, "\t"), "@"))
+		case in:
+			return out
+		}
+	}
+	return out
+}
+
 // TestScheduleParityTag_RunsWhereItBlocks: the parity tests skip without the
 // schedparity tag, so a default test run proves nothing about the schedule. The
 // oracle must run in four places, each checked on its own (a removed place is
@@ -68,6 +90,58 @@ func TestScheduleParityTag_RunsWhereItBlocks(t *testing.T) {
 			t.Errorf("`make %s` does not depend on %s (prerequisites: %v): the oracle skips in that run", parent, schedParityTarget, pre)
 		})
 	}
+
+	// The recipe itself: a target that runs but loses -tags schedparity makes both
+	// tests skip, and a -run pattern that stops matching makes `go test` report
+	// "no tests to run" and exit 0. Either leaves all four places green.
+	t.Run("the recipe runs both tests with the tag", func(t *testing.T) {
+		b, err := os.ReadFile(filepath.Join(root, "Makefile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recipe := makeRecipe(string(b), schedParityTarget)
+		var line string
+		for _, l := range recipe {
+			if strings.Contains(l, "go test ") {
+				line = l
+			}
+		}
+		if line == "" {
+			t.Fatalf("the %s recipe has no go test line: %q", schedParityTarget, recipe)
+		}
+		if !regexp.MustCompile(`(^|\s)-tags[ =]schedparity(\s|$)`).MatchString(line) {
+			t.Errorf("the %s go test line does not pass -tags schedparity: the oracle skips (%s)", schedParityTarget, line)
+		}
+		if !strings.Contains(line, parityRequiredEnvName+"=1") {
+			t.Errorf("the %s go test line does not set %s=1: a build without the tag would skip instead of fail (%s)", schedParityTarget, parityRequiredEnvName, line)
+		}
+		m := regexp.MustCompile(`-run\s+'([^']*)'`).FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("the %s go test line has no quoted -run pattern: %s", schedParityTarget, line)
+		}
+		// Make's $$ is one $ to the shell.
+		re, err := regexp.Compile(strings.ReplaceAll(m[1], "$$", "$"))
+		if err != nil {
+			t.Fatalf("the -run pattern %q: %v", m[1], err)
+		}
+		src, _ := filepath.Glob(filepath.Join(root, "internal/books/*_test.go"))
+		var all strings.Builder
+		for _, f := range src {
+			c, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all.Write(c)
+		}
+		for _, name := range []string{"TestScheduleParity_AllDefinitions", "TestCutover_NoCatchUpStorm"} {
+			if !strings.Contains(all.String(), "func "+name+"(t *testing.T)") {
+				t.Errorf("internal/books has no test %s: the oracle's test was renamed or removed", name)
+			}
+			if !re.MatchString(name) {
+				t.Errorf("the %s -run pattern %q does not match %s: go test would report no tests to run for it", schedParityTarget, m[1], name)
+			}
+		}
+	})
 
 	t.Run("a required ci.yml job runs it", func(t *testing.T) {
 		b, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
