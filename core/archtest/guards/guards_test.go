@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/falkcorp/mediacore/archtest"
 )
 
 // fixtureWants reads the "// want: <substring>" markers of a fixture
@@ -227,3 +229,32 @@ type guardRecorder struct {
 func (r *guardRecorder) Helper()               {}
 func (r *guardRecorder) Errorf(string, ...any) { r.errors++ }
 func (r *guardRecorder) Fatalf(string, ...any) { r.fatals++ }
+
+// TestOutboxCallSites_SelfTest: the guard sees a direct call, a method value and
+// the setter in the fail fixture (a handler that starts a kind no consumer
+// declared and one that chooses its own target set), attributes each to its
+// enclosing function, and sees nothing in the pass fixture.
+func TestOutboxCallSites_SelfTest(t *testing.T) {
+	pkgs, err := loadTyped([]string{guardFixture("outboxcalls/fail"), guardFixture("outboxcalls/pass")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range outboxCallSites(pkgs) {
+		got = append(got, c.String())
+	}
+	want := []string{
+		"(*Tx).StartRun called from archtest/guards/testdata/outboxcalls/fail/fail.go in consume",
+		"(*Tx).StartRun called from archtest/guards/testdata/outboxcalls/fail/fail.go in viaValue",
+		"BindOutboxTargets called from archtest/guards/testdata/outboxcalls/fail/fail.go in widen",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("call sites:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	if _, err := OutboxCallSitesOver(nil, "x"); err == nil {
+		t.Error("no tag set was accepted")
+	}
+	if _, err := OutboxCallSitesOver(archtest.DefaultTagSet()); err == nil {
+		t.Error("no pattern was accepted")
+	}
+}
