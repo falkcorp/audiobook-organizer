@@ -111,6 +111,11 @@ type SplitMergeOptions struct {
 	// for the merge; an error refuses the merge with nothing written. The
 	// chapter job re-verifies its reviewed group here.
 	Precheck func() error
+	// PlannedPlayOrder is the caller's own pre-merge play order (book_file
+	// ids). It is recorded verbatim on the Pending journal (CombineJournal.
+	// PlannedPlayOrder), written before the first mutation, and has no effect
+	// on the merge itself: FileOrder and OrderByBooks decide what is stamped.
+	PlannedPlayOrder []string
 	// OperationID is the operation the merge's undo pointer
 	// (POST /operations/:id/revert follows it to the journal) is journaled
 	// under: the caller's op, so reverting it undoes every merge it
@@ -258,6 +263,7 @@ func MergeSplitBookClusterWithOptions(store Store, keepID string, srcIDs []strin
 	journal := merge.NewCombineJournal(keepID)
 	journal.Origin = SplitBookMergeJournalOrigin
 	journal.StepJournaled = true
+	journal.PlannedPlayOrder = append([]string(nil), opts.PlannedPlayOrder...)
 	// Nothing renumbers the keep's own rows before step 2b, which journals
 	// SurvivorNumberingMayChange first.
 	journal.SurvivorNumbering = merge.SurvivorNumberingUntouched
