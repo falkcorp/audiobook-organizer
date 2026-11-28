@@ -543,6 +543,14 @@ func runCoreStops(ctx context.Context, deadline time.Time, reserve time.Duration
 // none, and StartTasks does nothing. Stop is Close's.
 func (k *Kernel) StartTasks(ctx context.Context) error { return k.startTasks(ctx) }
 
+// StartCoreServices is StartTasks plus the audit writer, Run's steps (5), (6)
+// and the audit writer of (7) without the listener: coretest's harness calls it
+// so the denials stage 13 emits (audit.Store.Emit, async) are written and a
+// test can read them back, where a store whose writer never started drops its
+// queue at Stop. Called once per kernel, in place of StartTasks (a second
+// start of the writer is refused). Stop is Close's.
+func (k *Kernel) StartCoreServices(ctx context.Context) error { return k.startCoreServices(ctx) }
+
 // TaskClient is the client over the executor, nil when the start rule did not
 // hold. Release F2 only: it is coretest's seam to start and read runs as the
 // context's principal; no module is ever handed it (05-tasks 5T.3.10: a
