@@ -89,6 +89,18 @@ func bootStageServices(ctx context.Context) []stageService {
 // KindDeps.RelocationConsumer). F6-03 returns ko.ob.TaskConsumers() here.
 func (k *Kernel) outboxTaskTargets() []outbox.TaskConsumer { return nil }
 
+// outboxTargetKinds is the kinds of the declared consumer targets, the set the
+// executor's outbox origin admits (executor.BindOutboxTargets). It is never nil:
+// an app with no task consumers binds an empty set, which the executor accepts,
+// where a nil set would mean the binding was forgotten and is refused.
+func outboxTargetKinds(targets []outbox.TaskConsumer) []tasks.Kind {
+	kinds := make([]tasks.Kind, 0, len(targets))
+	for _, c := range targets {
+		kinds = append(kinds, c.Kind)
+	}
+	return kinds
+}
+
 // systemStartDeclProblems is the declaration half of the check, over defs and
 // the declared consumer targets.
 func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsumer, stages []stageService) []module.Problem {
