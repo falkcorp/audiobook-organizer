@@ -325,8 +325,10 @@ func TestInterimExport_NarrowsToTheRunsActorAsHEADsExportDoes(t *testing.T) {
 				Params: `{"category":"general"}`, ActorUserID: &c.actor, QueuedAt: now,
 			}))
 			// HEAD's path.
+			headHolds, err := f.srv.opActorHolds(t.Context(), opID)
+			require.NoError(t, err)
 			head, err := diag.NewService(store, nil, "").GenerateExport(t.Context(), "general", "",
-				f.srv.diagnosticsExportOptionsFor(f.srv.opActorHolds(opID)), nil)
+				f.srv.diagnosticsExportOptionsFor(headHolds), nil)
 			require.NoError(t, err)
 
 			// The adapter, as the run's actor.
