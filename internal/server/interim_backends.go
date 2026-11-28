@@ -241,7 +241,7 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []
 	if actor.UserID == "" || actor.UserID != p.ActorID {
 		return diagnostics.ExportResult{}, diagnostics.ErrActorMismatch
 	}
-	holds, err := s.exportHolds(actor, p.Perms, atoms)
+	holds, err := s.exportHolds(rc.Context(), string(rc.RunID()), actor, p.Perms, atoms)
 	if err != nil {
 		return diagnostics.ExportResult{}, err
 	}
@@ -288,18 +288,31 @@ var ErrInterimNoAtoms = errors.New("server: the diagnostics export has no atom t
 //     core scope the atom table maps it to, or core:admin, which the checker
 //     lists alone for an administrator (diagnostics.ViewerOf reads it the same
 //     way). A scope the table does not name is dropped.
-//   - live: the account's roles now (opActorPermissions without a cap), and
-//     never an interactive-only atom unless the run's stamped method is the
-//     person's own session, as core's diagnosticsViewerFor compiles it. An
-//     account that no longer exists or is not active holds nothing.
+//   - live: the account's roles now, resolved as opActorHolds resolves them
+//     (opActorPermissions off core identity, opActorPermissionsCore under it,
+//     neither with a cap: the snapshot above is the cap), and never an
+//     interactive-only atom unless the run's stamped method is the person's own
+//     session, as core's diagnosticsViewerFor compiles it. Off core identity an
+//     account that no longer exists or is not active holds nothing. Under core
+//     identity it is an error (errExportActorNotStanding, or the read failure
+//     itself), so the run fails visibly instead of finishing with an empty
+//     bundle: books' user rows, which opActorPermissions reads, are drained by
+//     M3 and would narrow every export to nothing there.
 //
 // A key revoked after the run started is not seen: the executor stamps no key
 // identity on the actor, so that needs a core change (reported, not built).
 // A run started under auth-off (stamped method auth_disabled) has no account:
 // it holds what its stored snapshot holds and nothing from the user lookup. No
 // snapshot or no table is refused before that, and an actor whose user id names
-// no account holds nothing.
-func (s *Server) exportHolds(actor tasks.Actor, snapshot []string, atoms []InterimAtom) (func(auth.Permission) bool, error) {
+// no account holds nothing (off core identity) or fails the run (under it).
+//
+// ctx is the run's context, which core's account read needs; runID is the run's
+// id, which names the run in a failed account read's message (the row built here
+// stands for the op row opActorHolds reads, which the interim backend has no
+// handle on). The row carries no ActorPermissions: the snapshot above is the cap,
+// and a nil stamped set is the roles alone, as opActorHolds resolves an
+// unstamped row.
+func (s *Server) exportHolds(ctx context.Context, runID string, actor tasks.Actor, snapshot []string, atoms []InterimAtom) (func(auth.Permission) bool, error) {
 	if len(snapshot) == 0 {
 		return nil, ErrInterimNoSnapshot
 	}
@@ -321,7 +334,19 @@ func (s *Server) exportHolds(actor tasks.Actor, snapshot []string, atoms []Inter
 		// AuthRequired or Sensitive scope, so those atoms stay out).
 		return func(p auth.Permission) bool { return stored[p] && (interactive || !interactiveOnly[p]) }, nil
 	}
-	live := s.opActorPermissions(&database.OperationV2Row{ActorUserID: &actor.UserID})
+	row := &database.OperationV2Row{ID: runID}
+	if actor.UserID != "" {
+		row.ActorUserID = &actor.UserID
+	}
+	var live map[auth.Permission]bool
+	if s.identity == nil {
+		live = s.opActorPermissions(ctx, row)
+	} else {
+		var err error
+		if live, err = s.opActorPermissionsCore(ctx, row); err != nil {
+			return nil, err
+		}
+	}
 	return func(p auth.Permission) bool { return live[p] && stored[p] && (interactive || !interactiveOnly[p]) }, nil
 }
 
