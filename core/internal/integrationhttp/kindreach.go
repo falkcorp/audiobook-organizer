@@ -6,6 +6,7 @@
 package integrationhttp
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/falkcorp/mediacore/auth"
@@ -24,13 +25,18 @@ import (
 //
 // Three 403 shapes come out of this surface, and a client sees one of them:
 //
-//  1. the router's (stage 13): permission_denied with required_permission set to
-//     the route's Perm, the floor here
+//  1. the router's (stage 13): permission_denied with required_permission the
+//     first scope of the route's Perm the caller lacks, the floor here
 //     (web/src/services/coreHttp/transport.ts reads required_permission);
-//  2. libraryhttp's own all(...) check, whose body carries "required";
-//  3. this package's backstop: permission_denied with no required_permission and
-//     Detail "this needs <requirement>", because the per-kind requirement can be
-//     stronger than the route's Perm.
+//  2. libraryhttp's own check: permission_denied with required_permission the
+//     first scope of its route's requirement the caller lacks and Detail
+//     "this needs <requirement>";
+//  3. this package's backstop: the same members as shape 2, because the per-kind
+//     requirement can be stronger than the route's Perm.
+//
+// Shapes 2 and 3 both go through rbac.RequireRequirement, so each is audited as
+// core.permission.deny and counted as stage 13's refusal is, and a client that
+// reads only required_permission gets a scope from all three.
 
 // probe names which of the two per-kind probe routes is asking, for the 404
 // that says where the legacy route is.
@@ -152,7 +158,7 @@ func docFor(p probe) string {
 // floor) and the backstop for the per-kind requirement. It runs before the
 // instance lookup, so a caller without the permission learns nothing about
 // which instances exist.
-func (a *api) guardProbe(p probe, principal *auth.Principal, kind string) (integrations.Kind, error) {
+func (a *api) guardProbe(ctx context.Context, p probe, principal *auth.Principal, kind string) (integrations.Kind, error) {
 	if err := a.guard(principal); err != nil {
 		return "", err
 	}
@@ -164,7 +170,7 @@ func (a *api) guardProbe(p probe, principal *auth.Principal, kind string) (integ
 	if !r.served {
 		return "", errNotServed(k, r)
 	}
-	if err := a.guardPerm(principal, r.req); err != nil {
+	if err := a.guardPerm(ctx, principal, r.req); err != nil {
 		return "", err
 	}
 	return k, nil

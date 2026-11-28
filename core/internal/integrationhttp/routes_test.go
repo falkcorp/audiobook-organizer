@@ -832,14 +832,20 @@ func TestIntegrationHTTP_HoldRouteChecksManage(t *testing.T) {
 	reader := integrationstest.As(context.Background(), auth.MethodSession, "core:integrations.read")
 	noPerms := &auth.Principal{Method: auth.MethodSession}
 	manageOnly := integrationstest.As(context.Background(), auth.MethodSession, integrations.ManagePerm)
-	cases := map[string]*httpapi.In[instanceReq]{
-		"read only":               in(reader, instanceReq{Kind: kindNotify, ID: roofID}),
-		"manage without settings": in(manageOnly, instanceReq{Kind: kindNotify, ID: roofID}),
-		"no checker":              {Req: instanceReq{Kind: kindNotify, ID: roofID}, Principal: noPerms},
-		"no instance, read only":  in(reader, instanceReq{Kind: kindNotify, ID: "no-such-instance"}),
+	// The handler's backstop asks the checker bound into the call's ctx, which is
+	// the caller's own (stage 12 binds it), so each case calls with its own ctx;
+	// the no-checker caller is a ctx with none bound.
+	cases := map[string]struct {
+		ctx context.Context
+		req *httpapi.In[instanceReq]
+	}{
+		"read only":               {reader, in(reader, instanceReq{Kind: kindNotify, ID: roofID})},
+		"manage without settings": {manageOnly, in(manageOnly, instanceReq{Kind: kindNotify, ID: roofID})},
+		"no checker":              {context.Background(), &httpapi.In[instanceReq]{Req: instanceReq{Kind: kindNotify, ID: roofID}, Principal: noPerms}},
+		"no instance, read only":  {reader, in(reader, instanceReq{Kind: kindNotify, ID: "no-such-instance"})},
 	}
-	for name, req := range cases {
-		_, err := e.api.releaseHold(ctx, req)
+	for name, c := range cases {
+		_, err := e.api.releaseHold(c.ctx, c.req)
 		if err == nil {
 			t.Errorf("%s: released", name)
 			continue
@@ -1928,20 +1934,29 @@ func TestIntegrationHTTP_PermissionBeforeExistence(t *testing.T) {
 	e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
 	e.create(t, adminCtx(), kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 	reader := integrationstest.As(context.Background(), auth.MethodSession, "core:integrations.read")
+	// The backstop asks the checker bound into ctx (rbac.RequireRequirement), so
+	// the no-checker caller is a ctx with none bound, not the reader's.
 	noPerms := &auth.Principal{Method: auth.MethodSession}
 	body := signalBody("", "http://192.0.2.20/", "")
 	body.Version = 1
 	testBody := oracleAt("", "192.0.2.20", "")
-	for who, p := range map[string]*auth.Principal{"reader": mustPrincipal(reader), "no checker": noPerms} {
+	for who, c := range map[string]struct {
+		ctx context.Context
+		p   *auth.Principal
+	}{
+		"reader":     {reader, mustPrincipal(reader)},
+		"no checker": {context.Background(), noPerms},
+	} {
+		ctx, p := c.ctx, c.p
 		for _, id := range []string{roofID, "no-such-instance"} {
-			_, err := e.api.updateInstance(reader, &httpapi.In[updateReq]{Req: updateReq{Kind: kindNotify, ID: id, Body: replaceOf(body)}, Principal: p})
+			_, err := e.api.updateInstance(ctx, &httpapi.In[updateReq]{Req: updateReq{Kind: kindNotify, ID: id, Body: replaceOf(body)}, Principal: p})
 			if err == nil {
 				t.Fatalf("%s updated %s", who, id)
 			}
 			wantStatus(t, err, http.StatusForbidden, "permission_denied")
 		}
 		for _, id := range []string{computerID, "no-such-instance"} {
-			_, err := e.api.testInstance(reader, &httpapi.In[testInstanceReq]{Req: testInstanceReq{Kind: kindMetadata, ID: id, Body: testBody}, Principal: p})
+			_, err := e.api.testInstance(ctx, &httpapi.In[testInstanceReq]{Req: testInstanceReq{Kind: kindMetadata, ID: id, Body: testBody}, Principal: p})
 			if err == nil {
 				t.Fatalf("%s tested %s", who, id)
 			}
