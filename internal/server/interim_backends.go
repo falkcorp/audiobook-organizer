@@ -268,9 +268,10 @@ var ErrInterimNoAtoms = errors.New("server: the diagnostics export has no atom t
 //
 // A key revoked after the run started is not seen: the executor stamps no key
 // identity on the actor, so that needs a core change (reported, not built).
-// Auth disabled holds everything, as opActorHolds does; no snapshot or no table
-// is refused before that, and a first-run store with no users cannot have
-// stamped an actor, so it falls through to the user lookup and holds nothing.
+// A run started under auth-off (stamped method auth_disabled) has no account:
+// it holds what its stored snapshot holds and nothing from the user lookup. No
+// snapshot or no table is refused before that, and an actor whose user id names
+// no account holds nothing.
 func (s *Server) exportHolds(actor tasks.Actor, snapshot []string, atoms []InterimAtom) (func(auth.Permission) bool, error) {
 	if len(snapshot) == 0 {
 		return nil, ErrInterimNoSnapshot
@@ -278,19 +279,23 @@ func (s *Server) exportHolds(actor tasks.Actor, snapshot []string, atoms []Inter
 	if len(atoms) == 0 {
 		return nil, ErrInterimNoAtoms
 	}
-	if !config.Snapshot().EnableAuth {
-		return func(auth.Permission) bool { return true }, nil
-	}
 	stored := snapshotAtoms(atoms, snapshot)
-	live := s.opActorPermissions(&database.OperationV2Row{ActorUserID: &actor.UserID})
-	if !coreauth.Method(actor.AuthMethod).Interactive() {
-		for _, a := range atoms {
-			if a.InteractiveOnly {
-				delete(live, a.Atom)
-			}
+	interactiveOnly := map[auth.Permission]bool{}
+	for _, a := range atoms {
+		if a.InteractiveOnly {
+			interactiveOnly[a.Atom] = true
 		}
 	}
-	return func(p auth.Permission) bool { return live[p] && stored[p] }, nil
+	interactive := coreauth.Method(actor.AuthMethod).Interactive()
+	if actor.AuthMethod == string(coreauth.MethodAuthDisabled) {
+		// The stamped method, not the live auth mode, says the run was started
+		// under auth-off: the synthetic principal has no account to read, and what
+		// it was allowed is exactly its stored snapshot (the off checker holds no
+		// AuthRequired or Sensitive scope, so those atoms stay out).
+		return func(p auth.Permission) bool { return stored[p] && (interactive || !interactiveOnly[p]) }, nil
+	}
+	live := s.opActorPermissions(&database.OperationV2Row{ActorUserID: &actor.UserID})
+	return func(p auth.Permission) bool { return live[p] && stored[p] && (interactive || !interactiveOnly[p]) }, nil
 }
 
 // snapshotAtoms translates a snapshot of core scope names to the atoms it holds.
