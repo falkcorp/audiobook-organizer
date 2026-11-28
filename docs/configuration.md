@@ -203,29 +203,45 @@ Before deploying, run `audiobook-organizer config check`, as the user the servic
 runs as: one of the checks looks for the old home settings file in that user's
 home directory (`$HOME`), so another user's run looks in the wrong place. It
 opens no store, reads only the environment and the operator file, and prints
-each retired name with its replacement. It exits non-zero when a name would stop
-the server. It runs the checks the start runs over the operator layers: core's
+each retired name with its replacement. It exits non-zero (1) when a name would
+stop the server or a value does not decode. It runs the checks the start runs over the operator layers: core's
 list of retired names, the two operator settings below, HEAD's flat keys in the
 `--config` file, and the old home settings file (`~/.audiobook-organizer.yaml`
 or `~/.audiobook-organizer.yml`). When none of those refuses, it then runs the
 projection of the operator settings the start runs, so a value that projection
 cannot read (a number setting given a non-number, for example) exits non-zero
-too, naming the variable or key and never the value. It deliberately does not
-run what needs the store or the host, so it can be green on a host the start
-refuses:
+too, naming the variable or key and never the value. It reads the `--set` flags
+it is given for that projection as it does for the rest of its check. It
+deliberately does not run what needs the store or the host, so it can be green
+on a host the start refuses:
 
 - an `./audiobooks.pebble` left in the working directory while no layer names a
   store (`refuseOrphanedStore`), and `core.auth.owner.required` set to false
   (`refuseOwnerRequiredOff`);
+- a store that is not marked as running under core identity
+  (`refuseUnmarkedStore`), which reads the opened store;
 - the Audiobookshelf flag drift check, which compares the setting with the
   store;
+- the Audiobookshelf API enabled with a missing or too-short JWT secret
+  (`errABSMisconfigured`, from `server.ValidateABSConfig`), which the start
+  judges over the effective settings, stored values included;
 - a state directory the service cannot use (not writable, not creatable), which
-  is found when the start opens it;
+  is found when the start opens it, and an encryption key file it cannot read
+  or create (`initEncryption`);
 - the guard against regenerating the encryption key, which looks at the key
-  file and the store.
+  file and the store;
+- a configuration that decodes but fails validation (`config.NormalizeAndValidate`
+  at the start's settings step), which the start refuses as "invalid
+  configuration" and `config check` does not run;
+- the other refusals of the start that need the opened store, the effective
+  settings with their stored values, the built server or the build itself (a
+  cutover list that could not be built, the store's open and its clean-stop
+  marker, the settings projection over the store, the identity wiring, the
+  server's own construction): `config check` judges none of them.
 
-A refusal of the home settings file, a retired name or HEAD's flat keys exits 78
-(EX_CONFIG), so a supervisor that honours it does not restart the service.
+At start, a refusal of the home settings file, of a retired name or of HEAD's
+flat keys exits 78 (EX_CONFIG), so a supervisor that honours it does not restart the
+service. `config check` reports the same causes but exits 1, not 78.
 
 Two operator settings are refused at start (and by `config check`) in every
 spelling, by key name, never printing the value, and not only as an exact

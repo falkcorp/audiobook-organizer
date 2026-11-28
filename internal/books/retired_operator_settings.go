@@ -108,8 +108,24 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 //     after core's own check, when neither stopped;
 //   - what needs the store or the host, which config check cannot judge at all:
 //     errABSFlagDrift (the stored ABS setting against the operator's), an unusable
-//     state directory (found when core opens it) and guardAgainstKeyRegeneration
-//     (the key file against the store).
+//     state directory (found when core opens it), initEncryption (the key file
+//     in it), guardAgainstKeyRegeneration (the key file against the store) and
+//     refuseUnmarkedStore (the opened store's spec, Register's check);
+//   - what Register judges over the effective settings, stored values included,
+//     which config check has only the operator layers of: errABSMisconfigured
+//     (server.ValidateABSConfig: the ABS API enabled with a missing or too-short
+//     JWT secret) and bootSettings' config.NormalizeAndValidate ("invalid
+//     configuration"; the CLI's initConfig only warns on it);
+//   - the rest of Register's returns, which judge no operator layer by itself:
+//     the cutover list that could not be built (m.cutoverErr: the manifest, not a
+//     setting), the store tunables and the Access allow-list reads
+//     (storeTunablesFrom, cfaccessAllowedEmails: effective values core has
+//     already typed), the
+//     store's open and its HNSW clean-stop marker, the settings projection's
+//     start over the store (installAppConfig), the identity wiring (identityFor,
+//     but for refuseOwnerRequiredOff above), the built server's own refusals
+//     (newServer, the legacy manifest and routes, identityTies) and the account
+//     lifecycle. Those are not enumerated one by one.
 //
 // TestRefuseOperatorLayers_IsTheOnlyCallerOfEveryOperatorLayerRefusal derives the
 // list of refuse* functions from this package's source, so one added to the boot

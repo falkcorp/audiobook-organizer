@@ -127,16 +127,24 @@ class WaitReadyTest(unittest.TestCase):
 
     def test_exit_78_names_both_refusals_and_the_journal(self) -> None:
         """78 is also a configuration refusal (a retired setting name, HEAD's
-        old home settings file), where installing a release cannot help. The
-        message names both classes, and the journal for each."""
+        flat keys in the --config file, HEAD's old home settings file), where
+        installing a release cannot help. The message names both classes, the
+        three configuration causes, and the journal for each."""
         proc, _, _ = self.run_wait(
             [fake_ssh.show("failed", "failed", status=78)], [WARMING], timeout="30"
         )
         self.assertEqual(proc.returncode, 78, proc.stderr)
         self.assertIn("journalctl -u", proc.stderr)
         self.assertIn("`install <release> first`", proc.stderr)
-        self.assertIn("A configuration refusal names a setting or a file", proc.stderr)
+        self.assertIn("A configuration refusal (", proc.stderr)
+        self.assertIn("names a setting or a file", proc.stderr)
         self.assertIn("rename or remove", proc.stderr)
+        for cause in (
+            "a retired setting name",
+            "HEAD's flat keys in the --config file",
+            "HEAD's old home settings file",
+        ):
+            self.assertIn(cause, proc.stderr)
         self.assertNotIn("refused this store;", proc.stderr)
 
     def test_exit_78_under_a_unit_that_still_restarts_it(self) -> None:

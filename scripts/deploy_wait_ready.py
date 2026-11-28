@@ -36,8 +36,9 @@ systemctl show needs none):
   a crash, and restarting cannot help. Two things exit 78: the binary will
   not open this store (the level guard or the upgrade floor, 05-storage
   §5S.3.7, 09 §9.2.2; its last log line is `install <release> first`), or it
-  refuses a configuration source (a retired setting name, or HEAD's old home
-  settings file; the journal names the setting or file to rename or remove).
+  refuses a configuration source (a retired setting name, HEAD's flat keys in
+  the --config file, or HEAD's old home settings file; the journal names the
+  setting or file to rename or remove).
   Both are reported by name, with exit 78, and point at the journal. The status
   is not read while the unit is starting, because systemd keeps the previous
   run's status until the new main process exits.
@@ -225,7 +226,9 @@ def wait(url: str, timeout: float, host: str, unit: str, previous: str | None = 
                             f"(`journalctl -u {unit} -n 20`); its last lines say which of two refusals it is. "
                             "A store refusal ends with `install <release> first`: "
                             "install the release the log names first. "
-                            "A configuration refusal names a setting or a file: "
+                            "A configuration refusal (a retired setting name, HEAD's flat keys in "
+                            "the --config file, or HEAD's old home settings file) "
+                            "names a setting or a file: "
                             "rename or remove the one it names, then start the service again. "
                             f"({desc})",
                             file=sys.stderr,

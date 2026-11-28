@@ -192,9 +192,12 @@ Every 5 s the script:
     restart), fails at once. A rise of exactly one with exit status 75 is the
     restart the service asks for after staging a restore, so the wait goes
     on; more than one at once is a crash loop.
-  - Exit status 78 is a refusal, not a crash: the binary will not open this
-    store, and its last log line is `install <release> first`. The script
-    says "install the release the log names first" and exits 78. The
+  - Exit status 78 is a refusal, not a crash, and two things cause it. The
+    binary will not open this store, and its last log line is
+    `install <release> first`; or it refuses a configuration source (a retired
+    setting name, HEAD's flat keys in the `--config` file, or HEAD's old home
+    settings file), and its log names the setting or file to rename or remove.
+    The script names both causes, points at the journal and exits 78. The
     committed unit does not restart a 78 (`RestartPreventExitStatus=78`).
 - once the unit is `active`, polls `$(DEPLOY_URL)/health` until `data.ready`
   in the body is `true`, and prints the elapsed seconds (a bare body with a
@@ -205,7 +208,7 @@ Every 5 s the script:
 Without an ssh host (Docker, launchd: `deploy-wait-ready.sh URL TIMEOUT`) only
 `/health` can be read, so the wait lasts at least `DEPLOY_READY_URL_TIMEOUT`
 seconds (default 1800). Exit status: 0 ready, 1 not ready, 2 a bad answer,
-78 the binary refused the store. `deploy` runs its version check only after
+78 the binary refused to start, over the store or over its configuration. `deploy` runs its version check only after
 the wait succeeds.
 
 #### Rollback-safe unit type
