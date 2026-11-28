@@ -2094,9 +2094,9 @@ func (s *Server) seriesNormalizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	// Start is books:edit AND scan, the gate of HEAD's raw start routes
 	// (POST /operations/v2 and /api/v3/ops/runs: library.edit_metadata plus the
 	// operations start's scan.trigger; wire_operations_routes.go:40,
-	// handlers/operations_v2.go:706-734). OPEN, with the route-arm design: the
-	// settings.manage arm (POST /tasks/series_normalize/run, fixed params) is refused
-	// here, and the raw-params edit+scan arm takes the kind's own params.
+	// handlers/operations_v2.go:706-734). The settings.manage arm (POST
+	// /tasks/series_normalize/run) is dropped by owner ruling 20/24 (2026-11-28):
+	// /tasks/:name/run refuses every name under the flip.
 	c.Perms.Start = rbac.AllOf("books:edit", "books:scan")
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

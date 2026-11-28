@@ -204,10 +204,9 @@ func (s *Server) collectionRefreshNative(deps t7Deps, sched func(tasks.Kind) *ta
 	// the operations start's scan.trigger; wire_operations_routes.go:40,
 	// handlers/operations_v2.go:706-734). The translation of the def's atom alone
 	// (books:collections.manage) admitted a caller holding collections.manage without
-	// scan, which those routes refused. OPEN, with the route-arm design: the
-	// settings.manage arm (POST /tasks/collections_refresh/run, fixed params) is
-	// refused here; core cannot express AnyOf over AllOf arms and a run cannot see
-	// its arm.
+	// scan, which those routes refused. The settings.manage arm (POST
+	// /tasks/collections_refresh/run) is dropped by owner ruling 20/24 (2026-11-28):
+	// /tasks/:name/run refuses every name under the flip.
 	c.Perms.Start = rbac.AllOf("books:collections.manage", "books:scan")
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
