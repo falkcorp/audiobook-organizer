@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // The dedup plugin's kinds are not in bookTaskLists yet (TODO-F5-18-A6-DEDUP:
@@ -127,6 +128,34 @@ func TestTasksPairRegistration_RealDedupKindsPassTheChildStartRule(t *testing.T)
 			t.Errorf("the cell registered %d dedup kinds and %s is not among them: the cell would judge nothing about it", len(reg.kinds), k)
 		}
 	}
+
+	// Not vacuous: the pair rule only judges a child of a system-startable
+	// parent, and label-refinement is startable through its schedule. If the
+	// registration's schedule hook came back nil for it, the boot would pass
+	// without ever asking about its children; so the cell requires the schedule
+	// and requires both children to carry the flag the rule judges.
+	byKind := map[tasks.Kind]tasks.Definition{}
+	for _, d := range reg.defs {
+		byKind[d.Kind()] = d
+	}
+	lr, ok := byKind["books.dedup.label-refinement"]
+	if !ok {
+		t.Fatal("label-refinement is not registered")
+	}
+	if tasks.CommonOf(lr).Schedule == nil {
+		t.Error("label-refinement carries no Schedule in this registration: it is not system-startable, so P7 never judges its children and the cell proves nothing")
+	}
+	for _, k := range []tasks.Kind{"books.dedup.rebuild-gold-labels", "books.dedup.calibrate-composite"} {
+		d, ok := byKind[k]
+		if !ok {
+			t.Errorf("%s is not registered", k)
+			continue
+		}
+		if got := tasks.CommonOf(d).Perms.SystemStart; got != taskkit.EnqueuedByScheduledReason {
+			t.Errorf("%s: Permissions.SystemStart is %q, want the enqueued-by-scheduled-parent reason: label-refinement's child carries no grant, which the pair rule must then refuse", k, got)
+		}
+	}
+
 	var enq []string
 	for _, d := range reg.defs {
 		for _, k := range tasks.CommonOf(d).Enqueues {
