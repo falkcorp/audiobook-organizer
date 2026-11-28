@@ -1,7 +1,7 @@
 # file: scripts/tests/test_rollback_helper.py
-# version: 1.14.0
+# version: 1.15.0
 # guid: 9609b377-57c2-454a-9130-320303c2815e
-# last-edited: 2026-11-18
+# last-edited: 2026-11-28
 
 """Tests for deploy/rollback-helpers/rollback_helper.py, the root-owned
 helpers the rollback recipes run through sudo (R1-27).
@@ -26,7 +26,6 @@ import importlib.util
 import io
 import json
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -141,6 +140,7 @@ class Host:
         self._tmp = tempfile.TemporaryDirectory()
         tc.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name).resolve()
+        self.bin_is_string_only = False
         self.log = self.root / "tools.log"
         self.db = self.root / "data" / "audiobooks.pebble"
         self.db.mkdir(parents=True)
@@ -149,7 +149,7 @@ class Host:
         self.archives = self.root / "archives"
         self.archives.mkdir()
         self.bin = self.root / "bin" / "audiobook-organizer"
-        self.bin.parent.mkdir()
+        self.bin.parent.mkdir(mode=0o755)
         self.cp_area = self.db.parent / ".mediacore-checkpoints"
         self.cp_area.mkdir()
         self.etc = self.root / "etc"
@@ -203,7 +203,34 @@ class Host:
             return []
         return [json.loads(ln) for ln in self.log.read_text().splitlines() if ln.strip()]
 
+    def config_bin(self) -> str:
+        """The bin the CONFIG file names right now ("" when it names none)."""
+        try:
+            lines = Path(self.mod.CONFIG).read_text().splitlines()
+        except OSError:
+            return ""
+        for line in lines:
+            key, _, value = line.partition("=")
+            if key.strip() == "bin":
+                return value.strip()
+        return ""
+
     def run(self, *argv: str) -> tuple[int, str, str]:
+        # The guard: the helper creates files beside bin (the generation
+        # directory and its lock, .new, .prev), so a config whose bin lies
+        # outside this host's temp root would write to a real directory (and
+        # concurrent runs would collide on its lock). A test that names a
+        # system path as a string only, one the helper refuses before it
+        # touches the disk, sets bin_is_string_only.
+        b = self.config_bin()
+        if (
+            os.path.isabs(b)
+            and not self.bin_is_string_only
+            and not Path(os.path.realpath(b)).is_relative_to(self.root)
+        ):
+            raise AssertionError(
+                f"the test config's bin {b!r} is outside the temp root {self.root}"
+            )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = self.mod.main(list(argv))
@@ -292,10 +319,38 @@ class Config(unittest.TestCase):
             ("archive_dir", "/srv/arch ives"),
         ):
             h = Host(self, **{key: value})
+            # `probe` never reads bin, and the bad bin is refused while the
+            # config loads, before anything touches the disk.
+            h.bin_is_string_only = key == "bin"
             code, _, err = h.run("probe")
             self.assertEqual(code, 1, (key, value, err))
             self.assertIn(key, err)
             self.assertEqual(h.tools(), [], (key, value))
+
+    def test_a_config_naming_a_system_bin_is_refused_by_the_guard(self):
+        """Host.run refuses to hand the helper a bin outside the host's temp
+        root: the helper would create its generation directory and lock in a
+        real directory, and concurrent runs would collide on that lock."""
+        for bad in ("/usr/local/bin/audiobook-organizer", "/tmp/audiobook-organizer"):
+            with self.subTest(bad=bad):
+                h = Host(self, bin=bad)
+                with self.assertRaisesRegex(AssertionError, "outside the temp root"):
+                    h.run("probe")
+        h = Host(self)
+        link = h.root / "escape"
+        os.symlink("/usr/local/bin", link)
+        h.write_config(
+            {
+                "bin": f"{link}/audiobook-organizer",
+                "db": str(h.db),
+                "state_dir": str(h.state),
+                "unit": "audiobook-organizer.service",
+                "service_user": "alfred",
+                "archive_dir": str(h.archives),
+            }
+        )
+        with self.assertRaisesRegex(AssertionError, "outside the temp root"):
+            h.run("probe")
 
     def test_unknown_or_duplicate_key_refuses(self):
         h = Host(self)
@@ -817,10 +872,18 @@ REFUSED_LINES = [
 ]
 
 
-def committed_unit(user: str = "alfred") -> str:
+# The binary path the committed unit names. A string only: it is never a path
+# a test hands the helper (see Host.run's guard); committed_unit() rewrites it
+# to the test host's own bin.
+COMMITTED_UNIT_BIN = "/usr/local/bin/audiobook-organizer"
+
+
+def committed_unit(user: str = "alfred", bin_path: str = COMMITTED_UNIT_BIN) -> str:
     text = (REPO_ROOT / "deploy" / "audiobook-organizer.service").read_text()
-    return text.replace("User=audiobook", f"User={user}").replace(
-        "Group=audiobook", f"Group={user}"
+    return (
+        text.replace("User=audiobook", f"User={user}")
+        .replace("Group=audiobook", f"Group={user}")
+        .replace(COMMITTED_UNIT_BIN, bin_path)
     )
 
 
@@ -868,7 +931,7 @@ class InstallStaged(unittest.TestCase):
         self.libdir.mkdir()
         h.mod.LIBDIR = str(self.libdir)
         values = {
-            "bin": "/usr/local/bin/audiobook-organizer",
+            "bin": str(h.bin),
             "db": str(h.db),
             "state_dir": str(h.state),
             "unit": "audiobook-organizer.service",
@@ -878,6 +941,7 @@ class InstallStaged(unittest.TestCase):
             "stage_local_conf": str(self.stage / "audiobook-organizer-local.conf"),
         }
         values.update(extra)
+        self.bin_path = values["bin"]
         h.write_config(values)
         self.host_conf_path = h.systemd / f"{values['unit']}.d" / "host.conf"
         self.host_conf_path.parent.mkdir(parents=True)
@@ -892,7 +956,7 @@ class InstallStaged(unittest.TestCase):
         user = values["service_user"]
         group = values.get("service_group") or user
         self.lib_unit.write_text(
-            committed_unit(user).replace(f"Group={user}\n", f"Group={group}\n")
+            self.committed_unit(user).replace(f"Group={user}\n", f"Group={group}\n")
         )
         self.lib_unit.chmod(0o644)
         return h
@@ -901,6 +965,10 @@ class InstallStaged(unittest.TestCase):
         """The tool calls that change something: every call but the
         read-only `systemctl show -p DropInPaths`."""
         return [t["argv"] for t in h.tools() if t["argv"][:1] != ["show"]]
+
+    def committed_unit(self, user: str = "alfred") -> str:
+        """The committed unit, naming the bin of the host made last."""
+        return committed_unit(user, self.bin_path)
 
     def dropin(self, h: Host, name: str, text: str, root: Path | None = None, d: str = "") -> Path:
         p = (root or h.systemd) / (d or "audiobook-organizer.service.d") / name
@@ -911,7 +979,7 @@ class InstallStaged(unittest.TestCase):
 
     def template(self, text: str | None = None, mode: int = 0o644) -> Path:
         p = self.libdir / "audiobook-organizer.service"
-        p.write_text(committed_unit() if text is None else text)
+        p.write_text(self.committed_unit() if text is None else text)
         p.chmod(mode)
         return p
 
@@ -926,18 +994,27 @@ class InstallStaged(unittest.TestCase):
 
     # -- the unit: the owner's root-owned copy, nothing staged --------------
 
+    def test_every_install_staged_host_keeps_its_bin_under_its_root(self):
+        h = self.host()
+        self.assertTrue(Path(h.config_bin()).is_relative_to(h.root), h.config_bin())
+        self.assertEqual(h.run("probe")[0], 0)
+
     def test_the_unit_is_the_owners_template_and_reloads(self):
         h = self.host()
         self.template()
         code, _, err = h.run("install", "unit")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.unit_path(h).read_text(), committed_unit())
+        self.assertEqual(self.unit_path(h).read_text(), self.committed_unit())
         self.assertEqual(stat.S_IMODE(os.stat(self.unit_path(h)).st_mode), 0o644)
         self.assertEqual(self.changes(h), [["daemon-reload"]])
 
     def test_the_committed_unit_installs_verbatim_for_its_own_user(self):
         h = self.host(service_user="audiobook")
-        text = (REPO_ROOT / "deploy" / "audiobook-organizer.service").read_text()
+        text = (
+            (REPO_ROOT / "deploy" / "audiobook-organizer.service")
+            .read_text()
+            .replace(COMMITTED_UNIT_BIN, self.bin_path)
+        )
         self.template(text)
         self.assertEqual(h.run("install", "unit")[0], 0)
         self.assertEqual(self.unit_path(h).read_text(), text)
@@ -965,24 +1042,31 @@ class InstallStaged(unittest.TestCase):
                 self.assertFalse(self.unit_path(h).exists())
         h = self.host()
         real = h.root / "real.service"
-        real.write_text(committed_unit())
+        real.write_text(self.committed_unit())
         os.symlink(real, self.libdir / "audiobook-organizer.service")
         self.assertEqual(h.run("install", "unit")[0], 1)
         h = self.host()
         self.assertEqual(h.run("install", "unit")[0], 1, "no template installed")
 
     def test_the_template_must_match_the_config(self):
-        for text in (
-            committed_unit("batman"),
-            committed_unit().replace("Group=alfred", "Group=batman"),
-            committed_unit().replace(
-                "ExecStart=/usr/local/bin/audiobook-organizer ", "ExecStart=/opt/x "
+        # Each text is made after its host: it names that host's bin.
+        for name, make in (
+            ("another user", lambda: self.committed_unit("batman")),
+            (
+                "another group",
+                lambda: self.committed_unit().replace("Group=alfred", "Group=batman"),
             ),
-            committed_unit().replace("User=alfred\n", ""),
+            (
+                "another binary",
+                lambda: self.committed_unit().replace(
+                    f"ExecStart={self.bin_path} ", "ExecStart=/opt/x "
+                ),
+            ),
+            ("no User=", lambda: self.committed_unit().replace("User=alfred\n", "")),
         ):
-            with self.subTest(text=text[-80:]):
+            with self.subTest(case=name):
                 h = self.host()
-                self.template(text)
+                self.template(make())
                 code, _, err = h.run("install", "unit")
                 self.assertEqual(code, 1, err)
                 self.assertFalse(self.unit_path(h).exists())
@@ -1235,7 +1319,7 @@ class InstallStaged(unittest.TestCase):
 
     def test_a_service_group_other_than_the_user(self):
         h = self.host(service_group="batfamily")
-        self.template(committed_unit().replace("Group=alfred", "Group=batfamily"))
+        self.template(self.committed_unit().replace("Group=alfred", "Group=batfamily"))
         self.assertEqual(h.run("install", "unit")[0], 0)
 
     def test_the_committed_config_example_loads(self):
@@ -1475,7 +1559,9 @@ class InstallStaged(unittest.TestCase):
     def test_the_unit_template_follows_the_same_rules(self):
         h = self.host()
         self.template(
-            committed_unit().replace("[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1)
+            self.committed_unit().replace(
+                "[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1
+            )
         )
         code, _, err = h.run("install", "unit")
         self.assertEqual(code, 1, err)
@@ -1496,24 +1582,29 @@ class InstallStaged(unittest.TestCase):
         """install-staged unit is the command that fixes a bad /etc copy, so
         it does not check the copy it is about to replace; a shadowed
         /usr/lib copy must still pass."""
-        bad = committed_unit().replace("[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1)
+
+        def bad() -> str:
+            return self.committed_unit().replace(
+                "[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1
+            )
+
         h = self.host()
-        self.unit_path(h).write_text(bad)
+        self.unit_path(h).write_text(bad())
         self.unit_path(h).chmod(0o644)
         self.fragment_show(h, f"FragmentPath={self.unit_path(h)}\nSourcePath=")
         self.template()
         code, _, err = h.run("install", "unit")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.unit_path(h).read_text(), committed_unit())
+        self.assertEqual(self.unit_path(h).read_text(), self.committed_unit())
         h = self.host()
-        self.unit_path(h).write_text(bad)
+        self.unit_path(h).write_text(bad())
         self.unit_path(h).chmod(0o644)
-        self.lib_unit.write_text(bad)
+        self.lib_unit.write_text(bad())
         self.template()
         code, _, err = h.run("install", "unit")
         self.assertEqual(code, 1, err)
         self.assertIn(str(self.lib_unit), err)
-        self.assertEqual(self.unit_path(h).read_text(), bad)
+        self.assertEqual(self.unit_path(h).read_text(), bad())
         self.assertNotIn(["daemon-reload"], self.changes(h))
 
     def test_the_unit_install_may_create_the_etc_copy(self):
@@ -1527,20 +1618,29 @@ class InstallStaged(unittest.TestCase):
         self.assertTrue(self.unit_path(h).exists())
 
     def test_a_bad_unit_file_in_any_directory_is_refused(self):
-        bad = committed_unit().replace("[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1)
-        rootless = committed_unit().replace("User=alfred\n", "")
+        # Made once the case's host exists: the text names that host's bin.
+        def bad() -> str:
+            return self.committed_unit().replace(
+                "[Service]\n", "[Service]\nExecStartPre=+/usr/bin/true\n", 1
+            )
+
+        def rootless() -> str:
+            return self.committed_unit().replace("User=alfred\n", "")
+
         cases = {
-            "/usr/lib copy": lambda h: self.lib_unit.write_text(bad),
-            "/etc copy": lambda h: self.unit_path(h).write_text(bad),
+            "/usr/lib copy": lambda h: self.lib_unit.write_text(bad()),
+            "/etc copy": lambda h: self.unit_path(h).write_text(bad()),
             "/run copy": lambda h: (
                 self.unit_dirs[0].mkdir(exist_ok=True),
-                (self.unit_dirs[0] / "audiobook-organizer.service").write_text(bad),
+                (self.unit_dirs[0] / "audiobook-organizer.service").write_text(bad()),
             ),
-            "no User=": lambda h: self.lib_unit.write_text(rootless),
+            "no User=": lambda h: self.lib_unit.write_text(rootless()),
             "group-writable": lambda h: self.lib_unit.chmod(0o664),
             "generator copy": lambda h: (
                 self.unit_dirs[2].mkdir(exist_ok=True),
-                (self.unit_dirs[2] / "audiobook-organizer.service").write_text(committed_unit()),
+                (self.unit_dirs[2] / "audiobook-organizer.service").write_text(
+                    self.committed_unit()
+                ),
             ),
         }
         for what in ("unit", "local-conf"):
@@ -1570,7 +1670,7 @@ class InstallStaged(unittest.TestCase):
     def test_a_symlinked_unit_file_is_refused(self):
         h = self.host()
         real = h.root / "real.service"
-        real.write_text(committed_unit())
+        real.write_text(self.committed_unit())
         self.lib_unit.unlink()
         self.lib_unit.symlink_to(real)
         self.install_refused(h, "local-conf")
@@ -1579,14 +1679,14 @@ class InstallStaged(unittest.TestCase):
         h = self.host()
         elsewhere = h.root / "elsewhere" / "audiobook-organizer.service"
         elsewhere.parent.mkdir()
-        elsewhere.write_text(committed_unit())
+        elsewhere.write_text(self.committed_unit())
         self.fragment_show(h, f"FragmentPath={elsewhere}\nSourcePath=")
         self.assertIn("FragmentPath", self.install_refused(h, "local-conf"))
 
     def test_fragment_path_systemd_reports_is_checked(self):
         h = self.host()
         self.lib_unit.write_text(
-            committed_unit().replace("[Service]\n", "[Service]\nExecReload=/usr/bin/true\n", 1)
+            self.committed_unit().replace("[Service]\n", "[Service]\nExecReload=/usr/bin/true\n", 1)
         )
         self.fragment_show(h, f"FragmentPath={self.lib_unit}\nSourcePath=")
         self.install_refused(h, "local-conf")
@@ -1717,15 +1817,20 @@ class InstallStaged(unittest.TestCase):
     def test_a_user_line_folded_into_a_value_is_not_the_users(self):
         """`Environment=A=b\\` then `User=...` is one Environment= line to
         systemd: the unit sets no User= and runs as root."""
-        folded = committed_unit().replace("User=alfred\n", "Environment=A=b\\\nUser=alfred\n", 1)
+
+        def folded() -> str:
+            return self.committed_unit().replace(
+                "User=alfred\n", "Environment=A=b\\\nUser=alfred\n", 1
+            )
+
         h = self.host()
-        self.template(folded)
+        self.template(folded())
         code, _, err = h.run("install", "unit")
         self.assertEqual(code, 1, err)
         self.assertIn("User=", err)
         self.assertFalse(self.unit_path(h).exists())
         h = self.host()
-        self.lib_unit.write_text(folded)
+        self.lib_unit.write_text(folded())
         self.assertIn("User=", self.install_refused(h, "local-conf"))
 
     def test_an_empty_assignment_resets_the_template_setting(self):
@@ -1734,7 +1839,7 @@ class InstallStaged(unittest.TestCase):
         for key in ("User", "Group", "ExecStart"):
             with self.subTest(key=key):
                 h = self.host()
-                self.template(committed_unit() + f"\n[Service]\n{key}=\n")
+                self.template(self.committed_unit() + f"\n[Service]\n{key}=\n")
                 code, _, err = h.run("install", "unit")
                 self.assertEqual(code, 1, err)
                 self.assertIn(f"{key}=", err)
@@ -1904,10 +2009,8 @@ class InstallStaged(unittest.TestCase):
                 self.assertFalse(Path(f"{b}.prev").exists())
 
     def bin_host(self) -> tuple[Host, Path]:
-        bindir = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, bindir, True)
-        b = bindir / "audiobook-organizer"
-        return self.host(bin=str(b)), b
+        h = self.host()
+        return h, h.bin
 
     def test_binary_is_installed_atomically_and_the_old_one_kept_as_prev(self):
         h, b = self.bin_host()
@@ -2124,6 +2227,7 @@ class RollbackEnv(unittest.TestCase):
     template = InstallStaged.template
     changes = InstallStaged.changes
     dropin = InstallStaged.dropin
+    committed_unit = InstallStaged.committed_unit
     unit_path = InstallStaged.unit_path
     conf_path = InstallStaged.conf_path
     stage_conf = InstallStaged.stage_conf
@@ -2135,14 +2239,12 @@ class RollbackEnv(unittest.TestCase):
     def env_host(self, current: str = "bat-signal-1"):
         """A host whose DEPLOY_BIN is a real file, with the previous release's
         unit and local.conf live, and the deploy's staged files ready."""
-        bindir = Path(tempfile.mkdtemp()).resolve()
-        self.addCleanup(shutil.rmtree, bindir, True)
-        b = bindir / "audiobook-organizer"
-        h = self.host(bin=str(b))
-        old_bin = "/usr/local/bin/audiobook-organizer"
-        self.host_conf_path.write_text(self.host_conf_path.read_text().replace(old_bin, str(b)))
-        self.lib_unit.write_text(self.lib_unit.read_text().replace(old_bin, str(b)))
-        self.unit_text = committed_unit().replace(old_bin, str(b))
+        h = self.host()
+        b = h.bin
+        self.host_conf_path.write_text(
+            self.host_conf_path.read_text().replace(COMMITTED_UNIT_BIN, str(b))
+        )
+        self.unit_text = self.committed_unit()
         self.template(self.unit_text)
         b.write_text(current)
         b.chmod(0o755)
@@ -3485,6 +3587,130 @@ class RollbackEnv(unittest.TestCase):
             set(),
             "only systemctl is run, never the binary",
         )
+
+    # -- the bin directory is validated on every path that acts in it -----------
+    #
+    # <bin>, <bin>.prev, <bin>.new and the generation directory (with the helper
+    # lock) all live in one directory, and the config's `bin` is all that says
+    # where. A refusal there changes nothing, not even the lock.
+
+    UNSAFE_BIN_DIR_MODES = (0o775, 0o757)
+
+    def bin_dir_state(self, h) -> dict[str, bytes]:
+        """Every name under the bin directory with its content: a refused
+        operation leaves this as it found it (no generation directory, no
+        lock, no .new or .prev.tmp)."""
+        d = h.bin.parent
+        return {
+            str(p.relative_to(d)): p.read_bytes() if p.is_file() else b"<dir>"
+            for p in sorted(d.rglob("*"))
+        }
+
+    def assert_bin_dir_refused(self, h, *argv: str) -> None:
+        """The operation refuses a directory others can write, for each mode,
+        and changes nothing."""
+        d = h.bin.parent
+        before = self.bin_dir_state(h)
+        calls = len(h.tools())
+        for mode in self.UNSAFE_BIN_DIR_MODES:
+            with self.subTest(argv=argv, mode=oct(mode)):
+                d.chmod(mode)
+                code, _, err = h.run(*argv)
+                self.assertEqual(code, 1, err)
+                self.assertIn("group or world writable; nothing changed", err)
+                self.assertEqual(self.bin_dir_state(h), before)
+                self.assertEqual(len(h.tools()), calls, "no systemctl call")
+        d.chmod(0o755)
+
+    def test_install_binary_validates_the_bin_dir(self):
+        h = self.env_host()
+        (self.stage / "audiobook-organizer").write_text("bat-signal-2")
+        self.assert_bin_dir_refused(h, "install", "binary")
+        self.assertEqual(self.b.read_text(), "bat-signal-1")
+        self.assertEqual(h.run("install", "binary")[0], 0)
+        self.assertEqual(self.b.read_text(), "bat-signal-2")
+
+    def test_install_binary_validates_the_bin_dir_on_a_first_install(self):
+        h = self.host()
+        (self.stage / "audiobook-organizer").write_text("bat-signal-1")
+        self.assert_bin_dir_refused(h, "install", "binary")
+        self.assertEqual(os.listdir(h.bin.parent), [])
+        self.assertEqual(h.run("install", "binary")[0], 0)
+        self.assertEqual(h.bin.read_text(), "bat-signal-1")
+
+    def test_install_prev_validates_the_bin_dir(self):
+        h = self.env_host()
+        (self.stage / "audiobook-organizer").write_text("hotfix")
+        self.assert_bin_dir_refused(h, "install", "prev")
+        self.assertFalse(Path(f"{self.b}.prev").exists())
+        self.assertEqual(h.run("install", "prev")[0], 0)
+        self.assertEqual(Path(f"{self.b}.prev").read_text(), "hotfix")
+
+    def test_install_unit_validates_the_bin_dir(self):
+        """The unit's capture is kept beside <bin>, so installing it acts there."""
+        h = self.env_host()
+        self.assert_bin_dir_refused(h, "install", "unit")
+        self.assertEqual(self.live_unit.read_text(), self.OLD_UNIT_MARK + self.unit_text)
+        self.assertEqual(h.run("install", "unit")[0], 0)
+        self.assertEqual(self.live_unit.read_text(), self.unit_text)
+
+    def test_install_local_conf_validates_the_bin_dir(self):
+        h = self.env_host()
+        self.stage_conf(self.NEW_CONF)
+        self.assert_bin_dir_refused(h, "install", "local-conf")
+        self.assertEqual(self.live_conf.read_text(), self.OLD_CONF)
+        self.assertEqual(h.run("install", "local-conf")[0], 0)
+        self.assertIn("ABO_CORE_PEERS", self.live_conf.read_text())
+
+    def test_rollback_list_validates_the_bin_dir(self):
+        h = self.env_host()
+        self.deploy(h)
+        self.assert_bin_dir_refused(h, "install", "rollback", "list")
+        code, out, err = self.roll(h, "list")
+        self.assertEqual(code, 0, err)
+        self.assertIn("generations=1", out)
+
+    def test_rollback_check_validates_the_bin_dir(self):
+        h = self.env_host()
+        self.deploy(h)
+        self.assert_bin_dir_refused(h, "install", "rollback", "check", "prev")
+        code, out, err = self.roll(h, "check", "prev")
+        self.assertEqual(code, 0, err)
+        self.assertIn("env snapshot ok", out)
+
+    def test_rollback_apply_validates_the_bin_dir(self):
+        h = self.env_host()
+        self.deploy(h)
+        prev = self.prev_sha()
+        self.assert_bin_dir_refused(h, "install", "rollback", "apply", prev)
+        self.assertEqual(self.b.read_text(), "bat-signal-2")
+        code, _, err = self.roll(h, "apply", prev)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.b.read_text(), "bat-signal-1")
+
+    def test_rollback_apply_creates_nothing_beside_a_bin_dir_it_refuses(self):
+        """Before any generation directory exists: the lock and the directory
+        are made beside <bin> too, so the refusal comes first."""
+        h = self.host()
+        h.bin.write_text("bat-signal-2")
+        Path(f"{h.bin}.prev").write_text("bat-signal-1")
+        sha = self.text_sha("bat-signal-1")
+        self.assert_bin_dir_refused(h, "install", "rollback", "apply", sha)
+        self.assertFalse(Path(f"{h.bin}.envgen").exists(), "no generation directory, no lock")
+
+    def test_read_generation_validates_the_bin_dir(self):
+        h = self.host()
+        cfg = h.mod.load_config()
+        sha = "0" * 64
+        for mode in self.UNSAFE_BIN_DIR_MODES:
+            with self.subTest(mode=oct(mode)):
+                h.bin.parent.chmod(mode)
+                with self.assertRaisesRegex(h.mod.RefusedError, "group or world writable"):
+                    h.mod._read_generation(cfg, sha, named=False)
+        h.bin.parent.chmod(0o755)
+        # A good directory gets past the check, to the generation itself.
+        with self.assertRaisesRegex(h.mod.RefusedError, "no kept environment"):
+            h.mod._read_generation(cfg, sha, named=False)
 
 
 KEYRING = b"batcave keyring export v1\n" + bytes(range(32))

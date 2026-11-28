@@ -1,8 +1,8 @@
 #!/usr/bin/python3 -I
 # file: deploy/rollback-helpers/rollback_helper.py
-# version: 1.13.0
+# version: 1.13.1
 # guid: 1d8f47fb-8f03-4fc9-af45-4b16e6ef75aa
-# last-edited: 2026-11-18
+# last-edited: 2026-11-28
 
 """Root-owned helpers for `make deploy`, `make rollback` and `make rollback-restore` (R1-27).
 
@@ -1918,10 +1918,19 @@ def _kept_list(cfg: dict[str, str]) -> str:
     return "kept: " + "; ".join(f"{d['bin_sha256']} ({_gen_desc(d)})" for d in docs)
 
 
-def _check_bin_dir(cfg: dict[str, str]) -> None:
-    """The directory holding <bin>, <bin>.prev and <bin>.new must be one only
-    root (or the helper's user) can write: a rollback copies .prev into it as
-    root, and whoever can rename files there could swap what it copies."""
+def _check_bin_dir(cfg: dict[str, str]) -> str:
+    """The directory holding <bin>, <bin>.prev, <bin>.new and the generation
+    directory must be one only root (or the helper's user) can write: a
+    rollback copies .prev into it as root, and whoever can rename files there
+    could swap what it copies. Returns the directory.
+
+    This is the one check of it, made before an operation acts there: every
+    `install` verb (binary, prev, unit, local-conf, rollback list|check|apply)
+    through op_install, before the helper lock creates anything beside <bin>,
+    and _read_generation for any other reader of the generations. The
+    operations then act by path, as they always have: the check is made, then
+    the work follows, not a directory fd held across it (the way
+    _export_dir_fd does)."""
     d = os.path.dirname(cfg["bin"])
     try:
         st = os.stat(d)
@@ -1931,6 +1940,7 @@ def _check_bin_dir(cfg: dict[str, str]) -> None:
         raise RefusedError(
             f"{d} is not owned by root or is group or world writable; nothing changed"
         )
+    return d
 
 
 def _read_generation(cfg: dict[str, str], gen: str, named: bool) -> dict:
@@ -2219,6 +2229,10 @@ def op_install(args: list[str]) -> int:
     elif what != "rollback":
         _arity(args, 1, usage)
     cfg = load_config()
+    # Before anything is created, read or replaced beside <bin>: the lock and
+    # the generation directory are made there too, and the config's `bin` is
+    # the only thing that says where.
+    _check_bin_dir(cfg)
     if what == "rollback":
         return _rollback_env(cfg, args[1:])
     with _helper_lock(cfg):
