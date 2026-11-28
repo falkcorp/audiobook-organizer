@@ -14,7 +14,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -142,7 +141,7 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	// temp dir lands on, which would make this test's behaviour machine-specific.
 	config.SetForTest(func(c *config.Config) { c.OrganizationStrategy = "copy" })
 
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	srv.autoOrganizeScannedBooks(context.Background(),
 		[]scanner.Book{{FilePath: bookPath}}, logger.New("test"))
 
@@ -202,7 +201,7 @@ func TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead(t *testing.T) {
 		c.OrganizationStrategy = "copy"
 	})
 
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	srv.autoOrganizeScannedBooks(context.Background(),
 		[]scanner.Book{{FilePath: good.FilePath}, {FilePath: partial.FilePath}}, logger.New("test"))
 
@@ -256,7 +255,7 @@ func TestScanOrganizesAMultiFileBookWithReadableAudio(t *testing.T) {
 		c.SupportedExtensions = []string{".mp3"}
 	})
 
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	svc := scanner.NewScanService(store)
 	svc.AutoOrganizeFn = srv.autoOrganizeScannedBooks
 	require.NoError(t, svc.PerformScan(context.Background(),
@@ -311,7 +310,7 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 		c.MinRescanAgeHours = -1 // documented "disabled"
 	})
 
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	svc := scanner.NewScanService(store)
 	seen := 0
 	// The files here ARE readable, and the audio gate measures a row with a
@@ -450,7 +449,7 @@ func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T)
 		c.OrganizationStrategy = "copy"
 	})
 
-	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv := &Server{store: store, organizeService: newOrganizeServiceForTest(t, store)}
 	srv.autoOrganizeScannedBooks(context.Background(),
 		[]scanner.Book{{FilePath: transient.FilePath}, {FilePath: settled.FilePath}}, logger.New("test"))
 
