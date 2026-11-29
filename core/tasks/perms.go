@@ -67,7 +67,11 @@ type Permissions struct {
 	//     scheduler's tick (a kind that declares a Schedule), the relay's dispatch
 	//     of one of the owner's outbox consumers, or an rc.Enqueue made by a
 	//     running run of the SAME module that was itself started from one of those
-	//     origins (a child of a person's run keeps the person's authority).
+	//     origins (a child of a person's run keeps the person's authority), or,
+	//     for a kind that declares Debounce (which must carry this reason), the
+	//     executor's own flush of the subjects the kind held, and the module's own
+	//     system actor adding subjects to it. A person's or an API key's arrival
+	//     is judged on Start; the flush's own children are judged on Start too.
 	//
 	// The kernel checks at boot (P7) that the flag and these origins agree: a kind
 	// that has one of them and no flag is refused, and so is a flag with none of
