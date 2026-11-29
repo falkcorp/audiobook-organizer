@@ -317,3 +317,86 @@ func TestSystemStart_EnqueuesPairRuleAtBoot(t *testing.T) {
 		t.Fatalf("an unflagged target of a parent nothing system-starts: %v, want it booted", err)
 	}
 }
+
+// debouncedPatrol is gotham's Debounce kind whose Start is an AuthRequired scope, so
+// gotham's system actor cannot hold it: the executor's flush start is the one start
+// of it that skips Start.
+func debouncedPatrol(systemStart string) tasks.Definition {
+	return patrol(func(s *tasks.TaskSpec[struct{}, struct{}]) {
+		s.Perms.Start = rbac.Need("gotham:vault")
+		s.Perms.SystemStart = systemStart
+		s.Debounce = &tasks.Debounce{}
+	})
+}
+
+// TestSystemStart_DebounceKindDeclaresItsOwnSystemStart (F5-18 cell 18, owner item
+// 35): a Debounce kind is started by the executor's flush, so a SystemStart on it
+// is declared with no Schedule, no consumer and no parent run, and P7 does not
+// call it an unused grant; a flag on a kind with none of the four is still
+// refused. Mutant: the declaration check without the Debounce clause.
+func TestSystemStart_DebounceKindDeclaresItsOwnSystemStart(t *testing.T) {
+	const kind tasks.Kind = "gotham.relocate"
+	build := func(debounced bool) tasks.Definition {
+		return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
+			Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason},
+			Debounce: func() *tasks.Debounce {
+				if debounced {
+					return &tasks.Debounce{}
+				}
+				return nil
+			}(),
+			Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+		})
+	}
+	if probs := systemStartDeclProblems([]tasks.Definition{build(true)}, nil, nil); len(probs) != 0 {
+		t.Fatalf("a flagged Debounce kind: problems = %v, want none", probs)
+	}
+	probs := systemStartDeclProblems([]tasks.Definition{build(false)}, nil, nil)
+	if !slices.ContainsFunc(probs, func(p module.Problem) bool { return strings.Contains(p.Error(), "the grant is unused") }) {
+		t.Fatalf("a flagged kind with no Debounce, Schedule, consumer or parent: problems = %v, want the unused-grant refusal", probs)
+	}
+}
+
+// TestSystemStart_P7AsksTheFlushOriginOfADebounceKind (F5-18 cell 18): P7 evaluates
+// the executor's real rule for the flush origin of every Debounce kind. A Debounce
+// kind whose Start the system actor cannot hold boots with SystemStart; one
+// without it does not boot (registration refuses it); and the rule half, asked
+// of the booted executor with a Debounce kind it does not know, names that kind
+// under the "debounce task kind" ask, so the ask is made for every Debounce kind
+// and not only the booted ones. Mutants: systemStartRuleProblems makes no
+// CheckDebounce ask (the last check); CheckSystemStart without the debounce
+// origin answers "unknown origin" (the first).
+func TestSystemStart_P7AsksTheFlushOriginOfADebounceKind(t *testing.T) {
+	h := newSwapHost(t)
+	boot := func(def tasks.Definition) (*Kernel, error) {
+		c := h.envConfig(nil)
+		c.Modules = append(c.Modules, gotham([]tasks.Kind{patrolKind}, def).with(func(m *module.Manifest) {
+			m.Settings = []module.SettingsSection{module.Settings(rooftopSection)}
+			m.Permissions = []rbac.PermissionSpec{{Name: "gotham:patrol", Title: "Patrol"}, {Name: "gotham:vault", Title: "Vault", AuthRequired: true}}
+		}))
+		return h.boot(c)
+	}
+	k, err := boot(debouncedPatrol(vaultReason))
+	if err != nil {
+		t.Fatalf("a Debounce kind with SystemStart whose Start the system actor cannot hold: %v, want it booted", err)
+	}
+	if _, err := boot(debouncedPatrol("")); err == nil {
+		t.Fatal("a Debounce kind with no SystemStart booted, want registration to refuse it")
+	}
+	if probs := systemStartRuleProblems(k.tasks.exec, k.tasks.defs, nil, nil); len(probs) != 0 {
+		t.Fatalf("the booted Debounce kind: rule problems = %v, want none", probs)
+	}
+	ghost := tasks.Task("gotham.ghost", tasks.TaskSpec[struct{}, struct{}]{
+		Title: "Haunt the belfry", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason},
+		Debounce: &tasks.Debounce{},
+		Run:      func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+	})
+	probs := systemStartRuleProblems(k.tasks.exec, append(slices.Clone(k.tasks.defs), ghost), nil, nil)
+	if !slices.ContainsFunc(probs, func(p module.Problem) bool {
+		return strings.Contains(p.Error(), "debounce task kind gotham.ghost") && strings.Contains(p.Error(), "debounce origin")
+	}) {
+		t.Fatalf("a Debounce kind the executor does not know: rule problems = %v, want the debounce ask to name it", probs)
+	}
+}
