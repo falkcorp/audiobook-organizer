@@ -41,8 +41,8 @@ package server
 // (the F5-13 seam note). That is a known gap, not a settled behaviour: under the
 // flip the dedup pass is to become a declared child run of this kind, started
 // with rc.Enqueue after the scan ends, and HEAD's goroutine is removed at the flip
-// (todo.d fragment). Both wait on core's Common.Enqueues (B1's branch) and on a
-// native dedup check kind; neither is on this base.
+// (todo.d fragment). Both wait on core's declared-children field (not on this base) and on
+// a native dedup check kind (none exists on this base).
 //
 // Not here, and why: scanner.enqueueAIParse (ai_parse_async.go:133) and
 // Server.fireDedupOnImport with dedup.on_import_via_scheduler enqueue operations
