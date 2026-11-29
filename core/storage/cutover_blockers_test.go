@@ -25,7 +25,7 @@ import (
 
 var blockerSource = []Range{{Start: []byte("joker:retired:"), End: []byte("joker:retired;")}}
 
-var blockerSteps = []CutoverStep{{Owner: "gotham", ID: "gotham.import", RaisesLevel: 2}}
+var blockerSteps = []CutoverStep{{Owner: "gotham", ID: "gotham.import", RaisesLevel: 2, HasPreflight: true}}
 
 // blockerStore boots the head store once (the install marker and the claim
 // ledger, as the pre-freeze release leaves them), seeds rows and opens it
@@ -46,6 +46,25 @@ func blockerStore(t *testing.T, mut func(*OpenOptions)) (*Opened, *env) {
 	}
 	t.Cleanup(func() { _ = o.Close() })
 	return o, e
+}
+
+// seededBlockerStore is blockerStore with seed run over a writable open of
+// the store first (records written as a runner would), then reopened
+// read-only when ro.
+func seededBlockerStore(t *testing.T, ro bool, seed func(db *DB) error) *Opened {
+	t.Helper()
+	o, e := blockerStore(t, nil)
+	if err := errors.Join(seed(o.db), o.Close()); err != nil {
+		t.Fatal(err)
+	}
+	opts := e.opts
+	opts.ReadOnly, opts.MustExist = ro, ro
+	ro2, err := Open(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ro2.Close() })
+	return ro2
 }
 
 // dumpStore is every key and value of db's engine: the byte-identical check.
@@ -105,10 +124,12 @@ func (e *env) fixEdit(db *DB, key, value string, recheck func(context.Context, R
 }
 
 // TestBeginCutoverBlockers_Refusals: the open refuses an empty store, a store
-// prepared before, a store whose cutover started (naming make
-// rollback-restore), a read-write open of a marker-less store and a second
-// call; once it returns, Prepare and Offline refuse and PreflightSource still
-// reads.
+// prepared before, a store on which the hook step is in progress (saying to
+// start the service, the pre-upgrade archive only if that boot refuses) or
+// done (no advice), a read-write open of a marker-less store and a second
+// call; it opens prod's staged shape with the next stage's step alone
+// pending; once it returns, Prepare and Offline refuse and PreflightSource
+// still reads.
 func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 	ctx := context.Background()
 
@@ -118,7 +139,7 @@ func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "empty") {
+	if _, _, err := o.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Errorf("an empty store = %v, want the empty-store refusal", err)
 	}
 	_ = o.Close()
@@ -126,7 +147,7 @@ func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 	// A marker-less head store: refused read-write, listed read-only.
 	head := headStore(t, vfs.NewMem(), cpOwners()...)
 	ho := preUpgradeOpened(t, head)
-	if _, err := ho.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "install marker") {
+	if _, _, err := ho.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "install marker") {
 		t.Errorf("a marker-less read-write open = %v, want the marker refusal", err)
 	}
 	_ = ho.Close()
@@ -135,32 +156,88 @@ func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rho.BeginCutoverBlockers(ctx, blockerSteps); err != nil {
+	if _, _, err := rho.BeginCutoverBlockers(ctx, blockerSteps); err != nil {
 		t.Errorf("a marker-less read-only open = %v, want it to pass", err)
 	}
 	_ = rho.Close()
 
-	// Started: a dm record, then a level at the target.
+	// b1: the hook step in progress by a record that is not done (a run cut
+	// off or failed): refused, read-only and read-write, naming the step,
+	// saying to start the service so it resumes and naming the pre-upgrade
+	// archive only as the way back if that boot refuses.
+	for _, ro := range []bool{true, false} {
+		o = seededBlockerStore(t, ro, func(db *DB) error { return setRecord(ctx, db, "gotham.import", "running") })
+		_, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+		var se *CutoverStartedError
+		if !errors.Is(err, ErrCutoverStarted) || !errors.As(err, &se) || len(se.InProgress) != 1 || len(se.Done) != 0 {
+			t.Fatalf("readOnly=%t: in progress by its record = %v, want a *CutoverStartedError with one step in progress", ro, err)
+		}
+		msg := err.Error()
+		for _, want := range []string{"cutover step gotham.import has started", `its progress record in c/storage/dm/ is "running"`,
+			"Start the service so the step resumes", "only if that boot refuses", "make rollback-restore"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("readOnly=%t: the in-progress refusal %q lacks %q", ro, msg, want)
+			}
+		}
+	}
+	// b2: in progress by its level (the level step committed, no record yet).
+	o, _ = blockerStore(t, nil)
+	o.db.boot.stamps = Levels{"gotham": 2}
+	if _, _, err := o.BeginCutoverBlockers(ctx, blockerSteps); !errors.Is(err, ErrCutoverStarted) ||
+		!strings.Contains(err.Error(), "cutover step gotham.import has started") || !strings.Contains(err.Error(), "gotham level 2 is committed") {
+		t.Errorf("b2 in progress by level = %v, want ErrCutoverStarted naming the step and gotham level 2", err)
+	}
+	// b4: every hook step done. Refused with the done text, which names no
+	// way back: nothing is wrong with the store.
 	o, _ = blockerStore(t, nil)
 	if err := markDone(ctx, o.db, "gotham.import"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.BeginCutoverBlockers(ctx, blockerSteps); !errors.Is(err, ErrCutoverStarted) || !strings.Contains(err.Error(), "make rollback-restore") {
-		t.Errorf("a started cutover (dm record) = %v, want ErrCutoverStarted naming make rollback-restore", err)
+	_, _, err = o.BeginCutoverBlockers(ctx, blockerSteps)
+	var done *CutoverStartedError
+	if !errors.Is(err, ErrCutoverStarted) || !errors.As(err, &done) || len(done.Done) != 1 || len(done.InProgress) != 0 {
+		t.Fatalf("b4 all done = %v, want a *CutoverStartedError with one step done", err)
 	}
+	if msg := err.Error(); !strings.Contains(msg, "every cutover step with a preflight has finished on this store (gotham.import)") ||
+		strings.Contains(msg, "rollback") || strings.Contains(msg, "has started") || strings.Contains(msg, "release") {
+		t.Errorf("b4 the done refusal %q: want the finished text with no rollback, start or release advice", msg)
+	}
+	// A build with no hook step at all has nothing to list either.
 	o, _ = blockerStore(t, nil)
-	o.db.boot.stamps = Levels{"gotham": 2}
-	if _, err := o.BeginCutoverBlockers(ctx, blockerSteps); !errors.Is(err, ErrCutoverStarted) {
-		t.Errorf("a started cutover (level at target) = %v, want ErrCutoverStarted", err)
+	if _, _, err := o.BeginCutoverBlockers(ctx, []CutoverStep{{Owner: "gotham", ID: "gotham.import", RaisesLevel: 2}}); !errors.Is(err, ErrCutoverStarted) ||
+		strings.Contains(err.Error(), "rollback") {
+		t.Errorf("no hook step = %v, want ErrCutoverStarted with no rollback advice", err)
 	}
 
-	// A prepared store, and the state after a successful open.
+	// a2: prod's shape. A done at level 1, B pending: the open passes,
+	// read-only and read-write, and returns B alone as the pending set.
+	staged := []CutoverStep{
+		{Owner: "gotham", ID: "gotham.batcave-import", RaisesLevel: 1, HasPreflight: true},
+		{Owner: "gotham", ID: "gotham.import", RaisesLevel: 2, HasPreflight: true},
+	}
+	for _, ro := range []bool{true, false} {
+		o = seededBlockerStore(t, ro, func(db *DB) error { return setRecord(ctx, db, "gotham.batcave-import", DataMigrationDone) })
+		o.db.boot.stamps = Levels{"gotham": 1}
+		db, pending, err := o.BeginCutoverBlockers(ctx, staged)
+		if err != nil || db == nil {
+			t.Fatalf("a2 readOnly=%t: prod's shape = %v, want the open to pass", ro, err)
+		}
+		if len(pending) != 1 || pending[0].ID != "gotham.import" || pending[0].State != CutoverStepPending {
+			t.Errorf("a2 readOnly=%t: pending %+v, want gotham.import alone", ro, pending)
+		}
+	}
+
+	// d1: a prepared store, and the state after a successful open of a
+	// store before any cutover: every hook step pending.
 	o, _ = blockerStore(t, nil)
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, pending, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil || db == nil {
 		t.Fatalf("Begin on a pre-cutover store = %v", err)
 	}
-	if _, err := o.BeginCutoverBlockers(ctx, blockerSteps); err == nil {
+	if len(pending) != 1 || pending[0].ID != "gotham.import" {
+		t.Errorf("d1 pending %+v, want gotham.import", pending)
+	}
+	if _, _, err := o.BeginCutoverBlockers(ctx, blockerSteps); err == nil {
 		t.Error("a second BeginCutoverBlockers passed")
 	}
 	if _, err := o.Prepare(ctx); err == nil || !strings.Contains(err.Error(), "BeginCutoverBlockers") {
@@ -194,7 +271,7 @@ func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := po.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "after Prepare") {
+	if _, _, err := po.BeginCutoverBlockers(ctx, blockerSteps); err == nil || !strings.Contains(err.Error(), "after Prepare") {
 		t.Errorf("Begin after Prepare = %v, want a refusal", err)
 	}
 	if _, err := pdb.EditCutoverBlocker(ctx, pe.fixEdit(pdb, "joker:retired:1", "x", nil)); err == nil || !strings.Contains(err.Error(), "BeginCutoverBlockers") {
@@ -208,7 +285,7 @@ func TestBeginCutoverBlockers_Refusals(t *testing.T) {
 func TestCutoverBlockerSeam(t *testing.T) {
 	ctx := context.Background()
 	o, e := blockerStore(t, nil)
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +354,7 @@ func TestCutoverBlockerSeam(t *testing.T) {
 func TestCutoverBlockerSeam_ShadowDialNeverAdmits(t *testing.T) {
 	ctx := context.Background()
 	o, e := blockerStore(t, func(o *OpenOptions) { o.ClaimsShadow = true })
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +373,7 @@ func TestCutoverBlockerSeam_ShadowDialNeverAdmits(t *testing.T) {
 func TestEditCutoverBlocker_RefusedWritesNothing(t *testing.T) {
 	ctx := context.Background()
 	o, e := blockerStore(t, nil)
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +425,7 @@ func TestEditCutoverBlocker_RefusedWritesNothing(t *testing.T) {
 func TestEditCutoverBlocker_Record(t *testing.T) {
 	ctx := context.Background()
 	o, e := blockerStore(t, nil)
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +503,7 @@ func TestEditCutoverBlocker_Record(t *testing.T) {
 func TestEditCutoverBlocker_ReadOnly(t *testing.T) {
 	ctx := context.Background()
 	o, e := blockerStore(t, func(o *OpenOptions) { o.ReadOnly, o.MustExist = true, true })
-	db, err := o.BeginCutoverBlockers(ctx, blockerSteps)
+	db, _, err := o.BeginCutoverBlockers(ctx, blockerSteps)
 	if err != nil {
 		t.Fatal(err)
 	}
