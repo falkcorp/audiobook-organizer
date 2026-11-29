@@ -60,7 +60,7 @@ func resetCommand(opts Options, mods []module.Module) Command {
 			}
 			req := storage.ResetRequest{Kind: restorejournal.ResetKind(strings.TrimSpace(*kind)), Confirm: *confirm,
 				DeleteLibraryFiles: *deleteFiles, LibraryRoot: *root, LibraryFileCount: *count}
-			c, err := offlineConfig(ctx, opts, mods, "storage reset")
+			c, err := offlineConfig(ctx, opts, mods, "storage reset", false)
 			if err != nil {
 				return err
 			}
