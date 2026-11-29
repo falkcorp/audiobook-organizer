@@ -103,10 +103,12 @@ func escapeRerunEvidence(persisted, now *restorejournal.Evidence) *restorejourna
 		now = &restorejournal.Evidence{IncomingStore: restorejournal.WitnessUnreadable}
 	}
 	if persisted == nil {
-		// Escape started, no Evidence to read: the first run's facts are gone
-		// and the live path no longer shows them. Owed.
+		// Escape started, no Evidence to read: the first run's reading of the
+		// store it replaced is gone and the live path no longer shows it. Owed.
+		// The location file is not among the escape's set-asides
+		// (restorejournal.SetAsides moves the DB path, its sidecars and the
+		// intent's Targets), so this run's own reading of it stands.
 		ev := *now
-		ev.LocationFile = restorejournal.WitnessUnreadable
 		ev.OutgoingStore = restorejournal.WitnessUnreadable
 		ev.OutgoingInstallID = ""
 		return &ev
