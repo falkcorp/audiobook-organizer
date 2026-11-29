@@ -197,6 +197,7 @@ func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMod
 		return c.StoragePath, c.StateDir, nil
 	}
 	in := k.configInput(ctx)
+	in.NoCreate = mode != resolveCreate
 	var refused error
 	create := in.mkdir(ctx)
 	var absent []string
