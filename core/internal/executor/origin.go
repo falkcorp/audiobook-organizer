@@ -49,6 +49,7 @@ const (
 	originService                        // a core service's stage of a kind its owner declared for it, from a core run
 	originRelayNudge                     // the outbox relay's start of its own relay run (runsHandle.Start)
 	originWindowMember                   // a member the scheduler starts from a window run that did not begin from the schedule
+	originDebounce                       // the executor's own flush of the subjects a Debounce kind held (debounce.go): no handle is minted for it
 )
 
 // startOrigin is the unexported origin a minted handle stamps on its starts.
@@ -83,6 +84,11 @@ const (
 	// from a window run a person began. It is not a system origin: the person's
 	// start of the window never made its members the schedule's.
 	recordedWindowMember = "window-member:"
+	// recordedDebounce is the origin of a run a Debounce flush started. It is not
+	// a system origin (systemOrigin): the run's children are judged on Start like
+	// a person's run's, so the authority the flush has to start the kind it holds
+	// does not reach what that kind enqueues.
+	recordedDebounce = "debounce"
 )
 
 // recorded is the string stored in RunRecord.Origin for a start of this origin.
@@ -96,6 +102,8 @@ func (o startOrigin) recorded() string {
 		return recordedRelayNudge
 	case originWindowMember:
 		return recordedWindowMember + string(o.parentRun)
+	case originDebounce:
+		return recordedDebounce
 	case originService:
 		return recordedService + o.service + ":" + string(o.parentRun)
 	}
@@ -123,7 +131,14 @@ func systemOrigin(rec string) bool {
 //   - an rc.Enqueue by a run of the SAME module whose recorded origin is a system
 //     origin (a child of a run the system started);
 //   - a core service's stage (ServiceStager; test build only until F7-09 adds its caller) from a run of core itself, of a kind
-//     whose owner declared it for that service (the service's declares answers).
+//     whose owner declared it for that service (the service's declares answers);
+//   - the executor's own flush of a Debounce kind (originDebounce), for a kind
+//     that declares Debounce: the held subjects were each admitted at their
+//     arrival, and the run the flush starts is the system's;
+//   - the arrival itself (no origin, no parent) of a Debounce kind, by the
+//     module's own system actor, which the executor vouched for as that module's
+//     ModuleClient: a Debounce start makes no run, and the flush that makes one
+//     is the system's (owner item 35).
 //
 // Anything else, a person's or an API key's start of a flagged kind included,
 // is judged on Perms.Start alone.
@@ -139,6 +154,8 @@ func (s starter) admitsSystemStart(d *def, actor tasks.Actor) bool {
 		return declared
 	case originService:
 		return s.origin.declares != nil && s.origin.parentRun != "" && s.origin.declares(d.kind)
+	case originDebounce:
+		return d.c.Debounce != nil
 	case originWindowMember:
 		// A member of a window a person started, and only a member that person
 		// was checked for at the window's start (permitWindow): the person holds
@@ -148,6 +165,17 @@ func (s starter) admitsSystemStart(d *def, actor tasks.Actor) bool {
 		// system parent (systemOrigin), so what it enqueues is judged without the
 		// flag.
 		return d.c.Schedule != nil && slices.Contains(s.origin.admitted, d.kind)
+	}
+	if s.origin.kind == originNone && s.parent == nil && d.c.Debounce != nil {
+		// The arrival of a Debounce kind by its own module's system actor: no
+		// origin, no parent, and the checker is that module's own ModuleClient
+		// (not merely vouched for: a plain StartIn has none, and a request that
+		// states {system, books} reaches here with no checker). Only the kind's
+		// own module gets here (d.module == actor.System above), and only a
+		// Debounce kind: a start of any other flagged kind needs one of the
+		// origins above.
+		mc, ok := s.who.(moduleChecker)
+		return ok && mc.module == actor.System
 	}
 	p := s.parent
 	return p != nil && p.module == actor.System && systemOrigin(s.parentOrigin)
@@ -361,6 +389,7 @@ const (
 	CheckSchedule CheckOrigin = iota + 1 // the scheduler's tick
 	CheckOutbox                          // the relay's dispatch of a consumer
 	CheckEnqueue                         // an rc.Enqueue by a system-started run of the same module
+	CheckDebounce                        // the executor's flush of a Debounce kind's held subjects
 )
 
 func (c CheckOrigin) String() string {
@@ -371,6 +400,8 @@ func (c CheckOrigin) String() string {
 		return "outbox"
 	case CheckEnqueue:
 		return "enqueue"
+	case CheckDebounce:
+		return "debounce"
 	}
 	return fmt.Sprintf("CheckOrigin(%d)", uint8(c))
 }
@@ -405,6 +436,10 @@ func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from Che
 		// that does declare it (the declaration is checked at registration).
 		s.parent = &def{module: module, c: tasks.Common{Enqueues: []tasks.Kind{kind}}}
 		s.parentOrigin = recordedSchedule
+	case CheckDebounce:
+		// The flush of a kind that holds subjects: asked of the kind itself, as
+		// its own module's system actor, from the executor's flush origin.
+		s.origin = startOrigin{kind: originDebounce}
 	default:
 		return fmt.Errorf("executor: unknown origin %s", from)
 	}

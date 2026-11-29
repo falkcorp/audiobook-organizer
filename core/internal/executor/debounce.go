@@ -53,18 +53,37 @@ import (
 // reload, 05-tasks).
 //
 // Flush start. Who the flushed run is (its actor, origin, grants and priority)
-// is behind ONE unexported seam, flushStart. Everything else about a flush
-// (the rows, evaluating them, the one batch that inserts the run and deletes
-// the rows) is here. With the seam unset, which is production until the
-// executor-internal flush origin is admitted (owner item 35), nothing is
-// flushed: the held rows wait, and the debouncer says so once, at ERROR, at
-// boot. It never drops a row.
+// is behind ONE unexported seam, flushStart, which defaults to flushRunStart
+// below: the kind's own module system actor, the executor's flush origin
+// (originDebounce), Live. Everything else about a flush (the rows, evaluating
+// them, the one batch that inserts the run and deletes the rows) is here.
+// Tests replace the seam to hold a flush mid-start or to read what it was asked.
 
 // flushStarter is the flush-start seam: it answers who the run a flush
 // enqueues is, for kind d and the params the flush composed. The engine stages
 // the run itself (stageFlushRun) into the batch that deletes the rows, so the
 // starter never touches storage.
 type flushStarter func(ctx context.Context, d *def, params json.RawMessage) (prepared, error)
+
+// flushRunStart is the production flushStarter: the run a flush enqueues is the
+// kind's own module's system actor's, started Live from the executor's flush
+// origin (owner item 35, approved 2026-11-29). The held subjects were each
+// admitted at their arrival, on the arriving caller's Perms.Start (or, for the
+// module's own system actor, on D1 (i)), so the flush is the one start that does
+// not ask Start again: admitsSystemStart admits originDebounce for a kind that
+// declares Debounce and for nothing else. The run records Grants "" and no
+// ChildrenChecked (a system actor's), and its recorded origin "debounce" is not
+// a system origin (systemOrigin), so what the run enqueues is judged on Start
+// like a person's run's children. It goes through prepare, never stageStart:
+// a Debounce kind staged there is an arrival and would hold its subjects again.
+func (e *executor) flushRunStart(ctx context.Context, d *def, params json.RawMessage) (prepared, error) {
+	req := tasks.StartRequest{
+		Actor:  tasks.Actor{AuthMethod: systemMethod, System: d.module},
+		Mode:   tasks.ModeRequestLive,
+		Params: params,
+	}
+	return e.prepare(ctx, d.kind, req, starter{origin: startOrigin{kind: originDebounce}}, modeRequired)
+}
 
 // subjectRowPrefix marks a per-subject hold row's bucket name.
 const subjectRowPrefix = "s:"
@@ -252,15 +271,6 @@ func (db *debouncer) done(kind tasks.Kind, byArrival, remain bool, retry time.Ti
 func (e *executor) debounceReload(ctx context.Context) error {
 	db := e.deb
 	if len(db.kinds) == 0 {
-		return nil
-	}
-	if e.flushStart == nil {
-		// Nothing is armed and the debouncer does not start (Run): the rows
-		// wait for a boot that has a starter. They are not read, counted as
-		// pending or dropped.
-		e.log.Error("debounce flush has no starter: held subjects are not flushed and wait; nothing is dropped",
-			"missing", "executor flush starter (the executor-internal debounce origin, owner item 35)",
-			"kinds", len(db.kinds))
 		return nil
 	}
 	earliest := map[tasks.Kind]time.Time{}

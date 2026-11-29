@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -99,11 +100,11 @@ func (p *Plugin) checkBookNative(d ScoringKindDeps, _ func(tasks.Kind) *tasks.Sc
 	c.ConcurrencyKey = tasks.Key(string(checkBookKind))
 	c.Timeout = checkBookDefaultTimeout
 	c.Notify = tasks.NotifyActivity // a background run; no bell badge
-	c.Debounce = &tasks.Debounce{
+	taskkit.SetDebounce(&c, &tasks.Debounce{
 		// Window and MaxWait are HEAD's registry defaults (5s, 60s): left zero.
 		Requires:      bookSigRequirement(d),
 		ParseSubjects: checkBookRefs,
-	}
+	})
 	return tasks.Task(checkBookKind, tasks.TaskSpec[json.RawMessage, checkBookResult]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (checkBookResult, error) {
