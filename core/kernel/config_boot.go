@@ -137,7 +137,7 @@ func (k *Kernel) storagePaths(layer, stateDir string) (dbPath, dir string, err e
 // Its warnings (the fallback beside the store) go to Config.Logger, else to
 // a text logger on Config.LogOutput, else on standard error.
 func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateDir string, err error) {
-	return resolveStorage(ctx, c, owner, false)
+	return resolveStorage(ctx, c, owner, resolveCreate)
 }
 
 // ResolveStorageReadOnly is ResolveStorage for a command that only reads the
@@ -152,14 +152,36 @@ func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateD
 // file, mode 0600, in a state directory that exists without one, since a
 // read-only open takes the lock too, to keep out a concurrent offline swap.
 func ResolveStorageReadOnly(ctx context.Context, c Config) (dbPath, stateDir string, err error) {
-	return resolveStorage(ctx, c, "", true)
+	return resolveStorage(ctx, c, "", resolveReadOnly)
 }
+
+// LookupStorage is the store path and the state directory step 0 resolves
+// over c's layers, creating nothing and adding no refusal of its own: each
+// candidate is only looked at, and one that does not exist is read as one
+// that cannot be created (an absent default falls back beside the store, an
+// absent explicit directory is an error). It is for a caller that only names
+// the store, such as an app building its module's Manifest, after the
+// command's own ResolveStorage or ResolveStorageReadOnly has run, which
+// created or required the directory, so both see the same directory.
+func LookupStorage(ctx context.Context, c Config) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, "", resolveLookup)
+}
+
+// resolveMode is how resolveStorage treats a state directory candidate.
+type resolveMode int
+
+const (
+	resolveCreate   resolveMode = iota // create it (ResolveStorage)
+	resolveReadOnly                    // look only, refuse an absent one (ResolveStorageReadOnly)
+	resolveLookup                      // look only, no refusal of its own (LookupStorage)
+)
 
 // errStateDirAbsent is a read-only resolve's "mkdir": the candidate does not
 // exist and is not created.
 var errStateDirAbsent = errors.New("does not exist")
 
-func resolveStorage(ctx context.Context, c Config, owner string, readOnly bool) (dbPath, stateDir string, err error) {
+func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMode) (dbPath, stateDir string, err error) {
+	readOnly := mode == resolveReadOnly
 	if c.Logger == nil {
 		w := c.LogOutput
 		if w == nil {
@@ -178,7 +200,7 @@ func resolveStorage(ctx context.Context, c Config, owner string, readOnly bool) 
 	var refused error
 	create := in.mkdir(ctx)
 	var absent []string
-	if readOnly {
+	if mode != resolveCreate {
 		create = func(d string) error {
 			fi, err := bootseam.FS(ctx).Stat(d)
 			switch {
