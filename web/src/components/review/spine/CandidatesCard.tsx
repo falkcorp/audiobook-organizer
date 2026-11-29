@@ -1,7 +1,7 @@
 // file: web/src/components/review/spine/CandidatesCard.tsx
-// version: 1.4.0
+// version: 1.5.0
 // guid: ceb6a375-997d-44e0-8c71-d83c1980ea33
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 //
 // The Candidates view's card (owner-approved 2026-10-07): the book's full info
 // on the LEFT, and on the RIGHT the full ranked candidate list the per-book
@@ -93,6 +93,22 @@ export function candidateIdentity(c: MetadataCandidate): string {
   ]
     .map((v) => String(v).trim().toLowerCase())
     .join('\u0000');
+}
+
+/** Which stand-in question found a candidate, as the label of its chip. */
+const FOUND_VIA_LABELS: Record<string, string> = {
+  transcribed_title: 'Found via transcript',
+  folder_title: 'Found via folder name',
+  file_stem: 'Found via file name',
+};
+
+/**
+ * The "found via <stand-in>" chip text, or '' when there is nothing to say:
+ * the book's own title is the ordinary question, and a candidate from before
+ * the ladder carries no provenance.
+ */
+export function foundViaLabel(c: MetadataCandidate): string {
+  return FOUND_VIA_LABELS[c.search_query_source ?? ''] ?? '';
 }
 
 /** A thumbs-down mark: `id` once the server has recorded it. */
@@ -200,6 +216,25 @@ function CandidateItem({
             {isCached && <Chip label="Cached pick" size="small" variant="outlined" />}
             {marked && (
               <Chip label="Not the best match" size="small" color="warning" variant="outlined" />
+            )}
+            {foundViaLabel(c) && (
+              <Chip
+                label={foundViaLabel(c)}
+                size="small"
+                variant="outlined"
+                data-testid="found-via-chip"
+                title={`Found by searching for "${c.search_query}"`}
+              />
+            )}
+            {c.transcript_disagrees && (
+              <Chip
+                label="Transcript disagrees with title"
+                size="small"
+                color="warning"
+                variant="outlined"
+                data-testid="transcript-disagrees-chip"
+                title="The audio intro names a different work than this book's title. Review before applying."
+              />
             )}
             {c.from_catalog && (
               <Chip

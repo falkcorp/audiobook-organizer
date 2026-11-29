@@ -1,7 +1,7 @@
 // file: internal/metafetch/service.go
-// version: 5.62.0
+// version: 5.63.0
 // guid: e5f6a7b8-c9d0-e1f2-a3b4-c5d6e7f8a9b0
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package metafetch
 
@@ -338,6 +338,18 @@ type MetadataCandidate struct {
 	// Content-matcher SIGNAL fields carried through the candidate so the review
 	// UI and the metadata_cache sidecar (which the Phase 4 matcher reads) retain
 	// them. Not user-served fields.
+	// SearchQuerySource and SearchQuery name the stand-in of the batch fetch's
+	// ladder (metabatch.SearchRung) whose question found this candidate, and
+	// the title it asked: "transcribed_title", "title", "folder_title", ...
+	// Empty on a candidate no ladder produced (a dialog search, a row cached
+	// before 2026-11-29). The review row shows it; the apply gate reads it.
+	SearchQuerySource string `json:"search_query_source,omitempty"`
+	SearchQuery       string `json:"search_query,omitempty"`
+	// TranscriptDisagrees marks a candidate found by the transcript stand-in
+	// for a book whose own title shares almost nothing with that transcript
+	// (a file filed under another book's title). It stays review-only: the
+	// apply gate never lifts the title check for it.
+	TranscriptDisagrees     bool    `json:"transcript_disagrees,omitempty"`
 	Abridged                *bool   `json:"abridged,omitempty"`
 	Subtitle                string  `json:"subtitle,omitempty"`
 	PageCount               int     `json:"page_count,omitempty"`
@@ -491,6 +503,9 @@ type SearchMetadataResponse struct {
 	// and CarryFromRow, for cacheSearchResponse.
 	carryFromHash string
 	carryFromRow  bool
+	// standIn is SearchOptions.StandInSource: cacheSearchResponse stamps it
+	// on the row's RungAttempts.
+	standIn string
 }
 
 // SourceErrors returns the error each failed source returned (keyed like
@@ -554,6 +569,22 @@ type SearchOptions struct {
 	// candidates were not usable, and replacing would silently drop those
 	// candidates from the review list. The union is re-ranked by score.
 	MergeWithCached bool
+
+	// RowQuery and RowAuthor name the question the book's cache row is
+	// identified by when it differs from the question this search asks: the
+	// batch fetch's ladder asks a later stand-in (or a transcript's own
+	// author) but the row stays the PRIMARY question's, because the batch
+	// verdict, the selection and the apply gate all recompute that one. With
+	// RowQuery set the write hashes SourceHash and SearchFingerprint from
+	// (RowQuery, RowAuthor) and the search's own fingerprint is not used.
+	RowQuery  string
+	RowAuthor string
+	// StandInSource and StandInQuery are stamped on every candidate this
+	// search returns (MetadataCandidate.SearchQuerySource/SearchQuery);
+	// StandInDisagrees stamps MetadataCandidate.TranscriptDisagrees.
+	StandInSource    string
+	StandInQuery     string
+	StandInDisagrees bool
 
 	// CarryFromSourceHash names the SourceHash of the book's row the caller
 	// read and vouched for (Service.VouchedCachedRow) when that row was hashed
