@@ -176,7 +176,11 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 
 	done := false
 	var keyless []uint64 // the restore lines whose completion record carries no key
-	if r.RestoreLine != 0 {
+	// A line unhookedExternal listed is owed by construction (its record was read
+	// there, and a record of another run logged there): it is not read, or logged,
+	// a second time. A restore boot's own line, and the line a plain boot of a
+	// replaced store has just appended, are read here for the first time.
+	if r.RestoreLine != 0 && !r.OwedRead {
 		st, err := readHooked(ctx, in.KS, in.log(), r.RestoreLine, in.completionKey(r.RestoreLine))
 		if err != nil {
 			return res, fmt.Errorf("kernel: read restore_hooked: %w", err)
@@ -208,13 +212,11 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 		// restore_hooked is the record that the hooks completed, whatever the
 		// restore journal says: a crash before it re-runs them next boot.
 		for _, l := range in.hookedLines() {
+			// The key is never empty here: a restore boot without an intent ID is
+			// refused above (and by deriveRestoreBoot before it), and every line of
+			// Owed came from the verified journal, whose lines all carry a MAC
+			// (completionKeyOfLine). MarkHooked refuses an empty key regardless.
 			key := in.completionKey(l)
-			if key == "" {
-				// Nothing could read a record without a key (a restore with no intent
-				// ID has no run of its own to name); the next boot runs the hooks again.
-				in.log().Warn("kernel: the restore hooks' completion is not recorded: the run has no key", "restore_line", l)
-				continue
-			}
 			if err := bootseam.Labelled(bootseam.From(ctx), labelHooksMarkHooked, func() error { return journal.MarkHooked(ctx, in.KS, l, key, in.now(), res.Counts) }); err != nil {
 				return res, err
 			}
@@ -342,16 +344,18 @@ func readHooked(ctx context.Context, ks storage.Reader, log *slog.Logger, seq ui
 	return st, err
 }
 
-// warnKeylessRerun is the one WARN of a boot whose restore hooks ran again
-// because a completion record had no key (written by an earlier build, or
-// carried in an archive). It says what happened and what an admin does, and
+// warnKeylessRerun is the one WARN of a boot whose restore hooks ran with a
+// completion record in the way that had no key (written by an earlier build, or
+// carried in an archive): the record was not trusted. On a restore boot the
+// hooks run for the restore regardless; on any other boot the record is what
+// made them run again. It says what happened and what an admin does, and
 // carries the number of API keys the run left needing an admin, which is what
 // the operator will see. lines are the restore lines whose record was keyless.
 func warnKeylessRerun(log *slog.Logger, lines []uint64, counts map[string]int) {
 	if len(lines) == 0 {
 		return
 	}
-	log.Warn("kernel: a restore completion record had no binding to its restore (an earlier build wrote it, or an archive carried it): the restore hooks ran again; the API keys counted in api_keys_needing_reenable now need an admin to re-enable them from a signed-in session, and signed-in users were signed out",
+	log.Warn("kernel: a restore completion record had no binding to its restore (an earlier build wrote it, or an archive carried it) and was not trusted, so the restore hooks ran for that restore on this boot; the run left the API keys counted in api_keys_needing_reenable needing an admin to re-enable them from a signed-in session, signed every user out, and stopped pending invite and temporary-login links",
 		"restore_lines", lines, "api_keys_needing_reenable", counts[auth.CountKeysUnconfirmed])
 }
 
