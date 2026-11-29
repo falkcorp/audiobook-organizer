@@ -88,6 +88,19 @@ type Config struct {
 	Logger *slog.Logger
 }
 
+// ErrLegacyUnbound is returned instead of reading through a nil Reader when
+// Config.Legacy has no reader to give: the opener that called the step did not
+// bind the importers' legacy range (kernel lateImporters.bindLegacy).
+var ErrLegacyUnbound = errors.New("m3: books' legacy range is not bound: the opener did not bind the importers' Legacy reader")
+
+// legacyReader is Config.Legacy's reader, or ErrLegacyUnbound when it has none.
+func (m *Migration) legacyReader() (storage.Reader, error) {
+	if r := m.legacy(); r != nil {
+		return r, nil
+	}
+	return nil, ErrLegacyUnbound
+}
+
 // Migration is M3. Build one with New and wire its methods into a
 // datamigrate.DataMigration (internal/books/cutover assembles it).
 type Migration struct {

@@ -170,6 +170,12 @@ func (r *idRig) beginBlockers(t testing.TB, fsys vfs.FS) *blockerSession {
 	if err != nil {
 		t.Fatal(errors.Join(err, o.Close()))
 	}
+	// The rig opens storage directly, with no kernel, so it binds M3's legacy
+	// reader itself. That is what hid the real open never binding it: the real
+	// path is pinned by TestCutoverBlockers_TheOpenBindsTheStepsLegacyReader
+	// (core/kernel, any Cutover step with blocker hooks) and by
+	// TestCutoverBlockers_OnAPreFlipServedStore_DeleteThroughTheRealOpen (cmd,
+	// M3 itself through the cobra wrapper).
 	lr, _ := db.Legacy(BooksOwner)
 	r.h.mu.Lock()
 	r.h.legacy = lr
