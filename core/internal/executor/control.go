@@ -415,6 +415,14 @@ func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, 
 			next.CancelReach = reach
 		}
 		ev := tasks.RunEvent{Event: "cancel", Reason: reason, Actor: actor}
+		if cur.State == tasks.StateStopping && reason == reasonCancel && e.noAttempt(cur.ID) {
+			// A stopping row nothing in this process is executing (its attempt
+			// ended and its own end was refused, or the row was left so): no
+			// attempt will ever finish it, so a cancel ends it here. Answering
+			// errAlreadyStopping would leave the row stopping until the next boot.
+			next.State, next.Reason, next.Finished = tasks.StateCanceled, reasonCancel, e.now()
+			return next, ev, nil
+		}
 		if cur.State == tasks.StateStopping {
 			// A cancel is final: it overrides a stop that would resume the
 			// run later. Any other stop already ends the run.
@@ -482,6 +490,15 @@ func (e *executor) attemptFor(cur tasks.RunRecord) *attempt {
 		return a
 	}
 	return nil
+}
+
+// noAttempt reports that no attempt of id is registered in this process, not
+// even a zombie (an abandoned attempt stays registered until its goroutine
+// returns, and its row is its own abandon's to end).
+func (e *executor) noAttempt(id tasks.RunID) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running[id] == nil
 }
 
 var errAlreadyStopping = errors.New("executor: run is already stopping")
