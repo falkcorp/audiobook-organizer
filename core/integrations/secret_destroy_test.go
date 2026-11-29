@@ -536,8 +536,10 @@ func TestPut_DanglingRefMoveRefusedForManagerAndNotADropForAdmin(t *testing.T) {
 
 // Cell 26 (secrets_dropped means a record was lost): an administrator's move
 // over a stored record removes it and says so; an administrator who clears
-// the secret itself over unchanged destinations removes it as the request's
-// own act, which is not a drop.
+// the secret of a readable row over unchanged destinations removes it as the
+// request's own act, which is not a drop. A clear carried by a move, or by a
+// create over a leftover record, is still a drop: the move or the create is
+// what removes the record.
 func TestPut_SecretsDroppedOnlyWhenARecordIsRemoved(t *testing.T) {
 	t.Run("move with a record", func(t *testing.T) {
 		e := newEnv(t)
@@ -563,6 +565,34 @@ func TestPut_SecretsDroppedOnlyWhenARecordIsRemoved(t *testing.T) {
 		}
 		if a := lastAction(t, e); a != "core.integration.update" {
 			t.Errorf("audit = %q, want update with no secrets_dropped: the request cleared it itself", a)
+		}
+	})
+	t.Run("clear carried by a create over a leftover record", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		leaveRecord(t, e, signalRef, "password", "alfred-1")
+		create := signal("http://192.0.2.20/")
+		create.Settings = map[string]any{"channel": "gcpd", "url": "http://192.0.2.20/", "password": nil}
+		mustPut(t, admin(), r, create, nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Errorf("the create left the record (%d bytes)", len(got))
+		}
+		if a := lastAction(t, e); a != "core.integration.create secrets_dropped" {
+			t.Errorf("audit = %q, want create secrets_dropped: no row accounts for the record", a)
+		}
+	})
+	t.Run("clear carried by a move", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+		move := current(t, r, signalRef)
+		move.Settings = map[string]any{"channel": "gcpd", "url": "http://192.0.2.66/", "password": nil}
+		mustPut(t, admin(), r, move, nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Errorf("the move left the record (%d bytes)", len(got))
+		}
+		if a := lastAction(t, e); a != "core.integration.change_url secrets_dropped" {
+			t.Errorf("audit = %q, want change_url secrets_dropped: the move removed the record", a)
 		}
 	})
 }
@@ -672,4 +702,68 @@ func owlRegistry(t *testing.T, e *env) *integrations.Registry {
 	}
 	t.Cleanup(func() { _ = r.Close(context.Background()) })
 	return r
+}
+
+// twinbats is a notify adapter with two secret fields, so a write can supply
+// one while the other is stored.
+const twinbats integrations.AdapterID = "hello.twinbats"
+
+type twinbatsSettings struct {
+	URL      string      `json:"url,omitempty" schema:"format=uri"`
+	Password secrets.Ref `json:"password,omitzero"`
+	Token    secrets.Ref `json:"token,omitzero"`
+}
+
+// twinRegistry is e.registry with hello.twinbats registered beside the shared
+// test adapters.
+func twinRegistry(t *testing.T, e *env) *integrations.Registry {
+	t.Helper()
+	r, err := integrations.New(e.options())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	ds := append(e.descriptors(t), e.fake.Descriptor(integrations.Meta{
+		ID: twinbats, Kind: integrations.KindNotify, DisplayName: "Twin Bats", Settings: schema[twinbatsSettings](t),
+	}))
+	if err := r.Register("hello", ds...); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := r.Load(context.Background(), nil); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	t.Cleanup(func() { _ = r.Close(context.Background()) })
+	return r
+}
+
+// Cell 27 (a supplied secret drops the withheld ones): while an operator
+// value moves the URL, the stored secrets are withheld but kept. An
+// administrator who supplies one of two secrets over those unchanged
+// effective destinations stores the new one for the operator's destination,
+// and the other, withheld for a different destination, cannot stay beside it:
+// it is removed, and the audit record says it dropped a secret.
+func TestPut_SuppliedSecretDropsWithheldSibling(t *testing.T) {
+	e := newEnv(t)
+	r := twinRegistry(t, e)
+	twin := integrations.InstanceConfig{
+		Ref: signalRef, Adapter: twinbats, Name: "Twin Bats", Enabled: true,
+		Settings: map[string]any{"url": "http://192.0.2.20/"},
+	}
+	both := map[string]secrets.Value{"password": secrets.NewValue("alfred-1"), "token": secrets.NewValue("lucius-1")}
+	mustPut(t, admin(), r, twin, both)
+	if e.secret(t, signalRef, "token") != "lucius-1" {
+		t.Fatal("the token was not stored")
+	}
+	if err := r.SetOverlay(context.Background(), overlay("integrations.notify.gcpd-roof.url", "http://192.0.2.99/")); err != nil {
+		t.Fatal(err)
+	}
+	mustPut(t, admin(), r, current(t, r, signalRef), cred("alfred-2"))
+	if got := e.secret(t, signalRef, "password"); got != "alfred-2" {
+		t.Errorf("the supplied password = %q, want alfred-2", got)
+	}
+	if got := e.secret(t, signalRef, "token"); got != "" {
+		t.Errorf("the withheld token survived beside the new secret (%d bytes)", len(got))
+	}
+	if !slices.Contains(e.actions(t), "core.integration.update secrets_dropped") {
+		t.Errorf("audit = %v, want an update recording the dropped token", e.actions(t))
+	}
 }
