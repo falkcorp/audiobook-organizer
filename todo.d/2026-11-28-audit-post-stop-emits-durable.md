@@ -7,6 +7,7 @@
       stops last (after the hooks, with the stop budget re-cut so the hooks are not starved
       and the grant rule in 05-health 5H.4 is amended), or a final persisted count of
       post-stop emits is written before the storage closes (the storage close is R3's, so
-      this needs its gate). `TestAudit_PostStopEmitsDurableByTheirDueDate` (core/audit)
-      fails on or after 2026-12-12 while they still reach no record; replace it with a cell
-      for the chosen design. Does not gate the deploy.
+      this needs its gate). Due 2026-12-12, listed in
+      docs/agent-tasks/platform-core/DATED-FOLLOWUPS.md (no test depends on the date);
+      `TestAudit_PostStopEmitIsCounted` (core/audit) pins today's counting and is replaced
+      by a cell for the chosen design. Does not gate the deploy.

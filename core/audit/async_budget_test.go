@@ -80,11 +80,13 @@ type budgetSink struct {
 	lossErr      error
 	lossAt       time.Time
 	lossDeadline time.Time
+	lossStart    time.Time // when the records-lost write began
 }
 
 func (b *budgetSink) write(ctx context.Context, recs []Record) error {
 	n := b.calls.Add(1)
 	if len(recs) == 1 && recs[0].Action == actionRecordsLost {
+		b.lossStart = time.Now()
 		if dl, ok := ctx.Deadline(); ok {
 			b.lossDeadline = dl
 		}
@@ -253,7 +255,7 @@ func TestAudit_StopOutOfBudgetDropsExactlyAndStaysInsideTheGrant(t *testing.T) {
 // TestAudit_StopWhenTheStoreStallsOrFailsEverything: no write finishes (a
 // stalled store) or every write fails at once. The records-lost record fails
 // for the same reason, and must mask nothing: Shutdown still returns inside
-// Stop's deadline plus stopExitWait, Dropped is exact, the ERROR carries the
+// Stop's deadline plus StopExitWait, Dropped is exact, the ERROR carries the
 // count, the record's own failure is logged, and nothing panics. When the
 // record cannot be written the ERROR is the only trace.
 func TestAudit_StopWhenTheStoreStallsOrFailsEverything(t *testing.T) {
@@ -284,8 +286,8 @@ func TestAudit_StopWhenTheStoreStallsOrFailsEverything(t *testing.T) {
 				if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("Shutdown = %v, want nil or the context's deadline error", err)
 				}
-				if took > grant+stopExitWait {
-					t.Errorf("Shutdown took %v, past the %v grant plus the %v exit wait", took, grant, stopExitWait)
+				if took > grant+StopExitWait {
+					t.Errorf("Shutdown took %v, past the %v grant plus the %v exit wait", took, grant, StopExitWait)
 				}
 				if rep.Dropped != 8 || !rep.Settled {
 					t.Errorf("report = %+v, want all 8 dropped and settled", rep)
@@ -306,13 +308,13 @@ func TestAudit_StopWhenTheStoreStallsOrFailsEverything(t *testing.T) {
 
 // TestAudit_StopOfAWriterStuckInADeafSink: a sink that ignores its context
 // holds the writer in a write that never returns. Shutdown still gives up at
-// Stop's deadline, waits stopExitWait for the writer (the only extra time it
+// Stop's deadline, waits StopExitWait for the writer (the only extra time it
 // can cost), returns the context's error with a report that says it has not
-// settled, and logs that at ERROR. stopExitWait is bounded: it covers the loss
+// settled, and logs that at ERROR. StopExitWait is bounded: it covers the loss
 // slice and stays under a second.
 func TestAudit_StopOfAWriterStuckInADeafSink(t *testing.T) {
-	if stopExitWait < lossRecordBudget || stopExitWait > time.Second {
-		t.Fatalf("stopExitWait = %v, want at least lossRecordBudget (%v) and at most 1 s", stopExitWait, lossRecordBudget)
+	if StopExitWait < lossRecordBudget || StopExitWait > time.Second {
+		t.Fatalf("StopExitWait = %v, want at least lossRecordBudget (%v) and at most 1 s", StopExitWait, lossRecordBudget)
 	}
 	e := newEnv(t)
 	synctest.Test(t, func(t *testing.T) {
@@ -333,8 +335,8 @@ func TestAudit_StopOfAWriterStuckInADeafSink(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("Shutdown = %v, want the context's deadline error", err)
 		}
-		if took != grant+stopExitWait {
-			t.Errorf("Shutdown took %v, want exactly the grant %v plus stopExitWait %v", took, grant, stopExitWait)
+		if took != grant+StopExitWait {
+			t.Errorf("Shutdown took %v, want exactly the grant %v plus StopExitWait %v", took, grant, StopExitWait)
 		}
 		if rep.Settled {
 			t.Errorf("report = %+v: the writer is stuck, it cannot have settled", rep)
@@ -558,11 +560,11 @@ func TestAudit_RecordsLostSurvivesARestart(t *testing.T) {
 	}
 }
 
-// TestAudit_DrainBound pins drainBound: the Stop deadline when there is one,
-// drainBudget when there is not, a loss slice of at most lossRecordBudget and a
-// quarter of the bound, none when the bound has passed.
+// TestAudit_DrainBound pins drainBoundOf, the one computation of the drain's
+// bound: the Stop deadline when there is one, drainBudget when there is not, a
+// loss slice of at most lossRecordBudget and a quarter of the bound, none when
+// the bound has passed.
 func TestAudit_DrainBound(t *testing.T) {
-	e := newEnv(t)
 	now := time.Unix(1_000_000, 0)
 	for _, tc := range []struct {
 		name     string
@@ -575,11 +577,58 @@ func TestAudit_DrainBound(t *testing.T) {
 		{"passed", now.Add(-time.Second), now.Add(-time.Second), 0},
 		{"no deadline", time.Time{}, now.Add(drainBudget - lossRecordBudget), lossRecordBudget},
 	} {
-		s := newStoreOn(t, e, Options{}, Deps{})
-		s.stopBy = tc.stopBy
-		end, loss := (&writer{s: s}).drainBound(now)
+		end, loss := drainBoundOf(tc.stopBy, now)
 		if !end.Equal(tc.wantEnd) || loss != tc.wantLoss {
-			t.Errorf("%s: drainBound = (%v, %v), want (%v, %v)", tc.name, end.Sub(now), loss, tc.wantEnd.Sub(now), tc.wantLoss)
+			t.Errorf("%s: drainBoundOf = (%v, %v), want (%v, %v)", tc.name, end.Sub(now), loss, tc.wantEnd.Sub(now), tc.wantLoss)
 		}
 	}
+}
+
+// TestAudit_LossSliceIsFixedAtTheStopNotAtTheDrain: a write is in flight when
+// the stop comes (a store that never answers), so the drain only starts when
+// the cut timer ends that write, at the batches' bound, 500 ms before the
+// 20 s grant. The records-lost record must then get the slice the stop kept
+// for it, the full 500 ms to the grant's deadline. Computing the bound again
+// when the drain starts sees only those 500 ms left and keeps a quarter of
+// them, 125 ms: the record's context would start at the same instant but end
+// at 19.625 s. Fake clock.
+func TestAudit_LossSliceIsFixedAtTheStopNotAtTheDrain(t *testing.T) {
+	e := newEnv(t)
+	synctest.Test(t, func(t *testing.T) {
+		sk := &budgetSink{delay: time.Hour, lossWait: true}
+		s := budgetStore(t, e, &capLog{}, sk)
+		if err := s.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		// A failure is not folded: BatchMax 1 sends it to the sink at once, and
+		// the writer sits in that write when the stop comes.
+		s.Emit(context.Background(), Event{Action: "core.auth.login", Outcome: Failure, Actor: bruce(), Target: entity.Ref{Module: "core", Kind: "user", ID: "oracle"}})
+		synctest.Wait()
+		if got := sk.calls.Load(); got != 1 {
+			t.Fatalf("%d sink calls before the stop, want the one write in flight", got)
+		}
+		const grant = 20 * time.Second
+		ctx, cancel := context.WithTimeout(context.Background(), grant)
+		defer cancel()
+		start := time.Now()
+		rep, err := s.Shutdown(ctx)
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+			t.Fatalf("Shutdown = %v", err)
+		}
+		if rep.Dropped != 1 {
+			t.Errorf("report = %+v, want the one in-flight record dropped", rep)
+		}
+		if sk.lossStart.IsZero() {
+			t.Fatal("the records-lost record was never written")
+		}
+		if got, want := sk.lossStart.Sub(start), grant-lossRecordBudget; got != want {
+			t.Errorf("the records-lost write began %v after the stop, want %v: the cut at the batches' bound", got, want)
+		}
+		if got := sk.lossDeadline.Sub(sk.lossStart); got != lossRecordBudget {
+			t.Errorf("the records-lost slice is %v, want the %v the stop kept for it", got, lossRecordBudget)
+		}
+		if got := sk.lossDeadline.Sub(start); got != grant {
+			t.Errorf("the records-lost record's deadline is %v after the stop, want the grant's %v", got, grant)
+		}
+	})
 }

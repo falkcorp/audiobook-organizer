@@ -22,10 +22,16 @@ import (
 // cannot be imported here (it reaches the kernel), so the boot is spelled out.
 func bootAuditDB(t *testing.T, owners ...storage.OwnerSpec) *storage.DB {
 	t.Helper()
+	return bootAuditDBOn(t, storage.MemFS(), owners...)
+}
+
+// bootAuditDBOn is bootAuditDB over fs, for a test that makes the disk slow.
+func bootAuditDBOn(t *testing.T, fs storage.FS, owners ...storage.OwnerSpec) *storage.DB {
+	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
 		Path: filepath.Join(t.TempDir(), "main.pebble"), Owners: owners,
-		Build: "coretest+fixture", FreeSpaceMargin: 1, FS: storage.MemFS(),
+		Build: "coretest+fixture", FreeSpaceMargin: 1, FS: fs,
 	})
 	if err != nil {
 		t.Fatalf("open: %v", err)
