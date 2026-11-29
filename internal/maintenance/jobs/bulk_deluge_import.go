@@ -31,7 +31,10 @@ func init() { maintenance.Register(&bulkDelugeImportJob{}) }
 // under the slog guard's ratchet).
 var bdiLog = logger.New("bulk-deluge-import")
 
-type bulkDelugeImportJob struct{}
+type bulkDelugeImportJob struct {
+	// resultLimit overrides resultMaxBytes (zero uses it). Only a test sets it.
+	resultLimit int
+}
 
 // bdiItem is one pending book file in the run's Result: what the live run did
 // with it, or, in a preview, what it would do. Status is the verdict the Result
@@ -57,12 +60,17 @@ type bdiItem struct {
 // other status lists at most resultItemCap files and states how many it
 // omitted (cappedItems).
 //
-// Size: an item is about 300 bytes (two ids and a path, 100-200 bytes for the
-// path in practice, up to 4 KiB for the longest a filesystem allows). The four
-// capped statuses list at most 4 x resultItemCap x 300 B = about 300 KB, and
-// the failed and protected files are listed whole: at worst every pending file
-// (a library of 100,000 files is 30 MB), against the 256 MiB a run record may
-// carry (core/storage/boot.go:144, core/storage/batch.go:538).
+// Size: the four capped statuses list at most 4 x resultItemCap files (about
+// 300 KB), and the failed and protected files are listed whole, so the size
+// follows the number of pending files that fail or are protected, up to every
+// pending file.
+// Measured by result_guard_test.go: 100,000 files all failing (300-byte paths,
+// a 700-byte error and a 300-byte left-behind copy each) are a 139.9 MB Result,
+// 1,399 B per failed file, and the guard trips at about 185,000 failed files.
+// A library of 1,000,000 book files with every file pending and failing would be
+// about 1,334 MiB: that does not fit, and the run fails with ErrResultTooLarge.
+// saveResult counts the Result against resultMaxBytes (result_guard.go): a run
+// that would exceed it fails with ErrResultTooLarge and saves no Result.
 type bdiResult struct {
 	Job    string `json:"job"`
 	DryRun bool   `json:"dry_run"`
@@ -88,6 +96,20 @@ var (
 	bdiResultPriority = []string{bdiStatusError, bdiStatusProtected}
 	bdiResultCapped   = []string{bdiStatusImported, bdiStatusWouldImport, bdiStatusInPlace, bdiStatusListNotLoaded}
 )
+
+// bdiFullList is where a failed or protected file is recorded besides the
+// Result (ErrResultTooLarge quotes it). Checked against the code: a failed file
+// has one Warn line (the import failure, or the hydrate failure) with its path
+// and error, which the Activity feed taps (internal/books/logging.go
+// tapActivity) with a bounded queue and bounded retention; a protected file has
+// NO log line at all, and the preview never carries a Reason.
+const bdiFullList = "no store holds the failed or protected files. This process logs one line per failed file (path and " +
+	"error; subsystem bulk-deluge-import) and the Activity feed taps those lines best-effort (its queue drops lines " +
+	"when full, and system-log retention prunes them); a protected file and its reason are not logged at all. A " +
+	"failed or protected file stays pending (its row is not marked imported), so running the job again lists it " +
+	"again: a preview lists a protected file as protected (without the reason), and a live run lists a failure " +
+	"with the error it gives then. A failed file's copy that could not be removed (left_at) is the file itself in " +
+	"the library, found only through the Result or the log line"
 
 type bdi_params struct {
 	DryRun   bool `json:"dry_run"`
@@ -160,19 +182,20 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 	slog.Info("bulk-deluge-import files pending (dry_run)", "opID", opID, "total", total, "dryRun", dryRun)
 	reporter.SetTotal(total)
 
+	guard := resultGuard{job: j.ID(), limit: j.resultLimit, fullList: bdiFullList, log: bdiLog}
 	detail := newCappedItems[bdiItem](resultItemCap, bdiResultPriority, bdiResultCapped)
+	detail.setByteBudget(guard.max())
 	record := func(f *database.BookFileCore, item bdiItem) {
 		item.FileID, item.Path = f.ID, f.FilePath
 		detail.add(item.Status, item)
 	}
 	// finish saves the Result on every exit past this point, a cancelled run
-	// included: what was decided so far is what an operator needs.
+	// included: what was decided so far is what an operator needs. A Result too
+	// large for one run record is not saved: the run fails with
+	// ErrResultTooLarge (saveResult).
 	finish := func(runErr error) error {
 		res := bdiResult{Job: j.ID(), DryRun: dryRun, Pending: total, ProtectedListLoaded: listLoaded, Detail: detail.result()}
-		if err := maintenance.SetResult(ctx, res); err != nil {
-			return errors.Join(runErr, err)
-		}
-		return runErr
+		return saveResult(ctx, guard, res, detail, runErr)
 	}
 
 	imported, inPlace, protectedN, notLoadedN, failed := 0, 0, 0, 0, 0

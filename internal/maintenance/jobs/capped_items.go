@@ -5,6 +5,8 @@
 
 package jobs
 
+import "encoding/json"
+
 // A maintenance job that used to write one op_result: row per item (a journal,
 // a book file) and now reports through the run's Result (SetResult) cannot put
 // a library-scale list in one run row. cappedItems is the shape every such job
@@ -23,10 +25,12 @@ package jobs
 // Size against the run row. A Result is one run record. core's store commits a
 // run record inside one storage batch, and refuses a batch above
 // core.storage.max_batch_bytes: default 256 MiB (core/storage/boot.go:144,
-// checked at core/storage/batch.go:538). A job's Result is therefore bounded by
-// itemCap times its item size per capped status, plus the priority statuses'
-// items, and stays far under that limit: see the per-job figures at each job's
-// result type.
+// checked at core/storage/batch.go:538). The capped statuses stay small
+// (itemCap times the item size, per status), but a priority status is bounded
+// only by the number of items the run saw, so a Result is NOT bounded by the
+// cap: see the measured figures at each job's result type, and result_guard.go
+// for what happens when a Result would not fit (the run fails, loudly, naming
+// where the full list is, and the Result is not saved).
 
 // resultItemCap is the most items of one capped status a Result lists.
 const resultItemCap = 250
@@ -39,6 +43,15 @@ type cappedItems[T any] struct {
 	totals   map[string]int
 	omitted  map[string]int
 	items    map[string][]T
+
+	// byteBudget, when positive, bounds the encoded size of the items kept for
+	// the priority statuses (setByteBudget). A run that sees millions of
+	// failures must not build a multi-gigabyte list only to be refused when it
+	// is saved: past the budget a priority item is still COUNTED (totals stay
+	// exact) but no longer kept, and overflowed says so.
+	byteBudget int
+	itemBytes  int
+	overflowed bool
 }
 
 // newCappedItems returns a collector for the given statuses. priority are
@@ -61,6 +74,10 @@ func newCappedItems[T any](itemCap int, priority, capped []string) *cappedItems[
 	return c
 }
 
+// setByteBudget bounds the encoded size of the priority items kept (see
+// byteBudget). Zero, the default, keeps them all.
+func (c *cappedItems[T]) setByteBudget(n int) { c.byteBudget = n }
+
 func (c *cappedItems[T]) register(status string) {
 	if _, ok := c.totals[status]; ok {
 		return
@@ -76,7 +93,26 @@ func (c *cappedItems[T]) register(status string) {
 func (c *cappedItems[T]) add(status string, item T) {
 	c.register(status)
 	c.totals[status]++
-	if c.priority[status] || len(c.items[status]) < c.itemCap {
+	if c.priority[status] {
+		if c.overflowed {
+			c.omitted[status]++
+			return
+		}
+		if c.byteBudget > 0 {
+			// Sized the way the Result will be encoded (encoding/json), so the
+			// budget and the saved Result agree.
+			raw, err := json.Marshal(item)
+			c.itemBytes += len(raw)
+			if err != nil || c.itemBytes > c.byteBudget {
+				c.overflowed = true
+				c.omitted[status]++
+				return
+			}
+		}
+		c.items[status] = append(c.items[status], item)
+		return
+	}
+	if len(c.items[status]) < c.itemCap {
 		c.items[status] = append(c.items[status], item)
 		return
 	}
