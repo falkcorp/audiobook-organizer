@@ -1492,11 +1492,12 @@ var registeredAuthOffExportRefused = diffTable{
 }
 
 // registeredDeletedAtFlip are R0's routes the identity flip deletes (F4-08 spec step
-// 3; internal/server routesDeletedAtTheFlip): no pattern matches them and they answer
-// 404 to every principal. Core's POST /api/core/v1/users/{id}/temp-login and POST
+// 3; internal/server routesDeletedAtTheFlip) and F6-03's GET /api/events: no pattern
+// matches them and they answer every principal the status listed (404; the legacy
+// /api redirect's 301 for GET /api/events). Core's POST /api/core/v1/users/{id}/temp-login and POST
 // /api/core/v1/auth/temp-login/consume replace them. No boot judges them, so the
 // verdict sweep does not send them (TestRegisteredHarness_DeletedRoutesAreNotRegistered
-// holds them to 404 instead) and the oracle pins them in registeredUnregistered.
+// holds them to their listed status instead) and the oracle pins them in registeredUnregistered.
 //
 // The tasks flip (F5-18 step 5; internal/server routesDeletedAtTheTasksFlip)
 // deletes HEAD's run and task routes the same way: core's /api/core/v1/tasks
@@ -1504,6 +1505,7 @@ var registeredAuthOffExportRefused = diffTable{
 var registeredDeletedAtFlip = append([]unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
+	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
 }, registeredDeletedAtTasksFlip...)
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
@@ -1557,7 +1559,6 @@ type unregisteredRoute struct {
 // registeredUnregistered are R0 routes no registered pattern matches, with what
 // the flip answers every principal. Pinned so a change either way shows.
 var registeredUnregistered = append([]unregisteredRoute{
-	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends it to /api/v1/events, which answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
 	{"GET /", http.StatusOK, "the SPA index: served by the static handler, public, so no route carries a requirement"},
 }, registeredDeletedAtFlip...)
 
