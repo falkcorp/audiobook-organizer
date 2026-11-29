@@ -187,6 +187,20 @@ class OneDefinitionTest(unittest.TestCase):
         # ci.yml's race expression must still yield -race on a normal run.
         self.assertIn("&& '-race' || ''", ci_jobs["go-test-short-shards"])
 
+    def test_the_nightly_short_step_has_ci_step_limit_outside_the_merge_queue(self) -> None:
+        # ci.yml's short-shard step limit is `merge_group && (queue limit) ||
+        # (normal limit)`; the nightly never runs in the merge queue, so its step
+        # must carry exactly ci.yml's normal branch. A step without a limit would
+        # let a stuck whole-package call run to the job's cap without a dump.
+        step_limit = re.compile(r"^        timeout-minutes: (.*)$", re.M)
+        ci_step = step_limit.findall(jobs(CI_YML)["go-test-short-shards"])
+        ng_step = step_limit.findall(jobs(NIGHTLY_YML)["go-short-shards"])
+        self.assertEqual(len(ci_step), 1, ci_step)
+        self.assertEqual(len(ng_step), 1, ng_step)
+        m = re.fullmatch(r"\$\{\{ github\.event_name == 'merge_group' && \((.*)\) \|\| \((.*)\) \}\}", ci_step[0])
+        self.assertIsNotNone(m, ci_step[0])
+        self.assertEqual(ng_step[0], "${{ " + m.group(2) + " }}")
+
     def test_the_nightly_restores_the_flavours_ci_saves_and_never_saves(self) -> None:
         ci_jobs, ng_jobs = jobs(CI_YML), jobs(NIGHTLY_YML)
         short, fixture = (
