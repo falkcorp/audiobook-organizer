@@ -168,6 +168,10 @@ type executor struct {
 	bgStop    context.CancelFunc
 	bg        sync.WaitGroup
 	wake      chan struct{}
+
+	// unended holds the runs whose decided end storage refused at every rung
+	// (end_hold.go), under mu.
+	unended map[tasks.RunID]*endIntent
 }
 
 // New builds an executor. It registers opts.Definitions (a definition with
@@ -185,7 +189,7 @@ func New(opts Options) (tasks.Executor, error) {
 		starts: map[string][]tasks.Kind{}, lanes: map[tasks.LaneID]*lane{},
 		cpu: newCPUBudget(cfg.CPUSlots), refs: newRefTable(),
 		running: map[tasks.RunID]*attempt{}, zombies: map[string]int{}, holds: map[tasks.Key]*standHold{},
-		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, left: map[tasks.RunID]uint64{},
+		bootQuiet: map[tasks.RunID]bool{}, waiting: map[string]bool{}, deferred: map[tasks.RunID]string{}, unended: map[tasks.RunID]*endIntent{}, left: map[tasks.RunID]uint64{},
 		heldCount: map[string]int64{},
 		termCh:    make(chan struct{}), unpaused: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
@@ -261,6 +265,7 @@ func (e *executor) view(r tasks.RunRecord) tasks.RunView {
 func (e *executor) viewWith(r tasks.RunRecord) (tasks.RunView, wait) {
 	v := r.RunView
 	v.Held = e.held(r.Kind)
+	v.EndHeld = e.endHeld(r)
 	var w wait
 	if r.State == tasks.StateQueued {
 		var ok bool
@@ -478,6 +483,7 @@ func (r refusal) Unwrap() error { return r.error }
 // moved runs after a committed transition: terminal broadcast, metrics,
 // dispatcher wake.
 func (e *executor) moved(prev, next tasks.RunRecord) {
+	e.dropHeldEnd(next.ID) // a committed move of the run is the end the hold was waiting for, or another writer's
 	if next.State.Terminal() && !prev.State.Terminal() {
 		e.mu.Lock()
 		close(e.termCh)
