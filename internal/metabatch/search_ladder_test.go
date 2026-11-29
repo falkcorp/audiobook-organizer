@@ -1,5 +1,5 @@
 // file: internal/metabatch/search_ladder_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 0c9f3d7e-8b21-4e5a-a1d6-3f7b52c8e904
 // last-edited: 2026-11-29
 
@@ -10,15 +10,16 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 )
 
 // A real credit announcement: parses as a Credits intro with a narrator
 // (confidence 0.95), so it clears minTranscriptConfidence.
-const ladderIntro = "The Long Halloween written by Jeph Loeb, read by Alfred Pennyworth."
+const ladderIntro = "The Long Halloween written by Harvey Dent, read by Alfred Pennyworth."
 
 // The same title with no credit verb and no "presents": the bare-"by" shape,
 // confidence 0.55, under the floor.
-const ladderBareIntro = "The Long Halloween by Jeph Loeb"
+const ladderBareIntro = "The Long Halloween by Harvey Dent"
 
 func ladderSources(l SearchLadder) []string {
 	out := make([]string, 0, len(l.Rungs))
@@ -30,11 +31,11 @@ func ladderSources(l SearchLadder) []string {
 
 func TestResolveBatchSearchLadder_TranscriptFirstThenOwnTitleFolderStem(t *testing.T) {
 	book := database.Book{
-		ID: "b1", Title: "Year One", FilePath: "/library/Frank Miller/Batman Year One",
-		TranscribedTitle: new("The Long Halloween"), TranscribedAuthor: new("Jeph Loeb"),
+		ID: "b1", Title: "Year One", FilePath: "/library/Lucius Fox/Batman Year One",
+		TranscribedTitle: new("The Long Halloween"), TranscribedAuthor: new("Harvey Dent"),
 		IntroTranscription: new(ladderIntro),
 	}
-	files := fakeBookFiles{files: []database.BookFile{{TrackNumber: 1, FilePath: "/library/Frank Miller/Batman Year One/Hush Opening.m4b"}}}
+	files := fakeBookFiles{files: []database.BookFile{{TrackNumber: 1, FilePath: "/library/Lucius Fox/Batman Year One/Hush Opening.m4b"}}}
 	l := ResolveBatchSearchLadder(files, &book, nil, true)
 	want := []string{
 		SearchQuerySourceTranscribedTitle + "=The Long Halloween",
@@ -45,17 +46,17 @@ func TestResolveBatchSearchLadder_TranscriptFirstThenOwnTitleFolderStem(t *testi
 	if got := ladderSources(l); !slices.Equal(got, want) {
 		t.Fatalf("ladder = %v, want %v", got, want)
 	}
-	if l.Rungs[0].Author != "Jeph Loeb" {
+	if l.Rungs[0].Author != "Harvey Dent" {
 		t.Fatalf("transcript rung author = %q, want the heard author", l.Rungs[0].Author)
 	}
-	if p := l.Primary(); !p.Usable || p.Source != SearchQuerySourceTranscribedTitle || p.Author != "Jeph Loeb" {
+	if p := l.Primary(); !p.Usable || p.Source != SearchQuerySourceTranscribedTitle || p.Author != "Harvey Dent" {
 		t.Fatalf("primary = %+v, want the transcript rung with its author", p)
 	}
 }
 
 func TestResolveBatchSearchLadder_DeduplicatesAgreeingStandIns(t *testing.T) {
-	book := database.Book{ID: "b2", Title: "Hush", FilePath: "/library/Jeph Loeb/Hush",
-		TranscribedTitle: new("hush"), IntroTranscription: new("Hush written by Jeph Loeb, read by Alfred Pennyworth.")}
+	book := database.Book{ID: "b2", Title: "Hush", FilePath: "/library/Harvey Dent/Hush",
+		TranscribedTitle: new("hush"), IntroTranscription: new("Hush written by Harvey Dent, read by Alfred Pennyworth.")}
 	l := ResolveBatchSearchLadder(fakeBookFiles{}, &book, nil, true)
 	if len(l.Rungs) != 1 || l.Rungs[0].Source != SearchQuerySourceTranscribedTitle {
 		t.Fatalf("ladder = %v, want only the transcript rung (own title and folder fold to it)", ladderSources(l))
@@ -100,22 +101,62 @@ func TestResolveBatchSearchLadder_UntrustedTranscriptIsNotPrimary(t *testing.T) 
 	}
 }
 
-// With no transcript text to re-check, a stored title that passed the parser
-// when it was stored stands.
-func TestResolveBatchSearchLadder_StoredTitleWithoutTranscriptTextStands(t *testing.T) {
-	book := database.Book{ID: "b5", Title: "Year One", TranscribedTitle: new("The Long Halloween")}
-	l := ResolveBatchSearchLadder(fakeBookFiles{}, &book, nil, true)
+// With no transcript text there is nothing to re-check. A title the book
+// already has is then never overridden by the stored transcribed title (the
+// ruling counts a transcript only when ClassifyIntro confirms it); a book
+// WITHOUT a searchable title keeps using it as its stand-in, as the earlier
+// resolver did.
+func TestResolveBatchSearchLadder_StoredTitleWithoutTranscriptText(t *testing.T) {
+	has := database.Book{ID: "b5", Title: "Year One", TranscribedTitle: new("The Long Halloween")}
+	l := ResolveBatchSearchLadder(fakeBookFiles{}, &has, nil, true)
+	if len(l.Rungs) == 0 || l.Rungs[0].Source != SearchQuerySourceTitle {
+		t.Fatalf("book with its own title: ladder = %v, want it to start at the own title", ladderSources(l))
+	}
+	for _, r := range l.Rungs {
+		if r.Source == SearchQuerySourceTranscribedTitle {
+			t.Fatalf("an unverifiable transcript became a rung: %v", ladderSources(l))
+		}
+	}
+	lacks := database.Book{ID: "b5b", Title: "", TranscribedTitle: new("The Long Halloween")}
+	l = ResolveBatchSearchLadder(fakeBookFiles{}, &lacks, nil, true)
 	if len(l.Rungs) == 0 || l.Rungs[0].Source != SearchQuerySourceTranscribedTitle {
-		t.Fatalf("ladder = %v, want the transcript rung first", ladderSources(l))
+		t.Fatalf("book without a title: ladder = %v, want the transcript stand-in first", ladderSources(l))
+	}
+}
+
+// minTranscriptConfidence is derived from the classifier's own outputs, not
+// from a number: it must refuse the uncorroborated bare "<title> by <author>"
+// announcement and admit every corroborated shape (a "presents" line, a credit
+// verb, an explicit narrator). If the classifier is recalibrated this fails
+// instead of silently moving the floor.
+func TestMinTranscriptConfidence_SitsBetweenTheClassifiersOutputs(t *testing.T) {
+	conf := func(text string) float64 {
+		c := transcribe.ClassifyIntro(text, transcribe.UnknownPosition)
+		if c.Kind != transcribe.IntroKindCredits {
+			t.Fatalf("%q classified %v, want Credits", text, c.Kind)
+		}
+		return c.Confidence
+	}
+	bare := conf(ladderBareIntro)
+	presents := conf("Audible Studios presents The Long Halloween by Harvey Dent")
+	verb := conf("The Long Halloween written by Harvey Dent")
+	narrated := conf(ladderIntro)
+	if !(bare < minTranscriptConfidence) {
+		t.Errorf("bare-by confidence %.2f must be under the floor %.2f", bare, minTranscriptConfidence)
+	}
+	for name, c := range map[string]float64{"presents": presents, "credit verb": verb, "narrator": narrated} {
+		if c < minTranscriptConfidence {
+			t.Errorf("%s confidence %.2f is under the floor %.2f", name, c, minTranscriptConfidence)
+		}
 	}
 }
 
 // A part row gets no rung: its set's transcription names the whole work.
 func TestResolveBatchSearchLadder_PartRowGetsNoRung(t *testing.T) {
-	book := database.Book{ID: "b6", Title: "06 Chapter 6", FilePath: "/library/Frank Miller/Batman Year One/06 Chapter 6.mp3",
-		TranscribedTitle: new("Batman Year One"), IntroTranscription: new("Batman Year One written by Frank Miller, read by Alfred Pennyworth.")}
+	book := database.Book{ID: "b6", Title: "06 Chapter 6", FilePath: "/library/Lucius Fox/Batman Year One/06 Chapter 6.mp3",
+		TranscribedTitle: new("Batman Year One"), IntroTranscription: new("Batman Year One written by Lucius Fox, read by Alfred Pennyworth.")}
 	files := fakeBookFiles{dir: map[string]string{
-		"b6": book.FilePath, "b7": "/library/Frank Miller/Batman Year One/05 Chapter 5.mp3", "b8": "/library/Frank Miller/Batman Year One/07 Chapter 7.mp3",
+		"b6": book.FilePath, "b7": "/library/Lucius Fox/Batman Year One/05 Chapter 5.mp3", "b8": "/library/Lucius Fox/Batman Year One/07 Chapter 7.mp3",
 	}}
 	l := ResolveBatchSearchLadder(files, &book, nil, true)
 	if len(l.Rungs) != 0 || l.SkipKind != SkipKindSiblingPart {
