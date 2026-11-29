@@ -98,11 +98,13 @@ var oracleEngine = map[string]bool{
 	"PurgeStaleCandidates": true, "AutoResolveCertain": true, "FullScan": true,
 	"Rescore": true, "BookSignatureScan": true, "DrainStaleCandidates": true,
 	"EmbedBook": true, "EmbedBooks": true, "EmbedBooksAsync": true, "RunLLMReview": true,
+	"CheckBook": true,
 }
 
 // oracleReads are recorded calls that write nothing.
 var oracleReads = map[string]bool{
 	"GetSetting": true, "ListCandidates": true, "PersistedScoreConfig": true, "ReloadScoreConfig": true,
+	"GetBookByID": true,
 }
 
 // observedWrites is the resources a probe's calls wrote, by the oracle, and the
