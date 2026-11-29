@@ -449,14 +449,29 @@ type shapedR2Boot struct {
 	MeasuredTo string          `json:"measured_to"`
 	Seconds    float64         `json:"seconds"`
 	Phases     []shapedR2Phase `json:"phases"`
-	// Degraded is the /health token of each degraded start step that failed in
-	// this boot (the boot went on, as serve's does).
-	Degraded []string `json:"degraded,omitempty"`
+	// GapFillStrip is what the gap-fill strip did in this boot; set on the
+	// upgrade boot only (shapedR2RunStrip).
+	GapFillStrip *shapedR2Strip `json:"gap_fill_strip,omitempty"`
+}
+
+// shapedR2Strip is what the gap-fill strip did in the upgrade boot: it ran
+// (stripped config.yaml, or found nothing to strip), or it was not exercised,
+// which says why and what the store lacks for it to run.
+type shapedR2Strip struct {
+	Exercised    bool   `json:"exercised"`
+	Result       string `json:"result"`
+	FixtureLacks string `json:"fixture_lacks,omitempty"`
+}
+
+// shapedR2StripNotExercised is the summary line for a strip that did not run.
+func shapedR2StripNotExercised(s *shapedR2Strip) string {
+	return fmt.Sprintf("gap-fill strip not exercised in the %s: %s; the store lacks %s", shapedR2UpgradeBootName, s.Result, s.FixtureLacks)
 }
 
 // The two boots boot_time.json names. The upgrade boot is the first boot of the
-// grown R2 store by the current build, so every pending migration, books' and
-// core's own, runs inside it: the identity stage (TestShapedR2Identity_Mint)
+// grown R2 store by the current build, so any migration this build has pending
+// for it, books' or core's own, runs inside it (on today's fixture the plan is
+// empty: M3 to M6 are topped-up done records): the identity stage (TestShapedR2Identity_Mint)
 // is that boot, and it is measured there. The second boot is the boot-time
 // test's own, a full run to ready on a copy of the store the stage left.
 const (
@@ -470,7 +485,7 @@ const (
 	// operations registry's recovery sweep, the schedulers) first run in the
 	// second boot, which is held to the same limit and checked by the boot
 	// invariant (shapedR2BootFindings).
-	shapedR2UpgradeMeasuredTo = "built and repaired: app.New and Attach returned (storage open, every migration, Register), then books' boot repairs (the gap-fill strip, the open-time repairs, the opv3 reconcile); the other start hooks first run in the second boot"
+	shapedR2UpgradeMeasuredTo = "built and repaired: app.New and Attach returned (storage open, every migration, Register), then books' boot repairs (the gap-fill strip, run or refused as gap_fill_strip says, the open-time repairs, the opv3 reconcile); the other start hooks first run in the second boot"
 	shapedR2SecondMeasuredTo  = `"ready":true on /health`
 )
 
@@ -482,6 +497,10 @@ type shapedR2BootTime struct {
 	UpgradeBoot  shapedR2Boot `json:"upgrade_boot"`
 	SecondBoot   shapedR2Boot `json:"second_boot"`
 	LimitSeconds float64      `json:"limit_seconds"`
+	// NotExercised names each part of the upgrade the measured boots did not
+	// do on this store, with why (shapedR2StripNotExercised): the numbers above
+	// do not include it.
+	NotExercised []string `json:"not_exercised,omitempty"`
 }
 
 // shapedR2BootPhases is every kernel_boot_phase_seconds sample the app serves,

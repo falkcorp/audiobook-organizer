@@ -128,6 +128,27 @@ class SkippedSummary(unittest.TestCase):
         self.assertEqual(gen.skipped_summary(report), [])
 
 
+class StripLine(unittest.TestCase):
+    """The summary says what the gap-fill strip did, and a strip that did not run
+    in so many words."""
+
+    def test_not_exercised_is_named(self) -> None:
+        ident = {"upgrade_boot": {"gap_fill_strip": {
+            "exercised": False, "result": "not exercised: refused", "fixture_lacks": "a checkpoint"}}}
+        line = gen.strip_line(ident)
+        self.assertIn("strip not exercised", line)
+        self.assertIn("a checkpoint", line)
+
+    def test_a_run_is_reported(self) -> None:
+        ident = {"upgrade_boot": {"gap_fill_strip": {"exercised": True, "result": "ran: config.yaml stripped"}}}
+        self.assertEqual(gen.strip_line(ident), "gap-fill strip: ran: config.yaml stripped")
+
+    def test_a_missing_record_is_refused(self) -> None:
+        for ident in ({}, {"upgrade_boot": {}}, {"upgrade_boot": {"gap_fill_strip": None}}):
+            with self.assertRaises(gen.GenerateError):
+                gen.strip_line(ident)
+
+
 class RecordInvalidJSON(unittest.TestCase):
     @staticmethod
     def scan(run, evt):

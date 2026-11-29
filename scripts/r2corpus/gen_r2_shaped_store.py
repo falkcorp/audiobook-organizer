@@ -31,9 +31,12 @@ The script:
    boots the composition on the store and mints the API keys P1 holds beyond the
    fixture's through core's own ``AdminCreateAPIKey``, then prunes what the boots
    left (checkpoints, logs) down to the files the fixture keeps. Its boot is the
-   upgrade boot, the store's first by the current build, where every pending
-   migration runs: the stage records its time and phase samples in
-   ``identity_stage.upgrade_boot`` (the boot-time test holds it to the limit),
+   upgrade boot, the store's first by the current build, where any migration
+   the build has pending runs (none on today's fixture, whose M3 to M6 are
+   topped-up done records): the stage records its time, its phase samples and
+   what the gap-fill strip did (``gap_fill_strip``: run, or not exercised and
+   why) in ``identity_stage.upgrade_boot`` (the boot-time test holds it to the
+   limit, and the summary prints the strip's line),
    and fails if the boot rewrote, removed or added anything watched beyond its
    minted keys and the activity families it names;
 5. writes ``<out>/store_manifest.json``, every file of the generated store except
@@ -281,6 +284,18 @@ def build_row_writer(go: str, dest: pathlib.Path) -> pathlib.Path:
     return exe
 
 
+def strip_line(ident: dict) -> str:
+    """The summary line for what the gap-fill strip did in the upgrade boot. A
+    strip that did not run is said in so many words, with what the store lacks;
+    a stage report without the record is refused."""
+    strip = (ident.get("upgrade_boot") or {}).get("gap_fill_strip")
+    if not strip:
+        raise GenerateError("the identity stage recorded nothing about the gap-fill strip (identity_stage.upgrade_boot.gap_fill_strip)")
+    if strip.get("exercised"):
+        return f"gap-fill strip: {strip['result']}"
+    return f"gap-fill strip: strip not exercised in the upgrade boot ({strip['result']}); the store lacks {strip['fixture_lacks']}"
+
+
 def print_report(report: dict, skipped: list[dict], out=None) -> None:
     out = out or sys.stdout
     fams = report["families"]
@@ -301,6 +316,7 @@ def print_report(report: dict, skipped: list[dict], out=None) -> None:
         f"now {ident['keys']} over {ident['owners']} owners",
         file=out,
     )
+    print(strip_line(ident), file=out)
     print(f"skipped families ({len(skipped)}):", file=out)
     for s in skipped:
         print(f"  {s['prefix']:40} p1 keys {s['p1_keys']:>8}  p1 byte share {s['p1_byte_share']:.6f}", file=out)

@@ -145,6 +145,16 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 	}
 	assert.Greater(t, upgrade.Seconds, 0.0)
 	assert.LessOrEqualf(t, upgrade.Seconds, wait.Seconds(), "%s", shapedR2OverLimit("upgrade boot", upgrade.Seconds, wait))
+	// What the upgrade boot did not do on this store is said in so many words,
+	// in the log and in boot_time.json, never only implied by a fast number.
+	require.NotNil(t, upgrade.GapFillStrip, "the upgrade boot records nothing about the gap-fill strip: the identity stage predates the record")
+	var notExercised []string
+	if !upgrade.GapFillStrip.Exercised {
+		notExercised = append(notExercised, shapedR2StripNotExercised(upgrade.GapFillStrip))
+	}
+	for _, n := range notExercised {
+		t.Log(n)
+	}
 
 	var entries []shapedR2ManifestEntry
 	raw, err := os.ReadFile(filepath.Join(src, shapedR2StoreManifest))
@@ -175,6 +185,7 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 		UpgradeBoot:  *upgrade,
 		SecondBoot:   shapedR2Boot{Name: shapedR2SecondBootName, MeasuredTo: shapedR2SecondMeasuredTo, Seconds: ready, Phases: phases},
 		LimitSeconds: wait.Seconds(),
+		NotExercised: notExercised,
 	}, "", "  ")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, shapedR2BootTimeFile), append(doc, '\n'), 0o644))
