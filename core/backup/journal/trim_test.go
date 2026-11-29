@@ -362,7 +362,7 @@ func TestTrim_Clamps(t *testing.T) {
 		if res.Limit != TrimLimitRestore || res.Base != 2 {
 			t.Fatalf("unhooked restore: %+v, want cut at 2, limit restore", res)
 		}
-		must(t, MarkHooked(ctx, fx.ks, 3, now, nil))
+		must(t, MarkHooked(ctx, fx.ks, 3, "run:test", now, nil))
 		if res, err = j.Trim(ctx, 5); err != nil || res.Base != 5 || res.Limit != TrimLimitNone {
 			t.Fatalf("hooked restore: %+v, %v", res, err)
 		}
