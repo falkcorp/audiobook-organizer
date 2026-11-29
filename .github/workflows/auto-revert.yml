@@ -24,6 +24,17 @@ on:
   workflow_run:
     workflows: ['Continuous Integration']
     types: [completed]
+    # The triggering run's branch (GitHub: "specify what branches the
+    # triggering workflow must run on in order to trigger your workflow").
+    # Merge-queue runs (gh-readonly-queue/main/...) and PR runs never reach
+    # the job (its `if:` wants a main push run), but without this filter they
+    # still entered the concurrency group below and replaced a pending
+    # main-push trigger, then skipped: 182 of the last 200 runs were such skips
+    # on 2026-11-28. The set of runs that reach the job is unchanged. Still in
+    # the group and still skipped: a manual dispatch of ci.yml on main, and a
+    # PR whose head branch is named main (a fork). AUTO-REVERT-QUEUE-MAX
+    # (todo.d) closes that; the backstop covers it until then.
+    branches: [main]
   workflow_dispatch:
     inputs:
       failing_sha:
@@ -89,11 +100,14 @@ jobs:
       # run, the one that asks for the flake re-run. Whatever triggered this
       # job, it reads main's tip and that tip's newest ci.yml push run
       # (auto_revert.triage_tip): in progress or green, nothing; red on attempt
-      # 1, re-run its failed jobs once; red on attempt 2 or later, decide. The
-      # last trigger of any burst therefore sees the final state. A manual
-      # dispatch prints that decision and then proceeds as it always has (a
-      # dry run by default), so the decision on main's real state can be read
-      # without acting on it.
+      # 1, re-run its failed jobs once; red on attempt 2 or later, decide. So
+      # the last surviving main-push trigger of a burst sees the final state
+      # (the workflow_run branches filter keeps merge-queue and PR runs out of
+      # the group). Every output a later step branches on (act, rerun, run_id,
+      # failing, tip) is written by auto_revert.plan_job, which validates them;
+      # a manual dispatch acts as it always has (dry run by default), never
+      # re-runs, and prints the triage so the decision on main's real state can
+      # be read without anything being touched.
       - name: Classify main's tip
         id: triage
         env:
@@ -108,47 +122,31 @@ jobs:
             --workflow ci.yml --branch main --event push --limit 60 \
             --json databaseId,headSha,status,conclusion,attempt,number,createdAt \
             > /tmp/tip-runs.json
-          GITHUB_OUTPUT=/tmp/triage.out python3 triage-src/.github/workflows/scripts/auto_revert.py \
-            triage --tip "$TIP" --runs /tmp/tip-runs.json
-          action=$(sed -n 's/^action=//p' /tmp/triage.out)
-          run_id=$(sed -n 's/^run_id=//p' /tmp/triage.out)
-          failing=$(sed -n 's/^failing=//p' /tmp/triage.out)
-          case "$run_id" in ''|*[!0-9]*) run_id='' ;; esac
-          case "$failing" in *[!0-9a-f]*) failing='' ;; esac
-          case "$action" in none|rerun|act) ;; *) echo "::error::triage printed no action"; exit 1 ;; esac
-          {
-            echo "tip=$TIP"
-            echo "run_id=$run_id"
-            echo "failing=$failing"
-            [ -n "$run_id" ] && echo "run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
-          } >> "$GITHUB_OUTPUT"
+          python3 triage-src/.github/workflows/scripts/auto_revert.py \
+            triage --tip "$TIP" --runs /tmp/tip-runs.json --event "$EVENT_NAME"
 
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "act=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Manual dispatch: tip-driven triage would do '$action'; proceeding to decide as dispatched (dry_run defaults to true)."
+      # Once per run: a second job that evaluates the same tip sees the re-run
+      # attempt queued or in progress and gets "none" (triage_tip). A refused
+      # re-run is accepted only when the run is no longer a completed attempt 1
+      # (someone, or an earlier job, already re-ran it); any other refusal
+      # (auth, rate limit, API error) fails the job, so a red tip is never left
+      # silently un-re-run.
+      - name: Re-run the tip's failed jobs once
+        if: steps.triage.outputs.rerun == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ steps.triage.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          if gh run rerun --failed "$RUN_ID" --repo "$GITHUB_REPOSITORY"; then
             exit 0
           fi
-
-          case "$action" in
-            act)
-              echo "act=true" >> "$GITHUB_OUTPUT"
-              echo "::warning::Gate red on main at ${failing:0:8} on a second attempt: this is not a flake."
-              ;;
-            rerun)
-              echo "act=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::Gate red on attempt 1 at ${failing:0:8}: re-running failed jobs of run $run_id before blaming anyone."
-              # Once per run: a second job that evaluates the same tip sees the
-              # re-run attempt in progress and does nothing (triage_tip). If
-              # GitHub has not yet shown the re-run as started and refuses a
-              # second one, that refusal is not an error.
-              gh run rerun --failed "$run_id" --repo "$GITHUB_REPOSITORY" \
-                || echo "::warning::re-run of $run_id was refused (already re-running?)."
-              ;;
-            *)
-              echo "act=false" >> "$GITHUB_OUTPUT"
-              echo "Nothing to do on main's tip."
-              ;;
-          esac
+          state=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json status,attempt --jq '"\(.status) \(.attempt)"')
+          if [ "$state" = "completed 1" ]; then
+            echo "::error::re-run of run $RUN_ID was refused and the run is still a completed attempt 1."
+            exit 1
+          fi
+          echo "::notice::re-run of run $RUN_ID was refused, but the run is now '$state': already re-run."
 
       # Minted before checkout because checkout takes the token. It also runs on
       # a dry run, so a dispatch with dry_run=true proves the credentials, the
@@ -409,11 +407,15 @@ jobs:
           # issue already covers this SHA, add this run's details to it as a
           # comment instead of filing a second issue. --state open is
           # load-bearing: a CLOSED incident with the same SHA prefix must not
-          # suppress a genuinely new one. Same search as auto-revert-backstop.yml.
+          # suppress a genuinely new one. The same title as auto-revert-backstop.yml searches for.
+          # A plain list, not --search: the search index lags, and two serial
+          # jobs seconds apart (tip-driven triage re-acts on every surviving
+          # trigger while main stays red) could both miss the first issue.
           EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" \
-            --label ci --label automation --state open \
-            --search "CI red on main at ${FAILING:0:8} in:title" \
-            --json number --jq '.[0].number // empty')
+            --label ci --label automation --state open --limit 200 \
+            --json number,title \
+            | jq -r --arg p "CI red on main at ${FAILING:0:8}" \
+                'map(select(.title | contains($p))) | .[0].number // empty')
           if [ -n "$EXISTING" ]; then
             echo "::notice::open issue #${EXISTING} already covers ${FAILING:0:8}; commenting instead of filing a duplicate."
             gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file /tmp/issue.md

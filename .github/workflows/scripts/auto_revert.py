@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -194,6 +195,75 @@ class Triage:
     reason: str
     run_id: int | None = None
     failing_sha: str = ""
+
+
+_FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True)
+class JobPlan:
+    """What auto-revert.yml's steps do with a triage, as its step outputs.
+
+    Every output the workflow branches on is produced here, by tested code: the
+    YAML only executes it. ``act`` gates every step after triage (decide, mint,
+    revert, issue); ``rerun`` gates the one re-run step.
+    """
+
+    act: bool
+    rerun: bool
+    run_id: str
+    failing: str
+    notice: str
+
+
+def plan_job(event_name: str, tip_sha: str, triage: Triage) -> JobPlan:
+    """Turn a triage into the job's outputs.
+
+    - A workflow_dispatch acts on main's tip (decides, a dry run by default,
+      as it always has) and never re-runs: it prints the triage so a person can read the
+      decision on main's real state without anything being touched.
+    - Otherwise "act" acts, "rerun" re-runs and nothing else does either.
+    Malformed values never reach the shell: a run id that is not digits or a
+    SHA that is not 40 lowercase hex raises.
+    """
+    if not _FULL_SHA.fullmatch(tip_sha):
+        raise ValueError(f"tip is not a full SHA: {tip_sha!r}")
+    if triage.failing_sha and not _FULL_SHA.fullmatch(triage.failing_sha):
+        raise ValueError(f"failing is not a full SHA: {triage.failing_sha!r}")
+    run_id = "" if triage.run_id is None else str(triage.run_id)
+    if run_id and not run_id.isdigit():
+        raise ValueError(f"run id is not a number: {run_id!r}")
+    if triage.action not in ("none", "rerun", "act"):
+        raise ValueError(f"unknown triage action {triage.action!r}")
+    if event_name == "workflow_dispatch":
+        # The failing_sha input's description promises main's tip when it is
+        # empty, so a dispatch decides on the tip even when triage fell back to
+        # the newest run on main.
+        return JobPlan(
+            True,
+            False,
+            run_id,
+            tip_sha,
+            f"::notice::Manual dispatch: tip-driven triage says '{triage.action}' ({triage.reason}); "
+            "deciding as dispatched (dry_run defaults to true), re-running nothing.",
+        )
+    if triage.action == "act":
+        return JobPlan(
+            True,
+            False,
+            run_id,
+            triage.failing_sha,
+            f"::warning::Gate red on main at {triage.failing_sha[:8]} on a second attempt: this is not a flake.",
+        )
+    if triage.action == "rerun":
+        return JobPlan(
+            False,
+            True,
+            run_id,
+            triage.failing_sha,
+            f"::notice::Gate red on attempt 1 at {triage.failing_sha[:8]}: re-running the failed jobs of run {run_id} once.",
+        )
+    return JobPlan(False, False, run_id, triage.failing_sha, f"Nothing to do: {triage.reason}")
 
 
 def triage_tip(tip_sha: str, runs: list[dict]) -> Triage:
@@ -472,16 +542,28 @@ def main(argv: list[str] | None = None) -> int:
     tri = sub.add_parser("triage", help="decide from main's tip what this job does")
     tri.add_argument("--tip", required=True, help="main's tip SHA")
     tri.add_argument("--runs", type=Path, required=True, help="JSON ci.yml push runs on main")
+    tri.add_argument("--event", required=True, help="github.event_name of this job")
 
     args = parser.parse_args(argv)
 
     if args.mode == "triage":
         t = triage_tip(args.tip, json.loads(args.runs.read_text(encoding="utf-8")))
+        plan = plan_job(args.event, args.tip, t)
+        _write_output("tip", args.tip)
         _write_output("action", t.action)
-        _write_output("run_id", "" if t.run_id is None else str(t.run_id))
-        _write_output("failing", t.failing_sha)
+        _write_output("act", "true" if plan.act else "false")
+        _write_output("rerun", "true" if plan.rerun else "false")
+        _write_output("run_id", plan.run_id)
+        _write_output("failing", plan.failing)
+        server, repo = (
+            os.environ.get("GITHUB_SERVER_URL", ""),
+            os.environ.get("GITHUB_REPOSITORY", ""),
+        )
+        if plan.run_id and server and repo:
+            _write_output("run_url", f"{server}/{repo}/actions/runs/{plan.run_id}")
         print(f"triage={t.action}")
         print(f"reason={t.reason}")
+        print(plan.notice)
         return 0
 
     if args.mode == "commit-message":

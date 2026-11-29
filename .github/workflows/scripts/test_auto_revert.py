@@ -30,8 +30,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 from auto_revert import (  # noqa: E402
     AUTO_REVERT_TRAILER,
     Commit,
+    Triage,
     latest_conclusion_by_sha,
+    main,
     parse_log,
+    plan_job,
     render_commit_message,
     render_issue_body,
     select_span,
@@ -235,6 +238,83 @@ class TriageTip(unittest.TestCase):
                 self.assertEqual(triage_tip(TIP, [run(TIP, conclusion=c, attempt=2)]).action, "act")
 
 
+class PlanJob(unittest.TestCase):
+    """auto_revert.plan_job writes every output auto-revert.yml branches on."""
+
+    def tri(self, action, run_id=101, failing=TIP):
+        return Triage(action, "because", run_id, failing)
+
+    def test_only_act_acts_and_only_rerun_reruns_on_a_trigger(self):
+        """Invariant 2: attempt 1 red ("rerun") never acts; only "act" does."""
+        for action, act, rerun in (
+            ("none", False, False),
+            ("rerun", False, True),
+            ("act", True, False),
+        ):
+            with self.subTest(action=action):
+                p = plan_job("workflow_run", TIP, self.tri(action))
+                self.assertEqual((p.act, p.rerun), (act, rerun))
+
+    def test_a_dispatch_never_reruns_and_decides_as_before(self):
+        for action in ("none", "rerun", "act"):
+            with self.subTest(action=action):
+                p = plan_job("workflow_dispatch", TIP, self.tri(action, failing=OLD))
+                self.assertEqual((p.act, p.rerun, p.failing), (True, False, TIP))
+                self.assertIn(f"triage says '{action}'", p.notice)
+
+    def test_malformed_values_never_reach_the_shell(self):
+        bad = [
+            ("tip", lambda: plan_job("workflow_run", "abc; rm -rf /", self.tri("none"))),
+            ("tip upper", lambda: plan_job("workflow_run", TIP.upper(), self.tri("none"))),
+            ("failing", lambda: plan_job("workflow_run", TIP, self.tri("act", failing="$(id)"))),
+            ("run id", lambda: plan_job("workflow_run", TIP, self.tri("rerun", run_id="1;id"))),
+            ("action", lambda: plan_job("workflow_run", TIP, self.tri("revert"))),
+        ]
+        for name, call in bad:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                call()
+
+    def test_cli_writes_the_outputs(self):
+        import json
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            runs = Path(d) / "runs.json"
+            out = Path(d) / "out"
+            runs.write_text(json.dumps([run(TIP, attempt=1, number=101)]), encoding="utf-8")
+            env = {
+                "GITHUB_OUTPUT": str(out),
+                "GITHUB_SERVER_URL": "https://github.com",
+                "GITHUB_REPOSITORY": "wayne/cave",
+            }
+            old = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            try:
+                self.assertEqual(
+                    main(["triage", "--tip", TIP, "--runs", str(runs), "--event", "workflow_run"]),
+                    0,
+                )
+            finally:
+                for k, v in old.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+            got = dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines())
+        self.assertEqual(
+            got,
+            {
+                "tip": TIP,
+                "action": "rerun",
+                "act": "false",
+                "rerun": "true",
+                "run_id": "101",
+                "failing": TIP,
+                "run_url": "https://github.com/wayne/cave/actions/runs/101",
+            },
+        )
+
+
 class WorkflowInvariants(unittest.TestCase):
     """auto-revert.yml can push to main: the parts of it no unit can reach."""
 
@@ -245,12 +325,74 @@ class WorkflowInvariants(unittest.TestCase):
         nxt = self.TEXT.find("\n      - name: ", start + 1)
         return self.TEXT[start : nxt if nxt != -1 else None]
 
-    def test_only_main_push_runs_trigger_the_job(self):
-        """Invariant 4: the triggers are unchanged; PR and merge-queue runs of
-        ci.yml are filtered out at the job, before tip-driven triage runs."""
-        self.assertIn("workflows: ['Continuous Integration']", self.TEXT)
-        self.assertIn("github.event.workflow_run.head_branch == 'main'", self.TEXT)
-        self.assertIn("github.event.workflow_run.event == 'push'", self.TEXT)
+    def _steps(self) -> list[str]:
+        body = self.TEXT[self.TEXT.index("    steps:\n") :]
+        return ["- name: " + p for p in body.split("\n      - name: ")[1:]]
+
+    def _if(self, step: str) -> str:
+        """A step's `if:` condition with whitespace collapsed ("" if none)."""
+        lines = step.splitlines()
+        for i, ln in enumerate(lines):
+            if ln.strip().startswith("if:"):
+                cond = ln.strip()[3:].strip()
+                if cond in (">-", "|", ">"):
+                    j, parts = i + 1, []
+                    indent = len(ln) - len(ln.lstrip())
+                    while j < len(lines) and len(lines[j]) - len(lines[j].lstrip()) > indent:
+                        parts.append(lines[j].strip())
+                        j += 1
+                    cond = " ".join(parts)
+                return " ".join(cond.split())
+        return ""
+
+    def test_only_main_push_runs_reach_the_job(self):
+        """Invariant 4: the job's condition is exactly today's."""
+        job = self.TEXT[
+            self.TEXT.index("    name: Restore last green") : self.TEXT.index("    steps:\n")
+        ]
+        self.assertEqual(
+            self._if(job),
+            "github.event_name == 'workflow_dispatch' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'push')",
+        )
+
+    def test_merge_queue_and_pr_runs_do_not_enter_the_group(self):
+        """The workflow-level concurrency group is entered before the job's
+        `if:` is evaluated, so the trigger itself is limited to main."""
+        trig = self.TEXT[self.TEXT.index("on:\n") : self.TEXT.index("  workflow_dispatch:")]
+        self.assertIn("workflows: ['Continuous Integration']", trig)
+        self.assertIn("types: [completed]", trig)
+        self.assertEqual(
+            [ln.strip() for ln in trig.splitlines() if ln.strip().startswith("branches:")],
+            ["branches: [main]"],
+        )
+
+    def test_triage_reads_main_push_runs_and_passes_the_event(self):
+        step = self._step("Classify main's tip")
+        self.assertIn("--workflow ci.yml --branch main --event push", step)
+        self.assertIn('--event "$EVENT_NAME"', step)
+        self.assertIn("EVENT_NAME: ${{ github.event_name }}", step)
+        # No output a later step branches on is written by shell.
+        for out in ("act=", "rerun=", "failing=", "run_id=", "tip="):
+            self.assertNotIn(f'echo "{out}', step)
+
+    def test_the_only_rerun_is_gated_on_triage(self):
+        """Invariant 2: exactly one `gh run rerun`, in a step that runs only on
+        plan_job's rerun output; a refusal is accepted only if the run is no
+        longer a completed attempt 1."""
+        steps = [st for st in self._steps() if "gh run rerun" in st]
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(self._if(steps[0]), "steps.triage.outputs.rerun == 'true'")
+        self.assertIn('if [ "$state" = "completed 1" ]', steps[0])
+        self.assertIn("exit 1", steps[0])
+
+    def test_every_acting_step_is_gated_on_act(self):
+        steps = self._steps()
+        names = [st.splitlines()[0] for st in steps]
+        after = names.index("- name: Re-run the tip's failed jobs once") + 1
+        self.assertGreater(len(steps) - after, 4)
+        for st in steps[after:]:
+            with self.subTest(step=st.splitlines()[0]):
+                self.assertIn("steps.triage.outputs.act == 'true'", self._if(st))
 
     def test_the_push_is_fast_forward_only_after_a_tip_recheck(self):
         """Invariant 1: never act on a commit that is not main's tip at the push.
@@ -268,21 +410,13 @@ class WorkflowInvariants(unittest.TestCase):
             step.index('if [ "$TIP" != "$FAILING" ]'), step.index("git push origin main")
         )
 
-    def test_triage_reruns_only_on_its_decision(self):
-        """Invariant 2: the only re-run is the one triage_tip asks for."""
-        reruns = [
-            ln
-            for ln in self.TEXT.splitlines()
-            if "gh run rerun" in ln and not ln.strip().startswith("#")
-        ]
-        self.assertEqual(len(reruns), 1)
-        self.assertIn('"$run_id"', reruns[0])
-        self.assertIn("rerun)", self._step("Classify main's tip"))
+    def test_failing_is_the_input_then_triage_then_the_tip(self):
+        self.assertIn('FAILING="${INPUT_SHA:-${TRIAGE_SHA:-$TRIAGE_TIP}}"', self.TEXT)
+        self.assertIn("TRIAGE_SHA: ${{ steps.triage.outputs.failing }}", self.TEXT)
 
     def test_manual_paths_remain(self):
         """A person can still name a SHA, and a dispatch is a dry run by default."""
         self.assertIn("failing_sha:", self.TEXT)
-        self.assertIn('FAILING="${INPUT_SHA:-', self.TEXT)
         dry = self.TEXT[self.TEXT.index("dry_run:") :]
         self.assertIn("default: true", dry[: dry.index("type: boolean")])
 
