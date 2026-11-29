@@ -33,7 +33,13 @@ func penguin() module.Module {
 	return mod("oswald", func(r *module.Registrar) error {
 		r.Tasks(tasks.Task(penguinKind, spec))
 		return r.Err()
-	}).with(func(m *module.Manifest) { m.TaskLedger = []tasks.Kind{penguinKind} })
+	}).with(func(m *module.Manifest) {
+		m.TaskLedger = []tasks.Kind{penguinKind}
+		// SEC-9 reads the live catalog: a Start under a scope no module declared
+		// fails closed as startable by a viewer, so the module declares its own
+		// action-class scope the way gotham does (gothamFixtureScopes).
+		m.Permissions = []rbac.PermissionSpec{{Name: "oswald:umbrella", Title: "Umbrella"}}
+	})
 }
 
 // TestKernelTasks_DisabledModuleKeepsItsV1SnapshotUntilEnabledOnce (F5-18

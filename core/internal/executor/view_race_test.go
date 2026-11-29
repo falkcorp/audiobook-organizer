@@ -41,14 +41,12 @@ func TestRuns_ARangedSeqIsSafeToRangeConcurrently(t *testing.T) {
 		got := make([]int, 2)
 		start := make(chan struct{})
 		for g := range 2 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				for range seq {
 					got[g]++
 				}
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

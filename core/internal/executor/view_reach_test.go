@@ -187,7 +187,7 @@ func TestRuns_DecidesOncePerKind(t *testing.T) {
 	var after tasks.RunID
 	for { // Runs pages by cursor; the page limit counts the runs the caller may view
 		n := 0
-		for v, err := range h.x.Runs(viewerCtx(), tasks.RunQuery{RunFilter: tasks.RunFilter{After: after, Limit: 1000}}) {
+		for v, err := range h.x.Runs(viewerCtx(), tasks.RunQuery{After: after, Limit: 1000}) {
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -208,7 +208,7 @@ func TestRuns_DecidesOncePerKind(t *testing.T) {
 	cc.calls = 0
 	cc.mu.Unlock()
 	seen := 0
-	for _, err := range h.x.Runs(viewerCtx(), tasks.RunQuery{RunFilter: tasks.RunFilter{Limit: 1000}}) {
+	for _, err := range h.x.Runs(viewerCtx(), tasks.RunQuery{Limit: 1000}) {
 		if err != nil {
 			t.Fatal(err)
 		}

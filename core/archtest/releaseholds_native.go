@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -150,8 +151,8 @@ func interimShaped(call *ast.CallExpr, stack []ast.Node) bool {
 	if !ok {
 		return false
 	}
-	for i := len(stack) - 1; i >= 0; i-- {
-		ifs, ok := stack[i].(*ast.IfStmt)
+	for _, s := range slices.Backward(stack) {
+		ifs, ok := s.(*ast.IfStmt)
 		if !ok {
 			continue
 		}
