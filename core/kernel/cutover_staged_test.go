@@ -502,6 +502,40 @@ func TestPreflight_StagedStore_FreshInstallTwice(t *testing.T) {
 	}
 }
 
+// TestPreflight_StagedStore_FreshInstallBatchRecordsTheHookSteps (s1, the
+// fresh-install batch alone): Prepare on an empty store stamps wayne at 2 in
+// one batch. Closed before Migrate runs any step (a kill right after that
+// batch), the store reads A and B done, not in progress by the level the batch
+// stamped: the batch records every registered data step done with the stamps.
+func TestPreflight_StagedStore_FreshInstallBatchRecordsTheHookSteps(t *testing.T) {
+	f := newStagedEmpty(t)
+	mem := roomy(vfs.NewMem())
+	ctx := context.Background()
+	owners := []storage.OwnerSpec{{Owner: "wayne", Enabled: true, Spec: wayneSpec(2)}}
+	discard := slog.New(slog.DiscardHandler)
+	dms, err := NewDataMigrations(DataMigrationsConfig{Build: "batcomputer-2", Logger: discard, LevelStep: LevelStep,
+		Preflight: CutoverPreflight(discard), Quarantine: storage.QuarantineWriter(nil)}, owners, f.step(stagedA, 1), f.step(stagedB, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := storage.Open(ctx, storage.OpenOptions{Path: cutoverPath, FS: storage.FSOf(mem), Owners: owners,
+		Build: "batcomputer-2", FreeSpaceMargin: 1, DataSteps: dms.Steps()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := o.Prepare(ctx)
+	if err != nil {
+		t.Fatal(errors.Join(err, o.Close()))
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	level, states := memStates(t, mem)
+	if level != 2 || len(states) != 2 || states[0].State != storage.CutoverStepDone || states[1].State != storage.CutoverStepDone {
+		t.Fatalf("after the fresh-install batch wayne=%d states %+v, want 2 with A and B done", level, states)
+	}
+}
+
 // cloneAt is a crash-matrix labeler that clones the store's filesystem as a
 // crash would leave it (vfs.CrashClone, unsynced data dropped) at the Enter
 // of its nth labelled operation, before that operation writes: the state a
