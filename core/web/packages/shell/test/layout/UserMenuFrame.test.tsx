@@ -163,3 +163,37 @@ describe('UserMenuFrame password submit', () => {
     expect(p.onChangePassword).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('UserMenuFrame password minimum', () => {
+  function submitShort(p: UserMenuFrameProps) {
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old-signal' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'short' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'short' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    return dialog;
+  }
+
+  // The minimum is core's (core.auth.password.min_length, operator-set): without
+  // a host-given minimum the frame sends the password and shows core's refusal.
+  it('leaves the minimum to the server when the host gives none', async () => {
+    const p = props();
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('both passwords are required and the new one must meet the minimum length'),
+    );
+    const dialog = submitShort(p);
+    await waitFor(() => expect(p.onChangePassword).toHaveBeenCalledExactlyOnceWith('old-signal', 'short'));
+    expect(await within(dialog).findByText('both passwords are required and the new one must meet the minimum length')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/must be at least/)).not.toBeInTheDocument();
+  });
+
+  it('refuses a password under a host-given minimum before calling the host', async () => {
+    const p = { ...props(), minPasswordLength: 8 };
+    const dialog = submitShort(p);
+    expect(await within(dialog).findByText('New password must be at least 8 characters')).toBeInTheDocument();
+    expect(p.onChangePassword).not.toHaveBeenCalled();
+  });
+});
