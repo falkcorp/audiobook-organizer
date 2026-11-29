@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -398,7 +399,11 @@ func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 	if len(ready) == 0 && len(gone) == 0 {
 		return
 	}
-	if err := e.flushRows(ctx, d, ready, gone); err != nil {
+	left, err := e.flushRows(ctx, d, ready, gone)
+	if len(left) > 0 {
+		remain = true // held again since the verdict: the next pass judges them afresh
+	}
+	if err != nil {
 		if ctx.Err() == nil {
 			e.log.Warn("debounce flush failed; the subjects stay held",
 				"kind", d.kind, "ready", len(ready), "gone", len(gone), "err", err)
@@ -406,10 +411,21 @@ func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 		remain = true
 		return
 	}
-	if len(gone) > 0 {
-		e.log.Info("debounce dropped held subjects that are gone", "kind", d.kind, "requires", req.Name, "count", len(gone))
+	var dropped, ran int
+	for _, r := range gone {
+		if !left[r.bucket] {
+			dropped++
+		}
 	}
-	if len(ready) > 0 {
+	for _, r := range ready {
+		if !left[r.bucket] {
+			ran++
+		}
+	}
+	if dropped > 0 {
+		e.log.Info("debounce dropped held subjects that are gone", "kind", d.kind, "requires", req.Name, "count", dropped)
+	}
+	if ran > 0 {
 		e.wakeDispatcher()
 	}
 }
@@ -507,39 +523,124 @@ func (e *executor) checkOne(ctx context.Context, d *def, req *tasks.SubjectRequi
 	return 0, fmt.Errorf("executor: %s: requirement %q gave no verdict (%d) on %s", d.kind, req.Name, state, tasks.FormatRef(subject))
 }
 
-// flushRows enqueues one run for the ready rows and deletes their rows and the
-// gone rows, in ONE batch: the run and the removal of what it carries commit
-// together or not at all.
-func (e *executor) flushRows(ctx context.Context, d *def, ready, gone []heldRow) error {
-	var prep prepared
-	if len(ready) > 0 {
-		subjects := make([]entity.Ref, 0, len(ready))
-		for _, r := range ready {
-			if !slices.Contains(subjects, r.subject) {
-				subjects = append(subjects, r.subject)
-			}
+// errRestage ends a flush attempt whose batch found a hold that arrived again
+// after its verdict: the batch is discarded and the flush is composed again
+// without that subject.
+var errRestage = errors.New("executor: debounce flush restaged")
+
+// debounceMaxSubjects is the subjects one flushed run of d carries at most.
+func debounceMaxSubjects(d *def) int {
+	if n := d.c.Debounce.MaxSubjects; n > 0 {
+		return n
+	}
+	return tasks.DefaultDebounceMaxSubjects
+}
+
+// flushRows enqueues the runs for the ready rows and deletes their rows and the
+// gone rows. It works in batches of at most passLimit rows; each batch commits
+// the runs it enqueues together with the deletion of every row it covers, or
+// nothing. It returns the buckets it left held because they arrived again
+// after the verdict on them was read.
+//
+// Arrivals run concurrently with the flush, so exclusion is row-guarded, not
+// serialised: each row is deleted through RunStore.Debounce naming the Last the
+// pass read, which reads the row through the batch under the guard that fails
+// the commit if the row changes afterwards, and refuses (tasks.ErrDebounceChanged)
+// a row whose Last is no longer that. A subject held again between its verdict
+// and the commit therefore keeps its row, is left out of the run, and is judged
+// afresh by the pass its arrival causes: it is neither lost (its row survives)
+// nor dispatched twice (it is in no run of this flush). Two arrivals with the
+// same timestamp leave a byte-identical row, which neither a compare nor a guard
+// can tell apart from none; the clock's resolution is the bound.
+func (e *executor) flushRows(ctx context.Context, d *def, ready, gone []heldRow) (left map[string]bool, err error) {
+	left = map[string]bool{}
+	for len(ready)+len(gone) > 0 {
+		r, g := ready, gone
+		if len(r) > passLimit {
+			r, g = r[:passLimit], nil
+		} else if len(r)+len(g) > passLimit {
+			g = g[:passLimit-len(r)]
 		}
-		params, err := json.Marshal(tasks.DebounceParams{Subjects: subjects})
+		dropped, err := e.flushBatch(ctx, d, r, g)
+		maps.Copy(left, dropped)
 		if err != nil {
-			return err
+			return left, err
 		}
-		if prep, err = e.flushStart(ctx, d, params); err != nil {
-			return fmt.Errorf("flush start: %w", err)
+		ready, gone = ready[len(r):], gone[len(g):]
+	}
+	return left, nil
+}
+
+// flushBatch is one atomic flush batch of ready and gone rows (see flushRows).
+func (e *executor) flushBatch(ctx context.Context, d *def, ready, gone []heldRow) (dropped map[string]bool, err error) {
+	dropped = map[string]bool{}
+	for {
+		var prep []prepared
+		r := without(ready, dropped)
+		g := without(gone, dropped)
+		for chunk := range slices.Chunk(r, debounceMaxSubjects(d)) {
+			subjects := make([]entity.Ref, 0, len(chunk))
+			for _, row := range chunk {
+				if !slices.Contains(subjects, row.subject) {
+					subjects = append(subjects, row.subject)
+				}
+			}
+			params, err := json.Marshal(tasks.DebounceParams{Subjects: subjects})
+			if err != nil {
+				return dropped, err
+			}
+			p, err := e.flushStart(ctx, d, params)
+			if err != nil {
+				return dropped, fmt.Errorf("flush start: %w", err)
+			}
+			prep = append(prep, p)
+		}
+		if len(r)+len(g) == 0 {
+			return dropped, nil
+		}
+		var changed []string
+		err := e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
+			changed = changed[:0] // a conflict retry stages everything again from a fresh read
+			for _, row := range slices.Concat(r, g) {
+				err := e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: row.bucket, Last: row.last})
+				if errors.Is(err, tasks.ErrDebounceChanged) {
+					changed = append(changed, row.bucket)
+				} else if err != nil {
+					return err
+				}
+			}
+			if len(changed) > 0 {
+				return errRestage // before any run is staged: nothing of this attempt commits
+			}
+			for _, p := range prep {
+				if _, err := e.stageFlushRun(ctx, b, p); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if errors.Is(err, errRestage) {
+			for _, bucket := range changed {
+				dropped[bucket] = true
+			}
+			continue
+		}
+		return dropped, err
+	}
+}
+
+// without is rows minus the buckets in drop.
+func without(rows []heldRow, drop map[string]bool) []heldRow {
+	if len(drop) == 0 {
+		return rows
+	}
+	out := make([]heldRow, 0, len(rows))
+	for _, r := range rows {
+		if !drop[r.bucket] {
+			out = append(out, r)
 		}
 	}
-	return e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
-		if len(ready) > 0 {
-			if _, err := e.stageFlushRun(ctx, b, prep); err != nil {
-				return err
-			}
-		}
-		for _, r := range slices.Concat(ready, gone) {
-			if err := e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: r.bucket}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return out
 }
 
 // stageFlushRun stages the run a flush enqueues: a plain insert, never a fold
