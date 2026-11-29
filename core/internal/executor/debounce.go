@@ -325,6 +325,7 @@ func (e *executor) debouncer() {
 type heldRow struct {
 	bucket      string
 	subject     entity.Ref
+	rev         uint64 // the row's revision as the pass read it
 	first, last time.Time
 }
 
@@ -338,7 +339,7 @@ func (e *executor) heldRows(ctx context.Context, kind tasks.Kind) ([]heldRow, er
 		if b.Kind != kind || !strings.HasPrefix(b.Bucket, subjectRowPrefix) || len(b.Subjects) == 0 {
 			continue
 		}
-		rows = append(rows, heldRow{bucket: b.Bucket, subject: b.Subjects[0], first: b.First, last: b.Last})
+		rows = append(rows, heldRow{bucket: b.Bucket, subject: b.Subjects[0], rev: b.Rev, first: b.First, last: b.Last})
 	}
 	slices.SortFunc(rows, func(a, b heldRow) int {
 		if c := a.first.Compare(b.first); c != 0 {
@@ -543,15 +544,15 @@ func debounceMaxSubjects(d *def) int {
 // after the verdict on them was read.
 //
 // Arrivals run concurrently with the flush, so exclusion is row-guarded, not
-// serialised: each row is deleted through RunStore.Debounce naming the Last the
-// pass read, which reads the row through the batch under the guard that fails
-// the commit if the row changes afterwards, and refuses (tasks.ErrDebounceChanged)
-// a row whose Last is no longer that. A subject held again between its verdict
-// and the commit therefore keeps its row, is left out of the run, and is judged
-// afresh by the pass its arrival causes: it is neither lost (its row survives)
-// nor dispatched twice (it is in no run of this flush). Two arrivals with the
-// same timestamp leave a byte-identical row, which neither a compare nor a guard
-// can tell apart from none; the clock's resolution is the bound.
+// serialised: each row is deleted through RunStore.Debounce naming the revision
+// (FlushIfRev) the pass read, which reads the row through the batch under the
+// guard that fails the commit if the row changes afterwards, and refuses
+// (tasks.ErrDebounceChanged) a row whose revision is no longer that. A subject
+// held again between its verdict and the commit therefore keeps its row, is left
+// out of the run, and is judged afresh by the pass its arrival causes: it is
+// neither lost (its row survives) nor dispatched twice (it is in no run of this
+// flush). The revision is bumped by every merge, so this holds for two arrivals
+// that carry the same timestamp, which a comparison of Last would not tell apart.
 func (e *executor) flushRows(ctx context.Context, d *def, ready, gone []heldRow) (left map[string]bool, err error) {
 	left = map[string]bool{}
 	for len(ready)+len(gone) > 0 {
@@ -602,7 +603,7 @@ func (e *executor) flushBatch(ctx context.Context, d *def, ready, gone []heldRow
 		err := e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
 			changed = changed[:0] // a conflict retry stages everything again from a fresh read
 			for _, row := range slices.Concat(r, g) {
-				err := e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: row.bucket, Last: row.last})
+				err := e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: row.bucket, FlushIfRev: row.rev})
 				if errors.Is(err, tasks.ErrDebounceChanged) {
 					changed = append(changed, row.bucket)
 				} else if err != nil {

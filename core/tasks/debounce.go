@@ -71,8 +71,8 @@ type SubjectRequirement struct {
 }
 
 // ErrDebounceChanged is what RunStore.Debounce returns for a flush that names
-// the Last it read (a DebounceBucket with a zero First and a Last) when the
-// stored bucket's Last is no longer that: the subject was held again after the
-// flush read it, so what the flush decided about it is stale. Nothing is
-// deleted; the caller leaves the subject held and decides again.
+// FlushIfRev when the stored bucket's revision is no longer that: the subject
+// was held again after the flush read it, so what the flush decided about it is
+// stale. Nothing is deleted; the caller leaves the subject held and decides
+// again.
 var ErrDebounceChanged = errors.New("tasks: debounce bucket changed since it was read")
