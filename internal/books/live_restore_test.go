@@ -6,6 +6,7 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/mediacore/app"
@@ -121,11 +123,13 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	assert.NotContains(t, steps, "rejected", "journal %v", steps)
 }
 
-// liveRestoreChild serves ABO over the parent's store with sign-in required,
-// signs in as the first administrator (core's bootstrap token, then core's
-// login), posts the restore in that session, records the answer and waits for
-// the kernel's restart to exit the process. Returning, or a failure, means no
-// restart came. A restore is core:backup.restore, which only a signed-in
+// liveRestoreChild serves ABO over the parent's store with sign-in required and
+// an owner set (the API restore is refused to every caller while no owner is
+// set, so the owner is part of the scene), signs in as the first administrator
+// (core's bootstrap token, then core's login), gives the owner's Access sign-in
+// the admin role, posts the restore as the owner, records the answer and waits
+// for the kernel's restart to exit the process. Returning, or a failure, means
+// no restart came. A restore is core:backup.restore, which only a signed-in
 // session holds: an anonymous post is refused before the restore is staged.
 func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
 	edit := func(c *config.Config) {
@@ -137,13 +141,44 @@ func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
 	// (composedOptions), which the child inherits: name it on here, as an
 	// operator turning sign-in on does.
 	t.Setenv("ABO_CORE_AUTH_MODE", "required")
-	r := runComposedIn(t, a.State, edit, nil, disk, nil)
+	// The owner is Access-verified (a test verifier stands in for Cloudflare's
+	// keys) and the only address the allow-list admits.
+	t.Setenv("ABS_OIDC_REDIRECT_URIS", "")
+	t.Setenv(accessEnvKey, accessOwner)
+	t.Setenv("ABO_BOOKS_IDENTITY_OWNER_EMAIL", accessOwner)
+	bind := func(c *composed) { require.NoError(t, c.mod.idw.verifier.Bind(newAccessAssertions())) }
+	r := runComposedIn(t, a.State, edit, nil, disk, bind)
 	user, pass := redeemBootstrap(t, r.composed)
 	admin := loginCoreAdmin(t, r, user, pass)
+	// The owner signs in through Access, then the administrator gives that
+	// account the admin role (core:backup.restore).
+	me := httptest.NewRequest(http.MethodGet, "/api/core/v1/me", nil)
+	me.RemoteAddr = "192.0.2.11:41000"
+	me.Header.Set(cfaccess.CFAccessHeader, "owner")
+	meRec := httptest.NewRecorder()
+	r.app.Handler().ServeHTTP(meRec, me)
+	require.Equal(t, http.StatusOK, meRec.Code, meRec.Body.String())
+	var who struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(meRec.Body.Bytes(), &who), meRec.Body.String())
+	ownerID := cmp.Or(who.User.ID, who.ID)
+	require.NotEmpty(t, ownerID, meRec.Body.String())
+	grant := httptest.NewRequest(http.MethodPut, "/api/core/v1/users/"+ownerID+"/roles", strings.NewReader(`{"roles":["admin"]}`))
+	grant.Header.Set("Content-Type", "application/json")
+	grant.RemoteAddr = "192.0.2.12:41000"
+	grant.AddCookie(admin.cookie)
+	grantRec := httptest.NewRecorder()
+	r.app.Handler().ServeHTTP(grantRec, grant)
+	require.Equal(t, http.StatusOK, grantRec.Code, grantRec.Body.String())
+
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/restore", strings.NewReader(fmt.Sprintf(`{"backup_filename":%q,"verify":true}`, a.File)))
 	req.Header.Set("Content-Type", "application/json")
 	req.RemoteAddr = "192.0.2.10:41000"
-	req.AddCookie(admin.cookie)
+	req.Header.Set(cfaccess.CFAccessHeader, "owner")
 	w := httptest.NewRecorder()
 	r.app.Handler().ServeHTTP(w, req)
 	var resp struct {
