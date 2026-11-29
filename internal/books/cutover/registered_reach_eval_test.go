@@ -1558,6 +1558,15 @@ func oracleGroupProblems(r0 r0Recording, group int, who []oracleMember, probed [
 	return out
 }
 
+// oracleCompare is a group's cell comparison: compareToR0 over what the group swept
+// and the count problems of oracleGroupProblems for it. The runner and the synthetic
+// test both call it, so a compare that does not run is a failure on the path the
+// runner takes.
+func oracleCompare(r0 r0Recording, group int, who []oracleMember, pass *oraclePass) (diffs []oracleDiff, compared int, problems []string) {
+	diffs, compared = compareToR0(r0, pass)
+	return diffs, compared, oracleGroupProblems(r0, group, who, pass.probed, pass, compared)
+}
+
 // loadOracleRecording is R0's recording, with its route count pinned.
 func loadOracleRecording(t *testing.T) r0Recording {
 	t.Helper()
@@ -1605,6 +1614,25 @@ func runOracleAuthOnGroup(t *testing.T, group int) {
 	}
 	if len(h.KnownDifferences) != len(registeredCanaryNarrowing) {
 		t.Errorf("the boot applied %d canary known differences, the oracle pins %d", len(h.KnownDifferences), len(registeredCanaryNarrowing))
+	}
+	// The groups' principals, summed, are the boot's principals exactly once each: the
+	// old pin (36 recorded and 18 core keys) as the sum of the groups, by name.
+	var all []string
+	for g := range oracleGroups {
+		for _, m := range oracleGroupWho(r0, h.NoCoreTwin, g) {
+			all = append(all, m.name)
+		}
+	}
+	var boot []string
+	for _, p := range h.Principals {
+		if p.Name != Owner {
+			boot = append(boot, p.Name)
+		}
+	}
+	slices.Sort(all)
+	slices.Sort(boot)
+	if len(all) != registeredPrincipals+registeredCoreKeys || !slices.Equal(all, boot) {
+		t.Errorf("the %d groups' principals (%d) are not the boot's %d principals exactly once each (the oracle pins %d)", oracleGroups, len(all), len(boot), registeredPrincipals+registeredCoreKeys)
 	}
 	sweep := oracleSweepOf(r0, group)
 	named := h.oracleNamedOf(r0, group)
@@ -1667,11 +1695,11 @@ func runOracleAuthOnGroup(t *testing.T, group int) {
 		}
 	}
 
-	diffs, compared := compareToR0(r0, pass)
+	diffs, compared, countProblems := oracleCompare(r0, group, who, pass)
 	if len(r0.Tasks) != registeredTasks || len(r0.Approvals) != registeredApprovals {
 		t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 	}
-	for _, problem := range oracleGroupProblems(r0, group, who, pass.probed, pass, compared) {
+	for _, problem := range countProblems {
 		t.Error(problem)
 	}
 	t.Logf("group %d of %d: %d principals, compared %d cells (%d route cells pinned for the 36 recorded principals of all groups)", group+1, oracleGroups, len(who), compared, registeredAuthOnCells)
@@ -1812,6 +1840,7 @@ func syntheticGroupPass(r0 r0Recording, who []oracleMember, probed []string) *or
 		canary:              map[string]int{},
 		recorded:            map[string]string{},
 	}
+	pass.probed = probed
 	for _, u := range registeredUnregistered {
 		pass.unregisteredAnswers[u.route] = map[string]int{}
 	}
@@ -1847,15 +1876,15 @@ func TestRegisteredReach_OracleGroupCountsFailOnAMiss(t *testing.T) {
 	for g := range oracleGroups {
 		who := oracleGroupWho(r0, noTwin, g)
 		pass := syntheticGroupPass(r0, who, probed)
-		diffs, compared := compareToR0(r0, pass)
+		diffs, compared, problems := oracleCompare(r0, g, who, pass)
 		if len(diffs) != 0 {
 			t.Fatalf("group %d: a pass of R0's own answers differs from R0: %v", g+1, diffs)
 		}
 		if compared == 0 {
 			t.Fatalf("group %d: nothing was compared", g+1)
 		}
-		if p := oracleGroupProblems(r0, g, who, probed, pass, compared); len(p) != 0 {
-			t.Fatalf("group %d: a pass of R0's own answers has problems: %v", g+1, p)
+		if len(problems) != 0 {
+			t.Fatalf("group %d: a pass of R0's own answers has problems: %v", g+1, problems)
 		}
 		for _, miss := range []struct {
 			name   string
