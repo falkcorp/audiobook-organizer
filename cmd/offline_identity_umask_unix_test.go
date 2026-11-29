@@ -54,7 +54,7 @@ func groupOrOtherWritable(t *testing.T, root string) []string {
 
 // TestOfflineCommandsOnAFlippedStore_UnderAGroupWritableUmask runs the flipped
 // store's offline paths under umask 0002, the one GitHub's runners use. Under
-// 0022 (llm1, most hosts) a directory made 0777-before-umask comes out 0755 and
+// 0022 (most build hosts) a directory made 0777-before-umask comes out 0755 and
 // the swap lock's group-or-others-write check never sees it; under 0002 it comes
 // out 0775 and every offline command refuses the state directory. The cell pins
 // three things: the boot makes its state directory without group or others
