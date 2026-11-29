@@ -1353,129 +1353,139 @@ func seedRecordedFlags(ctx context.Context, lr storage.LegacyRange) error {
 	return lr.Set(ctx, []byte("setting:config_blob"), blob)
 }
 
-// TestRegisteredReach_Oracle sends R0's recording to the flipped build, route by
-// route and principal by principal, and compares each answer with the letter R0
-// recorded. One boot per mode.
-func TestRegisteredReach_Oracle(t *testing.T) {
+// The TestRegisteredReach_Oracle pair sends R0's recording to the flipped
+// build, route by route and principal by principal, and compares each answer
+// with the letter R0 recorded. One boot per mode, one top-level test per mode,
+// so the short-test shard planner (scripts/ci/short_test_shards.py) can place
+// the two apart: as one test it took about 520 s under -short -race on a GitHub
+// runner, more than the planner's split cap, and a top-level test cannot be
+// split.
+
+// loadOracleRecording is R0's recording, with its route count pinned.
+func loadOracleRecording(t *testing.T) r0Recording {
+	t.Helper()
 	r0 := loadR0Recording(t)
 	if len(r0.Routes) != registeredR0Routes {
 		t.Fatalf("R0 recorded %d routes, the oracle pins %d", len(r0.Routes), registeredR0Routes)
 	}
+	return r0
+}
 
-	t.Run("auth-on", func(t *testing.T) {
-		recordedEnvironment(t)
-		h := bootRegistered(t, registeredConfig{Seed: seedRecordedFlags})
-		var core int
-		for _, p := range h.Principals {
-			if p.Core {
-				core++
-			}
+func TestRegisteredReach_OracleAuthOn(t *testing.T) {
+	r0 := loadOracleRecording(t)
+	recordedEnvironment(t)
+	h := bootRegistered(t, registeredConfig{Seed: seedRecordedFlags})
+	var core int
+	for _, p := range h.Principals {
+		if p.Core {
+			core++
 		}
-		if len(h.Principals) != registeredPrincipals+registeredCoreKeys || core != registeredCoreKeys || len(h.NoCoreTwin) != registeredNoCoreTwin {
-			t.Fatalf("the boot has %d principals (%d core keys, %d keys without a twin); the oracle pins %d recorded, %d core keys and %d without a twin",
-				len(h.Principals), core, len(h.NoCoreTwin), registeredPrincipals, registeredCoreKeys, registeredNoCoreTwin)
-		}
-		if len(h.KnownDifferences) != len(registeredCanaryNarrowing) {
-			t.Errorf("the boot applied %d canary known differences, the oracle pins %d", len(h.KnownDifferences), len(registeredCanaryNarrowing))
-		}
-		pass := h.runOracle(r0)
-		h.runTasks(r0, pass)
+	}
+	if len(h.Principals) != registeredPrincipals+registeredCoreKeys || core != registeredCoreKeys || len(h.NoCoreTwin) != registeredNoCoreTwin {
+		t.Fatalf("the boot has %d principals (%d core keys, %d keys without a twin); the oracle pins %d recorded, %d core keys and %d without a twin",
+			len(h.Principals), core, len(h.NoCoreTwin), registeredPrincipals, registeredCoreKeys, registeredNoCoreTwin)
+	}
+	if len(h.KnownDifferences) != len(registeredCanaryNarrowing) {
+		t.Errorf("the boot applied %d canary known differences, the oracle pins %d", len(h.KnownDifferences), len(registeredCanaryNarrowing))
+	}
+	pass := h.runOracle(r0)
+	h.runTasks(r0, pass)
 
-		// Coverage: every R0 route is probed, delegated to ABS, or pinned unregistered.
-		if len(pass.probed) != registeredProbed || len(pass.delegated) != registeredDelegated || len(pass.unregistered) != len(registeredUnregistered) {
-			t.Errorf("R0's %d routes split into %d probed, %d delegated, %d unregistered; pinned %d, %d, %d",
-				len(r0.Routes), len(pass.probed), len(pass.delegated), len(pass.unregistered), registeredProbed, registeredDelegated, len(registeredUnregistered))
+	// Coverage: every R0 route is probed, delegated to ABS, or pinned unregistered.
+	if len(pass.probed) != registeredProbed || len(pass.delegated) != registeredDelegated || len(pass.unregistered) != len(registeredUnregistered) {
+		t.Errorf("R0's %d routes split into %d probed, %d delegated, %d unregistered; pinned %d, %d, %d",
+			len(r0.Routes), len(pass.probed), len(pass.delegated), len(pass.unregistered), registeredProbed, registeredDelegated, len(registeredUnregistered))
+	}
+	for _, u := range registeredUnregistered {
+		got, ok := pass.unregisteredAnswers[u.route]
+		if !ok {
+			t.Errorf("%s: pinned unregistered, but no principal was sent it (is it registered now?)", u.route)
+			continue
 		}
-		for _, u := range registeredUnregistered {
-			got, ok := pass.unregisteredAnswers[u.route]
-			if !ok {
-				t.Errorf("%s: pinned unregistered, but no principal was sent it (is it registered now?)", u.route)
-				continue
-			}
-			for name, st := range got {
-				if st != u.status {
-					t.Errorf("%s as %s: the flip answers %d, pinned %d (%s)", u.route, name, st, u.status, u.why)
-				}
-			}
-			if len(got) != registeredPrincipals+registeredCoreKeys {
-				t.Errorf("%s: answered for %d principals, want %d", u.route, len(got), registeredPrincipals+registeredCoreKeys)
+		for name, st := range got {
+			if st != u.status {
+				t.Errorf("%s as %s: the flip answers %d, pinned %d (%s)", u.route, name, st, u.status, u.why)
 			}
 		}
-		sort.Strings(pass.unregistered)
-		want := make([]string, 0, len(registeredUnregistered))
-		for _, u := range registeredUnregistered {
-			want = append(want, u.route)
+		if len(got) != registeredPrincipals+registeredCoreKeys {
+			t.Errorf("%s: answered for %d principals, want %d", u.route, len(got), registeredPrincipals+registeredCoreKeys)
 		}
-		sort.Strings(want)
-		if !slices.Equal(pass.unregistered, want) {
-			t.Errorf("unregistered R0 routes = %v, pinned %v", pass.unregistered, want)
-		}
+	}
+	sort.Strings(pass.unregistered)
+	want := make([]string, 0, len(registeredUnregistered))
+	for _, u := range registeredUnregistered {
+		want = append(want, u.route)
+	}
+	sort.Strings(want)
+	if !slices.Equal(pass.unregistered, want) {
+		t.Errorf("unregistered R0 routes = %v, pinned %v", pass.unregistered, want)
+	}
 
-		// A judged route stage 13 does not front is a hole.
-		if len(pass.notJudged) > 0 {
-			t.Errorf("ErrNotJudged: %d routes need a stage 13 verdict and an anonymous request was not refused by it: %v", len(pass.notJudged), pass.notJudged)
+	// A judged route stage 13 does not front is a hole.
+	if len(pass.notJudged) > 0 {
+		t.Errorf("ErrNotJudged: %d routes need a stage 13 verdict and an anonymous request was not refused by it: %v", len(pass.notJudged), pass.notJudged)
+	}
+	if len(pass.noVerdict) > 0 {
+		t.Errorf("%d probes got no verdict: %v", len(pass.noVerdict), pass.noVerdict)
+	}
+	if len(pass.canaryDrift) > 0 {
+		t.Errorf("a credential changed over its pass, so its D cells prove nothing: %v", pass.canaryDrift)
+	}
+	if len(pass.logoutLeftSession) > 0 {
+		t.Errorf("logout: %v", pass.logoutLeftSession)
+	}
+	for name, got := range pass.canary {
+		rec := pass.recorded[name]
+		wantR0, wantFlip := r0.Canary[rec], r0.Canary[rec]
+		if k, ok := registeredCanaryNarrowing[name]; ok {
+			wantR0, wantFlip = k[0], k[1]
 		}
-		if len(pass.noVerdict) > 0 {
-			t.Errorf("%d probes got no verdict: %v", len(pass.noVerdict), pass.noVerdict)
+		if wantR0 != r0.Canary[rec] {
+			t.Errorf("%s: R0 recorded canary %d, the table says %d", name, r0.Canary[rec], wantR0)
 		}
-		if len(pass.canaryDrift) > 0 {
-			t.Errorf("a credential changed over its pass, so its D cells prove nothing: %v", pass.canaryDrift)
+		if got != wantFlip {
+			t.Errorf("%s: canary answers %d, want %d", name, got, wantFlip)
 		}
-		if len(pass.logoutLeftSession) > 0 {
-			t.Errorf("logout: %v", pass.logoutLeftSession)
-		}
-		for name, got := range pass.canary {
-			rec := pass.recorded[name]
-			wantR0, wantFlip := r0.Canary[rec], r0.Canary[rec]
-			if k, ok := registeredCanaryNarrowing[name]; ok {
-				wantR0, wantFlip = k[0], k[1]
-			}
-			if wantR0 != r0.Canary[rec] {
-				t.Errorf("%s: R0 recorded canary %d, the table says %d", name, r0.Canary[rec], wantR0)
-			}
-			if got != wantFlip {
-				t.Errorf("%s: canary answers %d, want %d", name, got, wantFlip)
-			}
-		}
+	}
 
-		diffs, compared := compareToR0(r0, pass)
-		if len(r0.Tasks) != registeredTasks || len(r0.Approvals) != registeredApprovals {
-			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
-		}
-		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
-		h.checkDiffs(t, diffs, tables)
-		h.checkR2OnlyLetters(t, r0, false)
-		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
-		t.Logf("handler cells (auth-on, core-key twins in): %d, of which stage 13 refuses %d", hc, hcStage13)
-		t.Logf("auth-on: %d routes probed, %d delegated, %d unregistered, %d cells compared, %d differing",
-			len(pass.probed), len(pass.delegated), len(pass.unregistered), compared, len(diffs))
-		var five []string
-		for k, n := range pass.serverErrors {
-			five = append(five, fmt.Sprintf("%s x%d", k, n))
-		}
-		sort.Strings(five)
-		t.Logf("routes with a 5xx behind an admit (%d): %v", len(five), five)
-	})
+	diffs, compared := compareToR0(r0, pass)
+	if len(r0.Tasks) != registeredTasks || len(r0.Approvals) != registeredApprovals {
+		t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
+	}
+	t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
+	tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
+	h.checkDiffs(t, diffs, tables)
+	h.checkR2OnlyLetters(t, r0, false)
+	hc, hcStage13 := h.checkHandlerCells(t, pass, false)
+	t.Logf("handler cells (auth-on, core-key twins in): %d, of which stage 13 refuses %d", hc, hcStage13)
+	t.Logf("auth-on: %d routes probed, %d delegated, %d unregistered, %d cells compared, %d differing",
+		len(pass.probed), len(pass.delegated), len(pass.unregistered), compared, len(diffs))
+	var five []string
+	for k, n := range pass.serverErrors {
+		five = append(five, fmt.Sprintf("%s x%d", k, n))
+	}
+	sort.Strings(five)
+	t.Logf("routes with a 5xx behind an admit (%d): %v", len(five), five)
+}
 
-	t.Run("auth-off", func(t *testing.T) {
-		recordedEnvironment(t)
-		h := bootRegistered(t, registeredConfig{AuthOff: true, Seed: seedRecordedFlags}) // fails unless auth_disabled is true
-		pass := h.runOracle(r0)
-		if len(pass.noVerdict) > 0 || len(pass.canaryDrift) > 0 {
-			t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
-		}
-		diffs, compared := compareToR0(r0, pass)
-		h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused})
-		if compared != registeredAuthOffCells {
-			t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
-		}
-		for _, d := range diffs {
-			t.Logf("auth-off difference: %s: %q", d, d.res.excerpt())
-		}
-		h.checkR2OnlyLetters(t, r0, true)
-		hc, hcStage13 := h.checkHandlerCells(t, pass, true)
-		t.Logf("handler cells (auth-off): %d, of which stage 13 refuses %d", hc, hcStage13)
-		t.Logf("auth-off: %d cells compared, %d differing", compared, len(diffs))
-	})
+func TestRegisteredReach_OracleAuthOff(t *testing.T) {
+	r0 := loadOracleRecording(t)
+	recordedEnvironment(t)
+	h := bootRegistered(t, registeredConfig{AuthOff: true, Seed: seedRecordedFlags}) // fails unless auth_disabled is true
+	pass := h.runOracle(r0)
+	if len(pass.noVerdict) > 0 || len(pass.canaryDrift) > 0 {
+		t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
+	}
+	diffs, compared := compareToR0(r0, pass)
+	h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused})
+	if compared != registeredAuthOffCells {
+		t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
+	}
+	for _, d := range diffs {
+		t.Logf("auth-off difference: %s: %q", d, d.res.excerpt())
+	}
+	h.checkR2OnlyLetters(t, r0, true)
+	hc, hcStage13 := h.checkHandlerCells(t, pass, true)
+	t.Logf("handler cells (auth-off): %d, of which stage 13 refuses %d", hc, hcStage13)
+	t.Logf("auth-off: %d cells compared, %d differing", compared, len(diffs))
 }

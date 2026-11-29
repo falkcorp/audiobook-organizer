@@ -12,7 +12,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,10 +22,15 @@ import (
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
-// TestCutover_ResumableCrashMatrix kills the step at every row it is handed,
-// in four ways, at two chunk sizes, and requires the resumed boot to end exactly
-// where an uninterrupted boot ends: the same task keyspace byte for byte, no row
-// of HEAD's left, the same quarantine, and every run imported once.
+// The TestCutover_ResumableCrashMatrix family kills the step at every row it is
+// handed, in four ways, at two chunk sizes, and requires the resumed boot to end
+// exactly where an uninterrupted boot ends: the same task keyspace byte for
+// byte, no row of HEAD's left, the same quarantine, and every run imported once.
+//
+// It is four top-level tests, one per chunk size and kind of death, so the
+// short-test shard planner (scripts/ci/short_test_shards.py) can place them
+// apart: as one test it took about 540 s under -short -race on a GitHub runner,
+// more than the planner's split cap, and a top-level test cannot be split.
 //
 // The four kills are the two places a process can die around a row's work and
 // the two ways of dying there: the step returns an error before or after the
@@ -35,7 +39,43 @@ import (
 // was synced) and the clone is booted. After the import and before the chunk's
 // commit is the window the importer's idempotent write exists for: nothing of
 // the run is durable, and the resumed boot imports it from the top.
-func TestCutover_ResumableCrashMatrix(t *testing.T) {
+func TestCutover_ResumableCrashMatrix_Chunk1Errors(t *testing.T) {
+	runCrashMatrix(t, 1, crashErrors)
+}
+
+func TestCutover_ResumableCrashMatrix_Chunk1PowerCuts(t *testing.T) {
+	runCrashMatrix(t, 1, crashPowerCuts)
+}
+
+func TestCutover_ResumableCrashMatrix_Chunk5Errors(t *testing.T) {
+	runCrashMatrix(t, 5, crashErrors)
+}
+
+func TestCutover_ResumableCrashMatrix_Chunk5PowerCuts(t *testing.T) {
+	runCrashMatrix(t, 5, crashPowerCuts)
+}
+
+type crashMode struct {
+	name          string
+	before, power bool
+}
+
+var (
+	crashErrors = []crashMode{
+		{"error_before_work", true, false},
+		{"error_after_work", false, false},
+	}
+	crashPowerCuts = []crashMode{
+		{"power_cut_before_work", true, true},
+		{"power_cut_after_work", false, true},
+	}
+)
+
+// runCrashMatrix runs one chunk size and one kind of death of the matrix: the
+// shared seed, an uninterrupted boot as the oracle, then one kill per row per
+// mode.
+func runCrashMatrix(t *testing.T, chunk int, modes []crashMode) {
+	t.Helper()
 	var specs []runSpec
 	done := epoch.Add(time.Hour)
 	for i := 1; i <= 4; i++ {
@@ -69,105 +109,90 @@ func TestCutover_ResumableCrashMatrix(t *testing.T) {
 	raw["op:batch:dedup.book-scan:book:year-one"] = batchRowJSON("book", "year-one", fire)
 	raw["op:batch:dedup.book-scan:book:killing-joke"] = batchRowJSON("book", "killing-joke", fire.Add(time.Minute))
 
-	type mode struct {
-		name          string
-		before, power bool
+	opts := []func(*rig){withRuns(nil, specs...), withRaw(raw), func(r *rig) {
+		r.chunkItems = chunk
+		r.parallelism = func(dm *datamigrate.DataMigration) { dm.Parallelism = fixedOne() }
+	}}
+	seeded := newRig(t, opts...).seed(t)
+
+	// The uninterrupted boot is the oracle; it also counts the rows the
+	// runner hands the step.
+	ref := newRig(t, opts...)
+	dm := ref.migration()
+	inner := dm.Step
+	var steps atomic.Int64
+	dm.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+		steps.Add(1)
+		return inner(ctx, kv, w)
 	}
-	modes := []mode{
-		{"error_before_work", true, false},
-		{"error_after_work", false, false},
-		{"power_cut_before_work", true, true},
-		{"power_cut_after_work", false, true},
+	want, err := ref.runWith(t, crashClone(seeded), dm)
+	if err != nil {
+		t.Fatalf("uninterrupted boot: %v\n%s", err, ref.logs)
 	}
+	if want.State != "done" || len(want.Left) != 0 {
+		t.Fatalf("the oracle is wrong: state %q, %d rows left", want.State, len(want.Left))
+	}
+	if len(want.Quarantine) < 2 {
+		t.Fatalf("the oracle quarantined %d rows, want the corrupt run and the orphan at least: %+v", len(want.Quarantine), want.Quarantine)
+	}
+	n := int(steps.Load())
 
-	for _, chunk := range []int{1, 5} {
-		t.Run("chunk_"+strconv.Itoa(chunk), func(t *testing.T) {
-			opts := []func(*rig){withRuns(nil, specs...), withRaw(raw), func(r *rig) {
-				r.chunkItems = chunk
-				r.parallelism = func(dm *datamigrate.DataMigration) { dm.Parallelism = fixedOne() }
-			}}
-			seeded := newRig(t, opts...).seed(t)
+	for _, m := range modes {
+		for i := range n {
+			t.Run(fmt.Sprintf("%s/row_%02d", m.name, i), func(t *testing.T) {
+				r := newRig(t, opts...)
+				fsys := crashClone(seeded)
+				var cut *vfs.MemFS
 
-			// The uninterrupted boot is the oracle; it also counts the rows the
-			// runner hands the step.
-			ref := newRig(t, opts...)
-			dm := ref.migration()
-			inner := dm.Step
-			var steps atomic.Int64
-			dm.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
-				steps.Add(1)
-				return inner(ctx, kv, w)
-			}
-			want, err := ref.runWith(t, crashClone(seeded), dm)
-			if err != nil {
-				t.Fatalf("uninterrupted boot: %v\n%s", err, ref.logs)
-			}
-			if want.State != "done" || len(want.Left) != 0 {
-				t.Fatalf("the oracle is wrong: state %q, %d rows left", want.State, len(want.Left))
-			}
-			if len(want.Quarantine) < 2 {
-				t.Fatalf("the oracle quarantined %d rows, want the corrupt run and the orphan at least: %+v", len(want.Quarantine), want.Quarantine)
-			}
-			n := int(steps.Load())
-
-			for _, m := range modes {
-				for i := range n {
-					t.Run(fmt.Sprintf("%s/row_%02d", m.name, i), func(t *testing.T) {
-						r := newRig(t, opts...)
-						fsys := crashClone(seeded)
-						var cut *vfs.MemFS
-
-						dm := r.migration()
-						inner := dm.Step
-						var calls atomic.Int64
-						dm.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
-							if int(calls.Add(1))-1 != i {
-								return inner(ctx, kv, w)
-							}
-							if m.before {
-								if m.power {
-									cut = crashClone(fsys)
-								}
-								return errKilled
-							}
-							if err := inner(ctx, kv, w); err != nil {
-								return err
-							}
-							if m.power {
-								cut = crashClone(fsys)
-							}
-							return errKilled
-						}
-						if _, err := r.runWith(t, fsys, dm); !errors.Is(err, errKilled) {
-							t.Fatalf("the killed boot returned %v, want the injected kill", err)
-						}
-						target := vfs.FS(fsys)
+				dm := r.migration()
+				inner := dm.Step
+				var calls atomic.Int64
+				dm.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+					if int(calls.Add(1))-1 != i {
+						return inner(ctx, kv, w)
+					}
+					if m.before {
 						if m.power {
-							if cut == nil {
-								t.Fatal("no power-cut clone was taken")
-							}
-							target = cut
+							cut = crashClone(fsys)
 						}
-						got, err := r.runOn(t, target)
-						if err != nil {
-							t.Fatalf("resumed boot: %v\n%s", err, r.logs)
-						}
-						if got.State != "done" || len(got.Left) != 0 {
-							t.Fatalf("state %q, %d source rows left: %v", got.State, len(got.Left), keysOf(got.Left))
-						}
-						if !reflect.DeepEqual(got.Tasks, want.Tasks) {
-							t.Errorf("the task keyspace differs from an uninterrupted boot's:\n%s", diffMaps(got.Tasks, want.Tasks))
-						}
-						if !reflect.DeepEqual(got.Quarantine, want.Quarantine) {
-							t.Errorf("quarantine = %+v, want %+v", got.Quarantine, want.Quarantine)
-						}
-						if len(got.Verify.Failures) != 0 {
-							t.Errorf("verify failures: %v", got.Verify.Failures)
-						}
-					})
+						return errKilled
+					}
+					if err := inner(ctx, kv, w); err != nil {
+						return err
+					}
+					if m.power {
+						cut = crashClone(fsys)
+					}
+					return errKilled
 				}
-			}
-		})
+				if _, err := r.runWith(t, fsys, dm); !errors.Is(err, errKilled) {
+					t.Fatalf("the killed boot returned %v, want the injected kill", err)
+				}
+				target := vfs.FS(fsys)
+				if m.power {
+					if cut == nil {
+						t.Fatal("no power-cut clone was taken")
+					}
+					target = cut
+				}
+				got, err := r.runOn(t, target)
+				if err != nil {
+					t.Fatalf("resumed boot: %v\n%s", err, r.logs)
+				}
+				if got.State != "done" || len(got.Left) != 0 {
+					t.Fatalf("state %q, %d source rows left: %v", got.State, len(got.Left), keysOf(got.Left))
+				}
+				if !reflect.DeepEqual(got.Tasks, want.Tasks) {
+					t.Errorf("the task keyspace differs from an uninterrupted boot's:\n%s", diffMaps(got.Tasks, want.Tasks))
+				}
+				if !reflect.DeepEqual(got.Quarantine, want.Quarantine) {
+					t.Errorf("quarantine = %+v, want %+v", got.Quarantine, want.Quarantine)
+				}
+				if len(got.Verify.Failures) != 0 {
+					t.Errorf("verify failures: %v", got.Verify.Failures)
+				}
+			})
+		}
 	}
 }
 

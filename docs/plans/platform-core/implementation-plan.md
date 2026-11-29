@@ -408,7 +408,7 @@ cutover suite never move to the nightly run (09 §9.2.10).
 | F2 (tasklint; 05-*) | tasklint's six rules and its shrink-only exemption ratchet in CI from F2 | 05-tasks §5T.8.4, §5T.9; 09 §9.4 F2 row | F2-17 |
 | F2 (tasklint; 05-*) | the guards' self-tests (archtest.ResumeContinueCheckpoints, archtest.RunItemsDeclareParallelism) | 05-tasks §5T.8.4, §5T.9; 09 §9.4 F2 row | F2-17 |
 | F5 (M4 cutover rows; 05-*) | `TestCutover_UndecodableRowQuarantined` | 05-tasks §5T.9 | F5-16 |
-| F5 (M4 cutover rows; 05-*) | `TestCutover_ResumableCrashMatrix` | 05-tasks §5T.9 | F5-16 |
+| F5 (M4 cutover rows; 05-*) | `TestCutover_ResumableCrashMatrix_*` (four tests) | 05-tasks §5T.9 | F5-16 |
 | F5 (journal route; 05-*) | `TestJournal_RequiresSystemManage` | 05-logging §5, §10 | F5-19 |
 | F5 (journal route; 05-*) | `TestJournal_OtherUsersLinesNeedUsersView` | 05-logging §5, §10 | F5-19 |
 | F6 (run view; 05-*) | `TestRunView_CurrentRedactedWithoutUsersView` | 05-tasks §5T.9; 05-events (core.task.run-changed.v1) | F6-02 |
