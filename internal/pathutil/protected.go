@@ -65,8 +65,16 @@ func evalSymlinksCycle(err error) bool {
 }
 
 func resolveExistingPrefixDepth(p string, depth int) (string, error) {
+	r, _, err := resolveExistingPrefixExists(p, depth)
+	return r, err
+}
+
+// resolveExistingPrefixExists is resolveExistingPrefixDepth that also reports
+// whether the whole path existed (nothing had to be appended unresolved), so a
+// caller that needs to know does not have to stat the result.
+func resolveExistingPrefixExists(p string, depth int) (string, bool, error) {
 	if depth > maxResolveDepth {
-		return "", fmt.Errorf("symlink nesting deeper than %d resolving %s: %w", maxResolveDepth, p, syscall.ELOOP)
+		return "", false, fmt.Errorf("symlink nesting deeper than %d resolving %s: %w", maxResolveDepth, p, syscall.ELOOP)
 	}
 	var tail []string
 	cur := p
@@ -77,22 +85,22 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 			for _, t := range slices.Backward(tail) {
 				r = filepath.Join(r, t)
 			}
-			return r, nil
+			return r, len(tail) == 0, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			if evalSymlinksCycle(err) {
-				return "", fmt.Errorf("%w: %w", err, syscall.ELOOP)
+				return "", false, fmt.Errorf("%w: %w", err, syscall.ELOOP)
 			}
-			return "", err
+			return "", false, err
 		}
 		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
 			hops++
 			if hops > maxSymlinkHops {
-				return "", fmt.Errorf("more than %d symlinks resolving %s: %w", maxSymlinkHops, p, syscall.ELOOP)
+				return "", false, fmt.Errorf("more than %d symlinks resolving %s: %w", maxSymlinkHops, p, syscall.ELOOP)
 			}
 			target, rerr := os.Readlink(cur)
 			if rerr != nil {
-				return "", rerr
+				return "", false, rerr
 			}
 			// The target is walked one component at a time against the real
 			// location of what is already behind us, never joined and cleaned
@@ -109,13 +117,13 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 				// and that folder may itself be reached through a symlink.
 				dir, derr := resolveExistingPrefixDepth(filepath.Dir(cur), depth+1)
 				if derr != nil {
-					return "", derr
+					return "", false, derr
 				}
 				base, rest = dir, target
 			}
 			next, werr := walkDanglingTarget(base, rest, p, depth+1)
 			if werr != nil {
-				return "", werr
+				return "", false, werr
 			}
 			cur = next
 			continue
@@ -125,7 +133,7 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 			for _, t := range slices.Backward(tail) {
 				cur = filepath.Join(cur, t)
 			}
-			return cur, nil
+			return cur, false, nil
 		}
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
@@ -136,8 +144,8 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 // component. base is a real (already resolved) directory the walk starts from
 // and rest is the part of the target still to apply. A ".." steps up from the
 // real location reached so far, which is what the kernel does after following
-// the folder before it. A ".." that follows a component that is not an existing
-// folder cannot be placed (the kernel would refuse to open it), so it fails closed
+// the folder before it. A ".." that follows a component that does not exist
+// cannot be placed (the kernel would refuse to open it), so it fails closed
 // instead of being guessed at. The last component is returned joined but not
 // resolved: the caller's loop follows it, and counts a chain of links.
 func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
@@ -156,18 +164,16 @@ func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
 			continue
 		case "..":
 			if !exists {
-				return "", fmt.Errorf("%q has \"..\" after a component that is not an existing folder while resolving %s: %w", rest, orig, syscall.EINVAL)
+				return "", fmt.Errorf("%q has \"..\" after a component that does not exist while resolving %s: %w", rest, orig, syscall.EINVAL)
 			}
 			cur = filepath.Dir(cur)
 			continue
 		}
-		next, err := resolveExistingPrefixDepth(filepath.Join(cur, comp), depth)
+		next, existed, err := resolveExistingPrefixExists(filepath.Join(cur, comp), depth)
 		if err != nil {
 			return "", err
 		}
-		cur = next
-		fi, serr := os.Stat(cur)
-		exists = serr == nil && fi.IsDir()
+		cur, exists = next, existed
 	}
 	return cur, nil
 }

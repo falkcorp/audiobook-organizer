@@ -58,7 +58,7 @@ func TestResolveExistingPrefix_LeadingDotDotAndNoiseInADanglingTarget(t *testing
 	assert.Equal(t, filepath.Join(realItunes, "gone.m4b"), got)
 }
 
-// A ".." after a component that is not an existing folder cannot be placed (the
+// A ".." after a component that does not exist cannot be placed (the
 // kernel refuses to open it), so it is an error rather than a guess.
 func TestResolveExistingPrefix_DotDotAfterAMissingComponentFailsClosed(t *testing.T) {
 	f := newProtectedFixture(t)
