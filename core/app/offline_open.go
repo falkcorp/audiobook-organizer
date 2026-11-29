@@ -135,6 +135,30 @@ func ResolveStorage(ctx context.Context, opts Options, mods []module.Module, own
 	return kernel.ResolveStorage(ctx, c, owner)
 }
 
+// ResolveStorageReadOnly is ResolveStorage for an app whose command only
+// reads the store (kernel.ResolveStorageReadOnly): it creates no state
+// directory and refuses where none exists, so an app that names the store
+// before a read-only command's open creates nothing the open would not.
+func ResolveStorageReadOnly(ctx context.Context, opts Options, mods []module.Module) (dbPath, stateDir string, err error) {
+	c, err := kernelConfig(opts, mods)
+	if err != nil {
+		return "", "", err
+	}
+	return kernel.ResolveStorageReadOnly(ctx, c)
+}
+
+// LookupStorage is the store path and the state directory ResolveStorage
+// names, creating nothing and refusing nothing of its own
+// (kernel.LookupStorage): for an app that only needs the path, after its
+// command has resolved the storage the way its open will.
+func LookupStorage(ctx context.Context, opts Options, mods []module.Module) (dbPath, stateDir string, err error) {
+	c, err := kernelConfig(opts, mods)
+	if err != nil {
+		return "", "", err
+	}
+	return kernel.LookupStorage(ctx, c)
+}
+
 // resolveOffline is kernel.ResolveStorage for an offline command, the one
 // place each command's open mode passes through: owner is "" for a read-only
 // open and the command's name for one that writes (see offlineConfig). It
