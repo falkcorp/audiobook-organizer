@@ -100,16 +100,17 @@ var (
 // bdiFullList is where a failed or protected file is recorded besides the
 // Result (ErrResultTooLarge quotes it). Checked against the code: a failed file
 // has one Warn line (the import failure, or the hydrate failure) with its path
-// and error, which the Activity feed taps (internal/books/logging.go
-// tapActivity) with a bounded queue and bounded retention; a protected file has
-// NO log line at all, and the preview never carries a Reason.
+// and error, and a protected file a Warn line with its book, file, path and
+// reason (a live run only: a preview skips nothing and states no reason). The
+// Activity feed taps both (internal/books/logging.go tapActivity) with a bounded
+// queue and bounded retention, so they are best-effort, not a store.
 const bdiFullList = "no store holds the failed or protected files. This process logs one line per failed file (path and " +
-	"error; subsystem bulk-deluge-import) and the Activity feed taps those lines best-effort (its queue drops lines " +
-	"when full, and system-log retention prunes them); a protected file and its reason are not logged at all. A " +
-	"failed or protected file stays pending (its row is not marked imported), so running the job again lists it " +
-	"again: a preview lists a protected file as protected (without the reason), and a live run lists a failure " +
-	"with the error it gives then. A failed file's copy that could not be removed (left_at) is the file itself in " +
-	"the library, found only through the Result or the log line"
+	"error; subsystem bulk-deluge-import) and one per protected file left pending by a live run (book, file, path and " +
+	"reason), and the Activity feed taps those lines best-effort (its queue drops lines when full, and system-log " +
+	"retention prunes them). A failed or protected file stays pending (its row is not marked imported), so running " +
+	"the job again lists it again: a preview lists a protected file as protected (without the reason), and a live " +
+	"run lists a failure with the error it gives then. A failed file's copy that could not be removed (left_at) is " +
+	"the file itself in the library, found only through the Result or the log line"
 
 type bdi_params struct {
 	DryRun   bool `json:"dry_run"`
@@ -252,9 +253,18 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 				// path, or a source under a static protected prefix): left
 				// pending, nothing written, as /discovery/import leaves it.
 				item := bdiItem{Status: bdiStatusProtected}
+				reason := "its own library destination under a protected path"
 				if importErr != nil {
 					item.Reason = importErr.Error()
+					reason = importErr.Error()
 				}
+				// The Result lists every protected file, and so does nothing
+				// else: this line, at the level and in the shape of the failed
+				// file's, is the only other record of which book's file was
+				// left pending and why (bdiFullList).
+				bdiLog.Warn("bulk-deluge-import: protected, left pending: book %s file %s %s: %s",
+					logger.SanitizeLogValue(f.BookID), logger.SanitizeLogValue(f.ID),
+					logger.SanitizeLogValue(f.FilePath), logger.SanitizeLogValue(reason))
 				record(f, item)
 				protectedN++
 			case bdiListNotLoaded:
