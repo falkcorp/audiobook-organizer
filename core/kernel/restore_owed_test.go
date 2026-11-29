@@ -703,21 +703,29 @@ func TestOwedRestore_ADoneRecordUnderAnotherKeyIsNotDone(t *testing.T) {
 		{"another seq", func(id string, n uint64) string { return fmt.Sprintf("restore:%s:seq:%d", id, n+1) }},
 		{"another restore", func(_ string, n uint64) string { return fmt.Sprintf("restore:r-joker:seq:%d", n) }},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h, id := hostLossRestore(t)
-			k := h.mustBoot(h.cfg)
-			n := restoreLineOf(t, k, id)
-			gen := owedGeneration(t, k)
-			putHooked(t, k, n, tc.key(id, n))
-			h.close(k)
-			h.removeMark(id)
-			h.setEvidence(id, func(e *restorejournal.Evidence) { e.PlacedGeneration = &gen })
+		// At the placed generation and one past it (the previous build started on the
+		// store): the journal's own record is the only one either place trusts.
+		for _, placed := range []struct {
+			name  string
+			after uint64
+		}{{"placed", 0}, {"one generation after the placed", 1}} {
+			t.Run(tc.name+"/"+placed.name, func(t *testing.T) {
+				h, id := hostLossRestore(t)
+				k := h.mustBoot(h.cfg)
+				n := restoreLineOf(t, k, id)
+				gen := owedGeneration(t, k)
+				putHooked(t, k, n, tc.key(id, n))
+				h.close(k)
+				h.removeMark(id)
+				recorded := gen - placed.after
+				h.setEvidence(id, func(e *restorejournal.Evidence) { e.PlacedGeneration = &recorded })
 
-			again := h.mustBoot(h.cfg)
-			if !again.ident.p4d.Hooks.Ran {
-				t.Errorf("the hooks did not run again for a record under %q", tc.key(id, n))
-			}
-		})
+				again := h.mustBoot(h.cfg)
+				if !again.ident.p4d.Hooks.Ran {
+					t.Errorf("the hooks did not run again for a record under %q", tc.key(id, n))
+				}
+			})
+		}
 	}
 }
 
