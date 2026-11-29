@@ -39,8 +39,8 @@ func NewImportFolderHandler(folderImporter FolderImporter, publisher EventPublis
 // Body: {"folder_path": "<directory>"}. 201 with the created book and its files
 // in chapter order. It never organizes: the caller organizes by book id
 // afterwards. Refusals, all before anything is created: 400 (not a directory,
-// no audio, audio in sub-folders, an audio link that does not resolve, more
-// files than one book may have), 403 (the folder, or a link inside it, resolves
+// no audio, audio in sub-folders, a symlinked audio file in the folder, more
+// files than one book may have), 403 (the folder, or a linked sub-folder, resolves
 // outside the allowed directories), 404 (no such folder), 409 (a book or file of
 // the folder is already in the library), 503 (the book_file lookup is not ready
 // yet; retry). 500 with code IMPORT_INCOMPLETE and book_id means the book was
