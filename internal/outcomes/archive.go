@@ -1,5 +1,5 @@
 // file: internal/outcomes/archive.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2c7e4b91-5d08-4e3f-9a16-b3f0d8a1c457
 // last-edited: 2026-11-29
 
@@ -126,17 +126,29 @@ func decodeArchiveItems(data []byte) ([]archiveItem, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", errBadArchive, err)
 	}
-	defer zr.Close()
+	out, derr := decodeItems(zr)
+	// A checksum failure surfaces from the reads in decodeItems instead of EOF;
+	// Close reports a truncated stream the decoder missed.
+	if cerr := zr.Close(); derr == nil && cerr != nil {
+		derr = cerr
+	}
+	if derr != nil {
+		return nil, fmt.Errorf("%w: %v", errBadArchive, derr)
+	}
+	return out, nil
+}
+
+// decodeItems reads concatenated JSON items until EOF.
+func decodeItems(r io.Reader) ([]archiveItem, error) {
 	var out []archiveItem
-	sc := bufio.NewReader(zr)
-	dec := json.NewDecoder(sc)
+	dec := json.NewDecoder(bufio.NewReader(r))
 	for {
 		var it archiveItem
 		if err := dec.Decode(&it); err != nil {
 			if errors.Is(err, io.EOF) {
 				return out, nil
 			}
-			return nil, fmt.Errorf("%w: %v", errBadArchive, err)
+			return nil, err
 		}
 		out = append(out, it)
 	}
