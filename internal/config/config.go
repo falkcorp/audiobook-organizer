@@ -2213,7 +2213,7 @@ func (c *Config) problemsNormalized() []string {
 	// takes the aliases "gz", "zst", "store" and "uncompressed", which a
 	// hand-written list would wrongly reject).
 	if codec, cerr := backup.ResolveCodec(c.BackupCompression); cerr != nil {
-		errs = append(errs, cerr.Error())
+		errs = append(errs, "backup_compression: "+cerr.Error())
 	} else if lerr := backup.ValidateLevel(codec, c.BackupCompressionLevel); lerr != nil {
 		errs = append(errs, lerr.Error())
 	}
@@ -2304,7 +2304,10 @@ func (c *Config) problemsNormalized() []string {
 			continue
 		}
 		if !strings.HasPrefix(ext, ".") {
-			errs = append(errs, fmt.Sprintf("supported extension %q must start with '.'", ext))
+			// Leads with the setting's name, like every other message of this
+			// list: config check and the settings write attribute a problem to the
+			// setting by that leading word (books/appconfig ProblemHead).
+			errs = append(errs, fmt.Sprintf("supported_extensions entry %q must start with '.'", ext))
 			break
 		}
 	}

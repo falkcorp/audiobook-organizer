@@ -683,3 +683,13 @@ func (e *Engine) validateCandidate(before config.Config, u config.Update, aiOut 
 	}
 	return errors.Join(errs...)
 }
+
+// ProblemHead is the setting a config.Problems message is about: its leading
+// word, without the colon some messages put after it ("activity_backend: ...").
+// Every message of the list leads with the setting's HEAD name (a cell pins it),
+// which is how config check and the settings write attribute a problem. A word
+// that names no setting is returned as it is; the caller decides what that means.
+func ProblemHead(m string) string {
+	head, _, _ := strings.Cut(m, " ")
+	return strings.TrimSuffix(head, ":")
+}
