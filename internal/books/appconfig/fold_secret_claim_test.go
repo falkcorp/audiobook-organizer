@@ -23,7 +23,9 @@ const ghSecret = secrets.Name("core.auth.oidc.github.client_secret")
 func secretClaimWorld(t *testing.T, registered bool, state string) (*Engine, *fakeAccess) {
 	t.Helper()
 	e, f := foldEngine(t, `[{"id":"github","kind":"github","client_id":"a","default_role":"viewer","client_secret":{"secret":"core.auth.oidc.github.client_secret"}}]`)
-	f.ownerOnly = map[coreconfig.Path]bool{oidcProvidersKey: true}
+	// The provider's client secret is owner-only in core too (core.auth.oidc.<id>.client_secret,
+	// ProtectOwner), and core judges that before it looks at whether anything changes.
+	f.ownerOnly = map[coreconfig.Path]bool{oidcProvidersKey: true, coreconfig.Path(ghSecret): true}
 	if !registered {
 		delete(f.regSecret, coreconfig.Path(ghSecret))
 	}
