@@ -808,6 +808,15 @@ func Grace(d time.Duration) DefOpt {
 // Yields lets a stand-down quiesce the run (requires ResumeContinue).
 func Yields() DefOpt { return func(c *tasks.Common) { c.Yields = true } }
 
+// Debounced makes the kind a Debounce kind (the executor holds its starts and
+// flushes them as one run); it declares the SystemStart reason the flush needs.
+func Debounced() DefOpt {
+	return func(c *tasks.Common) {
+		c.Debounce = &tasks.Debounce{}
+		c.Perms.SystemStart = "a run the executor's debounce flush enqueues for the subjects it collected"
+	}
+}
+
 // Key sets the concurrency key.
 func Key(k string) DefOpt { return func(c *tasks.Common) { c.ConcurrencyKey = tasks.Key(k) } }
 

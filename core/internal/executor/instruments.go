@@ -54,7 +54,7 @@ func refLockWaitBuckets() []float64 {
 }
 
 // Instrument names under the scope prefix (<ns>.ops): HEAD's names for the
-// HEAD families, 5T.11's for the new ones. 20 in all.
+// HEAD families, 5T.11's for the new ones. 21 in all.
 const (
 	insRuns         = "runs"
 	insRunDuration  = "run.duration"
@@ -76,14 +76,15 @@ const (
 	insUndecodable  = "undecodable_records"
 	insHiddenKind   = "hidden_kind_reads"
 	insDispatchWait = "dispatch_wait"
+	insHeldSubjects = "held_subjects"
 )
 
-// InstrumentNames are the 20 instrument names under the scope prefix, for
+// InstrumentNames are the 21 instrument names under the scope prefix, for
 // the metrics tests (05-metrics §12's executor cell). Name coined by F2-03.
 func InstrumentNames() []string {
 	return []string{insRuns, insRunDuration, insItems, insInflight, insProgressAge, insProgressTO, insZombies,
 		insScheduleLag, insScheduleMiss, insQueueDepth, insDeferred, insCPUSlots, insLaneInUse, insRefLockWait,
-		insHeldRuns, insYields, insScheduleErrs, insUndecodable, insDispatchWait, insHiddenKind}
+		insHeldRuns, insYields, insScheduleErrs, insUndecodable, insDispatchWait, insHiddenKind, insHeldSubjects}
 }
 
 // instruments are the task-run instruments of 5T.11. A nil *instruments
@@ -163,10 +164,15 @@ func newInstruments(sc *metrics.Scope, e *executor) (*instruments, error) {
 	if err != nil {
 		return nil, fmt.Errorf("executor: instrument: %w", err)
 	}
-	_, err = m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+	heldSubj := obs(insHeldSubjects, "{subject}", "Subjects held by a Debounce kind (waiting out its window or its requirement), by def_id; read from the store at each collection.")
+	if err != nil {
+		return nil, fmt.Errorf("executor: instrument: %w", err)
+	}
+	_, err = m.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		in.observe(o, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait)
+		in.observeHeldSubjects(ctx, o, heldSubj)
 		return nil
-	}, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait)
+	}, inflight, progAge, progTO, zombies, queue, cpu, lanes, held, dwait, heldSubj)
 	if err != nil {
 		return nil, fmt.Errorf("executor: instrument callback: %w", err)
 	}
@@ -249,6 +255,21 @@ func (in *instruments) observe(o metric.Observer, inflight metric.Int64Observabl
 	}
 	for k, d := range longest {
 		o.ObserveFloat64(dwait, d.Seconds(), set(attrDefID.String(string(k.kind)), attrReason.String(k.reason), attrTrigger.String(string(k.trigger))))
+	}
+}
+
+// observeHeldSubjects reports held_subjects: one sample per registered
+// Debounce kind, 0 when nothing is held, so a kind that drained reads 0 and
+// does not vanish from the series. A store error skips the collection's
+// sample (a stale or absent reading is better than a wrong one) and is logged.
+func (in *instruments) observeHeldSubjects(ctx context.Context, o metric.Observer, g metric.Int64ObservableGauge) {
+	counts, err := in.e.heldSubjectCounts(ctx)
+	if err != nil {
+		in.e.log.Warn("held_subjects: could not read the debounce hold", "err", err)
+		return
+	}
+	for kind, n := range counts {
+		o.ObserveInt64(g, n, set(attrDefID.String(string(kind))))
 	}
 }
 

@@ -27,11 +27,15 @@ const ProbeKind tasks.Kind = "gotham.parity-probe"
 // probeYield is the probe's kind that yields once (the yields counter).
 const probeYield tasks.Kind = "gotham.parity-yield"
 
+// probeDebounce is the probe's Debounce kind (the held_subjects gauge, which
+// reports a registered Debounce kind at 0 when it holds nothing).
+const probeDebounce tasks.Kind = "gotham.parity-debounce"
+
 // ExerciseInstruments is the executor cell of 05-metrics §12 (F2-03): it
 // boots a standalone executor over a fresh in-memory store with its
 // instruments on, in p's core ops scope (Provider.Core("ops",
 // executor.Attributes()...), the scope the kernel builds at F5), and drives
-// it until each of the 20 instruments has a sample: a run in flight that
+// it until each of the 21 instruments has a sample: a run in flight that
 // reports progress, takes a ref lock and runs items; a second run of its
 // concurrency key, queued and deferred; a run that yields once; a held run
 // of a disabled module; an undecodable stored record; a signed-in read of a
@@ -88,7 +92,8 @@ func ExerciseInstruments(t *testing.T, p *metrics.Provider) []string {
 		}
 		return "", tasks.ErrContinueInPlace
 	})
-	x := k.Boot(Defs(main.Def(Key("gotham.parity-probe"), ProgressTimeout(time.Hour)), yield.Def()), func(o *executor.Options) {
+	debounced := k.Probe(string(probeDebounce))
+	x := k.Boot(Defs(main.Def(Key("gotham.parity-probe"), ProgressTimeout(time.Hour)), yield.Def(), debounced.Def(Debounced())), func(o *executor.Options) {
 		o.Metrics, o.InstrumentsOff = sc, false
 		WithPrincipal()(o)
 		o.Manifests = []executor.Manifest{{Module: "joker", Enabled: false}}

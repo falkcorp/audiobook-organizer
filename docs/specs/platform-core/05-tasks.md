@@ -2266,6 +2266,7 @@ tasks flip PR (5T.8.2) updates every dashboard panel and rule that reads them (`
 | `<ns>.ops.undecodable_records` | counter | `family` (a closed set the native store declares) | new |
 | `<ns>.ops.hidden_kind_reads` | counter | `reason` (`no view snapshot`, `snapshot predates view`, `snapshot undecodable`, `snapshot unreadable`) | new (F5-18 reach R3): a read hid a kind's runs from every caller because its definition snapshot gave no View rule; once per kind per read |
 | `<ns>.ops.dispatch_wait` | gauge (s) | `def_id`, `reason` (as `dispatch_deferred`), `trigger` (the run's trigger: `manual`, `schedule`, ...) | new (F5-18i) |
+| `<ns>.ops.held_subjects` | gauge | `def_id` | new (F5-18 Requires/Batchable): the subjects a `Debounce` kind holds (waiting out its window or its requirement), one sample per registered `Debounce` kind and 0 when nothing is held; read from the store at each collection, so it is right after a restart or a restore |
 
 Prometheus series follow 05-metrics' rule (`<ns>_ops_runs_total`, `<ns>_ops_run_duration_seconds`, …).
 
