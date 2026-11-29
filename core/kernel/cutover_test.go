@@ -418,6 +418,7 @@ func legacyKeys(t *testing.T, fs vfs.FS, prefix string) []string {
 // reads one source row and reports it as a blocker.
 func blockedMigration(h *cutoverHandles) datamigrate.DataMigration {
 	m := cutoverMigration(h)
+	m.RaisesLevel = 1 // a hook step raises a level its owner registers (levelOwners)
 	m.Preflight = func(ctx context.Context, r storage.Reader) ([]datamigrate.Blocker, error) {
 		if _, err := r.Get(ctx, []byte("case:vault/001")); err != nil {
 			return nil, err
@@ -480,7 +481,7 @@ func TestPreflight_RunsOnlyBeforeCutoverStarts(t *testing.T) {
 	mem.TestingSetDiskUsage(vfs.DiskUsage{AvailBytes: 1 << 40, TotalBytes: 1 << 41, UsedBytes: 1 << 40})
 	seedCutover(t, mem, cutoverRows(30, 4))
 	var logged bytes.Buffer
-	err := preflightOnce(t, mem, cutoverOwners(storage.ClaimRetired), blockedMigration(&cutoverHandles{}), slog.New(slog.NewTextHandler(&logged, nil)))
+	err := preflightOnce(t, mem, levelOwners(storage.ClaimRetired), blockedMigration(&cutoverHandles{}), slog.New(slog.NewTextHandler(&logged, nil)))
 	if !errors.Is(err, storage.ErrCutoverBlocked) || ExitCode(err) != ExitConfig || ExitConfig != 78 {
 		t.Fatalf("preflight = %v (exit %d), want ErrCutoverBlocked and exit 78", err, ExitCode(err))
 	}
@@ -517,7 +518,7 @@ func TestPreflight_RunsOnlyBeforeCutoverStarts(t *testing.T) {
 	if !dmRecord(t, mem, "gcpd.case-files") {
 		t.Fatal("the failed cutover left no record; the case proves nothing")
 	}
-	if err := preflightOnce(t, mem, cutoverOwners(storage.ClaimRetired), blockedMigration(&cutoverHandles{}), nil); err != nil {
+	if err := preflightOnce(t, mem, levelOwners(storage.ClaimRetired), blockedMigration(&cutoverHandles{}), nil); err != nil {
 		t.Errorf("preflight with the step's record = %v, want skipped", err)
 	}
 
@@ -528,7 +529,6 @@ func TestPreflight_RunsOnlyBeforeCutoverStarts(t *testing.T) {
 	seedCutover(t, lvl, cutoverRows(3, 1))
 	raised := levelOwners(storage.ClaimRetired)
 	m := blockedMigration(&cutoverHandles{})
-	m.RaisesLevel = 1
 	if err := preflightOnce(t, lvl, raised, m, nil); !errors.Is(err, storage.ErrCutoverBlocked) {
 		t.Fatalf("control: preflight below the level = %v, want ErrCutoverBlocked", err)
 	}
@@ -571,7 +571,7 @@ func TestPreflight_RunsBeforePrepare(t *testing.T) {
 		if err := raw.Close(); err != nil {
 			t.Fatal(err)
 		}
-		owners := cutoverOwners(storage.ClaimRetired)
+		owners := levelOwners(storage.ClaimRetired)
 		dms, err := NewDataMigrations(DataMigrationsConfig{Build: "batcomputer-2", Logger: slog.New(slog.DiscardHandler),
 			Preflight: CutoverPreflight(slog.New(slog.DiscardHandler))}, owners, blockedMigration(&cutoverHandles{}))
 		if err != nil {

@@ -77,6 +77,7 @@ func register(owners map[storage.Owner]storage.OwnerSpec, m datamigrate.DataMigr
 		if m.Compat != storage.Breaking {
 			bad("a Cutover step is Breaking (§5S.3.13)")
 		}
+		probs = append(probs, hookProblems(owners, m)...)
 	} else {
 		for _, f := range []struct {
 			name string
@@ -99,6 +100,55 @@ func register(owners map[storage.Owner]storage.OwnerSpec, m datamigrate.DataMigr
 		return nil, probs
 	}
 	return mg, nil
+}
+
+// hookProblems are a Cutover step's problems with its stop-the-upgrade hooks
+// (§5S.3.13 "Cutover blockers", "When"). A hook step (Preflight set) has its
+// own state on a store, read from its record and from its level owner's
+// stamp against its RaisesLevel, so:
+//
+//   - FixBlocker and DeleteBlocker need Preflight: storage cutover-blockers
+//     rechecks every edit by re-running the step's Preflight;
+//   - a hook step raises a level (RaisesLevel above 0): the Breaking rule
+//     exempts Cutover steps, so without this check a hook step with no level
+//     could never be read as in progress by its level;
+//   - its level owner registers the level step for that RaisesLevel
+//     (storage.LevelStepName): "level reached" is attributable to the step's
+//     own stage only when the step that raises it is registered with it.
+//     The level owner is "core" for a core subsystem, whose level steps
+//     core/storage registers.
+func hookProblems(owners map[storage.Owner]storage.OwnerSpec, m datamigrate.DataMigration) []error {
+	var probs []error
+	bad := func(format string, args ...any) {
+		probs = append(probs, fmt.Errorf("%w: %s: %s", datamigrate.ErrInvalidMigration, m.ID, fmt.Sprintf(format, args...)))
+	}
+	if m.Preflight == nil {
+		for _, f := range []struct {
+			name string
+			set  bool
+		}{{"FixBlocker", m.FixBlocker != nil}, {"DeleteBlocker", m.DeleteBlocker != nil}} {
+			if f.set {
+				bad("%s is set without a Preflight: storage cutover-blockers rechecks every edit with the step's Preflight", f.name)
+			}
+		}
+		return probs
+	}
+	if m.RaisesLevel <= 0 {
+		bad("a Cutover step with a Preflight raises its owner's level (RaisesLevel > 0): its state on a store is read from the level step that guards it")
+		return probs
+	}
+	levelOwner, specOwner := m.Owner, m.Owner
+	if strings.HasPrefix(string(m.Owner), "core/") {
+		levelOwner, specOwner = "core", "core/storage"
+	}
+	name := storage.LevelStepName(levelOwner, m.RaisesLevel)
+	os, ok := owners[specOwner]
+	if !ok || !slices.ContainsFunc(os.Spec.Migrations, func(s storage.Migration) bool {
+		return s.Name == name && s.RaisesLevel == m.RaisesLevel && s.Compat == storage.Breaking
+	}) {
+		bad("a Cutover step with a Preflight at RaisesLevel %d needs its level step %s registered on %s", m.RaisesLevel, name, specOwner)
+	}
+	return probs
 }
 
 // resolveSource checks Source and sets the source handle and the
