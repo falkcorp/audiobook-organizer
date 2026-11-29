@@ -100,21 +100,60 @@ describe('UserMenu default saves', () => {
     ]);
   });
 
-  it('shows core\'s refusal of a wrong current password in the dialog and keeps it open', async () => {
-    const s = setup(() =>
-      Response.json(
-        { type: 'about:blank', title: 'Invalid', status: 422, code: 'validation_failed', request_id: 'r1', detail: 'the current password is wrong' },
-        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
-      ),
+  // core's validation refusals (httpapi.Invalid, core/internal/authhttp/me.go and
+  // errors.go) carry no detail, title the status text and put the message in
+  // errors[0]. The dialog must show that message alone: not the title, and not
+  // an "ApiCallError: " prefix.
+  function invalid(field: string, code: string, message: string): Response {
+    return Response.json(
+      {
+        type: 'https://mediacore.dev/problems/validation_failed',
+        title: 'Unprocessable Entity',
+        status: 422,
+        instance: '/api/core/v1/me/password',
+        code: 'validation_failed',
+        request_id: 'r1',
+        errors: [{ field, code, message }],
+      },
+      { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
     );
-    mount(s);
+  }
+
+  function submitPassword(current: string, next: string) {
     const dialog = openPassword();
-    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'wrong-signal' } });
-    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'new-signal-1' } });
-    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'new-signal-1' } });
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: current } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: next } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: next } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText(/the current password is wrong/)).toBeInTheDocument();
+    return dialog;
+  }
+
+  it('shows core\'s refusal of a wrong current password, exactly, and keeps the dialog open', async () => {
+    const s = setup(() => invalid('/body/current', 'incorrect', 'the current password is wrong'));
+    mount(s);
+    const dialog = submitPassword('wrong-signal', 'new-signal-1');
+    const shown = await within(dialog).findByText('the current password is wrong');
+    expect(shown.textContent).toBe('the current password is wrong');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('shows core\'s refusal of a new password below its minimum, exactly', async () => {
+    const s = setup(() => invalid('/body/new', 'invalid', 'both passwords are required and the new one must meet the minimum length'));
+    mount(s);
+    const dialog = submitPassword('old-signal', 'new-signal-1');
+    const shown = await within(dialog).findByText('both passwords are required and the new one must meet the minimum length');
+    expect(shown.textContent).toBe('both passwords are required and the new one must meet the minimum length');
+  });
+
+  it('shows core\'s refusal of an e-mail address that is not plain, exactly', async () => {
+    const s = setup(() => invalid('/body/email', 'not_plain', 'use a plain ASCII address: letters, digits and punctuation, no spaces'));
+    mount(s);
+    const dialog = openProfile();
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'tim drake@wayne.example' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const shown = await within(dialog).findByText('use a plain ASCII address: letters, digits and punctuation, no spaces');
+    expect(shown.textContent).toBe('use a plain ASCII address: letters, digits and punctuation, no spaces');
+    expect(s.refresh).not.toHaveBeenCalled();
   });
 
   it('uses a host callback instead of the route when one is given', async () => {
