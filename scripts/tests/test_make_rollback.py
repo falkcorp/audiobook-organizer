@@ -606,7 +606,17 @@ class TestRollbackGuardRefusesAfterCutover(unittest.TestCase):
         p = host.make("rollback")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("install the release the log names first", out(p))
-        self.assertIn("A configuration refusal names a setting or a file", out(p))
+        # The operator sees both classes, all three configuration causes and the
+        # remedy, not one fixed sentence.
+        self.assertIn("A configuration refusal (", out(p))
+        self.assertIn("names a setting or a file", out(p))
+        self.assertIn("rename or remove", out(p))
+        for cause in (
+            "a retired setting name",
+            "HEAD's flat keys in the --config file",
+            "HEAD's old home settings file",
+        ):
+            self.assertIn(cause, out(p))
 
 
 class HelperConfig(unittest.TestCase):
