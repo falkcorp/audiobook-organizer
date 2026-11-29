@@ -457,7 +457,7 @@ func (p *restorePlan) enable(r journal.Revocation) error {
 
 // preSwap applies §4.14 step 3: the more restrictive of the restored and the
 // pre-swap state, whatever the journal held.
-func (p *restorePlan) preSwap(ctx context.Context) error {
+func (p *restorePlan) preSwap(ctx context.Context, covered bool) error {
 	prev := p.d.Previous
 	for k, err := range prev.ScanAPIKeys(ctx, "") {
 		if err != nil {
@@ -484,18 +484,11 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			p.disableUser(u.ID, u.CredentialEpoch, true)
 		}
 		p.carryStanding(u)
-		// The lineages, not the hashes: a sign-in after the flip rehashes a
-		// bcrypt password to argon2id, a new hash of the password the
-		// restored record holds. Only a password set since differs.
-		then, err := prev.PasswordLineage(ctx, u.ID)
+		keep, err := p.keepsPassword(ctx, prev, u.ID, covered)
 		if err != nil {
-			return fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+			return err
 		}
-		now, err := p.d.Store.PasswordLineage(ctx, u.ID)
-		if err != nil {
-			return fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
-		}
-		if then != now {
+		if !keep {
 			p.blankPassword(u.ID, u.CredentialEpoch, true)
 		}
 	}
@@ -521,6 +514,42 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// keepsPassword reports whether the restored password of id may stand against
+// the pre-swap store's. A sign-in after the flip rehashes a bcrypt password to
+// argon2id, a new hash of the same password, so the hashes alone cannot say
+// whether the password changed; a lineage can. But the restored row's stored
+// lineage is not trusted on its own: it is data from the archive, and a hash
+// next to a lineage it was never set under would keep a password the
+// pre-swap store never held. The restored password is kept only when
+//
+//	(a) its hash is the pre-swap hash, or
+//	(b) the lineage derived from the restored HASH is the pre-swap lineage, or
+//	(c) the restore is covered (the journal accounts for the interval, so the
+//	    archive is the store it claims to be) and the stored lineages match.
+//
+// Otherwise it is blanked, as unconfirmKeys refuses a restored key it cannot
+// vouch for. The cost is a restore whose undo point was itself rehashed:
+// uncovered, it blanks (fail closed).
+func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, covered bool) (bool, error) {
+	thenHash, err := prev.PasswordHash(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+	}
+	then, err := prev.PasswordLineage(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+	}
+	nowHash, err := p.d.Store.PasswordHash(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+	}
+	now, err := p.d.Store.PasswordLineage(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+	}
+	return nowHash == thenHash || now.FromHash == then.Effective || (covered && now.Effective == then.Effective), nil
 }
 
 // unconfirmKeys is the nil-coverage fallback: every restored key still active
@@ -723,7 +752,7 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 			}
 		}
 		if d.Previous != nil {
-			if err := p.preSwap(ctx); err != nil {
+			if err := p.preSwap(ctx, rc.Revocations != nil); err != nil {
 				return err
 			}
 		}
