@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_one.go
-// version: 1.46.0
+// version: 1.47.0
 // guid: 4e91c082-77a3-4d16-b5f8-2c0a9e3d4671
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package server
 
@@ -547,7 +547,7 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 	// (applygate.OwnerReviewOverridable) -- the lane sends a pin for whatever
 	// it showed, so a pin is no proof the owner meant to undo a rejection.
 	rowReview := pin != nil && pin.IsRowReview()
-	guard := bulkManualOnlyGuard(books, book, rowReview, metabatch.ResolveCandidateSearchQuery(books, book).Title)
+	guard := bulkManualOnlyGuard(books, book, rowReview, batchPrimaryQuery(books, book).Title)
 	rejections := applygate.LoadRejections(books, book.ID)
 	// The book's files are read ONCE and serve both the gate (its canonical
 	// runtime) and the refusal fingerprint, so a refusal is remembered against
@@ -696,7 +696,7 @@ func cachedTranscribedSearch(svc cachedApplyReader, books bookReader, entry *met
 	if idErr == nil || !errors.Is(idErr, metafetch.ErrStaleMetadataCache) {
 		return applygate.TranscribedSearch{}
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || !metabatch.IsTranscribedSource(cur.Source) {
 		return applygate.TranscribedSearch{}
 	}
@@ -704,7 +704,7 @@ func cachedTranscribedSearch(svc cachedApplyReader, books bookReader, entry *met
 		return applygate.TranscribedSearch{}
 	}
 	return applygate.TranscribedSearch{Query: cur.Title, Author: cur.Author, Source: cur.Source, ExplainsStaleIdentity: true,
-		FirstFilePath: transcribedFirstFile(books, book)}
+		FirstFilePath: transcribedFirstFile(books, book), OwnTitleSearchable: metabatch.OwnTitleSearchable(books, book, nil)}
 }
 
 // cachedFolderSearchExplains reports whether a cached row's stale identity is
@@ -722,7 +722,7 @@ func cachedFolderSearchExplains(svc cachedApplyReader, books bookReader, entry *
 	if idErr == nil || !errors.Is(idErr, metafetch.ErrStaleMetadataCache) || !config.Snapshot().MetadataFetch.FolderParsePersonTitle {
 		return false
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || cur.Source != metabatch.SearchQuerySourceFolderPersonTitle {
 		return false
 	}
@@ -759,12 +759,12 @@ func opResultTranscribedSearch(books bookReader, book *database.Book, cr Candida
 	if cr.SearchQuery == "" || !metabatch.IsTranscribedSource(cr.SearchQuerySource) {
 		return applygate.TranscribedSearch{}
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || cur.Title != cr.SearchQuery || !metabatch.IsTranscribedSource(cur.Source) {
 		return applygate.TranscribedSearch{}
 	}
 	return applygate.TranscribedSearch{Query: cur.Title, Author: cur.Author, Source: cur.Source,
-		FirstFilePath: transcribedFirstFile(books, book)}
+		FirstFilePath: transcribedFirstFile(books, book), OwnTitleSearchable: metabatch.OwnTitleSearchable(books, book, nil)}
 }
 
 // excludedFromPreview reports whether the bulk-apply preview leaves this book

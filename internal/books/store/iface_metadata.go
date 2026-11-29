@@ -1,7 +1,7 @@
 // file: internal/books/store/iface_metadata.go
-// version: 1.13.0
+// version: 1.14.0
 // guid: 4c6267a6-b5ae-4e10-bce6-94b362c33a3f
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 //
 // METADATA-CACHED-MATCHER: storage surface for the per-book
 // metadata-candidate cache. Cache lives under PebbleDB key prefix
@@ -98,6 +98,14 @@ type MetadataCandidateCache struct {
 	// empty answer. A deferral (budget spent, throttle hold, 429/5xx/timeout)
 	// is an attempt but never settles.
 	FallbackAttempts map[string]FallbackAttempt `json:"fallback_attempts,omitempty"`
+	// RungAttempts records, per stand-in of the batch fetch's search ladder
+	// (metabatch.SearchRung.Source), when its chain (Audible and Audnexus)
+	// answer last landed on this row, empty or not. Kept across writes for
+	// the same SearchFingerprint, dropped when it changes or a stamp passes
+	// MetadataKnownEmptyTTL. Readers: the ladder (a rung answered within the
+	// TTL is not re-asked), and the Google Books gate -- a book whose ladder
+	// is not fully answered never spends the shared daily budget.
+	RungAttempts map[string]time.Time `json:"rung_attempts,omitempty"`
 	// OwedSources records the chain sources (not the fallback providers:
 	// FallbackAttempts is theirs) that could not be asked, or could not be
 	// heard from, when the last search wrote this row -- Audnexus on a 5xx,
