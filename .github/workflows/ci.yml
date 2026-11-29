@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.46.0
+# version: 3.47.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-11-18
+# last-edited: 2026-11-29
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -14,8 +14,8 @@
 # through .github/actions/go-build-cache/restore; scripts/ci/check_go_cache_scheme.py
 # fails the build on a Go job that does not, on setup-go's own cache, and on
 # a direct actions/cache step over the Go build cache. The two jobs that call
-# github-common reusable workflows (ci.yml `ci`, Minimal CI; nightly.yml
-# `full-ci`) are outside it, listed in the check's REUSABLE_ALLOWED and
+# github-common reusable workflows (ci.yml `ci`, Minimal CI, whose Go Lint job
+# is its only Go job now; nightly.yml `full-ci`) are outside it, listed in the check's REUSABLE_ALLOWED and
 # tracked in todo.d GO-CACHE-OUTSIDE-CI. A flavour is one set of
 # build inputs. Exactly one job (or one matrix) saves each flavour, and its
 # inputs are the row's; every other job of the flavour is `save: never` and
@@ -25,6 +25,7 @@
 #   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
 #   plain            root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
 #   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.3 (setup-go)
+#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
 #   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.3 (setup-go)
 #   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.3 (setup-go)
 #   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
@@ -44,6 +45,7 @@
 #                                                                   root short shards in the merge queue (cover);
 #                                                                   core/4 in the merge queue (module, cover).
 #   darwin           vet-darwin (main, PR)                          none
+#   linux-vet-build  go-vet-build (main, PR)                        none
 #   integration      vet-integration (main, PR)                     none
 #   race-short       short shards 1/4-4/4 (main, PR; race runs)     none; the four shards differ only in which
 #                                                                   packages are under test (cover-instrumented)
@@ -223,9 +225,10 @@ jobs:
   ci:
     name: Minimal CI
     needs: changes
-    # Its Go Tests job is off for good (run-go-tests below); its Go Vet & Build
-    # and Go Lint jobs have no skip input, so a web-only change still runs
-    # them. Its frontend half is off (run-frontend below): its install is an
+    # Its Go Tests job is off for good (run-go-tests below), and so is its
+    # Go Vet & Build (run-go-vet-build below): the go-vet-build job in this
+    # file replaces it. Its Go Lint job has no skip input, so a web-only
+    # change still runs it. Its frontend half is off (run-frontend below): its install is an
     # `npm ci` in web/ that cannot call scripts/ci/build_web.sh, so once web/
     # depends on core/web it would fail. The frontend-lint-build and
     # frontend-test jobs below run those checks after the one entry point.
@@ -256,6 +259,13 @@ jobs:
       run-frontend: false
       # go-test-short-shards below runs the same suite in four shards and replaces the built-in Go Tests (short, race) job.
       run-go-tests: false
+      # go-vet-build below replaces the built-in Go Vet & Build job. The input
+      # exists at this pin (reusable-ci-minimal.yml line 45, bd20b40). That job
+      # restored one exact key, Linux-go-<ver>-<go.sum hash>, with a plain
+      # actions/cache step that saves in a post step: a cold run was cancelled
+      # before the post step, so the key was never written and the next run
+      # was cold too. Its cold run took 10-12 minutes.
+      run-go-vet-build: false
       go-lint: true
       # --enable-only OVERRIDES .golangci.yml's enable list, and it is load-bearing,
       # not a tidiness flag. That config also enables errcheck, which currently has
@@ -893,6 +903,74 @@ jobs:
             scripts/tests/test_whisper_decode_child.py \
             scripts/tests/test_manage_whisper_server.py
 
+  # Replaces Minimal CI's built-in `Go Vet & Build` (2026-11-29). Same two
+  # commands from the repo root (go vet ./..., go build ./...), cgo on, no
+  # build tags: what a developer's plain `go build ./...` compiles. It
+  # restores and saves flavour linux-vet-build through the go-build-cache
+  # action instead of the reusable job's exact-key actions/cache step.
+  #
+  # Limits, from the last 36 successful runs of the reusable job (2026-11-29,
+  # whole job incl. checkout and apt): 481 s min, 692 s p50, 740 s p90, 782 s
+  # max, so its two commands together took under 700 s. Each step has its own
+  # limit inside the job's, and the save runs after both with
+  # `if: !cancelled()`:
+  #   vet 13 m   above all of vet and build together (about 11.7 m)
+  #   build 6 m  runs only when vet passed, so vet 13 + build 6 = 19
+  #   job 24 m   19 + checkout/Go/disk/apt (about 2.5) + save (about 1.5) + 1
+  # A step that times out fails and the save still runs, with complete=false:
+  # the partial cache goes under a per-run key and the exact key stays free.
+  # None of this helps when the runner itself is lost (see vet-darwin).
+  go-vet-build:
+    name: Go Vet & Build
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      - name: Restore Go build cache (linux-vet-build)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: linux-vet-build
+          save: main-and-pr
+
+      - name: Install system packages
+        timeout-minutes: 4
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: go vet
+        id: vet
+        timeout-minutes: 13
+        run: go vet ./...
+
+      - name: go build
+        id: build
+        timeout-minutes: 6
+        run: go build ./...
+
+      # complete is true only when both steps passed; a skipped build (vet
+      # failed or timed out) is not complete either.
+      - name: Save Go build cache (linux-vet-build)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          complete: ${{ steps.vet.outcome == 'success' && steps.build.outcome == 'success' }}
+
   # Required checks of 09 §9.2.1 (R1-02): go vet over BOTH modules (root and
   # core/; ./... from the root never reaches the nested core/ module) for every
   # (GOOS, tag set) a PR could break that no other job compiles. The job `name:`
@@ -941,7 +1019,29 @@ jobs:
       # most, the fallbacks 754 s at p50 and 819 s at most, against the old
       # 780 s limit (one timeout at 793 s). 17 m is that maximum plus about a
       # quarter. A fuller cache, not a longer limit, is the real fix (#5100).
+      #
+      # Why the 17 m step limit did not fire on run 46298097063 (job
+      # 141456668055, 2026-11-29, 25 minutes, cancelled): it was never
+      # reached. The step ended at 6 m 48 s with exit code 143, "The runner
+      # has received a shutdown signal", and the runner then hung in
+      # `Complete job` until the 20 m job limit plus the runner's 5 m cancel
+      # grace (20 + 5 = 1500 s). The Minimal CI Go Vet & Build runs cancelled
+      # at 1200 s are the same event under its 15 m limit (15 + 5), and the
+      # job annotation says "exceeded the maximum execution time of 15m0s".
+      # A lost runner runs no later step, so no timeout or save in this file
+      # can recover that run; it costs the job limit plus 5 minutes. Over
+      # the 99 vet-darwin jobs of 2026-11-29 (01:57-19:22 UTC): 75 successes (p50 700 s,
+      # p90 813 s, max 853 s), against a 17 m (1020 s) step limit, so the
+      # limits stay as they are.
+      #
+      # What the save below does for a step that DOES end by timeout or
+      # failure: complete=false saves it under a per-run -partial- key (see
+      # go-build-cache/save). Without that, a PR's first, timed-out run
+      # saved its half-built cache under the exact -pr<N> key, every later
+      # push to the PR hit that key exactly, skipped its save, and stayed on
+      # the half-built cache for the life of the PR.
       - name: go vet (darwin, no cgo, no embed_frontend)
+        id: vet
         timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
         run: make vet-darwin
 
@@ -952,6 +1052,7 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          complete: ${{ steps.vet.outcome == 'success' }}
 
   # -tags integration compiles the integration tests no other gate builds. It
   # keeps cgo on (the Linux default), so the TagLib headers must be installed.
