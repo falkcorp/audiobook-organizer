@@ -67,6 +67,24 @@ type MergeStore interface {
 	StageMerge(b *storage.Batch, source, target UserID, rows []MergeRow) error
 }
 
+// Lineage is what PasswordLineage reads of one user's password, two opaque
+// strings that are compared for equality and nothing else.
+//
+// For a record this store wrote, Effective is moved by SetPassword (every real
+// set, reset or clear), carried unchanged by RehashPassword and PutUser, and
+// "" when there is no password. A record with no stored lineage (one written
+// before lineages existed, or imported) has Effective == FromHash. Effective
+// is whatever the row stores, so a row copied in from elsewhere (a restore)
+// can name any lineage next to any hash; nothing about it proves the hash was
+// ever set under that lineage. FromHash does not depend on the stored field:
+// it is the lineage a password set to the stored hash would start, so it
+// equals another record's Effective only when that record's password is, or
+// was carried forward from, this very hash.
+type Lineage struct {
+	Effective string
+	FromHash  string
+}
+
 // UserStore is the user family of Store.
 type UserStore interface {
 	// PutUser stages u. u.Version must be the stored Version + 1, or 1 for a
@@ -92,13 +110,9 @@ type UserStore interface {
 	GetUser(ctx context.Context, id UserID) (*User, error)
 	// PasswordHash returns the stored PHC hash of id ("" when none).
 	PasswordHash(ctx context.Context, id UserID) (string, error)
-	// PasswordLineage returns the opaque lineage of id's password: it differs
-	// between two stores exactly when the password was set (SetPassword) in one
-	// of them after they last agreed, and a RehashPassword never moves it. A
-	// record written before lineages existed reads as a function of its hash,
-	// so two such records agree exactly when their hashes are equal. "" when
-	// the user has no password. Compare it for equality only.
-	PasswordLineage(ctx context.Context, id UserID) (string, error)
+	// PasswordLineage reads the opaque lineage of id's password, from one
+	// decoded row (see Lineage). Compare its values for equality only.
+	PasswordLineage(ctx context.Context, id UserID) (Lineage, error)
 	UserByUsername(ctx context.Context, fold string) (*User, error)
 	ScanUsers(ctx context.Context) iter.Seq2[*User, error] // an undecodable stored record yields ErrUndecodableRecord for that record only
 }
