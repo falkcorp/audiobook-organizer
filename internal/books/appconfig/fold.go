@@ -19,9 +19,11 @@ import (
 	"github.com/falkcorp/mediacore/secrets"
 )
 
-// foldInto turns the oauth_* values of an Update into the one write the OIDC
-// provider list takes (cutover.FoldOIDC), merged into the list as it stands.
-// The list is rewritten only when a value names one of its fields or a
+// foldInto turns the oauth_* values of an Update that live inside the OIDC
+// provider list (every one but oauth_redirect_base_url, which is its own key,
+// core.auth.oidc.redirect_base_url, and ProtectAdmin) into the one write the
+// list takes (cutover.FoldOIDC), merged into the list as it stands. The list is
+// rewritten only when a value names one of its fields or a
 // provider's client secret is being set (so its entry can reference it). byPath
 // and also name, for the response and for errors, the HEAD fields the list
 // stands for.
@@ -92,7 +94,7 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 	if err != nil {
 		return &coreconfig.FieldError{Path: coreconfig.Path(heads[0]), Err: err}
 	}
-	// A whole-form save resends every oauth_* field. When the merged list is
+	// A whole-form save resends every oauth_* field the list holds. When the merged list is
 	// the one already in force nothing is being changed, and the list is not
 	// written: it is one owner-protected key, and writing it back unchanged
 	// would refuse an admin's save of an unrelated field (HEAD's rule refused

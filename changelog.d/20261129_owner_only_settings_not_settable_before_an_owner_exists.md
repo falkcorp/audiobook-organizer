@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- The older settings route on the new sign-in build now recognises the verified owner, who was refused on every owner-only setting there. The sign-in fields that are stored together with the identity-provider list are owner-only on that route, as they now are on the newer one.
+- The older settings route on the new sign-in build now recognises the verified owner, who was refused on every owner-only setting there. The sign-in fields that are stored together with the identity-provider list are owner-only on that route, as they now are on the newer one. The one sign-in field that is not stored in that list, the redirect base URL, is its own setting and stays admin-level.
