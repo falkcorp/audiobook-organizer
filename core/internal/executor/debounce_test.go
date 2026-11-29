@@ -9,8 +9,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/metrics"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -434,5 +438,435 @@ func TestDebounce_HeldSubjectsGauge(t *testing.T) {
 	}
 	if n, ok := heldSubjectsOf(t, p, "gotham.clues"); !ok || n != 0 {
 		t.Fatalf("held_subjects after the flush = %v present %v, want a 0 sample (the series must not vanish)", n, ok)
+	}
+}
+
+// fakeReq is a SubjectRequirement fixture: it records every call, answers from
+// a table (Waiting by default) and measures how many calls ran at once.
+type fakeReq struct {
+	mu     sync.Mutex
+	state  map[string]tasks.SubjectState
+	fail   map[string]error
+	panics map[string]bool
+	calls  map[string]int
+	total  int
+	cur    int
+	peak   int
+	hold   time.Duration // how long one Check takes (virtual time under synctest)
+}
+
+func newFakeReq() *fakeReq {
+	return &fakeReq{state: map[string]tasks.SubjectState{}, fail: map[string]error{}, panics: map[string]bool{}, calls: map[string]int{}}
+}
+
+func (f *fakeReq) set(id string, s tasks.SubjectState) {
+	f.mu.Lock()
+	f.state[id] = s
+	delete(f.fail, id)
+	delete(f.panics, id)
+	f.mu.Unlock()
+}
+
+func (f *fakeReq) callsOf(id string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[id]
+}
+
+func (f *fakeReq) totalCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.total
+}
+
+func (f *fakeReq) requirement() *tasks.SubjectRequirement {
+	return &tasks.SubjectRequirement{Name: "clue_logged", Check: func(_ context.Context, s entity.Ref) (tasks.SubjectState, error) {
+		f.mu.Lock()
+		f.calls[s.ID]++
+		f.total++
+		f.cur++
+		f.peak = max(f.peak, f.cur)
+		st, err, boom, hold := f.state[s.ID], f.fail[s.ID], f.panics[s.ID], f.hold
+		f.mu.Unlock()
+		if hold > 0 {
+			time.Sleep(hold)
+		}
+		f.mu.Lock()
+		f.cur--
+		f.mu.Unlock()
+		if boom {
+			panic("the evidence bag is empty")
+		}
+		if err != nil {
+			return 0, err
+		}
+		if st == 0 {
+			st = tasks.SubjectWaiting
+		}
+		return st, nil
+	}}
+}
+
+// requiring makes edits that give a debounce kind req (and a Ready signal set
+// when ready is not nil).
+func requiring(req *fakeReq, recheck time.Duration, ready ...tasks.ReadySignal) func(*tasks.Common) {
+	return func(c *tasks.Common) {
+		c.Debounce.Requires = req.requirement()
+		c.Debounce.Recheck = recheck
+		if len(ready) > 0 {
+			c.Ready = ready
+		}
+	}
+}
+
+func subjectIDs(refs []entity.Ref) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = r.ID
+	}
+	slices.Sort(out)
+	return out
+}
+
+// TestDebounceRequires_WaitingIsHeldThenDispatched (design cell 1): a subject
+// the requirement reports Waiting is not in the run, stays held, and is
+// dispatched by a later flush once it is ready. Mutant: Waiting dispatched.
+func TestDebounceRequires_WaitingIsHeldThenDispatched(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", 2*time.Second, 10*time.Second, requiring(req, 0))}, withFlushStart)
+		h.hold("gotham.clues", "glove", "cufflink")
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		recs, subjects := h.flushedRuns("gotham.clues")
+		if len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"glove"}) {
+			t.Fatalf("first flush: %d runs %v, want one run with only the ready subject", len(recs), subjects)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 1 || rows[0].Subjects[0].ID != "cufflink" {
+			t.Fatalf("held after the first flush: %+v, want only the waiting subject", rows)
+		}
+		req.set("cufflink", tasks.SubjectReady)
+		time.Sleep(3 * time.Second) // one recheck (the window) later
+		synctest.Wait()
+		recs, subjects = h.flushedRuns("gotham.clues")
+		if len(recs) != 2 || !slices.Equal(subjectIDs(subjects[1]), []string{"cufflink"}) {
+			t.Fatalf("after it became ready: %d runs %v, want a second run with the subject", len(recs), subjects)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows left after both flushed", len(rows))
+		}
+	})
+}
+
+// TestDebounceRequires_WaitingSurvivesARestart (design cell 2, Requires half):
+// a waiting subject's row outlives the executor and is dispatched after the
+// next boot once ready. Mutant: the flush deletes Waiting rows.
+func TestDebounceRequires_WaitingSurvivesARestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		defs := []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))}
+		h := newHarness(t, defs, withFlushStart)
+		h.hold("gotham.clues", "glove")
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if req.callsOf("glove") == 0 {
+			t.Fatal("the requirement was never asked")
+		}
+		if err := h.x.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		req.set("glove", tasks.SubjectReady)
+		h2 := h.reboot(defs, withFlushStart)
+		time.Sleep(4 * time.Second)
+		synctest.Wait()
+		if recs, subjects := h2.flushedRuns("gotham.clues"); len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"glove"}) {
+			t.Fatalf("after the restart: %d runs %v, want one run for the subject that waited", len(recs), subjects)
+		}
+	})
+}
+
+// TestDebounceRequires_ACheckErrorNeitherDropsNorDispatches (design cell 5): a
+// subject whose check errors, panics or gives no verdict stays held, is in no
+// run, and is dispatched once the check answers. Mutants: delete on error;
+// dispatch on error.
+func TestDebounceRequires_ACheckErrorNeitherDropsNorDispatches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		req.fail["cufflink"] = errors.New("evidence locker unreachable")
+		req.panics["scarf"] = true
+		var buf bytes.Buffer
+		var mu sync.Mutex
+		lg := slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))},
+			func(o *Options) { o.flushStart, o.Logger = testFlushStart, lg })
+		h.hold("gotham.clues", "glove", "cufflink", "scarf")
+		time.Sleep(2500 * time.Millisecond)
+		synctest.Wait()
+		recs, subjects := h.flushedRuns("gotham.clues")
+		if len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"glove"}) {
+			t.Fatalf("%d runs %v, want one run with only the subject whose check answered", len(recs), subjects)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 2 {
+			t.Fatalf("%d rows after a failed and a panicking check, want both kept: %+v", len(rows), rows)
+		}
+		mu.Lock()
+		out := buf.String()
+		mu.Unlock()
+		if !strings.Contains(out, "requirement check failed") || !strings.Contains(out, "failed=2") {
+			t.Fatalf("the failures were not logged:\n%s", out)
+		}
+		req.set("cufflink", tasks.SubjectReady)
+		req.set("scarf", tasks.SubjectReady)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if recs, subjects = h.flushedRuns("gotham.clues"); len(recs) != 2 || !slices.Equal(subjectIDs(subjects[1]), []string{"cufflink", "scarf"}) {
+			t.Fatalf("after the checks answered: %d runs %v, want a second run with both", len(recs), subjects)
+		}
+	})
+}
+
+// TestDebounceRequires_APanickingCheckIsAnError: a Check that panics does not
+// take the debouncer down: it is an error for that subject, named in the log.
+func TestDebounceRequires_APanickingCheckIsAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.panics["scarf"] = true
+		var buf bytes.Buffer
+		var mu sync.Mutex
+		lg := slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))},
+			func(o *Options) { o.flushStart, o.Logger = testFlushStart, lg })
+		h.hold("gotham.clues", "scarf")
+		time.Sleep(2500 * time.Millisecond)
+		synctest.Wait()
+		mu.Lock()
+		out := buf.String()
+		mu.Unlock()
+		if !strings.Contains(out, "panicked") {
+			t.Fatalf("the panic was not reported as an error:\n%s", out)
+		}
+		req.set("scarf", tasks.SubjectReady) // the debouncer is still alive
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if recs, _ := h.flushedRuns("gotham.clues"); len(recs) != 1 {
+			t.Fatalf("%d runs after the panicking check recovered, want 1", len(recs))
+		}
+	})
+}
+
+// TestDebounceRequires_NoVerdictIsAnError: the zero SubjectState is rejected
+// like an error, never read as ready or gone.
+func TestDebounceRequires_NoVerdictIsAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &tasks.SubjectRequirement{Name: "n", Check: func(context.Context, entity.Ref) (tasks.SubjectState, error) { return 0, nil }}
+		kind := debounceKind("gotham.clues", time.Second, 5*time.Second, func(c *tasks.Common) { c.Debounce.Requires = d })
+		h := newHarness(t, []tasks.Definition{kind}, withFlushStart)
+		h.hold("gotham.clues", "glove")
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if recs, _ := h.flushedRuns("gotham.clues"); len(recs) != 0 {
+			t.Fatalf("a check with no verdict dispatched %d runs", len(recs))
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 1 {
+			t.Fatalf("%d rows after a check with no verdict, want the subject kept", len(rows))
+		}
+	})
+}
+
+// TestDebounceRequires_GoneIsDroppedAndNeverRuns (design cell 6, the hold half):
+// a subject the requirement reports Gone, such as a book a restore did not
+// bring back, loses its row and is in no run. Mutant: Gone treated as Ready.
+func TestDebounceRequires_GoneIsDroppedAndNeverRuns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		req.set("ghost", tasks.SubjectGone)
+		defs := []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))}
+		h := newHarness(t, defs, withFlushStart)
+		h.hold("gotham.clues", "glove", "ghost")
+		if err := h.x.Shutdown(context.Background()); err != nil { // the rows are now "restored"
+			t.Fatal(err)
+		}
+		h2 := h.reboot(defs, withFlushStart)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		recs, subjects := h2.flushedRuns("gotham.clues")
+		if len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"glove"}) {
+			t.Fatalf("%d runs %v, want one run without the gone subject", len(recs), subjects)
+		}
+		if rows := h2.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows left, want the gone subject's row dropped: %+v", len(rows), rows)
+		}
+	})
+	t.Run("only gone subjects make no run", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			req := newFakeReq()
+			req.set("ghost", tasks.SubjectGone)
+			h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))}, withFlushStart)
+			h.hold("gotham.clues", "ghost")
+			time.Sleep(3 * time.Second)
+			synctest.Wait()
+			if recs, _ := h.flushedRuns("gotham.clues"); len(recs) != 0 {
+				t.Fatalf("a hold of only gone subjects made %d runs", len(recs))
+			}
+			if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+				t.Fatalf("%d rows left", len(rows))
+			}
+		})
+	})
+}
+
+// TestDebounceRequires_RecheckCadence: waiting subjects are asked again every
+// Recheck, which is the window when unset. Mutant: Recheck ignored.
+func TestDebounceRequires_RecheckCadence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 4*time.Second))}, withFlushStart)
+		h.hold("gotham.clues", "glove")
+		time.Sleep(10*time.Second + 500*time.Millisecond) // pass at 1s (window), then 5s, 9s
+		synctest.Wait()
+		if n := req.callsOf("glove"); n != 3 {
+			t.Fatalf("asked %d times in 10.5s with window 1s and Recheck 4s, want 3 (1s, 5s, 9s)", n)
+		}
+	})
+}
+
+// TestDebounceRequires_PassIsCapped: one pass asks at most passLimit subjects,
+// the ones asked longest ago first, so a held set larger than the cap is walked
+// in turn and none starves.
+func TestDebounceRequires_PassIsCapped(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))}, withFlushStart)
+		const n = 2500
+		for i := 0; i < n; i += 250 {
+			ids := make([]string, 0, 250)
+			for j := i; j < i+250; j++ {
+				ids = append(ids, "clue-"+strconv.Itoa(j))
+			}
+			h.hold("gotham.clues", ids...)
+		}
+		time.Sleep(1500 * time.Millisecond) // the first pass only
+		synctest.Wait()
+		if got := req.totalCalls(); got != passLimit {
+			t.Fatalf("first pass asked %d subjects, want exactly the cap %d", got, passLimit)
+		}
+		time.Sleep(2 * time.Second) // two more passes
+		synctest.Wait()
+		for i := 0; i < n; i++ {
+			if req.callsOf("clue-"+strconv.Itoa(i)) == 0 {
+				t.Fatalf("clue-%d was never asked after three passes of %d: the oldest-asked-first order starves it", i, passLimit)
+			}
+		}
+		if got := req.totalCalls(); got != n+(3*passLimit-n) {
+			t.Fatalf("three passes asked %d times, want %d", got, 3*passLimit)
+		}
+	})
+}
+
+// TestDebounceRequires_EvaluationIsBounded (design cell 7, run under -race):
+// 5000 held subjects, arrivals racing the flush, and the check never runs on
+// more than runtime.NumCPU() goroutines at once. Mutant: SetLimit removed.
+func TestDebounceRequires_EvaluationIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.hold = 5 * time.Millisecond
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0))}, withFlushStart)
+		for i := 0; i < 5000; i += 250 {
+			ids := make([]string, 0, 250)
+			for j := i; j < i+250; j++ {
+				ids = append(ids, "clue-"+strconv.Itoa(j))
+			}
+			h.hold("gotham.clues", ids...)
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < 4; w++ {
+			wg.Add(1)
+			go func() { // arrivals racing the passes
+				defer wg.Done()
+				for k := 0; k < 5; k++ {
+					h.hold("gotham.clues", "late-"+strconv.Itoa(w)+"-"+strconv.Itoa(k))
+					time.Sleep(700 * time.Millisecond)
+				}
+			}()
+		}
+		wg.Wait()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		req.mu.Lock()
+		peak, total := req.peak, req.total
+		req.mu.Unlock()
+		if total == 0 {
+			t.Fatal("the requirement was never asked")
+		}
+		if peak > runtime.NumCPU() {
+			t.Fatalf("%d checks ran at once, want at most runtime.NumCPU() = %d", peak, runtime.NumCPU())
+		}
+	})
+}
+
+// TestDebounceRequires_ReadinessGate (design cell 23): while the kind's Ready
+// signals are not up the flush asks no Check and deletes no row, even past
+// MaxWait after a boot reload, then flushes once they are. Mutant: the flush
+// skips e.ready(d).
+func TestDebounceRequires_ReadinessGate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		req.set("ghost", tasks.SubjectGone)
+		reg := readyRegistry(t)
+		memdb, err := reg.Register(health.Check{ID: "gotham.memdb", Title: "Gotham memdb", Readiness: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defs := []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(req, 0, "gotham.memdb"))}
+		withHealth := func(o *Options) { o.flushStart, o.Health = testFlushStart, reg }
+		h := newHarness(t, defs, withHealth)
+		h.hold("gotham.clues", "glove", "ghost")
+		if err := h.x.Shutdown(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute) // far past MaxWait: the reload fires the hold at once
+		h2 := h.reboot(defs, withHealth)
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		if n := req.totalCalls(); n != 0 {
+			t.Fatalf("%d checks while gotham.memdb was not up, want none", n)
+		}
+		if rows := h2.heldRowsOf("gotham.clues"); len(rows) != 2 {
+			t.Fatalf("%d rows while gotham.memdb was not up, want both untouched", len(rows))
+		}
+		memdb.Report(health.Result{Status: health.StatusUp})
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		recs, subjects := h2.flushedRuns("gotham.clues")
+		if len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"glove"}) {
+			t.Fatalf("once ready: %d runs %v, want the ready subject flushed", len(recs), subjects)
+		}
+		if rows := h2.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows once ready, want the gone one dropped too", len(rows))
+		}
+	})
+}
+
+// TestDebounceRequires_RegistrationRefusals: a Requires without a Check or a
+// Name, and a negative Recheck, are refused when the kind is defined.
+func TestDebounceRequires_RegistrationRefusals(t *testing.T) {
+	bad := map[string]func(*tasks.Common){
+		"no check":         func(c *tasks.Common) { c.Debounce.Requires = &tasks.SubjectRequirement{Name: "n"} },
+		"no name":          func(c *tasks.Common) { c.Debounce.Requires = newFakeReq().requirement(); c.Debounce.Requires.Name = "" },
+		"negative recheck": func(c *tasks.Common) { c.Debounce.Recheck = -time.Second },
+	}
+	for name, edit := range bad {
+		t.Run(name, func(t *testing.T) {
+			if len(tasks.Problems(debounceKind("gotham.clues", time.Second, 5*time.Second, edit))) == 0 {
+				t.Fatal("definition accepted")
+			}
+		})
+	}
+	if ps := tasks.Problems(debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(newFakeReq(), time.Second))); len(ps) != 0 {
+		t.Fatalf("a valid Requires was refused: %v", ps)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
+	"golang.org/x/sync/errgroup"
 )
 
 // The debounce window engine (F5-18).
@@ -101,10 +103,16 @@ type debouncer struct {
 	wake  chan struct{}
 	mu    sync.Mutex
 	st    map[tasks.Kind]*holdState
+
+	// checked is when each held subject's requirement was last asked, per kind
+	// and row bucket. Only the flush goroutine touches it (judgeRows, forget),
+	// so it needs no lock. It starts empty at every boot, which makes every
+	// held subject due at once.
+	checked map[tasks.Kind]map[string]time.Time
 }
 
 func newDebouncer(defs map[tasks.Kind]*def) *debouncer {
-	db := &debouncer{wake: make(chan struct{}, 1), st: map[tasks.Kind]*holdState{}}
+	db := &debouncer{wake: make(chan struct{}, 1), st: map[tasks.Kind]*holdState{}, checked: map[tasks.Kind]map[string]time.Time{}}
 	for _, k := range sortedKinds(defs) {
 		if d := defs[k]; d.c.Debounce != nil {
 			db.kinds = append(db.kinds, d)
@@ -156,8 +164,14 @@ func (db *debouncer) due(d *def, s *holdState) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// debounceRecheck is how often held rows are looked at again.
-func debounceRecheck(d *def) time.Duration { return debounceWindow(d) }
+// debounceRecheck is how often held rows are looked at again: Recheck, which
+// defaults to the window (the v2 cadence).
+func debounceRecheck(d *def) time.Duration {
+	if r := d.c.Debounce.Recheck; r > 0 {
+		return r
+	}
+	return debounceWindow(d)
+}
 
 func minTime(a, b time.Time) time.Time {
 	if b.Before(a) {
@@ -197,6 +211,27 @@ func (db *debouncer) take(now time.Time) (due []*def, byArrival []bool) {
 		s.fired = now
 	}
 	return due, byArrival
+}
+
+// checkedOf is kind's last-asked times, created on first use. Flush goroutine only.
+func (db *debouncer) checkedOf(kind tasks.Kind) map[string]time.Time {
+	m := db.checked[kind]
+	if m == nil {
+		m = map[string]time.Time{}
+		db.checked[kind] = m
+	}
+	return m
+}
+
+// forget drops the last-asked time of every subject that is no longer held:
+// keep is the set of buckets still held (nil: none). Flush goroutine only.
+func (db *debouncer) forget(kind tasks.Kind, keep map[string]struct{}) {
+	m := db.checked[kind]
+	for b := range m {
+		if _, ok := keep[b]; !ok {
+			delete(m, b)
+		}
+	}
 }
 
 // done records what a pass found: whether rows of the kind remain.
@@ -313,8 +348,11 @@ func (e *executor) heldRows(ctx context.Context, kind tasks.Kind) ([]heldRow, er
 	return rows, nil
 }
 
-// flushKind is one pass over kind's hold: it flushes what is ready into one
-// run. byArrival says arrivals caused the pass.
+// flushKind is one pass over kind's hold: it asks each held subject's
+// requirement (when the kind has one), flushes the ready ones into one run and
+// drops the gone ones. A subject that is waiting, or whose check failed, stays
+// held and is asked again after Recheck. byArrival says arrivals caused the
+// pass.
 func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 	db := e.deb
 	var retry time.Time
@@ -329,6 +367,16 @@ func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 		remain = true
 		return
 	}
+	req := d.c.Debounce.Requires
+	if req != nil && !e.ready(d) {
+		// The readiness gate: while the kind's Ready signals are not up (right
+		// after a boot, say, when the reload fires a hold past MaxWait at
+		// once) no Check is called and no row is touched, so a source that is
+		// not warm yet can neither drop a subject as gone nor hold it as
+		// waiting on a wrong answer. The next pass is one Recheck away.
+		remain = true
+		return
+	}
 	rows, err := e.heldRows(ctx, d.kind)
 	if err != nil {
 		e.log.Warn("debounce flush could not read the hold", "kind", d.kind, "err", err)
@@ -336,41 +384,156 @@ func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 		return
 	}
 	if len(rows) == 0 {
+		db.forget(d.kind, nil)
 		return
 	}
-	if err := e.flushRows(ctx, d, rows); err != nil {
+	ready, gone := rows, []heldRow(nil)
+	if req != nil {
+		ready, gone, remain = e.judgeRows(ctx, d, req, rows)
+		if ctx.Err() != nil {
+			remain = true
+			return
+		}
+	}
+	if len(ready) == 0 && len(gone) == 0 {
+		return
+	}
+	if err := e.flushRows(ctx, d, ready, gone); err != nil {
 		if ctx.Err() == nil {
-			e.log.Warn("debounce flush failed; the subjects stay held", "kind", d.kind, "subjects", len(rows), "err", err)
+			e.log.Warn("debounce flush failed; the subjects stay held",
+				"kind", d.kind, "ready", len(ready), "gone", len(gone), "err", err)
 		}
 		remain = true
 		return
 	}
-	e.wakeDispatcher()
+	if len(gone) > 0 {
+		e.log.Info("debounce dropped held subjects that are gone", "kind", d.kind, "requires", req.Name, "count", len(gone))
+	}
+	if len(ready) > 0 {
+		e.wakeDispatcher()
+	}
 }
 
-// flushRows enqueues one run for every subject of rows and deletes their rows,
-// in ONE batch: the run and the removal of what it carries commit together or
-// not at all.
-func (e *executor) flushRows(ctx context.Context, d *def, rows []heldRow) error {
-	subjects := make([]entity.Ref, 0, len(rows))
-	for _, r := range rows {
-		if !slices.Contains(subjects, r.subject) {
-			subjects = append(subjects, r.subject)
+// judgeRows asks req about the held rows, at most passLimit of them in one
+// pass (the ones checked longest ago first, so a held set larger than the cap
+// is walked in turn and none starves), and sorts them: ready, gone, and the
+// rest, which stay held. remain says rows are left held, so the kind is polled
+// again after Recheck. A subject whose check failed is in the rest.
+func (e *executor) judgeRows(ctx context.Context, d *def, req *tasks.SubjectRequirement, rows []heldRow) (ready, gone []heldRow, remain bool) {
+	db := e.deb
+	now := e.now()
+	checked := db.checkedOf(d.kind)
+	order := slices.Clone(rows) // already First, subject order: the sort is stable
+	slices.SortStableFunc(order, func(a, b heldRow) int { return checked[a.bucket].Compare(checked[b.bucket]) })
+	if len(order) > passLimit {
+		order = order[:passLimit]
+	}
+	verdicts, errs := e.evaluate(ctx, d, req, order)
+	if ctx.Err() != nil {
+		return nil, nil, true
+	}
+	failed := 0
+	var firstErr error
+	for i, r := range order {
+		checked[r.bucket] = now
+		switch {
+		case errs[i] != nil:
+			failed++
+			if firstErr == nil {
+				firstErr = errs[i]
+			}
+		case verdicts[i] == tasks.SubjectReady:
+			ready = append(ready, r)
+		case verdicts[i] == tasks.SubjectGone:
+			gone = append(gone, r)
 		}
 	}
-	params, err := json.Marshal(tasks.DebounceParams{Subjects: subjects})
-	if err != nil {
-		return err
+	if failed > 0 {
+		e.log.Warn("debounce requirement check failed; those subjects stay held and are asked again",
+			"kind", d.kind, "requires", req.Name, "failed", failed, "err", firstErr)
 	}
-	prep, err := e.flushStart(ctx, d, params)
-	if err != nil {
-		return fmt.Errorf("flush start: %w", err)
+	remain = len(ready)+len(gone) < len(rows)
+	held := make(map[string]struct{}, len(rows))
+	for _, r := range rows {
+		held[r.bucket] = struct{}{}
 	}
-	return e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
-		if _, err := e.stageFlushRun(ctx, b, prep); err != nil {
+	for _, r := range slices.Concat(ready, gone) {
+		delete(held, r.bucket)
+	}
+	db.forget(d.kind, held)
+	return ready, gone, remain
+}
+
+// evaluate runs req.Check for each of rows in a pool of at most
+// runtime.NumCPU() goroutines (the check reads a store per subject: this is a
+// whole-library-scale loop, and it must neither run one at a time nor fan out
+// one goroutine per subject). Each result lands in its own slot, so the pool
+// shares nothing but the slices it fills. A Check that returns an error, an
+// invalid verdict or panics gives an error for that subject only.
+func (e *executor) evaluate(ctx context.Context, d *def, req *tasks.SubjectRequirement, rows []heldRow) ([]tasks.SubjectState, []error) {
+	verdicts := make([]tasks.SubjectState, len(rows))
+	errs := make([]error, len(rows))
+	var g errgroup.Group
+	g.SetLimit(runtime.NumCPU())
+	for i := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			verdicts[i], errs[i] = e.checkOne(ctx, d, req, rows[i].subject)
+			return nil
+		})
+	}
+	_ = g.Wait() // the closures return nil: failures are per subject, in errs
+	return verdicts, errs
+}
+
+// checkOne asks req about one subject and turns a panic or a verdict that is
+// not one of the three into an error.
+func (e *executor) checkOne(ctx context.Context, d *def, req *tasks.SubjectRequirement, subject entity.Ref) (state tasks.SubjectState, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			state, err = 0, fmt.Errorf("executor: %s: requirement %q panicked on %s: %v", d.kind, req.Name, tasks.FormatRef(subject), r)
+		}
+	}()
+	state, err = req.Check(ctx, subject)
+	if err != nil {
+		return 0, fmt.Errorf("executor: %s: requirement %q on %s: %w", d.kind, req.Name, tasks.FormatRef(subject), err)
+	}
+	switch state {
+	case tasks.SubjectReady, tasks.SubjectWaiting, tasks.SubjectGone:
+		return state, nil
+	}
+	return 0, fmt.Errorf("executor: %s: requirement %q gave no verdict (%d) on %s", d.kind, req.Name, state, tasks.FormatRef(subject))
+}
+
+// flushRows enqueues one run for the ready rows and deletes their rows and the
+// gone rows, in ONE batch: the run and the removal of what it carries commit
+// together or not at all.
+func (e *executor) flushRows(ctx context.Context, d *def, ready, gone []heldRow) error {
+	var prep prepared
+	if len(ready) > 0 {
+		subjects := make([]entity.Ref, 0, len(ready))
+		for _, r := range ready {
+			if !slices.Contains(subjects, r.subject) {
+				subjects = append(subjects, r.subject)
+			}
+		}
+		params, err := json.Marshal(tasks.DebounceParams{Subjects: subjects})
+		if err != nil {
 			return err
 		}
-		for _, r := range rows {
+		if prep, err = e.flushStart(ctx, d, params); err != nil {
+			return fmt.Errorf("flush start: %w", err)
+		}
+	}
+	return e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
+		if len(ready) > 0 {
+			if _, err := e.stageFlushRun(ctx, b, prep); err != nil {
+				return err
+			}
+		}
+		for _, r := range slices.Concat(ready, gone) {
 			if err := e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: r.bucket}); err != nil {
 				return err
 			}

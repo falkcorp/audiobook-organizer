@@ -6,6 +6,7 @@
 package tasks
 
 import (
+	"context"
 	"errors"
 
 	"github.com/falkcorp/mediacore/entity"
@@ -29,3 +30,42 @@ type DebounceParams struct {
 // ErrDebounceParams: a start of a Debounce kind names no subject, or a subject
 // without a module, kind or ID. Nothing is held (422 tasks.invalid_params).
 var ErrDebounceParams = errors.New("tasks: a debounced start must name at least one subject, each with a module, kind and ID")
+
+// SubjectState is a SubjectRequirement's verdict on one held subject. The zero
+// value is "no verdict" and is never valid: a Check that returns it is a bug
+// the flush treats as an error, so a forgotten return can neither drop nor
+// dispatch a subject.
+type SubjectState uint8
+
+const (
+	// SubjectReady: put the subject into the next run.
+	SubjectReady SubjectState = iota + 1
+	// SubjectWaiting: not yet. The subject stays held and is asked again.
+	SubjectWaiting
+	// SubjectGone: the subject no longer exists and can never become ready.
+	// The flush drops its row (a counted INFO); nothing runs for it.
+	SubjectGone
+)
+
+func (s SubjectState) String() string {
+	switch s {
+	case SubjectReady:
+		return "ready"
+	case SubjectWaiting:
+		return "waiting"
+	case SubjectGone:
+		return "gone"
+	}
+	return "no verdict"
+}
+
+// SubjectRequirement is the readiness of one held subject of a Debounce kind.
+// Name labels it in logs; Check answers for one subject and is called from a
+// bounded pool of goroutines, so it must be safe to call concurrently. A
+// Check error is neither Ready nor Gone: the subject stays held, nothing is
+// dispatched or dropped for it, and the flush asks again at the next recheck.
+// A Check that panics is such an error.
+type SubjectRequirement struct {
+	Name  string
+	Check func(ctx context.Context, subject entity.Ref) (SubjectState, error)
+}
