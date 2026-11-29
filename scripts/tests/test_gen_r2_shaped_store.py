@@ -128,6 +128,36 @@ class SkippedSummary(unittest.TestCase):
         self.assertEqual(gen.skipped_summary(report), [])
 
 
+class RecordInvalidJSON(unittest.TestCase):
+    @staticmethod
+    def scan(run, evt):
+        return {"families": [
+            {"prefix": "opv3:run:", "keys": 9, "invalid_json": run},
+            {"prefix": "opv3:evt:", "keys": 9, "invalid_json": evt},
+        ]}
+
+    def test_the_fixtures_own_torn_row_is_no_problem(self):
+        rep = {}
+        self.assertEqual(gen.record_invalid_json(rep, self.scan(1, 0), self.scan(1, 0)), [])
+        self.assertEqual(rep["invalid_json"], {
+            "fixture": 1, "store": 1,
+            "families": [{"prefix": "opv3:run:", "fixture": 1, "store": 1}],
+        })
+
+    def test_a_cloned_torn_row_is_a_problem(self):
+        rep = {}
+        problems = gen.record_invalid_json(rep, self.scan(1, 0), self.scan(5, 1))
+        self.assertEqual(problems, ["opv3:run: holds 5 torn values, the fixture 1",
+                                    "opv3:evt: holds 1 torn values, the fixture 0"])
+        self.assertEqual((rep["invalid_json"]["fixture"], rep["invalid_json"]["store"]), (1, 6))
+
+    def test_the_driver_scans_the_fixture_before_the_row_writer(self):
+        src = (REPO_ROOT / "scripts" / "r2corpus" / "gen_r2_shaped_store.py").read_text(encoding="utf-8")
+        body = src[src.index("def generate("):]
+        self.assertLess(body.index("fixture_scan.json"), body.index('"-mode", "generate"'))
+        self.assertIn("record_invalid_json(report, fixture_scan, store_scan)", body)
+
+
 class FoldStageCounts(unittest.TestCase):
     def report(self):
         return {"families": [
