@@ -583,7 +583,13 @@ func (e *executor) checkPlan(ctx context.Context, d *def, ref tasks.RunID) error
 	if a != nil && a.MaxPlanAge > 0 {
 		maxAge = a.MaxPlanAge
 	}
-	if age := e.now().Sub(plan.Finished); age > maxAge {
+	age := e.now().Sub(plan.Finished)
+	if age < 0 {
+		// A plan cannot finish in the future: a record that says so was not written
+		// by this executor's clock, and a negative age would pass the limit below.
+		return fmt.Errorf("%w: %s claims to have finished %s from now", ErrPlanInvalid, ref, (-age).Round(time.Second))
+	}
+	if age > maxAge {
 		return fmt.Errorf("%w: %s finished %s ago (max %s)", ErrPlanTooOld, ref, age.Round(time.Second), maxAge)
 	}
 	return e.undecided(ctx, ref)
@@ -595,38 +601,49 @@ const (
 	eventReject  = "reject"
 )
 
-// planDecision is a plan run's decision: the first approve or reject event
-// on it, or "" while it is undecided.
-func (e *executor) planDecision(ctx context.Context, id tasks.RunID) (string, error) {
+// planVerdict is a plan run's decision event: the first approve or reject event
+// on it, or decided false while it is undecided.
+func planVerdict(ctx context.Context, runs tasks.RunStore, id tasks.RunID) (ev tasks.RunEvent, decided bool, err error) {
 	q := tasks.PageQuery{Page: tasks.PageEvents, Limit: 1000}
 	for {
 		n := 0
-		for p, err := range e.runs.Pages(ctx, id, q) {
+		for p, err := range runs.Pages(ctx, id, q) {
 			if err != nil {
-				return "", err
+				return tasks.RunEvent{}, false, err
 			}
 			n++
 			q.After = p.Key
-			if ev := p.Event.Event; ev == eventApprove || ev == eventReject {
-				return ev, nil
+			if ev := p.Event; ev.Event == eventApprove || ev.Event == eventReject {
+				return ev, true, nil
 			}
 		}
 		if n < 1000 {
-			return "", nil
+			return tasks.RunEvent{}, false, nil
 		}
 	}
 }
 
+// planDecision is a plan run's decision: the name of the first approve or reject
+// event on it, or "" while it is undecided.
+func (e *executor) planDecision(ctx context.Context, id tasks.RunID) (string, error) {
+	ev, _, err := planVerdict(ctx, e.runs, id)
+	return ev.Event, err
+}
+
 // undecided refuses a plan that already carries its decision: a rejected
-// plan with ErrPlanRejected, an approved one with ErrPlanDecided.
+// plan with ErrPlanRejected (naming the rejection's reason when it has one,
+// which is how a plan a restore ended says why), an approved one with
+// ErrPlanDecided.
 func (e *executor) undecided(ctx context.Context, id tasks.RunID) error {
-	dec, err := e.planDecision(ctx, id)
+	ev, _, err := planVerdict(ctx, e.runs, id)
 	switch {
 	case err != nil:
 		return err
-	case dec == eventReject:
+	case ev.Event == eventReject && ev.Reason != "":
+		return fmt.Errorf("%w: %s: %s", ErrPlanRejected, id, ev.Reason)
+	case ev.Event == eventReject:
 		return fmt.Errorf("%w: %s", ErrPlanRejected, id)
-	case dec == eventApprove:
+	case ev.Event == eventApprove:
 		return fmt.Errorf("%w: %s", ErrPlanDecided, id)
 	}
 	return nil

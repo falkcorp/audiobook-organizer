@@ -1,0 +1,7 @@
+### Changed
+
+- A restore now ends the approval of every plan that was waiting for one. A plan (a preview run) is computed against the store as it stood before the restore, so after a restore it appears as "dropped by a restore; run the preview again", and approving it is refused with that reason; the person runs the preview again against the restored store. This is a deliberate change from the code on main, where a preview that came back inside a restored store could still be approved after the restore, because the approval check only looks at whether the plan completed and how old it is. A plan whose record claims it finished in the future is now refused as an invalid plan, where it used to pass the age limit.
+
+### Fixed
+
+- A restore now rebuilds the task queue and the task indexes from the run records instead of trusting the ones the archive carried, so index entries that no run record justifies can no longer sit at the front of the dispatch queue. A run record that cannot be read or rewritten (a record under another run's ID, a record with no kind, a key that is not a run key) is counted and logged, and the restore carries on with the rest instead of failing every boot. The counts of plans ended and index entries rebuilt are in the restore result and the activity log. Only the tasks switch (off in shipped builds) registers task kinds, so nothing in a shipped binary changes yet.

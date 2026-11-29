@@ -273,7 +273,9 @@ func (s *Store) Scan(ctx context.Context, prefix, after []byte, limit int) iter.
 }
 
 // IDs yields the last segment of every key under prefix (a run ID for the
-// index and queue families), in key order.
+// index and queue families), in key order. A key that does not split yields
+// ErrMalformedKey and the walk goes on if the consumer does; a storage failure
+// yields its own error and ends it.
 func (s *Store) IDs(ctx context.Context, prefix []byte) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		for kv, err := range s.ks.Scan(ctx, storage.ScanOptions{Start: prefix, End: keys.PrefixEnd(prefix), KeysOnly: true}) {
@@ -283,7 +285,7 @@ func (s *Store) IDs(ctx context.Context, prefix []byte) iter.Seq2[string, error]
 			}
 			seg := lastSeg(kv.Key)
 			if seg == nil {
-				if !yield("", fmt.Errorf("taskstore: malformed key under %q", prefix)) {
+				if !yield("", fmt.Errorf("%w under %q", ErrMalformedKey, prefix)) {
 					return
 				}
 				continue
