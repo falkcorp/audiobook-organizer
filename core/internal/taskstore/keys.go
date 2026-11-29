@@ -303,6 +303,15 @@ func parse(key []byte, n int, fam, sub string) ([]keys.Seg, error) {
 	return segs, nil
 }
 
+// ParseRunKey is RunKey's inverse: the run ID a run/ key names.
+func ParseRunKey(key []byte) (string, error) {
+	segs, err := parse(key, 2, famRun, "")
+	if err != nil {
+		return "", err
+	}
+	return string(segs[1]), nil
+}
+
 // ParseKindIndexKey is KindIndexKey's inverse.
 func ParseKindIndexKey(key []byte) (kind, id string, err error) {
 	segs, err := parse(key, 4, famIndex, ixKind)
