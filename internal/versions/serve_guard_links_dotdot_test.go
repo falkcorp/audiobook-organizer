@@ -98,10 +98,15 @@ func TestLinkResolver_DotDotInAHopOfAChain(t *testing.T) {
 	}
 }
 
-// A ".." after something the kernel cannot walk through names nothing: the link
-// points at nothing, as a dangling link does, and is not an error.
-func TestLinkResolver_DotDotAfterANonFolderPointsAtNothing(t *testing.T) {
+// A ".." after something the kernel cannot walk through (a missing folder, a
+// file) reaches nothing today, and is not an error. The guard fails toward
+// protection: it keys the textual reading too, the file a plain join and clean
+// would name, when that file exists. The file the kernel cannot reach through
+// the link is never keyed.
+func TestLinkResolver_DotDotAfterANonFolderKeysTheTextualReading(t *testing.T) {
 	real, other, _, x := dotdotLayout(t)
+	beside := filepath.Join(real, "hush.m4b")
+	writeServed(t, beside)
 	dang := filepath.Join(real, "dangling")
 	if err := os.Symlink(filepath.Join(other, "nowhere"), dang); err != nil {
 		t.Fatal(err)
@@ -129,8 +134,53 @@ func TestLinkResolver_DotDotAfterANonFolderPointsAtNothing(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a link the kernel cannot open is an error: %v", err)
 			}
-			if slices.Contains(keys, x) {
-				t.Errorf("keys %v include %s, which the link cannot reach", keys, x)
+			collapsed := text
+			if !filepath.IsAbs(collapsed) {
+				collapsed = filepath.Join(real, collapsed)
+			}
+			collapsed = filepath.Clean(collapsed)
+			want := []string{link}
+			if _, err := os.Lstat(collapsed); err == nil {
+				want = append(want, collapsed)
+			}
+			if !slices.Equal(keys, want) {
+				t.Errorf("keys = %v, want %v (the link, and the textual reading when it exists)", keys, want)
+			}
+		})
+	}
+}
+
+// The textual reading is what a folder created later makes real: a link whose
+// text is "nope/../<file>" reaches <file> beside it once "nope" exists. The
+// guard keeps the file while it is not yet reachable, so a purge cannot delete
+// the file the link would then name.
+func TestPurgeKeepsFile_LinkWithDotDotAfterAMissingFolderCannotBeRevivedOntoADeletedFile(t *testing.T) {
+	for _, mode := range []string{"nightly-cleanup", "purge-now"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newServedFixture(t)
+			v, slotFile := f.trashedAltWithSlotFile()
+			link := filepath.Join(filepath.Dir(slotFile), "hush-link.m4b")
+			f.symlink("nope/../"+filepath.Base(slotFile), link)
+			f.otherBook("other", link, true, false)
+
+			if mode == "nightly-cleanup" {
+				res := f.afterWindow()
+				f.requireAllOnDisk(slotFile)
+				f.requireKept(res, v, 2) // the file, and the link that sits beside it in the slot
+			} else {
+				got, _ := f.store.GetBookVersion(v.ID)
+				var served *BookServesFilesError
+				if err := PurgeVersion(f.store, got, testGuard); !errors.As(err, &served) {
+					t.Fatalf("PurgeVersion err = %v, want *BookServesFilesError", err)
+				}
+				f.requireAllOnDisk(slotFile)
+			}
+			// The folder shows up later: the link opens the kept file.
+			if err := os.Mkdir(filepath.Join(filepath.Dir(slotFile), "nope"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(link); err != nil {
+				t.Fatalf("the link does not open the kept file: %v", err)
 			}
 		})
 	}

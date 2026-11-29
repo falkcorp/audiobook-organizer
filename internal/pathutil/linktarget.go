@@ -50,9 +50,7 @@ func ApplyLinkTarget(linkDir, target string, resolve func(string) (real string, 
 	} else {
 		cur, rest = linkDir, target
 	}
-	// Split on the separator bytes only: a rune whose low byte is a separator
-	// (U+012F is 0x2F truncated) is part of a name.
-	comps := strings.FieldsFunc(rest, func(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) })
+	comps := splitComponents(rest)
 	lastUp := -1
 	for i, comp := range comps {
 		if comp == ".." {
@@ -96,7 +94,7 @@ func ApplyLinkTarget(linkDir, target string, resolve func(string) (real string, 
 			return "", err
 		}
 		if !ok {
-			gone = true
+			gone, known = true, false
 			cur = filepath.Join(cur, comp)
 			continue
 		}
@@ -105,9 +103,17 @@ func ApplyLinkTarget(linkDir, target string, resolve func(string) (real string, 
 	return cur, nil
 }
 
+// splitComponents splits a path on its separator bytes only. A rune whose low
+// byte is a separator (U+012F and U+4E2F are 0x2F truncated) is part of a name,
+// so a rune is a separator only when it is ASCII: a split that truncated the
+// rune to a byte would cut such a name in two and shift every ".." after it.
+func splitComponents(p string) []string {
+	return strings.FieldsFunc(p, func(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) })
+}
+
 // HasDotDot reports whether a link's target text has a ".." component.
 func HasDotDot(target string) bool {
-	for _, c := range strings.FieldsFunc(target, func(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) }) {
+	for _, c := range splitComponents(target) {
 		if c == ".." {
 			return true
 		}

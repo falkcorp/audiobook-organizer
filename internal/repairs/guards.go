@@ -380,9 +380,24 @@ func (r *PathResolver) walkMissing(p string, w *resolveWalk) ([]string, error) {
 	}
 }
 
-// follow reads the dangling link's text, applies it from the link's resolved
-// folder (a ".." after a linked folder where the kernel applies it, see
-// applyLinkTarget), and walks the target: every path it names is returned.
+// follow reads the dangling link's text and walks the target: every path it
+// names is returned.
+//
+// The text names two places when it has a "..": the joined spelling (the text
+// joined to the link's resolved folder and cleaned, the place a textual reading
+// gives) and the applied one (each ".." applied where the kernel applies it,
+// after the folder before it is followed, see applyLinkTarget). A "sub/../x"
+// from a link whose "sub" points into books/itunes/** names a file beside that
+// folder's contents, which the joined spelling puts beside the link instead.
+// Both are walked and both are returned, so the result is always a superset of
+// what the joined spelling alone gave: the guard protects what it protected
+// before and what the kernel reaches too. A ".." after something the kernel
+// cannot walk through (a missing folder, a file) has no applied place; that is
+// doubt, returned together with the joined spelling.
+//
+// Each walk has a visited set of its own (a copy of the chain so far): a link
+// the joined walk passed through is still followed by the applied walk, and a
+// loop is still a loop in each.
 func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
 	if w.visited[link] {
 		return nil, nil // a loop points nowhere
@@ -400,31 +415,49 @@ func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
 	base := ""
 	if !filepath.IsAbs(text) {
 		d := r.dir(filepath.Dir(link))
-		base = filepath.Dir(link)
 		switch {
 		case d.ok:
 			base = d.path
 		case d.doubt != nil:
 			return nil, d.doubt
+		default:
+			// The link was just read from this folder, so a folder that is
+			// gone now changed under the check: where the text starts is
+			// unknown, not the link's own (textual) folder.
+			return nil, fmt.Errorf("resolve %s: its folder vanished during the check", link)
 		}
 	}
+	joined := text
+	if !filepath.IsAbs(joined) {
+		joined = filepath.Join(base, joined)
+	}
+	joined = filepath.Clean(joined)
+	forked := func() *resolveWalk {
+		c := &resolveWalk{hops: w.hops, visited: make(map[string]bool, len(w.visited)), byHand: true}
+		for k := range w.visited {
+			c.visited[k] = true
+		}
+		return c
+	}
+	wj := forked()
+	more, doubt := r.walk(joined, wj)
+	out := append([]string{joined}, more...)
+	hops := wj.hops
 	if pathutil.HasDotDot(text) {
-		// A ".." is applied where the kernel applies it, after the folder
-		// before it is followed, not collapsed as text: "sub/../x" from a link
-		// whose "sub" points into books/itunes/** names a file beside that
-		// folder's contents, which a textual join puts beside the link instead.
-		// A ".." after something the kernel cannot walk through (a missing
-		// folder, a file) cannot be placed: that is doubt, so the guard refuses
-		// rather than judge a guessed place.
-		if text, err = r.applyLinkTarget(base, text); err != nil {
-			return nil, fmt.Errorf("resolve %s: %w", link, err)
+		applied, err := r.applyLinkTarget(base, text)
+		if err != nil {
+			return out, errors.Join(doubt, fmt.Errorf("resolve %s: %w", link, err))
 		}
-	} else if !filepath.IsAbs(text) {
-		text = filepath.Join(base, text)
+		if applied = filepath.Clean(applied); applied != joined {
+			wa := forked()
+			more, d := r.walk(applied, wa)
+			out = append(append(out, applied), more...)
+			doubt = errors.Join(doubt, d)
+			hops = min(hops, wa.hops)
+		}
 	}
-	text = filepath.Clean(text)
-	more, doubt := r.walk(text, w)
-	return append([]string{text}, more...), doubt
+	w.hops = hops
+	return out, doubt
 }
 
 // applyLinkTarget is pathutil.ApplyLinkTarget through this resolver's bounded,
