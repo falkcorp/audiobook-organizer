@@ -9,9 +9,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/storage"
@@ -66,22 +68,31 @@ func (fx *rxFx) restoreEvents(id tasks.RunID) int {
 	return n
 }
 
-// TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker (condition 1): the
+// auditHookIndex is where the audit hook stands in restoreHookList (auth, rbac,
+// tasks, audit): a crash inserted before it is a crash between the tasks hook and
+// the audit hook.
+const auditHookIndex = 3
+
+// TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker (condition 1, R3): the
 // restore hooks' completion record (restore_hooked) is written only after every
-// hook returned, so a crash before the sweep, or after it and before the record,
-// leaves the next boot owing the hooks, and the sweep runs again. A crash before
-// the sweep leaves the runs exactly as the archive had them and the next boot
-// ends them; a crash after leaves them ended once and the next boot ends no
-// run twice. No executor exists in either boot, so nothing dispatched in between.
+// hook returned, so a crash before the sweep, between the tasks hook and the
+// audit hook, or after the audit hook and before the record, leaves the next boot
+// owing the hooks, and the sweep runs again. A crash before the sweep leaves the
+// runs exactly as the archive had them and the next boot ends them; any later
+// crash leaves them ended once, the next boot ends no run twice, and it REPORTS
+// what the first sweep did (the tally staged with each run's batch), so the
+// restore result, and the activity log's record of it, which audit writes once and
+// only in the boot that reaches it, carry the true counts per kind. No executor
+// exists in any boot, so nothing dispatched in between.
 func TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker(t *testing.T) {
 	boom := errors.New("the host died")
 	for _, tc := range []struct {
-		name       string
-		crashAfter bool // after the real hooks (the sweep is durable) or before them (it never ran)
-		wantCounts int  // runs the second boot's sweep ends
+		name    string
+		crashAt int // the real hook list is cut here and the crash inserted: 0 before all, auditHookIndex between tasks and audit, 4 after all
 	}{
-		{"before the sweep", false, 2},
-		{"after the sweep and before the marker", true, 0},
+		{"before the sweep", 0},
+		{"between the tasks hook and the audit hook", auditHookIndex},
+		{"after the sweep and before the marker", 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var person, system tasks.RunID
@@ -92,10 +103,13 @@ func TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker(t *testing.T) {
 			crash := func(context.Context, journal.RestoreContext) (map[string]int, error) { return nil, boom }
 			hooks := func(env hookEnv) ([]journal.RestoreHook, error) {
 				real, err := restoreHookList(s.stores())(env)
-				if tc.crashAfter {
-					return append(real, crash), err
+				if len(real) != 4 {
+					t.Errorf("the hook list has %d hooks, this cell cuts it as auth, rbac, tasks, audit", len(real))
+					return real, err
 				}
-				return append([]journal.RestoreHook{crash}, real...), err
+				out := slices.Clone(real[:tc.crashAt])
+				out = append(out, crash)
+				return append(out, real[tc.crashAt:]...), err
 			}
 			res, _, err := s.tryBoot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil, hooks)
 			if !errors.Is(err, boom) {
@@ -106,7 +120,7 @@ func TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker(t *testing.T) {
 			}
 			for id, seeded := range map[tasks.RunID]tasks.RunState{person: tasks.StateQueued, system: tasks.StateRunning} {
 				want := seeded // the sweep never ran: the archive's row, untouched
-				if tc.crashAfter {
+				if tc.crashAt >= auditHookIndex {
 					want = tasks.StateInterruptedDropped
 				}
 				if got := s.runRow(id).State; got != want {
@@ -122,8 +136,17 @@ func TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker(t *testing.T) {
 			if !hres.Ran || !s.hooked(res2.RestoreLine) {
 				t.Fatalf("hooks ran %v, hooked %v: a crash before the marker must re-run the hooks", hres.Ran, s.hooked(res2.RestoreLine))
 			}
-			if got := hres.Counts[executor.CountRunsInterrupted] + hres.Counts[executor.CountRunsDropped]; got != tc.wantCounts {
-				t.Errorf("the second sweep ended %d runs, want %d (counts %v)", got, tc.wantCounts, hres.Counts)
+			// The second boot's sweep reports the runs the first one ended too.
+			for family, n := range map[string]int{
+				executor.CountRunsInterrupted: 1, executor.CountRunsInterrupted + ".gotham.p32.person": 1,
+				executor.CountRunsDropped: 1, executor.CountRunsDropped + ".gotham.p32.sched": 1,
+			} {
+				if got := hres.Counts[family]; got != n {
+					t.Errorf("restore result %s = %d, want %d (counts %v)", family, got, n, hres.Counts)
+				}
+				if got := s.auditCount(family); got != n {
+					t.Errorf("activity log %s = %d, want %d", family, got, n)
+				}
 			}
 			want := map[tasks.RunID]string{person: executor.ReasonRestoreInterrupted, system: executor.ReasonRestoreDropped}
 			for id, reason := range want {
@@ -136,6 +159,30 @@ func TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker(t *testing.T) {
 			}
 		})
 	}
+}
+
+// auditCount is the n of family in the activity log's core.restore.revoke
+// record, or -1 when no record has it.
+func (fx *rxFx) auditCount(family string) int {
+	fx.t.Helper()
+	for rec, err := range fx.aud.Query(fx.ctx, audit.Filter{ActionPrefix: "core.restore.revoke", Limit: 10}) {
+		if err != nil {
+			fx.t.Fatal(err)
+		}
+		list, _ := rec.Details["counts"].([]any)
+		for _, e := range list {
+			m, _ := e.(map[string]any)
+			if m["family"] == family {
+				switch n := m["n"].(type) {
+				case float64:
+					return int(n)
+				case int:
+					return n
+				}
+			}
+		}
+	}
+	return -1
 }
 
 // p32Forged is a queued run whose record claims every standing a restore could

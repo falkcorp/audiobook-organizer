@@ -6,6 +6,7 @@
 package taskstore
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -79,7 +80,7 @@ func TestReconcileIndexes_AnIndexTheWritersBuiltNeedsNothing(t *testing.T) {
 	for _, x := range runs {
 		want[x.ID] = x
 	}
-	res, err := st.ReconcileIndexes(t.Context(), want)
+	res, err := st.ReconcileIndexes(t.Context(), want, nil)
 	if err != nil || res != (ReconcileResult{}) {
 		t.Fatalf("ReconcileIndexes = %+v, %v, want nothing to change", res, err)
 	}
@@ -129,7 +130,7 @@ func TestReconcileIndexes_RemovesWhatNoRowJustifiesAndWritesWhatARowDerives(t *t
 	_ = b.Close()
 
 	want := map[string]RunIndex{good.ID: good, queued.ID: queued} // hidden is not in want
-	res, err := st.ReconcileIndexes(ctx, want)
+	res, err := st.ReconcileIndexes(ctx, want, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestReconcileIndexes_RemovesWhatNoRowJustifiesAndWritesWhatARowDerives(t *t
 			t.Errorf("an unjustified key survived: %q", k)
 		}
 	}
-	if again, err := st.ReconcileIndexes(ctx, want); err != nil || again != (ReconcileResult{}) {
+	if again, err := st.ReconcileIndexes(ctx, want, nil); err != nil || again != (ReconcileResult{}) {
 		t.Fatalf("a second reconcile = %+v, %v, want nothing", again, err)
 	}
 
@@ -166,8 +167,60 @@ func TestReconcileIndexes_RemovesWhatNoRowJustifiesAndWritesWhatARowDerives(t *t
 		}
 		_ = b.Close()
 	}
-	res, err = st.ReconcileIndexes(ctx, want)
+	res, err = st.ReconcileIndexes(ctx, want, nil)
 	if err != nil || res.Removed != many || res.Added != 0 {
 		t.Fatalf("ReconcileIndexes over %d forged entries = %+v, %v", many, res, err)
+	}
+}
+
+// TestReconcileIndexes_TheLastCommitIsAlwaysTheSyncedOne: the reconcile commits
+// in chunks without a sync and relies on its last commit, which syncs, to make
+// the others durable. The last commit must exist whatever the number of writes
+// is: zero changes need none, and a count that is an exact multiple of the
+// chunk size once left an empty final batch and so no sync at all.
+func TestReconcileIndexes_TheLastCommitIsAlwaysTheSyncedOne(t *testing.T) {
+	for _, n := range []int{0, 1, reconcileChunk - 1, reconcileChunk, reconcileChunk + 1, 2 * reconcileChunk, 2*reconcileChunk + 1} {
+		t.Run(fmt.Sprintf("%d forged entries", n), func(t *testing.T) {
+			st := boot(t)
+			ctx := t.Context()
+			b := st.NewBatch()
+			for i := range n {
+				if err := st.Set(b, StateIndexKey("queued", fmt.Sprintf("01FORGED%05d", i)), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.Commit(ctx, storage.Sync); err != nil {
+				t.Fatal(err)
+			}
+			_ = b.Close()
+			var modes []storage.Durability
+			res, err := st.reconcileIndexes(ctx, nil, nil, func(ctx context.Context, b *storage.Batch, d storage.Durability) error {
+				modes = append(modes, d)
+				return b.Commit(ctx, d)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Removed != n {
+				t.Fatalf("removed %d, want %d", res.Removed, n)
+			}
+			if n == 0 {
+				if len(modes) != 0 {
+					t.Fatalf("a reconcile with nothing to change committed %v", modes)
+				}
+				return
+			}
+			if wantN := (n + reconcileChunk - 1) / reconcileChunk; len(modes) != wantN {
+				t.Fatalf("%d commits %v, want %d", len(modes), modes, wantN)
+			}
+			if last := modes[len(modes)-1]; last != storage.Sync {
+				t.Fatalf("the last commit is %v, not Sync: the earlier chunks are not durable", last)
+			}
+			for _, d := range modes[:len(modes)-1] {
+				if d != storage.NoSync {
+					t.Fatalf("an earlier chunk committed %v, want NoSync", d)
+				}
+			}
+		})
 	}
 }
