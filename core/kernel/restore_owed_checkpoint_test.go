@@ -354,8 +354,9 @@ func adoptWarn(t *testing.T, h *evHost) string {
 	return ""
 }
 
-// N1: the WARN of an adopted journal says what coverage the run has, and says it
-// of the journal only when it has it. A restore that recorded no journal seq
+// N1: the WARN of an adopted journal says what coverage the run is set to have,
+// and says it of the journal only when it has the seq to cover from; it is logged
+// before the set-aside store opens, so it never says the store was covered. A restore that recorded no journal seq
 // (foreign) reads the set-aside store but derives no revocation from the journal,
 // so every key needs confirmation; the WARN must not claim the journal covers them.
 func TestOwedRestore_TheAdoptWarnNamesTheCoverageTheRunHas(t *testing.T) {
@@ -368,14 +369,14 @@ func TestOwedRestore_TheAdoptWarnNamesTheCoverageTheRunHas(t *testing.T) {
 	}{
 		{"seq recorded: the journal covers the keys", func(h *evHost, id string) {
 			h.setEvidence(id, func(e *restorejournal.Evidence) { s := uint64(3); e.SourceJournalSeq = &s })
-		}, []string{"with the journal coverage of the store the restore replaced"}, []string{"fail-closed", "no journal coverage"}, "covered=true"},
+		}, []string{"set to cover the run with the store the restore replaced"}, []string{"fail-closed (", "no journal coverage"}, "cover_attempted=true"},
 		{"no seq recorded: foreign, the set-aside store is read and the journal covers nothing", func(h *evHost, id string) {},
-			[]string{"no journal coverage of the API keys", "every key needs confirmation"}, []string{"with the journal coverage"}, "covered=false"},
+			[]string{"set to read the store the restore replaced", "no journal coverage of the API keys", "every key needs confirmation"}, []string{"set to cover the run"}, "cover_attempted=false"},
 		{"no set-aside store: fail-closed", func(h *evHost, id string) {
 			if err := os.RemoveAll(h.setAside(id)); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"fail-closed"}, []string{"with the journal coverage"}, "covered=false"},
+		}, []string{"fail-closed"}, []string{"set to cover", "set to read"}, "cover_attempted=false"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, id := hostLossRestore(t)
