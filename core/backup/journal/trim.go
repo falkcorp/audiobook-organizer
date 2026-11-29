@@ -232,7 +232,7 @@ func (j *File) trimTarget(ctx context.Context, c *Chain, want uint64) (uint64, T
 			if aborted[l.Seq] {
 				continue
 			}
-			hooked, err := Hooked(ctx, j.ks, l.Seq)
+			hooked, err := HookRecorded(ctx, j.ks, l.Seq)
 			if err != nil {
 				return 0, "", fmt.Errorf("journal: read %s%d: %w", hookedPrefix, l.Seq, err)
 			}
