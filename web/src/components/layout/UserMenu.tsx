@@ -25,6 +25,10 @@ export function UserMenu() {
   return (
     <UserMenuFrame
       auth={toShellAuth(auth)}
+      // The frame no longer assumes a minimum (core owns it, and it is
+      // configurable); this binding keeps the 8 it always checked, core's
+      // default, until F9-03 moves ABO onto the shell's UserMenu.
+      minPasswordLength={8}
       onSaveProfile={(email) =>
         api.updateMe({ email }).catch((e: unknown) => {
           throw messageOnly(e);
