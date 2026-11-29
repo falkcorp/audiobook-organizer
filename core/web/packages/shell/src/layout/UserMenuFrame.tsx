@@ -117,6 +117,9 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswo
   };
 
   const saveProfile = async () => {
+    // One submit, one PATCH, as for the password: Enter in the email field is
+    // not gated by the Save button's disabled state.
+    if (profileSaving) return;
     setProfileError('');
     if (!email.trim()) {
       setProfileError('Email is required');
@@ -253,7 +256,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswo
               type="email"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveProfile();
+                if (e.key === 'Enter' && !profileSaving) void saveProfile();
               }}
             />
             {profileError && (
