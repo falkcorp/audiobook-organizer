@@ -82,6 +82,12 @@ func offlineRun(t *testing.T, dbPath string, args ...string) (string, error) {
 // pair of directories and points the process at them (the environment layers
 // the offline commands resolve their store from), so a command that changes the
 // store (secrets rotate-derive, storage reset) never changes another's.
+//
+// The copy keeps every directory's and file's mode (copyTreeKeepingModes): the
+// state directory the boot made is 0700, and the swap lock refuses one that
+// group or others can write. os.CopyFS alone creates directories 0777 before
+// umask, so under a umask of 0002 (GitHub's runners) the clone was 0775 and
+// every offline command refused it, while under 0022 the same test passed.
 func cloneFlippedStore(t *testing.T, stateDir, dbPath string) (newState, newDB string) {
 	t.Helper()
 	root := t.TempDir()
@@ -91,10 +97,10 @@ func cloneFlippedStore(t *testing.T, stateDir, dbPath string) (newState, newDB s
 		if err := os.MkdirAll(newState, 0o700); err != nil {
 			t.Fatal(err)
 		}
-	} else if err := os.CopyFS(newState, os.DirFS(stateDir)); err != nil {
+	} else if err := copyTreeKeepingModes(newState, stateDir); err != nil {
 		t.Fatalf("copy the state directory: %v", err)
 	}
-	if err := os.CopyFS(filepath.Dir(newDB), os.DirFS(filepath.Dir(dbPath))); err != nil {
+	if err := copyTreeKeepingModes(filepath.Dir(newDB), filepath.Dir(dbPath)); err != nil {
 		t.Fatalf("copy the store: %v", err)
 	}
 	t.Setenv(config.SecureStateDirEnv, newState)
@@ -103,6 +109,31 @@ func cloneFlippedStore(t *testing.T, stateDir, dbPath string) (newState, newDB s
 	t.Setenv("ABO_CORE_STORAGE_PATH", newDB)
 	config.SetForTest(func(c *config.Config) { c.DatabaseType, c.DatabasePath = "pebble", newDB })
 	return newState, newDB
+}
+
+// copyTreeKeepingModes copies the tree at src to dst (which must not exist) and
+// then gives every copied directory and file the permission bits its source
+// has. os.CopyFS's modes depend on the process umask (directories 0777, files
+// 0666 plus execute, both before umask), so a clone made with it is not the
+// tree the boot made, and a mode check on the clone tests the umask instead.
+func copyTreeKeepingModes(dst, src string) error {
+	if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		return err
+	}
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		return os.Chmod(filepath.Join(dst, rel), info.Mode().Perm())
+	})
 }
 
 // offlineCommandArgs is the minimum arguments that get each core offline
