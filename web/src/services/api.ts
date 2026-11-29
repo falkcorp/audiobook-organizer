@@ -1502,6 +1502,69 @@ export async function getBook(id: string): Promise<Book> {
   return body.data;
 }
 
+/** The per-book outcome ledger's stages (internal/outcomes). */
+export type OutcomeStage =
+  | 'metadata_search'
+  | 'candidate_apply'
+  | 'tag_write'
+  | 'cover_embed'
+  | 'verify_after_write'
+  | 'rename';
+
+export interface BookOutcomeRow {
+  stage: OutcomeStage;
+  result: 'ok' | 'failed';
+  reason?: string;
+  at: string;
+  op_id?: string;
+  detail?: string;
+  file_id?: string;
+}
+
+/** Older entries folded into one compressed record per book and stage. */
+export interface BookOutcomeArchive {
+  count: number;
+  first: string;
+  last: string;
+  by_reason: Record<string, number>;
+}
+
+export interface BookOutcomes {
+  latest: Partial<Record<OutcomeStage, BookOutcomeRow>>;
+  recent_failures: BookOutcomeRow[];
+  archive: Partial<Record<OutcomeStage, BookOutcomeArchive>>;
+}
+
+export interface BookOutcomesArchived {
+  stage: OutcomeStage;
+  archived: BookOutcomeRow[];
+  archived_total: number;
+  /** True when archived_total exceeds the rows returned. */
+  truncated: boolean;
+}
+
+/** GET /audiobooks/:id/outcomes: the book's latest outcome per stage, recent failures and archive summaries. */
+export async function getBookOutcomes(id: string, stage?: OutcomeStage): Promise<BookOutcomes> {
+  const q = stage ? `?stage=${encodeURIComponent(stage)}` : '';
+  const response = await apiFetch(`${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes${q}`);
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the book history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
+/** The folded older entries of one stage ("show older"). */
+export async function getBookOutcomesArchived(
+  id: string,
+  stage: OutcomeStage
+): Promise<BookOutcomesArchived> {
+  const response = await apiFetch(
+    `${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes?archived=${encodeURIComponent(stage)}`
+  );
+  if (!response.ok) throw await buildApiError(response, 'Failed to load older history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
 /** Page size the quick search walks its results with. */
 export const SEARCH_PAGE_SIZE = 50;
 
@@ -4919,7 +4982,13 @@ export interface CandidateBookInfo {
  * candidate fetch replaces them).
  */
 export type UnreviewableStatus =
-  'no_candidates' | 'resolved_no_candidates' | 'decode_error' | 'identity_stale';
+  | 'no_candidates'
+  | 'resolved_no_candidates'
+  | 'decode_error'
+  | 'identity_stale'
+  // The book is outside the Library's default view (trashed, quarantined, not
+  // the primary version): its own chip, never counted in `unreviewable`.
+  | 'outside_view';
 
 export interface CandidateResult {
   book: CandidateBookInfo;
@@ -5238,7 +5307,11 @@ export type ReviewChip =
   | 'resolved_no_candidates'
   | 'identity_stale'
   | 'stale'
-  | 'deferred';
+  | 'deferred'
+  | 'outside_view'
+  | 'failed_search'
+  | 'failed_apply'
+  | 'failed_files';
 
 /**
  * The filter half of a view=page request: everything that decides WHICH rows
@@ -5304,6 +5377,10 @@ export interface ReviewFacets {
     /** Retitled since their search (02-PR5b); optional so an older server parses. */
     identity_stale?: number;
   };
+  /** Rows whose book is outside the Library's default view; absent from an older server. */
+  outside_view?: number;
+  /** In-scope books whose latest outcome in a stage group failed; absent from an older server. */
+  failed?: Partial<Record<'search' | 'apply' | 'files', number>>;
   sources: Record<string, number>;
   runtime_hidden: number;
   /** Identification state counts (02-PR4); absent from an older server. */
