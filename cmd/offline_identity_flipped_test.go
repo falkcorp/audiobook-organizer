@@ -638,15 +638,19 @@ type restoreEvidence struct {
 	err     error    // the command's error
 	warned  bool     // the live store did not open read-only (kernel's WARN)
 	inRun   []string // files under <state>/restore/ that name the live ID
+	state   string   // the clone's state directory the restore ran in
+	db      string   // the clone's store path the restore ran on
 	allLogs string
 }
 
 // restoreOfflineOnFlipped runs `storage restore-offline --archive ... --accept-loss`
 // through the wrapper on a clone of the flipped store and reports whether the
 // kernel opened the live store to learn its install ID and whether the restore's
-// own record carries that ID. restore-offline never reads the identity
-// declaration, but restoreInPlace opens the live store read-only for the ID, and
-// a failed open there is only a warning (core/kernel/restore.go:265).
+// own record carries that ID. restore-offline needs no identity capability, but
+// its opens take the kernel's owner list, which holds the identity owners when
+// the app declares the identity boot (storageOwners): restoreInPlace opens the
+// live store read-only for the ID, and a failed open there is only a warning
+// (core/kernel/restore.go:265).
 func restoreOfflineOnFlipped(t *testing.T, stateDir, dbPath string) restoreEvidence {
 	t.Helper()
 	archive := legacyArchive(t)
@@ -658,8 +662,20 @@ func restoreOfflineOnFlipped(t *testing.T, stateDir, dbPath string) restoreEvide
 	if m == nil {
 		t.Fatalf("could not read the live install ID from set-install-id: err=%v\n%s", err, out)
 	}
-	ev := restoreEvidence{live: m[1]}
+	ev := runRestoreOffline(t, stateDir, dbPath, archive)
+	ev.live = m[1]
+	ev.inRun = filesNaming(ev.state, ev.live)
+	t.Logf("restore-offline: live=%s recordNamingIt=%v", ev.live, ev.inRun)
+	return ev
+}
 
+// runRestoreOffline runs `storage restore-offline --archive <archive> --accept-loss`
+// through the wrapper on a clone of (stateDir, dbPath) and returns the command's
+// error, everything it logged on every stream, and whether the kernel warned that
+// the live store did not open read-only. The positive control fails the test if
+// the kernel's own pre-swap warning never reached the capture.
+func runRestoreOffline(t *testing.T, stateDir, dbPath, archive string) restoreEvidence {
+	t.Helper()
 	// books' offline options carry a logger of their own, bound to the stderr
 	// handle open at its init, so the process-stream capture below cannot see the
 	// kernel's warning; give the options a buffer to write to (the only field
@@ -673,8 +689,10 @@ func restoreOfflineOnFlipped(t *testing.T, stateDir, dbPath string) restoreEvide
 		return o, err
 	}
 
+	var ev restoreEvidence
 	state, db := cloneFlippedStore(t, stateDir, dbPath)
-	var stdout, stderr string
+	ev.state, ev.db = state, db
+	var out, stdout, stderr string
 	stdout, stderr = captureProcessOutput(t, func() {
 		out, ev.err = offlineRun(t, db, "storage", "restore-offline", "--archive", archive, "--accept-loss")
 	})
@@ -686,21 +704,27 @@ func restoreOfflineOnFlipped(t *testing.T, stateDir, dbPath string) restoreEvide
 		t.Fatalf("the kernel's log did not reach the capture; nothing below proves anything:\n%s", ev.allLogs)
 	}
 	ev.warned = strings.Contains(ev.allLogs, "does not open read-only") || strings.Contains(ev.allLogs, "without its install ID")
-	// The offline restore applies the swap before it returns, so the intent is
-	// no longer pending: its journal under <state>/restore/<id>/ is where what it
-	// carried is left.
+	t.Logf("restore-offline: err=%v warned=%v\n%s", ev.err, ev.warned, ev.allLogs)
+	return ev
+}
+
+// filesNaming is every file under <state>/restore/ that contains id, relative to
+// state. The offline restore applies the swap before it returns, so the intent is
+// no longer pending: its journal under <state>/restore/<id>/ is where what it
+// carried is left.
+func filesNaming(state, id string) []string {
+	var found []string
 	_ = filepath.WalkDir(filepath.Join(state, "restore"), func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		if raw, rerr := os.ReadFile(path); rerr == nil && strings.Contains(string(raw), ev.live) {
+		if raw, rerr := os.ReadFile(path); rerr == nil && strings.Contains(string(raw), id) {
 			rel, _ := filepath.Rel(state, path)
-			ev.inRun = append(ev.inRun, rel)
+			found = append(found, rel)
 		}
 		return nil
 	})
-	t.Logf("restore-offline: err=%v warned=%v live=%s recordNamingIt=%v\n%s", ev.err, ev.warned, ev.live, ev.inRun, ev.allLogs)
-	return ev
+	return found
 }
 
 // TestRestoreOffline_OnAFlippedStoreOpensTheLiveStoreAndKeepsItsInstallID:
