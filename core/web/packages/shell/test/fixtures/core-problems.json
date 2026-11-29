@@ -117,6 +117,19 @@
         "type": "https://mediacore.dev/problems/link_invalid"
       }
     },
+    "POST /api/core/v1/auth/invites/accept too-short": {
+      "status": 400,
+      "content_type": "application/problem+json",
+      "body": {
+        "code": "bad_request",
+        "detail": "the request is malformed or incomplete",
+        "instance": "/api/core/v1/auth/invites/accept",
+        "request_id": "req-fixture",
+        "status": 400,
+        "title": "Bad Request",
+        "type": "https://mediacore.dev/problems/bad_request"
+      }
+    },
     "POST /api/core/v1/auth/invites/lookup link-invalid": {
       "status": 401,
       "content_type": "application/problem+json",
@@ -130,6 +143,19 @@
         "type": "https://mediacore.dev/problems/link_invalid"
       }
     },
+    "POST /api/core/v1/auth/login inactive-user": {
+      "status": 401,
+      "content_type": "application/problem+json",
+      "body": {
+        "code": "inactive_user",
+        "detail": "this account is not active",
+        "instance": "/api/core/v1/auth/login",
+        "request_id": "req-fixture",
+        "status": 401,
+        "title": "Unauthorized",
+        "type": "https://mediacore.dev/problems/inactive_user"
+      }
+    },
     "POST /api/core/v1/auth/login malformed-body": {
       "status": 400,
       "content_type": "application/problem+json",
@@ -141,6 +167,19 @@
         "status": 400,
         "title": "Bad Request",
         "type": "https://mediacore.dev/problems/malformed_json"
+      }
+    },
+    "POST /api/core/v1/auth/login reset-required": {
+      "status": 401,
+      "content_type": "application/problem+json",
+      "body": {
+        "code": "password_reset_required",
+        "detail": "this account must reset its password with a reset link",
+        "instance": "/api/core/v1/auth/login",
+        "request_id": "req-fixture",
+        "status": 401,
+        "title": "Unauthorized",
+        "type": "https://mediacore.dev/problems/password_reset_required"
       }
     },
     "POST /api/core/v1/auth/login wrong-password": {
@@ -193,6 +232,38 @@
         "status": 403,
         "title": "Forbidden",
         "type": "https://mediacore.dev/problems/setup_closed"
+      }
+    },
+    "POST /api/core/v1/auth/setup too-short": {
+      "status": 400,
+      "content_type": "application/problem+json",
+      "body": {
+        "code": "bad_request",
+        "detail": "the request is malformed or incomplete",
+        "instance": "/api/core/v1/auth/setup",
+        "request_id": "req-fixture",
+        "status": 400,
+        "title": "Bad Request",
+        "type": "https://mediacore.dev/problems/bad_request"
+      }
+    },
+    "POST /api/core/v1/auth/setup wrong-type-body": {
+      "status": 422,
+      "content_type": "application/problem+json",
+      "body": {
+        "code": "validation_failed",
+        "errors": [
+          {
+            "code": "invalid_type",
+            "field": "/body/username",
+            "message": "must be a string"
+          }
+        ],
+        "instance": "/api/core/v1/auth/setup",
+        "request_id": "req-fixture",
+        "status": 422,
+        "title": "Unprocessable Entity",
+        "type": "https://mediacore.dev/problems/validation_failed"
       }
     },
     "POST /api/core/v1/auth/temp-login/consume link-invalid": {
