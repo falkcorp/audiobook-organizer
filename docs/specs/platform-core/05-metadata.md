@@ -409,7 +409,10 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // removes a stored secret record sets the audit record's Reason to
 // secrets_dropped, unless the request itself cleared that field of a readable
 // row over unchanged destinations (its own act, not a drop; a clear on a
-// create or repair still logs the drop). That covers a destination
+// create or repair still logs the drop). That clear is audited by its own
+// record, core.integration.clear_secret, naming the adapter, instance and
+// field and never a value, one per field cleared; a clear that removes no
+// record (a dangling or absent ref) records none. That covers a destination
 // change that drops a secret, a write that supplies a secret while the stored
 // ones are withheld (it drops them), and a create or repair by a writer with
 // secret rights that removes records under the instance, those of other

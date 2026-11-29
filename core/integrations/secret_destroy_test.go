@@ -6,13 +6,18 @@
 package integrations_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/internal/instancestore"
 	"github.com/falkcorp/mediacore/secrets"
@@ -563,8 +568,8 @@ func TestPut_SecretsDroppedOnlyWhenARecordIsRemoved(t *testing.T) {
 		if got := e.secret(t, signalRef, "password"); got != "" {
 			t.Errorf("the clear left the record (%d bytes)", len(got))
 		}
-		if a := lastAction(t, e); a != "core.integration.update" {
-			t.Errorf("audit = %q, want update with no secrets_dropped: the request cleared it itself", a)
+		if a := e.actions(t); !slices.Equal(a[len(a)-2:], []string{"core.integration.update", "core.integration.clear_secret"}) {
+			t.Errorf("audit = %v, want update with no secrets_dropped and a clear_secret: the request cleared it itself", a)
 		}
 	})
 	t.Run("clear carried by a create over a leftover record", func(t *testing.T) {
@@ -766,4 +771,118 @@ func TestPut_SuppliedSecretDropsWithheldSibling(t *testing.T) {
 	if !slices.Contains(e.actions(t), "core.integration.update secrets_dropped") {
 		t.Errorf("audit = %v, want an update recording the dropped token", e.actions(t))
 	}
+}
+
+// auditRecords are the committed audit records whose action is action,
+// newest first.
+func auditRecords(t *testing.T, e *env, action string) []audit.Record {
+	t.Helper()
+	var out []audit.Record
+	for rec, err := range e.audit.Query(context.Background(), audit.Filter{Limit: audit.MaxQueryLimit}) {
+		if err != nil {
+			t.Fatalf("query audit: %v", err)
+		}
+		if rec.Action == action {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// allAuditJSON is every committed audit record, encoded, for a search for a
+// value that must not be in any of them.
+func allAuditJSON(t *testing.T, e *env) string {
+	t.Helper()
+	var all []audit.Record
+	for rec, err := range e.audit.Query(context.Background(), audit.Filter{Limit: audit.MaxQueryLimit}) {
+		if err != nil {
+			t.Fatalf("query audit: %v", err)
+		}
+		all = append(all, rec)
+	}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// Cell 28 (a deliberate clear is audited): an administrator who clears the
+// secret of a readable row over unchanged destinations removes the record as
+// the request's own act, not as a drop. The update record says nothing of it,
+// so the clear has its own record, core.integration.clear_secret, naming the
+// adapter, instance and field. No value, and nothing derived from one, is in
+// any audit record or log line. A ref with no record under it, an absent ref,
+// and a refused clear record no clear_secret.
+func TestPut_ClearSecretIsAudited(t *testing.T) {
+	const marker = "alfred-marker-7f3"
+	clearBody := func(t *testing.T, r *integrations.Registry) integrations.InstanceConfig {
+		c := current(t, r, signalRef)
+		c.Settings = map[string]any{"channel": "gcpd", "url": "http://192.0.2.20/", "password": nil}
+		return c
+	}
+	var logs bytes.Buffer
+	capture := func(o *integrations.Options) {
+		o.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+
+	t.Run("admin clear with a record", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, capture)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred(marker))
+		mustPut(t, admin(), r, clearBody(t, r), nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Fatalf("the clear left the record (%d bytes)", len(got))
+		}
+		recs := auditRecords(t, e, "core.integration.clear_secret")
+		if len(recs) != 1 {
+			t.Fatalf("clear_secret records = %d, want 1: %v", len(recs), e.actions(t))
+		}
+		d := recs[0].Details
+		if d["field"] != "password" || d["instance"] != signalRef.String() || d["adapter"] != string(batsignal) {
+			t.Errorf("clear_secret details = %v, want the adapter, instance and field", d)
+		}
+		if upd := auditRecords(t, e, "core.integration.update"); len(upd) != 1 || upd[0].Reason != "" {
+			t.Errorf("the update record = %+v, want one with no Reason beside the clear_secret", upd)
+		}
+		if strings.Contains(allAuditJSON(t, e), marker) {
+			t.Error("the secret's value is in an audit record")
+		}
+		if strings.Contains(logs.String(), marker) {
+			t.Error("the secret's value is in the log")
+		}
+	})
+	t.Run("a ref with no record", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred(marker))
+		removeRecord(t, e, signalRef, "password")
+		r = e.registry(t, nil, nil)
+		mustPut(t, admin(), r, clearBody(t, r), nil)
+		if n := len(auditRecords(t, e, "core.integration.clear_secret")); n != 0 {
+			t.Errorf("clear_secret records = %d, want 0: no record was removed", n)
+		}
+	})
+	t.Run("an absent ref", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), nil)
+		mustPut(t, admin(), r, clearBody(t, r), nil)
+		if n := len(auditRecords(t, e, "core.integration.clear_secret")); n != 0 {
+			t.Errorf("clear_secret records = %d, want 0: there was no secret", n)
+		}
+	})
+	t.Run("refused clear", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred(marker))
+		before := snapshotOf(t, e)
+		if _, err := r.Put(manager(), clearBody(t, r), nil); !errors.Is(err, integrations.ErrForbidden) {
+			t.Fatalf("a manager's clear: err = %v, want ErrForbidden", err)
+		}
+		before.assertUntouched(t, e)
+		if n := len(auditRecords(t, e, "core.integration.clear_secret")); n != 0 {
+			t.Errorf("clear_secret records = %d after a refused clear", n)
+		}
+	})
 }
