@@ -1,5 +1,5 @@
 // file: internal/server/metadata_candidate_unfetched.go
-// version: 1.8.0
+// version: 1.9.0
 // guid: 6bf34beb-7e2f-40a9-b7a7-c5755a52c7fb
 // last-edited: 2026-11-29
 //
@@ -409,7 +409,9 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			// with nothing usable whose ladder has unasked rungs is selected
 			// for them (counted and capped as reask); Google is funded only
 			// once they are all answered (ladderRungsDone).
-			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && !ladderRungsDone(entry, lad.Rungs, false, now)
+			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && !ladderRungsDone(entry, lad.Rungs, func(asked []metabatch.SearchRung) bool {
+				return ladderSatisfied(store, b, entry, asked)
+			}, now)
 			if ladderOpen {
 				keep[i], reask[i] = true, true
 			}

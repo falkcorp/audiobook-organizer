@@ -1,7 +1,7 @@
 // file: internal/metabatch/usable_candidate.go
-// version: 1.4.3
+// version: 1.5.0
 // guid: 6a925443-e10e-4dc5-af83-0dcf909b6256
-// last-edited: 2026-11-09
+// last-edited: 2026-11-29
 
 package metabatch
 
@@ -148,6 +148,34 @@ func NoUsableCandidate(kv RejectedCandidateReader, files database.BookFilesGette
 		parts = append(parts, fmt.Sprintf("%d undecodable", undecoded))
 	}
 	return UsableCandidateVerdict{Why: "no usable candidate: " + strings.Join(parts, ", ")}
+}
+
+// UsableCandidateWhere reports whether entry holds a candidate that is usable
+// for book exactly as NoUsableCandidate counts it (CandidateRefusal accepts it,
+// or refuses it only as transcription_runtime_unverified) AND that match
+// accepts. It is NoUsableCandidate for a caller that needs the same candidate
+// to be both usable and something else (the ladder: usable AND the book one of
+// its rungs asked for), not "some candidate is usable and some candidate
+// agrees". match nil accepts every candidate.
+func UsableCandidateWhere(kv RejectedCandidateReader, files database.BookFilesGetter, book *database.Book, entry *database.MetadataCandidateCache, match func(*metafetch.MetadataCandidate) bool) bool {
+	if entry == nil || len(entry.Candidates) == 0 {
+		return false
+	}
+	rejected := rejectedKeys(kv, book.ID)
+	runtime := RuntimeLoaderFor(files, book)
+	for _, raw := range entry.Candidates {
+		var c metafetch.MetadataCandidate
+		if err := json.Unmarshal(raw, &c); err != nil {
+			continue
+		}
+		if match != nil && !match(&c) {
+			continue
+		}
+		if why := CandidateRefusal(rejected, book, entry, &c, runtime); why == "" || why == applygate.ReasonTranscriptionRuntimeUnverified {
+			return true
+		}
+	}
+	return false
 }
 
 // Merge ranks (metafetch SearchOptions.MergeRank; lower first). Usable means
