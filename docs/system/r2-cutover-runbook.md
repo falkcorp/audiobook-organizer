@@ -403,8 +403,9 @@ While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-or
 - A level step ran (Path B always; Path A only if R2 carries a new one): `make rollback-restore`. See
   [Roll back](#roll-back) for what that costs.
 
-**Last, before anything stops the service: compact the store.** This is the cutover's last step. A store the
-cutover has just written in bulk is mostly compaction debt, and a stop waits for a compaction that is still running.
+**Before anything stops the service: compact the store.** This is the last step of the cutover itself; the
+owner's sign-in check below follows it. A store the cutover has just written in bulk is mostly compaction debt, and
+a stop waits for a compaction that is still running.
 On a test store shaped like R2's (4.7 GB), the first stop after the bulk write took between 2.3 and 27.2 seconds,
 against the 25 seconds the app allows for shutting down, and one stop ended with `kernel: logging close: context
 deadline exceeded`. After one full compaction, stops took 2.3 to 2.9 seconds.
@@ -424,8 +425,8 @@ runs only on a stopped store whose migrations have all run (Step 4's boot ran th
 Path B has no such command):
 
 1. Stop the service: `bash ~/aorg-owner/service-stop.sh`.
-2. Run `users reset-password <owner's username>` as the service user, on the stopped store. No owner script runs
-   it yet: ask the agents for the exact command.
+2. Run `users reset-password <owner's username>` as the service user, on the stopped store. No owner script or
+   `make` target runs it yet (a tracked todo): ask the agents, who will give you one before you type anything.
 3. Start the service: `bash ~/aorg-owner/service-start.sh`, and sign in again.
 
 **Check:** the owner is signed in.
