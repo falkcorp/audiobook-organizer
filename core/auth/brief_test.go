@@ -283,7 +283,7 @@ func (h *hookStore) TouchSession(b *storage.Batch, id string, at time.Time) erro
 func (f *fx) over(st auth.Store) *auth.Service {
 	f.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
+		Store: st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
 	})
 	if err != nil {
 		f.t.Fatal(err)

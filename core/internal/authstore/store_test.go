@@ -117,7 +117,7 @@ func nativeHarness() authtest.Harness {
 	return authtest.Harness{New: func(t *testing.T) authtest.Fixture {
 		st := newStore(t)
 		return authtest.Fixture{
-			Store: st, Importer: st, NewBatch: st.NewBatch,
+			Store: st, Rehasher: st, Lineage: st, Importer: st, NewBatch: st.NewBatch,
 			CorruptUser: func(t *testing.T, id auth.UserID) { rawSet(t, st, userKey(id), []byte("not a user")) },
 			Raw: func(t *testing.T, kind, id string) []byte {
 				var key []byte
