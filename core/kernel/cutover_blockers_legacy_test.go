@@ -68,7 +68,7 @@ func legacyReadingBlockerStep(imp module.Importers, reads *int) datamigrate.Data
 func TestCutoverBlockers_TheOpenBindsTheStepsLegacyReader(t *testing.T) {
 	h, _ := dryRunHost(t, blockerRows())
 	reads := 0
-	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(func(m *module.Manifest) {
+	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(gcpdLevel1).with(func(m *module.Manifest) {
 		m.Cutover = func(imp module.Importers) []datamigrate.DataMigration {
 			return []datamigrate.DataMigration{legacyReadingBlockerStep(imp, &reads)}
 		}
