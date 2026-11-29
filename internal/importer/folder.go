@@ -51,10 +51,10 @@ var (
 	ErrFolderNoAudio = errors.New("folder holds no supported audio files")
 	// ErrFolderNestedAudio: audio sits in a sub-folder. See ImportFolder.
 	ErrFolderNestedAudio = errors.New("folder has audio files in sub-folders")
-	// ErrFolderBadLink: an audio-named symlink in the folder whose target cannot
-	// be resolved. (A link that resolves OUTSIDE the allowed directories is
-	// fileops.ErrPathNotAllowed instead.)
-	ErrFolderBadLink = errors.New("folder holds an audio link that does not resolve")
+	// ErrFolderBadLink: an audio-named symlink sits in the folder. Link entries
+	// are never imported (see listFolderAudio), so the caller must point the
+	// request at the real files.
+	ErrFolderBadLink = errors.New("folder holds a symlinked audio file")
 	// ErrFolderTooManyFiles: more files than one book may hold.
 	ErrFolderTooManyFiles = errors.New("folder holds more audio files than one book may have")
 	// ErrFolderAlreadyImported: a book already lives at the folder, or a file
@@ -183,10 +183,11 @@ type ImportFolderResponse struct {
 //     Hidden files (a name starting with ".", such as the "._01.mp3" a Mac
 //     leaves on a network share) are not audio files and are neither imported
 //     nor counted, and hidden sub-folders are not searched (the scanner's rule;
-//     ".alternates" is content and still counts). A symlink in the folder that
-//     is audio-named or points at a folder must resolve inside the allow-list or
-//     the whole import is refused, naming the entry (ErrPathNotAllowed); it is
-//     never skipped silently.
+//     ".alternates" is content and still counts). A symlinked audio file
+//     in the folder is refused (ErrFolderBadLink, naming the entry) and is
+//     never stored or resolved: a link can be re-pointed after this check. A
+//     symlinked sub-folder is only searched for nested audio, and must resolve
+//     inside the allow-list or the import is refused (ErrPathNotAllowed).
 //  3. At least one file (ErrFolderNoAudio), at most scanner.MaxFolderBookFiles
 //     (ErrFolderTooManyFiles).
 //  4. Duplicates. If a book is already stored at the folder, or ANY of the
@@ -279,10 +280,7 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 		return nil, fmt.Errorf("%w: %d files, the limit is %d (a folder this large is a shelf of books, not one book)",
 			ErrFolderTooManyFiles, len(listed), scanner.MaxFolderBookFiles)
 	}
-	files := make([]string, len(listed))
-	for i, f := range listed {
-		files[i] = f.path
-	}
+	files := listed
 
 	// The slow, read-only work comes BEFORE the duplicate check, so the window
 	// between that check and the book's creation holds only store calls.
@@ -359,11 +357,6 @@ func folderBookTitle(bm *metadata.AssembledMetadata, fileCount int, dir string) 
 	return filepath.Base(dir)
 }
 
-// folderAudio is one audio file of the folder: path is the entry in the folder
-// (what the book_file row is keyed on), real the file it resolves to (the same
-// path unless the entry is a symlink).
-type folderAudio struct{ path, real string }
-
 // listFolderAudio returns the supported audio files directly in dir (a resolved
 // path), in natural filename order, and, when a sub-folder at any depth holds
 // one, the path of the first such file relative to dir (empty otherwise).
@@ -372,14 +365,17 @@ type folderAudio struct{ path, real string }
 // pathutil.ShouldSkipDir, which also skips the application's own directories
 // but still walks ".alternates") are neither imported nor searched.
 //
-// Links. An entry that is a symlink is never skipped silently. One that is
-// audio-named or points at a folder must resolve, and must resolve inside the
-// allow-list (allowed takes a resolved path), or the whole listing fails naming
-// the entry: a link out of the allow-list would otherwise pull a file from
-// anywhere into the library. A link to a folder is searched like a sub-folder.
-// A link that is neither audio-named nor a folder is never read, so it is
-// ignored like any other non-audio file.
-func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string) bool, app pathutil.AppDirs) (files []folderAudio, nested string, err error) {
+// Links. A symlinked audio FILE is refused (ErrFolderBadLink, naming the
+// entry), wherever it points: the book_file row would store the link's path, and
+// a link can be re-pointed after the import is checked, so every later reader
+// would follow it wherever it then leads. The scanner skips non-directory links
+// for the same reason. Nothing is resolved or stored for such an entry. A
+// symlinked sub-FOLDER is only searched for audio (so that nested audio is still
+// refused); nothing in it is ever stored, but it must resolve inside the
+// allow-list (allowed takes a resolved path) or the listing fails naming the
+// entry. A link that is neither audio-named nor a folder is ignored like any
+// other non-audio file, and hidden links are skipped like hidden files.
+func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string) bool, app pathutil.AppDirs) (files []string, nested string, err error) {
 	isAudio := func(name string) bool {
 		return !strings.HasPrefix(name, ".") && exts.MatchPath(name)
 	}
@@ -398,37 +394,33 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 			if strings.HasPrefix(name, ".") {
 				continue
 			}
-			target, rerr := filepath.EvalSymlinks(full)
-			var tinfo fs.FileInfo
-			if rerr == nil {
-				tinfo, rerr = os.Stat(target)
+			if isAudio(name) {
+				return nil, "", fmt.Errorf("%w: %s; link entries are not imported, point the request at the real files",
+					ErrFolderBadLink, name)
 			}
-			isDirLink := rerr == nil && tinfo.IsDir()
-			if !isDirLink && !isAudio(name) {
+			target, rerr := filepath.EvalSymlinks(full)
+			if rerr != nil {
 				continue
 			}
-			if rerr != nil {
-				return nil, "", fmt.Errorf("%w: %s", ErrFolderBadLink, name)
+			tinfo, rerr := os.Stat(target)
+			if rerr != nil || !tinfo.IsDir() {
+				continue
 			}
 			if !allowed(target) {
 				return nil, "", fmt.Errorf("%w: %s is a link that resolves outside the allowed directories",
 					fileops.ErrPathNotAllowed, name)
 			}
-			if isDirLink {
-				subdirs = append(subdirs, subdir{root: target, label: name})
-			} else {
-				files = append(files, folderAudio{path: full, real: target})
-			}
+			subdirs = append(subdirs, subdir{root: target, label: name})
 		case e.IsDir():
 			if pathutil.ShouldSkipDir(dir, full, app) {
 				continue
 			}
 			subdirs = append(subdirs, subdir{root: full, label: name})
 		case isAudio(name):
-			files = append(files, folderAudio{path: full, real: full})
+			files = append(files, full)
 		}
 	}
-	slices.SortFunc(files, func(a, b folderAudio) int { return util.CompareNatural(a.path, b.path) })
+	slices.SortFunc(files, util.CompareNatural)
 
 	for _, sub := range subdirs {
 		walkErr := filepath.WalkDir(sub.root, func(p string, d fs.DirEntry, err error) error {
@@ -468,12 +460,12 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 // Every spelling is asked: the stores key on path strings, so a row written
 // through a link and a lookup through its target do not meet (the same hazard
 // internal/versions pathSpellings guards). For the folder that is the resolved
-// folder and the path the caller gave; for each file it is the entry, the file
-// it resolves to, and the entry as the caller's spelling of the folder would
-// have written it. Books this endpoint made are keyed on the resolved paths, so
+// folder and the path the caller gave; for each file it is the file's resolved
+// path and the path the caller's spelling of the folder would have given it
+// (a file entry is never a link, see listFolderAudio). Books this endpoint made are keyed on the resolved paths, so
 // any later spelling of the folder finds them; a row some other writer stored
 // under a spelling none of these produce cannot be found, as everywhere else.
-func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []folderAudio) error {
+func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []string) error {
 	owners := map[string]string{}
 	claimed := 0
 
@@ -488,7 +480,7 @@ func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []
 	}
 
 	for _, f := range files {
-		spellings := uniquePaths(f.path, f.real, filepath.Join(givenDir, filepath.Base(f.path)))
+		spellings := uniquePaths(f, filepath.Join(givenDir, filepath.Base(f)))
 		hit := false
 		for _, sp := range spellings {
 			rows, err := database.BookFileRowsAtPathForWrite(is.db, sp)
