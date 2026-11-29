@@ -503,9 +503,24 @@ def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
 # Core calls are not checked yet: core has no weights, so every core package
 # estimates the 10 s default, and core's own split lands with the two core
 # shards (F4-08 PR B, 2026-11-28).
+#
+# Where it fails: only on a pull_request run (and locally, with no
+# GITHUB_EVENT_NAME). A weight goes stale because of a pull request's code, so
+# that run is where it must bite; on a push to main, in the merge queue or on a
+# schedule a timing estimate must never turn the run red by itself, because
+# auto-revert acts on a red push run. There it is a warning annotation.
 _DRIFT_FACTOR = 2.5
 _DRIFT_FLOOR = 60.0
 _CONTENTION_MIN_ROWS = 5
+_DRIFT_FAILS_ON = frozenset({"pull_request", ""})
+
+
+def drift_fails() -> bool:
+    """True when the drift guard fails the shard: a pull_request run, or a
+    local run with no GITHUB_EVENT_NAME."""
+    return os.environ.get("GITHUB_EVENT_NAME", "") in _DRIFT_FAILS_ON
+
+
 _OK_LINE = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s\b")
 
 
@@ -578,7 +593,8 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     room it has; a shard deadline here that SIGQUITs it first is PR B's).
 
     After the calls, the drift guard (see _DRIFT_FACTOR) fails the shard when a
-    root package took far longer than its weight says.
+    root package took far longer than its weight says (on a pull_request run;
+    elsewhere it warns, see _DRIFT_FAILS_ON).
 
     Root calls write a coverage profile each and merge into `out`; core calls
     run `go -C core test` and write none, so a core-only shard writes no `out`.
@@ -634,10 +650,12 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
                             print("    " + ln, flush=True)
         _write_drift_summary(rows)
         c = contention(rows)
+        strict = drift_fails()
         for key, e, m in drifted(rows):
-            failed += 1
+            if strict:
+                failed += 1
             print(
-                f"::error::{key} took {m:.0f}s against an estimate of {e:.0f}s "
+                f"::{'error' if strict else 'warning'}::{key} took {m:.0f}s against an estimate of {e:.0f}s "
                 f"(over {_DRIFT_FACTOR}x the shard's contention of {c:.2f}): re-base its entry "
                 "in short_test_weights.json "
                 "(and its go_test_timings.json tests if it is split) from this run",
