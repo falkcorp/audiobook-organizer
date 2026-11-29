@@ -646,20 +646,33 @@ func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T)
 		{"generation mismatch", func(h *evHost, id string, gen uint64) { setGen(plus(gen))(h, id, gen) }, false},
 		{"field-less", setGen(nil), false},
 		// The window is the recorded generation and the one after it: the build
-		// before the flip may have started once on the restored store and bumped it.
+		// before the flip may have started on the restored store and bumped it.
 		{"one generation after the recorded", func(h *evHost, id string, gen uint64) { setGen(minus(gen, 1))(h, id, gen) }, true},
 		{"two generations after the recorded", func(h *evHost, id string, gen uint64) { setGen(minus(gen, 2))(h, id, gen) }, false},
 		{"another journal records the same generation, one before the live one", func(h *evHost, id string, gen uint64) {
 			setGen(minus(gen, 1))(h, id, gen)
 			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
 		}, false},
-		{"another journal's window holds the live generation: it recorded the one before", func(h *evHost, id string, gen uint64) {
+		// (The restore under test is journaled at the real time, so a journal planted an
+		// hour from now is the newer one, and one at owedClock the older.)
+		// A journal placed BEFORE this one cannot claim the live store: this restore
+		// replaced it, and its window reaching the live generation is what an earlier
+		// covered restore leaves behind. A journal placed AFTER this one can.
+		{"an older journal's window holds the live generation: it recorded the one before", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
 			h.plant("r-window-overlaps", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
-		}, false},
-		{"another journal records the live generation while this one records the one before", func(h *evHost, id string, gen uint64) {
+		}, true},
+		{"an older journal records the live generation while this one records the one before", func(h *evHost, id string, gen uint64) {
 			setGen(minus(gen, 1))(h, id, gen)
 			h.plant("r-records-live", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
+		}, true},
+		{"a newer journal's window holds the live generation: it recorded the one before", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("r-newer-window-overlaps", time.Now().Add(time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
+		}, false},
+		{"a newer journal records the live generation while this one records the one before", func(h *evHost, id string, gen uint64) {
+			setGen(minus(gen, 1))(h, id, gen)
+			h.plant("r-newer-records-live", time.Now().Add(time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
 		}, false},
 		{"another journal's window is two generations back", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
