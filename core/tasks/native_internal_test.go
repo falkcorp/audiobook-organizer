@@ -541,3 +541,60 @@ func TestDecodeRun_CancelReach(t *testing.T) {
 		}
 	}
 }
+
+// TestDebounceLegacyRevisionZero: a bucket stored before revisions existed (or
+// imported without one) has Rev 0 on disk and reads as 1. A flush that read it
+// names 1; a merge that lands after the read must make the revision something
+// else, so the flush is told the bucket changed and the arrival survives. A merge
+// that bumped the raw stored 0 to 1 would leave the effective revision at 1, the
+// compare would match and the flush would delete a row holding an arrival it never
+// ran. Mutant: the merge bumps the raw stored revision.
+func TestDebounceLegacyRevisionZero(t *testing.T) {
+	e := newNativeEnv(t)
+	ctx := t.Context()
+	at := time.Date(2026, 3, 14, 21, 0, 0, 0, time.UTC)
+	joker, penguin := entity.Ref{Module: "gotham", Kind: "villain", ID: "joker"}, entity.Ref{Module: "gotham", Kind: "villain", ID: "penguin"}
+	// What an older binary left: the row, with no revision.
+	legacy := DebounceBucket{Kind: "gotham.patrol", Bucket: "east", Subjects: []entity.Ref{joker}, First: at, Last: at}
+	if err := e.commit(t, func(b *storage.Batch) error {
+		key := taskstore.DebounceKey("gotham.patrol", "east")
+		if _, _, err := readForUpdate(ctx, e.runs.st, b, key); err != nil {
+			return err
+		}
+		return putValue(e.runs.st, b, key, legacy)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var read DebounceBucket
+	for bk, err := range e.runs.DebounceBuckets(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		read = bk
+	}
+	if read.Rev != 1 {
+		t.Fatalf("a legacy row reads with Rev %d, want 1", read.Rev)
+	}
+	// A second arrival lands after the flush read the row.
+	if err := e.commit(t, func(b *storage.Batch) error {
+		return e.runs.Debounce(ctx, b, DebounceBucket{Kind: "gotham.patrol", Bucket: "east", Subjects: []entity.Ref{penguin}, First: at, Last: at})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := e.commit(t, func(b *storage.Batch) error {
+		return e.runs.Debounce(ctx, b, DebounceBucket{Kind: "gotham.patrol", Bucket: "east", FlushIfRev: read.Rev})
+	})
+	if !errors.Is(err, ErrDebounceChanged) {
+		t.Fatalf("the flush of a legacy row merged into since the read: %v, want ErrDebounceChanged", err)
+	}
+	var left []DebounceBucket
+	for bk, err := range e.runs.DebounceBuckets(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, bk)
+	}
+	if len(left) != 1 || len(left[0].Subjects) != 2 || left[0].Rev != 2 {
+		t.Fatalf("buckets after the refused flush: %+v, want the row with both arrivals at Rev 2", left)
+	}
+}
