@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -71,7 +72,14 @@ type folderEnv struct {
 func newFolderEnv(t *testing.T) *folderEnv {
 	t.Helper()
 	withSupportedExt(t)
-	root := filepath.Join(t.TempDir(), "downloads")
+	// The temp dir is resolved so the root has no links in it on any host (on
+	// macOS /var is a link to /private/var, which would make every spelling
+	// check pass for the wrong reason: a link in the root, not in the cell).
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "downloads")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -710,6 +718,24 @@ func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T)
 			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
 		}
 	})
+	// D9: the walk into a normal sub-folder skips hidden folders below it too.
+	t.Run("hidden folder below a normal sub-folder ignored", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", "Extras/notes.txt", "Extras/.Trash/old.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if err != nil || resp.FileCount != 2 {
+			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
+		}
+	})
+	t.Run("audio below a normal sub-folder refused", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, _ := e.folder("Hush", "01.mp3", "Extras/.Trash/old.mp3", "Extras/bonus/b.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
+			t.Fatalf("want ErrFolderNestedAudio, got %v", err)
+		}
+	})
 	t.Run("alternates refused", func(t *testing.T) {
 		e := newFolderEnv(t)
 		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", ".alternates/other.mp3")
@@ -734,13 +760,13 @@ func TestFolderBookTitle(t *testing.T) {
 		files int
 		want  string
 	}{
-		{"folder parse", "folder.Title", "Year One", 14, "Year One"},
-		{"chapters agree", "tag.Title(agreed)", "Hush", 14, "Hush"},
-		{"one file, own tag", "tag.Title", "Hush", 1, "Hush"},
-		{"first chapter's tag, many files", "tag.Title", "Hush", 14, "Batman Begins"},
-		{"first file's name", "filename", "The Killing Joke", 14, "Batman Begins"},
-		{"nothing found", "unknown", "", 14, "Batman Begins"},
-		{"blank title", "folder.Title", "  ", 14, "Batman Begins"},
+		{"folder parse", metadata.TitleSourceFolder, "Year One", 14, "Year One"},
+		{"chapters agree", metadata.TitleSourceTagAgreed, "Hush", 14, "Hush"},
+		{"one file, own tag", metadata.TitleSourceTag, "Hush", 1, "Hush"},
+		{"first chapter's tag, many files", metadata.TitleSourceTag, "Hush", 14, "Batman Begins"},
+		{"first file's name", metadata.TitleSourceFilename, "The Killing Joke", 14, "Batman Begins"},
+		{"nothing found", metadata.TitleSourceUnknown, "", 14, "Batman Begins"},
+		{"blank title", metadata.TitleSourceFolder, "  ", 14, "Batman Begins"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -750,4 +776,49 @@ func TestFolderBookTitle(t *testing.T) {
 			}
 		})
 	}
+}
+
+// D15: the title wiring, end to end. With no extension list in the config the
+// assembly cannot check the other chapters and hands back the FIRST chapter's
+// title tag (source tag.Title): the original bug's shape. The importer must not
+// adopt it for a many-file folder, and must for a one-file folder, whose own tag
+// is the book's.
+func TestImportFolder_AFirstChapterTitleTagIsNotTheBooksTitle(t *testing.T) {
+	noExtensionList := func(t *testing.T) {
+		t.Helper()
+		prev := config.Get().SupportedExtensions
+		config.SetForTest(func(c *config.Config) { c.SupportedExtensions = nil })
+		t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = prev }) })
+	}
+	t.Run("many files", func(t *testing.T) {
+		e := newFolderEnv(t)
+		noExtensionList(t)
+		names := chapterNames(5)
+		dir, _ := e.folder("Year One", names...)
+		tags := map[string]metadata.Metadata{}
+		for i, n := range names {
+			tags[n] = chapterTag(chapterTitles[i], 5-i, 5)
+		}
+		e.tags(tags)
+		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if err != nil {
+			t.Fatalf("ImportFolder: %v", err)
+		}
+		if resp.Title != "Year One" {
+			t.Errorf("title = %q, want the folder's %q (a chapter's own tag is not the book's)", resp.Title, "Year One")
+		}
+	})
+	t.Run("one file", func(t *testing.T) {
+		e := newFolderEnv(t)
+		noExtensionList(t)
+		dir, _ := e.folder("Year One", "ch01.mp3")
+		e.tags(map[string]metadata.Metadata{"ch01.mp3": chapterTag("Hush", 0, 0)})
+		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if err != nil {
+			t.Fatalf("ImportFolder: %v", err)
+		}
+		if resp.Title != "Hush" {
+			t.Errorf("title = %q, want the single file's own tag %q", resp.Title, "Hush")
+		}
+	})
 }

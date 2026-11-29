@@ -43,7 +43,9 @@ func NewImportFolderHandler(folderImporter FolderImporter, publisher EventPublis
 // files than one book may have), 403 (the folder, or a linked sub-folder, resolves
 // outside the allowed directories), 404 (no such folder), 409 (a book or file of
 // the folder is already in the library), 503 (the book_file lookup is not ready
-// yet; retry). 500 with code IMPORT_INCOMPLETE and book_id means the book was
+// yet; retry). The link rule holds at listing time: a file swapped for a link
+// after the folder was listed is not detected here (read-side enforcement is
+// separate). 500 with code IMPORT_INCOMPLETE and book_id means the book was
 // created without all of its files, or its files could not be read back; the
 // book is left in place.
 //
@@ -93,7 +95,8 @@ func respondImportFolderError(c *gin.Context, err error) {
 		errors.Is(err, importer.ErrFolderBadLink),
 		errors.Is(err, importer.ErrFolderTooManyFiles):
 		httputil.RespondWithBadRequest(c, err.Error())
-	case errors.Is(err, database.ErrOwnershipLookupIncomplete):
+	case errors.Is(err, database.ErrOwnershipLookupIncomplete),
+		errors.Is(err, database.ErrBookFilesWithHashUnavailable):
 		httputil.RespondWithServiceUnavailable(c, err.Error())
 	default:
 		httputil.InternalError(c, "folder import failed", err)
