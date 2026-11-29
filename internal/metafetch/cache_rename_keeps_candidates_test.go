@@ -187,3 +187,90 @@ func TestRetitleKeep_StaleRowWithoutCandidatesIsReplaced(t *testing.T) {
 	require.False(t, got.Stale)
 	require.Empty(t, got.Candidates)
 }
+
+// A row with candidates and empty answers recorded BEFORE the retitle (an
+// earlier empty refetch kept the candidates), retitled and then restored by an
+// undo: the hash matches again, but the answers predate the Stale mark. The
+// verdict must not settle it as known-empty; it is re-asked.
+func TestRetitleKeep_RestoredTitleWithOldEmptyAnswersIsReasked(t *testing.T) {
+	f := newVerdictFixture(t)
+	b, err := f.store.CreateBook(&database.Book{Title: retitleFromTitle, FilePath: "/lib/by1/restored.m4b"})
+	require.NoError(t, err)
+	src := &verdictSource{name: "Src", results: []metadata.BookMetadata{{Title: retitleFromTitle}}}
+	f.mfs.SetOverrideSources([]metadata.MetadataSource{src})
+	f.batchFetch(b.ID)
+	// A forced empty refetch of the same title keeps the candidates and
+	// records the empty answers on the row.
+	src.results = nil
+	_, err = f.mfs.FetchAndCacheLimited(t.Context(), nil, b.ID, retitleFromTitle, "", "", "", SearchOptions{BypassFetchCache: true})
+	require.NoError(t, err)
+	row, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	require.Len(t, row.Candidates, 1, "fixture: candidates preserved on an empty answer")
+	require.NotEmpty(t, row.EmptyAnswers, "fixture: empty answers recorded")
+
+	rf := &retitleKeepFixture{verdictFixture: f, id: b.ID, src: src}
+	rf.rename(t, retitleToTitle)
+	require.True(t, rf.row(t).Stale)
+	rf.rename(t, retitleFromTitle) // the undo
+	_, verdict, _ := f.mfs.CachedBatchVerdict(f.book(b.ID), retitleFromTitle, "")
+	require.Equal(t, BatchVerdictNone, verdict, "answers that predate the Stale mark do not settle it")
+}
+
+// staleRowWith seeds a Stale row (the store's mark after a retitle) holding
+// the given candidates, under a hash no current search matches.
+func staleRowWith(t *testing.T, f *verdictFixture, id string, cands ...MetadataCandidate) {
+	t.Helper()
+	rows := make([]json.RawMessage, 0, len(cands))
+	for _, c := range cands {
+		raw, err := json.Marshal(c)
+		require.NoError(t, err)
+		rows = append(rows, raw)
+	}
+	require.NoError(t, f.store.PutMetadataCache(&database.MetadataCandidateCache{
+		BookID: id, SourceHash: "hash-of-the-old-title", Stale: true, StaleQuestionFP: "fp-old-title",
+		FetchedForASIN: "B0OLDASIN1", Candidates: rows,
+	}))
+}
+
+// The catalog stage found the book as it is NOW while every provider answered
+// nothing: that is an answer. Nothing of the old title is carried into it, the
+// row is not Stale, and its rows carry no stamp of the old row's ASIN.
+func TestRetitleKeep_CatalogAnswerReplacesTheStaleRow(t *testing.T) {
+	f := newVerdictFixture(t)
+	staleRowWith(t, f, "bk-cat1", MetadataCandidate{Source: "SrcA", Title: retitleFromTitle, ASIN: "B0OLDPROV1", Score: 0.9})
+	f.mfs.cacheSearchResponse("bk-cat1", stageTitle, stageAuthor, "", "", &SearchMetadataResponse{
+		Results: []MetadataCandidate{catRow("B0CATNEW01")}, catalogAnswered: true, BookASIN: "B0NEWASIN1",
+	})
+	row, err := f.store.GetMetadataCache("bk-cat1")
+	require.NoError(t, err)
+	require.False(t, row.Stale)
+	require.Empty(t, row.StaleQuestionFP)
+	require.Equal(t, "B0NEWASIN1", row.FetchedForASIN, "no stamp inherited from the old row")
+	require.Equal(t, []string{"B0CATNEW01"}, asinsOf(storedCandidates(t, f, "bk-cat1")))
+}
+
+// The catalog answered with nothing: its stored rows go (the catalog no longer
+// has them) but a provider candidate kept across the retitle stays, Stale.
+func TestRetitleKeep_CatalogAnsweredEmptyKeepsOnlyTheProviderCandidates(t *testing.T) {
+	f := newVerdictFixture(t)
+	staleRowWith(t, f, "bk-cat2",
+		MetadataCandidate{Source: "SrcA", Title: retitleFromTitle, ASIN: "B0OLDPROV1", Score: 0.9}, catRow("B0OLDCAT01"))
+	f.mfs.cacheSearchResponse("bk-cat2", stageTitle, stageAuthor, "", "", &SearchMetadataResponse{catalogAnswered: true})
+	row, err := f.store.GetMetadataCache("bk-cat2")
+	require.NoError(t, err)
+	require.True(t, row.Stale)
+	require.Equal(t, []string{"B0OLDPROV1"}, asinsOf(storedCandidates(t, f, "bk-cat2")))
+}
+
+// The only kept candidates were catalog rows and the catalog now answers
+// nothing: nothing is kept, so nothing is Stale.
+func TestRetitleKeep_CatalogRowsOnlyAndAnsweredEmptyClearsTheRow(t *testing.T) {
+	f := newVerdictFixture(t)
+	staleRowWith(t, f, "bk-cat3", catRow("B0OLDCAT01"))
+	f.mfs.cacheSearchResponse("bk-cat3", stageTitle, stageAuthor, "", "", &SearchMetadataResponse{catalogAnswered: true})
+	row, err := f.store.GetMetadataCache("bk-cat3")
+	require.NoError(t, err)
+	require.False(t, row.Stale)
+	require.Empty(t, row.Candidates)
+}

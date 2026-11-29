@@ -823,13 +823,16 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 			case prev == nil && existing != nil && existing.Stale:
 				staleSrc = existing
 			}
-			staleKept := staleSrc != nil && len(staleSrc.Candidates) > 0
+			// A catalog answer for the book as it is now (catalogRaw) is an
+			// answer, not an empty one: nothing of the old title is carried
+			// into it, and its rows carry no stamp of the old row's.
+			staleKept := staleSrc != nil && len(staleSrc.Candidates) > 0 && len(catalogRaw) == 0
 			if staleKept {
 				carryStaleCandidates(entry, staleSrc)
 				staleCarried = true
 			}
 			if prev != nil {
-				if len(prev.Candidates) > 0 && !staleKept {
+				if len(prev.Candidates) > 0 && !prev.Stale {
 					carried, legacy := carryCandidates(prev, resp)
 					if len(carried) > 0 {
 						entry.Candidates = carried
@@ -872,13 +875,6 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	// A stage that answered replaces the stored catalog rows even with nothing
 	// found (the catalog no longer has them); one that was not asked, or
 	// failed, says nothing about them and they stay.
-	if staleCarried && len(catalogRaw) > 0 {
-		// The catalog found rows for the book as it is NOW: that is an answer,
-		// not an empty one. The old title's candidates are not merged into it
-		// and the row is no longer Stale.
-		entry.Candidates, entry.Stale, entry.StaleQuestionFP = nil, false, ""
-		staleCarried = false
-	}
 	if len(catalogRaw) > 0 || resp.catalogAnswered {
 		entry.Candidates = joinCatalogRows(entry.Candidates, catalogRaw, resp.mergeRank)
 	}
@@ -1812,6 +1808,15 @@ func (mfs *Service) CachedBatchVerdict(book *database.Book, query, author string
 // source never asked or asked long ago) is re-asked.
 func (mfs *Service) staleKeptSettled(entry *MetadataCandidateCache, book *database.Book, query, author string) bool {
 	if len(entry.Candidates) == 0 || entry.LastEmptyFetchAt == nil || len(entry.EmptyAnswers) == 0 {
+		return false
+	}
+	// The empty answers must be for a question OTHER than the one the kept
+	// candidates answered (StaleQuestionFP, stamped when the store marked the
+	// row Stale). A row whose search fingerprint is that very question was
+	// marked Stale and then restored (a rename undone): the answers it holds
+	// predate the mark and the flag is spurious, so it is re-asked, and
+	// a refetch that finds something clears it.
+	if entry.StaleQuestionFP == "" || entry.StaleQuestionFP == entry.SearchFingerprint {
 		return false
 	}
 	if !mfs.cachedRowIdentityMatches(entry, book, query) {
