@@ -468,6 +468,7 @@ func (rc *RC) Log() *slog.Logger // run_id, kind attached (05-logging child logg
 func (rc *RC) Progress() *Progress
 func (rc *RC) Phase(name string) (end func())
 func (rc *RC) Writer() Writer // nil for ReadOnly defs; intent-recording in Preview
+func (rc *RC) ResultLimit() (int, bool) // bytes of Result and Error the run's end can store (optional host capability, tasks.ResultLimiter); false = the host cannot tell (5T.11 "A refused end")
 func (rc *RC) Checkpoint(v any) error
 func (rc *RC) Restore(v any) (bool, error)
 func (rc *RC) Resumed() bool

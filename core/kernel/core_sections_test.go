@@ -495,7 +495,7 @@ func TestCoreSections_ReloadAndProtection(t *testing.T) {
 		"core.tasks.kinds":                   {config.ReloadLive, config.ProtectNone},
 		"core.tasks.workers":                 {config.ReloadRestart, config.ProtectNone},
 		"core.realtime.max_clients":          {config.ReloadLive, config.ProtectNone},
-		"core.storage.max_batch_bytes":       {config.ReloadLive, config.ProtectOperator},
+		"core.storage.max_batch_bytes":       {config.ReloadRestart, config.ProtectOperator},
 		"core.storage.cache_bytes":           {config.ReloadRestart, config.ProtectOperator},
 		"core.index.reconcile.workers":       {config.ReloadLive, config.ProtectOperator},
 		"core.ui.enabled":                    {config.ReloadRestart, config.ProtectNone},
