@@ -204,7 +204,10 @@ func (r *configResidual) withPluginSecrets(ctx context.Context, plugins json.Raw
 		}
 		var settings map[string]any
 		if err := json.Unmarshal([]byte(v.Reveal()), &settings); err != nil {
-			return nil, fmt.Errorf("%s does not hold a settings object: %w", meta.Name, err)
+			// The record is decrypted: encoding/json's syntax errors quote the
+			// byte they stopped at, so the error is never part of the message.
+			// It names the record and the failure, nothing derived from the value.
+			return nil, fmt.Errorf("%s does not hold a settings object (a JSON object is required)", meta.Name)
 		}
 		if _, have := m[id]; !have {
 			// M2 kept only the settings map of a plugin it does not know.
