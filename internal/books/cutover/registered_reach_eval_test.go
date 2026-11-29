@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/pprof"
 	"slices"
 	"sort"
 	"strings"
@@ -192,6 +193,34 @@ func (w *firstWrite) Flush() {
 	w.once.Do(func() { close(w.got) })
 }
 
+// goroutineDumpLines is how much of a goroutine dump goes into an error text.
+const goroutineDumpLines = 200
+
+var dumpNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// goroutineDump captures every goroutine's stack for a probe that hung, writes
+// the full dump to a file under the test's temp dir named after the method,
+// path and principal, and returns text for the error: the file's path and the
+// first goroutineDumpLines lines of the dump, so a CI log names the blocking
+// call. The file goes with the temp dir when the test ends, so the excerpt is
+// what outlives the run. It is called only on the two hang paths of probeOnce.
+func (h *Registered) goroutineDump(method, path, principal string) string {
+	buf := new(bytes.Buffer)
+	_ = pprof.Lookup("goroutine").WriteTo(buf, 2)
+	dump := buf.String()
+	name := dumpNameUnsafe.ReplaceAllString(method+"-"+path+"-"+principal, "_") + ".goroutines.txt"
+	file := filepath.Join(h.t.TempDir(), name)
+	where := "full dump: " + file
+	if err := os.WriteFile(file, buf.Bytes(), 0o600); err != nil {
+		where = fmt.Sprintf("full dump not written (%v)", err)
+	}
+	lines := strings.SplitN(dump, "\n", goroutineDumpLines+1)
+	if len(lines) > goroutineDumpLines {
+		lines = lines[:goroutineDumpLines]
+	}
+	return fmt.Sprintf("%s\nfirst %d lines of the goroutine dump:\n%s", where, goroutineDumpLines, strings.Join(lines, "\n"))
+}
+
 // probeOnce sends one request as p through the root handler and answers with its
 // status line. The handler runs in its own goroutine: once it has written a status
 // the request is cancelled if the handler is still running, and the call returns
@@ -240,12 +269,15 @@ func (h *Registered) probeOnce(p *Principal, method, path string, body any, ri *
 			select {
 			case <-done:
 			case <-time.After(20 * time.Second):
-				return Result{}, fmt.Errorf("%s %s as %s: the handler did not return after its request was cancelled", method, path, p.Name)
+				return Result{}, fmt.Errorf("%s %s as %s: the handler did not return after its request was cancelled\n%s",
+					method, path, p.Name, h.goroutineDump(method, path, p.Name))
 			}
 		}
 	case <-time.After(30 * time.Second):
+		// The dump comes before the cancel, so the handler is still where it blocked.
+		dump := h.goroutineDump(method, path, p.Name)
 		cancel()
-		return Result{}, fmt.Errorf("%s %s as %s: no status within 30s", method, path, p.Name)
+		return Result{}, fmt.Errorf("%s %s as %s: no status within 30s\n%s", method, path, p.Name, dump)
 	}
 	res := resultOf(w.ResponseRecorder, ri)
 	h.notRateLimited(res, method, path, p.Name)
