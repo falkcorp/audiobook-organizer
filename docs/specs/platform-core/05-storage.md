@@ -2641,7 +2641,8 @@ only `storage.Admin`, and is wired by the kernel, 03 §3.3), each `tasks.Sequent
   (atomics). (Deferred with the mode, §5S.3.14.) An `Online` migration over a `Serialized` range commits
   per item with preconditions, so it never overwrites a concurrent owner write (DATA-13).
 - Batch size: `Commit` refuses batches over `core.storage.max_batch_bytes` (default 256 MiB) with
-  `ErrBatchTooLarge`, so a runaway writer cannot stall the WAL.
+  `ErrBatchTooLarge`, so a runaway writer cannot stall the WAL. The limit is fixed when the store opens
+  (§5S.7): the kernel reads the key once at P2, so it is not hot-reloadable.
 - Tests use `testing/synctest` for snapshot-age and lease-drain timing, and `vfs.NewCrashableMem`
   + `CrashClone` for crash points (pebble v2 `vfs/mem_fs.go:61,140`).
 
@@ -2652,7 +2653,7 @@ only `storage.Admin`, and is wired by the kernel, 03 §3.3), each `tasks.Sequent
 | `core.storage.path` | string (absolute path) | `<state_dir>/storage/main.pebble` (compiled default); ABO's deploy files set it by its canonical env name from 05-config's rename table, and a set retired database-path name makes storage refuse to create a store (§5S.4 step 1); the one source of the DB location (COR2-8) | no |
 | `core.storage.cache_bytes` | int64 | 512 MiB | no |
 | `core.storage.memtable_bytes` | int64 | 64 MiB | no |
-| `core.storage.max_batch_bytes` | int64 | 256 MiB | yes |
+| `core.storage.max_batch_bytes` | int64 | 256 MiB; bounded to 64 MiB to 2 GiB (the floor is the migration batch, which commits under this limit; the ceiling is half of Pebble's own 4 GiB batch cap). A value outside the bounds does not stop the start, because the key was read by nothing before F5-18 D-d and an installation may carry any value for it: it is clamped to the nearest bound with one WARN naming the key, the value given and the value used, and `config check` reports it as a problem. Read once into `OpenOptions.MaxBatchBytes` at P2, so a change takes effect at the next start; `DB.MaxBatchBytes()` and `Keyspace.MaxBatchBytes()` report the limit the store enforces, and a run reads it through `RC.ResultLimit()` (05-tasks 5T.11 "A refused end") | no |
 | `core.storage.close_timeout` | duration | 30s | yes |
 | `core.storage.snapshot_max_age` | duration | 30s | yes |
 | `core.storage.sequence.lease` | int | 64 | no |
