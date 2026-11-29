@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -637,5 +638,40 @@ func TestPromise32_APlainRestartStillResumesItsRuns(t *testing.T) {
 	}
 	if rec := p32Record(t, k, id); rec.State != tasks.StateSucceeded || rec.Reason == executor.ReasonRestoreInterrupted {
 		t.Errorf("the run is %s %q after a plain restart, want succeeded", rec.State, rec.Reason)
+	}
+}
+
+// TestPromise32_ASecondRestoreReportsOnlyItsOwnCounts: the sweep's tally is kept
+// under the restore's own key, so a second restore over the first one's store
+// reports what it ended, not the first one's counts added to it. Restore 1 ends
+// two person runs; restore 2, taken from the store restore 1 left, ends one
+// person run and one system run, and its result and counts carry exactly those.
+func TestPromise32_ASecondRestoreReportsOnlyItsOwnCounts(t *testing.T) {
+	ran := &p32Ran{}
+	const person, sched tasks.Kind = "gotham.p32.person", "gotham.p32.sched"
+	fx := newP32Fx(t, ran, p32Task(person, tasks.ResumeContinue, ran), p32Task(sched, tasks.ResumeContinue, ran))
+	fx.insert(p32Rec(person, tasks.StateQueued, p32Person, ""))
+	fx.insert(p32Rec(person, tasks.StateQueued, p32Person, ""))
+	k1 := fx.restore("r-p32-first")
+	if got := k1.ident.p4d.Hooks.Counts[executor.CountRunsInterrupted]; got != 2 {
+		t.Fatalf("restore 1 ended %d runs, want 2 (counts %v)", got, k1.ident.p4d.Hooks.Counts)
+	}
+
+	fx.first = k1
+	fx.insert(p32Rec(person, tasks.StateQueued, p32Person, ""))
+	fx.insert(p32Rec(sched, tasks.StateRunning, p32System, "schedule"))
+	k2 := fx.restore("r-p32-second")
+	want := map[string]int{
+		executor.CountRunsInterrupted: 1, executor.CountRunsInterrupted + "." + string(person): 1,
+		executor.CountRunsDropped: 1, executor.CountRunsDropped + "." + string(sched): 1,
+	}
+	got := map[string]int{} // the tasks hook's families: auth and audit add their own to the result
+	for family, n := range k2.ident.p4d.Hooks.Counts {
+		if strings.HasPrefix(family, "tasks_") {
+			got[family] = n
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("restore 2's task counts = %v, want only its own %v", got, want)
 	}
 }
