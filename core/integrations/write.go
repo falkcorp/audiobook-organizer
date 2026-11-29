@@ -757,14 +757,11 @@ func (r *Registry) applyRow(ref Ref, row *StoredInstance) {
 // instance that has a stored secret record needs w.secrets, because the
 // delete removes the record, which is the dropping of a secret the write is
 // otherwise refused (secretsFor, secretHeld). held are the stored records the
-// delete would remove. Ruling 1 (the owner's answer pending, todo item 32)
-// is the uniform rule: any record. Turning the uniform rule on or off is a
-// change to this one function. Narrowing it to fields an adapter marks
-// admin-clearable is larger: the predicate needs a new signature (the record
-// names plus the adapters' field sets, or the flags), its call site in
-// deletedRecords must pass them, the adapter schema needs the tags, and the
-// P2 and n2 gates (secretHeld) need a separate decision on whether they
-// follow the same flags.
+// delete would remove. The owner ruled on 2026-11-28 (todo item 32) that the
+// rule is uniform: any record, so an admin's API key and an install with
+// sign-in off are refused like a manager, and only a signed-in admin deletes
+// an instance that holds a saved secret. Narrowing it to fields an adapter
+// marks admin-clearable was the alternative and was not taken.
 func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
 
 // deletedRecords is the stored secret records delete of ref would remove, as

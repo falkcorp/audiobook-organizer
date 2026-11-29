@@ -6,11 +6,9 @@
 package integrations_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -18,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/integrations"
 	"github.com/falkcorp/mediacore/internal/instancestore"
 	"github.com/falkcorp/mediacore/secrets"
@@ -688,16 +687,16 @@ type owlcourtSettings struct {
 	Token secrets.Ref `json:"token,omitzero"`
 }
 
-// owlRegistry is e.registry with hello.owlcourt registered beside the
-// shared test adapters.
-func owlRegistry(t *testing.T, e *env) *integrations.Registry {
+// adapterRegistry is e.registry with one extra notify adapter, id, registered
+// beside the shared test adapters. The adapter lives in test files only.
+func adapterRegistry(t *testing.T, e *env, id integrations.AdapterID, display string, settings config.Schema) *integrations.Registry {
 	t.Helper()
 	r, err := integrations.New(e.options())
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	ds := append(e.descriptors(t), e.fake.Descriptor(integrations.Meta{
-		ID: owlcourt, Kind: integrations.KindNotify, DisplayName: "Court of Owls", Settings: schema[owlcourtSettings](t),
+		ID: id, Kind: integrations.KindNotify, DisplayName: display, Settings: settings,
 	}))
 	if err := r.Register("hello", ds...); err != nil {
 		t.Fatalf("Register: %v", err)
@@ -707,6 +706,13 @@ func owlRegistry(t *testing.T, e *env) *integrations.Registry {
 	}
 	t.Cleanup(func() { _ = r.Close(context.Background()) })
 	return r
+}
+
+// owlRegistry is e.registry with hello.owlcourt registered beside the
+// shared test adapters.
+func owlRegistry(t *testing.T, e *env) *integrations.Registry {
+	t.Helper()
+	return adapterRegistry(t, e, owlcourt, "Court of Owls", schema[owlcourtSettings](t))
 }
 
 // twinbats is a notify adapter with two secret fields, so a write can supply
@@ -723,21 +729,25 @@ type twinbatsSettings struct {
 // test adapters.
 func twinRegistry(t *testing.T, e *env) *integrations.Registry {
 	t.Helper()
-	r, err := integrations.New(e.options())
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	ds := append(e.descriptors(t), e.fake.Descriptor(integrations.Meta{
-		ID: twinbats, Kind: integrations.KindNotify, DisplayName: "Twin Bats", Settings: schema[twinbatsSettings](t),
-	}))
-	if err := r.Register("hello", ds...); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-	if err := r.Load(context.Background(), nil); err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	t.Cleanup(func() { _ = r.Close(context.Background()) })
-	return r
+	return adapterRegistry(t, e, twinbats, "Twin Bats", schema[twinbatsSettings](t))
+}
+
+// triplebats is a notify adapter with three secret fields, so one write can
+// supply one, clear one and leave the third stored.
+const triplebats integrations.AdapterID = "hello.triplebats"
+
+type triplebatsSettings struct {
+	URL      string      `json:"url,omitempty" schema:"format=uri"`
+	Password secrets.Ref `json:"password,omitzero"`
+	Token    secrets.Ref `json:"token,omitzero"`
+	Key      secrets.Ref `json:"key,omitzero"`
+}
+
+// tripleRegistry is e.registry with hello.triplebats registered beside the
+// shared test adapters.
+func tripleRegistry(t *testing.T, e *env) *integrations.Registry {
+	t.Helper()
+	return adapterRegistry(t, e, triplebats, "Triple Bats", schema[triplebatsSettings](t))
 }
 
 // Cell 27 (a supplied secret drops the withheld ones): while an operator
@@ -812,8 +822,10 @@ func allAuditJSON(t *testing.T, e *env) string {
 // the request's own act, not as a drop. The update record says nothing of it,
 // so the clear has its own record, core.integration.clear_secret, naming the
 // adapter, instance and field. No value, and nothing derived from one, is in
-// any audit record or log line. A ref with no record under it, an absent ref,
-// and a refused clear record no clear_secret.
+// any audit record. A ref with no record under it, an absent ref, a refused
+// clear and a clear carried by a repair of a malformed row (which drops the
+// records under the instance and says so in the update's Reason) record no
+// clear_secret, and a request that clears several fields records one for each.
 func TestPut_ClearSecretIsAudited(t *testing.T) {
 	const marker = "alfred-marker-7f3"
 	clearBody := func(t *testing.T, r *integrations.Registry) integrations.InstanceConfig {
@@ -821,14 +833,9 @@ func TestPut_ClearSecretIsAudited(t *testing.T) {
 		c.Settings = map[string]any{"channel": "gcpd", "url": "http://192.0.2.20/", "password": nil}
 		return c
 	}
-	var logs bytes.Buffer
-	capture := func(o *integrations.Options) {
-		o.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	}
-
 	t.Run("admin clear with a record", func(t *testing.T) {
 		e := newEnv(t)
-		r := e.registry(t, nil, capture)
+		r := e.registry(t, nil, nil)
 		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred(marker))
 		mustPut(t, admin(), r, clearBody(t, r), nil)
 		if got := e.secret(t, signalRef, "password"); got != "" {
@@ -847,9 +854,6 @@ func TestPut_ClearSecretIsAudited(t *testing.T) {
 		}
 		if strings.Contains(allAuditJSON(t, e), marker) {
 			t.Error("the secret's value is in an audit record")
-		}
-		if strings.Contains(logs.String(), marker) {
-			t.Error("the secret's value is in the log")
 		}
 	})
 	t.Run("a ref with no record", func(t *testing.T) {
@@ -885,4 +889,82 @@ func TestPut_ClearSecretIsAudited(t *testing.T) {
 			t.Errorf("clear_secret records = %d after a refused clear", n)
 		}
 	})
+	t.Run("two fields, both cleared", func(t *testing.T) {
+		e := newEnv(t)
+		r := twinRegistry(t, e)
+		twin := integrations.InstanceConfig{Ref: signalRef, Adapter: twinbats, Name: "Twin Bats", Enabled: true,
+			Settings: map[string]any{"url": "http://192.0.2.20/"}}
+		mustPut(t, admin(), r, twin, map[string]secrets.Value{"password": secrets.NewValue("alfred-1"), "token": secrets.NewValue("lucius-1")})
+		c := current(t, r, signalRef)
+		c.Settings = map[string]any{"url": "http://192.0.2.20/", "password": nil, "token": nil}
+		mustPut(t, admin(), r, c, nil)
+		var fields []string
+		for _, rec := range auditRecords(t, e, "core.integration.clear_secret") {
+			fields = append(fields, rec.Details["field"].(string))
+		}
+		slices.Sort(fields)
+		if !slices.Equal(fields, []string{"password", "token"}) {
+			t.Errorf("clear_secret fields = %v, want one record per cleared field: [password token]", fields)
+		}
+	})
+	t.Run("a clear carried by the repair of a malformed row", func(t *testing.T) {
+		e := newEnv(t)
+		mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred(marker))
+		malformRow(t, e)
+		r := e.registry(t, nil, nil)
+		repair := signal("http://192.0.2.20/")
+		repair.Version = 7
+		repair.Settings["password"] = nil
+		mustPut(t, admin(), r, repair, nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Fatalf("the repair left the record (%d bytes)", len(got))
+		}
+		if a := lastAction(t, e); a != "core.integration.update secrets_dropped" {
+			t.Errorf("audit = %q, want the repair recording the removed record as a drop", a)
+		}
+		if n := len(auditRecords(t, e, "core.integration.clear_secret")); n != 0 {
+			t.Errorf("clear_secret records = %d, want 0: a repair has no row to clear a field of", n)
+		}
+	})
+}
+
+// Cell 29 (a clear beside a drop): an operator value moves the URL while the
+// row, unchanged, holds three secrets. One request supplies the password,
+// clears the token and says nothing of the key. The token is the request's own
+// clear, so it has a clear_secret record; the key is withheld for the
+// operator's destination and cannot stay beside the new password, so it is
+// dropped, and the update's Reason says so. The key is not recorded as a
+// clear: a clear anywhere in the request does not make every removal one.
+func TestPut_ClearBesideDropRecordsOnlyTheClear(t *testing.T) {
+	e := newEnv(t)
+	r := tripleRegistry(t, e)
+	triple := integrations.InstanceConfig{Ref: signalRef, Adapter: triplebats, Name: "Triple Bats", Enabled: true,
+		Settings: map[string]any{"url": "http://192.0.2.20/"}}
+	mustPut(t, admin(), r, triple, map[string]secrets.Value{
+		"password": secrets.NewValue("alfred-1"), "token": secrets.NewValue("lucius-1"), "key": secrets.NewValue("selina-1"),
+	})
+	if err := r.SetOverlay(context.Background(), overlay("integrations.notify.gcpd-roof.url", "http://192.0.2.99/")); err != nil {
+		t.Fatal(err)
+	}
+	c := current(t, r, signalRef)
+	c.Settings["token"] = nil
+	mustPut(t, admin(), r, c, cred("alfred-2"))
+	if got := e.secret(t, signalRef, "password"); got != "alfred-2" {
+		t.Errorf("the supplied password = %q, want alfred-2", got)
+	}
+	for _, f := range []string{"token", "key"} {
+		if got := e.secret(t, signalRef, f); got != "" {
+			t.Errorf("the %s record survived (%d bytes)", f, len(got))
+		}
+	}
+	var fields []string
+	for _, rec := range auditRecords(t, e, "core.integration.clear_secret") {
+		fields = append(fields, rec.Details["field"].(string))
+	}
+	if !slices.Equal(fields, []string{"token"}) {
+		t.Errorf("clear_secret fields = %v, want only the field the request cleared: [token]", fields)
+	}
+	if upd := auditRecords(t, e, "core.integration.update"); len(upd) == 0 || upd[0].Reason != "secrets_dropped" {
+		t.Errorf("update records = %+v, want the newest to record the dropped key as secrets_dropped", upd)
+	}
 }

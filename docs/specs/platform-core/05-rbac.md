@@ -1253,7 +1253,7 @@ record whose action is `UserScoped` (everything about an identity, a credential,
 one-time link, a sign-in provider or a security decision: `core.auth.*`, `core.user.*`,
 `core.apikey.*`, `core.session.*`, `core.invite.*`, `core.templogin.*`, `core.identity.*`,
 `core.bootstrap.*`, `core.oidc_provider.*`, `core.permission.deny`, `core.secret.rotate`,
-`core.restore.revoke`, `core.integration.write_secret`, `core.integration.change_url`, and `core.integration.local_migrated`, whose details name the destination a Local grant was made for) or whose action
+`core.restore.revoke`, `core.integration.write_secret`, `core.integration.clear_secret`, `core.integration.change_url`, and `core.integration.local_migrated`, whose details name the destination a Local grant was made for) or whose action
 the table does not list (a module's own action, or a core action added without a classification)
 is withheld whole, never partly masked. This is stricter than today's activity-log rule
 (`internal/activity/user_data.go:78-90`, `core.auth.*` and `core.user.*` about another user), which
