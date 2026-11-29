@@ -161,7 +161,19 @@ func TestTasksFlipIsDarkBeforeTheSwitch(t *testing.T) {
 	}
 	// The flip's gate also stands on the promise 32 cells (tasks_flip_promise32_test.go).
 	requirePromise32Cells(t)
+	// The list of cells is data in another file: deleting an entry together with
+	// its cell would pass the check above. The count is pinned here, so the change
+	// that removes a cell has to say so in the guard that stands in front of the
+	// switch.
+	if got := len(promise32Cells); got != promise32CellsPinned {
+		t.Fatalf("the promise 32 list holds %d cells, this guard pins %d: a cell was added or removed without this pin", got, promise32CellsPinned)
+	}
 }
+
+// promise32CellsPinned is how many cells tasks_flip_promise32_test.go lists.
+// Raise it with the list when a cell is added; lowering it removes a cell from
+// the gate and is the switch commit's decision, not a cleanup.
+const promise32CellsPinned = 32
 
 // TestTasksFlipDarkGuard_CatchesEachBypass: the guard fails closed on each
 // shipped way to turn the flip on, so a change that loosens it is caught here.
