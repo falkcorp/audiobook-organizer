@@ -16,6 +16,7 @@ import (
 
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/health"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -93,6 +94,7 @@ type candidate struct {
 // enqueue time): every gate of 5T.3.4/5T.4, then the claim.
 func (e *executor) dispatchOnce(ctx context.Context) {
 	e.beginPass()
+	e.retryHeldEnds(ctx)
 	e.reapHolds(ctx)
 	e.releaseWaitingDeps(ctx)
 	var cands []candidate
@@ -405,7 +407,7 @@ func (e *executor) claim(ctx context.Context, c candidate, ws []entity.Ref) {
 // CAS that wanted running would fail and leave the run stopping with no
 // attempt until the next boot, with a repeat Cancel answering nil.
 func (e *executor) release(a *attempt, rec tasks.RunRecord) {
-	_, err := e.move(context.Background(), a.id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
+	edit := func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
 		if cur.Attempt != rec.Attempt || cur.FenceEpoch != rec.FenceEpoch {
 			return cur, tasks.RunEvent{}, errStale(cur, "release")
 		}
@@ -423,9 +425,12 @@ func (e *executor) release(a *attempt, rec tasks.RunRecord) {
 			return next, tasks.RunEvent{Event: "cancel", Reason: cur.Reason}, nil
 		}
 		return cur, tasks.RunEvent{}, errStale(cur, "release")
-	}, nil)
-	if err != nil {
-		e.log.Warn("claimed run not released; the resume sweep re-queues it at next boot", "run", a.id, "err", err)
+	}
+	if _, err := e.move(context.Background(), a.id, edit, nil); err != nil && !errors.Is(err, tasks.ErrRunConflict) {
+		// The claimed run's row still reads running. Hold the release, so the
+		// fold, an await and Cancel do not take it for live, and retry it.
+		e.holdEnd(a.log, a.id, endIntent{edit: edit, state: tasks.StateQueued, class: storage.FaultKind(err),
+			text: "the run's release was not stored (" + storage.FaultKind(err) + ")"})
 	}
 	e.mu.Lock()
 	delete(e.running, a.id)
@@ -557,7 +562,7 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 	a.zombie = true
 	e.zombies[a.d.module]++
 	e.mu.Unlock()
-	_, err := e.move(context.Background(), a.id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
+	edit := func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
 		if cur.State.Terminal() || cur.Attempt != a.n || cur.FenceEpoch != a.fence {
 			return cur, tasks.RunEvent{}, errStale(cur, "abandon")
 		}
@@ -568,9 +573,10 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 			next.Finished = e.now()
 		}
 		return next, tasks.RunEvent{Event: "abandon", Reason: reason}, nil
-	}, nil)
-	if err != nil && !errors.Is(err, tasks.ErrRunConflict) {
-		a.log.Error("abandoned attempt's row not ended", "err", err)
+	}
+	if _, err := e.move(context.Background(), a.id, edit, nil); err != nil && !errors.Is(err, tasks.ErrRunConflict) {
+		e.holdEnd(a.log, a.id, endIntent{edit: edit, state: state, class: storage.FaultKind(err),
+			text: "the run's abandon was not stored (" + storage.FaultKind(err) + ")"})
 	}
 	a.log.Warn("attempt abandoned after its grace; its goroutine is a zombie until it returns", "state", state, "grace", a.d.grace)
 	e.wakeDispatcher()
@@ -769,7 +775,9 @@ func (e *executor) await(a *attempt, id tasks.RunID) (tasks.Outcome, error) {
 				return tasks.Outcome{}, fmt.Errorf("%w: %s %s: %s", ErrAwaitSelfBlocked, rec.Kind, rec.ID, why)
 			}
 		}
-		if awaitAlive(rec.State) {
+		// A run whose end is held in memory (end_hold.go) reads running but is not
+		// advancing: no relay, so this run's own watchdog judges it.
+		if awaitAlive(rec.State) && e.endHeld(rec) == "" {
 			a.relayLiveness()
 		}
 		select {

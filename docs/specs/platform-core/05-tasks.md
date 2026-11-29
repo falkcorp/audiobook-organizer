@@ -2247,6 +2247,24 @@ The two histograms default to HEAD's bucket lists (`0.1 … 86400`, `views.go:42
 `views.go:58`), declared as plain numbers through `Scope.View`, so `le` values do not change;
 `ref_lock_wait` takes 05-metrics' default for a core histogram.
 
+**A refused end is stored smaller, then held, and is visible (F5-18 D-c).** An attempt's terminal commit that storage
+refuses (a Result past `core.storage.max_batch_bytes`, a failing, full or read-only disk) must not leave the stored
+row `running` for the next boot: the dedupe fold, the scheduler's start and a parent's `Await` all read that row as a
+live run. `finish` therefore tries three records, each built from the stored row after the first. (1) The record as the
+body decided it. (2) The same state with no Result and the Error bound to 64 KiB, naming what storage refused, how many
+Result bytes were dropped and the body's own error; a success becomes `failed` with the reason `end_not_stored`, a
+cancel stays `canceled`. (3) A fixed Error naming only the fault class (`too_large`, `no_space`, `io`, `read_only`, from
+`storage.FaultKind`). A conflict ends the ladder at any rung, as everywhere. If the third is refused too, the executor
+holds the decided end in memory: a stored `running` or `stopping` row in that map is not folded into by a start, is not
+a live child to an `Await` (no liveness is relayed, so the awaiting run's own watchdog judges it), is retried by every
+dispatch pass (a size refusal is not: it cannot change) and ends `canceled`, with the held Error, when cancelled. It
+logs exactly one ERROR line carrying the run ID when it is first held, and the run view names it: `RunView.EndHeld`
+and the `RunPayload` key `end_held` carry the fault class, computed at read time and never stored (`putRun` blanks it),
+shown only to a caller who may already view the run (`Get` and `Runs`' own rule; the stream applies the topic's
+redaction). The hold is not durable: a restart loses it and the resume sweep decides the row, as it does when the
+process dies between the refusal and the hold. A `stopping` row that nothing in the process executes (its attempt ended,
+and its own end was refused) is ended by a cancel instead of answering "already stopping".
+
 **One owner per family.** The executor owns the run families and core's scheduler both schedule
 families. **From F2 until F5 the dark executor and scheduler create no `<ns>.ops` instrument in ABO's App**
 (05-metrics §13): ABO's kernel either does not construct them or builds them with their instruments off, and

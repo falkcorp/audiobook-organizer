@@ -36,6 +36,7 @@ func TestGetRun_SameJSONAsTheTopicPayload(t *testing.T) {
 			v.Parent, v.PlanRef, v.Actor.System = "run-0", "run-plan", "core.scheduler"
 			v.Started, v.Finished = v.Created.Add(time.Minute), v.Created.Add(time.Hour)
 			v.Deferred, v.BlockedBy, v.DeferredSince = "writeset", "run-blocker", v.Created.Add(30*time.Second)
+			v.EndHeld = "io"
 			if z := zeroFields(reflect.ValueOf(tasks.NewRunPayload(v)), ""); len(z) != 0 {
 				t.Fatalf("fixture: the run leaves %v zero, so the comparison would not cover them", z)
 			}
