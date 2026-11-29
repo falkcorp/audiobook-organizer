@@ -1,5 +1,5 @@
 // file: core/kernel/restore_owed.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 7c3a9e15-d024-4b8f-a6e1-5f0b2d9c8a47
 // last-edited: 2026-11-29
 
@@ -8,6 +8,9 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"math"
+	"os"
 	"slices"
 	"strings"
 
@@ -35,19 +38,44 @@ import (
 //     boot (restoreBoot.Adopted, class restore_boot): the restore line, the hooks
 //     and the markers of a restore boot, no journal edge walked, then its mark.
 //   - no P0a restore boot, several open journals: the same, one run for all of
-//     them, under the newest one's name, every mark after it.
+//     them, under the newest one's name, every mark after it, FAIL-CLOSED.
 //   - a P0a restore boot R and an older open journal: R's run takes the older
-//     journals along, and writes their marks after R's `applied`.
+//     journals along, FAIL-CLOSED, and writes their marks after R's `applied`.
 //
-// Every one of those runs is FAIL-CLOSED (restoreBoot.PreSwapDir "": no audit
-// copy-forward and no journal coverage, so every key needs confirmation and every
-// session is deleted) because the boot has no pre-swap store to take coverage
-// from: an offline restore's set-aside holds what the failed store was, and
-// nothing derives a boundary for it (an archive restored offline states no
-// journal seq). Coverage for the newest store-changing journal is the follow-up
-// that derives it.
+// FAIL-CLOSED is restoreBoot.PreSwapDir "": no pre-swap store, so no audit
+// copy-forward and no journal coverage, every key needs confirmation and every
+// session is deleted.
+//
+// The one run that is not fail-closed is the SOLE open journal whose store is
+// provably live, whose set-aside directory (restore/<id>/previous/, the store the
+// restore replaced) exists and opens, as the P0a path takes coverage from it:
+// the revocations journaled after the restored source's seq (the journal seq the
+// restore recorded: Evidence.SourceJournalSeq) are re-applied to the keys. A seq
+// that was not recorded (an archive restored offline states none) is the FOREIGN
+// shape: the pre-swap store is open and no revocation is derived.
 
 func (rb *restoreBoot) adopted() bool { return rb != nil && rb.Adopted }
+
+// noteLiveGeneration reads, at the end of P0a, the generation the store holds
+// before this boot opens it, when a restore journal is open: the evidence the
+// provably-live check needs (a read after the open would see the boot's own bump
+// of the generation). A P0a restore boot places its own store, so it reads none.
+func (k *Kernel) noteLiveGeneration(ctx context.Context) error {
+	if k.swap == nil || k.swap.out.Boot == restoreswap.BootRestore {
+		return nil
+	}
+	all, err := restoreswap.ListRestores(bootseam.FS(ctx), k.cfg.StateDir)
+	if err != nil {
+		return fmt.Errorf("kernel: read the restore journals: %w", err)
+	}
+	if !slices.ContainsFunc(all, restoreswap.RestoreSummary.Open) {
+		return nil
+	}
+	if g, ok := k.generationBeforeOpen(ctx); ok {
+		k.swap.liveGen = &g
+	}
+	return nil
+}
 
 // owedRestores is what the boot read of the restore journals.
 type owedRestores struct {
@@ -55,36 +83,25 @@ type owedRestores struct {
 	Open []restoreswap.RestoreSummary
 	// All is every restore journal, for the duplicate-generation check.
 	All []restoreswap.RestoreSummary
+	// Live is the generation the store held before this boot opened it; nil when
+	// it could not be read.
+	Live *uint64
 }
 
-// readOwedRestores lists the restore journals under the state directory.
-func (k *Kernel) readOwedRestores(ctx context.Context, own string) (owedRestores, error) {
-	all, err := restoreswap.ListRestores(bootseam.FS(ctx), k.cfg.StateDir)
-	if err != nil {
-		return owedRestores{}, err
-	}
-	o := owedRestores{All: all}
-	for _, s := range all {
-		if s.ID != own && s.Open() {
-			o.Open = append(o.Open, s)
-		}
-	}
-	return o, nil
-}
-
-// provablyLive is whether the store the boot runs at is the placed store the
-// journal recorded: the live generation equals the recorded one and no other
-// journal records it. A recorded generation that is missing (an online-staged
-// restore, a store whose generation could not be read, a build before the field),
-// a mismatch and a duplicate (two restores of one archive place the same
-// generation) cannot be proven, and a Done record then closes nothing.
+// provablyLive is whether the store this boot opens is the placed store the
+// journal recorded: the generation it held before this boot equals the recorded
+// one, and no other journal records it. A recorded generation that is missing (an
+// online-staged restore, a store whose generation could not be read, a build
+// before the field), a live generation that could not be read, a mismatch and a
+// duplicate (two restores of one archive place the same generation) cannot be
+// proven.
 //
-// The live generation is the one the store runs at (Admin.StoreIdentity().Epoch).
-// A store that booted with a new directory identity runs at one more than the
-// record it was placed with, so after the boot that ran the hooks the two differ
-// and a crash before the mark costs a second run, never a skipped one.
-func (o owedRestores) provablyLive(s restoreswap.RestoreSummary, live uint64) bool {
-	if s.Generation == nil || *s.Generation != live {
+// The generation is read before this boot's open (generationBeforeOpen), so the
+// boot that first runs the hooks matches, and every later boot, whose store this
+// boot's open bumped for the new directory, does not: a crash before the mark
+// costs a second run, never a skipped one.
+func (o owedRestores) provablyLive(s restoreswap.RestoreSummary) bool {
+	if s.Generation == nil || o.Live == nil || *s.Generation != *o.Live {
 		return false
 	}
 	for _, other := range o.All {
@@ -101,38 +118,47 @@ func (k *Kernel) closeMark(ctx context.Context, id string) error {
 }
 
 // planOwedRestores reads the restore journals and settles how this boot treats
-// them: restore is the P0a restore boot (nil for a plain boot), live the
-// generation the store runs at. It returns the restore boot the run uses, which is
-// restore itself, or the one it adopted, or nil when nothing is owed.
-func (k *Kernel) planOwedRestores(ctx context.Context, restore *restoreBoot, live uint64) (*restoreBoot, error) {
+// them: restore is the P0a restore boot (nil for a plain boot). It returns the
+// restore boot the run uses, which is restore itself, or the one it adopted, or
+// nil when nothing is owed.
+func (k *Kernel) planOwedRestores(ctx context.Context, restore *restoreBoot) (*restoreBoot, error) {
 	own := ""
 	if restore != nil {
 		own = restore.ID
 	}
-	o, err := k.readOwedRestores(ctx, own)
+	all, err := restoreswap.ListRestores(bootseam.FS(ctx), k.cfg.StateDir)
 	if err != nil {
 		return nil, fmt.Errorf("kernel: read the restore journals: %w", err)
 	}
+	o := owedRestores{All: all}
+	if k.swap != nil {
+		o.Live = k.swap.liveGen
+	}
+	for _, s := range all {
+		if s.ID != own && s.Open() {
+			o.Open = append(o.Open, s)
+		}
+	}
 	if restore != nil {
-		return k.foldOlderIntoRestore(restore, o)
+		return k.foldOlderIntoRestore(restore, o), nil
 	}
 	if len(o.Open) == 0 {
 		return nil, nil
 	}
-	return k.adoptOwedRestores(o, live), nil
+	return k.adoptOwedRestores(ctx, o), nil
 }
 
 // foldOlderIntoRestore is a P0a restore boot R with open journals that predate
 // it. R's own journal reads open too when the restore was journaled applied before
 // its hooks ran (marker_written{HooksOwed}, restoreBoot.Owed): it closes with the
 // run, as the older ones do.
-func (k *Kernel) foldOlderIntoRestore(restore *restoreBoot, o owedRestores) (*restoreBoot, error) {
-	if restore.Owed {
+func (k *Kernel) foldOlderIntoRestore(restore *restoreBoot, o owedRestores) *restoreBoot {
+	if restore.Owed && slices.ContainsFunc(o.All, func(s restoreswap.RestoreSummary) bool { return s.ID == restore.ID && s.Open() }) {
 		restore.CloseAfter = append(restore.CloseAfter, restore.ID)
 	}
+	restore.Close = k.closeMark
 	if len(o.Open) == 0 {
-		restore.Close = k.closeMark
-		return restore, nil
+		return restore
 	}
 	ids := make([]string, 0, len(o.Open))
 	for _, s := range o.Open {
@@ -143,23 +169,23 @@ func (k *Kernel) foldOlderIntoRestore(restore *restoreBoot, o owedRestores) (*re
 	slices.Sort(ids)
 	restore.PreSwapDir = ""
 	restore.CloseAfter = append(restore.CloseAfter, ids...)
-	restore.Close = k.closeMark
-	return restore, nil
+	return restore
 }
 
 // adoptOwedRestores makes the restore boot of the open journals of a boot with no
-// P0a restore. With one open journal a Done record of its hook run closes it when
-// the journal's store is provably live (TrustDone); with several, or a store that
-// is not provably live, the hooks run.
-func (k *Kernel) adoptOwedRestores(o owedRestores, live uint64) *restoreBoot {
+// P0a restore. With one open journal, whose store is provably live, a Done record
+// of its hook run closes it (TrustDone) and its set-aside store gives the run
+// coverage when it can; with several, or a store that is not provably live, the
+// hooks run, fail-closed.
+func (k *Kernel) adoptOwedRestores(ctx context.Context, o owedRestores) *restoreBoot {
 	open := slices.Clone(o.Open)
 	// The newest journal names the run (its restore line, its completion key): a
 	// crash and the boot after it find the same name again.
 	slices.SortFunc(open, func(a, b restoreswap.RestoreSummary) int {
-		if a.First != b.First {
-			if a.First < b.First {
-				return -1
-			}
+		switch {
+		case a.First < b.First:
+			return -1
+		case a.First > b.First:
 			return 1
 		}
 		return strings.Compare(a.ID, b.ID)
@@ -167,22 +193,72 @@ func (k *Kernel) adoptOwedRestores(o owedRestores, live uint64) *restoreBoot {
 	run := open[len(open)-1]
 	rb := &restoreBoot{
 		ID: run.ID, Kind: journalKind(run.Kind), Owed: true, Adopted: true, Records: run.Records,
-		TrustDone: len(open) == 1 && o.provablyLive(run, live),
-		Close:     k.closeMark,
+		Close: k.closeMark,
 	}
 	if ev := run.Evidence; ev != nil {
 		rb.ArchiveID = ev.ArchiveID
-		if ev.SourceJournalSeq != nil {
-			rb.SourceSeq = *ev.SourceJournalSeq
-		}
 	}
 	log := k.coreLog("backup")
+	live := len(open) == 1 && o.provablyLive(run)
+	rb.TrustDone = live
+	covered := live && k.coverFromSetAside(ctx, rb, run, log)
 	for _, s := range open {
 		rb.CloseAfter = append(rb.CloseAfter, s.ID)
-		log.Warn("kernel: a restore journal is open: no boot ran its restore hooks, so this boot runs them, fail-closed (every key needs confirmation, every session is deleted, no audit copy-forward)",
-			"restore", s.ID, "why", s.Why, "open_journals", len(open))
+		log.Warn("kernel: a restore journal is open: no boot ran its restore hooks, so this boot runs them"+failClosedText(covered),
+			"restore", s.ID, "why", s.Why, "open_journals", len(open), "covered", covered)
 	}
 	return rb
+}
+
+// failClosedText is what a WARN says of the run's coverage.
+func failClosedText(covered bool) string {
+	if covered {
+		return ", with the journal coverage of the store the restore replaced"
+	}
+	return ", fail-closed (every key needs confirmation, every session is deleted, no audit copy-forward)"
+}
+
+// coverFromSetAside gives the adopted run of run its coverage: the set-aside
+// store as the pre-swap store, the recorded journal seq as the boundary, as
+// deriveRestoreBoot does for a P0a restore. It reports whether the run has any:
+// false when the set-aside store is not there (a host loss has none), which
+// leaves it fail-closed. (The hooks fall back to fail-closed too when the store
+// does not open: restoreHooksInput.run.)
+//
+// A seq that was not recorded is the FOREIGN shape, the pre-swap store open and no
+// revocation derived (rb.Foreign). The audit copy-forward copies the pre-swap
+// records above the restored store's own high-water mark, which no offline restore
+// states: a checkpoint is this install's own earlier store, so P0a's value (0)
+// re-copies records both stores hold, byte for byte; any other source could hold
+// other records at those seqs, so nothing is copied (math.MaxUint64).
+func (k *Kernel) coverFromSetAside(ctx context.Context, rb *restoreBoot, s restoreswap.RestoreSummary, log *slog.Logger) bool {
+	dbPath := k.cfg.StoragePath
+	if s.Evidence != nil && s.Evidence.DBPath != "" {
+		dbPath = s.Evidence.DBPath
+	}
+	prev := restorejournal.SetAsideDest(k.cfg.StateDir, k.cfg.StoragePath, s.ID, dbPath)
+	if _, err := bootseam.FS(ctx).Stat(prev); err != nil {
+		if !os.IsNotExist(err) {
+			log.Warn("kernel: the set-aside store of an open restore journal could not be probed: its hooks run fail-closed", "restore", s.ID, "path", prev, "err", err)
+		}
+		return false
+	}
+	rb.PreSwapDir = prev
+	ev := s.Evidence
+	if ev == nil || ev.SourceJournalSeq == nil {
+		rb.Foreign = true
+	} else {
+		rb.SourceSeq = *ev.SourceJournalSeq
+	}
+	switch {
+	case ev != nil && ev.SourceAuditHighWater != nil:
+		rb.AuditHighWater = *ev.SourceAuditHighWater
+	case s.Kind == restorejournal.KindCheckpoint:
+		rb.AuditHighWater = 0
+	default:
+		rb.AuditHighWater = math.MaxUint64
+	}
+	return true
 }
 
 // journalKind is the revocation journal's name for a restore journal's kind: an

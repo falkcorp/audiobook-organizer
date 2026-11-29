@@ -207,7 +207,7 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 	// The restore journals an earlier boot left owing their hooks (restore_owed.go):
 	// a P0a restore boot takes the older ones along; a plain boot adopts the open
 	// ones as its restore boot.
-	restore, err := k.planOwedRestores(ctx, restore, db.Admin().StoreIdentity().Epoch)
+	restore, err := k.planOwedRestores(ctx, restore)
 	if err != nil {
 		return fmt.Errorf("%w: %w", errP4dRefuse, err)
 	}
