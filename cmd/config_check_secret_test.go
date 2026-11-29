@@ -169,3 +169,38 @@ func TestConfigCheck_ProjectsTheSetFlagsItDecodes(t *testing.T) {
 		}
 	})
 }
+
+// TestConfigCheck_YAMLShapedSecretNamesNoValue (F7-09 D6 r6, re-sweep): an operator
+// file that holds a secret written unquoted with a leading "*" (a YAML alias) or "!"
+// (a tag) made the YAML reader's own error quote the rest of the value, and
+// config check, initConfig and the log carried it. The file is the operator's, but
+// the output is not private (journal, CI log, terminal share).
+// Mutant: core's yamlParseError returns the reader's error, or the tag is named again
+// (core/config/precedence.go): the rows fail by name.
+func TestConfigCheck_YAMLShapedSecretNamesNoValue(t *testing.T) {
+	for name, raw := range map[string]string{
+		"an alias":           "*" + valueMarker,
+		"a tag":              "!" + valueMarker + " x",
+		"an alias in a list": "[*" + valueMarker + "]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			isolateInitConfig(t)
+			logs := captureSlogOutput(t)
+			file := filepath.Join(t.TempDir(), "gotham.yaml")
+			doc := "integrations:\n  notify:\n    email:\n      password: " + raw + "\n"
+			if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runConfigCheck(t, "--config", file)
+			ierr := initConfig()
+			if err == nil || ierr == nil {
+				t.Fatalf("a file the reader refuses was accepted: config check = %v, initConfig = %v\n%s", err, ierr, out)
+			}
+			for what, text := range map[string]string{"config check": out, "initConfig's error": errString(ierr), "the log": logs.String()} {
+				if strings.Contains(text, valueMarker) {
+					t.Errorf("%s carries the value:\n%s", what, text)
+				}
+			}
+		})
+	}
+}
