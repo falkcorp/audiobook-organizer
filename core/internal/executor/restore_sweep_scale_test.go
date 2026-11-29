@@ -48,8 +48,8 @@ func TestSweepRestoredRuns_AtTheDesignTargetSize(t *testing.T) {
 				t.Fatal(err)
 			}
 			rec := tasks.RunRecord{
-				RunView: tasks.RunView{ID: id, Kind: "gotham.sweep", Mode: tasks.ModeLive, State: tasks.StateSucceeded, Actor: sweepPerson,
-					Trigger: tasks.TriggerManual, Created: f.now.Add(-time.Hour), Finished: f.now.Add(-time.Minute)},
+				ID: id, Kind: "gotham.sweep", Mode: tasks.ModeLive, State: tasks.StateSucceeded, Actor: sweepPerson,
+				Trigger: tasks.TriggerManual, Created: f.now.Add(-time.Hour), Finished: f.now.Add(-time.Minute),
 				Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`),
 			}
 			if done < queued {
