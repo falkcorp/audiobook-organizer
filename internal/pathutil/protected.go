@@ -45,6 +45,12 @@ var maxResolveDepth = 40
 // refuse on it. A link cycle, or links nested too deep, is reported as
 // syscall.ELOOP (errors.Is), so a caller can tell a path that will never resolve
 // from a filesystem that failed to answer.
+//
+// The result exists to reach a verdict (is this under that folder?). It is not
+// a path to open, move, or delete: the check-then-use window is not closed by
+// resolving, and for a path that does not exist yet it is a guess at where the
+// kernel would create it. Callers keep using the path they were given, after
+// the verdict.
 func ResolveExistingPrefix(p string) (string, error) {
 	return resolveExistingPrefixDepth(p, 0)
 }
@@ -144,10 +150,13 @@ func resolveExistingPrefixExists(p string, depth int) (string, bool, error) {
 // component. base is a real (already resolved) directory the walk starts from
 // and rest is the part of the target still to apply. A ".." steps up from the
 // real location reached so far, which is what the kernel does after following
-// the folder before it. A ".." that follows a component that does not exist
-// cannot be placed (the kernel would refuse to open it), so it fails closed
-// instead of being guessed at. The last component is returned joined but not
-// resolved: the caller's loop follows it, and counts a chain of links.
+// the folder before it. It is refused (an error, so a guard fails closed) when
+// what it follows is not a folder: a component that does not exist
+// (syscall.EINVAL) or a regular file or a link to one (ENOTDIR, from the
+// resolve of "<cur>/.."). The kernel would refuse to open either, and guessing
+// a place for it would put a check on a path nothing opens. The last component
+// is returned joined but not resolved: the caller's loop follows it, and counts
+// a chain of links.
 func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
 	cur, exists := base, true
 	// Split on the separator bytes only. A rune whose low byte is a separator
@@ -166,7 +175,17 @@ func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
 			if !exists {
 				return "", fmt.Errorf("%q has \"..\" after a component that does not exist while resolving %s: %w", rest, orig, syscall.EINVAL)
 			}
-			cur = filepath.Dir(cur)
+			// ".." is applied to a real folder or not at all. EvalSymlinks
+			// of "<cur>/.." makes the kernel's answer for cur as a folder: a
+			// regular file, or a link to one, is ENOTDIR, and so is every other
+			// error. No stat of the path: this is the one resolver, and what
+			// it is asked about is the path an allow-list check is about to
+			// examine.
+			up, err := filepath.EvalSymlinks(cur + string(filepath.Separator) + "..")
+			if err != nil {
+				return "", fmt.Errorf("%q has \"..\" after %s, which is not a folder, while resolving %s: %w", rest, cur, orig, err)
+			}
+			cur = up
 			continue
 		}
 		next, existed, err := resolveExistingPrefixExists(filepath.Join(cur, comp), depth)
