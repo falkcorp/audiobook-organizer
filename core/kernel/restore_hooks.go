@@ -31,9 +31,12 @@ import (
 // f-h, §5B.3.6 "Boot re-apply" (4)-(5)): the restore hooks of auth, rbac and
 // audit, run in that order with one RestoreContext, then restore_hooked,
 // served_boot, backup.location.json and the restore journal's last edges. Like
-// restore_reapply.go it is dark (nothing in boot.go, kernel.go or main.go calls
-// it), takes every dependency as an input, and is driven by tests over a store
-// built in the test; F4-08 wires both after the P4c stores exist.
+// restore_reapply.go it takes every dependency as an input and is driven by tests
+// over a store built in the test. It is live: runRestoreHooks is called by
+// runP4dSteps (p4d_steps.go:62), which the identity boot runs after the P4c stores
+// exist (runIdentityP4d, identity_p4d.go:238, reached from identity_boot.go:182),
+// and the identity boot is every boot of this build (identityOn returns true,
+// internal/books/identity_flip.go:35).
 //
 // Everything here is sequential: the hooks are ordered (auth's counts reach
 // audit's record), each one is a single pass of its owner's restore, and a
@@ -166,7 +169,7 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 
 	done := false
 	if r.RestoreLine != 0 {
-		if done, err = journal.Hooked(ctx, in.KS, r.RestoreLine); err != nil {
+		if done, err = readHooked(ctx, in.KS, in.log(), r.RestoreLine, in.completionKey(r.RestoreLine)); err != nil {
 			return res, fmt.Errorf("kernel: read restore_hooked: %w", err)
 		}
 	}
@@ -185,7 +188,14 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 		// restore_hooked is the record that the hooks completed, whatever the
 		// restore journal says: a crash before it re-runs them next boot.
 		for _, l := range in.hookedLines() {
-			if err := bootseam.Labelled(bootseam.From(ctx), labelHooksMarkHooked, func() error { return journal.MarkHooked(ctx, in.KS, l, in.now(), res.Counts) }); err != nil {
+			key := in.completionKey(l)
+			if key == "" {
+				// Nothing could read a record without a key (a restore with no intent
+				// ID has no run of its own to name); the next boot runs the hooks again.
+				in.log().Warn("kernel: the restore hooks' completion is not recorded: the run has no key", "restore_line", l)
+				continue
+			}
+			if err := bootseam.Labelled(bootseam.From(ctx), labelHooksMarkHooked, func() error { return journal.MarkHooked(ctx, in.KS, l, key, in.now(), res.Counts) }); err != nil {
 				return res, err
 			}
 		}
@@ -266,6 +276,63 @@ func (in restoreHooksInput) hookedLines() []uint64 {
 		}
 	}
 	return out
+}
+
+// completionKey is the key of the c/backup/restore_hooked record of the restore
+// line seq: what the run that wrote the record is called by something the live
+// host holds and the store does not, so an archive that carries a record at the
+// same seq (or a journal whose seqs started again) is not taken for this run's.
+// The writer (MarkHooked) and both readers (Hooked here and in unhookedExternal)
+// take it from here and completionKeyOfLine, so they cannot disagree.
+//
+// A restore boot's is its intent's key (hookRunKey: minted by restoreswap.NewID,
+// kept in the restore journal under the state directory), the same on the boot a
+// crash leaves. Any other boot owes the hooks of external restore lines, and each
+// line is called by its own identity in the MAC-chained journal file. "" when the
+// run has neither (a restore with no intent ID, or a seq this run does not hook):
+// Hooked never matches it and nothing is recorded under it.
+func (in restoreHooksInput) completionKey(seq uint64) string {
+	if rb := in.Restore; rb != nil {
+		if rb.ID == "" {
+			return ""
+		}
+		return hookRunKey(hookEnv{RestoreID: rb.ID, RestoreSeq: seq})
+	}
+	for _, l := range in.Result.Owed {
+		if l.Seq == seq {
+			return completionKeyOfLine(l)
+		}
+	}
+	return ""
+}
+
+// readHooked is the one reader of c/backup/restore_hooked for both of its
+// readers (runRestoreHooks and unhookedExternal): the hooks of the line seq are
+// done only when its record carries key. A record that does not is left where it
+// is and ignored, and the hooks run; a record with no key is logged, so an
+// operator who sees sessions end once after an upgrade can find why.
+func readHooked(ctx context.Context, ks storage.Reader, log *slog.Logger, seq uint64, key string) (bool, error) {
+	st, err := journal.ReadHooked(ctx, ks, seq, key)
+	switch st {
+	case journal.HookedKeyless:
+		log.Warn("kernel: the restore_hooked record of this restore line has no key (a record from before the upgrade, or one an archive carried): it is not trusted and the restore hooks run again for the line", "restore_line", seq)
+	case journal.HookedForeign:
+		log.Info("kernel: the restore_hooked record at this seq belongs to another run: it is ignored and the restore hooks run for the line", "restore_line", seq)
+	}
+	return st == journal.HookedDone, err
+}
+
+// completionKeyOfLine is the key of the record of an external restore line: the
+// seq and the MAC of the line as the verified journal holds it. The MAC chains the
+// line after its predecessor under the journal's derive key, which no store or
+// archive holds, so a store written before the line existed cannot name it, and a
+// later boot recomputes it from the same file whether or not a run's ID is still
+// around (a finished run's is removed).
+func completionKeyOfLine(l journal.Line) string {
+	if l.MAC == "" {
+		return ""
+	}
+	return fmt.Sprintf("line:%d/%s", l.Seq, l.MAC)
 }
 
 // writeMarkers is step h's marker write.
