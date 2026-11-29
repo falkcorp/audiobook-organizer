@@ -33,6 +33,12 @@ import (
 // passed. The manifest rows carry Guards.Owner with LegacyRoute.OwnerWhenSet;
 // core's own owner routes keep 05-authn §4.8 (core:admin while no owner is
 // required).
+//
+// One deliberate difference from HEAD: while no owner is set, restoring a backup
+// through the API is refused to every caller (403 operator_only_until_owner_set,
+// from the handler, past the route's guards): the operator restores on the
+// server, so restore is not open to every admin before an owner exists. Once an
+// owner is set the owner-only rule above applies unchanged.
 
 // ownerAddr hands every request its own address: the auth routes' per-source
 // buckets answer 429 to a run of requests from one address.
@@ -114,6 +120,9 @@ func runOwnerCells(t *testing.T, r *runningApp, state string, cells []ownerCell)
 }
 
 const (
+	// operatorOnly is the code of the refusal a restore gets while no owner is set.
+	operatorOnly = "operator_only_until_owner_set"
+
 	ownerRestore  = "/api/v1/backup/restore"
 	ownerMerge    = "/api/v1/users/u-joker/merge-into/u-harley/preview"
 	ownerGuestKey = "/api/v1/admin/guest-service-tokens/plan"
@@ -170,16 +179,22 @@ func TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner
 		require.False(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
 
 		runOwnerCells(t, w.r, "owner unset", []ownerCell{
-			// HEAD's verdict on restore with an empty body is the handler's own 400.
-			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusBadRequest, ""},
+			// HEAD admitted these to the handler (its own 400 on an empty body);
+			// here the handler refuses the restore while no owner is set, whoever
+			// asks and whatever the body.
+			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusForbidden, operatorOnly},
+			{"session:admin on restore", http.MethodPost, ownerRestore, w.admin.cookie, "", http.StatusForbidden, operatorOnly},
 			// Merging takes the admin role in the handler at HEAD as here
 			// (handlers/user_merge.go mergeActor): its own 403 means the route's
 			// guards admitted the caller.
 			{"session:custom on merge preview", http.MethodPost, ownerMerge, w.gordon, "", http.StatusForbidden, mergeNeedsAdmin},
-			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusBadRequest, ""},
+			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusForbidden, operatorOnly},
+			{"delegated:admin on restore", http.MethodPost, ownerRestore, w.luciusDelegated, "", http.StatusForbidden, operatorOnly},
 			{"delegated:custom on merge preview", http.MethodPost, ownerMerge, w.gordonDelegated, "", http.StatusForbidden, mergeNeedsAdmin},
 			{"delegated:admin on merge preview", http.MethodPost, ownerMerge, w.luciusDelegated, "", 0, ""},
 			{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, w.luciusDelegated, "", 0, ""},
+			// Not evidence of the gate: the interactive guard refuses a key before
+			// the handler runs, with or without it.
 			{"key:admin on restore", http.MethodPost, ownerRestore, nil, w.key, http.StatusForbidden, "interactive_required"},
 			{"key:admin on merge preview", http.MethodPost, ownerMerge, nil, w.key, http.StatusForbidden, "interactive_required"},
 			{"key:admin on guest-key plan", http.MethodGet, ownerGuestKey, nil, w.key, http.StatusForbidden, "interactive_required"},

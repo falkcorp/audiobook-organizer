@@ -283,8 +283,11 @@ func legacyUser(ids coreauth.Identities) legacyauth.UserLookup {
 // newLegacyIdentity is the wiring server.WithIdentity takes, over the handles
 // core gave books. ownerRequired is core.auth.owner.required as books reads it:
 // true exactly when an owner e-mail is configured (ownerSet). access is the ABS
-// surface's Cloudflare Access resolver (identityWiring.accessResolver).
-func newLegacyIdentity(d module.Deps, ownerRequired func() bool, access legacyauth.AccessResolver, keys legacyauth.KeyScoper) (*legacyauth.Identity, error) {
+// surface's Cloudflare Access resolver (identityWiring.accessResolver). ownerSet
+// is the Access extension's own OwnerSet, the reader the kernel hands config and
+// the owner gate, so the API restore's refusal until an owner exists reads the
+// same fact (legacyauth.OperatorOnlyUntilOwnerSet).
+func newLegacyIdentity(d module.Deps, ownerRequired func() bool, ownerSet func() bool, access legacyauth.AccessResolver, keys legacyauth.KeyScoper) (*legacyauth.Identity, error) {
 	if d.Auth == nil || d.AuthAdmin == nil || d.AuthCompat == nil || d.AuthRefresh == nil || d.AuthLifecycle == nil {
 		return nil, errIdentityDeps
 	}
@@ -293,7 +296,7 @@ func newLegacyIdentity(d module.Deps, ownerRequired func() bool, access legacyau
 		return nil, fmt.Errorf("books: the legacy-auth bridge: %w", err)
 	}
 	id := &legacyauth.Identity{Bridge: b, Compat: d.AuthCompat, Client: httpapi.ClientInfoFrom, Refresh: d.AuthRefresh, Access: access,
-		Admin: d.AuthAdmin, Users: d.Auth, Keys: keys}
+		Admin: d.AuthAdmin, Users: d.Auth, Keys: keys, OwnerSet: ownerSet}
 	if err := id.Validate(); err != nil {
 		return nil, fmt.Errorf("books: %w", err)
 	}
@@ -353,7 +356,7 @@ func (m *booksModule) identityFor(d module.Deps) (*legacyauth.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := newLegacyIdentity(d, ownerRequiredNow, m.idw.accessResolver(), keys)
+	id, err := newLegacyIdentity(d, ownerRequiredNow, m.idw.ext.OwnerSet, m.idw.accessResolver(), keys)
 	if err != nil {
 		return nil, err
 	}
