@@ -307,6 +307,19 @@ func TestRunCleanupInvalidBooksDelete(t *testing.T) {
 	}
 }
 
+// isolateExistingStateDir is isolateStateDir for a command that only reads the
+// store: it creates nothing, so it refuses a missing state directory
+// (TestDiagnosticsReadCommands_MissingStateDirRefusesAndCreatesNothing). The
+// directory exists, 0700, as a service run leaves it.
+func isolateExistingStateDir(t *testing.T) string {
+	t.Helper()
+	stateDir := isolateStateDir(t)
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return stateDir
+}
+
 func TestRunRawPebbleQuery(t *testing.T) {
 	isolateStateDir(t)
 	tempDir := t.TempDir()
@@ -334,7 +347,7 @@ func TestRunRawPebbleQuery(t *testing.T) {
 // exempt from the storage-format guard by design, so it must still read a
 // store whose stamp is newer than this build supports.
 func TestRawPebbleQuery_OpensStoreTheGuardRefuses(t *testing.T) {
-	isolateStateDir(t)
+	isolateExistingStateDir(t)
 	dbPath := filepath.Join(t.TempDir(), "too-new.pebble")
 	versionJSON, err := json.Marshal(database.DatabaseVersion{Version: database.SupportedStorageFormat + 1, UpdatedAt: time.Now()})
 	if err != nil {
@@ -401,7 +414,7 @@ func storeFileNames(t *testing.T, dir string) []string {
 // as root, the service could not replace), it reads a store directory this
 // process may not write, and it does not create a store where there is none.
 func TestRawPebbleQuery_OpensReadOnly(t *testing.T) {
-	isolateStateDir(t)
+	isolateExistingStateDir(t)
 	dbPath := filepath.Join(t.TempDir(), "arkham.pebble")
 	db, err := pebble.Open(dbPath, &pebble.Options{})
 	if err != nil {
@@ -501,7 +514,7 @@ func TestReservedPrefs_ChangesRunOnlyAsTheOwner(t *testing.T) {
 // TestRawPebbleQuery_DoesNotRatchetPebbleFormat: raw inspection must leave
 // the on-disk format of a store below the pin exactly where it was.
 func TestRawPebbleQuery_DoesNotRatchetPebbleFormat(t *testing.T) {
-	isolateStateDir(t)
+	isolateExistingStateDir(t)
 	dbPath := filepath.Join(t.TempDir(), "min-format.pebble")
 	db, err := pebble.Open(dbPath, &pebble.Options{FormatMajorVersion: pebble.FormatMinSupported})
 	if err != nil {
@@ -543,7 +556,7 @@ func TestRawPebbleQuery_DoesNotRatchetPebbleFormat(t *testing.T) {
 // stamp row and removes the sidecar. Declining the prompt changes nothing;
 // confirming repairs both and the store opens again.
 func TestRunReservedPrefs_RecoversStoreWithBadStamp(t *testing.T) {
-	isolateStateDir(t)
+	isolateExistingStateDir(t)
 	dbPath := filepath.Join(t.TempDir(), "bad-stamp.pebble")
 	s, err := database.NewPebbleStore(dbPath)
 	if err != nil {
