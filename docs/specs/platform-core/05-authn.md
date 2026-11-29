@@ -1065,7 +1065,7 @@ Core owns it; nothing refers to an app, a module or `users.manage`.
   while no owner is set. For an app that sets `OwnerKeysOperatorOnlyUntilOwnerSet`, the API routes that
   apply an archive (05-backup §5B.3.8: import, restore, revert; and HEAD's `POST /backup/restore` kept on the
   sign-in build) are instead refused to every caller until an owner is set (`403 operator_only_until_owner_set`):
-  a restore replaces the settings and users the owner is read from, so before an owner exists it is the
+  applying an archive replaces the store the owner is read from, so before an owner exists it is the
   operator's, on the server (`storage restore-offline`), not any signed-in admin's. The owner is read at
   call time from the same extension (`Extension.OwnerSet`); the rule changes nothing once an owner is set, and
   nothing on the HEAD build.
