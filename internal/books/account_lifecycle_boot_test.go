@@ -57,12 +57,11 @@ func (g gpRouter) RoundTrip(r *http.Request) (*http.Response, error) {
 	return g.tokens.RoundTrip(r)
 }
 
-// gpInstallRouter puts the router in front of the B10s fake (installed by the boot).
-func gpInstallRouter(t *testing.T, tokens *cloudflareFake, policy *gpCF) {
+// gpInstallRouter puts the router in front of the B10s fake (installed by the
+// boot), stopping r before it puts the fake back (swapDefaultTransport).
+func gpInstallRouter(t *testing.T, r *runningApp, tokens *cloudflareFake, policy *gpCF) {
 	t.Helper()
-	orig := http.DefaultTransport
-	http.DefaultTransport = gpRouter{tokens: tokens, policy: policy}
-	t.Cleanup(func() { http.DefaultTransport = orig })
+	swapDefaultTransport(t, r, gpRouter{tokens: tokens, policy: policy})
 }
 
 // tokenRuleHeld reports whether the service-auth policy still lists the guest's
@@ -95,7 +94,7 @@ func bootLifecycleScenario(t *testing.T, wrap ...func(module.Module) module.Modu
 	// The policy never goes empty (the client refuses to remove its only rule):
 	// one address put there by hand stays.
 	policy := newGPCFFor(claimGuestsPolicyID, "jim.gordon@wayne.example")
-	gpInstallRouter(t, cf, policy)
+	gpInstallRouter(t, r, cf, policy)
 
 	admin := bootstrapAdmin(t, r)
 	guest, id, invite := mailedGuest(t, r, admin, smtp, "robin", gpRobin)
