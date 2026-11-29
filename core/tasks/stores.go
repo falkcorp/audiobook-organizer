@@ -89,14 +89,30 @@ type RunRecord struct {
 	// existed, has none, so nothing is skipped (fail closed). The executor alone
 	// writes it, in stageStart (computed at a person's start, inherited at a
 	// child's), and no StartRequest field or API reaches it; the importer refuses a
-	// record that names one. A restored store carries its rows as they were, so a
-	// stored list may act only because a restore drops or sets aside every
-	// non-terminal run before the dispatcher starts (the restore ordering promise,
-	// #32), and that sweep clears or ignores the field. Only startAttempt reads the stored field (into the run's
-	// context); childReach (inheritance) and permitStart (the rule) read that
-	// context copy. Every site is pinned by the executor's
-	// TestChildrenChecked_ReadersArePinned.
+	// record that names one. A restored store carries its rows as they were. The restore
+	// sweep that would drop or set aside every non-terminal run before the
+	// dispatcher starts does not exist yet (it is built separately, tracked by the
+	// todo.d entry "RESTORE-SWEEP-CHECKED-LISTS"), so until it lands a stored list on
+	// a restored non-terminal run would act as it was recorded. Only startAttempt
+	// reads the stored field (into the run's context); childReach (inheritance) and
+	// permitStart (the rule) read that context copy. Every site is pinned by the
+	// executor's TestChildrenChecked_ReadersArePinned.
+	//
+	// A member of a person-started window run is started by the window run as the
+	// module's system actor, so it carries no list of its own (childReach is empty
+	// for a system actor) and its declared children are judged by the module reach
+	// rule alone. No books kind is in that position today.
 	ChildrenChecked []Kind `json:",omitempty"`
+	// Grants is a digest of the permission set the run was started under: the
+	// starter's checker's concrete scopes at the start, sorted and hashed ("" when
+	// the start carried no checker, which is a system, outbox or schedule start
+	// and a record written before the field existed). A child of a run inherits its
+	// parent's. The executor alone writes it, in stageStart, and the only reader is
+	// the fold rule (stageFold), which compares it so that DedupePolicy.SameActorOnly
+	// means what its doc says: the same actor AND the same permission set (HEAD's
+	// sameActorAndPermissions). It is never read as authority, only compared; the
+	// importer refuses a record that names one.
+	Grants string `json:",omitempty"`
 }
 
 // RunSeqs is a run's per-page sequence counters.
