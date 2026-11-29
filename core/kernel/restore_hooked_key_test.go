@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +23,9 @@ import (
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
 // The completion record of a restore line (c/backup/restore_hooked/<seq>) travels
@@ -32,9 +36,9 @@ import (
 // run, that the effects of every hook are present, and that the records the host
 // did write still end a run for good.
 
-// plantHooked writes raw at the restore line seq's record, as a restored archive
+// putHookedRecord writes raw at the restore line seq's record, as a restored archive
 // carries it.
-func (fx *rxFx) plantHooked(seq uint64, raw string) {
+func (fx *rxFx) putHookedRecord(seq uint64, raw string) {
 	fx.t.Helper()
 	ks := fx.bks()
 	b := ks.NewBatch()
@@ -89,18 +93,22 @@ func newCapturedLog() (*capturedLog, *slog.Logger) {
 	return c, slog.New(slog.NewTextHandler(&c.buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
 }
 
-func (c *capturedLog) has(parts ...string) bool {
-	for _, line := range strings.Split(c.buf.String(), "\n") {
+// count is the number of log lines that contain every one of parts.
+func (c *capturedLog) count(parts ...string) int {
+	n := 0
+	for line := range strings.SplitSeq(c.buf.String(), "\n") {
 		ok := line != ""
 		for _, p := range parts {
 			ok = ok && strings.Contains(line, p)
 		}
 		if ok {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
+
+func (c *capturedLog) has(parts ...string) bool { return c.count(parts...) > 0 }
 
 // hooksRan asserts what a run of every hook leaves: it ran, auth bumped the
 // credential epoch of the user once, and audit's records are there.
@@ -134,11 +142,11 @@ func TestRestoreHooks_CarriedCompletionRecordRunsHooks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newRestoreScene(t, uncommitted)
 			seq := s.chain().IntactEnd() + 1
-			s.plantHooked(seq, raw(seq))
+			s.putHookedRecord(seq, raw(seq))
 			before := s.epoch(s.robin)
 			res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
 			if res.RestoreLine != seq {
-				t.Fatalf("the restore line is %d, the record is at %d: the cell does not collide", res.RestoreLine, seq)
+				t.Fatalf("the restore line is %d, the record is at %d: the cell does not meet at one seq", res.RestoreLine, seq)
 			}
 			hooksRan(t, s.rxFx, hres, s.robin, before)
 			if !s.hookedUnder(seq, fmt.Sprintf("restore:restore-1:seq:%d", seq)) {
@@ -153,11 +161,11 @@ func TestRestoreHooks_CarriedCompletionRecordRunsHooks(t *testing.T) {
 func TestRestoreHooks_CarriedCompletionRecordLogged(t *testing.T) {
 	s := newRestoreScene(t, uncommitted)
 	seq := s.chain().IntactEnd() + 1
-	s.plantHooked(seq, hookedRaw(""))
+	s.putHookedRecord(seq, hookedRaw(""))
 	lg, l := newCapturedLog()
 	s.log = l
 	s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
-	if !lg.has("level=WARN", "has no key", fmt.Sprintf("restore_line=%d", seq)) {
+	if !lg.has("level=WARN", "had no binding to its restore", fmt.Sprintf("restore_lines=[%d]", seq)) {
 		t.Errorf("no WARN naming the line for the keyless record:\n%s", lg.buf.String())
 	}
 }
@@ -193,11 +201,11 @@ func TestReplacedStore_CarriedCompletionRecordRunsHooks(t *testing.T) {
 			if lineOf != nil {
 				foreign := lineOf()
 				if foreign.Seq != seq {
-					t.Fatalf("the foreign line is %d, the new line is %d: the cell does not collide", foreign.Seq, seq)
+					t.Fatalf("the foreign line is %d, the new line is %d: the cell does not meet at one seq", foreign.Seq, seq)
 				}
 				key = completionKeyOfLine(foreign)
 			}
-			g.plantHooked(seq, hookedRaw(key))
+			g.putHookedRecord(seq, hookedRaw(key))
 			before := g.epoch(g.robin)
 			res, hres := g.boot(nil, nil)
 			line := g.externalLine()
@@ -224,7 +232,7 @@ func TestReplacedStore_CarriedRecordCrashBeforeMarkResumesHooks(t *testing.T) {
 			g := newBatcave(t)
 			g.swapIn(g.archive)
 			seq := g.chain().IntactEnd() + 1
-			g.plantHooked(seq, raw)
+			g.putHookedRecord(seq, raw)
 			boom := fmt.Errorf("the host died")
 			failing := func(hookEnv) ([]journal.RestoreHook, error) { return nil, boom }
 			if _, _, err := g.tryBoot(nil, nil, failing); err == nil {
@@ -349,7 +357,7 @@ func TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade(t *testing.T) {
 	g.swapIn(g.archive)
 	g.boot(nil, nil)
 	line := g.externalLine()
-	g.plantHooked(line.Seq, hookedRaw("")) // what the build before wrote
+	g.putHookedRecord(line.Seq, hookedRaw("")) // what the build before wrote
 	runsBefore := g.auditRuns()
 	epochBefore := g.epoch(g.robin)
 
@@ -361,7 +369,7 @@ func TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade(t *testing.T) {
 		t.Fatalf("owed %d line(s): the keyless record was trusted", len(res.Owed))
 	}
 	hooksRan(t, g.rxFx, hres, g.robin, epochBefore)
-	if !lg.has("level=WARN", "has no key", fmt.Sprintf("restore_line=%d", line.Seq)) {
+	if !lg.has("level=WARN", "had no binding to its restore", fmt.Sprintf("restore_lines=[%d]", line.Seq)) {
 		t.Errorf("no WARN naming the line:\n%s", lg.buf.String())
 	}
 	if !g.hookedUnder(line.Seq, completionKeyOfLine(line)) {
@@ -393,7 +401,7 @@ func TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade(t *testing.T) {
 func TestRestoreHooks_PastRestoreRecordsAreNotConsulted(t *testing.T) {
 	s := newRestoreScene(t, uncommitted)
 	res, _ := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
-	s.plantHooked(res.RestoreLine, hookedRaw("")) // the record of the build before
+	s.putHookedRecord(res.RestoreLine, hookedRaw("")) // the record of the build before
 	epochBefore := s.epoch(s.robin)
 	lg, l := newCapturedLog()
 	s.log = l
@@ -461,12 +469,12 @@ func TestReplacedStore_OlderArchiveWhoseJournalSurvivesRunsTheOwedHooks(t *testi
 // MAC has none, a restore boot's is the intent's, and no key is ever shared
 // between the two kinds.
 func TestCompletionKeys(t *testing.T) {
-	a := journal.Line{Revocation: journal.Revocation{Seq: 4}, MAC: "ab12"}
-	b := journal.Line{Revocation: journal.Revocation{Seq: 4}, MAC: "cd34"}
+	a := journal.Line{Seq: 4, MAC: "ab12"}
+	b := journal.Line{Seq: 4, MAC: "cd34"}
 	if completionKeyOfLine(a) == "" || completionKeyOfLine(a) == completionKeyOfLine(b) {
 		t.Errorf("line keys: %q, %q", completionKeyOfLine(a), completionKeyOfLine(b))
 	}
-	if completionKeyOfLine(journal.Line{Revocation: journal.Revocation{Seq: 4}}) != "" {
+	if completionKeyOfLine(journal.Line{Seq: 4}) != "" {
 		t.Error("a line without a MAC has a key")
 	}
 	rb := &restoreBoot{ID: "restore-1"}
@@ -500,19 +508,18 @@ func (fx *rxFx) rawHooked(seq uint64) string {
 }
 
 // foreignKeys are the two shapes of key a record can carry that this host did
-// not write, built from what an archive's author can know: a restore key of the
-// right form with a guessed ID, and a line key of the right form whose MAC was
-// computed under a keyring that is not this host's.
+// not write: a restore key of the right form whose ID differs, and a line key of
+// the right form whose MAC was computed under a keyring that is not this host's.
 func foreignKeys(seq uint64) map[string]string {
 	mac := hmac.New(sha256.New, []byte("joker-d1"))
 	_, _ = fmt.Fprintf(mac, "line %d", seq)
 	return map[string]string{
-		"a restore key with a guessed ID":          fmt.Sprintf("restore:20261128T010203Z-0badf00d:seq:%d", seq),
+		"a restore key whose ID differs":           fmt.Sprintf("restore:20261128T010203Z-0badf00d:seq:%d", seq),
 		"a line key with a MAC of another keyring": fmt.Sprintf("line:%d/%s", seq, hex.EncodeToString(mac.Sum(nil))),
 	}
 }
 
-// TestHookedRecords_FromAnArchiveAreIgnoredAndNamed: an archive plants records at
+// TestHookedRecords_FromAnArchiveAreIgnoredAndNamed: an archive carries records at
 // the seq of the line the boot appends and at the one after it, each in both
 // shapes of key. The hooks run; a WARN names the line whose record was ignored;
 // the record of the line is replaced by the run's own and the record the boot
@@ -522,15 +529,15 @@ func TestHookedRecords_FromAnArchiveAreIgnoredAndNamed(t *testing.T) {
 		t.Run("restore boot/"+shape, func(t *testing.T) {
 			s := newRestoreScene(t, uncommitted)
 			seq := s.chain().IntactEnd() + 1
-			s.plantHooked(seq, hookedRaw(foreignKeys(seq)[shape]))
-			s.plantHooked(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
+			s.putHookedRecord(seq, hookedRaw(foreignKeys(seq)[shape]))
+			s.putHookedRecord(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
 			next := s.rawHooked(seq + 1)
 			lg, l := newCapturedLog()
 			s.log = l
 			before := s.epoch(s.robin)
 			res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
 			if res.RestoreLine != seq {
-				t.Fatalf("the restore line is %d, the record is at %d: the cell does not collide", res.RestoreLine, seq)
+				t.Fatalf("the restore line is %d, the record is at %d: the cell does not meet at one seq", res.RestoreLine, seq)
 			}
 			hooksRan(t, s.rxFx, hres, s.robin, before)
 			if !lg.has("level=WARN", "another run", fmt.Sprintf("restore_line=%d", seq)) {
@@ -547,8 +554,8 @@ func TestHookedRecords_FromAnArchiveAreIgnoredAndNamed(t *testing.T) {
 			g := newBatcave(t)
 			g.swapIn(g.archive)
 			seq := g.chain().IntactEnd() + 1
-			g.plantHooked(seq, hookedRaw(foreignKeys(seq)[shape]))
-			g.plantHooked(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
+			g.putHookedRecord(seq, hookedRaw(foreignKeys(seq)[shape]))
+			g.putHookedRecord(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
 			next := g.rawHooked(seq + 1)
 			lg, l := newCapturedLog()
 			g.log = l
@@ -569,5 +576,323 @@ func TestHookedRecords_FromAnArchiveAreIgnoredAndNamed(t *testing.T) {
 				t.Errorf("the record of line %d changed: %s, was %s", seq+1, got, next)
 			}
 		})
+	}
+}
+
+// TestDeriveRestoreBoot_RefusesARestoreWithNoIntentID: a restore boot whose
+// outcome carries no intent ID (or one that is not a path segment) is refused at
+// derivation with a named error and no restoreBoot, because the hook run of such
+// a restore could not be named.
+func TestDeriveRestoreBoot_RefusesARestoreWithNoIntentID(t *testing.T) {
+	for _, id := range []string{"", ".", ".."} {
+		t.Run(fmt.Sprintf("id %q", id), func(t *testing.T) {
+			h, c, first := restoreHost(t)
+			h.close(first)
+			h.stage("r-derive-noid", restorejournal.KindRevert, h.stagedCopy("r-derive-noid", "robin"))
+			c.IdentityBoot = false
+			k := h.mustBoot(c)
+			k.swap.out.ID = id
+			rb, err := k.deriveRestoreBoot(h.ctx)
+			if !errors.Is(err, errRestoreNoIntentID) || rb != nil {
+				t.Fatalf("derive = %v, %v; want errRestoreNoIntentID and no restore boot", rb, err)
+			}
+		})
+	}
+}
+
+// TestRestoreHooks_RefuseARestoreWithNoIntentID: the same refusal where the key is
+// used. The hooks do not run: auth's epoch bump and audit's records are not
+// idempotent without a name for the run.
+func TestRestoreHooks_RefuseARestoreWithNoIntentID(t *testing.T) {
+	s := newRestoreScene(t, uncommitted)
+	before := s.epoch(s.robin)
+	auditBefore := s.auditRuns()
+	_, hres, err := s.tryBoot(archiveBoot("", "arch-1", s.previous, &rxSteps{}), nil, nil)
+	if !errors.Is(err, errRestoreNoIntentID) {
+		t.Fatalf("boot = %v, want errRestoreNoIntentID", err)
+	}
+	if hres.Ran {
+		t.Error("the hooks ran for a restore with no intent ID")
+	}
+	if got := s.epoch(s.robin); got != before {
+		t.Errorf("credential epoch %d, want %d: a hook ran", got, before)
+	}
+	if got := s.auditRuns(); !maps.Equal(got, auditBefore) {
+		t.Errorf("audit runs %v, want %v: a hook ran", got, auditBefore)
+	}
+}
+
+// adminRole stores a custom role that grants core:admin (the fixture's rbac store
+// holds no seeded built-ins) and returns its name.
+func (fx *rxFx) adminRole() rbac.RoleName {
+	fx.t.Helper()
+	const trustee rbac.RoleName = "custom.trustee"
+	b := fx.roles.NewBatch()
+	defer func() { _ = b.Close() }()
+	if err := fx.roles.PutRole(b, &rbac.Role{Name: trustee, Title: "Trustee", Origin: rbac.OriginCustom, Added: []rbac.Permission{"core:admin"}, Version: 1}); err != nil {
+		fx.t.Fatal(err)
+	}
+	if err := b.Commit(fx.ctx, storage.Sync); err != nil {
+		fx.t.Fatal(err)
+	}
+	return trustee
+}
+
+// issueSession opens a session for user in the live store.
+func (fx *rxFx) issueSession(user string) {
+	fx.t.Helper()
+	fx.commit(func(b *storage.Batch) error {
+		_, err := fx.auth.IssueSession(b, &auth.SessionRecord{UserID: auth.UserID(user), Origin: auth.OriginPassword, ExpiresAt: fx.clock.now().Add(time.Hour)})
+		return err
+	})
+}
+
+// sessionsOf counts the sessions the store holds for user.
+func (fx *rxFx) sessionsOf(user string) int {
+	fx.t.Helper()
+	n := 0
+	for _, err := range fx.auth.ScanUserSessions(fx.ctx, auth.UserID(user)) {
+		if err != nil {
+			fx.t.Fatal(err)
+		}
+		n++
+	}
+	return n
+}
+
+// keyDisabledLines counts the api_key.disabled lines the journal holds for each key.
+func (fx *rxFx) keyDisabledLines() map[string]int {
+	fx.t.Helper()
+	out := map[string]int{}
+	for _, l := range fx.chain().Lines {
+		if l.Kind == journal.APIKeyDisabled {
+			out[l.Subject.ID]++
+		}
+	}
+	return out
+}
+
+// grantAdmin gives the user a role that grants core:admin.
+func (fx *rxFx) grantAdmin(user string) {
+	fx.t.Helper()
+	role := fx.adminRole()
+	up := *fx.userRow(user)
+	up.Roles, up.Version = append(slices.Clone(up.Roles), role), up.Version+1
+	fx.commit(func(b *storage.Batch) error { return fx.auth.PutUser(b, &up) })
+}
+
+// keylessCostWarn is the words of the WARN a boot gives when it ran the hooks again
+// for a record with no key.
+const keylessCostWarn = "had no binding to its restore"
+
+// TestReplacedStore_KeylessUpgradeCost pins what a keyless completion record
+// costs an installation that holds confirmed API keys: the hooks run again for
+// the verified external restore line, with no pre-swap store and no journal
+// coverage, so every active key needs an admin to re-enable it, every session
+// ends, the user's credential epoch moves once, the admin is listed for review,
+// and each key has exactly one api_key.disabled line. The boot gives one WARN,
+// with the number of keys.
+func TestReplacedStore_KeylessUpgradeCost(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	// The first boot appends the verified external restore line and runs no hooks, so
+	// the keys it finds are still the confirmed ones; its record is made the shape an
+	// earlier build wrote.
+	noHooks := func(hookEnv) ([]journal.RestoreHook, error) { return nil, nil }
+	if _, hres, err := g.tryBoot(nil, nil, noHooks); err != nil || !hres.Ran {
+		t.Fatalf("first boot: hooks ran %v, %v", hres.Ran, err)
+	}
+	line := g.externalLine()
+	g.putHookedRecord(line.Seq, hookedRaw(""))
+
+	g.grantAdmin(g.robin)
+	active := []string{"key-redrobin", "key-batmobile"}
+	for _, id := range active {
+		if got := g.keyStatus(id); got != auth.KeyActive {
+			t.Fatalf("%s = %q before the boot, want active: the cell does not start from confirmed keys", id, got)
+		}
+	}
+	g.issueSession(g.robin)
+	g.issueSession(g.robin)
+	epoch := g.epoch(g.robin)
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq || !hres.Ran {
+		t.Fatalf("owed %d line(s), hooks ran %v: the keyless record was trusted", len(res.Owed), hres.Ran)
+	}
+	for _, id := range active {
+		if got := g.keyStatus(id); got != auth.KeyNeedsConfirmation {
+			t.Errorf("%s = %q, want needs_confirmation", id, got)
+		}
+	}
+	if got := g.keyStatus("key-spoiler"); got != auth.KeyRevoked {
+		t.Errorf("key-spoiler = %q, want revoked: a revoked key stays revoked", got)
+	}
+	for count, want := range map[string]int{auth.CountKeysUnconfirmed: 2, auth.CountEpochsBumped: 1, audit.CountRecordsAppended: 2} {
+		if got := hres.Counts[count]; got != want {
+			t.Errorf("counts[%s] = %d, want %d: %v", count, got, want, hres.Counts)
+		}
+	}
+	if n := g.sessionsOf(g.robin); n != 0 {
+		t.Errorf("%d session(s) left", n)
+	}
+	if got := g.epoch(g.robin); got != epoch+1 {
+		t.Errorf("credential epoch %d, want %d", got, epoch+1)
+	}
+	if !slices.Equal(hres.Report.AdminsToReview, []string{g.robin}) {
+		t.Errorf("admins to review = %v, want [%s]", hres.Report.AdminsToReview, g.robin)
+	}
+	if stored, err := journal.ReadRestoreReport(t.Context(), g.bks()); err != nil || !slices.Equal(stored.Review, []string{g.robin}) {
+		t.Errorf("stored report = %+v, %v, want review [%s]", stored, err, g.robin)
+	}
+	lines := g.keyDisabledLines()
+	for _, id := range active {
+		if lines[id] != 1 {
+			t.Errorf("%s has %d api_key.disabled line(s), want 1: %v", id, lines[id], lines)
+		}
+	}
+	if len(lines) != len(active) {
+		t.Errorf("api_key.disabled lines for %d key(s), want %d: %v", len(lines), len(active), lines)
+	}
+	if n := lg.count("level=WARN", keylessCostWarn); n != 1 {
+		t.Errorf("%d WARN(s) about the record, want exactly 1:\n%s", n, lg.buf.String())
+	}
+	if !lg.has("level=WARN", keylessCostWarn, "re-enable", fmt.Sprintf("restore_lines=[%d]", line.Seq), "api_keys_needing_reenable=2") {
+		t.Errorf("the WARN does not name the line and the number of keys:\n%s", lg.buf.String())
+	}
+}
+
+// TestRestore_ABackupOfTheEarlierBuildCostsTheKeysAgain: the cost is per store, not
+// per host. A backup taken before the upgrade carries the keyless record of an
+// external restore line the journal still holds; restoring it and then booting
+// plainly runs the hooks for that line again with no coverage, so the keys that
+// were active need re-enabling and the epoch moves again.
+func TestRestore_ABackupOfTheEarlierBuildCostsTheKeysAgain(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	// The external line is journaled and no hooks run, so the backup's keys are the
+	// confirmed ones; the record is the shape the build before wrote.
+	noHooks := func(hookEnv) ([]journal.RestoreHook, error) { return nil, nil }
+	if _, _, err := g.tryBoot(nil, nil, noHooks); err != nil {
+		t.Fatal(err)
+	}
+	line := g.externalLine()
+	g.putHookedRecord(line.Seq, hookedRaw(""))
+	g.restart()
+	earlier := g.snapshot("earlier-build")
+
+	// The host, upgraded since, restores that backup.
+	g.restart()
+	previous := g.snapshot("upgraded")
+	g.swapIn(earlier)
+	g.boot(archiveBoot("restore-2", "arch-2", previous, &rxSteps{}), nil)
+	g.restart()
+	g.grantAdmin(g.robin)
+	g.issueSession(g.robin)
+	var active int
+	for _, id := range []string{"key-redrobin", "key-batmobile", "key-spoiler"} {
+		if st := g.keyStatus(id); st == auth.KeyActive || st == auth.KeyDisabled {
+			active++
+		}
+	}
+	if active != 2 {
+		t.Fatalf("%d key(s) active before the plain boot, want 2: the cell does not start from confirmed keys", active)
+	}
+	epoch := g.epoch(g.robin)
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq || !hres.Ran {
+		t.Fatalf("owed %d line(s), hooks ran %v: the line of the earlier build's record is not run again", len(res.Owed), hres.Ran)
+	}
+	if got := hres.Counts[auth.CountKeysUnconfirmed]; got != active {
+		t.Errorf("counts[%s] = %d, want %d: %v", auth.CountKeysUnconfirmed, got, active, hres.Counts)
+	}
+	if got := g.epoch(g.robin); got != epoch+1 {
+		t.Errorf("credential epoch %d, want %d", got, epoch+1)
+	}
+	if n := g.sessionsOf(g.robin); n != 0 {
+		t.Errorf("%d session(s) left", n)
+	}
+	if n := lg.count("level=WARN", keylessCostWarn); n != 1 {
+		t.Errorf("%d WARN(s) about the record, want exactly 1:\n%s", n, lg.buf.String())
+	}
+}
+
+// TestHookedRecords_AKeyCutShortOrChangedIsAnotherRuns: a record whose key is the
+// run's own key with a character more, one fewer, or in capitals is not the run's
+// (a restore boot, where the run's key is known before the boot).
+func TestHookedRecords_AKeyCutShortOrChangedIsAnotherRuns(t *testing.T) {
+	own := func(seq uint64) string { return fmt.Sprintf("restore:restore-1:seq:%d", seq) }
+	for name, mutate := range map[string]func(string) string{
+		"cut short":   func(k string) string { return k[:len(k)-1] },
+		"one more":    func(k string) string { return k + "0" },
+		"in capitals": strings.ToUpper,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRestoreScene(t, uncommitted)
+			seq := s.chain().IntactEnd() + 1
+			s.putHookedRecord(seq, hookedRaw(mutate(own(seq))))
+			before := s.epoch(s.robin)
+			res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+			if res.RestoreLine != seq {
+				t.Fatalf("the restore line is %d, the record is at %d: the cell does not meet at one seq", res.RestoreLine, seq)
+			}
+			hooksRan(t, s.rxFx, hres, s.robin, before)
+			if !s.hookedUnder(seq, own(seq)) {
+				t.Error("the completed run is not recorded under its own key")
+			}
+		})
+	}
+}
+
+// TestReplacedStore_NoRecordNoLinePaysNothing: a host that holds no completion
+// record and no external restore line boots without running the hooks, so keys
+// stay active, sessions stay, no epoch moves, no report is written and nothing
+// is warned about.
+func TestReplacedStore_NoRecordNoLinePaysNothing(t *testing.T) {
+	g := newBatcave(t)
+	admin := g.user("oracle-barbara", g.adminRole())
+	g.key("key-oracle-net", admin, auth.KeyActive)
+	g.issueSession(g.robin)
+	g.issueSession(admin)
+	epochs := map[string]int64{g.robin: g.epoch(g.robin), admin: g.epoch(admin)}
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if hres.Ran || len(res.Owed) != 0 || len(hres.Counts) != 0 {
+		t.Fatalf("hooks ran %v, owed %d, counts %v", hres.Ran, len(res.Owed), hres.Counts)
+	}
+	for _, id := range []string{"key-redrobin", "key-batmobile", "key-oracle-net"} {
+		if got := g.keyStatus(id); got != auth.KeyActive {
+			t.Errorf("%s = %q, want active", id, got)
+		}
+	}
+	for _, u := range []string{g.robin, admin} {
+		if n := g.sessionsOf(u); n != 1 {
+			t.Errorf("%s holds %d session(s), want 1", u, n)
+		}
+		if got := g.epoch(u); got != epochs[u] {
+			t.Errorf("%s: credential epoch %d, want %d", u, got, epochs[u])
+		}
+	}
+	if len(hres.Report.AdminsToReview) != 0 {
+		t.Errorf("admins to review = %v", hres.Report.AdminsToReview)
+	}
+	if stored, err := journal.ReadRestoreReport(t.Context(), g.bks()); err != nil || len(stored.Review) != 0 || len(stored.Kept) != 0 {
+		t.Errorf("stored report = %+v, %v, want none", stored, err)
+	}
+	if lines := g.keyDisabledLines(); len(lines) != 0 {
+		t.Errorf("api_key.disabled lines %v, want none", lines)
+	}
+	if lg.has("level=WARN") {
+		t.Errorf("a plain boot warned:\n%s", lg.buf.String())
 	}
 }

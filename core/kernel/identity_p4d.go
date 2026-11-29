@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/internal/statefs"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
 // This file is the identity boot's P4d (06 §6.5.1 P4d steps 2-4): it builds the
@@ -179,7 +180,7 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 	if k.swap != nil && k.swap.out.Boot == restoreswap.BootRestore {
 		rb, err := k.deriveRestoreBoot(ctx)
 		if err != nil {
-			if k.restoreWalks() {
+			if k.restoreWalks() && restorejournal.ValidID(k.swap.out.ID) {
 				// The refused restore stays swapped in and journaled applied, as it
 				// is when swapAfter takes the Owed edge: left at opened, the next
 				// boot would resume it and refuse again without end, and its
