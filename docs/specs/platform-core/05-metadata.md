@@ -407,12 +407,14 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // has secret rights and sets it again, and the write is audited
 // as core.integration.change_url (05-rbac §7.1; SEC-15). A write that
 // removes a stored secret record sets the audit record's Reason to
-// secrets_dropped: a destination change that drops a secret, and a create or
-// repair by a writer with secret rights that removes records under the
-// instance, those of other adapters included. A write that removes no record
-// does not carry it: a row's ref with no record under it (a dangling ref) has
-// nothing to lose, and a secret the request itself clears over unchanged
-// destinations is the request's own act, not a drop. A secret counts as re-supplied only when the raw request carries a
+// secrets_dropped, unless the request itself cleared that field over
+// unchanged destinations (its own act, not a drop). That covers a destination
+// change that drops a secret, a write that supplies a secret while the stored
+// ones are withheld (it drops them), and a create or repair by a writer with
+// secret rights that removes records under the instance, those of other
+// adapters included. A write that removes no record does not carry it: a
+// row's ref with no record under it (a dangling ref) has nothing to lose.
+// A secret counts as re-supplied only when the raw request carries a
 // value that is neither empty nor an echoed or mask-shaped value (SEC3-4).
 // An operator-sourced secret (M1.4 step 2) is never stored, so this clearing
 // cannot reach it; it is bound to the destination by origin plus provenance
