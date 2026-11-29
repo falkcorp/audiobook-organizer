@@ -140,13 +140,6 @@ func openUserStateStore(ctx context.Context) (userStateStore, func() error, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	// The owner list serve opens the store with under core identity: the
-	// identity boot's owners (core/auth among them) are claimed only for an app
-	// that declares it, and books' serve Options do (identityOptions). The
-	// offline options do not, so without this the core/auth keyspace is not in
-	// the open's owner list and core's accounts cannot be read. It changes the
-	// owner list only: this open still runs no identity boot phase.
-	opts.IdentityBoot = true
 	o, err := app.OpenOffline(ctx, opts, true, books.OfflineModule(opts))
 	if err != nil {
 		return nil, nil, err
