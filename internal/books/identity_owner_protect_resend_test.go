@@ -233,3 +233,24 @@ func TestOwnerProtectBoot_LockedOwnerKeyIsNotDroppedAsUnchanged(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code, "the owner's unchanged resend of a locked key: %s", rec.Body.String())
 	require.Equal(t, before, w.writeState(t))
 }
+
+// TestOwnerProtectBoot_ClearingTheOwnerLeavesNoCallerAbleToRestoreIt: the premise of
+// the known rollback gap (todo.d, appconfig TestUpdate_ClearingTheOwner...). The
+// owner clears owner_email through the legacy route; from then on no owner is
+// set, and an owner-only key is refused to every caller on the operator-only
+// rule, so the owner's own PATCH to put the e-mail back is refused too. Any
+// compensation that re-applies owner_email after the save cleared it meets the
+// same refusal.
+func TestOwnerProtectBoot_ClearingTheOwnerLeavesNoCallerAbleToRestoreIt(t *testing.T) {
+	w := bootOwnerWorld(t)
+	owner := viewValue(t, "owner_email")
+
+	rec := w.legacyPut(t, w.owner, map[string]any{"owner_email": json.RawMessage(`""`)})
+	require.Equal(t, http.StatusOK, rec.Code, "the owner clears owner_email: %s", rec.Body.String())
+	require.JSONEq(t, `""`, viewValue(t, "owner_email"))
+
+	rec = w.patch(t, w.owner, "modules.books.identity.owner_email", owner)
+	require.Equal(t, http.StatusForbidden, rec.Code, "the owner restores owner_email after clearing it: %s", rec.Body.String())
+	require.Contains(t, rec.Body.String(), "operator layers")
+	require.JSONEq(t, `""`, viewValue(t, "owner_email"), "the refused restore landed")
+}
