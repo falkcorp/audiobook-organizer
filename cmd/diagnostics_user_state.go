@@ -136,7 +136,7 @@ type userStateStore interface {
 // (legacyauth.UserDirectory, the mapping the serve path installs). Before any
 // read it refuses a store the identity cutover has not run on.
 func openUserStateStore(ctx context.Context) (userStateStore, func() error, error) {
-	opts, err := offlineOptions()
+	opts, err := offlineOptions(true)
 	if err != nil {
 		return nil, nil, err
 	}
