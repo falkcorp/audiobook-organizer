@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/mediacore/storage"
 )
 
 // The F3-07 probe, `diagnostics user-state` (F4-08 fix-forward sweep).
@@ -532,4 +533,17 @@ func TestUserState_ASampleReadErrorIsAClassOnTheSample(t *testing.T) {
 		t.Errorf("sample = %v, want errors 1 and error_class undecodable", sample)
 	}
 	noIDsIn(t, out.String()+err.Error())
+}
+
+// A missing state directory is its own class, not store_error: a JSON reader
+// must be able to tell "start the service once" from a damaged store. The
+// kernel's read-only refusals carry storage.ErrNoStateDir whatever wraps them.
+func TestUserState_ANoStateDirRefusalIsItsOwnClass(t *testing.T) {
+	refusal := fmt.Errorf("open the store: %w", storage.ErrNoStateDir)
+	if got := userStateClass(refusal); got != "no_state_dir" {
+		t.Errorf("userStateClass(no state directory) = %q, want no_state_dir", got)
+	}
+	if got := userStateClass(errors.New("pebble said no")); got != "store_error" {
+		t.Errorf("userStateClass(unnamed) = %q, want store_error: the new class must not swallow it", got)
+	}
 }
