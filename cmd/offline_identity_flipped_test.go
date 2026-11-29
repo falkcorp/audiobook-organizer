@@ -372,8 +372,9 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 // this counts what the command wrote and does not check that the chain verifies.
 // That is proven where the keyring is available: core/kernel/offline_users_test.go
 // (journalLines) reads the journal back with the keyring and fails on a broken
-// chain, which covers the reset's two lines. The second boot below re-reads the same file, and a
-// chain a boot could not verify would refuse to serve.
+// chain, which covers the reset's two lines. The second boot's sign-in proves
+// nothing about the chain: a boot on a broken chain stays open with coverage
+// closed and reports revocation_journal_broken (core/backup/journal/file.go).
 func journalKinds(t *testing.T, roots ...string) map[string]int {
 	t.Helper()
 	var files []string
