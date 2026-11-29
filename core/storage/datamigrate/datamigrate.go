@@ -225,7 +225,7 @@ type VerifyReport struct {
 // Blocker is one source row that stops the upgrade (D13). Values are never
 // carried: the report names the row, never its bytes.
 type Blocker struct {
-	Step   string // the data migration ID
+	Step   string // the data migration ID: empty or the ID of the step whose Preflight found it (the kernel refuses any other)
 	Key    []byte // the source key, absolute
 	Family string // its §5S.9.1 family
 	Reason string // decode error, the importer's refusal, or "merge in progress"

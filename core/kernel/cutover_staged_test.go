@@ -787,3 +787,40 @@ func (f *stagedFixture) legacyWrite(c Config, write func(*storage.Batch) error) 
 		f.t.Fatal(err)
 	}
 }
+
+// TestRunPreflights_RefusesABlockerNamingAnotherStep: a pending step's
+// Preflight that returns a blocker naming a done step is refused. Without the
+// refusal the blocker is listed under the done step, and cutover-blockers'
+// edit and Rows look the step up by Blocker.Step, so a fix or delete would run
+// the done step's Fix or Delete on its imported rows. A blocker naming its own
+// step, or no step, is kept under the step that found it.
+func TestRunPreflights_RefusesABlockerNamingAnotherStep(t *testing.T) {
+	ctx := context.Background()
+	source := func(storage.Owner) (storage.Reader, error) { return nil, nil }
+	pending := []storage.CutoverStepState{
+		{ID: stagedA, State: storage.CutoverStepDone},
+		{ID: stagedB, State: storage.CutoverStepPending},
+	}
+	step := func(named string) []datamigrate.DataMigration {
+		return []datamigrate.DataMigration{
+			{ID: stagedA, Owner: "wayne", Preflight: func(context.Context, storage.Reader) ([]datamigrate.Blocker, error) {
+				t.Errorf("the done step's Preflight ran")
+				return nil, nil
+			}},
+			{ID: stagedB, Owner: "wayne", Preflight: func(context.Context, storage.Reader) ([]datamigrate.Blocker, error) {
+				return []datamigrate.Blocker{{Step: named, Key: []byte("case:file/joker"), Family: "case", Reason: "unreadable"}}, nil
+			}},
+		}
+	}
+
+	got, err := runPreflights(ctx, step(stagedA), pending, source)
+	if err == nil || !strings.Contains(err.Error(), "preflight of "+stagedB+" returned a blocker naming step "+stagedA) {
+		t.Fatalf("a blocker naming the done step = %+v, %v; want a refusal naming both steps", got, err)
+	}
+	for _, named := range []string{"", stagedB} {
+		got, err := runPreflights(ctx, step(named), pending, source)
+		if err != nil || len(got) != 1 || got[0].Step != stagedB {
+			t.Errorf("a blocker with Step %q = %+v, %v; want it kept under %s", named, got, err, stagedB)
+		}
+	}
+}
