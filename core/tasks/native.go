@@ -82,11 +82,19 @@ func readForUpdate(ctx context.Context, st *taskstore.Store, b *storage.Batch, k
 	return v, found, err
 }
 
-// decodeRun decodes a stored run row.
-func decodeRun(v []byte) (RunRecord, error) {
+// decodeRun decodes the run row stored under the key of run id. A row that
+// does not decode, or that names another run's ID, is ErrRunMalformed: the key
+// is what the run guard, the queue and every index agree on, so a record under
+// it that says it is a different run (a forged or damaged archive) is not
+// served by any reader, and so cannot be acted on through the key it was
+// planted under.
+func decodeRun(id string, v []byte) (RunRecord, error) {
 	r, err := decodeValue[RunRecord](v)
 	if err != nil {
-		return RunRecord{}, fmt.Errorf("tasks: undecodable run record: %w", err)
+		return RunRecord{}, fmt.Errorf("%w: undecodable run record: %w", ErrRunMalformed, err)
+	}
+	if string(r.ID) != id {
+		return RunRecord{}, fmt.Errorf("%w: the row under run %s names run %q", ErrRunMalformed, id, r.ID)
 	}
 	return r, nil
 }
@@ -118,13 +126,13 @@ func unfinishedStates() []RunState {
 func validRecord(r RunRecord) error {
 	switch {
 	case r.ID == "":
-		return errors.New("tasks: run record without an ID")
+		return fmt.Errorf("%w: run record without an ID", ErrRunMalformed)
 	case r.Kind == "":
-		return fmt.Errorf("tasks: run %s without a kind", r.ID)
+		return fmt.Errorf("%w: run %s without a kind", ErrRunMalformed, r.ID)
 	case !knownState(r.State):
-		return fmt.Errorf("tasks: run %s in unknown state %q", r.ID, r.State)
+		return fmt.Errorf("%w: run %s in unknown state %q", ErrRunMalformed, r.ID, r.State)
 	case r.State.Terminal() && r.Finished.IsZero():
-		return fmt.Errorf("tasks: run %s is %s without a finish time", r.ID, r.State)
+		return fmt.Errorf("%w: run %s is %s without a finish time", ErrRunMalformed, r.ID, r.State)
 	}
 	return nil
 }
@@ -349,7 +357,7 @@ func (r *nativeRuns) Get(ctx context.Context, id RunID) (RunRecord, error) {
 	if !found {
 		return RunRecord{}, fmt.Errorf("%w: %s", ErrRunNotFound, id)
 	}
-	return decodeRun(v)
+	return decodeRun(string(id), v)
 }
 
 // readRun reads a run through b under its guard precondition.
@@ -361,7 +369,7 @@ func (r *nativeRuns) readRun(ctx context.Context, b *storage.Batch, id RunID) (R
 	if !found {
 		return RunRecord{}, fmt.Errorf("%w: %s", ErrRunNotFound, id)
 	}
-	return decodeRun(v)
+	return decodeRun(string(id), v)
 }
 
 // openRun reads a run under its guard precondition and, for the
@@ -438,7 +446,7 @@ func (r *nativeRuns) records(ctx context.Context, ids iter.Seq2[string, error]) 
 			if !found {
 				continue
 			}
-			rec, err := decodeRun(v)
+			rec, err := decodeRun(id, v)
 			if err != nil {
 				if !yield(RunRecord{}, fmt.Errorf("run %s: %w", id, err)) {
 					return
@@ -558,7 +566,14 @@ func (r *nativeRuns) candidates(ctx context.Context, q RunQuery) iter.Seq2[RunRe
 					yield(RunRecord{}, err)
 					return
 				}
-				rec, err := decodeRun(kv.Value)
+				id, err := taskstore.ParseRunKey(kv.Key)
+				if err != nil {
+					err = fmt.Errorf("%w: %w", ErrRunMalformed, err)
+				}
+				var rec RunRecord
+				if err == nil {
+					rec, err = decodeRun(id, kv.Value)
+				}
 				if !yield(rec, err) {
 					return
 				}
@@ -714,7 +729,7 @@ func (r *nativeRuns) Pages(ctx context.Context, id RunID, q PageQuery) iter.Seq2
 			}
 			e, err := decodePage(q.Page, kv)
 			if err != nil {
-				yield(PageEntry{}, fmt.Errorf("tasks: page of run %s: %w", id, err))
+				yield(PageEntry{}, fmt.Errorf("%w: page of run %s: %w", ErrRunMalformed, id, err))
 				return
 			}
 			if q.Page == PageItems && q.Outcome != "" && !strings.HasPrefix(e.Item.Outcome, q.Outcome) {
@@ -1003,7 +1018,7 @@ func (r *nativeRuns) pruneChunk(ctx context.Context, page []taskstore.DoneEntry,
 				}
 				continue
 			}
-			rec, err := decodeRun(v)
+			rec, err := decodeRun(e.ID, v)
 			if err != nil {
 				continue // undecodable rows are left for an operator, never guessed at
 			}

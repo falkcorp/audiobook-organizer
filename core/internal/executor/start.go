@@ -402,6 +402,11 @@ func (e *executor) checkPlan(ctx context.Context, d *def, ref tasks.RunID) error
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrPlanInvalid, err)
 	}
+	if plan.ID != ref {
+		// The reader refuses a row under another run's key (tasks.ErrRunMalformed);
+		// a RunStore that does not is not trusted to have.
+		return fmt.Errorf("%w: the record read for %s names run %s", ErrPlanInvalid, ref, plan.ID)
+	}
 	if plan.Kind != d.kind || plan.Mode != tasks.ModePreview || plan.State != tasks.StateSucceeded {
 		return fmt.Errorf("%w: %s is a %s %s run, %s", ErrPlanInvalid, ref, plan.Mode, plan.Kind, plan.State)
 	}

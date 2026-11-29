@@ -107,7 +107,7 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	// Runs, queue, census, history.
 	NewID(ctx context.Context) (RunID, error)
 	Insert(ctx context.Context, b *storage.Batch, r RunRecord) error // record + queue entry + indexes
-	Get(ctx context.Context, id RunID) (RunRecord, error)            // ErrRunNotFound
+	Get(ctx context.Context, id RunID) (RunRecord, error)            // ErrRunNotFound, ErrRunMalformed
 	// Transition: ErrRunConflict at staging when its read no longer matches
 	// want. A commit conflict while want still matches is retried by
 	// WriteRuns, which re-stages the whole batch (5T.7, R7-3, COR8-7).
@@ -321,7 +321,14 @@ type Strike struct {
 }
 
 var (
-	ErrRunNotFound   = errors.New("tasks: run not found")
+	ErrRunNotFound = errors.New("tasks: run not found")
+	// ErrRunMalformed: a stored run row, or a record about to be stored, is
+	// not a usable run: the row does not decode, the record under a run's key
+	// names another run's ID, a page entry does not decode, or a record fails
+	// the store's validation (no kind, an unknown state, a terminal run
+	// without a finish time). It is a fact about the data, not a storage
+	// failure: a caller that walks many runs counts such a row and goes on.
+	ErrRunMalformed  = errors.New("tasks: run row is malformed")
 	ErrRunConflict   = errors.New("tasks: run changed since read")
 	ErrClockConflict = errors.New("tasks: schedule clock changed since read")
 	// ErrRunActive: Discard of a run that is not terminal or that a live
