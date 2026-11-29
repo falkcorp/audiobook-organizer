@@ -945,6 +945,12 @@ the unit's own `TimeoutStopUSec` or `TimeoutStartUSec` plus 60 s (read from syst
 fixed number; `infinity` and `0`, which systemd reads as no timeout, count as 900 s). Both take
 a dry run (`DRY_RUN=1`, `--dry-run`). R2 runbook, Step 0.
 
+On deploy day, run `storage cutover-blockers list` on the **stopped** store, as the
+service user, and never on a snapshot: the read-only open still takes the store's
+lock. Before the sitting ends, the owner signs in through Cloudflare Access; if that
+fails, the fallback is the offline `users reset-password`, run on the stopped store
+as the service user.
+
 - `cutover-blockers-list` runs `storage cutover-blockers list --db <db> --out
   <scratch>` as the service user in a transient unit
   (`audiobook-organizer-rollback-export`, `systemd-run --pipe`, `PrivateTmp`, the
