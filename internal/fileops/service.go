@@ -71,15 +71,21 @@ func allowListPrefixes(importPaths []database.ImportPath) []string {
 // gate on its own.
 func lexicallyAllowed(absPath string, importPaths []database.ImportPath) bool {
 	for _, prefix := range allowListPrefixes(importPaths) {
-		if prefix == "" {
-			continue
-		}
-		prefix = strings.TrimRight(prefix, string(os.PathSeparator))
-		if absPath == prefix || strings.HasPrefix(absPath, prefix+string(os.PathSeparator)) {
+		if prefixContains(absPath, prefix) {
 			return true
 		}
 	}
 	return false
+}
+
+// prefixContains reports whether absPath is prefix or lies below it, by
+// spelling. An empty prefix contains nothing.
+func prefixContains(absPath, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	prefix = strings.TrimRight(prefix, string(os.PathSeparator))
+	return absPath == prefix || strings.HasPrefix(absPath, prefix+string(os.PathSeparator))
 }
 
 // checkAllowed is the one allow-list test every gate in this package goes
@@ -175,29 +181,47 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 // Prefixes are resolved on every call, not cached: this runs once per file in
 // whole-library loops, but a cache would let a link re-pointed inside its
 // window pass, and the cost is a handful of lstat calls per prefix.
+//
+// Order. The entries that lexically contain absPath are resolved first and the
+// first one the resolved path is under accepts it, so the usual case (a file in
+// the library) touches only the entry it is in. The other entries are resolved
+// only when none of those matched, which is a refusal or a link into another
+// allowed place. That keeps one hung or unreadable entry (a dead network mount
+// registered as an import path) from stalling the check of every path that is
+// under a different entry.
 func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
-	resolved, err := pathutil.ResolveExistingPrefix(absPath)
+	resolved, err := resolveExisting(absPath)
 	if err != nil {
 		validateLog.Warn("path refused: cannot resolve symbolic links in %s: %s",
 			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(err.Error()))
 		return ErrPathNotAllowed
 	}
-	var firstBad, firstBadPrefix string
+	var containing, others []string
 	for _, prefix := range allowListPrefixes(importPaths) {
 		if !filepath.IsAbs(prefix) {
-			// isAllowedPath compares against an absolute path, so a relative
+			// lexicallyAllowed compares against an absolute path, so a relative
 			// prefix never matched there and cannot be what let this path in.
 			continue
 		}
-		rp, err := pathutil.ResolveExistingPrefix(filepath.Clean(prefix))
-		if err != nil {
-			if firstBad == "" {
-				firstBad, firstBadPrefix = err.Error(), prefix
-			}
-			continue
+		if prefixContains(absPath, prefix) {
+			containing = append(containing, prefix)
+		} else {
+			others = append(others, prefix)
 		}
-		if pathutil.IsWithin(resolved, rp) {
-			return nil
+	}
+	var firstBad, firstBadPrefix string
+	for _, group := range [][]string{containing, others} {
+		for _, prefix := range group {
+			rp, err := resolveExisting(filepath.Clean(prefix))
+			if err != nil {
+				if firstBad == "" {
+					firstBad, firstBadPrefix = err.Error(), prefix
+				}
+				continue
+			}
+			if pathutil.IsWithin(resolved, rp) {
+				return nil
+			}
 		}
 	}
 	if firstBad != "" {
@@ -210,6 +234,10 @@ func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
 		logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(resolved))
 	return ErrPathNotAllowed
 }
+
+// resolveExisting is how this file resolves a path and an allow-list entry. A
+// variable only so a test can count which entries a check touches.
+var resolveExisting = pathutil.ResolveExistingPrefix
 
 type FileInfo struct {
 	Name     string `json:"name"`

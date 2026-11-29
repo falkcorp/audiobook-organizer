@@ -142,3 +142,94 @@ func TestExclusion_StillWorksInsideAndUnderASymlinkedRoot(t *testing.T) {
 		t.Fatalf("RemoveExclusion under a symlinked root: %v", err)
 	}
 }
+
+// countResolves swaps in a resolver that records every path it is asked about,
+// and, for the paths in hang, fails the test (a stand-in for a hung mount).
+func countResolves(t *testing.T, hang ...string) *[]string {
+	t.Helper()
+	var calls []string
+	orig := resolveExisting
+	resolveExisting = func(p string) (string, error) {
+		calls = append(calls, p)
+		for _, h := range hang {
+			if p == h {
+				t.Errorf("the check touched %q, an entry that does not contain the path", p)
+			}
+		}
+		return orig(p)
+	}
+	t.Cleanup(func() { resolveExisting = orig })
+	return &calls
+}
+
+// An entry that does not contain the path is not resolved when the entry that
+// does contain it matches: a hung import-path mount cannot stall the check of
+// a path under another entry.
+func TestCheckAllowed_ContainingEntryFirstAndOthersUntouched(t *testing.T) {
+	l := newLayout(t)
+	dead := filepath.Join(t.TempDir(), "Dead Mount")
+	f := mustWrite(t, filepath.Join(l.lib, "Batman Year One", "01.mp3"))
+	calls := countResolves(t, dead)
+
+	if _, err := ValidateUserPath(importPathStore(dead, l.lib), f); err != nil {
+		t.Fatalf("path under the containing entry refused: %v", err)
+	}
+	if !IsAllowedPath(f, []database.ImportPath{{Path: dead}, {Path: l.lib}}) {
+		t.Fatal("IsAllowedPath refused a path under the containing entry")
+	}
+	for _, c := range *calls {
+		if c == dead {
+			t.Fatalf("resolved the non-containing entry %q; calls: %v", dead, *calls)
+		}
+	}
+}
+
+// The other entries are still consulted when the containing one does not
+// match, so a link into another allowed place is accepted and a refusal has
+// looked at every entry.
+func TestCheckAllowed_FallsBackToOtherEntries(t *testing.T) {
+	isolateAllowList(t)
+	base := t.TempDir()
+	lib := mustMkdir(t, filepath.Join(base, "Gotham Library"))
+	other := mustMkdir(t, filepath.Join(base, "Wayne Manor Library"))
+	mustWrite(t, filepath.Join(other, "Alfred", "01.mp3"))
+	link := mustLink(t, filepath.Join(other, "Alfred"), filepath.Join(lib, "Alias"))
+	st := importPathStore(lib, other)
+
+	if _, err := ValidateUserPath(st, filepath.Join(link, "01.mp3")); err != nil {
+		t.Fatalf("link into another allowed entry refused: %v", err)
+	}
+
+	// A refusal has resolved the entries that do not contain the path too.
+	calls := countResolves(t)
+	esc := mustLink(t, mustMkdir(t, filepath.Join(base, "Arkham Vault")), filepath.Join(lib, "Exit"))
+	if _, err := ValidateUserPath(st, esc); !errors.Is(err, ErrPathNotAllowed) {
+		t.Fatalf("escape: got %v, want ErrPathNotAllowed", err)
+	}
+	seen := false
+	for _, c := range *calls {
+		if c == other {
+			seen = true
+		}
+	}
+	if !seen {
+		t.Fatalf("a refusal never looked at the other entry %q; calls: %v", other, *calls)
+	}
+}
+
+// An unresolvable entry that does not contain the path costs nothing when the
+// containing entry matches, and still does not sink a refusal's others.
+func TestCheckAllowed_UnresolvableNonContainingEntryIsNotTouchedOnAccept(t *testing.T) {
+	l := newLayout(t)
+	loopA, loopB := filepath.Join(l.outside, "Loop A"), filepath.Join(l.outside, "Loop B")
+	mustLink(t, loopB, loopA)
+	mustLink(t, loopA, loopB)
+	f := mustWrite(t, filepath.Join(l.lib, "Batman Year One", "01.mp3"))
+	calls := countResolves(t, loopA)
+	if _, err := ValidateUserPath(importPathStore(loopA, l.lib), f); err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	if len(*calls) == 0 {
+		t.Fatal("the resolver hook was never used")
+	}
+}
