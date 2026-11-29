@@ -516,6 +516,19 @@ func mintInWindow(t *testing.T, h *evHost, cfg Config, owner auth.User) windowCr
 func (c windowCreds) assertGone(t *testing.T, k *Kernel) {
 	t.Helper()
 	svc := k.ident.svc.Auth
+	// Each token is looked for by its stored ID in the store itself, so a kind with
+	// no lookup of its own (the bootstrap token) is checked the same way. This runs
+	// before the lookups below: ConsumeTempLogin takes the token it opens.
+	for kind, id := range c.oneTime {
+		for tok, err := range k.ident.users.ScanOneTime(t.Context(), kind) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tok.ID == id {
+				t.Errorf("the %s token minted in the window is still stored (%s)", kind, id)
+			}
+		}
+	}
 	for v, err := range svc.Sessions(t.Context(), c.owner) {
 		if err != nil {
 			t.Fatal(err)
@@ -529,17 +542,5 @@ func (c windowCreds) assertGone(t *testing.T, k *Kernel) {
 	}
 	if _, err := svc.ConsumeTempLogin(t.Context(), string(c.tempLogin), "", auth.ClientInfo{}); err == nil {
 		t.Error("the temp-login link minted in the window still opens a session")
-	}
-	// Each token is looked for by its stored ID in the store itself, so a kind with
-	// no lookup of its own (the bootstrap token) is checked the same way.
-	for kind, id := range c.oneTime {
-		for tok, err := range k.ident.users.ScanOneTime(t.Context(), kind) {
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tok.ID == id {
-				t.Errorf("the %s token minted in the window is still stored (%s)", kind, id)
-			}
-		}
 	}
 }
