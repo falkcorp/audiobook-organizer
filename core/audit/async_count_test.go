@@ -244,7 +244,7 @@ func TestAudit_LossRecordContextNeverOutlivesItsSlice(t *testing.T) {
 		// And a bound nearer than the slice wins.
 		sk.lossDeadline = time.Time{}
 		w.reportLoss(time.Now().Add(100*time.Millisecond), lossRecordBudget)
-		if got := sk.lossDeadline.Sub(time.Now()); got != 100*time.Millisecond {
+		if got := time.Until(sk.lossDeadline); got != 100*time.Millisecond {
 			t.Errorf("a nearer bound: deadline %v away, want 100ms", got)
 		}
 	})
