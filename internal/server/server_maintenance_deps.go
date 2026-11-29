@@ -1,7 +1,7 @@
 // file: internal/server/server_maintenance_deps.go
-// version: 1.77.1
+// version: 1.78.0
 // guid: b4c5d6e7-f8a9-0123-7890-345678901234
-// last-edited: 2026-11-21
+// last-edited: 2026-11-29
 
 // This file implements the maintenance.ServerDeps interface on *Server, giving
 // the maintenance plugin access to server internals without creating an import
@@ -816,7 +816,7 @@ func (s *Server) FetchMetadataByTitle(ctx context.Context, bookID string) (*int,
 // fetched for an ASIN the book no longer carries) is not a candidate either:
 // ApplyTranscriptionCandidate refuses it (transcriptionCacheIdentity), and the
 // op's dry run must skip the same books its real run skips.
-func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, _, _ string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
+func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, transTitle, _ string) (maintenanceplugin.TranscriptionCandidate, bool, error) {
 	if s.metadataFetchService == nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
@@ -827,9 +827,12 @@ func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, _, _ st
 	if entry == nil || len(entry.Candidates) == 0 {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
-	// Cache is stored score-descending; first entry is the best.
+	// Cache is stored score-descending. A row merged from several ladder
+	// stand-ins can hold the transcription's book anywhere in it, so the
+	// candidate is the best one whose title is the transcription's
+	// (transcriptionCandidateSlot), not blindly slot 0.
 	var best metafetch.MetadataCandidate
-	if err := json.Unmarshal(entry.Candidates[0], &best); err != nil {
+	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, transTitle)], &best); err != nil {
 		return maintenanceplugin.TranscriptionCandidate{}, false, nil
 	}
 	// A review-only top candidate (Open Library, Google Books; owner decision
@@ -870,6 +873,28 @@ func (s *Server) SearchTranscriptionCandidate(_ context.Context, bookID, _, _ st
 	// ApplyTranscriptionCandidate re-checks and refuses it.
 	runtimeUnverified := transcriptionRuntimeUnverified(s.store, book, &best) != nil
 	return maintenanceplugin.TranscriptionCandidate{Title: best.Title, Author: best.Author, Series: best.Series, ManualOnly: best.ManualOnly, Score: best.Score, RuntimeUnverified: runtimeUnverified}, true, nil
+}
+
+// transcriptionCandidateSlot is the index of the candidate the transcription
+// auto-match reads from entry (which holds at least one): the first whose
+// title is the transcribed title (util.NormalizeTitle equality, the same test
+// the op's own title gate applies), else slot 0. The search half and the apply
+// half both use it, with the title the op gated on, so they name the same
+// candidate. It only ever selects a candidate the op's title gate would accept,
+// and every refusal (review-only, stale identity, owner-rejected, runtime) is
+// then applied to the chosen candidate exactly as to slot 0.
+func transcriptionCandidateSlot(entry *metafetch.MetadataCandidateCache, transTitle string) int {
+	want := util.NormalizeTitle(transTitle)
+	if want == "" {
+		return 0
+	}
+	for i, raw := range entry.Candidates {
+		var c metafetch.MetadataCandidate
+		if json.Unmarshal(raw, &c) == nil && util.NormalizeTitle(c.Title) == want {
+			return i
+		}
+	}
+	return 0
 }
 
 // transcriptionRuntimeUnverified is the live runtime gate of the transcription
@@ -986,7 +1011,7 @@ func (s *Server) ApplyTranscriptionCandidate(_ context.Context, bookID, gatedTit
 		return fmt.Errorf("book %s not found for cache-identity check", bookID)
 	}
 	var cand metafetch.MetadataCandidate
-	if err := json.Unmarshal(entry.Candidates[0], &cand); err != nil {
+	if err := json.Unmarshal(entry.Candidates[transcriptionCandidateSlot(entry, gatedTitle)], &cand); err != nil {
 		return fmt.Errorf("decode cached candidate for book %s: %w", bookID, err)
 	}
 	if verr := transcriptionCacheIdentity(s.metadataFetchService, s.store, entry, book, cand); verr != nil {
