@@ -407,8 +407,9 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // has secret rights and sets it again, and the write is audited
 // as core.integration.change_url (05-rbac §7.1; SEC-15). A write that
 // removes a stored secret record sets the audit record's Reason to
-// secrets_dropped, unless the request itself cleared that field over
-// unchanged destinations (its own act, not a drop). That covers a destination
+// secrets_dropped, unless the request itself cleared that field of a readable
+// row over unchanged destinations (its own act, not a drop; a clear on a
+// create or repair still logs the drop). That covers a destination
 // change that drops a secret, a write that supplies a secret while the stored
 // ones are withheld (it drops them), and a create or repair by a writer with
 // secret rights that removes records under the instance, those of other
@@ -437,8 +438,10 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // write or dial:
 //   - a Put that stores or clears a secret field (a re-supplied value, or an
 //     explicit null) needs secret rights; one that touches no secret does not;
-//   - a Put that changes a destination of an instance that holds a stored
-//     secret needs secret rights, because the change drops the secret;
+//   - a Put that changes a destination of an instance whose row holds a ref
+//     to one of its secret fields (a stored secret, or a dangling ref whose
+//     record is gone) needs secret rights, because the change drops the
+//     secret;
 //   - a Put that creates an instance while any stored secret record exists
 //     under its name needs secret rights, because the create removes it. A
 //     writer with secret rights removes every record under the instance, as
@@ -735,7 +738,7 @@ store; ABO's instances are migrated into it in the same release (M1.10).
 | Instance-scoped `Test` whose body changes a destination origin (M1.3 `Test`) | closed for stored secrets: none is used; only a re-supplied `secretsIn` value is sent | `Test` must not send a stored secret to a host without the clearing and audit of a `Put` (SEC8-10). |
 | `Test` with remote failure | n/a (returns `TestResult{OK:false, Class, Status}` with 200; no body, no remote text) | A failed test is a successful API call; echoing remote text would make `Test` an SSRF read oracle (SEC-15). |
 | A destination field changed (a URL field's host/scheme/port, or a host or port field such as `core.email`'s) by a writer with secret rights, secrets not re-supplied | open for the write; secrets cleared, `Local` reset, audited (`core.integration.change_url`) | A stored password or API key must never follow a URL to a new host (SEC-15). |
-| The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. A readable row's ref to its own secret field counts, whether or not a record sits under it: it is what stops a move away and back from unlinking an admin's secret. An `integrations.*` operator value is an overlay the secret store never holds, so a stored record under it is still counted, and a manager's move and delete are both refused. |
+| The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. The refusal itself is what stops a move away and back from unlinking an admin's secret (the first move drops the record). It tests a readable row's own ref to its secret field without looking up the record, so a manager's move over a dangling ref (a ref whose record is gone) is refused too. An `integrations.*` operator value is an overlay the secret store never holds, so a stored record under it is still counted, and a manager's move and delete are both refused. |
 | A `Put` that stores or clears a secret field by a writer without secret rights | closed (403) | `secretsFor`; HEAD's config write needs an interactive admin for top-level secrets. |
 | A `Put` that creates an instance while stored secret records exist under it, or repairs a malformed row while any record exists under the instance, by a writer without secret rights | closed (403) | The create or repair removes those records (M1.3 `Put`); a stored record under a field an `integrations.*` operator value also supplies is still counted (the overlay never reaches the secret store). A writer with secret rights removes every record under the instance, other adapters' included, and the audit record's Reason is `secrets_dropped`. Stricter than HEAD's config write for webhook and metadata-source credentials, which admits any `settings.manage` holder. |
 | `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); PENDING owner item 32, not final | The delete removes the record (M1.3 `Delete`); a stored record under a field an `integrations.*` operator value also supplies is still counted. |
