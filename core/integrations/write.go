@@ -757,11 +757,12 @@ func (r *Registry) applyRow(ref Ref, row *StoredInstance) {
 // instance that has a stored secret record needs w.secrets, because the
 // delete removes the record, which is the dropping of a secret the write is
 // otherwise refused (secretsFor, secretHeld). held are the stored records the
-// delete would remove. The owner ruled on 2026-11-28 (todo item 32) that the
-// rule is uniform: any record, so an admin's API key and an install with
-// sign-in off are refused like a manager, and only a signed-in admin deletes
-// an instance that holds a saved secret. Narrowing it to fields an adapter
-// marks admin-clearable was the alternative and was not taken.
+// delete would remove. The owner ruled on 2026-11-28 that the rule is
+// uniform: any record, so an admin's API key, a custom-role admin and an
+// install with sign-in off are refused like a manager, and only a writer with
+// secret rights (core:admin on an interactive principal holding the admin
+// role) deletes an instance that holds a saved secret. Narrowing it to fields
+// an adapter marks admin-clearable was the alternative and was not taken.
 func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
 
 // deletedRecords is the stored secret records delete of ref would remove, as
