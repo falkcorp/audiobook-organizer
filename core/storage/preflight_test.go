@@ -190,8 +190,8 @@ func TestCutoverStepStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := o.CutoverStepStates(ctx, steps); !errors.Is(err, ErrBookkeepingUnreadable) || !errors.Is(err, ErrCutoverStepUnreadable) ||
-		!strings.Contains(err.Error(), stepB.ID) || !strings.Contains(err.Error(), "make rollback-restore") {
-		t.Errorf("an undecodable record = %v, want ErrCutoverStepUnreadable and ErrBookkeepingUnreadable naming %s and make rollback-restore", err, stepB.ID)
+		!strings.Contains(err.Error(), stepB.ID) || !strings.Contains(err.Error(), "do not restart") {
+		t.Errorf("an undecodable record = %v, want ErrCutoverStepUnreadable and ErrBookkeepingUnreadable naming %s and saying do not restart", err, stepB.ID)
 	}
 	if err := o.db.Close(); err != nil {
 		t.Fatal(err)
