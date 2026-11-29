@@ -1478,8 +1478,8 @@ applied once by the identity cutover (§11).
 | Compat method that is interactive, may change credentials, verifies owners or is outside `<moduleID>.` | boot error `ErrMethodSpec` | closed | only app-level extensions carry those rights (SEC2-16) |
 | Confined principal on an `OwnAuth` route not naming its scope | ABS 403 (`ErrConfined`) | closed | SEC2-4 |
 | Stored identity record cannot be decoded by the store (unknown status, malformed JSON; `ErrUndecodableRecord`) | the record is treated as restricted (user inactive, key refused) and counted; boot continues | closed | fail closed on damaged data |
-| A HEAD user, API-key or OAuth-identity row the cutover cannot decode, or that `Importer` rejects (`ErrImportRejected`; a key or identity whose user does not exist included) | the upgrade stops before any write: the cutover preflight refuses the boot (`storage.ErrCutoverBlocked`, exit 78) before the checkpoint and M7 (on a store whose cutover has not started; a resumed cutover relies on M3's own check, §11), with a report naming each row by key and reason, never its value; `<app> storage cutover-blockers` fixes or deletes it (§11); nothing is quarantined | closed | D13: an identity is never imported partly or dropped |
-| A HEAD user-merge journal that is `applying` or `undoing` | the upgrade stops before any write, naming the journal; the owner finishes or undoes the merge on the pre-freeze release first (§11) | closed | D13; the merge's HEAD writes cannot be completed on the native store (DATA-4) |
+| A HEAD user, API-key or OAuth-identity row the cutover cannot decode, or that `Importer` rejects (`ErrImportRejected`; a key or identity whose user does not exist included) | the upgrade stops before any write: the cutover preflight refuses the boot (`storage.ErrCutoverBlocked`, exit 78) before the checkpoint and M7 (while M3 is pending; a resumed cutover relies on M3's own check, §11), with a report naming each row by key and reason, never its value; `<app> storage cutover-blockers` fixes or deletes it (§11); nothing is quarantined | closed | D13: an identity is never imported partly or dropped |
+| A HEAD user-merge journal that is `applying` or `undoing` | the upgrade stops before any write, naming the journal; this release neither imports nor changes the merge, so the store is left as it was (§11; 05-storage §5S.3.13) | closed | D13; the merge's HEAD writes cannot be completed on the native store (DATA-4) |
 | Undo of a merge finished before R2 (a journal with no core half) | refused (409 `merge_permanent`) | closed | D13: a merge the pre-freeze release made is permanent after R2 |
 | Undo of a merge made after R2 (`Admin.PlanUserUnmerge` / `StageUserUnmerge`) | whole or refused: 409 with the first mismatch's code (`not_merged`, `source_changed`, `source_deleted`, `target_deleted`, `target_inactive`, `target_merged`, `email_claimed`, `key_moved`, `signin_moved`), 409 `last_admin`, 403 on denial or dominance; books adds 409 `sweep_pending` and `receipt_missing`; nothing is written for a refusal | closed | the undo restores only what the merge left exactly as it left it |
 | Resume of a merge journal after R2 | only an applied merge whose straggler sweep is pending (`sweep_pending`) re-runs the idempotent sweep and clears the marker; every other resume is 409 `merge_permanent` | closed | an R2 merge is one batch, so nothing else is half-applied |
@@ -1744,10 +1744,10 @@ step's dry-run report) and never dropped in silence (05-rbac §6.3); identity ro
 is never quarantined: an account imported without its keys, or keys without their account, is worse than
 a refused upgrade. The gate is the **cutover preflight**: read-only, writing nothing, run before the
 pre-migration checkpoint and before M7, with the free-space headroom check (06 §6.5.1 P4 (a), 05-storage
-§5S.3.13). It runs only on a store whose cutover has not started. The cutover has started when books' level has
-reached M7's target or any cutover step has a progress record in `c/storage/dm/`; the preflight runs if
-and only if it has not started, and checkpoint reuse is not part of that condition (05-storage §5S.3.13
-"When", §5S.4 step 5a). A boot that resumes a started cutover skips it (SAFETY-1): after a crash between M3's user
+§5S.3.13). It runs the preflight of each pending hook step while no hook step is in progress: a hook step is done
+by its `done` record in `c/storage/dm/`, in progress by any other record or by its owner's level reaching
+its `RaisesLevel` without a done record, and pending otherwise; checkpoint reuse is not part of that
+condition (05-storage §5S.3.13 "When", §5S.4 step 5a). A boot that resumes a started stage skips it (SAFETY-1): after a crash between M3's user
 chunk and its key chunk the users are already under `c/auth/user/` and gone from `u:`, so the preflight
 would report live keys as orphans. M3 resumes from its chunk marker instead, and its own defensive check
 applies only to rows not yet imported (a key whose user an earlier chunk imported finds that user in the
