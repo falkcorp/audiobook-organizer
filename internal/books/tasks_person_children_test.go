@@ -227,6 +227,9 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	for _, d := range held {
 		all[d.Kind()] = d
 	}
+	if err := p.checkParentSerialisation(all); err != nil {
+		return err
+	}
 	p.verdict = map[string]error{}
 	p.done = make(chan int, len(personPairs))
 	var defs []tasks.Definition
@@ -281,6 +284,75 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	return nil
 }
 
+// serialisedParents are every real kind that declares Enqueues: the seven parents
+// the fold rule is judged over (F5-18 B1 fold fix, analysis (a)). The cell below
+// fails when a parent joins or leaves, so the analysis cannot go stale unseen.
+var serialisedParents = []tasks.Kind{
+	"books.dedup.label-refinement", "books.dedup.lsh-index-build", "books.dedup.run-all",
+	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
+	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",
+}
+
+// effectiveKey is the ConcurrencyKey the dispatcher gates on: the declared one, or
+// the kind itself when none is declared (tasks.Common.ConcurrencyKey).
+func effectiveKey(k tasks.Kind, c tasks.Common) tasks.Key {
+	if c.ConcurrencyKey != "" {
+		return c.ConcurrencyKey
+	}
+	return tasks.Key(k)
+}
+
+// checkParentSerialisation is the per-class cell behind the fold rule's claim that
+// a start the rule does not fold inserts a run the kind's ConcurrencyKey serialises
+// behind the first. For each of the seven real parents it checks, over the real
+// definitions: no declared
+// child (the closure included) shares the parent's key or a NotWhile naming it
+// (the executor refuses to await such a child, awaitSelfBlock). Every kind has an
+// effective key, so two runs of one parent are gated against each other. A parent that awaits stays in the executor's running set and
+// so keeps its key through its children, so two runs of one parent are never live
+// together and the children of one are over before the next parent run starts.
+func (p *personRegistration) checkParentSerialisation(all map[tasks.Kind]tasks.Definition) error {
+	var parents []tasks.Kind
+	for k, d := range all {
+		c := tasks.CommonOf(d)
+		if len(c.Enqueues) > 0 && strings.HasPrefix(string(k), "books.") && !strings.HasPrefix(string(k), "books.pcell.") {
+			parents = append(parents, k)
+		}
+	}
+	slices.Sort(parents)
+	if !slices.Equal(parents, serialisedParents) {
+		return fmt.Errorf("serialisation cell: the real parents are %v, the cell's table says %v", parents, serialisedParents)
+	}
+	for _, k := range parents {
+		pc := tasks.CommonOf(all[k])
+		pk := effectiveKey(k, pc)
+		seen := map[tasks.Kind]bool{}
+		queue := slices.Clone(pc.Enqueues)
+		for len(queue) > 0 {
+			ck := queue[0]
+			queue = queue[1:]
+			if seen[ck] {
+				continue
+			}
+			seen[ck] = true
+			cd, ok := all[ck]
+			if !ok {
+				continue // owned by another module: not a books kind
+			}
+			cc := tasks.CommonOf(cd)
+			if effectiveKey(ck, cc) == pk {
+				return fmt.Errorf("serialisation cell: child %s of %s shares its ConcurrencyKey %q: the parent would wait on itself", ck, k, pk)
+			}
+			if slices.Contains(cc.NotWhile, k) {
+				return fmt.Errorf("serialisation cell: child %s of %s has NotWhile naming the parent", ck, k)
+			}
+			queue = append(queue, cc.Enqueues...)
+		}
+		p.notes = append(p.notes, fmt.Sprintf("serialised parent %s key=%s children=%d", k, pk, len(seen)))
+	}
+	return nil
+}
+
 func sameKinds(a, b []tasks.Kind) bool {
 	a, b = slices.Clone(a), slices.Clone(b)
 	slices.Sort(a)
@@ -329,7 +401,12 @@ func TestPersonStartedParents_ChildrenAreJudged(t *testing.T) {
 			var lines []string
 			reg.mu.Lock()
 			for _, ck := range pr.children {
-				err := reg.verdict[st.name+"|"+string(pr.parent)+"|"+string(ck)]
+				err, ran := reg.verdict[st.name+"|"+string(pr.parent)+"|"+string(ck)]
+				if !ran {
+					lines = append(lines, "MISSING "+string(ck))
+					t.Errorf("[%s] %s: the stand-in body recorded no verdict for %s, so nothing here shows it was admitted", st.name, pr.parent, ck)
+					continue
+				}
 				if err != nil {
 					lines = append(lines, fmt.Sprintf("REFUSED %s: %v", ck, err))
 					t.Errorf("[%s] %s enqueued %s and it was refused: %v (the starter held every child's Start requirement when the run began, so the checked-children record admits it)", st.name, pr.parent, ck, err)
