@@ -1,5 +1,5 @@
 // file: internal/metabatch/search_ladder.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6f1d0b5a-2c3e-4a77-9b81-5d4e7a9c2f13
 // last-edited: 2026-11-29
 //
@@ -137,9 +137,11 @@ var publisherTitleRe = regexp.MustCompile(`(?i)^(?:audible(?:\s+(?:studios|origi
 // and -- when the stored transcript text is on hand -- a title the classifier
 // no longer parses from that text as a confident book-opening announcement
 // (a title an older parser left behind, or a bare "by" announcement under
-// the floor). With no transcript text there is nothing to re-check, and the
-// title stands: it passed the parser when it was stored.
-func (j *titleJudge) transcriptTrusted(title string, rawTranscript *string) bool {
+// the floor). With no transcript text the title cannot be re-checked, so it is
+// trusted only as a stand-in for a title the book lacks (standIn: the book has
+// no searchable title of its own; the earlier resolver used it then, the same
+// way). Promoted OVER a title the book does have, it must pass the check.
+func (j *titleJudge) transcriptTrusted(title string, rawTranscript *string, standIn bool) bool {
 	t := strings.TrimSpace(title)
 	if t == "" || publisherTitleRe.MatchString(t) {
 		return false
@@ -148,7 +150,7 @@ func (j *titleJudge) transcriptTrusted(title string, rawTranscript *string) bool
 		return false
 	}
 	if rawTranscript == nil || strings.TrimSpace(*rawTranscript) == "" {
-		return true
+		return standIn
 	}
 	c := transcribe.ClassifyIntro(*rawTranscript, transcribe.UnknownPosition)
 	if c.Kind != transcribe.IntroKindCredits || c.Confidence < minTranscriptConfidence {
@@ -253,10 +255,10 @@ func ResolveBatchSearchLadder(files SearchQueryReader, book *database.Book, memo
 		seen[k] = true
 		rungs = append(rungs, r)
 	}
-	if t := j.usableTitle(book.TranscribedTitle); t != "" && j.transcriptTrusted(t, book.IntroTranscription) {
+	if t := j.usableTitle(book.TranscribedTitle); t != "" && j.transcriptTrusted(t, book.IntroTranscription, !ownOK) {
 		add(SearchRung{Title: t, Source: SearchQuerySourceTranscribedTitle, Author: trimmed(book.TranscribedAuthor)})
 	} else if present := j.presentFiles(); len(present) > 0 {
-		if t := j.usableTitle(present[0].TranscribedTitle); t != "" && j.transcriptTrusted(t, present[0].IntroTranscription) {
+		if t := j.usableTitle(present[0].TranscribedTitle); t != "" && j.transcriptTrusted(t, present[0].IntroTranscription, !ownOK) {
 			add(SearchRung{Title: t, Source: SearchQuerySourceFileTranscribedText, Author: trimmed(present[0].TranscribedAuthor)})
 		}
 	}
