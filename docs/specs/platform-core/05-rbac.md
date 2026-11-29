@@ -1130,7 +1130,7 @@ is normative; other files use these names.
 | `core.integration.*` | sync (in batch) | `create`, `update`, `change_url` (secrets cleared, SEC-15), `write_secret`, `delete`, `test`, `local_migrated` (M6 only: instance, stored origin; staged in M6's chunk batch; 05-metadata M1.10) |
 | `core.secret.*` | sync | `rotate` |
 | `core.backup.*`, `core.restore.*`, `core.system.*`, `core.update.*`, `core.diagnostics.*` | sync | `backup.create`, `backup.download`, `backup.import`, `restore.stage`, `restore.apply`, `restore.revoke` (05-authn §4.14 counts), `system.factory_reset`, `update.apply`, `update.rollback`, `diagnostics.download` |
-| `core.audit.*` | sync; `records_lost` async-written (the writer's last act) | `export`, `prune`; `records_lost` (a shutdown that dropped events leaves one record: `dropped_at_stop`, `dropped_total`; counts only; §5 item 7) |
+| `core.audit.*` | sync; `records_lost` async-written (the writer's last act) | `export`, `prune`; `records_lost` (a shutdown that dropped events leaves one record, counts only, in events (a fold of n denials is n): one field per cause, `dropped_at_stop`, `dropped_queue_full`, `dropped_build_refused`, `dropped_batch_failed`, and `dropped_total`, the sum of those four and nothing else; emits after the writer stopped are in none of them, §5 item 7) |
 | `core.outbox.*` | sync | `dead_retry`, `dead_discard` (consumer, seq, topic), `backlog_purge` (consumer, messages advanced past) (05-events §5E.11) |
 | `<module>.*` | module-defined, via `audit.Logger` | ABO: `books.user.merge`, `books.guest_token.mint`, `books.guest_token.revoke`, `books.admin_debug.edit`, `books.admin_debug.undo` |
 

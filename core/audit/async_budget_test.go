@@ -10,11 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/mediacore/entity"
 )
@@ -66,10 +69,34 @@ type budgetSink struct {
 	err      error
 	lossFast bool
 	calls    atomic.Int32 // write calls started, whatever became of them
+	// failFirst makes the first n write calls fail at once, then the sink
+	// behaves as configured otherwise: a batch lost while the writer runs.
+	failFirst int
+	// lossWait makes the records-lost write wait for its context to end and
+	// return its error; lossErr and lossAt are what it saw and when, and
+	// lossDeadline the deadline its context carried (zero if none). They are
+	// written by the writer goroutine and read after it has exited.
+	lossWait     bool
+	lossErr      error
+	lossAt       time.Time
+	lossDeadline time.Time
 }
 
 func (b *budgetSink) write(ctx context.Context, recs []Record) error {
-	b.calls.Add(1)
+	n := b.calls.Add(1)
+	if len(recs) == 1 && recs[0].Action == actionRecordsLost {
+		if dl, ok := ctx.Deadline(); ok {
+			b.lossDeadline = dl
+		}
+		if b.lossWait {
+			<-ctx.Done()
+			b.lossErr, b.lossAt = ctx.Err(), time.Now()
+			return ctx.Err()
+		}
+	}
+	if b.failFirst > 0 && int(n) <= b.failFirst {
+		return errors.New("the Batcave is flooded")
+	}
 	if b.lossFast && len(recs) == 1 && recs[0].Action == actionRecordsLost {
 		return b.mem.write(ctx, recs)
 	}
@@ -210,7 +237,7 @@ func TestAudit_StopOutOfBudgetDropsExactlyAndStaysInsideTheGrant(t *testing.T) {
 		if !ok {
 			t.Fatal("no ERROR line for the records the stop dropped")
 		}
-		if attrs["dropped_at_stop"] != int64(6) || attrs["dropped_total"] != uint64(6) {
+		if fmt.Sprint(attrs["dropped_at_stop"]) != "6" || fmt.Sprint(attrs["dropped_total"]) != "6" {
 			t.Errorf("ERROR attrs = %v, want dropped_at_stop 6 and dropped_total 6", attrs)
 		}
 		lost := lostRecords(sk)
@@ -263,7 +290,7 @@ func TestAudit_StopWhenTheStoreStallsOrFailsEverything(t *testing.T) {
 				if rep.Dropped != 8 || !rep.Settled {
 					t.Errorf("report = %+v, want all 8 dropped and settled", rep)
 				}
-				if attrs, ok := cl.find(slog.LevelError, "audit: records dropped at shutdown"); !ok || attrs["dropped_at_stop"] != int64(8) {
+				if attrs, ok := cl.find(slog.LevelError, "audit: records dropped at shutdown"); !ok || fmt.Sprint(attrs["dropped_at_stop"]) != "8" {
 					t.Errorf("ERROR for the stop = %v (found %v), want dropped_at_stop 8", attrs, ok)
 				}
 				if _, ok := cl.find(slog.LevelError, "audit: the records-lost record could not be written"); !ok {
@@ -413,7 +440,7 @@ func TestAudit_ReportLossStartsNoWritePastItsBound(t *testing.T) {
 	cl := &capLog{}
 	s := budgetStore(t, e, cl, sk)
 	w := &writer{s: s}
-	w.reportLoss(2, time.Now().Add(-time.Second), lossRecordBudget)
+	w.reportLoss(time.Now().Add(-time.Second), lossRecordBudget)
 	if n := sk.calls.Load(); n != 0 {
 		t.Errorf("reportLoss started %d write(s) after its bound", n)
 	}
@@ -421,7 +448,7 @@ func TestAudit_ReportLossStartsNoWritePastItsBound(t *testing.T) {
 		t.Error("no ERROR line")
 	}
 	// And inside its bound it does write, under a context that ends there.
-	w.reportLoss(2, time.Now().Add(time.Minute), lossRecordBudget)
+	w.reportLoss(time.Now().Add(time.Minute), lossRecordBudget)
 	if n := len(lostRecords(sk)); n != 1 {
 		t.Errorf("%d records-lost record(s) inside the bound, want 1", n)
 	}
@@ -489,13 +516,16 @@ func (f failingBacklog) write(ctx context.Context, recs []Record) error {
 	return errors.New("the Batcave is flooded")
 }
 
-// TestAudit_RecordsLostSurvivesARestart: over the real store (Pebble, a Sync
-// commit) the records-lost record is in the log itself: a second store built
-// over the same keyspace, with no memory of the first, finds it with the stop's
-// counts.
+// TestAudit_RecordsLostSurvivesARestart: over the real store (Pebble) the
+// records-lost record is committed with Sync, so it is in the log after a
+// crash: the filesystem is cloned the way a power cut leaves it (unsynced
+// data gone) and a store booted over the clone finds the record with every
+// count, dropped_total their sum. A record written NoSync would be lost here.
 func TestAudit_RecordsLostSurvivesARestart(t *testing.T) {
 	ctx := context.Background()
-	e := newEnv(t)
+	fs := vfs.NewCrashableMem()
+	path := filepath.Join(t.TempDir(), "main.pebble")
+	e := bootEnv(t, fs, path, 4)
 	s := newStoreOn(t, e, Options{BatchMax: 4}, Deps{})
 	s.sink = failingBacklog{real: s.sink}
 	if err := s.Start(ctx); err != nil {
@@ -515,13 +545,16 @@ func TestAudit_RecordsLostSurvivesARestart(t *testing.T) {
 	if rep.Dropped != 10 {
 		t.Fatalf("Dropped = %d, want 10", rep.Dropped)
 	}
-	next := newStoreOn(t, e, Options{}, Deps{})
+	clone := fs.CrashClone(vfs.CrashCloneCfg{})
+	e2 := bootEnv(t, clone, path, 4)
+	next := newStoreOn(t, e2, Options{}, Deps{})
 	got := all(t, next, Filter{ActionPrefix: actionRecordsLost})
 	if len(got) != 1 {
-		t.Fatalf("a fresh store finds %d records-lost records, want 1", len(got))
+		t.Fatalf("a store booted over the crashed filesystem finds %d records-lost records, want 1", len(got))
 	}
-	if got[0].Outcome != Error || fmt.Sprint(got[0].Details["dropped_at_stop"]) != "10" {
-		t.Errorf("record = %+v, want outcome error and dropped_at_stop 10", got[0])
+	d := got[0].Details
+	if got[0].Outcome != Error || fmt.Sprint(d["dropped_at_stop"]) != "10" || fmt.Sprint(d["dropped_total"]) != "10" {
+		t.Errorf("record = %+v, want outcome error, dropped_at_stop 10 and dropped_total 10", got[0])
 	}
 }
 

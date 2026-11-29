@@ -120,3 +120,20 @@ func stopAudit(ctx context.Context, s *audit.Store) error {
 	}
 	return nil
 }
+
+// logPostStopAuditEmits is one ERROR line, at the end of Run's stop after the
+// workers and hooks have stopped, naming how many audit events arrived after
+// the writer had stopped. They are in no record: the writer's last act (the
+// drain and the core.audit.records_lost record) was over before they came, so
+// this line and audit_dropped_total are all that shows them. Nothing is logged
+// when none arrived. AUDIT-POST-STOP-EMITS-DURABLE (todo.d) is the work to
+// persist the count. Emits during closeCore itself, and after it, are not
+// seen here.
+func (k *Kernel) logPostStopAuditEmits(ctx context.Context) {
+	if k.audit == nil {
+		return
+	}
+	if n := k.audit.PostStopEmits(); n > 0 {
+		k.log.ErrorContext(ctx, "kernel: audit events arrived after the audit writer stopped and were not recorded", "emits", n)
+	}
+}

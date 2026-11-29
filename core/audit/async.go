@@ -40,12 +40,15 @@ const (
 	actionRecordsLost = "core.audit.records_lost"
 )
 
-// StopReport is what a stop cost the log. Dropped counts the records the
-// stop lost: batches the drain could not write and what its bound left
-// unwritten (a store that never started counts its queue). It does not count
-// the queue-full drops of the running store; DroppedTotal does (the same
-// number audit_dropped_total reports). Settled is false when the writer had
-// not exited by the time Shutdown returned: Dropped is then a lower bound.
+// StopReport is what a stop cost the log, in events (a fold of n denials is
+// n). Dropped counts the events the stop lost: batches the drain could not
+// write and what its bound left unwritten (a store that never started counts
+// its queue). DroppedTotal is the sum the records-lost record's dropped_total
+// carries: Dropped plus the queue-full, build-refused and failed-batch losses
+// of the running store, and nothing else (the emits after the writer stopped
+// are PostStopEmits's, and audit_dropped_total, which counts every cause,
+// includes them). Settled is false when the writer had not exited by the time
+// Shutdown returned: Dropped is then a lower bound.
 type StopReport struct {
 	Dropped      int
 	DroppedTotal uint64
@@ -70,22 +73,28 @@ type sink interface {
 func (s *Store) Emit(ctx context.Context, e Event) {
 	rec, err := s.build(ctx, e)
 	if err != nil {
-		s.ctr.drop(1)
+		s.ctr.drop(dropBuildRefused, 1)
 		s.log.WarnContext(ctx, "audit: event refused and dropped", "action", e.Action, "err", err)
 		return
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.state == stateStopped {
-		s.ctr.drop(1)
+		s.ctr.drop(dropAfterStop, 1)
 		return
 	}
 	select {
 	case s.q <- rec:
 	default:
-		s.ctr.drop(1)
+		s.ctr.drop(dropQueueFull, 1)
 	}
 }
+
+// PostStopEmits is how many events Emit refused because the writer had
+// already stopped. They are in no record (the writer's last act is over), only
+// in audit_dropped_total; the kernel logs this count once at the end of its
+// stop (AUDIT-POST-STOP-EMITS-DURABLE is the work to persist it).
+func (s *Store) PostStopEmits() uint64 { return s.ctr.byCause[dropAfterStop].Load() }
 
 // Start launches the one async writer goroutine (05-rbac §5 item 7). It runs
 // until Stop, or until ctx ends (the app context), which stops it as Stop
@@ -129,12 +138,11 @@ func (s *Store) Shutdown(ctx context.Context) (StopReport, error) {
 	s.mu.Unlock()
 	if !ran {
 		if first {
-			n := len(s.q)
-			s.ctr.drop(n)
-			s.stopDropped.Add(int64(n))
+			var queued []Record
 			for len(s.q) > 0 {
-				<-s.q
+				queued = append(queued, <-s.q)
 			}
+			s.ctr.drop(dropAtStop, eventsOf(queued))
 		}
 		return s.report(true), nil
 	}
@@ -157,7 +165,7 @@ func (s *Store) Shutdown(ctx context.Context) (StopReport, error) {
 	case <-ctx.Done():
 		// Before anything that lets the writer move on: from here the caller
 		// owns the storage, and the writer starts no write of its own.
-		s.abandoned.Store(true)
+		s.lossCancel()
 		s.abandonCancel()
 		wait := time.NewTimer(stopExitWait)
 		defer wait.Stop()
@@ -186,7 +194,7 @@ func (s *Store) stopRequested() bool {
 
 // report is the stop's cost so far.
 func (s *Store) report(settled bool) StopReport {
-	return StopReport{Dropped: int(s.stopDropped.Load()), DroppedTotal: s.ctr.dropped.Load(), Settled: settled}
+	return StopReport{Dropped: int(s.ctr.byCause[dropAtStop].Load()), DroppedTotal: s.ctr.lossParts().total(), Settled: settled}
 }
 
 // requestStop is what the writer does when Start's context ends: the same as
@@ -202,6 +210,7 @@ func (s *Store) requestStop() {
 func (s *Store) run(startCtx context.Context) {
 	defer close(s.done)
 	defer s.abandonCancel()
+	defer s.lossCancel()
 	defer func() {
 		if s.cut != nil {
 			s.cut.Stop()
@@ -401,9 +410,10 @@ func (w *writer) write(ctx context.Context, recs []Record) {
 	s := w.s
 	if err := s.sink.write(ctx, recs); err != nil {
 		s.ctr.writeError(pathAsync)
-		s.ctr.drop(len(recs))
 		if w.draining || s.stopRequested() {
-			s.stopDropped.Add(int64(len(recs)))
+			s.ctr.drop(dropAtStop, eventsOf(recs))
+		} else {
+			s.ctr.drop(dropBatchFailed, eventsOf(recs))
 		}
 		s.log.WarnContext(ctx, "audit: async batch lost", "records", len(recs), "err", err)
 		return
@@ -416,7 +426,7 @@ func (w *writer) write(ctx context.Context, recs []Record) {
 // drain is the writer's last act: everything queued is taken (denials still
 // fold), every open fold is finished whatever its window, and all of it is
 // written, within the bound (drainBound). What the bound or an abandoned
-// Stop leaves is counted as dropped, once, in stopDropped, and a drain that
+// Stop leaves is counted as dropped, once, as dropAtStop, and a drain that
 // dropped ends with one ERROR line carrying the count and one records-lost
 // record, written inside the slice the bound kept for it.
 func (w *writer) drain() {
@@ -441,16 +451,15 @@ func (w *writer) drain() {
 	w.ready = nil
 	for len(recs) > 0 {
 		if ctx.Err() != nil {
-			s.ctr.drop(len(recs))
-			s.stopDropped.Add(int64(len(recs)))
+			s.ctr.drop(dropAtStop, eventsOf(recs))
 			break
 		}
 		n := min(len(recs), s.opts.BatchMax)
 		w.write(ctx, recs[:n])
 		recs = recs[n:]
 	}
-	if dropped := s.stopDropped.Load(); dropped > 0 {
-		w.reportLoss(dropped, batchEnd.Add(loss), loss)
+	if s.ctr.byCause[dropAtStop].Load() > 0 {
+		w.reportLoss(batchEnd.Add(loss), loss)
 	}
 }
 
@@ -475,45 +484,58 @@ func drainBoundOf(stopBy, now time.Time) (batchEnd time.Time, loss time.Duration
 
 // reportLoss makes the stop's loss visible after the process is gone, where
 // audit_dropped_total is not: one ERROR line, and one Sync-committed record
-// (core.audit.records_lost) in the log itself. The record is written under
-// loss, its own slice, and never longer; when the store is the reason the
+// (core.audit.records_lost) in the log itself. When the store is the reason the
 // batches failed it will often fail too, and the ERROR line is then the only
 // trace, so a failed write is logged and nothing more.
 //
-// end is the instant the whole drain must be over (the bound's end, the same
-// instant as stopBy when the Stop context had a deadline): the record's context
-// ends there, never a duration counted from whenever the drain got here, so a
-// writer that was stuck in a sink and wakes late finds its slice already gone
-// and starts no write. A Stop that gave up on the writer (abandoned) is never
-// followed by a write either: the caller has moved on to closing the storage,
-// and a record written into it then is a use-after-close.
-func (w *writer) reportLoss(dropped int64, end time.Time, loss time.Duration) {
+// The record's context ends at the earliest of three things: end, the instant
+// the whole drain must be over (the bound's end, the same instant as stopBy
+// when the Stop context had a deadline); now+loss, so the record never takes
+// longer than its slice even when the batches finished well before end (a Stop
+// with no deadline, whose bound is drainBudget from the drain's start); and
+// Shutdown giving up on the writer (lossCtx). The last is what keeps a write
+// from outliving the Stop that is being waited for: after Shutdown returns
+// unsettled the caller moves on to closing the storage, whose gate refuses a
+// late commit, but a write still running into it is a wait or an error at
+// shutdown that nothing accounted for. A writer that wakes after that finds
+// lossCtx ended and starts no write. Nothing is held across build and write,
+// so Shutdown never waits on a mutex for a whole fsync.
+func (w *writer) reportLoss(end time.Time, loss time.Duration) {
 	s := w.s
-	total := s.ctr.dropped.Load()
-	s.log.Error("audit: records dropped at shutdown", "dropped_at_stop", dropped, "dropped_total", total)
+	parts := s.ctr.lossParts()
+	total := parts.total()
+	s.log.Error("audit: records dropped at shutdown", "dropped_at_stop", parts.AtStop, "dropped_queue_full", parts.QueueFull,
+		"dropped_build_refused", parts.BuildRefused, "dropped_batch_failed", parts.BatchFailed, "dropped_total", total)
 	switch {
-	case s.abandoned.Load():
-		s.log.Error("audit: the stop was abandoned; the records-lost record is not written", "dropped_at_stop", dropped)
+	case s.lossCtx.Err() != nil:
+		s.log.Error("audit: the stop was abandoned; the records-lost record is not written", "dropped_at_stop", s.ctr.byCause[dropAtStop].Load())
 		return
 	case loss <= 0 || !time.Now().Before(end):
-		s.log.Error("audit: no time left for the records-lost record", "dropped_at_stop", dropped)
+		s.log.Error("audit: no time left for the records-lost record", "dropped_at_stop", s.ctr.byCause[dropAtStop].Load())
 		return
 	}
-	// Not derived from abandonCtx, which a bound reached by the batches has
-	// already ended: the record is the one write that is still tried, inside
-	// the slice the bound kept for it.
-	ctx, cancel := context.WithDeadline(context.Background(), end)
+	// Not derived from abandonCtx, which the cut timer ends when the batches'
+	// bound is reached, just before this slice begins.
+	until := time.Now().Add(loss)
+	if end.Before(until) {
+		until = end
+	}
+	ctx, cancel := context.WithDeadline(s.lossCtx, until)
 	defer cancel()
 	rec, err := s.build(ctx, Event{
 		Action: actionRecordsLost, Outcome: Error,
-		Details: map[string]any{"dropped_at_stop": dropped, "dropped_total": total},
+		Details: map[string]any{
+			"dropped_at_stop": parts.AtStop, "dropped_queue_full": parts.QueueFull,
+			"dropped_build_refused": parts.BuildRefused, "dropped_batch_failed": parts.BatchFailed,
+			"dropped_total": total,
+		},
 	})
 	if err == nil {
 		err = s.sink.write(ctx, []Record{rec})
 	}
 	if err != nil {
 		s.ctr.writeError(pathAsync)
-		s.log.Error("audit: the records-lost record could not be written", "dropped_at_stop", dropped, "err", err)
+		s.log.Error("audit: the records-lost record could not be written", "dropped_at_stop", parts.AtStop, "err", err)
 		return
 	}
 	s.ctr.record(rec)
