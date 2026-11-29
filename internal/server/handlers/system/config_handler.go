@@ -267,21 +267,27 @@ func (h *Handler) configActor(c *gin.Context, f config.Facade) config.Actor {
 	if u, ok := servermiddleware.CurrentUser(c); ok {
 		a.Subject = u.ID
 	}
-	// The owner proof is the one every owner action uses: a verified
-	// Cloudflare Access sign-in as the configured owner. No owner set means
-	// no proof (both forms fail closed on an empty address). Under core
-	// identity the sign-in is the Access extension's principal carrying
-	// AssuranceOwner (cfaccess.OwnerProofWhyNotCore), the same decision the
-	// owner gate and the Repairs routes make; the legacy request context the
-	// HEAD form reads is never filled there, so it would refuse the owner.
-	ctx, email := c.Request.Context(), f.Snapshot().OwnerEmail
+	a.Owner = h.ownerProofWhyNot(c, f.Snapshot().OwnerEmail) == ""
+	return a
+}
+
+// ownerProofWhyNot is the owner proof every owner action uses, as "" when this
+// request is the owner and otherwise why not: a verified Cloudflare Access
+// sign-in as the configured owner. No owner set means no proof (both forms
+// fail closed on an empty address). Under core identity the sign-in is the
+// Access extension's principal carrying AssuranceOwner
+// (cfaccess.OwnerProofWhyNotCore), the same decision the owner gate and the
+// Repairs routes make; the legacy request context the HEAD form reads is never
+// filled there, so it would refuse the owner and name the wrong reason for
+// everyone else. configActor decides Actor.Owner with it and respondProtected
+// words the refusal with it, so the two cannot disagree.
+func (h *Handler) ownerProofWhyNot(c *gin.Context, ownerEmail string) string {
+	ctx := c.Request.Context()
 	if _, bridged := legacyauth.IdentityFrom(ctx); bridged {
 		p, _ := coreauth.PrincipalFrom(ctx)
-		a.Owner = cfaccess.OwnerProofWhyNotCore(p, email, "") == ""
-		return a
+		return cfaccess.OwnerProofWhyNotCore(p, ownerEmail, "")
 	}
-	a.Owner = auth.OwnerProofWhyNot(ctx, email, "") == ""
-	return a
+	return auth.OwnerProofWhyNot(ctx, ownerEmail, "")
 }
 
 // configCan is Actor.Can for this request. core:admin is HEAD's admin role,
@@ -399,7 +405,7 @@ func (h *Handler) respondProtected(c *gin.Context, err error, first *coreconfig.
 	case first.Need == coreconfig.ProtectOwner:
 		msg = "the owner's sign-in is required to change " + string(first.Path)
 		if f := h.facade(); f != nil {
-			if why := auth.OwnerProofWhyNot(c.Request.Context(), f.Snapshot().OwnerEmail, ""); why != "" {
+			if why := h.ownerProofWhyNot(c, f.Snapshot().OwnerEmail); why != "" {
 				msg = why + " (" + string(first.Path) + ")"
 			}
 		}
