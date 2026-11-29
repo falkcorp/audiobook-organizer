@@ -945,9 +945,10 @@ a dry run (`DRY_RUN=1`, `--dry-run`). R2 runbook, Step 0.
 
 On deploy day, run `storage cutover-blockers list` on the **stopped** store, as the
 service user, and never on a snapshot: the read-only open still takes the store's
-lock. Before the sitting ends, the owner signs in through Cloudflare Access; if that
-fails, the fallback is the offline `users reset-password`, run on the stopped store
-as the service user.
+lock. After the flip, the owner signs in through Cloudflare Access; if that fails,
+the fallback is the offline `users reset-password` with the new binary, run as the
+service user on the stopped store once its migrations have run, then the service is
+started again (R2 runbook, Step 4).
 
 - `cutover-blockers-list` runs `storage cutover-blockers list --db <db> --out
   <scratch>` as the service user in a transient unit
