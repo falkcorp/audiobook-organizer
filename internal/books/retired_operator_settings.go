@@ -115,7 +115,13 @@ func RefuseRetiredOperatorSettings(configFile string, environ []string) error {
 //     which config check has only the operator layers of: errABSMisconfigured
 //     (server.ValidateABSConfig: the ABS API enabled with a missing or too-short
 //     JWT secret) and bootSettings' config.NormalizeAndValidate ("invalid
-//     configuration"; the CLI's initConfig only warns on it);
+//     configuration"; the CLI's initConfig only warns on it). For the second,
+//     config check runs config.Problems over the operator projection and refuses
+//     the problems of the settings an operator layer sets (OperatorProblems), so
+//     a bad operator value no longer passes; a problem that needs a stored value
+//     (a stored disk-quota switch beside an operator percentage, stored protected
+//     paths beside an operator iTunes path) or sits on a setting only the store
+//     holds is judged at start alone, which is why a passing check says so;
 //   - the rest of Register's returns, which judge no operator layer by itself:
 //     the cutover list that could not be built (m.cutoverErr: the manifest, not a
 //     setting), the store tunables and the Access allow-list reads

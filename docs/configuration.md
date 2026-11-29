@@ -210,10 +210,28 @@ list of retired names, the two operator settings below, HEAD's flat keys in the
 or `~/.audiobook-organizer.yml`). When none of those refuses, it then runs the
 projection of the operator settings the start runs, so a value that projection
 cannot read (a number setting given a non-number, for example) exits non-zero
-too, naming the variable or key and never the value. It reads the `--set` flags
-it is given for that projection as it does for the rest of its check. It
-deliberately does not run what needs the store or the host, so it can be green
-on a host the start refuses:
+too, naming the variable or key and never the value. It then judges what the
+start's settings step judges ("invalid configuration"), for each setting an
+operator layer sets: a negative `concurrent_scans`, an unknown
+`organization_strategy`, a `supported_extensions` entry without a leading dot, a
+`database_path` or `playlist_dir` whose parent directory is missing, and the
+rest of the list `config.Problems` runs. Each problem is printed as a line of its
+own that starts with the setting's name, and the command exits non-zero (1, as
+the start's refusal does). A problem on a setting no operator layer sets is not
+judged. It reads the `--set` flags it is given for that projection as it does for
+the rest of its check. When everything passes it ends with one line,
+`checked: operator-supplied values; stored values are validated at start`: the
+command sees the operator layers only, so a green result never means the stored
+settings were looked at. It deliberately does not run what needs the store or the
+host, so it can be green on a host the start refuses:
+
+- a problem that needs a stored value beside an operator value, because the
+  command has no stored value: an operator `disk_quota_percent` is judged only
+  with the disk-quota switch the operator layers give (the switch itself may be
+  stored), and an operator iTunes library path is judged against the operator's
+  `protected_paths` alone. A stored value that is invalid by itself is judged at
+  start too. The path checks (`database_path`, `playlist_dir`) read the
+  filesystem of the host the command runs on, so run it on the service's host;
 
 - an `./audiobooks.pebble` left in the working directory while no layer names a
   store (`refuseOrphanedStore`), and `core.auth.owner.required` set to false
@@ -230,9 +248,10 @@ on a host the start refuses:
   or create (`initEncryption`);
 - the guard against regenerating the encryption key, which looks at the key
   file and the store;
-- a configuration that decodes but fails validation (`config.NormalizeAndValidate`
-  at the start's settings step), which the start refuses as "invalid
-  configuration" and `config check` does not run;
+- a configuration that decodes but fails validation through a setting only the
+  store holds (`config.NormalizeAndValidate` at the start's settings step, which
+  the start refuses as "invalid configuration"); `config check` judges the
+  operator-set settings only, as above;
 - the other refusals of the start that need the opened store, the effective
   settings with their stored values, the built server or the build itself (a
   cutover list that could not be built, the store's open and its clean-stop

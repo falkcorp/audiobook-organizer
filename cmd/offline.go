@@ -84,9 +84,32 @@ var configCheckProjection = func(own []string) error {
 		// check decoded.
 		boot.Flags = set
 	}
-	_, err = books.ProjectOperatorSettings(context.Background(), books.Module(), boot)
-	return err
+	cfg, locks, err := books.ProjectOperatorSettingsLocked(context.Background(), books.Module(), boot)
+	if err != nil {
+		return err
+	}
+	// What the boot refuses as "invalid configuration" (config.NormalizeAndValidate,
+	// bootSettings), for the settings an operator layer sets. The projection above
+	// accepts such a value (it decodes), so without this a check passed what start
+	// refuses. A setting only the store holds is not judged here.
+	if probs := books.OperatorProblems(cfg, locks); len(probs) > 0 {
+		return invalidOperatorSettings(probs)
+	}
+	return nil
 }
+
+// invalidOperatorSettings is the refusal configCheckProjection returns for the
+// problems of operator-set settings: one line per problem, each leading with the
+// setting's name. It is printed beside core's report, as a projection error is.
+type invalidOperatorSettings []string
+
+func (e invalidOperatorSettings) Error() string {
+	return "invalid configuration: " + strings.Join(e, "\ninvalid configuration: ")
+}
+
+// configCheckPassed is the one line a passing config check ends with: what it
+// judged and what it did not.
+const configCheckPassed = "checked: operator-supplied values; stored values are validated at start"
 
 // configCheckSetFlags is the --set <path>=<value> flags of config check's own
 // arguments, parsed by the grammar core's check parses them with (the standard
@@ -121,6 +144,10 @@ func configCheckFlagSet(set map[coreconfig.Path]string) *flag.FlagSet {
 // errConfigCheckProjection is config check's own refusal for configCheckProjection:
 // the error printed above it names the setting, never its value.
 var errConfigCheckProjection = errors.New("config check: an operator setting cannot be read as the service reads it, so it would stop at boot")
+
+// errConfigCheckInvalid is config check's own refusal for the problems of
+// operator-set settings (invalidOperatorSettings), printed above it.
+var errConfigCheckInvalid = errors.New("config check: an operator setting is one the service refuses to start with (invalid configuration), so it would stop at boot")
 
 // errConfigCheckOperatorRefusal is config check's own refusal for configCheckRefusal,
 // beside core's count of retired names: what the boot refuses (a retired setting,
@@ -208,9 +235,15 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 								// Printed once, here, beside core's report; the error
 								// returned is the count line alone, as for a refusal.
 								runErr = errConfigCheckProjection
+								var invalid invalidOperatorSettings
+								if errors.As(perr, &invalid) {
+									runErr = errConfigCheckInvalid
+								}
 								if _, werr := fmt.Fprintln(cmd.OutOrStdout(), perr); werr != nil {
 									runErr = errors.Join(runErr, werr)
 								}
+							} else if _, werr := fmt.Fprintln(cmd.OutOrStdout(), configCheckPassed); werr != nil {
+								runErr = werr
 							}
 						}
 						if operatorRefusal != nil {

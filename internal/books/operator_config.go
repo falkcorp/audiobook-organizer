@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/appconfig"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -51,12 +52,21 @@ func OperatorAppConfig(ctx context.Context, mod module.Module, boot BootInputs) 
 // error names the variable or key and never the value. It does not run
 // RefuseOperatorLayers: config check reports those refusals itself, joined, before
 // calling this.
-func ProjectOperatorSettings(ctx context.Context, mod module.Module, boot BootInputs) (_ config.Config, err error) {
+func ProjectOperatorSettings(ctx context.Context, mod module.Module, boot BootInputs) (config.Config, error) {
+	cfg, _, err := ProjectOperatorSettingsLocked(ctx, mod, boot)
+	return cfg, err
+}
+
+// ProjectOperatorSettingsLocked is ProjectOperatorSettings and, with the
+// projection, the settings an operator layer sets (Engine.Locks: HEAD setting
+// name to the layer that sets it). config check judges the projection's
+// problems for those settings alone (OperatorProblems).
+func ProjectOperatorSettingsLocked(ctx context.Context, mod module.Module, boot BootInputs) (_ config.Config, _ map[string]string, err error) {
 	opts := bootOptions(boot)
 	opts.CoreDefaults = coreDefaults
 	acc, err := app.OperatorConfig(ctx, opts, []module.Module{mod})
 	if err != nil {
-		return config.Config{}, err
+		return config.Config{}, nil, err
 	}
 	defer func() {
 		// The projection is returned only if the accessor also closes: a
@@ -66,19 +76,27 @@ func ProjectOperatorSettings(ctx context.Context, mod module.Module, boot BootIn
 			err = fmt.Errorf("books: closing the operator settings: %w", cerr)
 		}
 	}()
-	var dbPath string
+	var dbPath, dbPathBy string
 	if ks, ok := acc.Lookup(storagePathKey); ok && len(ks.Effective) > 0 {
 		if err := json.Unmarshal(ks.Effective, &dbPath); err != nil {
-			return config.Config{}, fmt.Errorf("books: %s: %w", storagePathKey, err)
+			return config.Config{}, nil, fmt.Errorf("books: %s: %w", storagePathKey, err)
 		}
+		dbPathBy = ks.LockedBy
 	}
 	eng := appconfig.New(acc, nil,
 		appconfig.WithBase(func() config.Config { return appConfigBase(dbPath) }),
 		appconfig.WithResidual(operatorResidual{}))
 	if err := eng.Rebuild(ctx); err != nil {
-		return config.Config{}, fmt.Errorf("books: projecting the operator settings: %w", err)
+		return config.Config{}, nil, fmt.Errorf("books: projecting the operator settings: %w", err)
 	}
-	return eng.Snapshot(), nil
+	locks := eng.Locks()
+	if dbPathBy != "" {
+		// database_path reaches Config through the base (no row stores it), so the
+		// Engine records no lock for it; the layer that names the store is the one
+		// that sets it.
+		locks["database_path"] = dbPathBy
+	}
+	return eng.Snapshot(), locks, nil
 }
 
 // storagePathKey is core.storage.path, the store the operator layers name ("" =
@@ -103,3 +121,36 @@ func (operatorResidual) Save(context.Context, map[string]json.RawMessage, []stri
 }
 
 func (operatorResidual) Redact(_ string, v json.RawMessage) json.RawMessage { return v }
+
+// OperatorProblems is what the boot's config.NormalizeAndValidate would refuse
+// ("invalid configuration"), restricted to the settings an operator layer sets
+// (locks, from ProjectOperatorSettingsLocked): cfg is the operator layers alone,
+// so a problem on a setting only the store holds, or one that needs a stored value
+// beside the operator's, is not seen here and is judged at start. Each message
+// leads with its setting's name (appconfig.ProblemHead), which decides whether
+// that setting is one the operator sets: a name that is an ancestor or a
+// descendant of a locked one counts (dedup.signals and its band rows).
+//
+// The messages are config.Problems' own. None can carry a secret field's value:
+// the fields Problems reads are paths, names, numbers and patterns, and
+// TestOperatorProblems_NeverFormatsASecretValue sets every secret field of
+// Config and reads them.
+func OperatorProblems(cfg config.Config, locks map[string]string) []string {
+	var out []string
+	for _, m := range cfg.Problems() {
+		head := appconfig.ProblemHead(m)
+		for locked := range locks {
+			if headsRelated(head, locked) {
+				out = append(out, m)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// headsRelated reports whether two dotted setting names are the same or one is
+// an ancestor of the other.
+func headsRelated(a, b string) bool {
+	return a == b || strings.HasPrefix(a, b+".") || strings.HasPrefix(b, a+".")
+}
