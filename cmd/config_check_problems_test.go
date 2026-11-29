@@ -71,8 +71,10 @@ func TestConfigCheck_RefusesAnOperatorSettingStartRefuses(t *testing.T) {
 // needs a value the operator layers do not give is the start's to judge. The
 // disk-quota percentage is out of range only while the disk-quota switch is on; an
 // operator that sets the percentage alone (the switch may be stored) is not
-// refused, and the pass line says what was not seen. Mutant: judge every problem
-// of the projection instead of the locked ones and this fails.
+// refused, and the pass line says what was not seen. It pins the documented
+// boundary (a problem that needs a stored value passes, with the line that says
+// so). The lock test itself is killed by TestOperatorProblems_OnlyLockedSettings
+// in internal/books: a layer-set value here makes no problem to wrongly refuse.
 func TestConfigCheck_DoesNotJudgeWhatNoOperatorLayerSets(t *testing.T) {
 	isolateInitConfig(t)
 	t.Setenv(cutover.CanonicalEnv("modules.books.quota.disk_quota_percent"), "101")
