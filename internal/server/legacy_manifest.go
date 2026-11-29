@@ -695,6 +695,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodDelete, "/api/v1/import-paths/:id", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/import/collision-preview", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/import/file", pAtom("scan.trigger"), fRated},
+		{http.MethodPost, "/api/v1/import/folder", pAtom("scan.trigger"), fRated},
 		{http.MethodGet, "/api/v1/itunes/books", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/itunes/import", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/itunes/import-status/:id", pAtom("library.view"), fRated},
