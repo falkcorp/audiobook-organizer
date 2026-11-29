@@ -56,7 +56,7 @@ const (
 // share a chunk. "Users first" is by construction: the first chunk commits
 // every role and user with whatever items fit beside them, a kill after it
 // leaves natives under c/auth/ and the rest of the keys in HEAD's rows, and
-// the boot that resumes skips the preflight (the cutover has started) and
+// the boot that resumes skips the preflight (M3 is in progress) and
 // imports each remaining key against its committed owner.
 //
 // Parallelism is sequential: tens to hundreds of identity rows, and the order
