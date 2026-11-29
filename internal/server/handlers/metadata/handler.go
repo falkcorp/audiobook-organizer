@@ -123,6 +123,8 @@ type Handler struct {
 
 	// outcomes is the per-book outcome ledger (internal/outcomes); nil records nothing.
 	outcomes outcomes.Recorder
+	// outcomeReader serves the per-book outcome history; nil answers 503.
+	outcomeReader outcomes.Reader
 }
 
 // New constructs a metadata Handler from its dependencies.

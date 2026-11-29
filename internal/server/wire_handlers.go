@@ -679,6 +679,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	metadataH.SetQueuedApplyEnqueuer(s)
 	if s.outcomeLedger != nil {
 		metadataH.SetOutcomes(s.outcomeLedger)
+		metadataH.SetOutcomeReader(s.outcomeLedger)
 	}
 	s.applyWhenScannedHandler = metadataH
 
