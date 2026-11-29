@@ -160,6 +160,7 @@ func (s *Server) guestPolicyClient() (guestPolicyEnsurer, error) {
 		}
 		c, err := cfaccesspolicy.New(cfaccesspolicy.Config{
 			AccountID: snap.CFAccountID, PolicyID: snap.CFGuestsPolicyID, APIToken: snap.CFPolicyAPIToken,
+			HTTPClient: s.cloudflareHTTP,
 		})
 		if err != nil {
 			s.guestPolicyErr = err
