@@ -653,15 +653,18 @@ func TestRestrictLastAdmins_ListsAreDedupedAndEmptyListsAreNoOps(t *testing.T) {
 }
 
 // TestRestrictLastAdmins_TheSystemUserFailsTheWholeBatch: only a missing user is
-// skipped. The system user cannot be restricted, and that is an error that commits
-// nothing, not even for the admins listed before it.
+// skipped. The system user (SystemUserID, whatever status its row holds) cannot be
+// restricted, and that is an error that commits nothing, not even for the admins
+// listed before it. Another row in the system status is not the system user and
+// is restricted like any other (TestRestoreClamp_SystemStatusIsNoExemption).
 func TestRestrictLastAdmins_TheSystemUserFailsTheWholeBatch(t *testing.T) {
 	f := newFx(t)
 	bruce := f.withPassword(f.user("bruce-wayne", rbac.RoleAdmin), "i-am-the-night-1")
-	robin := f.edit(f.user("robin"), func(u *auth.User) { u.Status = auth.StatusSystem })
+	f.mustBootWrites(nil)
+	f.edit(f.reload(auth.SystemUserID), func(u *auth.User) { u.Status = auth.StatusActive })
 	f.jrnl.lines = nil
 
-	_, err := auth.RestrictLastAdmins(context.Background(), f.restoreDeps(nil, nil), []auth.UserID{bruce.ID, robin.ID})
+	_, err := auth.RestrictLastAdmins(context.Background(), f.restoreDeps(nil, nil), []auth.UserID{bruce.ID, auth.SystemUserID})
 	wantErr(t, "the system user in the list", err, auth.ErrBadInput)
 	if f.reload(bruce.ID).SignInRestricted || len(f.jrnl.lines) != 0 {
 		t.Errorf("bruce restricted %v, %d lines journaled, want a batch that committed nothing", f.reload(bruce.ID).SignInRestricted, len(f.jrnl.lines))

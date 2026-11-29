@@ -197,6 +197,15 @@ type restorePlan struct {
 	// written before the commit) is undone before anything is served. Every
 	// other replay ignores user.enabled (restorePlan.enable).
 	clamped bool
+	// uncovered is set for a PostRestore whose RestoreContext carries no
+	// Revocations: no journal covers the interval since the archive, so
+	// nothing proves a restored row is one this host wrote. Coverage and the
+	// pre-swap store are separate axes (d.Previous decides whether preSwap
+	// runs at all); uncovered adds the clamps that treat the archive as
+	// hostile (restorePlan.systemRows, and the blanks in preSwap). A covered
+	// restore keeps the model it had: the journal and the pre-swap store are
+	// what bound the archive.
+	uncovered bool
 }
 
 // load reads every user, key and identity (an undecodable record is skipped:
@@ -279,7 +288,7 @@ func (p *restorePlan) setKey(id string, st KeyStatus, derived bool) {
 // disableUser disables an active or pending user and never lifts a status.
 func (p *restorePlan) disableUser(id UserID, epoch int64, derived bool) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	if epoch > u.CredentialEpoch {
@@ -304,7 +313,7 @@ func (p *restorePlan) disableUser(id UserID, epoch int64, derived bool) {
 // PasswordChanged line of a blanked hash is the one that marks a reset).
 func (p *restorePlan) carryStanding(prev *User) {
 	u := p.users[prev.ID]
-	if u == nil || p.deleted[prev.ID] || u.Status == StatusSystem {
+	if u == nil || p.deleted[prev.ID] || prev.ID == SystemUserID {
 		return
 	}
 	if prev.CredentialEpoch > u.CredentialEpoch {
@@ -326,7 +335,7 @@ func (p *restorePlan) carryStanding(prev *User) {
 // blankPassword blanks id's restored hash and requires a reset.
 func (p *restorePlan) blankPassword(id UserID, epoch int64, derived bool) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	if epoch > u.CredentialEpoch {
@@ -356,7 +365,7 @@ func (p *restorePlan) unlink(key [2]string, derived bool) {
 // deleteUser deletes id and, at stage time, every credential it owns.
 func (p *restorePlan) deleteUser(id UserID) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	p.deleted[id] = true
@@ -428,8 +437,9 @@ func (p *restorePlan) reapply(ctx context.Context, r journal.Revocation) error {
 // the queue drain only ever hold lines whose batches did not commit, and a
 // restore with no pre-swap store has nothing to prove the enable committed,
 // so neither may open access. A user that is deleted (by the store or an
-// earlier line), pending, _system or already active is left as it is: only a
-// disabled user is re-enabled, at the higher of its epoch and the line's. A
+// earlier line), pending, in the system status or already active is left as it
+// is (a system user's row in any other status is put back after the replay, by
+// restorePlan.systemRows): only a disabled user is re-enabled, at the higher of its epoch and the line's. A
 // disabled user marked merged into another (User.MergedInto) is left disabled
 // and counted as nothing: a merged-away account stays disabled for good, and
 // SetStatus refuses to enable it, so a replayed line must not either.
@@ -477,7 +487,12 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			return fmt.Errorf("%w: pre-swap users: %w", ErrStoreUnavailable, err)
 		}
 		seen[u.ID] = true
-		if p.users[u.ID] == nil || u.Status == StatusSystem {
+		// The system user's row is put back by systemRows, whatever either
+		// store holds. Any other row is clamped whatever its status on either
+		// side: the system status exempts no row but the system user's, so a
+		// pre-swap row in it is "not active" (disabled below) and never a
+		// reason to skip the password check.
+		if p.users[u.ID] == nil || u.ID == SystemUserID {
 			continue
 		}
 		if u.Status != StatusActive && u.Status != StatusPending {
@@ -492,14 +507,25 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 		}
-		if then != now {
+		// On an uncovered restore a pre-swap row in the system status that is
+		// not the system user is no baseline: only an earlier restore (or an
+		// import) can have put it there, and its hash is that archive's, so a
+		// restored hash equal to it proves nothing.
+		if then != now || (p.uncovered && u.Status == StatusSystem) {
 			p.blankPassword(u.ID, u.CredentialEpoch, true)
 		}
 	}
-	// A user the pre-swap store no longer holds was deleted there.
-	for id, u := range p.users {
-		if !seen[id] && u.Status != StatusSystem {
-			p.disableUser(id, 0, true)
+	// A user the pre-swap store no longer holds was deleted there. On an
+	// uncovered restore its hash is the archive's alone, so it is blanked as
+	// well: re-enabling the account must not bring back a password the
+	// archive chose.
+	for _, id := range slices.Sorted(mapKeys(p.users)) {
+		if seen[id] || id == SystemUserID {
+			continue
+		}
+		p.disableUser(id, 0, true)
+		if p.uncovered {
+			p.blankPassword(id, 0, true)
 		}
 	}
 	kept := map[[2]string]bool{}
@@ -518,6 +544,58 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// systemRows applies the one rule the system status has: it is valid for the
+// system user's row (SystemUserID) and no other.
+//
+// The system user's row is put back to what BootWrites seeds (status system,
+// no password; repairSystemRow), on every restore: rbac's hook reads the users
+// next and counts an active row holding an admin role as an admin, so the row
+// must not wait for the boot writes. Nothing is journaled and no reset is
+// required: the row never signs in, so there is nothing to reset.
+//
+// On an uncovered restore, any other row in the system status came from the
+// archive and is hostile: it is disabled and its password blanked, journaled,
+// as a restored row the pre-swap store does not hold is. A covered restore
+// leaves such a row to the journal and the pre-swap store, which now clamp it
+// like any other row (every exemption is keyed on SystemUserID).
+func (p *restorePlan) systemRows(ctx context.Context) error {
+	if u := p.users[SystemUserID]; u != nil {
+		hash, err := p.d.Store.PasswordHash(ctx, SystemUserID)
+		if err != nil {
+			return fmt.Errorf("%w: system user password: %w", ErrStoreUnavailable, err)
+		}
+		if repairSystemRow(u, hash) {
+			p.blank[SystemUserID], p.userDirty[SystemUserID] = true, true
+			p.d.log().Warn("auth: restore: the system user's row was not status system with no password; repaired", "user", SystemUserID)
+		}
+	}
+	if !p.uncovered {
+		return nil
+	}
+	for _, id := range slices.Sorted(mapKeys(p.users)) {
+		if id == SystemUserID || p.users[id].Status != StatusSystem {
+			continue
+		}
+		p.disableUser(id, 0, true)
+		p.blankPassword(id, 0, true)
+	}
+	return nil
+}
+
+// repairSystemRow reports whether u, the system user's row whose stored hash
+// is hash, differs from what BootWrites seeds on first creation (status
+// system, no password), and sets u's status and HasPassword to it; the caller
+// stores it with an empty hash. The stored hash alone decides "no password"
+// (the store derives HasPassword from it). Both the restore hook and every boot
+// use it, so the two cannot drift.
+func repairSystemRow(u *User, hash string) bool {
+	if u.Status == StatusSystem && hash == "" {
+		return false
+	}
+	u.Status, u.HasPassword = StatusSystem, false
+	return true
 }
 
 // unconfirmKeys is the nil-coverage fallback: every restored key still active
@@ -550,7 +628,7 @@ func (p *restorePlan) restrictUser(id UserID) error {
 	if u == nil || p.deleted[id] {
 		return fmt.Errorf("%w: user %s", ErrNotFound, id)
 	}
-	if u.Status == StatusSystem {
+	if id == SystemUserID {
 		return fmt.Errorf("%w: the system user %s cannot be restricted", ErrBadInput, id)
 	}
 	if !u.SignInRestricted {
@@ -688,9 +766,15 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 //     d.Previous is set, every user.enabled line in its journal place, which
 //     step 2 then clamps (restorePlan.enable);
 //  2. when d.Previous is set, takes the more restrictive of the restored and
-//     the pre-swap state whatever the journal held, and, when rc.Revocations
-//     is nil, sets every restored active or disabled key needs_confirmation
-//     (a revoked key stays revoked);
+//     the pre-swap state whatever the journal held; then puts the system
+//     user's row back to status system with no password and, when
+//     rc.Revocations is nil (an uncovered restore), disables and blanks every
+//     other row in the system status (restorePlan.systemRows) and sets every
+//     restored active or disabled key needs_confirmation (a revoked key stays
+//     revoked). The system status exempts no row but SystemUserID's from any
+//     of this. An uncovered restore also blanks, as well as disables, a
+//     restored row the pre-swap store does not hold, and treats a pre-swap
+//     row in the system status as no baseline for the restored hash;
 //  3. deletes every session and one-time token and bumps every user's epoch.
 //
 // It is idempotent: a crash before the restore journal reaches "applied"
@@ -714,6 +798,12 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 			return err
 		}
 		p.clamped = d.Previous != nil
+		p.uncovered = rc.Revocations == nil
+		// First, on the rows as the archive left them: the status it reads is
+		// the archive's, before preSwap disables a row for its own reasons.
+		if err := p.systemRows(ctx); err != nil {
+			return err
+		}
 		for _, r := range lines {
 			if err := p.reapply(ctx, r); err != nil {
 				return err
@@ -772,7 +862,7 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 				}
 				return err
 			}
-			if u.Status == StatusSystem {
+			if u.ID == SystemUserID {
 				continue
 			}
 			up := *u
