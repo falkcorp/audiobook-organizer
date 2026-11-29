@@ -1,7 +1,7 @@
 // file: web/src/services/api.ts
-// version: 2.214.0
+// version: 2.215.0
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
-// last-edited: 2026-11-21
+// last-edited: 2026-11-29
 
 // API service layer for audiobook-organizer backend
 // Provides typed functions for all backend endpoints
@@ -4172,6 +4172,16 @@ export interface MetadataCandidate {
   /** Read from the local author catalog (harvested Audible listings) rather
    *  than asked of the provider live. Source stays the provider's name. */
   from_catalog?: boolean;
+  /** Which stand-in question the batch fetch asked to find this candidate:
+   *  'transcribed_title' (the audio intro's title), 'title' (the book's own),
+   *  'folder_title' or 'file_stem'. Absent on a row cached before the ladder. */
+  search_query_source?: string;
+  /** The text that stand-in searched for. */
+  search_query?: string;
+  /** True when the book's audio intro names a different work than the book's
+   *  own title, so the transcript-first search may have asked about the wrong
+   *  book. Such a candidate is review-only, never auto-applied. */
+  transcript_disagrees?: boolean;
   /** The additive score component contributed by the duration signal, banded by
    *  |candidate - book| / book: <5% -> +20, <10% -> +15, <20% -> +10,
    *  >50% -> -10, >100% -> -20. Zero when either side lacks a duration.
