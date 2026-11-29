@@ -57,6 +57,20 @@ func newYAMLFile(path string, readFile func(string) ([]byte, error), retired map
 	return &yamlFile{path: path, readFile: readFile, retired: retired, log: log, warned: map[Path]bool{}}
 }
 
+// yamlParseError is err with the one kind of text taken out that can carry what
+// the operator wrote. The YAML reader's messages are fixed phrases, except the two
+// that quote an anchor's name ("unknown anchor 'x' referenced", "anchor 'x' value
+// contains itself"). An unquoted scalar that starts with "*" is read as an alias,
+// so that name is the rest of the value: a secret that starts with "*" would reach
+// the boot error, the journal and config check. The line number of the other
+// messages is kept.
+func yamlParseError(err error) error {
+	if strings.Contains(err.Error(), "anchor '") {
+		return errors.New("an alias names no anchor, or an anchor contains itself (a value that starts with \"*\" is an alias: quote it)")
+	}
+	return err
+}
+
 // by is a file value's lock reason (05-config §1.3.3: "file <name>").
 func (f *yamlFile) by(p Path) string { return "file " + f.path + " key " + string(p) }
 
@@ -74,7 +88,7 @@ func (f *yamlFile) parse() (*yaml.Node, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, nil // an empty file supplies nothing
 		}
-		return nil, fmt.Errorf("config: parse the operator file %q: %w", f.path, err)
+		return nil, fmt.Errorf("config: parse the operator file %q: %w", f.path, yamlParseError(err))
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
@@ -523,7 +537,9 @@ func scalarValue(n *yaml.Node) (any, error) {
 		}
 		return f, nil
 	}
-	return nil, fmt.Errorf("the YAML tag %s is not supported", n.ShortTag())
+	// The tag is not named: an unquoted scalar that starts with "!" is read as a
+	// tag, so the tag is the start of the value the operator wrote.
+	return nil, errors.New("a YAML tag other than the standard scalar tags is not supported (a value that starts with \"!\" is a tag: quote it)")
 }
 
 // failRank is raw's place in k's FailClosed order: 0 is the most restrictive;

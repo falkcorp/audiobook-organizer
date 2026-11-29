@@ -554,6 +554,35 @@ func TestFile_ScalarTags(t *testing.T) {
 	}
 }
 
+// TestFile_BootErrorNeverQuotesTheValueItReads (F7-09 D6 r6, re-sweep): an
+// unquoted scalar that starts with "*" is an alias and one that starts with "!" is
+// a tag, and the YAML reader's errors for both quote what follows (the anchor's
+// name, the tag), so a secret written that way reached the boot error, the journal
+// and config check. The errors now name the shape and say to quote the value.
+// Mutant: return the reader's error as it came (or format the tag again) and the
+// rows fail by name.
+func TestFile_BootErrorNeverQuotesTheValueItReads(t *testing.T) {
+	pt := config.Options{Passthrough: func(p config.Path) bool { return strings.HasPrefix(string(p), "integrations.ai.wayne.") }}
+	const marker = "Zsasz0f3a"
+	for name, v := range map[string]string{
+		"an alias":           "*" + marker,
+		"an alias in a list": "[*" + marker + "]",
+		"a tag":              "!" + marker + " x",
+		"a verbatim tag":     "!<" + marker + "> x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := realRig(t, nil, "integrations:\n  ai:\n    wayne:\n      x: "+v+"\n", rigOpts{o: pt})
+			_, err := r.st.Boot(context.Background())
+			if err == nil {
+				t.Fatal("Boot accepted the file")
+			}
+			if strings.Contains(err.Error(), marker) {
+				t.Errorf("the boot error quotes the value: %v", err)
+			}
+		})
+	}
+}
+
 // TestImporter_StagesFailClosedDefault (05-config §1.3.5, §1.12): the
 // Importer stages a FailClosed key's value even when it equals the default,
 // so R0's enable_auth=true (core.auth.mode "required", the default) still
