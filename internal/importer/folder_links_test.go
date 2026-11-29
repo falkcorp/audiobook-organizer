@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -70,8 +69,8 @@ func TestImportFolder_ALinkedFileOutOfTheAllowListRefusesTheWholeImport(t *testi
 	e.tags(map[string]metadata.Metadata{})
 
 	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
-	if !errors.Is(err, fileops.ErrPathNotAllowed) {
-		t.Fatalf("want ErrPathNotAllowed, got %v", err)
+	if !errors.Is(err, ErrFolderBadLink) {
+		t.Fatalf("want ErrFolderBadLink, got %v", err)
 	}
 	if !strings.Contains(err.Error(), "02.mp3") {
 		t.Errorf("the refusal should name the entry: %v", err)
@@ -99,16 +98,35 @@ func TestImportFolder_ALinkedFolderOutOfTheAllowListInsideTheFolderIsRefused(t *
 	}
 }
 
-// A link that stays inside the allow-list is allowed: the file is imported under
-// its place in the folder.
-func TestImportFolder_ALinkedFileInsideTheAllowListIsImported(t *testing.T) {
+// A file link is refused even when its target is inside the allow-list: the row
+// would store the link's path, and a link can be re-pointed after the check, so
+// every later reader would follow it wherever it then leads. Nothing is stored.
+func TestImportFolder_ALinkedFileInsideTheAllowListIsRefused(t *testing.T) {
 	e := newFolderEnv(t)
 	dir, _ := e.folder("Hush", "01.mp3", "03.mp3")
 	_, shelf := e.folder("Shelf", "real02.mp3")
 	link(t, shelf[0], filepath.Join(dir, "02.mp3"))
 	e.tags(map[string]metadata.Metadata{})
 
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	if !errors.Is(err, ErrFolderBadLink) || !strings.Contains(err.Error(), "02.mp3") {
+		t.Fatalf("want ErrFolderBadLink naming 02.mp3, got %v", err)
+	}
+	if e.bookCount() != 0 {
+		t.Errorf("a refused import created %d book(s)", e.bookCount())
+	}
+}
+
+// A linked folder is imported through its resolved path: the book and every
+// row are stored under the real paths, never under the link.
+func TestImportFolder_ALinkedFolderInsideTheAllowListIsStoredResolved(t *testing.T) {
+	e := newFolderEnv(t)
+	dir, _ := e.folder("Year One", chapterNames(3)...)
+	alias := filepath.Join(e.root, "Year One (link)")
+	link(t, dir, alias)
+	e.tags(map[string]metadata.Metadata{})
+
+	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
 	if err != nil {
 		t.Fatalf("ImportFolder: %v", err)
 	}
@@ -116,40 +134,38 @@ func TestImportFolder_ALinkedFileInsideTheAllowListIsImported(t *testing.T) {
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("want 3 rows, got %d (%v)", len(rows), err)
 	}
-	var names []string
-	for _, r := range resp.Files {
-		names = append(names, r.FileName)
+	realDir := e.real(dir)
+	for _, r := range rows {
+		if filepath.Dir(r.FilePath) != realDir {
+			t.Errorf("row %q is not under the resolved folder %q", r.FilePath, realDir)
+		}
 	}
-	if strings.Join(names, ",") != "01.mp3,02.mp3,03.mp3" {
-		t.Errorf("files = %v, want the folder's own names in order", names)
+	book, err := e.store.GetBookByID(resp.ID)
+	if err != nil || book == nil || book.FilePath != realDir {
+		t.Errorf("book path = %v, want %q (%v)", book, realDir, err)
 	}
 }
 
-// A link inside the allow-list to a file another book already holds is that
-// file: the guard asks about the resolved path too.
-func TestImportFolder_ALinkToAFileAnotherBookHoldsIsRefused(t *testing.T) {
+// A linked sub-folder is searched like a sub-folder: audio behind it is nested
+// audio, and nothing behind it is imported.
+func TestImportFolder_ALinkedSubfolderWithAudioIsNestedAudio(t *testing.T) {
 	e := newFolderEnv(t)
-	dir, _ := e.folder("Hush", "01.mp3", "03.mp3")
-	_, shelf := e.folder("Shelf", "real02.mp3")
-	link(t, shelf[0], filepath.Join(dir, "02.mp3"))
-	other, err := e.store.CreateBook(&database.Book{Title: "Knightfall", FilePath: e.real(shelf[0])})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: e.real(shelf[0]), TrackNumber: 1}); err != nil {
-		t.Fatal(err)
-	}
+	dir, _ := e.folder("Hush", "01.mp3", "02.mp3")
+	_, shelf := e.folder("Shelf", "bonus.mp3")
+	link(t, filepath.Dir(shelf[0]), filepath.Join(dir, "Bonus"))
 	e.tags(map[string]metadata.Metadata{})
 
-	_, err = e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
-	var claimed *FolderAlreadyImportedError
-	if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID {
-		t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
+	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
+		t.Fatalf("want ErrFolderNestedAudio, got %v", err)
+	}
+	if e.bookCount() != 0 {
+		t.Errorf("a refused import created %d book(s)", e.bookCount())
 	}
 }
 
-// A link to nothing, named like audio, is refused; a link that is not audio and
-// not a folder is never read and does not matter, wherever it points.
+// A link to nothing, named like audio, is refused like any audio link; a link
+// that is not audio and not a folder is never read and does not matter,
+// wherever it points.
 func TestImportFolder_DanglingAudioLinksRefuseAndOtherLinksAreIgnored(t *testing.T) {
 	t.Run("dangling audio link", func(t *testing.T) {
 		e := newFolderEnv(t)
