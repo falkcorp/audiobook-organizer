@@ -176,10 +176,13 @@ func metadataFilterWantsApplied(v string) (bool, bool) {
 // wrong: review: substring-matches, and "audio_confirmed" does not contain
 // "matched", so every audio-confirmed book was listed as needing metadata.
 //
-// The status test itself is database.MetadataApplied, shared with the cached
-// bulk apply's already-applied skip and the lost-candidates fixer.
+// The status test is database.MetadataAppliedOrFilled: "matched", "audio_confirmed"
+// and "auto_filled" (a plain fetch filled the book, database.MetadataReviewAutoFilled).
+// It is the "stop asking" definition; the cached bulk apply's already-applied
+// skip keeps the strict database.MetadataApplied, which an auto-filled book
+// does not satisfy.
 func BookMetadataApplied(b *database.Book) bool {
-	return b != nil && database.MetadataApplied(b.MetadataReviewStatus)
+	return b != nil && database.MetadataAppliedOrFilled(b.MetadataReviewStatus)
 }
 
 // runtimeFunc returns a book's runtime in seconds and whether it is known.
