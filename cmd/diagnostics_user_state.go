@@ -58,8 +58,11 @@ const userStateUsage = `Counts the accounts and the books with listening state, 
 
 The store is the one --db (or the config) names. It is opened read-only and
 nothing is written. A store the identity cutover has not run on is refused
-(users_strict_err "unmigrated"). --books names a file of book ids, one per
-line, mode 0600 or tighter; the ids never appear in the output.
+(users_strict_err "unmigrated"), and so is a missing state directory
+(users_strict_err "no_state_dir": start the service once, or set the state
+directory the service uses), which is no damage to the store. --books names
+a file of book ids, one per line, mode 0600 or tighter; the ids never appear
+in the output.
 
 It prints one line:
 
@@ -222,6 +225,8 @@ func userStateClass(err error) string {
 		return "swap_pending"
 	case errors.Is(err, storage.ErrSwapLockHeld):
 		return "swap_locked"
+	case errors.Is(err, storage.ErrNoStateDir):
+		return "no_state_dir"
 	case errors.Is(err, database.ErrUndecodableUserRows), errors.Is(err, coreauth.ErrUndecodableRecord):
 		return "undecodable"
 	case errors.Is(err, database.ErrNoUserDirectory), errors.Is(err, legacyauth.ErrNoUserDirectory):
