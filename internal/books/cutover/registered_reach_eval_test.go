@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -375,8 +376,11 @@ func (h *Registered) frontedBy(cache map[string]bool, ri *httpapi.RouteInfo) boo
 	return ok
 }
 
-// runOracle probes every R0 route as every principal of this boot.
-func (h *Registered) runOracle(r0 r0Recording) *oraclePass {
+// runOracle probes every R0 route as every principal of this boot that only
+// selects (nil selects them all: the auth-off boot's one). The route split (probed,
+// delegated, unregistered) and the stage 13 fronting check do not depend on the
+// principals, so every selection computes them whole.
+func (h *Registered) runOracle(r0 r0Recording, only func(*Principal) bool) *oraclePass {
 	h.t.Helper()
 	pass := &oraclePass{
 		cells:               map[string]map[string]oracleCell{},
@@ -420,6 +424,9 @@ func (h *Registered) runOracle(r0 r0Recording) *oraclePass {
 	for _, p := range h.Principals {
 		if p.Name == Owner {
 			continue // the owner boot's own cells are B10e1r's; the owner has no R0 recording
+		}
+		if only != nil && !only(p) {
+			continue
 		}
 		pass.recorded[p.Name] = p.Recorded()
 		before := h.canaryFor(p)
@@ -492,11 +499,12 @@ func taskRoutes(r0 r0Recording) []r0Route {
 }
 
 // runTasks sends the recorder's task starts and approvals as every principal of an
-// auth-on boot and adds each answer to pass.cells under its pseudo-route key.
+// auth-on boot that only selects (nil selects them all) and adds each answer to
+// pass.cells under its pseudo-route key.
 // A task start that an authorized principal gets past the checks must fail
 // validation: a status that starts a run is a finding (pass.noVerdict), because
 // the cell proves reach and the probe may have started work.
-func (h *Registered) runTasks(r0 r0Recording, pass *oraclePass) {
+func (h *Registered) runTasks(r0 r0Recording, pass *oraclePass, only func(*Principal) bool) {
 	h.t.Helper()
 	start := h.match(http.MethodPost, probePath(taskStartRoute))
 	approve := h.match(http.MethodPost, probePath(taskApproveRoute))
@@ -506,6 +514,9 @@ func (h *Registered) runTasks(r0 r0Recording, pass *oraclePass) {
 	for _, p := range h.Principals {
 		if p.Name == Owner || p.Name == Authoff {
 			continue // the recorder never started a task as the auth-disabled principal
+		}
+		if only != nil && !only(p) {
+			continue
 		}
 		before := h.canaryFor(p)
 		for _, t := range r0.Tasks {
@@ -698,8 +709,10 @@ func handlerCells(authOff bool) []string {
 	return out
 }
 
-// checkHandlerCells holds handlerCells (and their core-key twins) to R0's D.
-func (h *Registered) checkHandlerCells(t *testing.T, pass *oraclePass, authOff bool) (cells, byStage13 int) {
+// checkHandlerCells holds handlerCells (and their core-key twins) to R0's D, for the
+// principals only names (nil names them all). A cell whose principal only does not
+// name is another group's.
+func (h *Registered) checkHandlerCells(t *testing.T, pass *oraclePass, authOff bool, only func(name string) bool) (cells, byStage13 int) {
 	t.Helper()
 	listed := map[string]diffRow{}
 	for _, k := range handlerCells(authOff) {
@@ -709,6 +722,9 @@ func (h *Registered) checkHandlerCells(t *testing.T, pass *oraclePass, authOff b
 	for k := range listed {
 		i := strings.LastIndex(k, " / ")
 		route, who := k[:i], k[i+3:]
+		if only != nil && !only(who) {
+			continue
+		}
 		c, ok := pass.cells[route][who]
 		switch {
 		case !ok:
@@ -727,8 +743,9 @@ func (h *Registered) checkHandlerCells(t *testing.T, pass *oraclePass, authOff b
 
 // checkR2OnlyLetters holds the routes R0 never recorded to the letters
 // reachWantR2OnlyVerdicts pins, for the principals this boot has. The letter is
-// stage 13's own: admitted or not, whatever the handler then answers.
-func (h *Registered) checkR2OnlyLetters(t *testing.T, r0 r0Recording, authOff bool) {
+// stage 13's own: admitted or not, whatever the handler then answers. Only the
+// recorded principals that only names (nil names them all) are sent.
+func (h *Registered) checkR2OnlyLetters(t *testing.T, r0 r0Recording, authOff bool, only func(name string) bool) {
 	t.Helper()
 	for route, want := range cutover.ReachWantR2OnlyVerdicts() {
 		if len(want) != len(r0.Principals) {
@@ -743,6 +760,9 @@ func (h *Registered) checkR2OnlyLetters(t *testing.T, r0 r0Recording, authOff bo
 		}
 		for i, name := range r0.Principals {
 			if (name == Authoff) != authOff {
+				continue
+			}
+			if only != nil && !only(name) {
 				continue
 			}
 			res, err := h.probeCell(h.Principal(name), r0Route{Method: method, Path: path}, ri)
@@ -764,10 +784,12 @@ func (h *Registered) checkR2OnlyLetters(t *testing.T, r0 r0Recording, authOff bo
 // checkDiffs holds every differing cell to the tables: a cell no table lists is an
 // unlisted narrowing (or a WIDENING when R0 refused it), a listed cell that no
 // longer differs fails, and so does a table whose expansion is not the count it
-// claims.
-func (h *Registered) checkDiffs(t *testing.T, diffs []oracleDiff, tables []diffTable) {
+// claims. only names the principals this run sent (nil names them all): a table
+// still claims all its cells, but a cell of a principal only does not name is
+// another group's and is not required to differ here.
+func (h *Registered) checkDiffs(t *testing.T, diffs []oracleDiff, tables []diffTable, only func(name string) bool) {
 	t.Helper()
-	for _, problem := range h.diffProblems(diffs, tables, h.Refused) {
+	for _, problem := range h.diffProblems(diffs, tables, h.Refused, only) {
 		t.Error(problem)
 	}
 }
@@ -775,7 +797,7 @@ func (h *Registered) checkDiffs(t *testing.T, diffs []oracleDiff, tables []diffT
 // diffProblems is checkDiffs's judgement as data: one line per problem. refused is
 // h.Refused for a real boot; a synthetic set (the class cells of
 // reach_status_class_test.go) passes a stub, since it has no answer to read.
-func (h *Registered) diffProblems(diffs []oracleDiff, tables []diffTable, refused func(Result, int, string) bool) []string {
+func (h *Registered) diffProblems(diffs []oracleDiff, tables []diffTable, refused func(Result, int, string) bool, only func(name string) bool) []string {
 	var out []string
 	problemf := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	expect := map[string]diffRow{}
@@ -803,6 +825,16 @@ func (h *Registered) diffProblems(diffs []oracleDiff, tables []diffTable, refuse
 					problemf("cell %s is in two tables", k)
 				}
 				expect[k] = row
+			}
+		}
+	}
+	// The tables' own checks above (the claimed counts, the widening and class rules,
+	// a cell in two tables) are over every cell. What a run must see differ is only
+	// the cells of the principals it sent.
+	if only != nil {
+		for k := range expect {
+			if !only(k[strings.LastIndex(k, " / ")+3:]) {
+				delete(expect, k)
 			}
 		}
 	}
@@ -1353,13 +1385,178 @@ func seedRecordedFlags(ctx context.Context, lr storage.LegacyRange) error {
 	return lr.Set(ctx, []byte("setting:config_blob"), blob)
 }
 
-// The TestRegisteredReach_Oracle pair sends R0's recording to the flipped
-// build, route by route and principal by principal, and compares each answer
-// with the letter R0 recorded. One boot per mode, one top-level test per mode,
-// so the short-test shard planner (scripts/ci/short_test_shards.py) can place
-// the two apart: as one test it took about 520 s under -short -race on a GitHub
-// runner, more than the planner's split cap, and a top-level test cannot be
-// split.
+// The TestRegisteredReach_Oracle tests send R0's recording to the flipped
+// build, route by route and principal by principal, and compare each answer
+// with the letter R0 recorded. The short-test shard planner
+// (scripts/ci/short_test_shards.py) places whole top-level tests and cannot split
+// one, and the auth-on sweep as one test took about 514 s under -short -race on a
+// GitHub runner (987 s on u1), more than the planner's split cap. So the auth-off
+// boot is its own test (7 s), and the auth-on sweep is oracleGroups top-level tests,
+// each over a disjoint group of principals (oracleGroupOf) on a boot of its own.
+//
+// What a group changes is who is sent, never what is asserted. Every group boots the
+// whole harness (all 54 principals sign in or have a key minted), so the boot pins, the
+// core-key twin map and the diff tables' claimed counts are checked, unchanged, in every
+// group. What a group sends, and what it requires to differ, is its principals' cells.
+//
+// Groups on separate boots answer as one shared boot did because no cell depends on
+// what another principal sent first. R0's own recording (one shared boot, principals in
+// order) holds that for HEAD: of its 503 probed routes, 236 task starts and one approval, every
+// route where several principals were admitted answered all of them with the same
+// status, except POST /api/v1/update/apply, whose one 500 is the live updater's state
+// (registeredUpdateApplyState). That includes the 59 writing routes that answer 2xx.
+// The flip is held to it the same way: every cell is compared with R0's letter and
+// status class, in both directions against exact tables, with no tolerance, so a group
+// whose boot answers differently from R0 fails by cell name and is never skipped.
+
+// oracleGroups is how many top-level tests the auth-on oracle is split into. Adding a
+// group is this constant and one more TestRegisteredReach_OracleAuthOn_GroupN below;
+// TestRegisteredReach_OracleGroupsPartitionTheRecording fails until both agree.
+const oracleGroups = 4
+
+// oracleGroupOf is the group, 0 to oracleGroups-1, that sweeps a recorded principal:
+// the principal's position among the recorded principals of the auth-on boot (the
+// order of verdicts.json, the auth-disabled principal left out) modulo oracleGroups.
+// The classes of principal (sessions, admin keys, viewer keys, ...) cost different
+// amounts to sweep, so a round robin spreads them rather than giving one group all
+// the admins. A principal added to the recording lands in a group by its position
+// with no edit here; a name the recording does not hold is in no group (-1). A
+// core-native key is judged in the group of its imported twin (Principal.Recorded),
+// so a pair is never split.
+func oracleGroupOf(r0 r0Recording, recorded string) int {
+	i := 0
+	for _, n := range r0.Principals {
+		if n == Authoff {
+			continue
+		}
+		if n == recorded {
+			return i % oracleGroups
+		}
+		i++
+	}
+	return -1
+}
+
+// oracleGroupMembers are the recorded principals of one group, in recording order.
+func oracleGroupMembers(r0 r0Recording, group int) []string {
+	var out []string
+	for _, n := range r0.Principals {
+		if n != Authoff && oracleGroupOf(r0, n) == group {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// oracleMember is one principal a group sends: its name on the boot and the
+// verdicts.json name its cells are held to.
+type oracleMember struct{ name, recorded string }
+
+// oracleGroupWho lists the principals one group must send, from the recording and the
+// boot's own record of which keys have no core-native twin (NoCoreTwin), and not
+// from the filter the sweep applies: the sweep is held to this list.
+func oracleGroupWho(r0 r0Recording, noCoreTwin []string, group int) []oracleMember {
+	var out []oracleMember
+	for _, n := range oracleGroupMembers(r0, group) {
+		out = append(out, oracleMember{n, n})
+		if strings.HasPrefix(n, "key:") && !slices.Contains(noCoreTwin, n) {
+			out = append(out, oracleMember{coreKeyName(n), n})
+		}
+	}
+	return out
+}
+
+// oracleSweepOf is the principal filter of the sweep of one group.
+func oracleSweepOf(r0 r0Recording, group int) func(*Principal) bool {
+	return func(p *Principal) bool {
+		return p != nil && p.Kind != "authoff" && oracleGroupOf(r0, p.Recorded()) == group
+	}
+}
+
+// oracleNamedOf is the filter of the checks that name principals as strings (the
+// tables, the handler cells, the R2-only routes) for one group. A name the boot does
+// not know, or one no group owns, is kept: the check then fails on it in every group,
+// as it did when one test held them all, rather than dropping the cell from all.
+func (h *Registered) oracleNamedOf(r0 r0Recording, group int) func(string) bool {
+	return func(name string) bool {
+		p := h.byName[name]
+		if p == nil {
+			return true
+		}
+		g := oracleGroupOf(r0, p.Recorded())
+		return g < 0 || g == group
+	}
+}
+
+// oracleComparable is how many cells compareToR0 must have compared for who over
+// probed and the recorded task starts and approvals, from R0 alone: one per route and
+// member except where R0 recorded no reach information (N) or the recording holds no
+// letter for the member.
+func oracleComparable(r0 r0Recording, probed []string, who []oracleMember) int {
+	idx := map[string]int{}
+	for i, n := range r0.Principals {
+		idx[n] = i
+	}
+	n := 0
+	for _, r := range oracleSwept(r0, probed) {
+		for _, m := range who {
+			if i := idx[m.recorded]; i < len(r.Verdict) && r.Verdict[i] != 'N' {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// oracleSwept are the recorded routes a sweep sends: the ones probed and every task
+// start and approval (taskRoutes), which runTasks sends on any boot that has them.
+func oracleSwept(r0 r0Recording, probed []string) []r0Route {
+	isProbed := map[string]bool{}
+	for _, k := range probed {
+		isProbed[k] = true
+	}
+	out := slices.DeleteFunc(slices.Clone(r0.Routes), func(r r0Route) bool { return !isProbed[r.key()] })
+	return append(out, taskRoutes(r0)...)
+}
+
+// oracleGroupProblems holds a group's counts: the principals it swept are exactly who
+// (a group that swept nobody, or somebody else, is not a sweep of its principals), every
+// pinned unregistered route was answered for every one of them, and compareToR0
+// compared every cell R0 holds for them. A cell the flip answered N where R0 did not is
+// not compared (compareToR0's rule); skippedN counts those, so a compare that did not
+// run still fails here while the existing rule is not turned into a failure.
+func oracleGroupProblems(r0 r0Recording, group int, who []oracleMember, probed []string, pass *oraclePass, compared int) []string {
+	var out []string
+	var want, swept []string
+	for _, m := range who {
+		want = append(want, m.name)
+	}
+	for n := range pass.canary {
+		swept = append(swept, n)
+	}
+	slices.Sort(want)
+	slices.Sort(swept)
+	if len(want) == 0 || !slices.Equal(want, swept) {
+		out = append(out, fmt.Sprintf("group %d swept %v, must sweep its %d principals %v", group+1, swept, len(want), want))
+	}
+	for _, u := range registeredUnregistered {
+		if got := pass.unregisteredAnswers[u.route]; len(got) != len(who) {
+			out = append(out, fmt.Sprintf("%s: answered for %d principals, want the group's %d", u.route, len(got), len(who)))
+		}
+	}
+	skippedN := 0
+	for _, r := range oracleSwept(r0, probed) {
+		for name, c := range pass.cells[r.key()] {
+			if i := slices.Index(r0.Principals, pass.recorded[name]); c.letter == 'N' && i >= 0 && i < len(r.Verdict) && r.Verdict[i] != 'N' {
+				skippedN++
+			}
+		}
+	}
+	if wantCompared := oracleComparable(r0, probed, who); compared+skippedN != wantCompared {
+		out = append(out, fmt.Sprintf("group %d compared %d cells (+%d the flip answered N where R0 did not), R0 holds %d for its %d principals", group+1, compared, skippedN, wantCompared, len(who)))
+	}
+	return out
+}
 
 // loadOracleRecording is R0's recording, with its route count pinned.
 func loadOracleRecording(t *testing.T) r0Recording {
@@ -1371,7 +1568,22 @@ func loadOracleRecording(t *testing.T) r0Recording {
 	return r0
 }
 
-func TestRegisteredReach_OracleAuthOn(t *testing.T) {
+// registeredAuthOnTables are the known differences of the auth-on boot.
+var registeredAuthOnTables = []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
+
+// recordedOf is the verdicts.json name a principal name of a table or a handler cell
+// is held to: a core-native key's is its imported twin's.
+func recordedOf(name string) string {
+	if tail, ok := strings.CutPrefix(name, "corekey:"); ok {
+		return "key:" + tail
+	}
+	return name
+}
+
+// runOracleAuthOnGroup is one top-level test of the auth-on oracle: it boots the
+// whole harness and sends the principals of one group (0-based). It asserts all the
+// single test asserted, for those principals; see the comment above oracleGroups.
+func runOracleAuthOnGroup(t *testing.T, group int) {
 	r0 := loadOracleRecording(t)
 	recordedEnvironment(t)
 	h := bootRegistered(t, registeredConfig{Seed: seedRecordedFlags})
@@ -1385,11 +1597,20 @@ func TestRegisteredReach_OracleAuthOn(t *testing.T) {
 		t.Fatalf("the boot has %d principals (%d core keys, %d keys without a twin); the oracle pins %d recorded, %d core keys and %d without a twin",
 			len(h.Principals), core, len(h.NoCoreTwin), registeredPrincipals, registeredCoreKeys, registeredNoCoreTwin)
 	}
+	// Every principal of the boot is in a group, so none is swept by no test.
+	for _, p := range h.Principals {
+		if p.Name != Owner && oracleGroupOf(r0, p.Recorded()) < 0 {
+			t.Fatalf("%s (recorded as %q) is in no oracle group: no test sweeps it", p.Name, p.Recorded())
+		}
+	}
 	if len(h.KnownDifferences) != len(registeredCanaryNarrowing) {
 		t.Errorf("the boot applied %d canary known differences, the oracle pins %d", len(h.KnownDifferences), len(registeredCanaryNarrowing))
 	}
-	pass := h.runOracle(r0)
-	h.runTasks(r0, pass)
+	sweep := oracleSweepOf(r0, group)
+	named := h.oracleNamedOf(r0, group)
+	who := oracleGroupWho(r0, h.NoCoreTwin, group)
+	pass := h.runOracle(r0, sweep)
+	h.runTasks(r0, pass, sweep)
 
 	// Coverage: every R0 route is probed, delegated to ABS, or pinned unregistered.
 	if len(pass.probed) != registeredProbed || len(pass.delegated) != registeredDelegated || len(pass.unregistered) != len(registeredUnregistered) {
@@ -1407,9 +1628,7 @@ func TestRegisteredReach_OracleAuthOn(t *testing.T) {
 				t.Errorf("%s as %s: the flip answers %d, pinned %d (%s)", u.route, name, st, u.status, u.why)
 			}
 		}
-		if len(got) != registeredPrincipals+registeredCoreKeys {
-			t.Errorf("%s: answered for %d principals, want %d", u.route, len(got), registeredPrincipals+registeredCoreKeys)
-		}
+		// The count of principals answered is oracleGroupProblems's: the group's own.
 	}
 	sort.Strings(pass.unregistered)
 	want := make([]string, 0, len(registeredUnregistered))
@@ -1452,14 +1671,16 @@ func TestRegisteredReach_OracleAuthOn(t *testing.T) {
 	if len(r0.Tasks) != registeredTasks || len(r0.Approvals) != registeredApprovals {
 		t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 	}
-	t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-	tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
-	h.checkDiffs(t, diffs, tables)
-	h.checkR2OnlyLetters(t, r0, false)
-	hc, hcStage13 := h.checkHandlerCells(t, pass, false)
-	t.Logf("handler cells (auth-on, core-key twins in): %d, of which stage 13 refuses %d", hc, hcStage13)
-	t.Logf("auth-on: %d routes probed, %d delegated, %d unregistered, %d cells compared, %d differing",
-		len(pass.probed), len(pass.delegated), len(pass.unregistered), compared, len(diffs))
+	for _, problem := range oracleGroupProblems(r0, group, who, pass.probed, pass, compared) {
+		t.Error(problem)
+	}
+	t.Logf("group %d of %d: %d principals, compared %d cells (%d route cells pinned for the 36 recorded principals of all groups)", group+1, oracleGroups, len(who), compared, registeredAuthOnCells)
+	h.checkDiffs(t, diffs, registeredAuthOnTables, named)
+	h.checkR2OnlyLetters(t, r0, false, named)
+	hc, hcStage13 := h.checkHandlerCells(t, pass, false, named)
+	t.Logf("handler cells (auth-on, core-key twins in, this group's): %d, of which stage 13 refuses %d", hc, hcStage13)
+	t.Logf("auth-on group %d: %d routes probed, %d delegated, %d unregistered, %d cells compared, %d differing",
+		group+1, len(pass.probed), len(pass.delegated), len(pass.unregistered), compared, len(diffs))
 	var five []string
 	for k, n := range pass.serverErrors {
 		five = append(five, fmt.Sprintf("%s x%d", k, n))
@@ -1468,24 +1689,218 @@ func TestRegisteredReach_OracleAuthOn(t *testing.T) {
 	t.Logf("routes with a 5xx behind an admit (%d): %v", len(five), five)
 }
 
+// The auth-on oracle, one top-level test per group (the planner places whole top-level
+// tests; each is projected at about 145 s on a GitHub runner against its 450 s cap).
+// Their union is the old TestRegisteredReach_OracleAuthOn, which
+// TestRegisteredReach_OracleGroupsPartitionTheRecording keeps true.
+
+func TestRegisteredReach_OracleAuthOn_Group1(t *testing.T) { runOracleAuthOnGroup(t, 0) }
+
+func TestRegisteredReach_OracleAuthOn_Group2(t *testing.T) { runOracleAuthOnGroup(t, 1) }
+
+func TestRegisteredReach_OracleAuthOn_Group3(t *testing.T) { runOracleAuthOnGroup(t, 2) }
+
+func TestRegisteredReach_OracleAuthOn_Group4(t *testing.T) { runOracleAuthOnGroup(t, 3) }
+
+// groupTestFunc is how a group's test function is named in this file.
+var groupTestFunc = regexp.MustCompile(`(?m)^func TestRegisteredReach_OracleAuthOn_Group(\d+)\(t \*testing\.T\) \{ runOracleAuthOnGroup\(t, (\d+)\) \}$`)
+
+// TestRegisteredReach_OracleGroupsPartitionTheRecording holds the groups to the single
+// auth-on test they replace, with no boot: every recorded principal (the auth-disabled
+// one aside) is in exactly one group and no group is empty; the groups are the
+// oracleGroups test functions of this file, each calling its own group; and every
+// principal a table, a handler cell or an R2-only route names is in a group, so a
+// cell held to a principal no test sweeps cannot exist. A core-native key is in its
+// imported twin's group by construction (Principal.Recorded), so the 54 principals of
+// the boot are partitioned exactly when the 36 recorded ones are; each group test
+// checks the boot has no principal outside the groups.
+func TestRegisteredReach_OracleGroupsPartitionTheRecording(t *testing.T) {
+	r0 := loadOracleRecording(t)
+	var names []string
+	for _, n := range r0.Principals {
+		if n != Authoff {
+			names = append(names, n)
+		}
+	}
+	if len(names) != registeredPrincipals {
+		t.Errorf("the recording holds %d auth-on principals, the oracle pins %d", len(names), registeredPrincipals)
+	}
+	total := 0
+	for g := range oracleGroups {
+		members := oracleGroupMembers(r0, g)
+		if len(members) == 0 {
+			t.Errorf("group %d has no principal: it would sweep nothing", g+1)
+		}
+		total += len(members)
+		t.Logf("group %d: %d recorded principals: %v", g+1, len(members), members)
+	}
+	if total != len(names) {
+		t.Errorf("the groups hold %d principals between them, the recording has %d", total, len(names))
+	}
+	for _, n := range names {
+		var owners []int
+		for g := range oracleGroups {
+			if slices.Contains(oracleGroupMembers(r0, g), n) {
+				owners = append(owners, g+1)
+			}
+		}
+		switch {
+		case len(owners) == 0:
+			t.Errorf("%s is in no oracle group: no test sweeps it", n)
+		case len(owners) > 1:
+			t.Errorf("%s is in groups %v: its cells would be judged twice", n, owners)
+		case oracleGroupOf(r0, n) != owners[0]-1:
+			t.Errorf("%s: oracleGroupOf says group %d, the members list says %d", n, oracleGroupOf(r0, n)+1, owners[0])
+		}
+	}
+
+	// The test functions are the groups.
+	src, err := os.ReadFile("registered_reach_eval_test.go")
+	if err != nil {
+		t.Fatalf("this file's source: %v", err)
+	}
+	found := map[int]bool{}
+	for _, m := range groupTestFunc.FindAllStringSubmatch(string(src), -1) {
+		num, err1 := strconv.Atoi(m[1])
+		arg, err2 := strconv.Atoi(m[2])
+		if err1 != nil || err2 != nil {
+			t.Fatalf("%s: %v %v", m[0], err1, err2)
+		}
+		if arg != num-1 {
+			t.Errorf("TestRegisteredReach_OracleAuthOn_Group%s runs group %d: it must run runOracleAuthOnGroup(t, %d)", m[1], arg+1, num-1)
+		}
+		found[num] = true
+	}
+	for g := 1; g <= oracleGroups; g++ {
+		if !found[g] {
+			t.Errorf("oracleGroups is %d but there is no TestRegisteredReach_OracleAuthOn_Group%d: group %d is swept by no test", oracleGroups, g, g)
+		}
+	}
+	if len(found) > oracleGroups {
+		t.Errorf("%d TestRegisteredReach_OracleAuthOn_Group tests for %d groups", len(found), oracleGroups)
+	}
+
+	// Every principal a check names is swept by some group.
+	named := map[string]string{}
+	for _, tb := range registeredAuthOnTables {
+		for cell := range tb.expand() {
+			named[cell[strings.LastIndex(cell, " / ")+3:]] = "table " + tb.name
+		}
+	}
+	for _, c := range handlerCells(false) {
+		named[c[strings.LastIndex(c, " / ")+3:]] = "a handler cell"
+	}
+	for _, n := range r0.Principals {
+		if n != Authoff {
+			named[n] = "the recording"
+		}
+	}
+	for n, where := range named {
+		if oracleGroupOf(r0, recordedOf(n)) < 0 {
+			t.Errorf("%s (named by %s) is in no oracle group: its cells would be held by no test", n, where)
+		}
+	}
+}
+
+// syntheticGroupPass is the pass a group's sweep would hold if the flip answered every
+// cell as R0 did: R0's own letter and status for each member over probed and the
+// recorded tasks, no boot. It is the input the count checks are tested on.
+func syntheticGroupPass(r0 r0Recording, who []oracleMember, probed []string) *oraclePass {
+	pass := &oraclePass{
+		cells:               map[string]map[string]oracleCell{},
+		unregisteredAnswers: map[string]map[string]int{},
+		canary:              map[string]int{},
+		recorded:            map[string]string{},
+	}
+	for _, u := range registeredUnregistered {
+		pass.unregisteredAnswers[u.route] = map[string]int{}
+	}
+	for _, m := range who {
+		pass.canary[m.name] = http.StatusOK
+		pass.recorded[m.name] = m.recorded
+		i := slices.Index(r0.Principals, m.recorded)
+		for _, r := range oracleSwept(r0, probed) {
+			if pass.cells[r.key()] == nil {
+				pass.cells[r.key()] = map[string]oracleCell{}
+			}
+			pass.cells[r.key()][m.name] = oracleCell{letter: r.Verdict[i], status: r.Status[i]}
+		}
+		for route := range pass.unregisteredAnswers {
+			pass.unregisteredAnswers[route][m.name] = http.StatusOK
+		}
+	}
+	return pass
+}
+
+// TestRegisteredReach_OracleGroupCountsFailOnAMiss holds oracleGroupProblems on a
+// synthetic pass, with no boot: a pass that answers as R0 did has no problem in any group,
+// and each of the misses a group's counts exist for is a named problem: a principal
+// swept by nobody, an extra one, an unregistered route not answered for every member,
+// a compare that ran over one cell too few or too many, and one that did not run.
+func TestRegisteredReach_OracleGroupCountsFailOnAMiss(t *testing.T) {
+	r0 := loadOracleRecording(t)
+	var probed []string
+	for _, r := range r0.Routes[:40] {
+		probed = append(probed, r.key())
+	}
+	var noTwin []string // none: every key has a twin here, which is a larger group
+	for g := range oracleGroups {
+		who := oracleGroupWho(r0, noTwin, g)
+		pass := syntheticGroupPass(r0, who, probed)
+		diffs, compared := compareToR0(r0, pass)
+		if len(diffs) != 0 {
+			t.Fatalf("group %d: a pass of R0's own answers differs from R0: %v", g+1, diffs)
+		}
+		if compared == 0 {
+			t.Fatalf("group %d: nothing was compared", g+1)
+		}
+		if p := oracleGroupProblems(r0, g, who, probed, pass, compared); len(p) != 0 {
+			t.Fatalf("group %d: a pass of R0's own answers has problems: %v", g+1, p)
+		}
+		for _, miss := range []struct {
+			name   string
+			mutate func(*oraclePass)
+			delta  int // added to the compared count
+		}{
+			{"a principal swept by nobody", func(p *oraclePass) { delete(p.canary, who[0].name) }, 0},
+			{"a principal of another group swept", func(p *oraclePass) { p.canary["session:of-another-group"] = http.StatusOK }, 0},
+			{"an unregistered answer missing", func(p *oraclePass) {
+				delete(p.unregisteredAnswers[registeredUnregistered[0].route], who[0].name)
+			}, 0},
+			{"a compare one cell short", func(*oraclePass) {}, -1},
+			{"a compare one cell too many", func(*oraclePass) {}, 1},
+			{"a compare that did not run", func(*oraclePass) {}, -compared},
+		} {
+			p := syntheticGroupPass(r0, who, probed)
+			miss.mutate(p)
+			if len(oracleGroupProblems(r0, g, who, probed, p, compared+miss.delta)) == 0 {
+				t.Errorf("group %d: %s is not a problem", g+1, miss.name)
+			}
+		}
+		if len(oracleGroupProblems(r0, g, nil, probed, &oraclePass{canary: map[string]int{}, unregisteredAnswers: map[string]map[string]int{}}, 0)) == 0 {
+			t.Errorf("group %d: a group that swept nobody is not a problem", g+1)
+		}
+	}
+}
+
 func TestRegisteredReach_OracleAuthOff(t *testing.T) {
 	r0 := loadOracleRecording(t)
 	recordedEnvironment(t)
 	h := bootRegistered(t, registeredConfig{AuthOff: true, Seed: seedRecordedFlags}) // fails unless auth_disabled is true
-	pass := h.runOracle(r0)
+	pass := h.runOracle(r0, nil)
 	if len(pass.noVerdict) > 0 || len(pass.canaryDrift) > 0 {
 		t.Fatalf("no verdict: %v; canary drift: %v", pass.noVerdict, pass.canaryDrift)
 	}
 	diffs, compared := compareToR0(r0, pass)
-	h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused})
+	h.checkDiffs(t, diffs, []diffTable{registeredAuthOffTightening, registeredBootstrapRefusedAuthOff, registeredGoneUnderIdentityAuthOff, registeredAuthOffExportRefused}, nil)
 	if compared != registeredAuthOffCells {
 		t.Errorf("auth-off compared %d cells, pinned %d", compared, registeredAuthOffCells)
 	}
 	for _, d := range diffs {
 		t.Logf("auth-off difference: %s: %q", d, d.res.excerpt())
 	}
-	h.checkR2OnlyLetters(t, r0, true)
-	hc, hcStage13 := h.checkHandlerCells(t, pass, true)
+	h.checkR2OnlyLetters(t, r0, true, nil)
+	hc, hcStage13 := h.checkHandlerCells(t, pass, true, nil)
 	t.Logf("handler cells (auth-off): %d, of which stage 13 refuses %d", hc, hcStage13)
 	t.Logf("auth-off: %d cells compared, %d differing", compared, len(diffs))
 }
