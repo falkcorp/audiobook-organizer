@@ -34,11 +34,13 @@ import (
 // defeated the malformed-row repair rule (Cell 10): delete the malformed row,
 // then create the instance, which deletes the record under it.
 
-// unrulyCallers are the writers the secret rule refuses.
+// unrulyCallers are the writers the secret rule refuses: no sign-in, an API
+// key, a manager, and an admin whose rights come from a custom role.
 var unrulyCallers = map[string]func() context.Context{
 	"manager":      manager,
 	"admin key":    apiKey,
 	"custom admin": customAdmin,
+	"auth off":     authOff,
 }
 
 // leaveRecord stores a secret record under ref's field with no instance row
