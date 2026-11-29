@@ -15,12 +15,17 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
 )
 
 // ErrPathNotAllowed is returned by BrowseDirectory when the requested path
 // is outside the configured allowlist.
 var ErrPathNotAllowed = errors.New("path not in allowed directories")
+
+// validateLog carries the detail of a refusal that the returned error leaves out.
+var validateLog = logger.New("fileops")
 
 // defaultBrowseAllowPrefixes covers common Linux desktop/server and Docker layouts.
 // "/etc/audiobook-organizer" is the packaged-install dir; the prefix match allows
@@ -42,8 +47,9 @@ func NewFilesystemService(db database.ImportPathStore) *FilesystemService {
 	return &FilesystemService{db: db}
 }
 
-// isAllowedPath checks if absPath is within allowed prefixes or import paths.
-func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+// allowListPrefixes is the allow-list as configured: the default prefixes,
+// RootDir, and the registered import paths, with unset entries left out.
+func allowListPrefixes(importPaths []database.ImportPath) []string {
 	allowed := make([]string, 0, len(defaultBrowseAllowPrefixes)+len(importPaths)+1)
 	allowed = append(allowed, defaultBrowseAllowPrefixes...)
 
@@ -56,8 +62,15 @@ func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 			allowed = append(allowed, importPath.Path)
 		}
 	}
+	return allowed
+}
 
-	for _, prefix := range allowed {
+// isAllowedPath checks if absPath is within allowed prefixes or import paths.
+// It is a lexical check: it does not look at the filesystem, so a symbolic
+// link under a prefix counts as under it (ValidateUserPath adds the resolved
+// check).
+func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+	for _, prefix := range allowListPrefixes(importPaths) {
 		if prefix == "" {
 			continue
 		}
@@ -81,6 +94,28 @@ func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 // the allow-list, returning ErrPathNotAllowed otherwise. It is the one-call
 // guard for handlers/services that accept a filesystem path from a request and
 // then read, write, hash, or scan it (go/path-injection).
+//
+// "Within the allow-list" is checked twice, and both must hold:
+//
+//   - lexically, on the cleaned absolute path, exactly as BrowseDirectory and
+//     IsAllowedPath do; and
+//   - on the path with its symbolic links resolved, against the allow-list with
+//     its own links resolved (resolvedAllowed). A link that sits under an
+//     allowed prefix but points outside it therefore refuses, for a file or
+//     for any folder on the way to it. Resolving the allow-list too keeps a
+//     symlinked root (a RootDir or import path that is a link, /var ->
+//     /private/var on darwin) working: both sides are compared as they are on
+//     disk. A path that does not exist yet is resolved through its deepest
+//     existing ancestor.
+//
+// The returned string is the LEXICAL cleaned absolute path, never the resolved
+// one: callers compare it with stored FilePath values (path-keyed row lookups,
+// versions.CreateIngestVersion's adopt check), and those hold the spelling the
+// library was written under.
+//
+// The check is a point-in-time answer. A link swapped in between this call
+// and the caller's open is not caught here (the tag and probe libraries open
+// by path); closing that window needs the open itself to be made safe.
 func ValidateUserPath(db database.ImportPathStore, path string) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("path is required")
@@ -96,7 +131,67 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 	if !isAllowedPath(absPath, importPaths) {
 		return "", ErrPathNotAllowed
 	}
+	if err := resolvedAllowed(absPath, importPaths); err != nil {
+		return "", err
+	}
 	return absPath, nil
+}
+
+// resolvedAllowed reports (as nil) that absPath, with its symbolic links
+// resolved, lies under one of the allow-list's prefixes with theirs resolved.
+// Every other outcome returns the bare ErrPathNotAllowed:
+//
+//   - the path resolves outside every prefix: a link escapes the allow-list;
+//   - the path cannot be resolved (a link cycle, a folder that cannot be read):
+//     nothing can be shown about where it points, so it fails closed;
+//   - no prefix could be resolved at all, or the only candidates failed to.
+//
+// The error is deliberately the sentinel and nothing more. Handlers pass
+// err.Error() to the client, and where a link points and how the allow-list is
+// laid out are not the client's to learn. The detail (the resolved target, the
+// allow-list entry that could not be resolved) goes to the server log instead,
+// where an operator who sees every path refused can find the entry at fault.
+//
+// A prefix that cannot be resolved is skipped, not fatal: it is one allowed
+// place that nothing can be shown to be under, and the others stay usable.
+//
+// Prefixes are resolved on every call, not cached: this runs once per file in
+// whole-library loops, but a cache would let a link re-pointed inside its
+// window pass, and the cost is a handful of lstat calls per prefix.
+func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
+	resolved, err := pathutil.ResolveExistingPrefix(absPath)
+	if err != nil {
+		validateLog.Warn("path refused: cannot resolve symbolic links in %s: %s",
+			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(err.Error()))
+		return ErrPathNotAllowed
+	}
+	var firstBad, firstBadPrefix string
+	for _, prefix := range allowListPrefixes(importPaths) {
+		if !filepath.IsAbs(prefix) {
+			// isAllowedPath compares against an absolute path, so a relative
+			// prefix never matched there and cannot be what let this path in.
+			continue
+		}
+		rp, err := pathutil.ResolveExistingPrefix(filepath.Clean(prefix))
+		if err != nil {
+			if firstBad == "" {
+				firstBad, firstBadPrefix = err.Error(), prefix
+			}
+			continue
+		}
+		if pathutil.IsWithin(resolved, rp) {
+			return nil
+		}
+	}
+	if firstBad != "" {
+		validateLog.Warn("path refused: %s resolves to %s, outside every resolvable allow-list entry; allow-list entry %s cannot be resolved: %s",
+			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(resolved),
+			logger.SanitizeLogValue(firstBadPrefix), logger.SanitizeLogValue(firstBad))
+		return ErrPathNotAllowed
+	}
+	validateLog.Warn("path refused: %s resolves to %s, outside the allow-list",
+		logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(resolved))
+	return ErrPathNotAllowed
 }
 
 type FileInfo struct {
