@@ -170,10 +170,16 @@ func TestUserState_UnlistedStateIsCountedApart(t *testing.T) {
 // non-zero exit, users_strict_err "unmigrated", every count null, and nothing
 // under the store written.
 func TestUserState_RefusesAnUnmigratedStoreAndWritesNothing(t *testing.T) {
-	isolateCLIStore(t)
+	stateDir, _ := isolateCLIStore(t)
 	restoreRootFlags(t)
 	dbPath := os.Getenv("ABO_CORE_STORAGE_PATH")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A HEAD install that served has its state directory (HEAD's serve
+	// created it, config.EnsureSecureStateDir); the read-only probe creates
+	// none and refuses where none exists.
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
