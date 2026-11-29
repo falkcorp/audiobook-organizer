@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 // The link index: who else reaches a file through a symlink.
@@ -249,10 +250,22 @@ func (r *linkResolver) resolve(path string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read link %s: %w", leaf, err)
 		}
-		if !filepath.IsAbs(tgt) {
-			tgt = filepath.Join(filepath.Dir(leaf), tgt)
+		// The target is applied component by component against the real
+		// folders, never joined and cleaned as text: a ".." after a linked
+		// folder is applied where the kernel applies it, so "sub/../x" from a
+		// link whose "sub" points elsewhere names x beside that place, not
+		// beside the link. leaf's folder is real (realDir resolved it above).
+		next, err := pathutil.ApplyLinkTarget(filepath.Dir(leaf), tgt, func(p string) (string, bool, error) {
+			real, gone, err := r.realDir(p)
+			return real, !gone, err
+		})
+		if errors.Is(err, pathutil.ErrLinkTargetUnplaceable) {
+			return keys, nil // the kernel cannot open it: it points at nothing
 		}
-		cur = filepath.Clean(tgt)
+		if err != nil {
+			return nil, err
+		}
+		cur = next
 	}
 	if len(keys) == 1 && keys[0] == filepath.Clean(path) {
 		return nil, nil // names itself
