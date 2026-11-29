@@ -80,6 +80,29 @@ func TestReadWitnesses_ReadOnlyBeforePrepare(t *testing.T) {
 	wantStates(t, "pending-step store", got, WitnessSeen, WitnessAbsent)
 }
 
+// TestReadWitnesses_OwnerTheStoreNeverRecorded: a store a build before the
+// flip wrote has no row, no level and no keyspace of an owner the identity
+// build declares (c/auth, c/rbac, c/backup). The read-only open still hands
+// the declared owner a keyspace handle, and its keys and its keyspace read
+// absent: a store with nothing of that owner to find is an answer, not an
+// unreadable one (an unreadable one would mark every pre-flip archive as
+// evidence of a serving boot, or of nothing it could read).
+func TestReadWitnesses_OwnerTheStoreNeverRecorded(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, witnessOwners()[:1]...)
+	servedWithCave(t, e)
+
+	declared := append(witnessOwners()[:1:1], OwnerSpec{Owner: "batcave", Enabled: true, Spec: wayneSpec()})
+	op := openReadOnly(t, e, declared...)
+	defer op.Close()
+	if _, ok := op.db.Keyspace("batcave"); !ok {
+		t.Fatal("the read-only open has no keyspace handle for the declared owner the store never recorded")
+	}
+	wantStates(t, "never-recorded owner", op.ReadWitnesses(ctx,
+		WitnessKeyOf("batcave", []byte("served_boot")), WitnessKeyspaceOf("batcave"), WitnessKeyOf("wayne", []byte("cave"))),
+		WitnessAbsent, WitnessAbsent, WitnessSeen)
+}
+
 // TestReadWitnesses_Unreadable: every result that is not an answer reads
 // unreadable, the zero value included.
 func TestReadWitnesses_Unreadable(t *testing.T) {
