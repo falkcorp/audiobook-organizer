@@ -225,6 +225,8 @@ func TestMapError(t *testing.T) {
 		{executor.ErrNotFinishable, 409, "tasks.not_finishable"},
 		{executor.ErrShuttingDown, 503, "unavailable"},
 		{tasks.ErrModeUnset, 400, "tasks.mode_unset"},
+		{tasks.ErrDebounceLiveOnly, 422, "tasks.debounce_live_only"},
+		{tasks.ErrDebounceParams, 422, "tasks.invalid_params"},
 		{config.ErrLocked, 409, "tasks.schedule_locked"},
 		{config.ErrInvalid, 422, "validation_failed"},
 		{config.ErrProtected, 403, "permission_denied"},
