@@ -77,6 +77,10 @@ type Store struct {
 	// the drain could not write and what its budget left unwritten. Not the
 	// queue-full drops of a running store (ctr.dropped counts those too).
 	stopDropped atomic.Int64
+	// abandoned is set by Shutdown the moment its context ends before the
+	// writer has exited: the caller then closes the storage, so the writer must
+	// not start another write (the records-lost record) when it wakes.
+	abandoned atomic.Bool
 }
 
 // state is where the async writer is in its life; it only moves forward.

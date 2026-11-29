@@ -29,9 +29,10 @@ const (
 
 	// stopExitWait is how long Shutdown keeps waiting for the writer to exit
 	// after its context ended, so the report it returns is final and not a
-	// race with the writer's last act. It covers lossRecordBudget and a little
-	// more: past it the writer is stuck in a sink that ignores its context,
-	// and the report says it has not settled.
+	// race with the writer's last act. It covers a loss write that was already
+	// in flight when the context ended (the writer starts none after that; see
+	// reportLoss) and a little more: past it the writer is stuck in a sink that
+	// ignores its context, and the report says it has not settled.
 	stopExitWait = lossRecordBudget + 250*time.Millisecond
 
 	// actionRecordsLost is the action of the record a shutdown that dropped
@@ -154,6 +155,9 @@ func (s *Store) Shutdown(ctx context.Context) (StopReport, error) {
 		s.abandonCancel()
 		return s.report(true), nil
 	case <-ctx.Done():
+		// Before anything that lets the writer move on: from here the caller
+		// owns the storage, and the writer starts no write of its own.
+		s.abandoned.Store(true)
 		s.abandonCancel()
 		wait := time.NewTimer(stopExitWait)
 		defer wait.Stop()
@@ -446,7 +450,7 @@ func (w *writer) drain() {
 		recs = recs[n:]
 	}
 	if dropped := s.stopDropped.Load(); dropped > 0 {
-		w.reportLoss(dropped, loss)
+		w.reportLoss(dropped, batchEnd.Add(loss), loss)
 	}
 }
 
@@ -475,17 +479,30 @@ func drainBoundOf(stopBy, now time.Time) (batchEnd time.Time, loss time.Duration
 // loss, its own slice, and never longer; when the store is the reason the
 // batches failed it will often fail too, and the ERROR line is then the only
 // trace, so a failed write is logged and nothing more.
-func (w *writer) reportLoss(dropped int64, loss time.Duration) {
+//
+// end is the instant the whole drain must be over (the bound's end, the same
+// instant as stopBy when the Stop context had a deadline): the record's context
+// ends there, never a duration counted from whenever the drain got here, so a
+// writer that was stuck in a sink and wakes late finds its slice already gone
+// and starts no write. A Stop that gave up on the writer (abandoned) is never
+// followed by a write either: the caller has moved on to closing the storage,
+// and a record written into it then is a use-after-close.
+func (w *writer) reportLoss(dropped int64, end time.Time, loss time.Duration) {
 	s := w.s
 	total := s.ctr.dropped.Load()
 	s.log.Error("audit: records dropped at shutdown", "dropped_at_stop", dropped, "dropped_total", total)
-	if loss <= 0 {
+	switch {
+	case s.abandoned.Load():
+		s.log.Error("audit: the stop was abandoned; the records-lost record is not written", "dropped_at_stop", dropped)
+		return
+	case loss <= 0 || !time.Now().Before(end):
 		s.log.Error("audit: no time left for the records-lost record", "dropped_at_stop", dropped)
 		return
 	}
-	// Not derived from abandonCtx: an abandoned Stop ends that, and the
-	// record is the one write that should still be tried.
-	ctx, cancel := context.WithTimeout(context.Background(), loss)
+	// Not derived from abandonCtx, which a bound reached by the batches has
+	// already ended: the record is the one write that is still tried, inside
+	// the slice the bound kept for it.
+	ctx, cancel := context.WithDeadline(context.Background(), end)
 	defer cancel()
 	rec, err := s.build(ctx, Event{
 		Action: actionRecordsLost, Outcome: Error,
