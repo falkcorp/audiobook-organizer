@@ -286,7 +286,8 @@ jobs:
         # env and is validated as digits before reaching a command line.
         env:
           MAX_SPAN: ${{ inputs.max_span }}
-          RUN_URL: ${{ steps.triage.outputs.run_url }}
+          # A dispatch that names a SHA has no judged run of that SHA to link.
+          RUN_URL: ${{ inputs.failing_sha == '' && steps.triage.outputs.run_url || '' }}
         run: |
           set -euo pipefail
           case "${MAX_SPAN:-3}" in
@@ -310,7 +311,8 @@ jobs:
           FAILING: ${{ steps.decide.outputs.failing }}
           SPAN: ${{ steps.decide.outputs.span }}
           COUNT: ${{ steps.decide.outputs.span_count }}
-          RUN_URL: ${{ steps.triage.outputs.run_url }}
+          # A dispatch that names a SHA has no judged run of that SHA to link.
+          RUN_URL: ${{ inputs.failing_sha == '' && steps.triage.outputs.run_url || '' }}
           # Only for the identity lookup below; the push uses the credential
           # checkout persisted.
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}

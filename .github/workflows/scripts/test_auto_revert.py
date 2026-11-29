@@ -260,6 +260,25 @@ class PlanJob(unittest.TestCase):
                 self.assertEqual((p.act, p.rerun, p.failing), (True, False, TIP))
                 self.assertIn(f"triage says '{action}'", p.notice)
 
+    def test_act_and_rerun_require_a_run_id_and_a_failing_sha(self):
+        for action in ("act", "rerun"):
+            for run_id, failing in ((None, TIP), (101, "")):
+                tri = self.tri(action, run_id=run_id, failing=failing)
+                with self.subTest(action=action, run_id=run_id, failing=failing), self.assertRaises(
+                    ValueError
+                ):
+                    plan_job("workflow_run", TIP, tri)
+
+    def test_a_dispatch_links_only_the_tips_own_run(self):
+        """A dispatch decides on the tip; a run triage judged for another
+        commit (the fallback) must not lend the tip its link or job names."""
+        self.assertEqual(
+            plan_job("workflow_dispatch", TIP, self.tri("act", failing=TIP)).run_id, "101"
+        )
+        self.assertEqual(
+            plan_job("workflow_dispatch", TIP, self.tri("act", failing=OLD)).run_id, ""
+        )
+
     def test_malformed_values_never_reach_the_shell(self):
         bad = [
             ("tip", lambda: plan_job("workflow_run", "abc; rm -rf /", self.tri("none"))),
@@ -406,6 +425,19 @@ class WorkflowInvariants(unittest.TestCase):
         self.assertNotIn("+main", step)
         self.assertLess(
             step.index('if [ "$TIP" != "$FAILING" ]'), step.index("git push origin main")
+        )
+
+    def test_a_named_sha_gets_no_run_link_or_gate_run(self):
+        self.assertEqual(
+            self.TEXT.count(
+                "RUN_URL: ${{ inputs.failing_sha == '' && steps.triage.outputs.run_url || '' }}"
+            ),
+            2,
+        )
+        self.assertNotIn("RUN_URL: ${{ steps.triage.outputs.run_url }}", self.TEXT)
+        self.assertIn(
+            "GATE_RUN_ID: ${{ inputs.failing_sha == '' && steps.triage.outputs.run_id || '' }}",
+            self.TEXT,
         )
 
     def test_failing_is_the_input_then_triage_then_the_tip(self):
