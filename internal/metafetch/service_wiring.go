@@ -1,13 +1,12 @@
 // file: internal/metafetch/service_wiring.go
-// version: 1.16.0
+// version: 1.16.1
 // guid: 571bfbf4-238b-49cb-a6d8-b302921dd1c4
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package metafetch
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
@@ -81,13 +80,15 @@ func (mfs *Service) recorder() outcomes.Recorder {
 
 // recordOutcome records one outcome and logs, never returns, a recording
 // failure: the ledger describes a stage and must not fail it.
+var outcomeLog = logger.New("metafetch.outcomes")
+
 func (mfs *Service) recordOutcome(ctx context.Context, e outcomes.Entry) {
 	if e.OpID == "" {
 		e.OpID = outcomes.OpIDFrom(ctx)
 	}
 	if err := mfs.recorder().Record(ctx, e); err != nil {
-		slog.Warn("outcome ledger: record failed", "book_id", logger.SanitizeLogValue(e.BookID),
-			"stage", string(e.Stage), "err", logger.SanitizeLogValue(err.Error()))
+		outcomeLog.Warn("outcome ledger: record failed for book %s stage %s: %s",
+			logger.SanitizeLogValue(e.BookID), logger.SanitizeLogValue(string(e.Stage)), logger.SanitizeLogValue(err.Error()))
 	}
 }
 

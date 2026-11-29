@@ -1,5 +1,5 @@
 // file: internal/server/outcome_apply.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3d7f0a52-9c14-4e68-a1b7-5e2c8d9f4b36
 // last-edited: 2026-11-29
 
@@ -7,7 +7,6 @@ package server
 
 import (
 	"context"
-	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
@@ -67,7 +66,9 @@ func recordApplyOutcome(ctx context.Context, rec outcomes.Recorder, id string, o
 	}
 }
 
+var outcomeApplyLog = logger.New("server.outcome-apply")
+
 func logOutcomeFailure(id string, err error) {
-	slog.Warn("outcome ledger: record failed", "book_id", logger.SanitizeLogValue(id),
-		"stage", string(outcomes.StageCandidateApply), "err", logger.SanitizeLogValue(err.Error()))
+	outcomeApplyLog.Warn("outcome ledger: record failed for book %s stage %s: %s",
+		logger.SanitizeLogValue(id), logger.SanitizeLogValue(string(outcomes.StageCandidateApply)), logger.SanitizeLogValue(err.Error()))
 }

@@ -1,5 +1,5 @@
 // file: internal/outcomes/ledger_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9a4e1c72-3b85-4d60-8f2a-6e0b7c3d5a18
 // last-edited: 2026-11-29
 
@@ -178,7 +178,7 @@ func failN(t *testing.T, l *Ledger, book string, st Stage, n int, end time.Time)
 }
 
 func TestFold_OldRowsMoveToTheArchiveAndNothingIsLost(t *testing.T) {
-	l := New(newMem(), WithRetention(Retention{Window: 30 * 24 * time.Hour, MinRecent: 5}))
+	l := New(newMem(), WithRetentionFunc(func() Retention { return Retention{Window: 30 * 24 * time.Hour, MinRecent: 5} }))
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return now }
 	failN(t, l, "two-face", StageTagWrite, 100, now)
@@ -205,7 +205,7 @@ func TestFold_OldRowsMoveToTheArchiveAndNothingIsLost(t *testing.T) {
 }
 
 func TestFold_MinRecentKeepsMoreThanTheWindow(t *testing.T) {
-	l := New(newMem(), WithRetention(Retention{Window: time.Hour, MinRecent: 10}))
+	l := New(newMem(), WithRetentionFunc(func() Retention { return Retention{Window: time.Hour, MinRecent: 10} }))
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return now }
 	failN(t, l, "scarecrow", StageRename, 25, now)
@@ -233,7 +233,7 @@ func (b *faultBackend) Apply(p []KV, d [][]byte) error {
 func TestFold_CrashBeforeCommitLosesNothingAndRetryFolds(t *testing.T) {
 	for failAt := 1; failAt <= 40; failAt += 3 {
 		fb := &faultBackend{memBackend: newMem(), failAt: failAt}
-		l := New(fb, WithRetention(Retention{Window: 24 * time.Hour, MinRecent: 2}))
+		l := New(fb, WithRetentionFunc(func() Retention { return Retention{Window: 24 * time.Hour, MinRecent: 2} }))
 		now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 		l.now = func() time.Time { return now }
 		recorded := 0
@@ -264,7 +264,7 @@ func TestFold_CrashBeforeCommitLosesNothingAndRetryFolds(t *testing.T) {
 // the entries already archived.
 func TestFold_ReplayIsIdempotent(t *testing.T) {
 	mem := newMem()
-	l := New(mem, WithRetention(Retention{Window: time.Hour, MinRecent: 1}))
+	l := New(mem, WithRetentionFunc(func() Retention { return Retention{Window: time.Hour, MinRecent: 1} }))
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return now }
 	failN(t, l, "riddler", StageCoverEmbed, 6, now)
@@ -301,7 +301,7 @@ func TestFold_ReplayIsIdempotent(t *testing.T) {
 func TestArchive_UnreadableRecordIsNeverOverwritten(t *testing.T) {
 	mem := newMem()
 	require.NoError(t, mem.Apply([]KV{{archiveKey("ras", StageTagWrite), []byte("garbage")}}, nil))
-	l := New(mem, WithRetention(Retention{Window: time.Hour, MinRecent: 0}))
+	l := New(mem, WithRetentionFunc(func() Retention { return Retention{Window: time.Hour, MinRecent: 0} }))
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
 	l.now = func() time.Time { return now }
 	err := l.Record(context.Background(), Entry{BookID: "ras", Stage: StageTagWrite, Result: ResultFailed,
