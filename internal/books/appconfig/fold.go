@@ -30,7 +30,7 @@ import (
 // allow-list or role) is a field error naming the first field of the group,
 // never a partial write.
 func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath map[coreconfig.Path]string, also map[coreconfig.Path][]string,
-	foldVals map[string]json.RawMessage, secretSets []secretOp) error {
+	foldVals map[string]json.RawMessage, secretSets, secretClears []secretOp) error {
 	oidcSecretSet := map[string]bool{}
 	for _, op := range secretSets {
 		for id, name := range e.oidcSecret {
@@ -39,17 +39,43 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 			}
 		}
 	}
+	// A provider's client secret belongs to the list it is an entry of: setting or
+	// clearing one is a write of the owner-protected list, whether or not the
+	// list itself changes. oidcSecretClear is only that claim (a cleared secret
+	// gets no reference).
+	oidcSecretClear := map[string]bool{}
+	for _, op := range secretClears {
+		for id, name := range e.oidcSecret {
+			if string(op.name) != name {
+				continue
+			}
+			// Clearing a secret that is not set changes nothing, and a form that
+			// sends the field empty on every save is not asking for the owner.
+			if _, meta, err := e.acc.Secret(ctx, secrets.Name(name)); err == nil && meta.Set {
+				oidcSecretClear[id] = true
+			}
+		}
+	}
 	for id, name := range e.oidcSecret {
 		if _, in := patch.Set[coreconfig.Path(name)]; in {
 			oidcSecretSet[id] = true // a registered secret key written by Apply itself
 		}
+		if slices.Contains(patch.Unset, coreconfig.Path(name)) {
+			if _, meta, err := e.acc.Secret(ctx, secrets.Name(name)); err == nil && meta.Set {
+				oidcSecretClear[id] = true // ... or cleared by it
+			}
+		}
 	}
-	if len(foldVals) == 0 && len(oidcSecretSet) == 0 {
+	if len(foldVals) == 0 && len(oidcSecretSet) == 0 && len(oidcSecretClear) == 0 {
 		return nil
 	}
 	heads := slices.Sorted(maps.Keys(foldVals))
 	if len(heads) == 0 {
-		heads = []string{"oauth_" + slices.Sorted(maps.Keys(oidcSecretSet))[0] + "_client_secret"}
+		ids := slices.Sorted(maps.Keys(oidcSecretSet))
+		if len(ids) == 0 {
+			ids = slices.Sorted(maps.Keys(oidcSecretClear))
+		}
+		heads = []string{"oauth_" + ids[0] + "_client_secret"}
 	}
 	st, ok := e.acc.Lookup(oidcProvidersKey)
 	if !ok {
@@ -65,6 +91,16 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 	list, err := e.withSecretRefs(ctx, list, oidcSecretSet)
 	if err != nil {
 		return &coreconfig.FieldError{Path: coreconfig.Path(heads[0]), Err: err}
+	}
+	// A whole-form save resends every oauth_* field. When the merged list is
+	// the one already in force nothing is being changed, and the list is not
+	// written: it is one owner-protected key, and writing it back unchanged
+	// would refuse an admin's save of an unrelated field (HEAD's rule refused
+	// only a change).
+	// A secret write is never skipped this way: the claim is what asks for the
+	// owner.
+	if len(oidcSecretSet) == 0 && len(oidcSecretClear) == 0 && sameJSON(list, listOrEmpty(st.Effective)) {
+		return nil
 	}
 	e.claim(patch, byPath, also, oidcProvidersKey, heads, list)
 	return nil

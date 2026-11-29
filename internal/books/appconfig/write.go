@@ -324,7 +324,7 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		add(head, nil, true)
 	}
 	also := map[coreconfig.Path][]string{}
-	if err := e.foldInto(ctx, &patch, byPath, also, foldVals, secretSets); err != nil {
+	if err := e.foldInto(ctx, &patch, byPath, also, foldVals, secretSets, secretClears); err != nil {
 		invalid = append(invalid, err)
 	}
 	if err := e.memberInto(&patch, byPath, also, memberVals); err != nil {
@@ -429,6 +429,10 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		if res.Generation != genBefore {
 			done = append(done, undo.keysStep(e, applyAs))
 		}
+	} else {
+		// Nothing was left for core to write (a fold whose list is already in
+		// force): no Apply ran, and the generation is the one in force.
+		res.Generation = genBefore
 	}
 	for _, op := range secretSets {
 		if _, err := e.acc.PutSecret(ctx, op.name, secrets.NewValue(op.value), a.Subject); err != nil {

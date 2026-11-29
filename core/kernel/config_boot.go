@@ -94,9 +94,10 @@ func (k *Kernel) configInput(ctx context.Context) configInput {
 	return configInput{
 		AppID: k.cfg.AppID, EnvPrefix: o.EnvPrefix, Environ: o.Environ, FilePath: o.FilePath, Flags: o.Flags,
 		StateDirDefault: k.cfg.StateDirDefault, Defaults: k.cfg.CoreDefaults, Modules: k.cfg.Modules, Passthrough: o.Passthrough,
-		EnvBindings: o.EnvBindings, Retired: o.Retired, OwnerSet: o.OwnerSet,
-		OwnerVerifier: hasOwnerVerifier(k.cfg.Authenticators),
-		Logger:        k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
+		EnvBindings: o.EnvBindings, Retired: o.Retired, OwnerSet: ownerSetOf(k.cfg.Authenticators),
+		OwnerVerifier:                      hasOwnerVerifier(k.cfg.Authenticators),
+		OwnerKeysOperatorOnlyUntilOwnerSet: o.OwnerKeysOperatorOnlyUntilOwnerSet,
+		Logger:                             k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
 		StoreSeen: k.configStoreSeen,
 	}
 }
@@ -551,4 +552,26 @@ func (k *Kernel) closeSecrets() error {
 // checked as admin keys.
 func hasOwnerVerifier(exts []auth.Extension) bool {
 	return slices.ContainsFunc(exts, func(e auth.Extension) bool { return e.Spec.OwnerVerifier })
+}
+
+// ownerSetOf is config.Options.OwnerSet derived from the app's identity
+// extensions: true while any owner-verifier extension reports an owner set. It
+// is the owner half of core.auth.owner.required's rule (auth merge.go,
+// Service.ownerRequired), so config's ProtectOwner check and the owner gate
+// read one fact. It is nil when no extension is an owner verifier carrying an
+// OwnerSet, which bootConfig then refuses where one was needed. The extensions'
+// functions are read at write time, so an owner set after boot is seen.
+func ownerSetOf(exts []auth.Extension) func() bool {
+	var fns []func() bool
+	for _, e := range exts {
+		if e.Spec.OwnerVerifier && e.OwnerSet != nil {
+			fns = append(fns, e.OwnerSet)
+		}
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	return func() bool {
+		return slices.ContainsFunc(fns, func(f func() bool) bool { return f() })
+	}
 }

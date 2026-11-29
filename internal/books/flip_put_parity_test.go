@@ -262,6 +262,27 @@ func TestFlipPUTParity_APIKeyCannotChangeProtectedFamilies(t *testing.T) {
 				t.Fatal("a refused write moved the generation")
 			}
 		})
+		if ownerOnlySignIn[name] {
+			// The sign-in provider list is one owner-protected key: with no owner
+			// set it is settable on the server's operator layers only, so a
+			// signed-in admin session is refused too (05-config 1.3.7).
+			t.Run(name+"/session refused, no owner set", func(t *testing.T) {
+				// One of these fields alone changes no provider (a provider needs
+				// the switch and a client id), so the write names a provider.
+				provider := map[string]json.RawMessage{"oauth_enabled": json.RawMessage(`true`), "oauth_github_client_id": json.RawMessage(`"Iv1.alfred"`)}
+				maps.Copy(provider, raw)
+				g := f.Generation()
+				_, err := f.Update(t.Context(), settingsAdmin, config.Update{Set: provider})
+				var prot *coreconfig.ProtectedError
+				if !errors.As(err, &prot) || !prot.OperatorOnly {
+					t.Fatalf("a signed-in admin session must be refused as operator-only while no owner is set, got %v", err)
+				}
+				if f.Generation() != g {
+					t.Fatal("a refused write moved the generation")
+				}
+			})
+			continue
+		}
 		t.Run(name+"/session allowed", func(t *testing.T) {
 			if _, err := f.Update(t.Context(), settingsAdmin, config.Update{Set: raw}); err != nil {
 				t.Fatalf("a signed-in admin session must be allowed: %v", err)
@@ -269,6 +290,12 @@ func TestFlipPUTParity_APIKeyCannotChangeProtectedFamilies(t *testing.T) {
 		})
 	}
 }
+
+// ownerOnlySignIn names the signInFamilies whose fields fold into
+// core.auth.oidc.providers or its client secrets, one ProtectOwner key: every
+// oauth_* field is owner-only on the identity build, and settable only on the
+// operator layers until an owner is set.
+var ownerOnlySignIn = map[string]bool{"oauth switch": true, "oauth client id": true, "oauth client secret": true}
 
 // windowKeyActor is what the handler builds for a key-authenticated request while
 // the first-run window is open (no user exists, setup is not complete): not an

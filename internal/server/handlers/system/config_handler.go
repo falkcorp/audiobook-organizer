@@ -16,12 +16,14 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
+	coreauth "github.com/falkcorp/mediacore/auth"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/gin-gonic/gin"
 )
@@ -267,8 +269,18 @@ func (h *Handler) configActor(c *gin.Context, f config.Facade) config.Actor {
 	}
 	// The owner proof is the one every owner action uses: a verified
 	// Cloudflare Access sign-in as the configured owner. No owner set means
-	// no proof (OwnerProofWhyNot fails closed on an empty address).
-	a.Owner = auth.OwnerProofWhyNot(c.Request.Context(), f.Snapshot().OwnerEmail, "") == ""
+	// no proof (both forms fail closed on an empty address). Under core
+	// identity the sign-in is the Access extension's principal carrying
+	// AssuranceOwner (cfaccess.OwnerProofWhyNotCore), the same decision the
+	// owner gate and the Repairs routes make; the legacy request context the
+	// HEAD form reads is never filled there, so it would refuse the owner.
+	ctx, email := c.Request.Context(), f.Snapshot().OwnerEmail
+	if _, bridged := legacyauth.IdentityFrom(ctx); bridged {
+		p, _ := coreauth.PrincipalFrom(ctx)
+		a.Owner = cfaccess.OwnerProofWhyNotCore(p, email, "") == ""
+		return a
+	}
+	a.Owner = auth.OwnerProofWhyNot(ctx, email, "") == ""
 	return a
 }
 

@@ -105,17 +105,18 @@ type Options struct {
 	// config loads (it would show in the process list). Copied, so the
 	// caller's map stays its own. From F3-07.
 	ConfigFlags map[config.Path]string
-	// OwnerSet reports whether the deployment has an owner identity set, handed
-	// to config.Options.OwnerSet: while it returns true a ProtectOwner key is
-	// writable only by an actor carrying owner proof (config.Actor.Owner), and
-	// while it returns false any interactive admin may write it. Required
-	// exactly when Authenticators carries an extension with
-	// Spec.OwnerVerifier: the kernel refuses to boot an app that registers an
-	// owner verifier and leaves this nil, because ProtectOwner keys would then be
-	// checked as admin keys. It is called at write time, after the store exists,
-	// so it may read the live settings. Use the same rule the extension's own
-	// OwnerSet uses, so the two cannot disagree about whether an owner is set.
-	OwnerSet func() bool
+	// OwnerKeysOperatorOnlyUntilOwnerSet, handed to
+	// config.Options.OwnerKeysOperatorOnlyUntilOwnerSet, makes every ProtectOwner
+	// key unwritable through the API while no owner is set, for every actor, so
+	// the keys that decide who the owner is can be set only on the operator
+	// layers (environment, file, flag) until an owner exists. false keeps the
+	// first-admin rule: an interactive admin may write them while no owner is
+	// set. Whether an owner is set is not the app's to pass: the kernel derives
+	// it from Authenticators (an extension with Spec.OwnerVerifier whose
+	// OwnerSet reports true), the rule core.auth.owner.required follows, so
+	// config and the owner gate cannot disagree. true therefore needs such an
+	// extension: the kernel refuses to boot without one.
+	OwnerKeysOperatorOnlyUntilOwnerSet bool
 	// Args/Env feed the flag and env layers; nil means
 	// os.Args[1:]/os.Environ(). At R1's skeleton only ResolveStateDir reads
 	// Env; the flag layer arrives with config (F3).

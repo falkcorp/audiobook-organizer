@@ -8,32 +8,42 @@ package books
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
 )
 
-// Owner-only settings under core identity. Core's own rule for a ProtectOwner
-// key is "owner-only once an owner is set"; it holds only while the app tells
-// config whether an owner is set (app.Options.OwnerSet). These cells boot the
-// real composition (core's kernel, books' declarations and Access extension,
-// the real PATCH /api/core/v1/settings handler) and drive every owner-only key
-// the surface exposes as the owner and as admins who are not.
+// Owner-only settings under core identity. Core's rule for a ProtectOwner key
+// is "owner-only once an owner is set"; it holds only while config is told
+// whether an owner is set (the kernel derives that from the Access extension's
+// OwnerSet), and before an owner exists the app chooses between the first admin
+// setting it and nobody setting it through the API
+// (app.Options.OwnerKeysOperatorOnlyUntilOwnerSet, which books turns on, as HEAD
+// sets the owner only on the server). These cells boot the real composition
+// (core's kernel, books' declarations and Access extension, the real handlers of
+// both settings routes) and drive every owner-only key the surface exposes, in a
+// world with an owner and in one without, as the owner and as callers who are
+// not.
 
 const (
 	opOwnerEmail = "alfred@example.test" // the Access person the fake verifier knows, owner_email below
+	opJokerEmail = "joker@example.test"  // a second Access person, admitted but never the owner
 	opAuditList  = "/api/core/v1/audit/export?action=core.settings.update&outcome=success"
 	opSettings   = "/api/core/v1/settings"
 	opProtection = "protection_required"
@@ -88,31 +98,73 @@ func asAccess(assertion string) func(*http.Request) {
 //   - unverifiedMatch: an admin whose own e-mail is owner_email but was set by
 //     the account itself, never verified. Only a verified address proves
 //     ownership: this account is not the owner.
+//   - accessAdmin: joker, an Access-verified admin whose address is not
+//     owner_email: signed in the owner's way, still not the owner.
+//   - apiKey: a key with the admin scope, minted by the bootstrap admin.
 type opWorld struct {
 	r               *runningApp
 	admin           *coreAdmin
 	owner           func(*http.Request)
 	session         func(*http.Request)
 	unverifiedMatch func(*http.Request)
+	accessAdmin     func(*http.Request)
+	apiKey          func(*http.Request)
 }
 
-// bootOwnerWorld boots the flip with the allow-list in the environment (Access
+// bootOwnerWorld boots the flip with an owner set: alfred, whose address
+// arrives the way a deployment's owner does, from the legacy settings the
+// cutover imports (never through a request).
+func bootOwnerWorld(t *testing.T) *opWorld { return bootWorld(t, true) }
+
+// bootUnownedWorld boots the flip with no owner set: owner_email is never
+// given, so every owner-only key can be set on the operator layers only.
+func bootUnownedWorld(t *testing.T) *opWorld { return bootWorld(t, false) }
+
+// bootWorld boots the flip with the allow-list in the environment (Access
 // admission needs it) and every other settings key under test free.
-func bootOwnerWorld(t *testing.T) *opWorld {
+func bootWorld(t *testing.T, ownerSet bool) *opWorld {
 	t.Helper()
 	fake := newFakeAccessVerifier()
 	t.Setenv("ABS_OIDC_REDIRECT_URIS", "")
 	t.Setenv("ABO_BOOKS_ABS_AUTH_MODES", "cf,jwt")
-	t.Setenv("ABO_BOOKS_CFACCESS_ALLOWED_EMAILS", opOwnerEmail)
-	prev := config.Snapshot().OwnerEmail
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.OwnerEmail = prev }) })
-	r := runComposedWith(t, func(c *config.Config) {
+	t.Setenv("ABO_BOOKS_CFACCESS_ALLOWED_EMAILS", opOwnerEmail+","+opJokerEmail)
+	edit := func(c *config.Config) {
 		c.EnableAuth = true
 		c.ABSAPIEnabled = true
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"
 		c.ABSAuthModes = "cf,jwt"
-		c.OAuthAllowedEmails = opOwnerEmail
-	}, nil, nil, func(c *composed) { require.NoError(t, c.mod.idw.verifier.Bind(fake)) })
+		c.OAuthAllowedEmails = opOwnerEmail + "," + opJokerEmail
+	}
+	bind := func(c *composed) { require.NoError(t, c.mod.idw.verifier.Bind(fake)) }
+	var r *runningApp
+	if !ownerSet {
+		r = runComposedWith(t, edit, nil, nil, bind)
+	} else {
+		// A deployment's owner is imported from its settings by the cutover,
+		// never written through a request: a HEAD store holding owner_email,
+		// booted flipped, so the key is an ordinary override the owner can
+		// change.
+		fx := newFlipFixture(t, func(s *database.PebbleStore) {
+			require.NoError(t, s.SetSetting("config_blob", fmt.Sprintf(`{"owner_email":%q}`, opOwnerEmail), "json", false))
+		}, "")
+		r = runComposedIn(t, fx.stateDir, func(c *config.Config) {
+			edit(c)
+			c.DatabasePath, c.RootDir = fx.dbPath, fx.dbDir
+		}, nil, func(o *app.Options) {
+			o.StorageFS = storage.FS{}
+			o.StateDir = fx.stateDir
+			o.Env = append(os.Environ(), storagePathEnv+"="+fx.dbPath)
+			require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
+		}, bind)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
+			ready, err := shapedReady(r.composed)
+			require.NoError(t, err)
+			if ready {
+				break
+			}
+			require.True(t, time.Now().Before(deadline), "/health never reported ready")
+		}
+	}
 	w := &opWorld{r: r, admin: newCoreAdmin(t, r)}
 	w.session = asCookie(w.admin.cookie)
 
@@ -123,25 +175,58 @@ func bootOwnerWorld(t *testing.T) *opWorld {
 	require.Equal(t, http.StatusOK, rec.Code, "the account sets its own e-mail: %s", rec.Body.String())
 	w.unverifiedMatch = asCookie(jason)
 
-	// The owner: alfred signs in through Access, then holds the admin role.
-	rec = opReq(t, r, http.MethodGet, "/api/core/v1/me", nil, asAccess(accessAlfred))
-	require.Equal(t, http.StatusOK, rec.Code, "the Access sign-in: %s", rec.Body.String())
-	var me struct {
-		User struct {
+	// Two Access people, each signed in and then given the admin role: alfred,
+	// whose address is owner_email (the owner when one is set), and joker.
+	for _, p := range []struct {
+		assertion string
+		as        *func(*http.Request)
+	}{{accessAlfred, &w.owner}, {accessJoker, &w.accessAdmin}} {
+		rec = opReq(t, r, http.MethodGet, "/api/core/v1/me", nil, asAccess(p.assertion))
+		require.Equal(t, http.StatusOK, rec.Code, "the Access sign-in: %s", rec.Body.String())
+		var me struct {
+			User struct {
+				ID string `json:"id"`
+			} `json:"user"`
 			ID string `json:"id"`
-		} `json:"user"`
-		ID string `json:"id"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me), rec.Body.String())
+		id := cmp.Or(me.User.ID, me.ID)
+		require.NotEmpty(t, id, rec.Body.String())
+		rec = opReq(t, r, http.MethodPut, "/api/core/v1/users/"+id+"/roles", map[string]any{"roles": []string{"admin"}}, w.session)
+		require.Equal(t, http.StatusOK, rec.Code, "granting the Access person the admin role: %s", rec.Body.String())
+		*p.as = asAccess(p.assertion)
 	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me), rec.Body.String())
-	id := cmp.Or(me.User.ID, me.ID)
-	require.NotEmpty(t, id, rec.Body.String())
-	rec = opReq(t, r, http.MethodPut, "/api/core/v1/users/"+id+"/roles", map[string]any{"roles": []string{"admin"}}, w.session)
-	require.Equal(t, http.StatusOK, rec.Code, "granting the Access person the admin role: %s", rec.Body.String())
-	w.owner = asAccess(accessAlfred)
+	raw, _ := w.admin.mintKey("lucius-fox-signal", []string{"core:admin", "core:settings.manage"})
+	w.apiKey = bearer(raw)
 
-	config.Mutate(func(c *config.Config) { c.OwnerEmail = opOwnerEmail })
-	require.True(t, ownerRequiredNow(), "owner_email is set")
+	require.Equal(t, ownerSet, ownerRequiredNow(), "owner_email is set exactly when the world has an owner")
+	require.Equal(t, ownerSet, strings.EqualFold(config.Snapshot().OwnerEmail, opOwnerEmail))
+	w.requireKeyTableIsTheDeclaredOwnerKeys(t)
 	return w
+}
+
+// requireKeyTableIsTheDeclaredOwnerKeys: ownerKeys is the set of ProtectOwner
+// keys this boot declares, no more and no fewer. A new owner-only key reaches
+// the cells below the day it is declared, instead of being missed by a list
+// somebody forgot to extend.
+func (w *opWorld) requireKeyTableIsTheDeclaredOwnerKeys(t *testing.T) {
+	t.Helper()
+	rec := opReq(t, w.r, http.MethodGet, opSettings, nil, w.session)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var all map[string]keyState
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &all), rec.Body.String())
+	var declared, table []string
+	for path, ks := range all {
+		if ks.Protection == "owner" {
+			declared = append(declared, path)
+		}
+	}
+	for _, k := range ownerKeys {
+		table = append(table, k.path)
+	}
+	slices.Sort(declared)
+	slices.Sort(table)
+	require.Equal(t, table, declared, "the ProtectOwner keys of this boot differ from ownerKeys: extend the table, with a value that differs from the boot's")
 }
 
 // keyState is one key as GET /api/core/v1/settings shows it.
@@ -207,12 +292,18 @@ func TestOwnerProtectBoot_OwnerOnlyKeysRefuseEveryAdminButTheOwner(t *testing.T)
 	callers := []struct {
 		name string
 		as   func(*http.Request)
-	}{{"session admin", w.session}, {"admin with an unverified owner address", w.unverifiedMatch}}
+	}{
+		{"session admin", w.session},
+		{"admin with an unverified owner address", w.unverifiedMatch},
+		{"Access-verified admin who is not the owner", w.accessAdmin},
+		{"API key with the admin scope", w.apiKey},
+	}
 	for _, k := range ownerKeys {
 		for _, c := range callers {
 			rec := w.patch(t, c.as, k.path, k.value)
 			require.Equal(t, http.StatusForbidden, rec.Code, "%s as %s: %s", k.path, c.name, rec.Body.String())
 			require.Contains(t, rec.Body.String(), opProtection, "%s as %s", k.path, c.name)
+			require.NotContains(t, rec.Body.String(), "no owner is set", "%s as %s: an owner is set", k.path, c.name)
 		}
 	}
 	require.Equal(t, before, w.states(t), "a refused write changed a key")
@@ -233,73 +324,242 @@ func TestOwnerProtectBoot_OwnerOnlyKeysRefuseEveryAdminButTheOwner(t *testing.T)
 	}
 }
 
-// TestOwnerProtectBoot_FlippedRuleAgreesWithHEADOnWhoIsTheOwner: HEAD's owner
-// trust-root rule (appconfig ownerRootRefusal, reached through the installed
-// Facade's Update with the Actor HEAD's handler builds) and the flipped rule
-// (the settings route: OwnerSet and the principal's owner assurance) are asked
-// the same question for the same store and callers.
-func TestOwnerProtectBoot_FlippedRuleAgreesWithHEADOnWhoIsTheOwner(t *testing.T) {
-	w := bootOwnerWorld(t)
-	const key, head = "modules.books.identity.cf_access_aud", "cf_access_aud"
-	var n atomic.Int64
-	next := func() string { return fmt.Sprintf("\"cf-aud-%d\"", n.Add(1)) }
+// legacyPut is PUT /api/v1/config, HEAD's own settings route, over the same
+// composed app and callers as the core route.
+func (w *opWorld) legacyPut(t *testing.T, as func(*http.Request), set map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	return opReq(t, w.r, http.MethodPut, "/api/v1/config", map[string]any{"set": set}, as)
+}
 
-	// headRefused asks HEAD's rule: Actor.Owner is auth.OwnerProofWhyNot == ""
-	// for the request's method and verified Access address.
-	headRefused := func(method auth.Method, accessEmail string) bool {
-		ctx := auth.WithAccessEmail(auth.WithMethod(context.Background(), method), accessEmail)
-		owner := auth.OwnerProofWhyNot(ctx, config.Snapshot().OwnerEmail, "") == ""
-		a := config.Actor{Subject: "u-head", Interactive: true, Owner: owner, Can: func(string) bool { return true }}
-		_, err := config.Current().Update(context.Background(), a, config.Update{Set: map[string]json.RawMessage{head: json.RawMessage(next())}})
-		if err == nil {
-			return false
-		}
-		require.ErrorIs(t, err, coreconfig.ErrForbidden, "HEAD's refusal")
-		return true
-	}
-	flippedRefused := func(as func(*http.Request)) bool {
-		rec := w.patch(t, as, key, next())
+// TestOwnerProtectBoot_LegacyRouteAgreesWithCoreRouteOnWhoIsTheOwner: the same
+// owner-only key is written through HEAD's PUT /api/v1/config and through core's
+// PATCH /api/core/v1/settings by the same callers, and the two answer alike:
+// the verified owner passes, an admin who is not the owner (a password session,
+// an unverified address, a verified Access person who is someone else, an API
+// key) is refused. Both routes are the real handlers of the composed app.
+func TestOwnerProtectBoot_LegacyRouteAgreesWithCoreRouteOnWhoIsTheOwner(t *testing.T) {
+	w := bootOwnerWorld(t)
+	var n atomic.Int64
+	next := func() string { return fmt.Sprintf("cf-aud-%d", n.Add(1)) }
+
+	// refused is the route's verdict: a 200 wrote the key, a 403 refused it.
+	refused := func(rec *httptest.ResponseRecorder, what string) bool {
 		switch rec.Code {
 		case http.StatusOK:
 			return false
 		case http.StatusForbidden:
-			require.Contains(t, rec.Body.String(), opProtection)
 			return true
 		}
-		t.Fatalf("flipped verdict: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("%s: %d %s", what, rec.Code, rec.Body.String())
 		return false
 	}
-
 	require.True(t, strings.EqualFold(config.Snapshot().OwnerEmail, opOwnerEmail))
-	// A: the verified owner. B: an admin whose own address is the owner's but
-	// unverified: both rules read the proof from the verified Access sign-in,
-	// never from an account's address, so a password session is no owner. C:
-	// an admin with another address.
 	for _, c := range []struct {
 		name         string
 		as           func(*http.Request)
-		method       auth.Method
-		accessEmail  string
 		wantRefusals bool
 	}{
-		{"A verified owner", w.owner, auth.MethodCFAccess, opOwnerEmail, false},
-		{"B unverified match", w.unverifiedMatch, auth.MethodSession, "", true},
-		{"C other address", w.session, auth.MethodSession, "", true},
+		{"verified owner", w.owner, false},
+		{"unverified owner address", w.unverifiedMatch, true},
+		{"password admin", w.session, true},
+		{"Access-verified admin who is not the owner", w.accessAdmin, true},
+		{"API key with the admin scope", w.apiKey, true},
 	} {
-		head, flipped := headRefused(c.method, c.accessEmail), flippedRefused(c.as)
-		require.Equal(t, c.wantRefusals, head, "%s: HEAD's rule refused=%v", c.name, head)
-		require.Equal(t, head, flipped, "%s: HEAD refused=%v, the flipped rule refused=%v", c.name, head, flipped)
+		legacy := refused(w.legacyPut(t, c.as, map[string]any{"cf_access_aud": next()}), c.name+" on the legacy route")
+		core := refused(w.patch(t, c.as, "modules.books.identity.cf_access_aud", fmt.Sprintf("%q", next())), c.name+" on the core route")
+		require.Equal(t, c.wantRefusals, legacy, "%s: the legacy route refused=%v", c.name, legacy)
+		require.Equal(t, legacy, core, "%s: legacy refused=%v, core refused=%v", c.name, legacy, core)
+	}
+}
+
+// viewValue is one key's value as HEAD's settings view (the installed Facade)
+// shows it, JSON-encoded.
+func viewValue(t *testing.T, head string) string {
+	t.Helper()
+	for _, k := range config.Current().View().Keys {
+		if k.Name == head {
+			return string(k.Value)
+		}
+	}
+	t.Fatalf("%s is not in the settings view", head)
+	return ""
+}
+
+// TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork: the
+// legacy sign-in fields that fold into core.auth.oidc.providers (one ProtectOwner
+// key) are owner-only through HEAD's PUT /api/v1/config: the verified owner is
+// let in; a session admin, an Access-verified admin who is not the owner and an
+// API key are refused; a whole-form save that resends those fields unchanged
+// beside one ordinary admin key goes through for the session admin; and the
+// owner can name a new owner through the legacy route.
+func TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork(t *testing.T) {
+	w := bootOwnerWorld(t)
+	const role = "oauth_default_role"
+	// One sign-in provider, set by the owner through core's own route (the
+	// legacy fields read and write the entry of that list).
+	rec := w.patch(t, w.owner, "core.auth.oidc.providers", fmt.Sprintf(
+		`[{"id":"github","kind":"github","issuer":"","client_id":"robin-github","scopes":[],"allowed_emails":[%q],"allowed_domains":[],"default_role":"viewer","link_existing_by_email":false}]`,
+		opOwnerEmail))
+	require.Equal(t, http.StatusOK, rec.Code, "the owner sets one provider: %s", rec.Body.String())
+	require.Contains(t, viewValue(t, role), "viewer")
+	require.Contains(t, viewValue(t, "oauth_github_client_id"), "robin-github")
+
+	// A form save: the oauth fields as they are, plus one ordinary admin key.
+	// Nothing about sign-in changes, so an admin who is not the owner may make it.
+	save := map[string]any{"enable_rate_limit": false}
+	for _, head := range []string{"oauth_default_role", "oauth_enabled", "oauth_github_client_id", "oauth_google_client_id"} {
+		save[head] = json.RawMessage(viewValue(t, head))
+	}
+	rec = w.legacyPut(t, w.session, save)
+	require.Equal(t, http.StatusOK, rec.Code, "a session admin's form save with unchanged oauth fields: %s", rec.Body.String())
+	require.Equal(t, "false", viewValue(t, "enable_rate_limit"))
+
+	// Changing a sign-in field is the owner's: refused to every admin who is
+	// not, with the value unchanged, and taken from the verified owner.
+	for _, c := range []struct {
+		name string
+		as   func(*http.Request)
+	}{
+		{"a session admin", w.session},
+		{"an Access-verified admin who is not the owner", w.accessAdmin},
+		{"an API key", w.apiKey},
+	} {
+		rec = w.legacyPut(t, c.as, map[string]any{role: "editor"})
+		require.Equal(t, http.StatusForbidden, rec.Code, "%s changes the default role: %s", c.name, rec.Body.String())
+		require.Contains(t, viewValue(t, role), "viewer", "a refused write changed the role")
+	}
+	rec = w.legacyPut(t, w.owner, map[string]any{role: "editor"})
+	require.Equal(t, http.StatusOK, rec.Code, "the verified owner changes the default role: %s", rec.Body.String())
+	require.Contains(t, viewValue(t, role), "editor", "the owner's write did not take")
+
+	// A provider's client secret belongs to the list: the owner stores one, and
+	// an admin who is not the owner can neither replace it nor clear it, though
+	// the list itself is unchanged by either.
+	rec = w.legacyPut(t, w.owner, map[string]any{"oauth_github_client_secret": "gotham-synthetic-secret"})
+	require.Equal(t, http.StatusOK, rec.Code, "the verified owner stores the client secret: %s", rec.Body.String())
+	for _, c := range []struct {
+		name string
+		as   func(*http.Request)
+	}{
+		{"a session admin", w.session},
+		{"an Access-verified admin who is not the owner", w.accessAdmin},
+		{"an API key", w.apiKey},
+	} {
+		for what, value := range map[string]string{"replaces": "arkham-synthetic-secret", "clears": ""} {
+			rec = w.legacyPut(t, c.as, map[string]any{"oauth_github_client_secret": value})
+			require.Equal(t, http.StatusForbidden, rec.Code, "%s %s the client secret: %s", c.name, what, rec.Body.String())
+		}
 	}
 
-	// No owner set. The two rules differ here, and this cell states each as it
-	// is: HEAD refuses these keys to everyone (the owner is named on the host,
-	// never through a web session: appconfig/ownerroot.go), the flipped rule
-	// leaves an ownerless deployment's owner-only keys to any interactive admin
-	// (core ProtectOwner with OwnerSet false, the rule HEAD's ownerGateWhenOwnerSet
-	// route gate shares). Which one the flip is to carry is the owner's call.
-	config.Mutate(func(c *config.Config) { c.OwnerEmail = "" })
+	// The owner names a new owner. Last: it changes who the owner is.
+	rec = w.legacyPut(t, w.owner, map[string]any{"owner_email": "bruce@example.test"})
+	require.Equal(t, http.StatusOK, rec.Code, "the verified owner names a new owner through the legacy route: %s", rec.Body.String())
+	require.Equal(t, "bruce@example.test", config.Snapshot().OwnerEmail)
+}
+
+// bearer authenticates a request as an API key.
+func bearer(raw string) func(*http.Request) {
+	return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+raw) }
+}
+
+// TestOwnerProtectBoot_NoOwnerSetEveryKeyRefusesEveryCaller: with owner_email
+// unset, each of the seven keys is refused with protection_required to an
+// interactive password admin and to an API key holding the admin scope, with
+// nothing written and no core.settings.update recorded. The refusal says that
+// no owner is set and the key is for the operator layers, not that a stronger
+// credential would do. HEAD's Facade refuses the same callers the HEAD
+// counterpart of each key that has one, so the two builds agree.
+func TestOwnerProtectBoot_NoOwnerSetEveryKeyRefusesEveryCaller(t *testing.T) {
+	w := bootUnownedWorld(t)
+	before := w.states(t)
+	updates := w.settingsUpdates(t)
+
+	callers := []struct {
+		name string
+		as   func(*http.Request)
+	}{
+		{"password admin", w.session},
+		{"Access-verified admin", w.accessAdmin},
+		{"API key with the admin scope", w.apiKey},
+	}
+	for _, k := range ownerKeys {
+		for _, c := range callers {
+			rec := w.patch(t, c.as, k.path, k.value)
+			require.Equal(t, http.StatusForbidden, rec.Code, "%s as %s: %s", k.path, c.name, rec.Body.String())
+			require.Contains(t, rec.Body.String(), opProtection, "%s as %s", k.path, c.name)
+			require.Contains(t, rec.Body.String(), "no owner is set", "%s as %s: the refusal does not say why", k.path, c.name)
+			require.Contains(t, rec.Body.String(), "operator layers", "%s as %s: the refusal does not say where the key can be set", k.path, c.name)
+		}
+	}
+	require.Equal(t, before, w.states(t), "a refused write changed a key")
+	require.Equal(t, updates, w.settingsUpdates(t), "a refused write recorded a core.settings.update")
+	require.Empty(t, config.Snapshot().OwnerEmail)
+
+	// HEAD's side: the same two callers through the installed Facade, for every
+	// key that has a HEAD counterpart (core.auth.owner.required is new, and
+	// core.auth.oidc.providers folds several HEAD rows).
+	headKeys := []struct{ head, value string }{
+		{"owner_email", `"bruce@example.test"`},
+		{"cf_access_team_domain", `"arkham.example.test"`},
+		{"cf_access_aud", `"cf-aud-arkham"`},
+		{"enable_auth", `false`},
+		{"oauth_allowed_emails", `"alfred@example.test,jason@example.test"`},
+	}
+	f := config.Current()
+	require.NotNil(t, f)
+	for _, hk := range headKeys {
+		for who, a := range map[string]config.Actor{
+			"password admin":               {Subject: "u-head", Interactive: true, Can: func(string) bool { return true }},
+			"API key with the admin scope": {Subject: "key:head", Can: func(string) bool { return true }},
+		} {
+			gen := f.Generation()
+			_, err := f.Update(t.Context(), a, config.Update{Set: map[string]json.RawMessage{hk.head: json.RawMessage(hk.value)}})
+			require.ErrorIs(t, err, coreconfig.ErrForbidden, "HEAD, %s, %s", who, hk.head)
+			require.Equal(t, gen, f.Generation(), "HEAD wrote %s for %s", hk.head, who)
+		}
+	}
+	require.Equal(t, before, w.states(t), "HEAD's refusals changed a key")
+}
+
+// TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner is the bootstrap
+// escalation: with no owner set, an interactive admin who writes their own
+// address into owner_email would otherwise become the first owner and open
+// every owner-only key to themselves. The write is refused, owner_email stays
+// unset, and no owner gate opens afterwards: the next owner-only write from the
+// same admin is refused too.
+func TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner(t *testing.T) {
+	w := bootUnownedWorld(t)
+	const mine = "harvey-dent@example.test"
+	rec := opReq(t, w.r, http.MethodPatch, "/api/core/v1/me", map[string]string{"email": mine}, w.session)
+	require.Equal(t, http.StatusOK, rec.Code, "the admin sets their own address: %s", rec.Body.String())
+	updates := w.settingsUpdates(t)
+
+	rec = w.patch(t, w.session, "modules.books.identity.owner_email", fmt.Sprintf("%q", mine))
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), opProtection)
+
+	st := w.states(t)["modules.books.identity.owner_email"]
+	require.NotEqual(t, "override", st.Source, "owner_email was written")
+	require.NotContains(t, string(st.Effective), mine)
+	require.Empty(t, config.Snapshot().OwnerEmail)
+	require.False(t, ownerRequiredNow(), "no owner gate may open")
+	require.Equal(t, updates, w.settingsUpdates(t))
+
+	// Still no owner: the same admin cannot name the Access team either, the
+	// first step toward minting the owner's identity.
+	rec = w.patch(t, w.session, "modules.books.identity.cf_access_team_domain", `"arkham.example.test"`)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.False(t, ownerRequiredNow())
-	require.True(t, headRefused(auth.MethodSession, ""), "HEAD, no owner: refused to an admin")
-	require.True(t, headRefused(auth.MethodCFAccess, opOwnerEmail), "HEAD, no owner: refused even to the Access person")
-	require.False(t, flippedRefused(w.session), "flipped, no owner: an interactive admin may write")
+}
+
+// TestIdentityOptions_OwnerKeysAreOperatorOnlyUntilAnOwnerExists: books asks
+// core for the operator-only rule, and registers the owner verifier whose
+// OwnerSet the kernel derives "an owner is set" from. Without the flag the
+// world above is the first-admin rule, which lets an admin become the owner.
+func TestIdentityOptions_OwnerKeysAreOperatorOnlyUntilAnOwnerExists(t *testing.T) {
+	_, opts, _ := composedOptions(t, false, "", nil, nil)
+	require.True(t, opts.OwnerKeysOperatorOnlyUntilOwnerSet)
+	require.Len(t, opts.Authenticators, 1)
+	require.True(t, opts.Authenticators[0].Spec.OwnerVerifier)
+	require.NotNil(t, opts.Authenticators[0].OwnerSet)
 }
