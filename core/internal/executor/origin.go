@@ -242,6 +242,8 @@ type runInfo struct {
 	windowChecked []tasks.Kind
 	// childrenChecked is the run's RunRecord.ChildrenChecked (a run a person started).
 	childrenChecked []tasks.Kind
+	// grants is the run's RunRecord.Grants (a child inherits it).
+	grants string
 }
 
 func runOf(ctx context.Context) (runInfo, bool) {

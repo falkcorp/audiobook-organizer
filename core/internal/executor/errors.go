@@ -23,6 +23,11 @@ var (
 	// restamps the child (403; tasks.actor_not_permitted for a module system
 	// actor).
 	ErrNotPermitted = errors.New("executor: actor not permitted")
+	// ErrIdempotencyConflict: a start names an idempotency key another principal
+	// (or the same actor under other grants) first used within the key's TTL. The
+	// first principal's run is never handed to this one, and nothing is started
+	// (409 tasks.idempotency_conflict).
+	ErrIdempotencyConflict = errors.New("executor: the idempotency key was first used by another principal")
 	// ErrPlanRequired: a Live start of a kind whose Approval.PlanRequired is
 	// set names no plan_ref, or a Fixer apply run names none (it applies
 	// nothing).
