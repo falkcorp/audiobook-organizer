@@ -63,11 +63,10 @@ func blockerOffers(fix, action string) bool {
 
 // CutoverBlockersOptions are OpenCutoverBlockers's seams.
 type CutoverBlockersOptions struct {
-	// Bind receives the store after the open, so a cutover step's Preflight,
-	// FixBlocker and DeleteBlocker bind the handles they read the rows
-	// through (the step's importer is built over this store, never the
-	// boot's). It runs before any step is called. nil: the steps reach no
-	// handle of their own. The wiring is F3-07's, as DryRunOptions.Bind's.
+	// Bind receives the store after the open, for any handle a step needs
+	// beyond its legacy range: Importers.Legacy is bound by the open itself,
+	// before Bind runs, so a caller that passes no Bind still gets steps that
+	// read their rows. It runs before any step is called.
 	Bind func(db *storage.DB) error
 }
 
@@ -116,6 +115,14 @@ func OpenCutoverBlockers(ctx context.Context, c Config, readOnly bool, opt Cutov
 	if err != nil {
 		return nil, fmt.Errorf("kernel: cutover-blockers open: %w", err)
 	}
+	// A step's FixBlocker and DeleteBlocker read its legacy rows through
+	// Importers.Legacy, the reader the boot binds before the first step can run
+	// (migrateStorage) and the dry run binds over its scratch store
+	// (dryRunWiring.bind). This open binds it the same way, over this store, so
+	// no caller can leave it unbound: an unbound reader was a nil Reader the
+	// step dereferenced. AllowKeyRegen is the kernel's as this open read it
+	// (false unless bindCoreStores ran): no edit regenerates a key.
+	k.importers().bindLegacy(db, k.importerAllowRegen)
 	if opt.Bind != nil {
 		if err := opt.Bind(db); err != nil {
 			return nil, fmt.Errorf("kernel: cutover-blockers open: bind the store: %w", err)
