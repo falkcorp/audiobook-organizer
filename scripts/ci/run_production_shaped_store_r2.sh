@@ -64,14 +64,16 @@ run_test() {
 }
 
 # 0. The row writer's unit tests (a main package behind the r2corpus_shaped_r2 tag).
-tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace|RunHash)_' \
+tags=r2corpus_shaped_r2 pkg=./scripts/r2corpus/shapedr2 run_test 10m '^Test(Pad|Namespace|RunHash|Plan)_' \
   TestPad_OnlyTheNamedFieldGrows \
   TestPad_TypedFieldsAreNeverPadPoints \
   TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot \
   TestNamespace_ASourceHoldingGeneratedIDsIsRefused \
   TestPad_NeverCutsIntoASlotValue \
   TestRunHash_FixtureRunsNameTheirRows \
-  TestRunHash_EveryCloneNamesItsOwnRow
+  TestRunHash_EveryCloneNamesItsOwnRow \
+  TestPlan_AChildFamilyBeyondItsParentIsRefused \
+  TestPlan_AShortfallIsAnError
 
 # 1. The generator's cell. The mutant and refusal subtests prove the invariants
 # can fail; the cell passes only when each of them passed.

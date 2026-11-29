@@ -183,3 +183,64 @@ func TestRunHash_EveryCloneNamesItsOwnRow(t *testing.T) {
 	assert.Greater(t, checked, 200, "the clones were generated")
 	assert.Empty(t, bad, "a clone whose prog record names another row is rewritten by every boot")
 }
+
+// planInputs is the committed fixture's seed and the P1 counts, for newGen.
+func planInputs(t *testing.T) (*fixture, *seedUnits, []p1Family) {
+	t.Helper()
+	fx, err := loadFixture(copyFixture(t), newClassifier())
+	require.NoError(t, err)
+	seed, err := buildSeed(fx)
+	require.NoError(t, err)
+	p1, err := loadCounts(p1CountsPath)
+	require.NoError(t, err)
+	return fx, seed, p1
+}
+
+func TestPlan_AChildFamilyBeyondItsParentIsRefused(t *testing.T) {
+	fx, seed, p1 := planInputs(t)
+	_, err := newGen(fx, seed, p1, 1)
+	require.NoError(t, err, "the P1 counts themselves")
+
+	// Each of these takes at most one row per parent clone (quota(...) == 1): a
+	// count above the parent's would be dropped silently, so the plan is refused.
+	// (act:debug: is one of its own parents, the m entries, so it cannot exceed
+	// them.)
+	for child, parents := range map[string][]string{
+		"opv2:state:": {"opv2:op:"},
+		"opv3:ckpt:":  {"opv2:op:"},
+		"act:op:":     {"act:change:", "act:debug:"},
+	} {
+		counts := append([]p1Family(nil), p1...)
+		var parent int64
+		for _, p := range parents {
+			parent += counts[famOf(p)].Keys
+		}
+		counts[famOf(child)].Keys = parent + 100
+		_, err := newGen(fx, seed, counts, 1)
+		if assert.Errorf(t, err, "%s above its parent was accepted", child) {
+			assert.Contains(t, err.Error(), child)
+			assert.Contains(t, err.Error(), "dropped")
+		}
+	}
+}
+
+func TestPlan_AShortfallIsAnError(t *testing.T) {
+	fx, seed, p1 := planInputs(t)
+	g, err := newGen(fx, seed, p1, 0.01)
+	require.NoError(t, err)
+	// Nothing written: every grown family with no reason is short of its plan.
+	err = g.shortfall(g.report())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "opv2:log:")
+	assert.Contains(t, err.Error(), "gives no reason")
+
+	// Every family on its plan, but events asked of templates with fewer.
+	for i := range g.plans {
+		g.keys[i].Store(g.plans[i].clones)
+	}
+	require.NoError(t, g.shortfall(g.report()), "a run on its plan")
+	g.evtShort.Store(4)
+	err = g.shortfall(g.report())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "event_shortfall")
+}

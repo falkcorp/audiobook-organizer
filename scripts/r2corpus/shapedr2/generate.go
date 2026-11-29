@@ -151,6 +151,26 @@ func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, e
 	if c("opv2:rowix:") != g.nRow {
 		return nil, fmt.Errorf("opv2:row: and opv2:rowix: grow by different counts (%d, %d)", g.nRow, c("opv2:rowix:"))
 	}
+	// A child family that takes at most one row per parent clone (a state or
+	// checkpoint row per operation, an op index row per entry) is placed with
+	// quota(...) == 1, which assigns nothing past one per parent: a child count
+	// above its parent's would drop the rest without a word. The debug tier is
+	// placed the same way among the m entries, but m is nEntry plus nDebug, so
+	// nDebug <= m holds by construction and is not checked here.
+	m := g.nEntry + g.nDebug
+	for _, ch := range []struct {
+		child, parent string
+		n, of         int64
+	}{
+		{"opv2:state:", "opv2:op:", g.nState, g.nOps},
+		{"opv3:ckpt:", "opv2:op:", g.nCkpt, g.nOps},
+		{"act:op:", "act:change: plus act:debug:", g.nEntryOp, m},
+	} {
+		if ch.n > ch.of {
+			return nil, fmt.Errorf("scale %v grows %s by %d but %s by only %d: at most one %s row is cloned per parent, so %d would be dropped",
+				scale, ch.child, ch.n, ch.parent, ch.of, ch.child, ch.n-ch.of)
+		}
+	}
 
 	// Entries.
 	g.entryTpl = map[string][2][]*unit{}
@@ -163,7 +183,6 @@ func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, e
 		l[i] = append(l[i], u)
 		g.entryTpl[u.tier] = l
 	}
-	m := g.nEntry + g.nDebug
 	g.entryT0 = seed.window.lo
 	g.entryStride = max(1000, (seed.window.hi-seed.window.lo)/(m+1))
 	if m > 0 {
@@ -423,7 +442,29 @@ func generate(storePath, countsPath string, scale float64, workers int, settle b
 	if err := db.Close(); err != nil {
 		return nil, err
 	}
-	return g.report(), nil
+	rep := g.report()
+	return rep, g.shortfall(rep)
+}
+
+// shortfall is what the run could not write as planned, as an error rather than
+// a line in the report: a store short of its plan would still boot, and boot
+// faster. It is an event shortfall (a template operation asked for more events
+// than it has) and a grown family with no reason in families.go whose generated
+// count is not its planned clone count.
+func (g *gen) shortfall(rep *generateReport) error {
+	var short []string
+	if rep.EventShortfall > 0 {
+		short = append(short, fmt.Sprintf("%d opv3:evt: rows were asked of template operations with fewer events (event_shortfall)", rep.EventShortfall))
+	}
+	for i, fr := range rep.Families {
+		if fr.Disposition == dispGrow && fr.Reason == "" && fr.Generated != g.plans[i].clones {
+			short = append(short, fmt.Sprintf("%s: generated %d keys against a plan of %d, and families.go gives no reason for a difference", fr.Prefix, fr.Generated, g.plans[i].clones))
+		}
+	}
+	if len(short) > 0 {
+		return fmt.Errorf("the generated store falls short of its plan:\n  %s", strings.Join(short, "\n  "))
+	}
+	return nil
 }
 
 // closing is err with db's own close error joined on, for a failure path that
@@ -647,8 +688,12 @@ type familyReport struct {
 	Keys        int64       `json:"keys"`
 	RawKeyBytes int64       `json:"raw_key_bytes"`
 	RawValBytes int64       `json:"raw_value_bytes"`
-	// Deviation is the target less the keys the store holds; non-zero only where
-	// Reason says why.
+	// Deviation is the target less the keys the store holds. A grown family with
+	// no Reason generates exactly its planned clones (generate refuses a run where
+	// one does not), so its deviation is non-zero only where the fixture already
+	// holds more than the target; every other deviation is a kept, absent or core
+	// family, or a grown family whose Reason says why. The driver recomputes it
+	// after the identity stage, and the Go tests hold it to a pinned table.
 	Deviation int64    `json:"deviation"`
 	Notes     []string `json:"notes,omitempty"`
 }
@@ -679,11 +724,6 @@ func (g *gen) report() *generateReport {
 			}
 			if off(fr.RawValBytes/fr.Keys, g.p1[i].RawValueBytes/g.p1[i].Keys) {
 				fr.Notes = append(fr.Notes, fmt.Sprintf("average value %d bytes vs P1 %d (a template with no string to resize keeps its size)", fr.RawValBytes/fr.Keys, g.p1[i].RawValueBytes/g.p1[i].Keys))
-			}
-		}
-		if fr.Deviation != 0 && fr.Reason == "" && f.disp == dispGrow {
-			if strings.HasPrefix(f.prefix, "opv") || strings.HasPrefix(f.prefix, "act") {
-				fr.Notes = append(fr.Notes, "count differs from the target: see the family's neighbours (shares are assigned per entity)")
 			}
 		}
 		rep.Families = append(rep.Families, fr)
