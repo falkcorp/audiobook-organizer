@@ -199,8 +199,8 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	Marks(ctx context.Context, id RunID) iter.Seq2[string, error]
 
 	// Debounce buckets and watchdog strikes.
-	// A d with a zero First deletes the bucket (a flush); with a Last as well,
-	// only if the stored Last is still that (ErrDebounceChanged otherwise).
+	// A d with a zero First deletes the bucket (a flush), unless it names
+	// FlushIfRev, which makes the delete conditional (ErrDebounceChanged).
 	Debounce(ctx context.Context, b *storage.Batch, d DebounceBucket) error
 	DebounceBuckets(ctx context.Context) iter.Seq2[DebounceBucket, error]
 	Strike(ctx context.Context, b *storage.Batch, id RunID, s Strike) error
@@ -363,6 +363,23 @@ type DebounceBucket struct {
 	Params   json.RawMessage
 	First    time.Time // first arrival: MaxWait counts from here
 	Last     time.Time // latest arrival: Window counts from here
+
+	// Rev is the bucket's revision: 1 when it is first stored, and one more on
+	// every merge into it, whatever the merge carries (an arrival with the same
+	// Last as the stored one still changes it). The store owns it: a bucket
+	// staged by a caller has its Rev set by the store, and a bucket stored
+	// without one (before revisions existed) reads as 1. Reads return it so a
+	// flush can name what it read.
+	Rev uint64
+
+	// FlushIfRev, on a flush (a zero First), makes the delete conditional: the
+	// bucket is deleted only if its stored Rev is still this, else nothing is
+	// deleted and the call returns ErrDebounceChanged. The comparison is read
+	// through the batch under the guard that fails the commit if the bucket
+	// changes afterwards, so a bucket merged into after the caller read it is
+	// never deleted by what the caller decided from that read. Zero (and a
+	// non-flush) means unconditional. Not stored.
+	FlushIfRev uint64
 }
 
 // Strike is one watchdog strike (v2 op_strikes). Fields coined by F2-01.
