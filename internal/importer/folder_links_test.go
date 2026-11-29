@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -294,4 +295,139 @@ func TestImportFolder_AllowListRootThroughASymlinkStillWorks(t *testing.T) {
 	if resp.FolderPath != want || resp.FileCount != 2 {
 		t.Errorf("got %q with %d files, want %q with 2", resp.FolderPath, resp.FileCount, want)
 	}
+}
+
+// F1. Rows another writer stored under a link's spelling of the folder are found
+// when the caller names the folder through that same link. The environment root
+// has no links in it (newFolderEnv resolves the temp dir), so only the caller's
+// spelling can find them: the cell fails if either lookup of the caller's
+// spelling is removed, on a host where /var is not a link too.
+func TestImportFolder_RowsStoredUnderTheCallersSpellingAreFound(t *testing.T) {
+	setup := func(t *testing.T) (e *folderEnv, dir, alias string) {
+		e = newFolderEnv(t)
+		dir, _ = e.folder("Year One", "01.mp3", "02.mp3")
+		alias = filepath.Join(e.root, "Year One (link)")
+		link(t, dir, alias)
+		e.tags(map[string]metadata.Metadata{})
+		if got := e.real(e.root); got != e.root {
+			t.Fatalf("the test root %q is not resolved (%q): the cell would pass for the wrong reason", e.root, got)
+		}
+		return e, dir, alias
+	}
+	t.Run("a book stored at the alias folder", func(t *testing.T) {
+		e, _, alias := setup(t)
+		other, err := e.store.CreateBook(&database.Book{Title: "Year One", FilePath: alias})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+		var claimed *FolderAlreadyImportedError
+		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID {
+			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
+		}
+		if e.bookCount() != 1 {
+			t.Errorf("want the 1 stored book, got %d", e.bookCount())
+		}
+	})
+	t.Run("a row stored at alias/01.mp3", func(t *testing.T) {
+		e, _, alias := setup(t)
+		other, err := e.store.CreateBook(&database.Book{Title: "Year One", FilePath: filepath.Join(e.root, "Elsewhere")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := filepath.Join(alias, "01.mp3")
+		if err := e.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: row, TrackNumber: 1}); err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+		var claimed *FolderAlreadyImportedError
+		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID || claimed.Files != 1 {
+			t.Fatalf("want a 409 naming %s for 1 file, got %v", other.ID, err)
+		}
+		if e.bookCount() != 1 {
+			t.Errorf("want the 1 stored book, got %d", e.bookCount())
+		}
+	})
+}
+
+// F2. The same physical file under another spelling is a claim. A row stored
+// through a link into the folder (HushLink/01.mp3) is not found by any path the
+// import names when it is asked for the real folder, so the rows are found by
+// content hash and kept when the path is the same file. A hard link is the same
+// file too. A COPY with the same bytes is a different file: dedup's business, not
+// an owner.
+func TestImportFolder_TheSameFileUnderAnotherSpellingIsAClaim(t *testing.T) {
+	hashed := func(t *testing.T, e *folderEnv, bookTitle, rowPath, content string) *database.Book {
+		t.Helper()
+		h, err := scanner.ComputeFileHash(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := e.store.CreateBook(&database.Book{Title: bookTitle, FilePath: filepath.Join(e.root, bookTitle)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: rowPath, FileHash: h, TrackNumber: 1}); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	t.Run("a row under a link spelling", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, files := e.folder("Hush", "01.mp3", "02.mp3")
+		alias := filepath.Join(e.root, "HushLink")
+		link(t, dir, alias)
+		e.tags(map[string]metadata.Metadata{})
+		other := hashed(t, e, "Knightfall", filepath.Join(alias, "01.mp3"), files[0])
+
+		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		var claimed *FolderAlreadyImportedError
+		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID {
+			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
+		}
+		if e.bookCount() != 1 {
+			t.Errorf("want only the stored book, got %d: the folder was imported twice", e.bookCount())
+		}
+	})
+	t.Run("a row under a hard link", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, files := e.folder("Hush", "01.mp3", "02.mp3")
+		_, shelf := e.folder("Shelf", "x.mp3")
+		if err := os.Remove(shelf[0]); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(files[0], shelf[0]); err != nil {
+			t.Skipf("hard links unavailable: %v", err)
+		}
+		e.tags(map[string]metadata.Metadata{})
+		other := hashed(t, e, "Knightfall", shelf[0], files[0])
+
+		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		var claimed *FolderAlreadyImportedError
+		if !errors.As(err, &claimed) || claimed.Owners[0].BookID != other.ID {
+			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
+		}
+	})
+	t.Run("a copy with the same bytes is not a claim", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, _ := e.folder("Hush", "01.mp3", "02.mp3")
+		_, copies := e.folder("Copy", "01.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		hashed(t, e, "Knightfall", copies[0], copies[0])
+
+		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if err != nil || resp.FileCount != 2 {
+			t.Fatalf("want the 2-file import to go ahead beside a copy, got %+v, %v", resp, err)
+		}
+	})
+	t.Run("a row whose file is gone is not a claim", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, files := e.folder("Hush", "01.mp3", "02.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		hashed(t, e, "Knightfall", filepath.Join(e.root, "Gone", "01.mp3"), files[0])
+
+		if resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); err != nil || resp.FileCount != 2 {
+			t.Fatalf("want the import to go ahead, got %+v, %v", resp, err)
+		}
+	})
 }
