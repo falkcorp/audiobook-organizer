@@ -106,6 +106,34 @@ func TestRestoreBackup_AnOwnerSetAfterTheBootLiftsIt(t *testing.T) {
 	require.Len(t, st.calls, 2, "stage, then restart")
 }
 
+// TestRestoreBackup_AnOwnerClearedRearmsIt: the owner is read on every request in
+// both directions. With an owner set a restore is staged; once the owner is
+// cleared the next one is refused with the class code and stages nothing; a
+// second owner lifts it again. Nothing is cached when the Identity is built.
+func TestRestoreBackup_AnOwnerClearedRearmsIt(t *testing.T) {
+	withDatabasePath(t, filepath.Join(t.TempDir(), "audiobooks.pebble"))
+	h, _ := newTestHandler(t)
+	st := &stubStager{}
+	h.WithRestoreStager(func() system.RestoreStager { return st })
+	var set atomic.Bool
+	set.Store(true)
+	id := identityWithOwner(t, set.Load)
+	body := `{"backup_filename":"gotham.tar.gz","verify":true}`
+
+	r := postRestoreAs(h, id, body)
+	require.Equal(t, http.StatusAccepted, r.code, "with an owner set: %s", r.body)
+	require.Len(t, st.calls, 2, "stage, then restart")
+
+	set.Store(false)
+	requireOperatorOnly(t, "after the owner was cleared", postRestoreAs(h, id, body))
+	require.Len(t, st.calls, 2, "a refused restore staged or restarted")
+
+	set.Store(true)
+	r = postRestoreAs(h, id, body)
+	require.Equal(t, http.StatusAccepted, r.code, "with an owner set again: %s", r.body)
+	require.Len(t, st.calls, 4)
+}
+
 func TestRestoreBackup_AHeadServerIsNeverRefusedForWantOfAnOwner(t *testing.T) {
 	withDatabasePath(t, filepath.Join(t.TempDir(), "audiobooks.pebble"))
 	h, _ := newTestHandler(t)
