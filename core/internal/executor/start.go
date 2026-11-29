@@ -646,6 +646,13 @@ type idemRecord struct {
 // dedupe fold or merge into a queued run of the kind, or a fresh insert.
 func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared) (tasks.RunRef, error) {
 	kind := p.d.kind
+	if p.d.c.Debounce != nil {
+		// A start of a Debounce kind holds its subjects and makes no run
+		// (debounce.go). It is before the idempotency read on purpose: there is
+		// no run for a key to name, and a repeat of the start merges into the
+		// same hold rows anyway.
+		return e.stageArrival(ctx, b, p)
+	}
 	var idemKey []byte
 	if p.req.IdempotencyKey != "" {
 		if e.idem == nil {

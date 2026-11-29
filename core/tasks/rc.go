@@ -78,6 +78,10 @@ const (
 	TriggerOutbox   Trigger = "outbox"
 	TriggerParent   Trigger = "parent"
 	TriggerResume   Trigger = "resume"
+	// TriggerDebounce is a run the executor's debounce flush started: it
+	// collected the starts of a Debounce kind for a window and enqueued one run
+	// for their subjects (F5-18).
+	TriggerDebounce Trigger = "debounce"
 )
 
 // Actor is who started or acted on a run. A person has UserID and the
@@ -94,6 +98,11 @@ type Actor struct {
 type RunRef struct {
 	ID       RunID
 	Existing bool // the start folded into (dedupe) or replayed (idempotency) an existing run; coined by F2-01
+	// Debounced: the start of a Debounce kind was held for its window, not made
+	// into a run. ID is empty: the run the flush will enqueue for the subject
+	// does not exist yet and is not this caller's (it may carry other callers'
+	// subjects too), so there is nothing to Get, Await or cancel.
+	Debounced bool
 }
 
 // Outcome is how an awaited child run ended (rc.Await). Result is set on a
