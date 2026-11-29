@@ -67,8 +67,10 @@ func bootShapedR2Store(t *testing.T, work string, wait time.Duration) ([]shapedR
 }
 
 // TestProductionShapedStoreR2_BootTime boots the current build twice on a copy
-// of the R2-shaped store (R2STORE_SHAPED_STORE), after checking the copy against
-// store_manifest.json so the boot never runs on a partial store, and writes
+// of the R2-shaped store (R2STORE_SHAPED_STORE), after checking that
+// $R2STORE_SHAPED_OUT/generator_report.json describes the plan at scale 1 and the
+// copy against store_manifest.json, so the boot never runs on a partial or
+// smaller store, and writes
 // $R2STORE_SHAPED_OUT/boot_time.json: the first boot's phase samples and ready
 // time, and a second boot's (the steady one).
 func TestProductionShapedStoreR2_BootTime(t *testing.T) {
@@ -85,6 +87,10 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 		require.NoError(t, err, shapedR2TimeoutEnv)
 		wait = d
 	}
+
+	// The store must be the plan at full scale before its boot means anything: a
+	// store generated at the cell's scale, or one short of its plan, boots faster.
+	shapedR2RequireReport(t, filepath.Join(out, shapedR2ReportFile), 1)
 
 	var entries []shapedR2ManifestEntry
 	raw, err := os.ReadFile(filepath.Join(src, shapedR2StoreManifest))

@@ -8,7 +8,9 @@ package books
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -30,9 +32,11 @@ import (
 // The production-shaped store is the frozen R2 fixture (testdata/r2store, the
 // store the R2 release leaves behind) grown to the P1 counts and sizes by
 // scripts/r2corpus/shapedr2. It is laid out exactly as the fixture is, db/ beside
-// state/, with store_manifest.json and shaped_report.json beside both. This file
-// holds what the shaped-store tests (the boot-time measurement and the scale
-// invariants) share. They depend on the floor-surviving helpers (r2store_fixture_test.go,
+// state/, with store_manifest.json beside both; the driver writes its counts-only
+// report, generator_report.json, into $R2STORE_SHAPED_OUT (the job's artifact
+// directory), not beside the store. This file holds what the shaped-store tests
+// (the boot-time measurement and the scale invariants) share, the report's
+// checks among them. They depend on the floor-surviving helpers (r2store_fixture_test.go,
 // composed_test.go, shapedReady) and on nothing of the cutover or the R0 corpus:
 // R3-02e-1 deletes those with the R0 shaped-store job, and these tests stay. The
 // store copy, the manifest check and the boot-phase reader are therefore this
@@ -45,11 +49,165 @@ const (
 	shapedBuildDir = "/tmp/r2store-generator"
 	// shapedR2StoreManifest is the file list the generator writes beside the store.
 	shapedR2StoreManifest = "store_manifest.json"
-	// shapedReportFile is the generator's counts-only report, written beside
-	// store_manifest.json; the invariants test reads the scale and the per-family
-	// counts the generator claims from it and checks them against the store.
-	shapedReportFile = "shaped_report.json"
+	// shapedR2ReportFile is the driver's counts-only report
+	// (gen_r2_shaped_store.py --report), which the job writes to
+	// $R2STORE_SHAPED_OUT/generator_report.json and the cell beside its store.
+	// Both the boot-time test (before it boots) and the invariants read it and
+	// fail on a store that is not the plan (shapedR2ReportProblems): the scale it
+	// was generated at, an event shortfall, a family deviation outside
+	// shapedR2PinnedDeviations. The invariants also take each family's key count
+	// from it and check it against the store.
+	shapedR2ReportFile = "generator_report.json"
 )
+
+// shapedR2Report is the part of generator_report.json the tests read.
+type shapedR2Report struct {
+	Scale          float64 `json:"scale"`
+	EventShortfall int64   `json:"event_shortfall"`
+	Families       []struct {
+		Prefix      string `json:"prefix"`
+		Disposition string `json:"disposition"`
+		TargetKeys  int64  `json:"target_keys"`
+		Keys        int64  `json:"keys"`
+		Deviation   int64  `json:"deviation"`
+	} `json:"families"`
+	Identity shapedR2IdentityReport `json:"identity_stage"`
+}
+
+// shapedR2ReadReport reads generator_report.json at path.
+func shapedR2ReadReport(t *testing.T, path string) shapedR2Report {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "the driver writes %s (--report)", shapedR2ReportFile)
+	var rep shapedR2Report
+	require.NoError(t, json.Unmarshal(raw, &rep), path)
+	require.NotEmpty(t, rep.Families, "%s lists no family", path)
+	return rep
+}
+
+// shapedR2PinnedDeviations is, per scale the store is generated at, every family
+// whose key count may differ from its scaled P1 target and by how much (target
+// less keys, after the identity stage: the driver recomputes it then). Every
+// family not listed must land on its target. A deviation that moves, or a new
+// one, fails the boot-time test and the invariants until it is understood and
+// re-pinned here: it means the store is no longer the one the plan describes.
+//
+// Scale 1 is the job's full run; the values are the CI artifact's of run
+// 46192951886 (head 8bee800d9), recomputed after the stage, and the PR's family
+// table. Scale 0.1 is the cell's, from the cell's own driver command
+// (gen_r2_shaped_store.py --scale 0.1) on this branch. Two runs, one at each
+// scale, agree on what the identity stage adds (one act:debug: entry and its
+// three index rows).
+//
+//   - absent (no R2 writer wrote one, families.go): the whole target is missing;
+//   - core (the rows live under c/auth/ and c/rbac/; the identity stage grows the
+//     API keys there, counted in identity_stage): nothing under the old prefix;
+//   - kept: idx: and setting: have nothing to clone, opv2:def: is rewritten from
+//     the build's catalogue at boot, and opv2:act:/opv2:open: hold the fixture's
+//     in-flight operations, which P1 does not (negative);
+//   - act:lvl:/act:src:/act:typ: hold one row per activity entry, so they follow
+//     the entries, not their own P1 count: at scale 1 they lack the rows of P1's
+//     digest entries, which have no template; at 0.1 the fixture's entries
+//     (which are never scaled down) put them over. Either way less the one entry
+//     the identity stage's boot writes, which also puts act:debug: one over;
+//   - at 0.1 the fixture alone already exceeds the scaled target of act:debug:
+//     and of two kept families (act:info:, opv2:def:), and nothing is deleted;
+//   - opv2:done:/opv3:ix:done: lack the fixture's non-terminal operations, which
+//     are never cloned.
+var shapedR2PinnedDeviations = map[float64]map[string]int64{
+	1: {
+		"act:debug:":                     -1,
+		"act:digest:":                    154,
+		"act:lvl:":                       154,
+		"act:src:":                       154,
+		"act:typ:":                       154,
+		"apikey:":                        584,
+		"idx:":                           4826,
+		"invite:":                        1,
+		"oauthid:":                       1,
+		"opv2:act:":                      -6,
+		"opv2:def:":                      43,
+		"opv2:done:":                     7,
+		"opv2:open:":                     -7,
+		"opv2:strike:":                   3622,
+		"opv3:ix:done:":                  7,
+		"role:":                          4,
+		"setting:":                       141,
+		"setting:repairs_last_apply_op:": 16,
+		"setting:repairs_last_completed_plan_op:": 1,
+		"setting:repairs_last_plan_op:":           23,
+		"u:":                                      4,
+	},
+	0.1: {
+		"act:debug:":                     -21,
+		"act:digest:":                    15,
+		"act:info:":                      -6,
+		"act:lvl:":                       -12,
+		"act:src:":                       -12,
+		"act:typ:":                       -12,
+		"apikey:":                        58,
+		"idx:":                           471,
+		"invite:":                        1,
+		"oauthid:":                       1,
+		"opv2:act:":                      -6,
+		"opv2:def:":                      -206,
+		"opv2:done:":                     7,
+		"opv2:open:":                     -7,
+		"opv2:strike:":                   362,
+		"opv3:ix:done:":                  7,
+		"role:":                          1,
+		"setting:":                       3,
+		"setting:repairs_last_apply_op:": 2,
+		"setting:repairs_last_completed_plan_op:": 1,
+		"setting:repairs_last_plan_op:":           2,
+		"u:":                                      1,
+	},
+}
+
+// shapedR2ReportProblems is every way the report says the store is not the
+// plan at scale: generated at another scale, an event shortfall, or a family
+// whose deviation is not the pinned one.
+func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
+	var out []string
+	if rep.Scale != scale {
+		out = append(out, fmt.Sprintf("the store was generated at scale %v, not %v", rep.Scale, scale))
+	}
+	if rep.EventShortfall > 0 {
+		out = append(out, fmt.Sprintf("event_shortfall is %d: operations were cloned with fewer events than planned", rep.EventShortfall))
+	}
+	pinned, ok := shapedR2PinnedDeviations[scale]
+	if !ok {
+		return append(out, fmt.Sprintf("no deviations are pinned for scale %v (shapedR2PinnedDeviations)", scale))
+	}
+	seen := map[string]bool{}
+	for _, f := range rep.Families {
+		seen[f.Prefix] = true
+		if f.Deviation != f.TargetKeys-f.Keys {
+			out = append(out, fmt.Sprintf("family %s: deviation %d is not its target %d less its keys %d", f.Prefix, f.Deviation, f.TargetKeys, f.Keys))
+		}
+		if want := pinned[f.Prefix]; f.Deviation != want {
+			out = append(out, fmt.Sprintf("family %s (%s) deviates from its target %d by %d, pinned %d", f.Prefix, f.Disposition, f.TargetKeys, f.Deviation, want))
+		}
+	}
+	for p := range pinned {
+		if !seen[p] {
+			out = append(out, fmt.Sprintf("pinned family %s is not in the report", p))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// shapedR2RequireReport fails the test unless the report at path describes the
+// plan at scale (shapedR2ReportProblems).
+func shapedR2RequireReport(t *testing.T, path string, scale float64) shapedR2Report {
+	t.Helper()
+	rep := shapedR2ReadReport(t, path)
+	if p := shapedR2ReportProblems(rep, scale); len(p) > 0 {
+		t.Fatalf("%s does not describe the planned store:\n  %s", path, strings.Join(p, "\n  "))
+	}
+	return rep
+}
 
 // shapedBootConfig returns the config edit and options that boot the composition
 // on a copy of the shaped store at work as serve boots a store R2 left: on disk,
@@ -258,4 +416,70 @@ func shapedR2BootPhases(t *testing.T, a *app.App) []shapedR2Phase {
 		return strings.Compare(a.Step, b.Step)
 	})
 	return out
+}
+
+// TestShapedR2ReportProblems pins what the report check refuses: a report that
+// lands on the pinned table at its scale passes, and each way a store can be
+// smaller or other than the plan fails.
+func TestShapedR2ReportProblems(t *testing.T) {
+	plan := func() shapedR2Report {
+		var rep shapedR2Report
+		rep.Scale = 1
+		add := func(prefix string, target, dev int64) {
+			rep.Families = append(rep.Families, struct {
+				Prefix      string `json:"prefix"`
+				Disposition string `json:"disposition"`
+				TargetKeys  int64  `json:"target_keys"`
+				Keys        int64  `json:"keys"`
+				Deviation   int64  `json:"deviation"`
+			}{Prefix: prefix, Disposition: "grow", TargetKeys: target, Keys: target - dev, Deviation: dev})
+		}
+		for p, dev := range shapedR2PinnedDeviations[1] {
+			add(p, 10_000, dev)
+		}
+		add("opv2:log:", 43_745_789, 0)
+		return rep
+	}
+	assert.Empty(t, shapedR2ReportProblems(plan(), 1))
+
+	for name, c := range map[string]struct {
+		edit func(*shapedR2Report)
+		want string
+	}{
+		"generated at the cell's scale": {func(r *shapedR2Report) { r.Scale = 0.1 }, "generated at scale 0.1, not 1"},
+		"an event shortfall":            {func(r *shapedR2Report) { r.EventShortfall = 3 }, "event_shortfall is 3"},
+		"an unpinned family short": {func(r *shapedR2Report) {
+			f := &r.Families[len(r.Families)-1]
+			f.Keys, f.Deviation = f.Keys-1000, 1000
+		}, "opv2:log: (grow) deviates from its target 43745789 by 1000, pinned 0"},
+		"a pinned family moved": {func(r *shapedR2Report) {
+			for i := range r.Families {
+				if r.Families[i].Prefix == "idx:" {
+					r.Families[i].Keys--
+					r.Families[i].Deviation++
+				}
+			}
+		}, "family idx: (grow) deviates from its target 10000 by 4827, pinned 4826"},
+		"a deviation not recomputed after the stage": {func(r *shapedR2Report) {
+			f := &r.Families[len(r.Families)-1]
+			f.Keys++
+		}, "deviation 0 is not its target 43745789 less its keys 43745790"},
+		"a pinned family missing from the report": {func(r *shapedR2Report) {
+			for i := range r.Families {
+				if r.Families[i].Prefix == "opv2:strike:" {
+					r.Families = append(r.Families[:i], r.Families[i+1:]...)
+					return
+				}
+			}
+		}, "pinned family opv2:strike: is not in the report"},
+	} {
+		rep := plan()
+		c.edit(&rep)
+		p := shapedR2ReportProblems(rep, 1)
+		if !assert.NotEmptyf(t, p, "%s: accepted", name) {
+			continue
+		}
+		assert.Containsf(t, strings.Join(p, "\n"), c.want, name)
+	}
+	assert.Contains(t, strings.Join(shapedR2ReportProblems(plan(), 0.5), "\n"), "no deviations are pinned for scale 0.5")
 }

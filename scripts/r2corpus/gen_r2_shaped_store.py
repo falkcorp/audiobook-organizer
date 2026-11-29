@@ -215,7 +215,10 @@ STAGE_MAX_ADDED = 100
 def fold_stage_counts(report: dict, scan: dict) -> list[str]:
     """After the identity stage, set every family's key count to what a scan of the
     store holds (the scale invariants compare against the store as it stands when
-    the boot test copies it) and record what the stage added in `stage_added_keys`.
+    the boot test copies it), record what the stage added in `stage_added_keys`,
+    and recompute `deviation` (target less keys) from the folded count: the row
+    writer's figure predates the stage, so an activity entry the stage's boot
+    wrote would otherwise leave a family one over its target with deviation 0.
     Returns the problems: a family that lost keys, or gained more than the stage may
     add (a few activity entries)."""
     by_prefix = {f["prefix"]: f for f in scan["families"]}
@@ -226,6 +229,8 @@ def fold_stage_counts(report: dict, scan: dict) -> list[str]:
         fam["keys_generated"] = fam["keys"]
         fam["stage_added_keys"] = delta
         fam["keys"] = now
+        if "target_keys" in fam:
+            fam["deviation"] = fam["target_keys"] - now
         if delta < 0:
             problems.append(f"{fam['prefix']} lost {-delta} keys in the identity stage")
         elif delta and not (fam["prefix"].startswith(STAGE_MAY_ADD) and delta <= STAGE_MAX_ADDED):

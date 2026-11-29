@@ -47,9 +47,8 @@ import (
 // invariants to report it.
 
 const (
-	shapedR2ReportFile = "generator_report.json"
-	shapedR2CellEnv    = "R2STORE_SHAPED_GENERATOR_CELL"
-	shapedR2CellScale  = 0.1
+	shapedR2CellEnv   = "R2STORE_SHAPED_GENERATOR_CELL"
+	shapedR2CellScale = 0.1
 )
 
 // shapedR2InFlight is the operations the fixture was frozen with in flight
@@ -218,24 +217,15 @@ type shapedR2Expect struct {
 	APIKeys int
 }
 
-// shapedR2LoadExpect reads generator_report.json.
-func shapedR2LoadExpect(t *testing.T, path string) shapedR2Expect {
+// shapedR2LoadExpect reads generator_report.json, fails unless it describes the
+// plan at scale (shapedR2RequireReport), and returns the counts it claims.
+func shapedR2LoadExpect(t *testing.T, path string, scale float64) shapedR2Expect {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	require.NoError(t, err)
-	var doc struct {
-		Families []struct {
-			Prefix string `json:"prefix"`
-			Keys   int64  `json:"keys"`
-		} `json:"families"`
-		Identity shapedR2IdentityReport `json:"identity_stage"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &doc))
-	e := shapedR2Expect{Families: map[string]int64{}, APIKeys: doc.Identity.Total}
-	for _, f := range doc.Families {
+	rep := shapedR2RequireReport(t, path, scale)
+	e := shapedR2Expect{Families: map[string]int64{}, APIKeys: rep.Identity.Total}
+	for _, f := range rep.Families {
 		e.Families[f.Prefix] = f.Keys
 	}
-	require.NotEmpty(t, e.Families, "%s lists no family", path)
 	require.NotZero(t, e.APIKeys, "%s has no identity stage count", path)
 	return e
 }
@@ -462,10 +452,11 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	return fd.result()
 }
 
-// shapedR2Invariants is every invariant over the store at dir.
-func shapedR2Invariants(t *testing.T, dir, report string) []string {
+// shapedR2Invariants is every invariant over the store at dir, generated at
+// scale (the job's full run is 1, the cell passes its own).
+func shapedR2Invariants(t *testing.T, dir, report string, scale float64) []string {
 	t.Helper()
-	exp := shapedR2LoadExpect(t, report)
+	exp := shapedR2LoadExpect(t, report, scale)
 	found := shapedR2StaticFindings(t, dir, exp)
 	if len(found) > 0 {
 		return found // a boot of a store already broken proves nothing more
@@ -474,8 +465,9 @@ func shapedR2Invariants(t *testing.T, dir, report string) []string {
 }
 
 // TestShapedR2Store_ScaleInvariants holds the store at R2STORE_SHAPED_STORE to the
-// invariants above, against $R2STORE_SHAPED_OUT/generator_report.json. It runs on
-// a copy, so the store the boot-time test measured is left as it was.
+// invariants above, against $R2STORE_SHAPED_OUT/generator_report.json, which must
+// describe a store generated at scale 1 (the job's full run). It runs on a copy,
+// so the store the boot-time test measured is left as it was.
 func TestShapedR2Store_ScaleInvariants(t *testing.T) {
 	src := os.Getenv(shapedR2StoreEnv)
 	if src == "" {
@@ -483,7 +475,7 @@ func TestShapedR2Store_ScaleInvariants(t *testing.T) {
 	}
 	out := os.Getenv(shapedR2OutEnv)
 	require.NotEmpty(t, out, "%s: where generator_report.json is", shapedR2OutEnv)
-	for _, f := range shapedR2Invariants(t, src, filepath.Join(out, shapedR2ReportFile)) {
+	for _, f := range shapedR2Invariants(t, src, filepath.Join(out, shapedR2ReportFile), 1) {
 		t.Error(f)
 	}
 }
@@ -527,7 +519,7 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 
 	t.Run("generated store holds the invariants", func(t *testing.T) {
 		store, report = shapedR2CellGenerate(t, genDir)
-		assert.Empty(t, shapedR2Invariants(t, store, report))
+		assert.Empty(t, shapedR2Invariants(t, store, report, shapedR2CellScale))
 	})
 	require.NotEmpty(t, store, "no generated store to mutate")
 
@@ -536,7 +528,7 @@ func TestShapedR2Generator_Cell(t *testing.T) {
 		work := t.TempDir()
 		shapedR2CopyStoreWritable(t, store, work)
 		shapedR2EditRows(t, work, edit)
-		found := shapedR2StaticFindings(t, work, shapedR2LoadExpect(t, report))
+		found := shapedR2StaticFindings(t, work, shapedR2LoadExpect(t, report, shapedR2CellScale))
 		require.NotEmptyf(t, found, "mutant %q: the invariants accepted a broken store", name)
 		assert.Contains(t, strings.Join(found, "\n"), want, name)
 	}
