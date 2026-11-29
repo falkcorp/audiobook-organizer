@@ -7,10 +7,12 @@ package outcomes
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // PebbleBackend is the Backend over the store's gated Pebble handle
@@ -78,4 +80,28 @@ func prefixEnd(prefix []byte) []byte {
 		}
 	}
 	return nil
+}
+
+// NewFromStore builds the ledger over the Pebble handle behind store (the
+// main store, however it is wrapped; see database.AsPebbleStore), the same
+// construction the activity and embedding stores use. It returns nil when store
+// is not Pebble-backed (a test double): callers then keep their Noop recorder.
+func NewFromStore(store any) *Ledger {
+	ps := database.AsPebbleStore(store)
+	if ps == nil {
+		return nil
+	}
+	return New(NewPebbleBackend(ps.DB()), WithRetentionFunc(configRetention))
+}
+
+// configRetention is the retention the settings ask for (zero = the default).
+func configRetention() Retention {
+	r := DefaultRetention()
+	if d := config.AppConfig.OutcomeRecentDays; d > 0 {
+		r.Window = time.Duration(d) * 24 * time.Hour
+	}
+	if n := config.AppConfig.OutcomeRecentPerStage; n > 0 {
+		r.MinRecent = n
+	}
+	return r
 }

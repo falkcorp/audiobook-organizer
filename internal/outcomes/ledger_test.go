@@ -8,6 +8,9 @@ package outcomes
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -107,23 +110,6 @@ func TestRecord_StagesAreIndependent(t *testing.T) {
 	assert.Contains(t, f, "robin", "an ok at another stage does not clear the tag-write failure")
 }
 
-func TestRecord_BoundsFailuresPerBookAndStage(t *testing.T) {
-	mem := newMem()
-	l := New(mem)
-	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < MaxFailuresPerStage+7; i++ {
-		require.NoError(t, l.Record(context.Background(), Entry{
-			BookID: "joker", Stage: StageRename, Result: ResultFailed, Reason: ReasonRenameError,
-			At: base.Add(time.Duration(i) * time.Minute), Detail: strings.Repeat("x", 1) + string(rune('a'+i%26)),
-		}))
-	}
-	hist, err := l.Failures("joker", StageRename, 1000)
-	require.NoError(t, err)
-	assert.Len(t, hist, MaxFailuresPerStage)
-	assert.True(t, hist[0].At.After(hist[len(hist)-1].At), "newest first")
-	assert.Equal(t, base.Add(time.Duration(MaxFailuresPerStage+6)*time.Minute), hist[0].At, "the newest survives")
-}
-
 func TestRecord_ReasonAndDetailAreBounded(t *testing.T) {
 	l := New(newMem())
 	require.NoError(t, l.Record(context.Background(), Entry{BookID: "alfred", Stage: StageCandidateApply, Result: ResultFailed,
@@ -156,9 +142,9 @@ func TestRecord_ConcurrentWritersKeepTheBound(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	h, err := l.Failures("bane", StageTagWrite, 1000)
+	h, err := l.Failures("bane", StageTagWrite, 0)
 	require.NoError(t, err)
-	assert.Len(t, h, MaxFailuresPerStage)
+	assert.Len(t, h, 80, "all inside the window: nothing folded, nothing lost")
 }
 
 func TestStageGroups(t *testing.T) {
@@ -178,3 +164,181 @@ func TestNoopRecorder(t *testing.T) {
 	var r Recorder = Noop{}
 	assert.NoError(t, r.Record(context.Background(), Entry{}))
 }
+
+// failN records n failures for the book, one per day ending at end.
+func failN(t *testing.T, l *Ledger, book string, st Stage, n int, end time.Time) {
+	t.Helper()
+	for i := n - 1; i >= 0; i-- {
+		require.NoError(t, l.Record(context.Background(), Entry{
+			BookID: book, Stage: st, Result: ResultFailed, Reason: ReasonWriteError,
+			At: end.Add(-time.Duration(i) * 24 * time.Hour), OpID: fmt.Sprintf("op-%03d", i),
+			Detail: fmt.Sprintf("track %d", i%7),
+		}))
+	}
+}
+
+func TestFold_OldRowsMoveToTheArchiveAndNothingIsLost(t *testing.T) {
+	l := New(newMem(), WithRetention(Retention{Window: 30 * 24 * time.Hour, MinRecent: 5}))
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	failN(t, l, "two-face", StageTagWrite, 100, now)
+
+	recent, err := l.Failures("two-face", StageTagWrite, 0)
+	require.NoError(t, err)
+	archived, err := l.Archived("two-face", StageTagWrite)
+	require.NoError(t, err)
+	sums, err := l.ArchiveSummaries("two-face")
+	require.NoError(t, err)
+
+	assert.Len(t, recent, 31, "the 30-day window (inclusive of today) stays as rows")
+	assert.Len(t, archived, 69)
+	assert.Equal(t, 100, len(recent)+len(archived), "every entry exists exactly once")
+	sum := sums[StageTagWrite]
+	assert.Equal(t, 69, sum.Count)
+	assert.Equal(t, 69, sum.ByReason[ReasonWriteError])
+	assert.True(t, sum.First.Before(sum.Last))
+	ids := map[string]bool{}
+	for _, e := range append(recent, archived...) {
+		assert.False(t, ids[e.OpID], "entry %s is in both forms", e.OpID)
+		ids[e.OpID] = true
+	}
+}
+
+func TestFold_MinRecentKeepsMoreThanTheWindow(t *testing.T) {
+	l := New(newMem(), WithRetention(Retention{Window: time.Hour, MinRecent: 10}))
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	failN(t, l, "scarecrow", StageRename, 25, now)
+	recent, _ := l.Failures("scarecrow", StageRename, 0)
+	assert.Len(t, recent, 10)
+	sums, _ := l.ArchiveSummaries("scarecrow")
+	assert.Equal(t, 15, sums[StageRename].Count)
+}
+
+// faultBackend fails the Nth Apply WITHOUT applying it, as a crash before the
+// batch commit does. Apply is atomic: a failed one leaves the state untouched.
+type faultBackend struct {
+	*memBackend
+	failAt, calls int
+}
+
+func (b *faultBackend) Apply(p []KV, d [][]byte) error {
+	b.calls++
+	if b.calls == b.failAt {
+		return errors.New("crash before commit")
+	}
+	return b.memBackend.Apply(p, d)
+}
+
+func TestFold_CrashBeforeCommitLosesNothingAndRetryFolds(t *testing.T) {
+	for failAt := 1; failAt <= 40; failAt += 3 {
+		fb := &faultBackend{memBackend: newMem(), failAt: failAt}
+		l := New(fb, WithRetention(Retention{Window: 24 * time.Hour, MinRecent: 2}))
+		now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+		l.now = func() time.Time { return now }
+		recorded := 0
+		for i := 29; i >= 0; i-- {
+			err := l.Record(context.Background(), Entry{BookID: "penguin", Stage: StageTagWrite, Result: ResultFailed,
+				Reason: ReasonWriteError, At: now.Add(-time.Duration(i) * 24 * time.Hour), OpID: fmt.Sprintf("op-%d", i)})
+			if err == nil {
+				recorded++
+			}
+		}
+		recent, err := l.Failures("penguin", StageTagWrite, 0)
+		require.NoError(t, err)
+		archived, err := l.Archived("penguin", StageTagWrite)
+		require.NoError(t, err)
+		seen := map[string]int{}
+		for _, e := range append(recent, archived...) {
+			seen[e.OpID]++
+		}
+		assert.Len(t, seen, recorded, "failAt=%d: an entry was lost", failAt)
+		for id, n := range seen {
+			assert.Equal(t, 1, n, "failAt=%d: %s is in both forms", failAt, id)
+		}
+	}
+}
+
+// A backend that applied the archive write but not the deletes (not ours, but
+// the fold must still be idempotent against it): the next fold must not double
+// the entries already archived.
+func TestFold_ReplayIsIdempotent(t *testing.T) {
+	mem := newMem()
+	l := New(mem, WithRetention(Retention{Window: time.Hour, MinRecent: 1}))
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	failN(t, l, "riddler", StageCoverEmbed, 6, now)
+	before, _ := l.Archived("riddler", StageCoverEmbed)
+
+	// Re-create the folded rows (under their original ids) as if their deletes
+	// never landed.
+	items, err := l.readArchiveItems("riddler", StageCoverEmbed)
+	require.NoError(t, err)
+	for _, it := range items {
+		var e Entry
+		for _, x := range before {
+			if x.At.UnixNano() == it.At {
+				e = x
+			}
+		}
+		data, _ := jsonMarshal(e)
+		require.NoError(t, mem.Apply([]KV{{append(failPrefix("riddler", StageCoverEmbed), it.ID...), data}}, nil))
+	}
+	require.NoError(t, l.Record(context.Background(), Entry{BookID: "riddler", Stage: StageCoverEmbed, Result: ResultOK}))
+
+	after, err := l.Archived("riddler", StageCoverEmbed)
+	require.NoError(t, err)
+	seen := map[string]int{}
+	for _, e := range after {
+		seen[e.OpID]++
+	}
+	for id, n := range seen {
+		assert.Equal(t, 1, n, "%s archived twice", id)
+	}
+	assert.GreaterOrEqual(t, len(after), len(before))
+}
+
+func TestArchive_UnreadableRecordIsNeverOverwritten(t *testing.T) {
+	mem := newMem()
+	require.NoError(t, mem.Apply([]KV{{archiveKey("ras", StageTagWrite), []byte("garbage")}}, nil))
+	l := New(mem, WithRetention(Retention{Window: time.Hour, MinRecent: 0}))
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	err := l.Record(context.Background(), Entry{BookID: "ras", Stage: StageTagWrite, Result: ResultFailed,
+		Reason: ReasonWriteError, At: now.Add(-48 * time.Hour)})
+	require.NoError(t, err, "the row is stored; the fold of old rows is what is skipped")
+	v, _, _ := mem.Get(archiveKey("ras", StageTagWrite))
+	assert.Equal(t, "garbage", string(v))
+}
+
+// Reports the archive size after a year of daily failures (the nightly job
+// retries a persistently failing book every day), with realistic ULID op ids.
+func TestArchive_YearSize(t *testing.T) {
+	mem := newMem()
+	l := New(mem)
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	ulid := func(i int) string {
+		b := make([]byte, 26)
+		x := uint64(i)*2862933555777941757 + 3037000493
+		for j := range b {
+			x = x*6364136223846793005 + 1442695040888963407
+			b[j] = alphabet[(x>>59)&31]
+		}
+		return string(b)
+	}
+	for i := 364; i >= 0; i-- {
+		require.NoError(t, l.Record(context.Background(), Entry{
+			BookID: ulid(1), Stage: StageTagWrite, Result: ResultFailed, Reason: ReasonWriteError,
+			At: now.Add(-time.Duration(i) * 24 * time.Hour), OpID: ulid(1000 + i),
+			Detail: "tag write failed for track " + fmt.Sprint(i%12) + ": permission denied",
+		}))
+	}
+	v, _, _ := mem.Get(archiveKey(ulid(1), StageTagWrite))
+	sums, _ := l.ArchiveSummaries(ulid(1))
+	t.Logf("archive after 365 daily failures: %d entries folded, %d bytes (%.1f bytes/entry)", sums[StageTagWrite].Count, len(v), float64(len(v))/float64(sums[StageTagWrite].Count))
+	assert.Less(t, len(v), 20*1024, "a persistently failing book stays under 20 KB per stage per year")
+}
+
+func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }

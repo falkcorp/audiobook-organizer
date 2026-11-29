@@ -1456,6 +1456,15 @@ type Config struct {
 	// unlimited. See internal/applycap.
 	BulkApplyMaxItems int `json:"bulk_apply_max_items"`
 
+	// OutcomeRecentDays and OutcomeRecentPerStage say which per-book outcome
+	// failures (internal/outcomes) stay as individual rows: a failure is kept
+	// when it is younger than OutcomeRecentDays OR among the newest
+	// OutcomeRecentPerStage of its book and stage, whichever keeps more. Older
+	// ones are folded into one compressed archive record per book and stage;
+	// nothing is deleted. Zero means the default (30 days, 20 rows).
+	OutcomeRecentDays     int `json:"outcome_recent_days"`
+	OutcomeRecentPerStage int `json:"outcome_recent_per_stage"`
+
 	// Basic HTTP auth (lightweight single-user alternative)
 	BasicAuthEnabled  bool   `json:"basic_auth_enabled"`
 	BasicAuthUsername string `json:"basic_auth_username"`

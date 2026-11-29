@@ -7,13 +7,17 @@ package metafetch
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -53,6 +57,38 @@ func SetClockForTesting(fn func() time.Time) (restore func()) {
 	}
 	prev := nowClock.Swap(p)
 	return func() { nowClock.Store(prev) }
+}
+
+// SetOutcomes installs the per-book outcome ledger. Without one (tests, a
+// non-Pebble store) outcomes are discarded.
+func (mfs *Service) SetOutcomes(r outcomes.Recorder) {
+	mfs.outcomes = r
+}
+
+// SetProvenance installs the append-only file ledger that tag writes record
+// to (tags_written on success, tag_write_failed on failure).
+func (mfs *Service) SetProvenance(r database.FileProvenanceRecorder) {
+	mfs.provenance = r
+}
+
+// recorder is the outcome recorder, never nil.
+func (mfs *Service) recorder() outcomes.Recorder {
+	if mfs.outcomes == nil {
+		return outcomes.Noop{}
+	}
+	return mfs.outcomes
+}
+
+// recordOutcome records one outcome and logs, never returns, a recording
+// failure: the ledger describes a stage and must not fail it.
+func (mfs *Service) recordOutcome(ctx context.Context, e outcomes.Entry) {
+	if e.OpID == "" {
+		e.OpID = outcomes.OpIDFrom(ctx)
+	}
+	if err := mfs.recorder().Record(ctx, e); err != nil {
+		slog.Warn("outcome ledger: record failed", "book_id", logger.SanitizeLogValue(e.BookID),
+			"stage", string(e.Stage), "err", logger.SanitizeLogValue(err.Error()))
+	}
 }
 
 // SetActivityService sets the activity service for dual-writing to the unified activity log.

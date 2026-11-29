@@ -297,6 +297,8 @@
   "OperationLogRetentionDays": 90,
   "OperationTimeoutMinutes": 30,
   "OrganizationStrategy": "auto",
+  "OutcomeRecentDays": 30,
+  "OutcomeRecentPerStage": 20,
   "OwnerEmail": "",
   "PathAliases": null,
   "PlaylistDir": "",
