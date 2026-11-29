@@ -214,8 +214,10 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 		for _, l := range in.hookedLines() {
 			// The key is never empty here: a restore boot without an intent ID is
 			// refused above (and by deriveRestoreBoot before it), and every line of
-			// Owed came from the verified journal, whose lines all carry a MAC
-			// (completionKeyOfLine). MarkHooked refuses an empty key regardless.
+			// Owed carries a MAC (completionKeyOfLine): one read from the verified
+			// journal has the MAC that verified it, and the line a replaced store
+			// has just appended takes its MAC from the journal's write head
+			// (writeBookkeeping). MarkHooked refuses an empty key regardless.
 			key := in.completionKey(l)
 			if err := bootseam.Labelled(bootseam.From(ctx), labelHooksMarkHooked, func() error { return journal.MarkHooked(ctx, in.KS, l, key, in.now(), res.Counts) }); err != nil {
 				return res, err
@@ -355,7 +357,7 @@ func warnKeylessRerun(log *slog.Logger, lines []uint64, counts map[string]int) {
 	if len(lines) == 0 {
 		return
 	}
-	log.Warn("kernel: a restore completion record had no binding to its restore (an earlier build wrote it, or an archive carried it) and was not trusted, so the restore hooks ran for that restore on this boot; the run left the API keys counted in api_keys_needing_reenable needing an admin to re-enable them from a signed-in session, signed every user out, and stopped pending invite and temporary-login links",
+	log.Warn("kernel: a restore completion record had no binding to its restore (an earlier build wrote it, or an archive carried it) and was not trusted, so the restore hooks ran for that restore on this boot; the run left the API keys counted in api_keys_needing_reenable needing an admin to re-enable them from a signed-in session, signed every user out, and stopped pending invite links, password-reset and other temporary sign-in links, and unused bootstrap tokens",
 		"restore_lines", lines, "api_keys_needing_reenable", counts[auth.CountKeysUnconfirmed])
 }
 
