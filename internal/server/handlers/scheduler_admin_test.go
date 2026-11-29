@@ -127,13 +127,57 @@ func TestUpdateTaskConfig_UnknownTask(t *testing.T) {
 
 // --- RunMaintenanceWindowNow ---
 
-func TestRunMaintenanceWindowNow_Triggers(t *testing.T) {
-	h, sched := newTestSchedulerHandler(t)
-	sched.EXPECT().RunMaintenanceWindow(mock.Anything).Return(nil)
-	w := run(http.MethodPost, "/maintenance-window/run", "/maintenance-window/run", nil, func(r *gin.Engine) {
+func runMaintenanceNow(h *handlers.SchedulerHandler) *httptest.ResponseRecorder {
+	return run(http.MethodPost, "/maintenance-window/run", "/maintenance-window/run", nil, func(r *gin.Engine) {
 		r.POST("/maintenance-window/run", h.RunMaintenanceWindowNow)
 	})
+}
+
+func TestRunMaintenanceWindowNow_Triggers(t *testing.T) {
+	h, sched := newTestSchedulerHandler(t)
+	sched.EXPECT().RunMaintenanceWindow(mock.Anything).Return(scheduler.MaintenanceRunResult{OpID: "op-bane", Status: "queued"}, nil)
+	w := runMaintenanceNow(h)
 	assert.Equal(t, http.StatusAccepted, w.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	data := resp["data"].(map[string]any)
+	assert.Equal(t, "maintenance window triggered", data["message"])
+	assert.Equal(t, false, data["folded"])
+	assert.Equal(t, "op-bane", data["run_id"], "a start names the run it enqueued")
+	assert.NotContains(t, data, "since", "a start has no earlier run to date")
+}
+
+// An already-active maintenance run is not started twice: the answer keeps the
+// start's 202 (the cutover oracle compares status classes), says folded: true,
+// carries the active run's id, and names when it began and which field that
+// came from.
+func TestRunMaintenanceWindowNow_FoldsIntoActiveRun(t *testing.T) {
+	for _, tc := range []struct {
+		field, verb string
+	}{{"started_at", "started"}, {"queued_at", "queued"}} {
+		t.Run(tc.field, func(t *testing.T) {
+			h, sched := newTestSchedulerHandler(t)
+			since := time.Date(2030, 3, 7, 2, 5, 0, 0, time.UTC)
+			sched.EXPECT().RunMaintenanceWindow(mock.Anything).Return(scheduler.MaintenanceRunResult{
+				Folded: true, OpID: "op-joker", Status: "running", Since: since, SinceField: tc.field,
+			}, nil)
+			w := runMaintenanceNow(h)
+			assert.Equal(t, http.StatusAccepted, w.Code)
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			data := resp["data"].(map[string]any)
+			assert.Equal(t, "maintenance is already running; "+tc.verb+" at 2030-03-07T02:05:00Z", data["message"])
+			assert.Equal(t, true, data["folded"])
+			assert.Equal(t, "op-joker", data["run_id"])
+			assert.Equal(t, tc.field, data["since_field"])
+		})
+	}
+}
+
+func TestRunMaintenanceWindowNow_ErrorIs500(t *testing.T) {
+	h, sched := newTestSchedulerHandler(t)
+	sched.EXPECT().RunMaintenanceWindow(mock.Anything).Return(scheduler.MaintenanceRunResult{}, errors.New("riddler"))
+	assert.Equal(t, http.StatusInternalServerError, runMaintenanceNow(h).Code)
 }
 
 // --- GetMaintenanceWindowStatus ---
