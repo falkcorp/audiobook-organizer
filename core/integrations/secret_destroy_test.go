@@ -433,25 +433,137 @@ func TestDelete_TamperedRefToOtherInstanceNeitherCountedNorRemoved(t *testing.T)
 	}
 }
 
-// Cell 24 (operator shadow): a record whose name an operator value supplies is
-// not a stored record (staleRecord), so no write by a manager can destroy it.
-// The move gate and the delete gate count the same records: with an operator
-// value over the stored password, a manager's move and a manager's delete are
-// both allowed. The gate used to test the row's ref alone and refused the move
-// while the delete went through.
-func TestPut_MoveUnderOperatorShadowAgreesWithDelete(t *testing.T) {
+// removeRecord deletes the secret record under ref's field behind the
+// registry's back, leaving a row whose ref points at nothing (a dangling ref).
+func removeRecord(t *testing.T, e *env, ref integrations.Ref, field string) {
+	t.Helper()
+	ctx := context.Background()
+	b := e.ks.NewBatch()
+	defer func() { _ = b.Close() }()
+	w := secrets.Write{Name: secrets.Name("integrations." + string(ref.Kind) + "." + string(ref.Instance) + "." + field), Delete: true, By: "test"}
+	if err := e.secrets.Stage(ctx, b, w); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Commit(ctx, storage.Sync); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Cell 24 (operator overlay, the production path): an
+// integrations.<kind>.<id>.<field> operator value is a passthrough value that
+// reaches the Registry as an overlay and never the secret store (config's
+// OperatorSecrets feeds only owned keys; config's
+// TestOperatorSecrets_IntegrationsValueIsPassthroughOnly pins that), so the
+// stored record under the field stays a stored record (staleRecord) while the
+// overlay supplies the served value. A manager's move is refused and so is a
+// manager's delete; nothing is written or dialed.
+func TestPut_MoveAndDeleteRefusedUnderIntegrationsOverlay(t *testing.T) {
 	e := newEnv(t)
 	r := e.registry(t, nil, nil)
 	mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
-	// An operator value for the record's name: the store reads it first and
-	// locks the name against Put, Delete and Stage.
+	if err := r.SetOverlay(context.Background(), overlay("integrations.notify.gcpd-roof.password", "env-pass")); err != nil {
+		t.Fatal(err)
+	}
+	if by := current(t, r, signalRef).Locked["password"]; by == "" {
+		t.Fatalf("the overlay did not lock the password field: %+v", current(t, r, signalRef).Locked)
+	}
+	before := snapshotOf(t, e)
+	if _, err := r.Put(manager(), withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil); !errors.Is(err, integrations.ErrForbidden) {
+		t.Errorf("a manager's move under an operator value: err = %v, want ErrForbidden", err)
+	}
+	if err := r.Delete(manager(), signalRef); !errors.Is(err, integrations.ErrForbidden) {
+		t.Errorf("a manager's delete under an operator value: err = %v, want ErrForbidden", err)
+	}
+	before.assertUntouched(t, e)
+	if got := e.secret(t, signalRef, "password"); got != "alfred-1" {
+		t.Errorf("the stored record = %q, want it kept", got)
+	}
+}
+
+// Cell 24b (defensive): a store-level Ephemeral shadow on an integrations
+// name is unreachable in production (only config's owned secret keys reach
+// secrets.Store.Ephemeral, kernel/operator_secrets.go), but the move gate
+// still counts a readable row's own ref without looking up the record, so a
+// manager's move is refused here too. Only the move is asserted: the delete
+// and create rules count stored records (staleRecord) and do not see the
+// shadowed name.
+func TestPut_MoveRefusedWhileStoreShadowsTheRecord(t *testing.T) {
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
 	e.secrets.Ephemeral("integrations.notify.gcpd-roof.password", secrets.NewValue("env-pass"), secrets.SourceEnv)
-	if _, err := r.Put(manager(), withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil); err != nil {
-		t.Fatalf("a manager's move while an operator value shadows the record: %v", err)
+	before := snapshotOf(t, e)
+	if _, err := r.Put(manager(), withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil); !errors.Is(err, integrations.ErrForbidden) {
+		t.Errorf("a manager's move while the store shadows the record: err = %v, want ErrForbidden", err)
 	}
-	if err := r.Delete(manager(), signalRef); err != nil {
-		t.Fatalf("a manager's delete while an operator value shadows the record: %v", err)
+	before.assertUntouched(t, e)
+}
+
+// Cell 25 (M2, a ref with no record): the move gate counts the row's ref
+// alone, so a manager is refused even when the record under it is gone (a
+// dangling ref): the first move drops the ref and the second could not
+// restore it. An administrator's move over the same row is allowed and drops
+// nothing, so it carries no secrets_dropped.
+func TestPut_DanglingRefMoveRefusedForManagerAndNotADropForAdmin(t *testing.T) {
+	setup := func(t *testing.T) (*env, *integrations.Registry) {
+		t.Helper()
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+		removeRecord(t, e, signalRef, "password")
+		return e, e.registry(t, nil, nil)
 	}
+	t.Run("manager refused", func(t *testing.T) {
+		e, r := setup(t)
+		if _, ok := e.stored(t, signalRef); !ok {
+			t.Fatal("no row")
+		}
+		before := snapshotOf(t, e)
+		if _, err := r.Put(manager(), withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil); !errors.Is(err, integrations.ErrForbidden) {
+			t.Errorf("a manager's move over a dangling ref: err = %v, want ErrForbidden", err)
+		}
+		before.assertUntouched(t, e)
+	})
+	t.Run("admin move logs no drop", func(t *testing.T) {
+		e, r := setup(t)
+		mustPut(t, admin(), r, withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil)
+		if a := lastAction(t, e); a != "core.integration.change_url" {
+			t.Errorf("audit = %q, want change_url with no secrets_dropped: no record was lost", a)
+		}
+	})
+}
+
+// Cell 26 (secrets_dropped means a record was lost): an administrator's move
+// over a stored record removes it and says so; an administrator who clears
+// the secret itself over unchanged destinations removes it as the request's
+// own act, which is not a drop.
+func TestPut_SecretsDroppedOnlyWhenARecordIsRemoved(t *testing.T) {
+	t.Run("move with a record", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+		mustPut(t, admin(), r, withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Errorf("the move left the record (%d bytes)", len(got))
+		}
+		if a := lastAction(t, e); a != "core.integration.change_url secrets_dropped" {
+			t.Errorf("audit = %q, want change_url secrets_dropped", a)
+		}
+	})
+	t.Run("clear over unchanged destinations", func(t *testing.T) {
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+		clear := current(t, r, signalRef)
+		clear.Settings = map[string]any{"channel": "gcpd", "url": "http://192.0.2.20/", "password": nil}
+		mustPut(t, admin(), r, clear, nil)
+		if got := e.secret(t, signalRef, "password"); got != "" {
+			t.Errorf("the clear left the record (%d bytes)", len(got))
+		}
+		if a := lastAction(t, e); a != "core.integration.update" {
+			t.Errorf("audit = %q, want update with no secrets_dropped: the request cleared it itself", a)
+		}
+	})
 }
 
 // Cell 18 (R4, Local): Local needs secret rights, not core:admin alone: a
