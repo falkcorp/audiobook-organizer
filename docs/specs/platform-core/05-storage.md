@@ -1538,16 +1538,27 @@ a merge half-applied at the cutover would be imported half-done. Every other fam
 quarantine-and-continue.
 
 - **When: the cutover preflight.** Read-only, before the checkpoint and before M1 and M7 (§5S.4 step
-  5a), and only on a store whose **cutover has not started**. The cutover **has started** when books'
-  level has reached M7's target or any cutover step has a progress record in `c/storage/dm/`; the
-  preflight runs, with a cutover step pending, exactly when neither holds. Whether a checkpoint exists or
-  would be reused (§5S.3.12 "Upgrade attempt and reuse") is not part of the condition: rerunning the
-  read-only preflight on a store that has not started reads unchanged HEAD rows. A
-  boot that resumes a started cutover skips the preflight, because its source rows are partly imported:
-  after a kill between M3's user and key chunks the users are under `c/auth/` and gone from `u:`, and the
+  5a). The cutover is staged: each release's flip adds level steps and the data steps they guard, and a
+  store can finish one stage and meet the next (F3-04 "Flip mechanism"). Each cutover step that declares
+  a `Preflight` (a **hook step**) has its own state:
+  - **done** when its record in `c/storage/dm/` is `done`;
+  - **in progress** when it has a record that is not `done`, or when its owner's level has reached the
+    step's `RaisesLevel` (the level step that guards it committed) and it has no done record;
+  - **pending** otherwise.
+
+  The preflight runs the `Preflight` of every pending hook step, and only those. A done step is never
+  preflighted again: its source is consumed. When any hook step is in progress the boot is resuming a
+  started stage and skips the preflight, because that step's source rows are partly imported: after a
+  kill between M3's user and key chunks the users are under `c/auth/` and gone from `u:`, and the
   preflight would report live keys as orphans. M3 resumes from its chunk cursor, and its own defensive
-  check (below) applies only to the rows not yet imported. On a store that has not started, the kernel builds the cutover's
-  importers (writing nothing) and calls the `Preflight` of every pending cutover step (§5S.3.6). It does
+  check (below) applies only to the rows not yet imported. Whether a checkpoint exists or would be
+  reused (§5S.3.12 "Upgrade attempt and reuse") is not part of the condition. A hook step's
+  `RaisesLevel` names a level no earlier release committed without it, so "level reached" is
+  attributable to that step's own stage. Storage registration refuses a hook step whose owner registers
+  no level step for its `RaisesLevel`, and books' cutover list refuses a step that joins a level already
+  shipped. A `Preflight` reads its `Source` as its step will at that point of the DAG, after every
+  earlier step, including an earlier step's `Residual` rewrite. To preflight, the kernel builds the
+  cutover's importers (writing nothing) and calls the `Preflight` of every pending hook step (§5S.3.6). It does
   not wait for M1: on a store below `LegacyCap` it reads through books' `LegacyRange` with HEAD-format
   readers (`codec.LegacyJSON`), because none of HEAD's 66 legacy steps writes a `u:`, `apikey:`,
   `oauthid:` or `usermerge:journal:` row (`internal/database/migrations.go`), so those rows already have
@@ -1557,7 +1568,7 @@ quarantine-and-continue.
   `applying` or `undoing`. Any blocker refuses the boot with `storage.ErrCutoverBlocked` and exit 78 (no
   restart), **writing nothing**: no checkpoint, no marker, no step. The blocker report goes to the boot log
   (step, key, family, reason, fix; never a value), its last line names `storage cutover-blockers`. The store
-  is untouched and at its pre-cutover levels, so `make rollback` swaps back to the pre-freeze release,
+  is untouched and at the levels it had, so `make rollback` swaps back to the release that served it,
   which opens it as before. On a staged-restore boot (an archive swapped in at P0a that the boot
   cuts over) a preflight refusal is a failure of 05-backup §5B.3.4's step x: the pre-restore store is
   swapped back, the refusal and its report are logged, and the restore is recorded failed (05-backup owns
@@ -1566,7 +1577,7 @@ quarantine-and-continue.
   covered only by M3's own defensive check. That check is
   the backstop for every family: a row the preflight passed that M3's importer then refuses fails the
   chunk with `ErrCutoverBlocked` and the same report, with the checkpoint open (the store is then past
-  M7); because that cutover has started, `storage cutover-blockers` does not open the store, and the
+  M7); because M3 is then in progress, `storage cutover-blockers` does not open the store, and the
   report's last line names `make rollback-restore` instead.
 - **Way out: `<app> storage cutover-blockers`**, an R2 offline command: `list [--out <file>]`
   (read-only: runs every pending `Preflight` and prints the report, keys and reasons only, never a
@@ -1577,15 +1588,21 @@ quarantine-and-continue.
   (replaces the row with the operator's repaired value through the owning step's `FixBlocker`, refused
   unless the preflight then passes it) and `delete <key> --confirm` (the row and the rows its owner spec
   says go with it, through `DeleteBlocker`, 05-authn §11). `fix` and `delete` refuse a key the current
-  report does not name. They open the store **without running any migration step**, an explicit
-  exception to `ErrOfflinePendingSteps` (§5S.4 "Offline open" rule 2), which is safe because they
-  open only a store whose cutover has not started ("When" above) and the preflight refused before any write, so the store is exactly the pre-cutover store the pre-freeze
-  release serves; each commits one batch: the change and a record
+  report does not name. The command refuses a store on which a hook step is in progress
+  (`ErrCutoverStarted`, naming the step and saying to start the service so it resumes) or on which no
+  hook step is pending (`ErrCutoverStarted`, saying there is nothing to list), and `list`, `fix` and
+  `delete` act only on the rows of pending hook steps. `fix` and `delete` open the store **without
+  running any migration step**, an explicit exception to `ErrOfflinePendingSteps` (§5S.4 "Offline open"
+  rule 2), which is safe because they open only a store on which no hook step is in progress, act only
+  on the rows of pending hook steps, and the preflight refused before any write. The store is exactly
+  the store the release that served it before this upgrade still serves: the pre-freeze release for the
+  first stage, the previous flip's release for a later one. Each commits one batch: the change and a record
   `c/storage/cutover/blockers/<step-id>/<n>` = `{key, action, ids, reason, at, build}` that the step's
   report and its `core.storage.cutover_step` audit record carry; each is logged as
-  `core.storage.cutover_blocker_fix` or `core.storage.cutover_blocker_delete`. The pre-freeze release
-  ignores the unknown `c/storage/` record. A merge in progress is not fixed this way: it is finished or
-  undone on the pre-freeze release, then R2 is installed again. The owner takes an archive before
+  `core.storage.cutover_blocker_fix` or `core.storage.cutover_blocker_delete`. The release that served
+  the store ignores the unknown `c/storage/` record. A merge in progress is not fixed this way: this
+  release neither imports nor changes it, so the upgrade stops at that row and the store is left as it
+  was. The owner takes an archive before
   `fix` or `delete`, since no checkpoint covers them (09's runbook).
 - **After R2** merges are permanent: books deletes the undo and resume of pre-R2 merge journals with HEAD's
   identity code at F4, and the journals stay in books' family as history (§5S.9.1 row 19). M3 rewrites
@@ -2504,10 +2521,10 @@ R0 is HEAD and has no core storage: books opens its store and runs its own migra
    offline open never migrates, so a store a newer build has not yet migrated — R2's cutover included —
    is opened only by `serve`. An empty store is refused the same way, because its fresh install is
    `serve`'s (every `Seed` step is pending). The one exception is `storage cutover-blockers fix` and
-   `delete`: they open a store whose cutover has not started (§5S.3.13 "When"; its only pending steps are
-   the cutover's and M1) without running any of them, which is safe because the cutover preflight refused
-   the boot before any write; a store whose cutover has started is refused like any other; they commit
-   only their one batch (§5S.3.13 "Cutover blockers").
+   `delete`: they open a store on which no hook step is in progress (§5S.3.13 "When"; its only pending
+   steps are the cutover's and M1) without running any of them, which is safe because the cutover
+   preflight refused the boot before any write; a store on which a hook step is in progress is refused
+   like any other; they commit only their one batch (§5S.3.13 "Cutover blockers").
 3. It issues each module's `StorageHandles` and builds the core subsystem stores as step 10 does; nothing
    of P4d runs (no journal re-apply, no hooks, no `auth.BootWrites`).
 4. A revoking write it commits (an offline password reset that bumps an epoch) is journaled as on the
