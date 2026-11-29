@@ -93,19 +93,30 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 			if rerr != nil {
 				return "", rerr
 			}
-			if !filepath.IsAbs(target) {
-				// A relative target is relative to where the link really
-				// lives. Its folder may itself be reached through a symlink,
-				// so resolve the folder before joining: textually, "../b.m4b"
-				// from /lib/d/a.m4b is /lib/b.m4b even when /lib/d is a link
-				// into a protected tree.
+			// The target is walked one component at a time against the real
+			// location of what is already behind us, never joined and cleaned
+			// as text: the kernel applies a ".." after following the folder
+			// before it, so "sub/../x" from a link whose "sub" points into a
+			// protected tree lands beside that tree's contents, while Clean
+			// would collapse it into the link's own folder.
+			var base, rest string
+			if filepath.IsAbs(target) {
+				vol := filepath.VolumeName(target)
+				base, rest = vol+string(filepath.Separator), target[len(vol):]
+			} else {
+				// A relative target is relative to where the link really lives,
+				// and that folder may itself be reached through a symlink.
 				dir, derr := resolveExistingPrefixDepth(filepath.Dir(cur), depth+1)
 				if derr != nil {
 					return "", derr
 				}
-				target = filepath.Join(dir, target)
+				base, rest = dir, target
 			}
-			cur = filepath.Clean(target)
+			next, werr := walkDanglingTarget(base, rest, p, depth+1)
+			if werr != nil {
+				return "", werr
+			}
+			cur = next
 			continue
 		}
 		parent := filepath.Dir(cur)
@@ -118,6 +129,44 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
 	}
+}
+
+// walkDanglingTarget resolves the target of a dangling link component by
+// component. base is a real (already resolved) directory the walk starts from
+// and rest is the part of the target still to apply. A ".." steps up from the
+// real location reached so far, which is what the kernel does after following
+// the folder before it. A ".." that follows a component that is not an existing
+// folder cannot be placed (the kernel would refuse to open it), so it fails closed
+// instead of being guessed at. The last component is returned joined but not
+// resolved: the caller's loop follows it, and counts a chain of links.
+func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
+	cur, exists := base, true
+	comps := strings.FieldsFunc(rest, func(r rune) bool { return os.IsPathSeparator(uint8(r)) })
+	for i, comp := range comps {
+		if i == len(comps)-1 && comp != "." && comp != ".." {
+			// The last component is left for the caller's loop, which follows
+			// it if it is a link in turn and counts it against maxSymlinkHops.
+			return filepath.Join(cur, comp), nil
+		}
+		switch comp {
+		case ".":
+			continue
+		case "..":
+			if !exists {
+				return "", fmt.Errorf("%q has \"..\" after a component that is not an existing folder while resolving %s: %w", rest, orig, syscall.EINVAL)
+			}
+			cur = filepath.Dir(cur)
+			continue
+		}
+		next, err := resolveExistingPrefixDepth(filepath.Join(cur, comp), depth)
+		if err != nil {
+			return "", err
+		}
+		cur = next
+		fi, serr := os.Stat(cur)
+		exists = serr == nil && fi.IsDir()
+	}
+	return cur, nil
 }
 
 // protectedRootCacheTTL is how long a resolved set of protected folders is

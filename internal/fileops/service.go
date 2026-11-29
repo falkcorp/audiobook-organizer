@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -178,6 +180,18 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 // A prefix that cannot be resolved is skipped, not fatal: it is one allowed
 // place that nothing can be shown to be under, and the others stay usable.
 //
+// Where an entry resolves is not constrained to where it is spelled: a RootDir
+// or import path that is a link to another folder or volume is a legitimate
+// layout (versions/serve_guard.go documents symlinked roots), and the resolved
+// path is what a candidate is compared with. Two resolved entries are never
+// honoured, because each would admit everything: the root of the filesystem
+// ("/", or a drive root on Windows), whether it was spelled that way or is a
+// link to it. An entry that cannot be resolved admits nothing on this leg and
+// there is no lexical fallback for it: a path that is only lexically under an
+// entry that cannot be checked is refused, since the entry may be a link out.
+// (A dedicated share mounted at its own folder, such as /mnt/library, is not
+// the filesystem root and stays allowed.)
+//
 // Prefixes are resolved on every call, not cached: this runs once per file in
 // whole-library loops, but a cache would let a link re-pointed inside its
 // window pass, and the cost is a handful of lstat calls per prefix.
@@ -185,14 +199,17 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 // Order. The entries that lexically contain absPath are resolved first and the
 // first one the resolved path is under accepts it, so the usual case (a file in
 // the library) touches only the entry it is in. The other entries are resolved
-// only when none of those matched, which is a refusal or a link into another
-// allowed place. That keeps one hung or unreadable entry (a dead network mount
-// registered as an import path) from stalling the check of every path that is
-// under a different entry.
+// only when none of those matched. That saves time on an ACCEPT only: one hung
+// or unreadable entry (a dead network mount registered as an import path) no
+// longer slows the check of a path that is under a different entry. A REFUSAL
+// still has to consult every entry, and resolving a path that itself sits under
+// a hung mount blocks in the kernel whatever the order, so either can stall.
+// There is no timeout here: a resolve cannot be interrupted, only abandoned,
+// and an abandoned one still holds its thread.
 func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
 	resolved, err := resolveExisting(absPath)
 	if err != nil {
-		validateLog.Warn("path refused: cannot resolve symbolic links in %s: %s",
+		validateLog.Debug("path refused: cannot resolve symbolic links in %s: %s",
 			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(err.Error()))
 		return ErrPathNotAllowed
 	}
@@ -217,6 +234,16 @@ func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
 				if firstBad == "" {
 					firstBad, firstBadPrefix = err.Error(), prefix
 				}
+				warnEntryFault(prefix, "allow-list entry %s cannot be resolved and admits nothing: %s",
+					logger.SanitizeLogValue(prefix), logger.SanitizeLogValue(err.Error()))
+				continue
+			}
+			if isFilesystemRoot(rp) {
+				// An entry that is, or has been replaced by a link to, the root
+				// of the filesystem would admit every absolute path: IsWithin
+				// treats "/" as containing everything. It admits nothing here.
+				warnEntryFault(prefix, "allow-list entry %s resolves to the filesystem root %s and is ignored: it would admit every path",
+					logger.SanitizeLogValue(prefix), logger.SanitizeLogValue(rp))
 				continue
 			}
 			if pathutil.IsWithin(resolved, rp) {
@@ -225,14 +252,43 @@ func resolvedAllowed(absPath string, importPaths []database.ImportPath) error {
 		}
 	}
 	if firstBad != "" {
-		validateLog.Warn("path refused: %s resolves to %s, outside every resolvable allow-list entry; allow-list entry %s cannot be resolved: %s",
+		validateLog.Debug("path refused: %s resolves to %s, outside every resolvable allow-list entry; allow-list entry %s cannot be resolved: %s",
 			logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(resolved),
 			logger.SanitizeLogValue(firstBadPrefix), logger.SanitizeLogValue(firstBad))
 		return ErrPathNotAllowed
 	}
-	validateLog.Warn("path refused: %s resolves to %s, outside the allow-list",
+	validateLog.Debug("path refused: %s resolves to %s, outside the allow-list",
 		logger.SanitizeLogValue(absPath), logger.SanitizeLogValue(resolved))
 	return ErrPathNotAllowed
+}
+
+// entryFaultLogInterval is how often one faulty allow-list entry is reported.
+// Not a const so a test can shrink it.
+var entryFaultLogInterval = 10 * time.Minute
+
+var entryFaultLogged sync.Map // allow-list entry -> time.Time of the last report
+
+// warnEntryFault reports a fault in the allow-list itself (an entry that cannot
+// be resolved, or resolves to the filesystem root) at Warn, at most once per
+// entry per entryFaultLogInterval. A fault in the configuration is the operator's
+// to fix and is the same on every call, and checkAllowed runs once per file in
+// whole-library loops, so an unthrottled line would be one per file. What
+// refused one particular path is a Debug line: a request-supplied path decides
+// how often that happens, and it must not be able to fill the log.
+func warnEntryFault(entry, format string, args ...any) {
+	now := time.Now()
+	if last, ok := entryFaultLogged.Load(entry); ok && now.Sub(last.(time.Time)) < entryFaultLogInterval {
+		return
+	}
+	entryFaultLogged.Store(entry, now)
+	validateLog.Warn(format, args...)
+}
+
+// isFilesystemRoot reports whether p is the top of its filesystem namespace:
+// "/" on Unix, a drive root such as C:\ on Windows. A parent that is the path
+// itself is the one test that holds on both.
+func isFilesystemRoot(p string) bool {
+	return filepath.Dir(p) == p
 }
 
 // resolveExisting is how this file resolves a path and an allow-list entry. A
