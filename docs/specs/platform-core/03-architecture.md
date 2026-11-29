@@ -700,8 +700,8 @@ main ──► app.New(opts, books.Module(), …)
            │  kernel: (phases P−1–P8 of 06 §6.5.1)
            │          the one staged swap, restore or reset (P0a) → config boot → validate manifests
            │          → open storage (per-owner level guard, upgrade floor)
-           │          → R2 cutover preflight (read-only, only while the cutover has not started: books' level below M7's target and
-           │            no cutover step with a progress record in c/storage/dm/; D13: identity rows, account merges)
+           │          → R2 cutover preflight (read-only, the pending hook steps only, while no hook step is in progress:
+           │            no record short of done and no owner level at its RaisesLevel; D13: identity rows, account merges)
            │          → disk headroom check → pre-migration checkpoint (before the first shape-changing write)
            │          → secrets.Open (the keyring; R2 on)
            │          → M1: books legacy migrations 1..66 (first, on books' own claims; until R3)

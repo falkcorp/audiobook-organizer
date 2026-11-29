@@ -900,7 +900,7 @@ type Blocker struct {
 	Key    []byte // the source key, absolute
 	Family string // its §5S.9.1 family
 	Reason string // decode error, the importer's refusal, or "merge in progress"
-	Fix    string // the operator's way out, e.g. "finish or undo the merge on the pre-freeze release" or "storage cutover-blockers fix|delete"
+	Fix    string // the operator's way out, e.g. "storage cutover-blockers fix|delete"
 }
 
 // DerivedBuildSpec and DerivedBuildTask build the rebuild task of a derived
@@ -2276,8 +2276,8 @@ stateDiagram-v2
 ```
 
 A step reaches `running` only after M7 committed, so every state of this machine is a store that R0 and R1
-refuse. The `pending --> pending` edge exists only while the cutover has not started (§5S.3.13 "When"):
-once books' level has reached M7's target or any cutover step has a record, the preflight is skipped; a checkpoint, reused or not, does not decide it. Within a chunk nothing is visible before its commit.
+refuse. The `pending --> pending` edge exists only while no hook step is in progress (§5S.3.13 "When"):
+once a hook step has a record that is not `done`, or its owner's level has reached its `RaisesLevel` without a done record, the preflight is skipped; a checkpoint, reused or not, does not decide it. Within a chunk nothing is visible before its commit.
 
 **The crash matrix.** The harness is the **public test kit** `coretest/crashmatrix` (06 §6.4.8), not a test
 inside `core/internal/kernel`: a core package test can import neither an app's modules (03 R1) nor build an
@@ -2416,9 +2416,10 @@ kernel.Open(storage)                                                   06 P2 —
         checkpoint record of this store (its epoch and DB directory identity, DATA4-16), else a
         new one
       marker present → nothing
- 5a cutover preflight (R2; read only): when a cutover step is pending and the cutover has not started
-    (books' level below M7's target and no cutover step's c/storage/dm/ record; a checkpoint, reused
-    or not, is not part of the condition), build the cutover's importers and run every pending step's Preflight; a blocker →
+ 5a cutover preflight (R2; read only): when a hook step is pending and none is in progress (each hook
+    step done by its done c/storage/dm/ record, in progress by any other record or by its owner's level
+    reaching its RaisesLevel; a checkpoint, reused or not, is not part of the condition), build the
+    cutover's importers and run every pending hook step's Preflight; a blocker →
     ErrCutoverBlocked, exit 78, nothing written, not even the checkpoint (§5S.3.13 "Cutover blockers",
     D13). A boot resuming a started cutover skips it (M3's own check covers the rows not yet imported);
     on a staged-restore boot a refusal is 05-backup §5B.3.4's step x (swap-back)
@@ -2588,7 +2589,7 @@ only `storage.Admin`, and is wired by the kernel, 03 §3.3), each `tasks.Sequent
 | Store level below the build's, or books marker present | neither: the build's pending level step runs before any service starts; a build without it has a lower supported level and is refused by the row above | A half-converted store must never serve (DATA-20). |
 | Store short of a declared `UpgradeFloor` (version or `Requires`) | closed (`ErrUpgradeFloor`, exit 78, last line `install <R2 tag> first`: install the R2 release (its tag) first), before the checkpoint and any write | The code its pending steps need is gone; failing half-way would be worse (R2-4, DATA2-2). |
 | A cutover source row does not decode, or its importer refuses it (`ErrImportRejected`), outside the identity rows below | open: the row is quarantined with its reason and deleted from its source in the chunk's batch; the step continues; health `storage_quarantine`; a books reference to it is counted in `orphaned_refs`, not a `Verify` failure | Nothing is dropped in silence, and one bad row must not hold back the whole upgrade (D12, §5S.3.13; DATA-2). |
-| An unconvertible user, API-key or OAuth-identity row, or a `usermerge:journal:` record `applying` or `undoing`, found by the cutover preflight (only on a store whose cutover has not started) | closed (`ErrCutoverBlocked`, exit 78), before the checkpoint, nothing written; the report names each row, never its value; `storage cutover-blockers fix` or `delete`, or the merge finished on the pre-freeze release | D13: identity is never quarantined-and-continued, and a half-applied merge must not be imported (§5S.3.13 "Cutover blockers"). |
+| An unconvertible user, API-key or OAuth-identity row, or a `usermerge:journal:` record `applying` or `undoing`, found by the cutover preflight (only while M3 is pending and no hook step is in progress) | closed (`ErrCutoverBlocked`, exit 78), before the checkpoint, nothing written; the report names each row, never its value; `storage cutover-blockers fix` or `delete`; a merge in progress stops the upgrade and the store is left as it was | D13: identity is never quarantined-and-continued, and a half-applied merge must not be imported (§5S.3.13 "Cutover blockers"). |
 | M8's `KindRewrite` swap swaps back a second consecutive time for the same M8 step ID in one upgrade attempt (the two newest journals of this `db_path` with its `StepID` and this attempt's `Attempt`, `retired` ones skipped, read `swapped_back`) | closed (`ErrRewriteSwappedBack`, exit 78, no restart), nothing staged; the error names both journals and the attempt, `storage restore-offline --checkpoint <name>` and `make rollback-restore`; the restore ends the refusal (a new attempt, the replaced store's journals `retired`) | One restart from phase 1 covers a transient failure; a swap that keeps failing must not loop whole-store compactions and copies, another M8's `applied` journal never counts, and the refusal must not outlive the store that earned it (§5S.3.13 "M8"). |
 | An importer finds a record with the same key and other content (`ErrImportConflict`) | closed (boot), the chunk discarded, the checkpoint open | A defect in a step or a store written by something unexpected; overwriting either side could lose data. |
 | A cutover step's `Verify` fails (counts, empty source, references, the owner's oracle) | closed (boot), state `failed`, the checkpoint open | The migrated data would not be trustworthy; restore the checkpoint or boot a fixed build (§5S.3.13). |
