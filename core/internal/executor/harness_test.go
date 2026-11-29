@@ -33,12 +33,21 @@ const storePath = "/batcave/main.pebble"
 // bootStores opens storePath on fs with core/tasks registered.
 func bootStores(t testing.TB, fs *vfs.MemFS) (tasks.Stores, storage.Keyspace) {
 	t.Helper()
+	return bootStoresLimit(t, fs, 0)
+}
+
+// bootStoresLimit is bootStores with the store's batch limit lowered to
+// maxBatch bytes (0 keeps storage's default): a run's end that carries a
+// Result past it is refused by the store itself, not by a test double.
+func bootStoresLimit(t testing.TB, fs *vfs.MemFS, maxBatch int64) (tasks.Stores, storage.Keyspace) {
+	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
 		Path:            storePath,
 		Owners:          []storage.OwnerSpec{{Owner: taskstore.Owner, Spec: taskstore.StorageSpec(), Enabled: true}},
 		Build:           "coretest+fixture",
 		FreeSpaceMargin: 1,
+		MaxBatchBytes:   maxBatch,
 		FS:              storage.FSOf(fs),
 	})
 	if err != nil {
