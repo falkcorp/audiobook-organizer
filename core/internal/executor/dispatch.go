@@ -76,6 +76,34 @@ func (e *executor) Run(ctx context.Context) error {
 	return nil
 }
 
+// dispatcher deliberately has no recover (F5-18 D-c review, B1: a nil logger
+// on the release path took the process down, and the question was whether this
+// loop should survive a panic in one run's start path). It should not, because
+// a recovered panic leaves state that cannot be told apart from consistent:
+//   - e.mu and a.pmu are taken and released by explicit Lock/Unlock pairs on
+//     the claim path (claim, startAttempt's publish section, abandon: the
+//     pairs around the e.running, e.holds and e.zombies updates), not defers. A
+//     panic between a Lock and its Unlock leaves the mutex held; the recovered
+//     dispatcher would go on, and every other path (Cancel, the run views, the
+//     watchdog, Shutdown) would block on it for good, with the process still
+//     up and no restart. A crash is the better failure.
+//   - the claim has committed queued to running by the time startAttempt runs,
+//     and a start is several in-memory steps: the e.running registration (the
+//     key and write-set reservation the gates read), a.live and the published
+//     attempt fields, the metrics callback, and e.bg.Add before the supervisor
+//     and body goroutines exist (a panic between the Add and the go statements
+//     leaves Shutdown waiting on a Done that never comes). A recover would have
+//     to know which of those had happened to undo exactly those, and end the
+//     committed row through the normal path as well.
+//   - the stored rows are the source of truth: a restart loses the in-memory
+//     state and the resume sweep decides every non-terminal row from storage
+//     (the design of end_hold.go). That is the recovery path this executor
+//     was built around, and it is consistent by construction.
+//
+// A panic in an attempt's own body is not this: attempt.body recovers it into a
+// tasks.PanicError and the run fails through the ladder. The cost of leaving
+// this loop bare is that a start path that panics every time crash-loops the
+// process until it is fixed; it fails loudly where a recover would hide it.
 func (e *executor) dispatcher() {
 	defer e.bg.Done()
 	t := time.NewTicker(e.config().DispatchTick)
@@ -433,10 +461,13 @@ func (e *executor) release(a *attempt, rec tasks.RunRecord) {
 		}
 		return cur, tasks.RunEvent{}, errStale(cur, "release")
 	}
+	edit, decided := tracked(edit)
 	if _, err := e.move(context.Background(), a.id, edit, nil); err != nil && !errors.Is(err, tasks.ErrRunConflict) {
-		// The claimed run's row still reads running. Hold the release, so the
-		// fold, an await and Cancel do not take it for live, and retry it.
-		e.holdEnd(a.log, a.id, endIntent{edit: edit, state: tasks.StateQueued, class: storage.FaultKind(err),
+		// The claimed run's row still reads running. Hold the release, so an
+		// await and Cancel do not take it for live, and retry it. The intent is
+		// what the edit decided from its last read: queued, or canceled when a
+		// cancel committed first.
+		e.holdEnd(a.id, endIntent{edit: edit, decided: decided, state: tasks.StateQueued, class: storage.FaultKind(err),
 			text: "the run's release was not stored (" + storage.FaultKind(err) + ")"})
 	}
 	e.mu.Lock()
@@ -458,6 +489,9 @@ func (e *executor) release(a *attempt, rec tasks.RunRecord) {
 // is not re-queued: release ends it by that stop, so the cancel stands
 // whether or not the attempt had been handed its cause yet.
 func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
+	// The attempt's logger first: the release below, and every hold it can
+	// make, is reached before the critical section that used to set it.
+	a.log = e.log.With("run_id", string(a.id), "kind", string(a.d.kind), "attempt", rec.Attempt)
 	start := e.now()
 	deadline := start.Add(a.d.timeout)
 	zeroFrom := e.zeroFrom(a.id, rec.Attempt)
@@ -477,7 +511,6 @@ func (e *executor) startAttempt(a *attempt, rec tasks.RunRecord) {
 		return
 	}
 	a.rec, a.n, a.fence = rec, rec.Attempt, rec.FenceEpoch
-	a.log = e.log.With("run_id", string(a.id), "kind", string(a.d.kind), "attempt", rec.Attempt)
 	a.start, a.deadline, a.zeroFrom = start, deadline, zeroFrom
 	a.resumed = rec.Attempt > 1 && rec.Attempt != zeroFrom
 	a.ctx = ctx
@@ -574,6 +607,14 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 			return cur, tasks.RunEvent{}, errStale(cur, "abandon")
 		}
 		next := cur
+		state, reason := state, reason
+		if cur.State == tasks.StateStopping && cur.Reason == reasonCancel && !state.Terminal() {
+			// A cancel that replaced a quiesce or shutdown under way is final,
+			// as at the attempt's own end (endEdit): the abandon must not
+			// re-queue or interrupt a run the caller canceled, however late
+			// the move is committed.
+			state, reason = tasks.StateCanceled, reasonCancel
+		}
 		next.State, next.Reason = state, reason
 		next.FenceEpoch = cur.FenceEpoch + 1
 		if state.Terminal() {
@@ -581,8 +622,9 @@ func (e *executor) abandon(a *attempt, state tasks.RunState, reason string) {
 		}
 		return next, tasks.RunEvent{Event: "abandon", Reason: reason}, nil
 	}
+	edit, decided := tracked(edit)
 	if _, err := e.move(context.Background(), a.id, edit, nil); err != nil && !errors.Is(err, tasks.ErrRunConflict) {
-		e.holdEnd(a.log, a.id, endIntent{edit: edit, state: state, class: storage.FaultKind(err),
+		e.holdEnd(a.id, endIntent{edit: edit, decided: decided, state: state, class: storage.FaultKind(err),
 			text: "the run's abandon was not stored (" + storage.FaultKind(err) + ")"})
 	}
 	a.log.Warn("attempt abandoned after its grace; its goroutine is a zombie until it returns", "state", state, "grace", a.d.grace)
