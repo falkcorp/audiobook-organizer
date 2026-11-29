@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrProtectedFolderUnresolved marks an UnderProtectedPath failure that is in a
@@ -141,7 +142,9 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 // resolved: the caller's loop follows it, and counts a chain of links.
 func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
 	cur, exists := base, true
-	comps := strings.FieldsFunc(rest, func(r rune) bool { return os.IsPathSeparator(uint8(r)) })
+	// Split on the separator bytes only. A rune whose low byte is a separator
+	// (U+012F is 0x2F "/" truncated) is part of a name, not a split point.
+	comps := strings.FieldsFunc(rest, func(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) })
 	for i, comp := range comps {
 		if i == len(comps)-1 && comp != "." && comp != ".." {
 			// The last component is left for the caller's loop, which follows
