@@ -61,6 +61,9 @@ jobs:
   core-ci:
     name: core-ci
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc.
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     # A cold runner spends ~7 min downloading modules and ~7 min vetting before
     # the tests start, and a green warm run already takes ~25 min, so 30 cancelled
     # about 1 run in 4. A cancelled run never saves the Go cache, so the next run
@@ -102,7 +105,7 @@ jobs:
           flavour: core-ci
           # Same condition as TEST_SHORT_RACE below: a no-race run never saves
           # under this race flavour's key.
-          save: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && 'main-and-pr' || 'never' }}
+          save: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && 'main' || 'never' }}
           module-dir: core
 
       # core's errcheck and interface-width ratchets (core/scripts/ci) drive
@@ -160,3 +163,35 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+
+  # After this workflow's Go cache savers: delete main's entries they
+  # superseded (an older slot, go.sum or Go version of the same flavour, once
+  # an entry for the current go.sum is present), then print every main entry's
+  # size against scripts/ci/go_cache_gc.py's budget table, warning at 25% over
+  # and on a flavour with no main entry (evicted). Its own job because it holds
+  # the workflow's only `actions: write`, and it runs no test or repo build.
+  go-cache-gc:
+    name: go-cache-gc
+    needs: [core-ci]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout (scripts/ci only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - name: Delete superseded Go cache entries and report sizes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SUMS_0: ${{ needs.core-ci.outputs.gocache-sums }}
+        run: >-
+          python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
+          --sums "$SUMS_0"
+          --family build:core-ci

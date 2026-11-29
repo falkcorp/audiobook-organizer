@@ -37,6 +37,7 @@ here are parsed by indentation, which every workflow in WORKFLOWS follows
 from __future__ import annotations
 
 import argparse
+import datetime as _dt
 import re
 import sys
 from dataclasses import dataclass, field
@@ -47,13 +48,31 @@ WORKFLOWS = (
     ".github/workflows/core-ci.yml",
     ".github/workflows/extraction-gates.yml",
     ".github/workflows/nightly.yml",
+    ".github/workflows/binary-smoke.yml",
+    ".github/workflows/codeql.yml",
+    ".github/workflows/e2e.yml",
+    ".github/workflows/lint-trial.yml",
+    ".github/workflows/ratchet-lower.yml",
+    ".github/workflows/security.yml",
+    ".github/workflows/split-readiness.yml",
+    ".github/workflows/unit-lifecycle.yml",
+    ".github/workflows/vulnerability-scan.yml",
 )
+
+# Go jobs that set up Go with `cache: false` and restore no build cache, each
+# with its reason. Every other setup-go job restores exactly one flavour.
+NO_RESTORE_ALLOWED = {
+    (
+        ".github/workflows/security.yml",
+        "dependencies-go",
+    ): "go-dependency-submission reads the module graph and compiles nothing",
+}
 RESTORE = "./.github/actions/go-build-cache/restore"
 SAVE = "./.github/actions/go-build-cache/save"
 FLAVOURS = frozenset(
     {"plain", "darwin", "integration", "race-short", "race-short-core", "race-fixture", "core-ci"}
 )
-SAVE_VALUES = frozenset({"main", "main-and-pr", "never"})
+SAVE_VALUES = frozenset({"main", "never"})
 OLD_SHARED_KEY = re.compile(r"-go-1\.27-\$\{\{\s*hashFiles")
 GO_CACHE_PATH = re.compile(r"go-build|pkg/mod|GOCACHE|GOMODCACHE")
 SETUP_GO_LINE = re.compile(r"^\s*(-\s+)?uses:\s*actions/setup-go@")
@@ -64,12 +83,54 @@ REUSABLE_ALLOWED = {
     (
         ".github/workflows/ci.yml",
         "ci",
-    ): "Minimal CI (github-common reusable-ci-minimal.yml): GO-CACHE-OUTSIDE-CI",
+    ): "Minimal CI (github-common reusable-ci-minimal.yml): its Go jobs are off "
+    "(REUSABLE_GO_OFF); what is left (super-linter, summary) caches no Go",
     (
         ".github/workflows/nightly.yml",
         "full-ci",
     ): "github-common reusable-ci.yml: GO-CACHE-OUTSIDE-CI",
+    (
+        ".github/workflows/security.yml",
+        "advanced-security",
+    ): "github-common reusable-security.yml: its one setup-go sets cache: false "
+    "(checked at bd20b4030, line 487) and it has no actions/cache over Go",
 }
+
+# Minimal CI's three Go jobs each restored and saved their own Go cache per pull
+# request ref (0.7-1.5 GiB each, outside this scheme), so the job that calls it
+# must keep every one of them off: go-vet-lint in ci.yml runs vet, build and
+# golangci-lint as a reader, and the short shards replace its Go Tests.
+REUSABLE_GO_OFF = {
+    (".github/workflows/ci.yml", "ci"): ("run-go-tests", "run-go-vet-build", "go-lint"),
+}
+
+
+def _job_text(text: str, job: str) -> str:
+    """The lines of one top-level job, from its header to the next job's."""
+    lines = text.split("\n")
+    start = next(
+        (i for i, ln in enumerate(lines) if re.match(rf"^  {re.escape(job)}:\s*(#.*)?$", ln)), None
+    )
+    if start is None:
+        return ""
+    end = next((i for i in range(start + 1, len(lines)) if JOB_RE.match(lines[i])), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def _reusable_go_off_errors(path: str, text: str) -> list[str]:
+    errs = []
+    for (p, job), inputs in REUSABLE_GO_OFF.items():
+        if p != path:
+            continue
+        block = _job_text(text, job)
+        for name in inputs:
+            if not re.search(rf"^      {re.escape(name)}: false\s*(#.*)?$", block, re.M):
+                errs.append(
+                    f"{path}: job {job} must pass `{name}: false` to the reusable workflow; "
+                    "its Go jobs save their own Go cache per pull request"
+                )
+    return errs
+
 
 JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(#.*)?$")
 STEP_RE = re.compile(r"^      - ")
@@ -210,6 +271,7 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
             f"{path}: {raw_setup} actions/setup-go lines but {parsed_setup} parsed setup-go steps; "
             "a job this check cannot read (indentation) would pass unchecked"
         )
+    errs.extend(_reusable_go_off_errors(path, text))
     for job in jobs:
         if job.uses and (path, job.name) not in REUSABLE_ALLOWED:
             errs.append(
@@ -229,6 +291,12 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
                 errs.append(f"{path}:{s.line}: job {job.name}: setup-go without `cache: false`")
         restores = [s for s in job.steps if s.uses == RESTORE]
         saves = [s for s in job.steps if s.uses == SAVE]
+        if (path, job.name) in NO_RESTORE_ALLOWED:
+            if restores or saves:
+                errs.append(
+                    f"{path}:{job.line}: job {job.name} is in NO_RESTORE_ALLOWED but restores or saves"
+                )
+            continue
         if len(restores) != 1:
             errs.append(
                 f"{path}:{job.line}: Go job {job.name} has {len(restores)} {RESTORE} steps, needs exactly 1"
@@ -255,7 +323,8 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
             )
         elif "${{" not in save and save not in SAVE_VALUES:
             errs.append(
-                f"{path}:{r.line}: job {job.name}: save {save!r} is not main, main-and-pr or never"
+                f"{path}:{r.line}: job {job.name}: save {save!r} is not main or never "
+                "(only main saves a build cache)"
             )
         if save == "never":
             if saves:
@@ -286,22 +355,271 @@ def check_workflow(path: str, text: str, savers: dict[str, list[str]] | None = N
     return errs
 
 
-def check(root: Path) -> list[str]:
+GC_JOB = "go-cache-gc"
+GC_SCRIPT = "scripts/ci/go_cache_gc.py main-gc"
+PR_CLEANUP = ".github/workflows/go-cache-pr-cleanup.yml"
+CLOSED_SWEEP = ".github/workflows/go-cache-closed-pr-sweep.yml"
+# Every ${{ }} expression those two files may contain, each only as the whole
+# value of an env line ("NAME: ${{ expr }}"), never inside a run script.
+PR_CLEANUP_EXPRS = frozenset(
+    {"github.token", "github.repository", "github.event.pull_request.number"}
+)
+CLOSED_SWEEP_EXPRS = frozenset({"github.token", "github.repository", "inputs.dry-run"})
+EXPR_RE = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
+ENV_EXPR_LINE = re.compile(r"^\s+[A-Z_]+: \$\{\{ [a-z_.-]+ \}\}$")
+
+
+def _top_block(text: str, key: str) -> list[str]:
+    """Lines of a top-level ``key:`` block (the key line's value plus its
+    indented body), or [] when absent."""
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        if ln.split("#", 1)[0].rstrip().startswith(f"{key}:") and not ln.startswith(" "):
+            body = [ln]
+            for nxt in lines[i + 1 :]:
+                if nxt and not nxt.startswith(" ") and not nxt.startswith("#"):
+                    break
+                if nxt.strip() and not nxt.lstrip().startswith("#"):
+                    body.append(nxt)
+            return body
+    return []
+
+
+def _shared_block(gc_source: str) -> str:
+    a = gc_source.index("# --- SHARED with")
+    b = gc_source.index("# --- SHARED: end ---") + len("# --- SHARED: end ---")
+    return gc_source[a:b]
+
+
+def check_restricted_workflow(
+    path: str, text: str, gc_source: str, events: list[str], exprs: frozenset[str], perms: list[str]
+) -> list[str]:
+    """go-cache-pr-cleanup.yml and go-cache-closed-pr-sweep.yml run with a write
+    token and no checkout. Fail when either gains a trigger, a step that uses
+    an action (checkout included), an event field or expression beyond its
+    allowed set, an expression outside an env line, permissions beyond its own
+    job's, or a selection that differs from go_cache_gc.py's SHARED block."""
+    errs: list[str] = []
+    on = [ln.strip() for ln in _top_block(text, "on")]
+    if on[:1] != ["on:"] or on[1:] != events:
+        errs.append(f"{path}: triggers must be exactly {events}, got {on[1:]}")
+    if [ln.strip() for ln in _top_block(text, "permissions")] != ["permissions: {}"]:
+        errs.append(f"{path}: top-level permissions must be `permissions: {{}}`")
+    jobs = parse_jobs(text)
+    if len(jobs) != 1:
+        errs.append(f"{path}: must have exactly one job, has {len(jobs)}")
+    lines = text.split("\n")
+    for n, ln in enumerate(lines, 1):
+        code = ln.split(" #", 1)[0]
+        if re.match(r"^\s*(-\s+)?uses:", code):
+            errs.append(f"{path}:{n}: no action may run here (no checkout, no third-party action)")
+        for expr in EXPR_RE.findall(code):
+            if expr not in exprs:
+                errs.append(f"{path}:{n}: expression ${{{{ {expr} }}}} is not allowed here")
+            elif not ENV_EXPR_LINE.match(code):
+                errs.append(f"{path}:{n}: ${{{{ {expr} }}}} may appear only as a whole env value")
+        if (
+            re.search(r"github\.(event|head_ref)", code)
+            and "github.event.pull_request.number" not in code
+        ):
+            errs.append(f"{path}:{n}: no event field but the pull request number")
+    if jobs:
+        jl = jobs[0].line
+        perm_lines: list[str] = []
+        in_perm = False
+        for ln in lines[jl:]:
+            if ln.startswith("  ") and not ln.startswith("   "):
+                break
+            if ln.rstrip() == "    permissions:":
+                in_perm = True
+                continue
+            if in_perm:
+                if ln.startswith("      ") and ln.strip():
+                    perm_lines.append(ln.strip())
+                elif ln.strip():
+                    in_perm = False
+        if sorted(perm_lines) != sorted(perms):
+            errs.append(f"{path}: job permissions must be exactly {perms}, got {perm_lines}")
+    block = _shared_block(gc_source)
+    import textwrap
+
+    if textwrap.indent(block, "          ") not in text:
+        errs.append(
+            f"{path}: its selection must be scripts/ci/go_cache_gc.py's SHARED block verbatim "
+            "(indented ten spaces inside the heredoc)"
+        )
+    if path == PR_CLEANUP and "*[!0-9]*" not in text:
+        errs.append(f"{path}: the PR number must be refused unless it is digits only")
+    return errs
+
+
+def _gc_errors(
+    path: str, text: str, saved: set[str], saver_jobs: set[str], mod_saver: bool
+) -> list[str]:
+    """A workflow that saves a build or module cache needs a go-cache-gc job
+    that needs every saver, lists exactly the families saved here, and is the
+    only job of the workflow with actions: write."""
+    errs: list[str] = []
+    jobs = {j.name: j for j in parse_jobs(text)}
+    want = {f"build:{f}" for f in saved} | ({"gomod"} if mod_saver else set())
+    lines = text.split("\n")
+    # Job-level grants only: nightly.yml's workflow-level permissions (for
+    # its reusable full-ci call) predate the scheme and are not a job's.
+    writers = [
+        n
+        for n, ln in enumerate(lines, 1)
+        if re.match(r"^      actions:\s*write\b", ln.split(" #", 1)[0])
+    ]
+    if not want:
+        if writers:
+            errs.append(f"{path}:{writers[0]}: actions: write in a workflow with no Go cache saver")
+        return errs
+    gc = jobs.get(GC_JOB)
+    if gc is None:
+        return [f"{path}: saves {sorted(want)} but has no {GC_JOB} job"]
+    end = min([j.line for j in jobs.values() if j.line > gc.line] + [len(lines) + 1])
+    body = "\n".join(lines[gc.line - 1 : end - 1])
+    m = re.search(r"^    needs: \[([^\]]*)\]", body, re.M)
+    needs = {x.strip() for x in m[1].split(",")} if m else set()
+    if not saver_jobs <= needs:
+        errs.append(
+            f"{path}:{gc.line}: {GC_JOB} must need every saver {sorted(saver_jobs)}, needs {sorted(needs)}"
+        )
+    if GC_SCRIPT not in body:
+        errs.append(f"{path}:{gc.line}: {GC_JOB} must run {GC_SCRIPT}")
+    fams = set(re.findall(r"--family (\S+)", body))
+    if fams != want:
+        errs.append(
+            f"{path}:{gc.line}: {GC_JOB} families {sorted(fams)} != saved here {sorted(want)}"
+        )
+    for n in writers:
+        if not (gc.line <= n < end):
+            errs.append(f"{path}:{n}: actions: write outside {GC_JOB}")
+    if "refs/heads/main" not in body:
+        errs.append(f"{path}:{gc.line}: {GC_JOB} must run only on main")
+    return errs
+
+
+DOCKER_IMAGE = ".github/workflows/docker-image.yml"
+
+
+def _docker_cache_errors(text: str) -> list[str]:
+    """docker-image.yml's buildkit layer cache: every export is main's push
+    only and mode=min. PR exports (mode=max, about 1.6 GB per PR ref) were the
+    largest thing crowding main's Go caches out of the 10 GB cache."""
+    errs = []
+    lines = [(n, ln) for n, ln in enumerate(text.split("\n"), 1) if re.match(r"^\s+cache-to:", ln)]
+    if not lines:
+        errs.append(f"{DOCKER_IMAGE}: no cache-to line found; this check cannot see its exports")
+    for n, ln in lines:
+        if "github.event_name == 'push'" not in ln or "mode=min" not in ln or "mode=max" in ln:
+            errs.append(
+                f"{DOCKER_IMAGE}:{n}: the layer cache may be exported only by main's push, "
+                "with mode=min (`${{ github.event_name == 'push' && 'type=gha,mode=min,...' || '' }}`)"
+            )
+    return errs
+
+
+def check(root: Path, today: _dt.date | None = None) -> list[str]:
     errs: list[str] = []
     savers: dict[str, list[str]] = {}
+    mod_savers: list[str] = []
+    texts: dict[str, str] = {}
     for rel in WORKFLOWS:
         p = root / rel
         if not p.is_file():
             errs.append(f"{rel}: missing")
             continue
-        errs.extend(check_workflow(rel, p.read_text(), savers))
+        texts[rel] = p.read_text()
+        errs.extend(check_workflow(rel, texts[rel], savers))
+    for rel, text in texts.items():
+        saved: set[str] = set()
+        saver_jobs: set[str] = set()
+        has_mod = False
+        for job in parse_jobs(text):
+            for s in job.steps:
+                if s.uses != RESTORE:
+                    continue
+                save = s.with_.get("save", "")
+                if s.with_.get("modules", "restore") == "save":
+                    mod_savers.append(f"{rel}:{job.name}")
+                    has_mod = True
+                    saver_jobs.add(job.name)
+                if save and save != "never":
+                    saver_jobs.add(job.name)
+                    fl = s.with_.get("flavour", "")
+                    saved |= set(_flavour_literals(fl)) if "${{" in fl else {fl}
+        # A flavour expression can name a flavour another job saves (the
+        # short shards read `plain` in the merge queue): only this workflow's
+        # literal savers and expression flavours nobody else saves count.
+        literal_elsewhere = {
+            f for f, js in savers.items() for j in js if not j.startswith(rel + ":")
+        }
+        saved = {
+            f
+            for f in saved
+            if f not in literal_elsewhere or any(j.startswith(rel + ":") for j in savers.get(f, []))
+        }
+        errs.extend(_gc_errors(rel, text, saved, saver_jobs, has_mod))
     for flavour, jobs in sorted(savers.items()):
         if len(jobs) > 1:
             errs.append(
                 f"flavour {flavour!r} has {len(jobs)} saving jobs ({', '.join(jobs)}); one saver per flavour, "
                 "every other job `save: never`"
             )
+    if len(mod_savers) != 1:
+        errs.append(
+            f"exactly one job may restore with `modules: save`, found {mod_savers or 'none'}"
+        )
+    gc_path = root / "scripts/ci/go_cache_gc.py"
+    gc_source = gc_path.read_text() if gc_path.is_file() else ""
+    for rel, events, exprs, perms in (
+        (
+            PR_CLEANUP,
+            ["pull_request_target:", "types: [closed]"],
+            PR_CLEANUP_EXPRS,
+            ["actions: write"],
+        ),
+        (
+            CLOSED_SWEEP,
+            [
+                "workflow_dispatch:",
+                "inputs:",
+                "dry-run:",
+                "description: List what would be deleted, delete nothing",
+                "type: boolean",
+                "default: true",
+            ],
+            CLOSED_SWEEP_EXPRS,
+            ["actions: write", "pull-requests: read"],
+        ),
+    ):
+        p = root / rel
+        if not p.is_file():
+            errs.append(f"{rel}: missing")
+        elif not gc_source:
+            errs.append("scripts/ci/go_cache_gc.py: missing")
+        else:
+            errs.extend(
+                check_restricted_workflow(rel, p.read_text(), gc_source, events, exprs, perms)
+            )
+    dk = root / DOCKER_IMAGE
+    if dk.is_file():
+        errs.extend(_docker_cache_errors(dk.read_text()))
+    if gc_source:
+        ok, msg = _budget_verdict(root, today or _dt.date.today())
+        if not ok:
+            errs.append(msg)
     return errs
+
+
+def _budget_verdict(root: Path, today: _dt.date) -> tuple[bool, str]:
+    sys.path.insert(0, str(root / "scripts" / "ci"))
+    try:
+        import go_cache_gc
+    finally:
+        sys.path.pop(0)
+    return go_cache_gc.budget_verdict(today)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -315,6 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"go cache scheme: {len(errs)} violation(s)")
         return 1
     print(f"go cache scheme: {len(WORKFLOWS)} workflows conform")
+    print(_budget_verdict(args.root, _dt.date.today())[1])
     return 0
 
 
