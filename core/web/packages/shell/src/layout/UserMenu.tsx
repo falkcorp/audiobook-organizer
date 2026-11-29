@@ -23,6 +23,9 @@ function need(client: ShellClient | null): ShellClient {
  * /me/password ({current, new}); a host that keeps its own profile and
  * password routes passes `onSaveProfile` and `onChangePassword` and they win.
  * A refusal throws the Problem's message, which the frame shows in its dialog.
+ * An account /me reports with has_password false has no password to change:
+ * the default is withheld, so the frame hides "Change password" (core would
+ * answer any current password as wrong). A host's own callback still wins.
  */
 export function UserMenu({ onSaveProfile, onChangePassword }: UserMenuProps) {
   const auth = useAuth();
@@ -33,9 +36,11 @@ export function UserMenu({ onSaveProfile, onChangePassword }: UserMenuProps) {
       onSaveProfile={onSaveProfile ?? ((email) => unwrap(need(client).PATCH('/api/core/v1/me', { body: { email } })))}
       onChangePassword={
         onChangePassword ??
-        (async (current, next) => {
-          await unwrap(need(client).PUT('/api/core/v1/me/password', { body: { current, new: next } }));
-        })
+        (auth.user?.has_password === false
+          ? undefined
+          : async (current, next) => {
+              await unwrap(need(client).PUT('/api/core/v1/me/password', { body: { current, new: next } }));
+            })
       }
     />
   );
