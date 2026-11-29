@@ -672,7 +672,7 @@ func (e *Engine) validateCandidate(before config.Config, u config.Update, aiOut 
 	}
 	var errs []error
 	for _, m := range found {
-		path, _, _ := strings.Cut(m, " ")
+		path := ProblemHead(m)
 		if had[m] && !touched[path] {
 			continue
 		}

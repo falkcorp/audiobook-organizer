@@ -194,3 +194,50 @@ func TestAPIKeyIsRefusedWhereASessionIsNot(t *testing.T) {
 		t.Fatalf("a session was refused: %v", err)
 	}
 }
+
+// TestValidateCandidate_AttributesAColonLeadingProblemToItsSetting (F7-09 D6 r6
+// m2): config.Problems leads some messages with "<setting>:" ("activity_backend:
+// sqlite is no longer supported"). The write took the leading word as it stood,
+// colon included, so such a problem named no setting: a write that replaced one bad
+// activity_backend with another was not "touched" and passed, and the field error
+// carried no path. The attribution is ProblemHead, as config check's is.
+// Mutant: cut the leading word without ProblemHead again and the first row fails
+// (the write is accepted) and the second names no setting.
+func TestValidateCandidate_AttributesAColonLeadingProblemToItsSetting(t *testing.T) {
+	const backendPath = "modules.books.activity.backend"
+	rig := func(t *testing.T) (*Engine, *fakeAccess) {
+		t.Helper()
+		f := newFake()
+		f.vals["core.log.level"] = json.RawMessage(`"warn"`)
+		f.vals[backendPath] = json.RawMessage(`"sqlite"`)
+		f.defs[backendPath] = json.RawMessage(`"pebble"`)
+		valid := func() config.Config { return config.Config{ConcurrentScans: 2} }
+		e := New(f, nil, WithBase(valid), WithResidual(newFakeResidual()))
+		if err := e.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return e, f
+	}
+	t.Run("replacing one bad value with another is refused", func(t *testing.T) {
+		e, f := rig(t)
+		gen := f.Generation()
+		_, err := e.Update(t.Context(), adminActor, set("activity_backend", `"sqlite"`))
+		if !errors.Is(err, coreconfig.ErrInvalid) || f.Generation() != gen {
+			t.Fatalf("want a refusal with nothing written, got %v", err)
+		}
+	})
+	t.Run("the refusal names the setting", func(t *testing.T) {
+		e, _ := rig(t)
+		_, err := e.Update(t.Context(), adminActor, set("activity_backend", `"mongo"`))
+		var fe *coreconfig.FieldError
+		if !errors.As(err, &fe) || fe.Path != "activity_backend" {
+			t.Fatalf("want a FieldError on activity_backend, got %#v (%v)", fe, err)
+		}
+	})
+	t.Run("an unrelated save is still not blamed for it", func(t *testing.T) {
+		e, _ := rig(t)
+		if _, err := e.Update(t.Context(), adminActor, set("log_level", `"info"`)); err != nil {
+			t.Fatalf("refused for a problem the write did not add: %v", err)
+		}
+	})
+}
