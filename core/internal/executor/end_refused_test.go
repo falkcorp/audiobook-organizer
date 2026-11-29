@@ -8,8 +8,11 @@ package executor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
@@ -91,5 +94,127 @@ func TestCancel_EndsAStoppingRowNothingExecutes(t *testing.T) {
 				t.Fatalf("canceled with reason %q, want %q", r.Reason, reasonCancel)
 			}
 		})
+	}
+}
+
+// bigLimit is the batch limit the refused-end cells boot their store with.
+const bigLimit = 1 << 20
+
+// newLimitedHarness boots a store whose batch limit is bigLimit.
+func newLimitedHarness(t testing.TB, defs []tasks.Definition, edit func(*Options)) *harness {
+	t.Helper()
+	fs := vfs.NewCrashableMem()
+	stores, ks := bootStoresLimit(t, fs, bigLimit)
+	return onStores(t, fs, stores, ks, defs, edit, true)
+}
+
+// idle waits until nothing in this process executes id (its attempt has
+// exited), so a record read after it is the end the attempt left.
+func (h *harness) idle(id tasks.RunID) {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for h.get(id).State == tasks.StateQueued { // claimed first
+		if time.Now().After(deadline) {
+			h.t.Fatalf("run %s was never claimed", id)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	for {
+		h.e.mu.Lock()
+		gone := h.e.running[id] == nil
+		h.e.mu.Unlock()
+		if gone {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("run %s is still executing", id)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// A Result the store refuses for size must not leave the run `running` (F5-18
+// D-c, c1): the end falls back to a failed record that names the drop, nothing
+// in this process keeps the run, and an identical start is a new run, not a
+// fold into a dead one.
+func TestRefusedEnd_OversizedResultEndsFailedAndFreesTheKind(t *testing.T) {
+	var calls atomic.Int32
+	big := strings.Repeat("g", 2<<20)
+	def := taskDef("gotham.dossier", func(*tasks.RC, noParams) (string, error) {
+		if calls.Add(1) == 1 {
+			return big, nil
+		}
+		return "a short file", nil
+	})
+	h := newLimitedHarness(t, []tasks.Definition{def}, nil)
+	first := h.start("gotham.dossier", tasks.StartRequest{})
+	h.idle(first)
+	r := h.get(first)
+	if r.State != tasks.StateFailed || r.Reason != reasonEndNotStored {
+		t.Fatalf("an oversized success ended %s/%q (error %q), want failed/%s", r.State, r.Reason, r.Error, reasonEndNotStored)
+	}
+	if len(r.Result) != 0 && string(r.Result) != "null" {
+		t.Fatalf("the failed record kept a %d-byte Result", len(r.Result))
+	}
+	for _, want := range []string{"batch of", fmt.Sprintf("Result of %d bytes dropped", len(big)+2)} {
+		if !strings.Contains(r.Error, want) {
+			t.Fatalf("Error %q does not contain %q", r.Error, want)
+		}
+	}
+	ref, err := h.x.Start(context.Background(), "gotham.dossier", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.Existing || ref.ID == first {
+		t.Fatalf("an identical start folded into the refused run %s (existing %v, id %s)", first, ref.Existing, ref.ID)
+	}
+	if got := h.waitState(ref.ID, tasks.StateSucceeded, tasks.StateFailed); got.State != tasks.StateSucceeded {
+		t.Fatalf("the second run ended %s (%q), want succeeded", got.State, got.Error)
+	}
+}
+
+// A body that returns no Result and an error past the bound ends failed with
+// the error cut at 64 KiB and the cut counted (c2).
+func TestRefusedEnd_HugeErrorIsBoundedNotRefused(t *testing.T) {
+	huge := strings.Repeat("riddle ", 3<<20/7)
+	def := taskDef("gotham.riddle", func(*tasks.RC, noParams) (string, error) { return "", errors.New(huge) })
+	h := newLimitedHarness(t, []tasks.Definition{def}, nil)
+	id := h.start("gotham.riddle", tasks.StartRequest{})
+	h.idle(id)
+	r := h.get(id)
+	if r.State != tasks.StateFailed || r.Reason != reasonError {
+		t.Fatalf("ended %s/%q, want failed/%s", r.State, r.Reason, reasonError)
+	}
+	if !strings.Contains(r.Error, "the run's error was: riddle ") {
+		t.Fatalf("Error lost the body's text behind the refusal: %.200q", r.Error)
+	}
+	if !strings.Contains(r.Error, "bytes cut") || len(r.Error) > endErrorMax+64 {
+		t.Fatalf("Error is %d bytes and does not end in the cut count: %.80q", len(r.Error), r.Error[max(0, len(r.Error)-80):])
+	}
+}
+
+// A canceled run whose Result is refused stays canceled, with the drop in its
+// Error (c3): a cancel is never rewritten into a failure.
+func TestRefusedEnd_CanceledStaysCanceled(t *testing.T) {
+	started := make(chan struct{}, 1)
+	big := strings.Repeat("c", 2<<20)
+	def := taskDef("gotham.chase", func(rc *tasks.RC, _ noParams) (string, error) {
+		started <- struct{}{}
+		<-rc.Context().Done()
+		return big, context.Cause(rc.Context())
+	})
+	h := newLimitedHarness(t, []tasks.Definition{def}, nil)
+	id := h.start("gotham.chase", tasks.StartRequest{})
+	<-started
+	if err := h.x.Cancel(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	h.idle(id)
+	r := h.get(id)
+	if r.State != tasks.StateCanceled || r.Reason != reasonCancel {
+		t.Fatalf("ended %s/%q (error %q), want canceled/cancel", r.State, r.Reason, r.Error)
+	}
+	if !strings.Contains(r.Error, "bytes dropped") {
+		t.Fatalf("Error %q does not name the dropped Result", r.Error)
 	}
 }

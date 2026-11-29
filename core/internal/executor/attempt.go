@@ -40,6 +40,10 @@ const (
 	reasonTimeout  = "timeout"
 	reasonError    = "error"
 	reasonWatchdog = "watchdog"
+
+	// reasonEndNotStored ends a run whose success could not be stored with its
+	// Result: failed, with the refusal in its Error (end_ladder.go).
+	reasonEndNotStored = "end_not_stored"
 )
 
 // attempt is one claimed attempt of a run: the RunHost behind its RC and
@@ -769,70 +773,14 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 	a.pmu.Lock()
 	done, total, current := a.pDone, a.pTotal, a.pCurrent
 	a.pmu.Unlock()
-	out, mErr := a.e.move(ctx, a.id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
-		if cur.Attempt != a.n || cur.FenceEpoch != a.fence || (cur.State != tasks.StateRunning && cur.State != tasks.StateStopping) {
-			return cur, tasks.RunEvent{}, errStale(cur, "attempt end")
-		}
-		next := cur
-		next.Done, next.Total, next.Current = done, total, current
-		ev := tasks.RunEvent{}
-		// A cancel that committed after this attempt's outcome was decided
-		// (it replaced a quiesce or shutdown under way, CancelAs) is final:
-		// an outcome that would resume the run ends it canceled instead.
-		canceled := cur.State == tasks.StateStopping && cur.Reason == reasonCancel
-		if yield && !canceled {
-			return a.yieldNext(cur, next)
-		}
-		state, reason := state, reason
-		if canceled && (yield || !state.Terminal()) {
-			state, reason = tasks.StateCanceled, reasonCancel
-		}
-		next.State, next.Reason = state, reason
-		switch state {
-		case tasks.StateSucceeded:
-			next.Result, next.Error = res, ""
-			ev.Event = "complete"
-		case tasks.StateFailed, tasks.StateTimedOut:
-			// The body's result, when it returned one beside its error, stays
-			// on the failed record (F5-18d, O5; tasks.failedResult): nil
-			// clears whatever an earlier attempt left.
-			next.Result, next.Error = res, errText(err)
-			ev.Event = "fail"
-		case tasks.StateCanceled:
-			next.Result = res
-			// A body that returns a reason of its own beside the stop keeps it on
-			// the record: the stop's own cause ("context canceled", the run
-			// context's cause) says nothing the state does not. Code branches on
-			// State and Reason only, never on this text.
-			if err != nil && !a.bareStop(err) {
-				next.Error = errText(err)
-			}
-			ev.Event = "cancel"
-		default:
-			ev.Event = "interrupt"
-		}
-		ev.Reason = reason
-		if state.Terminal() {
-			next.Finished = a.e.now()
-		}
-		return next, ev, nil
-	}, nil)
+	out, mErr := a.commitEnd(ctx, endDecision{state: state, reason: reason, yield: yield, res: res, err: err,
+		done: done, total: total, current: current})
 	if mErr != nil && !errors.Is(mErr, tasks.ErrRunConflict) {
 		a.log.Error("attempt end not committed; the resume sweep decides at next boot", "err", mErr)
 	}
 	if mErr == nil && yield && out.State == tasks.StateQueued {
 		a.e.ins.yielded(a.d.kind)
 	}
-}
-
-// bareStop reports whether err is nothing but the stop that ended the run: the
-// run context's own cause, or the context package's bare cancellation. Any
-// other error, including one that wraps either, carries a reason of the body's.
-func (a *attempt) bareStop(err error) bool {
-	if err == context.Cause(a.ctx) {
-		return true
-	}
-	return errors.Is(err, context.Canceled) && err.Error() == context.Canceled.Error()
 }
 
 // yieldNext is ErrContinueInPlace (5T.3.6): re-queued under the same run ID
