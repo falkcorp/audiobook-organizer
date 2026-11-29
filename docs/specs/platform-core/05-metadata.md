@@ -471,9 +471,10 @@ func (r *Registry) Put(ctx context.Context, inst InstanceConfig, secretsIn map[s
 // Delete removes the row and its stored secret records in one batch.
 // A writer without secret rights is refused with ErrForbidden (403) when any
 // stored secret record exists for the instance, a malformed row included
-// (the owner's ruling of 2026-11-28, todo item 32: the rule is uniform, any
-// stored record, and deleting an instance that holds one needs a signed-in
-// admin; an admin's API key and the auth-disabled principal are refused).
+// (the owner's ruling of 2026-11-28: the rule is uniform, any stored record,
+// and deleting an instance that holds one needs secret rights, core:admin on
+// an interactive principal holding the admin role; an admin's API key, a
+// custom-role admin and the auth-disabled principal are refused).
 // Records are found as for Put.
 func (r *Registry) Delete(ctx context.Context, ref Ref) error
 // Test builds a throwaway instance from an UNSAVED config, runs Health and
@@ -614,7 +615,7 @@ HTTP surface (mounted by core `httpapi`; schemas in [05-http-api](05-http-api.md
 |---|---|
 | `GET /api/core/v1/integrations/adapters?kind=` (Meta + settings schema) | `core:integrations.read` |
 | `GET, POST /api/core/v1/integrations/{kind}/instances` | read / `core:integrations.manage` |
-| `GET, PUT, DELETE /api/core/v1/integrations/{kind}/instances/{id}` | read / manage (DELETE: a 403 while any stored secret record exists for a writer without secret rights, that is, one who is not a signed-in admin: an admin's API key and the auth-disabled principal are refused; owner ruling of 2026-11-28) |
+| `GET, PUT, DELETE /api/core/v1/integrations/{kind}/instances/{id}` | read / manage (DELETE: a 403 while any stored secret record exists for a writer without secret rights; an admin's API key, a custom-role admin and the auth-disabled principal are refused; owner ruling of 2026-11-28) |
 | `POST /api/core/v1/integrations/{kind}/test` (unsaved body) and `.../instances/{id}/test` (unsaved body for that instance; a stored secret fills an omitted field only while no destination origin changes, M1.3 `Test`, SEC8-10) | manage |
 | `GET .../instances/{id}/health`; `DELETE .../instances/{id}/hold` (release a hold, as `ThrottleRegistry.ReleaseHold`, `internal/metadata/throttle_registry.go:338`) | read / manage |
 
@@ -745,7 +746,7 @@ store; ABO's instances are migrated into it in the same release (M1.10).
 | The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. The refusal itself is what stops a move away and back from unlinking an admin's secret (the first move drops the record). It tests a readable row's own ref to its secret field without looking up the record, so a manager's move over a dangling ref (a ref whose record is gone) is refused too. An `integrations.*` operator value is an overlay the secret store never holds, so a stored record under it is still counted, and a manager's move and delete are both refused. |
 | A `Put` that stores or clears a secret field by a writer without secret rights | closed (403) | `secretsFor`; HEAD's config write needs an interactive admin for top-level secrets. |
 | A `Put` that creates an instance while stored secret records exist under it, or repairs a malformed row while any record exists under the instance, by a writer without secret rights | closed (403) | The create or repair removes those records (M1.3 `Put`); a stored record under a field an `integrations.*` operator value also supplies is still counted (the overlay never reaches the secret store). A writer with secret rights removes every record under the instance, other adapters' included, and the audit record's Reason is `secrets_dropped`. Stricter than HEAD's config write for webhook and metadata-source credentials, which admits any `settings.manage` holder. |
-| `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); owner ruling of 2026-11-28 (todo item 32): the rule is uniform, any stored record, and only a signed-in admin may delete such an instance | The delete removes the record (M1.3 `Delete`); a stored record under a field an `integrations.*` operator value also supplies is still counted. |
+| `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); owner ruling of 2026-11-28: the rule is uniform, any stored record, and only a writer with secret rights may delete such an instance | The delete removes the record (M1.3 `Delete`); a stored record under a field an `integrations.*` operator value also supplies is still counted. |
 | A principal without secret rights (core:admin, interactive, and the role named admin) sets `Local`, or keeps it across a URL change, in `Put` or in `Test` | closed (403); keeping a stored `Local` over unchanged destinations is open to every writer in `Put` and in `Test` | Private-network trust is admin-level network trust, like `lan_allow` (SEC-15, SEC2-7). |
 | Write to a field in `Locked` | closed (409 `ErrFieldLocked`); other fields of the same `Put` are not written either | The operator's environment owns that value; the API must not appear to change it. |
 | Store write fails | closed for that `Put` (nothing written: the record and the secrets are one batch) | The row is the only stored copy (R4-1). |
