@@ -234,14 +234,47 @@ func TestOwnerProtectBoot_LockedOwnerKeyIsNotDroppedAsUnchanged(t *testing.T) {
 	require.Equal(t, before, w.writeState(t))
 }
 
-// TestOwnerProtectBoot_ClearingTheOwnerLeavesNoCallerAbleToRestoreIt: the premise of
-// the known rollback gap (todo.d, appconfig TestUpdate_ClearingTheOwner...). The
-// owner clears owner_email through the legacy route; from then on no owner is
-// set, and an owner-only key is refused to every caller on the operator-only
-// rule, so the owner's own PATCH to put the e-mail back is refused too. Any
-// compensation that re-applies owner_email after the save cleared it meets the
-// same refusal.
-func TestOwnerProtectBoot_ClearingTheOwnerLeavesNoCallerAbleToRestoreIt(t *testing.T) {
+// TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused: the
+// owner's save that clears owner_email beside a secret put, a secret clear or a
+// residual (non-core) write is refused with 422 before anything is written. The
+// clear would commit in core's batch and leave no owner set, so a later step of
+// the same save that failed could not be undone (core refuses an owner-only key
+// to every caller while no owner is set; the next cell). Generation, the
+// owner-only keys, the audit trail, the secret and the owner are all as they were.
+func TestOwnerProtectBoot_ClearingTheOwnerWithASecretOrResidualWriteIsRefused(t *testing.T) {
+	w := bootOwnerWorld(t)
+	owner := viewValue(t, "owner_email")
+	require.NotEqual(t, `""`, owner, "the world has an owner")
+	before, secret := w.writeState(t), viewValue(t, "openai_api_key")
+
+	for name, others := range map[string]map[string]any{
+		"secret put":   {"openai_api_key": "gotham-synthetic-secret"},
+		"secret clear": {"openai_api_key": ""},
+		"residual set": {"protected_paths": []string{"/vault"}},
+	} {
+		for how, clear := range map[string]json.RawMessage{"empty": json.RawMessage(`""`), "null": json.RawMessage(`null`)} {
+			form := map[string]any{"owner_email": clear}
+			for k, v := range others {
+				form[k] = v
+			}
+			rec := w.legacyPut(t, w.owner, form)
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, "the owner clears owner_email (%s) beside a %s: %s", how, name, rec.Body.String())
+			require.Contains(t, rec.Body.String(), "clear the owner setting in a save of its own", "%s, %s", how, name)
+			require.Equal(t, before, w.writeState(t), "a refused save changed state (%s, %s)", how, name)
+			require.JSONEq(t, owner, viewValue(t, "owner_email"), "the owner changed (%s, %s)", how, name)
+			require.Equal(t, strings.TrimSpace(opOwnerEmail), strings.TrimSpace(config.Snapshot().OwnerEmail))
+			require.Equal(t, secret, viewValue(t, "openai_api_key"), "the secret changed (%s, %s)", how, name)
+		}
+	}
+}
+
+// TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorRestoresIt:
+// the refusal above is for the combination. The owner's save that clears
+// owner_email alone commits (one core batch). From then on no owner is set, and
+// an owner-only key is refused to every caller on the operator-only rule, so the
+// owner's own PATCH to put the e-mail back is refused too: the reason a clear
+// cannot share a save with a step that could fail after it.
+func TestOwnerProtectBoot_ClearingTheOwnerAloneStillWorksAndOnlyTheOperatorRestoresIt(t *testing.T) {
 	w := bootOwnerWorld(t)
 	owner := viewValue(t, "owner_email")
 
@@ -253,4 +286,17 @@ func TestOwnerProtectBoot_ClearingTheOwnerLeavesNoCallerAbleToRestoreIt(t *testi
 	require.Equal(t, http.StatusForbidden, rec.Code, "the owner restores owner_email after clearing it: %s", rec.Body.String())
 	require.Contains(t, rec.Body.String(), "operator layers")
 	require.JSONEq(t, `""`, viewValue(t, "owner_email"), "the refused restore landed")
+}
+
+// TestOwnerProtectBoot_ResendingAnEmptyOwnerWhileNoOwnerIsSetStillSaves: the
+// refusal above is for clearing an owner that is set. In a world with no owner, a
+// whole-form save by an admin resends owner_email empty beside a residual
+// setting, and goes through: it changes nothing about the owner.
+func TestOwnerProtectBoot_ResendingAnEmptyOwnerWhileNoOwnerIsSetStillSaves(t *testing.T) {
+	w := bootUnownedWorld(t)
+	require.Empty(t, config.Snapshot().OwnerEmail)
+	rec := w.legacyPut(t, w.session, map[string]any{"owner_email": json.RawMessage(`""`), "protected_paths": []string{"/vault"}})
+	require.Equal(t, http.StatusOK, rec.Code, "a form save resending an empty owner with no owner set: %s", rec.Body.String())
+	require.JSONEq(t, `["/vault"]`, viewValue(t, "protected_paths"))
+	require.Empty(t, config.Snapshot().OwnerEmail)
 }
