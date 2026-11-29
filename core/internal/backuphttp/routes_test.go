@@ -279,7 +279,7 @@ func newBHRig(t *testing.T) *bhRig {
 	r.rw = &bhRw{ev: ev, res: arkham}
 	r.enq = &bhEnq{ev: ev, id: "task-the-long-halloween"}
 	r.rec = &bhRec{ev: ev}
-	r.mount(Deps{Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq, Audit: r.rec})
+	r.mount(Deps{Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq, Audit: r.rec, AllowApplyBeforeOwner: true})
 	return r
 }
 
@@ -1101,7 +1101,7 @@ func TestBackupUnavailableOnlyAfterAuthorisation(t *testing.T) {
 	for _, c := range bhCases() {
 		t.Run(c.name, func(t *testing.T) {
 			r := newBHRig(t)
-			r.mount(Deps{})
+			r.mount(Deps{AllowApplyBeforeOwner: true})
 			if rep := r.run(bhOwner("core:users.view"), c); rep.status != 403 {
 				t.Errorf("unauthorised = %d %s, want 403 (nothing about availability)", rep.status, rep.body)
 			}
@@ -1122,7 +1122,7 @@ func TestBackupUnavailableOnlyAfterAuthorisation(t *testing.T) {
 		}
 		t.Run("no audit log: "+c.name, func(t *testing.T) {
 			r := newBHRig(t)
-			r.mount(Deps{Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq})
+			r.mount(Deps{Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq, AllowApplyBeforeOwner: true})
 			if rep := r.run(c.grant(), c); rep.status != 503 {
 				t.Errorf("= %d %s, want 503", rep.status, rep.body)
 			}
@@ -1201,7 +1201,7 @@ func TestBackupImport(t *testing.T) {
 	})
 	t.Run("oversize by Content-Length", func(t *testing.T) {
 		r := newBHRig(t)
-		r.mount(Deps{Catalogue: r.cat, Audit: r.rec, MaxImportBytes: 16})
+		r.mount(Deps{Catalogue: r.cat, Audit: r.rec, MaxImportBytes: 16, AllowApplyBeforeOwner: true})
 		rep := r.do(p, "POST", "/backups/import?name=x.tar", "application/octet-stream", strings.Repeat("A", 64))
 		if rep.status != 413 || bhProblem(t, rep).Code != "body_too_large" {
 			t.Errorf("= %d %s, want 413 body_too_large", rep.status, rep.body)
@@ -1210,7 +1210,7 @@ func TestBackupImport(t *testing.T) {
 	})
 	t.Run("oversize while streaming", func(t *testing.T) {
 		r := newBHRig(t)
-		r.mount(Deps{Catalogue: r.cat, Audit: r.rec, MaxImportBytes: 16})
+		r.mount(Deps{Catalogue: r.cat, Audit: r.rec, MaxImportBytes: 16, AllowApplyBeforeOwner: true})
 		rep := r.do(p, "POST", "/backups/import?name=x.tar", "application/octet-stream", strings.Repeat("A", 64), func(q *http.Request) { q.ContentLength = -1 })
 		if rep.status != 413 || bhProblem(t, rep).Code != "body_too_large" {
 			t.Errorf("= %d %s, want 413 body_too_large", rep.status, rep.body)
