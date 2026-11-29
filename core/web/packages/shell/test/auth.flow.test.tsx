@@ -26,6 +26,7 @@ import {
   usePermission,
 } from '../src/auth';
 import type { ModuleUI, Permission } from '../src/types';
+import { coreProblem } from './fixtures/coreProblems';
 
 // ---- a fake server ----------------------------------------------------------
 
@@ -45,13 +46,10 @@ function json(status: number, body?: unknown): Response {
   return new Response(JSON.stringify(body ?? {}), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function problem(status: number, code: string, detail: string): Response {
-  const body = { type: `https://mediacore.dev/problems/${code}`, title: 'Problem', status, code, detail, request_id: 'req-1' };
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } });
-}
-
 const STATUS_OK = { has_users: true, auth_disabled: false, setup_required: false };
-const NOT_SIGNED_IN = () => problem(401, 'authentication_required', 'sign in to use this route');
+// Every error reply below is core's own, recorded by core/internal/authhttp
+// (fixtures/coreProblems.ts): a test never writes an identity refusal by hand.
+const NOT_SIGNED_IN = () => coreProblem('GET /api/core/v1/me no-session');
 
 function me(permissions: string[] = []) {
   return json(200, {
@@ -165,7 +163,7 @@ describe('anonymous visitor and login', () => {
       {
         'GET /auth/status': () => json(200, STATUS_OK),
         'GET /me': NOT_SIGNED_IN,
-        'POST /auth/login': () => problem(401, 'invalid_credentials', 'the username or password is wrong'),
+        'POST /auth/login': () => coreProblem('POST /api/core/v1/auth/login wrong-password'),
       },
       { onSignedOut },
     );
@@ -285,7 +283,7 @@ describe('setup', () => {
   it('returns to the token step when the server refuses the bootstrap token, and shows why', async () => {
     renderApp('/setup', {
       'GET /auth/status': () => json(200, { has_users: false, auth_disabled: false, setup_required: true }),
-      'POST /auth/setup': () => problem(401, 'bootstrap_invalid', 'the bootstrap token is wrong, expired or spent'),
+      'POST /auth/setup': () => coreProblem('POST /api/core/v1/auth/setup bootstrap-invalid'),
     });
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText(/bootstrap token/i), 'tok-wrong');
@@ -345,7 +343,7 @@ describe('one-time tokens in the URL fragment', () => {
     renderApp('/invite', {
       'GET /auth/status': () => json(200, STATUS_OK),
       'GET /me': NOT_SIGNED_IN,
-      'POST /auth/invites/lookup': () => problem(401, 'link_invalid', 'the link is not valid'),
+      'POST /auth/invites/lookup': () => coreProblem('POST /api/core/v1/auth/invites/lookup link-invalid'),
     });
     expect(await screen.findByText('the link is not valid')).toBeInTheDocument();
   });
@@ -357,14 +355,14 @@ describe('one-time tokens in the URL fragment', () => {
       'GET /auth/status': () => json(200, STATUS_OK),
       'GET /me': () => (signedIn ? me() : NOT_SIGNED_IN()),
       'POST /auth/temp-login/consume': (c) => {
-        if (!(c.body as { new_password?: string }).new_password) return problem(400, 'bad_request', 'this is a reset link: choose a new password');
+        if (!(c.body as { new_password?: string }).new_password) return coreProblem('POST /api/core/v1/auth/temp-login/consume reset-link-without-new-password');
         signedIn = true;
         return json(200, { public_id: 'sess-3', expires_at: '2030-01-01T00:00:00Z' });
       },
     });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('this is a reset link: choose a new password')).toBeInTheDocument();
+    expect(await screen.findByText('the request is malformed or incomplete')).toBeInTheDocument();
     expect(window.location.hash).toBe('');
 
     await user.type(screen.getByLabelText(/new password/i), 'pennyworth-2');
@@ -386,7 +384,9 @@ describe('the 401 rule', () => {
 
   it('signs out to /login?return= on a session-ending 401 from a non-public call', async () => {
     const onSignedOut = vi.fn();
-    const { router } = renderApp('/books', signedInRoutes(() => problem(401, 'expired', 'the session expired')), {
+    // Stage 13 writes the same 401 expired body for every non-Public route (only
+    // `instance` names the path); core records it on GET /me.
+    const { router } = renderApp('/books', signedInRoutes(() => coreProblem('GET /api/core/v1/me expired-session')), {
       onSignedOut,
       library: <Probe />,
     });
@@ -423,10 +423,11 @@ describe('a failed probe', () => {
   it('renders the server error and a working retry, not an endless spinner', async () => {
     let healthy = false;
     renderApp('/books', {
-      'GET /auth/status': () => (healthy ? json(200, STATUS_OK) : problem(500, 'internal', 'the vault is sealed')),
+      // GET /auth/status has no failure of its own; stage 12's 503 is the one core sends.
+      'GET /auth/status': () => (healthy ? json(200, STATUS_OK) : coreProblem('GET /api/core/v1/auth/status store-unavailable')),
       'GET /me': () => me(),
     });
-    expect(await screen.findByText('the vault is sealed')).toBeInTheDocument();
+    expect(await screen.findByText('Authentication unavailable')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
     healthy = true;
@@ -451,14 +452,14 @@ describe('a failed probe', () => {
       return <button onClick={() => void auth.refresh()}>Probe</button>;
     }
     renderApp('/books', {
-      'GET /auth/status': () => (healthy ? json(200, STATUS_OK) : problem(503, 'auth_unavailable', 'the credential store is unavailable')),
+      'GET /auth/status': () => (healthy ? json(200, STATUS_OK) : coreProblem('GET /api/core/v1/auth/status store-unavailable')),
       'GET /me': () => me(),
     }, { library: <RefreshButton /> });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Probe' }));
     healthy = false;
     await user.click(screen.getByRole('button', { name: 'Probe' }));
-    expect(await screen.findByText(/the credential store is unavailable/)).toBeInTheDocument();
+    expect(await screen.findByText(/Authentication unavailable/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Probe' })).toBeInTheDocument();
   });
 });
