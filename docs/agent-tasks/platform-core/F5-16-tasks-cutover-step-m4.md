@@ -210,7 +210,7 @@ as the fixture: the books level constant and level-step ID F3-06 put in `stepids
 | `TestCutover_RepairsRowsAndMarksImported` **(ABO)** | an R0 store with a repairs plan run awaiting decision and an apply run interrupted mid-way: after M4 no `opv2:row:`, `opv2:rowix:`, `opv3:mark:` or `opv3:rowmark:` row is left; the plan run holds every row it held; the apply run's marks are exactly HEAD's (the "applies only the unmarked rows" half needs the registered Fixer kinds: F5-18 extends this test) |
 | `TestCutover_SharedSettingFamilyOnlyRunKeysMove` **(ABO)** | every `setting:` row other than the moved run keys is byte-identical before and after |
 | `TestCutover_UndecodableRowQuarantined` **(ABO)** | a corrupt ops row from the hand-built overlay is copied under `c/storage/quarantine/`, deleted at its source in the same batch, counted; the step completes |
-| `TestCutover_ResumableCrashMatrix` **(ABO)** | `CrashClone` at every chunk boundary and inside a chunk: the resumed step imports each row exactly once |
+| `TestCutover_ResumableCrashMatrix_*` **(ABO)** (four tests since 2026-11-28: `_Chunk1Errors`, `_Chunk1PowerCuts`, `_Chunk5Errors`, `_Chunk5PowerCuts`) | `CrashClone` at every chunk boundary and inside a chunk: the resumed step imports each row exactly once |
 
 Add (names coined here): `TestKindRenameMap_UpToDate`; `TestKindRenameMap_RulesTable` (one case per rule 1–6,
 the `library.scan` run-level split, the scheduler-name rule with its `library_scan_full` exception, `batch_poller`,
@@ -237,7 +237,7 @@ local midnight of D); `TestM4_ShardsDisjoint` (`-race`).
 go build ./... && go vet ./internal/books/cutover/...                                   # exit 0
 go generate ./internal/books/cutover/kindrename/ && git diff --exit-code internal/books/cutover/kindrename/   # exit 0 (map up to date)
 go test ./internal/books/cutover/kindrename/ ./internal/books/cutover/m4/ -race -count=1   # ok x2
-go test ./internal/books/cutover/m4/ -race -count=1 -v -run 'TestCutover_(TasksFixtureFromR0|KindReferencesRewritten|RepairsRowsAndMarksImported|SharedSettingFamilyOnlyRunKeysMove|UndecodableRowQuarantined|ResumableCrashMatrix)$' | grep -c '^--- PASS'   # 6
+go test ./internal/books/cutover/m4/ -race -count=1 -v -run 'TestCutover_(TasksFixtureFromR0|KindReferencesRewritten|RepairsRowsAndMarksImported|SharedSettingFamilyOnlyRunKeysMove|UndecodableRowQuarantined|ResumableCrashMatrix_Chunk[15](Errors|PowerCuts))$' | grep -c '^--- PASS'   # 9
 git grep -n 'cutover/m4' -- internal/books/cutover/steps.go main.go | wc -l            # 0 (unregistered until F5-18)
 git grep -n 'falkcorp/audiobook-organizer' -- core/ | wc -l                             # 0 (core holds no ABO name)
 make ci                                                                                 # exit 0
