@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -90,4 +91,75 @@ func TestPathResolver_DotDotAfterANonFolderIsDoubt(t *testing.T) {
 		k, _ := GuardBookPathsWith(NewPathResolver(), "b", []string{link}, "")
 		require.Equal(t, SkipGuardUnreadable, k, name)
 	}
+}
+
+// The joined spelling of a dead link's text is still protected: a link whose
+// text has a ".." protects at least what it protected when the text was only
+// joined to the link's folder, and what the kernel reaches too. Each row pairs
+// a spelling the guard must still match (the joined one) with a real target
+// that is neutral, so only the joined spelling can trigger it.
+func TestFollow_DotDotKeepsTheJoinedSpellingProtected(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	neutral := filepath.Join(root, "lib", "Neutral")
+	require.NoError(t, os.MkdirAll(filepath.Join(neutral, "plain"), 0o755))
+	plain := filepath.Join(root, "lib", "Plain")
+	require.NoError(t, os.MkdirAll(plain, 0o755))
+	require.NoError(t, os.Symlink(neutral, filepath.Join(plain, "Doctor Who")))
+	itunes := filepath.Join(root, "books", "itunes")
+	require.NoError(t, os.MkdirAll(itunes, 0o755))
+	require.NoError(t, os.Symlink(neutral, filepath.Join(itunes, "sub")))
+
+	for _, tc := range []struct{ name, text, want string }{
+		{"franchise folder, dotdot", "Doctor Who/plain/../gone.m4b", SkipOwnerManual},
+		{"franchise folder, no dotdot", "Doctor Who/gone.m4b", SkipOwnerManual},
+		{"iTunes-spelled, dotdot", filepath.Join(itunes, "sub") + "/plain/../gone.m4b", SkipITunes},
+		{"iTunes-spelled, no dotdot", filepath.Join(itunes, "sub") + "/gone.m4b", SkipITunes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link := filepath.Join(plain, "dead-"+tc.name+".m4b")
+			require.NoError(t, os.Symlink(tc.text, link))
+			k, why := GuardBookPathsWith(NewPathResolver(), "b", []string{link}, "")
+			require.Equal(t, tc.want, k, why)
+		})
+	}
+}
+
+// Links that point at each other through ".." texts end the walk: each walk
+// has a visited set of its own, so neither can loop.
+func TestFollow_DotDotLinkLoopTerminates(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	deep := filepath.Join(root, "lib", "Neutral", "deep")
+	require.NoError(t, os.MkdirAll(deep, 0o755))
+	plain := filepath.Join(root, "lib", "Plain")
+	require.NoError(t, os.MkdirAll(plain, 0o755))
+	require.NoError(t, os.Symlink(deep, filepath.Join(plain, "sub")))
+	a, b := filepath.Join(plain, "a.m4b"), filepath.Join(plain, "b.m4b")
+	require.NoError(t, os.Symlink("sub/../b.m4b", a))
+	require.NoError(t, os.Symlink("sub/../a.m4b", b))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		GuardBookPathsWith(NewPathResolver(), "b", []string{a}, "")
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the walk of two links that name each other did not end")
+	}
+}
+
+// A link whose folder is gone by the time its text is applied is doubt: where
+// a relative text starts is unknown, and the link's own textual folder is a
+// guess.
+func TestFollow_VanishedLinkFolderIsDoubt(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	r := NewPathResolver()
+	r.readlink = func(string) (string, error) { return "gone.m4b", nil }
+	w := &resolveWalk{hops: maxLinkHops, visited: map[string]bool{}}
+	out, err := r.follow(filepath.Join(root, "vanished", "L.m4b"), w)
+	require.Error(t, err)
+	require.Empty(t, out, "no textual guess of the folder is returned")
 }

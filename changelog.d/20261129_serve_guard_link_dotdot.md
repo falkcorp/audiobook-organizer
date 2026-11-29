@@ -1,3 +1,3 @@
 ### Fixed
 
-- The purge guard and the iTunes/franchise guard now resolve a symlink's target the way the operating system does: a `..` after a linked folder is applied to that folder's real location, not collapsed as text beside the link. A link such as `sub/../x` could previously hide the file it reaches from both guards, so a purge could delete a file another book plays.
+- The purge guard and the iTunes/franchise guard now read a symbolic link's address the way the operating system does, so an address that goes up a level after passing through another link can no longer hide the file it reaches. Before, a purge could delete a file another book plays. A link address that cannot be followed keeps what the guards protected before, and the repair guard holds such a book back as unreadable.
