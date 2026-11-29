@@ -193,7 +193,7 @@ func calleeName(call *ast.CallExpr) string {
 	return ""
 }
 
-// firstRunOn finds a call kt.<recv>.Run(...) in body.
+// firstRunOn finds a call <base>.<recv>.Run(...) in body, on any base.
 func firstRunOn(body *ast.BlockStmt, recv string) (token.Pos, bool) {
 	var pos token.Pos
 	found := false
@@ -210,9 +210,9 @@ func firstRunOn(body *ast.BlockStmt, recv string) (token.Pos, bool) {
 		if !ok || inner.Sel.Name != recv {
 			return true
 		}
-		if id, ok := inner.X.(*ast.Ident); ok && id.Name == "kt" {
-			pos, found = call.Pos(), true
-		}
+		// Any base: kt.exec.Run, k.tasks.exec.Run and a local alias's x.exec.Run
+		// are all the dispatch root.
+		pos, found = call.Pos(), true
 		return true
 	})
 	return pos, found
@@ -273,9 +273,10 @@ func TestRelayAfterSweepGuard_CatchesEachBypass(t *testing.T) {
 				"core/integrations/notify/relay.go": []byte("package notify\n\nfunc wire(o interface{ BindRuns(any) }) { o.BindRuns(nil) }\n")},
 			want: "outside the kernel",
 		},
-		"the executor run outside startTasks":  {files: build("", "func (k *Kernel) early() { kt := k.tasks; _ = kt.exec.Run(nil) }\n"), want: "outside startTasks"},
-		"the scheduler run outside startTasks": {files: build("", "func (k *Kernel) early() { kt := k.tasks; go kt.sched.Run(nil) }\n"), want: "outside startTasks"},
-		"startTasks is gone":                   {files: map[string][]byte{tasksGo: []byte("package kernel\n\nfunc other() {}\n"), restoreHookFile: []byte(hook)}, want: "declares no startTasks"},
+		"the executor run outside startTasks":    {files: build("", "func (k *Kernel) early() { kt := k.tasks; _ = kt.exec.Run(nil) }\n"), want: "outside startTasks"},
+		"the executor run through a longer path": {files: build("", "func (k *Kernel) early() { _ = k.tasks.exec.Run(nil) }\n"), want: "outside startTasks"},
+		"the scheduler run outside startTasks":   {files: build("", "func (k *Kernel) early() { kt := k.tasks; go kt.sched.Run(nil) }\n"), want: "outside startTasks"},
+		"startTasks is gone":                     {files: map[string][]byte{tasksGo: []byte("package kernel\n\nfunc other() {}\n"), restoreHookFile: []byte(hook)}, want: "declares no startTasks"},
 		"startTasks no longer runs the scheduler": {
 			files: map[string][]byte{tasksGo: []byte("package kernel\n\nfunc (k *Kernel) startTasks() error { kt := k.tasks; _ = kt.exec.Run(nil); return nil }\n"), restoreHookFile: []byte(hook)},
 			want:  "kt.sched.Run",
