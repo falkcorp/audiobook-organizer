@@ -208,9 +208,10 @@ longer than the F3-07 boot. Step 0 stops the service and starts it again before 
 
 ### Step 0: merges and identity rows
 
-**Do** (Path B; Path A records the F4-08 deploy's counts instead). On the pre-freeze release, finish or undo every
-account merge that is still in progress (the Users page shows them, with an Undo button). Then list the identity
-rows the cutover cannot convert, and fix or delete each one. The command opens the live store offline, so the
+**Do** (Path B; Path A records the F4-08 deploy's counts instead). Check the Users page for an account merge that
+is still in progress. The cutover release neither imports nor changes one: its upgrade stops at that row and leaves
+the store as it was. Whether the pre-freeze release can still finish or undo it has not been tested, so if the page
+shows one, stop and tell the agents. Then list the identity rows the cutover cannot convert, and fix or delete each one. The command opens the live store offline, so the
 service must be stopped first, and it runs as the service user. Each part below is one owner script (and one
 `make` target for the agents); you type no `systemctl` and no `sudo`.
 
@@ -283,8 +284,6 @@ service must be stopped first, and it runs as the service user. Each part below 
    `sudo -n /usr/bin/systemctl start <unit>` and waits until the unit is `active`: up to the unit's own
    `TimeoutStartUSec` plus 60 seconds (300 + 60 for this service, which is `Type=notify`, because the start itself
    blocks until the app says it is ready); a unit that ends `failed` ends the wait at once.
-8. **Sign in before the sitting ends.** The owner signs in through Cloudflare Access. If that fails, the fallback is
-   the offline `users reset-password`, run on the stopped store as the service user.
 
 The agents' Mac-side equivalents are `make cutover-blockers-list` and `make cutover-blockers-apply REQUEST=<file>`;
 they leave the same files in `~/aorg-offhost/<UTC stamp>/` and say the same things (including `NOT RUN`, after
@@ -297,8 +296,7 @@ it is on Path A.
 cutover preflight is clean.", Step 2's dry run reports 0 blocking rows and no merge in progress, and the service is
 `active` again (`bash ~/aorg-owner/service-start.sh` says so).
 
-**Undo:** a merge you finished can be undone from the Users page while you are still on the pre-freeze release. A
-`fix` can be put back by applying a `fix` of the old value, which the `.json` from the list before it still holds:
+**Undo:** a `fix` can be put back by applying a `fix` of the old value, which the `.json` from the list before it still holds:
 keep that file until Step 4 has succeeded. **A `delete` has no tracked undo before Step 4.** The only tracked way
 back is the restore point from part 1: `make rollback-restore ROLLBACK_ARCHIVE=<that archive>` restores the data,
 but it also installs `.prev`, and it refuses unless `.prev`'s storage levels equal the archive's, so it may not be
@@ -419,6 +417,18 @@ stop, restart or redeploy the service.
 
 **Undo:** none needed. A compaction rewrites store files and changes no data. If you must stop the service before
 it finishes (a rollback), tell the agents first: that stop is the one the shutdown budget may not cover.
+
+**Then, once the compaction has finished: the owner signs in.** After the flip the owner signs in through
+Cloudflare Access. If that fails, the fallback is the offline `users reset-password` with the RC binary, which
+runs only on a stopped store whose migrations have all run (Step 4's boot ran them; the pre-freeze binary on
+Path B has no such command):
+
+1. Stop the service: `bash ~/aorg-owner/service-stop.sh`.
+2. Run `users reset-password <owner's username>` as the service user, on the stopped store. No owner script runs
+   it yet: ask the agents for the exact command.
+3. Start the service: `bash ~/aorg-owner/service-start.sh`, and sign in again.
+
+**Check:** the owner is signed in.
 
 ### Step 5: webhook receivers
 
