@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -269,14 +270,22 @@ const maxLinkHops = 255
 // resolveWalk is the state of one top-level resolve: the hop budget (a pointer,
 // so every step any spelling's walk takes spends from the same count), the
 // links on the walk's current path (a revisit is a loop, which points nowhere:
-// not doubt), what each link already walked gave (a link reached from two
-// spellings is walked once), and whether a link has been followed by hand yet.
+// not doubt), what each link already walked gave when that answer does not
+// depend on where the walk came from (see follow), and whether a link has been
+// followed by hand yet.
 type resolveWalk struct {
 	hops *int
-	// onPath is the path stack of the walk in progress: a link is in it from
-	// the moment follow starts on it until follow returns.
-	onPath map[string]bool
-	memo   map[string]followed
+	// onPath is the path stack of the walk in progress, each link with its
+	// depth on it (1 for the first link followed): a link is in it from the
+	// moment follow starts on it until follow returns.
+	onPath map[string]int
+	// depth is the number of links on the path stack.
+	depth int
+	// cutAbove is the depth of the shallowest stack link a loop cut has
+	// pointed at inside the follow in progress (noCut for none). follow
+	// saves and resets it per link, so each link sees only its own subtree.
+	cutAbove int
+	memo     map[string]followed
 	// byHand: EvalSymlinks already failed on the path the walk started
 	// from, so every later hop is on that same chain and would fail too.
 	// Asking it again at each hop re-walks the rest of the chain every time
@@ -292,8 +301,11 @@ type followed struct {
 
 func newResolveWalk() *resolveWalk {
 	hops := maxLinkHops
-	return &resolveWalk{hops: &hops, onPath: map[string]bool{}, memo: map[string]followed{}}
+	return &resolveWalk{hops: &hops, onPath: map[string]int{}, cutAbove: noCut, memo: map[string]followed{}}
 }
+
+// noCut is resolveWalk.cutAbove when no loop cut has pointed at a stack link.
+const noCut = math.MaxInt
 
 // spellings returns the paths p resolves to, besides p: the resolved path of
 // a live path, and for a dangling link or a missing path every path its link
@@ -414,24 +426,49 @@ func (r *PathResolver) walkMissing(p string, w *resolveWalk) ([]string, error) {
 // Work stays bounded however the links branch: every step either spelling's
 // walk takes spends from one budget shared by the whole top-level resolve
 // (exhausting it is doubt, which means refuse), and a link already walked is
-// answered from memory, so a link reached from two spellings costs one step.
-// The path stack only detects loops on the spelling being walked.
+// answered from memory when its answer does not depend on the path the walk
+// took to it, so a link reached from two spellings costs one step.
+//
+// The path stack detects loops on the spelling being walked: a link already on
+// it points nowhere from there. That cut makes the answer of every link between
+// the cut and the stack link it pointed at depend on the path: reached later
+// from elsewhere, with that stack link gone from the stack, the same link
+// walks on through it (and a remainder rejoined to what it names can reach a
+// place the cut answer lacks). So a link's answer is remembered only when no
+// cut beneath it pointed at a link above it on the stack (cutAbove at or below
+// its own depth: a cut back to the link itself or to links walked inside it).
+// Any other link is walked again each time it is reached; that is still
+// bounded, since every walk spends from the same budget.
 func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
-	if w.onPath[link] {
+	if d, ok := w.onPath[link]; ok {
+		w.cutAbove = min(w.cutAbove, d)
 		return nil, nil // a loop points nowhere
 	}
 	if m, ok := w.memo[link]; ok {
-		return m.paths, m.err
+		return m.paths, m.err // remembered answers carry no cut above them
 	}
-	w.onPath[link] = true
-	defer delete(w.onPath, link)
+	w.depth++
+	depth := w.depth
+	w.onPath[link] = depth
+	outer := w.cutAbove
+	w.cutAbove = noCut
 	w.byHand = true
 	paths, err := r.followText(link, w)
+	delete(w.onPath, link)
+	w.depth--
 	// Distinct paths only: a link reached from two spellings contributes its
 	// whole subtree to both, and the lists would otherwise double at every
 	// level even though the work does not.
 	paths = distinct(paths)
-	w.memo[link] = followed{paths, err}
+	if w.cutAbove >= depth {
+		// Every cut beneath pointed at this link or at links walked inside
+		// it, none of which the caller has on its stack: the answer is the
+		// same whichever path reaches this link.
+		w.memo[link] = followed{paths, err}
+		w.cutAbove = outer
+	} else {
+		w.cutAbove = min(outer, w.cutAbove)
+	}
 	return paths, err
 }
 

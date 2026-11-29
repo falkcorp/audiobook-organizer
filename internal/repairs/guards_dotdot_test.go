@@ -245,3 +245,75 @@ func TestFollow_BranchingDotDotChainPastTheBudgetIsDoubt(t *testing.T) {
 	require.Equal(t, SkipGuardUnreadable, k, why)
 	require.LessOrEqual(t, reads(), maxLinkHops, "every step either spelling takes spends from one budget")
 }
+
+// loopCutFixture builds a link whose answer, walked first from one spelling,
+// is cut short by a loop back to a link still on the walk's stack, and which
+// the other spelling then reaches with a remainder rejoined. Under lib/: A/sub
+// points at B/deep, so a "sub/../x" text in A names B/x where the kernel
+// applies it. A/X = "sub/../Y" names A/Y (joined) and B/Y (applied); B/Y
+// points at books (absent); the links named by between run from A/Y back to
+// A/X. A/h = "X", and B/h names A/Y/itunes/gotham.m4b. The start link A/S =
+// "sub/../h" reaches A/h first (joined), which walks A/X and through it A/Y
+// while A/X is on the stack, and B/h second (applied), which reaches A/Y again
+// with "itunes/gotham.m4b" to rejoin. The kernel resolves A/S to
+// books/itunes/gotham.m4b: A/S -> B/h -> A/Y/... -> A/X/... -> B/Y/... -> books.
+func loopCutFixture(t *testing.T, between ...string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	a, b := filepath.Join(root, "lib", "A"), filepath.Join(root, "lib", "B")
+	require.NoError(t, os.MkdirAll(filepath.Join(b, "deep"), 0o755))
+	require.NoError(t, os.MkdirAll(a, 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(b, "deep"), filepath.Join(a, "sub")))
+	require.NoError(t, os.Symlink("sub/../Y", filepath.Join(a, "X")))
+	chain := append([]string{"Y"}, between...)
+	for i, name := range chain {
+		next := "X"
+		if i+1 < len(chain) {
+			next = chain[i+1]
+		}
+		require.NoError(t, os.Symlink(next, filepath.Join(a, name)))
+	}
+	require.NoError(t, os.Symlink(filepath.Join(root, "books"), filepath.Join(b, "Y")))
+	require.NoError(t, os.Symlink("X", filepath.Join(a, "h")))
+	require.NoError(t, os.Symlink(filepath.Join(a, "Y", "itunes", "gotham.m4b"), filepath.Join(b, "h")))
+	start := filepath.Join(a, "S")
+	require.NoError(t, os.Symlink("sub/../h", start))
+	return start
+}
+
+// A link whose walk was cut by a loop back to a link above it on the stack is
+// not answered from memory when it is reached again from elsewhere: its cut
+// answer lacks what the link above it leads to, and the remainder rejoined to
+// it there reaches the iTunes tree. "direct" is the cut one link below the
+// reached link; "one more hop" puts a link between them, so the reached link
+// learns of the cut only from the link it walked.
+func TestFollow_LoopCutAnswerIsNotRemembered(t *testing.T) {
+	for name, between := range map[string][]string{
+		"direct":       nil,
+		"one more hop": {"Z"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			start := loopCutFixture(t, between...)
+			k, why := guardWithin(t, NewPathResolver(), start)
+			require.Equal(t, SkipITunes, k, why)
+		})
+	}
+}
+
+// A chain whose every link loops back to its first: nothing in it can be
+// remembered (each answer depends on the first link being on the stack), so
+// each link is walked again from every spelling that reaches it. The shared
+// budget still ends the walk, as doubt.
+func TestFollow_UnrememberedLoopChainPastTheBudgetIsDoubt(t *testing.T) {
+	var first string
+	start := branchingDotDotChain(t, 30, func(root string) string {
+		first = filepath.Join(root, "lib", "A", "h0.m4b")
+		return first
+	})
+	require.Equal(t, first, start)
+	res, reads := countingResolver()
+	k, why := guardWithin(t, res, start)
+	require.Equal(t, SkipGuardUnreadable, k, why)
+	require.LessOrEqual(t, reads(), maxLinkHops, "every step either spelling takes spends from one budget")
+}
