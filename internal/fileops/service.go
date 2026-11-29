@@ -42,8 +42,9 @@ func NewFilesystemService(db database.ImportPathStore) *FilesystemService {
 	return &FilesystemService{db: db}
 }
 
-// isAllowedPath checks if absPath is within allowed prefixes or import paths.
-func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+// allowedPrefixes is the allow-list as written: the default prefixes, RootDir
+// and every registered import path, with empty entries kept (callers skip them).
+func allowedPrefixes(importPaths []database.ImportPath) []string {
 	allowed := make([]string, 0, len(defaultBrowseAllowPrefixes)+len(importPaths)+1)
 	allowed = append(allowed, defaultBrowseAllowPrefixes...)
 
@@ -56,13 +57,44 @@ func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 			allowed = append(allowed, importPath.Path)
 		}
 	}
+	return allowed
+}
 
-	for _, prefix := range allowed {
+// pathWithin reports whether absPath is prefix or lies beneath it, by path
+// component (not string prefix: "/data2" is not within "/data").
+func pathWithin(absPath, prefix string) bool {
+	prefix = strings.TrimRight(prefix, string(os.PathSeparator))
+	return absPath == prefix || strings.HasPrefix(absPath, prefix+string(os.PathSeparator))
+}
+
+// isAllowedPath checks if absPath is within allowed prefixes or import paths.
+func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+	for _, prefix := range allowedPrefixes(importPaths) {
 		if prefix == "" {
 			continue
 		}
-		prefix = strings.TrimRight(prefix, string(os.PathSeparator))
-		if absPath == prefix || strings.HasPrefix(absPath, prefix+string(os.PathSeparator)) {
+		if pathWithin(absPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsAllowedResolvedPath is IsAllowedPath for a path whose symlinks are already
+// resolved (filepath.EvalSymlinks). The allow-list entries are resolved too, so a
+// library reached through a symlinked root (/var is /private/var on macOS, a
+// /data link to a pool) still admits the real paths under it, while a path that
+// a link points OUT of the allow-list is refused: the lexical IsAllowedPath
+// would say yes to the link and read the target.
+func IsAllowedResolvedPath(realPath string, importPaths []database.ImportPath) bool {
+	for _, prefix := range allowedPrefixes(importPaths) {
+		if prefix == "" {
+			continue
+		}
+		if pathWithin(realPath, prefix) {
+			return true
+		}
+		if real, err := filepath.EvalSymlinks(prefix); err == nil && real != prefix && pathWithin(realPath, real) {
 			return true
 		}
 	}

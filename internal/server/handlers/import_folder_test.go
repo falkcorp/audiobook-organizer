@@ -114,6 +114,8 @@ func TestImportFolderHandler_ErrorStatuses(t *testing.T) {
 		{"no audio", importer.ErrFolderNoAudio, http.StatusBadRequest},
 		{"audio in sub-folders", fmt.Errorf("%w: Bonus/01.mp3", importer.ErrFolderNestedAudio), http.StatusBadRequest},
 		{"too many files", importer.ErrFolderTooManyFiles, http.StatusBadRequest},
+		{"audio link that does not resolve", fmt.Errorf("%w: 02.mp3", importer.ErrFolderBadLink), http.StatusBadRequest},
+		{"link out of the allowed directories", fmt.Errorf("%w: 02.mp3 is a link that resolves outside the allowed directories", fileops.ErrPathNotAllowed), http.StatusForbidden},
 		{"already imported", &importer.FolderAlreadyImportedError{
 			Owners: []importer.FolderOwner{{BookID: "01JOWNER", State: "live"}}, Files: 3}, http.StatusConflict},
 		{"book_file lookup not ready", fmt.Errorf("lookup: %w", database.ErrOwnershipLookupIncomplete), http.StatusServiceUnavailable},
@@ -155,5 +157,20 @@ func TestImportFolderHandler_ConflictAndIncompleteBodiesCarryTheIDs(t *testing.T
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &inc); err != nil || inc.BookID != "01JBOOK" || inc.Code != "IMPORT_INCOMPLETE" {
 		t.Errorf("500 body = %s (%v)", w.Body, err)
+	}
+}
+
+// A book that was created but whose rows could not be read back is named in the
+// 500, like a short one: the caller must look at that book, not retry blind.
+func TestImportFolderHandler_ReadBackFailureCarriesTheBookID(t *testing.T) {
+	err := &importer.FolderImportIncompleteError{BookID: "01JBOOK", Want: 14, Err: errors.New("store gone")}
+	w := doImportFolder(t, &fakeFolderImporter{err: err}, nil, `{"folder_path":"/d"}`)
+	var body struct {
+		BookID string `json:"book_id"`
+		Code   string `json:"code"`
+	}
+	if w.Code != http.StatusInternalServerError || json.Unmarshal(w.Body.Bytes(), &body) != nil ||
+		body.BookID != "01JBOOK" || body.Code != "IMPORT_INCOMPLETE" {
+		t.Errorf("got %d %s, want 500 IMPORT_INCOMPLETE with book_id 01JBOOK", w.Code, w.Body)
 	}
 }
