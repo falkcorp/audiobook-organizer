@@ -546,7 +546,7 @@ func decidePreFixUnlinkedRow(vs versions.IngestStore, d *pfrDecision, vers []dat
 	}
 	if abs, err := filepath.Abs(fl.FilePath); err != nil || fl.FilePath == "" || !fileops.IsAllowedPath(abs, env.importPaths) {
 		set(pfrClassPathNotAllowed, pfrClassPathNotAllowed,
-			"the file's path is outside the library root, the import paths and the allowed prefixes; linking reads the file there")
+			"the file's path is outside the library root, the import paths and the allowed prefixes, or leads outside them through a link; linking reads the file there")
 		return
 	}
 	var stranded, otherHash []*database.BookVersion
