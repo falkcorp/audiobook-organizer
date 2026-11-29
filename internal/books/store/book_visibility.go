@@ -1,7 +1,7 @@
 // file: internal/books/store/book_visibility.go
-// version: 1.6.0
+// version: 1.7.0
 // guid: 4eee927b-72ce-4b07-aa41-a91afb2368ba
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 
 package store
 
@@ -175,12 +175,59 @@ func deletionStateFromFilters(filters map[string]any) *bool {
 // on the apply deleting the book's cached candidates, so an applied book
 // simply had nothing left to apply. Since 2026-10-05 an apply keeps its
 // candidates, and planCachedApply skips an applied book with this predicate.
+//
+// It is deliberately STRICT: "matched" and "audio_confirmed" mean the identity
+// of the book was verified (by the apply gate or by a person). MetadataReviewAutoFilled
+// is NOT included; see MetadataAppliedOrFilled for the sites that only ask
+// "has this book been through a fetch or apply already".
 func MetadataApplied(status *string) bool {
 	if status == nil {
 		return false
 	}
 	switch *status {
 	case "matched", "audio_confirmed":
+		return true
+	}
+	return false
+}
+
+// MetadataReviewAutoFilled is the review status a plain metadata fetch
+// (metafetch.FetchMetadataForBook / FetchMetadataForBookByTitle: organize's
+// fetch-first, the iTunes import enrichment, the Fetch button) records when it
+// fills a book. It says "a provider record was accepted by the fetch scorer and
+// its fields were filled in", NOT "this book IS that record": a fetch has no
+// apply gate, so the status carries none of the privileges of "matched"
+// (merge-primary protection, an owned ASIN claim, an owner's series). A
+// hand-picked apply, or an automatic apply that passes the gate, replaces it
+// with "matched" / "audio_confirmed".
+const MetadataReviewAutoFilled = "auto_filled"
+
+// MetadataAppliedOrFilled reports whether a status records an applied match
+// (MetadataApplied) or an automatic fetch fill (MetadataReviewAutoFilled).
+//
+// It is for the "stop asking / already done" consumers only: the identification
+// index (a filled book is "applied" for the panel), the metadata:applied
+// filter, and the selectors that skip a book a fetch has already handled. The
+// "identity is verified" consumers (ASIN claims, author-named-series repair,
+// version-twin copying, merge and dedup protection, the cached bulk apply)
+// keep the strict MetadataApplied.
+func MetadataAppliedOrFilled(status *string) bool {
+	if MetadataApplied(status) {
+		return true
+	}
+	return status != nil && *status == MetadataReviewAutoFilled
+}
+
+// MetadataRuledNothing reports whether nobody has ruled on a book's metadata:
+// no status, an empty one, or "pending". An automatic fetch stamps
+// MetadataReviewAutoFilled only on such a book; every other status (applied,
+// auto-filled, "no_match") is left as it is.
+func MetadataRuledNothing(status *string) bool {
+	if status == nil {
+		return true
+	}
+	switch *status {
+	case "", "pending":
 		return true
 	}
 	return false
