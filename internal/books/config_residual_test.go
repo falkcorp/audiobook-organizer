@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -268,4 +269,57 @@ func TestResidual_BlobPassesThroughOtherFields(t *testing.T) {
 	if string(got["download_client.host"]) != `"192.0.2.10"` || got["deluge_web_url"] != nil {
 		t.Fatalf("Load = %v", got)
 	}
+}
+
+// TestResidual_PluginRecordNotJSONNamesNoValue (F7-09 D6 r6 m3): a stored
+// plugins.<id> record is decrypted before it is decoded, and encoding/json's
+// syntax errors quote the byte they stopped at, so wrapping the decode error
+// put one character of the secret in the boot error and the journal. The error
+// names the record and the failure kind and nothing derived from the value.
+//
+// The marker is one ASCII character (the decoder quotes one byte, so a longer
+// marker could never appear whole and the cell would pass under the mutant) that
+// occurs in neither the record name nor the message. Each row trips the decoder
+// at a different place; the last two are valid JSON of the wrong kind.
+//
+// Mutant: restore `: %w` with err in the message (config_residual.go
+// withPluginSecrets) and the syntax rows fail on the marker.
+func TestResidual_PluginRecordNotJSONNamesNoValue(t *testing.T) {
+	const marker = "Z" // Zsasz; in neither the record name nor the message (JSON is not Z)
+	const record = "modules.books.plugins.bat-signal.settings"
+	for name, stored := range map[string]string{
+		"leading garbage":      marker + `{"token":"oswald"}`,
+		"garbage in a value":   `{"token":` + marker + `}`,
+		"garbage after object": `{"token":"oswald"}` + marker,
+		"a string":             `"` + marker + `"`,
+		"an array":             `["` + marker + `"]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := captureDefaultLog(t)
+			r, _, sc := newResidual()
+			sc.m[record] = stored
+			_, err := r.Load(t.Context(), []string{"plugins"})
+			if err == nil {
+				t.Fatal("Load accepted a plugin record that is not a settings object")
+			}
+			if !strings.Contains(err.Error(), record) {
+				t.Errorf("the error does not name the record: %v", err)
+			}
+			for what, text := range map[string]string{"the error": err.Error(), "the log": logs.String()} {
+				if strings.Contains(text, marker) || strings.Contains(text, "oswald") {
+					t.Errorf("%s carries part of the decrypted record:\n%s", what, text)
+				}
+			}
+		})
+	}
+}
+
+// captureDefaultLog sends the default slog logger to a buffer for the test.
+func captureDefaultLog(t *testing.T) *strings.Builder {
+	t.Helper()
+	var buf strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
 }
