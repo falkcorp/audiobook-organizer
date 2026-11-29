@@ -26,11 +26,13 @@
   clean-up steps do not start. Running them without a name could sign people
   out twice or write audit records twice.
 - An installation whose store was replaced outside the restore flow (data put
-  in place by hand, not through the restore command) while running the build
-  between the identity flip and this fix will see the effect after the upgrade,
+  in place by hand, a damaged record of where the data lives, or a restore that
+  was refused at start-up and left in place) while running the build between
+  the identity flip and this fix will see the effect after the upgrade,
   and again after restoring a backup taken after such a replacement: its API
-  keys are refused, every user is signed out, and pending invite and password
-  reset links stop working. An administrator signs in and re-enables each API
+  keys are refused, every user is signed out, and pending invite links,
+  password-reset and other temporary sign-in links, and unused bootstrap
+  tokens stop working. An administrator signs in and re-enables each API
   key, and new links are sent where needed. The start-up log says how many keys
   are affected. After upgrading, take a fresh backup and prefer it.
   Installations whose store was not replaced that way see nothing.
@@ -83,7 +85,8 @@ not only for administrators.
 
 **What happens.** On the first start after the upgrade, and again after
 restoring a backup taken after such a replacement, API keys are refused, every
-user is signed out, and pending invite and password reset links stop working.
+user is signed out, and pending invite links, password-reset and other
+temporary sign-in links, and unused bootstrap tokens stop working.
 An administrator signs in and re-enables each key; people sign in again and
 new links are sent where needed. After upgrading, take a fresh backup and
 prefer it: restoring a backup taken before the upgrade repeats this, until the
