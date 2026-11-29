@@ -296,7 +296,7 @@ func TestFlipConfigNames_Lists(t *testing.T) {
 	gotham := filepath.Join(t.TempDir(), "gotham.pebble")
 	withConfig(t, config.Config{DatabasePath: gotham})
 	t.Setenv(storagePathEnv, gotham)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +328,7 @@ func TestOfflineModule_PlansTheFlipOnlyOverADatabase(t *testing.T) {
 	gotham := filepath.Join(t.TempDir(), "gotham.pebble")
 	withConfig(t, config.Config{DatabasePath: gotham})
 	t.Setenv(storagePathEnv, gotham)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

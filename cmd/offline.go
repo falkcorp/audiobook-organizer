@@ -19,13 +19,15 @@ import (
 
 // offlineOptions is the app.Options core's offline commands run with,
 // resolved when one runs, after its flags are parsed and the config loaded.
-// A var so a test can point it at a temporary store.
-var offlineOptions = func() (app.Options, error) {
+// readOnly is the command's declaration for its arguments: a read-only one
+// creates no state directory. A var so a test can point it at a temporary
+// store.
+var offlineOptions = func(readOnly bool) (app.Options, error) {
 	boot, err := rootBootInputs()
 	if err != nil {
 		return app.Options{}, err
 	}
-	return books.OfflineOptions(boot)
+	return books.OfflineOptions(boot, readOnly)
 }
 
 // configCheckName is core's offline config check (app.OfflineCommands).
@@ -102,8 +104,11 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 						// refuse, so it must not run the config load that refuses
 						// them, and it opens nothing: the operator layers alone.
 						opts, err = configCheckOptions()
-					} else if err = initConfigMode(readOnly(own)); err == nil {
-						opts, err = offlineOptions()
+					} else {
+						ro := readOnly(own)
+						if err = initConfigMode(ro); err == nil {
+							opts, err = offlineOptions(ro)
+						}
 					}
 					if err != nil {
 						return err
