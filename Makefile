@@ -397,8 +397,9 @@ test-short: vet
 ## SHARD_TIMEOUT is go test's -timeout: 25m for every shard. It must stay
 ## inside ci.yml's 37-minute step limit together with the prelude before go
 ## test starts (compiling the split packages for `go test -list`), measured at
-## up to 9m49s on a cold cache on 2026-11-28: 10 + 25 + the profile merge fits
-## in 37 with about two minutes to spare, so a slow or hung split group (one
+## up to 9m49s cold on a root shard and 10m57s cold on core/4 on 2026-11-28:
+## 11 + 25 + the profile merge fits in 37 with about a minute to spare (core/4
+## has a 50-minute step, see ci.yml), so a slow or hung split group (one
 ## package, one test binary) prints Go's goroutine dump instead of dying on the
 ## step limit. Root shards ran at 20m until #5095's first run (2026-11-28, run
 ## 46203471723): every call of a shard runs at once on four vCPUs, and in
@@ -408,8 +409,9 @@ test-short: vet
 ## shard's one `go test` over its whole packages, which go queues behind -p:
 ## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
 ## a shard deadline that dumps first is F4-08 PR B). Cold, the core shard
-## needs up to 10 minutes of prelude plus about 1408 s of calls, about 33.5 of
-## the step's 37 minutes, so its margin is thin until then.
+## did not fit 37 minutes: run 46203471723's core/4 took 10m57s of prelude
+## and its call was still running 26m16s later. ci.yml gives core/4 a
+## 50-minute step until PR B removes it.
 SHARD ?=
 SHARD_RACE ?= -race
 SHARD_TIMEOUT ?= 25m
