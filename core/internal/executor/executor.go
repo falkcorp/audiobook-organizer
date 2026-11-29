@@ -525,7 +525,15 @@ func (r refusal) Unwrap() error { return r.error }
 // moved runs after a committed transition: terminal broadcast, metrics,
 // dispatcher wake.
 func (e *executor) moved(prev, next tasks.RunRecord) {
-	e.dropHeldEnd(next.ID) // a committed move of the run is the end the hold was waiting for, or another writer's
+	if next.State != tasks.StateRunning && next.State != tasks.StateStopping {
+		// The run left the states a held end applies to: the end it waited for
+		// committed, or another writer's did. A move that leaves it running or
+		// stopping settles nothing: a Cancel rewriting stopping{quiesce} to
+		// {cancel} on an abandon-held row whose zombie is still registered
+		// would otherwise drop the only record that the row still has to be
+		// ended (nothing else will: the attempt is fenced).
+		e.dropHeldEnd(next.ID)
+	}
 	if next.State.Terminal() && !prev.State.Terminal() {
 		e.mu.Lock()
 		close(e.termCh)

@@ -858,7 +858,7 @@ func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) 
 			continue // a finish-only attempt runs no work for the start either
 		}
 		if e.endHeld(cur) != "" {
-			continue // its work is done and only its end is unstored: not a run to fold into (end_hold.go)
+			continue // its end is unstored (end_hold.go): one that re-queues it was tried under the queued rule above, one that terminates it is not a run to fold into
 		}
 		verdict := e.mayFoldInto(p, cur)
 		if verdict == foldNo {
@@ -1103,9 +1103,13 @@ func (e *executor) stageAttach(ctx context.Context, b *storage.Batch, id tasks.R
 	return e.runs.AppendEvent(ctx, b, id, next.Seq.Event, ev)
 }
 
-// queuedForFold yields the queued runs stageFold tries, in dispatch order,
-// with each one's index into view (-1 without one: nothing is memoised). An
-// undecodable run is hidden (5T.5).
+// queuedForFold yields the runs stageFold tries under the queued rule, in
+// dispatch order, with each one's index into view (-1 without one: nothing is
+// memoised): the queued runs, then the held runs whose end re-queues them
+// (heldRequeues), which are queued runs in everything but the stored state. One
+// loop body judges both, so a held row is folded into exactly when the same row
+// queued would be, and a hold is never a way around a rule the queued path
+// applies. An undecodable run is hidden (5T.5).
 func (e *executor) queuedForFold(ctx context.Context, view *foldView) iter.Seq2[int, tasks.RunRecord] {
 	return func(yield func(int, tasks.RunRecord) bool) {
 		if view != nil {
@@ -1124,10 +1128,16 @@ func (e *executor) queuedForFold(ctx context.Context, view *foldView) iter.Seq2[
 				return
 			}
 		}
+		for _, r := range e.heldRequeues(ctx) {
+			if !yield(-1, r) {
+				return
+			}
+		}
 	}
 }
 
-// loadFoldView reads the queued runs once, for a batch's foldView.
+// loadFoldView reads the queued runs, and the held runs that re-queue, once,
+// for a batch's foldView.
 func (e *executor) loadFoldView(ctx context.Context) *foldView {
 	v := &foldView{keys: map[tasks.Kind][]foldKeyVal{}}
 	for r, err := range e.runs.Queued(ctx) {
@@ -1136,6 +1146,7 @@ func (e *executor) loadFoldView(ctx context.Context) *foldView {
 		}
 		v.runs = append(v.runs, r)
 	}
+	v.runs = append(v.runs, e.heldRequeues(ctx)...)
 	return v
 }
 
