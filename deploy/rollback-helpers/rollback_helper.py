@@ -160,7 +160,7 @@ Operations (the stub name, then the subcommand):
                      `EXPORTED <name> <bytes> <sha256>` (the hash of what it
                      wrote). It refuses while the restore unit or its own runs.
   cutover-blockers-  no arguments each, as root (R2 runbook Step 0, Path B).
-  list               Both refuse unless the service unit is exactly inactive
+  list               Both refuse unless the service unit is stopped (inactive or failed)
   cutover-blockers-  (they never stop or start it) and while the restore or
   apply              export unit runs, and run the current binary's `storage
                      cutover-blockers` as service_user in the export unit.
@@ -2855,15 +2855,25 @@ def op_export_worker(args: list[str]) -> int:
 # export_dir the way the exports are delivered.
 
 
+# The ActiveStates in which no service process runs and none will start on its
+# own. `failed` is one: a boot that refused with exit 78 (RestartPreventExitStatus)
+# ends there, and a unit waiting out Restart= reads `activating` (SubState
+# auto-restart), never `failed`. A stop does not clear `failed`, so treating only
+# `inactive` as stopped dead-ended the deploy-day flow right after a refused boot,
+# which is when cutover-blockers is needed.
+STOPPED_STATES = ("inactive", "failed")
+
+
 def _blockers_require_stopped(cfg: dict[str, str]) -> None:
-    """Refuse unless the service unit is exactly `inactive`. Anything else
-    (active, activating, failed, an unreadable state) refuses: the store must
-    not be open under a running service, and a failed unit may be restarting."""
+    """Refuse unless the service unit is stopped: `inactive` or `failed`
+    (STOPPED_STATES). Anything else (active, activating, deactivating,
+    reloading, an unreadable state) refuses: the store must not be open under a
+    running service or one about to restart."""
     unit = cfg["unit"]
     state = _transient_state(unit.removesuffix(".service"))
-    if state != "inactive":
+    if state not in STOPPED_STATES:
         raise RefusedError(
-            f"{unit} is {state or 'in a state that cannot be read'}, not inactive: the "
+            f"{unit} is {state or 'in a state that cannot be read'}, not inactive or failed: the "
             "cutover-blockers commands open the store offline, so the service must be stopped "
             "first (this helper never stops or starts it). Nothing was run."
         )

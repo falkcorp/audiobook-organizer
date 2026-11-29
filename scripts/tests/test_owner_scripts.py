@@ -323,17 +323,19 @@ class ListScript(BlockersBase):
         self.assertEqual(self.delivered(), [])
         self.assertIn("dry run only", p.stdout)
 
-    def test_refuses_unless_the_service_is_inactive(self) -> None:
+    def test_refuses_unless_the_service_is_stopped(self) -> None:
         self.host()
-        for state in ("active", "activating", "failed", "deactivating", None):
+        for state in ("active", "activating", "deactivating", "reloading", None):
             self.box.set_state(state)
             p = self.run_script()
             self.assertNotEqual(p.returncode, 0, f"{state}\n{text(p)}")
             self.assertIn("never stops or starts it", p.stderr, str(state))
             self.assertEqual(self.box.sudo_calls(), [], str(state))
-        self.box.set_state("inactive")
-        again = self.run_script()
-        self.assertEqual(again.returncode, 0, text(again))
+        for state in ("inactive", "failed"):
+            self.box.set_state(state)
+            again = self.run_script()
+            self.assertEqual(again.returncode, 0, f"{state}\n{text(again)}")
+            self.assertIn(f"is {state}: stopped", again.stdout, state)
 
     def test_export_directory_problems_refuse_before_sudo(self) -> None:
         host = self.host()
@@ -775,10 +777,10 @@ class ApplyScript(BlockersBase):
         self.assertEqual(self.app_calls(), [])
         self.assertIn("dry run only", p.stdout)
 
-    def test_refuses_unless_the_service_is_inactive_and_places_nothing(self) -> None:
+    def test_refuses_unless_the_service_is_stopped_and_places_nothing(self) -> None:
         self.host()
         req = self.request()
-        for state in ("active", "activating", "failed", None):
+        for state in ("active", "activating", "deactivating", "reloading", None):
             self.box.set_state(state)
             p = self.run_script(str(req))
             self.assertNotEqual(p.returncode, 0, f"{state}\n{text(p)}")
@@ -1789,12 +1791,40 @@ class ServiceScripts(unittest.TestCase):
             self.assertIn(f"is {after}", p.stdout, verb)
 
     def test_already_there_runs_nothing(self) -> None:
-        for verb, now in (("stop", "inactive"), ("start", "active")):
+        for verb, now in (("stop", "inactive"), ("stop", "failed"), ("start", "active")):
             self.box.set_state(now)
             p = self.go(verb)
             self.assertEqual(p.returncode, 0, text(p))
             self.assertIn("nothing to do", p.stdout, verb)
         self.assertEqual(self.box.sudo_calls(), [])
+
+    def test_a_failed_unit_is_already_stopped(self) -> None:
+        # A boot that refused with exit 78 ends failed; a stop would not clear
+        # that, so waiting for inactive would never end.
+        self.box.set_state("failed")
+        p = self.go("stop")
+        self.assertEqual(p.returncode, 0, text(p))
+        self.assertIn("already stopped: it is failed", p.stdout)
+        self.assertEqual(self.box.sudo_calls(), [])
+        self.assertEqual(self.state(), "failed")
+
+    def test_a_stop_that_ends_failed_is_stopped(self) -> None:
+        self.box.set_state("active")
+        (self.box.shims / "change.result").write_text("failed\n")
+        p = self.go("stop")
+        self.assertEqual(p.returncode, 0, text(p))
+        self.assertIn("is failed: stopped", p.stdout)
+        self.assertEqual(
+            self.box.sudo_calls(), [f"sudo -n {self.box.shims}/systemctl stop {self.UNIT}"]
+        )
+
+    def test_a_stop_still_activating_is_not_stopped(self) -> None:
+        # A unit waiting out Restart= reads activating: never treated as stopped.
+        self.box.set_state("active")
+        (self.box.shims / "change.result").write_text("activating\n")
+        p = self.go("stop", WAIT_SEC="0")
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertIn("still activating after 0 seconds; wanted inactive or failed", p.stderr)
 
     def test_dry_run_says_what_would_run_and_runs_nothing(self) -> None:
         for verb, now in (("stop", "active"), ("start", "failed")):
@@ -1935,13 +1965,6 @@ class ServiceScripts(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0, text(p))
         self.assertIn("is failed; read its journal", p.stderr)
         self.assertNotIn("after 2 seconds", p.stderr)
-
-    def test_a_stopped_unit_that_ends_failed_is_not_stopped(self) -> None:
-        (self.box.shims / "change.result").write_text("failed")
-        self.box.set_state("active")
-        p = self.go("stop")
-        self.assertNotEqual(p.returncode, 0, text(p))
-        self.assertIn("still failed after 2 seconds; wanted inactive", p.stderr)
 
     def test_a_bad_config_refuses_before_anything_runs(self) -> None:
         for label, body in (
