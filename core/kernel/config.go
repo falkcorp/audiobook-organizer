@@ -110,6 +110,11 @@ type configInput struct {
 	// sets a bad record aside or touches the state directory's boot files:
 	// the same stance ResolveStorage takes.
 	SkipBootRecord bool
+	// NoCreate is a resolve that only looks at the state directory candidates
+	// (ResolveStorageReadOnly, LookupStorage): step 0 creates nothing, so a
+	// default that "cannot be created" is one that does not exist, and the
+	// fallback beside the store is not the warning's "cannot be created".
+	NoCreate bool
 }
 
 // configBoot is the config store after P0, with what P0 resolved.
@@ -329,7 +334,10 @@ func step0(ctx context.Context, st *config.Store, in configInput, mkdir func(str
 		return step0Result{}, fmt.Errorf("kernel: config: the state directory: %w", err)
 	}
 	r.fellBack = fellBack
-	if fellBack {
+	// Only a resolve that tried to create the default can say it could not: a
+	// look-only one (in.NoCreate) tried nothing, and a read-only command has
+	// already refused unless a service kept its state beside the database.
+	if fellBack && !in.NoCreate {
 		in.logger().Warn("kernel: the default state directory cannot be created; keeping state files beside the database",
 			"default", in.StateDirDefault, "using", r.stateDir, "choose_with", stateVar)
 	}
