@@ -84,8 +84,12 @@ var legacyKeySites = []legacyKeySite{
 		call:       []string{"SubmitAuthorDedupJob("},
 		capability: "llm.author_dedup_batch"},
 	{file: "internal/server/diagnostics_ai_ops.go",
-		gate:       []string{"config.AppConfig.OpenAIAPIKey == \"\" || !config.AppConfig.EnableAIParsing"},
+		gate:       []string{"parser, enabled := batchSubmitParser()", "if !enabled {"},
 		call:       []string{"parser.UploadBatchFile(", "parser.CreateBatchWithMetadata(ctx, fileID, \"diagnostics\", nil)"},
+		capability: "llm.diagnostics"},
+	{file: "internal/server/config_reads.go",
+		gate:       []string{"ai.NewOpenAIParser(&cfg, cfg.OpenAIAPIKey, cfg.EnableAIParsing)", "return parser, parser.IsEnabled()"},
+		call:       []string{"func batchSubmitParser() (*ai.OpenAIParser, bool)"},
 		capability: "llm.diagnostics"},
 }
 
