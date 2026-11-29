@@ -14,8 +14,11 @@
 // already knew the outcome now hands it to a Recorder instead of logging alone.
 //
 // Storage is its own Pebble keyspace ("outcome:"), deliberately NOT the
-// operation change journal ("opchange:"), which is never pruned: this ledger is
-// bounded per book and stage (MaxFailuresPerStage).
+// operation change journal ("opchange:"), which is never pruned. Nothing is
+// ever dropped either: recent failures stay as individual rows (a window, see
+// Retention) and older ones are folded into ONE compressed archive record per
+// book and stage ("outcomearchive:"), which keeps every entry and carries
+// summary fields up front so the stats never decode the list.
 //
 // The package owns its storage dependency: Backend is the handful of Pebble
 // operations it needs, and a concrete implementation (NewPebbleBackend) is
@@ -161,8 +164,21 @@ func NormalizeReason(r Reason) Reason {
 	return ReasonOther
 }
 
-// MaxFailuresPerStage bounds the failure history kept per book and stage.
-const MaxFailuresPerStage = 20
+// Retention says which failures stay as individual rows. A row is kept when it
+// is younger than Window OR among the newest MinRecent of its book and stage,
+// whichever keeps more; every other row is folded into the archive record.
+type Retention struct {
+	Window    time.Duration
+	MinRecent int
+}
+
+// DefaultRetention is 30 days, and at least the last 20 per book and stage.
+func DefaultRetention() Retention {
+	return Retention{Window: 30 * 24 * time.Hour, MinRecent: DefaultMinRecent}
+}
+
+// DefaultMinRecent is the default Retention.MinRecent.
+const DefaultMinRecent = 20
 
 // MaxDetailLen bounds Entry.Detail.
 const MaxDetailLen = 200
@@ -196,10 +212,16 @@ type Recorder interface {
 
 // Reader is what the read paths (the book page, the panel, the stats) use.
 type Reader interface {
-	// Failures lists the book's recorded failures for a stage, newest first.
-	// An empty stage lists every stage's, merged newest first. limit <= 0
-	// means MaxFailuresPerStage.
+	// Failures lists the book's RECENT failures for a stage (the individual
+	// rows, not the archive), newest first. An empty stage lists every
+	// stage's, merged newest first. limit <= 0 means no limit.
 	Failures(bookID string, stage Stage, limit int) ([]Entry, error)
+	// ArchiveSummaries is the summary of the book's archive record per stage
+	// (stages without one are absent). It does not decode the entries.
+	ArchiveSummaries(bookID string) (map[Stage]ArchiveSummary, error)
+	// Archived decodes every entry folded into the book's archive at stage,
+	// newest first.
+	Archived(bookID string, stage Stage) ([]Entry, error)
 	// Last is the latest entry (ok or failed) per stage for the book.
 	Last(bookID string) (map[Stage]Entry, error)
 	// FailedBooks maps book id to the reason of the book's current failure at
@@ -228,3 +250,21 @@ func clip(s string) string {
 }
 
 func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+type opIDKey struct{}
+
+// WithOpID returns ctx carrying the id of the operation running the stage, so
+// emit points deep in a pipeline can stamp Entry.OpID without threading it
+// through every signature.
+func WithOpID(ctx context.Context, opID string) context.Context {
+	if opID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, opIDKey{}, opID)
+}
+
+// OpIDFrom is the id WithOpID stored, or "".
+func OpIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(opIDKey{}).(string)
+	return id
+}

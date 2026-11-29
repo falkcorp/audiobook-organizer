@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -207,10 +208,16 @@ type Service struct {
 	// atomically.
 	asinBackfillQueue atomic.Pointer[ASINBackfillQueue]
 	activityService   *activity.Service
-	dedupEngine       *dedup.Engine
-	opEnqueuer        dedup.OpEnqueuer           // nil = post-apply dedup check runs in a goroutine
-	metadataScorer    ai.MetadataCandidateScorer // optional; nil = fallback to F1
-	llmScorer         ai.MetadataCandidateScorer // optional; nil = no LLM rerank tier
+	// outcomes records what each pipeline stage did for a book (tag writes,
+	// verify, cover embed, rename, apply). Never nil in use: see recorder().
+	outcomes outcomes.Recorder
+	// provenance is the append-only file ledger tag writes record to (nil in
+	// tests and for a non-Pebble store).
+	provenance     database.FileProvenanceRecorder
+	dedupEngine    *dedup.Engine
+	opEnqueuer     dedup.OpEnqueuer           // nil = post-apply dedup check runs in a goroutine
+	metadataScorer ai.MetadataCandidateScorer // optional; nil = fallback to F1
+	llmScorer      ai.MetadataCandidateScorer // optional; nil = no LLM rerank tier
 	// safeWriteDeps guards tag/cover writes against Deluge-protected paths.
 	// Zero-value = no guard (writes proceed in-place). Set via SetSafeWriteDeps.
 	safeWriteDeps tagger.SafeWriteDeps
@@ -684,6 +691,7 @@ func (mfs *Service) embedCoverInBookFiles(ctx context.Context, book *database.Bo
 	// that already matches is still skipped — and skipping is what matters, as an
 	// embed is a full rewrite of the audio file.
 	embedded, skipped, skippedProtected, failed := 0, 0, 0, 0
+	firstEmbedErr := ""
 	archived := false
 	for _, f := range files {
 		if newHash != "" {
@@ -726,9 +734,21 @@ func (mfs *Service) embedCoverInBookFiles(ctx context.Context, book *database.Bo
 				logger.SanitizeLogValue(f), logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(book.Title),
 				logger.SanitizeLogValue(coverPath), err)
 			failed++
+			if firstEmbedErr == "" {
+				firstEmbedErr = fmt.Sprintf("%s: %v", filepath.Base(f), err)
+			}
 		default:
 			embedded++
 		}
+	}
+	// One ledger entry per embed run; a run that embedded and failed nothing
+	// (already present, protected) is neither a success nor a failure.
+	switch {
+	case failed > 0:
+		mfs.recordOutcome(ctx, outcomes.Entry{BookID: book.ID, Stage: outcomes.StageCoverEmbed, Result: outcomes.ResultFailed,
+			Reason: outcomes.ReasonEmbedError, Detail: fmt.Sprintf("%d of %d file(s) failed; first: %s", failed, len(files), firstEmbedErr)})
+	case embedded > 0:
+		mfs.recordOutcome(ctx, outcomes.Entry{BookID: book.ID, Stage: outcomes.StageCoverEmbed, Result: outcomes.ResultOK})
 	}
 	if embedded > 0 || failed > 0 || skippedProtected > 0 {
 		coverEmbedLog.Info("cover art embed complete for book %s: embedded=%d skipped_unchanged=%d skipped_protected=%d failed=%d files=%d",
