@@ -147,7 +147,7 @@ type executor struct {
 	// and the goroutine is not started, unless a definition declares Debounce.
 	deb *debouncer
 	// flushStart is the one seam that says who a debounce flush's run is
-	// (debounce.go); nil: nothing is flushed.
+	// (debounce.go): flushRunStart unless a test replaced it.
 	flushStart flushStarter
 	// outboxTargets is the ConsumeIntoTask target set the kernel bound once at
 	// P7 (BindOutboxTargets); nil until then, and never replaced.
@@ -231,6 +231,9 @@ func New(opts Options) (tasks.Executor, error) {
 	}
 	e.deb = newDebouncer(e.defs)
 	e.flushStart = opts.flushStart
+	if e.flushStart == nil {
+		e.flushStart = e.flushRunStart
+	}
 	for _, l := range opts.Lanes {
 		e.lanes[l.ID] = newLane(l)
 	}

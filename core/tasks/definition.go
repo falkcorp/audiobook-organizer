@@ -480,6 +480,9 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		if _, ok := WindowName(kind); ok {
 			d.problem("Debounce on a window kind: the window awaits its own run")
 		}
+		if c.Perms.SystemStart == "" {
+			d.problem("Debounce without Perms.SystemStart: the run a flush starts is the executor's own start of the kind, and that start takes the system actor of the kind's module past Start only for a kind that carries a reviewed SystemStart reason")
+		}
 		if r := db.Requires; r != nil {
 			if r.Name == "" {
 				d.problem("Debounce.Requires needs a Name")

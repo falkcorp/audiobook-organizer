@@ -163,9 +163,9 @@ type Options struct {
 	sink func(emission)
 
 	// flushStart is the debounce flush's start seam (flushStarter in
-	// debounce.go): who the run a flush enqueues is. Nil, nothing is flushed:
-	// the held subjects wait and Run logs one ERROR naming the missing starter.
-	// A test seam like sink until the executor-internal flush origin lands.
+	// debounce.go): who the run a flush enqueues is. Nil: flushRunStart, the
+	// executor's own flush origin. A test seam like sink: a cell holds a flush
+	// mid-start or reads what it was asked.
 	flushStart flushStarter
 
 	// Metrics is the core ops scope (<ns>.ops); InstrumentsOff creates no
