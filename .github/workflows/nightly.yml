@@ -168,7 +168,9 @@ jobs:
   production-shaped-store-r2:
     name: production-shaped-store-r2
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 30, the same cap as the extraction-gates copy of this job (09 §9.2.10): the
+    # same script, 15m56s here and 15m02s there on 2026-11-28.
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
