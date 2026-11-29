@@ -169,10 +169,10 @@ func TestOutbox_UnknownVersionMessageRowStopsPair(t *testing.T) {
 	eventually(t, "four sequenced messages", func() bool { return r1.messages(noticeName) == 4 })
 	// End boot 1's relay run for good before the store is handed over. A run
 	// still live when the rig closes is persisted queued, and boot 2's executor
-	// dispatches it on its own tick, which starts a relay before the test has
-	// planted the unreadable row (noRelay only keeps the rig from starting
-	// one): that relay delivers and retires the very message about to be
-	// overwritten.
+	// dispatches it on its own tick. noRelay now parks such an inherited run
+	// until startRelay, so this is a second barrier rather than the only one:
+	// boot 2 inherits nothing that could deliver (and retire) the very message
+	// about to be overwritten, whether or not the rig's hold is in place.
 	r1.stopRelay()
 	r1.close()
 
@@ -181,7 +181,7 @@ func TestOutbox_UnknownVersionMessageRowStopsPair(t *testing.T) {
 		register: consumeInto(rn, consumerN, outbox.FromBeginning())})
 	for _, run := range r2.runsOf(outbox.RelayKind) {
 		if run.State != tasks.StateCanceled {
-			t.Fatalf("boot 2 inherited a relay run in state %v: it would deliver before the unreadable row is planted", run.State)
+			t.Fatalf("boot 2 inherited a relay run in state %v: boot 1's relay was not ended before the store was handed over", run.State)
 		}
 	}
 	pp := outboxstore.Partition(ka, 2)
