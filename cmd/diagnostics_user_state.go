@@ -91,6 +91,9 @@ var userStateCmd = &cobra.Command{
 func init() {
 	userStateCmd.Flags().String("books", "", "File of book ids to sample, one per line, mode 0600 or tighter")
 	diagnosticsCmd.AddCommand(userStateCmd)
+	// Reads the store and writes nothing anywhere: the root's app init makes
+	// no directory for it either (registerReadOnlyAppInit).
+	registerReadOnlyAppInit(userStateCmd, nil)
 }
 
 // userStateReport is the USERSTATE line. A pointer count is null when it was
