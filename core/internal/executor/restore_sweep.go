@@ -55,8 +55,12 @@ const (
 	CountPlansRetired = "tasks_plans_retired_by_restore"
 	// CountIndexRemoved and CountIndexAdded count the dispatch-queue and index
 	// entries the restore reconciled against the run rows (ReconcileIndexes).
-	CountIndexRemoved = "tasks_index_entries_removed_by_restore"
-	CountIndexAdded   = "tasks_index_entries_added_by_restore"
+	// CountRunsEndedNoEvent counts runs ended by the row write alone because
+	// their event pages do not decode (a subset of the counted dropped and
+	// interrupted runs).
+	CountRunsEndedNoEvent = "tasks_runs_ended_without_event_by_restore"
+	CountIndexRemoved     = "tasks_index_entries_removed_by_restore"
+	CountIndexAdded       = "tasks_index_entries_added_by_restore"
 )
 
 // RestoreSweepDeps is what the restore hook hands SweepRestoredRuns: the native
@@ -187,6 +191,10 @@ func SweepRestoredRuns(ctx context.Context, d RestoreSweepDeps) (map[string]int,
 				}
 				log.Info("a restored run was ended by the restore sweep", "run", id, "kind", out.idx.Kind,
 					"was", string(out.was), "reason", out.reason)
+				if out.noEvent {
+					log.Warn("a restored run was ended without its restore event: its event pages do not read", "run", id)
+					add(CountRunsEndedNoEvent, "")
+				}
 			case outRetired:
 				add(CountPlansRetired, tasks.Kind(out.idx.Kind))
 				log.Info("a restored plan was made unapprovable by the restore sweep", "run", id, "kind", out.idx.Kind)
@@ -238,6 +246,9 @@ type sweptRun struct {
 	system bool
 	reason string
 	why    string // outUnreadable: what is wrong with the row
+	// noEvent: outEnded by the row write alone, because the run's event pages
+	// could not be read to extend them.
+	noEvent bool
 }
 
 // indexOf is tasks' runIndex (tasks/native.go): the keys a run row derives. A
@@ -254,17 +265,6 @@ func indexOf(r tasks.RunRecord) taskstore.RunIndex {
 		Terminal: r.State.Terminal(),
 		Finished: r.Finished,
 	}
-}
-
-// unrewritable names what stops a row that decoded from being rewritten under
-// its key, or "": the store's validation refuses a record without a kind. (A
-// record that names another run's ID never reaches here: the store's reader
-// refuses it, tasks.ErrRunMalformed.)
-func unrewritable(r tasks.RunRecord) string {
-	if r.Kind == "" {
-		return "the record names no kind"
-	}
-	return ""
 }
 
 // sweepOne ends the run id when it is not terminal, retires it when it is an
@@ -286,27 +286,29 @@ func sweepOne(ctx context.Context, d RestoreSweepDeps, id tasks.RunID, now func(
 		case err != nil:
 			return err
 		}
-		if why := unrewritable(cur); why != "" {
-			out = sweptRun{action: outUnreadable, why: why}
-			return nil
+		if !cur.State.Terminal() {
+			// A run that was in flight must leave the sweep unable to run or to be
+			// served as live. endRun ends it with its event or, when the event
+			// cannot be staged, by the row write alone; if neither write is
+			// accepted the error is the sweep's, the hook fails and the boot does
+			// not serve. There is no counted-and-left path for it.
+			return endRun(ctx, d, cur, now, &out)
 		}
-		var err2 error
-		if cur.State.Terminal() {
-			var retire bool
-			if retire, err2 = undecidedPlan(ctx, d.Runs, cur); err2 == nil {
-				if !retire {
-					out = sweptRun{action: outKept, idx: indexOf(cur)}
-					return nil
-				}
-				err2 = retirePlan(ctx, d, cur, now, &out)
+		retire, err2 := undecidedPlan(ctx, d.Runs, cur)
+		if err2 == nil {
+			if !retire {
+				out = sweptRun{action: outKept, idx: indexOf(cur)}
+				return nil
 			}
-		} else {
-			err2 = endRun(ctx, d, cur, now, &out)
+			err2 = retirePlan(ctx, d, cur, now, &out)
 		}
-		// The store's own refusal of what the sweep stages (a record that fails
-		// its validation, an event page that does not decode) is a fact about the
-		// row, like an undecodable row: the row is named and left, and the
-		// restore goes on. Anything else, a storage failure above all, is not.
+		// A terminal run is already inert (nothing runs it); the store's refusal
+		// of the plan's retirement (a record that fails its validation, an event
+		// page that does not decode) is a fact about the row, which is named and
+		// left, and the restore goes on. A plan so left is still not approvable:
+		// a zero finish time is too old, and the approval reads the events it
+		// cannot decode. Anything but a refusal, a storage failure above all, is
+		// the sweep's error.
 		if errors.Is(err2, tasks.ErrRunMalformed) {
 			out = sweptRun{action: outUnreadable, why: err2.Error()}
 			return nil
@@ -384,6 +386,22 @@ func freeEventSeq(ctx context.Context, runs tasks.RunStore, id tasks.RunID, want
 	return want, nil
 }
 
+// stageRowOnly stages next as the run's record alone, under the same CAS, and
+// commits synced. The event counter stays where it was: no event is written.
+func stageRowOnly(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecord) (err error) {
+	b := d.Store.NewBatch()
+	if b == nil {
+		return errors.New("NewBatch returned a nil batch")
+	}
+	defer func() { err = errors.Join(err, b.Close()) }()
+	next.FinishOnly = false
+	want := tasks.Expect{State: cur.State, Attempt: cur.Attempt, FenceEpoch: cur.FenceEpoch}
+	if err := d.Runs.Transition(ctx, b, cur.ID, want, next); err != nil {
+		return err
+	}
+	return b.Commit(ctx, storage.Sync)
+}
+
 // endRun ends the run that is not terminal.
 func endRun(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now func() time.Time, out *sweptRun) error {
 	system := cur.Origin != "" || cur.Actor.System != ""
@@ -394,10 +412,19 @@ func endRun(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now fu
 	at := now()
 	next := cur
 	next.State, next.Reason, next.Finished = tasks.StateInterruptedDropped, reason, at
-	if err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: "restore", Reason: reason, At: at}); err != nil {
+	noEvent := false
+	err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: "restore", Reason: reason, At: at})
+	if errors.Is(err, tasks.ErrRunMalformed) {
+		// The run's event pages do not read (an archive can carry any bytes there),
+		// so its history cannot be extended. Ending it is the point, and it is
+		// guarded by the row's compare-and-set alone: write the row.
+		noEvent = true
+		err = stageRowOnly(ctx, d, cur, next)
+	}
+	if err != nil {
 		return err
 	}
-	*out = sweptRun{action: outEnded, idx: indexOf(next), was: cur.State, system: system, reason: reason}
+	*out = sweptRun{action: outEnded, idx: indexOf(next), was: cur.State, system: system, reason: reason, noEvent: noEvent}
 	return nil
 }
 
