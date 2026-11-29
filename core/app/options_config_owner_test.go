@@ -8,7 +8,7 @@ package app
 import "testing"
 
 // TestConfigOptions_CarriesOwnerKeysOperatorOnlyUntilOwnerSet: the app's choice
-// of the first-admin rule (false) or the operator-only rule (true) reaches
+// of the admin-writable rule (false) or the operator-only rule (true) reaches
 // config.Options, the only place config reads it.
 func TestConfigOptions_CarriesOwnerKeysOperatorOnlyUntilOwnerSet(t *testing.T) {
 	if (Options{}).configOptions().OwnerKeysOperatorOnlyUntilOwnerSet {

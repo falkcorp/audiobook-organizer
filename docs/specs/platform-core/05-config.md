@@ -688,7 +688,7 @@ enforced by `integrations` ([05-metadata](05-metadata.md) M1/M2): the LAN target
 once an owner identity is set and an owner verifier is configured, whatever the caller's sign-in method, as
 HEAD does "once `owner_email` is set" (`protected_fields.go:209-227`). Before that the rule has two modes,
 chosen by the app with `Options.OwnerKeysOperatorOnlyUntilOwnerSet`. `false` (the default): the key is checked as
-`ProtectAdmin`, so the first interactive admin may set it. `true`: the key is refused to every actor through
+`ProtectAdmin`, so an interactive admin may set it. `true`: the key is refused to every actor through
 `Apply` (an interactive admin, an API key, the internal actor and any owner-claim holder alike, with nothing
 written, as `*ProtectedError{OperatorOnly: true}`, HTTP `protection_required` whose detail says no owner is set
 and the key can be set only on the operator layers), because HEAD sets the owner only on the server
