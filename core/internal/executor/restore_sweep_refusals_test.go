@@ -17,6 +17,7 @@ import (
 
 	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -181,29 +182,137 @@ func TestSweepRestoredRuns_APlanWhoseDecisionCannotBeReadIsCountedAndRefused(t *
 	}
 }
 
-// TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired (b,
-// refined): a plan nobody has decided is approvable by its state, so the sweep
-// has to retire it or the boot must not serve. Here the plan's row carries a zero
-// finish time, which the store's record validation refuses to rewrite, so the
-// reject event cannot be written: the sweep returns the error naming the plan,
-// and the hook that runs it fails. Counting the plan and leaving it, which an
-// earlier version did, left an approvable plan whose refusal rested on the finish
-// time alone. The plan is still undecided afterwards (no event was written) and
-// nothing else in the store was touched by the failed pass, whose batch for the
-// plan is atomic.
-func TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired(t *testing.T) {
+// planWriteRefused is a run store whose writes to one run are refused as malformed,
+// as the store's record validation refuses a row it will not rewrite. row refuses
+// the row write (Transition), event refuses the event write (AppendEvent).
+type planWriteRefused struct {
+	tasks.RunStore
+	id         tasks.RunID
+	row, event bool
+}
+
+func (r planWriteRefused) Transition(ctx context.Context, b *storage.Batch, id tasks.RunID, want tasks.Expect, next tasks.RunRecord) error {
+	if r.row && id == r.id {
+		return fmt.Errorf("%w: the row write is refused", tasks.ErrRunMalformed)
+	}
+	return r.RunStore.Transition(ctx, b, id, want, next)
+}
+
+func (r planWriteRefused) AppendEvent(ctx context.Context, b *storage.Batch, id tasks.RunID, seq uint64, ev tasks.RunEvent) error {
+	if r.event && id == r.id {
+		return fmt.Errorf("%w: the event write is refused", tasks.ErrRunMalformed)
+	}
+	return r.RunStore.AppendEvent(ctx, b, id, seq, ev)
+}
+
+// TestSweepRestoredRuns_AZeroFinishPlanIsRetiredByItsEventAlone (b, refined): an
+// archive can carry an undecided plan whose row the store's validation will not
+// rewrite (a terminal run with no finish time). A boot that failed on it would
+// fail on every restart, and the one remedy would be another restore, so the
+// plan is ended another way: the reject event alone, written on its own page
+// without the row. The sweep succeeds, the plan has its decision with the
+// restore's reason, the row is as the archive had it, the plan is counted
+// retired, and a second sweep finds it decided and changes nothing.
+func TestSweepRestoredRuns_AZeroFinishPlanIsRetiredByItsEventAlone(t *testing.T) {
 	_, f, plan := planFx(t)
+	ctx := context.Background()
 	f.rawSet(taskstore.RunKey(string(plan)), forge(t, f.rawRow(plan), func(m map[string]any) {
 		m["Finished"] = "0001-01-01T00:00:00Z"
 	}))
-	before := f.events(plan)
+	row := string(f.rawRow(plan))
 
-	counts, err := SweepRestoredRuns(context.Background(), f.deps())
+	counts, err := SweepRestoredRuns(ctx, f.deps())
+	if err != nil {
+		t.Fatalf("a plan whose row cannot be rewritten stopped the sweep: %v", err)
+	}
+	if counts[CountPlansRetired] != 1 || counts[CountRunsUndecodable] != 0 {
+		t.Errorf("counts = %v, want the plan retired and nothing undecodable", counts)
+	}
+	ev, decided, err := planVerdict(ctx, f.stores.Runs, plan)
+	if err != nil || !decided || ev.Event != eventReject || ev.Reason != ReasonRestorePlanDropped {
+		t.Fatalf("the plan's verdict = %+v decided %v err %v, want the restore's reject", ev, decided, err)
+	}
+	if string(f.rawRow(plan)) != row {
+		t.Error("the row the store refuses to rewrite was changed")
+	}
+	again, err := SweepRestoredRuns(ctx, f.deps())
+	if err != nil || again[CountPlansRetired] != 0 {
+		t.Errorf("a second sweep = %v, %v, want nothing more to retire", again, err)
+	}
+}
+
+// TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject (b,
+// refined): the same fallback on a plan the age checks would let through (its
+// finish time is now), so the approval's refusal can only come from the reject
+// event: ErrPlanRejected naming the restore's reason, through an executor
+// restarted over the store.
+func TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject(t *testing.T) {
+	h, f, plan := planFx(t)
+	d := f.deps()
+	d.Runs = planWriteRefused{RunStore: d.Runs, id: plan, row: true}
+	counts, err := SweepRestoredRuns(context.Background(), d)
+	if err != nil || counts[CountPlansRetired] != 1 {
+		t.Fatalf("sweep = %v, %v, want the plan retired by its event", counts, err)
+	}
+	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
+	err = h2.x.Approve(asUser("gordon", scopeApprov, scopeRun), plan, tasks.ApproveRequest{Rows: inmates})
+	if !isErr(err, ErrPlanRejected) || !strings.Contains(err.Error(), ReasonRestorePlanDropped) {
+		t.Fatalf("approve of the plan whose row was refused: %v, want ErrPlanRejected with the restore's reason", err)
+	}
+}
+
+// TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired (b,
+// refined): a plan nobody has decided is approvable by its state, so when the
+// store refuses both writes that end it (the row, then the reject event on its
+// own) the sweep returns the error naming the plan and the hook that runs it
+// fails: the boot does not serve. Nothing was written for the plan.
+func TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired(t *testing.T) {
+	_, f, plan := planFx(t)
+	before := f.events(plan)
+	d := f.deps()
+	d.Runs = planWriteRefused{RunStore: d.Runs, id: plan, row: true, event: true}
+
+	counts, err := SweepRestoredRuns(context.Background(), d)
 	if err == nil || !strings.Contains(err.Error(), string(plan)) || !isErr(err, tasks.ErrRunMalformed) {
-		t.Fatalf("a plan whose retirement is refused = %v (counts %v), want the sweep to fail naming it", err, counts)
+		t.Fatalf("a plan whose two writes are refused = %v (counts %v), want the sweep to fail naming it", err, counts)
 	}
 	if after := f.events(plan); !maps.Equal(before, after) {
 		t.Errorf("the failed pass wrote events for the plan: before %v, after %v", before, after)
+	}
+}
+
+// TestSweepRestoredRuns_AKeyBelowTheRunRowsIsNeverSweptAsARun (a): the run rows are
+// found by their keys, and only run/<id> is a run row's key. An archive can carry
+// run/<id>/<id>, whose last segment names a live run, and run/<x>/<id>, whose
+// last segment names no row. Neither is a run: each is counted undecodable and
+// left, the live run is swept once (an earlier version listed it twice, and the
+// two workers' compare-and-set made the boot fail on some runs), and the sweep
+// succeeds every time.
+func TestSweepRestoredRuns_AKeyBelowTheRunRowsIsNeverSweptAsARun(t *testing.T) {
+	for range 20 { // the double listing lost the race on some runs, not all
+		f := newSweepFx(t)
+		live := f.put(tasks.StateRunning, sweepPerson, "")
+		row := f.rawRow(live)
+		dup := keys.Join(keys.Str("run"), keys.Str(string(live)), keys.Str(string(live)))
+		orphan := keys.Join(keys.Str("run"), keys.Str("joker"), keys.Str("01NOROW000000000000000AAAA"))
+		f.rawSet(dup, row)
+		f.rawSet(orphan, row)
+
+		counts, err := SweepRestoredRuns(context.Background(), f.deps())
+		if err != nil {
+			t.Fatalf("a key below the run rows stopped the sweep: %v", err)
+		}
+		if counts[CountRunsUndecodable] != 2 || counts[CountRunsInterrupted] != 1 {
+			t.Fatalf("counts = %v, want the two keys undecodable and the live run interrupted once", counts)
+		}
+		if r := f.get(live); r.State != tasks.StateInterruptedDropped {
+			t.Fatalf("the live run is %s", r.State)
+		}
+		for _, k := range [][]byte{dup, orphan} {
+			if v, found, err := f.st.Get(context.Background(), k); err != nil || !found || string(v) != string(row) {
+				t.Fatalf("the planted key %q was changed or removed (found %v, err %v)", k, found, err)
+			}
+		}
 	}
 }
 
@@ -330,12 +439,19 @@ func TestSweepRestoredRuns_ANonTerminalRowWithUndecodablePagesIsInert(t *testing
 		live = append(live, id)
 	}
 
-	counts, err := SweepRestoredRuns(context.Background(), f.deps())
+	counts, err := SweepRestoredRuns(context.Background(), f.keyedDeps("restore:alfred:seq:3"))
 	if err != nil {
 		t.Fatalf("event pages that do not read stopped the sweep: %v", err)
 	}
 	if counts[CountRunsEndedNoEvent] != 3 || counts[CountRunsInterrupted] != 3 {
 		t.Errorf("counts = %v, want 3 ended without their event and counted interrupted", counts)
+	}
+	// A re-run under the same key (the hook runs again after a crash) reports the
+	// same counts: the row-only write staged each run's tally record like the
+	// event-bearing one.
+	if again, err := SweepRestoredRuns(context.Background(), f.keyedDeps("restore:alfred:seq:3")); err != nil ||
+		again[CountRunsEndedNoEvent] != 3 || again[CountRunsInterrupted] != 3 {
+		t.Errorf("a keyed re-run = %v, %v, want the first call's 3 and 3", again, err)
 	}
 	for _, id := range live {
 		if r := f.get(id); r.State != tasks.StateInterruptedDropped || r.Reason != ReasonRestoreInterrupted || r.Finished.IsZero() {

@@ -444,7 +444,7 @@ func TestSweepRestoredRuns_ForgedIndexEntriesAreReconciledFromTheRows(t *testing
 // copy of the store's derivation of a run's index keys (indexOf, tasks' runIndex):
 // runs written in every state by the real store, and runs the sweep itself ends,
 // leave nothing for the reconcile to change. A drift between the two copies shows
-// here as removals and additions on an honest store.
+// here as removals and additions on a store the real writer built.
 func TestSweepRestoredRuns_AStoreTheRealWriterBuiltNeedsNoReconcile(t *testing.T) {
 	f := newSweepFx(t)
 	for _, st := range []tasks.RunState{tasks.StateQueued, tasks.StateWaitingDeps, tasks.StateRunning, tasks.StateStopping,
@@ -457,7 +457,7 @@ func TestSweepRestoredRuns_AStoreTheRealWriterBuiltNeedsNoReconcile(t *testing.T
 		t.Fatal(err)
 	}
 	if counts[CountIndexRemoved] != 0 || counts[CountIndexAdded] != 0 {
-		t.Errorf("an honest store was reconciled: %v", counts)
+		t.Errorf("a store the real writer built was reconciled: %v", counts)
 	}
 }
 

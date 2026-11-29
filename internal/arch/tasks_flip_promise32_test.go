@@ -56,6 +56,9 @@ var promise32Cells = []promise32Cell{
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestApprove_ARowPlantedUnderAnotherKeyIsNotApprovable", "(a): a row planted under another key is refused by every reader and cannot be approved"},
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestCheckPlan_ARecordThatNamesAnotherRunIsRefused", "(a): checkPlan refuses a record that is not the plan it asked for"},
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_APlanWhoseDecisionCannotBeReadIsCountedAndRefused", "(b): a plan whose event pages do not decode is counted and left, and the executor's own read refuses its approval"},
+	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_AZeroFinishPlanIsRetiredByItsEventAlone", "(b) refined: a plan whose row the store refuses to rewrite is ended by its reject event alone, and the boot serves"},
+	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject", "(b) refined: the approval of a plan retired by its event alone is refused with ErrPlanRejected and the restore's reason"},
+	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_AKeyBelowTheRunRowsIsNeverSweptAsARun", "(a): a key below the run rows (run/<id>/<id>, run/<x>/<id>) is counted and left, never swept as a run, and the sweep succeeds"},
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired", "(b) refined: an undecided plan whose retirement the store refuses fails the sweep, so the boot does not serve"},
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_AnUnknownStateIsEndedNotRefused", "(b): a row in an unknown state is ended"},
 	{"core/internal/executor/restore_sweep_refusals_test.go", "TestSweepRestoredRuns_ACollidingEventSeqKeepsTheRunsHistory", "(b): a counter behind the events overwrites none of them"},
@@ -65,13 +68,15 @@ var promise32Cells = []promise32Cell{
 	{"core/kernel/promise32_archive_test.go", "TestPromise32_AnArchivedPlanIsNotApprovableAfterARestore", "R2: through the real archive path, a plan taken before a restore is not approvable after it"},
 	{"core/kernel/promise32_archive_test.go", "TestPromise32_ForgedQueueEntriesInAnArchiveDoNotStarveARealRun", "S2: through the real archive path, forged queue entries do not starve a real run"},
 	{"core/tasks/native_internal_test.go", "TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed", "(a): the reader refuses a row that names another run"},
-	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_AnIndexTheWritersBuiltNeedsNothing", "S2: reconcile changes nothing on an honest store"},
+	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_AnIndexTheWritersBuiltNeedsNothing", "S2: reconcile changes nothing on a store the real writer built"},
 	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_RemovesWhatNoRowJustifiesAndWritesWhatARowDerives", "S2: reconcile removes the unjustified and writes the derived"},
 	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_TheLastCommitIsAlwaysTheSyncedOne", "S2: the reconcile's last commit is always the synced one, whatever the number of writes"},
 	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AReRunReportsTheFirstCallsCounts", "B3/R3: a re-run reports the first call's counts, overall, per kind and for the index reconcile"},
 	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_ACrashMidSweepStillReportsTheTrueTotals", "B3/R3: a sweep that dies midway and runs again reports every run exactly once"},
 	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AnotherRestoresTallyIsNotThisRestoresCounts", "B3/R3: another restore's, or an archive's, tally is neither counted nor kept"},
 	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AnEmptyRunKeyKeepsNoTally", "B3/R3: with no run key nothing is tallied and the counts are the call's own"},
+	{"core/kernel/promise32_boot_test.go", "TestPromise32_ASecondRestoreReportsOnlyItsOwnCounts", "a second restore's counts are its own: the tally is kept under the restore's key"},
+	{"internal/arch/relay_after_sweep_test.go", "TestRelayStartsOnlyAfterTheRestoreSweep", "row 35: no outbox relay starter and no dispatch root can run before the restore sweep"},
 }
 
 // promise32Problems judges each required cell in files (path relative to the
