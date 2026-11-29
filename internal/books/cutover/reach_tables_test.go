@@ -221,10 +221,12 @@ var (
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
 	// and has dropped reconcile/preview (64fdc707e) and the reset pair (623da76d3),
-	// so the routes R0 lacks are the flip's own and the outcome ledger's read.
+	// so the routes R0 lacks are the flip's own, the outcome ledger's read and the
+	// folder import.
 	reachWantR2Only = []string{
 		"GET /api/v1/audiobooks/:id/outcomes", // the per-book outcome ledger: library.view, newer than R0's commit
 		"POST /api/v1/auth/phone-key/claim",   // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
+		"POST /api/v1/import/folder",          // import one folder as one book; newer than R0's commit
 	}
 )
 
@@ -247,6 +249,10 @@ var reachWantR2OnlyVerdicts = map[string]string{
 	// failure text goes to settings.manage holders), it never refuses.
 	"GET /api/v1/audiobooks/:id/outcomes": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
 	"POST /api/v1/auth/phone-key/claim":   "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+	// scan.trigger, rate-limited, no guards: the same gate as POST /import/file,
+	// whose recording this is copied from (the empty-body probe of each is
+	// answered 400 past the gate).
+	"POST /api/v1/import/folder": "AADDADDDDDDAADDDDAADDDDDDDDDDDDAADDDA",
 }
 
 // reachOwnerTableProblems holds the owner-set tables to the manifest and to R0's
