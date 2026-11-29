@@ -1,0 +1,3 @@
+### Fixed
+
+- `storage cutover-blockers delete` crashed on every row it was asked to delete. The deletes read the rows that go with the one being deleted (a user's keys, identities and index rows) through the cutover step's view of the old data, and the command never connected that view, so the first read hit an empty reference and the process panicked. The command's open now connects it itself, the same way the upgrade boot and the dry run do, so no caller can leave it out; a step that still finds it missing returns an error saying so instead of crashing. `list` and `fix` were not affected. Found by a test that runs the owner's deploy-day commands through the real command line; the existing tests had connected the view by hand.
