@@ -75,28 +75,30 @@ func LevelStep(ctx context.Context, db *storage.DB, owner storage.Owner, level i
 
 // CutoverPreflight is the P4a cutover preflight (DataMigrationsConfig.
 // Preflight; 06 §6.5.1 P4 (a); §5S.4 step 5a). Before the headroom check and
-// the checkpoint, and only when the cutover has not started on o's store
-// (storage.(*Opened).CutoverStarted: no owner's level at M7's target and no
-// cutover step with a record in c/storage/dm/), it calls every cutover
-// step's Preflight over its source, read-only. Any blocker refuses the boot
-// with a *storage.CutoverBlockedError (errors.Is storage.ErrCutoverBlocked;
-// ExitCode 78) having written nothing, and logs the report: each blocker's
-// step, key, family, reason and fix, never a value, then the line naming
-// `storage cutover-blockers`. A resuming boot skips it. log nil discards.
+// the checkpoint it reads each hook step's state (storage.(*Opened).
+// CutoverStepStates; a hook step is a cutover step with a Preflight): when
+// any hook step is in progress the boot is resuming a started stage and it
+// runs no Preflight; otherwise it calls the Preflight of every pending hook
+// step over its source, read-only, and never a done step's, whose source is
+// consumed. Any blocker refuses the boot with a *storage.CutoverBlockedError
+// (errors.Is storage.ErrCutoverBlocked; ExitCode 78) having written nothing,
+// and logs the report: each blocker's step, key, family, reason and fix,
+// never a value, then the line naming `storage cutover-blockers`. log nil
+// discards.
 func CutoverPreflight(log *slog.Logger) func(ctx context.Context, o *storage.Opened, cutover []datamigrate.DataMigration) error {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	return func(ctx context.Context, o *storage.Opened, cutover []datamigrate.DataMigration) error {
-		blockers, skipped, err := cutoverBlockers(ctx, o, cutover)
+		blockers, plan, err := cutoverBlockers(ctx, o, cutover)
 		switch {
 		case err != nil:
 			return err
-		case skipped:
-			log.Info("kernel: cutover preflight skipped: the cutover has started on this store")
+		case len(plan.inProgress) > 0:
+			log.Info("kernel: cutover preflight skipped: " + inProgressPhrase(plan.inProgress) + " on this store (a resuming boot)")
 			return nil
 		case len(blockers) == 0:
-			log.Info("kernel: cutover preflight passed", "steps", len(cutover))
+			log.Info("kernel: cutover preflight passed", "steps", len(plan.pending), "skipped_done", stateIDs(plan.done))
 			return nil
 		}
 		refusal := &storage.CutoverBlockedError{Blockers: blockers}
@@ -107,33 +109,77 @@ func CutoverPreflight(log *slog.Logger) func(ctx context.Context, o *storage.Ope
 	}
 }
 
-// cutoverBlockers runs every cutover step's Preflight over o's store unless
-// the cutover started (skipped). It writes nothing.
-func cutoverBlockers(ctx context.Context, o *storage.Opened, cutover []datamigrate.DataMigration) (blockers []storage.CutoverBlocker, skipped bool, err error) {
-	steps := make([]storage.CutoverStep, 0, len(cutover))
-	for _, m := range cutover {
-		steps = append(steps, storage.CutoverStep{Owner: m.Owner, ID: m.ID, RaisesLevel: m.RaisesLevel})
+// inProgressPhrase names the hook steps in progress: "cutover step <id> is in
+// progress", or "cutover steps <id>, <id> are in progress".
+func inProgressPhrase(states []storage.CutoverStepState) string {
+	ids := stateIDs(states)
+	if len(ids) == 1 {
+		return "cutover step " + ids[0] + " is in progress"
 	}
-	started, err := o.CutoverStarted(ctx, steps)
-	if err != nil {
-		return nil, false, fmt.Errorf("kernel: cutover preflight: %w", err)
-	}
-	if started {
-		return nil, true, nil
-	}
-	blockers, err = runPreflights(ctx, cutover, o.PreflightSource)
-	if err != nil {
-		return nil, false, err
-	}
-	return blockers, false, nil
+	return "cutover steps " + strings.Join(ids, ", ") + " are in progress"
 }
 
-// runPreflights calls every cutover step's Preflight over its owner's source
-// (the read-only Reader source returns) and collects the blockers, a step
-// that left Blocker.Step empty named after the migration. It writes nothing.
-func runPreflights(ctx context.Context, cutover []datamigrate.DataMigration, source func(storage.Owner) (storage.Reader, error)) (blockers []storage.CutoverBlocker, err error) {
+// stateIDs is the step IDs of states, in order.
+func stateIDs(states []storage.CutoverStepState) []string {
+	ids := make([]string, 0, len(states))
+	for _, s := range states {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+// cutoverSteps is the cutover migrations as the storage predicate sees them.
+func cutoverSteps(cutover []datamigrate.DataMigration) []storage.CutoverStep {
+	steps := make([]storage.CutoverStep, 0, len(cutover))
 	for _, m := range cutover {
-		if m.Preflight == nil {
+		steps = append(steps, storage.CutoverStep{Owner: m.Owner, ID: m.ID, RaisesLevel: m.RaisesLevel, HasPreflight: m.Preflight != nil})
+	}
+	return steps
+}
+
+// preflightPlan is the hook steps by state: the pending ones whose
+// Preflight the preflight runs, and the in-progress and done ones it does
+// not.
+type preflightPlan struct {
+	pending, inProgress, done []storage.CutoverStepState
+}
+
+// cutoverBlockers runs the Preflight of every pending hook step over o's
+// store, unless a hook step is in progress (plan.inProgress non-empty: the
+// boot resumes, no Preflight runs). It writes nothing. The boot preflight and
+// both dry runs call it.
+func cutoverBlockers(ctx context.Context, o *storage.Opened, cutover []datamigrate.DataMigration) (blockers []storage.CutoverBlocker, plan preflightPlan, err error) {
+	steps := cutoverSteps(cutover)
+	states, err := o.CutoverStepStates(ctx, steps)
+	if err != nil {
+		return nil, preflightPlan{}, fmt.Errorf("kernel: cutover preflight: %w", err)
+	}
+	plan.pending, plan.inProgress, plan.done = storage.SplitHookStates(steps, states)
+	if len(plan.inProgress) > 0 {
+		return nil, plan, nil
+	}
+	blockers, err = runPreflights(ctx, cutover, plan.pending, o.PreflightSource)
+	if err != nil {
+		return nil, preflightPlan{}, err
+	}
+	return blockers, plan, nil
+}
+
+// runPreflights calls the Preflight of each cutover step that is in pending
+// (the pending hook steps: a done step's source is consumed and an
+// in-progress step's is partly imported, so neither is ever preflighted)
+// over its owner's source (the read-only Reader source returns) and collects
+// the blockers, a step that left Blocker.Step empty named after the
+// migration. It writes nothing.
+func runPreflights(ctx context.Context, cutover []datamigrate.DataMigration, pending []storage.CutoverStepState, source func(storage.Owner) (storage.Reader, error)) (blockers []storage.CutoverBlocker, err error) {
+	run := map[string]bool{}
+	for _, s := range pending {
+		if s.State == storage.CutoverStepPending {
+			run[s.ID] = true
+		}
+	}
+	for _, m := range cutover {
+		if m.Preflight == nil || !run[m.ID] {
 			continue
 		}
 		src, err := source(m.Owner)

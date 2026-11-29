@@ -166,7 +166,7 @@ func (r *idRig) beginBlockers(t testing.TB, fsys vfs.FS) *blockerSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := o.BeginCutoverBlockers(ctx, []storage.CutoverStep{{Owner: dm.Owner, ID: dm.ID, RaisesLevel: dm.RaisesLevel}})
+	db, _, err := o.BeginCutoverBlockers(ctx, []storage.CutoverStep{{Owner: dm.Owner, ID: dm.ID, RaisesLevel: dm.RaisesLevel, HasPreflight: dm.Preflight != nil}})
 	if err != nil {
 		t.Fatal(errors.Join(err, o.Close()))
 	}
