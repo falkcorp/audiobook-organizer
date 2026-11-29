@@ -7,23 +7,14 @@ package app
 
 import "testing"
 
-// TestConfigOptions_CarriesOwnerSet: Options.OwnerSet reaches
-// config.Options.OwnerSet, the only place config learns whether an owner is
-// set. Without it every ProtectOwner key is checked as an admin key.
-func TestConfigOptions_CarriesOwnerSet(t *testing.T) {
-	if got := (Options{}).configOptions().OwnerSet; got != nil {
-		t.Error("an app that sets no OwnerSet got one")
+// TestConfigOptions_CarriesOwnerKeysOperatorOnlyUntilOwnerSet: the app's choice
+// of the first-admin rule (false) or the operator-only rule (true) reaches
+// config.Options, the only place config reads it.
+func TestConfigOptions_CarriesOwnerKeysOperatorOnlyUntilOwnerSet(t *testing.T) {
+	if (Options{}).configOptions().OwnerKeysOperatorOnlyUntilOwnerSet {
+		t.Error("an app that did not ask for operator-only owner keys got them")
 	}
-	set := false
-	got := Options{OwnerSet: func() bool { return set }}.configOptions().OwnerSet
-	if got == nil {
-		t.Fatal("Options.OwnerSet did not reach config.Options.OwnerSet")
-	}
-	if got() {
-		t.Error("OwnerSet answered true while the app's reader says no owner")
-	}
-	set = true // read lazily, at write time
-	if !got() {
-		t.Error("OwnerSet did not follow the app's reader")
+	if !(Options{OwnerKeysOperatorOnlyUntilOwnerSet: true}).configOptions().OwnerKeysOperatorOnlyUntilOwnerSet {
+		t.Error("Options.OwnerKeysOperatorOnlyUntilOwnerSet did not reach config.Options")
 	}
 }

@@ -95,8 +95,13 @@ type configInput struct {
 	// (F3-01's seam item 2).
 	OwnerVerifier bool
 	OwnerSet      func() bool
-	Logger        *slog.Logger
-	Now           func() time.Time
+	// OwnerKeysOperatorOnlyUntilOwnerSet is config.Options' field of the same
+	// name. It needs OwnerSet too: with none, "no owner is set" would be
+	// permanent and every ProtectOwner key unwritable through the API for ever.
+	// OwnerSet is derived from the extensions (ownerSetOf), never app-supplied.
+	OwnerKeysOperatorOnlyUntilOwnerSet bool
+	Logger                             *slog.Logger
+	Now                                func() time.Time
 	// Mkdir creates a state directory candidate; nil = MkdirAll(d, 0o700)
 	// through the boot's filesystem (statefs), labelled labelStateDirMkdir.
 	Mkdir func(string) error
@@ -132,7 +137,14 @@ type configBoot struct {
 // that directory. It touches no storage.
 func bootConfig(ctx context.Context, in configInput) (cb *configBoot, err error) {
 	if in.OwnerVerifier && in.OwnerSet == nil {
-		return nil, errors.New("kernel: config: an owner verifier is configured and config.Options.OwnerSet is nil: ProtectOwner keys would be checked as ProtectAdmin; the app must say whether an owner is set")
+		// The kernel derives OwnerSet from the extensions (ownerSetOf), so this
+		// holds only for a verifier extension that carries no OwnerSet, which auth
+		// refuses later; it is kept so a direct bootConfig caller, or a change to
+		// the derivation, cannot open ProtectOwner keys to admins silently.
+		return nil, errors.New("kernel: config: an owner verifier is configured and config.Options.OwnerSet is nil: ProtectOwner keys would be checked as ProtectAdmin; the verifier extension must carry OwnerSet")
+	}
+	if in.OwnerKeysOperatorOnlyUntilOwnerSet && in.OwnerSet == nil {
+		return nil, errors.New("kernel: config: OwnerKeysOperatorOnlyUntilOwnerSet is set and there is no owner-verifier extension with an OwnerSet to derive config.Options.OwnerSet from: no owner could ever be seen, so every ProtectOwner key would be refused through the API for ever")
 	}
 	cb = &configBoot{prefix: in.prefix(), log: in.logger()}
 	var bootRecord func(string) (config.StateFiles, error)
@@ -209,7 +221,8 @@ func (in configInput) operatorOptions() config.Options {
 		AppID: in.AppID, EnvPrefix: in.EnvPrefix, Environ: in.Environ, FilePath: in.FilePath, Flags: in.Flags,
 		Passthrough: in.Passthrough, EnvBindings: in.EnvBindings, Retired: in.Retired,
 		Logger: in.logger(), Now: in.Now, OwnerSet: in.OwnerSet,
-		SectionCache: in.SectionCache,
+		OwnerKeysOperatorOnlyUntilOwnerSet: in.OwnerKeysOperatorOnlyUntilOwnerSet,
+		SectionCache:                       in.SectionCache,
 	}
 }
 

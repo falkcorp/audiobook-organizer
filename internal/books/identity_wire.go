@@ -176,9 +176,12 @@ func configOwnerEmail() string { return config.Snapshot().OwnerEmail }
 func ownerRequiredNow() bool { return ownerSet(configOwnerEmail) }
 
 // ownerSet is whether an owner e-mail is configured. core.auth.owner.required is
-// true exactly then (ruling b): the extension's OwnerSet and the bridge's
-// owner-required reader both come from this one rule, so core's stage 13 and
-// the handlers that ask the bridge cannot disagree.
+// true exactly then (ruling b). The bridge's owner-required reader is this
+// function; the extension's OwnerSet is its own expression, strings.TrimSpace of
+// the same e-mail (cfaccess/extension.go), not a call to this one. The two agree
+// because NormalizeEmail never makes a non-blank address blank;
+// TestIdentityWire_OwnerRequiredFollowsTheOwnerEmail covers blank and mixed-case
+// addresses for both.
 func ownerSet(email func() string) bool {
 	return strings.TrimSpace(coreauth.NormalizeEmail(email())) != ""
 }
