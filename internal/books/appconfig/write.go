@@ -135,9 +135,18 @@ func (e *Engine) expandHolders(before config.Config, set map[string]json.RawMess
 // save sends every field: core would commit nothing for such a write, but it
 // asks for the owner before it looks, so an admin's save of an unrelated field
 // would be refused. A key an operator layer locks, one waiting on a restart, a
-// fail-closed key (its stored row is what the rule weighs) and the OIDC provider
-// list (foldInto decides that one, since a client secret's write claims it) are
-// left to core.
+// quarantined one, a secret, a fail-closed key (its stored row is what the rule
+// weighs) and the OIDC provider list (foldInto decides that one, since a client
+// secret's write claims it) are left to core.
+//
+// Known refusal: enable_auth is core.auth.mode, which is fail-closed, so it is
+// never dropped. A caller who is not the owner is refused for it even when the
+// value sent is the one in force (the owner's resend commits its row, which is
+// the point of a fail-closed key), so a client that sends a whole form leaves it
+// out unless the caller may change it. Pinned by TestOwnerProtectBoot_UnchangedEnableAuthIsRefused
+// ToACallerWhoIsNotTheOwner; do not "fix" it by dropping fail-closed keys, which
+// stops the owner's own resend from storing the row
+// (TestOwnerProtectBoot_OwnersUnchangedEnableAuthStoresItsRow).
 func (e *Engine) dropUnchangedOwnerKeys(patch *coreconfig.Patch) {
 	for path, raw := range patch.Set {
 		if path == oidcProvidersKey {
