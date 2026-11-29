@@ -239,6 +239,12 @@ var (
 	ErrMigrationTooLarge     = errors.New("storage: migration step exceeds core.storage.migration.max_batch_bytes; make it a DataMigration")
 	ErrKeyspaceTooNew        = errors.New("storage: owner has a Breaking step above this build's supported level")
 	ErrBookkeepingUnreadable = errors.New("storage: migration bookkeeping unreadable")
+	// ErrCutoverStepUnreadable: a cutover hook step's c/storage/dm/ record
+	// does not decode (CutoverStepStates), so the preflight cannot tell
+	// whether the step ran. It wraps with ErrBookkeepingUnreadable. The
+	// preflight is P4a's first act, so nothing was written; a restart reads
+	// the same record, so the boot exits ExitConfig (78).
+	ErrCutoverStepUnreadable = errors.New("storage: a cutover step's record does not decode")
 	ErrMigrationCycle        = errors.New("storage: migration DAG has a cycle, an unknown reference or an unordered owner")
 )
 
