@@ -7,6 +7,7 @@ package metafetch
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -212,6 +213,46 @@ func TestAutoFetch_HandApplyDuringTheSearchIsKept(t *testing.T) {
 				require.NotNil(t, f.book(id).Description)
 			})
 		}
+	}
+}
+
+// A fetch and a hand apply racing on one book, in every interleaving the
+// scheduler produces, always end on the hand apply's status: before the fetch
+// read the row (the fetch sees "matched" and leaves it), during the search (the
+// commit guard resets the status to what it read) or after the commit (the
+// hand apply overwrites auto_filled). Run under -race.
+func TestAutoFetch_ConcurrentHandApplyAlwaysWins(t *testing.T) {
+	for _, fetch := range autoFillRuns() {
+		t.Run(fetch.label, func(t *testing.T) {
+			f := newVerdictFixture(t)
+			f.mfs.SetOverrideSources([]metadata.MetadataSource{&verdictSource{name: "Audible", results: autoFillRecord("Scarecrow")}})
+			for i := 0; i < 12; i++ {
+				id := autoFillBook(t, f, nil)
+				start := make(chan struct{})
+				var wg sync.WaitGroup
+				var fetchErr, applyErr error
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					<-start
+					_, fetchErr = fetch.run(f.mfs, id)
+				}()
+				go func() {
+					defer wg.Done()
+					<-start
+					matched := "matched"
+					_, applyErr = f.store.ModifyBook(id, func(b *database.Book) error {
+						b.MetadataReviewStatus = &matched
+						return nil
+					})
+				}()
+				close(start)
+				wg.Wait()
+				require.NoError(t, fetchErr)
+				require.NoError(t, applyErr)
+				require.Equal(t, "matched", autoFillStatus(f, id), "iteration %d", i)
+			}
+		})
 	}
 }
 
