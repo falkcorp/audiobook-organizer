@@ -88,6 +88,10 @@ type RunPayload struct {
 	Deferred      string    `json:"deferred,omitempty"`
 	BlockedBy     string    `json:"blocked_by,omitempty"`
 	DeferredSince time.Time `json:"deferred_since,omitzero"`
+
+	// EndHeld is RunView.EndHeld: the fault class while the executor holds the
+	// run's end in memory because storage refused it.
+	EndHeld string `json:"end_held,omitempty"`
 }
 
 // NewRunPayload is the wire form of v. It does not redact: the REST handler
@@ -98,7 +102,7 @@ func NewRunPayload(v RunView) RunPayload {
 		Reason: v.Reason, Actor: NewActorPayload(v.Actor), Trigger: string(v.Trigger), Parent: string(v.Parent),
 		PlanRef: string(v.PlanRef), Created: v.Created, Started: v.Started, Finished: v.Finished,
 		Done: v.Done, Total: v.Total, Current: v.Current, Message: v.Current,
-		Deferred: v.Deferred, BlockedBy: string(v.BlockedBy), DeferredSince: v.DeferredSince,
+		Deferred: v.Deferred, BlockedBy: string(v.BlockedBy), DeferredSince: v.DeferredSince, EndHeld: v.EndHeld,
 	}
 }
 
@@ -140,7 +144,7 @@ func (p RunPayload) runView() RunView {
 		Reason: p.Reason, Actor: Actor(p.Actor), Trigger: Trigger(p.Trigger), Parent: RunID(p.Parent),
 		PlanRef: RunID(p.PlanRef), Created: p.Created, Started: p.Started, Finished: p.Finished,
 		Done: p.Done, Total: p.Total, Current: p.Current,
-		Deferred: p.Deferred, BlockedBy: RunID(p.BlockedBy), DeferredSince: p.DeferredSince,
+		Deferred: p.Deferred, BlockedBy: RunID(p.BlockedBy), DeferredSince: p.DeferredSince, EndHeld: p.EndHeld,
 	}
 }
 
