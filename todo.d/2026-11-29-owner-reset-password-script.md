@@ -8,3 +8,6 @@
       `cutover-blockers-apply`: refuse unless the unit is `inactive`, run as
       the service user through the rollback helpers, never print the new
       password to a log.
+      The runbook has the owner check sign-in before the compaction, and a
+      failed sign-in stops there: the script's own stop is the uncompacted
+      first stop, so the agents decide when it runs.
