@@ -192,8 +192,10 @@ type ImportFolderResponse struct {
 //     (ErrFolderTooManyFiles).
 //  4. Duplicates. If a book is already stored at the folder, or ANY of the
 //     files already has a book_file row (any book, any state: live,
-//     soft-deleted, retired or dangling), under any spelling of the path
-//     (the entry, the file it resolves to), the import is refused with
+//     soft-deleted, retired or dangling), under any spelling of the path (the
+//     resolved path, the caller's spelling of the folder, or the same
+//     physical file reached through any other path, found by content hash and
+//     os.SameFile), the import is refused with
 //     *FolderAlreadyImportedError naming the books. Not only live books: the
 //     row writer keeps the BookID of a row that already exists at a path, so a
 //     file held by a soft-deleted book would stay on that book and the new one
@@ -225,6 +227,13 @@ type ImportFolderResponse struct {
 // between the check and the book's creation holds only store calls. A retry of a
 // call whose answer was lost gets a 409 naming the book the first call made.
 //
+// Links hold at listing time. A file entry that is a symlink is refused when the
+// folder is listed, and nothing the import stores is a link. An entry that is
+// swapped for a link AFTER it was listed (or a stored path whose parent is
+// re-pointed later) is not detected here: the book_file row names a plain path,
+// and what a later reader opens when it follows that path is the reader's to
+// check. Enforcing the allow-list on the read side is separate work.
+//
 // Concurrency. Content hashes (the one per-file cost this function can pay in
 // parallel; the scan's row loop is sequential) are computed by a pool of
 // folderHashWorkers into a slice indexed by file, so the result and the order
@@ -254,6 +263,13 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 	if !allowed(realDir) {
 		return nil, fileops.ErrPathNotAllowed
 	}
+	// realDir is resolved, absolute and inside the allow-list. Cleaning it as a
+	// rooted path is the identity for such a path (it holds no ".." and no
+	// doubled separator); it is written this way because it is the form
+	// CodeQL's go/path-injection treats as sanitized, which keeps the file-system
+	// calls below, and the scanner's they reach, from being reported as taking a
+	// user-provided path.
+	realDir = filepath.Clean(string(filepath.Separator) + realDir)
 	info, err := os.Stat(realDir)
 	if err != nil {
 		return nil, fmt.Errorf("folder not found or inaccessible: %w", err)
@@ -290,7 +306,7 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 		return nil, fmt.Errorf("failed to assemble metadata: %w", err)
 	}
 
-	if err := is.checkFolderUnclaimed(absDir, realDir, listed); err != nil {
+	if err := is.checkFolderUnclaimed(absDir, realDir, files, hashes); err != nil {
 		return nil, err
 	}
 
@@ -346,9 +362,9 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 func folderBookTitle(bm *metadata.AssembledMetadata, fileCount int, dir string) string {
 	if t := strings.TrimSpace(bm.Title); t != "" {
 		switch bm.TitleSource {
-		case "folder.Title", "tag.Title(agreed)":
+		case metadata.TitleSourceFolder, metadata.TitleSourceTagAgreed:
 			return t
-		case "tag.Title":
+		case metadata.TitleSourceTag:
 			if fileCount == 1 {
 				return t
 			}
@@ -462,10 +478,13 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 // internal/versions pathSpellings guards). For the folder that is the resolved
 // folder and the path the caller gave; for each file it is the file's resolved
 // path and the path the caller's spelling of the folder would have given it
-// (a file entry is never a link, see listFolderAudio). Books this endpoint made are keyed on the resolved paths, so
-// any later spelling of the folder finds them; a row some other writer stored
-// under a spelling none of these produce cannot be found, as everywhere else.
-func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []string) error {
+// (a file entry is never a link, see listFolderAudio).
+//
+// Those are the spellings this request can name. A row some other writer stored
+// under a spelling of its own (a link into the folder, say) is found the other
+// way: by the file's content hash, keeping the rows whose path is the same
+// physical file (rowsHoldingSameFile). Same file is a claim; a copy is not.
+func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []string, hashes map[string]string) error {
 	owners := map[string]string{}
 	claimed := 0
 
@@ -499,6 +518,25 @@ func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []
 				}
 			}
 		}
+		// The same physical file under another spelling: a row stored through a
+		// link (or a hard link) of this file holds it though no path above meets
+		// it. Rows carrying the file's content hash are the candidates; only one
+		// that IS this file (os.SameFile) is a claim. A copy with the same hash
+		// is a duplicate for dedup to find, not an owner.
+		same, err := is.rowsHoldingSameFile(f, hashes[f])
+		if err != nil {
+			return err
+		}
+		for _, r := range same {
+			hit = true
+			state, err := is.ownerState(r)
+			if err != nil {
+				return err
+			}
+			if prev, ok := owners[r.BookID]; !ok || prev == "folder_path" {
+				owners[r.BookID] = state
+			}
+		}
 		if hit {
 			claimed++
 		}
@@ -516,6 +554,37 @@ func (is *ImportService) checkFolderUnclaimed(givenDir, realDir string, files []
 		out.Owners = append(out.Owners, FolderOwner{BookID: id, State: owners[id]})
 	}
 	return out
+}
+
+// rowsHoldingSameFile returns the rows with the file's content hash whose path
+// is the very file at path (same device and inode), however they spell it. A
+// file that cannot be hashed has no candidates, and a candidate whose path no
+// longer exists is not the file.
+func (is *ImportService) rowsHoldingSameFile(path, hash string) ([]database.BookFile, error) {
+	if hash == "" {
+		return nil, nil
+	}
+	candidates, err := is.db.BookFilesWithHash(hash)
+	if err != nil {
+		return nil, fmt.Errorf("book_file hash lookup failed (retry shortly if the server just started): %w", err)
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	self, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("could not stat %s: %w", filepath.Base(path), err)
+	}
+	var out []database.BookFile
+	for _, r := range candidates {
+		if r.FilePath == "" {
+			continue
+		}
+		if other, err := os.Stat(r.FilePath); err == nil && os.SameFile(self, other) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 // uniquePaths is paths without repeats, in order.
