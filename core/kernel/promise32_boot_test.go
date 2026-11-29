@@ -267,10 +267,17 @@ func startAndSettle(t *testing.T, k *Kernel) {
 
 // TestPromise32_NothingDispatchesBeforeTheSweep (condition 2): a restored
 // queued run of a person's, a restored queued run of the schedule's own kind, a
-// due schedule (Every().OnStart() fires the moment the scheduler starts) and a
-// control. After the restore boot, before the executor starts, both restored
-// runs are already ended; once it starts, the schedule's own fire runs its kind
-// once (a NEW run) and neither restored run ever ran.
+// restored queued run the outbox relay started (Origin "outbox"), and a due
+// schedule (OnStart fires the moment the scheduler starts). After the restore
+// boot, before the executor starts, all three restored runs are already ended;
+// once it starts, the schedule's own fire runs its kind once (a NEW run) and no
+// restored run ever ran.
+//
+// What this cell does not cover: a pending outbox ROW. At this base the kernel
+// does not register the relay kind or bind the executor to the outbox (F6-03
+// does, see kernel/outbox.go), so no relay exists to be held back. The sweep is
+// a P4d hook and the relay can only start at run step 5-6, so the order holds by
+// phase; the relay's own start is represented by the outbox-origin run.
 func TestPromise32_NothingDispatchesBeforeTheSweep(t *testing.T) {
 	ran := &p32Ran{}
 	const person, sched tasks.Kind = "gotham.p32.person", "gotham.p32.sched"
@@ -280,16 +287,26 @@ func TestPromise32_NothingDispatchesBeforeTheSweep(t *testing.T) {
 	)
 	p := fx.insert(p32Rec(person, tasks.StateQueued, p32Person, ""))
 	s := fx.insert(p32Rec(sched, tasks.StateQueued, p32System, "schedule"))
+	o := fx.insert(p32Rec(person, tasks.StateQueued, p32System, "outbox"))
 	k := fx.restore("r-p32-order")
 
 	// Before StartTasks: nothing exists that could have dispatched, and both are ended.
 	p32WantEnded(t, k, p, executor.ReasonRestoreInterrupted)
 	p32WantEnded(t, k, s, executor.ReasonRestoreDropped)
+	p32WantEnded(t, k, o, executor.ReasonRestoreDropped)
 	if got := ran.total(); got != 0 {
 		t.Fatalf("%d bodies ran before the executor started", got)
 	}
 
-	startAndSettle(t, k)
+	if err := k.StartTasks(t.Context()); err != nil {
+		t.Fatalf("StartTasks: %v", err)
+	}
+	// Wait for the schedule's own fire, then give a wrongly dispatched restored
+	// run time to show itself.
+	for deadline := time.Now().Add(10 * time.Second); ran.get(sched) == 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
 	if got := ran.get(person); got != 0 {
 		t.Errorf("the restored person's run ran %d times on its stored actor", got)
 	}
@@ -298,6 +315,7 @@ func TestPromise32_NothingDispatchesBeforeTheSweep(t *testing.T) {
 	}
 	p32WantEnded(t, k, p, executor.ReasonRestoreInterrupted)
 	p32WantEnded(t, k, s, executor.ReasonRestoreDropped)
+	p32WantEnded(t, k, o, executor.ReasonRestoreDropped)
 	var fresh int
 	for r, err := range k.tasks.stores.Runs.List(t.Context(), tasks.RunQuery{}) {
 		if err != nil {
@@ -336,6 +354,10 @@ func TestPromise32_PersonRunsAreInterruptedVisiblyAndRestartably(t *testing.T) {
 	done := fx.insert(p32Rec(person, tasks.StateSucceeded, p32Person, ""))
 	k := fx.restore("r-p32-person")
 
+	// The reasons are what the person reads: pin the text, not the constant.
+	if executor.ReasonRestoreInterrupted != "interrupted by a restore" || executor.ReasonRestoreDropped != "dropped by a restore" {
+		t.Fatalf("the restore reasons are %q and %q", executor.ReasonRestoreInterrupted, executor.ReasonRestoreDropped)
+	}
 	for id, was := range ids {
 		t.Run("was "+string(was), func(t *testing.T) { p32WantEnded(t, k, id, executor.ReasonRestoreInterrupted) })
 	}
@@ -451,6 +473,66 @@ func TestPromise32_ARestoredAwaitingDecisionRunIsNotApprovable(t *testing.T) {
 	}
 	if p32Record(t, k, askID).State != tasks.StateInterruptedDropped {
 		t.Errorf("a refused decision moved the run")
+	}
+}
+
+// TestPromise32_EveryResumePolicyIsEndedAcrossARestore: one kind per Resume
+// policy (Continue, FromZero, Ask and Drop), each with a person's and a
+// system's run in a state that was live when the archive was taken (queued,
+// running, and for Ask awaiting a decision). Every one is ended, and no body
+// runs. The sweep takes no registry (RestoreSweepDeps) and so cannot tell a
+// kind's policy: this pins that across the four values, for the kinds outside
+// core that the kernel fixture cannot boot (plugins, maintenance, outbox).
+func TestPromise32_EveryResumePolicyIsEndedAcrossARestore(t *testing.T) {
+	ran := &p32Ran{}
+	cases := []struct {
+		kind   tasks.Kind
+		policy tasks.ResumePolicy
+		def    tasks.Definition
+	}{
+		{"gotham.p32.cont", tasks.ResumeContinue, p32Task("gotham.p32.cont", tasks.ResumeContinue, ran)},
+		{"gotham.p32.zero", tasks.ResumeFromZero, p32Task("gotham.p32.zero", tasks.ResumeFromZero, ran)},
+		{"gotham.p32.drop", tasks.ResumeDrop, p32Task("gotham.p32.drop", tasks.ResumeDrop, ran)},
+		{"gotham.p32.ask", tasks.ResumeAsk, p32Fixer("gotham.p32.ask", ran)},
+	}
+	defs := make([]tasks.Definition, len(cases))
+	for i, c := range cases {
+		defs[i] = c.def
+		if got := tasks.CommonOf(c.def).Resume; got != c.policy {
+			t.Fatalf("kind %s resumes %v, the table says %v", c.kind, got, c.policy)
+		}
+	}
+	fx := newP32Fx(t, ran, defs...)
+	type seeded struct {
+		id     tasks.RunID
+		name   string
+		reason string
+	}
+	var all []seeded
+	for _, c := range cases {
+		states := []tasks.RunState{tasks.StateQueued, tasks.StateRunning}
+		if c.policy == tasks.ResumeAsk {
+			states = append(states, tasks.StateAwaitingDecision)
+		}
+		for _, st := range states {
+			all = append(all, seeded{fx.insert(p32Rec(c.kind, st, p32Person, "")), fmt.Sprintf("%v/%s/person", c.policy, st), executor.ReasonRestoreInterrupted})
+			all = append(all, seeded{fx.insert(p32Rec(c.kind, st, p32System, "schedule")), fmt.Sprintf("%v/%s/system", c.policy, st), executor.ReasonRestoreDropped})
+		}
+	}
+	k := fx.restore("r-p32-policies")
+	for _, s := range all {
+		t.Run(s.name, func(t *testing.T) { p32WantEnded(t, k, s.id, s.reason) })
+	}
+	if got := ran.total(); got != 0 {
+		t.Fatalf("%d bodies ran before the executor started", got)
+	}
+	startAndSettle(t, k)
+	for _, s := range all {
+		p32WantEnded(t, k, s.id, s.reason)
+	}
+	// The cases' own scheduled kinds are not registered, so nothing else may run.
+	if got := ran.total(); got != 0 {
+		t.Errorf("%d restored bodies ran after the executor started", got)
 	}
 }
 
