@@ -394,23 +394,25 @@ test-short: vet
 ## The coverage profile is the same shape either way (-covermode=atomic), so
 ## the coverage job and its floor do not change.
 ##
-## SHARD_TIMEOUT is go test's -timeout: 20m for a root shard, 25m for the core
-## shard. It must stay inside ci.yml's 37-minute step limit together with the
-## prelude before go test starts (compiling the split packages for
-## `go test -list`), measured at up to 9m49s on a cold cache on 2026-11-28:
-## 10 + 20 + the profile merge fits in 37, so a slow or hung split group (one
+## SHARD_TIMEOUT is go test's -timeout: 25m for every shard. It must stay
+## inside ci.yml's 37-minute step limit together with the prelude before go
+## test starts (compiling the split packages for `go test -list`), measured at
+## up to 9m49s on a cold cache on 2026-11-28: 10 + 25 + the profile merge fits
+## in 37 with about two minutes to spare, so a slow or hung split group (one
 ## package, one test binary) prints Go's goroutine dump instead of dying on the
-## step limit. The -timeout bounds each binary from its own start, not the
+## step limit. Root shards ran at 20m until #5095's first run (2026-11-28, run
+## 46203471723): every call of a shard runs at once on four vCPUs, and in
+## shard 2/4 internal/books/cutover's group 1 (TestRegisteredReach_Oracle,
+## estimate 512 s) took 1132 s at that shard's contention of about 2.2x, 68 s
+## short of 20m. The -timeout bounds each binary from its own start, not the
 ## shard's one `go test` over its whole packages, which go queues behind -p:
 ## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
-## a shard deadline that dumps first is F4-08 PR B). The core shard keeps 25m
-## until it is split in two (F4-08 PR B): its slowest package
-## (examples/hello, 1029 s) has too little room under 20m. Cold, that shard
+## a shard deadline that dumps first is F4-08 PR B). Cold, the core shard
 ## needs up to 10 minutes of prelude plus about 1408 s of calls, about 33.5 of
 ## the step's 37 minutes, so its margin is thin until then.
 SHARD ?=
 SHARD_RACE ?= -race
-SHARD_TIMEOUT ?= $(if $(filter core/%,$(SHARD)),25m,20m)
+SHARD_TIMEOUT ?= 25m
 test-short-shard:
 	@if [ -z "$(SHARD)" ]; then echo "❌ usage: make test-short-shard SHARD=k/N"; exit 1; fi
 	@echo "🧪 Running short backend tests, shard $(SHARD) (with coverage$(if $(SHARD_RACE),,; no race detector))..."

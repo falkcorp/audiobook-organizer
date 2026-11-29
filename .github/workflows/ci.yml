@@ -1151,8 +1151,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: ['1/4', '2/4', '3/4', '4/4', 'core/4']
-    # 35, not 20. `make test-short-shard` runs go test with `-timeout 20m`
-    # (root shards) or `-timeout 25m` (the core shard), and Go's timeout is the
+    # 35, not 20. `make test-short-shard` runs go test with `-timeout 25m`
+    # (every shard; Makefile SHARD_TIMEOUT says why not 20m), and Go's timeout is the
     # only thing that prints a goroutine dump naming the stuck test, so the
     # runner must never kill the shard first.
     #
@@ -1161,11 +1161,9 @@ jobs:
     # (compiling the split packages for `go test -list`) PLUS the profile
     # merge. The prelude was measured on 2026-11-28 at 17-23 s from this PR's
     # own cache key, 4.5-6.5 min from a main key at another commit, and 9m49s
-    # cold, so budget 10 minutes: 10 + 20 + merge < 37 for the root shards.
+    # cold, so budget 10 minutes: 10 + 25 + merge < 37, about two minutes spare.
     # The comment here used to say "32 is above 25 m plus a warm compile";
     # a cold run broke it (main push run 46191351878, shard 4/4 killed with no
-    # dump). The core shard's 25m meets it with about a minute to spare
-    # (10 + 25 + merge < 37) until PR B splits it into two shards at 20m.
     # If you raise any test timeout, raise these limits too.
     #
     # What the invariant does NOT cover: `-timeout` bounds each test binary
@@ -1287,7 +1285,7 @@ jobs:
       # about 16.2 minutes (shard 4/4's whole-package call, ~910 s, plus the
       # merge), or 20.7 minutes if every package runs 1.3x slow cold; so the
       # worst cold shard needs ~30.7 minutes and 37 leaves 6.3 minutes. It is
-      # also above go test's 20m -timeout plus that prelude plus the merge, so
+      # also above go test's 25m -timeout plus that prelude plus the merge, so
       # a split group's goroutine dump fires first even cold. The whole-package
       # call is bounded only by this limit (see the INVARIANT above).
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})

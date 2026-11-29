@@ -60,8 +60,9 @@ and the cover test once more, so the package pays five more boots, about 210
 of its 5811 u0 seconds at the cover test's 42 s per boot (2026-11-28):
 2480 x 5811 / 5601 = 2573, rounded up. `_SPLIT_CAP` is in
 the same unit. The drift guard in run_shard (`_DRIFT_FACTOR`) now fails a shard
-when a root package's measured time leaves its weight far behind, so a stale
-weight is caught on the run that goes stale, not when a shard times out.
+when a root package's measured time leaves its weight far behind, measured
+against the shard's own contention (`contention`), so a stale weight is caught
+on the run that goes stale, not when a shard times out.
 A package with tests that is in
 neither file weighs _DEFAULT_WEIGHT (as in fixture_test_packages.py); a package
 without test files weighs _NO_TESTS_WEIGHT (it still runs, because `go test`
@@ -70,7 +71,7 @@ A stale weight costs balance, never coverage.
 
 Usage:
   short_test_shards.py --shard K/N --out FILE [--jobs J] [--weights FILE]
-      [--timings FILE] -- -short -race -covermode=atomic -timeout 20m
+      [--timings FILE] -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard core/N --out FILE -- -short -race -covermode=atomic -timeout 25m
   short_test_shards.py --shard K/N --plan -- -short -race
   short_test_shards.py [--shard K/N] --check -- -short -race
@@ -89,6 +90,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -103,12 +105,15 @@ import go_test_shards as gts  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # In the same unit as the weights: GitHub seconds under -short -race. A unit
-# above this is split. 450 s keeps a split group, at the 1.76x run-to-run
-# spread measured on 2026-11-28, at 792 s: inside the root shards' 20m
-# -timeout with about a third to spare. A single top-level test cannot be
-# split and can exceed the cap: on 2026-11-28 the largest were m4's
-# TestCutover_ResumableCrashMatrix (about 538 s) and cutover's
-# TestRegisteredReach_Oracle (about 522 s), 947 s and 919 s at that spread.
+# above this is split. The weights were measured in an earlier layout; in
+# this one every call of a shard runs at once, and #5095's first run
+# (2026-11-28) measured the busiest shard at about 2.2x its weights. At 2.2x a
+# 450 s group takes about 990 s, inside the shards' 25m -timeout with a third
+# to spare. A single top-level test cannot be split and can exceed the cap:
+# on 2026-11-28 the largest were m4's TestCutover_ResumableCrashMatrix (about
+# 538 s) and cutover's TestRegisteredReach_Oracle (about 522 s); Oracle's
+# group took 1132 s in that run, which is why the timeout is 25m, not 20m
+# (Makefile SHARD_TIMEOUT). Partitioning those tests is F4-08 PR B.
 _SPLIT_CAP = 450.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
@@ -481,11 +486,26 @@ def plan_calls(units: list[Unit], go_args: list[str]) -> list[Call]:
 # measured at 30 s or more is re-based, so a slow runner (1.76x) cannot lift an
 # unmeasured one over the floor: 30 x 1.76 is 53 s.
 #
+# The ratio is taken against the shard's own contention, not against 1. Every
+# call of a shard runs at once on a 4-vCPU runner, so a package's elapsed time
+# depends on what it shares the runner with, and the weights were measured in
+# the layout before this one. #5095's first run (2026-11-28, run 46203471723)
+# put pkg/ops/opstest (weight 80, 77-81 s in three earlier runs) in shard 4/4
+# with the heaviest whole-package call and both large cutover groups: it took
+# 232 s, 2.9x, and every other heavy package of that call took 1.7-2.05x its
+# weight. No weight was wrong; the shard was busier. So the guard divides by
+# the shard's median measured/estimate ratio over packages that took at least
+# _DRIFT_FLOOR (there, about 1.8) and flags a package more than _DRIFT_FACTOR
+# times past that: opstest is 1.6x of it and passes, a 10x stale weight still
+# fails. The median needs _CONTENTION_MIN_ROWS such packages to mean anything,
+# and is never taken below 1, so a quiet or fast shard does not tighten it.
+#
 # Core calls are not checked yet: core has no weights, so every core package
 # estimates the 10 s default, and core's own split lands with the two core
 # shards (F4-08 PR B, 2026-11-28).
 _DRIFT_FACTOR = 2.5
 _DRIFT_FLOOR = 60.0
+_CONTENTION_MIN_ROWS = 5
 _OK_LINE = re.compile(r"^ok\s+(\S+)\s+([0-9.]+)s\b")
 
 
@@ -504,8 +524,19 @@ def drift(call: Call, output: str) -> list[tuple[str, float, float]]:
     return rows
 
 
+def contention(rows: list[tuple[str, float, float]]) -> float:
+    """The shard's median measured/estimate ratio over packages that took at
+    least _DRIFT_FLOOR, or 1.0 with fewer than _CONTENTION_MIN_ROWS of them;
+    never below 1.0."""
+    ratios = [m / e for _, e, m in rows if m >= _DRIFT_FLOOR and e > 0]
+    if len(ratios) < _CONTENTION_MIN_ROWS:
+        return 1.0
+    return max(1.0, statistics.median(ratios))
+
+
 def drifted(rows: list[tuple[str, float, float]]) -> list[tuple[str, float, float]]:
-    return [r for r in rows if r[2] >= _DRIFT_FLOOR and r[2] > _DRIFT_FACTOR * r[1]]
+    c = contention(rows)
+    return [r for r in rows if r[2] >= _DRIFT_FLOOR and r[2] > _DRIFT_FACTOR * c * r[1]]
 
 
 def _write_drift_summary(rows: list[tuple[str, float, float]]) -> None:
@@ -516,13 +547,15 @@ def _write_drift_summary(rows: list[tuple[str, float, float]]) -> None:
     lines = [
         "### Short-shard weights: measured vs estimate",
         "",
-        f"Fails above {_DRIFT_FACTOR}x for packages that took {_DRIFT_FLOOR:.0f} s or more.",
+        f"Fails above {_DRIFT_FACTOR}x the shard's contention ({contention(rows):.2f}, the median "
+        f"ratio of packages that took {_DRIFT_FLOOR:.0f} s or more) for those packages.",
         "",
         "| package (unit) | estimate s | measured s | ratio |",
         "|---|---:|---:|---:|",
     ]
+    flagged = set(drifted(rows))
     for key, e, m in sorted(rows, key=lambda r: -(r[2] / max(r[1], 0.001))):
-        flag = " **drift**" if (key, e, m) in drifted([(key, e, m)]) else ""
+        flag = " **drift**" if (key, e, m) in flagged else ""
         lines.append(f"| `{key}` | {e:.0f} | {m:.0f} | {m / max(e, 0.001):.1f}x{flag} |")
     try:
         with open(path, "a", encoding="utf-8") as fh:
@@ -535,7 +568,7 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
     """Run a shard's go test calls; jobs <= 0 runs every call at once.
 
     The default matters for the timeout invariant in ci.yml: each call has its
-    own -timeout (20m for a root shard, 25m for the core shard), and a call
+    own -timeout (25m), and a call
     queued behind another for a free slot could start late enough that the
     step's 37-minute limit kills it before Go's own timeout prints the
     goroutine dump. go_test_shards.py defaults the same way. The -timeout
@@ -600,11 +633,13 @@ def run_shard(units: list[Unit], go_args: list[str], out: str, jobs: int = 0) ->
                         if ln.startswith(("ok", "---", "FAIL")):
                             print("    " + ln, flush=True)
         _write_drift_summary(rows)
+        c = contention(rows)
         for key, e, m in drifted(rows):
             failed += 1
             print(
                 f"::error::{key} took {m:.0f}s against an estimate of {e:.0f}s "
-                f"(over {_DRIFT_FACTOR}x): re-base its entry in short_test_weights.json "
+                f"(over {_DRIFT_FACTOR}x the shard's contention of {c:.2f}): re-base its entry "
+                "in short_test_weights.json "
                 "(and its go_test_timings.json tests if it is split) from this run",
                 flush=True,
             )
