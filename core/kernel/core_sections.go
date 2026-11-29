@@ -929,7 +929,7 @@ type storageSettings struct {
 	Path           string               `json:"path" reload:"restart" protect:"operator" schema:"format=path"` // empty: <state_dir>/storage/main.pebble
 	CacheBytes     int64                `json:"cache_bytes" reload:"restart" protect:"operator"`
 	MemtableBytes  int64                `json:"memtable_bytes" reload:"restart" protect:"operator"`
-	MaxBatchBytes  int64                `json:"max_batch_bytes" protect:"operator"`
+	MaxBatchBytes  int64                `json:"max_batch_bytes" reload:"restart" protect:"operator"` // 64 MiB to 2 GiB, clamped with a warning (maxBatchBytes); read once at open, a restart applies it
 	CloseTimeout   config.Duration      `json:"close_timeout" protect:"operator"`
 	SnapshotMaxAge config.Duration      `json:"snapshot_max_age" protect:"operator"`
 	Sequence       storageSequence      `json:"sequence"`
