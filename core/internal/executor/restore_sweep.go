@@ -76,6 +76,15 @@ type RestoreSweepDeps struct {
 	// would never be seen by Unfinished. It opens each run's batch and
 	// reconciles the indexes against the rows.
 	Store *taskstore.Store
+	// RunKey names this restore run (kernel.hookRunKey): the restore intent's ID or
+	// the ID of a run with no intent, minted on the live host and kept outside the
+	// store. The sweep stages a tally of what it did under it, in the batch that
+	// did it, and every call reports the totals from that tally, so a call that
+	// finds nothing left to do (the hooks re-run after a crash between the tasks
+	// hook and the audit hook) reports what the first call did instead of zero.
+	// Empty is a run with no key: no tally is kept and the counts are this call's
+	// own (the "never skip" reading auth gives an empty key).
+	RunKey string
 	// Now stamps Finished and the event; nil is the wall clock.
 	Now func() time.Time
 	// Log reports what the sweep did; nil discards.
@@ -123,8 +132,12 @@ type RestoreSweepDeps struct {
 // CountRunsUndecodable and the index counts, each only when not zero.
 //
 // It is idempotent: a second call over the same store finds nothing to end and
-// returns no counts. That is what makes it safe as a restore hook, which a
-// crash before the restore's completion record runs again.
+// ends nothing more. That is what makes it safe as a restore hook, which a crash
+// before the restore's completion record runs again. With a RunKey it also
+// reports what the first call did: each run's batch carries a tally record under
+// the key, the reconcile's commits carry theirs, and the counts returned are read
+// back from those records. The rows left alone (CountRunsUndecodable) are not
+// tallied: nothing changed them, so every call counts them afresh.
 //
 // Every run is its own batch and no two workers share a run: the IDs are
 // distinct, so the workers write disjoint rows (CLAUDE.md, "partition the work
@@ -151,10 +164,11 @@ func SweepRestoredRuns(ctx context.Context, d RestoreSweepDeps) (map[string]int,
 	add := func(family string, kind tasks.Kind) {
 		mu.Lock()
 		defer mu.Unlock()
-		counts[family]++
-		// The kind is the archive's text: only a well-formed kind names a family.
-		if _, err := tasks.ParseKind(string(kind)); err == nil {
-			counts[family+"."+string(kind)]++
+		countInto(counts, family, kind)
+	}
+	if d.RunKey != "" {
+		if err := d.pruneOtherTallies(ctx); err != nil {
+			return nil, fmt.Errorf("executor: restore sweep: %w", err)
 		}
 	}
 	var ids []string
@@ -211,19 +225,41 @@ func SweepRestoredRuns(ctx context.Context, d RestoreSweepDeps) (map[string]int,
 			want[r.idx.ID] = r.idx
 		}
 	}
-	fixed, err := d.Store.ReconcileIndexes(ctx, want)
+	tally, err := d.reconcileTally(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("executor: restore sweep: %w", err)
+	}
+	fixed, err := d.Store.ReconcileIndexes(ctx, want, tally)
 	if err != nil {
 		return nil, fmt.Errorf("executor: restore sweep: %w", err)
 	}
 	if fixed.Removed > 0 {
-		counts[CountIndexRemoved] = fixed.Removed
 		log.Warn("the restore sweep removed index entries no run row justifies", "removed", fixed.Removed)
 	}
 	if fixed.Added > 0 {
-		counts[CountIndexAdded] = fixed.Added
 		log.Warn("the restore sweep wrote index entries a run row derives and the store lacked", "added", fixed.Added)
 	}
-	return counts, nil
+	if d.RunKey == "" {
+		if fixed.Removed > 0 {
+			counts[CountIndexRemoved] = fixed.Removed
+		}
+		if fixed.Added > 0 {
+			counts[CountIndexAdded] = fixed.Added
+		}
+		return counts, nil
+	}
+	// The totals come from the tally, which this call's batches and every earlier
+	// call's under the same key wrote: a call that found nothing left to do
+	// reports what the first one did. The rows left alone changed nothing, so
+	// nothing of them was tallied and this call's own count stands.
+	report, err := d.readTally(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("executor: restore sweep: %w", err)
+	}
+	if n := counts[CountRunsUndecodable]; n > 0 {
+		report[CountRunsUndecodable] = n
+	}
+	return report, nil
 }
 
 // sweepAction is what sweepOne did to one run row.
@@ -331,7 +367,7 @@ func undecidedPlan(ctx context.Context, runs tasks.RunStore, cur tasks.RunRecord
 // stageMove stages next as the run's record and ev as its next event, under
 // the CAS on the state, attempt and fence epoch cur was read with, and commits
 // the batch synced.
-func stageMove(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecord, ev tasks.RunEvent) (err error) {
+func stageMove(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecord, ev tasks.RunEvent, rec tallyRun) (err error) {
 	b := d.Store.NewBatch()
 	if b == nil {
 		return errors.New("NewBatch returned a nil batch")
@@ -349,6 +385,9 @@ func stageMove(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecor
 		return err
 	}
 	if err := d.Runs.AppendEvent(ctx, b, cur.ID, seq, ev); err != nil {
+		return err
+	}
+	if err := d.stageTally(b, cur.ID, rec); err != nil {
 		return err
 	}
 	return b.Commit(ctx, storage.Sync)
@@ -388,7 +427,7 @@ func freeEventSeq(ctx context.Context, runs tasks.RunStore, id tasks.RunID, want
 
 // stageRowOnly stages next as the run's record alone, under the same CAS, and
 // commits synced. The event counter stays where it was: no event is written.
-func stageRowOnly(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecord) (err error) {
+func stageRowOnly(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecord, rec tallyRun) (err error) {
 	b := d.Store.NewBatch()
 	if b == nil {
 		return errors.New("NewBatch returned a nil batch")
@@ -397,6 +436,9 @@ func stageRowOnly(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRe
 	next.FinishOnly = false
 	want := tasks.Expect{State: cur.State, Attempt: cur.Attempt, FenceEpoch: cur.FenceEpoch}
 	if err := d.Runs.Transition(ctx, b, cur.ID, want, next); err != nil {
+		return err
+	}
+	if err := d.stageTally(b, cur.ID, rec); err != nil {
 		return err
 	}
 	return b.Commit(ctx, storage.Sync)
@@ -413,13 +455,15 @@ func endRun(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now fu
 	next := cur
 	next.State, next.Reason, next.Finished = tasks.StateInterruptedDropped, reason, at
 	noEvent := false
-	err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: "restore", Reason: reason, At: at})
+	rec := tallyRun{Action: tallyEnded, Kind: string(cur.Kind), System: system}
+	err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: "restore", Reason: reason, At: at}, rec)
 	if errors.Is(err, tasks.ErrRunMalformed) {
 		// The run's event pages do not read (an archive can carry any bytes there),
 		// so its history cannot be extended. Ending it is the point, and it is
 		// guarded by the row's compare-and-set alone: write the row.
 		noEvent = true
-		err = stageRowOnly(ctx, d, cur, next)
+		rec.NoEvent = true
+		err = stageRowOnly(ctx, d, cur, next, rec)
 	}
 	if err != nil {
 		return err
@@ -434,7 +478,8 @@ func endRun(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now fu
 func retirePlan(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now func() time.Time, out *sweptRun) error {
 	next := cur
 	next.Reason = ReasonRestorePlanDropped
-	if err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: eventReject, Reason: ReasonRestorePlanDropped, At: now()}); err != nil {
+	rec := tallyRun{Action: tallyRetired, Kind: string(cur.Kind)}
+	if err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: eventReject, Reason: ReasonRestorePlanDropped, At: now()}, rec); err != nil {
 		return err
 	}
 	*out = sweptRun{action: outRetired, idx: indexOf(next), was: cur.State, reason: ReasonRestorePlanDropped}
