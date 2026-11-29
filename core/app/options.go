@@ -105,6 +105,17 @@ type Options struct {
 	// config loads (it would show in the process list). Copied, so the
 	// caller's map stays its own. From F3-07.
 	ConfigFlags map[config.Path]string
+	// OwnerSet reports whether the deployment has an owner identity set, handed
+	// to config.Options.OwnerSet: while it returns true a ProtectOwner key is
+	// writable only by an actor carrying owner proof (config.Actor.Owner), and
+	// while it returns false any interactive admin may write it. Required
+	// exactly when Authenticators carries an extension with
+	// Spec.OwnerVerifier: the kernel refuses to boot an app that registers an
+	// owner verifier and leaves this nil, because ProtectOwner keys would then be
+	// checked as admin keys. It is called at write time, after the store exists,
+	// so it may read the live settings. Use the same rule the extension's own
+	// OwnerSet uses, so the two cannot disagree about whether an owner is set.
+	OwnerSet func() bool
 	// Args/Env feed the flag and env layers; nil means
 	// os.Args[1:]/os.Environ(). At R1's skeleton only ResolveStateDir reads
 	// Env; the flag layer arrives with config (F3).

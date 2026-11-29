@@ -236,6 +236,10 @@ func (m *booksModule) identityOptions(ao *app.Options) error {
 	ao.ResolveAtom = atomsForStage13()
 	ao.AccountResolver = w.resolver
 	ao.Authenticators = []coreauth.Extension{w.ext}
+	// ProtectOwner keys are owner-only once an owner is set, by the rule the
+	// extension itself carries: one value, so the two cannot disagree. The
+	// kernel refuses to boot an owner verifier without it.
+	ao.OwnerSet = w.ext.OwnerSet
 	ao.Auth = identityAuthOptions()
 	return nil
 }
