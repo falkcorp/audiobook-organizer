@@ -277,7 +277,7 @@ func (k *Kernel) restoreInPlace(ctx context.Context, fs vfs.FS, sw *restoreswap.
 	if err := refuseHeldStore(fs, dbPath); err != nil {
 		return res, err
 	}
-	id := restoreswap.NewID(bootClock(ctx)())
+	id := restorejournal.NewID(bootClock(ctx)())
 	// Every private directory this restore stages into, one per filesystem
 	// its targets lie on (restorejournal.StagingDest): the id is fresh, so
 	// until Stage links the intent each holds only what this restore staged.

@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -40,6 +41,9 @@ func TestStageRestoreThroughTheSwapperKeepsTheConfigCopy(t *testing.T) {
 		t.Fatalf("slot = %+v (%v), want the archive restore pending", st, err)
 	}
 	id := st.Pending.ID
+	if !regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{32}$`).MatchString(id) {
+		t.Errorf("intent ID %q, want the time prefix and 128 random bits (32 hex digits)", id)
+	}
 	copies := filepath.Join(restorejournal.JournalDir(e.stateDir, id), "config.restored")
 	for name, want := range map[string]string{"mediacore.yaml": "library: gotham\n", "config.boot.json": `{"storage":"x"}`} {
 		got, err := os.ReadFile(filepath.Join(copies, name))
