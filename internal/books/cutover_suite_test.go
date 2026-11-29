@@ -2232,6 +2232,7 @@ func TestCutoverList_BooksFlipIsValid(t *testing.T) {
 		Target:       storage.Levels{"books": man.Storage.Level, "core": kernel.CoreCutoverLevel},
 		FirstVersion: storage.Levels{"books": nextBooksVersion(), "core": 1},
 		Entries:      flipListEntries(t, m),
+		Shipped:      cutover.ShippedLevels,
 	}
 	if err := cutover.ValidateCutoverList(list); err != nil {
 		t.Fatalf("the books manifest's cutover list is invalid: %v", err)

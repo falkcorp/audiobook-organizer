@@ -37,6 +37,8 @@ import (
 //     0) whose owner's level step for its RaisesLevel comes before it in the
 //     list and is named in its After, and every run of level steps is
 //     followed by a data step it guards;
+//   - no data step raises its level owner to a level that already shipped
+//     (Shipped) unless it shipped with that level;
 //   - exactly one M8, RewriteID, owned by books, is registered, and it is the
 //     last entry.
 
@@ -104,6 +106,14 @@ type CutoverList struct {
 	FirstVersion storage.Levels
 	// Entries are the steps in registration order.
 	Entries []ListEntry
+	// Shipped is, per level owner, the levels a release has already shipped
+	// and the data step IDs it shipped with each (ShippedLevels). A data step
+	// raising its owner to a shipped level must be one of them: a store
+	// already at that level reads every hook step there as in progress
+	// (storage.CutoverStepStates), so a step joining a shipped level would
+	// never get its preflight, nor the blocker tooling. It raises a new level
+	// instead.
+	Shipped map[storage.Owner]map[int][]string
 }
 
 // levelOwnerOfStep is the level owner and target level a level step's name
@@ -165,6 +175,9 @@ func ValidateCutoverList(l CutoverList) error {
 				add("data step %s is not a cutover step: it needs Cutover, Compat Breaking and a RaisesLevel above 0", m.ID)
 			default:
 				lo := levelOwnerOfStorageOwner(m.Owner)
+				if ids, shipped := l.Shipped[lo][m.RaisesLevel]; shipped && !slices.Contains(ids, m.ID) {
+					add("data step %s raises %s to %d, but level %d shipped without it; a step joining after its level shipped must raise a new level", m.ID, lo, m.RaisesLevel, m.RaisesLevel)
+				}
 				idx := slices.IndexFunc(levels[lo], func(r levelRef) bool { return r.level == m.RaisesLevel })
 				if idx < 0 {
 					add("data step %s raises %s to %d but the level step %s is not ordered before it", m.ID, lo, m.RaisesLevel, storage.LevelStepName(lo, m.RaisesLevel))
