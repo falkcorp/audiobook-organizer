@@ -109,11 +109,15 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 # this one every call of a shard runs at once, and #5095's first run
 # (2026-11-28) measured the busiest shard at about 2.2x its weights. At 2.2x a
 # 450 s group takes about 990 s, inside the shards' 25m -timeout with a third
-# to spare. A single top-level test cannot be split and can exceed the cap:
-# on 2026-11-28 the largest were m4's TestCutover_ResumableCrashMatrix (about
-# 538 s) and cutover's TestRegisteredReach_Oracle (about 522 s); Oracle's
-# group took 1132 s in that run, which is why the timeout is 25m, not 20m
-# (Makefile SHARD_TIMEOUT). Partitioning those tests is F4-08 PR B.
+# to spare. A single top-level test cannot be split, so no test may weigh
+# more than the cap. On 2026-11-28 two did: m4's TestCutover_ResumableCrashMatrix
+# (about 538 s) and cutover's TestRegisteredReach_Oracle (about 522 s; its group
+# took 1132 s in #5095's first run, which is why the timeout is 25m, not 20m,
+# Makefile SHARD_TIMEOUT). F4-08 PR B split them by name: the crash matrix into
+# four tests by chunk and fault mode (about 100-120 s each on u1), the oracle
+# into auth-off plus four auth-on tests by principal group (weights 114-177).
+# The largest single test left is applygate's
+# TestUnreviewedPathsRefuseEveryPairMainRefused at about 393.
 _SPLIT_CAP = 450.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0

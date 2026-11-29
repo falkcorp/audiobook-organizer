@@ -403,9 +403,10 @@ test-short: vet
 ## package, one test binary) prints Go's goroutine dump instead of dying on the
 ## step limit. Root shards ran at 20m until #5095's first run (2026-11-28, run
 ## 46203471723): every call of a shard runs at once on four vCPUs, and in
-## shard 2/4 internal/books/cutover's group 1 (TestRegisteredReach_Oracle,
-## estimate 512 s) took 1132 s at that shard's contention of about 2.2x, 68 s
-## short of 20m. The -timeout bounds each binary from its own start, not the
+## shard 2/4 internal/books/cutover's group 1 (then the single
+## TestRegisteredReach_Oracle, estimate 512 s; F4-08 PR B split it into five
+## tests, the largest weighing about 177) took 1132 s at that shard's
+## contention of about 2.2x, 68 s short of 20m. The -timeout bounds each binary from its own start, not the
 ## shard's one `go test` over its whole packages, which go queues behind -p:
 ## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
 ## a shard deadline that dumps first is F4-08 PR B). Cold, the core shard
