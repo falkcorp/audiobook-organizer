@@ -166,7 +166,7 @@ func TestRestoreHooks_CarriedCompletionRecordLogged(t *testing.T) {
 	lg, l := newCapturedLog()
 	s.log = l
 	s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
-	if !lg.has("level=WARN", "had no binding to its restore", fmt.Sprintf("restore_lines=[%d]", seq)) {
+	if !lg.has("level=WARN", "had no binding to its restore", keylessCostText, "signed every user out", "pending invite and temporary-login links", fmt.Sprintf("restore_lines=[%d]", seq)) {
 		t.Errorf("no WARN naming the line for the keyless record:\n%s", lg.buf.String())
 	}
 }
@@ -370,7 +370,7 @@ func TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade(t *testing.T) {
 		t.Fatalf("owed %d line(s): the keyless record was trusted", len(res.Owed))
 	}
 	hooksRan(t, g.rxFx, hres, g.robin, epochBefore)
-	if !lg.has("level=WARN", "had no binding to its restore", fmt.Sprintf("restore_lines=[%d]", line.Seq)) {
+	if !lg.has("level=WARN", "had no binding to its restore", keylessCostText, fmt.Sprintf("restore_lines=[%d]", line.Seq)) {
 		t.Errorf("no WARN naming the line:\n%s", lg.buf.String())
 	}
 	if !g.hookedUnder(line.Seq, completionKeyOfLine(line)) {
@@ -686,6 +686,11 @@ func (fx *rxFx) grantAdmin(user string) {
 // for a record with no key.
 const keylessCostWarn = "had no binding to its restore"
 
+// keylessCostText is the part of that WARN that holds on a restore boot and on any
+// other: the record was not trusted and the hooks ran on this boot, and the cost
+// of the run reaches every user, not only admins.
+const keylessCostText = "was not trusted, so the restore hooks ran for that restore on this boot"
+
 // TestReplacedStore_KeylessUpgradeCost pins what a keyless completion record
 // costs an installation that holds confirmed API keys: the hooks run again for
 // the verified external restore line, with no pre-swap store and no journal
@@ -716,6 +721,13 @@ func TestReplacedStore_KeylessUpgradeCost(t *testing.T) {
 	g.issueSession(g.robin)
 	g.issueSession(g.robin)
 	epoch := g.epoch(g.robin)
+	// A user who holds no role, with a session and pending one-time links: the run
+	// reaches every user, not only the admins.
+	plain := g.user("dick-grayson")
+	g.issueSession(plain)
+	g.issueOneTime(auth.OneTimeInvite)
+	g.issueOneTime(auth.OneTimeTempLogin)
+	plainEpoch := g.epoch(plain)
 
 	lg, l := newCapturedLog()
 	g.log = l
@@ -723,6 +735,17 @@ func TestReplacedStore_KeylessUpgradeCost(t *testing.T) {
 	res, hres := g.boot(nil, nil)
 	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq || !hres.Ran {
 		t.Fatalf("owed %d line(s), hooks ran %v: the keyless record was trusted", len(res.Owed), hres.Ran)
+	}
+	if n := g.sessionsOf(plain); n != 0 {
+		t.Errorf("%d session(s) of a user who is no admin left", n)
+	}
+	if got := g.epoch(plain); got != plainEpoch+1 {
+		t.Errorf("credential epoch of a user who is no admin %d, want %d", got, plainEpoch+1)
+	}
+	for _, kind := range []auth.OneTimeKind{auth.OneTimeInvite, auth.OneTimeTempLogin} {
+		if n := g.oneTimeCount(kind); n != 0 {
+			t.Errorf("%d pending %s link(s) left", n, kind)
+		}
 	}
 	for _, id := range active {
 		if got := g.keyStatus(id); got != auth.KeyNeedsConfirmation {
@@ -732,7 +755,7 @@ func TestReplacedStore_KeylessUpgradeCost(t *testing.T) {
 	if got := g.keyStatus("key-spoiler"); got != auth.KeyRevoked {
 		t.Errorf("key-spoiler = %q, want revoked: a revoked key stays revoked", got)
 	}
-	for count, want := range map[string]int{auth.CountKeysUnconfirmed: 2, auth.CountEpochsBumped: 1, audit.CountRecordsAppended: 2} {
+	for count, want := range map[string]int{auth.CountKeysUnconfirmed: 2, auth.CountEpochsBumped: 2, audit.CountRecordsAppended: 2} {
 		if got := hres.Counts[count]; got != want {
 			t.Errorf("counts[%s] = %d, want %d: %v", count, got, want, hres.Counts)
 		}
@@ -962,5 +985,87 @@ func TestRestoreBoot_AnIntentOfAnEarlierBuildIsResumedOnce(t *testing.T) {
 	}
 	if k2.ident.p4d.Hooks.Ran {
 		t.Error("the restore hooks ran again on the boot after the resumed restore")
+	}
+}
+
+// issueOneTime stores a pending one-time link of kind.
+func (fx *rxFx) issueOneTime(kind auth.OneTimeKind) {
+	fx.t.Helper()
+	fx.commit(func(b *storage.Batch) error {
+		_, err := fx.auth.IssueOneTime(b, &auth.OneTimeToken{Kind: kind, ExpiresAt: fx.clock.now().Add(time.Hour)})
+		return err
+	})
+}
+
+// oneTimeCount is the number of pending one-time links of kind.
+func (fx *rxFx) oneTimeCount(kind auth.OneTimeKind) int {
+	fx.t.Helper()
+	n := 0
+	for _, err := range fx.auth.ScanOneTime(fx.ctx, kind) {
+		if err != nil {
+			fx.t.Fatal(err)
+		}
+		n++
+	}
+	return n
+}
+
+// TestReplacedStore_KeylessSecondOwedLineIsNamed: two external lines are owed, the
+// first with no record and the second with the keyless record of an earlier build.
+// The boot's own line is the first, so the second is named only by what
+// unhookedExternal reports, and the one WARN lists it.
+func TestReplacedStore_KeylessSecondOwedLineIsNamed(t *testing.T) {
+	g := newBatcave(t)
+	for range 2 {
+		if _, err := g.comp.AppendLine(g.ctx, journal.RestoreLineOf(journal.RestoreInfo{Kind: journal.RestoreExternal}, g.clock.now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.restart()
+	lines := g.restoreLines()
+	if len(lines) != 2 {
+		t.Fatalf("%d restore lines, want 2", len(lines))
+	}
+	first, second := lines[0], lines[1]
+	g.putHookedRecord(second.Seq, hookedRaw(""))
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 2 || res.RestoreLine != first.Seq || !hres.Ran {
+		t.Fatalf("owed %d line(s), restore line %d (first is %d), hooks ran %v", len(res.Owed), res.RestoreLine, first.Seq, hres.Ran)
+	}
+	if n := lg.count("level=WARN", keylessCostWarn); n != 1 {
+		t.Errorf("%d WARN(s) about the record, want exactly 1:\n%s", n, lg.buf.String())
+	}
+	if !lg.has("level=WARN", keylessCostWarn, fmt.Sprintf("restore_lines=[%d]", second.Seq)) {
+		t.Errorf("the WARN does not name the second line, %d:\n%s", second.Seq, lg.buf.String())
+	}
+}
+
+// TestReplacedStore_ForeignRecordOfAnOwedLineIsNamedOnce: an earlier boot appended
+// the external line and crashed before its hooks; the store carries a record of
+// another run at that seq. The plain boot that resumes it reads the record once
+// and says so once.
+func TestReplacedStore_ForeignRecordOfAnOwedLineIsNamedOnce(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	noHooks := func(hookEnv) ([]journal.RestoreHook, error) { return nil, nil }
+	if _, _, err := g.tryBoot(nil, nil, noHooks); err != nil {
+		t.Fatal(err)
+	}
+	line := g.externalLine()
+	g.putHookedRecord(line.Seq, hookedRaw("run:00ff"))
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq || !hres.Ran {
+		t.Fatalf("owed %d line(s), hooks ran %v: the record of another run was trusted", len(res.Owed), hres.Ran)
+	}
+	if n := lg.count("level=WARN", "another run", fmt.Sprintf("restore_line=%d", line.Seq)); n != 1 {
+		t.Errorf("%d WARN(s) naming the record of another run, want exactly 1:\n%s", n, lg.buf.String())
 	}
 }
