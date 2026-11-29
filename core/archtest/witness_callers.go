@@ -1,5 +1,5 @@
 // file: core/archtest/witness_callers.go
-// version: 0.1.1
+// version: 0.2.0
 // guid: 9d4e7b21-5a3c-4c80-b6f1-2e8a0c7d3b59
 // last-edited: 2026-11-29
 
@@ -79,6 +79,63 @@ func WitnessCallers(t testing.TB) {
 		t.Errorf("%d use(s) of storage's witness reads outside their owners (constructors: core/backup/journal and core/internal/authstore only; ReadWitnesses and WitnessGeneration: core/kernel/restore.go only; no WitnessKey literal or conversion outside core/storage):\n  %s",
 			len(findings), strings.Join(findings, "\n  "))
 	}
+}
+
+// WitnessCallersRoot is WitnessCallers for the module above the working
+// directory when that is not core: the root module, whose packages import
+// core's storage as well. The allow lists do not change, and no root package
+// is on them, so any use of the four constructors, the two readers or a
+// WitnessKey literal there is reported. It fails rather than pass when it
+// loaded core itself (WitnessCallers is the one for that) or scanned no file.
+func WitnessCallersRoot(t testing.TB) {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("WitnessCallersRoot: %v", err)
+	}
+	root, err := ModuleRoot(wd)
+	if err != nil {
+		t.Fatalf("WitnessCallersRoot: %v", err)
+	}
+	findings, err := WitnessCallerFindingsRoot(root)
+	if err != nil {
+		t.Fatalf("WitnessCallersRoot: %v", err)
+	}
+	if len(findings) > 0 {
+		t.Errorf("%d use(s) of storage's witness reads in the root module, where no package may use them (they belong to core/backup/journal, core/internal/authstore and core/kernel/restore.go):\n  %s",
+			len(findings), strings.Join(findings, "\n  "))
+	}
+}
+
+// WitnessCallerFindingsRoot loads the module at dir (not core) over TagSets()
+// and returns one line per use WitnessCallersRoot reports, sorted. It returns
+// an error when the load fails, when core's own storage package is among what
+// was loaded (the wrong module), or when no non-test file was scanned.
+func WitnessCallerFindingsRoot(dir string) ([]string, error) {
+	pkgs, err := Load(LoadOptions{Dir: dir, TagSets: TagSets()})
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := pkgs[witnessStoragePath]; ok {
+		return nil, fmt.Errorf("archtest: %s loaded core's storage package; WitnessCallerFindings is the guard for core", dir)
+	}
+	var out []string
+	scanned := 0
+	for _, p := range pkgs {
+		for _, f := range p.GoFiles {
+			scanned++
+			found, err := witnessRefs(f, p.ImportPath, false)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, found...)
+		}
+	}
+	if scanned == 0 {
+		return nil, fmt.Errorf("archtest: no non-test Go file under %s; the guard would be vacuous", dir)
+	}
+	sort.Strings(out)
+	return uniq(out), nil
 }
 
 // WitnessCallerFindings loads the core module at dir over TagSets() and

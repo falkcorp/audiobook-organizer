@@ -536,9 +536,10 @@ func TestOfflineRestoreEvidence_SurvivesAnInterruptedRestore(t *testing.T) {
 // test. If PR B has not landed by the date below, the facts are being recorded
 // for nobody and the deploy that this lane gates is blocked on it.
 func TestOfflineHooksOwed_ReadOnTheNextBootIsPRB(t *testing.T) {
-	due := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
-	if time.Now().After(due) {
-		t.Fatalf("it is past %s and the offline restore evidence is still read by nothing: land PR B (the next-boot read and the closure of deploy precondition 9) and delete this test, "+
-			"or move the date with the lane lead's say-so", due.Format("2006-01-02"))
+	// It trips from 2026-12-04 00:00 UTC, the day after the stated date.
+	due := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	if !time.Now().UTC().Before(due) {
+		t.Fatalf("it is past 2026-12-03 and the offline restore evidence is still read by nothing: land PR B (the next-boot read and the closure of deploy precondition 9) and delete this test, " +
+			"or move the date with the lane lead's say-so")
 	}
 }

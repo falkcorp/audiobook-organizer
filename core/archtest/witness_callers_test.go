@@ -195,3 +195,66 @@ func TestArchtest_WitnessCallers(t *testing.T) {
 		WitnessCallers(t)
 	})
 }
+
+// rootTree is a fixture root module that requires the fixture core module
+// at coreDir, with files laid in it. No package of it is on the allow lists.
+func rootTree(t *testing.T, coreDir string, files map[string]string) string {
+	t.Helper()
+	all := map[string]string{
+		"go.mod": "module github.com/falkcorp/audiobook-organizer\n\ngo 1.27.0\n\nrequire github.com/falkcorp/mediacore v0.0.0\n\n" +
+			"replace github.com/falkcorp/mediacore => " + coreDir + "\n",
+		"internal/books/books.go": "package books\n\nfunc Signal() string { return \"bat\" }\n",
+	}
+	maps.Copy(all, files)
+	return writeModule(t, all)
+}
+
+// TestArchtest_WitnessCallersRoot: the root module's packages import core's
+// storage too, and none of them may use a witness constructor, reader or
+// literal. The guard refuses core itself and a module with no file.
+func TestArchtest_WitnessCallersRoot(t *testing.T) {
+	const imp = "package books\n\nimport \"github.com/falkcorp/mediacore/storage\"\n\n"
+	one := func(t *testing.T, body, want string) {
+		t.Helper()
+		core := witnessTree(t, nil)
+		got, err := WitnessCallerFindingsRoot(rootTree(t, core, map[string]string{"internal/books/witness.go": body}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !strings.Contains(got[0], "witness.go") || !strings.Contains(got[0], want) {
+			t.Errorf("findings = %q, want exactly one naming witness.go and %q", got, want)
+		}
+	}
+	t.Run("CleanRootNotReported", func(t *testing.T) {
+		got, err := WitnessCallerFindingsRoot(rootTree(t, witnessTree(t, nil), nil))
+		if err != nil || len(got) != 0 {
+			t.Errorf("findings = %q, %v; want none", got, err)
+		}
+	})
+	t.Run("ConstructorCall", func(t *testing.T) {
+		one(t, imp+"var k = storage.WitnessKeyOf(\"core/auth\", nil)\n", "WitnessKeyOf")
+	})
+	t.Run("KeyspaceConstructorCall", func(t *testing.T) {
+		one(t, imp+"var k = storage.WitnessKeyspaceOf(\"core/auth\")\n", "WitnessKeyspaceOf")
+	})
+	t.Run("ReadWitnessesCall", func(t *testing.T) {
+		one(t, imp+"func read(o *storage.Opened) { _ = o.ReadWitnesses() }\n", ".ReadWitnesses")
+	})
+	t.Run("WitnessGenerationCall", func(t *testing.T) {
+		one(t, imp+"func gen(o *storage.Opened) { _, _ = o.WitnessGeneration() }\n", ".WitnessGeneration")
+	})
+	t.Run("CompositeLiteral", func(t *testing.T) {
+		one(t, imp+"var k = storage.WitnessKey{}\n", "composite literal")
+	})
+	t.Run("CoreItselfRefused", func(t *testing.T) {
+		if _, err := WitnessCallerFindingsRoot(witnessTree(t, nil)); err == nil {
+			t.Error("the core module passed as the root module")
+		}
+	})
+	t.Run("ModuleWithNoFileRefused", func(t *testing.T) {
+		root := writeModule(t, map[string]string{"go.mod": "module github.com/falkcorp/audiobook-organizer\n\ngo 1.27.0\n"})
+		if _, err := WitnessCallerFindingsRoot(root); err == nil {
+			t.Error("a module with no Go file passed")
+		}
+	})
+}
