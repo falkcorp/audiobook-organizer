@@ -35,6 +35,7 @@ type scoringEngine interface {
 	rescoreEngine
 	bookSignatureScanEngine
 	drainStaleEngine
+	checkBookEngine
 }
 
 // scoringKindStore is the reads the scoring cores take, composed the same way.
@@ -43,6 +44,7 @@ type scoringKindStore interface {
 	bookSignatureScanStore
 	drainStaleStore
 	quarantineChapterArtifactsStore
+	checkBookStore
 }
 
 // scoringKindWriter is the writes the scoring cores make, composed the same way.
@@ -157,6 +159,10 @@ func (h headScoringReads) GetAllBooksCore(limit, offset int) ([]database.BookCor
 	return h.store.GetAllBooksCore(limit, offset)
 }
 
+func (h headScoringReads) GetBookByID(id string) (*database.Book, error) {
+	return h.store.GetBookByID(id)
+}
+
 func (h headScoringReads) GetBookFiles(bookID string) ([]database.BookFile, error) {
 	return h.store.GetBookFiles(bookID)
 }
@@ -193,6 +199,7 @@ func scoringKinds(p *Plugin, d ScoringKindDeps, sched func(tasks.Kind) *tasks.Sc
 		p.quarantineChapterArtifactsNative(d, sched),
 		p.splitBookScanNative(d, sched),
 		p.splitBookBulkMergeNative(d, sched),
+		p.checkBookNative(d, sched),
 	}
 }
 

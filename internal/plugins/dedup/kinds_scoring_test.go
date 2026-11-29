@@ -82,6 +82,30 @@ type scoringSpy struct {
 	merged     []string // "keep<-opID"
 	deleted    []string
 	deleteErr  error
+
+	// check-book: the books GetBookByID answers (nil entry = no such book), the
+	// error it fails with, the engine's CheckBook answers.
+	byID       map[string]*database.Book
+	byIDErr    error
+	checkDup   map[string]bool
+	checkErr   map[string]error
+	checkOrder []string
+}
+
+func (s *scoringSpy) GetBookByID(id string) (*database.Book, error) {
+	s.rec("GetBookByID " + id)
+	if s.byIDErr != nil {
+		return nil, s.byIDErr
+	}
+	return s.byID[id], nil
+}
+
+func (s *scoringSpy) CheckBook(_ context.Context, id string) (bool, error) {
+	s.recWrite("CheckBook " + id)
+	s.mu.Lock()
+	s.checkOrder = append(s.checkOrder, id)
+	s.mu.Unlock()
+	return s.checkDup[id], s.checkErr[id]
 }
 
 func (s *scoringSpy) rec(call string) {
@@ -360,6 +384,12 @@ func scoringRows() []kindRow {
 			Writes: merge, Reads: []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.full-scan",
 		},
 		{
+			HeadID: "dedup.check-book", Title: "Dedup check (per-book)",
+			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
+			Priority: tasks.PriorityLow, Timeout: 120 * time.Minute,
+			Writes: merge, Reads: []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.check-book",
+		},
+		{
 			HeadID: "dedup.rescore", Title: "Re-band dedup candidates",
 			HeadResume: sdk.ResumeRequeue, Resume: tasks.ResumeFromZero,
 			Priority: tasks.PriorityHigh, Timeout: 60 * time.Minute,
@@ -434,6 +464,7 @@ func scoringWriteProbes(t *testing.T) []writeProbe {
 		scoringProbe(t, func(p *Plugin, d ScoringKindDeps) tasks.Definition { return p.quarantineChapterArtifactsNative(d, nil) }, "", nil),
 		scoringProbe(t, func(p *Plugin, d ScoringKindDeps) tasks.Definition { return p.splitBookScanNative(d, nil) }, "", nil),
 		scoringProbe(t, func(p *Plugin, d ScoringKindDeps) tasks.Definition { return p.splitBookBulkMergeNative(d, nil) }, splitBulkParams, nil),
+		scoringProbe(t, func(p *Plugin, d ScoringKindDeps) tasks.Definition { return p.checkBookNative(d, nil) }, checkBookNativeParams, nil),
 	}
 }
 
@@ -933,3 +964,6 @@ func TestDedupScoring_QuarantineHeadShellNeedsAStore(t *testing.T) {
 	err := (&Plugin{}).runQuarantineChapterArtifacts(context.Background(), nil, &mockReporter{})
 	require.ErrorContains(t, err, "main store not available")
 }
+
+// checkBookNativeParams is a flushed run's params: two books of the spy's fixture.
+const checkBookNativeParams = `{"subjects":[{"Module":"books","Kind":"books","ID":"year-one-1"},{"Module":"books","Kind":"books","ID":"hush"}]}`
