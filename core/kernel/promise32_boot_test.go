@@ -167,7 +167,7 @@ var (
 // p32Rec is the record of a run as it stood when the archive was taken.
 func p32Rec(kind tasks.Kind, state tasks.RunState, actor tasks.Actor, origin string) tasks.RunRecord {
 	rec := tasks.RunRecord{
-		RunView:  tasks.RunView{Kind: kind, Mode: tasks.ModeLive, State: state, Actor: actor, Trigger: tasks.TriggerManual, Created: p32Created},
+		Kind: kind, Mode: tasks.ModeLive, State: state, Actor: actor, Trigger: tasks.TriggerManual, Created: p32Created,
 		Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`), Origin: origin,
 	}
 	switch state {
