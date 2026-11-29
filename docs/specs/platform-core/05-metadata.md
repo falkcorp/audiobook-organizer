@@ -405,12 +405,14 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // of M1.4 step 2; lead decision, round 7), a writer with secret rights clears every secret field
 // unless secretsIn re-supplies it (a writer without them is refused while a secret is stored, below), Local is reset to false unless the writer
 // has secret rights and sets it again, and the write is audited
-// as core.integration.change_url (05-rbac §7.1; SEC-15). Any write that
+// as core.integration.change_url (05-rbac §7.1; SEC-15). A write that
 // removes a stored secret record sets the audit record's Reason to
 // secrets_dropped: a destination change that drops a secret, and a create or
 // repair by a writer with secret rights that removes records under the
-// instance, those of other adapters included. A write that removes none does
-// not carry it. A secret counts as re-supplied only when the raw request carries a
+// instance, those of other adapters included. A write that removes no record
+// does not carry it: a row's ref with no record under it (a dangling ref) has
+// nothing to lose, and a secret the request itself clears over unchanged
+// destinations is the request's own act, not a drop. A secret counts as re-supplied only when the raw request carries a
 // value that is neither empty nor an echoed or mask-shaped value (SEC3-4).
 // An operator-sourced secret (M1.4 step 2) is never stored, so this clearing
 // cannot reach it; it is bound to the destination by origin plus provenance
@@ -446,11 +448,14 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // Where no secret is stored, destination changes, creation and repair are
 // open to a core:integrations.manage holder. Records are found by the stored
 // settings' refs plus the secret fields of every registered adapter of the
-// kind (the secret store has no listing by prefix). Only a stored record
-// counts: a name an operator value supplies is not one (the store's lookup
-// returns the operator value first), so a record under such a name is not
-// counted by the move, create, repair or delete rule, is not removed, and is
-// found again once the operator value is removed. Likewise a record of an
+// kind (the secret store has no listing by prefix). The create, repair and
+// delete rules count a stored record only (staleRecord): not a name the secret
+// store itself reads from an operator value. An integrations.<kind>.<id>.<field>
+// operator value is not such a name. It is a passthrough value that config
+// hands to integrations as an in-memory overlay on the effective instance; it
+// never reaches the secret store, so a stored record under the same field is
+// still counted, and a manager's move and delete are both refused. (The move
+// counts a readable row's ref without looking up the record.) A record of an
 // adapter this binary does not register, on a row whose settings do not
 // reference it, is not found until the adapter is registered again; it is
 // never served, and an admin's delete or repair removes it once found.
@@ -460,8 +465,7 @@ func (r *Registry) Put(ctx context.Context, inst InstanceConfig, secretsIn map[s
 // rights is refused with ErrForbidden (403) when any stored secret record
 // exists for the instance, a malformed row included; the owner's decision on
 // that uniform rule is pending, and it may narrow to fields an adapter marks
-// admin-clearable. Records are found as for Put, an operator-shadowed name
-// included in the exception above.
+// admin-clearable. Records are found as for Put.
 func (r *Registry) Delete(ctx context.Context, ref Ref) error
 // Test builds a throwaway instance from an UNSAVED config, runs Health and
 // the kind's extra test (caps fetch, login), and discards it. Nothing is
@@ -729,10 +733,10 @@ store; ABO's instances are migrated into it in the same release (M1.10).
 | Instance-scoped `Test` whose body changes a destination origin (M1.3 `Test`) | closed for stored secrets: none is used; only a re-supplied `secretsIn` value is sent | `Test` must not send a stored secret to a host without the clearing and audit of a `Put` (SEC8-10). |
 | `Test` with remote failure | n/a (returns `TestResult{OK:false, Class, Status}` with 200; no body, no remote text) | A failed test is a successful API call; echoing remote text would make `Test` an SSRF read oracle (SEC-15). |
 | A destination field changed (a URL field's host/scheme/port, or a host or port field such as `core.email`'s) by a writer with secret rights, secrets not re-supplied | open for the write; secrets cleared, `Local` reset, audited (`core.integration.change_url`) | A stored password or API key must never follow a URL to a new host (SEC-15). |
-| The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. A secret whose name an operator value supplies is not stored, so it does not count: the move is open, the same as `Delete`. |
+| The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. A readable row's ref to its own secret field counts, whether or not a record sits under it: it is what stops a move away and back from unlinking an admin's secret. An `integrations.*` operator value is an overlay the secret store never holds, so a stored record under it is still counted, and a manager's move and delete are both refused. |
 | A `Put` that stores or clears a secret field by a writer without secret rights | closed (403) | `secretsFor`; HEAD's config write needs an interactive admin for top-level secrets. |
-| A `Put` that creates an instance while stored secret records exist under it, or repairs a malformed row while any record exists under the instance, by a writer without secret rights | closed (403) | The create or repair removes those records (M1.3 `Put`); a record whose name an operator value supplies is not counted. A writer with secret rights removes every record under the instance, other adapters' included, and the audit record's Reason is `secrets_dropped`. Stricter than HEAD's config write for webhook and metadata-source credentials, which admits any `settings.manage` holder. |
-| `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); PENDING owner item 32, not final | The delete removes the record (M1.3 `Delete`); a record whose name an operator value supplies is not counted. |
+| A `Put` that creates an instance while stored secret records exist under it, or repairs a malformed row while any record exists under the instance, by a writer without secret rights | closed (403) | The create or repair removes those records (M1.3 `Put`); a stored record under a field an `integrations.*` operator value also supplies is still counted (the overlay never reaches the secret store). A writer with secret rights removes every record under the instance, other adapters' included, and the audit record's Reason is `secrets_dropped`. Stricter than HEAD's config write for webhook and metadata-source credentials, which admits any `settings.manage` holder. |
+| `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); PENDING owner item 32, not final | The delete removes the record (M1.3 `Delete`); a stored record under a field an `integrations.*` operator value also supplies is still counted. |
 | A principal without secret rights (core:admin, interactive, and the role named admin) sets `Local`, or keeps it across a URL change, in `Put` or in `Test` | closed (403); keeping a stored `Local` over unchanged destinations is open to every writer in `Put` and in `Test` | Private-network trust is admin-level network trust, like `lan_allow` (SEC-15, SEC2-7). |
 | Write to a field in `Locked` | closed (409 `ErrFieldLocked`); other fields of the same `Put` are not written either | The operator's environment owns that value; the API must not appear to change it. |
 | Store write fails | closed for that `Put` (nothing written: the record and the secrets are one batch) | The row is the only stored copy (R4-1). |

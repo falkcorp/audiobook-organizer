@@ -222,19 +222,21 @@ func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn m
 // (appconfig/egress.go) refuses a host change while a credential is stored
 // unless the same write replaces or clears it, and a write that may not store
 // or clear secrets (w.secrets) can do neither, so for it the move is refused.
-// Such a write is refused whole: allowing it would destroy a secret the
-// writer is refused the clearing of.
+// Without the refusal it could destroy a secret it was refused the clearing
+// of (move the URL away and back).
 //
-// A readable row holds a secret when its settings carry the field's own ref
-// and a stored record sits under that name (staleRecord, as for Delete).
-// A malformed row cannot say, nor which destination its secret was written
-// for, and a create has no row at all, so for those any record under the
-// instance counts (recordsUnderInstance: under every adapter of the kind's
-// secret fields, not just the one the write names): the repair, or the create
-// over it, would delete or orphan it (a record outlives its row when the row
-// went malformed, or was removed behind the registry's back). Only a stored
-// record counts, never an operator value, which is withheld rather than
-// dropped.
+// A readable row holds a secret when its settings carry the field's own ref:
+// the row's ref alone counts, and no record is looked up for it. That is what
+// keeps a manager from unlinking an admin's stored secret by moving the URL
+// away and back (the first move drops the ref and the record, the second has
+// nothing left to restore). A malformed row cannot say, nor which destination
+// its secret was written for, and a create has no row at all, so for those any
+// record under the instance counts (recordsUnderInstance: under every adapter
+// of the kind's secret fields, not just the one the write names): the repair,
+// or the create over it, would delete or orphan it (a record outlives its row
+// when the row went malformed, or was removed behind the registry's back).
+// There only a stored record counts, never an operator value, which is
+// withheld rather than dropped.
 func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored *StoredInstance) (string, bool, error) {
 	if stored == nil || stored.Malformed != "" {
 		held, err := r.recordsUnderInstance(ctx, ref, stored)
@@ -244,15 +246,7 @@ func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored 
 		return fieldOf(ref, held[0]), true, nil
 	}
 	for _, f := range fs.secrets {
-		sr, ok := stored.Config.Settings[f].(secrets.Ref)
-		if !ok || sr.Name() != secretName(ref, f) {
-			continue
-		}
-		stale, err := r.staleRecord(ctx, sr.Name())
-		if err != nil {
-			return "", false, err
-		}
-		if stale {
+		if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && sr.Name() == secretName(ref, f) {
 			return f, true, nil
 		}
 	}
@@ -498,26 +492,29 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 			sh.settings[f] = secrets.RefTo(name)
 			continue
 		}
+		// stale: a stored record sits under the name. A row's ref without
+		// one is dangling, and dropping it loses no secret.
+		stale := false
 		if had || !readable {
 			// A record may sit under the name: the field's old secret, or
 			// one a deleted instance of this ID left. It is deleted, never
 			// revived.
-			stale, err := r.staleRecord(ctx, name)
+			var err error
+			stale, err = r.staleRecord(ctx, name)
 			if err != nil {
 				return putPlan{}, err
 			}
 			if stale {
 				p.writes = append(p.writes, secrets.Write{Name: name, Delete: true, By: by})
-				if !readable {
-					// No row accounts for the record: its removal is a
-					// drop `had` cannot report.
-					dropped = true
-				}
 			}
 		}
-		// A stored secret the write does not keep is dropped, unless the
-		// request itself cleared it over unchanged destinations.
-		if had && (destChanged || !sh.clear[f]) {
+		// A secret is dropped (the audit record says so) only when a stored
+		// record is removed and the request did not ask for it: any record
+		// when no row accounts for it (!readable), the row's own when the
+		// write moves a destination or does not clear it itself. A request
+		// that clears the secret over unchanged destinations is not a drop,
+		// and a ref with no record under it has nothing to lose.
+		if stale && (!readable || destChanged || !sh.clear[f]) {
 			dropped = true
 		}
 	}
@@ -766,11 +763,13 @@ func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
 // fields of every registered adapter of the kind. There is no listing by
 // prefix, so a record that neither reaches is not found: one written for an
 // adapter this binary no longer registers or a field it renamed, on a row
-// whose settings do not reference it (a malformed row), or one whose name an
-// operator value shadows. It is never served, and not destroyed while it
-// cannot be reached: once its adapter is registered again or the shadowing
-// operator value is removed, it is found again and an admin's delete or
-// repair removes it.
+// whose settings do not reference it (a malformed row). It is never served,
+// and not destroyed while it cannot be reached: once its adapter is registered
+// again it is found again and an admin's delete or repair removes it. An
+// integrations operator value does not hide a record: it is an overlay the
+// secret store never holds, so a stored record under the same field is still
+// found, and a writer without secret rights is refused whether it moves or
+// deletes.
 func (r *Registry) deletedRecords(ctx context.Context, w writer, ref Ref, stored *StoredInstance) ([]secrets.Write, error) {
 	held, err := r.recordsUnderInstance(ctx, ref, stored)
 	if err != nil {
