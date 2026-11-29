@@ -157,6 +157,14 @@ type RunView struct {
 	Deferred      string
 	BlockedBy     RunID
 	DeferredSince time.Time
+
+	// EndHeld is the fault class (too_large, no_space, io, read_only, ...) while
+	// the executor holds this run's end in memory: the run did its work and
+	// decided how it ended, storage refused every record it tried to end it
+	// with, and the stored row still reads running or stopping. Like Held it is
+	// computed at read time and never stored. It names a class only, never the
+	// error's text. "" for every other run.
+	EndHeld string
 }
 
 // usersView is the scope that may read user-identifying run text (05-authn GET /users).

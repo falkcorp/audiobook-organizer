@@ -421,6 +421,7 @@ func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, 
 			// attempt will ever finish it, so a cancel ends it here. Answering
 			// errAlreadyStopping would leave the row stopping until the next boot.
 			next.State, next.Reason, next.Finished = tasks.StateCanceled, reasonCancel, e.now()
+			next.Error = e.heldText(cur.ID)
 			return next, ev, nil
 		}
 		if cur.State == tasks.StateStopping {
@@ -438,6 +439,7 @@ func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, 
 			return next, ev, nil
 		}
 		next.State, next.Reason, next.Finished = tasks.StateCanceled, reason, e.now()
+		next.Error = e.heldText(cur.ID) // a held end's text, so the cancel keeps what the run could not store
 		return next, ev, nil
 	}, nil)
 	if errors.Is(err, errAlreadyStopping) {
