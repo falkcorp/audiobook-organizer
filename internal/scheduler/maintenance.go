@@ -7,11 +7,14 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
@@ -49,41 +52,121 @@ func IsInMaintenanceWindow() bool {
 	return IsInMaintenanceWindowAt(time.Now().Hour())
 }
 
-// loadLastMaintenanceRun reads the persisted last-run date from the database.
-func (ts *TaskScheduler) loadLastMaintenanceRun() {
-	store := ts.deps.Store()
-	if store == nil {
-		return
-	}
-	setting, err := store.GetSetting("maintenance_window_last_run")
-	if err != nil || setting == nil {
-		return
-	}
-	t, err := time.Parse("2006-01-02", setting.Value)
-	if err != nil {
-		return
-	}
-	ts.lastMaintenanceRun = t
+const (
+	// MaintenanceWindowDefID is the operation def the nightly window and "Run
+	// maintenance now" both enqueue.
+	MaintenanceWindowDefID = "maintenance.window"
+	// MaintenanceWindowConcurrencyKey is that def's ConcurrencyKey. A queued or
+	// running op counts as "maintenance is already running" when its def has
+	// this key, whatever id the row was stored under.
+	MaintenanceWindowConcurrencyKey = "maintenance.window"
+
+	// maintenanceLastRunSetting is the durable once-a-day claim.
+	maintenanceLastRunSetting = "maintenance_window_last_run"
+	maintenanceDateLayout     = "2006-01-02"
+)
+
+// lastMaintenanceRunValue returns the in-memory last-run time. It is the only
+// reader of the field; the writers are setLastMaintenanceRun (and, for the
+// field's zero value in tests, a struct literal before the scheduler is shared).
+func (ts *TaskScheduler) lastMaintenanceRunValue() time.Time {
+	ts.maintStateMu.RLock()
+	defer ts.maintStateMu.RUnlock()
+	return ts.lastMaintenanceRun
 }
 
-// saveLastMaintenanceRun persists today's date as the last-run date.
-func (ts *TaskScheduler) saveLastMaintenanceRun() {
+func (ts *TaskScheduler) setLastMaintenanceRun(t time.Time) {
+	ts.maintStateMu.Lock()
+	ts.lastMaintenanceRun = t
+	ts.maintStateMu.Unlock()
+}
+
+// loadLastMaintenanceRun reads the persisted last-run date from the database.
+// It takes maintMu so a claim made before Start (the admin route is reachable
+// as soon as the scheduler is stored) is not overwritten by a read that began
+// before it.
+func (ts *TaskScheduler) loadLastMaintenanceRun() {
+	ts.maintMu.Lock()
+	defer ts.maintMu.Unlock()
 	store := ts.deps.Store()
 	if store == nil {
 		return
 	}
+	setting, err := store.GetSetting(maintenanceLastRunSetting)
+	if err != nil {
+		// Not-found is the normal "never run" answer. Anything else is a failed
+		// read: the in-memory date stays as it was (zero on a fresh start), so
+		// the nightly checker may start today's pass even if it already ran, and
+		// the log has to say why.
+		if !errors.Is(err, database.ErrSettingNotFound) {
+			slog.Warn("Maintenance window: could not read the last-run date; treating it as never run",
+				"setting", maintenanceLastRunSetting, "error", err)
+		}
+		return
+	}
+	if setting == nil {
+		return
+	}
+	t, err := time.Parse(maintenanceDateLayout, setting.Value)
+	if err != nil {
+		return // "" (a released claim) and garbage both read as "never run"
+	}
+	ts.setLastMaintenanceRun(t)
+}
+
+// claimMaintenanceDayLocked durably claims today for the maintenance window:
+// it writes the maintenance_window_last_run setting, then sets the in-memory
+// value. The caller holds maintMu and enqueues only after this returns nil.
+//
+// The returned undo puts both back as they were, for a caller whose enqueue
+// then failed: the previous persisted value is rewritten (or the row removed
+// when there was none), and the previous in-memory value is restored. If the
+// claim itself cannot be written, nothing is changed and err says so; the
+// caller must not enqueue, because an enqueue with no durable claim is what
+// lets a restart or a second path run the window again the same day.
+func (ts *TaskScheduler) claimMaintenanceDayLocked(store SchedulerStore) (undo func(), err error) {
+	prevSetting, getErr := store.GetSetting(maintenanceLastRunSetting)
+	existed := getErr == nil && prevSetting != nil
+	if getErr != nil && !errors.Is(getErr, database.ErrSettingNotFound) {
+		return nil, fmt.Errorf("read %s: %w", maintenanceLastRunSetting, getErr)
+	}
+	prevValue := ""
+	if existed {
+		prevValue = prevSetting.Value
+	}
+	prevMem := ts.lastMaintenanceRunValue()
+
 	now := ts.now().In(ts.zone())
-	today := now.Format("2006-01-02")
-	_ = store.SetSetting("maintenance_window_last_run", today, "string", false)
-	ts.lastMaintenanceRun = now
+	if err := store.SetSetting(maintenanceLastRunSetting, now.Format(maintenanceDateLayout), "string", false); err != nil {
+		return nil, fmt.Errorf("write %s: %w", maintenanceLastRunSetting, err)
+	}
+	ts.setLastMaintenanceRun(now)
+
+	return func() {
+		var rerr error
+		if existed {
+			rerr = store.SetSetting(maintenanceLastRunSetting, prevValue, "string", false)
+		} else {
+			rerr = store.DeleteSetting(maintenanceLastRunSetting)
+		}
+		if rerr != nil {
+			// The in-memory value is still restored below, so this process
+			// retries on its next tick; only a restart before then would read
+			// the stale claim and skip the day.
+			slog.Error("Maintenance window: could not release today's claim after a failed enqueue",
+				"setting", maintenanceLastRunSetting, "error", rerr)
+		}
+		ts.setLastMaintenanceRun(prevMem)
+	}, nil
 }
 
 // GetLastMaintenanceRunDate returns the last-run date as "2006-01-02", or "" if never run.
 func (ts *TaskScheduler) GetLastMaintenanceRunDate() string {
-	if ts.lastMaintenanceRun.IsZero() {
+	last := ts.lastMaintenanceRunValue()
+	if last.IsZero() {
 		return ""
 	}
-	return ts.lastMaintenanceRun.Format("2006-01-02")
+	return last.Format(maintenanceDateLayout)
 }
 
 // IsMaintenanceRunning returns true if a maintenance-window operation is active.
@@ -94,7 +177,7 @@ func (ts *TaskScheduler) GetLastMaintenanceRunDate() string {
 // writing those rows. A guard that silently answers "no" forever is worse than
 // no guard, because callers keep trusting it.
 func (ts *TaskScheduler) IsMaintenanceRunning() bool {
-	return ts.hasActiveV2Op("maintenance.window")
+	return ts.hasActiveV2Op(MaintenanceWindowDefID)
 }
 
 // hasActiveV2Op reports whether the registry currently has a queued or running
@@ -130,8 +213,8 @@ func (ts *TaskScheduler) hasActiveV2Op(defID string) bool {
 
 // hasRunToday checks if the maintenance window has already run today.
 func (ts *TaskScheduler) hasRunToday() bool {
-	today := ts.now().In(ts.zone()).Format("2006-01-02")
-	return ts.lastMaintenanceRun.Format("2006-01-02") == today
+	today := ts.now().In(ts.zone()).Format(maintenanceDateLayout)
+	return ts.lastMaintenanceRunValue().Format(maintenanceDateLayout) == today
 }
 
 // IsTaskRunning checks if a task's operation is currently in progress.
@@ -292,30 +375,93 @@ type MaintenanceWindowOpParams struct {
 	IgnoreWindow bool   `json:"ignore_window"`
 }
 
-// RunMaintenanceWindow enqueues the maintenance-window operation via the v2 registry.
-// Step 1: auto-update (if enabled). Step 2+: maintenance tasks in fixed order.
-func (ts *TaskScheduler) RunMaintenanceWindow(ctx context.Context) error {
-	store := ts.deps.Store()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
+// claimAndEnqueueMaintenanceLocked is the one place a maintenance.window op is
+// enqueued. The caller holds maintMu, which is what makes the caller's check
+// and this enqueue one step: the day is claimed durably first (see
+// claimMaintenanceDayLocked), the op is enqueued second, and a failed enqueue
+// releases the claim so the next tick can try again.
+//
+// maintMu is held across EnqueueOp. That is bounded: EnqueueOp does not wait
+// for the dispatcher or the startup warmup hold (those act on the queued row
+// afterwards), it publishes and pings without blocking, and its only waits are
+// the def's admission lock (held for one list and one insert, here and in
+// RetryInterrupted) and those two store calls.
+func (ts *TaskScheduler) claimAndEnqueueMaintenanceLocked(store SchedulerStore, ignoreWindow bool) error {
+	undo, err := ts.claimMaintenanceDayLocked(store)
+	if err != nil {
+		return &maintenanceClaimError{err: err}
 	}
-	if ts.deps.OpRegistry == nil {
-		return fmt.Errorf("operation registry not initialized")
-	}
-
-	// Mark as run NOW to prevent the 60s ticker from re-enqueuing
-	// while the async operation is still running.
-	ts.saveLastMaintenanceRun()
-
 	// No legacy operations row. This used to create one and pass its id as
 	// LegacyOpID; the op used that id only to tag activity-log entries, and it
 	// now takes its own operation id from the reporter instead. 28 of the 44
 	// stuck-op cancellations measured over 30 days were maintenance.window.
-	ignoreWindow := ctx.Value(IgnoreWindowKey) != nil
-	if _, err := ts.deps.OpRegistry.EnqueueOp(context.Background(), "maintenance.window", MaintenanceWindowOpParams{
+	if _, err := ts.deps.OpRegistry.EnqueueOp(context.Background(), MaintenanceWindowDefID, MaintenanceWindowOpParams{
 		IgnoreWindow: ignoreWindow,
 	}); err != nil {
+		undo()
 		return fmt.Errorf("failed to enqueue maintenance-window: %w", err)
 	}
 	return nil
+}
+
+// maintenanceClaimError marks a failure to record today's claim: nothing was
+// enqueued and nothing was changed.
+type maintenanceClaimError struct{ err error }
+
+func (e *maintenanceClaimError) Error() string {
+	return "maintenance window not started: could not record today's run: " + e.err.Error()
+}
+func (e *maintenanceClaimError) Unwrap() error { return e.err }
+
+// maintenancePrerequisites returns the store, or an error when the scheduler
+// cannot enqueue the window at all.
+func (ts *TaskScheduler) maintenancePrerequisites() (SchedulerStore, error) {
+	store := ts.deps.Store()
+	if store == nil {
+		return nil, fmt.Errorf("database not initialized")
+	}
+	if ts.deps.OpRegistry == nil {
+		return nil, fmt.Errorf("operation registry not initialized")
+	}
+	return store, nil
+}
+
+// runScheduledMaintenance is one tick of the maintenance-window checker: if
+// the window is open and today is not yet claimed, claim it and enqueue the
+// op, all under maintMu so "run now" cannot slip between the check and the
+// enqueue. A failed claim write or enqueue leaves today unclaimed, so the next
+// tick (60s) retries; a failed claim write is logged at WARN and nothing is
+// enqueued.
+func (ts *TaskScheduler) runScheduledMaintenance() {
+	ts.maintMu.Lock()
+	defer ts.maintMu.Unlock()
+	if !IsInMaintenanceWindowAt(ts.now().In(ts.zone()).Hour()) || ts.hasRunToday() {
+		return
+	}
+	store, err := ts.maintenancePrerequisites()
+	if err != nil {
+		slog.Warn("Maintenance window failed", "error", err)
+		return
+	}
+	slog.Info("Maintenance window open — starting maintenance run")
+	if err := ts.claimAndEnqueueMaintenanceLocked(store, false); err != nil {
+		slog.Warn("Maintenance window failed; will retry on the next tick", "error", err)
+	}
+}
+
+// RunMaintenanceWindow is "Run maintenance now": it enqueues the
+// maintenance-window operation via the v2 registry. IgnoreWindowKey in ctx
+// makes the run ignore the configured hours.
+//
+// It also marks today as run, so the nightly checker does not start a second
+// pass later the same day. The claim and the enqueue happen under maintMu, the
+// lock the nightly checker takes for its own check-claim-enqueue.
+func (ts *TaskScheduler) RunMaintenanceWindow(ctx context.Context) error {
+	store, err := ts.maintenancePrerequisites()
+	if err != nil {
+		return err
+	}
+	ts.maintMu.Lock()
+	defer ts.maintMu.Unlock()
+	return ts.claimAndEnqueueMaintenanceLocked(store, ctx.Value(IgnoreWindowKey) != nil)
 }
