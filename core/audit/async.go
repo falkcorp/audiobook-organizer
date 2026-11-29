@@ -27,13 +27,18 @@ const (
 	// never pushes Stop past its deadline.
 	lossRecordBudget = 500 * time.Millisecond
 
-	// stopExitWait is how long Shutdown keeps waiting for the writer to exit
+	// StopExitWait is how long Shutdown keeps waiting for the writer to exit
 	// after its context ended, so the report it returns is final and not a
 	// race with the writer's last act. It covers a loss write that was already
 	// in flight when the context ended (the writer starts none after that; see
 	// reportLoss) and a little more: past it the writer is stuck in a sink that
 	// ignores its context, and the report says it has not settled.
-	stopExitWait = lossRecordBudget + 250*time.Millisecond
+	//
+	// It is time Shutdown can spend AFTER its context's deadline (a real
+	// store's Sync commit ignores its context once started), so a caller that
+	// owns a shutdown budget must leave it out of the context it hands over:
+	// the kernel's auditGrant does. Exported for that reason.
+	StopExitWait = lossRecordBudget + 250*time.Millisecond
 
 	// actionRecordsLost is the action of the record a shutdown that dropped
 	// leaves behind (05-rbac §7.1).
@@ -126,7 +131,7 @@ func (s *Store) Stop(ctx context.Context) error {
 // caller that owns the shutdown budget is the one bound; with no deadline it
 // is bounded by drainBudget. It returns when the writer has exited, or when
 // ctx ends first (the writer then abandons what it has not written and exits
-// on its own; Shutdown waits up to stopExitWait for that, then returns
+// on its own; Shutdown waits up to StopExitWait for that, then returns
 // ctx.Err()). A store that never started counts its queue as dropped.
 // Shutdown may be called again; it waits for the same exit and reports the
 // same stop.
@@ -148,13 +153,18 @@ func (s *Store) Shutdown(ctx context.Context) (StopReport, error) {
 	}
 	s.stopOnce.Do(func() {
 		if d, ok := ctx.Deadline(); ok {
+			// The bound is computed here, once, and the drain reuses it:
+			// computed again when the drain starts, after a write that was in
+			// flight at the stop, it would see a nearer deadline and cut the
+			// records-lost slice to a quarter of what the first computation
+			// kept (125 ms instead of 500 ms with a 20 s grant).
 			s.stopBy = d
+			s.batchEnd, s.lossSlice = drainBoundOf(d, time.Now())
 			// A write already in flight (the writer was inside one when the
 			// stop came) runs under abandonCtx, not the drain's: ending that
 			// context at the batches' bound is what lets the writer move on
 			// to the drain's drop count and the loss record, inside d.
-			end, _ := drainBoundOf(d, time.Now())
-			s.cut = time.AfterFunc(max(time.Until(end), 0), s.abandonCancel)
+			s.cut = time.AfterFunc(max(time.Until(s.batchEnd), 0), s.abandonCancel)
 		}
 		close(s.stop)
 	})
@@ -167,7 +177,7 @@ func (s *Store) Shutdown(ctx context.Context) (StopReport, error) {
 		// owns the storage, and the writer starts no write of its own.
 		s.lossCancel()
 		s.abandonCancel()
-		wait := time.NewTimer(stopExitWait)
+		wait := time.NewTimer(StopExitWait)
 		defer wait.Stop()
 		select {
 		case <-s.done:
@@ -468,8 +478,17 @@ func (w *writer) drain() {
 // else now + drainBudget; the loss slice is the lesser of lossRecordBudget and
 // a quarter of what the bound leaves, taken from its end, so the whole drain
 // ends by the bound. A bound already passed leaves no slice.
+//
+// With a Stop deadline the answer is the one Shutdown computed when it asked
+// for the stop (batchEnd, lossSlice), never a second one from now: a drain that
+// starts late, because a write was in flight, must not shrink the slice.
+// Without one (no caller, or a Stop context with no deadline) there is no such
+// instant to hold the drain to, and the bound is drainBudget from now.
 func (w *writer) drainBound(now time.Time) (batchEnd time.Time, loss time.Duration) {
-	return drainBoundOf(w.s.stopBy, now)
+	if w.s.stopBy.IsZero() {
+		return drainBoundOf(time.Time{}, now)
+	}
+	return w.s.batchEnd, w.s.lossSlice
 }
 
 // drainBoundOf is drainBound for a given Stop deadline (zero: none).

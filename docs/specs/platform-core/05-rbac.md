@@ -860,8 +860,8 @@ would rewrite every user row that names it and the worker setup docs.
    `tasks.ScheduleFromConfig("core.audit.schedules.prune")`, a declared `tasks.ScheduleConfig` key in
    audit's own namespace (resolution R2-7, SIMP2-1); until R2's tasks flip is on `main` nothing prunes,
    which retention tolerates (COR4-13). On shutdown the async queue is drained, bounded by the deadline of the
-   `Stop` context the kernel passes (05-health §5H.4's audit row: `clamp(remaining - reserve, min(3 s, remaining),
-   remaining)`), and by 5 s only when that context carries no deadline or the writer's start context ended; remaining
+   `Stop` context the kernel passes (05-health §5H.4's audit row: the allotment `clamp(remaining - reserve, min(3 s, remaining),
+   remaining)` less the writer's 750 ms exit wait, `audit.StopExitWait`), and by 5 s only when that context carries no deadline or the writer's start context ended; remaining
    events are counted as dropped, logged once at ERROR with the count, and recorded as one `core.audit.records_lost`
    (§7.1) written inside a slice kept from the end of the drain's bound (the record is best effort: when the store
    is the reason the batches failed it often fails too, and the ERROR line is then the only trace).

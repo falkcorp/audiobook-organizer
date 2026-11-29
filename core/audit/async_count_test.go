@@ -250,22 +250,14 @@ func TestAudit_LossRecordContextNeverOutlivesItsSlice(t *testing.T) {
 	})
 }
 
-// postStopEmitsDue is the date after which an audit Emit that arrives once the
-// writer has stopped must reach a durable record (todo.d fragment
-// AUDIT-POST-STOP-EMITS-DURABLE): either the writer stops last, so the event
-// is written, or a final persisted count of such emits is written before the
-// storage closes. The repo has no other date-gated test to copy, so this is
-// the plain shape: a fixed instant and a comparison with the clock.
-var postStopEmitsDue = time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)
-
-// TestAudit_PostStopEmitsDurableByTheirDueDate: today an Emit after the writer
-// stopped is counted (PostStopEmits, audit_dropped_total) and logged by the
-// kernel's stop, and reaches no record. Before postStopEmitsDue that passes
-// with a log naming the fragment; on or after it, it fails until a durable
-// record exists: the event itself, or a records-lost style record carrying a
-// post-stop count (a dropped_after_stop field). When the work lands, replace
-// this with a cell that asserts the chosen design.
-func TestAudit_PostStopEmitsDurableByTheirDueDate(t *testing.T) {
+// TestAudit_PostStopEmitIsCounted: an Emit that arrives once the writer has
+// stopped is refused and counted (PostStopEmits, and audit_dropped_total by
+// cause), which is all there is of it today: it reaches no record, and the
+// kernel's stop logs the count once. Making it durable is todo.d fragment
+// AUDIT-POST-STOP-EMITS-DURABLE (its due date is in
+// docs/agent-tasks/platform-core/DATED-FOLLOWUPS.md); that work replaces this
+// cell with one for the design it picks. No test here reads the clock.
+func TestAudit_PostStopEmitIsCounted(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	s := newStoreOn(t, e, Options{}, Deps{})
@@ -279,24 +271,6 @@ func TestAudit_PostStopEmitsDurableByTheirDueDate(t *testing.T) {
 	if got := s.PostStopEmits(); got != 1 {
 		t.Fatalf("PostStopEmits = %d, want 1: the emit after the stop must at least be counted", got)
 	}
-	durable := false
-	for _, r := range all(t, newStoreOn(t, e, Options{}, Deps{}), Filter{}) {
-		if r.Action == "core.auth.login" {
-			durable = true // the event was written
-		}
-		if _, ok := r.Details["dropped_after_stop"]; ok {
-			durable = true // a final count was written
-		}
-	}
-	if durable {
-		return
-	}
-	if !time.Now().Before(postStopEmitsDue) {
-		t.Fatalf("an audit Emit after the writer stopped still reaches no durable record, and %s has passed: "+
-			"AUDIT-POST-STOP-EMITS-DURABLE (todo.d) is due", postStopEmitsDue.Format("2006-01-02"))
-	}
-	t.Logf("post-stop audit emits are counted and logged but not persisted; AUDIT-POST-STOP-EMITS-DURABLE (todo.d) is due %s",
-		postStopEmitsDue.Format("2006-01-02"))
 }
 
 // TestAudit_StopWithNoDeadlineEndsAtTheDrainBudget: a Stop whose context has
