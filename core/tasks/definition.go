@@ -129,12 +129,25 @@ type Debounce struct {
 	// Recheck is how often held subjects that were not ready are asked again.
 	// 0 = the window, the v2 cadence. Never negative.
 	Recheck time.Duration
+
+	// MaxSubjects caps the subjects one flushed run carries: a flush with more
+	// ready subjects enqueues several runs, in the same batch. Every progress
+	// tick and transition of a run rewrites its whole record, params included,
+	// so an unbounded subject list makes each write grow with the run.
+	// 0 = DefaultDebounceMaxSubjects. Never negative. A flush works in batches
+	// of at most one dispatch pass (1000 subjects), so a value above that has
+	// no further effect.
+	MaxSubjects int
 }
 
 // The v2 defaults (the v2 registry's types.go:234,239). Names coined by F2-01.
 const (
 	DefaultDebounceWindow  = 5 * time.Second
 	DefaultDebounceMaxWait = 60 * time.Second
+
+	// DefaultDebounceMaxSubjects is Debounce.MaxSubjects when unset (F5-18,
+	// ruling D4): the scale of one dispatch pass.
+	DefaultDebounceMaxSubjects = 1000
 )
 
 // Notify says where a run appears. The zero value means "by trigger":
@@ -436,6 +449,9 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		}
 		if db.Recheck < 0 {
 			d.problem("Debounce.Recheck must not be negative")
+		}
+		if db.MaxSubjects < 0 {
+			d.problem("Debounce.MaxSubjects must not be negative")
 		}
 		if r := db.Requires; r != nil {
 			if r.Name == "" {
