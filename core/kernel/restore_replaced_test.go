@@ -25,9 +25,13 @@ type batcave struct {
 	archive2 string // a second copy of it, for a second restore
 }
 
-func newBatcave(t *testing.T) *batcave {
+func newBatcave(t *testing.T) *batcave { return newBatcaveWith(t, nil) }
+
+// newBatcaveWith is newBatcave over the given journal keyring (nil is the
+// fixture's): another host's install.
+func newBatcaveWith(t *testing.T, keys journal.Keys) *batcave {
 	t.Helper()
-	fx := newRxFx(t, nil)
+	fx := newRxFx(t, keys)
 	fx.boot(nil, nil) // served_boot 1
 	g := &batcave{rxFx: fx, robin: fx.user("tim-drake")}
 	fx.key("key-redrobin", g.robin, auth.KeyActive)

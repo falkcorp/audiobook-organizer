@@ -1,0 +1,3 @@
+### Fixed
+
+- The record that says a restore's hooks completed now names the restore that wrote it. A restore boot records it under its restore intent's key and a replaced store records each external restore line under that line's own identity in the verified journal; a record that carries another key, or none, is left where it is and ignored, and the hooks run. A store written by an earlier build holds records with no key: on the first boot of this build the hooks run once more for each past external restore line, which can sign users out once more and add one further set of audit records per such line, and a warning names each line.
