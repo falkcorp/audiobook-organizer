@@ -110,6 +110,15 @@ type UserStore interface {
 	GetUser(ctx context.Context, id UserID) (*User, error)
 	// PasswordHash returns the stored PHC hash of id ("" when none).
 	PasswordHash(ctx context.Context, id UserID) (string, error)
+	// AdoptPasswordLineage stages u with its stored password hash kept and its
+	// password lineage set to lineage, which must be a lineage this store read
+	// (Lineage.Effective of the same password in another store). It is the
+	// restore hook's write and nothing else's: the restored row's stored
+	// lineage came from an archive and may name anything, so a restore that
+	// keeps the password replaces it with the pre-swap store's. The stored user
+	// must have a password and lineage must not be "" (ErrBadInput); the
+	// version rule is PutUser's.
+	AdoptPasswordLineage(b *storage.Batch, u *User, lineage string) error
 	// PasswordLineage reads the opaque lineage of id's password, from one
 	// decoded row (see Lineage). Compare its values for equality only.
 	PasswordLineage(ctx context.Context, id UserID) (Lineage, error)
