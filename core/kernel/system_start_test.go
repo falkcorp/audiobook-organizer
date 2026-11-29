@@ -118,16 +118,14 @@ func TestSystemStart_DebounceKindIsNoConsumerTarget(t *testing.T) {
 	target := []outbox.TaskConsumer{{Name: "gotham.relocated", Owner: "gotham", Kind: kind}}
 	build := func(debounced bool) tasks.Definition {
 		return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
-			Common: tasks.Common{
-				Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-				Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")},
-				Debounce: func() *tasks.Debounce {
-					if debounced {
-						return &tasks.Debounce{}
-					}
-					return nil
-				}(),
-			},
+			Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+			Debounce: func() *tasks.Debounce {
+				if debounced {
+					return &tasks.Debounce{}
+				}
+				return nil
+			}(),
 			Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 		})
 	}
