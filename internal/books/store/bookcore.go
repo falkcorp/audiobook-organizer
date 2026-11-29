@@ -109,7 +109,7 @@ type BookCore struct {
 	LastOrganizeOperationID *string `json:"last_organize_operation_id,omitempty"`
 	// LastOrganizedAt is when this book was last stamped by an organize run (organized, re-organized, or confirmed correct).
 	LastOrganizedAt *time.Time `json:"last_organized_at,omitempty"`
-	// MetadataReviewStatus tracks manual metadata matching: null, "no_match", "matched".
+	// MetadataReviewStatus tracks metadata matching: null, "no_match", "matched", "audio_confirmed", or "auto_filled" (a plain fetch filled fields, nobody verified the match).
 	MetadataReviewStatus *string `json:"metadata_review_status,omitempty"`
 	// MetadataSource records which provider supplied the last applied metadata.
 	MetadataSource *string `json:"metadata_source,omitempty"`
