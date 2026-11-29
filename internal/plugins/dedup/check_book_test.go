@@ -44,7 +44,9 @@ func (f *fakeBookChecker) CheckBook(_ context.Context, bookID string) (bool, err
 // buildSubjectsParams builds the JSON params accepted by runCheckBookWith.
 func buildSubjectsParams(t *testing.T, subs []database.OpSubject) json.RawMessage {
 	t.Helper()
-	raw, err := json.Marshal(checkBookParams{Subjects: subs})
+	raw, err := json.Marshal(struct {
+		Subjects []database.OpSubject `json:"subjects"`
+	}{Subjects: subs})
 	require.NoError(t, err)
 	return raw
 }
