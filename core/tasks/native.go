@@ -85,9 +85,9 @@ func readForUpdate(ctx context.Context, st *taskstore.Store, b *storage.Batch, k
 // decodeRun decodes the run row stored under the key of run id. A row that
 // does not decode, or that names another run's ID, is ErrRunMalformed: the key
 // is what the run guard, the queue and every index agree on, so a record under
-// it that says it is a different run (a forged or damaged archive) is not
-// served by any reader, and so cannot be acted on through the key it was
-// planted under.
+// it that says it is a different run, or no kind at all (a forged or damaged
+// archive), is not served by any reader, and so cannot be acted on through the
+// key it was planted under.
 func decodeRun(id string, v []byte) (RunRecord, error) {
 	r, err := decodeValue[RunRecord](v)
 	if err != nil {
@@ -95,6 +95,11 @@ func decodeRun(id string, v []byte) (RunRecord, error) {
 	}
 	if string(r.ID) != id {
 		return RunRecord{}, fmt.Errorf("%w: the row under run %s names run %q", ErrRunMalformed, id, r.ID)
+	}
+	if r.Kind == "" {
+		// No definition, resume rule or approval can be looked up for it, and the
+		// store's validation refuses to write one: it is not a run of anything.
+		return RunRecord{}, fmt.Errorf("%w: the row under run %s names no kind", ErrRunMalformed, id)
 	}
 	return r, nil
 }

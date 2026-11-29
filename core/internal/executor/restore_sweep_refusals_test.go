@@ -8,6 +8,8 @@ package executor
 import (
 	"context"
 	"fmt"
+	"iter"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +28,7 @@ func planFx(t *testing.T) (*harness, *sweepFx, tasks.RunID) {
 	if err := h.x.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	f := &sweepFx{t: t, stores: h.stores, ks: h.ks, st: taskstore.New(h.ks), now: time.Now()}
+	f := &sweepFx{t: t, stores: h.stores, ks: h.ks, st: taskstore.New(h.ks), now: time.Now(), kind: relocate}
 	return h, f, plan
 }
 
@@ -283,5 +285,102 @@ func TestSweepRestoredRuns_AStorageErrorOnAWriteIsStillFatal(t *testing.T) {
 	d.Runs = failingTransition{RunStore: d.Runs}
 	if _, err := SweepRestoredRuns(context.Background(), d); err == nil || !strings.Contains(err.Error(), "disk gone") {
 		t.Fatalf("a failing write = %v, want the storage error", err)
+	}
+}
+
+// TestSweepRestoredRuns_ANonTerminalRowWithUndecodablePagesIsInert: the rule for
+// a run that was in flight is that it leaves the sweep unable to run or to be
+// served as live, whatever its event pages hold. Here a queued run, a running
+// run and a run awaiting a decision each carry an event page that does not
+// decode, so the sweep cannot extend their history. Chosen: (i), the row write
+// alone, guarded by the row's compare-and-set, which ends each (the same state,
+// reason and finish time as any other restored run, no restore event). Not (ii),
+// a quarantine key: it would need every reader, index, dispatcher and resume
+// path taught to skip a new key family, and the row is the evidence an operator
+// reads, in place. After the sweep and a restart of the executor over the store:
+// no run is queued or unfinished, none was dispatched or resumed, none can be
+// decided and none can be approved.
+func TestSweepRestoredRuns_ANonTerminalRowWithUndecodablePagesIsInert(t *testing.T) {
+	log := &applyLog{}
+	h, f, _ := planFx(t)
+	var live []tasks.RunID
+	for _, st := range []tasks.RunState{tasks.StateQueued, tasks.StateRunning, tasks.StateAwaitingDecision} {
+		id := f.put(st, sweepPerson, "")
+		f.rawBlind(taskstore.PageKey(string(id), taskstore.PageEvents, taskstore.SeqSeg(900)), []byte("not an event"))
+		live = append(live, id)
+	}
+
+	counts, err := SweepRestoredRuns(context.Background(), f.deps())
+	if err != nil {
+		t.Fatalf("event pages that do not read stopped the sweep: %v", err)
+	}
+	if counts[CountRunsEndedNoEvent] != 3 || counts[CountRunsInterrupted] != 3 {
+		t.Errorf("counts = %v, want 3 ended without their event and counted interrupted", counts)
+	}
+	for _, id := range live {
+		if r := f.get(id); r.State != tasks.StateInterruptedDropped || r.Reason != ReasonRestoreInterrupted || r.Finished.IsZero() {
+			t.Errorf("run %s is %s %q finished %v, want interrupted_dropped with the restore reason", id, r.State, r.Reason, r.Finished)
+		}
+	}
+
+	// A restart over the store: its resume sweep and dispatcher see what is there.
+	h2 := h.reboot([]tasks.Definition{fixerDef(log)}, withPrincipal)
+	time.Sleep(300 * time.Millisecond)
+	gordon := asUser("gordon", scopeApprov, scopeRun)
+	for _, id := range live {
+		if r := h2.get(id); r.State != tasks.StateInterruptedDropped || r.Attempt != 0 {
+			t.Errorf("run %s is %s attempt %d after the restart: dispatched or resumed", id, r.State, r.Attempt)
+		}
+		if err := h2.x.Decide(gordon, id, tasks.DecideResume); err == nil {
+			t.Errorf("run %s could be decided after the sweep", id)
+		}
+		if err := h2.x.Approve(gordon, id, tasks.ApproveRequest{Rows: inmates}); err == nil {
+			t.Errorf("run %s could be approved after the sweep", id)
+		}
+	}
+	for _, seq := range []func() iter.Seq2[tasks.RunRecord, error]{
+		func() iter.Seq2[tasks.RunRecord, error] { return h2.stores.Runs.Queued(context.Background()) },
+		func() iter.Seq2[tasks.RunRecord, error] { return h2.stores.Runs.Unfinished(context.Background()) },
+	} {
+		for r, err := range seq() {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if slices.Contains(live, r.ID) {
+				t.Errorf("run %s is still in a dispatch or resume listing", r.ID)
+			}
+		}
+	}
+	if got := log.got(); len(got) != 0 {
+		t.Errorf("rows applied for a swept run: %v", got)
+	}
+}
+
+// refusingRowWrite is a run store that accepts the sweep's event-bearing move
+// but refuses the row-only move with a validation refusal, as a store whose
+// record validation rejected the ending would.
+type refusingRowWrite struct {
+	tasks.RunStore
+}
+
+func (r refusingRowWrite) Transition(context.Context, *storage.Batch, tasks.RunID, tasks.Expect, tasks.RunRecord) error {
+	return fmt.Errorf("%w: refused", tasks.ErrRunMalformed)
+}
+
+// TestSweepRestoredRuns_TheBootFailsClosedWhenARunCannotBeNeutralised: when
+// neither write that ends a run in flight is accepted (here the store refuses
+// every move of the row as malformed), the sweep returns an error and so the
+// hook fails and the boot does not serve. A run in flight is never counted and
+// left.
+func TestSweepRestoredRuns_TheBootFailsClosedWhenARunCannotBeNeutralised(t *testing.T) {
+	f := newSweepFx(t)
+	id := f.put(tasks.StateRunning, sweepPerson, "")
+	d := f.deps()
+	d.Runs = refusingRowWrite{RunStore: d.Runs}
+	if _, err := SweepRestoredRuns(context.Background(), d); err == nil || !strings.Contains(err.Error(), string(id)) {
+		t.Fatalf("a run that cannot be ended = %v, want the sweep to fail naming it", err)
+	}
+	if r := f.get(id); r.State != tasks.StateRunning {
+		t.Fatalf("setup: the run is %s", r.State)
 	}
 }
