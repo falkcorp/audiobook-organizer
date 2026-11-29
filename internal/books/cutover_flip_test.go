@@ -163,6 +163,33 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 	}
 }
 
+// TestManifest_EveryRegisteredCutoverStepHasAPreflight: a cutover step with no
+// Preflight is a step whose blocker rows nothing looks for before the upgrade
+// writes (P4a skips it), and the blocker tooling cannot list or fix them
+// (storage.CutoverStep.HasPreflight). The steps this build registers, M2 and
+// M3, each carry one. M4 to M6 and M8 are not registered and are not asked for
+// one here: this pins the registered list, not the registration rules.
+func TestManifest_EveryRegisteredCutoverStepHasAPreflight(t *testing.T) {
+	man := flipOn().Manifest()
+	if man.Cutover == nil {
+		t.Fatal("no Manifest.Cutover")
+	}
+	byID := map[string]bool{}
+	for _, d := range man.Cutover(shapeImporters()) {
+		byID[d.ID] = d.Preflight != nil
+	}
+	for _, id := range []string{cutover.ConfigCutoverID, cutover.IdentityCutoverID} {
+		has, registered := byID[id]
+		if !registered {
+			t.Errorf("%s is not in Manifest.Cutover (%v)", id, slices.Sorted(maps.Keys(byID)))
+			continue
+		}
+		if !has {
+			t.Errorf("%s is registered with no Preflight: the upgrade would not look for its blocker rows before writing", id)
+		}
+	}
+}
+
 // shapeImporters are importers that carry what M3's config needs (an auth
 // importer that reads users, a role importer that reads roles, a legacy range)
 // and refuse every call: the manifest's Cutover func builds the step list over
