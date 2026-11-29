@@ -939,6 +939,21 @@ var registeredRuledNarrowings = diffTable{
 	},
 }
 
+// registeredRestoreOperatorOnly: the API restore while no owner is set (F4-08 S1).
+// R0 recorded the handler's own 400 for a session holding settings.manage; the flip
+// refuses every caller 403 operator_only_until_owner_set from the handler, behind an
+// admit by stage 13. The other principals are refused by their guards on both sides.
+var registeredRestoreOperatorOnly = diffTable{
+	name: "the API restore is operator-only while no owner is set (F4-08 S1; 05-backup 5B.3.8)",
+	want: 2,
+	rows: []diffRow{{
+		routes: []string{"POST /api/v1/backup/restore"},
+		who:    []string{"session:admin", "session:custom-all"},
+		r0:     'A', flip: 'D', status: 403, code: "operator_only_until_owner_set", handler: true,
+		why: "restore replaces the store the owner is read from, so before an owner exists it is the operator's, on the server; an owner set later lifts it and the owner-only rule applies unchanged",
+	}},
+}
+
 // registeredBootstrapRefused: the books bootstrap route under identity (B10bs). R0
 // recorded 400 for every principal, the probe's empty body read first; the flip's
 // handler refuses every caller with 401 invalid bootstrap token before it reads the
@@ -1475,7 +1490,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)
