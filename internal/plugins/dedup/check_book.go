@@ -26,9 +26,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/mediacore/entity"
+
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
@@ -39,11 +41,40 @@ type bookChecker interface {
 	CheckBook(ctx context.Context, bookID string) (bool, error)
 }
 
-// checkBookParams is the batched params shape written by the registry when a
-// dedup.check-book batch flushes. Each Subject carries Type="book" and the book ID.
-type checkBookParams struct {
-	Subjects []database.OpSubject `json:"subjects"`
+// checkBookSubject is one entry of a batched check-book params. Two shapes
+// reach it: the registry's HEAD batch ({"type":"book","id":X}, which an imported
+// HEAD run still carries because m4 copies run params verbatim) and the native
+// flush's ({"Module":"books","Kind":"books","ID":X}, tasks.DebounceParams). The
+// JSON names match either case, so one decode reads both.
+type checkBookSubject struct {
+	Type   string `json:"type"`
+	Module string `json:"module"`
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
 }
+
+// bookID is the book a subject names, and false for one that names none (a
+// subject of another type, which HEAD skipped with a warning, or one without an
+// ID).
+func (s checkBookSubject) bookID() (string, bool) {
+	if s.ID == "" {
+		return "", false
+	}
+	if s.Type != "" {
+		return s.ID, s.Type == "book"
+	}
+	return s.ID, s.Module == "books" && s.Kind == "books"
+}
+
+// checkBookParams is the batched params shape, in either of the two forms
+// checkBookSubject reads.
+type checkBookParams struct {
+	Subjects []checkBookSubject `json:"subjects"`
+}
+
+// checkBookDefaultTimeout is the run's timeout: HEAD's registry gives a def with
+// none this one (registry/worker.go), and the native kind carries the same.
+const checkBookDefaultTimeout = 120 * time.Minute
 
 // checkBookDef returns the OperationDef for dedup.check-book.
 func (p *Plugin) checkBookDef() sdk.OperationDef {
@@ -61,7 +92,7 @@ func (p *Plugin) checkBookDef() sdk.OperationDef {
 		ConcurrencyKey:  "dedup.check-book",
 		Cancellable:     true,
 		Isolate:         false,
-		// Timeout: 0 → registry default (120m in-process)
+		Timeout:         checkBookDefaultTimeout, // what a def with none got from the registry
 
 		Capabilities: []sdk.Capability{
 			sdk.CapLibraryRead,
@@ -98,51 +129,101 @@ func (p *Plugin) runCheckBook(ctx context.Context, raw json.RawMessage, reporter
 	return runCheckBookWith(ctx, p.engine, raw, reporter)
 }
 
-// runCheckBookWith is the testable core of runCheckBook. It accepts a bookChecker
+// runCheckBookWith is HEAD's shell over checkBookCore. It accepts a bookChecker
 // so tests can inject a fake without constructing a real engine.
 func runCheckBookWith(ctx context.Context, checker bookChecker, raw json.RawMessage, reporter sdk.Reporter) error {
 	var params checkBookParams
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return fmt.Errorf("dedup.check-book: unmarshal params: %w", err)
 	}
+	env := headEnv(reporter, true)
+	_, err := checkBookCore(ctx, checkBookEnv{kindEnv: env, Engine: checker}, bookIDsOf(env.Logger, params.Subjects))
+	return err
+}
 
-	total := len(params.Subjects)
-	if total == 0 {
-		reporter.Logger().Info("dedup.check-book: no subjects in batch, nothing to do")
-		return nil
+// bookIDsOf is the book IDs of subjects, in order; a subject that names no book
+// is skipped with a warning, as HEAD's loop did.
+func bookIDsOf(log *slog.Logger, subjects []checkBookSubject) []string {
+	ids := make([]string, 0, len(subjects))
+	for _, sub := range subjects {
+		id, ok := sub.bookID()
+		if !ok {
+			log.Warn("dedup.check-book: unexpected subject type, skipping",
+				"type", sub.Type, "module", sub.Module, "kind", sub.Kind, "id", sub.ID)
+			continue
+		}
+		ids = append(ids, id)
 	}
+	return ids
+}
 
-	reporter.Logger().Info("dedup.check-book: starting batch", "count", total)
+// checkBookEnv is what the shared core takes besides the book IDs.
+type checkBookEnv struct {
+	kindEnv
+	Engine bookChecker
+}
 
-	for i, sub := range params.Subjects {
+// checkBookResult is the native run's result: how many books were checked, how
+// many produced a duplicate candidate, and how many the engine failed on (each
+// logged, none stops the batch).
+type checkBookResult struct {
+	Checked    int `json:"checked"`
+	Candidates int `json:"candidates"`
+	Failed     int `json:"failed"`
+}
+
+// checkBookCore calls engine.CheckBook for each book, logging a warning on error
+// and going on (the eager import path does the same). Context cancellation is
+// honoured between books so the run can be cancelled cleanly mid-batch.
+func checkBookCore(ctx context.Context, env checkBookEnv, ids []string) (checkBookResult, error) {
+	var res checkBookResult
+	total := len(ids)
+	if total == 0 {
+		env.Logger.Info("dedup.check-book: no subjects in batch, nothing to do")
+		return res, nil
+	}
+	env.Logger.Info("dedup.check-book: starting batch", "count", total)
+
+	for i, id := range ids {
 		// Honour cancellation between books so the op exits cleanly.
 		select {
 		case <-ctx.Done():
-			reporter.Logger().Info("dedup.check-book: context cancelled, stopping mid-batch",
+			env.Logger.Info("dedup.check-book: context cancelled, stopping mid-batch",
 				"processed", i, "total", total)
-			return ctx.Err()
+			return res, ctx.Err()
 		default:
 		}
 
-		if sub.Type != "book" {
-			reporter.Logger().Warn("dedup.check-book: unexpected subject type, skipping",
-				"type", sub.Type, "id", sub.ID)
-			continue
-		}
-
-		isDup, err := checker.CheckBook(ctx, sub.ID)
+		isDup, err := env.Engine.CheckBook(ctx, id)
 		if err != nil {
-			// Mirror the eager import path: log warning, continue to next book.
-			logger.WarnCtx(ctx, "dedup.check-book CheckBook error", "id", sub.ID, "err", err)
+			env.Logger.Warn("dedup.check-book CheckBook error", "id", id, "err", err)
+			res.Failed++
 			continue
 		}
-
+		res.Checked++
 		if isDup {
-			reporter.Logger().Info("dedup.check-book: duplicate candidate created",
-				"book_id", sub.ID)
+			res.Candidates++
+			env.Logger.Info("dedup.check-book: duplicate candidate created", "book_id", id)
 		}
 	}
 
-	reporter.Logger().Info("dedup.check-book: batch complete", "processed", total)
-	return nil
+	env.Logger.Info("dedup.check-book: batch complete", "processed", total)
+	return res, nil
+}
+
+// checkBookRefs is the subjects of a batched params as entities, books/books#id
+// (m4's subjectRef rule for "book"), for Debounce.ParseSubjects: a subject that
+// names no book is dropped, as the HEAD loop skipped it.
+func checkBookRefs(raw json.RawMessage) ([]entity.Ref, error) {
+	var params checkBookParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil, fmt.Errorf("dedup.check-book: decode params: %w", err)
+	}
+	var out []entity.Ref
+	for _, sub := range params.Subjects {
+		if id, ok := sub.bookID(); ok {
+			out = append(out, entity.Ref{Module: "books", Kind: "books", ID: id})
+		}
+	}
+	return out, nil
 }
