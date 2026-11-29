@@ -8,6 +8,8 @@ package repairs
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,8 +127,8 @@ func TestFollow_DotDotKeepsTheJoinedSpellingProtected(t *testing.T) {
 	}
 }
 
-// Links that point at each other through ".." texts end the walk: each walk
-// has a visited set of its own, so neither can loop.
+// Links that point at each other through ".." texts end the walk: a link on
+// the walk's current path is a loop, which points nowhere.
 func TestFollow_DotDotLinkLoopTerminates(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -158,8 +160,88 @@ func TestFollow_VanishedLinkFolderIsDoubt(t *testing.T) {
 	require.NoError(t, err)
 	r := NewPathResolver()
 	r.readlink = func(string) (string, error) { return "gone.m4b", nil }
-	w := &resolveWalk{hops: maxLinkHops, visited: map[string]bool{}}
+	w := newResolveWalk()
 	out, err := r.follow(filepath.Join(root, "vanished", "L.m4b"), w)
 	require.Error(t, err)
 	require.Empty(t, out, "no textual guess of the folder is returned")
+}
+
+// branchingDotDotChain builds n+1 levels of dead links h0..hn in two folders,
+// A and B. At every level both A/h_i and B/h_i name the next level through a
+// ".." after a linked folder, so each link's joined spelling is A/h_(i+1) and
+// its applied one is B/h_(i+1): without a shared budget and a memo the walk
+// forks twice per level (2^n). The last level's links point at tail(root). It
+// returns the first link.
+func branchingDotDotChain(t *testing.T, n int, tail func(root string) string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	a, b := filepath.Join(root, "lib", "A"), filepath.Join(root, "lib", "B")
+	require.NoError(t, os.MkdirAll(filepath.Join(b, "deep"), 0o755))
+	require.NoError(t, os.MkdirAll(a, 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(b, "deep"), filepath.Join(a, "sub")))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "books", "itunes"), 0o755))
+	for i := 0; i <= n; i++ {
+		textA, textB := tail(root), tail(root)
+		if i < n {
+			next := "h" + strconv.Itoa(i+1) + ".m4b"
+			textA = "sub/../" + next
+			textB = filepath.Join(a, "sub") + "/../" + next
+		}
+		require.NoError(t, os.Symlink(textA, filepath.Join(a, "h"+strconv.Itoa(i)+".m4b")))
+		require.NoError(t, os.Symlink(textB, filepath.Join(b, "h"+strconv.Itoa(i)+".m4b")))
+	}
+	return filepath.Join(a, "h0.m4b")
+}
+
+// guardWithin runs the guard on link and fails instead of hanging if it does
+// not finish.
+func guardWithin(t *testing.T, res *PathResolver, link string) (kind, why string) {
+	t.Helper()
+	type verdict struct{ kind, why string }
+	done := make(chan verdict, 1)
+	go func() {
+		k, w := GuardBookPathsWith(res, "b", []string{link}, "")
+		done <- verdict{k, w}
+	}()
+	select {
+	case v := <-done:
+		return v.kind, v.why
+	case <-time.After(20 * time.Second):
+		t.Fatal("the walk did not finish: links that fork at every hop must be bounded")
+		return "", ""
+	}
+}
+
+// countingResolver counts the links the resolver reads.
+func countingResolver() (*PathResolver, func() int) {
+	r := NewPathResolver()
+	var n atomic.Int64
+	orig := r.readlink
+	r.readlink = func(p string) (string, error) { n.Add(1); return orig(p) }
+	return r, func() int { return int(n.Load()) }
+}
+
+// About 30 levels of ".." through a linked folder, two ways to read each: the
+// walk finishes within a step count linear in the chain (each link is read
+// once however many paths lead to it), and still reaches the iTunes tree at
+// the end.
+func TestFollow_BranchingDotDotChainIsBoundedAndStillFindsITunes(t *testing.T) {
+	const n = 30
+	start := branchingDotDotChain(t, n, func(root string) string { return filepath.Join(root, "books", "itunes", "gone.m4b") })
+	res, reads := countingResolver()
+	k, why := guardWithin(t, res, start)
+	require.Equal(t, SkipITunes, k, why)
+	require.LessOrEqual(t, reads(), 2*n+1, "each link is read once, not once per path to it")
+}
+
+// Past the shared budget the walk gives up: the row is refused as unreadable
+// (doubt), and the resolver has not read more links than the budget.
+func TestFollow_BranchingDotDotChainPastTheBudgetIsDoubt(t *testing.T) {
+	n := maxLinkHops // 2*(n+1) distinct links: more than the budget
+	start := branchingDotDotChain(t, n, func(string) string { return "gone.m4b" })
+	res, reads := countingResolver()
+	k, why := guardWithin(t, res, start)
+	require.Equal(t, SkipGuardUnreadable, k, why)
+	require.LessOrEqual(t, reads(), maxLinkHops, "every step either spelling takes spends from one budget")
 }
