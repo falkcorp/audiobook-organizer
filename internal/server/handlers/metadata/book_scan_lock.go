@@ -318,10 +318,11 @@ func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafe
 		return nil, err
 	}
 	// The cached candidates are NOT dropped here. They were, after every
-	// apply, which deleted the very candidate just applied; the store now
-	// drops the row itself when the apply changes the title or author
-	// (database candidateSearchIdentityChanged), and otherwise it still
-	// answers for the book.
+	// apply, which deleted the very candidate just applied. When the apply
+	// changes the title or author the store marks the row Stale
+	// (database candidateSearchIdentityChanged); it is not deleted, and the
+	// next candidate fetch rewrites it. Otherwise the row still answers for
+	// the book.
 
 	shouldWriteBack := writeBack == nil || *writeBack
 	if pool := h.fileIOPool; pool != nil {

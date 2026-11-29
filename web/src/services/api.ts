@@ -5097,7 +5097,7 @@ export interface CachedMetadataEntry {
   fetched_at: string;
   candidate_count: number;
   is_fresh: boolean;
-  review_status: '' | 'pending' | 'matched' | 'no_match';
+  review_status: '' | 'pending' | 'matched' | 'no_match' | 'audio_confirmed' | 'auto_filled';
 }
 
 // listCachedCandidates returns the list of books that have a cached

@@ -61,9 +61,9 @@ type cachedApplyService interface {
 	// used to delete the book's cached candidates after every write, the
 	// candidate it had just applied included, so an auto-apply that did not
 	// mark the book applied left it with neither a status nor a candidate.
-	// The store drops the row itself when the apply changes the book's title
-	// or author (database candidateSearchIdentityChanged); otherwise the row
-	// still answers for the book and stays.
+	// When the apply changes the book's title or author the store marks the
+	// row Stale (database candidateSearchIdentityChanged); the row is not
+	// deleted. Otherwise it still answers for the book and stays.
 	// FinishApplyFileWork is the shared file-side sequel to an apply: cover
 	// download, file I/O, and a tag write that happens exactly once.
 	// checkpoint, when non-nil, is the caller's scan stand-down check, re-run
