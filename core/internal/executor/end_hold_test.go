@@ -322,3 +322,23 @@ func TestHeldEnd_NamesTheFaultClass(t *testing.T) {
 	}
 }
 
+// A run already held keeps its first intent and logs nothing more: a second
+// refusal of the same run (an abandon or release after the finish) is not a
+// second ERROR line, and does not replace the text the cancel will keep.
+func TestHeldEnd_SecondHoldKeepsTheFirstAndLogsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newHoldRig(t, nil, nil)
+		r.faults.fail(errDisk)
+		id := r.start("gotham.vigil", tasks.StartRequest{})
+		first := r.awaitHeld(id)
+		log := slog.New(r.logs)
+		r.e.holdEnd(log, id, endIntent{state: tasks.StateFailed, class: "no_space", text: "a later refusal"})
+		if in, _ := r.e.heldEnd(id); in.text != first.text || in.class != first.class {
+			t.Fatalf("held intent = %q (%s), want the first %q (%s)", in.text, in.class, first.text, first.class)
+		}
+		if n := r.logs.naming(id); n != 1 {
+			t.Fatalf("%d ERROR lines carry the run id after two holds, want 1", n)
+		}
+		r.faults.heal()
+	})
+}
