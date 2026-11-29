@@ -273,12 +273,14 @@ func stageStamp(st *taskstore.Store, b *storage.Batch, subject entity.Ref, k Kin
 // later Last (the stored side on a tie) unless that side has none. Order of
 // staging does not decide: RenameKind merges from's bucket into to's, and the
 // later bucket's parameters win either way.
-// A d whose First is zero is a flush: it deletes the bucket. When the flush
-// also names a Last, it deletes only a bucket whose stored Last is that, read
-// through b under the same guard that makes the commit fail if the bucket
-// changes after the read: a bucket held again since the caller read it is left
-// alone and the flush gets ErrDebounceChanged, so a hold is never deleted by a
-// decision made before it arrived. A bucket already gone is a no-op either way.
+// A d whose First is zero is a flush: it deletes the bucket. A flush that names
+// FlushIfRev deletes only a bucket whose stored revision is that, read through b
+// under the same guard that makes the commit fail if the bucket changes after
+// the read: a bucket merged into since the caller read it is left alone and the
+// flush gets ErrDebounceChanged, so a hold is never deleted by a decision made
+// before it changed. The revision, not Last, is compared because two arrivals
+// can carry the same Last. A bucket already gone is a no-op either way. Every
+// merge increments the revision.
 func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d DebounceBucket) error {
 	if d.Kind == "" {
 		return errors.New("tasks: debounce bucket without a kind")
@@ -292,24 +294,25 @@ func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d
 		if !found {
 			return nil
 		}
-		if !d.Last.IsZero() {
+		if d.FlushIfRev != 0 {
 			cur, err := decodeValue[DebounceBucket](v)
 			if err != nil {
 				return fmt.Errorf("tasks: debounce bucket %s/%s: %w", d.Kind, d.Bucket, err)
 			}
-			if !cur.Last.Equal(d.Last) {
+			if effectiveRev(cur.Rev) != d.FlushIfRev {
 				return fmt.Errorf("%w: %s/%s", ErrDebounceChanged, d.Kind, d.Bucket)
 			}
 		}
 		return st.Delete(b, key)
 	}
-	merged := DebounceBucket{Kind: d.Kind, Bucket: d.Bucket, First: d.First, Last: d.Last, Params: jsonOrNil(d.Params)}
+	merged := DebounceBucket{Kind: d.Kind, Bucket: d.Bucket, First: d.First, Last: d.Last, Params: jsonOrNil(d.Params), Rev: 1}
 	if found {
 		cur, err := decodeValue[DebounceBucket](v)
 		if err != nil {
 			return fmt.Errorf("tasks: debounce bucket %s/%s: %w", d.Kind, d.Bucket, err)
 		}
 		merged.Subjects = cur.Subjects
+		merged.Rev = effectiveRev(cur.Rev) + 1
 		if !cur.First.IsZero() && cur.First.Before(merged.First) {
 			merged.First = cur.First
 		}
@@ -909,10 +912,21 @@ func (r *nativeRuns) Debounce(ctx context.Context, b *storage.Batch, d DebounceB
 	return stageDebounce(ctx, r.st, b, d)
 }
 
-// DebounceBuckets implements RunStore.DebounceBuckets, kind by kind.
+// DebounceBuckets implements RunStore.DebounceBuckets, kind by kind. A bucket
+// stored before revisions existed reads with Rev 1.
 func (r *nativeRuns) DebounceBuckets(ctx context.Context) iter.Seq2[DebounceBucket, error] {
-	return scanValues[DebounceBucket](ctx, r.st, taskstore.DebouncePrefix(""))
+	return func(yield func(DebounceBucket, error) bool) {
+		for b, err := range scanValues[DebounceBucket](ctx, r.st, taskstore.DebouncePrefix("")) {
+			b.Rev = effectiveRev(b.Rev)
+			if !yield(b, err) {
+				return
+			}
+		}
+	}
 }
+
+// effectiveRev is a bucket's revision, 1 for one stored without it.
+func effectiveRev(rev uint64) uint64 { return max(rev, 1) }
 
 // Strike implements RunStore.Strike: each strike takes a fresh number from
 // a durable sequence, so two strikes never share a key.
