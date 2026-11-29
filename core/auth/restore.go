@@ -29,8 +29,16 @@ type RestoreDeps struct {
 	Store Store // the Store built in P4c
 	// Previous is a read-only Store over the pre-swap store of a staged
 	// restore (§4.14 step 3); nil when there is none.
-	Previous    Store
-	Revocations journal.RevocationJournal // the lines the hook appends (§4.12)
+	Previous Store
+	// Lineage reads and replaces a password's lineage in Store; PreviousLineage
+	// reads it in Previous. PostRestore requires both when Previous is set (a
+	// restore that cannot compare lineages cannot keep a rehashed password),
+	// and nothing else reads them. They are authstore.Store (the live one and
+	// the pre-swap one), as the narrow interfaces the restore hook needs: they
+	// are not part of Store.
+	Lineage         RestoreLineage
+	PreviousLineage LineageReader
+	Revocations     journal.RevocationJournal // the lines the hook appends (§4.12)
 	// RunKey names one restore run: "restore:<the restore intent's ID>:seq:<N>"
 	// for a restore boot, or "run:<the host run ID>" for a run with no intent (a
 	// replaced or external store; the kernel's hookRunKey and restrictKey); empty
@@ -552,7 +560,7 @@ func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, 
 	if err != nil {
 		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
 	}
-	then, err := prev.PasswordLineage(ctx, id)
+	then, err := p.d.PreviousLineage.PasswordLineage(ctx, id)
 	if err != nil {
 		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
 	}
@@ -560,7 +568,7 @@ func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, 
 	if err != nil {
 		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 	}
-	now, err := p.d.Store.PasswordLineage(ctx, id)
+	now, err := p.d.Lineage.PasswordLineage(ctx, id)
 	if err != nil {
 		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 	}
@@ -692,7 +700,7 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 		if p.blank[id] {
 			err = st.SetPassword(b, &up, "")
 		} else if lin := p.adopt[id]; lin != "" {
-			err = st.AdoptPasswordLineage(b, &up, lin)
+			err = p.d.Lineage.AdoptPasswordLineage(b, &up, lin)
 		} else {
 			err = st.PutUser(b, &up)
 		}
@@ -755,6 +763,9 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) (RestoreCounts, error) {
 	if err := d.check("Revocations"); err != nil {
 		return nil, err
+	}
+	if d.Previous != nil && (d.Lineage == nil || d.PreviousLineage == nil) {
+		return nil, errors.New("auth: restore: missing deps [Lineage PreviousLineage] (required when Previous is set)")
 	}
 	var lines []journal.Revocation
 	if rc.Revocations != nil {
