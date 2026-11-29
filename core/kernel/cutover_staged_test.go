@@ -24,6 +24,7 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/mediacore/internal/bootseam"
+	ipebble "github.com/falkcorp/mediacore/internal/pebble"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
@@ -654,5 +655,101 @@ func TestPreflight_StagedStore_KillWindowResumes(t *testing.T) {
 	}
 	if level, states := memStates(t, crashed); level != 2 || states[1].State != storage.CutoverStepDone {
 		t.Fatalf("after the resuming boot wayne=%d states %+v, want B done", level, states)
+	}
+}
+
+// TestPreflight_StagedStore_RestoredCheckpointIsPendingAgain (s4): wayne at
+// level 1 with A done meets the stage-2 build, which checkpoints the store,
+// raises wayne to 2 and finishes B. storage restore-offline of that
+// checkpoint puts back the level-1 store. B is pending again (its state is
+// read from the restored store's committed stamp and records, not from
+// anything the finished upgrade left behind), so the next stage-2 boot runs
+// B's Preflight, which reports the Joker's row planted after the restore,
+// and refuses; with the row deleted it runs B to done. The refused boot
+// runs with the level sidecar planted at 2, ahead of the restored stamp (a
+// crash between the sidecar and the stamp leaves that, and the guard
+// tolerates it while the build supports the level): a state read from the
+// sidecar, or from the larger of the two, reads B in progress and skips the
+// Preflight.
+func TestPreflight_StagedStore_RestoredCheckpointIsPendingAgain(t *testing.T) {
+	f := newStaged(t)
+	f.served(1)
+	// B's Step fails on the Joker's row; the stage-2 run that the restore
+	// undoes must finish, so the row goes first, under the stage-1 build
+	// (arkham: is read-write there).
+	f.legacyWrite(f.config(1), func(b *storage.Batch) error { return b.Delete([]byte("arkham:bad:joker")) })
+	c := f.config(2)
+	f.served(2)
+	if level, recs := f.state(c); level != 2 || recs[stagedA] != "done" || recs[stagedB] != "done" {
+		t.Fatalf("fixture: after stage 2 wayne=%d records %v, want 2 with A and B done", level, recs)
+	}
+	cp := f.h.pointer()
+	if _, err := RestoreOffline(f.h.ctx, c, RestoreOfflineRequest{Checkpoint: cp, AcceptLoss: true}); err != nil {
+		t.Fatalf("restore-offline of stage 2's checkpoint %s: %v", cp, err)
+	}
+	level, recs := f.state(c)
+	if level != 1 || recs[stagedA] != "done" || recs[stagedB] != "" {
+		t.Fatalf("after the restore wayne=%d records %v, want 1 with A done and no B record", level, recs)
+	}
+	f.legacyWrite(f.config(1), func(b *storage.Batch) error {
+		return b.Set([]byte("arkham:bad:joker"), []byte("Joker venom formula"))
+	})
+
+	f.sidecarLevel(2)
+	f.drained.Store(true)
+	f.resetCalls()
+	_, err := f.h.boot(c)
+	f.sidecarLevel(1)
+	var blocked *storage.CutoverBlockedError
+	if !errors.As(err, &blocked) || ExitCode(err) != 78 {
+		t.Fatalf("the restored store's stage-2 boot = %v, want ErrCutoverBlocked (exit 78): B is pending again", err)
+	}
+	if got := blockerKeys(blocked.Blockers); !slices.Equal(got, []string{"arkham:bad:joker"}) {
+		t.Errorf("blockers = %v, want B's row only", got)
+	}
+	if a, b := f.calls[stagedA].Load(), f.calls[stagedB].Load(); a != 0 || b != 1 {
+		t.Errorf("the boot ran A's Preflight %d and B's %d times, want 0 and 1", a, b)
+	}
+
+	f.legacyWrite(f.config(1), func(b *storage.Batch) error { return b.Delete([]byte("arkham:bad:joker")) })
+	f.served(2)
+	if level, recs := f.state(c); level != 2 || recs[stagedB] != "done" {
+		t.Fatalf("after the fix wayne=%d records %v, want 2 with B done", level, recs)
+	}
+}
+
+// sidecarLevel writes wayne's level into the closed store's level sidecar,
+// leaving every other owner's entry as it is.
+func (f *stagedFixture) sidecarLevel(level int) {
+	f.t.Helper()
+	levels, _, err := ipebble.ReadLevels(vfs.Default, f.h.db)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if levels == nil {
+		levels = map[string]int{}
+	}
+	levels["wayne"] = level
+	if err := ipebble.WriteLevels(vfs.Default, f.h.db, levels); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// legacyWrite commits one batch to wayne's legacy range under build c (a
+// build whose claim on the rows is read-write).
+func (f *stagedFixture) legacyWrite(c Config, write func(*storage.Batch) error) {
+	f.t.Helper()
+	k := f.h.mustBoot(c)
+	defer f.h.close(k)
+	lr, ok := k.store.db.Legacy("wayne")
+	if !ok {
+		f.t.Fatal("wayne has no legacy range")
+	}
+	b := lr.NewBatch()
+	if err := write(b); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := b.Commit(f.h.ctx, storage.Sync); err != nil {
+		f.t.Fatal(err)
 	}
 }
