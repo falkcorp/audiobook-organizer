@@ -91,7 +91,7 @@ func migrateCommand(opts Options, mods []module.Module) Command {
 			if *estimate && *archive != "" {
 				return errors.New("storage migrate: --estimate counts over the live store; it does not take --from-archive")
 			}
-			c, err := offlineConfig(ctx, opts, mods, "") // kernel.DryRun checks no owner
+			c, err := offlineConfig(ctx, opts, mods, "", false) // kernel.DryRun checks no owner
 			if err != nil {
 				return err
 			}
@@ -242,7 +242,7 @@ func quarantinePurgeCommand(opts Options, mods []module.Module) Command {
 
 // openKernelOffline is kernel.OpenOffline over the app's configuration.
 func openKernelOffline(ctx context.Context, opts Options, mods []module.Module, readOnly bool) (*kernel.Offline, error) {
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly), readOnly)
 	if err != nil {
 		return nil, err
 	}
