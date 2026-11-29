@@ -14,6 +14,7 @@ import { createShellClient } from '../../src/api/client';
 import { AuthClientContext, AuthContext } from '../../src/auth/context';
 import type { AuthState } from '../../src/contracts';
 import { UserMenu } from '../../src/layout/UserMenu';
+import { coreProblem } from '../fixtures/coreProblems';
 import { renderWithProviders } from './render';
 
 interface Seen {
@@ -103,21 +104,7 @@ describe('UserMenu default saves', () => {
   // core's validation refusals (httpapi.Invalid, core/internal/authhttp/me.go and
   // errors.go) carry no detail, title the status text and put the message in
   // errors[0]. The dialog must show that message alone: not the title, and not
-  // an "ApiCallError: " prefix.
-  function invalid(field: string, code: string, message: string): Response {
-    return Response.json(
-      {
-        type: 'https://mediacore.dev/problems/validation_failed',
-        title: 'Unprocessable Entity',
-        status: 422,
-        instance: '/api/core/v1/me/password',
-        code: 'validation_failed',
-        request_id: 'r1',
-        errors: [{ field, code, message }],
-      },
-      { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
-    );
-  }
+  // an "ApiCallError: " prefix. The replies are core's own (fixtures/coreProblems.ts).
 
   function submitPassword(current: string, next: string) {
     const dialog = openPassword();
@@ -129,7 +116,7 @@ describe('UserMenu default saves', () => {
   }
 
   it('shows core\'s refusal of a wrong current password, exactly, and keeps the dialog open', async () => {
-    const s = setup(() => invalid('/body/current', 'incorrect', 'the current password is wrong'));
+    const s = setup(() => coreProblem('PUT /api/core/v1/me/password wrong-current'));
     mount(s);
     const dialog = submitPassword('wrong-signal', 'new-signal-1');
     const shown = await within(dialog).findByText('the current password is wrong');
@@ -138,7 +125,7 @@ describe('UserMenu default saves', () => {
   });
 
   it('shows core\'s refusal of a new password below its minimum, exactly', async () => {
-    const s = setup(() => invalid('/body/new', 'invalid', 'both passwords are required and the new one must meet the minimum length'));
+    const s = setup(() => coreProblem('PUT /api/core/v1/me/password too-short'));
     mount(s);
     const dialog = submitPassword('old-signal', 'new-signal-1');
     const shown = await within(dialog).findByText('both passwords are required and the new one must meet the minimum length');
@@ -146,7 +133,7 @@ describe('UserMenu default saves', () => {
   });
 
   it('shows core\'s refusal of an e-mail address that is not plain, exactly', async () => {
-    const s = setup(() => invalid('/body/email', 'not_plain', 'use a plain ASCII address: letters, digits and punctuation, no spaces'));
+    const s = setup(() => coreProblem('PATCH /api/core/v1/me email-not-plain'));
     mount(s);
     const dialog = openProfile();
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'tim drake@wayne.example' } });

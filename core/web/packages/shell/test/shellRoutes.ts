@@ -35,3 +35,10 @@ export const SHELL_ROUTES = [
   ['get', '/settings', false],
   ['patch', '/settings', false],
 ] as const;
+
+/**
+ * The identity routes among them (core/internal/authhttp): every one but the
+ * settings routes. Their error replies come from core's recorded fixture
+ * (fixtures/core-problems.json), never from a body a test writes.
+ */
+export const IDENTITY_ROUTES = SHELL_ROUTES.filter(([, path]) => !path.startsWith('/settings'));
