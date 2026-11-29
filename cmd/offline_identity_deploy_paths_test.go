@@ -573,10 +573,12 @@ func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, aro
 // read-only verb that opens read-write (whose kernel open writes the state
 // directory's sidecars).
 //
-// The kernel's read-only open still opens Pebble read-write (F4-08-RO-OPEN,
-// todo.d): on a served store its LOCK file already exists, so the open
-// creates no entry, but it does take the lock, which is why the command
-// still fails on a read-only mount (pin (c) chmods the parent only).
+// The kernel's read-only open does open Pebble with ReadOnly, but Pebble v2
+// still takes its directory LOCK (LockDirectory opens the LOCK file
+// read-write, creating it when absent) unless Options.Lock supplies one
+// (F4-08-RO-OPEN, todo.d). On a served store the LOCK file already exists, so
+// the open creates no entry, but taking the lock is why the command still
+// fails on a read-only mount (pin (c) chmods the parent only).
 func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *testing.T) {
 	storeFor := readOnlyPinStores(t)
 	for name, args := range readOnlyOfflineCommands(t) {
@@ -619,8 +621,8 @@ func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *t
 // command declared read-only for its arguments succeeds on its pin store
 // (readOnlyPinStores) with the store's parent writable, and still succeeds
 // with that parent at mode 0500: nothing it does needs to write beside the
-// store. (The store directory itself stays writable: the kernel's read-only
-// open still opens Pebble read-write, F4-08-RO-OPEN.) Root writes through any
+// store. (The store directory itself stays writable: a ReadOnly Pebble open
+// still takes the directory LOCK, F4-08-RO-OPEN.) Root writes through any
 // mode, so the cell skips as root.
 func TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly(t *testing.T) {
 	if os.Geteuid() == 0 {
