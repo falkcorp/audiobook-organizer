@@ -142,9 +142,9 @@ func listOrEmpty(raw json.RawMessage) json.RawMessage {
 }
 
 // withSecretRefs gives every HEAD provider entry that has none the reference to
-// its client secret, when that secret is set (or is being set by this Update):
-// the fold builds an entry without one, because the secret is stored by name.
-// An entry that already has a reference keeps it.
+// its client secret, when that secret might be set (or is being set by this
+// Update): the fold builds an entry without one, because the secret is stored by
+// name. An entry that already has a reference keeps it.
 func (e *Engine) withSecretRefs(ctx context.Context, list json.RawMessage, setting map[string]bool) (json.RawMessage, error) {
 	var entries []map[string]json.RawMessage
 	if err := json.Unmarshal(list, &entries); err != nil {
@@ -163,12 +163,10 @@ func (e *Engine) withSecretRefs(ctx context.Context, list json.RawMessage, setti
 		if _, has := ent["client_secret"]; has {
 			continue
 		}
-		set := setting[id]
-		if !set {
-			_, meta, err := e.acc.Secret(ctx, secrets.Name(name))
-			set = err == nil && meta.Set
-		}
-		if set {
+		// Set, being set by this Update, or possibly set: a secret whose lookup
+		// failed counts as set (secretMayBeSet), the reading a clear of it uses,
+		// so the two cannot disagree about whether the entry stands for a secret.
+		if setting[id] || e.secretMayBeSet(ctx, name) {
 			ent["client_secret"] = mustMarshal(map[string]string{"secret": name})
 			changed = true
 		}
