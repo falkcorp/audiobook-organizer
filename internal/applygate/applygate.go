@@ -1,7 +1,7 @@
 // file: internal/applygate/applygate.go
-// version: 1.23.0
+// version: 1.24.0
 // guid: 2f8d4a61-0c3b-4e7a-9d52-b6e1f3a08c47
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 
 // Package applygate is the certainty gate every BULK metadata apply consults
 // before it writes a candidate onto a book: the cached batch apply
@@ -404,12 +404,20 @@ func EvaluateTranscribed(book *database.Book, authors Authors, rt database.BookR
 	}
 	match := confirms && refusal == ""
 	used := false
-	if confirms {
+	if confirms && !ts.OwnTitleSearchable {
 		used = applyTranscribedTitle(&v.Evidence, ts.Query, refusal, audio)
 	}
-	identityLifted := identityErr != nil && TranscribedIdentityLifts(book, authors, c, ts)
-	if identityLifted {
-		used = true
+	var identityLifted bool
+	if ts.OwnTitleSearchable {
+		identityLifted = identityErr != nil && ownTitleIdentityLifts(book, authors, c, ts, &v.Evidence)
+		if identityLifted && match {
+			used = true
+		}
+	} else {
+		identityLifted = identityErr != nil && TranscribedIdentityLifts(book, authors, c, ts)
+		if identityLifted {
+			used = true
+		}
 	}
 	seqUnconfirmed, collUnconfirmed := "", ""
 	seqUnconfirmed = v.Sequence.WeakSetAside
@@ -975,4 +983,33 @@ func describe(src []SourceNumber) string {
 		parts = append(parts, p)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// ownTitleIdentityLifts is the identity_stale lift for a book with its own
+// searchable title whose cache row is hashed under the transcript query (the
+// batch fetch's primary, ts): the proof the caller holds (ts.
+// ExplainsStaleIdentity: the row asked (Query, the current author)) plus one
+// of two facts about the candidate. Either the stored title agrees with it
+// (ownTitleAgrees, or the evidence leg's title check, the one that gates every
+// apply) -- the own-title stand-in's find on the same row; or it confirms the
+// transcription, nothing on the book contradicts it and the title check does
+// not block it, in which case the unlifted title check still decides. Neither lifts anything an own-title row
+// would not have passed before the transcript became the primary query.
+func ownTitleIdentityLifts(book *database.Book, authors Authors, c *metafetch.MetadataCandidate, ts TranscribedSearch, ev *EvidenceVerdict) bool {
+	if !ts.ExplainsStaleIdentity || strings.TrimSpace(ts.Query) == "" {
+		return false
+	}
+	if ownTitleAgrees(book, c) {
+		return true
+	}
+	titleOutcome := ""
+	for i := range ev.Checks {
+		if ev.Checks[i].Name == "title" {
+			titleOutcome = ev.Checks[i].Outcome
+		}
+	}
+	if titleOutcome == OutcomeAgree {
+		return true
+	}
+	return titleOutcome != OutcomeBlock && TranscribedSearchConfirms(ts, c) && transcribedLiftRefusal(book, authors, c, ts) == ""
 }
