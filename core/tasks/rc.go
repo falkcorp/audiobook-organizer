@@ -273,7 +273,7 @@ type ResultLimiter interface {
 // before the store refuses the run's end; ok is false when the host does not
 // know (a host without storage, or one that predates the capability), in which
 // case a caller keeps its own fixed bound. A Result over the limit is not lost:
-// the executor stores the run failed with a bounded record (05-tasks 5T.4),
+// the executor stores the run failed with a bounded record (05-tasks 5T.11),
 // but its Result is gone, so a job that can produce a large one checks this
 // first.
 func (rc *RC) ResultLimit() (int, bool) {
