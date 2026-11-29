@@ -118,6 +118,8 @@ type gen struct {
 	// What the writers wrote, per family .
 	keys, keyBytes, valBytes []atomic.Int64
 	evtShort                 atomic.Int64 // events asked of a template with fewer
+	// metaValBytes is the size of the opv3:meta: value rewriteMeta wrote.
+	metaValBytes int64
 }
 
 func newGen(fx *fixture, seed *seedUnits, p1 []p1Family, scale float64) (*gen, error) {
@@ -665,6 +667,7 @@ func (g *gen) rewriteMeta(db *pebble.DB) error {
 	if err != nil {
 		return err
 	}
+	g.metaValBytes = int64(len(out))
 	return db.Set(rows[0].key, out, pebble.NoSync)
 }
 
@@ -722,7 +725,9 @@ func (g *gen) report() *generateReport {
 		fr.RawKeyBytes = g.fx.keyBytes[i] + g.keyBytes[i].Load()
 		fr.RawValBytes = g.fx.valBytes[i] + g.valBytes[i].Load()
 		if f.prefix == "opv3:meta:" {
-			fr.RawValBytes = 0 // re-derived in place: the size is not the fixture's
+			// Re-derived in place (rewriteMeta): the one value is the rewritten
+			// one, not the fixture's.
+			fr.RawValBytes = g.metaValBytes
 		}
 		fr.Deviation = fr.TargetKeys - fr.Keys
 		if g.plans[i].note != "" {
