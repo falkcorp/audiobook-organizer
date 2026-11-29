@@ -131,8 +131,8 @@ class SkippedSummary(unittest.TestCase):
 class FoldStageCounts(unittest.TestCase):
     def report(self):
         return {"families": [
-            {"prefix": "act:debug:", "keys": 23},
-            {"prefix": "opv2:op:", "keys": 5},
+            {"prefix": "act:debug:", "keys": 23, "target_keys": 23, "deviation": 0},
+            {"prefix": "opv2:op:", "keys": 5, "target_keys": 5, "deviation": 0},
         ]}
 
     def scan(self, debug, op):
@@ -145,6 +145,12 @@ class FoldStageCounts(unittest.TestCase):
         self.assertEqual(rep["families"][0]["keys_generated"], 23)
         self.assertEqual(rep["families"][0]["stage_added_keys"], 1)
         self.assertEqual(rep["families"][1]["stage_added_keys"], 0)
+
+    def test_the_deviation_is_recomputed_after_the_stage(self):
+        rep = self.report()
+        self.assertEqual(gen.fold_stage_counts(rep, self.scan(24, 5)), [])
+        self.assertEqual(rep["families"][0]["deviation"], -1, "one over the target after the stage's entry")
+        self.assertEqual(rep["families"][1]["deviation"], 0)
 
     def test_a_stage_that_loses_keys_is_a_problem(self):
         self.assertEqual(len(gen.fold_stage_counts(self.report(), self.scan(22, 5))), 1)
