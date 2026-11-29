@@ -1,5 +1,5 @@
 // file: internal/applygate/transcribed_own_title_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 5b7e2d94-0a13-4c68-9f5e-2d8c61a4b7e3
 // last-edited: 2026-11-29
 
@@ -111,5 +111,28 @@ func TestEvaluateTranscribed_MisfiledTranscriptCandidateStaysRefused(t *testing.
 	// The public lift the maintenance apply paths use never lifts for such a book.
 	if TranscribedIdentityLifts(&book, snap(&book), &cand, ts) {
 		t.Fatal("TranscribedIdentityLifts lifted for a book with its own searchable title")
+	}
+}
+
+// The marker is an explicit refusal, not only a side effect of the title
+// check: a candidate the transcript rung found for a transcript naming another
+// work than the book's title is review-only even when everything else about it
+// passes (here it agrees with the stored title). The same candidate without
+// the marker is applied, so the refusal is the marker's.
+func TestEvaluateTranscribed_TranscriptDisagreesCandidateIsReviewOnly(t *testing.T) {
+	book := database.Book{ID: "b1", Title: "Year One", Author: &database.Author{Name: "Bruce Wayne"}, Duration: new(36000)}
+	rt := database.ComputeBookRuntime(&book, nil)
+	cand := metafetch.MetadataCandidate{Title: "Year One", Author: "Bruce Wayne", Score: 0.95, DurationSec: 36600, Source: "Audible"}
+	if v := EvaluateTranscribed(&book, snap(&book), rt, &cand, nil, nil, nil, TranscribedSearch{}, ManualOnlyGuard{}); !v.Allowed {
+		t.Fatalf("control candidate refused: %s: %s", v.Reason, v.Detail)
+	}
+	marked := cand
+	marked.TranscriptDisagrees = true
+	v := EvaluateTranscribed(&book, snap(&book), rt, &marked, nil, nil, nil, TranscribedSearch{}, ManualOnlyGuard{})
+	if v.Allowed || v.Reason != ReasonReviewOnlySource {
+		t.Fatalf("verdict = allowed %v reason %q (%s), want review_only_source", v.Allowed, v.Reason, v.Detail)
+	}
+	if !ReviewOnlySource(&marked) || ReviewOnlySource(&cand) {
+		t.Fatal("ReviewOnlySource must read the marker and nothing else on an Audible candidate")
 	}
 }

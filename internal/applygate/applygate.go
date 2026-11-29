@@ -1,5 +1,5 @@
 // file: internal/applygate/applygate.go
-// version: 1.24.0
+// version: 1.24.1
 // guid: 2f8d4a61-0c3b-4e7a-9d52-b6e1f3a08c47
 // last-edited: 2026-11-29
 
@@ -116,8 +116,15 @@ const (
 // auto-apply, which applies without this gate, checks it too. Only an owner
 // review of the shown candidate (OwnerReviewOverridable; never the hashless
 // marker, UnseenOwnerReviewOverridable) applies one.
+//
+// A candidate marked TranscriptDisagrees is review-only too (owner ruling
+// 2026-11-29): the batch fetch found it by a transcript naming a different work
+// than the book's own title, so either the file is misfiled or the title is
+// wrong, and only the owner can say which. The stored title's own check
+// already refuses most of them; this is the explicit, owner-overridable
+// refusal that does not depend on it.
 func ReviewOnlySource(c *metafetch.MetadataCandidate) bool {
-	return c != nil && metafetch.IsReviewOnlyCandidateSource(c.Source)
+	return c != nil && (metafetch.IsReviewOnlyCandidateSource(c.Source) || c.TranscriptDisagrees)
 }
 
 // SourceNumber is one number found in one place.
@@ -451,7 +458,11 @@ func EvaluateTranscribed(book *database.Book, authors Authors, rt database.BookR
 		// reason (OwnerReviewOverridable), and must not lift a stale
 		// identity hidden behind it.
 		v.Reason = ReasonReviewOnlySource
-		v.Detail = c.Source + " candidates are review-only: applied by hand from the review page, never unattended"
+		if c.TranscriptDisagrees && !metafetch.IsReviewOnlyCandidateSource(c.Source) {
+			v.Detail = "the transcription names a different work than the book's title (a misfiled file or a wrong title): applied by hand from the review page, never unattended"
+		} else {
+			v.Detail = c.Source + " candidates are review-only: applied by hand from the review page, never unattended"
+		}
 	case !scoreOK:
 		v.Reason = scoreReason
 		switch scoreReason {
