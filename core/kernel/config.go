@@ -410,6 +410,9 @@ func CheckConfig(ctx context.Context, c ConfigCheck) (uses []config.RetiredUse, 
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, st.Close(ctx)) }()
+	if lerr == nil {
+		lerr = checkMaxBatchBytes(st)
+	}
 	return st.RetiredSet(), lerr
 }
 
