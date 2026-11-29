@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/httpapi"
 )
 
 // The offline commands on a store under core identity (F4-08: every identity
@@ -194,7 +196,18 @@ type offlineResult struct {
 
 // TestEveryOfflineCommandRunsOnAFlippedStore: every core offline command, run
 // through the real cobra wrapper with books' real offline options on a flipped
-// store, is never refused for a capability the app did not declare. Whatever
+// store, is never refused for a capability the app did not declare.
+//
+// Scope, stated plainly: eleven of the fifteen commands reach the store open (or
+// the identity check before it) with the arguments in offlineCommandArgs. Four do
+// not: `storage restore-offline --checkpoint` stops at "no pointer beside the
+// store" (this store has no checkpoint; restore-offline is covered by its own
+// cells, with an archive and with a checkpoint, in offline_restore_hooks_test.go
+// and TestRestoreOffline_OnAFlippedStore...), `storage reset --confirm not-RESET`
+// stops at the confirmation, `updater fetch-release` at "--version is required",
+// and `config check` runs on its own config options and opens no store. For those
+// four the test proves only that nothing refuses at parse time on the declaration;
+// it is not evidence about their store open. Whatever
 // else a command answers (a missing account, a refused confirmation) is its own
 // business; the refusal this test names is the one that stranded the operator's
 // way back in. The two identity commands also reach the kernel (the positive
@@ -240,14 +253,34 @@ func TestOfflineRefusalMatcher_RecognisesTheKernelsSentence(t *testing.T) {
 // booted again.
 func serveFlipped(t *testing.T, fn func(h http.Handler)) {
 	t.Helper()
+	serveFlippedLogged(t, io.Discard, fn)
+}
+
+// serveFlippedLogged is serveFlipped with the app's log written to logOut, so a
+// cell can read what the boot said (the classifier's verdict, the hooks' line).
+func serveFlippedLogged(t *testing.T, logOut io.Writer, fn func(h http.Handler)) {
+	t.Helper()
 	t.Setenv("ABO_CORE_HTTP_LISTEN", "127.0.0.1:0")
 	t.Setenv("ABO_CORE_HTTP_BASIC_GATE_ENABLED", "false")
 	config.SetForTest(func(c *config.Config) { c.EnableAuth = true })
 	cfg := server.GetDefaultServerConfig()
 	mod := books.Module()
-	opts, err := books.Options(mod, books.ServeInputs{Server: cfg, Telemetry: config.Snapshot(), LogOut: io.Discard})
+	opts, err := books.Options(mod, books.ServeInputs{Server: cfg, Telemetry: config.Snapshot(), LogOut: logOut})
 	if err != nil {
 		t.Fatalf("serve options: %v", err)
+	}
+	// The kernel opens the listener after every start hook has returned (start
+	// step 7), so the address arriving here is the signal that Run has finished
+	// starting. fn must not run, and the stop must not cancel, before it: a cancel
+	// during books.server's start aborts it and Run returns that error.
+	addrs := make(chan net.Addr, 1)
+	listen := opts.R1Listen
+	opts.R1Listen = func(lo httpapi.ListenOptions, h http.Handler, l *slog.Logger) (app.R1Server, error) {
+		srv, err := listen(lo, h, l)
+		if err == nil {
+			addrs <- srv.Addr()
+		}
+		return srv, err
 	}
 	a, err := app.New(context.Background(), opts, mod)
 	if err != nil {
@@ -282,6 +315,14 @@ func serveFlipped(t *testing.T, fn func(h http.Handler)) {
 		scanner.SetStore(nil)
 	}
 	defer stop()
+	select {
+	case <-addrs:
+	case err := <-ran:
+		ran <- err // stop reports it
+		t.Fatalf("Run returned before the listener opened: %v", err)
+	case <-time.After(60 * time.Second):
+		t.Fatal("the App never opened its listener")
+	}
 	fn(a.Handler())
 }
 
@@ -327,9 +368,12 @@ func sessionCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 }
 
 // journalKinds counts the lines of each kind in the revocation journal files
-// under roots. The lines are read without their MACs (core's offline_users_test
-// verifies the chain with the keyring; cmd has no keyring), so this counts what
-// the command wrote, and the second boot below re-reads the same file.
+// under roots. The lines are read without their MACs: cmd has no keyring, so
+// this counts what the command wrote and does not check that the chain verifies.
+// That is proven where the keyring is available: core/kernel/offline_users_test.go
+// (journalLines) reads the journal back with the keyring and fails on a broken
+// chain, which covers the reset's two lines. The second boot below re-reads the same file, and a
+// chain a boot could not verify would refuse to serve.
 func journalKinds(t *testing.T, roots ...string) map[string]int {
 	t.Helper()
 	var files []string
