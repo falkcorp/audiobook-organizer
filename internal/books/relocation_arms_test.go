@@ -168,6 +168,13 @@ func newArms(t *testing.T) *arms {
 		DelugeMoveEnabled:    true,
 	})
 
+	// These arms build the organize handler directly, with no server and so no
+	// protected-path guard. The guard is process-wide: a test that booted a server
+	// earlier in this package leaves its own installed, and an in-place organize
+	// here would then be refused as a protected source (the in-place arm passes
+	// alone and failed in the full package run).
+	t.Cleanup(organizer.SetRenameSourceGuard(nil))
+
 	orgSvc := organizer.NewService(store)
 	orgSvc.SetRelocatingCopyCreator(store) // what the audiobooks KeyOrganize ServiceDef does
 	h := handlers.NewOrganizeHandler(store, organizer.NewPreviewService(store), orgSvc, nil, false)
