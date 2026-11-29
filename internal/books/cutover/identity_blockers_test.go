@@ -22,8 +22,11 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
 	"github.com/falkcorp/mediacore/kernel"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
@@ -625,4 +628,76 @@ func TestCutoverRefusedWhileMergeInProgress(t *testing.T) {
 			}
 		}
 	})
+}
+
+// unboundImporters stands in for every handle M3 reaches once the kernel binds
+// it between Prepare and Migrate: core's auth and rbac importers, the native
+// read-back, the audit logger and books' legacy reader. At P4a none is bound,
+// so each call fails the test and returns an error.
+type unboundImporters struct{ t testing.TB }
+
+func (u unboundImporters) refuse(what string) error {
+	u.t.Errorf("the cutover preflight reached %s, which the kernel binds only after Prepare", what)
+	return errors.New("unbound at P4a: " + what)
+}
+
+func (u unboundImporters) ImportUser(*storage.Batch, *auth.User, string) error {
+	return u.refuse("auth.Importer.ImportUser")
+}
+
+func (u unboundImporters) ImportAPIKey(*storage.Batch, *auth.APIKey, [32]byte) error {
+	return u.refuse("auth.Importer.ImportAPIKey")
+}
+
+func (u unboundImporters) ImportIdentity(*storage.Batch, *auth.ExternalIdentity) error {
+	return u.refuse("auth.Importer.ImportIdentity")
+}
+
+func (u unboundImporters) ImportInviteAllow(*storage.Batch, string) error {
+	return u.refuse("auth.Importer.ImportInviteAllow")
+}
+
+func (u unboundImporters) ImportRole(*storage.Batch, *rbac.Role) error {
+	return u.refuse("rbac.Importer.ImportRole")
+}
+
+func (u unboundImporters) GetUser(context.Context, auth.UserID) (*auth.User, error) {
+	return nil, u.refuse("the native user read")
+}
+
+func (u unboundImporters) GetRole(context.Context, rbac.RoleName) (*rbac.Role, error) {
+	return nil, u.refuse("the native role read")
+}
+
+func (u unboundImporters) RecordIn(context.Context, *storage.Batch, audit.Event) error {
+	return u.refuse("audit.Logger.RecordIn")
+}
+
+func (u unboundImporters) Record(context.Context, audit.Event) error {
+	return u.refuse("audit.Logger.Record")
+}
+
+func (u unboundImporters) Emit(context.Context, audit.Event) { _ = u.refuse("audit.Logger.Emit") }
+
+// TestCutoverPreflight_RunsWithTheImportersUnbound (f1; design §5): the cutover
+// preflight runs at P4a, before Prepare, when the kernel has bound none of the
+// handles M3's Step uses. Built with every one of them refusing, M3's Preflight
+// still returns each blocker cell's report, the same row as with the rig's
+// handles, so no Preflight reaches a late-bound importer.
+func TestCutoverPreflight_RunsWithTheImportersUnbound(t *testing.T) {
+	for _, c := range blockerCells() {
+		t.Run(c.name, func(t *testing.T) {
+			u := unboundImporters{t}
+			r := newIDRig(t, c.store, func(r *idRig) {
+				r.config = func(cfg *m3.Config) {
+					cfg.Auth, cfg.Roles, cfg.Native, cfg.Audit = u, u, u, u
+					cfg.Legacy = func() storage.Reader { _ = u.refuse("books' legacy reader (Config.Legacy)"); return nil }
+				}
+			})
+			blockers := r.refusal(t, r.newMem(t))
+			if len(blockers) != 1 || string(blockers[0].Key) != c.key || blockers[0].Step != IdentityCutoverID {
+				t.Fatalf("blockers %+v, want exactly the row %s from %s", blockers, c.key, IdentityCutoverID)
+			}
+		})
+	}
 }
