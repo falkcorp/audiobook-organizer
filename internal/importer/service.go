@@ -62,14 +62,7 @@ type importEntityStore interface {
 }
 
 type importBookStore interface {
-	// ImportFolder's duplicate guard: the book at a folder, a file's owners
-	// (database.BookFileRowsAtPathForWrite) and each owner's state.
-	database.BookFilePathLookup
-	// BookFilesWithHash finds a file's rows under any path spelling (a link, a
-	// hard link): ImportFolder keeps those whose path is the same file.
-	BookFilesWithHash(hash string) ([]database.BookFile, error)
-	GetBookByFilePath(path string) (*database.Book, error)
-	GetBookByID(id string) (*database.Book, error)
+	importFolderGuardStore
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	CreateBook(book *database.Book) (*database.Book, error)
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
@@ -79,6 +72,17 @@ type importBookStore interface {
 	// invisible precisely because it was an interface gap: nothing in this
 	// package could call the method, so nothing looked like it was failing to.
 	CreateBookFile(file *database.BookFile) error
+}
+
+// importFolderGuardStore is what ImportFolder's duplicate guard reads: the book
+// at a folder, a file's owners under every path spelling (the lookup by path,
+// and BookFilesWithHash for the same file reached through a link or hard link)
+// and each owner's state.
+type importFolderGuardStore interface {
+	database.BookFilePathLookup
+	BookFilesWithHash(hash string) ([]database.BookFile, error)
+	GetBookByFilePath(path string) (*database.Book, error)
+	GetBookByID(id string) (*database.Book, error)
 }
 
 type Store interface {

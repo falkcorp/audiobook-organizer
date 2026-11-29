@@ -14,8 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
-
-	"golang.org/x/sync/errgroup"
+	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
@@ -621,17 +620,19 @@ func (is *ImportService) ownerState(row database.BookFile) (string, error) {
 // that could not be hashed is absent, and the row writer hashes it itself.
 func hashFolderFiles(files []string) map[string]string {
 	sums := make([]string, len(files))
-	var g errgroup.Group
-	g.SetLimit(folderHashWorkers)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, folderHashWorkers)
 	for i, f := range files {
-		g.Go(func() error {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func() {
+			defer func() { <-sem; wg.Done() }()
 			if h, err := scanner.ComputeFileHash(f); err == nil {
 				sums[i] = h
 			}
-			return nil
-		})
+		}()
 	}
-	_ = g.Wait() // workers never return an error
+	wg.Wait()
 	out := make(map[string]string, len(files))
 	for i, f := range files {
 		if sums[i] != "" {
