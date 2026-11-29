@@ -97,3 +97,25 @@ func TestNativeImporter_RefusesAChildrenCheckedList(t *testing.T) {
 		t.Fatalf("import of a run with no ChildrenChecked: %v", err)
 	}
 }
+
+// TestNativeImporter_RefusesAGrantsDigest: RunRecord.Grants is the executor's
+// digest of the permission set a run was started under, compared by the fold rule
+// and the idempotency replay. An imported record that carries one could be made to
+// match a live principal's, so it is refused and stores nothing, as ChildrenChecked
+// is.
+func TestNativeImporter_RefusesAGrantsDigest(t *testing.T) {
+	h := newHarness(t)
+	ctx := t.Context()
+	imp := tasks.NativeImporter(h.ks)
+	r := runOf("01IMPORTGRANTS", tasks.StateQueued)
+	r.Grants = "g1:0123456789abcdef"
+	b := h.ks.NewIndexedBatch()
+	err := imp.Run(ctx, b, r)
+	_ = b.Close()
+	if err == nil {
+		t.Fatal("import of a run carrying Grants succeeded")
+	}
+	if _, gerr := h.native.Runs.Get(ctx, r.ID); gerr == nil {
+		t.Error("a refused run carrying Grants is stored")
+	}
+}
