@@ -20,7 +20,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	diag "github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -184,10 +183,7 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams) (diagnos
 	if actor.UserID == "" || actor.UserID != p.ActorID {
 		return diagnostics.ExportResult{}, diagnostics.ErrActorMismatch
 	}
-	ds := s.diagnosticsService
-	if ds == nil {
-		ds = diag.NewService(s.storeForWiring(), nil, config.AppConfig.ITunes.LibraryReadPath)
-	}
+	ds := s.diagnosticsServiceOrNew()
 	holds := s.actorHolds(actor.UserID, p.Perms)
 	zipPath, err := ds.GenerateExport(rc.Context(), exportBundleCategory, "",
 		s.diagnosticsExportOptionsFor(holds),
