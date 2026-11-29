@@ -107,7 +107,13 @@ func TestResolveStorageReadOnly_CreatesNothing(t *testing.T) {
 		if after := pathsUnder(t, root); !slices.Equal(before, after) {
 			t.Fatalf("the refused resolve changed the tree:\nbefore %v\nafter  %v", before, after)
 		}
-		// The positive control: a command that writes falls back there.
+		// The positive control: a command that writes falls back there
+		// where it cannot create the default (one under a file).
+		blocker := filepath.Join(t.TempDir(), "joker")
+		if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c.StateDirDefault = filepath.Join(blocker, "state")
 		if _, state, err := ResolveStorage(h.ctx, c, ""); err != nil || state != beside {
 			t.Fatalf("ResolveStorage = %q, %v; want the fallback %q", state, err, beside)
 		}
