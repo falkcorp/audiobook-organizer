@@ -189,8 +189,9 @@ func TestCutoverStepStates(t *testing.T) {
 	if err := o.db.storageKS().Set(ctx, DataMigrationKey(stepB.ID), []byte{0xff, 0x01}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.CutoverStepStates(ctx, steps); !errors.Is(err, ErrBookkeepingUnreadable) || !strings.Contains(err.Error(), stepB.ID) {
-		t.Errorf("an undecodable record = %v, want ErrBookkeepingUnreadable naming %s", err, stepB.ID)
+	if _, err := o.CutoverStepStates(ctx, steps); !errors.Is(err, ErrBookkeepingUnreadable) || !errors.Is(err, ErrCutoverStepUnreadable) ||
+		!strings.Contains(err.Error(), stepB.ID) || !strings.Contains(err.Error(), "make rollback-restore") {
+		t.Errorf("an undecodable record = %v, want ErrCutoverStepUnreadable and ErrBookkeepingUnreadable naming %s and make rollback-restore", err, stepB.ID)
 	}
 	if err := o.db.Close(); err != nil {
 		t.Fatal(err)
