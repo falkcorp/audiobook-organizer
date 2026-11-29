@@ -5,8 +5,9 @@
 #
 # The series of the ops scope the kernel builds with the executor
 # (05-metrics §5 item 5, 05-tasks 5T.11): family<TAB>type<TAB>labels, checked
-# in TestOpsSeries_Golden. 17 of the executor's 20 instruments are sampled by
-# its scenario; yields, undecodable_records and hidden_kind_reads are the three it cannot reach (the
+# in TestOpsSeries_Golden. 17 of the executor's 21 instruments are sampled by
+# its scenario; yields, undecodable_records, hidden_kind_reads and held_subjects (it registers no
+# Debounce kind) are the four it cannot reach (the
 # test's opsUncovered list names them, and fails if an instrument is in neither).
 mediacore_ops_cpu_slots_in_use	gauge	
 mediacore_ops_dispatch_deferred_total	counter	reason
