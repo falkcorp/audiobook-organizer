@@ -421,13 +421,20 @@ type windowCreds struct {
 	owner             auth.UserID
 	sessionID         string
 	tempLogin, invite auth.Token
+	// oneTime are the stored IDs of the three one-time tokens by kind: a temp-login
+	// link is what a password reset and any other one-off sign-in link is, an
+	// invite makes an account, and the bootstrap token opens first-run setup.
+	oneTime map[auth.OneTimeKind]string
 }
 
 // mintInWindow writes credentials into the restored store's c/auth as they would
 // be there when the identity boot's hooks run after the previous build served the
-// store: a session, a temp-login link and an invite (the previous build cannot
-// write these into c/auth, and M3 deletes HEAD's by rule, so they are the closest
-// real rows the hooks must still refuse), and an API key through the importer's
+// store: a session, a temp-login link (the kind a password reset or any other
+// one-off sign-in link is), an invite and a bootstrap token (the previous build
+// cannot write these into c/auth, and M3 deletes HEAD's by rule, so they are the
+// closest real rows the hooks must still refuse; cmd's
+// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming runs
+// the real chain, previous build and M3 included, for a key and a session), and an API key through the importer's
 // own entry point (ImportAPIKey, with the creation time after the placement and
 // Imported set, as M3 stages a key HEAD minted). The store is opened offline
 // through the kernel's own storage options, so nothing migrates.
@@ -475,13 +482,23 @@ func mintInWindow(t *testing.T, h *evHost, cfg Config, owner auth.User) windowCr
 		t.Fatal(err)
 	}
 	c.sessionID = rec.PublicID
-	if c.tempLogin, err = st.IssueOneTime(b, &auth.OneTimeToken{Kind: auth.OneTimeTempLogin, UserID: owner.ID, CreatedBy: owner.ID,
-		CredentialEpoch: owner.CredentialEpoch, CreatorEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	c.oneTime = map[auth.OneTimeKind]string{}
+	temp := &auth.OneTimeToken{Kind: auth.OneTimeTempLogin, UserID: owner.ID, CreatedBy: owner.ID,
+		CredentialEpoch: owner.CredentialEpoch, CreatorEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if c.tempLogin, err = st.IssueOneTime(b, temp); err != nil {
 		t.Fatal(err)
 	}
-	if c.invite, err = st.IssueOneTime(b, &auth.OneTimeToken{Kind: auth.OneTimeInvite, CreatedBy: owner.ID, Username: "huntress", Role: rbac.RoleAdmin,
-		CredentialEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	invite := &auth.OneTimeToken{Kind: auth.OneTimeInvite, CreatedBy: owner.ID, Username: "huntress", Role: rbac.RoleAdmin,
+		CredentialEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if c.invite, err = st.IssueOneTime(b, invite); err != nil {
 		t.Fatal(err)
+	}
+	boot := &auth.OneTimeToken{Kind: auth.OneTimeBootstrap, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if _, err = st.IssueOneTime(b, boot); err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []*auth.OneTimeToken{temp, invite, boot} {
+		c.oneTime[tok.Kind] = tok.ID
 	}
 	if err := st.ImportAPIKey(b, &auth.APIKey{ID: "key-window", Owner: owner.ID, Name: "key-window",
 		Scopes: []rbac.Permission{"alfred:signal"}, Status: auth.KeyActive, CreatedAt: now, ExpiresAt: now.Add(48 * time.Hour), Imported: true},
@@ -512,5 +529,17 @@ func (c windowCreds) assertGone(t *testing.T, k *Kernel) {
 	}
 	if _, err := svc.ConsumeTempLogin(t.Context(), string(c.tempLogin), "", auth.ClientInfo{}); err == nil {
 		t.Error("the temp-login link minted in the window still opens a session")
+	}
+	// Each token is looked for by its stored ID in the store itself, so a kind with
+	// no lookup of its own (the bootstrap token) is checked the same way.
+	for kind, id := range c.oneTime {
+		for tok, err := range k.ident.users.ScanOneTime(t.Context(), kind) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tok.ID == id {
+				t.Errorf("the %s token minted in the window is still stored (%s)", kind, id)
+			}
+		}
 	}
 }
