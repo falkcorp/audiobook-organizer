@@ -68,14 +68,20 @@ func TestCutoverBlockers_OnAPreFlipServedStore_DeleteThroughTheRealOpen(t *testi
 		}
 	}
 	added := newKeys(before, after)
-	records := 0
+	// Core storage joins key parts with NUL 0x01: c/storage/cutover, blockers,
+	// <step>, <record id>. Each delete also writes one core.audit record.
+	const blockerRecord = "c/storage/cutover\x00\x01blockers\x00\x01books.identity-cutover\x00\x01"
+	records, audits := 0, 0
 	for _, k := range added {
-		if strings.HasPrefix(k, "c/storage/cutover/") {
+		switch {
+		case strings.HasPrefix(k, blockerRecord):
 			records++
+		case strings.HasPrefix(k, "c/audit/rec"):
+			audits++
 		}
 	}
-	if records < 2 {
-		t.Errorf("want a cutover-blocker record for each of the 2 deletes under c/storage/cutover/, found %d among %v", records, added)
+	if records != 2 || audits != 2 {
+		t.Errorf("want one cutover-blocker record and one audit record for each of the 2 deletes, found %d and %d among %q", records, audits, added)
 	}
 	if bad := identityShaped(added); len(bad) != 0 {
 		t.Errorf("the deletes wrote into the identity owners' keyspaces on a pre-flip store: %v", bad)
