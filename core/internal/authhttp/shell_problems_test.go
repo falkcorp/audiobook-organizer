@@ -173,8 +173,13 @@ func (failingSessions) SessionByToken(context.Context, auth.Token) (*auth.Sessio
 	return nil, errSessionsDown
 }
 
-// shellReplies drives every refusal of every identity route the shell calls
-// (core/web/packages/shell/test/shellRoutes.ts) and returns the replies.
+// shellReplies drives the refusals a user of the shell can meet on each identity
+// route it calls (core/web/packages/shell/test/shellRoutes.ts) and returns the
+// replies: validation, credential, link and conflict answers, and stage 12/13's.
+// Not driven: the throttle's 429 and the hasher's 503 busy (load, not input); a
+// link spent concurrently, which linkFail folds into the recorded link_invalid;
+// and setup's e-mail refusals, which core reaches only with a live bootstrap
+// token (auth/bootstrap.go checks the address inside the commit).
 func shellReplies(t *testing.T) map[string]shellReply {
 	s := &shellRecorder{t: t, replies: map[string]shellReply{}}
 
@@ -185,6 +190,10 @@ func shellReplies(t *testing.T) map[string]shellReply {
 		body: SetupRequest{Username: "bruce", Password: "correct horse battery", BootstrapToken: "mcb_nope"}})
 	s.record(h, "setup-closed", 403, shellRequest{method: "POST", path: core + "/auth/setup",
 		body: SetupRequest{Username: "bruce", Password: "correct horse battery"}})
+	// The password is checked before the token is looked up (auth/bootstrap.go).
+	s.record(h, "too-short", 400, shellRequest{method: "POST", path: core + "/auth/setup",
+		body: SetupRequest{Username: "bruce", Password: "short", BootstrapToken: "mcb_nope"}})
+	s.record(h, "wrong-type-body", 422, shellRequest{method: "POST", path: core + "/auth/setup", raw: `{"username":5,"password":"correct horse battery"}`})
 
 	bruce := e.user("bruce", "brucebruce", rbac.RoleAdmin)
 	dick := e.user("dick", "dickdick", rbac.RoleViewer)
@@ -221,12 +230,37 @@ func shellReplies(t *testing.T) map[string]shellReply {
 	s.record(h, "wrong-password", 401, shellRequest{method: "POST", path: core + "/auth/login",
 		body: LoginRequest{Username: "bruce", Password: "not-the-signal"}})
 	s.record(h, "malformed-body", 400, shellRequest{method: "POST", path: core + "/auth/login", raw: `{"username":`})
+	jason := e.user("jason", "jasonjason", rbac.RoleViewer)
+	cur = e.reload(jason.ID)
+	cur.PasswordResetRequired, cur.Version = true, cur.Version+1
+	e.commit(func(b *storageBatch) error { return e.st.PutUser(b, cur) })
+	s.record(h, "reset-required", 401, shellRequest{method: "POST", path: core + "/auth/login",
+		body: LoginRequest{Username: "jason", Password: "jasonjason"}})
+	selina := e.user("selina", "selinaselina", rbac.RoleViewer)
+	cur = e.reload(selina.ID)
+	cur.Status, cur.Version = auth.StatusDisabled, cur.Version+1
+	e.commit(func(b *storageBatch) error { return e.st.PutUser(b, cur) })
+	s.record(h, "inactive-user", 401, shellRequest{method: "POST", path: core + "/auth/login",
+		body: LoginRequest{Username: "selina", Password: "selinaselina"}})
 
 	// The one-time links: garbage (a reset link spent without its new password is last).
 	s.record(h, "link-invalid", 401, shellRequest{method: "POST", path: core + "/auth/invites/lookup", body: InviteLookup{Token: "mci_garbage"}})
 	s.record(h, "link-invalid", 401, shellRequest{method: "POST", path: core + "/auth/invites/accept",
 		body: InviteAccept{Token: "mci_garbage", Password: "correct horse battery"}})
 	s.record(h, "link-invalid", 401, shellRequest{method: "POST", path: core + "/auth/temp-login/consume", body: TempLoginConsume{Token: "mct_garbage"}})
+	// A good invite and a password core refuses: checked before the invite is spent.
+	admin := e.session(bruce)
+	created, err := guard(specInviteNew(), a.createInvite)(auth.WithPrincipal(context.Background(), admin),
+		in(admin, inviteCreateReq{Body: InviteCreate{Username: "barbara", Role: string(rbac.RoleViewer)}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, ok := strings.CutPrefix(created.Body.Link, "/invite#token=")
+	if !ok {
+		t.Fatalf("invite link %q is not /invite#token=...", created.Body.Link)
+	}
+	s.record(h, "too-short", 400, shellRequest{method: "POST", path: core + "/auth/invites/accept",
+		body: InviteAccept{Token: invite, Password: "short"}})
 	// PATCH /me and PUT /me/password, as a signed-in caller.
 	tim := "tim drake@wayne.example"
 	s.record(h, "empty-patch", 422, shellRequest{method: "PATCH", path: core + "/me", body: map[string]any{}, cookie: dickCookie})
