@@ -474,14 +474,15 @@ jobs:
   # it. The body is scripts/ci/run_production_shaped_store_r2.sh, shared with
   # nightly.yml: the generator's cell first (a tenth of the counts through the
   # scale invariants and the mutants that must break them), then the full-size
-  # store, its boot_time.json and its invariants. Its own timeout; the R0 job's
-  # 30 minutes is not shared.
+  # store, its boot_time.json and its invariants. 30 minutes, the cap 09 §9.2.10
+  # sets for every extraction-gates job (test_ci_classifier.py enforces it): the
+  # job took 15m02s in CI and 15m56s in the nightly on 2026-11-28.
   production-shaped-store-r2:
     name: production-shaped-store-r2
     needs: changes
     if: ${{ needs.changes.outputs.shaped == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

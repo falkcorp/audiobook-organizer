@@ -256,7 +256,7 @@ class JobWorkflows(unittest.TestCase):
     def test_jobs_are_bounded_pinned_and_upload_the_measurement(self):
         for name, text in (("extraction-gates", self.gates), ("nightly", self.nightly)):
             job = self.job(text)
-            self.assertIn("timeout-minutes: 45", job, name)
+            self.assertIn("timeout-minutes: 30", job, name)
             self.assertIn("scripts/ci/run_production_shaped_store_r2.sh", job, name)
             self.assertIn("R2STORE_SHAPED_OUT", job, name)
             self.assertIn("actions/upload-artifact@", job, name)
