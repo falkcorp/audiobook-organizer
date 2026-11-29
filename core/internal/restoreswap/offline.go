@@ -314,7 +314,9 @@ func (s *Swapper) escape(ctx context.Context, id string, kind restorejournal.Kin
 			return res, err
 		}
 		if persist {
-			if err := s.writeEscapeEvidence(id, ev); err != nil {
+			// Labelled so the kill matrix pins the order: the Evidence is
+			// durable before escape.started, never after it.
+			if err := labelled(ctx, "swap.escape.evidence", func() error { return s.writeEscapeEvidence(id, ev) }); err != nil {
 				return res, err
 			}
 		}
