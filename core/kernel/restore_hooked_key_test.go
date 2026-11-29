@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -894,5 +895,72 @@ func TestReplacedStore_NoRecordNoLinePaysNothing(t *testing.T) {
 	}
 	if lg.has("level=WARN") {
 		t.Errorf("a plain boot warned:\n%s", lg.buf.String())
+	}
+}
+
+// TestRestoreBoot_AnIntentOfAnEarlierBuildIsResumedOnce: a restore staged by a
+// build that named its restores with eight random hex digits (before the ID was
+// widened) and still in flight when this build starts is resumed as it is: its
+// hooks run once, its completion record is keyed by that ID, and the next boot
+// runs nothing. Only the IDs this build mints are 128 bits; ValidID is a
+// path-segment check and must not be tightened to the new form while such an
+// intent can exist.
+func TestRestoreBoot_AnIntentOfAnEarlierBuildIsResumedOnce(t *testing.T) {
+	const legacyID = "20261128T010203Z-ba7c4ae1"
+	if regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{32}$`).MatchString(legacyID) {
+		t.Fatalf("%s is the new ID form: the cell must use the earlier build's", legacyID)
+	}
+	h, c, first := restoreHost(t)
+	// A disabled user, so the store's head is above the manifest's journal seq.
+	actor := &auth.Principal{Method: auth.MethodSession, Perms: holdsAll{}, User: &auth.User{ID: "u-alfred", Username: "alfred"}}
+	u, err := first.ident.svc.Auth.CreateUser(t.Context(), actor, auth.NewUser{Username: "lucius", Password: fixturePassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.ident.svc.Auth.SetStatus(t.Context(), actor, u.ID, auth.StatusDisabled); err != nil {
+		t.Fatal(err)
+	}
+	src := newArchiveSource()
+	src.intentInstall = "live"
+	src.manifest.JournalSeq = 1
+	stageArchive(t, h, first, legacyID, src)
+	h.close(first)
+
+	k, err := h.boot(c)
+	if err != nil {
+		t.Fatalf("an intent of the earlier build did not resume: %v (ValidID(%q) = %v)", err, legacyID, restorejournal.ValidID(legacyID))
+	}
+	if !k.ident.p4d.Hooks.Ran {
+		t.Fatal("the restore hooks did not run for an intent of the earlier build")
+	}
+	chain, err := journal.ReadFile(k.ident.journal.Path(), k.sec.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seqs []uint64
+	for _, l := range chain.Lines {
+		if info, ok := l.RestoreInfo(); ok && info.RestoreID == legacyID {
+			seqs = append(seqs, l.Seq)
+		}
+	}
+	if len(seqs) != 1 {
+		t.Fatalf("restore lines for %s = %v, want exactly one", legacyID, seqs)
+	}
+	ks, ok := k.store.db.Keyspace(journal.Owner)
+	if !ok {
+		t.Fatal("no backup keyspace")
+	}
+	key := fmt.Sprintf("restore:%s:seq:%d", legacyID, seqs[0])
+	if done, err := journal.Hooked(t.Context(), ks, seqs[0], key); err != nil || !done {
+		t.Errorf("the completion record under %q: done %v, %v", key, done, err)
+	}
+	h.close(k)
+
+	k2, err := h.boot(c)
+	if err != nil {
+		t.Fatalf("the boot after the resumed restore: %v", err)
+	}
+	if k2.ident.p4d.Hooks.Ran {
+		t.Error("the restore hooks ran again on the boot after the resumed restore")
 	}
 }
