@@ -62,6 +62,13 @@ import (
 // Owner is the storage owner of the c/auth/ keyspace.
 const Owner storage.Owner = "core/auth"
 
+// AccountsWitnessKey is whether c/auth/ holds any row: users imported from the
+// earlier store, or created since, are accounts a restore can sign out. The
+// presence read an offline restore records about the stores it replaces and
+// places (storage.Opened.ReadWitnesses); this package owns the keyspace, so it
+// builds the key (archtest.WitnessCallers).
+func AccountsWitnessKey() storage.WitnessKey { return storage.WitnessKeyspaceOf(Owner) }
+
 // StorageSpec is the c/auth/ spec the kernel registers for Owner: a core
 // keyspace, Serialized as a whole, so every write in it carries an Expect
 // (05-storage R6-1).
