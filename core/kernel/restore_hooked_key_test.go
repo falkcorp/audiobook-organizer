@@ -1,0 +1,483 @@
+// file: core/kernel/restore_hooked_key_test.go
+// version: 0.1.0
+// guid: 4d8a2c71-6e35-4f90-b1a7-93c5e0d2f648
+// last-edited: 2026-11-28
+
+package kernel
+
+import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/storage"
+)
+
+// The completion record of a restore line (c/backup/restore_hooked/<seq>) travels
+// inside an archive, so what it says is only believed when it names the run that
+// is reading it: a restore boot's intent key, an external line's own identity in
+// the verified journal. These cells carry records the live host never wrote
+// (keyless, of another run, of another host's journal) and check that the hooks
+// run, that the effects of every hook are present, and that the records the host
+// did write still end a run for good.
+
+// plantHooked writes raw at the restore line seq's record, as a restored archive
+// carries it.
+func (fx *rxFx) plantHooked(seq uint64, raw string) {
+	fx.t.Helper()
+	ks := fx.bks()
+	b := ks.NewBatch()
+	defer func() { _ = b.Close() }()
+	if err := b.In(ks).Set([]byte(fmt.Sprintf("restore_hooked/%020d", seq)), []byte(raw)); err != nil {
+		fx.t.Fatal(err)
+	}
+	if err := b.Commit(fx.ctx, storage.Sync); err != nil {
+		fx.t.Fatal(err)
+	}
+}
+
+// hookedRaw is a completion record as a build wrote it: key "" is the shape of a
+// build before the key existed.
+func hookedRaw(key string) string {
+	if key == "" {
+		return `{"at":"2026-11-10T05:00:00Z","counts":{"api_keys_revoked":1}}`
+	}
+	return fmt.Sprintf(`{"at":"2026-11-10T05:00:00Z","key":%q}`, key)
+}
+
+// hookedUnder reports whether the record of the line seq carries key.
+func (fx *rxFx) hookedUnder(seq uint64, key string) bool {
+	fx.t.Helper()
+	ok, err := journal.Hooked(fx.ctx, fx.bks(), seq, key)
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	return ok
+}
+
+func (fx *rxFx) epoch(id string) int64 { return int64(fx.userRow(id).CredentialEpoch) }
+
+// auditRuns counts audit's restore records by the run they belong to.
+func (fx *rxFx) auditRuns() map[string]int {
+	fx.t.Helper()
+	out := map[string]int{}
+	for rec, err := range fx.aud.Query(fx.ctx, audit.Filter{Target: entity.Ref{Module: "core", Kind: "restore"}, Limit: audit.MaxQueryLimit}) {
+		if err != nil {
+			fx.t.Fatal(err)
+		}
+		out[rec.Target.ID]++
+	}
+	return out
+}
+
+// capture is a logger whose output a test reads.
+type capturedLog struct{ buf bytes.Buffer }
+
+func newCapturedLog() (*capturedLog, *slog.Logger) {
+	c := &capturedLog{}
+	return c, slog.New(slog.NewTextHandler(&c.buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
+}
+
+func (c *capturedLog) has(parts ...string) bool {
+	for _, line := range strings.Split(c.buf.String(), "\n") {
+		ok := line != ""
+		for _, p := range parts {
+			ok = ok && strings.Contains(line, p)
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
+// hooksRan asserts what a run of every hook leaves: it ran, auth bumped the
+// credential epoch of the user once, and audit's records are there.
+func hooksRan(t *testing.T, fx *rxFx, hres restoreHooksResult, user string, epochBefore int64) {
+	t.Helper()
+	if !hres.Ran {
+		t.Fatal("the restore hooks did not run")
+	}
+	if got := fx.epoch(user); got != epochBefore+1 {
+		t.Errorf("credential epoch %d, want %d: auth's hook did not run exactly once", got, epochBefore+1)
+	}
+	if hres.Counts[auth.CountEpochsBumped] == 0 {
+		t.Errorf("counts %v: auth's epoch bump is missing", hres.Counts)
+	}
+	if hres.Counts[audit.CountRecordsAppended]+hres.Counts[audit.CountRecordsCopied] == 0 {
+		t.Errorf("counts %v: audit's records are missing", hres.Counts)
+	}
+}
+
+// TestRestoreHooks_CarriedCompletionRecordRunsHooks: an archive restored through
+// a restore boot holds a completion record at the seq the new restore line gets,
+// with no key or with another run's. The hooks run.
+func TestRestoreHooks_CarriedCompletionRecordRunsHooks(t *testing.T) {
+	for name, raw := range map[string]func(seq uint64) string{
+		"no key":                       func(uint64) string { return hookedRaw("") },
+		"another restore's intent key": func(seq uint64) string { return hookedRaw(fmt.Sprintf("restore:restore-0:seq:%d", seq)) },
+		"a line key of another journal": func(seq uint64) string {
+			return hookedRaw(fmt.Sprintf("line:%d/%064d", seq, 7))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newRestoreScene(t, uncommitted)
+			seq := s.chain().IntactEnd() + 1
+			s.plantHooked(seq, raw(seq))
+			before := s.epoch(s.robin)
+			res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+			if res.RestoreLine != seq {
+				t.Fatalf("the restore line is %d, the record is at %d: the cell does not collide", res.RestoreLine, seq)
+			}
+			hooksRan(t, s.rxFx, hres, s.robin, before)
+			if !s.hookedUnder(seq, fmt.Sprintf("restore:restore-1:seq:%d", seq)) {
+				t.Errorf("the completed run is not recorded under its own key")
+			}
+		})
+	}
+}
+
+// TestRestoreHooks_CarriedCompletionRecordLogged: a keyless record that is
+// ignored is logged by line, so a sign-out after an upgrade can be explained.
+func TestRestoreHooks_CarriedCompletionRecordLogged(t *testing.T) {
+	s := newRestoreScene(t, uncommitted)
+	seq := s.chain().IntactEnd() + 1
+	s.plantHooked(seq, hookedRaw(""))
+	lg, l := newCapturedLog()
+	s.log = l
+	s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+	if !lg.has("level=WARN", "has no key", fmt.Sprintf("restore_line=%d", seq)) {
+		t.Errorf("no WARN naming the line for the keyless record:\n%s", lg.buf.String())
+	}
+}
+
+// TestReplacedStore_CarriedCompletionRecordRunsHooks: a replaced store holds a
+// record at the seq of the external line the boot appends. Whether it carries no
+// key, a line key from a journal that started again on this host (the same
+// keyring, another history), or one from another host's journal, the hooks run.
+func TestReplacedStore_CarriedCompletionRecordRunsHooks(t *testing.T) {
+	// Another history under the same keyring: its line at the same seq has its
+	// own MAC.
+	sameKeys := newBatcave(t)
+	sameKeys.clock.mu.Lock()
+	sameKeys.clock.t = sameKeys.clock.t.Add(7 * time.Hour)
+	sameKeys.clock.mu.Unlock()
+	sameKeys.swapIn(sameKeys.archive)
+	sameKeys.boot(nil, nil)
+	// Another host: its own keyring and chain.
+	other := newBatcaveWith(t, &rxKeys{active: "d1", secret: map[string][]byte{"d1": []byte("joker-d1")}})
+	other.swapIn(other.archive)
+	other.boot(nil, nil)
+
+	for name, lineOf := range map[string]func() journal.Line{
+		"no key":                 nil,
+		"a restarted journal":    sameKeys.externalLine,
+		"another host's journal": other.externalLine,
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newBatcave(t)
+			g.swapIn(g.archive)
+			seq := g.chain().IntactEnd() + 1
+			key := ""
+			if lineOf != nil {
+				foreign := lineOf()
+				if foreign.Seq != seq {
+					t.Fatalf("the foreign line is %d, the new line is %d: the cell does not collide", foreign.Seq, seq)
+				}
+				key = completionKeyOfLine(foreign)
+			}
+			g.plantHooked(seq, hookedRaw(key))
+			before := g.epoch(g.robin)
+			res, hres := g.boot(nil, nil)
+			line := g.externalLine()
+			if res.RestoreLine != seq || line.Seq != seq {
+				t.Fatalf("restore line %d, journal line %d, record at %d", res.RestoreLine, line.Seq, seq)
+			}
+			if key != "" && key == completionKeyOfLine(line) {
+				t.Fatalf("the foreign line has this line's MAC: the cell proves nothing")
+			}
+			hooksRan(t, g.rxFx, hres, g.robin, before)
+			if !g.hookedUnder(seq, completionKeyOfLine(line)) {
+				t.Error("the completed run is not recorded under the line's key")
+			}
+		})
+	}
+}
+
+// TestReplacedStore_CarriedRecordCrashBeforeMarkResumesHooks: the same carried
+// record, and a boot that crashes after the line and before it records anything:
+// the next boot finds the line owed, because the record is not the line's own.
+func TestReplacedStore_CarriedRecordCrashBeforeMarkResumesHooks(t *testing.T) {
+	for name, raw := range map[string]string{"no key": hookedRaw(""), "another run's key": hookedRaw("run:00ff")} {
+		t.Run(name, func(t *testing.T) {
+			g := newBatcave(t)
+			g.swapIn(g.archive)
+			seq := g.chain().IntactEnd() + 1
+			g.plantHooked(seq, raw)
+			boom := fmt.Errorf("the host died")
+			failing := func(hookEnv) ([]journal.RestoreHook, error) { return nil, boom }
+			if _, _, err := g.tryBoot(nil, nil, failing); err == nil {
+				t.Fatal("the failing boot did not fail")
+			}
+			before := g.epoch(g.robin)
+			g.restart()
+			res, hres := g.boot(nil, nil)
+			if len(res.Owed) != 1 || res.Owed[0].Seq != seq {
+				t.Fatalf("owed %d line(s), want the line at %d: a carried record ended the run", len(res.Owed), seq)
+			}
+			hooksRan(t, g.rxFx, hres, g.robin, before)
+		})
+	}
+}
+
+// TestRestoreHooks_CrashAfterMarkHookedRunsNothingTwice: a restore boot that
+// dies after its record and before the restore journal's hooks_done is resumed
+// as the same restore: no second run, the epoch moved once, nothing counted.
+func TestRestoreHooks_CrashAfterMarkHookedRunsNothingTwice(t *testing.T) {
+	s := newRestoreScene(t, uncommitted)
+	before := s.epoch(s.robin)
+	steps := &rxSteps{fail: map[string]error{"hooks_done": fmt.Errorf("the host died")}}
+	res, hres, err := s.tryBoot(archiveBoot("restore-1", "arch-1", s.previous, steps), nil, nil)
+	if err == nil {
+		t.Fatal("the boot did not fail")
+	}
+	_ = hres
+	key := fmt.Sprintf("restore:restore-1:seq:%d", res.RestoreLine)
+	if !s.hookedUnder(res.RestoreLine, key) {
+		t.Fatal("the record was not written under the intent's key before the crash")
+	}
+	s.restart()
+	_, hres2, err := s.tryBoot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hres2.Ran || len(hres2.Counts) != 0 {
+		t.Errorf("the resumed boot ran %v, counted %v", hres2.Ran, hres2.Counts)
+	}
+	if got := s.epoch(s.robin); got != before+1 {
+		t.Errorf("credential epoch %d, want %d: bumped once for the restore", got, before+1)
+	}
+	if n := len(s.auditRuns()); n != 1 {
+		t.Errorf("audit holds the records of %d runs, want 1", n)
+	}
+}
+
+// TestReplacedStore_FinishedLineEndsItsRunForGood: a plain boot after a finished
+// external restore has nothing to run, again and again, though the run's ID is
+// gone, and a run file a crash left behind is removed without making it owed.
+func TestReplacedStore_FinishedLineEndsItsRunForGood(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	before := g.epoch(g.robin)
+	_, hres := g.boot(nil, nil)
+	hooksRan(t, g.rxFx, hres, g.robin, before)
+	line := g.externalLine()
+	if !g.hookedUnder(line.Seq, completionKeyOfLine(line)) {
+		t.Fatal("the record is not under the line's key")
+	}
+	for i := range 2 {
+		g.restart()
+		if _, err := journal.EnsureHookRun(g.state, "owed:left-by-a-crash", g.clock.now()); err != nil && i == 0 {
+			t.Fatal(err)
+		}
+		res, again := g.boot(nil, nil)
+		if again.Ran || len(res.Owed) != 0 || len(again.Counts) != 0 {
+			t.Fatalf("plain boot %d: hooks ran %v, owed %d, counts %v", i+1, again.Ran, len(res.Owed), again.Counts)
+		}
+		if got := g.epoch(g.robin); got != before+1 {
+			t.Fatalf("plain boot %d: credential epoch %d, want %d", i+1, got, before+1)
+		}
+	}
+	if len(g.restoreLines()) != 1 {
+		t.Errorf("%d restore lines: a plain boot appended one", len(g.restoreLines()))
+	}
+}
+
+// TestReplacedStore_PartialRunOwesOnlyTheUnrecordedLine: two external lines are
+// owed and a crash left the first one's record: the next boot runs for the second
+// only, and the first keeps its record.
+func TestReplacedStore_PartialRunOwesOnlyTheUnrecordedLine(t *testing.T) {
+	g := newBatcave(t)
+	for range 2 {
+		if _, err := g.comp.AppendLine(g.ctx, journal.RestoreLineOf(journal.RestoreInfo{Kind: journal.RestoreExternal}, g.clock.now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.restart()
+	lines := g.restoreLines()
+	if len(lines) != 2 {
+		t.Fatalf("%d restore lines, want 2", len(lines))
+	}
+	first, second := lines[0], lines[1]
+	if err := journal.MarkHooked(g.ctx, g.bks(), first.Seq, completionKeyOfLine(first), g.clock.now(), nil); err != nil {
+		t.Fatal(err)
+	}
+	before := g.epoch(g.robin)
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != second.Seq {
+		t.Fatalf("owed %v, want only the line at %d", res.Owed, second.Seq)
+	}
+	hooksRan(t, g.rxFx, hres, g.robin, before)
+	if !g.hookedUnder(first.Seq, completionKeyOfLine(first)) || !g.hookedUnder(second.Seq, completionKeyOfLine(second)) {
+		t.Error("a line's record is missing or under the wrong key")
+	}
+	g.restart()
+	if _, again := g.boot(nil, nil); again.Ran {
+		t.Error("the hooks ran again after both lines were recorded")
+	}
+}
+
+// TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade: a store holds the keyless
+// record a build before the key wrote for a past external restore. The first boot
+// of this build does not trust it and runs the hooks for that line once, naming
+// the line in the log; the run records under the line's key and no boot runs it
+// again. The cost, pinned: auth's epoch moves once more and audit holds one
+// further set of records for the line.
+func TestReplacedStore_KeylessRecordRunsOnceAfterUpgrade(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	g.boot(nil, nil)
+	line := g.externalLine()
+	g.plantHooked(line.Seq, hookedRaw("")) // what the build before wrote
+	runsBefore := g.auditRuns()
+	epochBefore := g.epoch(g.robin)
+
+	lg, l := newCapturedLog()
+	g.log = l
+	g.restart()
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq {
+		t.Fatalf("owed %d line(s): the keyless record was trusted", len(res.Owed))
+	}
+	hooksRan(t, g.rxFx, hres, g.robin, epochBefore)
+	if !lg.has("level=WARN", "has no key", fmt.Sprintf("restore_line=%d", line.Seq)) {
+		t.Errorf("no WARN naming the line:\n%s", lg.buf.String())
+	}
+	if !g.hookedUnder(line.Seq, completionKeyOfLine(line)) {
+		t.Error("the re-run is not recorded under the line's key")
+	}
+	runsAfter := g.auditRuns()
+	if len(runsAfter) != len(runsBefore)+1 {
+		t.Errorf("audit holds %d run(s) of records, want one more than the %d before: %v", len(runsAfter), len(runsBefore), runsAfter)
+	}
+
+	for i := range 2 {
+		g.restart()
+		res, again := g.boot(nil, nil)
+		if again.Ran || len(res.Owed) != 0 || len(again.Counts) != 0 {
+			t.Fatalf("boot %d after the re-run: hooks ran %v, owed %d, counts %v", i+2, again.Ran, len(res.Owed), again.Counts)
+		}
+	}
+	if got := g.epoch(g.robin); got != epochBefore+1 {
+		t.Errorf("credential epoch %d, want %d", got, epochBefore+1)
+	}
+	if got := len(g.auditRuns()); got != len(runsAfter) {
+		t.Errorf("audit holds %d run(s) after the later boots, want %d", got, len(runsAfter))
+	}
+}
+
+// TestRestoreHooks_PastRestoreRecordsAreNotConsulted: records of past archive
+// restores, with or without a key, are never read by a plain boot, so an upgrade
+// runs nothing for them.
+func TestRestoreHooks_PastRestoreRecordsAreNotConsulted(t *testing.T) {
+	s := newRestoreScene(t, uncommitted)
+	res, _ := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+	s.plantHooked(res.RestoreLine, hookedRaw("")) // the record of the build before
+	epochBefore := s.epoch(s.robin)
+	lg, l := newCapturedLog()
+	s.log = l
+	s.restart()
+	pres, hres := s.boot(nil, nil)
+	if hres.Ran || len(pres.Owed) != 0 || len(hres.Counts) != 0 {
+		t.Fatalf("plain boot: hooks ran %v, owed %d, counts %v", hres.Ran, len(pres.Owed), hres.Counts)
+	}
+	if s.epoch(s.robin) != epochBefore {
+		t.Error("the credential epoch moved")
+	}
+	if lg.has("level=WARN", "restore_hooked") {
+		t.Errorf("a plain boot read a past restore's record:\n%s", lg.buf.String())
+	}
+}
+
+// TestRestoreHooks_ArchiveTakenAfterAGenuineRestoreRunsTheNewRestoresHooks: an
+// archive made on this host after a restore completed legitimately holds that
+// restore's record. Restoring it later is another restore with its own line and
+// intent: its hooks run.
+func TestRestoreHooks_ArchiveTakenAfterAGenuineRestoreRunsTheNewRestoresHooks(t *testing.T) {
+	s := newRestoreScene(t, uncommitted)
+	first, _ := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+	s.restart()
+	after := s.snapshot("after-restore-1") // carries restore-1's record
+	prev2 := s.snapshot("previous2")
+	s.swapIn(after)
+	before := s.epoch(s.robin)
+	res, hres := s.boot(archiveBoot("restore-2", "arch-2", prev2, &rxSteps{}), nil)
+	if res.RestoreLine == first.RestoreLine {
+		t.Fatalf("both restores have the line at %d", res.RestoreLine)
+	}
+	hooksRan(t, s.rxFx, hres, s.robin, before)
+	if !s.hookedUnder(first.RestoreLine, fmt.Sprintf("restore:restore-1:seq:%d", first.RestoreLine)) {
+		t.Error("the carried genuine record was removed: records are left in place")
+	}
+	if !s.hookedUnder(res.RestoreLine, fmt.Sprintf("restore:restore-2:seq:%d", res.RestoreLine)) {
+		t.Error("the second restore is not recorded under its own key")
+	}
+}
+
+// TestReplacedStore_OlderArchiveWhoseJournalSurvivesRunsTheOwedHooks: the journal
+// file outlives a restore to an older archive that has no record for a line the
+// journal holds. The line reads owed against the restored store, and its hooks
+// run there (no second line is appended).
+func TestReplacedStore_OlderArchiveWhoseJournalSurvivesRunsTheOwedHooks(t *testing.T) {
+	g := newBatcave(t)
+	g.swapIn(g.archive)
+	g.boot(nil, nil)
+	line := g.externalLine()
+	g.restart()
+	g.swapIn(g.archive2) // an older store: no record for the line
+	before := g.epoch(g.robin)
+	res, hres := g.boot(nil, nil)
+	if len(res.Owed) != 1 || res.Owed[0].Seq != line.Seq || len(g.restoreLines()) != 1 {
+		t.Fatalf("owed %d, restore lines %d: want the surviving line owed and no new line", len(res.Owed), len(g.restoreLines()))
+	}
+	hooksRan(t, g.rxFx, hres, g.robin, before)
+	if !g.hookedUnder(line.Seq, completionKeyOfLine(line)) {
+		t.Error("the run is not recorded under the line's key")
+	}
+}
+
+// TestCompletionKeys: the key of an external line is its seq and MAC, an empty
+// MAC has none, a restore boot's is the intent's, and no key is ever shared
+// between the two kinds.
+func TestCompletionKeys(t *testing.T) {
+	a := journal.Line{Revocation: journal.Revocation{Seq: 4}, MAC: "ab12"}
+	b := journal.Line{Revocation: journal.Revocation{Seq: 4}, MAC: "cd34"}
+	if completionKeyOfLine(a) == "" || completionKeyOfLine(a) == completionKeyOfLine(b) {
+		t.Errorf("line keys: %q, %q", completionKeyOfLine(a), completionKeyOfLine(b))
+	}
+	if completionKeyOfLine(journal.Line{Revocation: journal.Revocation{Seq: 4}}) != "" {
+		t.Error("a line without a MAC has a key")
+	}
+	rb := &restoreBoot{ID: "restore-1"}
+	in := restoreHooksInput{Restore: rb, Result: reapplyResult{Owed: []journal.Line{a}}}
+	if got := in.completionKey(9); got != hookRunKey(hookEnv{RestoreID: "restore-1", RestoreSeq: 9}) {
+		t.Errorf("restore boot key = %q", got)
+	}
+	if got := (restoreHooksInput{Restore: &restoreBoot{}}).completionKey(9); got != "" {
+		t.Errorf("a restore with no intent ID has the key %q", got)
+	}
+	plain := restoreHooksInput{Result: reapplyResult{Owed: []journal.Line{a, b}}}
+	if got := plain.completionKey(4); got != completionKeyOfLine(a) {
+		t.Errorf("plain key = %q", got)
+	}
+	if got := plain.completionKey(5); got != "" {
+		t.Errorf("a seq that is not owed has the key %q", got)
+	}
+}
