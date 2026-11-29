@@ -261,8 +261,10 @@ func invalidByFamily(t *testing.T, path string) map[string]int64 {
 
 func TestTorn_ATornTemplateIsNeverCloned(t *testing.T) {
 	// The committed fixture plants one torn opv3:run: value (the overlay's corrupt
-	// case) on an operation that is otherwise a template. Tear one more, an event
-	// of another template operation, so the test does not rest on the plant.
+	// case) on an operation that is otherwise a template. Tear one row more in
+	// every other pool (an operation row and an event of two other template
+	// operations, an activity entry, a log, an error, a plan row), so the test
+	// does not rest on the plant.
 	pristine, err := loadFixture(copyFixture(t), newClassifier())
 	require.NoError(t, err)
 	seed, err := buildSeed(pristine)
@@ -278,36 +280,60 @@ func TestTorn_ATornTemplateIsNeverCloned(t *testing.T) {
 	path := copyFixture(t)
 	db, err := pebble.Open(path, &pebble.Options{})
 	require.NoError(t, err)
-	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv3:evt:"), UpperBound: []byte("opv3:evt:\xff")})
-	require.NoError(t, err)
-	var torn string
-	var val []byte
-	for ok := it.First(); ok && torn == ""; ok = it.Next() {
-		if p := strings.Split(string(it.Key()), ":"); cloneable[p[2]] && json.Valid(it.Value()) {
-			torn, val = string(it.Key()), append([]byte(nil), it.Value()...)
+	// pick is the first row under prefix whose value parses and that ok accepts.
+	pick := func(prefix string, ok func(parts []string) bool) (string, []byte) {
+		it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(prefix), UpperBound: []byte(prefix + "\xff")})
+		require.NoError(t, err)
+		defer func() { require.NoError(t, it.Close()) }()
+		for more := it.First(); more; more = it.Next() {
+			if json.Valid(it.Value()) && ok(strings.Split(string(it.Key()), ":")) {
+				return string(it.Key()), append([]byte(nil), it.Value()...)
+			}
 		}
+		t.Fatalf("no row under %s to tear", prefix)
+		return "", nil
 	}
-	require.NoError(t, it.Close())
-	require.NotEmpty(t, torn, "no event of a template operation to tear")
-	require.NoError(t, db.Set([]byte(torn), val[:len(val)/2], pebble.Sync))
+	any := func([]string) bool { return true }
+	opKey, _ := pick("opv2:op:", func(p []string) bool { return cloneable[p[2]] })
+	tornOps := map[string]bool{strings.Split(opKey, ":")[2]: true}
+	evtKey, _ := pick("opv3:evt:", func(p []string) bool { return cloneable[p[2]] && !tornOps[p[2]] })
+	tornOps[strings.Split(evtKey, ":")[2]] = true
+	torn := []string{opKey, evtKey}
+	for _, prefix := range []string{"act:change:", "opv2:log:", "opv2:err:", "opv2:row:"} {
+		k, _ := pick(prefix, any)
+		torn = append(torn, k)
+	}
+	for _, k := range torn {
+		v, closer, err := db.Get([]byte(k))
+		require.NoError(t, err)
+		half := append([]byte(nil), v[:len(v)/2]...)
+		require.NoError(t, closer.Close())
+		require.NoError(t, db.Set([]byte(k), half, pebble.Sync))
+	}
 	require.NoError(t, db.Close())
 
 	fx, err := loadFixture(path, newClassifier())
 	require.NoError(t, err)
 	seed, err = buildSeed(fx)
 	require.NoError(t, err)
-	assert.Contains(t, seed.skipped, torn)
-	assert.Len(t, seed.skipped, 2)
-	tornOp := strings.Split(torn, ":")[2]
+	for _, k := range torn {
+		assert.Contains(t, seed.skipped, k)
+	}
+	assert.Len(t, seed.skipped, len(torn)+1, "the torn rows and the plant")
 	for _, u := range seed.ops {
-		assert.NotEqual(t, tornOp, u.id, "the operation with a torn event is still a template")
+		assert.Falsef(t, tornOps[u.id], "operation %s with a torn row is still a template", u.id)
 	}
 
 	before := invalidByFamily(t, path)
-	require.Equal(t, map[string]int64{"opv3:run:": 1, "opv3:evt:": 1}, before)
+	want := map[string]int64{"opv3:run:": 1}
+	cl := newClassifier()
+	for _, k := range torn {
+		want[famTable[cl.of([]byte(k))].prefix]++
+	}
+	require.Equal(t, want, before)
 	rep, err := generate(path, p1CountsPath, 0.01, 2, true)
 	require.NoError(t, err)
-	assert.EqualValues(t, 2, rep.SkippedTemplates)
+	assert.EqualValues(t, len(torn)+1, rep.SkippedTemplates)
 	assert.Equal(t, before, invalidByFamily(t, path), "a torn row was cloned")
 }
 
