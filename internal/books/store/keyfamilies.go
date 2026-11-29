@@ -187,6 +187,7 @@ var keyFamilies = []KeyFamily{
 	{"book_file_path:", "book file index by path CRC", "internal/books/store/pebble_store.go"},
 	{"book_file_pid:", "book file index by iTunes persistent id", "internal/books/store/pebble_store.go"},
 	{"chapters:", "per-book chapter lists", "internal/books/store/pebble_store_chapters.go"},
+	{"outcome:", "per-book outcome ledger: latest entry per stage, bounded failure history, and the failed-at-stage index (NOT the opchange journal: bounded per book and stage)", "internal/outcomes/ledger.go"},
 	{"file_prov:", "file provenance records", "internal/books/store/pebble_file_provenance.go"},
 	{"file_prov_hash:", "file provenance index by hash", "internal/books/store/pebble_file_provenance.go"},
 	{"file_prov_orphan:", "orphaned file provenance records", "internal/books/store/pebble_file_provenance.go"},

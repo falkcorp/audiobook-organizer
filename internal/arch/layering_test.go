@@ -224,6 +224,7 @@ var layerOf = map[string]int{
 	"internal/plugin":                   3, // computed: max of imports=0, floored at 3
 	"internal/quarantine":               3, // computed: max of imports=3, floored at 3
 	"internal/readstatus":               3, // computed: max of imports=2, floored at 3
+	"internal/outcomes":                 3, // computed: imports books/store (2), floored at 3
 	"internal/reconcile":                3, // table: domain
 	"internal/remux":                    3, // computed: max of imports=3, floored at 3
 	"internal/repairs":                  3, // table: domain
