@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -64,9 +65,11 @@ type budgetSink struct {
 	deaf     chan struct{}
 	err      error
 	lossFast bool
+	calls    atomic.Int32 // write calls started, whatever became of them
 }
 
 func (b *budgetSink) write(ctx context.Context, recs []Record) error {
+	b.calls.Add(1)
 	if b.lossFast && len(recs) == 1 && recs[0].Action == actionRecordsLost {
 		return b.mem.write(ctx, recs)
 	}
@@ -312,9 +315,116 @@ func TestAudit_StopOfAWriterStuckInADeafSink(t *testing.T) {
 		if _, ok := cl.find(slog.LevelError, "audit: the writer had not exited when its stop was abandoned; records it holds are lost"); !ok {
 			t.Error("no ERROR line for the unsettled stop")
 		}
+		stuck := sk.calls.Load()
 		close(sk.deaf) // let the writer finish, so the bubble can end
 		<-s.done
+		if got := sk.calls.Load(); got != stuck {
+			t.Errorf("the writer started %d write(s) after Shutdown gave up on it", got-stuck)
+		}
 	})
+}
+
+// TestAudit_AbandonedStopStartsNoWriteWhenTheWriterWakes (F4-08 review): a
+// writer stuck in a sink that ignores its context, whose Stop gave up on it,
+// must not start the records-lost write when the sink finally returns. The
+// caller has moved on to closing the storage, and a write begun then is a
+// use-after-close. Two shapes: a Stop context whose deadline passed, and one
+// that was cancelled with no deadline at all, where only the abandoned flag
+// stands between the woken writer and a record written at the drain's own
+// 5 s fallback bound.
+func TestAudit_AbandonedStopStartsNoWriteWhenTheWriterWakes(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		cancelAfter time.Duration // zero: the context carries its own deadline
+		timeout     time.Duration
+	}{
+		{"deadline passed", 0, 3 * time.Second},
+		{"cancelled, no deadline", time.Second, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			synctest.Test(t, func(t *testing.T) {
+				sk := &budgetSink{deaf: make(chan struct{})}
+				cl := &capLog{}
+				s := budgetStore(t, e, cl, sk)
+				if err := s.Start(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				held(s, 4)
+				synctest.Wait()
+				var (
+					ctx    context.Context
+					cancel context.CancelFunc
+				)
+				if tc.timeout > 0 {
+					ctx, cancel = context.WithTimeout(context.Background(), tc.timeout)
+				} else {
+					ctx, cancel = context.WithCancel(context.Background())
+				}
+				defer cancel()
+				// The writer is already inside the deaf sink when the stop is
+				// abandoned: only then is there a write to wake up from.
+				type result struct {
+					rep StopReport
+					err error
+				}
+				got := make(chan result, 1)
+				go func() {
+					rep, err := s.Shutdown(ctx)
+					got <- result{rep, err}
+				}()
+				synctest.Wait()
+				if tc.cancelAfter > 0 {
+					time.Sleep(tc.cancelAfter)
+					cancel()
+				}
+				r := <-got
+				rep, err := r.rep, r.err
+				if err == nil || rep.Settled {
+					t.Fatalf("Shutdown = %+v, %v: want an abandoned, unsettled stop", rep, err)
+				}
+				stuck := sk.calls.Load()
+				if stuck != 1 {
+					t.Fatalf("%d sink calls while the writer was stuck, want the one it is blocked in", stuck)
+				}
+				close(sk.deaf)
+				<-s.done
+				if got := sk.calls.Load(); got != stuck {
+					t.Errorf("a woken writer started %d more sink write(s) after Shutdown returned unsettled", got-stuck)
+				}
+				if n := len(lostRecords(sk)); n != 0 {
+					t.Errorf("%d records-lost record(s) were written after the stop was abandoned", n)
+				}
+				if _, ok := cl.find(slog.LevelError, "audit: records dropped at shutdown"); !ok {
+					t.Error("the loss left no ERROR line")
+				}
+			})
+		})
+	}
+}
+
+// TestAudit_ReportLossStartsNoWritePastItsBound: reportLoss, handed a bound that
+// has already passed, writes nothing even when no abandon was recorded (the
+// window between the writer's check and Shutdown's flag): the record's context
+// is the bound's instant, not a duration counted from now.
+func TestAudit_ReportLossStartsNoWritePastItsBound(t *testing.T) {
+	e := newEnv(t)
+	sk := &budgetSink{}
+	cl := &capLog{}
+	s := budgetStore(t, e, cl, sk)
+	w := &writer{s: s}
+	w.reportLoss(2, time.Now().Add(-time.Second), lossRecordBudget)
+	if n := sk.calls.Load(); n != 0 {
+		t.Errorf("reportLoss started %d write(s) after its bound", n)
+	}
+	if _, ok := cl.find(slog.LevelError, "audit: records dropped at shutdown"); !ok {
+		t.Error("no ERROR line")
+	}
+	// And inside its bound it does write, under a context that ends there.
+	w.reportLoss(2, time.Now().Add(time.Minute), lossRecordBudget)
+	if n := len(lostRecords(sk)); n != 1 {
+		t.Errorf("%d records-lost record(s) inside the bound, want 1", n)
+	}
 }
 
 // TestAudit_StopDroppedCountsOnlyTheStop: a record refused for a full queue
