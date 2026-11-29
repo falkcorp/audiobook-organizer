@@ -166,7 +166,7 @@ func TestRestoreHooks_CarriedCompletionRecordLogged(t *testing.T) {
 	lg, l := newCapturedLog()
 	s.log = l
 	s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
-	if !lg.has("level=WARN", "had no binding to its restore", keylessCostText, "signed every user out", "pending invite and temporary-login links", fmt.Sprintf("restore_lines=[%d]", seq)) {
+	if !lg.has("level=WARN", "had no binding to its restore", keylessCostText, "signed every user out", "pending invite links, password-reset and other temporary sign-in links, and unused bootstrap tokens", fmt.Sprintf("restore_lines=[%d]", seq)) {
 		t.Errorf("no WARN naming the line for the keyless record:\n%s", lg.buf.String())
 	}
 }
