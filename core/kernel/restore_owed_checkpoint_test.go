@@ -66,6 +66,24 @@ func keyStatuses(t *testing.T, k *Kernel, user auth.UserID) map[string]auth.KeyS
 // key from the journal, leave the third alone and ask no admin to review: the
 // restore's pre-swap store covers it.
 func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testing.T) {
+	checkpointRestoreRunsCovered(t, false)
+}
+
+// S1, the owner's path: the build before the flip is booted once on the restored
+// store (the rollback's previous binary, standing in as an identity-off boot),
+// which opens it in its new directory and moves its generation one on from the one
+// the journal recorded. The identity boot after it still adopts the journal as
+// covered: the audit records are copied forward, the key revoked after the
+// checkpoint stays revoked, the one never touched stays active, nobody is asked
+// to review, the journal closes and the boot after that runs nothing.
+func TestOwedRestore_ACheckpointRestoreRunsCoveredAfterOneBootOfThePreviousBuild(t *testing.T) {
+	checkpointRestoreRunsCovered(t, true)
+}
+
+// checkpointRestoreRunsCovered is the checkpoint-restore story of the two cells
+// above; previousBoot adds one identity-off boot between the restore and the
+// identity boot.
+func checkpointRestoreRunsCovered(t *testing.T, previousBoot bool) {
 	h := newOwedHost(t)
 	v1, v2 := h.cfgWith(), h.cfgWith(caveStep(2, "bane"))
 
@@ -112,6 +130,19 @@ func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testi
 		t.Fatalf("open restores = %v, want [%s]", got, res.ID)
 	}
 
+	if previousBoot {
+		off := v1
+		off.IdentityBoot = false
+		prev := h.mustBoot(off)
+		if prev.ident != nil && prev.ident.p4d.Hooks.Ran {
+			t.Fatal("the identity-off boot ran the restore hooks")
+		}
+		h.close(prev)
+		if got := openRestores(t, h); len(got) != 1 || got[0] != res.ID {
+			t.Fatalf("open restores after the previous build's boot = %v, want [%s]", got, res.ID)
+		}
+	}
+
 	k = h.mustBoot(v1)
 	if !k.ident.p4d.Hooks.Ran {
 		t.Fatal("the boot after the checkpoint restore ran no hooks")
@@ -132,6 +163,10 @@ func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testi
 	}
 	if !marked(t, h, res.ID) {
 		t.Error("the restore's journal was not closed")
+	}
+	h.close(k)
+	if again := h.mustBoot(v1); again.ident.p4d.Hooks.Ran {
+		t.Errorf("the boot after the closing run ran the hooks again: counts %v", again.ident.p4d.Hooks.Counts)
 	}
 }
 
@@ -286,10 +321,12 @@ func TestOwedRestore_ASwapBackBeforeTheOfflineApplyDoesNotCancelIt(t *testing.T)
 
 // M15: the mark that closes an adopted journal is written after the hooks, so a
 // mark that cannot be written leaves the hooks done and the journal open. The
-// boot refuses by name; the next boot runs the hooks again (the generation it
-// recorded is the old one), appends no second restore line and no second set of
-// audit records, and closes the journal. A mark written before the hooks would
-// have closed it on the boot that refused.
+// boot refuses by name. The next boot finds the store one generation on from the
+// one the journal recorded (the refused boot's open moved it), still the placed
+// store, and closes the journal on the run's own Done record: it appends no
+// second restore line and no second set of audit records. A mark written before
+// the hooks would have closed it on the boot that refused, or, refused, left the
+// hooks to run on the next boot, which this cell sees as a run.
 func TestOwedRestore_AMarkThatCannotBeWrittenLeavesTheHooksDoneAndTheJournalOpen(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("a directory mode does not stop root")
@@ -312,37 +349,32 @@ func TestOwedRestore_AMarkThatCannotBeWrittenLeavesTheHooksDoneAndTheJournalOpen
 	}
 
 	k := h.mustBoot(h.cfg)
-	if !k.ident.p4d.Hooks.Ran {
-		t.Error("the boot after the refused close did not run the hooks again")
-	}
-	if got := k.ident.p4d.Hooks.Counts[audit.CountRecordsAppended]; got != 0 {
-		t.Errorf("hook counts %v: the second run appended the restore's audit records again", k.ident.p4d.Hooks.Counts)
+	if k.ident.p4d.Hooks.Ran {
+		t.Errorf("the boot after the refused close ran the hooks again: counts %v", k.ident.p4d.Hooks.Counts)
 	}
 	if got := restoreLinesOf(t, k, id); got != 1 {
 		t.Errorf("restore lines for %s = %d, want the one the first run appended", id, got)
 	}
 	if !marked(t, h, id) {
-		t.Error("the second boot did not close the journal")
+		t.Error("the second boot did not close the journal on the run's own Done record")
 	}
 }
 
-// M13, observed and not pinned: the mark is lost after the hooks ran (a crash
-// between the hooks' last commit and the mark) and the very next boot is the one
-// that finds the journal open, with the first boot's open having moved the
-// store's generation on. What the boot does with the run (run it again fail-closed,
-// or close it on the run's own Done record) is the owner's ruling and the cell
-// states only what must hold under either: the boot serves, the journal ends
-// closed, and the restore has one line. The facts are logged.
-func TestOwedRestore_ALostMarkRebootObservation(t *testing.T) {
+// M13: the mark is lost after the hooks ran (a crash between the hooks' last
+// commit and the mark) and the very next boot finds the journal open with the
+// first boot's open having moved the store's generation on by one. The store is
+// still the placed one, so the run's own Done record closes the journal: the hooks
+// do not run a second time (a second sign-out) and the restore keeps its one line.
+func TestOwedRestore_ALostMarkIsClosedOnTheRunsOwnDoneRecordOneGenerationOn(t *testing.T) {
 	h, id := hostLossRestore(t)
 	k := h.mustBoot(h.cfg)
 	h.close(k)
 	h.removeMark(id)
 
 	k = h.mustBoot(h.cfg)
-	hooks := k.ident.p4d.Hooks
-	t.Logf("lost mark, next boot: hooks ran = %v, class = %s, admins to review = %v, counts = %v",
-		hooks.Ran, k.ident.p4d.Reapply.Class, hooks.Report.AdminsToReview, hooks.Counts)
+	if k.ident.p4d.Hooks.Ran {
+		t.Errorf("the boot after a lost mark ran the hooks again: counts %v", k.ident.p4d.Hooks.Counts)
+	}
 	if !marked(t, h, id) {
 		t.Error("the boot after a lost mark left the journal open")
 	}
