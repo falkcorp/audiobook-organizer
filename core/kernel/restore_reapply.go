@@ -274,7 +274,11 @@ type reapplyResult struct {
 	// KeylessOwed are the seqs among Owed whose completion record carries no key
 	// (an earlier build's, or one an archive carried): the run that covers them
 	// says so once it has finished (warnKeylessRerun).
-	KeylessOwed  []uint64
+	KeylessOwed []uint64
+	// OwedRead is true when Owed are lines an earlier boot appended, whose
+	// completion records unhookedExternal has already read (and, for a record of
+	// another run, logged): the hooks run reads nothing of them again.
+	OwedRead     bool
 	FailedClosed bool
 	Broken       error // why the journal is unusable, nil when it is usable
 	// Reset is true when another install's journal was set aside and a new one
@@ -1306,6 +1310,7 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 		res.Owed = []journal.Line{{Revocation: line, MAC: p.Head().MAC}}
 		pend = &p
 	case len(owed) > 0:
+		res.OwedRead = true
 		res.RestoreLine = owed[0].Seq
 		if info, ok := owed[0].RestoreInfo(); ok {
 			res.RestoreBoundary = info.Boundary
