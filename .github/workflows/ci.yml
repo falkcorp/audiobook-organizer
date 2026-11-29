@@ -908,7 +908,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -929,14 +929,20 @@ jobs:
           flavour: darwin
           save: main-and-pr
 
-      # The step's own limit sits inside the job's (15 m) with room for
+      # The step's own limit sits inside the job's (20 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
       # and runs no later step, so a cold build that ran out of time used to
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
+      # 17 m, measured 2026-11-28 over the last 52 vet-darwin jobs: no exact
+      # cache hit at all, 39 cold restores and 11 restore-key fallbacks; the
+      # successful cold steps took 629 s at p50, 766 s at p90 and 778 s at
+      # most, the fallbacks 754 s at p50 and 819 s at most, against the old
+      # 780 s limit (one timeout at 793 s). 17 m is that maximum plus about a
+      # quarter. A fuller cache, not a longer limit, is the real fix (#5100).
       - name: go vet (darwin, no cgo, no embed_frontend)
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 15 || 13 }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
         run: make vet-darwin
 
       - name: Save Go build cache (darwin)
@@ -954,7 +960,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -978,14 +984,19 @@ jobs:
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
-      # The step's own limit sits inside the job's (15 m) with room for
+      # The step's own limit sits inside the job's (20 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
       # and runs no later step, so a cold build that ran out of time used to
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
+      # 17 m, measured 2026-11-28 over the last 50 vet-integration runs: 45
+      # were cold, taking 512-804 s (661 s p50, 793 s p90) against the old
+      # 780 s limit; 9 reached it and 3 failed by timeout. 17 m is that
+      # maximum plus about a quarter. A fuller cache, not a longer limit, is
+      # the real fix (#5100).
       - name: go vet -tags integration
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 15 || 13 }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
         run: make vet-integration
 
       - name: Save Go build cache (integration)
