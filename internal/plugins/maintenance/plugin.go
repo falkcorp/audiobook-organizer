@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/plugin.go
-// version: 1.94.1
+// version: 1.94.2
 // guid: b2c3d4e5-f6a7-8901-bcde-123456789012
-// last-edited: 2026-11-19
+// last-edited: 2026-11-29
 
 package maintenance
 
