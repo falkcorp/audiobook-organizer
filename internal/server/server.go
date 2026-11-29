@@ -67,6 +67,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
@@ -224,10 +225,13 @@ type Server struct {
 	scanService            *scanner.ScanService
 	organizeService        *OrganizeService
 	metadataFetchService   *metafetch.Service
-	systemService          *sysinfo.SystemService
-	metadataStateService   *metafetch.MetadataStateService
-	dashboardService       *sysinfo.DashboardService
-	olService              *metafetch.OpenLibraryService
+	// outcomeLedger is the per-book outcome ledger (internal/outcomes); nil when the
+	// store has no Pebble handle, in which case nothing records and readers are empty.
+	outcomeLedger        *outcomes.Ledger
+	systemService        *sysinfo.SystemService
+	metadataStateService *metafetch.MetadataStateService
+	dashboardService     *sysinfo.DashboardService
+	olService            *metafetch.OpenLibraryService
 	// releasePebbleMetricsSources undoes registerPebbleMetricsSources; nil until it runs.
 	releasePebbleMetricsSources func()
 	dedupCache                  *cache.Cache[gin.H]
@@ -1452,6 +1456,18 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 
 		// Also wire into the metafetch service so cover-art embeds use the guard.
 		server.metadataFetchService.SetSafeWriteDeps(deps)
+
+		// The outcome ledger and the file-event ledger, both over the one Pebble
+		// handle. A store without one (a mock) leaves them off: recording is a
+		// no-op, never an error. FileEventTagsWritten was never emitted in
+		// production before SetProvenance: no caller set the write's Provenance.
+		if ledger := outcomes.NewFromStore(store); ledger != nil {
+			server.outcomeLedger = ledger
+			server.metadataFetchService.SetOutcomes(ledger)
+		}
+		if ps := database.AsPebbleStore(store); ps != nil {
+			server.metadataFetchService.SetProvenance(ps)
+		}
 
 		// Every apply's file work (single-book, batch, auto-fetch and their
 		// restart replays) takes the process-wide path lock itself, on the path

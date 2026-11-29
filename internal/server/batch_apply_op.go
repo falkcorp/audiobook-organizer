@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -947,6 +948,9 @@ func (h headBatchApply) OpenBatchApply(ctx context.Context) (batchApplyRun, erro
 		// (withCachedImportPaths), not one per resolver call per book.
 		books: withCachedImportPaths(store),
 	}
+	if s.outcomeLedger != nil {
+		r.outcomes = s.outcomeLedger
+	}
 	// Fail open: a server with no raw KV store simply remembers nothing.
 	if store != nil {
 		r.refusals = newApplyRefusalLedger(store)
@@ -959,6 +963,8 @@ type headBatchApplyRun struct {
 	claims   *applygate.ClaimIndex
 	books    bookReader
 	refusals *applyRefusalLedger
+	// outcomes is the per-book outcome ledger; nil records nothing.
+	outcomes outcomes.Recorder
 }
 
 func (r *headBatchApplyRun) Unreadable() int { return r.claims.Unreadable() }
@@ -970,6 +976,7 @@ func (r *headBatchApplyRun) Skip(id string, pin *metafetch.CandidatePin) (applyR
 func (r *headBatchApplyRun) Apply(ctx context.Context, id string, a batchApplyArgs) applyOutcome {
 	out := applyCachedCandidateForBookTimed(ctx, r.svc, r.books, id, a.WriteBack, a.Check, a.Timings, r.claims, a.Pin, a.Mode)
 	r.refusals.Settle(id, out, a.HadPrior, a.Pin)
+	recordApplyOutcome(ctx, r.outcomes, id, out)
 	return out
 }
 

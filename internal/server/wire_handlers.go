@@ -674,6 +674,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// A single-book apply the library scan holds past the request's wait
 	// bound is handed to metadata.apply-when-scanned (apply_when_scanned_op.go).
 	metadataH.SetQueuedApplyEnqueuer(s)
+	if s.outcomeLedger != nil {
+		metadataH.SetOutcomes(s.outcomeLedger)
+	}
 	s.applyWhenScannedHandler = metadataH
 
 	// Tools lifecycle handler (instantiated here so wireMediaRoutes receives it).

@@ -261,6 +261,12 @@ func (e *errRenameWouldFail) Unwrap() error { return e.err }
 // apply runs. An overridden apply is recorded as owner-reviewed over
 // asin_conflict in the change history.
 func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
+	resp, err := h.applyCandidateCoreInner(ctx, id, cand, fields, writeBack, batchID, overrideASIN)
+	h.recordCandidateApply(ctx, id, err)
+	return resp, err
+}
+
+func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
 	overridden := false
 	if h.store != nil {
 		book, berr := h.store.GetBookByID(id)

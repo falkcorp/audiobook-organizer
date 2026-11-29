@@ -62,6 +62,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	metadatapkg "github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	"github.com/gin-gonic/gin"
@@ -119,6 +120,9 @@ type Handler struct {
 	// (Candidates view "Search again") uses. New sets the production
 	// default (defaultBrowseSources); tests replace it.
 	browseSources func() metafetch.BrowseSources
+
+	// outcomes is the per-book outcome ledger (internal/outcomes); nil records nothing.
+	outcomes outcomes.Recorder
 }
 
 // New constructs a metadata Handler from its dependencies.
