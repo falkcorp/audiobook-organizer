@@ -6,6 +6,7 @@
 package arch
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -51,16 +52,80 @@ const (
 // is how an RC is passed around without naming its type. Each tag set of the one
 // list (archtest.TagSets) is type-checked over the packages that import core's
 // tasks package in that set, because a file behind a build tag is invisible to
-// the default load.
+// the default load (see tasksImporters).
 func enqueueSelections(t *testing.T, root string) map[string]map[token.Position]bool {
 	t.Helper()
 	found := map[string]map[token.Position]bool{}
+	for _, tp := range tasksImporters(t, root) {
+		p := tp.pkg
+		rcEnqueue := rcEnqueueFunc(p)
+		for _, f := range p.Syntax {
+			name := p.Fset.File(f.Pos()).Name()
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Enqueue" {
+					return true
+				}
+				if !isRCEnqueue(p.TypesInfo, sel, rcEnqueue) {
+					return true
+				}
+				rel, err := filepath.Rel(root, name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rel = filepath.ToSlash(rel)
+				if found[rel] == nil {
+					found[rel] = map[token.Position]bool{}
+				}
+				found[rel][p.Fset.Position(sel.Pos())] = true
+				return true
+			})
+		}
+	}
+	return found
+}
+
+// taggedPackage is one type-checked package of the root module and the tag set
+// it was checked under.
+type taggedPackage struct {
+	set string
+	pkg *packages.Package
+}
+
+var (
+	tasksImportersOnce sync.Once
+	tasksImportersPkgs []taggedPackage
+	tasksImportersErr  error
+)
+
+// tasksImporters is every package of the root module that imports core's tasks
+// package, type-checked once per distinct file plan of archtest.TagSets (two sets
+// that build the same files of the same packages say nothing new). The load is
+// the bulk of a typed guard's time (about 50 of 62 s on the Mac), so the guards
+// that read these packages (the enqueue-site list, the second-gate guard) share
+// one load per test binary; the packages are only read after it.
+func tasksImporters(t *testing.T, root string) []taggedPackage {
+	t.Helper()
+	tasksImportersOnce.Do(func() {
+		tasksImportersPkgs, tasksImportersErr = loadTasksImporters(root)
+	})
+	if tasksImportersErr != nil {
+		t.Fatal(tasksImportersErr)
+	}
+	return tasksImportersPkgs
+}
+
+func loadTasksImporters(root string) ([]taggedPackage, error) {
+	var out []taggedPackage
 	seenPlans := map[string]bool{}
 
 	// One go list per tag set, all at once: they were the bulk of this test's time
-	// when run one after another (about 50 of 62 s on the Mac), and archtest.Load
-	// itself fans a multi-set call out the same way. A fixed fan-out over the one
-	// tag-set list, not a library-scale loop.
+	// when run one after another, and archtest.Load itself fans a multi-set call
+	// out the same way. A fixed fan-out over the one tag-set list, not a
+	// library-scale loop.
 	sets := slices.DeleteFunc(archtest.TagSets(), func(s archtest.TagSet) bool {
 		return s.Patterns != nil // the windows bridge: a command with no tasks
 	})
@@ -82,7 +147,7 @@ func enqueueSelections(t *testing.T, root string) map[string]map[token.Position]
 
 	for i, set := range sets {
 		if listings[i].err != nil {
-			t.Fatalf("list the root module under tag set %s: %v", set.Name, listings[i].err)
+			return nil, fmt.Errorf("list the root module under tag set %s: %w", set.Name, listings[i].err)
 		}
 		listed := listings[i].pkgs
 		var patterns []string
@@ -95,7 +160,6 @@ func enqueueSelections(t *testing.T, root string) map[string]map[token.Position]
 		}
 		slices.Sort(patterns)
 		slices.Sort(plan)
-		// Two sets that build the same files of the same packages say nothing new.
 		key := strings.Join(plan, ";")
 		if len(patterns) == 0 || seenPlans[key] {
 			continue
@@ -119,41 +183,16 @@ func enqueueSelections(t *testing.T, root string) map[string]map[token.Position]
 		}
 		pkgs, err := typedload.Load(cfg, patterns...)
 		if err != nil {
-			t.Fatalf("type-check %d packages under tag set %s: %v", len(patterns), set.Name, err)
+			return nil, fmt.Errorf("type-check %d packages under tag set %s: %w", len(patterns), set.Name, err)
 		}
 		for _, p := range pkgs {
-			for _, e := range p.Errors {
-				t.Fatalf("tag set %s: %s: %v", set.Name, p.PkgPath, e)
+			if len(p.Errors) > 0 {
+				return nil, fmt.Errorf("tag set %s: %s: %v", set.Name, p.PkgPath, p.Errors[0])
 			}
-			rcEnqueue := rcEnqueueFunc(p)
-			for _, f := range p.Syntax {
-				name := p.Fset.File(f.Pos()).Name()
-				if strings.HasSuffix(name, "_test.go") {
-					continue
-				}
-				ast.Inspect(f, func(n ast.Node) bool {
-					sel, ok := n.(*ast.SelectorExpr)
-					if !ok || sel.Sel.Name != "Enqueue" {
-						return true
-					}
-					if !isRCEnqueue(p.TypesInfo, sel, rcEnqueue) {
-						return true
-					}
-					rel, err := filepath.Rel(root, name)
-					if err != nil {
-						t.Fatal(err)
-					}
-					rel = filepath.ToSlash(rel)
-					if found[rel] == nil {
-						found[rel] = map[token.Position]bool{}
-					}
-					found[rel][p.Fset.Position(sel.Pos())] = true
-					return true
-				})
-			}
+			out = append(out, taggedPackage{set: set.Name, pkg: p})
 		}
 	}
-	return found
+	return out, nil
 }
 
 // rcEnqueueFunc is the method tasks.RC.Enqueue as p sees it (nil when p does
