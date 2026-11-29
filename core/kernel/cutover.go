@@ -191,9 +191,19 @@ func runPreflights(ctx context.Context, cutover []datamigrate.DataMigration, pen
 			return nil, fmt.Errorf("kernel: cutover preflight of %s: %w", m.ID, err)
 		}
 		for _, b := range found {
+			// A blocker belongs to the step whose Preflight found it. One
+			// naming another step would be listed, fixed and deleted under
+			// that step: edit and Rows look the step up by Blocker.Step, so a
+			// done step's Fix or Delete would run on its imported rows, past
+			// the done-step filter. Refused here, where the pending filter
+			// still knows which step ran.
 			step := b.Step
-			if step == "" {
+			switch step {
+			case "":
 				step = m.ID
+			case m.ID:
+			default:
+				return nil, fmt.Errorf("kernel: cutover preflight of %s returned a blocker naming step %s: a step's Preflight reports only its own blockers (Blocker.Step empty or %s)", m.ID, step, m.ID)
 			}
 			blockers = append(blockers, storage.CutoverBlocker{Step: step, Key: b.Key, Family: b.Family, Reason: b.Reason, Fix: b.Fix})
 		}
