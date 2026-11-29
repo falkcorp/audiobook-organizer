@@ -9,10 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/falkcorp/mediacore/internal/outboxstore"
@@ -34,10 +32,10 @@ import (
 // ones in between are counted into the next line.
 const faultEvery = time.Minute
 
-// faultKind is the closed token for the class of err. A failure of the store
-// is told apart by what the operator can do about it (free disk, look at the
-// device, fix a mode), through the sentinels the standard library and the
-// storage package expose, never through the error's text.
+// faultKind is the closed token for the class of err: the relay's own classes
+// first (an undecodable row, a topic whose partition count changed, a fenced
+// write), then storage.FaultKind for a failure of the store, told apart by what
+// the operator can do about it, never through the error's text.
 func faultKind(err error) string {
 	switch {
 	case errors.Is(err, codec.ErrUnknownVersion):
@@ -50,24 +48,8 @@ func faultKind(err error) string {
 		return "conflict"
 	case errors.Is(err, tasks.ErrFenced):
 		return "fenced"
-	case errors.Is(err, context.Canceled):
-		return "canceled"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
-	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
-		return "no_space"
-	case errors.Is(err, syscall.EIO):
-		return "io"
-	case errors.Is(err, fs.ErrPermission):
-		return "permission"
-	case errors.Is(err, storage.ErrClosed), errors.Is(err, fs.ErrClosed):
-		return "closed"
-	case errors.Is(err, storage.ErrReadOnly):
-		return "read_only"
-	case errors.Is(err, storage.ErrBatchTooLarge):
-		return "too_large"
 	}
-	return "error"
+	return storage.FaultKind(err)
 }
 
 // errAttrs are the log attributes that describe err without quoting it: its
