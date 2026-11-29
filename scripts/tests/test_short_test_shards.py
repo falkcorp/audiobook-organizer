@@ -564,6 +564,7 @@ class DriftGuardTest(unittest.TestCase):
     A = sts.Package(f"{MOD}/a", "a", True)
     B = sts.Package(f"{MOD}/b", "b", True)
     CORE = sts.Package("example.com/core/k", "core/k", True, module=sts.CORE_DIR)
+    event = "pull_request"
 
     def run_with(self, units: list[sts.Unit], stdout: str) -> tuple[int, str, str]:
         def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
@@ -576,7 +577,11 @@ class DriftGuardTest(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             d = stack.enter_context(tempfile.TemporaryDirectory())
             summary = os.path.join(d, "summary.md")
-            stack.enter_context(mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": summary}))
+            stack.enter_context(
+                mock.patch.dict(
+                    os.environ, {"GITHUB_STEP_SUMMARY": summary, "GITHUB_EVENT_NAME": self.event}
+                )
+            )
             stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
             buf = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             rc = sts.run_shard(units, ["-short"], os.path.join(d, "c.out"))
@@ -645,6 +650,26 @@ class DriftGuardTest(unittest.TestCase):
         self.assertIn("::error::p5 took 300s against an estimate of 30s", log)
         self.assertIn("contention of 1.99", log)  # median of six: (1.95 + 2.02) / 2
         self.assertNotIn("::error::p0 ", log)
+
+    def test_only_a_pull_request_run_fails_on_drift(self) -> None:
+        # A busy runner on main must not hand auto-revert a red run for a
+        # timing estimate: push, merge queue, schedule and dispatch warn.
+        units = [sts.Unit(self.A, 0, (), 100.0)]
+        stale = f"ok  \t{MOD}/a\t300.0s\n"
+        for event, want_rc, level in (
+            ("pull_request", 1, "error"),
+            ("", 1, "error"),
+            ("push", 0, "warning"),
+            ("merge_group", 0, "warning"),
+            ("schedule", 0, "warning"),
+            ("workflow_dispatch", 0, "warning"),
+        ):
+            with self.subTest(event=event):
+                self.event = event
+                rc, out, summary = self.run_with(units, stale)
+                self.assertEqual(rc, want_rc, out)
+                self.assertIn(f"::{level}::a took 300s", out)
+                self.assertIn("**drift**", summary)
 
     def test_contention_needs_enough_packages_and_never_tightens(self) -> None:
         self.assertEqual(sts.contention([("a", 100.0, 251.0), ("b", 100.0, 120.0)]), 1.0)
