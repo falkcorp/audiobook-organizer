@@ -1,5 +1,5 @@
 // file: core/internal/executor/end_refused_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3b7d1e52-8c64-4f0a-9d21-6a5e0c4b7f18
 // last-edited: 2026-11-28
 
@@ -16,6 +16,7 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/mediacore/coretest/logcapture"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -216,5 +217,44 @@ func TestRefusedEnd_CanceledStaysCanceled(t *testing.T) {
 	}
 	if !strings.Contains(r.Error, "bytes dropped") {
 		t.Fatalf("Error %q does not name the dropped Result", r.Error)
+	}
+}
+
+// A conflict at the full rung ends the ladder there (c1): another writer moved
+// the run, so what it did stands and no smaller record is tried, logged or
+// held. Falling to the bounded rung would store nothing (the same conflict) and
+// say "refused by storage" about an end storage never refused.
+func TestRefusedEnd_ConflictEndsTheLadderAtTheFullRung(t *testing.T) {
+	lc := logcapture.New(t)
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	def := taskDef("gotham.vigil", func(rc *tasks.RC, _ noParams) (string, error) {
+		started <- struct{}{}
+		<-release
+		return "case closed", nil
+	})
+	h := newHarness(t, []tasks.Definition{def}, func(o *Options) { o.Logger = lc.Logger() })
+	id := h.start("gotham.vigil", tasks.StartRequest{})
+	<-started
+	// Another writer ends the run while its body is still going.
+	if _, err := h.e.move(context.Background(), id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
+		next := cur
+		next.State, next.Reason, next.Finished = tasks.StateFailed, "other_writer", h.e.now()
+		return next, tasks.RunEvent{Event: "fail", Reason: "other_writer"}, nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	h.idle(id)
+	if r := h.get(id); r.State != tasks.StateFailed || r.Reason != "other_writer" {
+		t.Fatalf("the run is %s/%q, want the other writer's failed/other_writer", r.State, r.Reason)
+	}
+	for _, m := range lc.Messages() {
+		if strings.Contains(m, "refused by storage") {
+			t.Fatalf("a conflict was logged as a storage refusal: %q", m)
+		}
+	}
+	if _, held := h.e.heldEnd(id); held {
+		t.Fatal("a conflict left the end held")
 	}
 }
