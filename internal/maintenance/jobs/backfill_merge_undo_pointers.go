@@ -56,7 +56,10 @@ var bmupLog = logger.New("backfill-merge-undo-pointers")
 // combines therefore also puts the survivor's own tracks back to their
 // pre-combine disc/track numbers, so a renumbering made after the combine is
 // reverted with it. The job description says so.
-type backfillMergeUndoPointersJob struct{}
+type backfillMergeUndoPointersJob struct {
+	// resultLimit overrides resultMaxBytes (zero uses it). Only a test sets it.
+	resultLimit int
+}
 
 func (j *backfillMergeUndoPointersJob) ID() string       { return "backfill-merge-undo-pointers" }
 func (j *backfillMergeUndoPointersJob) Name() string     { return "Backfill Merge Undo Pointers" }
@@ -92,11 +95,17 @@ type backfillPointerItem struct {
 	Error string `json:"error,omitempty"`
 }
 
-// backfillPointerResult is the run's Result. Size: an item is about 350 bytes
-// (ids, a verdict, a short reason), so the four capped verdicts list at most
-// 4 x resultItemCap x 350 B = about 350 KB, plus every failed journal in full
-// (about 550 B each with its error), against the 256 MiB a run record may
-// carry (core/storage/boot.go:144, core/storage/batch.go:538).
+// backfillPointerResult is the run's Result. Size: the four capped verdicts
+// list at most 4 x resultItemCap items (about 350 KB), and every failed journal
+// is listed in full with its error, so the size follows the number of failures.
+// Measured by result_guard_test.go: 100,000 failed journals (26-byte ids, a
+// 300-byte error each) are a 62.2 MB Result plus 33.8 MB of Error text, a 96.0 MB
+// run record (960 B per failure), and the guard trips at about 270,000 failed
+// journals.
+// The run's Error text lists every failure again (errors.Join below), and
+// saveResult counts it with the Result against resultMaxBytes
+// (result_guard.go): a run that would exceed it fails with ErrResultTooLarge
+// and saves no Result.
 type backfillPointerResult struct {
 	Job    string                                 `json:"job"`
 	DryRun bool                                   `json:"dry_run"`
@@ -110,6 +119,18 @@ var (
 	backfillPointerPriority = []string{"failed"}
 	backfillPointerCapped   = []string{merge.PointerBackfillWritten, merge.PointerBackfillWouldWrite, merge.PointerBackfillHasPointer, merge.PointerBackfillNotUndoable}
 )
+
+// backfillPointerFullList is where a failed journal is recorded besides the
+// Result (ErrResultTooLarge quotes it). Checked against the code: the only
+// per-journal record of a failure is the Warn line below, which the Activity
+// feed taps (internal/books/logging.go tapActivity) into its entries: a tap
+// with a bounded queue (activityTapQueue records, a full queue drops) and
+// bounded retention, not a store keyed to the run.
+const backfillPointerFullList = "no store holds the failed journals and their errors. This process logs one line per failed " +
+	"journal (subsystem backfill-merge-undo-pointers, \"journal failed\": journal id, type, error), and the " +
+	"Activity feed taps those lines best-effort (its queue drops lines when full, and system-log retention prunes " +
+	"them). A failed journal is listed again by running the job again (preview first); if the failure came while " +
+	"its pointer was being written, that run's verdict (has_pointer or failed) says whether one was left"
 
 // backfillPointerCounts tallies the run's verdicts.
 type backfillPointerCounts struct {
@@ -146,15 +167,16 @@ func (j *backfillMergeUndoPointersJob) Run(ctx context.Context, store maintenanc
 	bmupLog.Info("starting journals=%d dry_run=%t", len(items), dryRun)
 
 	counts := backfillPointerCounts{Journals: len(items)}
+	guard := resultGuard{job: j.ID(), limit: j.resultLimit, fullList: backfillPointerFullList, log: bmupLog}
 	detail := newCappedItems[backfillPointerItem](resultItemCap, backfillPointerPriority, backfillPointerCapped)
-	// finish saves the Result: on every exit past this point, a cancelled run
+	detail.setByteBudget(guard.max())
+	// finish saves the Result on every exit past this point, a cancelled run
 	// included, because the journals decided so far are what an operator needs.
+	// A Result too large for one run record is not saved: the run fails with
+	// ErrResultTooLarge (saveResult).
 	finish := func(runErr error) error {
 		res := backfillPointerResult{Job: j.ID(), DryRun: dryRun, Counts: counts, Detail: detail.result()}
-		if err := maintenance.SetResult(ctx, res); err != nil {
-			return errors.Join(runErr, err)
-		}
-		return runErr
+		return saveResult(ctx, guard, res, detail, runErr)
 	}
 	var failures []error
 	for _, item := range items {
