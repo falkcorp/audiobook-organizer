@@ -1,11 +1,12 @@
 // file: internal/server/outcome_apply_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5a9c1e37-2b64-4d80-8f13-c7e0b4a62d95
 // last-edited: 2026-11-29
 
 package server
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -13,7 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
+	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
 
 func TestApplyOutcomeEntry(t *testing.T) {
@@ -51,4 +54,29 @@ func TestApplyOutcomeEntry(t *testing.T) {
 			assert.Equal(t, c.detail, e.Detail)
 		})
 	}
+}
+
+type opRecorder struct{ got []outcomes.Entry }
+
+func (r *opRecorder) Record(_ context.Context, e outcomes.Entry) error {
+	r.got = append(r.got, e)
+	return nil
+}
+
+// A batch apply's ledger entry carries the id of the operation that ran it, and
+// the same stamped context reaches the apply's file work (tag_write, rename).
+func TestHeadBatchApplyRun_ApplyStampsTheOpID(t *testing.T) {
+	books, cand := ownerReviewFixture()
+	rec := &opRecorder{}
+	run := &headBatchApplyRun{
+		svc:      &fakeApplySvc{candidates: candidateJSON(t, cand), applyErr: errors.New("db busy")},
+		books:    books,
+		outcomes: rec,
+	}
+	ctx := maintenanceplugin.WithOpID(context.Background(), "op-robin")
+	out := run.Apply(ctx, "b1", batchApplyArgs{Timings: metafetch.NewApplyPhaseTimings(), Pin: rowPin(cand)})
+	require.Equal(t, applySkipApplyFailed, out.Reason)
+	require.Len(t, rec.got, 1)
+	assert.Equal(t, "op-robin", rec.got[0].OpID)
+	assert.Equal(t, outcomes.StageCandidateApply, rec.got[0].Stage)
 }
