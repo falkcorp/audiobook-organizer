@@ -114,6 +114,16 @@ func init() {
 	diagnosticsCmd.AddCommand(cleanupCmd)
 	diagnosticsCmd.AddCommand(reservedPrefsCmd)
 	diagnosticsCmd.AddCommand(queryCmd)
+
+	// query only reads, --raw included. reserved-prefs reads unless --delete
+	// or --set is given; a write keeps the root's app init as it was. The root
+	// asks after cobra parsed the flags (registerReadOnlyAppInit).
+	registerReadOnlyAppInit(queryCmd, nil)
+	registerReadOnlyAppInit(reservedPrefsCmd, func(c *cobra.Command) bool {
+		del, _ := c.Flags().GetString("delete")
+		set, _ := c.Flags().GetString("set")
+		return del == "" && set == ""
+	})
 }
 
 // diagnosticsCLIStore is the two methods the two diagnostics subcommands make
@@ -261,7 +271,7 @@ func runRawPebbleQuery(limit int, prefix string) error {
 	// Exempt from the guard, not from the swap slot: a store a staged or
 	// in-flight restore or reset is about to replace, or has half replaced,
 	// is not inspected (refuseBusySwapSlot).
-	if _, err := refuseBusySwapSlot(); err != nil {
+	if _, err := refuseBusySwapSlot(true); err != nil {
 		return err
 	}
 	// Raw mode is exempt from the storage-format guard by design (storage
@@ -352,7 +362,9 @@ func runReservedPrefs(ctx context.Context, dbPath, del, set string, yes, all boo
 	// slot: a --set or --delete on a half-swapped directory would write to
 	// the wrong store, and a listing would show it as if it were the live
 	// one. Every mode refuses on a busy slot before any Pebble open.
-	stateDir, err := refuseBusySwapSlot()
+	// A listing only reads, so its resolve creates no state directory; --set
+	// and --delete write and resolve as they always did.
+	stateDir, err := refuseBusySwapSlot(del == "" && set == "")
 	if err != nil {
 		return err
 	}

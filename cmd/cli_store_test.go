@@ -114,8 +114,8 @@ func TestRefuseBusySwapSlot_ReadsTheResolvedStateDirectory(t *testing.T) {
 	dbDir := fallbackStateDir(t)
 	stageSwap(t, dbDir, config.Get().DatabasePath)
 
-	if _, err := refuseBusySwapSlot(); !errors.Is(err, restorejournal.ErrSwapPending) {
-		t.Fatalf("refuseBusySwapSlot = %v, want restorejournal.ErrSwapPending from the slot under the resolved directory %s", err, dbDir)
+	if _, err := refuseBusySwapSlot(false); !errors.Is(err, restorejournal.ErrSwapPending) {
+		t.Fatalf("refuseBusySwapSlot(false) = %v, want restorejournal.ErrSwapPending from the slot under the resolved directory %s", err, dbDir)
 	}
 }
 
