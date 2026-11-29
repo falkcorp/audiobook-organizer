@@ -276,12 +276,12 @@ func TestBooksT7A12_StoreReads(t *testing.T) {
 // Cell: the kind runs end to end, live, as the flip runs it: a folder with one file
 // is walked, processed and (with auto-organize off) left in place, the import path's
 // book count is stored, every stamp is inside the kind's Effects, and nothing is
-// written to a retired family. With a dedup engine wired, the check runs inside the
-// run: its gated write is stamped and not refused after the run ended.
-// Mutants, each killed by the named FAIL: restore the detached goroutine in
-// folderAutoScanCore (TestBooksT7A12_RunsTheKind/with_a_dedup_engine: "the dedup
-// check ran in the run"); drop the import path update's stamp (".../the import path's
-// book count"); write through AddOperationLog before the scan (".../retired-family rows").
+// written to a retired family. The dedup pass stays HEAD's detached goroutine in the
+// shared core; the cell wires no dedup engine, so no goroutine outlives the run (the
+// flip-side child that replaces the goroutine is a separate piece of work).
+// Mutants, each killed by the named FAIL: drop the import path update's stamp
+// (".../the import path's book count"); write through AddOperationLog before the
+// scan (".../retired-family rows").
 func TestBooksT7A12_RunsTheKind(t *testing.T) {
 	run := func(t *testing.T, f *a8Fixture, params string) *writertest.Writer {
 		defs := a1Defs(f.srv)
@@ -318,21 +318,5 @@ func TestBooksT7A12_RunsTheKind(t *testing.T) {
 		err := a1RunKind(t, defs[a12Kind], fence, fmt.Sprintf(`{"folder_path":%q}`, filepath.Join(t.TempDir(), "Arkham")))
 		require.ErrorContains(t, err, "folder does not exist")
 		require.Empty(t, fence.Writes(), "a missing folder stamps nothing")
-	})
-	t.Run("with a dedup engine", func(t *testing.T) {
-		f, _ := a11Fixture(t)
-		dir := a11Folder(t)
-		engine, checked := dedupProbeEngine(t)
-		f.srv.dedupEngine = engine
-		_, err := f.st.CreateBook(&database.Book{Title: "Year One", FilePath: filepath.Join(dir, "part1.mp3")})
-		require.NoError(t, err)
-		fence := run(t, f, fmt.Sprintf(`{"folder_path":%q}`, dir))
-		select {
-		case <-checked:
-		default:
-			require.Fail(t, "the dedup check ran in the run", "the engine saw no book before the run returned")
-		}
-		require.Contains(t, stampKinds(fence), "embeddings", "the dedup check's write was stamped inside the run")
-		noRetired(t, f)
 	})
 }

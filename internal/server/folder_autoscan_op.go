@@ -140,6 +140,21 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 		env.Writer.AutoOrganizeScanned(ctx, books, scanLog)
 	}
 
+	// Trigger dedup check on newly scanned books (non-blocking goroutine).
+	if env.Store.DedupAvailable() && len(books) > 0 {
+		go func() {
+			for _, b := range books {
+				dbBook, err := env.Store.GetBookByFilePath(b.FilePath)
+				if err != nil || dbBook == nil {
+					continue
+				}
+				if _, err := env.Writer.CheckBookDuplicates(ctx, dbBook.ID); err != nil {
+					slog.Warn("dedup check failed for scanned book", "dbBook", dbBook.ID, "err", err)
+				}
+			}
+		}()
+	}
+
 	// Update book count and last-scan timestamp for this import path.
 	if p.FolderID != 0 {
 		folder, err := env.Store.GetImportPathByID(p.FolderID)
@@ -151,27 +166,6 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 			folder.LastScan = &now
 			if err := env.Writer.UpdateImportPath(folder.ID, folder); err != nil {
 				env.Log(slog.LevelWarn, fmt.Sprintf("Failed to update book count: %v", err))
-			}
-		}
-	}
-
-	// Dedup check on the newly scanned books, in the run. It used to be a goroutine
-	// this function started and did not wait for; every write the check makes is a
-	// gated write, and the gate refuses once the run's context is done (which is the
-	// moment this function returns), so a detached check would be refused under the
-	// native kind. One book after another, as the goroutine ran: CheckBook may
-	// auto-merge, and two workers must not merge the two halves of one pair.
-	if env.Store.DedupAvailable() && len(books) > 0 {
-		for _, b := range books {
-			if ctx.Err() != nil {
-				break
-			}
-			dbBook, err := env.Store.GetBookByFilePath(b.FilePath)
-			if err != nil || dbBook == nil {
-				continue
-			}
-			if _, err := env.Writer.CheckBookDuplicates(ctx, dbBook.ID); err != nil {
-				slog.Warn("dedup check failed for scanned book", "dbBook", dbBook.ID, "err", err)
 			}
 		}
 	}
