@@ -23,10 +23,12 @@ import (
 // opsUncovered are the instruments this scenario cannot reach from a kernel
 // boot, each covered where its trigger lives: a run that yields in place, a
 // stored record that cannot be decoded, and a signed-in read that hides a kind
-// whose snapshot gives no View rule. Every other name in
+// whose snapshot gives no View rule; held_subjects is reported only for a
+// registered Debounce kind, which this scenario has none of (the parity
+// probe's Debounce kind samples it). Every other name in
 // executor.InstrumentNames is in testdata/ops_series.golden, so an instrument
 // added without a sample here, or without being listed here, fails.
-var opsUncovered = []string{"yields", "undecodable_records", "hidden_kind_reads"}
+var opsUncovered = []string{"yields", "undecodable_records", "hidden_kind_reads", "held_subjects"}
 
 // guardKind is a writer that holds its resource until the test lets it go.
 const guardKind tasks.Kind = "gotham.guard"

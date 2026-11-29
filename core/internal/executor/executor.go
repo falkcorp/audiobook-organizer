@@ -143,6 +143,12 @@ type executor struct {
 	refs     *refTable
 	ins      *instruments
 	pub      *publisher // nil: Options.Events and the test sink are both unset
+	// deb is the debounce window engine's state (debounce.go); it has no kind,
+	// and the goroutine is not started, unless a definition declares Debounce.
+	deb *debouncer
+	// flushStart is the one seam that says who a debounce flush's run is
+	// (debounce.go); nil: nothing is flushed.
+	flushStart flushStarter
 	// outboxTargets is the ConsumeIntoTask target set the kernel bound once at
 	// P7 (BindOutboxTargets); nil until then, and never replaced.
 	outboxTargets atomic.Pointer[map[tasks.Kind]struct{}]
@@ -223,6 +229,8 @@ func New(opts Options) (tasks.Executor, error) {
 	if err := e.checkEnqueues(); err != nil {
 		return nil, err
 	}
+	e.deb = newDebouncer(e.defs)
+	e.flushStart = opts.flushStart
 	for _, l := range opts.Lanes {
 		e.lanes[l.ID] = newLane(l)
 	}

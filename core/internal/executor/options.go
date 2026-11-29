@@ -162,6 +162,12 @@ type Options struct {
 	// event sequence). It is called from the drainer goroutine only.
 	sink func(emission)
 
+	// flushStart is the debounce flush's start seam (flushStarter in
+	// debounce.go): who the run a flush enqueues is. Nil, nothing is flushed:
+	// the held subjects wait and Run logs one ERROR naming the missing starter.
+	// A test seam like sink until the executor-internal flush origin lands.
+	flushStart flushStarter
+
 	// Metrics is the core ops scope (<ns>.ops); InstrumentsOff creates no
 	// instrument (ABO before F5, 05-tasks §5T.11). A nil scope with
 	// instruments on is refused: the caller must say which it wants.
