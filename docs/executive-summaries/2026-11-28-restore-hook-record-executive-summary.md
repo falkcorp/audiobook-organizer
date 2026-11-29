@@ -5,7 +5,7 @@
 
 # A restore now reliably runs its clean-up steps
 
-**Date:** 28 November 2026. One pull request: the fix branch for the restore completion note (draft #5099 on the repository). The merge commit is added when it merges.
+**Date:** 28 November 2026. One pull request: the fix branch for the restore completion note (#5105 on the repository). The merge commit is added when it merges.
 
 ## Executive Summary
 
@@ -25,13 +25,15 @@
 - A restore that has no usable name is now refused with a clear error, and its
   clean-up steps do not start. Running them without a name could sign people
   out twice or write audit records twice.
-- An installation that restored a backup while running the build between the
-  identity flip and this fix will see the effect after the upgrade, and again
-  after restoring a backup made before it: its API keys are refused and its
-  admins are signed out. Each affected administrator signs in and re-enables
-  each API key. The start-up log says how many keys are affected. After
-  upgrading, take a fresh backup and prefer it. Installations that did not
-  restore a backup in that window see nothing.
+- An installation whose store was replaced outside the restore flow (data put
+  in place by hand, not through the restore command) while running the build
+  between the identity flip and this fix will see the effect after the upgrade,
+  and again after restoring a backup taken after such a replacement: its API
+  keys are refused, every user is signed out, and pending invite and password
+  reset links stop working. An administrator signs in and re-enables each API
+  key, and new links are sent where needed. The start-up log says how many keys
+  are affected. After upgrading, take a fresh backup and prefer it.
+  Installations whose store was not replaced that way see nothing.
 - Nothing changes in everyday use. Backups, restores and the clean-up steps
   work as before.
 
@@ -76,13 +78,16 @@ This build does not trust such a note, so the clean-up steps run once more for
 the restore it describes.
 
 **Why it mattered.** With the earlier restore's details no longer to hand, the
-clean-up steps take the cautious route for every account on the installation.
+clean-up steps take the cautious route for every account on the installation,
+not only for administrators.
 
 **What happens.** On the first start after the upgrade, and again after
-restoring a backup made before it, API keys are refused and admins are signed
-out. An administrator signs in and re-enables each key. After upgrading, take a
-fresh backup and prefer it: restoring a backup made before the upgrade repeats
-the key confirmation, until the restore it describes is cleared from the history.
+restoring a backup taken after such a replacement, API keys are refused, every
+user is signed out, and pending invite and password reset links stop working.
+An administrator signs in and re-enables each key; people sign in again and
+new links are sent where needed. After upgrading, take a fresh backup and
+prefer it: restoring a backup taken before the upgrade repeats this, until the
+restore it describes is cleared from the history.
 
 ## What was checked
 
