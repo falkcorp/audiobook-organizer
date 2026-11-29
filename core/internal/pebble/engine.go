@@ -47,12 +47,6 @@ type Options struct {
 	// level, 128 MiB at the bottom). For tests that need a compaction to
 	// write several tables out of kilobytes.
 	TargetFileBytes int64
-	// DisableAutomaticCompactions stops Pebble from scheduling compactions
-	// of its own; a manual Compact still runs. Zero (off) in production:
-	// only a test that needs the table set to stay as it was written sets
-	// it, because a background compaction otherwise merges tables at a
-	// moment that depends on the machine's load.
-	DisableAutomaticCompactions bool
 	// ReadOnly opens Pebble ReadOnly: no WAL flush, no ratchet, no OPTIONS
 	// file (05-storage §5S.3.10).
 	ReadOnly bool
@@ -95,7 +89,6 @@ func Open(path string, o Options) (*Engine, error) {
 			opts.TargetFileSizes[i] = o.TargetFileBytes
 		}
 	}
-	opts.DisableAutomaticCompactions = o.DisableAutomaticCompactions
 	var cache *cpebble.Cache
 	if o.CacheBytes > 0 {
 		cache = cpebble.NewCache(o.CacheBytes)

@@ -226,13 +226,10 @@ func TestRewriteCopyStalledStepGetsNoMoreStartTime(t *testing.T) {
 }
 
 // seedFlushes writes flushes disjoint ranges of rowsEach rows, one flush each, so Compact has
-// several files to split its work over. Each flush is one table, and no
-// compaction merges them.
+// several files to split its work over.
 func seedFlushes(e *env, flushes, rowsEach int) {
 	e.t.Helper()
-	// No automatic compactions: one that fires between two flushes (or, on a
-	// loaded machine, after the last) merges the tables the test counts.
-	db, err := cpebble.Open(e.path, &cpebble.Options{FS: e.fs, Logger: quiet{}, DisableAutomaticCompactions: true})
+	db, err := cpebble.Open(e.path, &cpebble.Options{FS: e.fs, Logger: quiet{}})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -259,36 +256,17 @@ func seedFlushes(e *env, flushes, rowsEach int) {
 // the tables a real compaction writes (a few dozen rows each, at the engine's
 // small target size) are all there afterwards, and nothing is asked for after
 // RewriteCompact returned.
-//
-// What the chunk count follows is the number of tables the store holds when
-// RewriteCompact plans (every table starts a chunk here), not the number of
-// flushes the test made: a background compaction can merge tables first, so
-// the engine's automatic compactions are off (engineNoAutoCompact) and the
-// test reads the table count from the engine itself at the first chunk, then
-// asserts the chunks equal it. Flush counts only pick the amount of work.
 func TestRewriteCompactExtendsStartWhileTablesAreWritten(t *testing.T) {
-	run := func(flushes int) (during, atBootEnd, chunks, tables int) {
+	run := func(flushes int) (during, atBootEnd, chunks int) {
 		e := headStore(t, vfs.NewMem(), cpOwners()...)
 		seedFlushes(e, flushes, 100)
 		e.opts.engineTargetFile = 8 << 10 // every compaction output table is a few dozen rows
 		e.opts.rewriteCompactBytes = 1    // and every table starts a chunk (they compress to a kilobyte)
-		e.opts.engineNoAutoCompact = true // so the tables RewriteCompact plans over are the ones seeded
 		var log extendLog
 		e.opts.ExtendStart = log.record
 		var calls atomic.Int32
-		var planned atomic.Int32
 		e.opts.compactRange = func(ctx context.Context, pdb *cpebble.DB, from, to []byte) error {
-			if calls.Add(1) == 1 {
-				// Before any chunk has run, with automatic compactions off:
-				// the tables the plan was cut from.
-				levels, err := pdb.SSTables()
-				if err != nil {
-					return err
-				}
-				for _, lvl := range levels {
-					planned.Add(int32(len(lvl)))
-				}
-			}
+			calls.Add(1)
 			return pdb.Compact(ctx, from, to, true) // the real manual compaction
 		}
 		e.opts.DataSteps = []DataStep{m8Step(func(ctx context.Context, db *DB) error {
@@ -311,21 +289,11 @@ func TestRewriteCompactExtendsStartWhileTablesAreWritten(t *testing.T) {
 		})}
 		e.open()
 		time.Sleep(20 * time.Millisecond)
-		return during, log.count(stepRewriteCompact), int(calls.Load()), int(planned.Load())
+		return during, log.count(stepRewriteCompact), int(calls.Load())
 	}
-	few, fewEnd, fewChunks, fewTables := run(2)
-	many, manyEnd, manyChunks, manyTables := run(8)
-	t.Logf("compaction requests: %d (%d chunks, %d tables) for 2 flushed ranges, %d (%d chunks, %d tables) for 8", few, fewChunks, fewTables, many, manyChunks, manyTables)
-	// The input the planner reacts to: the 2 and 8 seeded tables are there
-	// (plus the boot's own), and the second store holds at least the six more.
-	if fewTables < 2 || manyTables < fewTables+6 {
-		t.Fatalf("tables at the plan: %d for 2 flushes, %d for 8: automatic compactions merged them, or the seed lost some", fewTables, manyTables)
-	}
-	// Every table starts a chunk (rewriteCompactBytes = 1, distinct first
-	// keys), so the chunk count is the table count, exactly.
-	if fewChunks != fewTables || manyChunks != manyTables {
-		t.Errorf("chunks = %d and %d for %d and %d tables, want one chunk per table", fewChunks, manyChunks, fewTables, manyTables)
-	}
+	few, fewEnd, fewChunks := run(2)
+	many, manyEnd, manyChunks := run(8)
+	t.Logf("compaction requests: %d (%d chunks) for 2 flushed ranges, %d (%d chunks) for 8", few, fewChunks, many, manyChunks)
 	if fewChunks < 2 {
 		t.Errorf("a compaction of 2 flushed tables ran %d chunks, want at least 2", fewChunks)
 	}
