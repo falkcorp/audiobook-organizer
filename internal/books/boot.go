@@ -74,14 +74,7 @@ func bootSettings(store settingsStore, steps *startup.Steps, stateDir, dbPath st
 	}
 	bootLog.Info("configuration: root dir (organize output): %s; OpenAI API key: %s", snap.RootDir, openAIKeyState)
 
-	if err := steps.Run("config.Validate", func() error {
-		// Publishes the normalised config whole (copy-on-write config); the
-		// in-place Validate this replaces rewrote the live config field by field.
-		if err := config.NormalizeAndValidate(); err != nil {
-			return fmt.Errorf("invalid configuration: %w", err)
-		}
-		return nil
-	}); err != nil {
+	if err := steps.Run("config.Validate", validateServeConfig); err != nil {
 		return err
 	}
 
@@ -90,6 +83,23 @@ func bootSettings(store settingsStore, steps *startup.Steps, stateDir, dbPath st
 		for _, folder := range folders {
 			bootLog.Info("  import path %s (%s)", folder.Name, folder.Path)
 		}
+	}
+	return nil
+}
+
+// validateServeConfig is the serve boot's fatal "config.Validate" step. It
+// publishes the normalised config whole (copy-on-write config; the in-place
+// Validate this replaces rewrote the live config field by field), then asks
+// whether the store's parent directory is writable. Serve writes there, so it
+// alone asks: Validate only checks that the parent exists (a read-only offline
+// command on a read-only store is a valid configuration), and the check
+// creates nothing.
+func validateServeConfig() error {
+	if err := config.NormalizeAndValidate(); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
+	}
+	if err := config.CheckDatabaseDirWritable(config.Snapshot().DatabasePath); err != nil {
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 	return nil
 }
