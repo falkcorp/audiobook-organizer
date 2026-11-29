@@ -331,8 +331,7 @@ func TestHeldEnd_SecondHoldKeepsTheFirstAndLogsOnce(t *testing.T) {
 		r.faults.fail(errDisk)
 		id := r.start("gotham.vigil", tasks.StartRequest{})
 		first := r.awaitHeld(id)
-		log := slog.New(r.logs)
-		r.e.holdEnd(log, id, endIntent{state: tasks.StateFailed, class: "no_space", text: "a later refusal"})
+		r.e.holdEnd(id, endIntent{state: tasks.StateFailed, class: "no_space", text: "a later refusal"})
 		if in, _ := r.e.heldEnd(id); in.text != first.text || in.class != first.class {
 			t.Fatalf("held intent = %q (%s), want the first %q (%s)", in.text, in.class, first.text, first.class)
 		}
