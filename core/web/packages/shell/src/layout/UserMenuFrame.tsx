@@ -46,9 +46,17 @@ export interface UserMenuFrameProps {
   onSaveProfile?: (email: string) => Promise<unknown>;
   /** Each save is optional: without it the menu hides that entry (a host with no such route, or an account with no password to change). */
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  /**
+   * A new password shorter than this is refused before onChangePassword runs.
+   * Unset (the shell's UserMenu), the server decides and its refusal is shown:
+   * core's minimum (core.auth.password.min_length) is an operator setting that
+   * no route exposes to the signed-in user, so a client copy goes stale when an
+   * operator changes it.
+   */
+  minPasswordLength?: number;
 }
 
-export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMenuFrameProps) {
+export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswordLength }: UserMenuFrameProps) {
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -134,8 +142,8 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
     // in flight must not send another.
     if (passwordSaving) return;
     setPasswordError('');
-    if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters');
+    if (minPasswordLength !== undefined && newPassword.length < minPasswordLength) {
+      setPasswordError(`New password must be at least ${minPasswordLength} characters`);
       return;
     }
     if (newPassword !== confirmPassword) {
