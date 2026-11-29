@@ -86,11 +86,22 @@ func TestFold_ClearingAClientSecretAsksForTheOwnerWhenItMightBeSet(t *testing.T)
 		}
 		t.Run("not set/"+map[bool]string{true: "registered", false: "unregistered"}[registered]+"/asks for no one", func(t *testing.T) {
 			e, f := secretClaimWorld(t, registered, "not set")
+			list := string(f.vals[oidcProvidersKey])
 			if _, err := e.Update(t.Context(), notOwner, clear); err != nil {
 				t.Fatalf("clearing a secret that is not set was refused: %v", err)
 			}
-			if len(f.dels) != 0 && len(f.secrets) != 0 {
-				t.Fatalf("unexpected store change: %v %v", f.dels, f.secrets)
+			// Nothing was set, so nothing may have been stored, and the owner-
+			// protected list is as it was.
+			if len(f.secrets) != 0 || len(f.puts) != 0 || string(f.vals[oidcProvidersKey]) != list {
+				t.Fatalf("a clear of a secret that is not set changed the store: secrets=%v puts=%v list=%s", f.secrets, f.puts, f.vals[oidcProvidersKey])
+			}
+			// A registered key's clear is an Unset (no secret-store call at all);
+			// an unregistered one still asks the store to delete the secret that is
+			// not there (a no-op, but a call: see todo.d). Either way, only that name.
+			for _, n := range f.dels {
+				if registered || n != ghSecret {
+					t.Fatalf("unexpected secret deletion: %v", f.dels)
+				}
 			}
 		})
 	}
