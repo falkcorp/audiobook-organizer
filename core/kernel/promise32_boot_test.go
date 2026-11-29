@@ -6,7 +6,6 @@
 package kernel
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,7 +114,9 @@ func p32Fixer(kind tasks.Kind, ran *p32Ran) tasks.Definition {
 		Candidates: func(*tasks.RC, struct{}) (tasks.Source[string], error) {
 			return tasks.Source[string]{Items: rows, Key: func(s string) string { return s }}, nil
 		},
-		Load: func(_ *tasks.RC, _ struct{}, id string) (string, bool, error) { return id, slices.Contains(rows, id), nil },
+		Load: func(_ *tasks.RC, _ struct{}, id string) (string, bool, error) {
+			return id, slices.Contains(rows, id), nil
+		},
 		Evaluate: func(_ *tasks.ItemRC, _ struct{}, c string) (tasks.Row, error) {
 			return tasks.Row{ID: c, Proposed: map[string]string{"cell": "arkham-" + c}}, nil
 		},
@@ -166,7 +167,7 @@ var (
 // p32Rec is the record of a run as it stood when the archive was taken.
 func p32Rec(kind tasks.Kind, state tasks.RunState, actor tasks.Actor, origin string) tasks.RunRecord {
 	rec := tasks.RunRecord{
-		RunView: tasks.RunView{Kind: kind, Mode: tasks.ModeLive, State: state, Actor: actor, Trigger: tasks.TriggerManual, Created: p32Created},
+		RunView:  tasks.RunView{Kind: kind, Mode: tasks.ModeLive, State: state, Actor: actor, Trigger: tasks.TriggerManual, Created: p32Created},
 		Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`), Origin: origin,
 	}
 	switch state {
@@ -534,4 +535,25 @@ func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 	}
 }
 
-var _ = context.Background
+// TestPromise32_APlainRestartStillResumesItsRuns is the control: the sweep is the
+// restore hook's, so an ordinary restart (no restore staged) leaves a queued run
+// of a person's to the dispatcher, which runs it. A sweep that ended runs on
+// every boot would pass every other cell in this file and break the executor.
+func TestPromise32_APlainRestartStillResumesItsRuns(t *testing.T) {
+	ran := &p32Ran{}
+	const person tasks.Kind = "gotham.p32.person"
+	fx := newP32Fx(t, ran, p32Task(person, tasks.ResumeContinue, ran))
+	id := fx.insert(p32Rec(person, tasks.StateQueued, p32Person, ""))
+	fx.h.close(fx.first)
+	k, err := fx.h.boot(fx.c)
+	if err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	startAndSettle(t, k)
+	if got := ran.get(person); got != 1 {
+		t.Errorf("the queued run ran %d times after a plain restart, want 1", got)
+	}
+	if rec := p32Record(t, k, id); rec.State != tasks.StateSucceeded || rec.Reason == executor.ReasonRestoreInterrupted {
+		t.Errorf("the run is %s %q after a plain restart, want succeeded", rec.State, rec.Reason)
+	}
+}
