@@ -302,9 +302,22 @@ func TestPromise32_NothingDispatchesBeforeTheSweep(t *testing.T) {
 	if err := k.StartTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
-	// Wait for the schedule's own fire, then give a wrongly dispatched restored
-	// run time to show itself.
-	for deadline := time.Now().Add(10 * time.Second); ran.get(sched) == 0 && time.Now().Before(deadline); {
+	// Wait for the schedule's own fire to reach its terminal row (the body counts
+	// itself before the executor writes the row, so the count alone reads the row
+	// mid-write under -race), then give a wrongly dispatched restored run time to
+	// show itself.
+	freshFire := func() tasks.RunState {
+		for r, err := range k.tasks.stores.Runs.List(t.Context(), tasks.RunQuery{}) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Kind == sched && r.ID != s {
+				return r.State
+			}
+		}
+		return ""
+	}
+	for deadline := time.Now().Add(10 * time.Second); freshFire() != tasks.StateSucceeded && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
 	time.Sleep(300 * time.Millisecond)
