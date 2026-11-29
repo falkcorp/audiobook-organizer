@@ -9,10 +9,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/appconfig"
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover"
@@ -389,5 +391,35 @@ func TestOperatorProblems_NeverFormatsASecretValue(t *testing.T) {
 		if strings.Contains(m, marker) {
 			t.Errorf("a problem carries a secret field's value: %s", m)
 		}
+	}
+}
+
+// TestOperatorProblems_DoesNotProbeAPathNoLayerSets: config.Problems stats the
+// parent of database_path and playlist_dir and creates and removes a probe file in
+// database_path's, so judging the default store location would write into the
+// state directory from a command that promises to open and create nothing. An
+// unlocked path is not read; a locked one is judged as the start judges it. The
+// directory's modification time is the witness: a probe file's creation and
+// removal both move it. Mutant: drop the blanking of unlocked paths.
+func TestOperatorProblems_DoesNotProbeAPathNoLayerSets(t *testing.T) {
+	long := time.Date(2001, 1, 2, 3, 4, 5, 0, time.UTC)
+	dir := t.TempDir()
+	if err := os.Chtimes(dir, long, long); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{DatabasePath: dir + "/audiobooks.pebble", PlaylistDir: dir + "/missing/playlists"}
+	if got := OperatorProblems(cfg, map[string]string{}); len(got) != 0 {
+		t.Fatalf("no layer sets a path, yet %q", got)
+	}
+	st, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.ModTime().Equal(long) {
+		t.Errorf("judging an unset path changed the directory (modified %v): a probe file was created", st.ModTime())
+	}
+	got := OperatorProblems(cfg, map[string]string{"playlist_dir": "env ABO_X"})
+	if len(got) != 1 || !strings.Contains(got[0], "playlist_dir parent directory") {
+		t.Errorf("a locked playlist_dir is judged, got %q", got)
 	}
 }

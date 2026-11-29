@@ -230,8 +230,10 @@ host, so it can be green on a host the start refuses:
   with the disk-quota switch the operator layers give (the switch itself may be
   stored), and an operator iTunes library path is judged against the operator's
   `protected_paths` alone. A stored value that is invalid by itself is judged at
-  start too. The path checks (`database_path`, `playlist_dir`) read the
-  filesystem of the host the command runs on, so run it on the service's host;
+  start too. The path checks (`database_path`, `playlist_dir`) run only for a path an
+  operator layer sets, and read the filesystem of the host the command runs on
+  (for `database_path`, as the start does, they create and remove a probe file in
+  its directory), so run it on the service's host;
 
 - an `./audiobooks.pebble` left in the working directory while no layer names a
   store (`refuseOrphanedStore`), and `core.auth.owner.required` set to false

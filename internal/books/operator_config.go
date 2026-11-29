@@ -136,6 +136,16 @@ func (operatorResidual) Redact(_ string, v json.RawMessage) json.RawMessage { re
 // TestOperatorProblems_NeverFormatsASecretValue sets every secret field of
 // Config and reads them.
 func OperatorProblems(cfg config.Config, locks map[string]string) []string {
+	// Problems reads the filesystem for the two path settings (it stats the parent
+	// directory and, for database_path, creates and removes a probe file in it). A
+	// path no operator layer sets is the default's, and is judged at start; it is
+	// blanked here so config check does not touch the state directory for a setting
+	// it is not judging. A path an operator does set is probed, as the start does.
+	for head, field := range map[string]*string{"database_path": &cfg.DatabasePath, "playlist_dir": &cfg.PlaylistDir} {
+		if _, set := locks[head]; !set {
+			*field = ""
+		}
+	}
 	var out []string
 	for _, m := range cfg.Problems() {
 		head := appconfig.ProblemHead(m)
