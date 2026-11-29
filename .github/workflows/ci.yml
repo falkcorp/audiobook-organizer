@@ -1,5 +1,5 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.0
+# version: 3.47.1
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
 # last-edited: 2026-11-29
 
@@ -1097,6 +1097,7 @@ jobs:
       # maximum plus about a quarter. A fuller cache, not a longer limit, is
       # the real fix (#5100).
       - name: go vet -tags integration
+        id: vet
         timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
         run: make vet-integration
 
@@ -1107,6 +1108,8 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          # A timed-out or failed vet saves under a per-run -partial- key (see vet-darwin).
+          complete: ${{ steps.vet.outcome == 'success' }}
 
   # Project-specific: verify mockery mocks are not stale
   mocks-check:
