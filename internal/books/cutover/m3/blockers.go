@@ -262,6 +262,11 @@ func (m *Migration) DeleteBlocker(ctx context.Context, b *storage.Batch, key []b
 	if fam == "" {
 		return nil, errors.New("m3: only a user, an API key or an OAuth identity row can be deleted")
 	}
+	// Every delete reads the legacy rows that go with the one it names; with no
+	// reader it is refused before anything is staged.
+	if _, err := m.legacyReader(); err != nil {
+		return nil, err
+	}
 	id := strings.TrimPrefix(string(key), fam)
 	var ids []string
 	switch fam {

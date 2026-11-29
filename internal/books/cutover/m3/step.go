@@ -170,12 +170,19 @@ func (m *Migration) quarantine(w *datamigrate.StepWriter, key, raw []byte, reaso
 
 // scan reads every row under prefix from HEAD's legacy range, cloned.
 func (m *Migration) scan(ctx context.Context, prefix string) ([]storage.KV, error) {
-	return scanRows(ctx, m.legacy(), prefix)
+	r, err := m.legacyReader()
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(ctx, r, prefix)
 }
 
 // scanRows reads every row under prefix through r, cloned: the identity
 // families are tens to hundreds of rows.
 func scanRows(ctx context.Context, r storage.Reader, prefix string) ([]storage.KV, error) {
+	if r == nil {
+		return nil, ErrLegacyUnbound
+	}
 	var out []storage.KV
 	for kv, err := range r.Scan(ctx, storage.ScanOptions{Start: []byte(prefix), End: prefixEnd(prefix)}) {
 		if err != nil {
@@ -616,7 +623,11 @@ func (m *Migration) rewriteOutside(ctx context.Context, w *datamigrate.StepWrite
 		w.Count(OutcomeRewritten)
 		m.log.Info(LogJournalRewritten, "step", m.cfg.StepID, "journal", strings.TrimPrefix(string(kv.Key), JournalPrefix))
 	}
-	switch _, err := m.legacy().Get(ctx, []byte(expiryDoneKey)); {
+	lr, err := m.legacyReader()
+	if err != nil {
+		return err
+	}
+	switch _, err := lr.Get(ctx, []byte(expiryDoneKey)); {
 	case errors.Is(err, storage.ErrNotFound):
 		return nil
 	case err != nil:
