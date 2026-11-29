@@ -222,10 +222,11 @@ func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn m
 // (appconfig/egress.go) refuses a host change while a credential is stored
 // unless the same write replaces or clears it, and a write that may not store
 // or clear secrets (w.secrets) can do neither, so for it the move is refused.
-// Without the refusal it could destroy a secret it was refused the clearing
-// of (move the URL away and back).
+// Such a write is refused whole: allowing it would destroy a secret the
+// writer is refused the clearing of.
 //
-// A readable row holds a secret when its settings carry the field's own ref.
+// A readable row holds a secret when its settings carry the field's own ref
+// and a stored record sits under that name (staleRecord, as for Delete).
 // A malformed row cannot say, nor which destination its secret was written
 // for, and a create has no row at all, so for those any record under the
 // instance counts (recordsUnderInstance: under every adapter of the kind's
@@ -243,7 +244,15 @@ func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored 
 		return fieldOf(ref, held[0]), true, nil
 	}
 	for _, f := range fs.secrets {
-		if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && sr.Name() == secretName(ref, f) {
+		sr, ok := stored.Config.Settings[f].(secrets.Ref)
+		if !ok || sr.Name() != secretName(ref, f) {
+			continue
+		}
+		stale, err := r.staleRecord(ctx, sr.Name())
+		if err != nil {
+			return "", false, err
+		}
+		if stale {
 			return f, true, nil
 		}
 	}
@@ -499,6 +508,11 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 			}
 			if stale {
 				p.writes = append(p.writes, secrets.Write{Name: name, Delete: true, By: by})
+				if !readable {
+					// No row accounts for the record: its removal is a
+					// drop `had` cannot report.
+					dropped = true
+				}
 			}
 		}
 		// A stored secret the write does not keep is dropped, unless the
@@ -525,6 +539,7 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 		for _, n := range held {
 			if !planned[n] {
 				p.writes = append(p.writes, secrets.Write{Name: n, Delete: true, By: by})
+				dropped = true
 			}
 		}
 	}
@@ -752,8 +767,10 @@ func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
 // prefix, so a record that neither reaches is not found: one written for an
 // adapter this binary no longer registers or a field it renamed, on a row
 // whose settings do not reference it (a malformed row), or one whose name an
-// operator value shadows. It stays encrypted and unreferenced, and is never
-// destroyed or served.
+// operator value shadows. It is never served, and not destroyed while it
+// cannot be reached: once its adapter is registered again or the shadowing
+// operator value is removed, it is found again and an admin's delete or
+// repair removes it.
 func (r *Registry) deletedRecords(ctx context.Context, w writer, ref Ref, stored *StoredInstance) ([]secrets.Write, error) {
 	held, err := r.recordsUnderInstance(ctx, ref, stored)
 	if err != nil {

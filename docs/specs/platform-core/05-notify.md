@@ -221,7 +221,7 @@ the topic's `Permission` and its notify metadata (display name, default severity
 | Adapter | Target | Settings (secret fields in *italics*) | Egress |
 |---|---|---|---|
 | `core.email` | fixed address list | `host`, `port`, `username`, *`password`*, `from`, `to` (list, required) | SMTP through `env.Gate`; private hosts need `Local` (05-metadata M1.3); `host` and `port` are its destination fields (origin `smtp://host:port`), to which an operator-sourced *password* is bound by origin plus provenance (05-metadata M1.4 step 2, SEC7-3, R8-5); a change to `host` or `port` clears the stored *password* unless the write re-supplies it, exactly like a URL change (05-metadata M1.3 `Put`; lead decision, round 7) |
-| `core.webhook` | one URL | `url`, `method` (POST/PUT), `headers` (never a reserved name, below), *`secret`* (HMAC), *`token`* (bearer) | `EgressConfigured`: a LAN receiver needs `Local`, which only an interactive `core:admin` holder sets (SEC2-7), or a `lan_allow` entry; a webhook migrated from ABO carries the `Local` that 05-metadata M1.10 gives every migrated instance; a URL change clears *secret* and *token* (SEC-15) |
+| `core.webhook` | one URL | `url`, `method` (POST/PUT), `headers` (never a reserved name, below), *`secret`* (HMAC), *`token`* (bearer) | `EgressConfigured`: a LAN receiver needs `Local`, which needs secret rights (`core:admin` on an interactive principal and the role named admin; SEC2-7), or a `lan_allow` entry; a webhook migrated from ABO carries the `Local` that 05-metadata M1.10 gives every migrated instance; a URL change by a writer with secret rights clears *secret* and *token*, and one by a writer without them is refused while either is stored (05-metadata M1.3, SEC-15) |
 
 The webhook body is fixed (the `json` preset): `POST url`, body
 `{"schema":"mediacore.notification.v1","id","topic","severity","title","body","links","entity","fields","at","app"}`.
@@ -284,7 +284,7 @@ filtering at delivery time arrives with per-user subscriptions (deferred).
 | `ClassTransient`, `ClassRateLimited` from a channel | retry via outbox backoff (honour `RetryAfter`), up to `core.notify.max_attempts` | Receivers go down and come back. |
 | `ClassAuth`, `ClassInvalid` (4xx other than 408/429), SMTP 5xx permanent reply, `mail.ErrInvalidHeader` | dead-letter after 1 attempt; instance `HealthAuthFailed`/`Degraded` (its `core.integration.health.changed.v1` reaches **other** channels through their rules) | Retrying cannot fix it; avoid a loop on the broken channel. |
 | Attempts exhausted, or older than `core.notify.max_age` (including entries held back by a long outage, OPS2-20) | dead-letter, counted; visible in UI with "retry" action | No silent loss, and no stale delivery days later. |
-| Egress guard refuses a webhook URL | closed (`ClassRefusedLocal`, dead-letter) | Private and loopback targets are refused unless an interactive `core:admin` holder marked the instance `Local` or the host is in `lan_allow`; link-local always (05-metadata M1.3, SEC-15, SEC2-7). |
+| Egress guard refuses a webhook URL | closed (`ClassRefusedLocal`, dead-letter) | Private and loopback targets are refused unless a writer with secret rights marked the instance `Local` or the host is in `lan_allow`; link-local always (05-metadata M1.3, SEC-15, SEC2-7). |
 | SMTP to a non-loopback host without TLS | closed (refused before MAIL FROM) | Kept from `internal/mail/mail.go:16-20`. |
 
 ## 6. Concurrency contract
