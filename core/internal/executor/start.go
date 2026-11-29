@@ -193,6 +193,9 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 			mode = tasks.ModeLive
 		}
 	}
+	if d.c.Debounce != nil && mode != tasks.ModeLive {
+		return prepared{}, fmt.Errorf("%w: %s", tasks.ErrDebounceLiveOnly, d.kind)
+	}
 	params := req.Params
 	if len(params) == 0 {
 		params = json.RawMessage("null")

@@ -31,6 +31,17 @@ type DebounceParams struct {
 // without a module, kind or ID. Nothing is held (422 tasks.invalid_params).
 var ErrDebounceParams = errors.New("tasks: a debounced start must name at least one subject, each with a module, kind and ID")
 
+// ErrDebounceLiveOnly: a start of a Debounce kind that is not Live. A Preview
+// plans a run and a held start makes none, so only a Live start can be held. The
+// mode an HTTP start omits defaults to Preview for a kind that writes (rule 2),
+// so a caller of such a kind states Live (422 tasks.debounce_live_only).
+var ErrDebounceLiveOnly = errors.New("tasks: a Debounce kind is started Live only: a held start plans no run")
+
+// ErrAwaitDebounced: rc.Await on the RunRef of a Debounce start. The start was
+// held, not made (RunRef.Debounced, no ID), so there is no run to wait for; the
+// run the flush starts later belongs to no caller.
+var ErrAwaitDebounced = errors.New("tasks: a debounced start made no run to await")
+
 // SubjectState is a SubjectRequirement's verdict on one held subject. The zero
 // value is "no verdict" and is never valid: a Check that returns it is a bug
 // the flush treats as an error, so a forgotten return can neither drop nor
