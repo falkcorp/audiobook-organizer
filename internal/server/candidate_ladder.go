@@ -1,5 +1,5 @@
 // file: internal/server/candidate_ladder.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 9b2f6e41-7d08-4c3a-b5e2-1a8c4f3d7e60
 // last-edited: 2026-11-29
 //
@@ -25,7 +25,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -78,42 +77,52 @@ func rungAuthor(r metabatch.SearchRung, tagAuthor string) string {
 
 // ladderRungsDone reports whether the ladder has nothing left to ask for the
 // row entry: every rung after the primary either has its chain answer on the
-// row within the known-empty TTL, or comes after a rung whose answer already
-// satisfied the ladder (ladderSatisfied). The primary is the question the row
-// itself answers, so it needs no stamp. It is the Google Books gate: a book
-// whose ladder still has rungs to ask never spends the shared daily budget.
-//
-// usable: the row holds a candidate the gate accepts (metabatch.
-// NoUsableCandidate), which satisfies the ladder whatever it agrees with.
-func ladderRungsDone(entry *database.MetadataCandidateCache, rungs []metabatch.SearchRung, usable bool, now time.Time) bool {
+// row within the known-empty TTL, or comes after rungs whose answer already
+// satisfied the ladder (satisfied). The primary is the question the row itself
+// answers, so it needs no stamp. It is the Google Books gate: a book whose
+// ladder still has rungs to ask never spends the shared daily budget.
+func ladderRungsDone(entry *database.MetadataCandidateCache, rungs []metabatch.SearchRung, satisfied func(asked []metabatch.SearchRung) bool, now time.Time) bool {
 	for i := 1; i < len(rungs); i++ {
 		if metafetch.RungAnswered(entry, rungs[i].Source, now) {
 			continue
 		}
-		return usable || ladderAgrees(entry, rungs[:i])
+		return satisfied(rungs[:i])
 	}
 	return true
 }
 
-// ladderAgrees reports whether any candidate on entry answers one of rungs: its
-// title agrees with that rung's (util.TitleAgrees with the candidate's series
-// position), so the hit is the book that rung asked for and not just whatever
-// the provider ranked first. A candidate marked TranscriptDisagrees never
-// counts: its rung's title names another work than the book's own, so finding
-// it settles nothing and the own-title rung still gets its turn.
-func ladderAgrees(entry *database.MetadataCandidateCache, rungs []metabatch.SearchRung) bool {
-	if entry == nil {
+// ladderSatisfiedStore is what judging a candidate usable reads: the owner's
+// rejections and the book's files (for its runtime).
+type ladderSatisfiedStore interface {
+	metabatch.RejectedCandidateReader
+	database.BookFilesGetter
+}
+
+// ladderSatisfied reports whether entry already holds the book one of the asked
+// rungs named: ONE candidate that is usable (the apply gate's refusals,
+// metabatch.CandidateRefusal) and whose title agrees with an asked rung's
+// (util.TitleAgrees with the candidate's series position). Both facts on the
+// same candidate: a hit that agrees but that the gate refuses (an ASIN that
+// contradicts the book's, an owner rejection) found nothing the owner can use,
+// and a usable hit that names another work was not what any rung asked for, so
+// neither ends the ladder. A candidate marked TranscriptDisagrees never counts:
+// its rung's title names another work than the book's own (a misfiled file), so
+// finding it settles nothing and the own-title rung still gets its turn.
+func ladderSatisfied(store ladderSatisfiedStore, book *database.Book, entry *database.MetadataCandidateCache, asked []metabatch.SearchRung) bool {
+	return metabatch.UsableCandidateWhere(store, store, book, entry, func(c *metafetch.MetadataCandidate) bool {
+		return candidateAnswersRung(c, asked)
+	})
+}
+
+// candidateAnswersRung reports whether c is the book one of rungs asked for:
+// not marked TranscriptDisagrees, and its title agrees with the rung's.
+func candidateAnswersRung(c *metafetch.MetadataCandidate, rungs []metabatch.SearchRung) bool {
+	if c.TranscriptDisagrees {
 		return false
 	}
-	for _, raw := range entry.Candidates {
-		var c metafetch.MetadataCandidate
-		if err := json.Unmarshal(raw, &c); err != nil || c.TranscriptDisagrees {
-			continue
-		}
-		for _, r := range rungs {
-			if util.TitleAgrees(c.Title, c.SeriesPosition, r.Title) {
-				return true
-			}
+	for _, r := range rungs {
+		if util.TitleAgrees(c.Title, c.SeriesPosition, r.Title) {
+			return true
 		}
 	}
 	return false
@@ -151,10 +160,10 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 		if !in.force && metafetch.RungAnswered(entry, rung.Source, time.Now().UTC()) {
 			continue
 		}
-		// Stop once the row is usable, or a rung already asked found the book
-		// it asked for (ladderAgrees): the next stand-in would only add noise
-		// and Audible calls.
-		if entry != nil && (metabatch.NoUsableCandidate(in.store, in.store, in.book, entry).Usable || ladderAgrees(entry, in.rungs[:i])) {
+		// Stop once a rung already asked found the book it asked for
+		// (ladderSatisfied): the next stand-in would only add noise and
+		// Audible calls.
+		if entry != nil && ladderSatisfied(in.store, in.book, entry, in.rungs[:i]) {
 			break
 		}
 		opts := metafetch.SearchOptions{

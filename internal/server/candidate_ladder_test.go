@@ -1,5 +1,5 @@
 // file: internal/server/candidate_ladder_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 3d8a1c52-6e97-4f0b-8a24-9c7e5b1d0f68
 // last-edited: 2026-11-29
 
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,7 +27,7 @@ import (
 
 // A credit announcement the classifier parses with a narrator (confidence
 // 0.95), so the heard title is trusted as the primary query.
-const ladderIntroText = "The Long Halloween written by Jeph Loeb, read by Alfred Pennyworth."
+const ladderIntroText = "The Long Halloween written by Harvey Dent, read by Alfred Pennyworth."
 
 // askLog records every provider ask in order as "<provider>:<title>".
 type askLog struct {
@@ -65,7 +66,7 @@ func recordAsks(f *fallbackFixture, audibleAnswers map[string]string) *askLog {
 	f.audible.answer = func(q string) []metadata.BookMetadata {
 		l.add("Audible:" + q)
 		if t, ok := audibleAnswers[q]; ok {
-			return answersTitle(t, "Frank Miller")(q)
+			return answersTitle(t, "Lucius Fox")(q)
 		}
 		return nil
 	}
@@ -80,9 +81,9 @@ func recordAsks(f *fallbackFixture, audibleAnswers map[string]string) *askLog {
 func (f *fallbackFixture) ladderBook(t *testing.T, mutate ...func(*database.Book)) *database.Book {
 	t.Helper()
 	return f.book(t, "Year One", append([]func(*database.Book){func(b *database.Book) {
-		b.FilePath = "/lib/Frank Miller/Batman Year One/Hush Opening.m4b"
+		b.FilePath = "/lib/Lucius Fox/Batman Year One/Hush Opening.m4b"
 		b.TranscribedTitle = new("The Long Halloween")
-		b.TranscribedAuthor = new("Jeph Loeb")
+		b.TranscribedAuthor = new("Harvey Dent")
 		b.IntroTranscription = new(ladderIntroText)
 	}}, mutate...)...)
 }
@@ -118,11 +119,10 @@ func TestLadder_LaterRungFindsAndRowIdentityIsThePrimary(t *testing.T) {
 	require.Equal(t, "matched", r.Status, r.Error)
 	assert.Equal(t, "The Long Halloween", r.SearchQuery, "the result names the primary question")
 	assert.Equal(t, metabatch.SearchQuerySourceTranscribedTitle, r.SearchQuerySource)
-	// The own-title rung found the book it asked for, so the ladder stops there
-	// (the folder and the file stem are not asked). The candidate is refused by
-	// the book's own transcription (it names another work), so it is a
-	// review-only find and the fallback stage still runs, after the ladder.
-	assert.Equal(t, []string{"The Long Halloween", "Year One"}, asks.titlesOf("Audible"), "the transcript, then the own title, then stop")
+	// The own-title rung found a book it asked for, but the gate refuses that
+	// candidate (the book's own transcription names another work), so it
+	// satisfies nothing and the folder and the file stem are asked too.
+	assert.Equal(t, []string{"The Long Halloween", "Year One", "Batman Year One", "Hush Opening"}, asks.titlesOf("Audible"))
 
 	entry, err := f.store.GetMetadataCache(b.ID)
 	require.NoError(t, err)
@@ -297,7 +297,7 @@ func TestLadder_DeferredNonEmptyUnusableRowIsSelected(t *testing.T) {
 	f := newFallbackFixture(t, 800)
 	recordAsks(f, nil)
 	b := f.ladderBook(t)
-	blob, err := json.Marshal(metafetch.MetadataCandidate{Title: "Dark Victory", Author: "Jeph Loeb", Source: "Audible"})
+	blob, err := json.Marshal(metafetch.MetadataCandidate{Title: "Dark Victory", Author: "Harvey Dent", Source: "Audible"})
 	require.NoError(t, err)
 	require.NoError(t, f.store.PutMetadataCache(&database.MetadataCandidateCache{BookID: b.ID, SourceHash: "old",
 		SearchFingerprint: metafetch.FingerprintPrefix + "0000", Candidates: []json.RawMessage{blob}}))
@@ -311,9 +311,9 @@ func TestLadder_DeferredNonEmptyUnusableRowIsSelected(t *testing.T) {
 	// its old row, is not re-asked: the answer it has is a good one.
 	same := f.ladderBook(t, func(b *database.Book) {
 		b.Title = "The Long Halloween"
-		b.FilePath = "/lib/Jeph Loeb/The Long Halloween/book.m4b"
+		b.FilePath = "/lib/Harvey Dent/The Long Halloween/book.m4b"
 	})
-	good, err := json.Marshal(metafetch.MetadataCandidate{Title: "The Long Halloween", Author: "Jeph Loeb", Source: "Audible", Narrator: "N. Reader", Score: 0.95})
+	good, err := json.Marshal(metafetch.MetadataCandidate{Title: "The Long Halloween", Author: "Harvey Dent", Source: "Audible", Narrator: "N. Reader", Score: 0.95})
 	require.NoError(t, err)
 	require.NoError(t, f.store.PutMetadataCache(&database.MetadataCandidateCache{BookID: same.ID, SourceHash: "old",
 		SearchFingerprint: metafetch.FingerprintPrefix + "0000", Candidates: []json.RawMessage{good}}))
@@ -336,4 +336,121 @@ func TestLadder_MisfiledTranscriptMarksItsCandidates(t *testing.T) {
 	require.NotEmpty(t, cands)
 	assert.True(t, cands[0].TranscriptDisagrees, "the transcript names another work than the title 'Year One'")
 	assert.Equal(t, metabatch.SearchQuerySourceTranscribedTitle, cands[0].SearchQuerySource)
+}
+
+// A hit the misfiled transcript found settles nothing: it is review-only and
+// names a different work than the book's title, so the own-title rung (and the
+// ones after it) still get their turn. Stopping on it would never ask Audible
+// for the book the title names.
+func TestLadder_MisfiledTranscriptHitDoesNotEndTheLadder(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := recordAsks(f, map[string]string{"The Long Halloween": "The Long Halloween"})
+	b := f.ladderBook(t)
+
+	f.fetchOnce(context.Background(), t, b.ID)
+	assert.Equal(t, []string{"The Long Halloween", "Year One", "Batman Year One", "Hush Opening"}, asks.titlesOf("Audible"),
+		"every rung is asked: the misfiled transcript's hit does not satisfy the ladder")
+	entry, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	for _, src := range []string{metabatch.SearchQuerySourceTitle, metabatch.SearchQuerySourceFolderTitle, metabatch.SearchQuerySourceFileStem} {
+		assert.Contains(t, entry.RungAttempts, src, "every rung is stamped")
+	}
+}
+
+// A candidate that agrees with the rung that found it but that the apply gate
+// refuses (an ASIN that contradicts the book's own) satisfies nothing: the
+// remaining rungs are asked, and Google Books is never reached before the whole
+// ladder is stamped.
+func TestLadder_AgreeingButRefusedHitDoesNotEndTheLadder(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := &askLog{}
+	f.audible.answer = func(q string) []metadata.BookMetadata {
+		asks.add("Audible:" + q)
+		if q == "The Long Halloween" {
+			return []metadata.BookMetadata{{Title: "The Long Halloween", Author: "Lucius Fox", Narrator: "N. Reader", ASIN: "B0CONFLICT1"}}
+		}
+		return nil
+	}
+	f.openlib.answer = func(q string) []metadata.BookMetadata { asks.add("Open Library:" + q); return nil }
+	f.google.answer = func(q string) []metadata.BookMetadata { asks.add("Google Books:" + q); return nil }
+	b := f.ladderBook(t, func(b *database.Book) {
+		b.Title = "The Long Halloween"
+		b.ASIN = new("B0BOOKASIN1")
+	})
+
+	f.fetchOnce(context.Background(), t, b.ID)
+	all := asks.all()
+	lastAudible, firstGoogle := -1, -1
+	for i, s := range all {
+		switch {
+		case strings.HasPrefix(s, "Audible:"):
+			lastAudible = i
+		case strings.HasPrefix(s, "Google Books:") && firstGoogle < 0:
+			firstGoogle = i
+		}
+	}
+	assert.Equal(t, []string{"The Long Halloween", "Batman Year One", "Hush Opening"}, asks.titlesOf("Audible"),
+		"the refused hit satisfied nothing: every rung is asked")
+	require.True(t, firstGoogle > lastAudible, "Google Books only after every rung: %v", all)
+	entry, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	for _, src := range []string{metabatch.SearchQuerySourceFolderTitle, metabatch.SearchQuerySourceFileStem} {
+		assert.Contains(t, entry.RungAttempts, src)
+	}
+}
+
+// The ladder does stop when a rung finds a candidate the gate accepts that is
+// the book the rung asked for: a book whose transcript is not trusted starts at
+// its own title, which finds it, so the folder and file stem are not asked and
+// the row is complete (no Google Books).
+func TestLadder_UsableAgreeingHitStopsTheLadder(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	asks := recordAsks(f, map[string]string{"Year One": "Year One"})
+	b := f.ladderBook(t, func(b *database.Book) {
+		b.TranscribedTitle, b.TranscribedAuthor, b.IntroTranscription = nil, nil, nil
+	})
+
+	r := f.fetchOnce(context.Background(), t, b.ID)
+	require.Equal(t, "matched", r.Status, r.Error)
+	assert.Equal(t, []string{"Year One"}, asks.titlesOf("Audible"), "the own title found the book: nothing after it is asked")
+	assert.Zero(t, f.google.calls.Load())
+}
+
+// The transcription auto-match reads the candidate the transcription names,
+// wherever the merged row holds it, instead of slot 0; the apply names the same
+// one from the title the op gated on. A row with no title match keeps slot 0.
+func TestTranscriptionCandidateSlot_PicksTheTranscribedTitleNotSlotZero(t *testing.T) {
+	mk := func(title string) json.RawMessage {
+		b, err := json.Marshal(metafetch.MetadataCandidate{Title: title, Source: "Audible"})
+		require.NoError(t, err)
+		return b
+	}
+	entry := &metafetch.MetadataCandidateCache{Candidates: []json.RawMessage{mk("Dark Victory"), mk("The Long Halloween"), mk("Hush")}}
+	assert.Equal(t, 1, transcriptionCandidateSlot(entry, "the long halloween"))
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, "Knightfall"), "no match keeps slot 0 and the op's title gate refuses it")
+	assert.Equal(t, 0, transcriptionCandidateSlot(entry, ""), "no transcribed title keeps slot 0")
+}
+
+func TestSearchTranscriptionCandidate_ReadsTheMatchingSlotOfAMergedRow(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	b := f.book(t, "", func(b *database.Book) {
+		b.FilePath = "/lib/Harvey Dent/Unknown/book.m4b"
+		b.TranscribedTitle = new("The Long Halloween")
+		b.TranscribedAuthor = new("Harvey Dent")
+	})
+	mk := func(title string) json.RawMessage {
+		blob, err := json.Marshal(metafetch.MetadataCandidate{Title: title, Author: "Harvey Dent", Source: "Audible", Narrator: "N. Reader", Score: 0.95})
+		require.NoError(t, err)
+		return blob
+	}
+	require.NoError(t, f.store.PutMetadataCache(&database.MetadataCandidateCache{BookID: b.ID,
+		SourceHash:        metafetch.BatchSourceHash(b.ID, "The Long Halloween", ""),
+		Candidates:        []json.RawMessage{mk("Dark Victory"), mk("The Long Halloween")},
+		FetchedAt:         time.Now().UTC(),
+		SearchFingerprint: metafetch.FingerprintPrefix + "0000"}))
+
+	top, found, err := f.s.SearchTranscriptionCandidate(context.Background(), b.ID, "The Long Halloween", "Harvey Dent")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "The Long Halloween", top.Title, "slot 1, the candidate the transcription names, not slot 0")
 }
