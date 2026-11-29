@@ -92,14 +92,15 @@ type owedRestores struct {
 
 // provablyLive is whether the store this boot opens is the placed store the
 // journal recorded: the generation it held before this boot is the recorded one
-// (this is the first start since the restore), or the one after it (the build
-// before the flip started once on the restored store, as a rollback does, and
-// bumped it for its new directory), and no other journal could claim the same
-// generation. A recorded generation that is missing (an online-staged restore, a
+// (this is the first start since the restore), or the one after it (at least one
+// start of the build before the flip, any number of them, as a rollback does,
+// bumped it once for its new directory), and no other journal could claim the same
+// store. A recorded generation that is missing (an online-staged restore, a
 // store whose generation could not be read, a build before the field), a live
 // generation that could not be read, one further from the recorded than that,
-// and an ambiguity (two restores of one archive place the same generation, or
-// another journal's own window holds the live one) cannot be proven.
+// and an ambiguity (two restores of one archive place the same generation, or a
+// journal placed after this one has its own window holding the live one) cannot
+// be proven.
 //
 // The generation is read before this boot's open (generationBeforeOpen). A crash
 // between the hooks and the mark leaves the store one generation on, which this
@@ -118,15 +119,32 @@ func (o owedRestores) provablyLive(s restoreswap.RestoreSummary) bool {
 		if other.ID == s.ID || other.Generation == nil {
 			continue
 		}
-		// Another journal whose own window holds the live generation (it recorded it,
-		// or the one before it) can claim this store as well as s can. s's own window
-		// is {live, live-1} here, so this also covers two journals that recorded one
-		// generation.
-		if g := *other.Generation; g == live || g+1 == live {
+		g := *other.Generation
+		// Two journals that recorded one generation placed stores that cannot be told
+		// apart by it, whichever came first.
+		if g == *s.Generation {
+			return false
+		}
+		// A journal placed AFTER s replaced s's store, so its own window holding the
+		// live generation (it recorded it, or the one before it) means the live store
+		// can be that journal's. An OLDER journal cannot be: s replaced its store, and
+		// its window reaching the live generation is only what an earlier covered
+		// restore leaves behind (it closed at the generation a later checkpoint
+		// restore then placed), which must not strip a later restore's coverage.
+		if newerRestore(other, s) && (g == live || g+1 == live) {
 			return false
 		}
 	}
 	return true
+}
+
+// newerRestore is whether a was journaled after b: by its first record, then by
+// ID, the order adoptOwedRestores names the run by.
+func newerRestore(a, b restoreswap.RestoreSummary) bool {
+	if a.First != b.First {
+		return a.First > b.First
+	}
+	return a.ID > b.ID
 }
 
 // closeMark is restoreBoot.Close: the journal's hooks.done mark.
