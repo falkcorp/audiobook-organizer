@@ -380,8 +380,9 @@ func (r *PathResolver) walkMissing(p string, w *resolveWalk) ([]string, error) {
 	}
 }
 
-// follow reads the dangling link's text, joins a relative text to the link's
-// resolved folder, and walks the target: every path it names is returned.
+// follow reads the dangling link's text, applies it from the link's resolved
+// folder (a ".." after a linked folder where the kernel applies it, see
+// applyLinkTarget), and walks the target: every path it names is returned.
 func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
 	if w.visited[link] {
 		return nil, nil // a loop points nowhere
@@ -396,20 +397,46 @@ func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read link %s: %w", link, err)
 	}
+	base := ""
 	if !filepath.IsAbs(text) {
 		d := r.dir(filepath.Dir(link))
-		base := filepath.Dir(link)
+		base = filepath.Dir(link)
 		switch {
 		case d.ok:
 			base = d.path
 		case d.doubt != nil:
 			return nil, d.doubt
 		}
+	}
+	if pathutil.HasDotDot(text) {
+		// A ".." is applied where the kernel applies it, after the folder
+		// before it is followed, not collapsed as text: "sub/../x" from a link
+		// whose "sub" points into books/itunes/** names a file beside that
+		// folder's contents, which a textual join puts beside the link instead.
+		// A ".." after something the kernel cannot walk through (a missing
+		// folder, a file) cannot be placed: that is doubt, so the guard refuses
+		// rather than judge a guessed place.
+		if text, err = r.applyLinkTarget(base, text); err != nil {
+			return nil, fmt.Errorf("resolve %s: %w", link, err)
+		}
+	} else if !filepath.IsAbs(text) {
 		text = filepath.Join(base, text)
 	}
 	text = filepath.Clean(text)
 	more, doubt := r.walk(text, w)
 	return append([]string{text}, more...), doubt
+}
+
+// applyLinkTarget is pathutil.ApplyLinkTarget through this resolver's bounded,
+// cached folder lookups.
+func (r *PathResolver) applyLinkTarget(base, text string) (string, error) {
+	return pathutil.ApplyLinkTarget(base, text, func(p string) (string, bool, error) {
+		d := r.dir(p)
+		if d.doubt != nil {
+			return "", false, d.doubt
+		}
+		return d.path, d.ok, nil
+	})
 }
 
 // withResolved adds, after each path, the other paths it resolves to (see
