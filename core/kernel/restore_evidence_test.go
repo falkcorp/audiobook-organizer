@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
@@ -525,21 +524,5 @@ func TestOfflineRestoreEvidence_SurvivesAnInterruptedRestore(t *testing.T) {
 	}
 	if resumed == 0 {
 		t.Fatal("no kill point left a restore for the next boot to finish; the cell proves nothing")
-	}
-}
-
-// TestOfflineHooksOwed_ReadOnTheNextBootIsPRB is a dated reminder, not a check
-// of behaviour. This change (PR A) only records the facts an offline restore
-// saw; nothing reads them at boot and nothing decides, so a restore onto a new
-// host still runs no restore hook. PR B (the boot read and the closure of
-// deploy precondition 9) reads them on the next identity boot. It deletes this
-// test. If PR B has not landed by the date below, the facts are being recorded
-// for nobody and the deploy that this lane gates is blocked on it.
-func TestOfflineHooksOwed_ReadOnTheNextBootIsPRB(t *testing.T) {
-	// It trips from 2026-12-04 00:00 UTC, the day after the stated date.
-	due := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
-	if !time.Now().UTC().Before(due) {
-		t.Fatalf("it is past 2026-12-03 and the offline restore evidence is still read by nothing: land PR B (the next-boot read and the closure of deploy precondition 9) and delete this test, " +
-			"or move the date with the lane lead's say-so")
 	}
 }

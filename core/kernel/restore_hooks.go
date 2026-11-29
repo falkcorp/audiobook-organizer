@@ -185,7 +185,10 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 		if err != nil {
 			return res, fmt.Errorf("kernel: read restore_hooked: %w", err)
 		}
-		done = st == journal.HookedDone
+		// An adopted journal's Done record is a fact about the store, and the store
+		// may have been restored from an archive that carries it: it counts only
+		// when the journal is the sole open one and provably live (TrustDone).
+		done = st == journal.HookedDone && (!in.Restore.adopted() || in.Restore.TrustDone)
 		if st == journal.HookedKeyless {
 			keyless = append(keyless, r.RestoreLine)
 		}
@@ -255,6 +258,18 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 		}
 		if err := in.Restore.Steps.HooksApplied(ctx, in.Restore.ID); err != nil {
 			return res, fmt.Errorf("kernel: journal applied: %w", err)
+		}
+	}
+	if restoring {
+		// Every journal this run closes, after the run's own journal edges: an
+		// `applied` first, so a failure before it swaps the restore back with the
+		// older journals still open, and a crash between `applied` and a mark
+		// leaves that journal open (a second run, a second sign-out: the closed
+		// side).
+		for _, id := range in.Restore.CloseAfter {
+			if err := in.Restore.Close(ctx, id); err != nil {
+				return res, fmt.Errorf("kernel: close restore journal %s: %w", id, err)
+			}
 		}
 	}
 	// The run is over, so its ID goes: the next run with no restore intent is a

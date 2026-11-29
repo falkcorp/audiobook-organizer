@@ -204,6 +204,13 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 		restore = rb
 	}
 	db := k.store.db
+	// The restore journals an earlier boot left owing their hooks (restore_owed.go):
+	// a P0a restore boot takes the older ones along; a plain boot adopts the open
+	// ones as its restore boot.
+	restore, err := k.planOwedRestores(ctx, restore, db.Admin().StoreIdentity().Epoch)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errP4dRefuse, err)
+	}
 	jfs, err := journalfs.From(ctx)
 	if err != nil {
 		return fmt.Errorf("kernel: identity: the journal filesystem: %w", err)
