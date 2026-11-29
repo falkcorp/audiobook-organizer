@@ -24,7 +24,6 @@ import (
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/rbacstore"
-	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -591,8 +590,7 @@ func restoreHookList(s hookStores) func(env hookEnv) ([]journal.RestoreHook, err
 			func(ctx context.Context, _ journal.RestoreContext) (map[string]int, error) {
 				defer bootseam.Region(ctx, labelHookTasks)()
 				return executor.SweepRestoredRuns(ctx, executor.RestoreSweepDeps{
-					Runs: s.Tasks.stores.Runs, NewBatch: s.Tasks.st.NewBatch, Now: s.Clock, Log: s.Log,
-					IDs: func(ctx context.Context) iter.Seq2[string, error] { return s.Tasks.st.IDs(ctx, taskstore.RunPrefix()) },
+					Runs: s.Tasks.stores.Runs, Store: s.Tasks.st, Now: s.Clock, Log: s.Log,
 				})
 			},
 			func(ctx context.Context, rc journal.RestoreContext) (map[string]int, error) {
