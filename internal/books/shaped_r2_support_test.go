@@ -410,13 +410,39 @@ type shapedR2Phase struct {
 	Seconds float64 `json:"seconds"`
 }
 
-// shapedR2BootTime is boot_time.json, in the format the R0 job's test writes:
-// Phases and ReadySeconds are the first boot, SteadyReadySeconds a second boot of
-// the same store.
+// shapedR2Boot is one measured boot of the shaped store: what it is, where its
+// clock stopped, the seconds to there and its kernel_boot_phase_seconds samples.
+type shapedR2Boot struct {
+	Name       string          `json:"name"`
+	MeasuredTo string          `json:"measured_to"`
+	Seconds    float64         `json:"seconds"`
+	Phases     []shapedR2Phase `json:"phases"`
+}
+
+// The two boots boot_time.json names. The upgrade boot is the first boot of the
+// grown R2 store by the current build, so every pending migration, books' and
+// core's own, runs inside it: the identity stage (TestShapedR2Identity_Mint)
+// is that boot, and it is measured there. The second boot is the boot-time
+// test's own, a full run to ready on a copy of the store the stage left.
+const (
+	shapedR2UpgradeBootName = "upgrade boot (identity stage)"
+	shapedR2SecondBootName  = "second boot"
+	// The stage builds the composition and never runs it (Run starts the
+	// schedulers, whose maintenance would rewrite the generated rows), so its
+	// clock stops when the build has returned: storage open, every migration,
+	// Register and Attach. Nothing after that point migrates anything.
+	shapedR2UpgradeMeasuredTo = "built: app.New and Attach returned (storage open, every migration, Register); the stage never runs the app"
+	shapedR2SecondMeasuredTo  = `"ready":true on /health`
+)
+
+// shapedR2BootTime is boot_time.json: the upgrade boot, the second boot, and
+// the limit both are held to (R2STORE_SHAPED_READY_TIMEOUT, default 25m). The
+// limit is the gate's threshold, and it applies to the upgrade boot first,
+// because that is where the R3 upgrade's migrations run.
 type shapedR2BootTime struct {
-	Phases             []shapedR2Phase `json:"phases"`
-	ReadySeconds       float64         `json:"ready_seconds"`
-	SteadyReadySeconds float64         `json:"steady_ready_seconds"`
+	UpgradeBoot  shapedR2Boot `json:"upgrade_boot"`
+	SecondBoot   shapedR2Boot `json:"second_boot"`
+	LimitSeconds float64      `json:"limit_seconds"`
 }
 
 // shapedR2BootPhases is every kernel_boot_phase_seconds sample the app serves,

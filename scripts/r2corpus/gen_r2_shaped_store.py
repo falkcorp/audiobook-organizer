@@ -30,7 +30,12 @@ The script:
 4. runs the identity stage, ``TestShapedR2Identity_Mint`` (internal/books): it
    boots the composition on the store and mints the API keys P1 holds beyond the
    fixture's through core's own ``AdminCreateAPIKey``, then prunes what the boots
-   left (checkpoints, logs) down to the files the fixture keeps;
+   left (checkpoints, logs) down to the files the fixture keeps. Its boot is the
+   upgrade boot, the store's first by the current build, where every pending
+   migration runs: the stage records its time and phase samples in
+   ``identity_stage.upgrade_boot`` (the boot-time test holds it to the limit),
+   and fails if the boot rewrote, removed or added anything watched beyond its
+   minted keys and the activity families it names;
 5. writes ``<out>/store_manifest.json``, every file of the generated store except
    itself as ``{"path", "size", "sha256"}``, which the boot-time measurement checks
    before it boots;

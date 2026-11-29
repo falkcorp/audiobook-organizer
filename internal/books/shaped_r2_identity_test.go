@@ -12,9 +12,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -42,10 +44,18 @@ import (
 // R2 format. After R3-02e-1 the generator runs on R3 code, and that is the
 // intended state, not a gap.
 //
-// The stage's own boot is not the measurement: boot_time.json comes from
-// TestProductionShapedStoreR2_BootTime, which boots a copy afterwards. The boot
-// writes core's own boot records (the epoch among them), so the stage runs before
-// the generator writes store_manifest.json and the scale invariants' baseline.
+// The stage's boot is the upgrade boot: the first boot of the grown R2 store by
+// the current build, so every pending migration, books' and core's own, runs in
+// it. The stage measures it (phase samples, and the seconds until the build has
+// returned) and records it in its report, which the driver folds into
+// generator_report.json; TestProductionShapedStoreR2_BootTime holds it to the
+// gate's limit and writes it to boot_time.json beside the second boot. The stage
+// also checks itself (shapedR2StageFindings): against a hard-linked copy taken
+// before it boots, it may only add its minted keys and the families
+// shapedR2StageAppended names, so whatever the upgrade's migrations do to the
+// generated store is seen, not folded silently into the baseline. The boot writes
+// core's own boot records (the epoch among them), so the stage runs before the
+// generator writes store_manifest.json and the scale invariants' baseline.
 
 const (
 	// shapedR2IdentityStoreEnv is the generated store, written in place; unset
@@ -71,6 +81,8 @@ type shapedR2IdentityReport struct {
 	Revoked int    `json:"minted_revoked"`
 	Total   int    `json:"keys"`
 	Owners  int    `json:"owners"`
+	// UpgradeBoot is the stage's boot, measured: see shapedR2BootTime.
+	UpgradeBoot *shapedR2Boot `json:"upgrade_boot"`
 }
 
 // shapedR2P1Keys reads the P1 key count of family prefix from p1_counts.json.
@@ -129,6 +141,17 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 	// the store's own. It is pointed back afterwards, so the measured boot's copy
 	// (which points it at itself) finds what it expects.
 	shapedRepointRoot(t, store)
+
+	// The store as the upgrade boot finds it, for shapedR2StageFindings: a copy
+	// beside the store, so its tables are hard links on the same filesystem
+	// (Pebble never rewrites a table file, so the copy costs only what the
+	// stage's compactions retire while it holds them).
+	before := filepath.Clean(store) + ".before-identity-stage"
+	_, err := os.Stat(before)
+	require.Truef(t, os.IsNotExist(err), "%s exists: a stage that did not clean up, or a store directory not this stage's", before)
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(before)) })
+	shapedR2CopyStore(t, store, before)
+
 	var rep shapedR2IdentityReport
 	// The composition is built (core's storage open, every migration, Register) but
 	// never Run: Run starts the schedulers and maintenance, and the activity
@@ -138,12 +161,28 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 	t.Run("mint", func(t *testing.T) {
 		edit, opt := shapedBootConfig(t, store)
 		tap := &gpTap{}
-		bootComposedWith(t, false, r2StoreState(store), edit, nil, opt,
+		start := time.Now()
+		c := bootComposedWith(t, false, r2StoreState(store), edit, nil, opt,
 			func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
+		built := time.Since(start).Seconds()
+		phases := shapedR2BootPhases(t, c.app)
+		require.Truef(t, slices.ContainsFunc(phases, func(p shapedR2Phase) bool { return p.Phase == "P4b" }),
+			"the upgrade boot has no P4b sample on kernel_boot_phase_seconds: %v", phases)
+		t.Logf("%s built in %.1fs, %d phase samples", shapedR2UpgradeBootName, built, len(phases))
 		admin := tap.adminHandle()
 		require.NotNil(t, admin, "core handed books no Admin handle")
 		rep = mintShapedR2Keys(t, admin, p1, target)
+		rep.UpgradeBoot = &shapedR2Boot{Name: shapedR2UpgradeBootName, MeasuredTo: shapedR2UpgradeMeasuredTo, Seconds: built, Phases: phases}
 	})
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	// The store is closed (the subtest's cleanups ran). Before config_blob is
+	// pointed back, so the setting compares equal to the copy's.
+	for _, f := range shapedR2StageFindings(t, before, store, rep.Minted) {
+		t.Error(f)
+	}
 	if t.Failed() {
 		t.FailNow()
 	}

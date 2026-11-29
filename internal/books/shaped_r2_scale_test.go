@@ -40,6 +40,12 @@ import (
 //     count and every ID, the API keys' among them, is the same after the boot as
 //     before; a watched family outside shapedR2BootWritten is byte-identical, read
 //     as a stream. Watched is every P1 family plus core's identity rows (c/auth/).
+//   - stage: the identity stage (the upgrade boot) checks itself the same way
+//     (shapedR2StageFindings, run by TestShapedR2Identity_Mint against a
+//     hard-linked copy taken before it boots): it removes and changes nothing
+//     watched, and adds only its minted keys and the families
+//     shapedR2StageAppended names. So the migrations the upgrade boot runs
+//     cannot rewrite the generated store unseen.
 //
 // The cell (TestShapedR2Generator_Cell, gated on R2STORE_SHAPED_GENERATOR_CELL
 // as the R0 job's cell is) runs the generator at a tenth of the P1 counts through
@@ -343,18 +349,27 @@ func shapedR2StaticFindings(t *testing.T, dir string, exp shapedR2Expect) []stri
 // shapedR2AuthKey is the prefix of core's API-key rows.
 const shapedR2AuthKey = "c/auth/apikey\x00\x01"
 
-// shapedR2BootFindings boots a copy of the store at src the way the boot-time test
-// does (the whole composed boot, then a clean stop) and streams both stores in key
-// order, reporting every watched key that was removed or added, every family whose
-// key count changed, and every value that changed outside shapedR2BootWritten.
-func shapedR2BootFindings(t *testing.T, src string) []string {
-	t.Helper()
-	work := t.TempDir()
-	shapedR2CopyStoreWritable(t, src, work)
-	shapedRepointRoot(t, work)
-	bootShapedR2Store(t, work, shapedR2DefaultWait)
+// shapedR2Tally is how many watched keys of one family a diff found, with the
+// first as an example: a boot that rewrites 100k rows is one finding per family,
+// not 100k lines.
+type shapedR2Tally struct {
+	n  int
+	eg string
+}
 
-	var fd shapedR2Findings
+// shapedR2Diff is what changed between two stores in the watched keyspace, per
+// family: keys removed, keys added, values changed, and the key count each
+// family held before.
+type shapedR2Diff struct {
+	removed, added, changed map[string]*shapedR2Tally
+	before                  map[string]int64
+}
+
+// shapedR2DiffStores streams the stores under before and after (both closed,
+// opened read-only) in key order and returns what changed in the watched
+// keyspace: every P1 family and core's identity records (shapedR2IdentityPrefixes).
+func shapedR2DiffStores(t *testing.T, before, after string) shapedR2Diff {
+	t.Helper()
 	prefixes := shapedR2P1Prefixes(t)
 	watch := func(k []byte) (string, bool) {
 		if p := shapedR2FamilyOf(prefixes, k); p != "" {
@@ -367,10 +382,10 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 		}
 		return "", false
 	}
-	dbA, err := pebble.Open(r2StoreDB(src), &pebble.Options{ReadOnly: true})
+	dbA, err := pebble.Open(r2StoreDB(before), &pebble.Options{ReadOnly: true})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, dbA.Close()) }()
-	dbB, err := pebble.Open(r2StoreDB(work), &pebble.Options{ReadOnly: true})
+	dbB, err := pebble.Open(r2StoreDB(after), &pebble.Options{ReadOnly: true})
 	require.NoError(t, err)
 	defer func() { require.NoError(t, dbB.Close()) }()
 	ia, err := dbA.NewIter(nil)
@@ -378,17 +393,13 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	ib, err := dbB.NewIter(nil)
 	require.NoError(t, err)
 
-	// What changed, per family, with one example key each: a boot that rewrites
-	// 100k rows is one finding per family, not 100k lines.
-	type tally struct {
-		n  int
-		eg string
+	d := shapedR2Diff{
+		removed: map[string]*shapedR2Tally{}, added: map[string]*shapedR2Tally{},
+		changed: map[string]*shapedR2Tally{}, before: map[string]int64{},
 	}
-	removed, added, changed := map[string]*tally{}, map[string]*tally{}, map[string]*tally{}
-	before := map[string]int64{}
-	note := func(m map[string]*tally, p string, k []byte) {
+	note := func(m map[string]*shapedR2Tally, p string, k []byte) {
 		if m[p] == nil {
-			m[p] = &tally{eg: string(k)}
+			m[p] = &shapedR2Tally{eg: string(k)}
 		}
 		m[p].n++
 	}
@@ -406,20 +417,20 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 		switch {
 		case c < 0:
 			if p, ok := watch(ia.Key()); ok {
-				before[p]++
-				note(removed, p, ia.Key())
+				d.before[p]++
+				note(d.removed, p, ia.Key())
 			}
 			oka = ia.Next()
 		case c > 0:
 			if p, ok := watch(ib.Key()); ok {
-				note(added, p, ib.Key())
+				note(d.added, p, ib.Key())
 			}
 			okb = ib.Next()
 		default:
 			if p, ok := watch(ia.Key()); ok {
-				before[p]++
+				d.before[p]++
 				if !bytes.Equal(ia.Value(), ib.Value()) {
-					note(changed, p, ia.Key())
+					note(d.changed, p, ia.Key())
 				}
 			}
 			oka, okb = ia.Next(), ib.Next()
@@ -429,23 +440,39 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	require.NoError(t, ib.Error())
 	require.NoError(t, ia.Close())
 	require.NoError(t, ib.Close())
-	for p, tl := range removed {
+	return d
+}
+
+// shapedR2BootFindings boots a copy of the store at src the way the boot-time test
+// does (the whole composed boot, then a clean stop) and reports every watched key
+// that was removed or added, every family whose key count changed, and every value
+// that changed outside shapedR2BootWritten.
+func shapedR2BootFindings(t *testing.T, src string) []string {
+	t.Helper()
+	work := t.TempDir()
+	shapedR2CopyStoreWritable(t, src, work)
+	shapedRepointRoot(t, work)
+	bootShapedR2Store(t, work, shapedR2DefaultWait)
+
+	var fd shapedR2Findings
+	d := shapedR2DiffStores(t, src, work)
+	for p, tl := range d.removed {
 		if may, ok := shapedR2BootWritten[p]; ok && int64(tl.n) <= may.Removed {
 			t.Logf("boot removed %d keys of %s (%s)", tl.n, p, may.Why)
 			continue
 		}
 		fd.add("the boot removed %d keys of family %s, e.g. %q", tl.n, p, tl.eg)
 	}
-	for p, tl := range added {
+	for p, tl := range d.added {
 		if _, ok := shapedR2BootAppended[p]; !ok {
 			fd.add("the boot added %d keys to family %s, which is not a boot-appended family, e.g. %q", tl.n, p, tl.eg)
 		} else if tl.n > shapedR2BootAppendCap {
-			fd.add("the boot added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, before[p], shapedR2BootAppendCap, tl.eg)
+			fd.add("the boot added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, d.before[p], shapedR2BootAppendCap, tl.eg)
 		} else {
 			t.Logf("boot appended %d keys to %s", tl.n, p)
 		}
 	}
-	for p, tl := range changed {
+	for p, tl := range d.changed {
 		if may, ok := shapedR2BootWritten[p]; ok && int64(tl.n) <= may.Changed {
 			t.Logf("boot rewrote %d values of %s (%s)", tl.n, p, may.Why)
 			continue
@@ -454,6 +481,140 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	}
 	sort.Strings(fd.list)
 	return fd.result()
+}
+
+// shapedR2StageAppended are the families the identity stage's upgrade boot may
+// add keys to, and only add, by name. The stage builds the composition and
+// never runs it, so no operation runs and no maintenance is due: what the build
+// writes is one activity entry describing itself, with its index rows. Every
+// other watched family, books' and core's identity records alike, must be
+// byte-identical across the stage, apart from the API keys the stage mints
+// (shapedR2StageMinted). A migration the upgrade boot runs that rewrites a
+// watched family in place therefore turns this red until the family is named
+// here, with the migration that rewrites it: the store the second boot and the
+// scale invariants see is then still known to be the generated one.
+var shapedR2StageAppended = map[string]string{
+	"act:debug:": "the build's own activity entry",
+	"act:lvl:":   "index of the build's activity entry",
+	"act:src:":   "index of the build's activity entry",
+	"act:typ:":   "index of the build's activity entry",
+}
+
+// shapedR2StageAppendCap is the most keys the stage may add to one appended
+// family. At scale 1 and 0.1 the build added one entry and one row to each
+// index; the driver's own fold allows 100 (gen_r2_shaped_store.py
+// STAGE_MAX_ADDED), and this cap is the same.
+const shapedR2StageAppendCap = 100
+
+// shapedR2StageMinted is the identity family the stage writes on purpose: each
+// key AdminCreateAPIKey mints is three rows under it (the key, its hash index
+// and its per-user index), and the stage adds exactly those.
+const shapedR2StageMinted = shapedR2AuthKey
+
+// shapedR2StageFindings compares the store as it was before the identity stage
+// (before, a hard-linked copy) with the store after it (after), given the number
+// of keys the stage minted, and reports every watched key removed, every value
+// changed, and every key added outside shapedR2StageAppended and the minted keys.
+func shapedR2StageFindings(t *testing.T, before, after string, minted int) []string {
+	t.Helper()
+	var fd shapedR2Findings
+	d := shapedR2DiffStores(t, before, after)
+	for p, tl := range d.removed {
+		fd.add("the identity stage removed %d keys of family %s, e.g. %q", tl.n, p, tl.eg)
+	}
+	for p, tl := range d.changed {
+		fd.add("the identity stage changed %d values of family %s, e.g. %q", tl.n, p, tl.eg)
+	}
+	got := 0
+	if tl := d.added[shapedR2StageMinted]; tl != nil {
+		got = tl.n
+	}
+	if want := 3 * minted; got != want {
+		fd.add("the identity stage added %d rows under %q for %d minted keys, want %d (key, hash index, per-user index)", got, shapedR2StageMinted, minted, want)
+	}
+	for p, tl := range d.added {
+		switch _, ok := shapedR2StageAppended[p]; {
+		case p == shapedR2StageMinted:
+		case !ok:
+			fd.add("the identity stage added %d keys to family %s, which is not a stage-appended family, e.g. %q", tl.n, p, tl.eg)
+		case tl.n > shapedR2StageAppendCap:
+			fd.add("the identity stage added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, d.before[p], shapedR2StageAppendCap, tl.eg)
+		default:
+			t.Logf("identity stage appended %d keys to %s", tl.n, p)
+		}
+	}
+	sort.Strings(fd.list)
+	return fd.result()
+}
+
+// TestShapedR2StageFindings pins what the identity stage's self-check refuses,
+// on two small stores: a stage that mints its keys and writes its own activity
+// entry passes, and each way a stage can rewrite the generated store fails with
+// the family named. Without it a check that never fires would look the same as a
+// stage that never rewrites anything.
+func TestShapedR2StageFindings(t *testing.T) {
+	base := map[string]string{
+		"act:change:01M8BATCAVE0000000000000001":                      `{"msg":"Gotham"}`,
+		"act:debug:01M8BATCAVE0000000000000002":                       `{"msg":"Arkham"}`,
+		"act:lvl:debug:01M8BATCAVE0000000000000002":                   "debug:01M8BATCAVE0000000000000002",
+		"opv2:log:01M8BATCAVE0000000000000003:1":                      `{"line":"Wayne Manor"}`,
+		"opv2:err:01M8BATCAVE0000000000000003":                        `{"err":"Joker"}`,
+		"c/auth/user\x00\x01" + "01M8BATCAVE0000000000000004\x00\x01": `{"name":"bruce"}`,
+	}
+	// The stage's own writes: one minted key (three rows) and its activity entry.
+	minted := map[string]string{
+		shapedR2AuthKey + "01M8BATCAVE0000000000000005\x00\x01":                                                       `{"name":"batarang-0001"}`,
+		shapedR2AuthKey + "h\x00\x01" + "f00d\x00\x01":                                                                "01M8BATCAVE0000000000000005",
+		shapedR2AuthKey + "u\x00\x01" + "01M8BATCAVE0000000000000004\x00\x01" + "01M8BATCAVE0000000000000005\x00\x01": "",
+		"act:debug:01M8BATCAVE0000000000000006":                                                                       `{"msg":"built"}`,
+		"act:lvl:debug:01M8BATCAVE0000000000000006":                                                                   "debug:01M8BATCAVE0000000000000006",
+	}
+	write := func(t *testing.T, rows ...map[string]string) string {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Dir(r2StoreDB(dir)), 0o755))
+		db, err := pebble.Open(r2StoreDB(dir), &pebble.Options{FormatMajorVersion: database.PebbleFormatMajorVersion})
+		require.NoError(t, err)
+		for _, m := range rows {
+			for k, v := range m {
+				if v == "\x00delete" {
+					require.NoError(t, db.Delete([]byte(k), pebble.Sync))
+					continue
+				}
+				require.NoError(t, db.Set([]byte(k), []byte(v), pebble.Sync))
+			}
+		}
+		require.NoError(t, db.Close())
+		return dir
+	}
+	before := write(t, base)
+
+	t.Run("the stage's own writes pass", func(t *testing.T) {
+		assert.Empty(t, shapedR2StageFindings(t, before, write(t, base, minted), 1))
+	})
+	for _, c := range []struct {
+		name   string
+		edit   map[string]string
+		minted int
+		want   string
+	}{
+		{"a value rewritten in place", map[string]string{"opv2:log:01M8BATCAVE0000000000000003:1": `{"line":"Ace Chemicals"}`}, 1,
+			"changed 1 values of family opv2:log:"},
+		{"an identity record rewritten", map[string]string{"c/auth/user\x00\x01" + "01M8BATCAVE0000000000000004\x00\x01": `{"name":"selina"}`}, 1,
+			"changed 1 values of family c/auth/user"},
+		{"a key removed", map[string]string{"act:change:01M8BATCAVE0000000000000001": "\x00delete"}, 1,
+			"removed 1 keys of family act:change:"},
+		{"a key added to an unnamed family", map[string]string{"opv2:err:01M8BATCAVE0000000000000007": `{"err":"Riddler"}`}, 1,
+			"added 1 keys to family opv2:err:, which is not a stage-appended family"},
+		{"more key rows than keys minted", nil, 2,
+			"added 3 rows under"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			found := shapedR2StageFindings(t, before, write(t, base, minted, c.edit), c.minted)
+			require.NotEmpty(t, found, "the stage check accepted %s", c.name)
+			assert.Contains(t, strings.Join(found, "\n"), c.want)
+		})
+	}
 }
 
 // shapedR2Invariants is every invariant over the store at dir, generated at

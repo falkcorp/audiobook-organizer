@@ -22,15 +22,22 @@ import (
 // (testdata/r2store), which is the store the R3 upgrade floor boots. The R0 test
 // (production_shaped_test.go) boots an R0-derived store through the flip, and
 // stays R2's scale gate until R3-02e-1 lands; this one is the scale gate that
-// survives it. It writes the same boot_time.json format. Its helpers are
-// shaped_r2_support_test.go's, so the R0 test's file can go without it.
+// survives it. Its helpers are shaped_r2_support_test.go's, so the R0 test's
+// file can go without it.
+//
+// It measures two boots. The first boot of the grown store by the current build
+// is the upgrade boot, and the generator's identity stage is that boot (it must
+// boot to mint keys through core): every pending migration, books' and core's
+// own, runs inside it, and the stage records its phase samples and time in
+// generator_report.json. This test reads them from there and holds them to the
+// limit, then boots a copy of the store once more (the second boot) to ready.
 //
 // Environment, deliberately not the R0 test's names so a run of the whole package
 // with one store set never boots the other test on it:
 //
 //	R2STORE_SHAPED_STORE          the generated store; unset skips the test
 //	R2STORE_SHAPED_OUT            directory boot_time.json is written to
-//	R2STORE_SHAPED_READY_TIMEOUT  longest wait for ready on /health (default 25m)
+//	R2STORE_SHAPED_READY_TIMEOUT  the limit (default 25m): the upgrade boot to built, the second to ready on /health
 const (
 	shapedR2DefaultWait  = 25 * time.Minute
 	shapedR2BootTimeFile = "boot_time.json"
@@ -66,13 +73,13 @@ func bootShapedR2Store(t *testing.T, work string, wait time.Duration) ([]shapedR
 	return phases, seconds
 }
 
-// TestProductionShapedStoreR2_BootTime boots the current build twice on a copy
-// of the R2-shaped store (R2STORE_SHAPED_STORE), after checking that
-// $R2STORE_SHAPED_OUT/generator_report.json describes the plan at scale 1 and the
-// copy against store_manifest.json, so the boot never runs on a partial or
-// smaller store, and writes
-// $R2STORE_SHAPED_OUT/boot_time.json: the first boot's phase samples and ready
-// time, and a second boot's (the steady one).
+// TestProductionShapedStoreR2_BootTime checks that
+// $R2STORE_SHAPED_OUT/generator_report.json describes the plan at scale 1, holds
+// the upgrade boot it records (the identity stage's) to the limit, boots the
+// current build on a copy of the R2-shaped store (R2STORE_SHAPED_STORE) after
+// checking the copy against store_manifest.json, so the boot never runs on a
+// partial or smaller store, and writes $R2STORE_SHAPED_OUT/boot_time.json: both
+// boots by name, their phase samples and times, and the limit.
 func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 	src := os.Getenv(shapedR2StoreEnv)
 	if src == "" {
@@ -90,7 +97,21 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 
 	// The store must be the plan at full scale before its boot means anything: a
 	// store generated at the cell's scale, or one short of its plan, boots faster.
-	shapedR2RequireReport(t, filepath.Join(out, shapedR2ReportFile), 1)
+	rep := shapedR2RequireReport(t, filepath.Join(out, shapedR2ReportFile), 1)
+
+	// The gate's threshold applies to the upgrade boot: that is where the R3
+	// upgrade's migrations run. The stage could only have recorded it by running.
+	upgrade := rep.Identity.UpgradeBoot
+	require.NotNil(t, upgrade, "%s records no upgrade boot: the identity stage predates it, or did not run", shapedR2ReportFile)
+	assert.Equal(t, shapedR2UpgradeBootName, upgrade.Name)
+	assert.True(t, slices.ContainsFunc(upgrade.Phases, func(p shapedR2Phase) bool { return p.Phase == "P4b" }),
+		"the upgrade boot has no P4b sample on kernel_boot_phase_seconds: %v", upgrade.Phases)
+	for _, p := range upgrade.Phases {
+		assert.GreaterOrEqual(t, p.Seconds, 0.0, "upgrade boot %s/%s", p.Phase, p.Step)
+	}
+	assert.Greater(t, upgrade.Seconds, 0.0)
+	assert.LessOrEqualf(t, upgrade.Seconds, wait.Seconds(),
+		"the upgrade boot took %.1fs to build, over the %s limit", upgrade.Seconds, wait)
 
 	var entries []shapedR2ManifestEntry
 	raw, err := os.ReadFile(filepath.Join(src, shapedR2StoreManifest))
@@ -110,18 +131,20 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 	// copy offline, once, before the first boot opens the store (the Engine
 	// projects the blob before any composed-boot hook runs).
 	shapedRepointRoot(t, work)
+	// bootShapedR2Store fails the test past the limit, so the second boot is held
+	// to it as well.
 	phases, ready := bootShapedR2Store(t, work, wait)
-	_, steady := bootShapedR2Store(t, work, wait)
-
-	assert.True(t, slices.ContainsFunc(phases, func(p shapedR2Phase) bool { return p.Phase == "P4b" }),
-		"no P4b sample on kernel_boot_phase_seconds: %v", phases)
 	for _, p := range phases {
-		assert.GreaterOrEqual(t, p.Seconds, 0.0, "%s/%s", p.Phase, p.Step)
+		assert.GreaterOrEqual(t, p.Seconds, 0.0, "second boot %s/%s", p.Phase, p.Step)
 	}
 	assert.Greater(t, ready, 0.0)
-	assert.Greater(t, steady, 0.0)
-	doc, err := json.MarshalIndent(shapedR2BootTime{Phases: phases, ReadySeconds: ready, SteadyReadySeconds: steady}, "", "  ")
+	doc, err := json.MarshalIndent(shapedR2BootTime{
+		UpgradeBoot:  *upgrade,
+		SecondBoot:   shapedR2Boot{Name: shapedR2SecondBootName, MeasuredTo: shapedR2SecondMeasuredTo, Seconds: ready, Phases: phases},
+		LimitSeconds: wait.Seconds(),
+	}, "", "  ")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(out, shapedR2BootTimeFile), append(doc, '\n'), 0o644))
-	t.Logf("first boot ready in %.1fs, steady boot %.1fs, %d phase samples", ready, steady, len(phases))
+	t.Logf("%s built in %.1fs (%d phase samples), %s ready in %.1fs, limit %s",
+		shapedR2UpgradeBootName, upgrade.Seconds, len(upgrade.Phases), shapedR2SecondBootName, ready, wait)
 }
