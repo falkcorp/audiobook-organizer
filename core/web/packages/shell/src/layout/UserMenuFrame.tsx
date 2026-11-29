@@ -33,6 +33,7 @@ import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import LockIcon from '@mui/icons-material/Lock';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonIcon from '@mui/icons-material/Person';
+import { errorMessage } from '../api/problems';
 import type { AuthState } from '../contracts';
 
 type DialogMode = 'profile' | 'password' | null;
@@ -111,7 +112,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       await auth.refresh();
       closeDialog();
     } catch (e: unknown) {
-      setProfileError(String(e));
+      setProfileError(errorMessage(e));
     } finally {
       setProfileSaving(false);
     }
@@ -132,7 +133,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       await onChangePassword?.(currentPassword, newPassword);
       closeDialog();
     } catch (e: unknown) {
-      setPasswordError(String(e));
+      setPasswordError(errorMessage(e));
     } finally {
       setPasswordSaving(false);
     }

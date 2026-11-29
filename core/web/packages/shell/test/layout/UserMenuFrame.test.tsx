@@ -87,7 +87,7 @@ describe('UserMenuFrame', () => {
     fireEvent.click(screen.getByRole('button', { name: /robin/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Error: Bat-mail bounced')).toBeInTheDocument();
+    expect(await screen.findByText('Bat-mail bounced')).toBeInTheDocument();
     expect(p.auth.refresh).not.toHaveBeenCalled();
   });
 
