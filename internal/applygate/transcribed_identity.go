@@ -1,7 +1,7 @@
 // file: internal/applygate/transcribed_identity.go
-// version: 1.7.0
+// version: 1.8.1
 // guid: fedfaa92-fca3-4c73-b38b-25f4b0426918
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 
 package applygate
 
@@ -51,6 +51,23 @@ type TranscribedSearch struct {
 	// book's own FilePath is used, which for a multi-file book is a
 	// directory (metadata.WorkFolderTitle handles both).
 	FirstFilePath string
+	// OwnTitleSearchable: the book has a stored title of its own that a
+	// provider would be asked as-is (metabatch.OwnTitleSearchable). The
+	// transcript is then the batch fetch's primary query by the owner's ruling
+	// (2026-11-29), not a stand-in for a title the book lacks, and it must
+	// never loosen the gate for such a book:
+	//
+	//   - it lifts no title check (applyTranscribedTitle is skipped): a
+	//     candidate the stored title refuses stays refused, so a file filed
+	//     under another book's title is review-only;
+	//   - it explains a stale row identity only for a candidate the stored
+	//     title itself agrees with (the own-title stand-in's find, which the
+	//     row's transcript-hashed identity would otherwise hide), or one that
+	//     confirms the transcription -- and the latter then still meets the
+	//     unlifted title check.
+	//
+	// False (a book with no usable title) keeps the earlier behaviour exactly.
+	OwnTitleSearchable bool
 }
 
 // TranscribedSearchConfirms reports whether candidate c matches the
@@ -83,6 +100,17 @@ func TranscribedSearchConfirms(ts TranscribedSearch, c *metafetch.MetadataCandid
 // identity without running the whole gate (the auto-match-transcribed apply),
 // so the two can never disagree about a row.
 func TranscribedIdentityLifts(book *database.Book, authors Authors, c *metafetch.MetadataCandidate, ts TranscribedSearch) bool {
+	if ts.OwnTitleSearchable {
+		// The caller here has no evidence verdict to pair the lift with, and a
+		// transcription lifts no title check for a book with its own title, so
+		// it lifts identity only for a candidate the stored title itself agrees
+		// with (ownTitleAgrees). EvaluateTranscribed also lifts for a candidate
+		// that confirms the transcription while the title check does not block
+		// it; this narrower rule makes the callers that cannot evaluate that
+		// (the maintenance auto-match) refuse where the gate would allow,
+		// never the reverse.
+		return ts.ExplainsStaleIdentity && strings.TrimSpace(ts.Query) != "" && ownTitleAgrees(book, c)
+	}
 	if !ts.ExplainsStaleIdentity || strings.TrimSpace(ts.Query) == "" || !TranscribedSearchConfirms(ts, c) {
 		return false
 	}
@@ -192,4 +220,11 @@ func transcribedLiftRefusal(book *database.Book, authors Authors, c *metafetch.M
 		return "the book's folder names " + strconv.Quote(folder)
 	}
 	return ""
+}
+
+// ownTitleAgrees reports whether the book's stored title and candidate c agree
+// under the shared title matcher (util.TitleAgrees with the candidate's series
+// position).
+func ownTitleAgrees(book *database.Book, c *metafetch.MetadataCandidate) bool {
+	return book != nil && c != nil && strings.TrimSpace(book.Title) != "" && util.TitleAgrees(c.Title, c.SeriesPosition, book.Title)
 }

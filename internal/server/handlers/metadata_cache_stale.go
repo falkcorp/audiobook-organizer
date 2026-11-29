@@ -1,7 +1,7 @@
 // file: internal/server/handlers/metadata_cache_stale.go
-// version: 1.15.0
+// version: 1.16.0
 // guid: ba7b75e1-2940-4864-ac78-6a8982bcd9a3
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package handlers
 
@@ -240,7 +240,11 @@ func (l *cacheRowLoader) fill(r *loadedCacheRow, entry *metafetch.MetadataCandid
 	// most its authors) only for a title that needs corroborating or a
 	// fallback, which is why it runs here in the pool rather than in the
 	// serial pass that applies cacheRowStale.
-	r.searchable = metabatch.ResolveCandidateSearchQueryMemo(files, r.book, l.memo).Usable
+	// The batch fetch's own primary query (the stand-in ladder's first rung,
+	// or the old own-title-first resolver with the rollback flag off), so a
+	// book the fetch will search is not listed as unsearchable here.
+	sr, _ := l.store.(metabatch.SettingReader)
+	r.searchable = metabatch.ResolveBatchSearchQueryMemo(files, r.book, l.memo, metabatch.TranscriptFirstSearchEnabled(sr)).Usable
 	r.files = metabatch.ReadBookFileFacts(files, r.book)
 }
 

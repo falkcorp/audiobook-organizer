@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_unfetched.go
-// version: 1.7.0
+// version: 1.8.0
 // guid: 6bf34beb-7e2f-40a9-b7a7-c5755a52c7fb
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 //
 // Selects the books the scheduled candidate fetch asks the providers about:
 // books never fetched, books whose candidates were invalidated, and books
@@ -107,6 +107,19 @@ type unfetchedSelection struct {
 	// owner retry (a forced refetch) or the row's refetch after its TTL starts
 	// the source's schedule over.
 	OwedExhausted int
+	// ReaskPrimaryChanged: books selected because the question their row
+	// answers is no longer the one the book is asked (a trusted transcript
+	// became the primary query, metabatch.ResolveBatchSearchLadder) and the
+	// row holds nothing usable; LadderPending: books whose row holds nothing
+	// usable and whose later search stand-ins (own title, folder, file stem)
+	// have not been asked. Both are capped together per tick
+	// (metabatch.SettingTranscriptReaskPerTick); ReaskDeferred counts the ones
+	// the cap left for a later tick, GoogleLadderPending the selected books
+	// whose Google step was put off because their ladder is not fully asked.
+	ReaskPrimaryChanged int
+	LadderPending       int
+	ReaskDeferred       int
+	GoogleLadderPending int
 	// Unsearchable: candidates the fetch would only skip (no usable query).
 	Unsearchable int
 	// Retired: books left out because they are retired (in the trash, or
@@ -214,6 +227,11 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 	}
 	chainNames := mfs.ActiveSourceNames()
 	now := mfs.Now() // the service's clock: the verdict and the recorder read the same one
+	// The ladder's switches, read on every tick so the owner can ramp the cap
+	// or turn the feature off without a restart.
+	settings, _ := store.(metabatch.SettingReader)
+	transcriptFirst := metabatch.TranscriptFirstSearchEnabled(settings)
+	reaskCap := metabatch.TranscriptReaskPerTick(settings)
 
 	type pick struct {
 		book   database.Book
@@ -286,6 +304,13 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 	owedWait := make([]bool, len(picks))
 	otherOwed := make([]bool, len(picks))
 	googleTried := make([]time.Time, len(picks))
+	// reask marks a book selected because its primary query changed
+	// (primaryChanged) or its later ladder rungs are unasked (ladderPending):
+	// the two the per-tick cap counts. ladderHeld: its Google step is put
+	// off until the ladder is fully asked.
+	reask := make([]bool, len(picks))
+	primaryChanged := make([]bool, len(picks))
+	ladderHeld := make([]bool, len(picks))
 	var mu sync.Mutex
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(runtime.NumCPU())
@@ -295,7 +320,8 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 				return err
 			}
 			b := &picks[i].book
-			q := metabatch.ResolveCandidateSearchQueryMemo(store, b, memo)
+			lad := metabatch.ResolveBatchSearchLadder(store, b, memo, transcriptFirst)
+			q := lad.Primary()
 			if !q.Usable {
 				mu.Lock()
 				sel.Unsearchable++
@@ -333,10 +359,27 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			current := mfs.SearchFingerprintCurrent(entry.SearchFingerprint, b, q.Title, liveAuthorHint(store, b))
 			if !current {
 				// Stale questions: an EMPTY row is re-asked; a row with
-				// candidates is the stale-refetch's.
-				if len(entry.Candidates) == 0 {
+				// candidates is the stale-refetch's -- unless none of them is
+				// usable AND the primary query is now a transcript: the row
+				// answered another question (the book's own title), so its
+				// unusable candidates are no answer to the new primary, and
+				// without this the book would wait for the stale-refetch it
+				// does not qualify for (counted and capped as reask).
+				switch {
+				case len(entry.Candidates) == 0:
 					keep[i], stale[i] = true, true
+					if transcriptFirst && metabatch.IsTranscribedSource(q.Source) {
+						reask[i], primaryChanged[i] = true, true
+					}
 					chainGoogle(i, b, q.Title)
+				case transcriptFirst && metabatch.IsTranscribedSource(q.Source) &&
+					!metabatch.NoUsableCandidate(store, store, b, entry).Usable:
+					keep[i], stale[i] = true, true
+					reask[i], primaryChanged[i] = true, true
+					chainGoogle(i, b, q.Title)
+				}
+				if keep[i] && googleOwed[i] && len(lad.Rungs) > 1 {
+					googleOwed[i], ladderHeld[i] = false, true
 				}
 				return nil
 			}
@@ -362,6 +405,14 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			if gate.Applied {
 				return nil
 			}
+			// The later rungs are asked before any fallback provider. A row
+			// with nothing usable whose ladder has unasked rungs is selected
+			// for them (counted and capped as reask); Google is funded only
+			// once they are all answered (ladderRungsDone).
+			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && !ladderRungsDone(entry, lad.Rungs, false, now)
+			if ladderOpen {
+				keep[i], reask[i] = true, true
+			}
 			owed := fallbackOwed(entry, plan)
 			if gate.ManualOnly != "" {
 				owed = slices.DeleteFunc(owed, func(fb fallbackProvider) bool { return fb.isGoogle() })
@@ -373,8 +424,12 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			keep[i], fallback[i], unusable[i] = true, true, len(entry.Candidates) > 0
 			otherOwed[i] = slices.ContainsFunc(owed, func(fb fallbackProvider) bool { return !fb.isGoogle() })
 			if slices.ContainsFunc(owed, func(fb fallbackProvider) bool { return fb.isGoogle() }) {
-				googleOwed[i] = true
-				googleTried[i] = entry.FallbackAttempts[googleName].At
+				if ladderOpen {
+					ladderHeld[i] = true
+				} else {
+					googleOwed[i] = true
+					googleTried[i] = entry.FallbackAttempts[googleName].At
+				}
 			}
 			return nil
 		})
@@ -406,9 +461,30 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 		return picks[ia].book.ID < picks[ib].book.ID
 	})
 	perBook := googleRequestsPerBook()
+	reasked := 0
 	for _, i := range order {
 		if !keep[i] {
 			continue
+		}
+		if reask[i] {
+			// Charged to the per-tick cap: the changed primary and the
+			// unasked ladder are the work this change adds, library-wide,
+			// whether or not a fallback provider also owes the book -- the
+			// ladder runs first, so its Audible calls are the cost.
+			if reaskCap > 0 && reasked >= reaskCap {
+				sel.ReaskDeferred++
+				continue
+			}
+			reasked++
+			if primaryChanged[i] {
+				sel.ReaskPrimaryChanged++
+			} else {
+				sel.LadderPending++
+			}
+		}
+		if ladderHeld[i] {
+			sel.GoogleLadderPending++
+			sel.GoogleCapped = append(sel.GoogleCapped, picks[i].book.ID)
 		}
 		switch {
 		case owedSel[i] && !fallback[i]:

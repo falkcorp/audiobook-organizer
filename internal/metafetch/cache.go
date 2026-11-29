@@ -1,7 +1,7 @@
 // file: internal/metafetch/cache.go
-// version: 1.43.0
+// version: 1.44.0
 // guid: a4f33a2e-3b4d-4306-bdce-476758e39120
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 //
 // Cache-layer on top of metafetch.Service. The persisted record type
 // lives in internal/books/store (MetadataCandidateCache) — re-exported
@@ -594,7 +594,13 @@ func (mfs *Service) FetchAndCacheWithResponse(ctx context.Context, limiter *rate
 	if err := noSourceAnswered(resp); err != nil {
 		return nil, resp, err
 	}
-	return mfs.cacheSearchResponse(bookID, query, author, narrator, series, resp), resp, nil
+	// A ladder rung writes the row under the PRIMARY question's identity
+	// (SearchOptions.RowQuery); every other search under its own.
+	hashQuery, hashAuthor := query, author
+	if strings.TrimSpace(opts.RowQuery) != "" {
+		hashQuery, hashAuthor = opts.RowQuery, opts.RowAuthor
+	}
+	return mfs.cacheSearchResponse(bookID, hashQuery, hashAuthor, narrator, series, resp), resp, nil
 }
 
 // cacheSearchResponse writes the top-N candidates from a search response to the
@@ -732,6 +738,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 		nowUTC().Sub(ex.FetchedAt) < database.MetadataCacheTTL {
 		entry.OwedSources = owedAfterSearch(ex.OwedSources, resp)
 	}
+	entry.RungAttempts = rungAttemptsAfter(existing, entry.SearchFingerprint, resp.standIn, nowUTC())
 
 	switch {
 	case len(raw) > 0 && resp.mergeCached && sameASIN && len(prev.Candidates) > 0:
@@ -1796,4 +1803,39 @@ func hashSearchInputs(bookID, query, author, narrator, series string) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s", bookID, query, author, narrator, series)
 	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// rungAttemptsAfter is the RungAttempts map of a row this search writes: the
+// existing row's stamps when it asked the same questions (fingerprint) and
+// they have not passed MetadataKnownEmptyTTL, plus standIn stamped now. A
+// search that is no ladder rung (standIn "") still carries the others.
+func rungAttemptsAfter(existing *MetadataCandidateCache, fingerprint, standIn string, now time.Time) map[string]time.Time {
+	var out map[string]time.Time
+	if existing != nil && fingerprint != "" && existing.SearchFingerprint == fingerprint {
+		for k, at := range existing.RungAttempts {
+			if now.Sub(at) < database.MetadataKnownEmptyTTL {
+				if out == nil {
+					out = make(map[string]time.Time, len(existing.RungAttempts)+1)
+				}
+				out[k] = at
+			}
+		}
+	}
+	if standIn != "" {
+		if out == nil {
+			out = make(map[string]time.Time, 1)
+		}
+		out[standIn] = now
+	}
+	return out
+}
+
+// RungAnswered reports whether the stand-in source's chain answer is on entry
+// within MetadataKnownEmptyTTL of now.
+func RungAnswered(entry *MetadataCandidateCache, source string, now time.Time) bool {
+	if entry == nil {
+		return false
+	}
+	at, ok := entry.RungAttempts[source]
+	return ok && now.Sub(at) < database.MetadataKnownEmptyTTL
 }
