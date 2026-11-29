@@ -30,7 +30,8 @@ type fakeAccess struct {
 	regSecret map[coreconfig.Path]bool // registered secret keys
 	secrets   map[secrets.Name]string  // the secret store
 	unreadble map[secrets.Name]bool
-	secretErr map[secrets.Name]error // a bare error Secret returns, with no Meta.Err
+	secretErr map[secrets.Name]error   // a bare error Secret returns, with no Meta.Err
+	ownerOnly map[coreconfig.Path]bool // keys Apply refuses to a caller who is not the owner
 	envSecret map[secrets.Name]bool
 	putFail   map[secrets.Name]bool
 	delFail   map[secrets.Name]bool
@@ -82,6 +83,12 @@ func (f *fakeAccess) Apply(_ context.Context, p coreconfig.Patch, a coreconfig.A
 	f.mu.Lock()
 	f.actors = append(f.actors, a)
 	f.applyN++
+	for _, k := range slices.Concat(slices.Collect(maps.Keys(p.Set)), p.Unset) {
+		if f.ownerOnly[k] && !a.Owner {
+			f.mu.Unlock()
+			return coreconfig.Result{}, &coreconfig.ProtectedError{Path: k, Need: coreconfig.ProtectOwner}
+		}
+	}
 	if f.failApply != 0 && f.applyN == f.failApply {
 		f.mu.Unlock()
 		return coreconfig.Result{}, errors.New("core store is read-only")
