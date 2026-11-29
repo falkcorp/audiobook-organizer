@@ -399,7 +399,10 @@ While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-or
 **Undo,** pick by what happened:
 - The new binary refused the store before changing it (exit 78, or the version check failed before any migration
   ran): `make rollback`. It swaps `.prev` back with its own unit and `local.conf`, and it refuses by itself if a
-  store level step already ran.
+  store level step already ran. **One exit 78 is the exception:** if the log says a cutover step's record does not
+  decode (`journalctl -u audiobook-organizer -n 20`, and the deploy's own message says the same), nothing can tell
+  whether that step ran. Do not restart, and do not run `make rollback` or `make rollback-restore`: neither has been
+  tested against an unreadable record. Tell the agents, report the record, and keep the store as it is.
 - A level step ran (Path B always; Path A only if R2 carries a new one): `make rollback-restore`. See
   [Roll back](#roll-back) for what that costs.
 
