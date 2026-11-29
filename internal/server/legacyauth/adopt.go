@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	coreauth "github.com/falkcorp/mediacore/auth"
+	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/rbac"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -87,8 +88,10 @@ type Identity struct {
 }
 
 // OperatorOnlyCode is the problem code of the refusal OperatorOnlyUntilOwnerSet
-// stands for.
-const OperatorOnlyCode = "operator_only_until_owner_set"
+// stands for. It is core's own constant (core/backup.OperatorOnlyCode, the code
+// of core's API import, restore and revert routes), so a client sees one code
+// for the refusal whichever surface it came through.
+const OperatorOnlyCode = corebackup.OperatorOnlyCode
 
 // OperatorOnlyRestoreMessage is the sentence of that refusal: the class and the
 // way out, nothing of the archive or the caller.
