@@ -105,6 +105,12 @@ func settingsStore(t *testing.T) (*dbmocks.MockStore, map[string]string, *[]data
 			settings[key] = value
 			return nil
 		}).Maybe()
+	store.EXPECT().DeleteSetting(mock.Anything).RunAndReturn(func(key string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		delete(settings, key)
+		return nil
+	}).Maybe()
 	store.EXPECT().UpsertOpDefinitionV2(mock.Anything).Return(nil).Maybe()
 	store.EXPECT().InsertOperationV2(mock.Anything).RunAndReturn(func(row database.OperationV2Row) error {
 		mu.Lock()
@@ -206,7 +212,10 @@ func TestClockSeam_MaintenanceDateUsesTheInjectedZone(t *testing.T) {
 		Name: "riddle", IsEnabled: func() bool { return false },
 		GetInterval: func() time.Duration { return 0 }, RunOnStart: func() bool { return false },
 	})
-	ts.saveLastMaintenanceRun()
+	ts.maintMu.Lock()
+	_, err := ts.claimMaintenanceDayLocked(ts.deps.Store())
+	ts.maintMu.Unlock()
+	require.NoError(t, err)
 	assert.Equal(t, "2030-03-07", ts.GetLastMaintenanceRunDate())
 	assert.True(t, ts.hasRunToday())
 	clk.set(time.Date(2030, 3, 7, 23, 30, 0, 0, time.UTC))
