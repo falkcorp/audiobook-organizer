@@ -245,9 +245,11 @@ func TestPromise32_ForgedQueueEntriesInAnArchiveDoNotStarveARealRun(t *testing.T
 	if err != nil {
 		t.Fatalf("start after the restore: %v", err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ran.get(kind) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// The body counts itself before the executor writes the run's terminal row, so
+	// wait for the row: a wait on the count alone reads the row mid-write under -race.
+	for deadline := time.Now().Add(10 * time.Second); p32Record(t, rk, ref.ID).State != tasks.StateSucceeded && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 	}
-	if ran.get(kind) != 1 || p32Record(t, rk, ref.ID).State != tasks.StateSucceeded {
-		t.Errorf("a run started after the restore did not run: ran %d, state %s", ran.get(kind), p32Record(t, rk, ref.ID).State)
+	if got, state := ran.get(kind), p32Record(t, rk, ref.ID).State; got != 1 || state != tasks.StateSucceeded {
+		t.Errorf("a run started after the restore did not run: ran %d, state %s", got, state)
 	}
 }
