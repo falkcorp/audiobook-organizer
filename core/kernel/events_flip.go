@@ -210,18 +210,23 @@ func (k *Kernel) anyOutboxHandler() bool {
 
 // bindOutboxRuns hands the outbox the handle it starts runs through, once the
 // executor is built. Staging needs none; the relay's nudge and the consumers
-// that start runs do. The handle is executor.OutboxRuns(x), never the raw
-// executor: only a start through it carries the outbox origin, the one origin
-// that lets a consumer's kind take Permissions.SystemStart, and a raw bind would
-// refuse every follow-up a consumer starts (the archtest's minter guard keeps
-// the call in this package).
+// that start runs do. The handle is executor.OutboxRuns(x, outbox.RelayKind),
+// never the raw executor: only a start through it carries the outbox origin, the
+// one origin that lets a consumer's kind take Permissions.SystemStart, and a raw
+// bind would refuse every follow-up a consumer starts (archtest.BindRunsCallers
+// keeps the argument a minted handle, and the minters guard keeps the call in
+// this package).
 //
-// TODO(F6-03 phase 2): buildTasks returns early with no executor (no task store
-// is open, or no kind is registered and no run is stored); on those paths this
-// must skip its bind, with no error and no raw x, once B1's
-// executor.BindOutboxTargets lands here (the kernel calls it once, from
-// constructTasks, over the set outboxTaskTargets reads). This function must not
-// call BindOutboxTargets itself.
+// constructTasks is its only caller, after executor.BindOutboxTargets bound the
+// declared target set (OutboxRuns refuses until it is, so a bind that ran first
+// would fail the boot closed). buildTasks returns before constructTasks, with no
+// executor, in two cases (no task store is open, or no kind is registered and no
+// run is stored); on those paths this is never reached, so the outbox keeps no
+// Runs, nothing is bound and no raw executor is ever handed over, and the relay
+// never starts either (startTasks does nothing without an executor). That skip
+// is structural: do not call this from buildTasks, and do not call
+// executor.BindOutboxTargets from here (the kernel binds the set once, in
+// constructTasks; archtest's TestTasklint_OutboxCallSites pins that).
 func (k *Kernel) bindOutboxRuns(x tasks.Executor) error {
 	if k.events == nil || k.events.flip == nil {
 		return nil
