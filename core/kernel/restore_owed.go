@@ -237,27 +237,32 @@ func (k *Kernel) adoptOwedRestores(ctx context.Context, o owedRestores) *restore
 	live := len(open) == 1 && o.provablyLive(run)
 	rb.TrustDone = live
 	covered := live && k.coverFromSetAside(ctx, rb, run, log)
-	// The journal covers the keys only when the set-aside store is open and the
-	// restore stated the journal seq the coverage starts at: with no seq (foreign)
-	// the set-aside store is read but no revocation is derived from the journal.
+	// The journal covers the keys only when the set-aside store is there and opens
+	// (the hooks open it, after this) and the restore stated the journal seq the
+	// coverage starts at: with no seq (foreign) the set-aside store is read but no
+	// revocation is derived from the journal. This is what the run sets out to do:
+	// a store that does not open is logged where it fails, and the run goes
+	// fail-closed.
 	journalCovered := covered && !rb.Foreign
 	for _, s := range open {
 		rb.CloseAfter = append(rb.CloseAfter, s.ID)
 		log.Warn("kernel: a restore journal is open: no boot ran its restore hooks, so this boot runs them"+coverageText(covered, rb.Foreign),
-			"restore", s.ID, "why", s.Why, "open_journals", len(open), "covered", journalCovered)
+			"restore", s.ID, "why", s.Why, "open_journals", len(open), "cover_attempted", journalCovered)
 	}
 	return rb
 }
 
-// coverageText is what a WARN says of the run's coverage: setAside is whether the
-// store the restore replaced is open to the hooks, foreign whether the restore
-// stated no journal seq, which leaves the journal covering nothing.
+// coverageText is what a WARN says of the run's coverage, before anything has
+// opened the set-aside store (the hooks do, later, and log where it fails): what
+// the run is set to do. setAside is whether the store the restore replaced is
+// there for the hooks to open, foreign whether the restore stated no journal seq,
+// which leaves the journal covering nothing.
 func coverageText(setAside, foreign bool) string {
 	switch {
 	case setAside && foreign:
-		return ", reading the store the restore replaced but with no journal coverage of the API keys (the restore recorded no journal seq): every key needs confirmation"
+		return ", set to read the store the restore replaced but with no journal coverage of the API keys (the restore recorded no journal seq): every key needs confirmation"
 	case setAside:
-		return ", with the journal coverage of the store the restore replaced"
+		return ", set to cover the run with the store the restore replaced (if that store does not open, the hooks say so and every key needs confirmation)"
 	}
 	return ", fail-closed (every key needs confirmation, every session is deleted, no audit copy-forward)"
 }
