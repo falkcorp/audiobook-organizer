@@ -20,12 +20,14 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
+	"github.com/falkcorp/mediacore/storage"
 )
 
 // The two offline paths the identity declaration reaches on deploy day that the
@@ -505,10 +507,46 @@ func readOnlyOfflineCommands(t *testing.T) map[string][]string {
 	return out
 }
 
-// runReadOnly runs a read-only command on its own copy of the flipped store
-// and returns the copy's paths with the command's output and error. {dir} in
-// its arguments is a scratch directory outside the store's parent and the
-// state directory.
+// readOnlyPinStores returns the store each read-only pin runs a command on.
+// Every command runs on the served, flipped store, except cutover-blockers:
+// there every hook step is done, so it refuses by design ("there are no
+// cutover blockers to list") and a pin run on it would prove nothing. It runs
+// on a store before the flip (preFlipStore: written by HEAD, no core boot has
+// run), where list succeeds: the owner's deploy-day input. That store has no
+// sidecars yet, so a read-write open would be seen creating them.
+//
+// Its state directory gets the swap lock first, taken and released through
+// storage.LockSwapShared, the call every kernel open makes: the release that
+// served the store before the flip has the swap lock (restorejournal's
+// SwapLockName predates fa28ccf1d), so on the owner's store it exists. A
+// store no core build ever opened has none, and the first open of any mode
+// creates it; that is the lock being taken, not a write the pin is about.
+func readOnlyPinStores(t *testing.T) func(name string) (stateDir, dbPath string) {
+	t.Helper()
+	preState, preDB := preFlipStore(t)
+	if err := os.MkdirAll(preState, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := storage.LockSwapShared(vfs.Default, preState)
+	if err != nil {
+		t.Fatalf("take the pre-flip store's swap lock: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	flipState, flipDB := flippedStore(t)
+	return func(name string) (string, string) {
+		if name == "storage cutover-blockers" {
+			return preState, preDB
+		}
+		return flipState, flipDB
+	}
+}
+
+// runReadOnly runs a read-only command on its own copy of the store it is
+// given and returns the copy's paths with the command's output and error.
+// {dir} in its arguments is a scratch directory outside the store's parent
+// and the state directory.
 func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, around func(state, db string) func()) (string, error) {
 	t.Helper()
 	state, db := cloneFlippedStore(t, stateDir, dbPath)
@@ -525,11 +563,12 @@ func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, aro
 
 // TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir: pin
 // (b) of app.Command.ReadOnly. Every command declared read-only for its
-// arguments, run through the real cobra wrapper on a served store (the
-// flipped store: the serve boot made its swap lock and sidecars), creates and
-// removes no entry of the store directory, of its parent (a dataset root on
-// prod) or of the state directory, and leaves the three directories'
-// modification times alone. The killed shapes: a validator's CreateTemp
+// arguments, run through the real cobra wrapper on a store where it succeeds
+// (readOnlyPinStores: the served, flipped store, whose serve boot made its
+// swap lock and sidecars, or for cutover-blockers the store before the flip),
+// creates and removes no entry of the store directory, of its parent (a
+// dataset root on prod) or of the state directory, and leaves the three
+// directories' modification times alone. The killed shapes: a validator's CreateTemp
 // probe, an unguarded MkdirAll of the database or playlist directory, and a
 // read-only verb that opens read-write (whose kernel open writes the state
 // directory's sidecars).
@@ -539,9 +578,10 @@ func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, aro
 // creates no entry, but it does take the lock, which is why the command
 // still fails on a read-only mount (pin (c) chmods the parent only).
 func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *testing.T) {
-	stateDir, dbPath := flippedStore(t)
+	storeFor := readOnlyPinStores(t)
 	for name, args := range readOnlyOfflineCommands(t) {
 		t.Run(name, func(t *testing.T) {
+			stateDir, dbPath := storeFor(name)
 			var parentBefore, stateBefore, storeBefore, parentAfter, stateAfter, storeAfter string
 			var parentEv, stateEv, storeEv []string
 			out, err := runReadOnly(t, stateDir, dbPath, name, args, func(state, db string) func() {
@@ -557,6 +597,11 @@ func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *t
 				}
 			})
 			t.Logf("%s %v -> err=%v\n%s", name, args, err, out)
+			// A refused command creates nothing because it opened nothing:
+			// the pin holds only for a run that did its work.
+			if err != nil {
+				t.Fatalf("%s %v failed on its pin store, so the pin proves nothing: %v\n%s", name, args, err, out)
+			}
 			if parentAfter != parentBefore || len(parentEv) != 0 {
 				t.Errorf("%s changed the store's parent directory:\nbefore: %s\nafter:  %s\nevents: %v", name, parentBefore, parentAfter, parentEv)
 			}
@@ -571,19 +616,27 @@ func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *t
 }
 
 // TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly: pin (c). Every
-// command declared read-only for its arguments gives the same result with
-// the store's parent directory at mode 0500 as with it writable: nothing it
-// does needs to write beside the store. (The store directory itself stays
-// writable: the kernel's read-only open still opens Pebble read-write,
-// F4-08-RO-OPEN.) Root writes through any mode, so the cell skips as root.
+// command declared read-only for its arguments succeeds on its pin store
+// (readOnlyPinStores) with the store's parent writable, and still succeeds
+// with that parent at mode 0500: nothing it does needs to write beside the
+// store. (The store directory itself stays writable: the kernel's read-only
+// open still opens Pebble read-write, F4-08-RO-OPEN.) Root writes through any
+// mode, so the cell skips as root.
 func TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through mode 0500: this cell needs an unprivileged user")
 	}
-	stateDir, dbPath := flippedStore(t)
+	storeFor := readOnlyPinStores(t)
 	for name, args := range readOnlyOfflineCommands(t) {
 		t.Run(name, func(t *testing.T) {
-			_, wantErr := runReadOnly(t, stateDir, dbPath, name, args, func(string, string) func() { return func() {} })
+			stateDir, dbPath := storeFor(name)
+			wantOut, wantErr := runReadOnly(t, stateDir, dbPath, name, args, func(string, string) func() { return func() {} })
+			// The writable run must succeed: two refusals agree for a reason
+			// that has nothing to do with the parent's mode, and their texts
+			// name each clone's own paths.
+			if wantErr != nil {
+				t.Fatalf("%s %v failed with the store's parent writable, so the cell proves nothing: %v\n%s", name, args, wantErr, wantOut)
+			}
 			out, err := runReadOnly(t, stateDir, dbPath, name, args, func(_, db string) func() {
 				parent := filepath.Dir(db)
 				if err := os.Chmod(parent, 0o500); err != nil {
@@ -593,8 +646,8 @@ func TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly(t *testing.T) {
 				return func() {}
 			})
 			t.Logf("%s %v with the parent at 0500 -> err=%v\n%s", name, args, err, out)
-			if fmt.Sprint(err) != fmt.Sprint(wantErr) {
-				t.Errorf("%s with the store's parent at 0500 = %v, with it writable = %v: the command needs to write beside the store\n%s", name, err, wantErr, out)
+			if err != nil {
+				t.Errorf("%s with the store's parent at 0500 = %v, with it writable it succeeds: the command needs to write beside the store\n%s", name, err, out)
 			}
 		})
 	}
