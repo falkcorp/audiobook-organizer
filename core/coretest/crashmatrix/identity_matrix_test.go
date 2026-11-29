@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth"
 	backupjournal "github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
@@ -60,7 +61,7 @@ func identityScenario(t *testing.T) Scenario {
 	if err := Boot(t, identityBuild, restart); err != nil {
 		t.Fatalf("building the restart fixture's first boot: %v", err)
 	}
-	return Scenario{Build: identityBuild, Fixtures: []Fixture{fresh, restart, revertRestore(t)}}
+	return Scenario{Build: identityBuild, Fixtures: []Fixture{fresh, restart, revertRestore(t), offlineRestore(t)}}
 }
 
 // revertRestore is a store the identity boot wrote, with a copy of itself
@@ -80,6 +81,41 @@ func revertRestore(t *testing.T) Fixture {
 	in := restorejournal.Intent{ID: id, Kind: restorejournal.KindRevert, Targets: []restorejournal.Target{{From: staged, To: f.dbPath()}}}
 	if err := Stage(f, in); err != nil {
 		t.Fatalf("staging the revert fixture's restore: %v", err)
+	}
+	return f
+}
+
+// offlineRestore is a store the identity boot wrote, restored offline: the
+// real swapper (restoreswap.Swapper.RestoreOffline, as storage restore-offline
+// runs it) places a copy of the store and journals applied_offline with the
+// evidence of a store that served, and no hook runs. The journal is open (it
+// owes the restore hooks and holds no hooks.done), so the boot adopts it as its
+// restore boot: it runs the hooks and writes the mark that closes the journal,
+// the writer the matrix kills and fails here. A kill or an error at the mark
+// leaves the journal open, and the boots after it must run the hooks again and
+// close it, or close it on the run's own Done record: never skip the hooks.
+func offlineRestore(t *testing.T) Fixture {
+	t.Helper()
+	f := Fixture{Name: "wayne-manor-offline-restore", StateDir: t.TempDir()}
+	if err := Boot(t, identityBuild, f); err != nil {
+		t.Fatalf("building the offline restore fixture's first boot: %v", err)
+	}
+	const id = "r-wayne-manor-offline"
+	staged := filepath.Join(restorejournal.StagingDir(f.dbPath(), id), "main.pebble")
+	copyStoreDir(t, f.dbPath(), staged)
+	sw, err := restoreswap.New(restoreswap.Options{StateDir: f.StateDir, BuildID: BuildID, Clock: Now, Probe: restorejournal.OSProbe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := restoreswap.OfflineSource{
+		ID: id, Kind: restorejournal.KindArchive, Store: staged, ArchiveID: "joker-archive",
+		Evidence: &restorejournal.Evidence{
+			LocationFile: restorejournal.WitnessAbsent, OutgoingStore: restorejournal.WitnessAbsent, IncomingStore: restorejournal.WitnessSeen,
+			IncomingInstallID: "batcave", ArchiveID: "joker-archive", DBPath: f.dbPath(),
+		},
+	}
+	if _, err := sw.RestoreOffline(context.Background(), f.dbPath(), "crashmatrix", src); err != nil {
+		t.Fatalf("restoring the offline restore fixture: %v", err)
 	}
 	return f
 }
@@ -129,6 +165,7 @@ func identityLabels() []string {
 		[]string{rbac.LabelCommitSeeds, kernel.LabelBackupDirMkdir, auth.BootstrapTokenLabel, auth.ReadOnlyKeyLabel},
 		[]string{backupjournal.LabelCreate, backupjournal.LabelHeader, backupjournal.LabelDirSync, backupjournal.LabelAppend},
 		[]string{backupjournal.LabelLocationTmp, backupjournal.LabelLocationRename, backupjournal.LabelLocationDirSync, backupjournal.LabelLocationCleanup},
+		[]string{restoreswap.LabelHooksMark},
 		[]string{backupjournal.LabelHookRunTmp, backupjournal.LabelHookRunRename, backupjournal.LabelHookRunDirSync, backupjournal.LabelHookRunCleanup, backupjournal.LabelHookRunClear, backupjournal.LabelHookRunClearDirSync},
 	)
 }
