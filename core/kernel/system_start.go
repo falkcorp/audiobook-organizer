@@ -112,7 +112,20 @@ func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsu
 		}
 	}
 	target := make(map[tasks.Kind]bool, len(targets))
+	debounced := make(map[tasks.Kind]bool)
+	for _, d := range defs {
+		if d != nil && tasks.CommonOf(d).Debounce != nil {
+			debounced[d.Kind()] = true
+		}
+	}
 	for _, c := range targets {
+		if debounced[c.Kind] {
+			// A consumer's start is held, not made: a Debounce start returns no run,
+			// and the consumer's cursor advances with the run it staged.
+			probs = append(probs, module.NewProblem(module.ID(c.Owner), module.ProblemInvalidRegistration,
+				fmt.Errorf("outbox consumer %s targets %s, a Debounce kind: a consumer's start is a run staged with its cursor, and a Debounce start is held, not made", c.Name, c.Kind)))
+			continue
+		}
 		if c.Owner != c.Kind.Module() {
 			probs = append(probs, module.NewProblem(module.ID(c.Owner), module.ProblemInvalidRegistration,
 				fmt.Errorf("outbox consumer %s starts %s, a kind of module %s: a consumer starts its own module's kinds only", c.Name, c.Kind, c.Kind.Module())))

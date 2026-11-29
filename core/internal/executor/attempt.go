@@ -356,7 +356,12 @@ func (a *attempt) Enqueue(kind tasks.Kind, params any, opts ...tasks.StartOption
 	return ref, err
 }
 
-func (a *attempt) Await(ref tasks.RunRef) (tasks.Outcome, error) { return a.e.await(a, ref.ID) }
+func (a *attempt) Await(ref tasks.RunRef) (tasks.Outcome, error) {
+	if ref.Debounced {
+		return tasks.Outcome{}, tasks.ErrAwaitDebounced
+	}
+	return a.e.await(a, ref.ID)
+}
 
 func (a *attempt) StandDown(key tasks.Key) (tasks.Hold, error) { return a.e.standDown(a, key) }
 
