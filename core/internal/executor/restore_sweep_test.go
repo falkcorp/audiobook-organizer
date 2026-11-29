@@ -6,6 +6,7 @@
 package executor
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,7 @@ type sweepFx struct {
 	ks     storage.Keyspace
 	st     *taskstore.Store
 	now    time.Time
+	kind   tasks.Kind // the kind put gives a run; "" = gotham.sweep
 }
 
 func newSweepFx(t *testing.T) *sweepFx {
@@ -37,6 +39,8 @@ func newSweepFx(t *testing.T) *sweepFx {
 	stores, ks := bootStores(t, vfs.NewCrashableMem())
 	return &sweepFx{t: t, stores: stores, ks: ks, st: taskstore.New(ks), now: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)}
 }
+
+func cmpOr(k, def tasks.Kind) tasks.Kind { return cmp.Or(k, def) }
 
 func (f *sweepFx) deps() RestoreSweepDeps {
 	return RestoreSweepDeps{Runs: f.stores.Runs, Store: f.st, Now: func() time.Time { return f.now }}
@@ -56,7 +60,7 @@ func (f *sweepFx) putMode(state tasks.RunState, mode tasks.Mode, actor tasks.Act
 		f.t.Fatal(err)
 	}
 	rec := tasks.RunRecord{
-		RunView: tasks.RunView{ID: id, Kind: "gotham.sweep", Mode: mode, State: state, Actor: actor, Trigger: tasks.TriggerManual,
+		RunView: tasks.RunView{ID: id, Kind: cmpOr(f.kind, "gotham.sweep"), Mode: mode, State: state, Actor: actor, Trigger: tasks.TriggerManual,
 			Created: f.now.Add(-time.Hour)},
 		Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`), Origin: origin,
 	}
