@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"slices"
@@ -967,4 +968,35 @@ func TestTrim_ConcurrentAppendsAreNotLost(t *testing.T) {
 		t.Errorf("head = %d, want %d", got, 3+n)
 	}
 	fx.noTemp(t)
+}
+
+// TestTrim_AnyCompletionRecordEndsARestoreLinesLimit pins what trim decides by
+// today: that a record exists at the restore line's seq, whatever key it carries
+// or whether it carries one (todo.d TRIM-RESTORE-HOOKED-PRESENCE is the follow-up
+// that changes it). A record with no key, as an earlier build wrote it, must not
+// hold the trim of a past restore line back for good.
+func TestTrim_AnyCompletionRecordEndsARestoreLinesLimit(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 10, 4, 0, 0, 0, time.UTC)
+	for name, raw := range map[string]string{
+		"no key":      `{"at":"2026-11-10T05:00:00Z"}`,
+		"another key": `{"at":"2026-11-10T05:00:00Z","key":"run:not-this-one"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx, j := trimmed(t, 2)
+			if _, err := j.AppendLine(ctx, RestoreLineOf(RestoreInfo{Kind: RestoreExternal, Source: "gotham-archive", Boundary: 1}, now)); err != nil {
+				t.Fatal(err)
+			}
+			fx.commitRevoke(t, j, trimCast[2])
+			if res, err := j.Trim(ctx, 4); err != nil || res.Limit != TrimLimitRestore || res.Base != 2 {
+				t.Fatalf("no record: %+v, %v; want cut at 2, limit restore", res, err)
+			}
+			b := fx.ks.NewBatch()
+			must(t, b.In(fx.ks).Set([]byte(fmt.Sprintf("restore_hooked/%020d", 3)), []byte(raw)))
+			must(t, b.Commit(ctx, storage.Sync))
+			if res, err := j.Trim(ctx, 4); err != nil || res.Base != 4 || res.Limit != TrimLimitNone {
+				t.Fatalf("a record with %s: %+v, %v; want cut at 4", name, res, err)
+			}
+		})
+	}
 }

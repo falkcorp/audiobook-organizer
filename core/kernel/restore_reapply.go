@@ -270,7 +270,11 @@ type reapplyResult struct {
 	// Owed are the external restore lines whose hooks have not completed: the
 	// one this boot appended for a replaced store, or one an earlier boot
 	// appended and crashed before its hooks finished (never duplicated).
-	Owed         []journal.Line
+	Owed []journal.Line
+	// KeylessOwed are the seqs among Owed whose completion record carries no key
+	// (an earlier build's, or one an archive carried): the run that covers them
+	// says so once it has finished (warnKeylessRerun).
+	KeylessOwed  []uint64
 	FailedClosed bool
 	Broken       error // why the journal is unusable, nil when it is usable
 	// Reset is true when another install's journal was set aside and a new one
@@ -1283,11 +1287,11 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 	if in.Restore != nil {
 		return pend, nil
 	}
-	owed, err := in.unhookedExternal(ctx, chain, aborted)
+	owed, keyless, err := in.unhookedExternal(ctx, chain, aborted)
 	if err != nil {
 		return nil, err
 	}
-	res.Owed = owed
+	res.Owed, res.KeylessOwed = owed, keyless
 	switch {
 	case res.Class == classReplaced && len(owed) == 0:
 		res.RestoreBoundary = res.HeadBefore.Seq
@@ -1312,9 +1316,9 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 
 // unhookedExternal lists the external restore lines whose hooks have not
 // completed and that were not aborted: a crash after the line and before the
-// hooks leaves one, and the next boot resumes it (§5B.3.6 (5)).
-func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chain, aborted map[uint64]bool) ([]journal.Line, error) {
-	var out []journal.Line
+// hooks leaves one, and the next boot resumes it (§5B.3.6 (5)). keyless are the
+// seqs among them whose completion record carries no key.
+func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chain, aborted map[uint64]bool) (out []journal.Line, keyless []uint64, err error) {
 	for _, l := range chain.Lines {
 		info, ok := l.RestoreInfo()
 		if !ok || info.Kind != journal.RestoreExternal || aborted[l.Seq] {
@@ -1322,15 +1326,19 @@ func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chai
 		}
 		// By the line's own key (completionKeyOfLine), not by its seq: the store may
 		// carry a record at that seq that no run of this host wrote.
-		done, err := readHooked(ctx, in.KS, in.log(), l.Seq, completionKeyOfLine(l))
+		st, err := readHooked(ctx, in.KS, in.log(), l.Seq, completionKeyOfLine(l))
 		if err != nil {
-			return nil, fmt.Errorf("kernel: read restore_hooked: %w", err)
+			return nil, nil, fmt.Errorf("kernel: read restore_hooked: %w", err)
 		}
-		if !done {
-			out = append(out, l)
+		if st == journal.HookedDone {
+			continue
+		}
+		out = append(out, l)
+		if st == journal.HookedKeyless {
+			keyless = append(keyless, l.Seq)
 		}
 	}
-	return out, nil
+	return out, keyless, nil
 }
 
 // settleBoundary decides this restore's boundary, min(the source's seq, the
