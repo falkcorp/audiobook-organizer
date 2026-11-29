@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/metrics"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -855,9 +857,10 @@ func TestDebounceRequires_ReadinessGate(t *testing.T) {
 // Name, and a negative Recheck, are refused when the kind is defined.
 func TestDebounceRequires_RegistrationRefusals(t *testing.T) {
 	bad := map[string]func(*tasks.Common){
-		"no check":         func(c *tasks.Common) { c.Debounce.Requires = &tasks.SubjectRequirement{Name: "n"} },
-		"no name":          func(c *tasks.Common) { c.Debounce.Requires = newFakeReq().requirement(); c.Debounce.Requires.Name = "" },
-		"negative recheck": func(c *tasks.Common) { c.Debounce.Recheck = -time.Second },
+		"no check":              func(c *tasks.Common) { c.Debounce.Requires = &tasks.SubjectRequirement{Name: "n"} },
+		"no name":               func(c *tasks.Common) { c.Debounce.Requires = newFakeReq().requirement(); c.Debounce.Requires.Name = "" },
+		"negative recheck":      func(c *tasks.Common) { c.Debounce.Recheck = -time.Second },
+		"negative max subjects": func(c *tasks.Common) { c.Debounce.MaxSubjects = -1 },
 	}
 	for name, edit := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -869,4 +872,163 @@ func TestDebounceRequires_RegistrationRefusals(t *testing.T) {
 	if ps := tasks.Problems(debounceKind("gotham.clues", time.Second, 5*time.Second, requiring(newFakeReq(), time.Second))); len(ps) != 0 {
 		t.Fatalf("a valid Requires was refused: %v", ps)
 	}
+}
+
+// failInserts is a RunStore whose Insert of a flush run fails while armed: the
+// flush batch has then staged everything else it was going to.
+type failInserts struct {
+	tasks.RunStore
+	armed atomic.Bool
+}
+
+func (f *failInserts) Insert(ctx context.Context, b *storage.Batch, r tasks.RunRecord) error {
+	if f.armed.Load() && r.Trigger == tasks.TriggerDebounce {
+		return errors.New("the batcave is dark")
+	}
+	return f.RunStore.Insert(ctx, b, r)
+}
+
+// TestDebounceFlush_RunAndRowDeletesCommitTogether (design cell 9): a flush whose
+// run cannot be staged leaves every row held and makes no run; once it can, ONE
+// run carries the subjects. Mutant: the rows are deleted in a batch of their own
+// before the run is inserted.
+func TestDebounceFlush_RunAndRowDeletesCommitTogether(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var fail *failInserts
+		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second)}, func(o *Options) {
+			if o.NewBatch == nil {
+				o.NewBatch = o.Stores.Runs.(batchOpener).NewBatch
+			}
+			fail = &failInserts{RunStore: o.Stores.Runs}
+			fail.armed.Store(true)
+			o.Stores.Runs = fail
+			o.flushStart = testFlushStart
+		})
+		h.hold("gotham.clues", "glove", "cufflink", "scarf")
+		time.Sleep(3500 * time.Millisecond) // two passes, both failing
+		synctest.Wait()
+		if recs, _ := h.flushedRuns("gotham.clues"); len(recs) != 0 {
+			t.Fatalf("%d runs although the run could not be staged", len(recs))
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 3 {
+			t.Fatalf("%d rows after a flush that failed, want all 3 kept: the deletes committed without the run", len(rows))
+		}
+		fail.armed.Store(false)
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		recs, subjects := h.flushedRuns("gotham.clues")
+		if len(recs) != 1 || !slices.Equal(subjectIDs(subjects[0]), []string{"cufflink", "glove", "scarf"}) {
+			t.Fatalf("after the fault cleared: %d runs %v, want one run with all three", len(recs), subjects)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows left", len(rows))
+		}
+	})
+}
+
+// TestDebounceFlush_ArrivalRacingTheFlushIsNeitherLostNorDoubled (design cell
+// 10): a subject held again between its verdict and the flush's commit stays
+// held, is left out of that run and goes into a later one, so it is in exactly
+// one run and its row is not deleted by a decision older than the arrival.
+// Mutants: the delete ignores the Last it read (the arrival is lost: one run
+// only); a stale row stays held but is still put into the run (doubled).
+func TestDebounceFlush_ArrivalRacingTheFlushIsNeitherLostNorDoubled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		req.set("scarf", tasks.SubjectReady)
+		var h *harness
+		var once sync.Once
+		kind := debounceKind("gotham.clues", 2*time.Second, 20*time.Second, func(c *tasks.Common) {
+			inner := req.requirement()
+			c.Debounce.Requires = &tasks.SubjectRequirement{Name: "clue_logged", Check: func(ctx context.Context, s entity.Ref) (tasks.SubjectState, error) {
+				st, err := inner.Check(ctx, s)
+				if s.ID == "glove" {
+					once.Do(func() { h.hold("gotham.clues", "glove") }) // held again after the verdict was read
+				}
+				return st, err
+			}}
+		})
+		h = newHarness(t, []tasks.Definition{kind}, withFlushStart)
+		h.hold("gotham.clues", "glove", "scarf")
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		recs, subjects := h.flushedRuns("gotham.clues")
+		if len(recs) != 2 || !slices.Equal(subjectIDs(subjects[0]), []string{"scarf"}) || !slices.Equal(subjectIDs(subjects[1]), []string{"glove"}) {
+			t.Fatalf("%d runs %v, want [scarf] then [glove]: the re-held subject is in exactly one, later, run", len(recs), subjects)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows left", len(rows))
+		}
+	})
+}
+
+// TestDebounceFlush_MaxSubjectsSplitsTheRun (design cell 17): a flush with more
+// ready subjects than MaxSubjects enqueues several runs, first arrivals first,
+// and the unset default is DefaultDebounceMaxSubjects. Mutant: no split.
+func TestDebounceFlush_MaxSubjectsSplitsTheRun(t *testing.T) {
+	t.Run("explicit", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", 2*time.Second, 20*time.Second,
+				func(c *tasks.Common) { c.Debounce.MaxSubjects = 3 })}, withFlushStart)
+			var want []string
+			for i := 1; i <= 7; i++ {
+				id := "clue-" + strconv.Itoa(i)
+				want = append(want, id)
+				h.hold("gotham.clues", id)
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(3 * time.Second)
+			synctest.Wait()
+			recs, subjects := h.flushedRuns("gotham.clues")
+			if len(recs) != 3 {
+				t.Fatalf("%d runs, want 3 (3+3+1)", len(recs))
+			}
+			// The runs of one batch share a creation time, so their listing order
+			// says nothing: order them by their first subject instead.
+			var got [][]string
+			for _, s := range subjects {
+				got = append(got, subjectIDsInOrder(s))
+			}
+			slices.SortFunc(got, func(a, b []string) int { return strings.Compare(a[0], b[0]) })
+			wantRuns := [][]string{want[0:3], want[3:6], want[6:7]}
+			if !slices.EqualFunc(got, wantRuns, slices.Equal[[]string]) {
+				t.Fatalf("runs carried %v, want first arrivals first, in chunks of 3: %v", got, wantRuns)
+			}
+			if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+				t.Fatalf("%d rows left", len(rows))
+			}
+		})
+	})
+	t.Run("default", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", 2*time.Second, 20*time.Second)}, withFlushStart)
+			for i := 0; i < 2500; i += 250 {
+				ids := make([]string, 0, 250)
+				for j := i; j < i+250; j++ {
+					ids = append(ids, "clue-"+strconv.Itoa(j))
+				}
+				h.hold("gotham.clues", ids...)
+			}
+			time.Sleep(3 * time.Second)
+			synctest.Wait()
+			_, subjects := h.flushedRuns("gotham.clues")
+			var sizes []int
+			for _, s := range subjects {
+				sizes = append(sizes, len(s))
+			}
+			slices.Sort(sizes)
+			if !slices.Equal(sizes, []int{500, tasks.DefaultDebounceMaxSubjects, tasks.DefaultDebounceMaxSubjects}) {
+				t.Fatalf("run sizes %v for 2500 subjects, want 500, 1000, 1000", sizes)
+			}
+		})
+	})
+}
+
+func subjectIDsInOrder(refs []entity.Ref) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = r.ID
+	}
+	return out
 }

@@ -199,6 +199,8 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	Marks(ctx context.Context, id RunID) iter.Seq2[string, error]
 
 	// Debounce buckets and watchdog strikes.
+	// A d with a zero First deletes the bucket (a flush); with a Last as well,
+	// only if the stored Last is still that (ErrDebounceChanged otherwise).
 	Debounce(ctx context.Context, b *storage.Batch, d DebounceBucket) error
 	DebounceBuckets(ctx context.Context) iter.Seq2[DebounceBucket, error]
 	Strike(ctx context.Context, b *storage.Batch, id RunID, s Strike) error
