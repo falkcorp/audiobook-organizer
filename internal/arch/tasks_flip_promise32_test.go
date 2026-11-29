@@ -66,6 +66,11 @@ var promise32Cells = []promise32Cell{
 	{"core/tasks/native_internal_test.go", "TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed", "(a): the reader refuses a row that names another run"},
 	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_AnIndexTheWritersBuiltNeedsNothing", "S2: reconcile changes nothing on an honest store"},
 	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_RemovesWhatNoRowJustifiesAndWritesWhatARowDerives", "S2: reconcile removes the unjustified and writes the derived"},
+	{"core/internal/taskstore/reconcile_test.go", "TestReconcileIndexes_TheLastCommitIsAlwaysTheSyncedOne", "S2: the reconcile's last commit is always the synced one, whatever the number of writes"},
+	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AReRunReportsTheFirstCallsCounts", "B3/R3: a re-run reports the first call's counts, overall, per kind and for the index reconcile"},
+	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_ACrashMidSweepStillReportsTheTrueTotals", "B3/R3: a sweep that dies midway and runs again reports every run exactly once"},
+	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AnotherRestoresTallyIsNotThisRestoresCounts", "B3/R3: another restore's, or an archive's, tally is neither counted nor kept"},
+	{"core/internal/executor/restore_sweep_tally_test.go", "TestSweepRestoredRuns_AnEmptyRunKeyKeepsNoTally", "B3/R3: with no run key nothing is tallied and the counts are the call's own"},
 }
 
 // promise32Problems judges each required cell in files (path relative to the

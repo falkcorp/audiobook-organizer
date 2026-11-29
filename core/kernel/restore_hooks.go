@@ -722,7 +722,7 @@ func restoreHookList(s hookStores) func(env hookEnv) ([]journal.RestoreHook, err
 			func(ctx context.Context, _ journal.RestoreContext) (map[string]int, error) {
 				defer bootseam.Region(ctx, labelHookTasks)()
 				return executor.SweepRestoredRuns(ctx, executor.RestoreSweepDeps{
-					Runs: s.Tasks.stores.Runs, Store: s.Tasks.st, Now: s.Clock, Log: s.Log,
+					Runs: s.Tasks.stores.Runs, Store: s.Tasks.st, RunKey: hookRunKey(env), Now: s.Clock, Log: s.Log,
 				})
 			},
 			func(ctx context.Context, rc journal.RestoreContext) (map[string]int, error) {
