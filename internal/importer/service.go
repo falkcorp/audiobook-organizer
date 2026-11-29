@@ -65,6 +65,9 @@ type importBookStore interface {
 	// ImportFolder's duplicate guard: the book at a folder, a file's owners
 	// (database.BookFileRowsAtPathForWrite) and each owner's state.
 	database.BookFilePathLookup
+	// BookFilesWithHash finds a file's rows under any path spelling (a link, a
+	// hard link): ImportFolder keeps those whose path is the same file.
+	BookFilesWithHash(hash string) ([]database.BookFile, error)
 	GetBookByFilePath(path string) (*database.Book, error)
 	GetBookByID(id string) (*database.Book, error)
 	GetBookFiles(bookID string) ([]database.BookFile, error)
