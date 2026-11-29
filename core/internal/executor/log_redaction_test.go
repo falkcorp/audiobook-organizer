@@ -36,13 +36,20 @@ func TestClientLog_RedactsForTheCaller(t *testing.T) {
 		{name: "executor without a Principal", ctx: asUser("barbara", scopeTasksView), noPrincipal: true, want: secret},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			edit := withPrincipal
-			if c.noPrincipal {
-				edit = nil
-			}
-			h := newHarness(t, []tasks.Definition{taskDef("gotham.signal", body, readOnly("gotham.signal"))}, edit)
+			defs := []tasks.Definition{taskDef("gotham.signal", body, readOnly("gotham.signal"))}
+			h := newHarness(t, defs, withPrincipal)
 			id := h.start("gotham.signal", tasks.StartRequest{})
 			h.waitState(id, tasks.StateSucceeded)
+			if c.noPrincipal {
+				// A start names who made it, and an executor with no Principal admits
+				// no start from a user context, so the run is made by the default
+				// harness and read back through a second executor over the same
+				// stores that has no Principal.
+				if err := h.x.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				h = h.reboot(defs, func(o *Options) { o.Principal = nil })
+			}
 			var seen []tasks.LogLine
 			for l, err := range h.x.Log(c.ctx, id, tasks.PageQuery{}) {
 				if err != nil {
