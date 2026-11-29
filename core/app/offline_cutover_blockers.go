@@ -52,8 +52,9 @@ const cutoverBlockersLong = `Lists, repairs or removes the rows that block the c
 It runs on the cutover build, with the service stopped, over the store the
 release before it served. It lists only the cutover steps that have not
 started. It refuses a store on which a cutover step has started, and tells
-you to start the service so the step resumes; it refuses a store on which
-every cutover step has finished, as there is nothing to list.
+you to start the service so the step resumes (only if that boot refuses is
+the way back the pre-upgrade archive, make rollback-restore); it refuses a
+store on which every cutover step has finished, as there is nothing to list.
 
 list prints each blocking row's key (as keyhex= too, the form fix and delete
 take), the step, the family, the reason and the way out, never a value. With
