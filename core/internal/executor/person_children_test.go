@@ -414,7 +414,7 @@ func namingSites(t *testing.T, idents ...string) []string {
 }
 
 // TestChildrenChecked_ReadersArePinned: ChildrenChecked is a record the executor
-// writes in one place and trusts in two rules (the start check and the fold rule).
+// writes at its two staging sites (stageStart, stageFlushRun) and trusts in two rules (the start check and the fold rule).
 // Every mention of the field in non-test code under core/ (the record's, the run
 // context's and the prepared start's) is one of the sites below, so a
 // StartRequest field, an API, an importer path or a third reader that began to
@@ -430,6 +430,13 @@ func TestChildrenChecked_ReadersArePinned(t *testing.T) {
 		// (childReach), the start rule (checkedByStarter, called by permitStart),
 		// the fold rule (mayFoldInto: the run's stamped list against the start's),
 		// the prepared start that carries it to stageStart (prepare)
+		//
+		// The one other write is the debounce flush's run (stageFlushRun): it copies
+		// the prepared start's list into the record and computes none of its own. The
+		// flush's start is the kind's module's system actor's (childReach answers
+		// none for it), so the record is empty.
+		"internal/executor/debounce.go stageFlushRun ChildrenChecked",
+		"internal/executor/debounce.go stageFlushRun childrenChecked",
 		"internal/executor/start.go stageStart ChildrenChecked",
 		"internal/executor/start.go stageStart childrenChecked",
 		"internal/executor/start.go prepare childrenChecked",
@@ -472,6 +479,12 @@ func TestGrants_ReadersArePinned(t *testing.T) {
 		// one read of the record into the run context (startAttempt), the fold rule
 		// (mayFoldInto, carriesSet) and the idempotency record (stageIdem, whose
 		// replay compare is in stageStart)
+		//
+		// The one other write is the debounce flush's run (stageFlushRun): it copies
+		// the prepared start's digest (grantsOf answers "" for the system actor the
+		// flush starts as) and reads nothing.
+		"internal/executor/debounce.go stageFlushRun Grants",
+		"internal/executor/debounce.go stageFlushRun grants",
 		"internal/executor/start.go  grants",
 		"internal/executor/start.go prepare grants",
 		"internal/executor/start.go stageStart Grants",
