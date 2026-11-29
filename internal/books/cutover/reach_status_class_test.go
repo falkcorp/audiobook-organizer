@@ -150,35 +150,35 @@ func TestReachDiffs_ClassChangeFailsUnlessRecorded(t *testing.T) {
 
 	// 200 to 410, and 410 to 200: unlisted.
 	for name, diffs := range map[string][]oracleDiff{"200 to 410": flipped, "410 to 200": back} {
-		if p := h.diffProblems(diffs, nil, neverRefused); !hasProblem(p, "unlisted change of status class") {
+		if p := h.diffProblems(diffs, nil, neverRefused, nil); !hasProblem(p, "unlisted change of status class") {
 			t.Errorf("%s with no row: %v, want the unlisted change of status class", name, p)
 		}
 	}
 	// Recorded by a row: clean.
-	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("2xx"))}, neverRefused); len(p) != 0 {
+	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("2xx"))}, neverRefused, nil); len(p) != 0 {
 		t.Errorf("200 to 410 recorded by a row: %v", p)
 	}
 	// The row is for the other direction, or names the wrong class.
-	if p := h.diffProblems(back, []diffTable{classTable(classRow("2xx"))}, neverRefused); len(p) == 0 {
+	if p := h.diffProblems(back, []diffTable{classTable(classRow("2xx"))}, neverRefused, nil); len(p) == 0 {
 		t.Error("a row recording 200 to 410 accepted a 410 to 200 flip")
 	}
-	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("404"))}, neverRefused); !hasProblem(p, "answered class 404") {
+	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("404"))}, neverRefused, nil); !hasProblem(p, "answered class 404") {
 		t.Errorf("a row naming the wrong R0 class: %v", p)
 	}
 	// A row that does not name a change of class, or names none: the table is wrong.
-	if p := h.diffProblems(flipped, []diffTable{classTable(classRow(""))}, neverRefused); !hasProblem(p, "names no change of class") {
+	if p := h.diffProblems(flipped, []diffTable{classTable(classRow(""))}, neverRefused, nil); !hasProblem(p, "names no change of class") {
 		t.Errorf("a same-letter row with no R0 class: %v", p)
 	}
-	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("410"))}, neverRefused); !hasProblem(p, "names no change of class") {
+	if p := h.diffProblems(flipped, []diffTable{classTable(classRow("410"))}, neverRefused, nil); !hasProblem(p, "names no change of class") {
 		t.Errorf("a same-letter row whose R0 class is its flip class: %v", p)
 	}
 	// The flip answers another status of the same class as the row's: the exact status counts.
 	other, _ := compareToR0(classRecording("AAA", 200, 200, 200), classPass(404, 200, 200))
-	if p := h.diffProblems(other, []diffTable{classTable(classRow("2xx"))}, neverRefused); !hasProblem(p, "admits with 410") {
+	if p := h.diffProblems(other, []diffTable{classTable(classRow("2xx"))}, neverRefused, nil); !hasProblem(p, "admits with 410") {
 		t.Errorf("a row for 410 accepted a 404: %v", p)
 	}
 	// The revert: the route answers 200 again while the row still lists it.
-	if p := h.diffProblems(same, []diffTable{classTable(classRow("2xx"))}, neverRefused); !hasProblem(p, "listed difference no longer differs") {
+	if p := h.diffProblems(same, []diffTable{classTable(classRow("2xx"))}, neverRefused, nil); !hasProblem(p, "listed difference no longer differs") {
 		t.Errorf("a row for a cell that answers as R0 did: %v", p)
 	}
 }
