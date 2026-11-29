@@ -119,6 +119,7 @@ func TestImportFolderHandler_ErrorStatuses(t *testing.T) {
 		{"already imported", &importer.FolderAlreadyImportedError{
 			Owners: []importer.FolderOwner{{BookID: "01JOWNER", State: "live"}}, Files: 3}, http.StatusConflict},
 		{"book_file lookup not ready", fmt.Errorf("lookup: %w", database.ErrOwnershipLookupIncomplete), http.StatusServiceUnavailable},
+		{"book_file hash lookup not ready", fmt.Errorf("lookup: %w", database.ErrBookFilesWithHashUnavailable), http.StatusServiceUnavailable},
 		{"incomplete", &importer.FolderImportIncompleteError{BookID: "01JBOOK", Want: 14, Written: 9}, http.StatusInternalServerError},
 		{"anything else", errors.New("disk on fire"), http.StatusInternalServerError},
 	}

@@ -149,6 +149,22 @@ func AgreedChapterTitle(dirPath string, supportedExts []string) (agreed string, 
 	return agreedChapterTitle(dirPath, supportedExts)
 }
 
+// The values AssembledMetadata.TitleSource takes. Callers that decide how far to
+// trust a title compare against these, never against the literals.
+const (
+	// TitleSourceTag: the first file's title tag, taken because there was
+	// nothing to disagree with it (one file) or no chapter check was possible.
+	TitleSourceTag = "tag.Title"
+	// TitleSourceTagAgreed: a title tag every chapter of the folder shares.
+	TitleSourceTagAgreed = "tag.Title(agreed)"
+	// TitleSourceFolder: the folder name's own parse.
+	TitleSourceFolder = "folder.Title"
+	// TitleSourceFilename: the first file's name stem.
+	TitleSourceFilename = "filename"
+	// TitleSourceUnknown: nothing produced a title.
+	TitleSourceUnknown = "unknown"
+)
+
 // resolveTitle picks the book title. dirPath + supportedExts enable the CONS-17b
 // all-chapters-agree check; pass an empty dirPath (or no exts) to skip it and
 // trust a non-generic tag title outright (the pre-CONS-17b behaviour).
@@ -160,14 +176,14 @@ func resolveTitle(tag *Metadata, fm *FolderMetadata, firstFilePath, dirPath stri
 			// merely dodges isGenericTitle (e.g. "Big Finish Ident") would
 			// otherwise be adopted as the whole book's title.
 			if dirPath == "" || len(supportedExts) == 0 {
-				return tag.Title, "tag.Title"
+				return tag.Title, TitleSourceTag
 			}
 			agreed, multi := agreedChapterTitle(dirPath, supportedExts)
 			switch {
 			case !multi:
-				return tag.Title, "tag.Title" // single-file book — nothing to disagree
+				return tag.Title, TitleSourceTag // single-file book — nothing to disagree
 			case agreed != "":
-				return agreed, "tag.Title(agreed)"
+				return agreed, TitleSourceTagAgreed
 			}
 			logger.New("assemble").Debug(
 				"tag title %q not shared by all chapters; trying folder parser", tag.Title)
@@ -176,16 +192,16 @@ func resolveTitle(tag *Metadata, fm *FolderMetadata, firstFilePath, dirPath stri
 		}
 	}
 	if fm.Title != "" {
-		return fm.Title, "folder.Title"
+		return fm.Title, TitleSourceFolder
 	}
 	dirName := filepath.Base(firstFilePath)
 	if dirName != "" && dirName != "." {
 		dirName = strings.TrimSuffix(dirName, filepath.Ext(dirName))
 		if !IsGenericPartFilename(dirName) {
-			return dirName, "filename"
+			return dirName, TitleSourceFilename
 		}
 	}
-	return "", "unknown"
+	return "", TitleSourceUnknown
 }
 
 func isGenericTitle(title string) bool {
