@@ -673,7 +673,7 @@ func TestSchedule_StartFailureAdvancesAlone(t *testing.T) {
 func TestSchedule_RefusalClassification(t *testing.T) {
 	for _, refusal := range []error{
 		executor.ErrUnknownKind, executor.ErrHeld, executor.ErrNotPermitted, executor.ErrPlanRequired,
-		executor.ErrInvalidPriority, executor.ErrApprovalRequired, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
+		executor.ErrInvalidPriority, executor.ErrApprovalRequired, executor.ErrIdempotencyConflict, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
 	} {
 		if !refused(fmt.Errorf("start: %w", refusal)) {
 			t.Errorf("%v is not classified as a refusal", refusal)

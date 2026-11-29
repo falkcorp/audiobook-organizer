@@ -380,6 +380,14 @@ func (e *executor) Decide(ctx context.Context, id tasks.RunID, d tasks.Decision)
 	return e.DecideAs(ctx, id, d, actor)
 }
 
+// A decision continues the original starter's authority; the decider grants
+// nothing. The run goes back to queued (or ends) with the Actor, Origin, Grants
+// and checked lists it was started with, and the decider's own part is the check
+// Decide makes above, against the kind's Approve else Start at decision time (a
+// principal who held it when the run paused and has lost it since is refused).
+// The restored case, a run carried through a restore, is not this rule's and is
+// left to the restore sweep (todo.d RESTORE-SWEEP-CHECKED-LISTS).
+//
 // DecideAs answers a run awaiting a decision (ResumeAsk): Resume re-queues
 // it to continue from its checkpoint (a full attempt), Finish re-queues it
 // to run only its Finish (Batch) or AfterApply (Fixer) over the stored

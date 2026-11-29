@@ -113,6 +113,8 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 409, Code: "tasks.run_active", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunConflict):
 		return problem{Status: 409, Code: "tasks.run_changed", Detail: detail}, true
+	case errors.Is(err, executor.ErrIdempotencyConflict):
+		return problem{Status: 409, Code: "tasks.idempotency_conflict", Detail: detail}, true
 	case errors.Is(err, executor.ErrInvalidPriority):
 		return problem{Status: 422, Code: "tasks.invalid_priority", Detail: detail}, true
 	case errors.Is(err, executor.ErrPlanRequired):

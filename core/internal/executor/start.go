@@ -8,6 +8,8 @@ package executor
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -156,6 +158,8 @@ type prepared struct {
 	windowChecked []tasks.Kind
 	// childrenChecked is the RunRecord.ChildrenChecked the start stages (childReach).
 	childrenChecked []tasks.Kind
+	// grants is the RunRecord.Grants the start stages (grantsOf).
+	grants string
 }
 
 // prepare validates a start before anything is staged: the kind, held,
@@ -227,7 +231,7 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 		prio = tasks.PriorityNormal
 	}
 	return prepared{d: d, req: req, mode: mode, params: params, prio: prio, origin: s.recordOrigin(req.Actor), windowChecked: windowChecked,
-		childrenChecked: e.childReach(d, req.Actor, s)}, nil
+		childrenChecked: e.childReach(d, req.Actor, s), grants: grantsOf(req.Actor, s)}, nil
 }
 
 // permitPriority refuses a priority past PrioritySystem on any kind and
@@ -349,6 +353,18 @@ func (e *executor) childReach(d *def, actor tasks.Actor, s starter) []tasks.Kind
 	if s.who == nil {
 		return nil
 	}
+	return e.walkEnqueues(d, s.who.Satisfies)
+}
+
+// walkEnqueues is the one derivation of a run's checked children: the kinds of
+// the transitive closure of d's Enqueues, each visited once, for which admit
+// holds of the kind's Start requirement, sorted. A kind that is not admitted is
+// not entered, so what only it would enqueue is not listed either. childReach
+// asks it with the starter's own checker (what the person may start);
+// coversEnqueues asks it with every requirement admitted (what the kind could
+// ever enqueue), so "covers every declared child" is judged over the very
+// closure the list was computed over, grandchildren included.
+func (e *executor) walkEnqueues(d *def, admit func(rbac.Requirement) bool) []tasks.Kind {
 	var (
 		out   []tasks.Kind
 		seen  = map[tasks.Kind]bool{}
@@ -362,7 +378,7 @@ func (e *executor) childReach(d *def, actor tasks.Actor, s starter) []tasks.Kind
 		}
 		seen[k] = true
 		cd, ok := e.defs[k]
-		if !ok || !s.who.Satisfies(cd.c.Perms.Start) {
+		if !ok || !admit(cd.c.Perms.Start) {
 			continue
 		}
 		out = append(out, k)
@@ -614,9 +630,16 @@ func (e *executor) undecided(ctx context.Context, id tasks.RunID) error {
 }
 
 // idemRecord is an idem/<kind>/<key> value.
+//
+// Actor and Grants are the principal the key was first used by (the start's actor
+// and its grants digest, RunRecord.Grants). A replay is handed the run only to
+// that same principal; a record written before they existed has neither, so it
+// matches no principal and its key is refused until it expires (fail closed).
 type idemRecord struct {
 	Run     tasks.RunID `json:"run"`
 	Expires time.Time   `json:"expires"`
+	Actor   tasks.Actor `json:"actor"`
+	Grants  string      `json:"grants,omitempty"`
 }
 
 // stageStart stages one validated start into b: an idempotency replay, a
@@ -636,6 +659,12 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 		if found {
 			var rec idemRecord
 			if json.Unmarshal(v, &rec) == nil && e.now().Before(rec.Expires) {
+				if rec.Actor != p.req.Actor || rec.Grants != p.grants {
+					// The key is another principal's (or the same actor under other
+					// grants): their run is never handed back, and this start is not
+					// staged either.
+					return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrIdempotencyConflict, kind)
+				}
 				return tasks.RunRef{ID: rec.Run, Existing: true}, nil
 			}
 		}
@@ -648,7 +677,7 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 		ref, ok, err := e.stageFold(ctx, b, p)
 		if err != nil || ok {
 			if err == nil && idemKey != nil {
-				err = e.stageIdem(b, idemKey, ref.ID)
+				err = e.stageIdem(b, idemKey, ref.ID, p)
 			}
 			return ref, err
 		}
@@ -660,7 +689,7 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 	rec := tasks.RunRecord{
 		ID: id, Kind: kind, Mode: p.mode, State: tasks.StateQueued, Actor: p.req.Actor,
 		Trigger: p.req.Trigger, Parent: p.req.Parent, PlanRef: p.req.PlanRef, Created: e.now(),
-		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked, ChildrenChecked: p.childrenChecked,
+		Priority: p.prio, Params: p.params, Origin: p.origin, WindowChecked: p.windowChecked, ChildrenChecked: p.childrenChecked, Grants: p.grants,
 	}
 	if rec.Trigger == "" {
 		rec.Trigger = tasks.TriggerManual
@@ -670,15 +699,15 @@ func (e *executor) stageStart(ctx context.Context, b *storage.Batch, p prepared)
 	}
 	e.emitRunChanged(ctx, rec)
 	if idemKey != nil {
-		if err := e.stageIdem(b, idemKey, id); err != nil {
+		if err := e.stageIdem(b, idemKey, id, p); err != nil {
 			return tasks.RunRef{}, err
 		}
 	}
 	return tasks.RunRef{ID: id}, nil
 }
 
-func (e *executor) stageIdem(b *storage.Batch, key []byte, id tasks.RunID) error {
-	v, err := json.Marshal(idemRecord{Run: id, Expires: e.now().Add(e.config().IdempotencyTTL)})
+func (e *executor) stageIdem(b *storage.Batch, key []byte, id tasks.RunID, p prepared) error {
+	v, err := json.Marshal(idemRecord{Run: id, Expires: e.now().Add(e.config().IdempotencyTTL), Actor: p.req.Actor, Grants: p.grants})
 	if err != nil {
 		return err
 	}
@@ -693,12 +722,21 @@ func (e *executor) stageIdem(b *storage.Batch, key []byte, id tasks.RunID) error
 // params; Key folds only into a queued run with an equal key; Merge unions
 // the start into a queued run (a queued→queued transition) and is never
 // called for a running run, which takes the start only on identical params.
-// SameActorOnly narrows every rule to runs of the same actor. Queued runs
+// SameActorOnly narrows every rule to runs of the same actor and permission
+// set (mayFoldInto). Queued runs
 // are tried first, in dispatch order, so with a Merge kind an identical
 // start may merge into a queued run rather than fold into the running one.
 // A fold into a running run is a read with no write: a run that ends
 // between the read and the return is still handed back as Existing (v2
 // parity). waiting_deps and stopping runs are not fold targets.
+//
+// What may fold into a run that carries a checked set (ChildrenChecked,
+// WindowChecked, Grants: what the person who started it was checked for) is
+// mayFoldInto's rule, applied on both the queued and the running path and before
+// any match or merge. A start it does not take is not refused: with no fold
+// target it inserts a new run of its own, which is the zero policy's ordinary
+// no-match outcome, and the two runs are serialised by the kind's
+// ConcurrencyKey and write set like any two runs of the kind.
 func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) (tasks.RunRef, bool, error) {
 	pol := p.d.c.Dedupe
 	var want string
@@ -720,7 +758,8 @@ func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) 
 		if cur.FinishOnly {
 			continue // it leases no work: a start folded into it would run nothing (HEAD's v3 defs fold nothing into one, registry/finish.go:63-64)
 		}
-		if pol.SameActorOnly && cur.Actor != p.req.Actor {
+		verdict := e.mayFoldInto(p, cur)
+		if verdict == foldNo {
 			continue
 		}
 		match := pol.AnyParams || pol.Merge != nil
@@ -764,6 +803,13 @@ func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) 
 			}
 			e.emitRunChanged(ctx, next)
 		}
+		if verdict == foldAttach {
+			if err := e.stageAttach(ctx, b, cur.ID, p.req.Actor); errors.Is(err, tasks.ErrRunConflict) {
+				continue // the run moved or ended under the read: not a target
+			} else if err != nil {
+				return tasks.RunRef{}, false, err
+			}
+		}
 		return tasks.RunRef{ID: cur.ID, Existing: true}, true, nil
 	}
 	if pol.Key != nil {
@@ -779,14 +825,222 @@ func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) 
 		if cur.Kind != p.d.kind || cur.State != tasks.StateRunning || cur.Mode != p.mode || cur.PlanRef != "" || cur.FinishOnly {
 			continue // a finish-only attempt runs no work for the start either
 		}
-		if pol.SameActorOnly && cur.Actor != p.req.Actor {
+		verdict := e.mayFoldInto(p, cur)
+		if verdict == foldNo {
 			continue
 		}
 		if pol.AnyParams || bytes.Equal(cur.Params, p.params) {
+			if verdict == foldAttach {
+				if err := e.stageAttach(ctx, b, cur.ID, p.req.Actor); errors.Is(err, tasks.ErrRunConflict) {
+					continue
+				} else if err != nil {
+					return tasks.RunRef{}, false, err
+				}
+			}
 			return tasks.RunRef{ID: cur.ID, Existing: true}, true, nil
 		}
 	}
 	return tasks.RunRef{}, false, nil
+}
+
+// foldVerdict is what mayFoldInto says of a start meeting an unfinished run.
+type foldVerdict uint8
+
+const (
+	foldNo     foldVerdict = iota // not taken: with no other target the start inserts a run of its own
+	foldSame                      // taken as a start of the same principal would be (HEAD's dedupe)
+	foldAttach                    // taken, and recorded on the run as another principal attaching (an "attach" event)
+)
+
+// carriesSet reports whether a run, or the start that would stage one, carries a
+// checked set for a kind that has one to carry: grants (a checker was present at
+// the start, or inherited from the run tree's starter) or a non-empty
+// ChildrenChecked or WindowChecked. "Checked, and held none of the children" is a
+// set (its grants are non-empty); "no checker" (a schedule, outbox or module-client
+// start, or a record from before the fields) is not.
+func carriesSet(grants string, children, window []tasks.Kind) bool {
+	return grants != "" || len(children) > 0 || len(window) > 0
+}
+
+// hasCheckedSet reports whether runs of d can carry a checked set at all: the
+// kind declares children, or it is a window kind.
+func hasCheckedSet(d *def) bool {
+	if len(d.c.Enqueues) > 0 {
+		return true
+	}
+	_, window := tasks.WindowName(d.kind)
+	return window
+}
+
+// originKindOf is the kind of a recorded origin ("schedule", "outbox", "child",
+// "service", "window-member", ... or "" for a person's, an API key's or a module
+// client's start): what is before the first colon.
+func originKindOf(recorded string) string {
+	kind, _, _ := strings.Cut(recorded, ":")
+	return kind
+}
+
+// scheduleDriven reports whether a start came through the scheduler: its tick
+// (schedule origin) or a window's member start (window-member origin).
+func scheduleDriven(recorded string) bool {
+	switch originKindOf(recorded) {
+	case "schedule", "window-member":
+		return true
+	}
+	return false
+}
+
+// coversEnqueues reports whether a checked set covers every kind d could enqueue,
+// the closure included: the run holding it does the complete work, so a start
+// that meets it has nothing left to add. For a window kind it is every member the
+// window would start now.
+func (e *executor) coversEnqueues(d *def, children, window []tasks.Kind) bool {
+	if name, ok := tasks.WindowName(d.kind); ok {
+		if e.opts.WindowMembers == nil {
+			return false
+		}
+		for _, m := range e.opts.WindowMembers(name) {
+			if !slices.Contains(window, m) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, k := range e.walkEnqueues(d, func(rbac.Requirement) bool { return true }) {
+		if !slices.Contains(children, k) {
+			return false
+		}
+	}
+	return true
+}
+
+// mayFoldInto says whether p's start may be folded into the unfinished run cur at
+// all, before its params are looked at. Everything it reads was stamped on cur at
+// its own start, never anything a body or a later grant changed.
+//
+// SameActorOnly: the same actor AND the same permission set (Grants), as HEAD's
+// sameActorAndPermissions compared the account and the permission list. A kind
+// that opts in must not hand one requester another's run.
+//
+// A kind that can carry a checked set (it declares Enqueues, or is a window) is
+// held to a two-sided rule. A run that carries a set (ChildrenChecked,
+// WindowChecked, or the grants of a checker that held none of the children) was
+// admitted for exactly what its starter held, and a start that would stage a set
+// of its own would otherwise be served under the other's. So when EITHER side
+// carries a set, a fold needs the same actor, the same origin kind (a person's
+// params must not land in a schedule-origin run and take its SystemStart
+// children) and the same members, in any order. A start that does not fold is not
+// refused: with no other target it inserts a run of its own, serialised behind the
+// first by the kind's ConcurrencyKey and write set like any two runs of the kind.
+// A same actor whose grants changed since gets the set it holds now, in a run of
+// its own. Two sides that carry no set (system, schedule and outbox starts)
+// still fold as the zero policy always did.
+//
+// The two exceptions fold across the principal because the run that is met does
+// the complete work, over a set that covers every kind the start could add:
+//
+//   - A scheduled tick or window member (schedule or window-member origin) meets a
+//     person's active run whose own set covers every declared child, the closure
+//     included. The schedule is skipped, as HEAD's "already active; skipped" does
+//     (the scheduler records the run id), instead of running the same work again
+//     under a narrower authority.
+//   - A person's start (a start that stages a set, the parent's own Start already
+//     passed in prepare) meets an active run the scheduler's tick started
+//     (schedule origin, the module's system actor), and the person's own
+//     computed set covers every declared child: the person attaches to the
+//     scheduled run (foldAttach, recorded in its event log). A person who held
+//     less than every child gets a run of their own. What Existing=true gives the
+//     attached person is what the same person already had: the executor's cancel,
+//     decide and view rules read the kind's requirements and the actor, never who
+//     attached.
+func (e *executor) mayFoldInto(p prepared, cur tasks.RunRecord) foldVerdict {
+	if p.d.c.Dedupe.SameActorOnly && (cur.Actor != p.req.Actor || cur.Grants != p.grants) {
+		return foldNo
+	}
+	if !hasCheckedSet(p.d) {
+		return foldSame
+	}
+	curSet := carriesSet(cur.Grants, cur.ChildrenChecked, cur.WindowChecked)
+	newSet := carriesSet(p.grants, p.childrenChecked, p.windowChecked)
+	switch {
+	case !curSet && !newSet:
+		return foldSame
+	case curSet && !newSet && scheduleDriven(p.origin) && e.coversEnqueues(p.d, cur.ChildrenChecked, cur.WindowChecked):
+		return foldSame
+	case newSet && !curSet && cur.Actor.AuthMethod == systemMethod && cur.Origin == recordedSchedule && e.coversEnqueues(p.d, p.childrenChecked, p.windowChecked):
+		return foldAttach
+	}
+	if curSet == newSet && cur.Actor == p.req.Actor && originKindOf(cur.Origin) == originKindOf(p.origin) &&
+		sameKinds(cur.ChildrenChecked, p.childrenChecked) && sameKinds(cur.WindowChecked, p.windowChecked) {
+		return foldSame
+	}
+	return foldNo
+}
+
+// sameKinds reports whether a and b hold the same kinds, in any order.
+func sameKinds(a, b []tasks.Kind) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// grantsOf is the RunRecord.Grants a start stages: a digest of s.who's concrete
+// scopes, so two starts compare as holding the same permission set. A start with
+// no checker has none (""), and neither has a module's system actor, whose checker
+// (a module client's) is the module's reach and not a person's permission set: a
+// run it starts is a system run, with no set to carry, as childReach lists no
+// children for it. A child of a run (s.parent set) takes its parent's, as its
+// ChildrenChecked does: the run tree is judged by what its starter held.
+func grantsOf(actor tasks.Actor, s starter) string {
+	if actor.AuthMethod == systemMethod {
+		return ""
+	}
+	if s.parent != nil {
+		return s.parentInfo.grants
+	}
+	if s.who == nil {
+		return ""
+	}
+	held := s.who.Concrete()
+	names := make([]string, len(held))
+	for i, h := range held {
+		names[i] = string(h)
+	}
+	slices.Sort(names)
+	sum := sha256.Sum256([]byte(strings.Join(names, "\n")))
+	return "g1:" + hex.EncodeToString(sum[:])
+}
+
+// stageAttach records, in cur's event log and inside the start's own batch, that
+// another principal's start was folded into it ("attach": the event carries the
+// attacher as its actor, At stamps when). It reads the run afresh and stages the
+// same guarded transition move does, so a run that moved or ended under the
+// read is tasks.ErrRunConflict and the caller does not fold into it.
+func (e *executor) stageAttach(ctx context.Context, b *storage.Batch, id tasks.RunID, by tasks.Actor) error {
+	cur, err := e.runs.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cur.State.Terminal() {
+		return fmt.Errorf("%w: run %s is %s", tasks.ErrRunConflict, id, cur.State)
+	}
+	next := cur
+	next.Seq.Event = cur.Seq.Event + 1
+	want := tasks.Expect{State: cur.State, Attempt: cur.Attempt, FenceEpoch: cur.FenceEpoch}
+	if err := e.runs.Transition(ctx, b, id, want, next); err != nil {
+		return err
+	}
+	if again, err := e.runs.Get(ctx, id); err != nil {
+		return err
+	} else if again.Seq.Event != cur.Seq.Event {
+		return fmt.Errorf("%w: run %s moved while the attach was staged", tasks.ErrRunConflict, id)
+	}
+	ev := tasks.RunEvent{From: cur.State, To: cur.State, Attempt: cur.Attempt, FenceEpoch: cur.FenceEpoch, Event: "attach", At: e.now(), Actor: &by}
+	return e.runs.AppendEvent(ctx, b, id, next.Seq.Event, ev)
 }
 
 // queuedForFold yields the queued runs stageFold tries, in dispatch order,
