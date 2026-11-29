@@ -61,11 +61,14 @@ jobs:
   core-ci:
     name: core-ci
     runs-on: ubuntu-latest
-    # A cold runner spends ~7 min downloading modules and ~7 min vetting before
-    # the tests start, and a green warm run already takes ~25 min, so 30 cancelled
-    # about 1 run in 4. A cancelled run never saves the Go cache, so the next run
-    # is cold too; the headroom (and the restore-keys below) break that loop.
-    timeout-minutes: 45
+    # A cancelled run never saves the Go cache, so the next run is cold too;
+    # the headroom (and the restore-keys below) break that loop. Measured
+    # 2026-11-28 over the last 50 runs: before `make -C core ci` the job took
+    # at most 114 s, and from the end of make to the end of the cache save at
+    # most 273 s. Two runs whose make passed at 2370 s and 2379 s were
+    # cancelled at the old 45-minute job limit during the save, so nothing was
+    # saved. 60 covers the 50-minute step below plus both of those.
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -118,14 +121,20 @@ jobs:
       # as ci.yml's `race` step in its changes job: -race stays on pull
       # requests and pushes. `'-race' || ''`, not `'' || '-race'`: an empty
       # string is falsy in an expression.
-      # The step's own limit sits inside the job's (45 m) with room for
+      # The step's own limit sits inside the job's (60 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
       # and runs no later step, so a cold build that ran out of time used to
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
+      # 50 m, measured 2026-11-28 over the last 50 runs: no exact cache hit,
+      # 47 cold restores and 3 restore-key fallbacks; the successful cold
+      # steps took 1625-2379 s (1974 s p50, 2370 s p90) against the old
+      # 2400 s limit, and 3 more were killed at it with every package passing.
+      # 50 m is that maximum plus about a quarter. A fuller cache, not a
+      # longer limit, is the real fix (#5100).
       - name: make -C core ci
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 40 }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 60 || 50 }}
         env:
           TEST_SHORT_RACE: ${{ !(github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && inputs.race == false)) && '-race' || '' }}
         run: make -C core ci TEST_SHORT_RACE="$TEST_SHORT_RACE"
