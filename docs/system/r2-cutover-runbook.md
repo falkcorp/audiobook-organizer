@@ -403,9 +403,26 @@ While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-or
 - A level step ran (Path B always; Path A only if R2 carries a new one): `make rollback-restore`. See
   [Roll back](#roll-back) for what that costs.
 
-**Before anything stops the service: compact the store.** This is the last step of the cutover itself; the
-owner's sign-in check below follows it. A store the cutover has just written in bulk is mostly compaction debt, and
-a stop waits for a compaction that is still running.
+**First, still before anything stops the service: check that you can sign in.** The compaction below is started in
+the web app as the owner, so find out now that you can. After the flip the owner signs in through Cloudflare
+Access: open the web app and sign in.
+
+**Check:** the owner is signed in. If so, go on to the compaction.
+
+**If you cannot sign in, stop here and tell the agents.** Do not stop or restart the service to fix it. The fallback
+is the offline `users reset-password` with the RC binary, but it runs only on a stopped store, and its first action
+is a stop. Before the compaction that stop is exactly the uncompacted first stop that the compaction below exists to
+avoid. No offline
+command or owner script compacts the store (a search of `cmd/`, `core/app/`, `deploy/owner/` and the Makefile found
+none); the compaction is a task started from the web app, so the owner cannot run it until the sign-in works.
+The agents decide whether to take the risky stop and what to run (the same "tell the agents first" rule as the
+rollback in the compaction's Undo below). They supply the reset-password script first (the tracked todo
+`F4-08-OWNER-RESET`); you type nothing until they have.
+Path B has no `users reset-password` at all on the pre-freeze binary; it exists only on the RC, once Step 4's boot
+has run the migrations.
+
+**Before anything stops the service: compact the store.** This is the last step of the cutover itself. A store the
+cutover has just written in bulk is mostly compaction debt, and a stop waits for a compaction that is still running.
 On a test store shaped like R2's (4.7 GB), the first stop after the bulk write took between 2.3 and 27.2 seconds,
 against the 25 seconds the app allows for shutting down, and one stop ended with `kernel: logging close: context
 deadline exceeded`. After one full compaction, stops took 2.3 to 2.9 seconds.
@@ -418,18 +435,6 @@ stop, restart or redeploy the service.
 
 **Undo:** none needed. A compaction rewrites store files and changes no data. If you must stop the service before
 it finishes (a rollback), tell the agents first: that stop is the one the shutdown budget may not cover.
-
-**Then, once the compaction has finished: the owner signs in.** After the flip the owner signs in through
-Cloudflare Access. If that fails, the fallback is the offline `users reset-password` with the RC binary, which
-runs only on a stopped store whose migrations have all run (Step 4's boot ran them; the pre-freeze binary on
-Path B has no such command):
-
-1. Stop the service: `bash ~/aorg-owner/service-stop.sh`.
-2. Run `users reset-password <owner's username>` as the service user, on the stopped store. No owner script or
-   `make` target runs it yet (a tracked todo): ask the agents, who will give you one before you type anything.
-3. Start the service: `bash ~/aorg-owner/service-start.sh`, and sign in again.
-
-**Check:** the owner is signed in.
 
 ### Step 5: webhook receivers
 
@@ -610,7 +615,7 @@ OWNER-05 recorded <date>
 path: A | B; preconditions P1-P7: held
 step 0: merges <n> finished/undone, blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
 dry run: done (<n> pending, <n> quarantined, <n> blocking); env check: clean
-deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; compacted before the first stop: yes
+deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; signed in before the compaction: yes; compacted before the first stop: yes
 webhooks switched <n>; keyring exported: yes; invites re-sent <n>; smoke run: done | skipped
 decision: kept (R2 release <tag>, cut from <RC tag>; RELEASE_FREEZE cleared on <date>) | rolled back (<reason>)
 ```
