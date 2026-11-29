@@ -594,8 +594,8 @@ func (e *executor) toWaitingDeps(ctx context.Context, rec tasks.RunRecord) {
 			return cur, tasks.RunEvent{}, errStale(cur, "wait")
 		}
 		next := cur
-		next.State, next.Reason = tasks.StateWaitingDeps, "not_while"
-		return next, tasks.RunEvent{Event: "wait", Reason: "not_while"}, nil
+		next.State, next.Reason = tasks.StateWaitingDeps, reasonNotWhile
+		return next, tasks.RunEvent{Event: "wait", Reason: reasonNotWhile}, nil
 	}, nil)
 	if err != nil && !errors.Is(err, tasks.ErrRunConflict) {
 		e.log.Warn("run not moved to waiting_deps; the next dispatch pass retries", "run", string(rec.ID), "err", err)

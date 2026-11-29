@@ -350,6 +350,120 @@ func (e *executor) heldRows(ctx context.Context, kind tasks.Kind) ([]heldRow, er
 	return rows, nil
 }
 
+// drainLegacy turns the multi-subject buckets the cutover (m4) imported into the
+// per-subject hold rows, so the pass that follows judges and flushes them like any
+// arrival. HEAD kept a debounce bucket as one row per pending subject and m4 folds
+// them into ONE record per kind, Bucket "" with every subject in it: a record the
+// per-subject pass does not read (heldRows takes only "s:" rows), so without this
+// step those subjects would wait forever. Each such record is replaced by one row
+// per subject, First and Last the record's, merged into a row the subject already
+// has (the earliest First wins, as for any arrival), in ONE batch with the record's
+// deletion, which names the revision this read saw: a record that changed since
+// is left for the next pass. Nothing else writes a record of this shape natively,
+// so the guard is never hit in practice. A subject without a module, kind or ID
+// cannot be held and is dropped with a warning. Runs on the flush goroutine, after
+// the readiness gate (it touches rows) and before the rows are read.
+func (e *executor) drainLegacy(ctx context.Context, d *def) error {
+	var legacy []tasks.DebounceBucket
+	for b, err := range e.runs.DebounceBuckets(ctx) {
+		if err != nil {
+			return err
+		}
+		if b.Kind == d.kind && !strings.HasPrefix(b.Bucket, subjectRowPrefix) {
+			legacy = append(legacy, b)
+		}
+	}
+	for _, rec := range legacy {
+		var subjects []entity.Ref
+		skipped := 0
+		for _, s := range rec.Subjects {
+			switch {
+			case s.Module == "" || s.Kind == "" || s.ID == "":
+				skipped++
+			case !slices.Contains(subjects, s):
+				subjects = append(subjects, s)
+			}
+		}
+		err := e.write(ctx, func(ctx context.Context, b *storage.Batch) error {
+			for _, s := range subjects {
+				row := tasks.DebounceBucket{Kind: d.kind, Bucket: subjectBucket(s), Subjects: []entity.Ref{s}, First: rec.First, Last: rec.Last}
+				if err := e.runs.Debounce(ctx, b, row); err != nil {
+					return err
+				}
+			}
+			return e.runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: d.kind, Bucket: rec.Bucket, FlushIfRev: rec.Rev})
+		})
+		if errors.Is(err, tasks.ErrDebounceChanged) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if skipped > 0 {
+			e.log.Warn("debounce dropped imported subjects that cannot be held (no module, kind or ID)", "kind", d.kind, "count", skipped)
+		}
+		e.log.Info("debounce drained an imported bucket into per-subject holds", "kind", d.kind, "subjects", len(subjects))
+	}
+	return nil
+}
+
+// reasonNotWhile is the reason of a run that waits for a NotWhile kind to
+// finish. A waiting_deps run with any other reason was not made by this executor:
+// the cutover imports HEAD's deps waits with none.
+const reasonNotWhile = "not_while"
+
+// The reasons holdImportedWait ends an imported wait with.
+const (
+	reasonMovedToHold = "moved to the debounce hold"
+	reasonNoSubject   = "no subject: its requirement can never hold"
+)
+
+// holdImportedWait is the boot step for a waiting_deps run the cutover imported
+// for a kind whose readiness is a Debounce.Requires (F3). HEAD parks a run it
+// cannot dispatch yet in waiting_deps and releases it on NotWhile alone, so left
+// there the run would be released and dispatched ungated, the very thing the
+// requirement exists to prevent. Its subjects, read as a start of the kind reads
+// them, go to the hold as rows of their own (First the run's creation, so a
+// subject that waited is not made to wait a window again) and the run ends
+// interrupted_dropped, in ONE batch, so a subject is never in both or in
+// neither. A run with no subject to hold (HEAD parked those too, and could never
+// satisfy them) ends with the reason saying so. It is never dispatched. It runs
+// in the resume sweep, before the debouncer reloads the hold and before the
+// dispatcher, so the rows it stages are the ones the reload arms.
+func (e *executor) holdImportedWait(ctx context.Context, rec tasks.RunRecord, d *def) error {
+	subjects, err := e.debounceSubjects(d, rec.Params)
+	reason := reasonMovedToHold
+	if err != nil || len(subjects) == 0 {
+		subjects, reason = nil, reasonNoSubject
+	}
+	now := e.now()
+	first := rec.Created
+	if first.IsZero() {
+		first = now // a zero First is a flush to the store, never a hold
+	}
+	_, err = e.move(ctx, rec.ID, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
+		if cur.State != tasks.StateWaitingDeps || cur.Reason == reasonNotWhile {
+			return cur, tasks.RunEvent{}, errStale(cur, "hold imported wait")
+		}
+		next := cur
+		next.State, next.Reason, next.Finished = tasks.StateInterruptedDropped, reason, now
+		return next, tasks.RunEvent{Event: "resume", Reason: reason}, nil
+	}, func(ctx context.Context, b *storage.Batch, _ tasks.RunRecord) error {
+		for _, s := range subjects {
+			row := tasks.DebounceBucket{Kind: d.kind, Bucket: subjectBucket(s), Subjects: []entity.Ref{s}, First: first, Last: now}
+			if err := e.runs.Debounce(ctx, b, row); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		e.log.Info("imported waiting run of a Requires kind ended; its subjects are held instead",
+			"run", string(rec.ID), "kind", string(d.kind), "subjects", len(subjects), "reason", reason)
+	}
+	return err
+}
+
 // flushKind is one pass over kind's hold: it asks each held subject's
 // requirement (when the kind has one), flushes the ready ones into one run and
 // drops the gone ones. A subject that is waiting, or whose check failed, stays
@@ -376,6 +490,13 @@ func (e *executor) flushKind(ctx context.Context, d *def, byArrival bool) {
 		// once) no Check is called and no row is touched, so a source that is
 		// not warm yet can neither drop a subject as gone nor hold it as
 		// waiting on a wrong answer. The next pass is one Recheck away.
+		remain = true
+		return
+	}
+	if err := e.drainLegacy(ctx, d); err != nil {
+		if ctx.Err() == nil {
+			e.log.Warn("debounce flush could not drain the imported buckets; they stay held", "kind", d.kind, "err", err)
+		}
 		remain = true
 		return
 	}
