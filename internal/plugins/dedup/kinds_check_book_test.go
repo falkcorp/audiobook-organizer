@@ -6,9 +6,11 @@
 package dedup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -168,4 +170,23 @@ func TestDedupCheckBook_NativeRunChecksEachBook(t *testing.T) {
 	requireScoringModeKeysRefused(t, checkBookBuild)
 	_, _, err = runKindResult(t, checkBookBuild(&Plugin{}, ScoringKindDeps{Store: d.Store}), tasks.ModeLive, &sentinelWriter{}, checkBookNativeParams)
 	require.ErrorContains(t, err, "Scoring.NewEngine is not set")
+}
+
+// TestDedupCheckBook_ARunNamingAMissingBookWarnsAndCompletes (design cell 6, the
+// run half): the hold drops a book the store lacks as Gone, but a run that still
+// names one (an archive's flush run, or a forced-ready run) does not fail: the
+// engine's "not found" is logged at WARN with the book's ID, counted as failed for
+// that book, and the batch goes on to the next. Mutants: the loop returns the
+// error (the run fails); the WARN is not logged.
+func TestDedupCheckBook_ARunNamingAMissingBookWarnsAndCompletes(t *testing.T) {
+	spy, _ := newScoringSpy()
+	spy.checkErr = map[string]error{"gotham-ledger": errors.New("book gotham-ledger not found")}
+	var logs bytes.Buffer
+	env := checkBookEnv{kindEnv: kindEnv{Logger: slog.New(slog.NewTextHandler(&logs, nil))}, Engine: spy}
+	res, err := checkBookCore(context.Background(), env, []string{"gotham-ledger", "hush"})
+	require.NoError(t, err, "a missing book must not fail the run")
+	require.Equal(t, checkBookResult{Checked: 1, Failed: 1}, res)
+	require.Equal(t, []string{"gotham-ledger", "hush"}, spy.checkOrder, "the batch goes on past the missing book")
+	require.Contains(t, logs.String(), "level=WARN")
+	require.Contains(t, logs.String(), "gotham-ledger")
 }

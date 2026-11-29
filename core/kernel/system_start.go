@@ -24,14 +24,14 @@ import (
 // what StartIn does at run time:
 //
 //   - declarations (systemStartDeclProblems, pure, so Describe shows them): a
-//     flagged kind is declared by a Schedule of its own, by a ConsumeIntoTask
+//     flagged kind is declared by a Schedule or a Debounce of its own, by a ConsumeIntoTask
 //     consumer of its own module, or by a core service that stages it (the AI
 //     batch poll's apply kinds); a flag with none of them is an unused grant and
 //     is refused, with the outbox or the service wired or not. A consumer's
 //     target of another module is refused.
 //   - the rule (systemStartRuleProblems, with the built executor): every
-//     scheduled kind is started under CheckSchedule, every consumer's target
-//     under CheckOutbox, and each of them under CheckEnqueue, by
+//     scheduled kind is started under CheckSchedule, every Debounce kind under
+//     CheckDebounce, every consumer's target under CheckOutbox, and each of them under CheckEnqueue, by
 //     executor.CheckSystemStart, the function permitStart answers, and every kind
 //     a core service declares is started under the service origin by
 //     executor.CheckServiceStart. A scheduled
@@ -139,11 +139,11 @@ func systemStartDeclProblems(defs []tasks.Definition, targets []outbox.TaskConsu
 			continue
 		}
 		c := tasks.CommonOf(d)
-		if c.Perms.SystemStart == "" || c.Schedule != nil || target[d.Kind()] || declaredByService(stages, d.Kind()) != "" || enqueued[d.Kind()] {
+		if c.Perms.SystemStart == "" || c.Schedule != nil || c.Debounce != nil || target[d.Kind()] || declaredByService(stages, d.Kind()) != "" || enqueued[d.Kind()] {
 			continue
 		}
 		probs = append(probs, module.NewProblem(module.ID(d.Kind().Module()), module.ProblemInvalidRegistration,
-			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule and is neither an outbox consumer's target, nor a kind a core service declares, nor a kind a system-started run of its module declares in Enqueues: the grant is unused", d.Kind())))
+			fmt.Errorf("task kind %s carries Permissions.SystemStart but declares no Schedule or Debounce and is neither an outbox consumer's target, nor a kind a core service declares, nor a kind a system-started run of its module declares in Enqueues: the grant is unused", d.Kind())))
 	}
 	return probs
 }
@@ -231,6 +231,15 @@ func systemStartRuleProblems(x tasks.Executor, defs []tasks.Definition, targets 
 		owner := d.Kind().Module()
 		check(owner, d.Kind(), executor.CheckSchedule, "scheduled task kind")
 		check(owner, d.Kind(), executor.CheckEnqueue, "scheduled task kind")
+	}
+	for _, d := range defs {
+		// A Debounce kind's flush is the executor's own start of it: the flush
+		// origin is asked of the kind itself. It is not a system origin, so the
+		// kind's Enqueues are not in systemStartable (their children are judged on
+		// Start), and no CheckEnqueue is asked for it.
+		if d != nil && tasks.CommonOf(d).Debounce != nil {
+			check(d.Kind().Module(), d.Kind(), executor.CheckDebounce, "debounce task kind")
+		}
 	}
 	for _, s := range stages {
 		if s.declares == nil {

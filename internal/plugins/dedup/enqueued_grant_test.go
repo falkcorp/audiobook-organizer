@@ -57,6 +57,11 @@ func TestLabelRefinementChildren_CarryTheEnqueuedGrantOnlyWhileTheParentIsSchedu
 			if reason != taskkit.EnqueuedByScheduledReason {
 				t.Errorf("%s: SystemStart %q, want EnqueuedByScheduledReason", k, reason)
 			}
+		case k == checkBookKind:
+			// A Debounce kind: the executor's flush is its start (taskkit.SetDebounce).
+			if reason != taskkit.DebouncedStartReason {
+				t.Errorf("%s: SystemStart %q, want DebouncedStartReason", k, reason)
+			}
 		default:
 			if reason != "" {
 				t.Errorf("%s carries SystemStart %q although no scheduled kind enqueues it", k, reason)
@@ -69,6 +74,9 @@ func TestLabelRefinementChildren_CarryTheEnqueuedGrantOnlyWhileTheParentIsSchedu
 		}
 	}
 	for k, reason := range grantFor(t, nil) {
+		if k == checkBookKind {
+			continue // carries its Debounce reason with or without a schedule hook
+		}
 		if reason != "" {
 			t.Errorf("%s carries SystemStart %q with no schedule at all", k, reason)
 		}
