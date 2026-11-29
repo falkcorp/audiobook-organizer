@@ -6,6 +6,7 @@
 package taskhttp
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -346,5 +347,37 @@ func TestStart_OwnerRouteOnlyKindRefusedOnTheGenericRoute(t *testing.T) {
 	// Control: the same caller starts an ordinary kind through the same route.
 	if rec := g.do(startReq("", "")); rec.Code != http.StatusAccepted {
 		t.Fatalf("an ordinary kind = %d, want 202\n%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestStart_DebouncedStartIs202WithoutARun (F5-18 cell 24): the start of a Debounce
+// kind was held, so the answer is 202 {kind, debounced:true} with no Location and
+// no run read (there is no run to name), with or without an Idempotency-Key and
+// never with the replay header. Mutants: the answer is built from the empty ID
+// (a Location of /runs/ and a read of run ""), or the Location is set.
+func TestStart_DebouncedStartIs202WithoutARun(t *testing.T) {
+	for _, key := range []string{"", "robin-sweep-0001"} {
+		g := newRig(t)
+		g.client.debounced = true
+		rec := g.do(startReq(`{"mode": "live"}`, key))
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("key %q: start = %d, want 202\n%s", key, rec.Code, rec.Body.String())
+		}
+		if loc := rec.Header().Get("Location"); loc != "" {
+			t.Errorf("key %q: Location %q on a start that made no run", key, loc)
+		}
+		if h := rec.Header().Get("Idempotent-Replayed"); h != "" {
+			t.Errorf("key %q: Idempotent-Replayed %q", key, h)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("key %q: body %s: %v", key, rec.Body.String(), err)
+		}
+		if len(body) != 2 || body["kind"] != string(kindSweep) || body["debounced"] != true {
+			t.Errorf("key %q: body %v, want exactly {kind: %s, debounced: true}", key, body, kindSweep)
+		}
+		if g.client.gets != 0 {
+			t.Errorf("key %q: %d reads of a run that does not exist", key, g.client.gets)
+		}
 	}
 }

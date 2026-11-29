@@ -6,6 +6,7 @@
 package tasks_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -363,22 +364,40 @@ func TestConstructors_CommonRules(t *testing.T) {
 		mut  func(*tasks.Common)
 		want string
 	}{
-		"resume_zero":        {func(c *tasks.Common) { c.Resume = 0 }, "Resume is required"},
-		"resume_unknown":     {func(c *tasks.Common) { c.Resume = 9 }, "Resume is required"},
-		"yields_not_cont":    {func(c *tasks.Common) { c.Yields = true }, "Yields requires ResumeContinue"},
-		"timeout_over_24h":   {func(c *tasks.Common) { c.Timeout = 25 * time.Hour }, "Timeout"},
-		"progress_negative":  {func(c *tasks.Common) { c.ProgressTimeout = -1 }, "ProgressTimeout"},
-		"bad_key":            {func(c *tasks.Common) { c.ConcurrencyKey = "nokey" }, "ConcurrencyKey"},
-		"bad_notwhile":       {func(c *tasks.Common) { c.NotWhile = []tasks.Kind{"Bad"} }, "NotWhile"},
-		"bad_enqueues":       {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"Bad"} }, "Enqueues"},
-		"dup_enqueues":       {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"gotham.cases.a", "gotham.cases.a"} }, "listed twice"},
-		"bad_priority":       {func(c *tasks.Common) { c.Priority = 9 }, "Priority"},
-		"approval_no_perm":   {func(c *tasks.Common) { c.Approval = &tasks.Approval{} }, "Perms.Approve"},
-		"approval_neg_age":   {func(c *tasks.Common) { c.Approval = &tasks.Approval{MaxPlanAge: -1} }, "MaxPlanAge"},
-		"empty_ready":        {func(c *tasks.Common) { c.Ready = []tasks.ReadySignal{""} }, "Ready"},
-		"bad_lane":           {func(c *tasks.Common) { c.Lanes = []tasks.LaneID{"decode"} }, "Lanes"},
-		"debounce_negative":  {func(c *tasks.Common) { c.Debounce = &tasks.Debounce{Window: -1} }, "Debounce"},
-		"debounce_wait_low":  {func(c *tasks.Common) { c.Debounce = &tasks.Debounce{Window: time.Minute, MaxWait: time.Second} }, "MaxWait"},
+		"resume_zero":         {func(c *tasks.Common) { c.Resume = 0 }, "Resume is required"},
+		"resume_unknown":      {func(c *tasks.Common) { c.Resume = 9 }, "Resume is required"},
+		"yields_not_cont":     {func(c *tasks.Common) { c.Yields = true }, "Yields requires ResumeContinue"},
+		"timeout_over_24h":    {func(c *tasks.Common) { c.Timeout = 25 * time.Hour }, "Timeout"},
+		"progress_negative":   {func(c *tasks.Common) { c.ProgressTimeout = -1 }, "ProgressTimeout"},
+		"bad_key":             {func(c *tasks.Common) { c.ConcurrencyKey = "nokey" }, "ConcurrencyKey"},
+		"bad_notwhile":        {func(c *tasks.Common) { c.NotWhile = []tasks.Kind{"Bad"} }, "NotWhile"},
+		"bad_enqueues":        {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"Bad"} }, "Enqueues"},
+		"dup_enqueues":        {func(c *tasks.Common) { c.Enqueues = []tasks.Kind{"gotham.cases.a", "gotham.cases.a"} }, "listed twice"},
+		"bad_priority":        {func(c *tasks.Common) { c.Priority = 9 }, "Priority"},
+		"approval_no_perm":    {func(c *tasks.Common) { c.Approval = &tasks.Approval{} }, "Perms.Approve"},
+		"approval_neg_age":    {func(c *tasks.Common) { c.Approval = &tasks.Approval{MaxPlanAge: -1} }, "MaxPlanAge"},
+		"empty_ready":         {func(c *tasks.Common) { c.Ready = []tasks.ReadySignal{""} }, "Ready"},
+		"bad_lane":            {func(c *tasks.Common) { c.Lanes = []tasks.LaneID{"decode"} }, "Lanes"},
+		"debounce_negative":   {func(c *tasks.Common) { c.Debounce = &tasks.Debounce{Window: -1} }, "Debounce"},
+		"debounce_wait_low":   {func(c *tasks.Common) { c.Debounce = &tasks.Debounce{Window: time.Minute, MaxWait: time.Second} }, "MaxWait"},
+		"debounce_dedupe_any": {func(c *tasks.Common) { c.Debounce = &tasks.Debounce{}; c.Dedupe.AnyParams = true }, "Debounce with a Dedupe policy"},
+		"debounce_dedupe_key": {func(c *tasks.Common) {
+			c.Debounce = &tasks.Debounce{}
+			c.Dedupe.Key = func(json.RawMessage) (string, error) { return "", nil }
+		}, "Debounce with a Dedupe policy"},
+		"debounce_dedupe_merge": {func(c *tasks.Common) {
+			c.Debounce = &tasks.Debounce{}
+			c.Dedupe.Merge = func(a, _ json.RawMessage) (json.RawMessage, bool, error) { return a, true, nil }
+		}, "Debounce with a Dedupe policy"},
+		"debounce_schedule": {func(c *tasks.Common) {
+			c.Debounce = &tasks.Debounce{}
+			c.Schedule = tasks.ScheduleFromConfig("modules.gotham.cases.schedules.close")
+		}, "Debounce with a Schedule"},
+		"debounce_approval": {func(c *tasks.Common) {
+			c.Debounce = &tasks.Debounce{}
+			c.Approval = &tasks.Approval{}
+			c.Perms.Approve = rbac.Need("gotham:approve")
+		}, "Debounce with Approval"},
 		"bad_notify":         {func(c *tasks.Common) { c.Notify = 7 }, "Notify"},
 		"cooperative_zero":   {func(c *tasks.Common) { c.Cancel = tasks.Cooperative(0) }, "positive grace"},
 		"uninterruptible":    {func(c *tasks.Common) { c.Cancel = tasks.Uninterruptible("", 0) }, "needs a reason"},
@@ -435,5 +454,41 @@ func TestConstructors_ValidDefinitions(t *testing.T) {
 	}
 	if tasks.CommonOf(nil).Title != "" || tasks.ParallelismOf(nil).Validate() == nil {
 		t.Fatal("nil Definition accessors")
+	}
+}
+
+// TestConstructors_DebounceShapeRefusals: a Debounce start is held, so a Fixer
+// (whose apply run a person approves) and a window kind (which awaits its own
+// run) are refused as Debounce kinds, and a Task or a Batch is not.
+func TestConstructors_DebounceShapeRefusals(t *testing.T) {
+	c := withApproval(writerCommon())
+	c.Perms.Approve = rbac.Need("gotham:cases.approve")
+	c.Debounce = &tasks.Debounce{}
+	fixer := tasks.Fixer("gotham.cases.fix", tasks.FixerSpec[struct{}, int]{
+		Common:     c,
+		Candidates: func(*tasks.RC, struct{}) (tasks.Source[int], error) { return tasks.Source[int]{}, nil },
+		Load:       func(*tasks.RC, struct{}, string) (int, bool, error) { return 0, false, nil },
+		Evaluate:   func(*tasks.ItemRC, struct{}, int) (tasks.Row, error) { return tasks.Row{}, nil },
+		Apply:      func(*tasks.ItemRC, tasks.Writer, struct{}, tasks.Row) error { return nil },
+	})
+	if got := problemText(fixer); !strings.Contains(got, "Debounce with Approval") {
+		t.Errorf("a Debounce Fixer: problems %q lack the Debounce refusal", got)
+	}
+	wc := validCommon()
+	wc.Debounce = &tasks.Debounce{}
+	window := tasks.Task(tasks.WindowNightly, tasks.TaskSpec[struct{}, struct{}]{
+		Common: wc, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+	})
+	if got := problemText(window); !strings.Contains(got, "Debounce on a window kind") {
+		t.Errorf("a Debounce window kind: problems %q lack the refusal", got)
+	}
+	batch := tasks.Batch("gotham.cases.sweep", tasks.BatchSpec[struct{}, int, int]{
+		Common:      wc,
+		Source:      func(*tasks.RC, struct{}) (tasks.Source[int], error) { return tasks.Source[int]{Items: []int{1}}, nil },
+		Item:        func(*tasks.ItemRC, struct{}, int) error { return nil },
+		Parallelism: tasks.FromParam("workers", 2, 8),
+	})
+	if got := problemText(batch); got != "" {
+		t.Errorf("a Debounce Batch was refused: %q", got)
 	}
 }

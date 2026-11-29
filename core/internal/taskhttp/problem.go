@@ -141,6 +141,10 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 503, Code: "unavailable", Detail: detail}, true
 	case errors.Is(err, tasks.ErrModeUnset):
 		return problem{Status: 400, Code: "tasks.mode_unset", Detail: detail}, true
+	case errors.Is(err, tasks.ErrDebounceLiveOnly):
+		return problem{Status: 422, Code: "tasks.debounce_live_only", Detail: detail}, true
+	case errors.Is(err, tasks.ErrDebounceParams):
+		return problem{Status: 422, Code: "tasks.invalid_params", Detail: detail}, true
 	case errors.Is(err, config.ErrLocked):
 		return problem{Status: 409, Code: "tasks.schedule_locked", Detail: detail}, true
 	case errors.Is(err, config.ErrInvalid):

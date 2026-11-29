@@ -110,6 +110,13 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request, p *auth.Princi
 		s.fail(w, r, err)
 		return
 	}
+	if ref.Debounced {
+		// A Debounce start was held, not made: there is no run to name, locate
+		// or read, and an Idempotency-Key was never recorded (a repeat of the
+		// start merges into the same hold). 202: accepted, to be run later.
+		s.writeJSON(w, http.StatusAccepted, map[string]any{"kind": string(kind), "debounced": true})
+		return
+	}
 	// The run exists once Start returned. A caller may start a kind it may not
 	// view, and a read can fail; the answer then names the run without the
 	// view rather than failing a start that happened.
