@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	"github.com/falkcorp/mediacore/backup"
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -60,7 +61,7 @@ func offlineConfig(ctx context.Context, opts Options, mods []module.Module, owne
 		return kernel.Config{}, err
 	}
 	c.StorageFS = opts.StorageFS
-	if c.StoragePath, c.StateDir, err = kernel.ResolveStorage(ctx, c, owner); err != nil {
+	if c.StoragePath, c.StateDir, err = resolveOffline(ctx, c, owner); err != nil {
 		return kernel.Config{}, err
 	}
 	if c.WantsStore() {
@@ -129,6 +130,17 @@ func ResolveStorage(ctx context.Context, opts Options, mods []module.Module, own
 	if err != nil {
 		return "", "", err
 	}
+	return kernel.ResolveStorage(ctx, c, owner)
+}
+
+// resolveOffline is kernel.ResolveStorage for an offline command, the one
+// place each command's open mode passes through: owner is "" for a read-only
+// open and the command's name for one that writes (see offlineConfig). It
+// reports owner to the context's test seam (bootseam.OfflineResolved), which
+// is how a test pins that Command.ReadOnly declares the mode each command
+// already opens with.
+func resolveOffline(ctx context.Context, c kernel.Config, owner string) (dbPath, stateDir string, err error) {
+	bootseam.OfflineResolved(ctx, owner)
 	return kernel.ResolveStorage(ctx, c, owner)
 }
 
