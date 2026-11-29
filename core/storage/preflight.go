@@ -167,7 +167,7 @@ func printableKey(k []byte) string {
 // a store finished does not mark the next stage's step started. The stamps
 // are the committed c/storage/level/ records, never a sidecar. It reads only;
 // an unreadable record is an error naming the step, and an undecodable one is
-// ErrCutoverStepUnreadable, naming the way out.
+// ErrCutoverStepUnreadable, saying not to restart.
 func (o *Opened) CutoverStepStates(ctx context.Context, steps []CutoverStep) ([]CutoverStepState, error) {
 	db := o.db
 	stamps := db.boot.stamps
@@ -184,7 +184,7 @@ func (o *Opened) CutoverStepStates(ctx context.Context, steps []CutoverStep) ([]
 		case err == nil:
 			rec, derr := DataMigrationCodec().Decode(raw)
 			if derr != nil {
-				return nil, fmt.Errorf("storage: cutover step %s's record: %w: %w: the upgrade cannot tell whether the step ran, so it stopped having written nothing, and a restart reads the same record: restore the archive taken before the upgrade (make rollback-restore) and report the record",
+				return nil, fmt.Errorf("storage: cutover step %s's record: %w: %w: nothing can tell whether the step ran, so this stopped having written nothing; a restart reads the same record, so do not restart: report the record and keep the store as it is",
 					s.ID, ErrCutoverStepUnreadable, ErrBookkeepingUnreadable)
 			}
 			st.Record, st.By = rec.State, "record "+rec.State
