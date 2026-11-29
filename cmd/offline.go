@@ -76,6 +76,9 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 			parent = next
 		}
 		name := c.Name
+		// The command's own declaration (app.Command.ReadOnly), read with the
+		// arguments it runs with: a read-only run creates no directory.
+		readOnly := func(args []string) bool { return c.ReadOnly != nil && c.ReadOnly(args) }
 		parent.AddCommand(&cobra.Command{
 			Use:                path[len(path)-1],
 			Short:              c.Short,
@@ -99,7 +102,7 @@ func addOfflineCommands(root *cobra.Command, mods func(app.Options) []module.Mod
 						// refuse, so it must not run the config load that refuses
 						// them, and it opens nothing: the operator layers alone.
 						opts, err = configCheckOptions()
-					} else if err = initConfig(); err == nil {
+					} else if err = initConfigMode(readOnly(own)); err == nil {
 						opts, err = offlineOptions()
 					}
 					if err != nil {
