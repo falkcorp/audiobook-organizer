@@ -15,6 +15,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// importFolderPath takes a one-field JSON body ({"folder_path": ...}), not an
+// upload, so it is held to the small JSON limit although its path has /import/.
+const importFolderPath = "/api/v1/import/folder"
+
 func methodHasBody(method string) bool {
 	switch method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch:
@@ -41,6 +45,9 @@ func selectBodyLimit(path string, jsonLimitBytes, uploadLimitBytes int64) int64 
 	}
 	if path == masterListUploadPath {
 		return uploadLimitBytes
+	}
+	if path == importFolderPath {
+		return jsonLimitBytes
 	}
 	if strings.Contains(path, "/import/") || strings.Contains(path, "/backup/") {
 		return uploadLimitBytes
