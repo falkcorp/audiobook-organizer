@@ -114,7 +114,7 @@ func blockersVerbReadOnly(verb string) bool { return verb == "list" }
 
 // openBlockers is kernel.OpenCutoverBlockers over the app's configuration.
 func openBlockers(ctx context.Context, opts Options, mods []module.Module, readOnly bool) (*kernel.CutoverBlockers, error) {
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly), readOnly)
 	if err != nil {
 		return nil, err
 	}
