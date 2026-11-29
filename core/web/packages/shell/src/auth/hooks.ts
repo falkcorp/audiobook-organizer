@@ -31,6 +31,11 @@ export function covers(held: string, wanted: string): boolean {
   return held === wanted;
 }
 
+/** Whether `p` has the "<ns>:<rest>" shape covers() reads; anything else grants nothing. */
+export function isPermission(p: string): p is Permission {
+  return split(p) !== null;
+}
+
 function split(p: string): { ns: string; rest: string } | null {
   const i = p.indexOf(':');
   if (i <= 0 || i === p.length - 1) return null;

@@ -10,6 +10,18 @@ import { ApiCallError, errorMessage, isAbortError, unwrap } from '../api/problem
 import type { AuthState, AuthUser } from '../contracts';
 import type { Permission } from '../types';
 import { AuthClientContext, AuthContext } from './context';
+import { isPermission } from './hooks';
+
+/**
+ * GET /me's permissions as the shell's Permission list. core's handler sends []
+ * for a principal with no grants; its schema also allows null (a Go slice), read
+ * the same way: no grants. An entry without the "<ns>:<rest>" shape could cover
+ * nothing (hooks.ts covers), so dropping it changes no answer.
+ */
+function toPermissions(raw: readonly string[] | null): Permission[] {
+  if (raw === null) return [];
+  return raw.filter(isPermission);
+}
 
 export interface AuthProviderProps {
   client: ShellClient;
@@ -83,7 +95,7 @@ export function AuthProvider({ client, children, onSignedOut }: AuthProviderProp
             status: 'authenticated',
             // core's User, has_password included (UserMenu hides the password change without one).
             user: me.user satisfies AuthUser,
-            permissions: me.permissions as Permission[],
+            permissions: toPermissions(me.permissions),
             method: me.method,
             ownerVerified: me.owner_verified,
           });

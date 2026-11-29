@@ -211,3 +211,59 @@ describe('UserMenu and an account with no password', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Change password' })).toBeInTheDocument();
   });
 });
+
+describe('UserMenu host callbacks and network errors', () => {
+  function fillPassword(dialog: HTMLElement) {
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old-signal' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'new-signal-1' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'new-signal-1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+  }
+
+  it("uses a host password callback instead of PUT /me/password", async () => {
+    const s = setup(() => new Response(null, { status: 500 }));
+    const onChangePassword = vi.fn().mockResolvedValue(undefined);
+    mount(s, { onChangePassword });
+    fillPassword(openPassword());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(onChangePassword).toHaveBeenCalledExactlyOnceWith('old-signal', 'new-signal-1');
+    expect(s.calls).toEqual([]);
+  });
+
+  // fetch rejects with a TypeError when the server cannot be reached; the dialog
+  // shows its message alone, as it does a Problem's.
+  it('shows a network failure of the profile save without a "TypeError:" prefix', async () => {
+    const s = setup(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    mount(s);
+    const dialog = openProfile();
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'tim@wayne.example' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const shown = await within(dialog).findByText(/Failed to fetch/);
+    expect(shown.textContent).toBe('Failed to fetch');
+    expect(dialog.textContent).not.toMatch(/TypeError:|ApiCallError:/);
+    expect(s.refresh).not.toHaveBeenCalled();
+  });
+
+  it('shows a network failure of the password save without a "TypeError:" prefix', async () => {
+    const s = setup(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    mount(s);
+    const dialog = openPassword();
+    fillPassword(dialog);
+    const shown = await within(dialog).findByText(/Failed to fetch/);
+    expect(shown.textContent).toBe('Failed to fetch');
+    expect(dialog.textContent).not.toMatch(/TypeError:|ApiCallError:/);
+  });
+
+  it('shows a refused save without an "ApiCallError:" prefix', async () => {
+    const s = setup(() => coreProblem('PUT /api/core/v1/me/password wrong-current'));
+    mount(s);
+    const dialog = openPassword();
+    fillPassword(dialog);
+    await within(dialog).findByText('the current password is wrong');
+    expect(dialog.textContent).not.toMatch(/TypeError:|ApiCallError:|Unprocessable Entity/);
+  });
+});
