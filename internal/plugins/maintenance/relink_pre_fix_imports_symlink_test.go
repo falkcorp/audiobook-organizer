@@ -64,7 +64,7 @@ func TestRelinkPreFixImports_LinkOutOfAllowListIsPathNotAllowedAtPlanTime(t *tes
 	link := f.path("imports/linked-out.m4b")
 	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
 	require.NoError(t, os.Symlink(outside, link))
-	book := f.book(t, "linkedout", "Placeholder Linked Out", link, nil)
+	book := f.book(t, "linkedout", "Batman Hush", link, nil)
 	f.version(t, book, "")
 	bf := &database.BookFile{BookID: book, FilePath: link, Format: "m4b", FileSize: 9}
 	require.NoError(t, f.s.CreateBookFile(bf))
