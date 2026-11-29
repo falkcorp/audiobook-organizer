@@ -173,7 +173,7 @@ func TestTasksFlipIsDarkBeforeTheSwitch(t *testing.T) {
 // promise32CellsPinned is how many cells tasks_flip_promise32_test.go lists.
 // Raise it with the list when a cell is added; lowering it removes a cell from
 // the gate and is the switch commit's decision, not a cleanup.
-const promise32CellsPinned = 38
+const promise32CellsPinned = 43
 
 // TestTasksFlipDarkGuard_CatchesEachBypass: the guard fails closed on each
 // shipped way to turn the flip on, so a change that loosens it is caught here.
