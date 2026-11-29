@@ -118,7 +118,11 @@ func (o owedRestores) provablyLive(s restoreswap.RestoreSummary) bool {
 		if other.ID == s.ID || other.Generation == nil {
 			continue
 		}
-		if *other.Generation == live || *other.Generation+1 == live || *other.Generation == *s.Generation {
+		// Another journal whose own window holds the live generation (it recorded it,
+		// or the one before it) can claim this store as well as s can. s's own window
+		// is {live, live-1} here, so this also covers two journals that recorded one
+		// generation.
+		if g := *other.Generation; g == live || g+1 == live {
 			return false
 		}
 	}

@@ -532,8 +532,9 @@ it. Its branches:
 **Check:** `curl -s <abo-url>/health` reports `ready` true, and `--version` prints the previous release.
 
 **Upgrading again after a rollback:** the restore applies the store and runs no hook; the first start of the
-upgraded build after it runs the restore's hooks once, and everyone is signed out once (API keys need confirming, sessions
-end). It needs no command of its own: tell the people who use the install before that start. The start after it
+upgraded build after it runs the restore's hooks once, and everyone is signed out once (sessions end; keys revoked
+since the upgrade stay revoked, and a key made while the previous build was running needs confirming, as does every key
+if the journal cannot vouch for the interval). It needs no command of its own: tell the people who use the install before that start. The start after it
 runs nothing. A `storage reset` between the two does not run them either: the first start after the reset does,
 against the fresh store.
 

@@ -705,9 +705,10 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 //     d.Previous is set, every user.enabled line in its journal place, which
 //     step 2 then clamps (restorePlan.enable);
 //  2. when d.Previous is set, takes the more restrictive of the restored and
-//     the pre-swap state whatever the journal held, and, when rc.Revocations
-//     is nil, sets every restored active or disabled key needs_confirmation
-//     (a revoked key stays revoked);
+//     the pre-swap state whatever the journal held (a restored key the pre-swap
+//     store does not hold needs confirmation), and, when rc.Revocations is nil,
+//     sets every restored active or disabled key needs_confirmation (a revoked
+//     key stays revoked);
 //  3. deletes every session and one-time token and bumps every user's epoch.
 //
 // It is idempotent: a crash before the restore journal reaches "applied"
