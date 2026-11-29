@@ -538,6 +538,10 @@ if the journal cannot vouch for the interval; undoing a restore likewise asks to
 runs nothing. A `storage reset` between the two does not run them either: the first start after the reset does,
 against the fresh store.
 
+After a rollback or a restore, an account that signed in after the upgrade may have its password sign-in refused and be
+asked for a password reset. Run the offline `users reset-password <name>` command for that account, with the service
+stopped.
+
 **What a restore costs:** every write since the upgrade (imports, edits, phone progress) is lost, and every
 credential revoked, user disabled or password changed on R2 comes back. After a rollback, repeat those
 revocations. This is why fixing forward is the default.
