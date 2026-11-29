@@ -1,7 +1,7 @@
 // file: core/archtest/witness_callers.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 9d4e7b21-5a3c-4c80-b6f1-2e8a0c7d3b59
-// last-edited: 2026-11-28
+// last-edited: 2026-11-29
 
 package archtest
 
@@ -33,10 +33,13 @@ const (
 
 // witnessConstructors may be named only by the packages that own the keys;
 // witnessReaders only by core/kernel/restore.go.
-var (
-	witnessConstructors = map[string]bool{"WitnessKeyOf": true, "WitnessKeyspaceOf": true}
-	witnessReaders      = map[string]bool{"ReadWitnesses": true, "WitnessGeneration": true}
-)
+func witnessConstructors() map[string]bool {
+	return map[string]bool{"WitnessKeyOf": true, "WitnessKeyspaceOf": true}
+}
+
+func witnessReaders() map[string]bool {
+	return map[string]bool{"ReadWitnesses": true, "WitnessGeneration": true}
+}
 
 // WitnessCallers fails t when a non-test file breaks the fence around
 // storage's witness reads. A WitnessKey names one key or keyspace whose
@@ -148,6 +151,7 @@ func witnessRefs(file, pkg string, isRestore bool) ([]string, error) {
 		}
 	}
 	owner := pkg == witnessJournalPath || pkg == witnessAuthPath
+	constructors, readers := witnessConstructors(), witnessReaders()
 	var out []string
 	report := func(pos token.Pos, what string) {
 		out = append(out, fmt.Sprintf("%s: %s", fset.Position(pos), what))
@@ -177,10 +181,10 @@ func witnessRefs(file, pkg string, isRestore bool) ([]string, error) {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
 			skip[n.Sel] = true
-			if name, ok := viaStorage(n); ok && witnessConstructors[name] && !owner {
+			if name, ok := viaStorage(n); ok && constructors[name] && !owner {
 				report(n.Pos(), "storage."+name+" outside core/backup/journal and core/internal/authstore")
 			}
-			if witnessReaders[n.Sel.Name] && !isRestore {
+			if readers[n.Sel.Name] && !isRestore {
 				report(n.Pos(), "."+n.Sel.Name+" outside core/kernel/restore.go")
 			}
 		case *ast.FuncDecl:
@@ -208,7 +212,7 @@ func witnessRefs(file, pkg string, isRestore bool) ([]string, error) {
 				report(n.Pos(), "a type declared from storage.WitnessKey")
 			}
 		case *ast.Ident:
-			if dot && !skip[n] && witnessConstructors[n.Name] && !owner {
+			if dot && !skip[n] && constructors[n.Name] && !owner {
 				report(n.Pos(), "storage."+n.Name+" (dot-imported) outside core/backup/journal and core/internal/authstore")
 			}
 		}
@@ -220,7 +224,7 @@ func witnessRefs(file, pkg string, isRestore bool) ([]string, error) {
 			if !ok || !strings.Contains(rest, witnessStoragePath) {
 				continue
 			}
-			for _, w := range append(sortedKeys(witnessConstructors), sortedKeys(witnessReaders)...) {
+			for _, w := range append(sortedKeys(constructors), sortedKeys(readers)...) {
 				if strings.Contains(rest, w) {
 					report(c.Pos(), "//go:linkname naming "+w)
 				}
