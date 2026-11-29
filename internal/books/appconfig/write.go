@@ -129,6 +129,31 @@ func (e *Engine) expandHolders(before config.Config, set map[string]json.RawMess
 	return out
 }
 
+// dropUnchangedOwnerKeys takes out of the patch every write of an owner-only key
+// whose value is the one already in force. HEAD refused a change of the owner
+// trust root, never a save that sent its current value back, and a whole-form
+// save sends every field: core would commit nothing for such a write, but it
+// asks for the owner before it looks, so an admin's save of an unrelated field
+// would be refused. A key an operator layer locks, one waiting on a restart, a
+// fail-closed key (its stored row is what the rule weighs) and the OIDC provider
+// list (foldInto decides that one, since a client secret's write claims it) are
+// left to core.
+func (e *Engine) dropUnchangedOwnerKeys(patch *coreconfig.Patch) {
+	for path, raw := range patch.Set {
+		if path == oidcProvidersKey {
+			continue
+		}
+		st, ok := e.acc.Lookup(path)
+		if !ok || st.Protection != coreconfig.ProtectOwner || st.Secret != nil || st.FailClosed ||
+			st.LockedBy != "" || st.Pending || st.Quarantined != nil {
+			continue
+		}
+		if sameJSON(st.Effective, raw) {
+			delete(patch.Set, path)
+		}
+	}
+}
+
 // sameJSON reports whether a and b decode to the same value.
 func sameJSON(a, b json.RawMessage) bool {
 	var x, y any
@@ -330,6 +355,7 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 	if err := e.memberInto(&patch, byPath, also, memberVals); err != nil {
 		invalid = append(invalid, err)
 	}
+	e.dropUnchangedOwnerKeys(&patch)
 	// The ai_backend.* fields are one write of the ai_endpoints list.
 	checked := u
 	if len(aiVals) > 0 {
