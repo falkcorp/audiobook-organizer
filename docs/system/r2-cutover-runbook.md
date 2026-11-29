@@ -244,6 +244,9 @@ service must be stopped first, and it runs as the service user. Each part below 
    `.json` private. When nothing blocks it prints "No blocking rows: the cutover preflight is clean." and leaves
    only the `.txt`. The list is the **installed build's** view of the store; Step 2's dry run with the RC binary is
    the authority on what the cutover will refuse, so a clean list here does not replace it.
+
+   Run `storage cutover-blockers list` only on the **stopped** store, as the service user (the script does both),
+   and never on a snapshot: the read-only open still takes the store's lock.
 4. **Decide each row.** Per key you choose `fix` (give the row a corrected value) or `delete` (remove the row and
    the rows that go with it). The agents write one request file per row, mode 0600, from the list and your choice
    (writing a file needs no `sudo`):
@@ -280,6 +283,8 @@ service must be stopped first, and it runs as the service user. Each part below 
    `sudo -n /usr/bin/systemctl start <unit>` and waits until the unit is `active`: up to the unit's own
    `TimeoutStartUSec` plus 60 seconds (300 + 60 for this service, which is `Type=notify`, because the start itself
    blocks until the app says it is ready); a unit that ends `failed` ends the wait at once.
+8. **Sign in before the sitting ends.** The owner signs in through Cloudflare Access. If that fails, the fallback is
+   the offline `users reset-password`, run on the stopped store as the service user.
 
 The agents' Mac-side equivalents are `make cutover-blockers-list` and `make cutover-blockers-apply REQUEST=<file>`;
 they leave the same files in `~/aorg-offhost/<UTC stamp>/` and say the same things (including `NOT RUN`, after
