@@ -81,7 +81,8 @@ export function AuthProvider({ client, children, onSignedOut }: AuthProviderProp
           commit({
             ...LOADING,
             status: 'authenticated',
-            user: me.user as unknown as AuthUser,
+            // core's User, has_password included (UserMenu hides the password change without one).
+            user: me.user satisfies AuthUser,
             permissions: me.permissions as Permission[],
             method: me.method,
             ownerVerified: me.owner_verified,
