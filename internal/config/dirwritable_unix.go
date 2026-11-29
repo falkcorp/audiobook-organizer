@@ -19,11 +19,11 @@ import (
 // the directory that holds path (the store's parent): access(2) with
 // W_OK|X_OK, which reports a read-only filesystem (EROFS), a mode or ownership
 // denial (EACCES) and an ACL denial alike, and creates nothing. It is the
-// check a process that is about to write runs (the serve boot, a settings save
-// of database_path); Config.Validate does not run it, because a validator must
-// not touch the filesystem and cannot know whether its caller will write (a
-// read-only offline command on a read-only snapshot is valid). An empty path
-// is not judged here: Validate's own rules report it.
+// check a process that is about to write runs (its one caller is the serve
+// boot, internal/books/boot.go); Config.Validate does not run it, because a
+// validator must not touch the filesystem and cannot know whether its caller
+// will write (a read-only offline command on a read-only snapshot is valid).
+// An empty path is not judged here: Validate's own rules report it.
 func CheckDatabaseDirWritable(path string) error {
 	if strings.TrimSpace(path) == "" {
 		return nil
