@@ -105,7 +105,7 @@ func TestHooked_MarkAndRead(t *testing.T) {
 }
 
 // TestHooked_CarriedCompletionRecord: a record at the seq that does not carry the
-// key, one carrying none, one that does not decode and an empty key never read as
+// key (not as a longer or shorter key, nor in other letter case), one carrying none, one that does not decode and an empty key never read as
 // done; the record stays where it is, and HookRecorded still sees it.
 func TestHooked_CarriedCompletionRecord(t *testing.T) {
 	ctx := context.Background()
@@ -129,6 +129,9 @@ func TestHooked_CarriedCompletionRecord(t *testing.T) {
 		{"another run's key", 5, "restore:r-gotham:seq:5"},
 		{"a record with no key", 6, "restore:r-gotham:seq:6"},
 		{"a record that does not decode", 7, "restore:r-gotham:seq:7"},
+		{"a key the record's key is a prefix of", 5, "restore:r-penguin:seq:55"},
+		{"a key that is a prefix of the record's key", 5, "restore:r-penguin:seq:"},
+		{"the record's key in capitals", 5, "RESTORE:r-penguin:seq:5"},
 		{"an empty key against a keyed record", 5, ""},
 		{"an empty key against a keyless record", 6, ""},
 	} {

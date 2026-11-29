@@ -51,7 +51,7 @@ var ErrEscapeInterrupted = errors.New("restoreswap: an offline restore of a fail
 // the source holds, staged and checked against its recorded SHA-256
 // ({From: the staged copy, To: the recorded path}).
 type OfflineSource struct {
-	// ID is the restore's intent ID, "" = NewID: the caller that extracts
+	// ID is the restore's intent ID, "" = restorejournal.NewID: the caller that extracts
 	// an archive into StagingDir(dbPath, ID) before the swap names it.
 	ID         string
 	Kind       restorejournal.Kind // KindCheckpoint or KindArchive
@@ -187,7 +187,7 @@ func (s *Swapper) restoreOffline(ctx context.Context, dbPath, requestedBy string
 	now := s.now()
 	id = src.ID
 	if id == "" {
-		id = NewID(now)
+		id = restorejournal.NewID(now)
 	}
 	in := restorejournal.Intent{
 		ID: id, Kind: src.Kind, DBPath: filepath.Clean(dbPath),
