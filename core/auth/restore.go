@@ -183,13 +183,18 @@ type restorePlan struct {
 	users     map[UserID]*User
 	userDirty map[UserID]bool
 	blank     map[UserID]bool // hash to blank
-	deleted   map[UserID]bool
-	keys      map[string]*APIKey
-	keyDirty  map[string]bool
-	idents    map[[2]string]*ExternalIdentity
-	identDel  map[[2]string]bool
-	sessions  []*SessionRecord // journaled session revocations to delete
-	lines     []journal.Revocation
+	// adopt is the pre-swap lineage a kept password must carry: the restored
+	// row's stored lineage came from the archive, and a row that keeps its
+	// password leaves the restore holding the pre-swap store's lineage, never
+	// the archive's.
+	adopt    map[UserID]string
+	deleted  map[UserID]bool
+	keys     map[string]*APIKey
+	keyDirty map[string]bool
+	idents   map[[2]string]*ExternalIdentity
+	identDel map[[2]string]bool
+	sessions []*SessionRecord // journaled session revocations to delete
+	lines    []journal.Revocation
 	// clamped is set when the pre-swap store's state is applied after the
 	// replay (PostRestore with d.Previous): only then is a user.enabled line
 	// applied, because preSwap re-disables any user whose pre-swap row is not
@@ -204,7 +209,7 @@ type restorePlan struct {
 func (d RestoreDeps) load(ctx context.Context) (*restorePlan, error) {
 	p := &restorePlan{
 		d: d, now: d.now(), counts: RestoreCounts{},
-		users: map[UserID]*User{}, userDirty: map[UserID]bool{}, blank: map[UserID]bool{}, deleted: map[UserID]bool{},
+		users: map[UserID]*User{}, userDirty: map[UserID]bool{}, blank: map[UserID]bool{}, adopt: map[UserID]string{}, deleted: map[UserID]bool{},
 		keys: map[string]*APIKey{}, keyDirty: map[string]bool{},
 		idents: map[[2]string]*ExternalIdentity{}, identDel: map[[2]string]bool{},
 	}
@@ -484,12 +489,15 @@ func (p *restorePlan) preSwap(ctx context.Context, covered bool) error {
 			p.disableUser(u.ID, u.CredentialEpoch, true)
 		}
 		p.carryStanding(u)
-		keep, err := p.keepsPassword(ctx, prev, u.ID, covered)
+		keep, adopt, err := p.keepsPassword(ctx, prev, u.ID, covered)
 		if err != nil {
 			return err
 		}
 		if !keep {
 			p.blankPassword(u.ID, u.CredentialEpoch, true)
+		} else if adopt != "" && !p.deleted[u.ID] {
+			p.adopt[u.ID] = adopt
+			p.userDirty[u.ID] = true
 		}
 	}
 	// A user the pre-swap store no longer holds was deleted there.
@@ -532,24 +540,37 @@ func (p *restorePlan) preSwap(ctx context.Context, covered bool) error {
 // Otherwise it is blanked, as unconfirmKeys refuses a restored key it cannot
 // vouch for. The cost is a restore whose undo point was itself rehashed:
 // uncovered, it blanks (fail closed).
-func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, covered bool) (bool, error) {
+//
+// A kept password must also leave the restore holding the pre-swap lineage,
+// not whatever the archive's row stored: a later restore reads this store as
+// its pre-swap side, and a lineage an archive planted next to a hash that
+// passed (a) or (b) would otherwise become the lineage that restore matches
+// against. adopt is that lineage when the restored row's effective one is not
+// already it, "" when nothing needs rewriting.
+func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, covered bool) (keep bool, adopt string, err error) {
 	thenHash, err := prev.PasswordHash(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
 	}
 	then, err := prev.PasswordLineage(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
 	}
 	nowHash, err := p.d.Store.PasswordHash(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 	}
 	now, err := p.d.Store.PasswordLineage(ctx, id)
 	if err != nil {
-		return false, fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 	}
-	return nowHash == thenHash || now.FromHash == then.Effective || (covered && now.Effective == then.Effective), nil
+	if !(nowHash == thenHash || now.FromHash == then.Effective || (covered && now.Effective == then.Effective)) {
+		return false, "", nil
+	}
+	if nowHash != "" && now.Effective != then.Effective {
+		adopt = then.Effective
+	}
+	return true, adopt, nil
 }
 
 // unconfirmKeys is the nil-coverage fallback: every restored key still active
@@ -670,6 +691,8 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 		up.Version, up.UpdatedAt = cur.Version+1, p.now
 		if p.blank[id] {
 			err = st.SetPassword(b, &up, "")
+		} else if lin := p.adopt[id]; lin != "" {
+			err = st.AdoptPasswordLineage(b, &up, lin)
 		} else {
 			err = st.PutUser(b, &up)
 		}
