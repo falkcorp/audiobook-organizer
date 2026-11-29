@@ -31,8 +31,9 @@
 # (Known gap 5 in the runbook).
 #
 # The service must ALREADY be stopped (bash ~/aorg-owner/service-stop.sh). This
-# script never stops or starts it, and it refuses before the sudo call if the
-# unit is not inactive.
+# script never stops or starts it, and it refuses before the sudo call unless
+# the unit is stopped: inactive, or failed (a boot that refused with exit 78
+# ends failed, and no process runs).
 #
 # The request is checked with the installed helper's own parser before it is
 # placed (also under --dry-run). If the helper refuses it before anything ran
@@ -127,8 +128,11 @@ echo "    export directory $EXPORT_DIR ok; unit $UNIT"
 # 2. The service must already be stopped.
 say "2/5 the service is stopped"
 STATE=$(systemctl show -p ActiveState --value "$UNIT" 2>/dev/null) || STATE="unreadable"
-[ "$STATE" = "inactive" ] || fail "$UNIT is '$STATE', not 'inactive'. This script never stops or starts it. Nothing was run."
-echo "    $UNIT is inactive"
+case "$STATE" in
+  inactive|failed) ;;
+  *) fail "$UNIT is '$STATE', not 'inactive' or 'failed'. This script never stops or starts it. Nothing was run." ;;
+esac
+echo "    $UNIT is $STATE: stopped"
 
 # 3. The request.
 say "3/5 the request"

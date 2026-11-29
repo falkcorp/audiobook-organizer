@@ -5,16 +5,20 @@
 # last-edited: 2026-11-28
 #
 # R2 runbook, Step 0: stop ONLY the audiobook-organizer service, and wait until
-# it is inactive.
+# it is stopped (inactive, or failed).
 #
 # The owner runs:   bash ~/aorg-owner/service-stop.sh [--dry-run]
 #
 # It reads the unit name from /etc/audiobook-organizer/rollback.conf, looks at
 # the unit's state, and:
-#   - if it is already inactive, says so and does nothing (safe to run again);
+#   - if it is already stopped, says so and does nothing (safe to run again).
+#     Stopped is `inactive` or `failed`: a boot that refused with exit 78
+#     (RestartPreventExitStatus) ends `failed` with no process running, and a
+#     stop does not clear `failed`, so waiting for `inactive` there never ends.
+#     A unit waiting out Restart= reads `activating`, never `failed`;
 #   - otherwise runs the ONE command the deploy user's sudoers drop-in already
 #     grants, `sudo -n /usr/bin/systemctl stop <unit>` (no password, no new
-#     sudoers line), and waits until the unit is inactive. How long comes from the
+#     sudoers line), and waits until the unit is stopped. How long comes from the
 #     unit, not from a constant: its TimeoutStopUSec (60 s for this service, TimeoutStopSec=60 in
 #     deploy/audiobook-organizer.service) plus MARGIN_SEC. `infinity` and a timeout
 #     of zero are both read as FALLBACK_SEC: systemd reads 0 as "no timeout", the
@@ -91,10 +95,10 @@ echo "    $UNIT is $STATE"
 [ "$STATE" != "unreadable" ] || fail "cannot read the state of $UNIT; nothing was changed"
 
 say "2/3 stop"
-if [ "$STATE" = "inactive" ]; then
-  echo "    already inactive: nothing to do"
-  exit 0
-fi
+case "$STATE" in
+  inactive) echo "    already inactive: nothing to do"; exit 0 ;;
+  failed)   echo "    already stopped: it is failed, so no process runs and none will restart; nothing to do"; exit 0 ;;
+esac
 raw=$(systemctl show -p "$PROP" --value "$UNIT" 2>/dev/null) || fail "cannot read $PROP of $UNIT; nothing was changed"
 LIMIT=$(span_seconds "$raw") || fail "cannot read $PROP '$raw' of $UNIT; nothing was changed"
 if [ -z "$LIMIT" ]; then
@@ -112,19 +116,18 @@ if [ -z "$WAIT_SEC" ]; then
   [ "$WAIT_SEC" -le "$MAX_WAIT_SEC" ] || WAIT_SEC=$MAX_WAIT_SEC
 fi
 if [ "$DRY" -eq 1 ]; then
-  say "dry run only: would run: sudo -n $SYSTEMCTL stop $UNIT ($HOW) and wait up to $WAIT_SEC s for inactive   (nothing was run)"
+  say "dry run only: would run: sudo -n $SYSTEMCTL stop $UNIT ($HOW) and wait up to $WAIT_SEC s for it to stop (inactive or failed)   (nothing was run)"
   exit 0
 fi
 sudo -n "$SYSTEMCTL" stop "$UNIT" || fail "systemctl stop exited non-zero; $UNIT is now $(active_state)"
 
-say "3/3 waiting for inactive"
+say "3/3 waiting for it to stop (inactive or failed)"
 DEADLINE=$((SECONDS + WAIT_SEC))
 while :; do
   STATE=$(active_state)
-  if [ "$STATE" = "inactive" ]; then
-    echo "    $UNIT is inactive"
-    exit 0
-  fi
-  [ "$SECONDS" -lt "$DEADLINE" ] || fail "$UNIT is still $STATE after $WAIT_SEC seconds; wanted inactive"
+  case "$STATE" in
+    inactive|failed) echo "    $UNIT is $STATE: stopped"; exit 0 ;;
+  esac
+  [ "$SECONDS" -lt "$DEADLINE" ] || fail "$UNIT is still $STATE after $WAIT_SEC seconds; wanted inactive or failed"
   sleep "$POLL_SEC"
 done

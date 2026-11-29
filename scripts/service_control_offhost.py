@@ -30,8 +30,11 @@ plus MARGIN_SEC, so neither gives up at the instant systemd does. A timeout of
 `infinity` is read as FALLBACK_SEC; one that cannot be read refuses, nothing
 changed. AORG_OH_WAIT_SEC, when set, replaces the wait after the command.
 
-stop: already inactive -> nothing to do. Otherwise stop, then wait until the
-unit is `inactive`. start: already active -> nothing to do. Otherwise start,
+stop: already stopped -> nothing to do. Otherwise stop, then wait until the
+unit is stopped. Stopped is `inactive` or `failed` (STOPPED): a boot that
+refused with exit 78 (RestartPreventExitStatus) ends `failed` with no process
+running, a stop does not clear `failed`, and a unit waiting out Restart= reads
+`activating`, never `failed`. start: already active -> nothing to do. Otherwise start,
 then wait until it is `active`; `failed` ends the wait at once. Exit status:
 0 in the wanted state; 1 refused, failed or timed out. Standard library only.
 Tests: scripts/tests/test_service_control.py.
@@ -50,6 +53,8 @@ from export_offhost import env  # noqa: E402
 
 # What each target needs: the guard's command key and the state it waits for.
 WHAT = {"stop": ("stop", "inactive"), "start": ("start", "active")}
+# The states that count as stopped (see the module docstring).
+STOPPED = ("inactive", "failed")
 SHOW_TIMEOUT = 60
 MARGIN_SEC = 60
 FALLBACK_SEC = 900
@@ -134,6 +139,8 @@ def main() -> int:
     if what not in WHAT:
         return fail(f"AORG_OH_WHAT {what!r} is not stop or start")
     key, wanted = WHAT[what]
+    done = STOPPED if what == "stop" else (wanted,)
+    want = " or ".join(done)
     explicit = seconds("AORG_OH_WAIT_SEC", 0) if env("AORG_OH_WAIT_SEC") else None
     poll = seconds("AORG_OH_POLL_SEC", 2)
     if explicit == -1 or poll < 0:
@@ -153,8 +160,8 @@ def main() -> int:
     print(f"{o.unit} on {o.host} is {state}")
     if state == "unreadable":
         return fail(f"cannot read the state of {o.unit} on {o.host}; nothing was changed")
-    if state == wanted:
-        print(f"already {wanted}: nothing to do")
+    if state in done:
+        print(f"already {'stopped' if what == 'stop' else wanted}: nothing to do")
         return 0
     try:
         limit, how = command_limit(guard, o, what)
@@ -165,7 +172,7 @@ def main() -> int:
     if env("AORG_OH_DRY") == "1":
         print(
             f"dry run only: would run `{cmd}` on {o.host} ({how}, so it may take up to "
-            f"{change_timeout:g} s) and wait up to {wait:g} s for {wanted} (nothing was run)"
+            f"{change_timeout:g} s) and wait up to {wait:g} s for {want} (nothing was run)"
         )
         return 0
     r = guard.run_remote(o.host, cmd, timeout=change_timeout)
@@ -181,15 +188,15 @@ def main() -> int:
     deadline = time.monotonic() + wait
     while True:
         state = state_of(guard, o)
-        if state == wanted:
-            print(f"{o.unit} is {wanted}")
+        if state in done:
+            print(f"{o.unit} is {state}")
             return 0
         if state == "failed" and what == "start":
             return fail(
                 f"{o.unit} is failed; read its journal on {o.host} (journalctl -u {o.unit})"
             )
         if time.monotonic() >= deadline:
-            return fail(f"{o.unit} is still {state} after {wait:g} seconds; wanted {wanted}")
+            return fail(f"{o.unit} is still {state} after {wait:g} seconds; wanted {want}")
         time.sleep(poll)
 
 
