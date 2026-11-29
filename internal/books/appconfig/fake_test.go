@@ -54,6 +54,11 @@ type fakeAccess struct {
 	// report ProtectOwner), so a write path that reads a key's state sees it.
 	failClosed  map[coreconfig.Path]bool
 	quarantined map[coreconfig.Path]error
+
+	// ownerKey, when set, makes Apply refuse every ownerOnly key to every caller,
+	// whatever the actor claims, while that key's value is empty: core's rule
+	// while no owner is set (Options.OwnerKeysOperatorOnlyUntilOwnerSet).
+	ownerKey coreconfig.Path
 }
 
 func newFake() *fakeAccess {
@@ -94,6 +99,10 @@ func (f *fakeAccess) Apply(_ context.Context, p coreconfig.Patch, a coreconfig.A
 	f.actors = append(f.actors, a)
 	f.applyN++
 	for _, k := range slices.Concat(slices.Collect(maps.Keys(p.Set)), p.Unset) {
+		if f.ownerOnly[k] && f.ownerKey != "" && len(bytes.Trim(f.vals[f.ownerKey], `"`)) == 0 {
+			f.mu.Unlock()
+			return coreconfig.Result{}, &coreconfig.ProtectedError{Path: k, Need: coreconfig.ProtectOwner, OperatorOnly: true}
+		}
 		if f.ownerOnly[k] && !a.Owner {
 			f.mu.Unlock()
 			return coreconfig.Result{}, &coreconfig.ProtectedError{Path: k, Need: coreconfig.ProtectOwner}
