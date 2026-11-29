@@ -1472,7 +1472,9 @@ jobs:
     # INVARIANT (same as go-test-short-shards): the job cap must stay strictly greater
     # than the 25m `-timeout` (FIXTURE_TIMEOUT's default) that `make test-fixtures` passes to go test, plus
     # setup, or the runner kills the job before Go prints the goroutine dump.
-    timeout-minutes: 35
+    # 45, not 35: the run step below caps the shard at one slice at a time
+    # (FIXTURE_JOBS: 3), which serializes the heavy slices; see that step.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1612,17 +1614,38 @@ jobs:
       # the artifact below feeds scripts/ci/fixture_shard_weights.py, which
       # recalibrates scripts/ci/fixture_weights.json (shard weights). Woodpecker
       # prints the same numbers as `::timing::` lines in its step log instead.
-      # The step's own limit sits inside the job's (35 m) with room for
+      # The step's own limit sits inside the job's (45 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
       # and runs no later step, so a cold build that ran out of time used to
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
+      #
+      # FIXTURE_JOBS: 3 caps the test binaries alive at once at three: one
+      # slice at a time plus the whole-package run at -p 2
+      # (fixture_test_packages.py plan_concurrency). The default is the CPU
+      # count, 4 on ubuntu-latest: two -race slices of the heaviest packages
+      # (internal/books, internal/books/cutover, internal/undo) side by side
+      # with two whole packages. On 2026-11-29 five shard runs (2/6 and 4/6,
+      # pull requests and a main push) died with "The runner has received a
+      # shutdown signal" six to thirteen minutes after those four started,
+      # with no test failure printed; suspected memory exhaustion on the
+      # hosted runner, not confirmed. The sampler prints the runner's
+      # available memory every 30 s so the next death, or the headroom at
+      # this budget, shows in the log. Serial slices cost wall time, which is
+      # why the job limit is 45 m rather than 35 m.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 35 || 32 }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 42 }}
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
-        run: make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+          FIXTURE_JOBS: '3'
+        run: |
+          ( while sleep 30; do
+              echo "fixture-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
 
       - name: Save Go build cache (race-fixture)
         if: ${{ !cancelled() }}
