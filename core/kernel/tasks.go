@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/scheduler"
@@ -430,14 +431,16 @@ func (k *Kernel) startCoreServices(ctx context.Context) error {
 }
 
 // The audit writer's stop grant (05-health §5H.4, the "audit writer drain"
-// row): clamp(remaining - reserve, min(auditStopFloor, remaining), remaining).
-// The reserve is what the steps that FOLLOW the writer need from the shared
-// deadline: Bus.Close (the bus's own close_drain, 2 s by default) and the
-// workers and module hooks (moduleStopShare).
+// row). The kernel allots the audit stop A = clamp(remaining - reserve,
+// min(auditStopFloor, remaining), remaining), and the writer's context ends
+// audit.StopExitWait before A (auditGrant), because Shutdown can return that
+// long after its context ends. The reserve is what the steps that FOLLOW the
+// writer need from the shared deadline: Bus.Close (the bus's own close_drain,
+// 2 s by default) and the workers and module hooks (moduleStopShare).
 //
 // Steps after the writer, in Run's order, and what the reserve does not cover:
 //   - Bus.Close, then the workers, then the hooks: all cut at the one shared
-//     deadline, so the grant is exactly what the writer takes from them.
+//     deadline, so the allotment is exactly what the audit stop takes from them.
 //   - closeCore: always runs, with at least lateStopFloor. Its storage close
 //     takes no deadline and sits OUTSIDE the budget (it counts against the
 //     supervisor's stop timeout, 05-health §5H.4), and so does the logging
@@ -449,9 +452,11 @@ func (k *Kernel) startCoreServices(ctx context.Context) error {
 //     compaction) and has not been measured here. That is the storage-close
 //     budget's to solve, not this grant's.
 const (
-	// auditStopFloor is the least the writer is granted whatever the reserve
-	// leaves: the 3 s it always had, so a small budget (the 8 s container
-	// default) does not take it away.
+	// auditStopFloor is the least the audit stop is allotted whatever the
+	// reserve leaves: the 3 s it always had, so a small budget (the 8 s
+	// container default) does not take it away. The writer's own context ends
+	// audit.StopExitWait inside it (2.25 s of drain on the 8 s budget), so the
+	// whole stop, exit wait included, still fits in the 3 s.
 	auditStopFloor = 3 * time.Second
 	// moduleStopShare is the share of the shared deadline kept for the
 	// workers and module hooks that stop after the writer. It is the 5 s
@@ -467,9 +472,28 @@ func stopReserve(eventsCloseDrain time.Duration) time.Duration {
 	return eventsCloseDrain + moduleStopShare
 }
 
-// auditGrant is the instant the writer's stop must end, with now as the time
-// it starts: deadline less reserve, but never less than auditStopFloor from
-// now and never past deadline.
+// auditGrant is the instant the writer's context must end, with now as the
+// time the audit stop starts.
+//
+// Clamp order. First the allotment A, as before: deadline less reserve, raised
+// to now + auditStopFloor, then cut to deadline (a floor never reaches past
+// the shared deadline). Then the writer's context ends before A by the exit
+// wait: audit.Shutdown waits up to audit.StopExitWait for the writer after its
+// context ends, and a real store's Sync commit ignores the context once
+// begun, so a context that ended at A would let the stop return at
+// A + StopExitWait, past the deadline when A was cut to it and into the
+// reserve of the later steps otherwise. Subtracting last keeps the inequality
+// (grant + exit wait <= A) the one place it is decided, and keeps the floor
+// and the deadline from undoing it.
+//
+// What is taken is at most half of what A leaves. The exit wait is subtracted
+// whole while A leaves at least twice of it (1.5 s); under that a writer given
+// A minus a whole exit wait would get nothing, or a negative grant, for time
+// that does exist, and the stop would still wait its exit time for a stuck
+// writer. So the exit wait shrinks with A (never below a half grant, never a
+// grant of zero while time remains) and only in that corner can the stop
+// return after A, by less than StopExitWait. With nothing left (A at or
+// before now) the grant is A itself.
 func auditGrant(now, deadline time.Time, reserve time.Duration) time.Time {
 	end := deadline.Add(-reserve)
 	if floor := now.Add(auditStopFloor); end.Before(floor) {
@@ -478,7 +502,7 @@ func auditGrant(now, deadline time.Time, reserve time.Duration) time.Time {
 	if end.After(deadline) {
 		end = deadline
 	}
-	return end
+	return end.Add(-min(audit.StopExitWait, max(end.Sub(now), 0)/2))
 }
 
 // stopCoreServices stops what startCoreServices started, in reverse: the
