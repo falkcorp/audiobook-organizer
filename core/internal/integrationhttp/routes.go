@@ -64,8 +64,8 @@ type api struct {
 // sent when the record is written: a failed record answers 503 and
 // withholds the result, it cannot unsend the probe. A nil auditLog makes the
 // test routes answer 503 before any probe is sent. Create, update,
-// change_url, write_secret and delete are the Registry's, recorded in the
-// batch that commits the change.
+// change_url, write_secret, clear_secret and delete are the Registry's,
+// recorded in the batch that commits the change.
 func Register(g *httpapi.Group, reg *integrations.Registry, holds HoldReleaser, auditLog audit.Logger) {
 	a := &api{reg: reg, holds: holds, audit: auditLog, base: g.Base()}
 	tags := []string{"integrations"}

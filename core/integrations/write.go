@@ -510,14 +510,24 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 				p.writes = append(p.writes, secrets.Write{Name: name, Delete: true, By: by})
 			}
 		}
-		// A secret is dropped (the audit record says so) only when a stored
-		// record is removed and the request did not ask for it: any record
-		// when no row accounts for it (!readable), the row's own when the
-		// write moves a destination or does not clear it itself. A request
-		// that clears the secret over unchanged destinations is not a drop,
-		// and a ref with no record under it has nothing to lose.
-		if stale && (!readable || destChanged || !sh.clear[f]) {
-			dropped = true
+		// A stored record is removed either as a drop or as a clear, and the
+		// audit says which. A secret is dropped (the update record's Reason)
+		// when the request did not ask for it: any record when no row
+		// accounts for it (!readable), the row's own when the write moves a
+		// destination or does not clear it itself. A request that clears the
+		// secret of a readable row over unchanged destinations is the
+		// request's own act: it is audited as core.integration.clear_secret,
+		// one record per field, naming the field and never a value. A ref
+		// with no record under it has nothing to lose and records neither.
+		if stale {
+			if !readable || destChanged || !sh.clear[f] {
+				dropped = true
+			} else {
+				p.events = append(p.events, audit.Event{
+					Action: "core.integration.clear_secret", Outcome: audit.Success, Target: target,
+					Details: map[string]any{"adapter": string(a.desc.meta.ID), "instance": ref.String(), "field": f},
+				})
+			}
 		}
 	}
 	if !readable {
