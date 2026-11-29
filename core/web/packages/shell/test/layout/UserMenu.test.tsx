@@ -11,6 +11,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createShellClient } from '../../src/api/client';
+import { AuthProvider } from '../../src/auth';
 import { AuthClientContext, AuthContext } from '../../src/auth/context';
 import type { AuthState } from '../../src/contracts';
 import { UserMenu } from '../../src/layout/UserMenu';
@@ -152,5 +153,61 @@ describe('UserMenu default saves', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaveProfile).toHaveBeenCalledExactlyOnceWith('tim@wayne.example'));
     expect(s.calls).toEqual([]);
+  });
+});
+
+describe('UserMenu and an account with no password', () => {
+  function meReply(hasPassword: boolean) {
+    return (seen: Seen) => {
+      if (seen.path === '/api/core/v1/auth/status') return Response.json({ has_users: true, auth_disabled: false, setup_required: false });
+      if (seen.path === '/api/core/v1/me') {
+        return Response.json({
+          user: {
+            id: 'u1', username: 'robin', email: 'dick@wayne.example', email_verified: true, has_password: hasPassword,
+            password_reset_required: false, sign_in_restricted: false, roles: ['viewer'], status: 'active',
+            created_at: '2026-11-10T21:00:00Z', updated_at: '2026-11-10T21:00:00Z',
+          },
+          permissions: ['core:self'],
+          method: 'session',
+          owner_verified: false,
+        });
+      }
+      throw new Error(`unexpected ${seen.method} ${seen.path}`);
+    };
+  }
+
+  // Through the real AuthProvider: /me's has_password reaches useAuth().user.
+  function mountSignedIn(hasPassword: boolean, props: Parameters<typeof UserMenu>[0] = {}) {
+    const s = setup(meReply(hasPassword));
+    renderWithProviders(
+      <AuthProvider client={s.client}>
+        <UserMenu {...props} />
+      </AuthProvider>,
+    );
+    return s;
+  }
+
+  async function openMenu() {
+    fireEvent.click(await screen.findByRole('button', { name: /robin/ }));
+    return screen.getByRole('menu');
+  }
+
+  it('offers no password change when /me says the account has no password', async () => {
+    mountSignedIn(false);
+    const menu = await openMenu();
+    expect(within(menu).queryByRole('menuitem', { name: 'Change password' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Edit profile' })).toBeInTheDocument();
+  });
+
+  it('offers the password change when /me says the account has one', async () => {
+    mountSignedIn(true);
+    const menu = await openMenu();
+    expect(within(menu).getByRole('menuitem', { name: 'Change password' })).toBeInTheDocument();
+  });
+
+  it('still offers a host callback for an account with no password', async () => {
+    mountSignedIn(false, { onChangePassword: vi.fn().mockResolvedValue(undefined) });
+    const menu = await openMenu();
+    expect(within(menu).getByRole('menuitem', { name: 'Change password' })).toBeInTheDocument();
   });
 });
