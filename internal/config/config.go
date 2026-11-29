@@ -2068,20 +2068,6 @@ func validateParentDirExists(path string, field string) error {
 	return nil
 }
 
-func validateParentDirWritable(path string, field string) error {
-	if strings.TrimSpace(path) == "" {
-		return nil
-	}
-	parent := filepath.Dir(path)
-	testFile, err := os.CreateTemp(parent, ".ao-write-test-*")
-	if err != nil {
-		return fmt.Errorf("%s parent directory %q is not writable", field, parent)
-	}
-	testFile.Close()
-	_ = os.Remove(testFile.Name())
-	return nil
-}
-
 // Validate performs structural checks on runtime configuration values, judged
 // on the normalised form of c. It does not change c (see Problems).
 func (c *Config) Validate() error {
@@ -2218,9 +2204,11 @@ func (c *Config) problemsNormalized() []string {
 		errs = append(errs, lerr.Error())
 	}
 
+	// Only that the parent exists: whether it is writable is the caller's
+	// question (CheckDatabaseDirWritable), asked by a process about to write.
+	// A validator creates nothing, and a read-only command on a read-only
+	// store is a valid configuration.
 	if err := validateParentDirExists(c.DatabasePath, "database_path"); err != nil {
-		errs = append(errs, err.Error())
-	} else if err := validateParentDirWritable(c.DatabasePath, "database_path"); err != nil {
 		errs = append(errs, err.Error())
 	}
 
