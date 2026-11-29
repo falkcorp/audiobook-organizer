@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -99,8 +98,8 @@ func (ts *TaskScheduler) loadLastMaintenanceRun() {
 		// the nightly checker may start today's pass even if it already ran, and
 		// the log has to say why.
 		if !errors.Is(err, database.ErrSettingNotFound) {
-			slog.Warn("Maintenance window: could not read the last-run date; treating it as never run",
-				"setting", maintenanceLastRunSetting, "error", err)
+			schedLog.Warn("Maintenance window: could not read the last-run date; treating it as never run: setting=%s error=%v",
+				maintenanceLastRunSetting, err)
 		}
 		return
 	}
@@ -173,8 +172,8 @@ func (ts *TaskScheduler) claimMaintenanceDayLocked(store SchedulerStore, tolerat
 		if !tolerateStoreFailure {
 			return nil, err
 		}
-		slog.Warn("Maintenance window: could not record today's run durably; \"Run maintenance now\" starts it anyway and holds the claim in memory only",
-			"setting", maintenanceLastRunSetting, "error", err)
+		schedLog.Warn("Maintenance window: could not record today's run durably; \"Run maintenance now\" starts it anyway and holds the claim in memory only: setting=%s error=%v",
+			maintenanceLastRunSetting, err)
 	}
 	ts.setLastMaintenanceRun(now)
 
@@ -190,8 +189,8 @@ func (ts *TaskScheduler) claimMaintenanceDayLocked(store SchedulerStore, tolerat
 				// The in-memory value is still restored below, so this process
 				// retries on its next tick; only a restart before then would read
 				// the stale claim and skip the day.
-				slog.Error("Maintenance window: could not release today's claim after a failed enqueue",
-					"setting", maintenanceLastRunSetting, "error", rerr)
+				schedLog.Error("Maintenance window: could not release today's claim after a failed enqueue: setting=%s error=%v",
+					maintenanceLastRunSetting, rerr)
 			}
 		}
 		ts.setLastMaintenanceRun(prevMem)
@@ -562,12 +561,12 @@ func (ts *TaskScheduler) runScheduledMaintenance() {
 	}
 	store, err := ts.maintenancePrerequisites()
 	if err != nil {
-		slog.Warn("Maintenance window failed", "error", err)
+		schedLog.Warn("Maintenance window failed: error=%v", err)
 		return
 	}
-	slog.Info("Maintenance window open — starting maintenance run")
+	schedLog.Info("Maintenance window open — starting maintenance run")
 	if _, err := ts.claimAndEnqueueMaintenanceLocked(store, false, false); err != nil {
-		slog.Warn("Maintenance window failed; will retry on the next tick", "error", err)
+		schedLog.Warn("Maintenance window failed; will retry on the next tick: error=%v", err)
 	}
 }
 
