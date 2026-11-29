@@ -492,7 +492,7 @@ func TestRenameKind_EdgeCases(t *testing.T) {
 // existed decodes with it false, with no migration of stored runs.
 func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 	old := []byte(`j{"v":1,"ID":"01BEFOREFINISHONLY","Kind":"gotham.patrol","State":"awaiting_decision","Attempt":2,"FenceEpoch":2,"Yields":1}`)
-	got, err := decodeRun(old)
+	got, err := decodeRun("01BEFOREFINISHONLY", old)
 	if err != nil {
 		t.Fatalf("decode a row written before FinishOnly: %v", err)
 	}
@@ -505,7 +505,29 @@ func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := decodeRun(raw); err != nil || !again.FinishOnly {
+	if again, err := decodeRun("01AFTERFINISHONLY", raw); err != nil || !again.FinishOnly {
 		t.Fatalf("a marked row decodes as %+v, %v", again, err)
+	}
+}
+
+// TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed: the key is what the run
+// guard and every index agree on, so a record under it that names a different
+// run is refused by name by every reader (decodeRun is the only one), and so
+// is a row that does not decode. A row at its own key is served.
+func TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed(t *testing.T) {
+	raw, err := encodeValue(batRun("01ROBIN", StateSucceeded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeRun("01ROBIN", raw); err != nil {
+		t.Fatalf("a row at its own key: %v", err)
+	}
+	for name, c := range map[string]struct {
+		id string
+		v  []byte
+	}{"another run's key": {"01BATWING", raw}, "no run at all": {"01BATWING", []byte("not a run record")}} {
+		if _, err := decodeRun(c.id, c.v); !errors.Is(err, ErrRunMalformed) {
+			t.Errorf("%s: decodeRun = %v, want ErrRunMalformed", name, err)
+		}
 	}
 }
