@@ -213,7 +213,7 @@ func TestClockSeam_MaintenanceDateUsesTheInjectedZone(t *testing.T) {
 		GetInterval: func() time.Duration { return 0 }, RunOnStart: func() bool { return false },
 	})
 	ts.maintMu.Lock()
-	_, err := ts.claimMaintenanceDayLocked(ts.deps.Store())
+	_, err := ts.claimMaintenanceDayLocked(ts.deps.Store(), false)
 	ts.maintMu.Unlock()
 	require.NoError(t, err)
 	assert.Equal(t, "2030-03-07", ts.GetLastMaintenanceRunDate())
