@@ -220,8 +220,8 @@ func TestReplacedStore_RunsPostRestoreHook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("%d hooks ran, want auth, rbac and audit", len(got))
+	if len(got) != 4 {
+		t.Fatalf("%d hooks ran, want auth, rbac, tasks and audit", len(got))
 	}
 	for i, rc := range got {
 		if rc.Kind != journal.KindExternal || rc.Revocations != nil || rc.Previous != nil || rc.Foreign || rc.Boundary != res.HeadBefore.Seq || rc.AuditHighWater != 0 {
