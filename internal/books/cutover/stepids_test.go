@@ -7,10 +7,12 @@ package cutover
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
 // stepNameRE is a step ID's <name> half (03 §3.8; F3-06's brief).
@@ -80,5 +82,34 @@ func TestStepIDs_NoLiteralOutsideStepIDs(t *testing.T) {
 	}
 	if r := RewriteStep(); r.ID != RewriteID || r.Owner != BooksOwner {
 		t.Errorf("RewriteStep is %s of %s, want %s of %s", r.ID, r.Owner, RewriteID, BooksOwner)
+	}
+}
+
+// TestShippedLevels_NameRegisteredStepsAtTheirLevel (c6): ShippedLevels is a
+// manual pin of what releases shipped, so it is held to the code: every row
+// names at least one step, and each step it names is a data step the full
+// flip (identity on) registers, owned by that level owner, at that row's
+// level as its RaisesLevel. A row naming a step at the wrong level, or one no
+// longer registered, fails here.
+func TestShippedLevels_NameRegisteredStepsAtTheirLevel(t *testing.T) {
+	if len(ShippedLevels) == 0 {
+		t.Fatal("ShippedLevels is empty, but F3's flip (books level 1, M2) shipped")
+	}
+	on := mustFlip(t, true)
+	for owner, levels := range ShippedLevels {
+		for level, ids := range levels {
+			if len(ids) == 0 {
+				t.Errorf("%s level %d shipped with no step", owner, level)
+			}
+			for _, id := range ids {
+				i := slices.IndexFunc(on.Data, func(m datamigrate.DataMigration) bool { return m.ID == id })
+				switch {
+				case i < 0:
+					t.Errorf("%s level %d names %s, which the flip does not register", owner, level, id)
+				case levelOwnerOfStorageOwner(on.Data[i].Owner) != owner || on.Data[i].RaisesLevel != level:
+					t.Errorf("%s level %d names %s, which raises %s to %d", owner, level, id, levelOwnerOfStorageOwner(on.Data[i].Owner), on.Data[i].RaisesLevel)
+				}
+			}
+		}
 	}
 }
