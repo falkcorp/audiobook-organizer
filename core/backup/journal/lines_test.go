@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/mediacore/storage"
 )
 
 // TestLines_RoundTripThroughTheChain: the bookkeeping lines survive the file
@@ -78,17 +80,17 @@ func TestLines_RoundTripThroughTheChain(t *testing.T) {
 	}
 }
 
-// TestHooked_MarkAndRead: a restore line is hooked once its record is written;
-// the record is per seq.
+// TestHooked_MarkAndRead: a restore line is hooked once its record is written
+// under a key, and only for that key; the record is per seq.
 func TestHooked_MarkAndRead(t *testing.T) {
 	ctx := context.Background()
 	fx := newFixture(t)
-	if ok, err := Hooked(ctx, fx.ks, 5); ok || err != nil {
+	if ok, err := Hooked(ctx, fx.ks, 5, "restore:r-gotham:seq:5"); ok || err != nil {
 		t.Fatalf("Hooked before = %v, %v", ok, err)
 	}
-	must(t, MarkHooked(ctx, fx.ks, 5, time.Date(2026, 11, 10, 5, 0, 0, 0, time.UTC), map[string]int{"api_keys_revoked": 2}))
+	must(t, MarkHooked(ctx, fx.ks, 5, "restore:r-gotham:seq:5", time.Date(2026, 11, 10, 5, 0, 0, 0, time.UTC), map[string]int{"api_keys_revoked": 2}))
 	for seq, want := range map[uint64]bool{5: true, 4: false, 6: false} {
-		if ok, err := Hooked(ctx, fx.ks, seq); err != nil || ok != want {
+		if ok, err := Hooked(ctx, fx.ks, seq, "restore:r-gotham:seq:5"); err != nil || ok != want {
 			t.Errorf("Hooked(%d) = %v, %v; want %v", seq, ok, err, want)
 		}
 	}
@@ -99,5 +101,50 @@ func TestHooked_MarkAndRead(t *testing.T) {
 	}
 	if !slices.Equal(keys, []string{"restore_hooked/00000000000000000005"}) {
 		t.Errorf("hooked keys = %v", keys)
+	}
+}
+
+// TestHooked_CarriedCompletionRecord: a record at the seq that does not carry the
+// key, one carrying none, one that does not decode and an empty key never read as
+// done; the record stays where it is, and HookRecorded still sees it.
+func TestHooked_CarriedCompletionRecord(t *testing.T) {
+	ctx := context.Background()
+	fx := newFixture(t)
+	at := time.Date(2026, 11, 10, 5, 0, 0, 0, time.UTC)
+	must(t, MarkHooked(ctx, fx.ks, 5, "restore:r-penguin:seq:5", at, nil))
+	raw := func(seq uint64, v string) {
+		t.Helper()
+		b := fx.ks.NewBatch()
+		defer b.Close()
+		must(t, b.In(fx.ks).Set(hookedKey(seq), []byte(v)))
+		must(t, b.Commit(ctx, storage.Sync))
+	}
+	raw(6, `{"at":"2026-11-10T05:00:00Z"}`)
+	raw(7, `not json`)
+	for _, c := range []struct {
+		name string
+		seq  uint64
+		key  string
+	}{
+		{"another run's key", 5, "restore:r-gotham:seq:5"},
+		{"a record with no key", 6, "restore:r-gotham:seq:6"},
+		{"a record that does not decode", 7, "restore:r-gotham:seq:7"},
+		{"an empty key against a keyed record", 5, ""},
+		{"an empty key against a keyless record", 6, ""},
+	} {
+		if ok, err := Hooked(ctx, fx.ks, c.seq, c.key); err != nil || ok {
+			t.Errorf("%s: Hooked = %v, %v; want false", c.name, ok, err)
+		}
+	}
+	for _, seq := range []uint64{5, 6, 7} {
+		if ok, err := HookRecorded(ctx, fx.ks, seq); err != nil || !ok {
+			t.Errorf("HookRecorded(%d) = %v, %v; the record was left in place", seq, ok, err)
+		}
+	}
+	if err := MarkHooked(ctx, fx.ks, 8, "", at, nil); err == nil {
+		t.Error("MarkHooked took an empty key")
+	}
+	if ok, _ := HookRecorded(ctx, fx.ks, 8); ok {
+		t.Error("a refused MarkHooked left a record")
 	}
 }
