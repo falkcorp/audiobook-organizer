@@ -1,5 +1,5 @@
 // file: internal/outcomes/pebble_backend.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 1d6a3c58-9e47-4a2b-b0f3-5c8e2d7a9b61
 // last-edited: 2026-11-29
 
@@ -7,12 +7,10 @@ package outcomes
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/cockroachdb/pebble/v2"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 // PebbleBackend is the Backend over the store's gated Pebble handle
@@ -86,27 +84,12 @@ func prefixEnd(prefix []byte) []byte {
 // main store, however it is wrapped; see database.AsPebbleStore), the same
 // construction the activity and embedding stores use. It returns nil when store
 // is not Pebble-backed (a test double): callers then keep their Noop recorder.
-func NewFromStore(store any) *Ledger {
+// This package reads no settings: the wiring passes the retention and the roots
+// to redact as options (WithRetentionFunc, WithRedactRoots).
+func NewFromStore(store any, opts ...Option) *Ledger {
 	ps := database.AsPebbleStore(store)
 	if ps == nil {
 		return nil
 	}
-	return New(NewPebbleBackend(ps.DB()), WithRetentionFunc(configRetention), WithRedactRoots(configRoots))
-}
-
-// configRetention is the retention the settings ask for (zero = the default).
-func configRetention() Retention {
-	r := DefaultRetention()
-	if d := config.AppConfig.OutcomeRecentDays; d > 0 {
-		r.Window = time.Duration(d) * 24 * time.Hour
-	}
-	if n := config.AppConfig.OutcomeRecentPerStage; n > 0 {
-		r.MinRecent = n
-	}
-	return r
-}
-
-// configRoots are the configured paths whose text must never be served.
-func configRoots() []string {
-	return []string{config.AppConfig.RootDir}
+	return New(NewPebbleBackend(ps.DB()), opts...)
 }

@@ -1,7 +1,7 @@
 // file: internal/server/server.go
-// version: 2.117.0
+// version: 2.117.1
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-19
+// last-edited: 2026-11-29
 
 package server
 
@@ -1461,7 +1461,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		// handle. A store without one (a mock) leaves them off: recording is a
 		// no-op, never an error. FileEventTagsWritten was never emitted in
 		// production before SetProvenance: no caller set the write's Provenance.
-		if ledger := outcomes.NewFromStore(store); ledger != nil {
+		if ledger := outcomes.NewFromStore(store, outcomeLedgerOptions()...); ledger != nil {
 			server.outcomeLedger = ledger
 			server.metadataFetchService.SetOutcomes(ledger)
 		}
@@ -1890,4 +1890,26 @@ func registerAll(s *Server, reg *opsregistry.Registry) []error {
 // port wave adds the fields its bundles use, taken from s.store here.
 func (s *Server) catalogDeps() opscatalog.Deps {
 	return opscatalog.Deps{}
+}
+
+// outcomeLedgerOptions injects the settings the outcome ledger needs: how long
+// failures stay as individual rows (zero keeps the package default) and the
+// library root whose text must never be stored or served. internal/outcomes
+// reads no config itself.
+func outcomeLedgerOptions() []outcomes.Option {
+	settings := config.Snapshot // the one read of the façade; both options go through it
+	return []outcomes.Option{
+		outcomes.WithRetentionFunc(func() outcomes.Retention {
+			c := settings()
+			r := outcomes.DefaultRetention()
+			if c.OutcomeRecentDays > 0 {
+				r.Window = time.Duration(c.OutcomeRecentDays) * 24 * time.Hour
+			}
+			if c.OutcomeRecentPerStage > 0 {
+				r.MinRecent = c.OutcomeRecentPerStage
+			}
+			return r
+		}),
+		outcomes.WithRedactRoots(func() []string { return []string{settings().RootDir} }),
+	}
 }
