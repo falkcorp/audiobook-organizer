@@ -286,11 +286,15 @@ func (s *sink) flush() error {
 	return nil
 }
 
+// finish commits a worker's last batch, closes it and adds its counts to the
+// run's. The batch is closed on every path, and its close error returned.
 func (g *gen) finish(s *sink) error {
 	if err := s.flush(); err != nil {
-		return err
+		return errors.Join(err, s.b.Close())
 	}
-	_ = s.b.Close()
+	if err := s.b.Close(); err != nil {
+		return fmt.Errorf("close a worker's batch: %w", err)
+	}
 	for i := range s.keys {
 		g.keys[i].Add(s.keys[i])
 		g.keyBytes[i].Add(s.keyBytes[i])
@@ -481,7 +485,7 @@ func (g *gen) write(db *pebble.DB, workers int) error {
 			}
 			w := &worker{g: g, s: g.newSink(db)}
 			if err := f(w); err != nil {
-				return err
+				return errors.Join(err, w.s.b.Close())
 			}
 			return g.finish(w.s)
 		})
