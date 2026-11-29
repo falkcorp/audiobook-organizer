@@ -313,6 +313,9 @@ func init() {
 		if cmd.Annotations[skipAppInitAnnotation] == "true" {
 			return nil
 		}
+		if appInitReadOnly(cmd) {
+			return initConfigMode(true)
+		}
 		return initConfig()
 	}
 
@@ -429,6 +432,29 @@ broken tags or filename fallbacks without running a full scan.`,
 const skipAppInitAnnotation = "audiobook-organizer/skip-app-init"
 
 func initConfig() error { return initConfigMode(false) }
+
+// readOnlyAppInit holds the commands that only read the store, each with the
+// test of whether this run is one (nil: every run is), as cobra has parsed the
+// flags by the time the root's PersistentPreRun asks. A command in it gets
+// initConfigMode(true) from the root: no playlist directory made in the
+// working directory, and a missing database directory is an error, as for the
+// offline commands that declare themselves read-only (app.Command.ReadOnly).
+// A command not in it gets initConfig, exactly as before: registering is how a
+// command opts in, and only a command whose run writes nothing may.
+var readOnlyAppInit = map[*cobra.Command]func(*cobra.Command) bool{}
+
+// registerReadOnlyAppInit puts c in readOnlyAppInit; when is nil for a command
+// whose every run only reads.
+func registerReadOnlyAppInit(c *cobra.Command, when func(*cobra.Command) bool) {
+	readOnlyAppInit[c] = when
+}
+
+// appInitReadOnly is whether the root's app init for cmd, with its flags
+// parsed, creates nothing (readOnlyAppInit).
+func appInitReadOnly(cmd *cobra.Command) bool {
+	when, ok := readOnlyAppInit[cmd]
+	return ok && (when == nil || when(cmd))
+}
 
 // initConfigMode loads the config for a command. The operator layers alone
 // (ABO's compiled defaults, the operator file --config or ABO_CONFIG names,
