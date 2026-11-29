@@ -18,9 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -137,10 +139,17 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 	p1 := shapedR2P1Keys(t, shapedR2APIKeyFamily)
 	target := shapedR2ScaledKeys(p1, scale)
 
+	// Nothing may have opened the store with this build yet: the stage's boot is
+	// the upgrade boot only if it is the first open that migrates.
+	shapedR2RequireUnopened(t, store)
+
 	// The settings blob names the generator's build directory; the boot must see
 	// the store's own. It is pointed back afterwards, so the measured boot's copy
-	// (which points it at itself) finds what it expects.
-	shapedRepointRoot(t, store)
+	// (which points it at itself) finds what it expects. Both rewrites are raw
+	// (shapedR2RepointRaw), not shapedRepointRoot: that opens the store with this
+	// build's standalone opener, which would run the migrations and the open-time
+	// repairs before the clock and before the copy below.
+	shapedR2RepointRaw(t, store, shapedBuildDir, store)
 
 	// The store as the upgrade boot finds it, for shapedR2StageFindings: a copy
 	// beside the store, so its tables are hard links on the same filesystem
@@ -153,7 +162,8 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 	shapedR2CopyStore(t, store, before)
 
 	var rep shapedR2IdentityReport
-	// The composition is built (core's storage open, every migration, Register) but
+	// The composition is built (core's storage open, every migration, Register)
+	// and books' boot repairs run as its repairs start hook runs them, but it is
 	// never Run: Run starts the schedulers and maintenance, and the activity
 	// compaction and retention they run would rewrite the rows the generator just
 	// wrote. A subtest, so the cleanup that closes the store has run when the next
@@ -164,6 +174,22 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 		start := time.Now()
 		c := bootComposedWith(t, false, r2StoreState(store), edit, nil, opt,
 			func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
+		// The upgrade work the repairs hook does at start (booksModule.startRepairs):
+		// the gap-fill strip, then RunBootRepairs (the open-time repairs and the
+		// opv3 reconcile). Inside the clock and before the diff, so the upgrade
+		// boot holds it and shapedR2StageFindings sees what it writes.
+		// The strip's class is the start hook's: a degraded step's failure is
+		// logged and the boot goes on (startup.Steps.Run), so here too, and the
+		// boot record names it.
+		var degraded []string
+		if err := c.mod.stripGapFill(t.Context()); err != nil {
+			step, ok := startup.Lookup("gapFillStrip")
+			require.True(t, ok, "startup.Table has no gapFillStrip step")
+			require.Equalf(t, startup.Degraded, step.Class, "the gap-fill strip failed and its start step is not degraded but fatal: %v", err)
+			t.Logf("gap-fill strip failed; the start hook goes on degraded (%s), and so does the stage: %v", step.Token, err)
+			degraded = append(degraded, step.Token)
+		}
+		require.NoError(t, c.store.RunBootRepairs(t.Context()))
 		built := time.Since(start).Seconds()
 		phases := shapedR2BootPhases(t, c.app)
 		require.Truef(t, slices.ContainsFunc(phases, func(p shapedR2Phase) bool { return p.Phase == "P4b" }),
@@ -172,7 +198,7 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 		admin := tap.adminHandle()
 		require.NotNil(t, admin, "core handed books no Admin handle")
 		rep = mintShapedR2Keys(t, admin, p1, target)
-		rep.UpgradeBoot = &shapedR2Boot{Name: shapedR2UpgradeBootName, MeasuredTo: shapedR2UpgradeMeasuredTo, Seconds: built, Phases: phases}
+		rep.UpgradeBoot = &shapedR2Boot{Name: shapedR2UpgradeBootName, MeasuredTo: shapedR2UpgradeMeasuredTo, Seconds: built, Phases: phases, Degraded: degraded}
 	})
 	if t.Failed() {
 		t.FailNow()
@@ -187,13 +213,9 @@ func TestShapedR2Identity_Mint(t *testing.T) {
 		t.FailNow()
 	}
 
-	// Back to the generator's build directory.
-	r2StoreSeed(t, store, func(st *database.PebbleStore) {
-		s, err := st.GetSetting("config_blob")
-		require.NoError(t, err)
-		require.NotNil(t, s)
-		require.NoError(t, st.SetSetting("config_blob", strings.ReplaceAll(s.Value, store, shapedBuildDir), s.Type, false))
-	})
+	// Back to the generator's build directory, raw like the way there: an opener
+	// here would run the open-time repairs again after the diff.
+	shapedR2RepointRaw(t, store, store, shapedBuildDir)
 
 	t.Logf("identity stage: %d keys had, %d minted (%d revoked), %d now, target %d, P1 %d, over %d owners", rep.Had, rep.Minted, rep.Revoked, rep.Total, rep.Target, rep.P1Keys, rep.Owners)
 	if out := os.Getenv(shapedR2IdentityOutEnv); out != "" {
@@ -267,4 +289,60 @@ func mintShapedR2Keys(t *testing.T, admin coreauth.Admin, p1, target int64) shap
 	rep.Total = n
 	require.Equal(t, int64(max(target, int64(rep.Had))), int64(n), "the store holds the wrong number of API keys after the stage")
 	return rep
+}
+
+// shapedR2RepointRaw rewrites the settings blob of the closed store under dir,
+// replacing from with to in its value, with raw Pebble: one row, the plain JSON
+// Setting envelope under setting:config_blob (database.PebbleStore.SetSetting
+// writes the same bytes), and nothing else. No opener runs, so no migration,
+// checkpoint or repair does. The blob is never a secret (it would be encrypted).
+func shapedR2RepointRaw(t *testing.T, dir, from, to string) {
+	t.Helper()
+	// No FormatMajorVersion: the store keeps the format it has, so this write
+	// ratchets nothing the upgrade boot should do.
+	db, err := pebble.Open(r2StoreDB(dir), &pebble.Options{})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	key := []byte("setting:config_blob")
+	raw, closer, err := db.Get(key)
+	require.NoError(t, err, "the shaped store holds no settings blob")
+	var s database.Setting
+	err = json.Unmarshal(raw, &s)
+	require.NoError(t, closer.Close())
+	require.NoError(t, err, "setting:config_blob is not a Setting envelope")
+	require.False(t, s.IsSecret, "setting:config_blob is stored encrypted: a raw rewrite cannot repoint it")
+	require.Containsf(t, s.Value, from, "the settings blob does not name %s", from)
+	s.Value = strings.ReplaceAll(s.Value, from, to)
+	out, err := json.Marshal(s)
+	require.NoError(t, err)
+	require.NoError(t, db.Set(key, out, pebble.Sync))
+}
+
+// shapedR2RequireUnopened fails unless the store under dir has never been opened
+// by this build's opener: its db/ directory holds exactly the files the fixture's
+// does (an opener that took the pre-migration checkpoint leaves db/backups), and
+// the storage level and format records are the fixture's, byte for byte (an
+// opener that migrated or ratcheted rewrites them). The row writer and the
+// driver's scans open the Pebble directory raw and touch neither.
+func shapedR2RequireUnopened(t *testing.T, dir string) {
+	t.Helper()
+	fixtureDB := filepath.Join(filepath.FromSlash(r2StoreDirRel), "db")
+	names := func(d string) []string {
+		es, err := os.ReadDir(d)
+		require.NoError(t, err)
+		var out []string
+		for _, e := range es {
+			out = append(out, e.Name())
+		}
+		return out
+	}
+	require.Equalf(t, names(fixtureDB), names(filepath.Join(dir, "db")),
+		"%s/db is not laid out as the fixture's: something opened the store before the upgrade boot", dir)
+	for _, f := range []string{"audiobooks.pebble.storage-levels", "audiobooks.pebble.storage-format"} {
+		want, err := os.ReadFile(filepath.Join(fixtureDB, f))
+		require.NoError(t, err)
+		got, err := os.ReadFile(filepath.Join(dir, "db", f))
+		require.NoError(t, err)
+		require.Equalf(t, string(want), string(got), "%s changed since the fixture: an opener migrated or ratcheted the store before the upgrade boot", f)
+	}
 }

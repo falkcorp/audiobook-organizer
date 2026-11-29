@@ -6,14 +6,17 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -1288,7 +1291,11 @@ func opv2AllowlistedCallee(keys []string, allowlist map[string]string) bool {
 //
 // "Requires" is read strictly: the constraint is an r2corpus_* tag, or an AND
 // with one as a conjunct (at any depth of ANDs). A negated tag (!r2corpus_x)
-// or an OR with any other alternative does not require it.
+// or an OR with any other alternative does not require it. The line scan only
+// finds the constraint; go/build has the last word on whether Go reads it: the
+// file must not build with no tags (build.Context.MatchFile), so a
+// constraint-looking line Go does not take as one (inside a /* */ comment, or
+// outside the file header) is refused rather than trusted.
 func opv2CorpusGenProblems(rel string, src []byte) []string {
 	var out []string
 	if !strings.HasPrefix(rel, "scripts/r2corpus/") {
@@ -1324,6 +1331,15 @@ func opv2CorpusGenProblems(rel string, src []byte) []string {
 		out = append(out, fmt.Sprintf("role corpus-gen needs a //go:build r2corpus_* constraint; %s has no //go:build line", rel))
 	case !requires(expr):
 		out = append(out, fmt.Sprintf("role corpus-gen needs a //go:build constraint that requires an r2corpus_* tag; %s has %q", rel, expr.String()))
+	}
+	ctx := build.Default
+	ctx.BuildTags = nil
+	ctx.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(src)), nil }
+	switch builds, err := ctx.MatchFile(filepath.Dir(rel), filepath.Base(rel)); {
+	case err != nil:
+		out = append(out, fmt.Sprintf("role corpus-gen: go/build cannot read %s's header: %v", rel, err))
+	case builds:
+		out = append(out, fmt.Sprintf("role corpus-gen: go/build builds %s with no tags, so Go does not read its constraint as one (a //go:build line belongs in the file header, before the package clause and followed by a blank line)", rel))
 	}
 	return out
 }
@@ -2016,6 +2032,12 @@ func TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile(t *testing.T) {
 		if !strings.Contains(strings.Join(p, "\n"), c.want) {
 			t.Errorf("%s: refused, but not for %q: %v", name, c.want, p)
 		}
+	}
+	// A constraint-looking line inside a block comment is no constraint either:
+	// Go builds the file untagged, and go/build's verdict refuses it.
+	block := []byte("/*\n//go:build r2corpus_shaped_r2\n*/\n\npackage main\n")
+	if p := opv2CorpusGenProblems(inTree, block); !strings.Contains(strings.Join(p, "\n"), "builds") {
+		t.Errorf("a //go:build line inside a block comment was taken as the file's constraint: %v", p)
 	}
 	// A //go:build line after the package clause is no constraint.
 	late := []byte("package main\n\n//go:build r2corpus_shaped_r2\n")
