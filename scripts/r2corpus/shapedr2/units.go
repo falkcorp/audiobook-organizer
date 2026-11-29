@@ -156,7 +156,9 @@ type seedUnits struct {
 	// skipped are the fixture keys of the rows that kept a would-be template out
 	// of its pool because they are torn (tornJSON): the R2 fixture plants a
 	// half-written opv3:run: value on purpose, and cloning it would multiply a
-	// corruption P1 does not have. One key per skipped template, sorted.
+	// corruption P1 does not have. Every pool is guarded (entries, operations,
+	// states, checkpoints, logs, errors, plan rows). One key per skipped
+	// template, sorted.
 	skipped []string
 }
 
@@ -179,6 +181,7 @@ func buildSeed(fx *fixture) (*seedUnits, error) {
 	if err := s.buildOpChildren(fx); err != nil {
 		return nil, err
 	}
+	sort.Strings(s.skipped)
 	if err := s.checkNamespace(); err != nil {
 		return nil, err
 	}
@@ -299,6 +302,10 @@ func (s *seedUnits) buildEntries(fx *fixture) error {
 					}
 				}
 			}
+			if k := tornKey(raws); k != "" {
+				s.skipped = append(s.skipped, k)
+				continue
+			}
 			u.finish(raws, nil)
 			s.entries = append(s.entries, u)
 		}
@@ -383,6 +390,12 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 				runVal = r.val
 			}
 		}
+		if tornJSON(opVal) {
+			// Nothing of a torn operation row can be read, its definition least of
+			// all: no entry can name it and no clone can copy it.
+			s.skipped = append(s.skipped, "opv2:op:"+id)
+			continue
+		}
 		var head struct{ DefID, Plugin string }
 		if err := json.Unmarshal(opVal, &head); err != nil {
 			return fmt.Errorf("opv2:op:%s: %w", id, err)
@@ -443,7 +456,6 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 			return fmt.Errorf("every %s row in the fixture is torn: no template is left to clone", prefix)
 		}
 	}
-	sort.Strings(s.skipped)
 	return nil
 }
 
@@ -469,6 +481,10 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 		rows := append([]fxRow(nil), fx.rows[f]...)
 		sort.Slice(rows, func(i, j int) bool { return bytes.Compare(rows[i].key, rows[j].key) < 0 })
 		for _, r := range rows {
+			if tornJSON(r.val) {
+				s.skipped = append(s.skipped, string(r.key))
+				continue
+			}
 			p := strings.Split(string(r.key), ":")
 			if len(p) < 4 {
 				return nil, fmt.Errorf("%s: unexpected key shape %q", prefix, r.key)
@@ -496,6 +512,9 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 			u.rows = []urow{{fam: f, val: compile(r.val, u.slots, padOf(f))}}
 			out = append(out, u)
 		}
+		if len(out) == 0 && len(rows) > 0 {
+			return nil, fmt.Errorf("every %s row in the fixture is torn: no template is left to clone", prefix)
+		}
 		return out, nil
 	}
 	var err error
@@ -519,6 +538,10 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 		if !ok {
 			return fmt.Errorf("opv2:row:%s has no opv2:rowix: row", rest)
 		}
+		if tornJSON(r.val) || tornJSON(x) {
+			s.skipped = append(s.skipped, string(r.key))
+			continue
+		}
 		i := strings.Index(rest, ":")
 		name := rest[i+1:]
 		dir := name[:strings.LastIndex(name, "/")+1]
@@ -528,6 +551,9 @@ func (s *seedUnits) buildOpChildren(fx *fixture) error {
 		rp.row.slots = []slot{{lit: base, kind: kRole, role: rName}}
 		rp.row.rows = []urow{{fam: rf, val: compile(r.val, rp.row.slots, padOf(rf))}}
 		s.rowPairs = append(s.rowPairs, rp)
+	}
+	if len(s.rowPairs) == 0 && len(rows) > 0 {
+		return fmt.Errorf("every opv2:row: pair in the fixture is torn: no template is left to clone")
 	}
 	return nil
 }
