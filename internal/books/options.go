@@ -186,24 +186,57 @@ func Options(mod module.Module, in ServeInputs) (app.Options, error) {
 	return ao, nil
 }
 
+// declareIdentity is the identity declaration serve and every offline command
+// share, and the ONE place that makes it. Options and OfflineOptions both
+// reach it under identityOn, so the two cannot disagree again (F4-08: the
+// offline options did not declare it, and users reset-password and storage
+// journal-queue refused with kernel.ErrIdentityNotDeclared after the flip).
+//
+// It sets:
+//   - Options.IdentityBoot. Offline it is what the identity commands check
+//     before they open anything, and what puts core's identity owners (c/auth,
+//     c/rbac, c/backup) in the owner list and the app's store in
+//     Config.WantsStore for EVERY offline open, as it does for serve's, so an
+//     offline open of a flipped store reads the keyspaces the flip moved
+//     instead of refusing them as foreign.
+//   - ConfigFlags with the identity pins (the session cookie's name, at the
+//     flag layer, the highest operator layer), so the effective core.auth.*
+//     configuration an offline command reads (reset-password reads the password
+//     policy through it) is the one a serve boot resolves.
+//
+// It leaves out what only the serve boot reads, on purpose: ResolveAtom (stage
+// 13's atom table, the HTTP mount), AccountResolver and Authenticators (the
+// Access extension and its resolver handle, bound at P5, which need
+// identityWiring and its verifier) and Auth (the bootstrap token's file name,
+// read by P4d's BootWrites; the OIDC callback base, read by the HTTP mount;
+// the imported key prefixes and the invite session's lifetime, read by P5). An
+// offline open runs none of P4d's BootWrites, P5 or the mount:
+// kernel.openOfflineIdentity runs its own subset (the config, secret and audit
+// stores and the revocation journal component), and reset-password's hash and
+// policy come from the config's core.auth.* settings and core's default hasher,
+// neither of which an Options field changes.
+func declareIdentity(ao *app.Options) {
+	ao.IdentityBoot = true
+	ao.ConfigFlags = identityConfigFlags(ao.ConfigFlags)
+}
+
 // identityOptions adds the identity boot's inputs to ao (identityOn only): the
-// identity boot itself, stage 13's atom table, the Access extension and the
-// account resolver handle it holds, the bootstrap token's file name, and the
-// config pins (the session cookie's name). The declaration core would refuse a
-// piece of (a catalog that does not build, a seed role with nothing) fails here,
-// before anything opens, not at P2.
+// shared declaration (declareIdentity), then what only serve reads: stage 13's
+// atom table, the Access extension and the account resolver handle it holds,
+// and the auth options (the bootstrap token's file name and the rest). The
+// declaration core would refuse a piece of (a catalog that does not build, a
+// seed role with nothing) fails here, before anything opens, not at P2.
 func (m *booksModule) identityOptions(ao *app.Options) error {
 	w, err := newIdentityWiring(configOwnerEmail)
 	if err != nil {
 		return err
 	}
 	m.idw = w
-	ao.IdentityBoot = true
+	declareIdentity(ao)
 	ao.ResolveAtom = atomsForStage13()
 	ao.AccountResolver = w.resolver
 	ao.Authenticators = []coreauth.Extension{w.ext}
 	ao.Auth = identityAuthOptions()
-	ao.ConfigFlags = identityConfigFlags(ao.ConfigFlags)
 	return nil
 }
 
@@ -227,7 +260,7 @@ func OfflineOptions(boot BootInputs) (app.Options, error) {
 	config.Mutate(func(c *config.Config) { c.DatabasePath, c.DatabaseType = dbPath, "pebble" })
 	coreOpts := updater.FetchOptions()
 	o := bootOptions(boot)
-	return app.Options{
+	ao := app.Options{
 		RetiredConfigNames: o.RetiredConfigNames,
 		ConfigEnvBindings:  o.ConfigEnvBindings,
 		ConfigPassthrough:  o.ConfigPassthrough,
@@ -264,7 +297,15 @@ func OfflineOptions(boot BootInputs) (app.Options, error) {
 		// releases, with the asset name they publish (FetchOptions); F8-04
 		// hands the kernel the same.
 		Updater: &coreOpts,
-	}, nil
+	}
+	// The identity commands (users reset-password, storage journal-queue) run
+	// only for an app that declared the identity boot: the same declaration
+	// serve makes, from the same helper (see declareIdentity for what is and is
+	// not carried offline).
+	if identityOn() {
+		declareIdentity(&ao)
+	}
+	return ao, nil
 }
 
 // OfflineModule is the books module core's offline commands run over
