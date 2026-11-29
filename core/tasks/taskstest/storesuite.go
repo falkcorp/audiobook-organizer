@@ -1608,6 +1608,29 @@ func testDebounce(t *testing.T, f *fixture) {
 	if got := collect(t, f.Runs.DebounceBuckets(ctx)); len(got) != 1 || got[0].Subjects[0] != villain("catwoman") {
 		t.Fatalf("buckets after the flush = %+v", got)
 	}
+	// A flush that names the Last it read deletes only a bucket still at that
+	// Last: one held again since is refused and kept, and a bucket already gone
+	// is a no-op.
+	flushAt := func(bucket string, last time.Time) error {
+		return f.writeRuns(ctx, func(ctx context.Context, b *storage.Batch) error {
+			return f.Runs.Debounce(ctx, b, tasks.DebounceBucket{Kind: kindPatrol, Bucket: bucket, Last: last})
+		})
+	}
+	if err := flushAt("", base().Add(time.Hour)); !errors.Is(err, tasks.ErrDebounceChanged) {
+		t.Errorf("flush naming a stale Last: %v, want ErrDebounceChanged", err)
+	}
+	if got := collect(t, f.Runs.DebounceBuckets(ctx)); len(got) != 1 {
+		t.Fatalf("a refused conditional flush changed the buckets: %+v", got)
+	}
+	if err := flushAt("", base()); err != nil {
+		t.Fatalf("flush naming the current Last: %v", err)
+	}
+	if got := collect(t, f.Runs.DebounceBuckets(ctx)); len(got) != 0 {
+		t.Fatalf("buckets after the conditional flush = %+v", got)
+	}
+	if err := flushAt("", base()); err != nil {
+		t.Errorf("conditional flush of a bucket already gone: %v", err)
+	}
 	if err := f.once(ctx, func(b *storage.Batch) error { return f.Runs.Debounce(ctx, b, tasks.DebounceBucket{}) }); err == nil {
 		t.Error("Debounce without a kind succeeded")
 	}
