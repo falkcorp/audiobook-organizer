@@ -273,7 +273,12 @@ func stageStamp(st *taskstore.Store, b *storage.Batch, subject entity.Ref, k Kin
 // later Last (the stored side on a tie) unless that side has none. Order of
 // staging does not decide: RenameKind merges from's bucket into to's, and the
 // later bucket's parameters win either way.
-// A d whose First is zero is a flush: it deletes the bucket.
+// A d whose First is zero is a flush: it deletes the bucket. When the flush
+// also names a Last, it deletes only a bucket whose stored Last is that, read
+// through b under the same guard that makes the commit fail if the bucket
+// changes after the read: a bucket held again since the caller read it is left
+// alone and the flush gets ErrDebounceChanged, so a hold is never deleted by a
+// decision made before it arrived. A bucket already gone is a no-op either way.
 func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d DebounceBucket) error {
 	if d.Kind == "" {
 		return errors.New("tasks: debounce bucket without a kind")
@@ -286,6 +291,15 @@ func stageDebounce(ctx context.Context, st *taskstore.Store, b *storage.Batch, d
 	if d.First.IsZero() {
 		if !found {
 			return nil
+		}
+		if !d.Last.IsZero() {
+			cur, err := decodeValue[DebounceBucket](v)
+			if err != nil {
+				return fmt.Errorf("tasks: debounce bucket %s/%s: %w", d.Kind, d.Bucket, err)
+			}
+			if !cur.Last.Equal(d.Last) {
+				return fmt.Errorf("%w: %s/%s", ErrDebounceChanged, d.Kind, d.Bucket)
+			}
 		}
 		return st.Delete(b, key)
 	}
