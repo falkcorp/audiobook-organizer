@@ -106,10 +106,28 @@ on:
 # since a higher priority waiting request ... exists"). A cancelled required
 # check reads as failed, and the queue dropped the PR (#4394, 2026-11-06).
 # merge_group runs therefore get a group of their own (run_id) and are never
-# cancelled in progress; PR and push runs keep the per-ref cancel.
+# cancelled in progress.
+#
+# A push to main is never cancelled either, and never waits: each push gets a
+# group of its own (its SHA). Until 2026-11-28 pushes shared the ref's group
+# with cancel-in-progress, so two merges close together cancelled the first
+# run (about half of main's runs ended cancelled, 2026-08-20). A cancelled
+# run verifies nothing, so auto-revert cannot anchor on it, and it saves no
+# build cache. Dropping only cancel-in-progress is not enough: a group keeps
+# at most one pending run and cancels the older pending one when a third
+# arrives (GitHub docs, "Control the concurrency of workflows and jobs",
+# queue: single is the default). The cost: a burst of N merges runs N full CI
+# runs at once, competing with PR runs for runners. Auto-revert is unaffected
+# in what it reads (a run still in progress has no conclusion, so it is
+# skipped as an anchor and kept as a suspect, the same as a cancelled one);
+# when an older run fails after main has moved, auto-revert reports and leaves
+# the revert to the newest failing run (auto-revert.yml, "main moved").
+# Pull request runs keep the per-ref cancel; workflow_dispatch keeps the ref's
+# group without cancelling.
+# scripts/tests/test_ci_concurrency.py pins all of this.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
