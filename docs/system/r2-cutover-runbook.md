@@ -221,15 +221,15 @@ service must be stopped first, and it runs as the service user. Each part below 
    this one is the restore point for Step 0 only. If every row you will touch is a `fix`, you can skip it: a `fix`
    is put back by applying the old value (Undo).
 2. **Stop the service.** The helpers never stop or start it, and the scripts below refuse unless the unit is
-   `inactive`. You run:
+   stopped: `inactive`, or `failed` (what a boot that refused with exit 78 leaves). You run:
 
    ```bash
    bash ~/aorg-owner/service-stop.sh
    ```
 
-   It reads the unit name from `rollback.conf`, does nothing if the unit is already `inactive`, and otherwise runs
+   It reads the unit name from `rollback.conf`, does nothing if the unit is already `inactive` or `failed`, and otherwise runs
    the one command the sudoers drop-in already grants (`sudo -n /usr/bin/systemctl stop <unit>`, no new line) and
-   waits until the unit is `inactive`: up to the unit's own `TimeoutStopUSec` plus 60 seconds, read from systemd, not a
+   waits until the unit is `inactive` or `failed`: up to the unit's own `TimeoutStopUSec` plus 60 seconds, read from systemd, not a
    fixed number. The agents' equivalent is `make service-stop`. Both take a dry run
    (`--dry-run`, `DRY_RUN=1`). While the service is stopped the site is down.
 3. **List.** You run:
@@ -265,7 +265,7 @@ service must be stopped first, and it runs as the service user. Each part below 
    The helper accepts exactly one action per request and refuses unknown fields.
 
    Two ways it can stop, and what each means:
-   - **`NOT RUN`.** The helper refused before it started anything (the service was not inactive, the request was
+   - **`NOT RUN`.** The helper refused before it started anything (the service was not stopped, the request was
      not acceptable, the export directory was wrong). Nothing changed, and the script has already removed the
      request it placed. Fix the cause and run it again.
    - **`FAILED ... MAY have been applied`.** The helper started the command and it failed. The request stays and the

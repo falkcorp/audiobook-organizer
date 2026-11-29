@@ -929,8 +929,10 @@ take no arguments and are granted with `""`; both read `export_dir`, `bin`, `db`
 `export_dir` is set.
 
 **The service must already be stopped.** The command opens the live store, so each
-helper refuses unless the service unit is `inactive` (`failed`, `activating`, an
-unreadable state and anything else are refused), and refuses while the restore
+helper refuses unless the service unit is stopped: `inactive`, or `failed` (a boot
+that refused with exit 78 ends `failed`, with no process and no restart pending; a
+unit waiting out `Restart=` reads `activating`). `activating`, `active`,
+`deactivating`, `reloading`, an unreadable state and anything else are refused. It also refuses while the restore
 unit or an export unit is running. **Neither helper ever stops or starts the
 service.** Stopping and starting it are separate, tracked steps that use the
 `systemctl stop|start <unit>` lines the sudoers drop-in already grants (no new
@@ -938,7 +940,7 @@ line): `make service-stop` and `make service-start`
 (`scripts/service_control_offhost.py`), and the owner's
 `deploy/owner/service-stop.sh` and `service-start.sh`. Each looks at the unit's
 state first (already there: nothing to do), runs that one command, and waits until
-the unit is `inactive` (stop) or `active` (start; `failed` ends the wait), for as long as
+the unit is stopped, `inactive` or `failed` (stop; a stop does not clear `failed`, so an already failed unit is left as it is), or `active` (start; `failed` ends the wait), for as long as
 the unit's own `TimeoutStopUSec` or `TimeoutStartUSec` plus 60 s (read from systemd, not a
 fixed number; `infinity` and `0`, which systemd reads as no timeout, count as 900 s). Both take
 a dry run (`DRY_RUN=1`, `--dry-run`). R2 runbook, Step 0.
@@ -983,7 +985,7 @@ restores its data but also installs `.prev` and needs `.prev`'s storage levels t
 the archive's, so it may be refused (R2 runbook, Known gap 5).
 
 A refusal before the helper's unit started (a request that does not parse, a service
-that is not inactive, a bad `export_dir`) prints one `NOT-RUN` line on stdout and exits
+that is not stopped, a bad `export_dir`) prints one `NOT-RUN` line on stdout and exits
 4: nothing ran and nothing changed, so a wrapper may remove the request it placed (the
 owner script and the Mac recipe do, by inode). Every other failure exits 1 and the
 request stays, because the command may have changed the store. `list` never prints
