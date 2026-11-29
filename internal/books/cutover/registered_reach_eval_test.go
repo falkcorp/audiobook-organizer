@@ -844,12 +844,12 @@ var (
 )
 
 // registeredFPWorkerNarrowing: a key whose owner holds only the fp-worker role
-// reaches no authenticated-only route. 32 routes x 3 keys. It is the F4-07 golden's
+// reaches no authenticated-only route. 31 routes x 3 keys. It is the F4-07 golden's
 // 96-cell row (05-rbac 6.3), now measured through stage 13. Ruled 2026-11-22: the
 // fingerprint worker never calls these routes; the PR body names the difference.
 var registeredFPWorkerNarrowing = diffTable{
 	name: "fp-worker keys reach no authenticated-only route",
-	want: 96, // the fp-worker keys have no core-native twin (h.NoCoreTwin)
+	want: 93, // the fp-worker keys have no core-native twin (h.NoCoreTwin)
 	rows: []diffRow{
 		{
 			routes: []string{
@@ -881,9 +881,9 @@ var registeredFPWorkerNarrowing = diffTable{
 			why: "playlist routes: Authenticated-only at HEAD",
 		},
 		{
-			routes: []string{"GET /api/events", "GET /metrics"},
+			routes: []string{"GET /metrics"},
 			who:    fpWorkerKeys, r0: 'A', flip: 'D', status: 403, code: "permission_denied",
-			why: "the event stream and the metrics scrape: Authenticated-only at HEAD",
+			why: "the metrics scrape: Authenticated-only at HEAD",
 		},
 	},
 }
@@ -1139,14 +1139,16 @@ var registeredAuthOffExportRefused = diffTable{
 }
 
 // registeredDeletedAtFlip are R0's routes the identity flip deletes (F4-08 spec step
-// 3; internal/server routesDeletedAtTheFlip): no pattern matches them and they answer
-// 404 to every principal. Core's POST /api/core/v1/users/{id}/temp-login and POST
+// 3; internal/server routesDeletedAtTheFlip) and F6-03's GET /api/events: no pattern
+// matches them and they answer every principal the status listed (404; the legacy
+// /api redirect's 301 for GET /api/events). Core's POST /api/core/v1/users/{id}/temp-login and POST
 // /api/core/v1/auth/temp-login/consume replace them. No boot judges them, so the
 // verdict sweep does not send them (TestRegisteredHarness_DeletedRoutesAreNotRegistered
-// holds them to 404 instead) and the oracle pins them in registeredUnregistered.
+// holds them to their listed status instead) and the oracle pins them in registeredUnregistered.
 var registeredDeletedAtFlip = []unregisteredRoute{
 	{"GET /auth/temp-login", http.StatusNotFound, deletedAtFlipWhy},
 	{"POST /api/v1/auth/temp-tokens", http.StatusNotFound, deletedAtFlipWhy},
+	{"GET /api/events", http.StatusMovedPermanently, "F6-03 deleted hub A and its route: the legacy /api redirect sends every principal to /api/v1/events before any authorization step, and that answers 404 (TestAPIEventsGone); core's GET /api/core/v1/events is the successor"},
 }
 
 const deletedAtFlipWhy = "route deleted at the flip, replaced by core's native route (spec step 3)"
@@ -1177,7 +1179,7 @@ var registeredCanaryNarrowing = map[string][2]int{
 
 const (
 	registeredR0Routes     = 574
-	registeredProbed       = 503 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens (registeredDeletedAtFlip)
+	registeredProbed       = 502 // 505 until the flip deleted GET /auth/temp-login and POST /api/v1/auth/temp-tokens (registeredDeletedAtFlip) and F6-03 deleted GET /api/events
 	registeredDelegated    = 68
 	registeredPrincipals   = 36 // the recorded abk_ keys, sessions and the anonymous caller
 	registeredCoreKeys     = 18 // core-native mck_ twins, held to their imported twin's recording
