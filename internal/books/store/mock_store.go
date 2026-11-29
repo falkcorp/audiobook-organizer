@@ -118,6 +118,7 @@ type MockStore struct {
 	GetDuplicateBooksByMetadataFunc      func(threshold float64) ([][]BookCore, error)
 	CreateBookFunc                       func(book *Book) (*Book, error)
 	CreateBookWithRelocationFunc         func(book *Book, originalID string) (*Book, error)
+	RelocationOutboxInstalledFunc        func() bool
 	UpdateBookFunc                       func(id string, book *Book) (*Book, error)
 	ModifyBookFunc                       func(id string, fn func(*Book) error) (*Book, error)
 	FillBookMediaInfoFunc                func(id string, patch BookMediaInfoPatch) (*Book, error)
@@ -1546,10 +1547,15 @@ func (m *MockStore) CreateBookWithRelocation(book *Book, originalID string) (*Bo
 	return m.CreateBook(book)
 }
 
-// RelocationOutboxInstalled is false: a mock has no outbox, so
-// CreateBookWithRelocation stages nothing (the single-book organize then takes
-// its direct Deluge arm).
-func (m *MockStore) RelocationOutboxInstalled() bool { return false }
+// RelocationOutboxInstalled uses RelocationOutboxInstalledFunc, else false: a
+// mock has no outbox, so CreateBookWithRelocation stages nothing (the
+// single-book organize then takes its direct Deluge arm).
+func (m *MockStore) RelocationOutboxInstalled() bool {
+	if m.RelocationOutboxInstalledFunc != nil {
+		return m.RelocationOutboxInstalledFunc()
+	}
+	return false
+}
 
 func (m *MockStore) UpdateBook(id string, book *Book) (*Book, error) {
 	if m.UpdateBookFunc != nil {
