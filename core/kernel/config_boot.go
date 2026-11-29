@@ -200,7 +200,7 @@ func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMod
 	in.NoCreate = mode != resolveCreate
 	var refused error
 	create := in.mkdir(ctx)
-	var absent []string
+	var absent, unreadable []string
 	if mode != resolveCreate {
 		create = func(d string) error {
 			fi, err := bootseam.FS(ctx).Stat(d)
@@ -209,6 +209,9 @@ func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMod
 				absent = append(absent, d)
 				return errStateDirAbsent
 			case err != nil:
+				// Not absent: a file above it (ENOTDIR) or a directory it
+				// cannot search (EACCES). The refusal below names it.
+				unreadable = append(unreadable, fmt.Sprintf("%s: %v", d, err))
 				return err
 			case !fi.IsDir():
 				return fmt.Errorf("%s is not a directory", d)
@@ -245,8 +248,16 @@ func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMod
 	}
 	stateVar := in.prefix() + "_CORE_PATHS_STATE_DIR"
 	if readOnly && err != nil && len(absent) != 0 {
-		return "", "", fmt.Errorf("kernel: config: no state directory exists (%s %s); this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
-			strings.Join(absent, ", "), errStateDirAbsent, stateVar)
+		// A candidate that exists but cannot be read (the default under a file,
+		// or in a directory this user cannot search) is not "absent", and the
+		// fallback's absence must not hide it: it is why the default was not
+		// used, and starting the service does not fix it.
+		var cannotRead string
+		if len(unreadable) != 0 {
+			cannotRead = fmt.Sprintf("; the candidate that is not merely absent could not be looked at (%s)", strings.Join(unreadable, "; "))
+		}
+		return "", "", fmt.Errorf("kernel: config: no state directory exists (%s %s)%s; this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
+			strings.Join(absent, ", "), errStateDirAbsent, cannotRead, stateVar)
 	}
 	if err != nil {
 		return "", "", err
