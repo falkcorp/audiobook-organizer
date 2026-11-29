@@ -757,7 +757,7 @@ func TestDebounceRequires_PassIsCapped(t *testing.T) {
 		}
 		time.Sleep(2 * time.Second) // two more passes
 		synctest.Wait()
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if req.callsOf("clue-"+strconv.Itoa(i)) == 0 {
 				t.Fatalf("clue-%d was never asked after three passes of %d: the oldest-asked-first order starves it", i, passLimit)
 			}
@@ -784,15 +784,13 @@ func TestDebounceRequires_EvaluationIsBounded(t *testing.T) {
 			h.hold("gotham.clues", ids...)
 		}
 		var wg sync.WaitGroup
-		for w := 0; w < 4; w++ {
-			wg.Add(1)
-			go func() { // arrivals racing the passes
-				defer wg.Done()
-				for k := 0; k < 5; k++ {
+		for w := range 4 {
+			wg.Go(func() { // arrivals racing the passes
+				for k := range 5 {
 					h.hold("gotham.clues", "late-"+strconv.Itoa(w)+"-"+strconv.Itoa(k))
 					time.Sleep(700 * time.Millisecond)
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		time.Sleep(10 * time.Second)
