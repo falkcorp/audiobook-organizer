@@ -10,3 +10,4 @@
 - `GET /api/v1/audiobooks/:id/outcomes` serves a book's latest outcome per stage, its recent failures and its archive summaries; `?archived=<stage>` loads the folded older rows.
 - The book page has an Outcomes tab (History / last failures) with a "Show older (N)" control, deep-linked as `?tab=history&stage=<stage>`.
 - The metadata review panel has "search failed", "apply failed" and "file write failed" chips, and the chip filter is mirrored to the address bar as `?chip=`.
+- The outcome ledger scrubs failure text before it is stored (directories reduced to file base names, the library root shown as `<library>`, URLs and host addresses removed, control characters dropped, length capped), and `GET /audiobooks/:id/outcomes` returns the failure text, op id and file id only to callers holding `settings.manage`; a `library.view` key (a guest or phone key) sees stage, result, reason and time.

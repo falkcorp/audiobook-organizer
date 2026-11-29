@@ -8,6 +8,7 @@ package metadatahandler
 import (
 	"context"
 	"errors"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"log/slog"
 	"time"
 
@@ -73,8 +74,22 @@ type bookOutcomeRow struct {
 	FileID string          `json:"file_id,omitempty"`
 }
 
-func outcomeRowOf(e outcomes.Entry) bookOutcomeRow {
-	return bookOutcomeRow{Stage: e.Stage, Result: e.Result, Reason: e.Reason, At: e.At, OpID: e.OpID, Detail: e.Detail, FileID: e.FileID}
+// outcomeRowOf builds the served row. Detail (the scrubbed error text, a file's
+// base name) is included only when withDetail is set: a guest key holds
+// library.view and must see the stage, result, reason and time, nothing more.
+// Op ids and file ids are likewise admin context, so they go with it.
+func outcomeRowOf(e outcomes.Entry, withDetail bool) bookOutcomeRow {
+	r := bookOutcomeRow{Stage: e.Stage, Result: e.Result, Reason: e.Reason, At: e.At}
+	if withDetail {
+		r.OpID, r.Detail, r.FileID = e.OpID, e.Detail, e.FileID
+	}
+	return r
+}
+
+// canSeeOutcomeDetail is the permission that gates the system and operation
+// logs (settings.manage); the failure text is the same class of data.
+func canSeeOutcomeDetail(c *gin.Context) bool {
+	return auth.Can(c.Request.Context(), auth.PermSettingsManage)
 }
 
 // maxArchivedRows bounds one "show older" response; the archive holds every
@@ -95,6 +110,7 @@ func (h *Handler) handleGetBookOutcomes(c *gin.Context) {
 		httputil.RespondWithServiceUnavailable(c, "the outcome ledger is not available")
 		return
 	}
+	withDetail := canSeeOutcomeDetail(c)
 	if arch := c.Query("archived"); arch != "" {
 		st := outcomes.Stage(arch)
 		if !st.Valid() {
@@ -112,7 +128,7 @@ func (h *Handler) handleGetBookOutcomes(c *gin.Context) {
 		}
 		rows := make([]bookOutcomeRow, 0, len(all))
 		for _, e := range all {
-			rows = append(rows, outcomeRowOf(e))
+			rows = append(rows, outcomeRowOf(e, withDetail))
 		}
 		httputil.RespondWithOK(c, gin.H{"stage": st, "archived": rows, "archived_total": total, "truncated": total > len(rows)})
 		return
@@ -142,11 +158,11 @@ func (h *Handler) handleGetBookOutcomes(c *gin.Context) {
 	}
 	rows := make([]bookOutcomeRow, 0, len(recent))
 	for _, e := range recent {
-		rows = append(rows, outcomeRowOf(e))
+		rows = append(rows, outcomeRowOf(e, withDetail))
 	}
 	latest := map[outcomes.Stage]bookOutcomeRow{}
 	for st, e := range last {
-		latest[st] = outcomeRowOf(e)
+		latest[st] = outcomeRowOf(e, withDetail)
 	}
 	httputil.RespondWithOK(c, gin.H{"latest": latest, "recent_failures": rows, "archive": sums})
 }

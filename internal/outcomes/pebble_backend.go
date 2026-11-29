@@ -1,5 +1,5 @@
 // file: internal/outcomes/pebble_backend.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1d6a3c58-9e47-4a2b-b0f3-5c8e2d7a9b61
 // last-edited: 2026-11-29
 
@@ -91,7 +91,7 @@ func NewFromStore(store any) *Ledger {
 	if ps == nil {
 		return nil
 	}
-	return New(NewPebbleBackend(ps.DB()), WithRetentionFunc(configRetention))
+	return New(NewPebbleBackend(ps.DB()), WithRetentionFunc(configRetention), WithRedactRoots(configRoots))
 }
 
 // configRetention is the retention the settings ask for (zero = the default).
@@ -104,4 +104,9 @@ func configRetention() Retention {
 		r.MinRecent = n
 	}
 	return r
+}
+
+// configRoots are the configured paths whose text must never be served.
+func configRoots() []string {
+	return []string{config.AppConfig.RootDir}
 }

@@ -1,5 +1,5 @@
 // file: internal/outcomes/ledger.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7e2f9a41-6c3d-4b58-a1d0-3f8c5e9b7d12
 // last-edited: 2026-11-29
 
@@ -81,6 +81,20 @@ func WithRetentionFunc(f func() Retention) Option {
 	return func(l *Ledger) { l.retFn = f }
 }
 
+// WithRedactRoots supplies the configured library roots, read on every record.
+// Detail text that contains a root has it replaced by <library> (see
+// SanitizeDetail); every other absolute path is reduced to its base name.
+func WithRedactRoots(f func() []string) Option {
+	return func(l *Ledger) { l.rootsFn = f }
+}
+
+func (l *Ledger) redactRoots() []string {
+	if l.rootsFn == nil {
+		return nil
+	}
+	return l.rootsFn()
+}
+
 // retention is the current Retention.
 func (l *Ledger) retention() Retention {
 	if l.retFn != nil {
@@ -95,7 +109,9 @@ type Ledger struct {
 	now   func() time.Time
 	ret   Retention
 	retFn func() Retention
-	seq   atomic.Uint32
+	// rootsFn returns the configured library roots, scrubbed from Detail.
+	rootsFn func() []string
+	seq     atomic.Uint32
 	// mu serializes Record: a record reads the failure rows to fold the old
 	// ones, and two concurrent records for one book and stage would both fold
 	// from the same archive and lose one fold. The write rate is a few per
@@ -140,7 +156,7 @@ func (l *Ledger) Record(_ context.Context, e Entry) error {
 	} else {
 		e.Reason = NormalizeReason(e.Reason)
 	}
-	e.Detail = clip(e.Detail)
+	e.Detail = SanitizeDetail(e.Detail, l.redactRoots()...)
 	data, err := json.Marshal(e)
 	if err != nil {
 		return err
