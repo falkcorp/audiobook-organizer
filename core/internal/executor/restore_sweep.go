@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime"
-	"strings"
+	"strconv"
 	"sync"
 	"time"
 
@@ -240,18 +240,6 @@ type sweptRun struct {
 	why    string // outUnreadable: what is wrong with the row
 }
 
-// undecodableRunText is the text tasks' decodeRun puts in the error of a run
-// row the codec cannot read (tasks/native.go). The package has no sentinel for
-// it (tasks is frozen API), and the sweep must tell a bad row, which it names
-// and leaves, from a storage failure, which stops it: TestSweepRestoredRuns_
-// AnUndecodableRowIsCountedNotFatal pins the text.
-const undecodableRunText = "undecodable run record"
-
-// isUndecodable reports whether err is a stored row the codec could not read.
-func isUndecodable(err error) bool {
-	return strings.Contains(err.Error(), undecodableRunText)
-}
-
 // indexOf is tasks' runIndex (tasks/native.go): the keys a run row derives. A
 // test pins that a run the real store wrote needs no reconcile, which is what
 // keeps the two from drifting.
@@ -269,13 +257,11 @@ func indexOf(r tasks.RunRecord) taskstore.RunIndex {
 }
 
 // unrewritable names what stops a row that decoded from being rewritten under
-// its key, or "": the store's Transition refuses a record of another run (its
-// ID is not the key's) and its validation refuses a record without a kind.
-func unrewritable(id tasks.RunID, r tasks.RunRecord) string {
-	switch {
-	case r.ID != id:
-		return fmt.Sprintf("the record names run %q", r.ID)
-	case r.Kind == "":
+// its key, or "": the store's validation refuses a record without a kind. (A
+// record that names another run's ID never reaches here: the store's reader
+// refuses it, tasks.ErrRunMalformed.)
+func unrewritable(r tasks.RunRecord) string {
+	if r.Kind == "" {
 		return "the record names no kind"
 	}
 	return ""
@@ -294,28 +280,38 @@ func sweepOne(ctx context.Context, d RestoreSweepDeps, id tasks.RunID, now func(
 		case errors.Is(err, tasks.ErrRunNotFound):
 			out.action = outGone // deleted between the listing and the read, or not at its own key
 			return nil
-		case err != nil && isUndecodable(err):
+		case errors.Is(err, tasks.ErrRunMalformed):
 			out = sweptRun{action: outUnreadable, why: err.Error()}
 			return nil
 		case err != nil:
 			return err
 		}
-		if why := unrewritable(id, cur); why != "" {
+		if why := unrewritable(cur); why != "" {
 			out = sweptRun{action: outUnreadable, why: why}
 			return nil
 		}
+		var err2 error
 		if cur.State.Terminal() {
-			retire, err := undecidedPlan(ctx, d.Runs, cur)
-			if err != nil {
-				return err
+			var retire bool
+			if retire, err2 = undecidedPlan(ctx, d.Runs, cur); err2 == nil {
+				if !retire {
+					out = sweptRun{action: outKept, idx: indexOf(cur)}
+					return nil
+				}
+				err2 = retirePlan(ctx, d, cur, now, &out)
 			}
-			if !retire {
-				out = sweptRun{action: outKept, idx: indexOf(cur)}
-				return nil
-			}
-			return retirePlan(ctx, d, cur, now, &out)
+		} else {
+			err2 = endRun(ctx, d, cur, now, &out)
 		}
-		return endRun(ctx, d, cur, now, &out)
+		// The store's own refusal of what the sweep stages (a record that fails
+		// its validation, an event page that does not decode) is a fact about the
+		// row, like an undecodable row: the row is named and left, and the
+		// restore goes on. Anything else, a storage failure above all, is not.
+		if errors.Is(err2, tasks.ErrRunMalformed) {
+			out = sweptRun{action: outUnreadable, why: err2.Error()}
+			return nil
+		}
+		return err2
 	})
 	return out, err
 }
@@ -339,17 +335,53 @@ func stageMove(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRecor
 		return errors.New("NewBatch returned a nil batch")
 	}
 	defer func() { err = errors.Join(err, b.Close()) }() // idempotent; a no-op after Commit
+	seq, err := freeEventSeq(ctx, d.Runs, cur.ID, cur.Seq.Event+1)
+	if err != nil {
+		return err
+	}
 	next.FinishOnly = false
-	next.Seq.Event = cur.Seq.Event + 1
+	next.Seq.Event = seq
 	ev.From, ev.To, ev.Attempt, ev.FenceEpoch = cur.State, next.State, cur.Attempt, cur.FenceEpoch
 	want := tasks.Expect{State: cur.State, Attempt: cur.Attempt, FenceEpoch: cur.FenceEpoch}
 	if err := d.Runs.Transition(ctx, b, cur.ID, want, next); err != nil {
 		return err
 	}
-	if err := d.Runs.AppendEvent(ctx, b, cur.ID, cur.Seq.Event+1, ev); err != nil {
+	if err := d.Runs.AppendEvent(ctx, b, cur.ID, seq, ev); err != nil {
 		return err
 	}
 	return b.Commit(ctx, storage.Sync)
+}
+
+// freeEventSeq is the sequence number the sweep's event goes at: want (the
+// run's counter plus one) when no event of the run sits at or after it, else
+// one past the run's last event. An event page is written blind (no guard key
+// covers it), so a row whose counter is behind its events, which a forged or
+// damaged archive can carry, would have the sweep's event overwrite one the run
+// already had; the events are the history, so the counter is the one that
+// moves. Nothing else writes the run's events while the restore hooks run.
+func freeEventSeq(ctx context.Context, runs tasks.RunStore, id tasks.RunID, want uint64) (uint64, error) {
+	q := tasks.PageQuery{Page: tasks.PageEvents, Limit: 1000}
+	if want > 0 {
+		q.After = strconv.FormatUint(want-1, 10)
+	}
+	last, found := uint64(0), false
+	for {
+		n := 0
+		for p, err := range runs.Pages(ctx, id, q) {
+			if err != nil {
+				return 0, err
+			}
+			n++
+			q.After, last, found = p.Key, p.Seq, true
+		}
+		if n < 1000 {
+			break
+		}
+	}
+	if found {
+		return last + 1, nil
+	}
+	return want, nil
 }
 
 // endRun ends the run that is not terminal.

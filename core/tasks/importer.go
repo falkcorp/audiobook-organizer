@@ -419,7 +419,7 @@ func (im *nativeImporter) renameRun(ctx context.Context, b *storage.Batch, ixKey
 	if !found {
 		return im.st.Delete(b, ixKey) // an index entry without its run
 	}
-	rec, err := decodeRun(v)
+	rec, err := decodeRun(string(id), v)
 	if err != nil {
 		return fmt.Errorf("tasks: RenameKind of run %s: %w", id, err)
 	}
