@@ -86,7 +86,7 @@ func exportKeyringCommand(opts Options, mods []module.Module) Command {
 			if err != nil {
 				return err
 			}
-			dbPath, stateDir, err := resolveOffline(ctx, c, "secrets export-keyring")
+			dbPath, stateDir, err := resolveOffline(ctx, c, "secrets export-keyring", false)
 			if err != nil {
 				return err
 			}
@@ -132,7 +132,7 @@ func rotateDeriveCommand(opts Options, mods []module.Module) Command {
 			if help, err := parseFlags(fl, args, stdout, "secrets rotate-derive", rotateDeriveLong); help || err != nil {
 				return err
 			}
-			c, err := offlineConfig(ctx, opts, mods, "secrets rotate-derive")
+			c, err := offlineConfig(ctx, opts, mods, "secrets rotate-derive", false)
 			if err != nil {
 				return err
 			}
@@ -164,7 +164,7 @@ func setInstallIDCommand(opts Options, mods []module.Module) Command {
 			if strings.TrimSpace(*id) == "" {
 				return errors.New("secrets set-install-id: --install-id is required")
 			}
-			c, err := offlineConfig(ctx, opts, mods, "secrets set-install-id")
+			c, err := offlineConfig(ctx, opts, mods, "secrets set-install-id", false)
 			if err != nil {
 				return err
 			}
