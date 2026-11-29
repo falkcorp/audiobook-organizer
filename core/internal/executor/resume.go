@@ -163,7 +163,14 @@ func (e *executor) resumeOne(ctx context.Context, rec tasks.RunRecord) error {
 		return err
 	}
 	switch rec.State {
-	case tasks.StateQueued, tasks.StateWaitingDeps, tasks.StateAwaitingDecision:
+	case tasks.StateWaitingDeps:
+		if req := d.c.Debounce; req != nil && req.Requires != nil && rec.Reason != reasonNotWhile {
+			// An imported HEAD deps wait of a kind whose readiness is a Requires: the
+			// dispatcher would release it on NotWhile alone and run it ungated.
+			return e.holdImportedWait(ctx, rec, d)
+		}
+		return nil // the dispatcher takes it from here
+	case tasks.StateQueued, tasks.StateAwaitingDecision:
 		return nil // the dispatcher (or a decision) takes it from here
 	case tasks.StateInterruptedQuiesced:
 		if rec.FinishOnly {
