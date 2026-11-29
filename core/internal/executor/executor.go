@@ -134,6 +134,7 @@ type executor struct {
 	runs     tasks.RunStore
 	newBatch func() *storage.Batch
 	idem     *taskstore.Store
+	batchMax func() int64 // the store's enforced batch limit (Keyspace.MaxBatchBytes); nil without a Keyspace
 	defs     map[tasks.Kind]*def
 	heldMods map[string]bool
 	heldKind map[tasks.Kind]string
@@ -198,6 +199,7 @@ func New(opts Options) (tasks.Executor, error) {
 	e.bgCtx, e.bgStop = context.WithCancel(context.Background())
 	if opts.Keyspace != nil {
 		e.idem = taskstore.New(*opts.Keyspace)
+		e.batchMax = opts.Keyspace.MaxBatchBytes
 	}
 	for _, d := range opts.Definitions {
 		if d == nil {
