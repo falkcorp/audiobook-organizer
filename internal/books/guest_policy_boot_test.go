@@ -109,7 +109,7 @@ type gpEnv struct {
 func gpBoot(t *testing.T) *gpEnv {
 	t.Helper()
 	cf := newGPCF(gpSelina, gpHarvey, gpOswald, gpEdward, gpPamela, gpHarleen, gpAlfred, gpDamian, gpTalia, gpJim)
-	gpInstallCF(t, cf)
+	cfWrap := gpCFWrap(t, cf)
 	ids := map[string]string{}
 	fx := newFlipFixture(t, func(s *database.PebbleStore) { gpSeed(t, s, ids) }, "")
 	tap := &gpTap{}
@@ -131,7 +131,7 @@ func gpBoot(t *testing.T) *gpEnv {
 			"ABO_BOOKS_IDENTITY_OWNER_EMAIL=" + gpDamian,
 		}
 		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-	}, nil, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
+	}, nil, cfWrap, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 	require.Eventually(t, func() bool {
 		ready, err := shapedReady(r.composed)
 		require.NoError(t, err)
@@ -465,12 +465,12 @@ const gpMerged = "dick.grayson@example.test"
 func TestGuestPolicyIdentity_MergedAwayGuestLosesTheCloudflareEntry(t *testing.T) {
 	// The client never empties the policy: one address put there by hand stays.
 	cf := newGPCF(gpJim)
-	gpInstallCF(t, cf)
+	cfWrap := gpCFWrap(t, cf)
 	t.Setenv("ABO_BOOKS_CFGUESTS_ACCOUNT_ID", gpCFAccount)
 	t.Setenv("ABO_BOOKS_CFGUESTS_GUESTS_POLICY_ID", gpCFPolicy)
 	t.Setenv("ABO_BOOKS_CFGUESTS_POLICY_API_TOKEN", gpCFToken)
 	tap := &gpTap{}
-	r := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil,
+	r := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil, cfWrap,
 		func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 	h := r.app.Handler()
 	adminName, adminPass := redeemBootstrap(t, r.composed)

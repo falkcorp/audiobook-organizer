@@ -476,6 +476,10 @@ type Server struct {
 	guestPolicy         guestPolicyEnsurer
 	guestPolicyErr      error
 	guestPolicyOverride guestPolicyEnsurer
+	// cloudflareHTTP is the HTTP client every Cloudflare API client this server
+	// builds (the guest e-mail policy, the service-token API and the books policy)
+	// sends through; nil is those clients' own default (WithCloudflareHTTPClient).
+	cloudflareHTTP *http.Client
 	// guestTokens: the per-guest Cloudflare service token clients and test
 	// overrides (guest_service_tokens.go).
 	guestTokens guestTokenState
@@ -810,6 +814,24 @@ type serverOptions struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
+	// cloudflareHTTP is WithCloudflareHTTPClient's client.
+	cloudflareHTTP *http.Client
+}
+
+// WithCloudflareHTTPClient is the HTTP client the server's Cloudflare API
+// clients send through: the guest e-mail policy client (invite_guest_access.go),
+// the service-token API client and the books-policy client
+// (guest_service_tokens.go). nil, and the absence of the option, leaves each
+// client its own default (a client with its timeout and no transport of its
+// own, so it goes through http.DefaultTransport), which is production's.
+//
+// A test passes a client whose transport is its Cloudflare fake instead of
+// swapping http.DefaultTransport: that swap is a process-wide write, and the
+// restore at the test's end races the server's background goroutines (the
+// accept-time policy sync, the revoke on a disabled account), which keep reading
+// the global until the server's work has drained.
+func WithCloudflareHTTPClient(c *http.Client) ServerOption {
+	return func(o *serverOptions) { o.cloudflareHTTP = c }
 }
 
 // WithAccessAllowList is the read of the Cloudflare Access allow-list
@@ -977,6 +999,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	flightRec := newFlightRecorder(log)
 	server := &Server{
 		startExtend:            so.extend,
+		cloudflareHTTP:         so.cloudflareHTTP,
 		store:                  store,
 		bgCtx:                  bgCtx,
 		bgCancel:               bgCancel,
