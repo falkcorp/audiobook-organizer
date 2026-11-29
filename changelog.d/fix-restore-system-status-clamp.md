@@ -1,0 +1,5 @@
+### Security
+
+#### The post-restore hook no longer exempts accounts by their system status
+
+The identity restore hook skipped an account whenever the restored or the pre-swap row carried the system status, and the boot writes never checked an existing system user's row. A restored archive could therefore keep a password it chose on an account, directly or across successive restores, and could hold the system user itself in another status with a password. The system status is now valid for the system user's ID alone, and every exemption is keyed on that ID. On a restore with no journal coverage, any other row restored in the system status, and any restored account the pre-swap store does not hold, is disabled and has its password removed with a reset required, journaled; a pre-swap row in the system status is no baseline for the restored password. The restore hook and every boot put the system user's row back to the system status with no password. Restores with journal coverage keep their existing rules, which now apply to rows in the system status as to any other.

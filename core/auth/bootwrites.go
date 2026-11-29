@@ -123,12 +123,26 @@ func BootWrites(ctx context.Context, d RestoreDeps) error {
 	return nil
 }
 
-// stageSystemUser stages the _system user when it is absent.
+// stageSystemUser stages the _system user when it is absent, and repairs it
+// when it is stored with any status but system or with a password (a restored
+// archive can hold either): the status goes back to system and the hash is
+// cleared, as first creation writes it (repairSystemRow, shared with the
+// restore hook). A row that is already right is not rewritten.
 func stageSystemUser(ctx context.Context, d RestoreDeps, b *storage.Batch) error {
-	_, err := d.Store.GetUser(ctx, SystemUserID)
+	u, err := d.Store.GetUser(ctx, SystemUserID)
 	switch {
 	case err == nil:
-		return nil
+		hash, err := d.Store.PasswordHash(ctx, SystemUserID)
+		if err != nil {
+			return err
+		}
+		up := *u
+		if !repairSystemRow(&up, hash) {
+			return nil
+		}
+		up.Version, up.UpdatedAt = u.Version+1, d.now()
+		d.log().Warn("auth: boot writes: the system user's row was not status system with no password; repaired", "user", SystemUserID)
+		return d.Store.SetPassword(b, &up, "")
 	case !errors.Is(err, ErrNotFound):
 		return err
 	}
