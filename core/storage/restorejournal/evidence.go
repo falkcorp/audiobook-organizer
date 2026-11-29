@@ -22,9 +22,12 @@ const (
 // records at apply time, on its applied_offline record and, copied from the
 // in-flight intent, on a marker_written{HooksOwed} record. It is facts and no
 // verdict: the next identity boot that reads it decides whether the restore
-// hooks are owed. A record with no Evidence at all (written by a build before
-// this field, or by a restore that gathered none) reads as owed: absence is
-// the fail-closed side, and no field of it ever clears a restore.
+// hooks are owed. A marker_written{HooksOwed} record with no Evidence (an
+// online-staged restore gathers none) reads as owed: absence is the
+// fail-closed side, and no field of it ever clears a restore. An applied_offline
+// record with no Evidence, written by a build before this field, is a known
+// gap: it cannot be rebuilt, and the rule the next boot applies to it belongs
+// to the change that reads this record, not to this one.
 //
 // The three witnesses (each a presence read, never a value):
 //

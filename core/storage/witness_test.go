@@ -7,7 +7,12 @@ package storage
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/cockroachdb/pebble/v2/vfs/errorfs"
 )
 
 // witnessOwners is wayne, whose keyspace holds the key "cave" once
@@ -152,6 +157,49 @@ func TestReadWitnesses_Unreadable(t *testing.T) {
 		wantStates(t, "after BeginCutoverBlockers", op.ReadWitnesses(ctx, WitnessKeyOf("wayne", []byte("cave")), WitnessKeyspaceOf("wayne")),
 			WitnessUnreadable, WitnessUnreadable)
 	})
+	t.Run("a read fault is unreadable, not absent", func(t *testing.T) {
+		// The rows are in an sstable and the filesystem fails reads once the
+		// store is open: the keys exist, so absent would be a wrong answer.
+		on := &atomic.Bool{}
+		mem := vfs.NewMem()
+		fs := errorfs.Wrap(mem, errorfs.InjectorFunc(func(op errorfs.Op) error {
+			if !on.Load() {
+				return nil
+			}
+			switch op.Kind {
+			case errorfs.OpFileRead, errorfs.OpFileReadAt, errorfs.OpOpen:
+				if strings.HasSuffix(op.Path, ".sst") {
+					return errorfs.ErrInjected
+				}
+			}
+			return nil
+		}))
+		fe := newEnvFS(t, fs, witnessOwners()...)
+		db, err := fe.tryOpen()
+		if err != nil {
+			t.Fatalf("serve boot: %v", err)
+		}
+		ks, _ := db.Keyspace("wayne")
+		if err := ks.Set(ctx, []byte("cave"), []byte("1")); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.engine().DB().Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		// A 1-byte block cache keeps the read from being answered without the
+		// filesystem.
+		fe.opts.CacheBytes = 1
+		op := openReadOnly(t, fe)
+		defer op.Close()
+		on.Store(true)
+		defer on.Store(false)
+		wantStates(t, "faulted read", op.ReadWitnesses(ctx, WitnessKeyOf("wayne", []byte("cave"))), WitnessUnreadable)
+		on.Store(false)
+		wantStates(t, "the same read without the fault", op.ReadWitnesses(ctx, WitnessKeyOf("wayne", []byte("cave"))), WitnessSeen)
+	})
 	t.Run("a read that fails is not absent", func(t *testing.T) {
 		op := openReadOnly(t, e)
 		if err := op.Close(); err != nil {
@@ -174,6 +222,23 @@ func TestGeneration(t *testing.T) {
 		g, st := op.WitnessGeneration(ctx)
 		if st != WitnessSeen || g < 1 {
 			t.Fatalf("WitnessGeneration = %d, %v; want a generation of at least 1, seen", g, st)
+		}
+	})
+	t.Run("store with a step pending", func(t *testing.T) {
+		// The shape of a store this build has not flipped: Offline would refuse
+		// it, and the generation is still readable through the accessor.
+		e := newEnv(t, witnessOwners()...)
+		served(t, e)
+		next := []OwnerSpec{{Owner: "wayne", Enabled: true, Spec: Spec{Keyspace: true, Migrations: []Migration{
+			step(1, "cave", "cave", "1"), step(2, "belfry", "belfry", "2")}}}}
+		op := openReadOnly(t, e, next...)
+		defer op.Close()
+		if len(op.db.boot.plan) == 0 {
+			t.Fatal("the fixture has no pending step: the cell would not prove the pre-flip shape")
+		}
+		g, st := op.WitnessGeneration(ctx)
+		if st != WitnessSeen || g < 1 {
+			t.Fatalf("WitnessGeneration with a step pending = %d, %v; want a generation of at least 1, seen", g, st)
 		}
 	})
 	t.Run("no record", func(t *testing.T) {
