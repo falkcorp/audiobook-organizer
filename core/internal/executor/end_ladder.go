@@ -50,19 +50,33 @@ type endDecision struct {
 
 // commitEnd commits d, falling down the rungs when storage refuses it. A
 // conflict ends the ladder at any rung: another writer moved the run, and what
-// it did stands. The error returned is the last rung's.
+// it did stands. A refusal at the last rung puts the decision in the executor's
+// held ends (end_hold.go). The error returned is the last rung's.
 func (a *attempt) commitEnd(ctx context.Context, d endDecision) (tasks.RunRecord, error) {
 	out, err := a.e.move(ctx, a.id, a.endEdit(d, rungFull, ""), nil)
 	if err == nil || errors.Is(err, tasks.ErrRunConflict) {
 		return out, err
 	}
 	a.log.Warn("attempt end refused by storage; storing a bounded record", "fault", storage.FaultKind(err), "err", err)
+	if d.err != nil && a.bareStop(d.err) {
+		d.err = nil // the stop's own cause says nothing the state does not
+	}
 	out, err2 := a.e.move(ctx, a.id, a.endEdit(d, rungBounded, boundedEndText(d, err)), nil)
 	if err2 == nil || errors.Is(err2, tasks.ErrRunConflict) {
 		return out, err2
 	}
 	a.log.Warn("bounded attempt end refused by storage; storing a minimal record", "fault", storage.FaultKind(err2), "err", err2)
-	return a.e.move(ctx, a.id, a.endEdit(d, rungMinimal, minimalEndText(err2)), nil)
+	text := minimalEndText(err2)
+	edit := a.endEdit(d, rungMinimal, text)
+	out, err3 := a.e.move(ctx, a.id, edit, nil)
+	if err3 != nil && !errors.Is(err3, tasks.ErrRunConflict) {
+		// Nothing can be stored. Forgetting the decision here would leave a row
+		// every reader takes for live; hold it, and say so once. The entry is
+		// made before finish returns, so attemptExited never frees the run's
+		// slot ahead of it.
+		a.e.holdEnd(a.log, a.id, endIntent{edit: edit, state: d.state, class: storage.FaultKind(err3), text: text})
+	}
+	return out, err3
 }
 
 // endEdit is the edit of the move that commits d at rung. text is the Error a
