@@ -381,6 +381,16 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			aiHeads = slices.Sorted(maps.Keys(aiVals))
 		}
 	}
+	// Clearing the owner commits in one core batch and leaves no owner set, so a
+	// later step of the same save that failed could not undo it: core refuses an
+	// owner-only key to every caller while no owner is set. A save that clears
+	// the owner therefore carries nothing the save commits after core's keys (a
+	// secret put or clear, a residual write), and is refused before any write.
+	// Only a clear of an owner that is set: with none set, an empty owner_email
+	// resent by a whole-form save changes nothing.
+	if hooks && strings.TrimSpace(before.OwnerEmail) != "" && clearsOwner(u) && len(secretSets)+len(secretClears)+len(resSet)+len(resUnset) > 0 {
+		invalid = append(invalid, &coreconfig.FieldError{Path: ownerEmailHead, Err: errors.New(ownerClearAloneMessage)})
+	}
 	// Credentials follow their URL (egress.go): beyond HEAD parity. It sees the
 	// list the write ends with, so a model or URL folded in is checked too.
 	invalid = append(invalid, egressViolations(before, checked)...)
