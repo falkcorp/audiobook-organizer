@@ -119,19 +119,25 @@ func migrateCommand(opts Options, mods []module.Module) Command {
 	}
 }
 
+// quarantineReadOnly is storage quarantine list's and export's ReadOnly, and
+// the flag their open takes: both read the store, whatever the arguments
+// (export writes only its --out file). purge writes and declares nothing.
+func quarantineReadOnly([]string) bool { return true }
+
 // quarantineListCommand is storage quarantine list.
 func quarantineListCommand(opts Options, mods []module.Module) Command {
 	return Command{
-		Name:  "storage quarantine list",
-		Short: "List the cutover's quarantined rows (never a value), with the service stopped",
-		Long:  quarantineListLong,
+		Name:     "storage quarantine list",
+		Short:    "List the cutover's quarantined rows (never a value), with the service stopped",
+		Long:     quarantineListLong,
+		ReadOnly: quarantineReadOnly,
 		Run: func(ctx context.Context, args []string, stdout io.Writer) error {
 			fl := flag.NewFlagSet("storage quarantine list", flag.ContinueOnError)
 			step := fl.String("step", "", "only this step's rows")
 			if help, err := parseFlags(fl, args, stdout, "storage quarantine list [--step <id>]", quarantineListLong); help || err != nil {
 				return err
 			}
-			o, err := openKernelOffline(ctx, opts, mods, true)
+			o, err := openKernelOffline(ctx, opts, mods, quarantineReadOnly(args))
 			if err != nil {
 				return err
 			}
@@ -163,9 +169,10 @@ func writeQuarantineList(w io.Writer, entries []storage.QuarantineEntry) error {
 // quarantineExportCommand is storage quarantine export.
 func quarantineExportCommand(opts Options, mods []module.Module) Command {
 	return Command{
-		Name:  "storage quarantine export",
-		Short: "Write the cutover's quarantined rows with their values to a 0600 file, with the service stopped",
-		Long:  quarantineExportLong,
+		Name:     "storage quarantine export",
+		Short:    "Write the cutover's quarantined rows with their values to a 0600 file, with the service stopped",
+		Long:     quarantineExportLong,
+		ReadOnly: quarantineReadOnly,
 		Run: func(ctx context.Context, args []string, stdout io.Writer) (err error) {
 			fl := flag.NewFlagSet("storage quarantine export", flag.ContinueOnError)
 			out := fl.String("out", "", "the file to write (created with mode 0600; must not exist)")
@@ -176,7 +183,7 @@ func quarantineExportCommand(opts Options, mods []module.Module) Command {
 			if strings.TrimSpace(*out) == "" {
 				return errors.New("storage quarantine export: --out is required")
 			}
-			o, err := openKernelOffline(ctx, opts, mods, true)
+			o, err := openKernelOffline(ctx, opts, mods, quarantineReadOnly(args))
 			if err != nil {
 				return err
 			}
