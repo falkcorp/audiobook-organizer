@@ -43,8 +43,10 @@ import (
 // declared upgrade floor (*storage.ErrUpgradeFloor, R2-4: the operator must
 // install the release it names first), and a retired config name in the
 // environment or the operator file (config.ErrRetiredName, 05-config §1.3.6:
-// the operator must rename it). A supervisor that restarts on failure must not
-// restart on it.
+// the operator must rename it), and a cutover step whose record does not
+// decode (storage.ErrCutoverStepUnreadable: the preflight wrote nothing and a
+// restart reads the same record). A supervisor that restarts on failure must
+// not restart on it.
 const ExitConfig = 78
 
 // ExitCode maps a boot's error to the process's exit status: 0 for nil,
@@ -54,7 +56,8 @@ func ExitCode(err error) int {
 	if err == nil {
 		return 0
 	}
-	if errors.Is(err, storage.ErrCutoverBlocked) || errors.Is(err, storage.ErrRewriteSwappedBack) || errors.Is(err, config.ErrRetiredName) {
+	if errors.Is(err, storage.ErrCutoverBlocked) || errors.Is(err, storage.ErrRewriteSwappedBack) || errors.Is(err, config.ErrRetiredName) ||
+		errors.Is(err, storage.ErrCutoverStepUnreadable) {
 		return ExitConfig
 	}
 	if _, ok := errors.AsType[*storage.LevelTooNewError](err); ok {
