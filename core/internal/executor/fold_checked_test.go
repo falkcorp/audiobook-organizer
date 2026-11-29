@@ -78,7 +78,11 @@ func newFoldTree(t *testing.T, pol tasks.DedupePolicy) *foldTree {
 			c.Enqueues = []tasks.Kind{foSys, foAudit}
 			c.Dedupe = pol
 		}),
-		taskDef(string(foSys), okBody, readOnly(string(foSys)), need("core:system.manage")),
+		taskDef(string(foSys), okBody, readOnly(string(foSys)), need("core:system.manage"), func(c *tasks.Common) {
+			// The flagged child: gotham's system actor may start it past Start from a
+			// run the system began (a tick's), where a person is judged on Start alone.
+			c.Perms.SystemStart = sysStartReason
+		}),
 		taskDef(string(foAudit), okBody, readOnly(string(foAudit)), need("core:audit.view")),
 	}, func(o *Options) {
 		withPrincipal(o)
@@ -433,6 +437,19 @@ func TestFold_MayFoldIntoReadsTheStampedSets(t *testing.T) {
 		{"a window member start meets a person's run that covers every child", parent, side{actor: system, origin: recordedWindowMember + "w1"}, person(selina, everyone...), foldSame, false},
 		{"a start with no checker that is not the scheduler's (an outbox start) does not take the exception", parent, side{actor: system, origin: recordedOutbox}, person(selina, everyone...), foldNo, false},
 		{"a module client with no checker does not take the exception", parent, side{actor: system}, person(selina, everyone...), foldNo, false},
+		// A start with a system origin folds only into a run of the same origin, when
+		// neither side carries a set: the absorbing run's children take their authority
+		// from its recorded origin.
+		{"a tick meets a module-client run: a run of its own", parent, sched, side{actor: system}, foldNo, false},
+		{"a tick meets a window-member run: a run of its own", parent, sched, side{actor: system, origin: recordedWindowMember + "w1"}, foldNo, false},
+		{"a tick meets an outbox run: a run of its own", parent, sched, side{actor: system, origin: recordedOutbox}, foldNo, false},
+		{"a tick meets a schedule run: it folds", parent, sched, side{actor: system, origin: recordedSchedule}, foldSame, false},
+		{"a module-client start meets a scheduled run: it folds", parent, side{actor: system}, side{actor: system, origin: recordedSchedule}, foldSame, false},
+		{"a module-client start meets a module-client run: it folds", parent, side{actor: system}, side{actor: system}, foldSame, false},
+		{"a window-member start meets a window-member run: it folds", parent, side{actor: system, origin: recordedWindowMember + "w2"}, side{actor: system, origin: recordedWindowMember + "w1"}, foldSame, false},
+		{"an outbox start meets a module-client run: a run of its own", parent, side{actor: system, origin: recordedOutbox}, side{actor: system}, foldNo, false},
+		{"a child of a system run meets a module-client run: a run of its own", parent, side{actor: system, origin: recordedChild + "r1"}, side{actor: system}, foldNo, false},
+		{"a window tick meets a module-client window run: a run of its own", win, sched, side{actor: system}, foldNo, true},
 		{"a window tick meets a person's window run covering every member", win, sched, side{actor: selina, window: members, grants: "g1:selina"}, foldSame, true},
 		{"a window tick meets a person's window run covering one member", win, sched, side{actor: selina, window: kinds(foSys), grants: "g1:selina"}, foldNo, true},
 		// 4c: a person meets the scheduled run.
@@ -727,21 +744,33 @@ func (f *foldTree) moduleStart(t *testing.T) tasks.RunRef {
 // scheduler began takes an attach.
 func TestFold_AModuleClientRunCarriesNoSet(t *testing.T) {
 	t.Run("a tick meets an active module-client run", func(t *testing.T) {
+		// The module-client run's children take no system origin, so a tick folded
+		// into it would be skipped and the first flagged child refused: the tick gets
+		// a run of its own, which waits on the parent's key behind the first.
 		f := newFoldTree(t, tasks.DedupePolicy{})
 		m := f.moduleStart(t)
 		<-f.started
 		f.h.waitState(m.ID, tasks.StateRunning)
-		if rec := f.h.get(m.ID); rec.Grants != "" || len(rec.ChildrenChecked) != 0 {
-			t.Errorf("the module-client run carries Grants %q ChildrenChecked %v, want none", rec.Grants, rec.ChildrenChecked)
+		if rec := f.h.get(m.ID); rec.Grants != "" || len(rec.ChildrenChecked) != 0 || rec.Origin != "" {
+			t.Errorf("the module-client run carries Grants %q ChildrenChecked %v Origin %q, want none", rec.Grants, rec.ChildrenChecked, rec.Origin)
 		}
 		tk := f.tick(t)
-		if tk.ID != m.ID || !tk.Existing {
-			t.Fatalf("tick = %+v, want folded into the module-client run %s", tk, m.ID)
+		if !isNew(tk, m.ID) {
+			t.Fatalf("tick = %+v, want a run of its own beside the module-client run %s", tk, m.ID)
 		}
-		if n := f.h.count(foParent); n != 1 {
-			t.Errorf("%d runs of the parent, want 1", n)
+		if got := f.h.get(tk.ID); got.Origin != recordedSchedule || got.Actor.AuthMethod != systemMethod {
+			t.Errorf("the tick's run = origin %q actor %+v, want the schedule's system run", got.Origin, got.Actor)
 		}
-		f.finish(t, m.ID)
+		if n := f.h.count(foParent); n != 2 {
+			t.Errorf("%d runs of the parent, want 2", n)
+		}
+		f.finish(t, m.ID, tk.ID)
+		// The tick's run enqueued its children under the schedule origin: the flagged
+		// child was admitted (the audit child asks for a person's scope and is not).
+		f.judged(t, tk.ID, "tick", foSys)
+		// The run it did not fold into is the loss it avoided: a module-client run's
+		// children have no system origin, so the flagged child is refused there.
+		f.judged(t, m.ID, "module-client run")
 	})
 	t.Run("a module-client start meets an active tick run", func(t *testing.T) {
 		f := newFoldTree(t, tasks.DedupePolicy{})
