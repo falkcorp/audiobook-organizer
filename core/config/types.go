@@ -81,9 +81,22 @@ type Options struct {
 	// OwnerSet reports whether an owner identity is set and an owner verifier
 	// is configured (name coined by F3-01: 05-config §1.3.7 checks
 	// ProtectOwner with Actor.Owner only then, and neither Options nor Actor
-	// carried the fact). nil = no owner set: ProtectOwner is checked as
-	// ProtectAdmin.
+	// carried the fact). The kernel derives it from the app's owner-verifier
+	// extensions (kernel ownerSetOf); an app cannot pass one. nil = no owner
+	// set. What no owner set means for a ProtectOwner key depends on
+	// OwnerKeysOperatorOnlyUntilOwnerSet.
 	OwnerSet func() bool
+	// OwnerKeysOperatorOnlyUntilOwnerSet selects what a ProtectOwner key is
+	// while no owner is set (05-config §1.3.7). false: it is checked as
+	// ProtectAdmin, so an interactive admin may write it (the first admin sets
+	// the owner). true: it is refused to every actor through Apply, the
+	// internal actor and an API key included, and can be set only on the
+	// operator layers (environment, file, flag); that is the rule an app has
+	// when the owner is only ever set on the server. Once an owner is set both
+	// modes require Actor.Owner. true with a nil OwnerSet is a configuration
+	// mistake the kernel refuses at boot (an app with no owner-verifier
+	// extension): it would read as "no owner is set" for ever.
+	OwnerKeysOperatorOnlyUntilOwnerSet bool
 }
 
 // EnvName is one ecosystem env name bound to a path.

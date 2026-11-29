@@ -1072,7 +1072,8 @@ Core owns it; nothing refers to an app, a module or `users.manage`.
   `core.auth.owner.required`, which would otherwise let a non-owner admin drop the owner gate of
   restore, factory reset and user merge. The protection is active while an `OwnerVerifier` extension
   is configured and an owner identity is set (HEAD's "once `owner_email` is set") — the same
-  derivation as the gate's default above (SEC4-14); otherwise these keys are `ProtectAdmin` (§8).
+  derivation as the gate's default above (SEC4-14); otherwise these keys are `ProtectAdmin`, or, for an app that sets
+  `OwnerKeysOperatorOnlyUntilOwnerSet` (05-config §1.3.7), not writable through the API at all (§8).
 - Core holds no Cloudflare code. ABO's `internal/cfaccess` holds verification and owner proof (04 §2.4); Cloudflare **policy editing** (`internal/cfaccesspolicy`)
   and **guest service tokens** (`internal/cfservicetoken`, `internal/server/guest_service_tokens.go`)
   are deployment features of ABO and stay in the app (`books` module or an ABO-only `deploy`
@@ -1529,7 +1530,8 @@ applied once by the identity cutover (§11).
 interactive method). Every key that decides who may sign in, with which role, or from where is
 `admin` (SEC-6; it mirrors ABO's `FieldSignIn` class, `internal/config/protected_fields.go:53-66`).
 `owner` = `ProtectOwner`: the successors of HEAD's owner trust root (§4.8), owner-only while an
-`OwnerVerifier` is configured and an owner identity is set, else `admin`.
+`OwnerVerifier` is configured and an owner identity is set, else `admin` (or, under
+`OwnerKeysOperatorOnlyUntilOwnerSet`, operator-layer only; 05-config §1.3.7).
 
 | Key | Type | Default | Hot-reload | Protection |
 |---|---|---|---|---|
