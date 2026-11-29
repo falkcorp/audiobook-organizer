@@ -122,12 +122,13 @@ const (
 	reviewChipIdentityStale        = "identity_stale"
 	reviewChipStale                = "stale"
 	reviewChipDeferred             = "deferred"
+	reviewChipOutsideView          = "outside_view"
 )
 
 var reviewChips = []string{
 	reviewChipMatched, reviewChipNoMatch, reviewChipTotal, reviewChipErrors,
 	reviewChipNoCandidates, reviewChipResolvedNoCandidates, reviewChipIdentityStale,
-	reviewChipStale, reviewChipDeferred,
+	reviewChipStale, reviewChipDeferred, reviewChipOutsideView,
 }
 
 // Review sort orders. The default is the listing's own order (status rank,
@@ -996,15 +997,18 @@ func evaluateReviewQuery(base *reviewQueryBase, q *ReviewQuery, budget *querygra
 			// Both buckets, reviewable first: [...results, ...unreviewable].
 			addReviewable(func(r *reviewableRow) bool { return r.stale })
 			addUnreviewable(func(u *unreviewableRow) bool { return u.stale })
+		case reviewChipOutsideView:
+			addUnreviewable(func(u *unreviewableRow) bool { return u.status == unreviewableStatusOutsideView })
 		case reviewChipDeferred:
 			addReviewable(func(r *reviewableRow) bool { return r.row.fallbackDeferred })
 			addUnreviewable(func(u *unreviewableRow) bool { return u.row.fallbackDeferred })
 		}
 	case q.Bucket == reviewBucketUnreviewable:
-		addUnreviewable(func(*unreviewableRow) bool { return true })
+		// outside_view rows are out of scope, not unreviewable: their own chip.
+		addUnreviewable(func(u *unreviewableRow) bool { return u.status != unreviewableStatusOutsideView })
 	case q.Bucket == reviewBucketAny:
 		addReviewable(func(*reviewableRow) bool { return true })
-		addUnreviewable(func(*unreviewableRow) bool { return true })
+		addUnreviewable(func(u *unreviewableRow) bool { return u.status != unreviewableStatusOutsideView })
 	default:
 		evaluateReviewFilters(out, q, budget)
 	}
