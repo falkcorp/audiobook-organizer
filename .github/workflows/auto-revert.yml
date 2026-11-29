@@ -72,43 +72,83 @@ jobs:
       (github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.event == 'push')
     steps:
-      - name: Classify the gate result
+      # Only the helper scripts, read-only and without credentials: triage runs
+      # before the app token is minted, and decides from main's state, which
+      # needs the tested decision code, not inline shell.
+      - name: Checkout the triage helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: triage-src
+          sparse-checkout: .github/workflows/scripts
+          persist-credentials: false
+
+      # Tip-driven, not trigger-driven. This workflow's concurrency group keeps
+      # one pending job and a newer trigger replaces an older pending one, so
+      # any trigger can be dropped, including the attempt-1 red of the tip's own
+      # run, the one that asks for the flake re-run. Whatever triggered this
+      # job, it reads main's tip and that tip's newest ci.yml push run
+      # (auto_revert.triage_tip): in progress or green, nothing; red on attempt
+      # 1, re-run its failed jobs once; red on attempt 2 or later, decide. The
+      # last trigger of any burst therefore sees the final state. A manual
+      # dispatch prints that decision and then proceeds as it always has (a
+      # dry run by default), so the decision on main's real state can be read
+      # without acting on it.
+      - name: Classify main's tip
         id: triage
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          TIP=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          # Push runs only: auto_revert.triage_tip and select_span judge what
+          # main's pushes verified. number and createdAt order a SHA's runs.
+          gh run list --repo "$GITHUB_REPOSITORY" \
+            --workflow ci.yml --branch main --event push --limit 60 \
+            --json databaseId,headSha,status,conclusion,attempt,number,createdAt \
+            > /tmp/tip-runs.json
+          GITHUB_OUTPUT=/tmp/triage.out python3 triage-src/.github/workflows/scripts/auto_revert.py \
+            triage --tip "$TIP" --runs /tmp/tip-runs.json
+          action=$(sed -n 's/^action=//p' /tmp/triage.out)
+          run_id=$(sed -n 's/^run_id=//p' /tmp/triage.out)
+          failing=$(sed -n 's/^failing=//p' /tmp/triage.out)
+          case "$run_id" in ''|*[!0-9]*) run_id='' ;; esac
+          case "$failing" in *[!0-9a-f]*) failing='' ;; esac
+          case "$action" in none|rerun|act) ;; *) echo "::error::triage printed no action"; exit 1 ;; esac
+          {
+            echo "tip=$TIP"
+            echo "run_id=$run_id"
+            echo "failing=$failing"
+            [ -n "$run_id" ] && echo "run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          } >> "$GITHUB_OUTPUT"
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "act=true" >> "$GITHUB_OUTPUT"
-            echo "Manual dispatch — proceeding to triage."
+            echo "::notice::Manual dispatch: tip-driven triage would do '$action'; proceeding to decide as dispatched (dry_run defaults to true)."
             exit 0
           fi
 
-          case "$CONCLUSION" in
-            failure|timed_out|action_required) ;;
+          case "$action" in
+            act)
+              echo "act=true" >> "$GITHUB_OUTPUT"
+              echo "::warning::Gate red on main at ${failing:0:8} on a second attempt: this is not a flake."
+              ;;
+            rerun)
+              echo "act=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::Gate red on attempt 1 at ${failing:0:8}: re-running failed jobs of run $run_id before blaming anyone."
+              # Once per run: a second job that evaluates the same tip sees the
+              # re-run attempt in progress and does nothing (triage_tip). If
+              # GitHub has not yet shown the re-run as started and refuses a
+              # second one, that refusal is not an error.
+              gh run rerun --failed "$run_id" --repo "$GITHUB_REPOSITORY" \
+                || echo "::warning::re-run of $run_id was refused (already re-running?)."
+              ;;
             *)
               echo "act=false" >> "$GITHUB_OUTPUT"
-              echo "Gate concluded '$CONCLUSION' — nothing to do."
-              exit 0
+              echo "Nothing to do on main's tip."
               ;;
           esac
-
-          # Flake defense. Re-running bumps run_attempt on the same run and fires
-          # this workflow again on completion, so no state has to be carried.
-          # A revert is expensive and public; one free re-run is not.
-          if [ "$ATTEMPT" = "1" ]; then
-            echo "act=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Gate red on attempt 1 — re-running failed jobs before blaming anyone."
-            gh run rerun --failed "$RUN_ID" --repo "$GITHUB_REPOSITORY"
-            exit 0
-          fi
-
-          echo "act=true" >> "$GITHUB_OUTPUT"
-          echo "::warning::Gate red on attempt $ATTEMPT — this is not a flake."
 
       # Minted before checkout because checkout takes the token. It also runs on
       # a dry run, so a dispatch with dry_run=true proves the credentials, the
@@ -166,14 +206,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_SHA: ${{ inputs.failing_sha }}
-          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
-          # Empty on workflow_dispatch — there is no gate run to read jobs from.
-          GATE_RUN_ID: ${{ github.event.workflow_run.id }}
+          # The run triage judged (main's tip, or the newest run on main when
+          # the tip has none), not the run that triggered this job.
+          TRIAGE_SHA: ${{ steps.triage.outputs.failing }}
+          TRIAGE_TIP: ${{ steps.triage.outputs.tip }}
+          # A manual dispatch that names a SHA has no judged run to read jobs from.
+          GATE_RUN_ID: ${{ inputs.failing_sha == '' && steps.triage.outputs.run_id || '' }}
         run: |
           set -euo pipefail
           git fetch origin main --quiet
 
-          FAILING="${INPUT_SHA:-$EVENT_SHA}"
+          FAILING="${INPUT_SHA:-${TRIAGE_SHA:-$TRIAGE_TIP}}"
           [ -n "$FAILING" ] || FAILING=$(git rev-parse origin/main)
           echo "failing=$FAILING" >> "$GITHUB_OUTPUT"
           echo "Treating $FAILING as the failing commit."
@@ -218,7 +261,7 @@ jobs:
           # path-filtered or flaky, and folding them in would invent failures.
           gh run list --repo "$GITHUB_REPOSITORY" \
             --workflow ci.yml --branch main --limit 60 \
-            --json headSha,conclusion,event \
+            --json headSha,conclusion,event,number,createdAt \
             --jq '[.[] | select(.event == "push")]' > /tmp/runs.json
 
           # Failing job names are decoration on the bug report, so a lookup
@@ -247,7 +290,7 @@ jobs:
         # env and is validated as digits before reaching a command line.
         env:
           MAX_SPAN: ${{ inputs.max_span }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ steps.triage.outputs.run_url }}
         run: |
           set -euo pipefail
           case "${MAX_SPAN:-3}" in
@@ -271,7 +314,7 @@ jobs:
           FAILING: ${{ steps.decide.outputs.failing }}
           SPAN: ${{ steps.decide.outputs.span }}
           COUNT: ${{ steps.decide.outputs.span_count }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_URL: ${{ steps.triage.outputs.run_url }}
           # Only for the identity lookup below; the push uses the credential
           # checkout persisted.
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
