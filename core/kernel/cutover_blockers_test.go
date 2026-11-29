@@ -37,6 +37,7 @@ const blockerStepID = "gcpd.case-files"
 // recheck must catch.
 func blockerFixtureStep(leaveIdx bool) datamigrate.DataMigration {
 	m := cutoverMigration(&cutoverHandles{})
+	m.RaisesLevel = 1 // a hook step raises a level its owner registers (gcpdLevel1)
 	m.Preflight = func(ctx context.Context, r storage.Reader) ([]datamigrate.Blocker, error) {
 		var out []datamigrate.Blocker
 		files := map[string]bool{}
@@ -104,12 +105,22 @@ func blockerRows() map[string]string {
 	}
 }
 
+// gcpdLevel1 is the cutover build's gcpd level: level 1, raised by its level
+// step gcpd.level-1, which a hook step at RaisesLevel 1 needs registered
+// (storagemigrate's hook check). The pre-cutover build that seeds the rows
+// has neither, so the store it leaves is at level 0.
+func gcpdLevel1(m *module.Manifest) {
+	m.Storage.Level = 1
+	m.Storage.Migrations = append(m.Storage.Migrations, storage.LevelStep("gcpd", 1, 1))
+}
+
 // blockersHost seeds rows under the pre-cutover build and returns the
-// cutover build's Config (claim retired, the fixture step in its manifest).
+// cutover build's Config (claim retired, gcpd at level 1, the fixture step in
+// its manifest).
 func blockersHost(t *testing.T, rows map[string]string, leaveIdx bool) (*swapHost, Config) {
 	t.Helper()
 	h, _ := dryRunHost(t, rows)
-	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(func(m *module.Manifest) {
+	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(gcpdLevel1).with(func(m *module.Manifest) {
 		m.DataMigrations = []datamigrate.DataMigration{blockerFixtureStep(leaveIdx)}
 	}))
 	c.StoragePath, c.StateDir = h.db, h.state

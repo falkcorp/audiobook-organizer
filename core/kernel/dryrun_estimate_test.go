@@ -27,7 +27,7 @@ func estimateMigration(failOn string) datamigrate.DataMigration {
 		ID: "gcpd.case-files", Owner: "gcpd", Description: "estimate the GCPD's case files",
 		Source:      []storage.Range{{Start: []byte("case:"), End: []byte("case;")}},
 		Parallelism: tasks.Fixed(1, "test: one shard"), Mode: datamigrate.BootBlocking,
-		Compat: storage.Breaking, Cutover: true, Sensitive: []string{"case:vault/"},
+		Compat: storage.Breaking, Cutover: true, Sensitive: []string{"case:vault/"}, RaisesLevel: 1,
 		Preflight: func(_ context.Context, r storage.Reader) ([]datamigrate.Blocker, error) {
 			if _, err := r.Get(context.Background(), []byte("case:file/007")); err != nil {
 				return nil, err
@@ -63,7 +63,9 @@ func estimateMigration(failOn string) datamigrate.DataMigration {
 // stage, and never a value; the live directory is byte-for-byte unchanged and
 // no scratch is made.
 func TestDryRunEstimateCountsOverTheLiveStoreWithoutWriting(t *testing.T) {
-	h, c := dryRunHost(t, cutoverRows(12, 2))
+	h, _ := dryRunHost(t, cutoverRows(12, 2))
+	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(gcpdLevel1))
+	c.StoragePath, c.StateDir = h.db, h.state
 	before := treeOf(t, h.db)
 	rep, err := DryRun(h.ctx, c, DryRunOptions{
 		Estimate: true, FirstN: 2,
