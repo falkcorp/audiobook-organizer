@@ -82,7 +82,7 @@ func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing
 		},
 	})
 
-	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, true, nil)
 	require.NoError(t, err, "a two-disc book must rename cleanly")
 
 	mu.Lock()

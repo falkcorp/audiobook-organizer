@@ -372,7 +372,8 @@ func TestFinishApplyFileWork_WritesTagsOnce(t *testing.T) {
 		want                        int
 	}{
 		{autoTags: true, fileIO: true, writeTags: true, want: 1},
-		{autoTags: true, fileIO: true, writeTags: false, want: 1},
+		// write_back=false: the pipeline must not tag even under auto_write_tags_on_apply.
+		{autoTags: true, fileIO: true, writeTags: false, want: 0},
 		{autoTags: false, fileIO: true, writeTags: true, want: 1},
 		{autoTags: false, fileIO: true, writeTags: false, want: 0},
 		{autoTags: true, fileIO: false, writeTags: true, want: 1},
@@ -597,7 +598,7 @@ func TestRunApplyPipeline_NeverMovesAProtectedFileRow(t *testing.T) {
 			return append([]database.BookFile(nil), files...), nil
 		},
 	})
-	_, err := svc.runApplyPipeline(context.Background(), "lib1", book, "lib1", Unattended, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "lib1", book, "lib1", Unattended, true, nil)
 
 	_, itErr := os.Stat(itFile)
 	require.NoError(t, itErr, "the iTunes file must stay where it is (pipeline err: %v)", err)

@@ -134,7 +134,7 @@ func TestRunApplyPipeline_RenameKeepsEditCommittedDuringRename(t *testing.T) {
 	fx.onFileWrite = fx.concurrentEdit
 	stale := fx.stored
 	oldDir := stale.FilePath
-	_, err := svc.runApplyPipeline(context.Background(), "b1", &stale, "b1", Unattended, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "b1", &stale, "b1", Unattended, true, nil)
 	require.NoError(t, err)
 	fx.assertEditSurvivedAndPathMoved(t, oldDir)
 }
@@ -143,7 +143,7 @@ func TestRunApplyPipeline_ReturnsBookFilePathWriteFailure(t *testing.T) {
 	fx, svc := newRenameFixture(t)
 	fx.onFileWrite = func(int) error { return errInjectedFileWrite }
 	stale := fx.stored
-	_, err := svc.runApplyPipeline(context.Background(), "b1", &stale, "b1", Unattended, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "b1", &stale, "b1", Unattended, true, nil)
 	require.ErrorIs(t, err, errInjectedFileWrite, "a moved file whose DB path was not written must fail the rename")
 }
 

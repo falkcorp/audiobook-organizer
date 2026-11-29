@@ -508,7 +508,7 @@ func (mfs *Service) writeMovedBookFile(ctx context.Context, bookID string, bf *d
 // runApplyPipeline runs the file rename pipeline after metadata is applied.
 // For protected books (iTunes/import paths), it operates on the library copy
 // instead of the original to avoid moving source files.
-func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, writeTags bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
 	// If the book is in a protected path, run the pipeline on the library copy
 	// instead: targetID, the one its job locked (lockLibraryCopy). A book that
 	// now resolves to anything else is an error, not a switch to a copy the job
@@ -716,7 +716,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 	// 2026-09-12 every apply caller followed this with its own
 	// WriteBackMetadataForBook and each book's files were tagged twice.
 	var tags tagWriteResult
-	if config.AppConfig.AutoWriteTagsOnApply {
+	if writeTags && config.AppConfig.AutoWriteTagsOnApply {
 		tags.handled = true
 		if !hasCheckpoint(mfs.db, id, phaseTags) {
 			// id is the target's own id here, and targetID names that book.
