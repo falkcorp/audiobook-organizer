@@ -51,7 +51,7 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 			}
 			// Clearing a secret that is not set changes nothing, and a form that
 			// sends the field empty on every save is not asking for the owner.
-			if _, meta, err := e.acc.Secret(ctx, secrets.Name(name)); err == nil && meta.Set {
+			if e.secretMayBeSet(ctx, name) {
 				oidcSecretClear[id] = true
 			}
 		}
@@ -61,7 +61,7 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 			oidcSecretSet[id] = true // a registered secret key written by Apply itself
 		}
 		if slices.Contains(patch.Unset, coreconfig.Path(name)) {
-			if _, meta, err := e.acc.Secret(ctx, secrets.Name(name)); err == nil && meta.Set {
+			if e.secretMayBeSet(ctx, name) {
 				oidcSecretClear[id] = true // ... or cleared by it
 			}
 		}
@@ -104,6 +104,25 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 	}
 	e.claim(patch, byPath, also, oidcProvidersKey, heads, list)
 	return nil
+}
+
+// secretMayBeSet reports whether clearing the secret could remove a value. It
+// decides whether a clear asks for the owner, so it fails closed: only a lookup
+// that says the secret has no value (secrets.ErrNotSet, or a clean answer with
+// Set false) is "not set". Any other failure (an unreadable record, a key the
+// keyring lacks, a store error) leaves it unknown, and an unknown secret is
+// treated as set: the clear then claims the owner-protected list, and a caller
+// who is not the owner is refused before anything is written. The owner's clear
+// goes ahead, which is also how an unreadable secret is removed.
+func (e *Engine) secretMayBeSet(ctx context.Context, name string) bool {
+	_, meta, err := e.acc.Secret(ctx, secrets.Name(name))
+	if errors.Is(err, secrets.ErrNotSet) {
+		return false
+	}
+	if err != nil {
+		return true
+	}
+	return meta.Set
 }
 
 // claim adds one list write to the patch and names its HEAD fields.
