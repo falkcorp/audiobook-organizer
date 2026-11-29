@@ -24,14 +24,16 @@ import (
 
 // storage cutover-blockers (F4-06; 05-storage §5S.3.6 "Cutover preflight",
 // 09 §9.2.3): the operator's way through a cutover the preflight blocked. It
-// runs on the cutover build, with the service stopped, over a store the
-// cutover has not started on: it lists the rows that block it, repairs one
-// (fix) or removes one with the rows that go with it (delete). Every edit is
-// one durable batch (the row, a record under c/storage/cutover/blockers/ and
-// the core.storage.cutover_blocker_<action> audit event) and is refused
-// unless the step's preflight, run over that batch, no longer names the row
-// and names nothing new; a refused edit writes nothing. A store whose cutover
-// has started is refused, naming make rollback-restore.
+// runs on the cutover build, with the service stopped, over a store on which
+// no cutover step with a preflight is in progress: it lists the rows of the
+// pending steps that block it, repairs one (fix) or removes one with the rows
+// that go with it (delete). Every edit is one durable batch (the row, a record
+// under c/storage/cutover/blockers/ and the core.storage.cutover_blocker_<action>
+// audit event) and is refused unless the step's preflight, run over that
+// batch, no longer names the row and names nothing new; a refused edit writes
+// nothing. A store on which such a step is in progress is refused, saying to
+// start the service so the step resumes; one on which every such step has
+// finished is refused as having nothing to list.
 //
 // A blocking row can hold credential material, so this command never prints a
 // row's value: `list` prints keys and the step's reasons; `list --out <file>`
@@ -48,8 +50,10 @@ const cutoverBlockersLong = `Lists, repairs or removes the rows that block the c
   storage cutover-blockers delete <key> --confirm
 
 It runs on the cutover build, with the service stopped, over the store the
-pre-freeze release served: it refuses a store the cutover has started on,
-and tells you to restore the pre-upgrade archive (make rollback-restore).
+release before it served. It lists only the cutover steps that have not
+started. It refuses a store on which a cutover step has started, and tells
+you to start the service so the step resumes; it refuses a store on which
+every cutover step has finished, as there is nothing to list.
 
 list prints each blocking row's key (as keyhex= too, the form fix and delete
 take), the step, the family, the reason and the way out, never a value. With

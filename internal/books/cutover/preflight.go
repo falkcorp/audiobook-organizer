@@ -20,7 +20,7 @@ import (
 // journal still applying or undoing. Each problem is a datamigrate.Blocker
 // with the step, the key, the family and a reason and a fix, never a value.
 // It writes nothing: the kernel runs it before the checkpoint and before M7,
-// and never on a store whose cutover has started.
+// only while M3 is pending, never once M3 is in progress or done.
 //
 // FixBlocker and DeleteBlocker are the two hooks `storage cutover-blockers
 // fix` and `delete` call, and nothing else does. A fix stages the operator's
