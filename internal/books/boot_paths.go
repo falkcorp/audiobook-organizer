@@ -72,13 +72,24 @@ func ConfigCheckOptions(boot BootInputs) app.Options {
 // swap slot are looked for where core put the rest of the state. It creates
 // the state directory when it is absent, as the boot would.
 func ResolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs) (dbPath, stateDir string, err error) {
+	return resolveBootPaths(ctx, mod, boot, false)
+}
+
+// resolveBootPaths is ResolveBootPaths; readOnly (a command that only reads
+// the store) resolves through app.ResolveStorageReadOnly, which creates no
+// state directory and refuses where none exists.
+func resolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs, readOnly bool) (dbPath, stateDir string, err error) {
 	if err := refuseHEADHomeFile(boot.ConfigFile); err != nil {
 		return "", "", err
 	}
 	if err := refuseHEADKeyedConfigFile(boot.ConfigFile); err != nil {
 		return "", "", err
 	}
-	dbPath, stateDir, err = app.ResolveStorage(ctx, bootOptions(boot), []module.Module{mod}, "")
+	if readOnly {
+		dbPath, stateDir, err = app.ResolveStorageReadOnly(ctx, bootOptions(boot), []module.Module{mod})
+	} else {
+		dbPath, stateDir, err = app.ResolveStorage(ctx, bootOptions(boot), []module.Module{mod}, "")
+	}
 	if err != nil {
 		return "", "", err
 	}
