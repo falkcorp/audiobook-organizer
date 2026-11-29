@@ -26,7 +26,10 @@ const sweepScaleRuns = 100_000
 
 // TestSweepRestoredRuns_AtTheDesignTargetSize runs the whole restore sweep, and
 // the index reconcile inside it, over sweepScaleRuns run records: 99 in 100
-// terminal (each derives a kind, a state and a done entry), the rest queued
+// terminal (each derives a kind, a state and a done entry), of which one in 100
+// is a succeeded Preview nobody decided (retired by the sweep: its event pages are
+// read and a reject event is written) and one in 100 a succeeded Preview that was
+// decided (its pages are read and nothing is written), and one in 100 queued
 // (each derives a queue, a kind and a state entry) and ended by the sweep. It
 // times three passes (the archive as the writers left it, a repeat, and an
 // archive whose index families are gone, which makes the reconcile write every
@@ -39,7 +42,7 @@ func TestSweepRestoredRuns_AtTheDesignTargetSize(t *testing.T) {
 	}
 	f := newSweepFx(t)
 	ctx := context.Background()
-	queued := n / 100
+	queued, undecided, decided := n/100, n/100, n/100
 	for done := 0; done < n; {
 		b := f.st.NewBatch()
 		for range min(1000, n-done) {
@@ -52,11 +55,19 @@ func TestSweepRestoredRuns_AtTheDesignTargetSize(t *testing.T) {
 				Trigger: tasks.TriggerManual, Created: f.now.Add(-time.Hour), Finished: f.now.Add(-time.Minute),
 				Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`),
 			}
-			if done < queued {
+			switch {
+			case done < queued:
 				rec.State, rec.Finished = tasks.StateQueued, time.Time{}
+			case done < queued+undecided+decided:
+				rec.Mode = tasks.ModePreview
 			}
 			if err := f.stores.Runs.Insert(ctx, b, rec); err != nil {
 				t.Fatal(err)
+			}
+			if done >= queued+undecided && done < queued+undecided+decided {
+				if err := f.stores.Runs.AppendEvent(ctx, b, id, 1, tasks.RunEvent{Event: eventApprove, At: f.now}); err != nil {
+					t.Fatal(err)
+				}
 			}
 			done++
 		}
@@ -78,8 +89,8 @@ func TestSweepRestoredRuns_AtTheDesignTargetSize(t *testing.T) {
 	}
 
 	first := timed("first sweep")
-	if first[CountRunsInterrupted] != queued || first[CountIndexRemoved] != 0 || first[CountIndexAdded] != 0 {
-		t.Errorf("first sweep counts: %v, want %d interrupted and no index change", first, queued)
+	if first[CountRunsInterrupted] != queued || first[CountPlansRetired] != undecided || first[CountIndexRemoved] != 0 || first[CountIndexAdded] != 0 {
+		t.Errorf("first sweep counts: %v, want %d interrupted, %d plans retired and no index change", first, queued, undecided)
 	}
 	again := timed("repeat sweep")
 	if len(again) != 0 {
