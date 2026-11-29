@@ -32,16 +32,17 @@ package server
 //     whose row already holds its undo journal, identity and user-state carry.
 //   - UpdateImportPath (the store's import path row): settings.
 //
-// The dedup check used to run on a goroutine the core started and did not wait
-// for (HEAD: "non-blocking goroutine"). Every adapter write is gated, and the gate
-// refuses once the run's context is done (executor/writer.go: ErrFenced), which is
-// the moment the core returns; so under the flip that goroutine's checks would all
-// be refused after the first instant and logged as warnings, silently ending
-// dedup-on-folder-scan. The core now runs the pass before it returns, in the run,
-// one book after another as the goroutine did (the check may auto-merge, so two
-// workers must never merge the two halves of one pair; the scan's own concurrent
-// per-book fan-out through fireDedupOnImport is the existing exception, and it is
-// not this loop).
+// The dedup check runs on a goroutine the core starts and does not wait for
+// (HEAD: "non-blocking goroutine"), and the shared core is HEAD's, unchanged: a
+// dark slice must not change what prod's scan does. Every adapter write is gated,
+// and the gate refuses once the run's context is done (executor/writer.go:
+// ErrFenced), which is the moment the core returns; so under the flip that
+// goroutine's checks are refused after the first instant and logged as warnings
+// (the F5-13 seam note). That is a known gap, not a settled behaviour: under the
+// flip the dedup pass is to become a declared child run of this kind, started
+// with rc.Enqueue after the scan ends, and HEAD's goroutine is removed at the flip
+// (todo.d fragment). Both wait on core's Common.Enqueues (B1's branch) and on a
+// native dedup check kind; neither is on this base.
 //
 // Not here, and why: scanner.enqueueAIParse (ai_parse_async.go:133) and
 // Server.fireDedupOnImport with dedup.on_import_via_scheduler enqueue operations
