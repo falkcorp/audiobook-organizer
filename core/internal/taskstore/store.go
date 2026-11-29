@@ -297,6 +297,24 @@ func (s *Store) IDs(ctx context.Context, prefix []byte) iter.Seq2[string, error]
 	}
 }
 
+// Keys yields every key under prefix, in key order, without reading the values
+// (a copy the caller owns). A storage failure yields its error and ends the walk.
+// Unlike IDs it does not interpret the key: the caller parses it, so a key of an
+// unexpected shape is the caller's to name, not folded into its last segment.
+func (s *Store) Keys(ctx context.Context, prefix []byte) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		for kv, err := range s.ks.Scan(ctx, storage.ScanOptions{Start: prefix, End: keys.PrefixEnd(prefix), KeysOnly: true}) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yield(slices.Clone(kv.Key), nil) {
+				return
+			}
+		}
+	}
+}
+
 // DoneEntry is one done-index entry: its key and what the key names.
 type DoneEntry struct {
 	Key      []byte
