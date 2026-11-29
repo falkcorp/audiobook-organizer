@@ -254,9 +254,11 @@ func (m *booksModule) identityOptions(ao *app.Options) error {
 // (database.DiscardHNSWCleanStop) and the archive extractor
 // (backup.ExtractStore). It reads the loaded config (the root command's
 // PersistentPreRun loads it) and builds no server, logging pipeline or
-// telemetry.
-func OfflineOptions(boot BootInputs) (app.Options, error) {
-	dbPath, stateDir, err := ResolveBootPaths(context.Background(), Module(), boot)
+// telemetry. readOnly is the command's own declaration for its arguments
+// (app.Command.ReadOnly): a read-only command's resolve creates no state
+// directory and refuses where none exists, as its open will.
+func OfflineOptions(boot BootInputs, readOnly bool) (app.Options, error) {
+	dbPath, stateDir, err := resolveBootPaths(context.Background(), Module(), boot, readOnly)
 	if err != nil {
 		return app.Options{}, err
 	}
@@ -342,13 +344,15 @@ func OfflineModule(opts app.Options) module.Module {
 // OfflineStorePath is the store path an offline command over opts (the value
 // OfflineOptions returned) opens: core's step 0 over the layers opts carries,
 // the resolution OfflineOptions asked for and an offline open repeats, so they
-// agree by construction. It is "" when opts name no state directory (the help
-// listing's identity-only Options).
+// agree by construction. It creates nothing (app.LookupStorage): OfflineOptions
+// already created or required the state directory, and config check, whose
+// Options never resolved one, must not create it. It is "" when opts name no
+// state directory (the help listing's identity-only Options).
 func OfflineStorePath(opts app.Options) (string, error) {
 	if opts.StateDir == "" {
 		return "", nil
 	}
-	dbPath, _, err := app.ResolveStorage(context.Background(), opts, []module.Module{Module()}, "")
+	dbPath, _, err := app.LookupStorage(context.Background(), opts, []module.Module{Module()})
 	return dbPath, err
 }
 

@@ -140,3 +140,58 @@ func TestResolveStorageReadOnly_CreatesNothing(t *testing.T) {
 		}
 	})
 }
+
+// TestLookupStorage_CreatesNothingAndAddsNoRefusal: the lookup an app makes to
+// name the store (books' OfflineStorePath, for config check too) creates no
+// candidate. Over an existing state directory it names what ResolveStorage
+// names; a missing named directory is an error with nothing created; and a
+// fallback beside the store without a swap lock is named, not refused (the
+// lookup only names a path; the command's own resolve decides).
+func TestLookupStorage_CreatesNothingAndAddsNoRefusal(t *testing.T) {
+	t.Run("existing state directory", func(t *testing.T) {
+		h := newSwapHost(t)
+		if err := os.MkdirAll(h.state, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		c := h.resolvable()
+		before := pathsUnder(t, filepath.Dir(h.state))
+		db, state, err := LookupStorage(h.ctx, c)
+		wdb, wstate, werr := ResolveStorage(h.ctx, c, "")
+		if err != nil || werr != nil || db != wdb || state != wstate {
+			t.Fatalf("LookupStorage = %q, %q, %v; ResolveStorage = %q, %q, %v", db, state, err, wdb, wstate, werr)
+		}
+		if after := pathsUnder(t, filepath.Dir(h.state)); !slices.Equal(before, after) {
+			t.Fatalf("the lookup changed the tree:\nbefore %v\nafter  %v", before, after)
+		}
+	})
+
+	t.Run("named state directory missing", func(t *testing.T) {
+		h := newSwapHost(t)
+		root := t.TempDir()
+		c := h.resolvable("GOTHAM_CORE_PATHS_STATE_DIR=" + filepath.Join(root, "batcave", "state"))
+		if _, _, err := LookupStorage(h.ctx, c); err == nil {
+			t.Fatal("a missing named state directory resolved")
+		}
+		if got := pathsUnder(t, root); len(got) != 1 {
+			t.Fatalf("the lookup created %v", got[1:])
+		}
+	})
+
+	t.Run("default missing, beside the store without the swap lock", func(t *testing.T) {
+		h := newSwapHost(t)
+		root := t.TempDir()
+		beside := filepath.Join(root, "arkham")
+		if err := os.MkdirAll(beside, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		c := h.resolvable("GOTHAM_CORE_STORAGE_PATH=" + filepath.Join(beside, "main.pebble"))
+		c.StateDirDefault = filepath.Join(root, "state")
+		before := pathsUnder(t, root)
+		if _, state, err := LookupStorage(h.ctx, c); err != nil || state != beside {
+			t.Fatalf("LookupStorage = %q, %v; want the fallback %q named", state, err, beside)
+		}
+		if after := pathsUnder(t, root); !slices.Equal(before, after) {
+			t.Fatalf("the lookup changed the tree:\nbefore %v\nafter  %v", before, after)
+		}
+	})
+}

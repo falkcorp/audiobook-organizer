@@ -23,7 +23,7 @@ import (
 // for a process that opens a store and exits.
 func TestOfflineOptions_DeclaresTheIdentityBootServeDeclares(t *testing.T) {
 	_, serve, _ := composedOptions(t, false, "", nil, nil)
-	off, err := OfflineOptions(BootInputs{})
+	off, err := OfflineOptions(BootInputs{}, false)
 	require.NoError(t, err)
 
 	require.True(t, identityOn(), "the flip is on; this test is about the on side")

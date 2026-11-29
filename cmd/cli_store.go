@@ -64,7 +64,7 @@ type benchAuthorReader interface {
 //
 // Every failure after the offline open succeeded closes what was opened.
 func openOfflineStore(ctx context.Context, readOnly bool) (cliStore, func(), error) {
-	opts, err := offlineOptions()
+	opts, err := offlineOptions(readOnly)
 	if err != nil {
 		return nil, nil, err
 	}
