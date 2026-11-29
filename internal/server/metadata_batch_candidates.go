@@ -1,5 +1,5 @@
 // file: internal/server/metadata_batch_candidates.go
-// version: 4.36.0
+// version: 4.37.0
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-e1f2a3b4c5d6
 // last-edited: 2026-11-29
 //
@@ -487,7 +487,9 @@ func (s *Server) fetchCandidateForBook(
 	// unanswered rungs, and the Google step is then put off unasked and
 	// unrecorded, like a budget deferral.
 	fallback := func(entry *metafetch.MetadataCandidateCache, why, cached string) CandidateResult {
-		held := ladderOn && !ladderRungsDone(entry, ladder.Rungs, metabatch.NoUsableCandidate(store, store, book, entry).Usable, time.Now().UTC())
+		held := ladderOn && !ladderRungsDone(entry, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+			return ladderSatisfied(store, book, entry, asked)
+		}, time.Now().UTC())
 		return s.runCandidateFallback(ctx, mfs, candidateFallbackInput{
 			store: store, limiter: limiter, book: book, bookInfo: bookInfo, query: query.Title, author: authorForHash,
 			force: force, pending: fallbackOwed(entry, active), entry: entry, why: why, cached: cached, withQuery: withQuery,
@@ -565,7 +567,9 @@ func (s *Server) fetchCandidateForBook(
 			result.Cached = candidateCachedCandidates
 			return withQuery(result)
 		case metafetch.BatchVerdictKnownEmpty:
-			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, false, time.Now().UTC()) {
+			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+				return ladderSatisfied(store, book, cached, asked)
+			}, time.Now().UTC()) {
 				// The primary question is known empty; the later rungs have
 				// not been asked yet.
 				carryFrom = cached
