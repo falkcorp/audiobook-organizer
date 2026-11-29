@@ -973,15 +973,17 @@ func TestExitCode(t *testing.T) {
 		err  error
 		want int
 	}{
-		"nil":            {nil, 0},
-		"blocked":        {fmt.Errorf("kernel: P4a: %w", &storage.CutoverBlockedError{}), 78},
-		"blocked plain":  {storage.ErrCutoverBlocked, 78},
-		"swapped back":   {fmt.Errorf("storage: M8: %w", storage.ErrRewriteSwappedBack), 78},
-		"level too new":  {fmt.Errorf("kernel: P2: %w", &storage.LevelTooNewError{Owner: "gcpd", Store: 3, Supported: 2, Source: "stamp"}), 78},
-		"retired name":   {fmt.Errorf("kernel: config: %w", &config.RetiredNameError{Uses: []config.RetiredUse{{Name: "ENABLE_AUTH"}}}), 78},
-		"retired plain":  {config.ErrRetiredName, 78},
-		"anything else":  {errors.New("the Riddler's question"), 1},
-		"quarantine nil": {storage.ErrQuarantineNoSealer, 1},
+		"nil":               {nil, 0},
+		"blocked":           {fmt.Errorf("kernel: P4a: %w", &storage.CutoverBlockedError{}), 78},
+		"blocked plain":     {storage.ErrCutoverBlocked, 78},
+		"swapped back":      {fmt.Errorf("storage: M8: %w", storage.ErrRewriteSwappedBack), 78},
+		"level too new":     {fmt.Errorf("kernel: P2: %w", &storage.LevelTooNewError{Owner: "gcpd", Store: 3, Supported: 2, Source: "stamp"}), 78},
+		"retired name":      {fmt.Errorf("kernel: config: %w", &config.RetiredNameError{Uses: []config.RetiredUse{{Name: "ENABLE_AUTH"}}}), 78},
+		"retired plain":     {config.ErrRetiredName, 78},
+		"step unreadable":   {fmt.Errorf("kernel: cutover preflight: %w", fmt.Errorf("storage: cutover step m: %w: %w", storage.ErrCutoverStepUnreadable, storage.ErrBookkeepingUnreadable)), 78},
+		"other bookkeeping": {fmt.Errorf("storage: %w", storage.ErrBookkeepingUnreadable), 1},
+		"anything else":     {errors.New("the Riddler's question"), 1},
+		"quarantine nil":    {storage.ErrQuarantineNoSealer, 1},
 	} {
 		if got := ExitCode(c.err); got != c.want {
 			t.Errorf("%s: ExitCode(%v) = %d, want %d", name, c.err, got, c.want)
