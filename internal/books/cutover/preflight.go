@@ -27,8 +27,8 @@ import (
 // repaired value and is refused unless the row then converts; a delete removes
 // the row and, for a user, its keys, identities and index rows, and returns
 // the IDs it removed, which Verify later counts in OrphanedRefs where books
-// rows still name them. A merge in progress is not fixable here: the report
-// says to finish or undo it on the pre-freeze release.
+// rows still name them. A merge in progress is not fixable here, and the
+// report (m3.MergeFix) names no release to resolve it on.
 func wirePreflight(dm *datamigrate.DataMigration, m *m3.Migration) {
 	dm.Preflight = m.Preflight
 	dm.FixBlocker = m.FixBlocker
