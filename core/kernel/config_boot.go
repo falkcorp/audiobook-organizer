@@ -15,9 +15,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/bootseam"
@@ -93,7 +95,8 @@ func (k *Kernel) configInput(ctx context.Context) configInput {
 		AppID: k.cfg.AppID, EnvPrefix: o.EnvPrefix, Environ: o.Environ, FilePath: o.FilePath, Flags: o.Flags,
 		StateDirDefault: k.cfg.StateDirDefault, Defaults: k.cfg.CoreDefaults, Modules: k.cfg.Modules, Passthrough: o.Passthrough,
 		EnvBindings: o.EnvBindings, Retired: o.Retired, OwnerSet: o.OwnerSet,
-		Logger: k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
+		OwnerVerifier: hasOwnerVerifier(k.cfg.Authenticators),
+		Logger:        k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
 		StoreSeen: k.configStoreSeen,
 	}
 }
@@ -540,4 +543,12 @@ func (k *Kernel) closeSecrets() error {
 		return fmt.Errorf("kernel: secrets close: %w", err)
 	}
 	return nil
+}
+
+// hasOwnerVerifier is whether any of the app's identity extensions may assert
+// owner assurance (Spec.OwnerVerifier). bootConfig refuses an app that has one
+// and no config.Options.OwnerSet, so ProtectOwner keys can never silently be
+// checked as admin keys.
+func hasOwnerVerifier(exts []auth.Extension) bool {
+	return slices.ContainsFunc(exts, func(e auth.Extension) bool { return e.Spec.OwnerVerifier })
 }
