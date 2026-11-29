@@ -19,7 +19,8 @@ import (
 // environment captured once (Options.Env, else os.Environ), the operator
 // file, and the two F3 lists, copied so the caller's slices stay its own:
 // RetiredConfigNames into Retired and ConfigEnvBindings into EnvBindings, the
-// ConfigPassthrough predicate into Passthrough, and ConfigFlags into Flags.
+// ConfigPassthrough predicate into Passthrough, ConfigFlags into Flags, and
+// OwnerSet into OwnerSet.
 // The kernel adds the boot-record root, metrics and secrets. Core
 // holds no app name: the lists arrive only through here (03 R1).
 func (o Options) configOptions() config.Options {
@@ -40,6 +41,7 @@ func (o Options) configOptions() config.Options {
 		EnvBindings: slices.Clone(o.ConfigEnvBindings),
 		Passthrough: o.ConfigPassthrough,
 		Flags:       maps.Clone(o.ConfigFlags),
+		OwnerSet:    o.OwnerSet,
 		Logger:      log,
 	}
 }

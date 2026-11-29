@@ -87,7 +87,8 @@ type configInput struct {
 	// nil in every production boot.
 	StoreSeen func(any)
 	// OwnerVerifier is true when the app configured an owner-proof verifier
-	// (F4's app.Options.Authenticators; nothing sets it before then). OwnerSet
+	// (an app.Options.Authenticators extension with Spec.OwnerVerifier,
+	// hasOwnerVerifier in configInput). OwnerSet
 	// is then required: config checks ProtectOwner with Actor.Owner only once an
 	// owner is set, and a nil OwnerSet means none is, so ProtectOwner keys would
 	// be guarded as ProtectAdmin while the app believes owner proof protects them
