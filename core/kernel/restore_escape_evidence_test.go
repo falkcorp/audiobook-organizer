@@ -209,8 +209,21 @@ func TestOfflineRestoreEvidence_EscapeStartedWithoutPersistedEvidence(t *testing
 				t.Fatalf("rerun: %v", err)
 			}
 			ev := e.applied()
-			if ev.OutgoingStore != restorejournal.WitnessUnreadable || ev.LocationFile != restorejournal.WitnessUnreadable || ev.OutgoingInstallID != "" {
-				t.Errorf("an escape with no readable evidence records %+v, want the store and location unreadable and no install ID", ev)
+			// The escape does not move the location file, so the rerun's own
+			// reading of it stands: the one a clean escape on a twin host takes.
+			clean := newEscapeHost(t, importedUser)
+			if err := clean.escape(clean.ctx); err != nil {
+				t.Fatalf("the clean escape: %v", err)
+			}
+			wantLocation := clean.applied().LocationFile
+			if wantLocation == restorejournal.WitnessUnreadable {
+				t.Fatalf("the fixture's clean escape reads the location file as unreadable; the cell needs a readable one")
+			}
+			if ev.OutgoingStore != restorejournal.WitnessUnreadable || ev.OutgoingInstallID != "" {
+				t.Errorf("an escape with no readable evidence records %+v, want the store unreadable and no install ID", ev)
+			}
+			if ev.LocationFile != wantLocation {
+				t.Errorf("an escape with no readable evidence records the location file as %s, want %s (the rerun's own reading; the escape does not move it)", ev.LocationFile, wantLocation)
 			}
 		})
 	}

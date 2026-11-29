@@ -122,7 +122,7 @@ func WitnessCallerFindingsRoot(dir string) ([]string, error) {
 	var out []string
 	scanned := 0
 	for _, p := range pkgs {
-		for _, f := range p.GoFiles {
+		for _, f := range witnessFiles(p) {
 			scanned++
 			found, err := witnessRefs(f, p.ImportPath, false)
 			if err != nil {
@@ -159,7 +159,7 @@ func WitnessCallerFindings(dir string) ([]string, error) {
 		if p.ImportPath == witnessStoragePath {
 			continue // the declarations and storage's own uses
 		}
-		for _, f := range p.GoFiles {
+		for _, f := range witnessFiles(p) {
 			scanned++
 			isRestore := p.ImportPath == witnessKernelPath && filepath.Base(f) == witnessKernelFile
 			sawKernelFile = sawKernelFile || isRestore
@@ -178,6 +178,16 @@ func WitnessCallerFindings(dir string) ([]string, error) {
 	}
 	sort.Strings(out)
 	return uniq(out), nil
+}
+
+// witnessFiles is every non-test Go file of p the fences read: the files some
+// tag set compiles (GoFiles) and the ones every loaded tag set excludes
+// (IgnoredGoFiles), such as a file for a platform TagSets() does not name. A
+// file no build compiles today is still one a later build tag can pull in.
+func witnessFiles(p *Package) []string {
+	out := make([]string, 0, len(p.GoFiles)+len(p.IgnoredGoFiles))
+	out = append(out, p.GoFiles...)
+	return append(out, p.IgnoredGoFiles...)
 }
 
 // witnessRefs parses one file of package pkg and reports every forbidden use:
