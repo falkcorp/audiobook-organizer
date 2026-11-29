@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/app"
+	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/stretchr/testify/require"
 
@@ -116,15 +117,15 @@ type opWorld struct {
 // bootOwnerWorld boots the flip with an owner set: alfred, whose address
 // arrives the way a deployment's owner does, from the legacy settings the
 // cutover imports (never through a request).
-func bootOwnerWorld(t *testing.T) *opWorld { return bootWorld(t, true) }
+func bootOwnerWorld(t *testing.T) *opWorld { return bootWorld(t, true, true) }
 
 // bootUnownedWorld boots the flip with no owner set: owner_email is never
 // given, so every owner-only key can be set on the operator layers only.
-func bootUnownedWorld(t *testing.T) *opWorld { return bootWorld(t, false) }
+func bootUnownedWorld(t *testing.T) *opWorld { return bootWorld(t, false, false) }
 
 // bootWorld boots the flip with the allow-list in the environment (Access
 // admission needs it) and every other settings key under test free.
-func bootWorld(t *testing.T, ownerSet bool) *opWorld {
+func bootWorld(t *testing.T, ownerSet, onDisk bool, wrap ...func(module.Module) module.Module) *opWorld {
 	t.Helper()
 	fake := newFakeAccessVerifier()
 	t.Setenv("ABS_OIDC_REDIRECT_URIS", "")
@@ -139,15 +140,19 @@ func bootWorld(t *testing.T, ownerSet bool) *opWorld {
 	}
 	bind := func(c *composed) { require.NoError(t, c.mod.idw.verifier.Bind(fake)) }
 	var r *runningApp
-	if !ownerSet {
-		r = runComposedWith(t, edit, nil, nil, bind)
+	if !ownerSet && !onDisk {
+		r = runComposedWith(t, edit, nil, nil, bind, wrap...)
 	} else {
 		// A deployment's owner is imported from its settings by the cutover,
 		// never written through a request: a HEAD store holding owner_email,
 		// booted flipped, so the key is an ordinary override the owner can
 		// change.
+		// onDisk with no owner is the same boot on a store that holds no
+		// owner_email: a store on disk, which a backup of it and a restore need.
 		fx := newFlipFixture(t, func(s *database.PebbleStore) {
-			require.NoError(t, s.SetSetting("config_blob", fmt.Sprintf(`{"owner_email":%q}`, opOwnerEmail), "json", false))
+			if ownerSet {
+				require.NoError(t, s.SetSetting("config_blob", fmt.Sprintf(`{"owner_email":%q}`, opOwnerEmail), "json", false))
+			}
 		}, "")
 		r = runComposedIn(t, fx.stateDir, func(c *config.Config) {
 			edit(c)
@@ -157,7 +162,7 @@ func bootWorld(t *testing.T, ownerSet bool) *opWorld {
 			o.StateDir = fx.stateDir
 			o.Env = append(os.Environ(), storagePathEnv+"="+fx.dbPath)
 			require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-		}, bind)
+		}, bind, wrap...)
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(50 * time.Millisecond) {
 			ready, err := shapedReady(r.composed)
 			require.NoError(t, err)
