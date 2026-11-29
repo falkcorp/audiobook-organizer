@@ -10,6 +10,6 @@ package jobs
 // raceEnabled is true when the test binary is built with -race. The two
 // worst-case size cells of result_guard_test.go build 100,000 items of about 1 KB
 // and encode them several times: under the race detector that is about 100 s and
-// 1.8 GB each (measured 2026-11-28), so they run a twentieth of the items there
+// several GB each, so they run a twentieth of the items there
 // and the full 100,000 in the ordinary build, which CI also runs.
 const raceEnabled = true

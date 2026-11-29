@@ -129,8 +129,10 @@ var (
 const backfillPointerFullList = "no store holds the failed journals and their errors. This process logs one line per failed " +
 	"journal (subsystem backfill-merge-undo-pointers, \"journal failed\": journal id, type, error), and the " +
 	"Activity feed taps those lines best-effort (its queue drops lines when full, and system-log retention prunes " +
-	"them). A failed journal is listed again by running the job again (preview first); if the failure came while " +
-	"its pointer was being written, that run's verdict (has_pointer or failed) says whether one was left"
+	"them). Running the job again lists the failed journals in a Result again only once their number has fallen " +
+	"below what a Result can hold: until then a re-run over the same failures fails the same way and those " +
+	"per-journal lines are the only list. If the failure came while its pointer was being written, a run that " +
+	"does reach the journal reports has_pointer or failed, which says whether one was left"
 
 // backfillPointerCounts tallies the run's verdicts.
 type backfillPointerCounts struct {
