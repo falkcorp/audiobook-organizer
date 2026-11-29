@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -231,5 +232,199 @@ func TestCheckAllowed_UnresolvableNonContainingEntryIsNotTouchedOnAccept(t *test
 	}
 	if len(*calls) == 0 {
 		t.Fatal("the resolver hook was never used")
+	}
+}
+
+// Rule for an entry that resolves somewhere other than where it is spelled: it
+// is honoured at its resolved location (symlinked roots are a legitimate
+// layout), except for the filesystem root, which would admit everything.
+func TestCheckAllowed_EntryThatResolvesElsewhereIsAllowedAtItsTarget(t *testing.T) {
+	isolateAllowList(t)
+	elsewhere := mustMkdir(t, filepath.Join(t.TempDir(), "Batcave Archive"))
+	entry := mustLink(t, elsewhere, filepath.Join(t.TempDir(), "Library"))
+	f := mustWrite(t, filepath.Join(elsewhere, "Alfred", "01.mp3"))
+	ips := []database.ImportPath{{Path: entry}}
+
+	if !IsAllowedPath(filepath.Join(entry, "Alfred", "01.mp3"), ips) {
+		t.Error("a path under an entry that links to another folder was refused")
+	}
+	// The target's own spelling is not lexically under the entry, so it stays
+	// refused: the allow-list is what is configured, resolved.
+	if IsAllowedPath(f, ips) {
+		t.Error("the entry's target spelled directly was admitted, though only the link is configured")
+	}
+}
+
+// An entry spelled "/" admits nothing. IsWithin(path, "/") is true for every
+// absolute path, which is the shape that must never reach an accept.
+func TestCheckAllowed_EntryOfFilesystemRootAdmitsNothing(t *testing.T) {
+	l := newLayout(t)
+	f := mustWrite(t, filepath.Join(l.outside, "Joker Origin.mp3"))
+	lib := mustWrite(t, filepath.Join(l.lib, "Batman Year One", "01.mp3"))
+	root := string(os.PathSeparator)
+
+	if IsAllowedPath(f, []database.ImportPath{{Path: root}}) {
+		t.Error("a path was admitted by an allow-list entry of the filesystem root")
+	}
+	if _, err := ValidateUserPath(importPathStore(root), f); err != ErrPathNotAllowed {
+		t.Errorf("got %v, want the bare ErrPathNotAllowed", err)
+	}
+	// A real entry beside the root entry still works, and still only for itself.
+	ips := []database.ImportPath{{Path: root}, {Path: l.lib}}
+	if !IsAllowedPath(lib, ips) {
+		t.Error("the library entry beside a root entry stopped working")
+	}
+	if IsAllowedPath(f, ips) {
+		t.Error("a root entry beside the library entry admitted a path outside the library")
+	}
+}
+
+// An entry that is a link to "/" resolves to the root and admits nothing, and
+// one that is replaced by such a link after being a folder stops admitting at
+// once (entries are never cached).
+func TestCheckAllowed_EntryLinkedToFilesystemRootAdmitsNothing(t *testing.T) {
+	l := newLayout(t)
+	f := mustWrite(t, filepath.Join(l.outside, "Joker Origin.mp3"))
+	entry := filepath.Join(t.TempDir(), "Library")
+	mustMkdir(t, entry)
+	ips := []database.ImportPath{{Path: entry}}
+	// Lexically under the entry, resolving (once the entry is a link to /)
+	// to the file outside everything configured.
+	through := filepath.Join(entry, f)
+
+	if err := os.Remove(entry); err != nil {
+		t.Fatal(err)
+	}
+	mustLink(t, string(os.PathSeparator), entry)
+	if IsAllowedPath(through, ips) {
+		t.Fatalf("%s admitted through an entry that links to the filesystem root", through)
+	}
+	if _, err := ValidateUserPath(importPathStore(entry), through); err != ErrPathNotAllowed {
+		t.Errorf("got %v, want the bare ErrPathNotAllowed", err)
+	}
+
+	// Replaced after use: a folder admits, then the same entry as a link does not.
+	if err := os.Remove(entry); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, entry)
+	inside := mustWrite(t, filepath.Join(entry, "Alfred", "01.mp3"))
+	if !IsAllowedPath(inside, ips) {
+		t.Fatal("an entry that is a plain folder refused its own file")
+	}
+	if err := os.RemoveAll(entry); err != nil {
+		t.Fatal(err)
+	}
+	mustLink(t, string(os.PathSeparator), entry)
+	if IsAllowedPath(filepath.Join(entry, f), ips) {
+		t.Error("an entry replaced by a link to the filesystem root kept admitting")
+	}
+}
+
+// An entry that cannot be resolved admits nothing through the resolved leg and
+// is not rescued by matching the path as spelled: the entry may be a link out
+// that cannot be followed. The seam stands in for an entry that errors while
+// the path itself resolves.
+func TestCheckAllowed_UnresolvableEntryAdmitsNothingEvenForAPathUnderIt(t *testing.T) {
+	l := newLayout(t)
+	f := mustWrite(t, filepath.Join(l.lib, "Batman Year One", "01.mp3"))
+	ips := []database.ImportPath{{Path: l.lib}}
+	if !IsAllowedPath(f, ips) {
+		t.Fatal("control: the path was refused before the entry was made unresolvable")
+	}
+
+	orig := resolveExisting
+	resolveExisting = func(p string) (string, error) {
+		if p == filepath.Clean(l.lib) {
+			return "", errors.New("permission denied")
+		}
+		return orig(p)
+	}
+	t.Cleanup(func() { resolveExisting = orig })
+
+	if IsAllowedPath(f, ips) {
+		t.Error("a path was admitted by lexical match under an entry that could not be resolved")
+	}
+	if _, err := ValidateUserPath(importPathStore(l.lib), f); err != ErrPathNotAllowed {
+		t.Errorf("got %v, want the bare ErrPathNotAllowed", err)
+	}
+	// The other entries stay usable: a second, resolvable entry containing the
+	// path admits it.
+	if !IsAllowedPath(f, []database.ImportPath{{Path: l.lib}, {Path: filepath.Dir(l.lib)}}) {
+		t.Error("an unresolvable entry sank a resolvable one")
+	}
+}
+
+// A dangling link whose target has a ".." after a link is judged where the
+// kernel would land, not where the target collapses as text. Both spellings
+// would otherwise pass the gates and let a write go outside the allow-list.
+func TestCheckAllowed_DanglingLinkWithDotDotAfterALinkIsRefused(t *testing.T) {
+	l := newLayout(t)
+	deep := mustMkdir(t, filepath.Join(l.outside, "deep"))
+	sub := mustLink(t, deep, filepath.Join(l.lib, "sub"))
+	absT := mustLink(t, sub+"/../planted.txt", filepath.Join(l.lib, "d"))
+	relT := mustLink(t, "sub/../planted2.txt", filepath.Join(l.lib, "d2"))
+	ips := []database.ImportPath{{Path: l.lib}}
+
+	for name, p := range map[string]string{"absolute target": absT, "relative target": relT} {
+		if IsAllowedPath(p, ips) {
+			t.Errorf("%s: admitted, though a write through it lands outside the allow-list", name)
+		}
+		if _, err := ValidateUserPath(importPathStore(l.lib), p); err != ErrPathNotAllowed {
+			t.Errorf("%s: got %v, want the bare ErrPathNotAllowed", name, err)
+		}
+	}
+	// Control: a dangling link out with no ".." is refused too, and one whose
+	// ".." stays inside is admitted.
+	if IsAllowedPath(mustLink(t, filepath.Join(l.outside, "nope"), filepath.Join(l.lib, "d3")), ips) {
+		t.Error("a plain dangling link out was admitted")
+	}
+	inner := mustMkdir(t, filepath.Join(l.lib, "Real", "deeper"))
+	innerLink := mustLink(t, inner, filepath.Join(l.lib, "inner"))
+	if !IsAllowedPath(mustLink(t, innerLink+"/../gone.txt", filepath.Join(l.lib, "d4")), ips) {
+		t.Error("a dangling link whose .. stays inside the allow-list was refused")
+	}
+}
+
+// CreateExclusion does not write a marker through a planted dangling
+// .jabexclude link of that shape.
+func TestCreateExclusion_RefusesMarkerThatIsADanglingLinkWithDotDot(t *testing.T) {
+	l := newLayout(t)
+	deep := mustMkdir(t, filepath.Join(l.outside, "deep"))
+	mustLink(t, deep, filepath.Join(l.lib, "sub"))
+	book := mustMkdir(t, filepath.Join(l.lib, "Batman Year One"))
+	mustLink(t, l.lib+"/sub/../marker-landed", filepath.Join(book, ".jabexclude"))
+
+	err := NewFilesystemService(importPathStore(l.lib)).CreateExclusion(context.Background(), book)
+	if err == nil {
+		t.Error("CreateExclusion succeeded through a marker that leaves the allow-list")
+	}
+	if _, serr := os.Stat(filepath.Join(l.outside, "marker-landed")); serr == nil {
+		t.Error("a marker was written outside the allow-list")
+	}
+}
+
+// A faulty allow-list entry is reported once per interval, not once per call:
+// checkAllowed runs per file in whole-library loops.
+func TestWarnEntryFault_IsThrottledPerEntry(t *testing.T) {
+	entry := filepath.Join(t.TempDir(), "Dead Mount")
+	warnEntryFault(entry, "allow-list entry %s cannot be resolved", entry)
+	first, ok := entryFaultLogged.Load(entry)
+	if !ok {
+		t.Fatal("the first report was not recorded")
+	}
+	warnEntryFault(entry, "allow-list entry %s cannot be resolved", entry)
+	again, _ := entryFaultLogged.Load(entry)
+	if !again.(time.Time).Equal(first.(time.Time)) {
+		t.Error("a second report inside the interval was not suppressed")
+	}
+
+	old := entryFaultLogInterval
+	entryFaultLogInterval = 0
+	t.Cleanup(func() { entryFaultLogInterval = old })
+	warnEntryFault(entry, "allow-list entry %s cannot be resolved", entry)
+	later, _ := entryFaultLogged.Load(entry)
+	if !later.(time.Time).After(first.(time.Time)) {
+		t.Error("the entry was not reported again once the interval had passed")
 	}
 }
