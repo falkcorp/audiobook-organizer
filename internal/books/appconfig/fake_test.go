@@ -49,6 +49,11 @@ type fakeAccess struct {
 	dels      []secrets.Name
 	by        []string
 	trace     []string // every committed write in order: apply, put <name>, del <name>
+
+	// What Lookup reports besides the value (ownerOnly above also makes it
+	// report ProtectOwner), so a write path that reads a key's state sees it.
+	failClosed  map[coreconfig.Path]bool
+	quarantined map[coreconfig.Path]error
 }
 
 func newFake() *fakeAccess {
@@ -72,7 +77,12 @@ func (f *fakeAccess) Lookup(p coreconfig.Path) (coreconfig.KeyState, bool) {
 	if f.over[p] {
 		src = coreconfig.SourceOverride
 	}
-	return coreconfig.KeyState{Path: p, Effective: v, Source: src, LockedBy: f.locked[p], Pending: f.pending[p]}, true
+	st := coreconfig.KeyState{Path: p, Effective: v, Source: src, LockedBy: f.locked[p], Pending: f.pending[p],
+		FailClosed: f.failClosed[p], Quarantined: f.quarantined[p]}
+	if f.ownerOnly[p] {
+		st.Protection = coreconfig.ProtectOwner
+	}
+	return st, true
 }
 
 func (f *fakeAccess) Keys() iter.Seq2[coreconfig.Path, coreconfig.KeyState] {
