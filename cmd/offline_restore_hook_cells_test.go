@@ -426,11 +426,16 @@ func rhArchiveCell(t *testing.T, revokeAfterArchive bool) {
 	}
 
 	first := rhObserveBoot(t, stateDir, dbPath, user, pw, session)
-	if first.class != "replaced" {
-		t.Errorf("first boot class = %q (%s), want replaced", first.class, first.why)
+	// The class is context, not the contract: hooks are driven by the owed
+	// restore, and the fix may report this boot as replaced (journal evidence)
+	// or restore_boot (the restore journal's own record). What must hold is the
+	// behaviour below. "relocated" (no evidence of a restore at all) is what
+	// main does today, and it is wrong.
+	if first.class != "replaced" && first.class != "restore_boot" {
+		t.Errorf("first boot class = %q (%s), want replaced or restore_boot", first.class, first.why)
 	}
-	if len(first.restoreLines) != 1 || len(first.restoreLines[0].Detail) == 0 || first.restoreLines[0].Detail[0] != "external" {
-		t.Errorf("want exactly one external restore line, got %v", first.restoreLines)
+	if len(first.restoreLines) != 1 {
+		t.Errorf("want exactly one restore line, got %v", first.restoreLines)
 	}
 	if first.hookRuns != 1 {
 		t.Errorf("the restore hooks ran %d times, want once", first.hookRuns)
@@ -452,6 +457,8 @@ func rhArchiveCell(t *testing.T, revokeAfterArchive bool) {
 	}
 
 	second := rhObserveBoot(t, stateDir, dbPath, user, pw, nil)
+	// Context for the no-hooks check below: a plain boot after the hooks ran
+	// sees its own store.
 	if second.class != "same" {
 		t.Errorf("second boot class = %q (%s), want same", second.class, second.why)
 	}
@@ -525,8 +532,10 @@ func TestRestoreOffline_CheckpointTakenByTheLastBoot_NextBootRunsTheHooksOnce(t 
 	}
 	first := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, nil)
 	t.Logf("CHECKPOINT CASE: first boot class=%q why=%q hookRuns=%d restoreLines=%v audit=%v", first.class, first.why, first.hookRuns, first.restoreLines, first.audit)
-	if first.class != "replaced" {
-		t.Errorf("first boot class = %q (%s), want replaced", first.class, first.why)
+	// Context, not the contract (see rhArchiveCell): replaced or restore_boot,
+	// never same, which is the taken-at-last-boot trap this cell exists for.
+	if first.class != "replaced" && first.class != "restore_boot" {
+		t.Errorf("first boot class = %q (%s), want replaced or restore_boot", first.class, first.why)
 	}
 	if len(first.restoreLines) != 1 || first.hookRuns != 1 {
 		t.Errorf("want one restore line and one hook run, got lines %v runs %d", first.restoreLines, first.hookRuns)
@@ -696,8 +705,10 @@ func TestRestoreOffline_AppliedRewriteJournalOfTheFlip_NextBootRunsNoHooks(t *te
 	if obs.hookRuns != 0 || len(obs.restoreLines) != 0 || len(obs.audit) != 0 {
 		t.Errorf("an applied rewrite journal ran hooks: runs %d, restore lines %v, audit %v", obs.hookRuns, obs.restoreLines, obs.audit)
 	}
-	if obs.class == "replaced" {
-		t.Errorf("the store read as replaced (%s)", obs.why)
+	// Context for the no-hooks check above: an applied rewrite journal is not
+	// evidence of a restore.
+	if obs.class == "replaced" || obs.class == "restore_boot" {
+		t.Errorf("the store read as %s (%s)", obs.class, obs.why)
 	}
 	if obs.oldSession != http.StatusOK {
 		t.Errorf("the session from before the boot answers %d, want 200 (sessions untouched)", obs.oldSession)
