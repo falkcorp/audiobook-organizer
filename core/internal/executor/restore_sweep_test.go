@@ -60,8 +60,8 @@ func (f *sweepFx) putMode(state tasks.RunState, mode tasks.Mode, actor tasks.Act
 		f.t.Fatal(err)
 	}
 	rec := tasks.RunRecord{
-		RunView: tasks.RunView{ID: id, Kind: cmpOr(f.kind, "gotham.sweep"), Mode: mode, State: state, Actor: actor, Trigger: tasks.TriggerManual,
-			Created: f.now.Add(-time.Hour)},
+		ID: id, Kind: cmpOr(f.kind, "gotham.sweep"), Mode: mode, State: state, Actor: actor, Trigger: tasks.TriggerManual,
+		Created:  f.now.Add(-time.Hour),
 		Priority: tasks.PriorityNormal, Params: json.RawMessage(`{}`), Origin: origin,
 	}
 	if state.Terminal() {
