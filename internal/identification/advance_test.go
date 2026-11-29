@@ -1,7 +1,7 @@
 // file: internal/identification/advance_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: e90a505f-13b3-43db-9f19-8cb48e771f05
-// last-edited: 2026-11-09
+// last-edited: 2026-11-29
 
 package identification
 
@@ -202,7 +202,12 @@ func TestItem_ClearsMarkOnlyWhenEpochMatches(t *testing.T) {
 // its mark is cleared.
 func TestItem_AppliedBookClearsMarkWithoutFetch(t *testing.T) {
 	cases := map[string]func(*database.Book) *database.Book{
-		"applied":     func(b *database.Book) *database.Book { b.MetadataReviewStatus = new("matched"); return b },
+		"applied": func(b *database.Book) *database.Book { b.MetadataReviewStatus = new("matched"); return b },
+		// A plain fetch filled it: the index calls it applied, so it is not asked again.
+		"auto_filled": func(b *database.Book) *database.Book {
+			b.MetadataReviewStatus = new(database.MetadataReviewAutoFilled)
+			return b
+		},
 		"held":        func(b *database.Book) *database.Book { b.MetadataReviewStatus = new("no_match"); return b },
 		"gone":        func(*database.Book) *database.Book { return nil },
 		"not_primary": func(b *database.Book) *database.Book { f := false; b.IsPrimaryVersion = &f; return b },

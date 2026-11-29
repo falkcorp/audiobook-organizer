@@ -1,7 +1,7 @@
 // file: internal/books/store/ident_state.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: c4038689-1fb5-485d-86f8-f91b20eeac6a
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 
 package store
 
@@ -88,8 +88,8 @@ const (
 	// has applied. Reason "stale" when the row is marked Stale.
 	IdentHasCandidates IdentState = "has_candidates"
 	// IdentApplied: the book's MetadataReviewStatus records an applied match
-	// (MetadataApplied: "matched" or "audio_confirmed"), whatever its row
-	// holds.
+	// (MetadataAppliedOrFilled: "matched", "audio_confirmed" or the fetch's
+	// "auto_filled"), whatever its row holds.
 	IdentApplied IdentState = "applied"
 	// IdentHeld: the owner ruled the book has no match ("no_match"). See
 	// deriveIdent for why owner-rejected candidates do not put a book

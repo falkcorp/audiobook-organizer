@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_unfetched_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 6add5bfa-b425-4289-9274-72a2ee56ed84
-// last-edited: 2026-11-09
+// last-edited: 2026-11-29
 
 package server
 
@@ -120,6 +120,32 @@ func TestCandidateFetch_UnfetchedSelectsNeverFetchedAndNeverApplies(t *testing.T
 	require.NoError(t, json.Unmarshal(rec.states[0], &first))
 	assert.Equal(t, false, first["unfetched"])
 	assert.Len(t, first["book_ids"], 2)
+}
+
+// A book a plain fetch filled (review status auto_filled) is already done for
+// the scheduled fetch: it is never selected, like an applied book, while a book
+// with no status is.
+func TestUnfetchedSelection_AutoFilledBookIsLeftAlone(t *testing.T) {
+	s, cleanup := setupTestServer(t)
+	defer cleanup()
+	store := s.storeForWiring()
+	mk := func(b database.Book) *database.Book {
+		t.Helper()
+		got, err := store.CreateBook(&b)
+		require.NoError(t, err)
+		return got
+	}
+	filled := database.MetadataReviewAutoFilled
+	never := mk(database.Book{Title: "Batman: The Long Halloween", FilePath: "/lib/a/Long Halloween/book.m4b"})
+	autoFilled := mk(database.Book{Title: "Batman: Year One", FilePath: "/lib/a/Year One/book.m4b", MetadataReviewStatus: &filled})
+	mfs := metafetch.NewService(store)
+	mfs.SetOverrideSources([]metadata.MetadataSource{&countingSource{name: "SrcA"}})
+	s.metadataFetchService = mfs
+
+	sel, err := unfetchedCandidateBookIDs(context.Background(), store, mfs, s.newFolderMemo(store), nil, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{never.ID}, sel.IDs)
+	assert.NotContains(t, sel.IDs, autoFilled.ID)
 }
 
 // A row marked Stale holds candidates found for an identity the book no

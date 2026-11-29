@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_twin_metadata_fixer_test.go
-// version: 1.3.11
+// version: 1.3.12
 // guid: 7a1e3c95-4d28-4b6f-a0c7-93e2d5b8f146
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package maintenance
 
@@ -222,6 +222,45 @@ func TestVersionTwinFixer_AppliedTwinCopyAndUndo(t *testing.T) {
 	require.Empty(t, dcStr(p.Narrator), "undo reverts the filled narrator")
 	require.False(t, database.MetadataApplied(p.MetadataReviewStatus), "undo reverts the match stamp")
 	require.Equal(t, flags, l.primaryFlags())
+}
+
+// A twin a plain fetch filled (review status auto_filled) is not an applied
+// twin: the fixer keeps the strict database.MetadataApplied, so the twin's
+// record is not read as a verified copy source. The group is a candidates
+// group, nothing is stamped on the primary, and a primary that is itself
+// auto_filled is not held as "resolved" (the fetch filled it, nobody verified
+// the match, so the fixer may still offer it the twin's candidates).
+func TestVersionTwinFixer_AutoFilledTwinIsNotAnAppliedTwin(t *testing.T) {
+	l := newVTLib(t)
+	l.book("p", "g-filled", true, nil)
+	tid := l.book("t", "g-filled", false, func(b *database.Book) {
+		b.MetadataReviewStatus = new(database.MetadataReviewAutoFilled)
+	})
+	l.putCache(tid, []metafetch.MetadataCandidate{vtSaga()}, metafetch.BatchSourceHash(tid, "Synthetic Saga", "Synthetic Author A"))
+
+	plan, rows := l.plan()
+	row, ok := rows["g-filled"]
+	require.True(t, ok, "rows %v", rows)
+	require.Equal(t, vtClassCandidates, row.Class, "an auto_filled twin is not the applied class")
+	require.NotEqual(t, database.MetadataReviewAutoFilled, row.Proposed["primary_review_status"])
+
+	res := l.apply(plan, false, "g-filled")
+	require.Equal(t, 1, res.Applied, "outcomes %v rows %+v", res.ByOutcome, res.Rows)
+	require.False(t, database.MetadataApplied(l.get("p").MetadataReviewStatus), "nothing is stamped as verified")
+	require.Nil(t, l.get("p").MetadataReviewStatus)
+
+	// An auto_filled primary is not "resolved": a fixer hold of that name
+	// would stop the twin's candidates reaching a book nobody verified.
+	l2 := newVTLib(t)
+	l2.book("p", "g-filled-primary", true, func(b *database.Book) {
+		b.MetadataReviewStatus = new(database.MetadataReviewAutoFilled)
+	})
+	tid2 := l2.book("t", "g-filled-primary", false, nil)
+	l2.putCache(tid2, []metafetch.MetadataCandidate{vtSaga()}, metafetch.BatchSourceHash(tid2, "Synthetic Saga", "Synthetic Author A"))
+	_, rows2 := l2.plan()
+	row2, ok := rows2["g-filled-primary"]
+	require.True(t, ok, "rows %v", rows2)
+	require.NotEqual(t, vtHoldResolved, row2.Skipped, "an auto_filled primary is not held as resolved")
 }
 
 // A twin holding candidates (none applied) has them copied onto the primary,

@@ -1,7 +1,7 @@
 // file: internal/identification/item.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 6d14d647-d925-4db9-8df1-4aac425555bf
-// last-edited: 2026-11-09
+// last-edited: 2026-11-29
 
 package identification
 
@@ -44,12 +44,14 @@ type ItemDeps struct {
 	FetchOne func(ctx context.Context, book *database.Book) FetchResult
 }
 
-// settled reports whether the book's identification is decided by a person:
-// applied (MetadataApplied) or held (the owner's no_match ruling). These are
-// the derivation's own first two rules (database deriveIdent), read off the
-// book itself, never off the index.
+// settled reports whether the book's identification is decided and nothing is
+// left to ask: applied or filled by a fetch (MetadataAppliedOrFilled) or held
+// (the owner's no_match ruling). These are the derivation's own first two
+// rules (database deriveIdent), read off the book itself, never off the index,
+// so this predicate must stay the one deriveIdent uses: a book the index calls
+// applied is not fetched again here.
 func settled(b *database.Book) bool {
-	return database.MetadataApplied(b.MetadataReviewStatus) ||
+	return database.MetadataAppliedOrFilled(b.MetadataReviewStatus) ||
 		(b.MetadataReviewStatus != nil && *b.MetadataReviewStatus == "no_match")
 }
 
