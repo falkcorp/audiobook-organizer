@@ -65,11 +65,11 @@ func allowListPrefixes(importPaths []database.ImportPath) []string {
 	return allowed
 }
 
-// isAllowedPath checks if absPath is within allowed prefixes or import paths.
-// It is a lexical check: it does not look at the filesystem, so a symbolic
-// link under a prefix counts as under it (ValidateUserPath adds the resolved
-// check).
-func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+// lexicallyAllowed checks if absPath is within allowed prefixes or import paths
+// by spelling alone: it does not look at the filesystem, so a symbolic link
+// under a prefix counts as under it. It is half of checkAllowed and is not a
+// gate on its own.
+func lexicallyAllowed(absPath string, importPaths []database.ImportPath) bool {
 	for _, prefix := range allowListPrefixes(importPaths) {
 		if prefix == "" {
 			continue
@@ -82,10 +82,40 @@ func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 	return false
 }
 
+// checkAllowed is the one allow-list test every gate in this package goes
+// through (IsAllowedPath, ValidateUserPath, BrowseDirectory, CreateExclusion,
+// RemoveExclusion), so they cannot drift apart. absPath must be absolute and
+// cleaned. Both halves must hold:
+//
+//   - lexically, on the path as spelled (lexicallyAllowed); and
+//   - on the path with its symbolic links resolved, against the allow-list with
+//     its own links resolved (resolvedAllowed). A link that sits under an
+//     allowed prefix but points outside it therefore refuses, for a file or
+//     for any folder on the way to it. Resolving the allow-list too keeps a
+//     symlinked root (a RootDir or import path that is a link, /var ->
+//     /private/var on darwin) working: both sides are compared as they are on
+//     disk. A path that does not exist yet is resolved through its deepest
+//     existing ancestor.
+//
+// A refusal is the bare ErrPathNotAllowed; the detail is logged.
+func checkAllowed(absPath string, importPaths []database.ImportPath) error {
+	if !lexicallyAllowed(absPath, importPaths) {
+		return ErrPathNotAllowed
+	}
+	return resolvedAllowed(absPath, importPaths)
+}
+
+// isAllowedPath is checkAllowed as a bool.
+func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
+	return checkAllowed(absPath, importPaths) == nil
+}
+
 // IsAllowedPath reports whether absPath lies within the configured allow-list
-// (default prefixes + RootDir + registered import paths). Exported so callers in
-// other packages that perform filesystem operations on request-supplied paths
-// can reuse the same gate BrowseDirectory uses.
+// (default prefixes + RootDir + registered import paths), both as spelled and
+// with symbolic links resolved (checkAllowed). Exported so callers in other
+// packages that perform filesystem operations on request-supplied paths can
+// reuse the same gate BrowseDirectory and ValidateUserPath use. absPath should
+// be absolute and cleaned, as filepath.Abs returns it.
 func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 	return isAllowedPath(absPath, importPaths)
 }
@@ -95,18 +125,8 @@ func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 // guard for handlers/services that accept a filesystem path from a request and
 // then read, write, hash, or scan it (go/path-injection).
 //
-// "Within the allow-list" is checked twice, and both must hold:
-//
-//   - lexically, on the cleaned absolute path, exactly as BrowseDirectory and
-//     IsAllowedPath do; and
-//   - on the path with its symbolic links resolved, against the allow-list with
-//     its own links resolved (resolvedAllowed). A link that sits under an
-//     allowed prefix but points outside it therefore refuses, for a file or
-//     for any folder on the way to it. Resolving the allow-list too keeps a
-//     symlinked root (a RootDir or import path that is a link, /var ->
-//     /private/var on darwin) working: both sides are compared as they are on
-//     disk. A path that does not exist yet is resolved through its deepest
-//     existing ancestor.
+// "Within the allow-list" is checkAllowed: by spelling and with symbolic links
+// resolved, so a link under an allowed prefix that points outside it refuses.
 //
 // The returned string is the LEXICAL cleaned absolute path, never the resolved
 // one: callers compare it with stored FilePath values (path-keyed row lookups,
@@ -128,10 +148,7 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("failed to check allowed paths: %w", err)
 	}
-	if !isAllowedPath(absPath, importPaths) {
-		return "", ErrPathNotAllowed
-	}
-	if err := resolvedAllowed(absPath, importPaths); err != nil {
+	if err := checkAllowed(absPath, importPaths); err != nil {
 		return "", err
 	}
 	return absPath, nil
@@ -322,6 +339,11 @@ func (fs *FilesystemService) CreateExclusion(_ context.Context, path string) err
 	sp, err := library.Join(absPath, ".jabexclude")
 	if err != nil {
 		return fmt.Errorf("invalid path: %w", err)
+	}
+	// The marker file is written through any link it already is, so it is held
+	// to the allow-list on its own, not only the folder around it.
+	if !isAllowedPath(sp.String(), importPaths) {
+		return ErrPathNotAllowed
 	}
 	return os.WriteFile(sp.String(), []byte(""), 0644)
 }

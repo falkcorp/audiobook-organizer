@@ -44,3 +44,34 @@ func TestPfrIdentityHash_LinkOutsideTheAllowListIsSkippedCleanly(t *testing.T) {
 	require.Empty(t, pfrIdentityHash(f.s, database.BookFile{ID: "f2", BookID: "b1", FilePath: link}),
 		"a link out of the allow-list must be skipped, not hashed")
 }
+
+// The trial classifies a row by the same allow-list test the apply enforces
+// (versions.CreateIngestVersion -> fileops.ValidateUserPath): a row whose file
+// is a link out of the allow-list is path_not_allowed at plan time, not
+// planned as adoptable and then failed at apply.
+func TestRelinkPreFixImports_LinkOutOfAllowListIsPathNotAllowedAtPlanTime(t *testing.T) {
+	t.Parallel()
+	f := newPreFixFixture(t)
+
+	outsideDir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	outside := filepath.Join(outsideDir, "Joker Origin.m4b")
+	require.NoError(t, os.WriteFile(outside, fragFixtureBytes("joker", 300), 0o644))
+	if fileops.IsAllowedPath(outside, []database.ImportPath{{Path: f.root}}) {
+		t.Skipf("TMPDIR %q is under a default allow-list prefix, so nothing is outside it", outsideDir)
+	}
+
+	link := f.path("imports/linked-out.m4b")
+	require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+	require.NoError(t, os.Symlink(outside, link))
+	book := f.book(t, "linkedout", "Placeholder Linked Out", link, nil)
+	f.version(t, book, "")
+	bf := &database.BookFile{BookID: book, FilePath: link, Format: "m4b", FileSize: 9}
+	require.NoError(t, f.s.CreateBookFile(bf))
+	f.rowIDs["linkedout"] = bf.ID
+
+	res := f.fixerPlan(t, relinkPreFixFixerID, "op-plan", nil)
+	r := findRow(t, res, bf.ID)
+	require.Equal(t, pfrClassPathNotAllowed, r.Class, r.Reason)
+	require.False(t, r.Applicable())
+}
