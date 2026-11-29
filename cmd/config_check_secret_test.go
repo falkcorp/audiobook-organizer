@@ -119,7 +119,11 @@ func TestConfigCheck_NeverPrintsASecretFieldsValue(t *testing.T) {
 func TestConfigCheck_HelpRunsNoProjection(t *testing.T) {
 	isolateInitConfig(t)
 	t.Setenv("ABO_INTEGRATIONS_NOTIFY_EMAIL_PORT", "penguin-gotham-5b2f")
-	for _, flag := range []string{"--help", "-h"} {
+	// The flag package reads -h, -help, --h and --help as help, with a value
+	// attached too (r6 m1: --help=true and -h=1 ran the projection and exited 1,
+	// because the exact-word match missed them and core printed usage anyway).
+	// Mutant: drop the flag.ErrHelp branch of wantsHelp and the valued rows fail.
+	for _, flag := range []string{"--help", "-h", "-help", "--h", "--help=true", "-h=1", "-help=true", "--help=false"} {
 		out, err := runConfigCheck(t, flag)
 		if err != nil {
 			t.Errorf("config check %s = %v\n%s", flag, err, out)

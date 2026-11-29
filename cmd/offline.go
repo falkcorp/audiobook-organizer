@@ -94,9 +94,19 @@ var configCheckProjection = func(own []string) error {
 // malformed or repeated one by the time the projection runs, so an error here is
 // a flag core accepts and this does not; it is returned, not dropped.
 func configCheckSetFlags(own []string) (map[coreconfig.Path]string, error) {
+	set := map[coreconfig.Path]string{}
+	if err := configCheckFlagSet(set).Parse(own); err != nil {
+		return nil, fmt.Errorf("%s: reading --set for the projection: %w", configCheckName, err)
+	}
+	return set, nil
+}
+
+// configCheckFlagSet is config check's own flag set as core's check defines it
+// (core/app/offline_config.go: --set and nothing else), over the standard flag
+// package so the grammar is the same one, collecting each --set into set.
+func configCheckFlagSet(set map[coreconfig.Path]string) *flag.FlagSet {
 	fl := flag.NewFlagSet(configCheckName, flag.ContinueOnError)
 	fl.SetOutput(io.Discard)
-	set := map[coreconfig.Path]string{}
 	fl.Func("set", "", func(v string) error {
 		p, val, ok := strings.Cut(v, "=")
 		if !ok || p == "" {
@@ -105,10 +115,7 @@ func configCheckSetFlags(own []string) (map[coreconfig.Path]string, error) {
 		set[coreconfig.Path(p)] = val
 		return nil
 	})
-	if err := fl.Parse(own); err != nil {
-		return nil, fmt.Errorf("%s: reading --set for the projection: %w", configCheckName, err)
-	}
-	return set, nil
+	return fl
 }
 
 // errConfigCheckProjection is config check's own refusal for configCheckProjection:
@@ -254,15 +261,23 @@ func splitFlags(fs *pflag.FlagSet, args []string) (own, inherited []string) {
 	return own, inherited
 }
 
-// wantsHelp reports whether args ask for help before any "--".
+// wantsHelp reports whether args ask for help before any "--". The exact words
+// are matched first. The flag package also reads -h, -help, --h and --help as
+// help with a value attached (--help=true, -h=1) and returns flag.ErrHelp for
+// them, which core's check turns into its usage: the same set decides here, so
+// the command that printed its usage does not then load config and run the
+// projection.
 func wantsHelp(args []string) bool {
-	for _, a := range args {
+	for i, a := range args {
 		switch a {
 		case "--":
-			return false
+			args = args[:i]
 		case "-h", "--help", "-help":
 			return true
+		default:
+			continue
 		}
+		break
 	}
-	return false
+	return errors.Is(configCheckFlagSet(map[coreconfig.Path]string{}).Parse(args), flag.ErrHelp)
 }
