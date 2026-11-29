@@ -253,6 +253,33 @@ func (rc *RC) Phase(name string) (end func()) { return rc.h.Phase(name) }
 // Writer is nil for ReadOnly defs; intent-recording in Preview.
 func (rc *RC) Writer() Writer { return rc.h.Writer() }
 
+// ResultLimiter is the optional capability of a RunHost that knows how large a
+// Result the run's terminal commit can store. It is a separate interface so
+// RunHost keeps its method set (adding a method to an interface is an
+// incompatible change for every implementor); the executor's run handle
+// implements it.
+type ResultLimiter interface {
+	// ResultLimit is the most bytes of Result and Error together the run's end
+	// can carry: the store's batch limit less the rest of the run's record and
+	// an allowance for the events and index entries committed with it, floored
+	// at 0. ok is false when the host cannot tell.
+	ResultLimit() (n int, ok bool)
+}
+
+// ResultLimit is the size, in bytes, a Result (with the run's Error) may reach
+// before the store refuses the run's end; ok is false when the host does not
+// know (a host without storage, or one that predates the capability), in which
+// case a caller keeps its own fixed bound. A Result over the limit is not lost:
+// the executor stores the run failed with a bounded record (05-tasks 5T.4),
+// but its Result is gone, so a job that can produce a large one checks this
+// first.
+func (rc *RC) ResultLimit() (int, bool) {
+	if l, ok := rc.h.(ResultLimiter); ok {
+		return l.ResultLimit()
+	}
+	return 0, false
+}
+
 // Checkpoint JSON-encodes v into the run's checkpoint record.
 func (rc *RC) Checkpoint(v any) error { return rc.h.Checkpoint("", v) }
 
