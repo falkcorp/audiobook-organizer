@@ -621,6 +621,36 @@ class DriftGuardTest(unittest.TestCase):
         rc, out, _ = self.run_with([core], "ok  \texample.com/core/k\t900.0s\n")
         self.assertEqual(rc, 0, out)
 
+    def test_a_busy_shard_does_not_flag_its_co_tenants(self) -> None:
+        # #5095's first run, shard 4/4 (run 46203471723): pkg/ops/opstest,
+        # weight 80, took 232 s (2.9x) beside the heaviest whole call, whose
+        # other heavy packages took 1.7-2.05x. Contention, not a stale weight.
+        pk = [sts.Package(f"{MOD}/p{i}", f"p{i}", True) for i in range(7)]
+        est = [369.0, 284.0, 229.0, 109.0, 89.0, 80.0, 60.0]
+        took = [721.0, 575.0, 468.0, 121.0, 88.0, 232.0, 102.0]
+        units = [sts.Unit(p, 0, (), e) for p, e in zip(pk, est)]
+        out = "".join(f"ok  \t{MOD}/p{i}\t{m}s\n" for i, m in enumerate(took))
+        rc, log, summary = self.run_with(units, out)
+        self.assertEqual(rc, 0, log)
+        self.assertIn("contention (1.95", summary)
+
+    def test_a_stale_weight_still_fails_in_a_busy_shard(self) -> None:
+        pk = [sts.Package(f"{MOD}/p{i}", f"p{i}", True) for i in range(6)]
+        est = [369.0, 284.0, 229.0, 109.0, 89.0, 30.0]
+        took = [721.0, 575.0, 468.0, 121.0, 88.0, 300.0]  # the last is 10x
+        units = [sts.Unit(p, 0, (), e) for p, e in zip(pk, est)]
+        out = "".join(f"ok  \t{MOD}/p{i}\t{m}s\n" for i, m in enumerate(took))
+        rc, log, _ = self.run_with(units, out)
+        self.assertEqual(rc, 1, log)
+        self.assertIn("::error::p5 took 300s against an estimate of 30s", log)
+        self.assertIn("contention of 1.99", log)  # median of six: (1.95 + 2.02) / 2
+        self.assertNotIn("::error::p0 ", log)
+
+    def test_contention_needs_enough_packages_and_never_tightens(self) -> None:
+        self.assertEqual(sts.contention([("a", 100.0, 251.0), ("b", 100.0, 120.0)]), 1.0)
+        fast = [(f"k{i}", 100.0, 70.0) for i in range(6)]
+        self.assertEqual(sts.contention(fast), 1.0)
+
     def test_every_root_package_measured_over_30s_has_a_weight(self) -> None:
         # The floor hides nothing only while every package that could cross
         # it on a slow runner (30 s x 1.76) carries a measured weight; the
