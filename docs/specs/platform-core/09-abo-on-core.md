@@ -259,18 +259,19 @@ decoded, so a killed boot resumes from the step's cursor and no record exists in
 Books' own domain families, about 240 of them, stay in place under books' claims (05-storage §5S.9.1): renaming them
 buys nothing.
 
-**The cutover preflight (D13).** Before it takes the checkpoint, an R2 boot of a pre-R2 store whose cutover has not
-started reads, without writing: every user, API key and OAuth identity row, which M3 must convert, and every
-`usermerge:journal:` record. The cutover has started when books' level has reached M7's target or any cutover step
-has a progress record in `c/storage/dm/`; the preflight runs if and only if it has not started, and checkpoint reuse
-is not part of that condition (05-storage §5S.3.13 "When"). Invite allow-list rows are not checked: one that M3 cannot convert is quarantined. A boot
-resuming a started cutover skips the preflight: M3 resumes from its chunk marker, and its own defensive check applies
-only to the rows it has not yet imported; its refusal names `make rollback-restore` as the way out, and once the
-cutover has started `storage cutover-blockers` no longer opens the store (05-storage §5S.3.13). The preflight refuses the boot, writing nothing, when an identity row cannot be converted or a merge journal is
+**The cutover preflight (D13).** Before it takes the checkpoint, an R2 boot of a store on which M3 is pending and no
+hook step is in progress reads, without writing: every user, API key and OAuth identity row, which M3 must convert, and every
+`usermerge:journal:` record. Each cutover step with a preflight (a hook step) is done by its `done` record in
+`c/storage/dm/`, in progress by any other record or by its owner's level reaching its `RaisesLevel` without a done
+record, and pending otherwise; the preflight runs the pending hook steps' preflights while none is in progress, and
+checkpoint reuse is not part of that condition (05-storage §5S.3.13 "When"). Invite allow-list rows are not checked: one that M3 cannot convert is quarantined. A boot
+resuming a started stage skips the preflight: M3 resumes from its chunk marker, and its own defensive check applies
+only to the rows it has not yet imported; its refusal names `make rollback-restore` as the way out, and while M3 is
+in progress `storage cutover-blockers` does not open the store (05-storage §5S.3.13). The preflight refuses the boot, writing nothing, when an identity row cannot be converted or a merge journal is
 `applying` or `undoing`; its report and the log name each row or merge. Because nothing was written, `make rollback`
-to `.prev` is still a binary swap. The owner then finishes or undoes the merge on the pre-freeze release, and fixes
-or deletes each named row with R2's offline command `storage cutover-blockers` (or on the pre-freeze release), and
-starts R2 again: `storage cutover-blockers list` prints each blocking row's key and reason only, and
+to `.prev` is still a binary swap. A merge in progress is neither imported nor changed by this release, so the upgrade stops
+there and the store is left as it was. The owner fixes or deletes each named row with R2's offline command
+`storage cutover-blockers` and starts R2 again: `storage cutover-blockers list` prints each blocking row's key and reason only, and
 `list --out <file>` writes the raw row values to a file of mode 0600, because `fix --from` needs them, with a printed
 warning that the file holds credential hashes and should be deleted after the fix; `storage cutover-blockers fix <key> --from <file>` replaces
 one row with a corrected value; `storage cutover-blockers delete <key> --confirm` deletes it. Identity rows are never quarantined-and-continued. The dry run (below)
