@@ -1631,7 +1631,7 @@ func testDebounce(t *testing.T, f *fixture) {
 		}
 		tie = got[0]
 	}
-	readTie() // the "" bucket, merged once
+	readTie()                                                  // the "" bucket, merged once
 	if err := arrive("", base(), ``, "catwoman"); err != nil { // same First, same Last, same subject
 		t.Fatal(err)
 	}

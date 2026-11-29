@@ -453,6 +453,23 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		if db.MaxSubjects < 0 {
 			d.problem("Debounce.MaxSubjects must not be negative")
 		}
+		// A Debounce start is held, not made: it returns no run (RunRef.Debounced,
+		// no ID), and the run the flush starts later belongs to no caller. Every
+		// rule below names something that needs the run now or one caller's run:
+		// a queued run to fold into, a timer that starts a run, a plan a person
+		// approves, a window that awaits its members.
+		if c.Dedupe.AnyParams || c.Dedupe.Key != nil || c.Dedupe.Merge != nil {
+			d.problem("Debounce with a Dedupe policy (AnyParams, Key or Merge): a held start folds into no queued run, so the policy would never apply")
+		}
+		if c.Schedule != nil {
+			d.problem("Debounce with a Schedule: a timer's start is held, not made, so the schedule would never record a run")
+		}
+		if c.Approval != nil { // a Fixer always has one (it is refused without)
+			d.problem("Debounce with Approval (every Fixer has one): a held start has no run for a person to approve")
+		}
+		if _, ok := WindowName(kind); ok {
+			d.problem("Debounce on a window kind: the window awaits its own run")
+		}
 		if r := db.Requires; r != nil {
 			if r.Name == "" {
 				d.problem("Debounce.Requires needs a Name")
