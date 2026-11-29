@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/coretest/logcapture"
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -185,5 +186,86 @@ func TestRun_StopDrainsAFullAuditBacklogWithoutDropping(t *testing.T) {
 	}
 	if rep.Dropped != 0 || rep.DroppedTotal != 0 || !rep.Settled {
 		t.Errorf("stop report = %+v, want nothing dropped", rep)
+	}
+}
+
+// TestRun_PostStopAuditEmitsAreLoggedOnce (AUDIT-POST-STOP-EMITS-DURABLE,
+// today's visibility): audit events a module hook emits after the writer
+// stopped reach no record, and Run's stop says so in ONE ERROR line carrying
+// their count, after the hooks stopped. A run where nothing arrives late logs
+// no such line.
+func TestRun_PostStopAuditEmitsAreLoggedOnce(t *testing.T) {
+	const line = "kernel: audit events arrived after the audit writer stopped and were not recorded"
+	for _, tc := range []struct {
+		name string
+		late int
+	}{{"three emits after the writer stopped", 3}, {"none", 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newSwapHost(t)
+			c := h.envConfig(nil)
+			c.IdentityBoot = true
+			lc := logcapture.New(t)
+			c.Logger = lc.Logger()
+			rec := &recorder{}
+			c.Notifier = notifier{rec}
+			c.Listen = func(o httpapi.ListenOptions, _ http.Handler, _ *slog.Logger) (Server, error) {
+				return &fakeServer{rec: rec, stopped: make(chan struct{})}, nil
+			}
+			c.Exit = func(code int) { rec.add("exit:%d", code) }
+			withCore(&c, "core.http.listen", "127.0.0.1:0")
+			var k *Kernel
+			c.Modules = []module.Module{storageMod("alfred", func(r *module.Registrar) error {
+				r.Hook(module.Hook{Name: "alfred.late", Stop: func(ctx context.Context) error {
+					for i := range tc.late {
+						k.audit.Emit(ctx, audit.Event{
+							Action: "core.auth.login", Outcome: audit.Denied, Reason: "bad_password",
+							Actor: audit.Actor{UserID: "alfred_pennyworth", ClientAddr: fmt.Sprintf("192.0.2.%d:1", i+1)},
+						})
+					}
+					return nil
+				}})
+				return nil
+			}, seedStep(1, "cave"))}
+			k = h.mustBoot(c)
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- k.Run(ctx) }()
+			pollFor(t, func() bool { return rec.index("ready") >= 0 }, "Run never became ready")
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatalf("Run = %v", err)
+			}
+			var lines []slog.Record
+			for _, r := range lc.Records() {
+				if r.Message == line {
+					lines = append(lines, r)
+				}
+			}
+			if tc.late == 0 {
+				if len(lines) != 0 {
+					t.Fatalf("%d post-stop lines with no late emit, want none", len(lines))
+				}
+				return
+			}
+			if len(lines) != 1 {
+				t.Fatalf("%d post-stop lines, want exactly one", len(lines))
+			}
+			if lines[0].Level != slog.LevelError {
+				t.Errorf("level = %v, want ERROR", lines[0].Level)
+			}
+			emits := int64(-1)
+			lines[0].Attrs(func(a slog.Attr) bool {
+				if a.Key == "emits" {
+					emits = int64(a.Value.Uint64())
+				}
+				return true
+			})
+			if emits != int64(tc.late) {
+				t.Errorf("emits = %d, want %d", emits, tc.late)
+			}
+			if got := k.audit.PostStopEmits(); got != uint64(tc.late) {
+				t.Errorf("PostStopEmits = %d, want %d", got, tc.late)
+			}
+		})
 	}
 }

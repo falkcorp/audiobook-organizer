@@ -42,7 +42,7 @@ func coreActionTable() []actionRow {
 		{"core.apikey.set_status", UserScoped},
 		{"core.audit.export", VisibleToAll},
 		{"core.audit.prune", VisibleToAll},
-		{"core.audit.records_lost", VisibleToAll}, // counts only: how many events a shutdown could not write
+		{"core.audit.records_lost", VisibleToAll}, // counts only, one field per cause: dropped_at_stop, dropped_queue_full, dropped_build_refused, dropped_batch_failed, and dropped_total, which is the sum of those four and nothing else (emits after the writer stopped are in none of them)
 		{"core.auth.login", UserScoped},
 		{"core.auth.logout", UserScoped},
 		{"core.auth.setup", UserScoped},

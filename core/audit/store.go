@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -73,14 +72,12 @@ type Store struct {
 	// own stopOnce.Do returned), so no lock is needed.
 	stopBy time.Time
 	cut    *time.Timer // ends abandonCtx at the batches' bound; set with stopBy
-	// stopDropped counts the records this store lost to its stop: the batches
-	// the drain could not write and what its budget left unwritten. Not the
-	// queue-full drops of a running store (ctr.dropped counts those too).
-	stopDropped atomic.Int64
-	// abandoned is set by Shutdown the moment its context ends before the
-	// writer has exited: the caller then closes the storage, so the writer must
-	// not start another write (the records-lost record) when it wakes.
-	abandoned atomic.Bool
+	// lossCtx is the context of the records-lost write: only Shutdown, when
+	// its own context ends before the writer has exited, cancels it (and the
+	// writer's exit). The cut timer does not: the record is written in the
+	// slice that begins where the cut ends abandonCtx.
+	lossCtx    context.Context
+	lossCancel context.CancelFunc
 }
 
 // state is where the async writer is in its life; it only moves forward.
@@ -133,6 +130,7 @@ func newStore(opts Options, deps Deps) (*Store, error) {
 		done: make(chan struct{}),
 	}
 	s.abandonCtx, s.abandonCancel = context.WithCancel(context.Background())
+	s.lossCtx, s.lossCancel = context.WithCancel(context.Background())
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}
