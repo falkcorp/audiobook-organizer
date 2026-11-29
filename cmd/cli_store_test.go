@@ -65,6 +65,20 @@ func isolateStateDir(t *testing.T) string {
 	return stateDir
 }
 
+// privateTempDir is t.TempDir() made 0700, the mode the boot gives a state
+// directory it creates. t.TempDir() makes its directory 0777 before umask, so
+// one used as a state directory as it comes is 0775 under umask 0002 and the
+// swap lock refuses it (group or others can write it): the test would check
+// the umask, not the code.
+func privateTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 // fallbackStateDir leaves ABO_CORE_PATHS_STATE_DIR unset where the default state
 // directory cannot be created, so config.EnsureSecureStateDir falls back to
 // the database directory, and returns that directory: what a developer box
@@ -80,7 +94,7 @@ func fallbackStateDir(t *testing.T) string {
 	if err := os.MkdirAll(config.DefaultSecureStateDir, 0o700); err == nil {
 		t.Skipf("%s is creatable here, so the state directory never falls back", config.DefaultSecureStateDir)
 	}
-	dbDir := t.TempDir()
+	dbDir := privateTempDir(t)
 	orig := config.Snapshot()
 	cowV1, cowV2 := "pebble", filepath.Join(dbDir, "books.pebble")
 	config.SetForTest(func(c *config.Config) { c.DatabaseType, c.DatabasePath = cowV1, cowV2 })

@@ -3,7 +3,7 @@
 // guid: c0e11ec0-46c1-4c58-892d-65d39277e2a1
 // last-edited: 2026-11-29
 
-//go:build unix
+//go:build !windows
 
 package cmd
 
@@ -21,6 +21,15 @@ import (
 func withUmask(t *testing.T, mask int) {
 	t.Helper()
 	old := syscall.Umask(mask)
+	t.Cleanup(func() { syscall.Umask(old) })
+}
+
+// keepProcessUmask puts the process umask back at cleanup to what it is now,
+// for a test that runs code which sets it (Execute's setUmask).
+func keepProcessUmask(t *testing.T) {
+	t.Helper()
+	old := syscall.Umask(0)
+	syscall.Umask(old)
 	t.Cleanup(func() { syscall.Umask(old) })
 }
 
