@@ -18,6 +18,12 @@ import (
 // reconcileChunk is how many index writes one batch of ReconcileIndexes holds.
 const reconcileChunk = 1000
 
+// ReconcileTally is called once per commit with the batch about to be committed
+// and the number of entries that batch removes and adds, so the caller can stage
+// a record of the work in the same commit (a crash then leaves the record and the
+// work together or neither). nil is none.
+type ReconcileTally func(b *storage.Batch, removed, added int) error
+
 // ReconcileResult is what ReconcileIndexes changed.
 type ReconcileResult struct {
 	// Removed counts the index entries it deleted: entries no run row justifies,
@@ -67,20 +73,35 @@ var indexFamilies = []struct {
 // order, and holds want and one bit per run and family; it is for a time no
 // other writer touches the keyspace (a boot's restore hook), and does not take
 // the run guard keys.
-func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex) (ReconcileResult, error) {
+func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex, tally ReconcileTally) (ReconcileResult, error) {
+	return s.reconcileIndexes(ctx, want, tally, func(ctx context.Context, b *storage.Batch, d storage.Durability) error {
+		return b.Commit(ctx, d)
+	})
+}
+
+// reconcileIndexes is ReconcileIndexes over commit, the one place a batch is
+// committed, so a test can see the durability of each commit.
+func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, tally ReconcileTally, commit func(context.Context, *storage.Batch, storage.Durability) error) (ReconcileResult, error) {
 	var res ReconcileResult
 	b := s.NewBatch()
 	defer func() { _ = b.Close() }()
 	pending := 0
+	var chunkRemoved, chunkAdded int // this batch's, for the tally
 	flush := func(last bool) error {
 		if pending == 0 {
 			return nil
 		}
+		if tally != nil {
+			if err := tally(b, chunkRemoved, chunkAdded); err != nil {
+				return fmt.Errorf("taskstore: reconcile the indexes: tally: %w", err)
+			}
+		}
+		chunkRemoved, chunkAdded = 0, 0
 		d := storage.NoSync
 		if last {
 			d = storage.Sync
 		}
-		if err := b.Commit(ctx, d); err != nil {
+		if err := commit(ctx, b, d); err != nil {
 			return fmt.Errorf("taskstore: reconcile the indexes: commit: %w", err)
 		}
 		_ = b.Close()
@@ -88,14 +109,22 @@ func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex) 
 		pending = 0
 		return nil
 	}
+	// A full chunk is committed when the NEXT write arrives, not when it fills: the
+	// batch the walk ends on is then never empty once anything was staged, so the
+	// last commit, the one that syncs and makes every earlier NoSync commit
+	// durable with it, always happens. Committing at the fill left an empty final
+	// batch when the number of writes was a multiple of reconcileChunk, and the
+	// sweep returned with its last chunks unsynced.
 	stage := func(f func() error) error {
+		if pending >= reconcileChunk {
+			if err := flush(false); err != nil {
+				return err
+			}
+		}
 		if err := f(); err != nil {
 			return err
 		}
 		pending++
-		if pending >= reconcileChunk {
-			return flush(false)
-		}
 		return nil
 	}
 
@@ -121,6 +150,7 @@ func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex) 
 				return res, err
 			}
 			res.Removed++
+			chunkRemoved++
 		}
 	}
 	for id, x := range want {
@@ -133,6 +163,7 @@ func (s *Store) ReconcileIndexes(ctx context.Context, want map[string]RunIndex) 
 				return res, err
 			}
 			res.Added++
+			chunkAdded++
 		}
 	}
 	return res, flush(true)
