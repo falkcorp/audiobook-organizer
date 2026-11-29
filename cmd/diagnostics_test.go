@@ -676,6 +676,10 @@ func TestRunReservedPrefs_ClosedStdinAsksForYes(t *testing.T) {
 }
 
 func TestExecuteHelp(t *testing.T) {
+	// Execute sets the process umask to 0002 (setUmask) and nothing puts it
+	// back, so every test after this one in the package ran under 0002 while
+	// the ones before it ran under the host's: an order-dependent umask.
+	keepProcessUmask(t)
 	restoreRootFlags(t)
 	tempDir := t.TempDir()
 
