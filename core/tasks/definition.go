@@ -119,6 +119,16 @@ const (
 type Debounce struct {
 	Window  time.Duration // 0 = DefaultDebounceWindow
 	MaxWait time.Duration // 0 = DefaultDebounceMaxWait; never below Window
+
+	// Requires, when set, is what each held subject must satisfy before it is
+	// put into a run (F5-18). The flush asks it per subject, only once the
+	// kind's Ready signals are up, and holds a subject it reports Waiting. Nil:
+	// every held subject is ready when the window ends.
+	Requires *SubjectRequirement
+
+	// Recheck is how often held subjects that were not ready are asked again.
+	// 0 = the window, the v2 cadence. Never negative.
+	Recheck time.Duration
 }
 
 // The v2 defaults (the v2 registry's types.go:234,239). Names coined by F2-01.
@@ -424,6 +434,17 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 		if db.MaxWait > 0 && db.MaxWait < max(db.Window, 0) {
 			d.problem("Debounce.MaxWait %s is below Window %s", db.MaxWait, db.Window)
 		}
+		if db.Recheck < 0 {
+			d.problem("Debounce.Recheck must not be negative")
+		}
+		if r := db.Requires; r != nil {
+			if r.Name == "" {
+				d.problem("Debounce.Requires needs a Name")
+			}
+			if r.Check == nil {
+				d.problem("Debounce.Requires %q needs a Check", r.Name)
+			}
+		}
 	}
 	if c.Notify > NotifyActivity {
 		d.problem("unknown Notify %d", c.Notify)
@@ -467,6 +488,10 @@ func (c Common) clone() Common {
 	}
 	if c.Debounce != nil {
 		db := *c.Debounce
+		if db.Requires != nil {
+			r := *db.Requires
+			db.Requires = &r
+		}
 		c.Debounce = &db
 	}
 	return c
