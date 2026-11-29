@@ -176,7 +176,7 @@ jobs:
   #   go-fixture-shards   `make test-fixtures`, no -short, -race, six shards
   #   nightly-go-summary  fails unless every shard job above succeeded
   #
-  # Same targets, 25m per-process go test timeout and 35-minute job cap as
+  # Same targets, 25m per-process go test timeout and job and step limits as
   # ci.yml; no path gating (the nightly always runs all of it). Each job
   # restores the Go build cache flavour its ci.yml twin saves and never saves
   # (ci.yml's header has the flavour table). What full-ci no longer runs on
@@ -215,10 +215,24 @@ jobs:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.shard-matrix.outputs.short) }}
-    # INVARIANT (ci.yml's): the job cap stays strictly greater than the 25m
-    # `-timeout` `make test-short-shard` passes to go test, plus setup, or the
-    # runner kills the job before Go prints the goroutine dump.
-    timeout-minutes: 35
+    # ci.yml's limits, verbatim (test_go_shard_matrix.py pins the job limit equal
+    # to ci.yml's): 43 for a root shard, 56 for core/4, each the step's limit
+    # below plus about 6 minutes of setup and teardown. ci.yml's comments give
+    # the derivation. This job's own numbers (2026-11-28, #5092's two validation
+    # runs) fit them: warm root shards took 6m51s to 25m15s; core/4 ran COLD
+    # (no race-short-core entry to restore) both nights, passing in 26m40s in
+    # one run and killed at the old 35-minute cap in the other, so cold core/4
+    # needs more than 37 minutes and gets 50. The nightly restores and never
+    # saves, and main's entries are evicted within hours of each save, so cold
+    # is this job's usual case.
+    #
+    # When F4-08 PR B removes core/4 from ci.yml it removes the `core/N` entry
+    # from scripts/ci/go_shard_matrix.py's short_shards(), which drops it from
+    # this matrix the same night (both workflows read that one list). Core's
+    # tests then run nightly only in the core-nightly job above
+    # (`make -C core test-nightly`), and the core/4 branches of these limits
+    # become dead and go with it.
+    timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}
     permissions:
       contents: read
     steps:
@@ -284,7 +298,12 @@ jobs:
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
 
+      # ci.yml's step limits outside the merge queue (the nightly never runs in
+      # it): 37 for a root shard, 50 for core/4. They sit above go test's 25m
+      # -timeout plus the cold prelude, so a stuck split group's goroutine dump
+      # fires before the runner kills the step.
       - name: Run short tests, one shard (race)
+        timeout-minutes: ${{ matrix.shard == 'core/4' && 50 || 37 }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: -race
@@ -300,7 +319,9 @@ jobs:
         shard: ${{ fromJSON(needs.shard-matrix.outputs.fixture) }}
     # INVARIANT (ci.yml's): the job cap stays strictly greater than the 25m
     # `-timeout` (FIXTURE_TIMEOUT's default) `make test-fixtures` passes to go
-    # test, plus setup.
+    # test, plus setup. 35, ci.yml's fixture-tests limit (pinned equal). On
+    # 2026-11-28 the one cold fixture shard (2/6, no race-fixture entry) took
+    # 28m36s of it; warm shards took 12m28s to 14m53s.
     timeout-minutes: 35
     permissions:
       contents: read
