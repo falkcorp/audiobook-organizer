@@ -34,23 +34,21 @@ import (
 // restate it; the value they guard against is resultMaxBytes, 8 MiB below it.
 const coreDefaultBatchBytes = 256 << 20
 
-// The worst realistic populations the size cells build. Both jobs list their
-// failures in full, so the Result follows the number of failures. The design
-// target is a library of 1,000,000 book files (ten times a large personal
-// library); no figure from any real library is used.
+// The worst populations the size cells build. Both jobs list their failures in
+// full, so the Result follows the number of failures. The cells show the Result
+// fits up to about 185k failed files; above that the guard fails the run
+// loudly. Both figures are measurements of synthetic fixtures; no figure from
+// any real library is used.
 //
 //   - backfill-merge-undo-pointers walks the combine and sibling-move journals
 //     (merge.PointerBackfiller.Candidates). Journals grow with merges, not with
-//     the library, and a merge is a deliberate act, so 100,000 journals (one for
-//     every tenth book file of the design target) is far beyond any real ledger,
-//     with every one failing.
+//     the library, and a merge is a deliberate act, so 100,000 journals is far
+//     beyond any real ledger, with every one failing.
 //   - bulk-deluge-import walks the book_files that carry a deluge_hash and no
 //     import stamp (GetBookFilesNeedingDelugeImportCore): a backlog, not the
-//     whole library. The cell builds 100,000 pending files (a tenth of the
-//     design target), with EVERY one failing, the largest item. What the Result
-//     costs at the whole design target (every book file pending and failing,
-//     about 1,334 MiB) is projected from the measured bytes per item in the
-//     cell's log, and does NOT fit: that is the guard's case, not this cell's.
+//     whole library. The cell builds 100,000 pending files with EVERY one
+//     failing, the largest item. A backlog past the capacity the cell logs does
+//     NOT fit: that is the guard's case, not this cell's.
 const (
 	guardWorstJournals = 100_000
 	guardWorstFiles    = 100_000
@@ -212,8 +210,8 @@ func TestResultGuard_BackfillWorstRealisticResultFitsTheRunRecord(t *testing.T) 
 // TestResultGuard_DelugeWorstRealisticResultFitsTheRunRecord: the same for
 // bulk-deluge-import with 100,000 pending files all failing, the largest item
 // (long path, a 700-byte error, the copy left behind). The log line carries the
-// projected size at every book file of the 1,000,000-file design target:
-// those do NOT fit and are the case the guard exists for.
+// number of failed files at which the guard trips; a backlog above it does NOT
+// fit and is the case the guard exists for.
 func TestResultGuard_DelugeWorstRealisticResultFitsTheRunRecord(t *testing.T) {
 	n := guardCount(guardWorstFiles)
 	res, detail := worstDelugeResult(n)
@@ -229,17 +227,15 @@ func TestResultGuard_DelugeWorstRealisticResultFitsTheRunRecord(t *testing.T) {
 	m := measureRecord(t, res, nil)
 	perFile := float64(m.result) / float64(n)
 	capacity := int(float64(resultMaxBytes) / perFile)
-	const bookFiles = 1_000_000 // the design target of the comment above guardWorstJournals
 	t.Logf("bulk-deluge-import: %d failed files: Result %d B, encoded run record %d B (%.1f MiB); %.0f B per failed file; "+
-		"guard limit %d B (%d MiB), core default batch limit %d B; the guard trips above about %d failed files; "+
-		"projected at every book file of the design target pending and failing: %d files = %.0f MiB",
+		"guard limit %d B (%d MiB), core default batch limit %d B; the guard trips above about %d failed files",
 		n, m.result, m.record, float64(m.record)/(1<<20), perFile, resultMaxBytes, resultMaxBytes>>20,
-		coreDefaultBatchBytes, capacity, bookFiles, perFile*bookFiles/(1<<20))
+		coreDefaultBatchBytes, capacity)
 	require.Greater(t, m.record, n*1000, "the measured record is too small to hold the failures it claims")
 	require.Less(t, m.record, resultMaxBytes, "the worst realistic Result must fit the guard's limit")
 	require.Less(t, m.record, coreDefaultBatchBytes)
 	require.GreaterOrEqual(t, capacity, n)
-	require.Greater(t, perFile*bookFiles, float64(resultMaxBytes), "the whole design target is the case the guard refuses")
+	require.Greater(t, perFile*float64(capacity+resultItemCap), float64(resultMaxBytes), "past the capacity the Result no longer fits: the case the guard refuses")
 
 	saved, err := saveCapture(resultGuard{job: "bulk-deluge-import", fullList: bdiFullList}, res, detail, nil)
 	require.NoError(t, err)

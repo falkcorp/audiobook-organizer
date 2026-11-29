@@ -35,7 +35,8 @@ import "encoding/json"
 // resultItemCap is the most items of one capped status a Result lists.
 const resultItemCap = 250
 
-// cappedItems collects one run's items by status.
+// cappedItems collects one run's items by status. It is not safe for concurrent
+// use: every caller is single-goroutine (a job's own per-item loop).
 type cappedItems[T any] struct {
 	itemCap  int
 	order    []string        // every status, priority ones first

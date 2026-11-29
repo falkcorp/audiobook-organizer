@@ -67,8 +67,8 @@ type bdiItem struct {
 // Measured by result_guard_test.go: 100,000 files all failing (300-byte paths,
 // a 700-byte error and a 300-byte left-behind copy each) are a 139.9 MB Result,
 // 1,399 B per failed file, and the guard trips at about 185,000 failed files.
-// A library of 1,000,000 book files with every file pending and failing would be
-// about 1,334 MiB: that does not fit, and the run fails with ErrResultTooLarge.
+// Above that the run fails with ErrResultTooLarge and saves no Result (a
+// synthetic fixture measurement, not a library figure).
 // saveResult counts the Result against resultMaxBytes (result_guard.go): a run
 // that would exceed it fails with ErrResultTooLarge and saves no Result.
 type bdiResult struct {
@@ -107,10 +107,14 @@ var (
 const bdiFullList = "no store holds the failed or protected files. This process logs one line per failed file (path and " +
 	"error; subsystem bulk-deluge-import) and one per protected file left pending by a live run (book, file, path and " +
 	"reason), and the Activity feed taps those lines best-effort (its queue drops lines when full, and system-log " +
-	"retention prunes them). A failed or protected file stays pending (its row is not marked imported), so running " +
-	"the job again lists it again: a preview lists a protected file as protected (without the reason), and a live " +
-	"run lists a failure with the error it gives then. A failed file's copy that could not be removed (left_at) is " +
-	"the file itself in the library, found only through the Result or the log line"
+	"retention prunes them). A failed or protected file stays pending (its row is not marked imported), so a re-run " +
+	"sees it again, but it is listed in a Result again only once the number of failed and protected files has " +
+	"fallen below what a Result can hold: until then a re-run over the same files fails the same way and the " +
+	"per-file log lines are the only list. A run with max_books set looks only at the first max_books pending " +
+	"files in deluge_hash order, and failed and protected files stay pending, so they stay in that head and a " +
+	"max_books run never reaches the files after it. A failed file's copy that could not be removed (left_at) " +
+	"is the file itself in the library; a re-run adopts a copy with the same bytes, so it is found through the " +
+	"Result or the log line until a re-run adopts it"
 
 type bdi_params struct {
 	DryRun   bool `json:"dry_run"`
@@ -241,7 +245,7 @@ func (j *bulkDelugeImportJob) Run(ctx context.Context, store maintenance.JobStor
 				if hydrateErr != nil {
 					errMsg = hydrateErr.Error()
 				}
-				slog.Warn("bulk-deluge-import hydrate failed", "opID", opID, "f", f.FilePath, "err", errMsg)
+				slog.Warn("bulk-deluge-import hydrate failed", "subsystem", "bulk-deluge-import", "opID", opID, "f", f.FilePath, "err", errMsg)
 				record(f, bdiItem{Status: bdiStatusError, Error: errMsg})
 				failed++
 				continue
