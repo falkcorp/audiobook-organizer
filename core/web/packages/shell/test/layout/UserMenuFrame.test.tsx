@@ -197,3 +197,24 @@ describe('UserMenuFrame password minimum', () => {
     expect(p.onChangePassword).not.toHaveBeenCalled();
   });
 });
+
+describe('UserMenuFrame profile submit', () => {
+  it('sends one save for two Enters while the first is in flight', async () => {
+    const p = props();
+    let finish: () => void = () => {};
+    (p.onSaveProfile as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+    const dialog = screen.getByRole('dialog');
+    const email = within(dialog).getByLabelText('Email');
+    fireEvent.change(email, { target: { value: 'tim@wayne.example' } });
+    fireEvent.keyDown(email, { key: 'Enter' });
+    fireEvent.keyDown(email, { key: 'Enter' });
+    expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    fireEvent.keyDown(email, { key: 'Enter' });
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(p.onSaveProfile).toHaveBeenCalledTimes(1);
+  });
+});
