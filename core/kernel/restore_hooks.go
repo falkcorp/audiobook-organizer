@@ -318,7 +318,7 @@ func readHooked(ctx context.Context, ks storage.Reader, log *slog.Logger, seq ui
 	case journal.HookedKeyless:
 		log.Warn("kernel: the restore_hooked record of this restore line has no key (a record from before the upgrade, or one an archive carried): it is not trusted and the restore hooks run again for the line", "restore_line", seq)
 	case journal.HookedForeign:
-		log.Info("kernel: the restore_hooked record at this seq belongs to another run: it is ignored and the restore hooks run for the line", "restore_line", seq)
+		log.Warn("kernel: the restore_hooked record of this restore line names another run (an archive carried it, or the journal started again): it is not trusted and the restore hooks run for the line", "restore_line", seq)
 	}
 	return st == journal.HookedDone, err
 }

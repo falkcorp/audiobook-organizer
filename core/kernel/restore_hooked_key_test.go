@@ -7,6 +7,10 @@ package kernel
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -479,5 +483,91 @@ func TestCompletionKeys(t *testing.T) {
 	}
 	if got := plain.completionKey(5); got != "" {
 		t.Errorf("a seq that is not owed has the key %q", got)
+	}
+}
+
+// rawHooked is the stored bytes of the record of the line seq, "" when absent.
+func (fx *rxFx) rawHooked(seq uint64) string {
+	fx.t.Helper()
+	raw, err := fx.bks().Get(fx.ctx, []byte(fmt.Sprintf("restore_hooked/%020d", seq)))
+	if errors.Is(err, storage.ErrNotFound) {
+		return ""
+	}
+	if err != nil {
+		fx.t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// foreignKeys are the two shapes of key a record can carry that this host did
+// not write, built from what an archive's author can know: a restore key of the
+// right form with a guessed ID, and a line key of the right form whose MAC was
+// computed under a keyring that is not this host's.
+func foreignKeys(seq uint64) map[string]string {
+	mac := hmac.New(sha256.New, []byte("joker-d1"))
+	_, _ = fmt.Fprintf(mac, "line %d", seq)
+	return map[string]string{
+		"a restore key with a guessed ID":          fmt.Sprintf("restore:20261128T010203Z-0badf00d:seq:%d", seq),
+		"a line key with a MAC of another keyring": fmt.Sprintf("line:%d/%s", seq, hex.EncodeToString(mac.Sum(nil))),
+	}
+}
+
+// TestHookedRecords_FromAnArchiveAreIgnoredAndNamed: an archive plants records at
+// the seq of the line the boot appends and at the one after it, each in both
+// shapes of key. The hooks run; a WARN names the line whose record was ignored;
+// the record of the line is replaced by the run's own and the record the boot
+// never consults is left in place.
+func TestHookedRecords_FromAnArchiveAreIgnoredAndNamed(t *testing.T) {
+	for shape := range foreignKeys(1) {
+		t.Run("restore boot/"+shape, func(t *testing.T) {
+			s := newRestoreScene(t, uncommitted)
+			seq := s.chain().IntactEnd() + 1
+			s.plantHooked(seq, hookedRaw(foreignKeys(seq)[shape]))
+			s.plantHooked(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
+			next := s.rawHooked(seq + 1)
+			lg, l := newCapturedLog()
+			s.log = l
+			before := s.epoch(s.robin)
+			res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+			if res.RestoreLine != seq {
+				t.Fatalf("the restore line is %d, the record is at %d: the cell does not collide", res.RestoreLine, seq)
+			}
+			hooksRan(t, s.rxFx, hres, s.robin, before)
+			if !lg.has("level=WARN", "another run", fmt.Sprintf("restore_line=%d", seq)) {
+				t.Errorf("no WARN naming line %d:\n%s", seq, lg.buf.String())
+			}
+			if !s.hookedUnder(seq, fmt.Sprintf("restore:restore-1:seq:%d", seq)) {
+				t.Error("the completed run is not recorded under its own key")
+			}
+			if got := s.rawHooked(seq + 1); got != next {
+				t.Errorf("the record of line %d changed: %s, was %s", seq+1, got, next)
+			}
+		})
+		t.Run("replaced store/"+shape, func(t *testing.T) {
+			g := newBatcave(t)
+			g.swapIn(g.archive)
+			seq := g.chain().IntactEnd() + 1
+			g.plantHooked(seq, hookedRaw(foreignKeys(seq)[shape]))
+			g.plantHooked(seq+1, hookedRaw(foreignKeys(seq + 1)[shape]))
+			next := g.rawHooked(seq + 1)
+			lg, l := newCapturedLog()
+			g.log = l
+			before := g.epoch(g.robin)
+			res, hres := g.boot(nil, nil)
+			line := g.externalLine()
+			if res.RestoreLine != seq || line.Seq != seq {
+				t.Fatalf("restore line %d, journal line %d, record at %d", res.RestoreLine, line.Seq, seq)
+			}
+			hooksRan(t, g.rxFx, hres, g.robin, before)
+			if !lg.has("level=WARN", "another run", fmt.Sprintf("restore_line=%d", seq)) {
+				t.Errorf("no WARN naming line %d:\n%s", seq, lg.buf.String())
+			}
+			if !g.hookedUnder(seq, completionKeyOfLine(line)) {
+				t.Error("the completed run is not recorded under the line's key")
+			}
+			if got := g.rawHooked(seq + 1); got != next {
+				t.Errorf("the record of line %d changed: %s, was %s", seq+1, got, next)
+			}
+		})
 	}
 }
