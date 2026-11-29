@@ -84,8 +84,10 @@ func TestEscapeRerunEvidence(t *testing.T) {
 		t.Errorf("a persisted absent joined with an unreadable rerun = %s, want unreadable", got.OutgoingStore)
 	}
 	// Nothing persisted: the owed side, and no install ID, whatever the rerun read.
-	got = escapeRerunEvidence(nil, &restorejournal.Evidence{LocationFile: absent, OutgoingStore: absent, OutgoingInstallID: "arkham", IncomingStore: absent})
-	if got.LocationFile != unread || got.OutgoingStore != unread || got.OutgoingInstallID != "" {
-		t.Errorf("with nothing persisted = %+v, want the location and the store unreadable and no install ID", got)
+	// The escape does not move the location file, so the rerun's own reading of
+	// it stands; the store it replaced is unreadable and has no install ID.
+	got = escapeRerunEvidence(nil, &restorejournal.Evidence{LocationFile: seen, OutgoingStore: absent, OutgoingInstallID: "arkham", IncomingStore: absent})
+	if got.LocationFile != seen || got.OutgoingStore != unread || got.OutgoingInstallID != "" {
+		t.Errorf("with nothing persisted = %+v, want the rerun's location reading, the store unreadable and no install ID", got)
 	}
 }

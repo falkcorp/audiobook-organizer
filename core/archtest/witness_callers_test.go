@@ -124,6 +124,11 @@ func TestArchtest_WitnessCallers(t *testing.T) {
 	t.Run("ConstructorCallInKernel", func(t *testing.T) {
 		one(t, "kernel/other.go", "package kernel\n\nimport \"github.com/falkcorp/mediacore/storage\"\n\nvar k = storage.WitnessKeyOf(\"core/auth\", nil)\n", "WitnessKeyOf")
 	})
+	t.Run("CallInAFileNoTagSetBuilds", func(t *testing.T) {
+		// Every tag set but one narrow windows pattern builds for the host
+		// OS, so a windows-only file is among IgnoredGoFiles of its package.
+		one(t, "gotham/key_windows.go", "//go:build windows\n\npackage gotham\n\nimport \"github.com/falkcorp/mediacore/storage\"\n\nvar k = storage.WitnessKeyOf(\"core/auth\", nil)\n", "WitnessKeyOf")
+	})
 	t.Run("KeyspaceConstructorElsewhere", func(t *testing.T) {
 		one(t, "gotham/key.go", imp+"var k = storage.WitnessKeyspaceOf(\"core/auth\")\n", "WitnessKeyspaceOf")
 	})
@@ -233,6 +238,17 @@ func TestArchtest_WitnessCallersRoot(t *testing.T) {
 	})
 	t.Run("ConstructorCall", func(t *testing.T) {
 		one(t, imp+"var k = storage.WitnessKeyOf(\"core/auth\", nil)\n", "WitnessKeyOf")
+	})
+	t.Run("CallInAFileNoTagSetBuilds", func(t *testing.T) {
+		core := witnessTree(t, nil)
+		body := "//go:build windows\n\n" + imp + "var k = storage.WitnessKeyOf(\"core/auth\", nil)\n"
+		got, err := WitnessCallerFindingsRoot(rootTree(t, core, map[string]string{"internal/books/witness_windows.go": body}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || !strings.Contains(got[0], "witness_windows.go") || !strings.Contains(got[0], "WitnessKeyOf") {
+			t.Errorf("findings = %q, want exactly one naming witness_windows.go and WitnessKeyOf", got)
+		}
 	})
 	t.Run("KeyspaceConstructorCall", func(t *testing.T) {
 		one(t, imp+"var k = storage.WitnessKeyspaceOf(\"core/auth\")\n", "WitnessKeyspaceOf")
