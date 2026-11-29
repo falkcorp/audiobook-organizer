@@ -1,22 +1,33 @@
 # file: .github/actions/go-build-cache/save/action.yml
-# version: 1.0.0
+# version: 2.0.0
 # guid: 5f666af7-5548-4cc9-b8e1-8ba1793c3447
 # last-edited: 2026-11-28
 
-# Saves the Go build and module cache under the key ../restore computed, from
-# the job's own step right after its build, not from a post step: a post step
-# never runs for a run that is cancelled or fails later, and pushes to main
-# cancel each other. Call it with `if: ${{ !cancelled() }}`: a red run's
-# compiled objects are as reusable as a green run's.
+# Saves the Go build cache (and, in the one job that holds it, the module
+# cache) under the keys ../restore computed, from the job's own step right
+# after its build, not from a post step: a post step never runs for a run that
+# is cancelled or fails later, and pushes to main cancel each other. Call it
+# with `if: ${{ !cancelled() }}`: a red run's compiled objects are as reusable
+# as a green run's.
 #
-# It saves nothing when the restore matched its key exactly (the entry exists
-# and is immutable), when the event or ref may not save, or when the build
-# cache is below a size floor. The floor is the fix for the 2026-11 poisoning:
-# the old shared key was first saved by a job that compiled almost nothing
-# (about 7 KB), and every later job hit that key exactly and never saved, so
-# every job compiled cold. An entry below the floor can never hold a key.
+# Build cache. Saves nothing when the restore matched its key exactly (the
+# entry exists and is immutable), when the event or ref may not save (only
+# main saves a build cache), or when the build cache is below a size floor.
+# The floor is the fix for the 2026-11 poisoning: the old shared key was first
+# saved by a job that compiled almost nothing (about 7 KB), and every later job
+# hit that key exactly and never saved, so every job compiled cold.
+#
+# Before saving it prunes what this job did not use. Go refreshes a cache
+# file's mtime when it uses one whose mtime is more than an hour old
+# (cmd/go/internal/cache mtimeInterval), so a file this job used has an mtime
+# no older than an hour before the job started (../restore records the start).
+# Every older file is a stale object of an earlier source version, or only a
+# reader's; deleting it keeps the entry to what its saver builds instead of
+# growing with every generation it was restored from. A matrix flavour's saver
+# is whichever shard finishes first and the other shards' test variants are
+# unused in it, so a matrix passes prune-unused-minutes of days, not 65.
 name: Save Go build cache (flavour)
-description: Save ~/.cache/go-build and ~/go/pkg/mod under ../restore's key, above a size floor.
+description: Prune and save ~/.cache/go-build under ../restore's key, above a size floor; optionally ~/go/pkg/mod.
 
 inputs:
   key:
@@ -32,11 +43,30 @@ inputs:
     description: Minimum size of ~/.cache/go-build, in MiB, worth saving.
     required: false
     default: "200"
+  prune-unused-minutes:
+    description: >-
+      Delete build-cache files whose mtime is more than this many minutes
+      before the job started. 65 for a single saving job (Go's one-hour mtime
+      granularity plus margin); a matrix flavour passes days.
+    required: false
+    default: "65"
+  mod-key:
+    description: "steps.<restore>.outputs.mod-key, in the one job with modules: save"
+    required: false
+    default: ""
+  mod-cache-hit:
+    description: steps.<restore>.outputs.mod-cache-hit
+    required: false
+    default: ""
+  mod-save-allowed:
+    description: steps.<restore>.outputs.mod-save-allowed
+    required: false
+    default: "false"
 
 runs:
   using: composite
   steps:
-    - name: Go build cache size floor
+    - name: Prune and size the Go build cache
       id: floor
       shell: bash
       env:
@@ -44,16 +74,25 @@ runs:
         HIT: ${{ inputs.cache-hit }}
         ALLOWED: ${{ inputs.save-allowed }}
         FLOOR: ${{ inputs.floor-mb }}
+        PRUNE_MIN: ${{ inputs.prune-unused-minutes }}
       run: |
         set -euo pipefail
         save=false
+        dir="$HOME/.cache/go-build"
         if [ "$ALLOWED" != true ]; then
           echo "go build cache: this event/ref/job does not save ($KEY)"
         elif [ "$HIT" = true ]; then
           echo "go build cache: $KEY already exists"
         else
-          mb="$(du -sm "$HOME/.cache/go-build" 2>/dev/null | cut -f1 || true)"
-          mb="${mb:-0}"
+          case "$PRUNE_MIN" in ''|*[!0-9]*) echo "::error::prune-unused-minutes must be digits"; exit 1 ;; esac
+          start="${GO_BUILD_CACHE_JOB_START:?../restore did not record the job start}"
+          before="$(du -sm "$dir" 2>/dev/null | cut -f1 || true)"
+          # Only the object directories (00-ff); the top-level README,
+          # trim.txt and testexpire.txt stay.
+          find "$dir" -mindepth 2 -type f ! -newermt "@$(( start - PRUNE_MIN * 60 ))" -delete 2>/dev/null || true
+          mb="$(du -sm "$dir" 2>/dev/null | cut -f1 || true)"
+          before="${before:-0}"; mb="${mb:-0}"
+          echo "go build cache: pruned files unused for ${PRUNE_MIN} min before the job start: ${before} MiB -> ${mb} MiB"
           if [ "$mb" -lt "$FLOOR" ]; then
             echo "::warning::go build cache: ${mb} MiB is below the ${FLOOR} MiB floor, not saving $KEY"
           else
@@ -71,9 +110,7 @@ runs:
       if: steps.floor.outputs.save == 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
+        path: ~/.cache/go-build
         key: ${{ inputs.key }}
         lookup-only: true
 
@@ -81,7 +118,33 @@ runs:
       if: steps.floor.outputs.save == 'true' && steps.lookup.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
+        path: ~/.cache/go-build
         key: ${{ inputs.key }}
+
+    - name: Go module cache
+      id: mod
+      if: inputs.mod-key != ''
+      shell: bash
+      env:
+        KEY: ${{ inputs.mod-key }}
+        HIT: ${{ inputs.mod-cache-hit }}
+        ALLOWED: ${{ inputs.mod-save-allowed }}
+      run: |
+        set -euo pipefail
+        save=false
+        if [ "$ALLOWED" != true ]; then
+          echo "go module cache: this event/ref, or a PR whose go.sum matches its base, does not save ($KEY)"
+        elif [ "$HIT" = true ]; then
+          echo "go module cache: $KEY already exists"
+        else
+          echo "go module cache: saving $(du -sm "$HOME/go/pkg/mod" | cut -f1) MiB as $KEY"
+          save=true
+        fi
+        echo "save=$save" >> "$GITHUB_OUTPUT"
+
+    - name: Save Go module cache
+      if: steps.mod.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/pkg/mod
+        key: ${{ inputs.mod-key }}

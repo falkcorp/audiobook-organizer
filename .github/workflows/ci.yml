@@ -42,28 +42,37 @@
 #                                                                   -tags pprof steps); dashboard-reference (also
 #                                                                   builds promtool's module, GOFLAGS=-mod=mod);
 #                                                                   root short shards in the merge queue (cover);
-#                                                                   core/4 in the merge queue (module, cover).
-#   darwin           vet-darwin (main, PR)                          none
-#   integration      vet-integration (main, PR)                     none
-#   race-short       short shards 1/4-4/4 (main, PR; race runs)     none; the four shards differ only in which
+#                                                                   core/4 in the merge queue (module, cover);
+#                                                                   go-vet-lint (golangci-lint binary); and, in
+#                                                                   other workflows, binary-smoke, codeql, e2e,
+#                                                                   lint-trial, ratchet-lower, split-readiness,
+#                                                                   unit-lifecycle, vulnerability-scan.
+#   darwin           vet-darwin (main)                              none
+#   integration      vet-integration (main)                         none
+#   race-short       short shards 1/4-4/4 (main; race runs)         none; the four shards differ only in which
 #                                                                   packages are under test (cover-instrumented)
-#   race-short-core  short shard core/4 (main, PR; race runs)       none
-#   race-fixture     fixture shards 1/6-6/6 (main, PR)              none; shards differ only in packages under test
-#   core-ci          core-ci.yml core-ci (main, PR; race runs)      nightly.yml core-nightly (cover); core-ci in
+#   race-short-core  short shard core/4 (main; race runs)           none
+#   race-fixture     fixture shards 1/6-6/6 (main)                  none; shards differ only in packages under test
+#   core-ci          core-ci.yml core-ci (main; race runs)          nightly.yml core-nightly (cover); core-ci in
 #                                                                   the merge queue (race). The saver also runs
 #                                                                   plain go build and go vet, -tags pprof vet
 #                                                                   and test, a golangci-lint install and, when
 #                                                                   core/go.mod changed, a root go build: extra
 #                                                                   objects in the entry, none displacing these.
 #
-# Main saves under <flavour>-<go>-<go.sum>-main-<6-hour slot>; a pull request
-# saves once under <...>-pr<N> and restores its own entry, then main's newest.
+# Only main saves a build cache, under
+# <os>-<arch>-gobuild-<flavour>-<go>-<go.sum>-main-<6-hour slot>, after
+# pruning files no build of the job used (the save action's
+# prune-unused-minutes). A pull request restores main's newest entry and saves
+# nothing: per-PR entries were what crowded main's out of the 10 GB cache
+# (2026-11-28: main's darwin, integration, core-ci and race-short-core entries
+# were gone within two and a half hours of their save). The module cache is a
+# separate entry, <os>-<arch>-gomod-<go.sum>, saved by vet-integration on main
+# and, on a pull request, only when that PR changes a go.sum (deleted when it
+# closes, go-cache-pr-cleanup.yml). Each saving workflow ends with a
+# go-cache-gc job that deletes main's entries a newer one replaced and prints
+# each entry's size against scripts/ci/go_cache_gc.py's budget table.
 # A matrix flavour's first shard to finish saves; the rest find the key taken.
-# The repo cache is capped at 10 GB and shared with buildkit and setup-go
-# caches from other workflows, so main's entries can be evicted until that
-# crowding is moved off it: post-green follow-up PR 2, branch
-# agent/platform-core-f4-08-cache-crowding (todo.d BUILDKIT-GHA-CACHE-CROWDING
-# and GO-CACHE-OUTSIDE-CI).
 name: Continuous Integration
 
 # No `paths-ignore` here, on purpose (07-C2, 2026-10-09). The `changes` job
@@ -223,12 +232,18 @@ jobs:
   ci:
     name: Minimal CI
     needs: changes
-    # Its Go Tests job is off for good (run-go-tests below); its Go Vet & Build
-    # and Go Lint jobs have no skip input, so a web-only change still runs
-    # them. Its frontend half is off (run-frontend below): its install is an
-    # `npm ci` in web/ that cannot call scripts/ci/build_web.sh, so once web/
-    # depends on core/web it would fail. The frontend-lint-build and
-    # frontend-test jobs below run those checks after the one entry point.
+    # Every Go job of it is off: Go Tests for good (run-go-tests below, the
+    # short shards replace it), and since 2026-11-28 Go Vet & Build and Go
+    # Lint too (run-go-vet-build and go-lint below; go-vet-lint in this file
+    # runs both). Those two restored and saved their own Go cache with a
+    # plain actions/cache on every pull request ref, about 0.7-1.5 GiB each,
+    # outside this repo's cache scheme (scripts/ci/go_cache_gc.py's budget
+    # says what that did to the 10 GB cache). Its frontend half is off
+    # (run-frontend below): its install is an `npm ci` in web/ that cannot
+    # call scripts/ci/build_web.sh, so once web/ depends on core/web it would
+    # fail. The frontend-lint-build and frontend-test jobs below run those
+    # checks after the one entry point. What is left is the advisory
+    # super-linter and the summary.
     if: ${{ needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' }}
     # Pin bumped 2026-08-12 to pick up falkcorp/github-common#346, which raises
     # the `Go Tests (short, race)` job cap from 20 to 35 minutes. That job runs
@@ -256,7 +271,63 @@ jobs:
       run-frontend: false
       # go-test-short-shards below runs the same suite in four shards and replaces the built-in Go Tests (short, race) job.
       run-go-tests: false
-      go-lint: true
+      # go-vet-lint below runs go vet, go build and golangci-lint as a
+      # reader of the plain Go cache flavour.
+      run-go-vet-build: false
+      go-lint: false
+      # Advisory only: reports, never blocks. See super-linter-pr.env.
+      super-linter: true
+    secrets: inherit
+
+  # go vet, go build and golangci-lint over the root module, moved here from
+  # Minimal CI (falkcorp/github-common reusable-ci-minimal.yml) on 2026-11-28
+  # so they read the plain flavour of this repo's Go cache instead of saving
+  # their own entry per pull request. Same commands as there: `go vet ./...`,
+  # `go build ./...`, then golangci-lint at the pin the ratchet jobs use.
+  # Makefile's test-short-shard has no vet prerequisite because this job
+  # gates it.
+  go-vet-lint:
+    name: Go Vet, Build & Lint
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
+
+      - name: Install system packages
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build
+        run: go build ./...
+
+      - name: Install golangci-lint
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       # --enable-only OVERRIDES .golangci.yml's enable list, and it is load-bearing,
       # not a tidiness flag. That config also enables errcheck, which currently has
       # 838 open findings held as Wave 0's backlog (see the header in .golangci.yml,
@@ -286,10 +357,8 @@ jobs:
       # removing the selector -- that was the original plan for this line, and
       # closing the backlog to 0 doesn't retire the ratchet job on its own
       # (interfacebloat's is still live at a 0 baseline); it's a separate call.
-      golangci-lint-args: '--enable-only nolintlint'
-      # Advisory only: reports, never blocks. See super-linter-pr.env.
-      super-linter: true
-    secrets: inherit
+      - name: golangci-lint run
+        run: golangci-lint run --enable-only nolintlint ./...
 
   # Project-specific: the interface-width ratchet.
   #
@@ -908,6 +977,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc (identical in every matrix leg).
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -927,7 +999,7 @@ jobs:
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: darwin
-          save: main-and-pr
+          save: main
 
       # The step's own limit sits inside the job's (15 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
@@ -954,6 +1026,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc (identical in every matrix leg).
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -973,7 +1048,10 @@ jobs:
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: integration
-          save: main-and-pr
+          save: main
+          # The one module-cache saver (../restore's header): main, and a PR
+          # whose go.sum differs from its base.
+          modules: save
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -988,6 +1066,12 @@ jobs:
         timeout-minutes: ${{ github.event_name == 'merge_group' && 15 || 13 }}
         run: make vet-integration
 
+      # Every module of both modules' graphs, not only what the vet built,
+      # so the one module entry serves every flavour.
+      - name: Download every module for the module cache
+        if: ${{ !cancelled() && steps.gocache.outputs.mod-save-allowed == 'true' && steps.gocache.outputs.mod-cache-hit != 'true' }}
+        run: go mod download && go -C core mod download
+
       - name: Save Go build cache (integration)
         if: ${{ !cancelled() }}
         uses: ./.github/actions/go-build-cache/save
@@ -995,6 +1079,9 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          mod-key: ${{ steps.gocache.outputs.mod-key }}
+          mod-cache-hit: ${{ steps.gocache.outputs.mod-cache-hit }}
+          mod-save-allowed: ${{ steps.gocache.outputs.mod-save-allowed }}
 
   # Project-specific: verify mockery mocks are not stale
   mocks-check:
@@ -1147,6 +1234,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc (identical in every matrix leg).
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     strategy:
       fail-fast: false
       matrix:
@@ -1269,7 +1359,7 @@ jobs:
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || matrix.shard == 'core/4' && 'race-short-core' || 'race-short' }}
-          save: ${{ needs.changes.outputs.race == 'true' && 'main-and-pr' || 'never' }}
+          save: ${{ needs.changes.outputs.race == 'true' && 'main' || 'never' }}
           module-dir: ${{ needs.changes.outputs.race == 'true' && matrix.shard == 'core/4' && 'core' || '.' }}
 
       - name: Install system dependencies
@@ -1323,6 +1413,11 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          # race-short's saver is whichever of four shards finishes first;
+          # the others' test variants are unused in it, so prune only what no
+          # saving shard has touched in 3 days. core/4 saves its own flavour
+          # alone.
+          prune-unused-minutes: ${{ matrix.shard == 'core/4' && '65' || '4320' }}
 
       - name: Upload shard coverage profile
         if: ${{ matrix.shard != 'core/4' }}
@@ -1454,6 +1549,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' }}
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc (identical in every matrix leg).
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     strategy:
       fail-fast: false
       matrix:
@@ -1518,7 +1616,7 @@ jobs:
         uses: ./.github/actions/go-build-cache/restore
         with:
           flavour: race-fixture
-          save: main-and-pr
+          save: main
 
       # ffmpeg (ffmpeg + ffprobe) and libchromaprint-tools (fpcalc): the
       # selected packages include internal/audiobooks, internal/organizer,
@@ -1620,6 +1718,8 @@ jobs:
           key: ${{ steps.gocache.outputs.key }}
           cache-hit: ${{ steps.gocache.outputs.cache-hit }}
           save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          # Six shards race for the save, as the short shards do.
+          prune-unused-minutes: '4320'
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
         if: ${{ !cancelled() }}
@@ -1629,3 +1729,38 @@ jobs:
           path: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
           if-no-files-found: ignore
           retention-days: 30
+
+  # After this workflow's Go cache savers: delete main's entries they
+  # superseded (an older slot, go.sum or Go version of the same flavour, once
+  # an entry for the current go.sum is present), then print every main entry's
+  # size against scripts/ci/go_cache_gc.py's budget table, warning at 25% over
+  # and on a flavour with no main entry (evicted). Its own job because it holds
+  # the workflow's only `actions: write`, and it runs no test or repo build.
+  go-cache-gc:
+    name: go-cache-gc
+    needs: [changes, vet-darwin, vet-integration, go-test-short-shards, fixture-tests]
+    if: ${{ always() && needs.changes.outputs.go == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout (scripts/ci only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - name: Delete superseded Go cache entries and report sizes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SUMS_0: ${{ needs.vet-darwin.outputs.gocache-sums }}
+          SUMS_1: ${{ needs.vet-integration.outputs.gocache-sums }}
+          SUMS_2: ${{ needs.go-test-short-shards.outputs.gocache-sums }}
+          SUMS_3: ${{ needs.fixture-tests.outputs.gocache-sums }}
+        run: >-
+          python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
+          --sums "$SUMS_0" --sums "$SUMS_1" --sums "$SUMS_2" --sums "$SUMS_3"
+          --family build:darwin --family build:integration --family build:race-short --family build:race-short-core --family build:race-fixture --family gomod

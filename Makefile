@@ -384,7 +384,7 @@ test-short: vet
 ## assigned exactly once before running anything, and fails on an empty shard.
 ## `--plan` / `--check` on that script print the split without running tests.
 ##
-## No `vet` prerequisite: Minimal CI's Go Vet & Build job gates it, and each
+## No `vet` prerequisite: ci.yml's go-vet-lint job (Go Vet, Build & Lint) gates it, and each
 ## matrix shard would pay for it again. test-short is unchanged.
 ##
 ## SHARD_RACE is the race flag, `-race` unless overridden. ci.yml passes
