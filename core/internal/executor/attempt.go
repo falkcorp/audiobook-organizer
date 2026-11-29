@@ -689,6 +689,13 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 			ev.Event = "fail"
 		case tasks.StateCanceled:
 			next.Result = res
+			// A body that returns a reason of its own beside the stop keeps it on
+			// the record: the stop's own cause ("context canceled", the run
+			// context's cause) says nothing the state does not. Code branches on
+			// State and Reason only, never on this text.
+			if err != nil && !a.bareStop(err) {
+				next.Error = errText(err)
+			}
 			ev.Event = "cancel"
 		default:
 			ev.Event = "interrupt"
@@ -705,6 +712,16 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 	if mErr == nil && yield && out.State == tasks.StateQueued {
 		a.e.ins.yielded(a.d.kind)
 	}
+}
+
+// bareStop reports whether err is nothing but the stop that ended the run: the
+// run context's own cause, or the context package's bare cancellation. Any
+// other error, including one that wraps either, carries a reason of the body's.
+func (a *attempt) bareStop(err error) bool {
+	if err == context.Cause(a.ctx) {
+		return true
+	}
+	return errors.Is(err, context.Canceled) && err.Error() == context.Canceled.Error()
 }
 
 // yieldNext is ErrContinueInPlace (5T.3.6): re-queued under the same run ID
