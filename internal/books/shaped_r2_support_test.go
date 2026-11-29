@@ -187,9 +187,11 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 
 // shapedR2ReportProblems is every way the report says the store is not the
 // plan at scale: generated at another scale, an event shortfall, more torn
-// values than the fixture holds (a torn row was cloned), or a family whose
-// deviation is not the pinned one.
-func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
+// values than the fixture holds (a torn row was cloned), a P1 family missing
+// from the report or one it names that P1 does not, a family whose target is
+// not P1's count at scale (p1, from p1_counts.json, not the report's own
+// figure), or a family whose deviation is not the pinned one.
+func shapedR2ReportProblems(rep shapedR2Report, scale float64, p1 map[string]int64) []string {
 	var out []string
 	if rep.Scale != scale {
 		out = append(out, fmt.Sprintf("the store was generated at scale %v, not %v", rep.Scale, scale))
@@ -217,6 +219,11 @@ func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
 	seen := map[string]bool{}
 	for _, f := range rep.Families {
 		seen[f.Prefix] = true
+		if n, ok := p1[f.Prefix]; !ok {
+			out = append(out, fmt.Sprintf("family %s is in the report but not in P1's counts", f.Prefix))
+		} else if want := shapedR2ScaledKeys(n, scale); f.TargetKeys != want {
+			out = append(out, fmt.Sprintf("family %s has target %d, but P1's %d at scale %v is %d", f.Prefix, f.TargetKeys, n, scale, want))
+		}
 		if f.Deviation != f.TargetKeys-f.Keys {
 			out = append(out, fmt.Sprintf("family %s: deviation %d is not its target %d less its keys %d", f.Prefix, f.Deviation, f.TargetKeys, f.Keys))
 		}
@@ -229,7 +236,32 @@ func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
 			out = append(out, fmt.Sprintf("pinned family %s is not in the report", p))
 		}
 	}
+	for p := range p1 {
+		if !seen[p] {
+			out = append(out, fmt.Sprintf("P1 family %s is not in the report", p))
+		}
+	}
 	sort.Strings(out)
+	return out
+}
+
+// shapedR2LoadP1 is p1_counts.json's key count per family prefix.
+func shapedR2LoadP1(t *testing.T) map[string]int64 {
+	t.Helper()
+	raw, err := os.ReadFile(shapedR2P1Counts)
+	require.NoError(t, err)
+	var doc struct {
+		Families []struct {
+			Prefix string `json:"prefix"`
+			Keys   int64  `json:"keys"`
+		} `json:"families"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	out := make(map[string]int64, len(doc.Families))
+	for _, f := range doc.Families {
+		out[f.Prefix] = f.Keys
+	}
+	require.NotEmpty(t, out, shapedR2P1Counts)
 	return out
 }
 
@@ -238,7 +270,7 @@ func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
 func shapedR2RequireReport(t *testing.T, path string, scale float64) shapedR2Report {
 	t.Helper()
 	rep := shapedR2ReadReport(t, path)
-	if p := shapedR2ReportProblems(rep, scale); len(p) > 0 {
+	if p := shapedR2ReportProblems(rep, scale, shapedR2LoadP1(t)); len(p) > 0 {
 		t.Fatalf("%s does not describe the planned store:\n  %s", path, strings.Join(p, "\n  "))
 	}
 	return rep
@@ -417,6 +449,9 @@ type shapedR2Boot struct {
 	MeasuredTo string          `json:"measured_to"`
 	Seconds    float64         `json:"seconds"`
 	Phases     []shapedR2Phase `json:"phases"`
+	// Degraded is the /health token of each degraded start step that failed in
+	// this boot (the boot went on, as serve's does).
+	Degraded []string `json:"degraded,omitempty"`
 }
 
 // The two boots boot_time.json names. The upgrade boot is the first boot of the
@@ -427,16 +462,20 @@ type shapedR2Boot struct {
 const (
 	shapedR2UpgradeBootName = "upgrade boot (identity stage)"
 	shapedR2SecondBootName  = "second boot"
-	// The stage builds the composition and never runs it (Run starts the
+	// The stage builds the composition and runs books' boot repairs as the
+	// repairs start hook does, but never runs the app (Run starts the
 	// schedulers, whose maintenance would rewrite the generated rows), so its
-	// clock stops when the build has returned: storage open, every migration,
-	// Register and Attach. Nothing after that point migrates anything.
-	shapedR2UpgradeMeasuredTo = "built: app.New and Attach returned (storage open, every migration, Register); the stage never runs the app"
+	// clock stops when those have returned. That is every migration and repair a
+	// first boot of this build does to the store. The other start hooks (the
+	// operations registry's recovery sweep, the schedulers) first run in the
+	// second boot, which is held to the same limit and checked by the boot
+	// invariant (shapedR2BootFindings).
+	shapedR2UpgradeMeasuredTo = "built and repaired: app.New and Attach returned (storage open, every migration, Register), then books' boot repairs (the gap-fill strip, the open-time repairs, the opv3 reconcile); the other start hooks first run in the second boot"
 	shapedR2SecondMeasuredTo  = `"ready":true on /health`
 )
 
 // shapedR2BootTime is boot_time.json: the upgrade boot, the second boot, and
-// the limit both are held to (R2STORE_SHAPED_READY_TIMEOUT, default 25m). The
+// the limit both are held to (a default deploy's ready wait, shapedR2DeployReadyWait). The
 // limit is the gate's threshold, and it applies to the upgrade boot first,
 // because that is where the R3 upgrade's migrations run.
 type shapedR2BootTime struct {
@@ -483,6 +522,10 @@ func shapedR2BootPhases(t *testing.T, a *app.App) []shapedR2Phase {
 // lands on the pinned table at its scale passes, and each way a store can be
 // smaller or other than the plan fails.
 func TestShapedR2ReportProblems(t *testing.T) {
+	p1 := map[string]int64{"opv2:log:": 43_745_789}
+	for p := range shapedR2PinnedDeviations[1] {
+		p1[p] = 10_000
+	}
 	plan := func() shapedR2Report {
 		var rep shapedR2Report
 		rep.Scale = 1
@@ -497,7 +540,7 @@ func TestShapedR2ReportProblems(t *testing.T) {
 			Families: []shapedR2InvalidJSONFamily{{Prefix: "opv3:run:", Fixture: 1, Store: 1}}}
 		return rep
 	}
-	assert.Empty(t, shapedR2ReportProblems(plan(), 1))
+	assert.Empty(t, shapedR2ReportProblems(plan(), 1, p1))
 
 	for name, c := range map[string]struct {
 		edit func(*shapedR2Report)
@@ -533,14 +576,24 @@ func TestShapedR2ReportProblems(t *testing.T) {
 				}
 			}
 		}, "pinned family opv2:strike: is not in the report"},
+		"an unpinned P1 family missing from the report": {func(r *shapedR2Report) {
+			r.Families = r.Families[:len(r.Families)-1]
+		}, "P1 family opv2:log: is not in the report"},
+		"a target that is not P1's at the scale": {func(r *shapedR2Report) {
+			f := &r.Families[len(r.Families)-1]
+			f.TargetKeys, f.Keys = 4_374_579, 4_374_579
+		}, "family opv2:log: has target 4374579, but P1's 43745789 at scale 1 is 43745789"},
+		"a family P1 does not have": {func(r *shapedR2Report) {
+			r.Families = append(r.Families, shapedR2ReportFamily{Prefix: "joker:", Disposition: "grow", TargetKeys: 5, Keys: 5})
+		}, "family joker: is in the report but not in P1's counts"},
 	} {
 		rep := plan()
 		c.edit(&rep)
-		p := shapedR2ReportProblems(rep, 1)
+		p := shapedR2ReportProblems(rep, 1, p1)
 		if !assert.NotEmptyf(t, p, "%s: accepted", name) {
 			continue
 		}
 		assert.Containsf(t, strings.Join(p, "\n"), c.want, name)
 	}
-	assert.Contains(t, strings.Join(shapedR2ReportProblems(plan(), 0.5), "\n"), "no deviations are pinned for scale 0.5")
+	assert.Contains(t, strings.Join(shapedR2ReportProblems(plan(), 0.5, p1), "\n"), "no deviations are pinned for scale 0.5")
 }

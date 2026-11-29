@@ -452,7 +452,7 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	work := t.TempDir()
 	shapedR2CopyStoreWritable(t, src, work)
 	shapedRepointRoot(t, work)
-	bootShapedR2Store(t, work, shapedR2DefaultWait)
+	bootShapedR2Store(t, work, shapedR2DeployReadyWait(t))
 
 	var fd shapedR2Findings
 	d := shapedR2DiffStores(t, src, work)
@@ -484,21 +484,28 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 }
 
 // shapedR2StageAppended are the families the identity stage's upgrade boot may
-// add keys to, and only add, by name. The stage builds the composition and
-// never runs it, so no operation runs and no maintenance is due: what the build
-// writes is one activity entry describing itself, with its index rows. Every
-// other watched family, books' and core's identity records alike, must be
-// byte-identical across the stage, apart from the API keys the stage mints
-// (shapedR2StageMinted). A migration the upgrade boot runs that rewrites a
-// watched family in place therefore turns this red until the family is named
-// here, with the migration that rewrites it: the store the second boot and the
-// scale invariants see is then still known to be the generated one.
+// add keys to, and only add, by name. The stage builds the composition and runs
+// books' boot repairs, but never runs it, so no operation runs and no
+// maintenance is due: what the build writes is one activity entry describing
+// itself, with its index rows. Keys added anywhere else are a finding, apart
+// from the API keys the stage mints (shapedR2StageMinted).
 var shapedR2StageAppended = map[string]string{
 	"act:debug:": "the build's own activity entry",
 	"act:lvl:":   "index of the build's activity entry",
 	"act:src:":   "index of the build's activity entry",
 	"act:typ:":   "index of the build's activity entry",
 }
+
+// shapedR2StageWritten is what the upgrade boot may do to a watched family
+// besides append: change up to Changed values and remove up to Removed keys,
+// each row citing the code that writes it. Every other watched family, books'
+// and core's identity records alike, is byte-identical across the stage. A
+// migration or repair the upgrade boot runs that rewrites or removes rows of a
+// family not listed here, or more of them than listed, turns the stage red
+// until a row is added here naming the code that does it: the store the second
+// boot and the scale invariants see is then still known to be the generated
+// one, changed only where the upgrade says.
+var shapedR2StageWritten = map[string]shapedR2BootMay{}
 
 // shapedR2StageAppendCap is the most keys the stage may add to one appended
 // family. At scale 1 and 0.1 the build added one entry and one row to each
@@ -520,9 +527,17 @@ func shapedR2StageFindings(t *testing.T, before, after string, minted int) []str
 	var fd shapedR2Findings
 	d := shapedR2DiffStores(t, before, after)
 	for p, tl := range d.removed {
+		if may, ok := shapedR2StageWritten[p]; ok && int64(tl.n) <= may.Removed {
+			t.Logf("identity stage removed %d keys of %s (%s)", tl.n, p, may.Why)
+			continue
+		}
 		fd.add("the identity stage removed %d keys of family %s, e.g. %q", tl.n, p, tl.eg)
 	}
 	for p, tl := range d.changed {
+		if may, ok := shapedR2StageWritten[p]; ok && int64(tl.n) <= may.Changed {
+			t.Logf("identity stage rewrote %d values of %s (%s)", tl.n, p, may.Why)
+			continue
+		}
 		fd.add("the identity stage changed %d values of family %s, e.g. %q", tl.n, p, tl.eg)
 	}
 	got := 0
@@ -608,6 +623,13 @@ func TestShapedR2StageFindings(t *testing.T) {
 			"added 1 keys to family opv2:err:, which is not a stage-appended family"},
 		{"more key rows than keys minted", nil, 2,
 			"added 3 rows under"},
+		{"more than the cap added to an appended family", func() map[string]string {
+			m := map[string]string{}
+			for i := range shapedR2StageAppendCap {
+				m[fmt.Sprintf("act:lvl:debug:01M8ARKHAM%016d", i)] = "debug:01M8BATCAVE0000000000000006"
+			}
+			return m
+		}(), 1, fmt.Sprintf("added %d keys to family act:lvl:", shapedR2StageAppendCap+1)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			found := shapedR2StageFindings(t, before, write(t, base, minted, c.edit), c.minted)

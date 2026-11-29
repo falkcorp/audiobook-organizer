@@ -7,9 +7,12 @@ package books
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -37,14 +40,50 @@ import (
 //
 //	R2STORE_SHAPED_STORE          the generated store; unset skips the test
 //	R2STORE_SHAPED_OUT            directory boot_time.json is written to
-//	R2STORE_SHAPED_READY_TIMEOUT  the limit (default 25m): the upgrade boot to built, the second to ready on /health
+//
+// The limit both boots are held to is not an environment setting: it is a
+// default deploy's ready wait, the Makefile's DEPLOY_READY_TIMEOUT default,
+// read from the Makefile (shapedR2DeployReadyWait) so the two cannot drift. A
+// production-shaped upgrade boot slower than that needs the cutover's deploy to
+// raise DEPLOY_READY_TIMEOUT, which is what the red says.
 const (
-	shapedR2DefaultWait  = 25 * time.Minute
 	shapedR2BootTimeFile = "boot_time.json"
 	shapedR2StoreEnv     = "R2STORE_SHAPED_STORE"
 	shapedR2OutEnv       = "R2STORE_SHAPED_OUT"
-	shapedR2TimeoutEnv   = "R2STORE_SHAPED_READY_TIMEOUT"
 )
+
+// shapedR2DeployReadyDefault finds the Makefile's DEPLOY_READY_TIMEOUT default.
+var shapedR2DeployReadyDefault = regexp.MustCompile(`(?m)^DEPLOY_READY_TIMEOUT \?= ([0-9]+)[ \t]*$`)
+
+// shapedR2DeployReadyWait is the gate's limit: the seconds a default deploy
+// waits for ready (the Makefile's DEPLOY_READY_TIMEOUT default, which
+// scripts/deploy-wait-ready.sh is handed), read from the repository's Makefile.
+func shapedR2DeployReadyWait(t *testing.T) time.Duration {
+	t.Helper()
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	raw, err := os.ReadFile(filepath.Join(wd, "..", "..", "Makefile"))
+	require.NoError(t, err)
+	m := shapedR2DeployReadyDefault.FindSubmatch(raw)
+	require.NotNil(t, m, "the Makefile sets no `DEPLOY_READY_TIMEOUT ?= <seconds>` default: the R2-shaped gate's limit is read from it")
+	n, err := strconv.Atoi(string(m[1]))
+	require.NoError(t, err)
+	require.Positive(t, n, "DEPLOY_READY_TIMEOUT")
+	return time.Duration(n) * time.Second
+}
+
+// TestShapedR2DeployReadyWait pins that the gate's limit can be read: a
+// Makefile whose default moved to another form would otherwise fail only the
+// scale-1 job.
+func TestShapedR2DeployReadyWait(t *testing.T) {
+	assert.Positive(t, shapedR2DeployReadyWait(t))
+}
+
+// shapedR2OverLimit is the red in deploy terms.
+func shapedR2OverLimit(boot string, seconds float64, wait time.Duration) string {
+	return fmt.Sprintf("a production-shaped %s took %.1f s, longer than a default deploy's ready wait of %.0f s: raise DEPLOY_READY_TIMEOUT for the cutover or shorten the boot",
+		boot, seconds, wait.Seconds())
+}
 
 // bootShapedR2Store boots the composition on the store copy at work as serve
 // runs a store R2 left (shapedBootConfig) and returns the boot's phase samples
@@ -60,7 +99,7 @@ func bootShapedR2Store(t *testing.T, work string, wait time.Duration) ([]shapedR
 		if ready {
 			break
 		}
-		require.Truef(t, time.Now().Before(deadline), "/health never reported ready within %s", wait)
+		require.Truef(t, time.Now().Before(deadline), "%s (/health never reported ready)", shapedR2OverLimit("second boot", time.Since(start).Seconds(), wait))
 	}
 	seconds := time.Since(start).Seconds()
 	phases := shapedR2BootPhases(t, r.app)
@@ -88,12 +127,7 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 	out := os.Getenv(shapedR2OutEnv)
 	require.NotEmpty(t, out, "%s: where boot_time.json goes", shapedR2OutEnv)
 	require.NoError(t, os.MkdirAll(out, 0o755))
-	wait := shapedR2DefaultWait
-	if v := os.Getenv(shapedR2TimeoutEnv); v != "" {
-		d, err := time.ParseDuration(v)
-		require.NoError(t, err, shapedR2TimeoutEnv)
-		wait = d
-	}
+	wait := shapedR2DeployReadyWait(t)
 
 	// The store must be the plan at full scale before its boot means anything: a
 	// store generated at the cell's scale, or one short of its plan, boots faster.
@@ -110,8 +144,7 @@ func TestProductionShapedStoreR2_BootTime(t *testing.T) {
 		assert.GreaterOrEqual(t, p.Seconds, 0.0, "upgrade boot %s/%s", p.Phase, p.Step)
 	}
 	assert.Greater(t, upgrade.Seconds, 0.0)
-	assert.LessOrEqualf(t, upgrade.Seconds, wait.Seconds(),
-		"the upgrade boot took %.1fs to build, over the %s limit", upgrade.Seconds, wait)
+	assert.LessOrEqualf(t, upgrade.Seconds, wait.Seconds(), "%s", shapedR2OverLimit("upgrade boot", upgrade.Seconds, wait))
 
 	var entries []shapedR2ManifestEntry
 	raw, err := os.ReadFile(filepath.Join(src, shapedR2StoreManifest))
