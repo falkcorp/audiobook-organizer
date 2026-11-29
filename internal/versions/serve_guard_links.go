@@ -260,7 +260,16 @@ func (r *linkResolver) resolve(path string) ([]string, error) {
 			return real, !gone, err
 		})
 		if errors.Is(err, pathutil.ErrLinkTargetUnplaceable) {
-			return keys, nil // the kernel cannot open it: it points at nothing
+			// A ".." after a folder that is not there (or a file): the kernel
+			// cannot open the link today, so it reaches nothing. Fail toward
+			// protection: key the textual reading too, as a plain join and
+			// clean would. A folder created later makes the link resolve right
+			// there, onto a file this guard would otherwise have let a purge
+			// delete first.
+			if !filepath.IsAbs(tgt) {
+				tgt = filepath.Join(filepath.Dir(leaf), tgt)
+			}
+			next, err = filepath.Clean(tgt), nil
 		}
 		if err != nil {
 			return nil, err
