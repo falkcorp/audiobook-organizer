@@ -185,3 +185,30 @@ func boundText(s string) string {
 	}
 	return s[:cut] + fmt.Sprintf("… (%d bytes cut)", len(s)-cut)
 }
+
+// eventAndIndexAllowance is what ResultLimit leaves for the rest of an end's
+// batch: the run event and the state, kind and finish-time index entries that
+// commit with the run row. They are small and fixed, so a fixed allowance is
+// enough, and the ladder catches the rare end that still goes over.
+const eventAndIndexAllowance = 4 << 10
+
+// ResultLimit implements tasks.ResultLimiter: the bytes of Result and Error
+// that fit in this run's terminal batch. It is the store's enforced limit
+// (not the configured one) less the run row encoded without them, less the
+// allowance, floored at 0; ok is false when the executor has no storage handle.
+func (a *attempt) ResultLimit() (int, bool) {
+	if a.e.batchMax == nil {
+		return 0, false
+	}
+	limit := a.e.batchMax()
+	if limit <= 0 {
+		return 0, false
+	}
+	bare := a.rec
+	bare.Result, bare.Error = nil, ""
+	raw, err := json.Marshal(bare)
+	if err != nil {
+		return 0, false
+	}
+	return int(max(0, limit-int64(len(raw))-eventAndIndexAllowance)), true
+}

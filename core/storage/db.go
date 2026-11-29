@@ -561,6 +561,12 @@ func getFrom(r reader, abs []byte) ([]byte, bool, error) {
 	return out, true, closer.Close()
 }
 
+// MaxBatchBytes is the largest batch the store commits: the value Open
+// enforces (OpenOptions.MaxBatchBytes, or the 256 MiB default), which is what
+// Batch.Commit refuses a batch above with ErrBatchTooLarge. It is fixed at
+// Open and does not change while the store is open.
+func (db *DB) MaxBatchBytes() int64 { return db.set.maxBatchBytes }
+
 // Keyspace issues owner's keyspace handle, for the kernel. ok is false when
 // the owner is not registered or declared no keyspace.
 func (db *DB) Keyspace(owner Owner) (Keyspace, bool) {
