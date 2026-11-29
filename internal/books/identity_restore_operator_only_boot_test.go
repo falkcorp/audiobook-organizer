@@ -8,9 +8,13 @@ package books
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
 // Restoring a backup through the API on the sign-in build, through the real
@@ -44,6 +48,9 @@ func TestRestoreOperatorOnlyBoot_NoOwnerEveryCallerIsRefused(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", name, rec.Body.String())
 		require.Contains(t, rec.Body.String(), operatorOnly, "%s: %s", name, rec.Body.String())
 		require.Contains(t, rec.Body.String(), "restore-offline", "%s: the refusal does not say where to restore", name)
+		slot, err := restorejournal.ReadSlot(vfs.Default, stateDirOf(t))
+		require.NoError(t, err)
+		require.False(t, slot.Busy(), "%s: a refused restore left a staged restore: %+v", name, slot)
 	}
 	// An API key is refused by the interactive guard, before the handler: this
 	// cell holds either way and is not evidence of the gate.
@@ -53,22 +60,17 @@ func TestRestoreOperatorOnlyBoot_NoOwnerEveryCallerIsRefused(t *testing.T) {
 }
 
 // TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreNotMounted: core's own
-// backup routes (import and restore of an archive) are not served by this build,
-// so no second path to the same operation exists; if one is mounted later it
-// must carry the same refusal, and this cell then fails until it is updated.
+// backup routes (import, restore and revert of an archive) are not registered by
+// this build, so no second path to the same operation exists. A route that is
+// mounted later must carry the same refusal (core/internal/backuphttp gates it
+// with Deps.OperatorOnlyUntilOwnerSet and Deps.OwnerSet); this cell fails when
+// one appears, until the mount passes both and the cell is updated.
 func TestRestoreOperatorOnlyBoot_CoreArchiveRoutesAreNotMounted(t *testing.T) {
 	w := bootUnownedWorld(t)
-	for _, p := range []string{
-		"/api/core/v1/backups/import",
-		"/api/core/v1/backups/20261129T000000Z-batman/restore",
-		"/api/core/v1/restore/revert",
-	} {
-		rec := opReq(t, w.r, http.MethodPost, p, map[string]any{}, w.session)
-		if rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
-			continue
+	for ri := range w.r.app.Routes() {
+		if strings.HasPrefix(ri.Pattern, "/api/core/v1/backups") || strings.HasPrefix(ri.Pattern, "/api/core/v1/restore") {
+			t.Errorf("%s %s is registered: mount core/internal/backuphttp with OperatorOnlyUntilOwnerSet and OwnerSet, then update this cell", ri.Method, ri.Pattern)
 		}
-		require.Equal(t, http.StatusForbidden, rec.Code, "%s: %s", p, rec.Body.String())
-		require.Contains(t, rec.Body.String(), "operator_only_until_owner_set", "%s: %s", p, rec.Body.String())
 	}
 }
 
