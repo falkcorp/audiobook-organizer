@@ -465,9 +465,13 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool) {
 // unless secretsIn re-supplies it, Local is reset to false unless the writer
 // has secret rights and sets it again, and the write is audited
 // as core.integration.change_url, with the Reason secrets_dropped when a
-// stored secret record was removed by it (05-rbac §7.1; SEC-15). A secret
-// counts as re-supplied only when the raw request carries a value that is
-// neither empty nor an echoed or mask-shaped value (SEC3-4).
+// stored secret record was removed by it (05-rbac §7.1; SEC-15). A request
+// that clears the secret of an existing row over unchanged destinations is
+// audited as core.integration.update plus one core.integration.clear_secret
+// per cleared field that held a record (details: adapter, instance, field,
+// never a value), not as a drop. A secret counts as re-supplied only when the
+// raw request carries a value that is neither empty nor an echoed or
+// mask-shaped value (SEC3-4).
 // An operator-sourced secret (M1.4 step 2) is never stored, so this clearing
 // cannot reach it; it is bound to the destination by origin plus provenance
 // instead: it is served only while every destination field's effective
