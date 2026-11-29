@@ -6,6 +6,7 @@
 package kernel
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -194,4 +195,65 @@ func TestLookupStorage_CreatesNothingAndAddsNoRefusal(t *testing.T) {
 			t.Fatalf("the lookup changed the tree:\nbefore %v\nafter  %v", before, after)
 		}
 	})
+}
+
+// TestResolveStorage_FallbackWarningNamesOnlyAnAttemptedCreate: the warning
+// "the default state directory cannot be created" is a claim that a create was
+// tried. A resolve that creates (ResolveStorage) falls back from a default it
+// could not create and says so; a read-only one and a lookup tried nothing, so
+// they fall back from a default that is absent, silently, and the one that
+// refuses (no swap lock beside the store) never reaches the warning.
+func TestResolveStorage_FallbackWarningNamesOnlyAnAttemptedCreate(t *testing.T) {
+	const warning = "cannot be created; keeping state files beside the database"
+	resolvers := map[string]struct {
+		run      func(h *swapHost, c Config) (string, error)
+		warnsOn  bool
+		lockOnly bool // the resolve falls back only where the swap lock is
+	}{
+		"create": {run: func(h *swapHost, c Config) (string, error) {
+			_, state, err := ResolveStorage(h.ctx, c, "")
+			return state, err
+		}, warnsOn: true},
+		"read-only": {run: func(h *swapHost, c Config) (string, error) {
+			_, state, err := ResolveStorageReadOnly(h.ctx, c)
+			return state, err
+		}, lockOnly: true},
+		"lookup": {run: func(h *swapHost, c Config) (string, error) {
+			_, state, err := LookupStorage(h.ctx, c)
+			return state, err
+		}},
+	}
+	for name, r := range resolvers {
+		t.Run(name, func(t *testing.T) {
+			h := newSwapHost(t)
+			root := t.TempDir()
+			beside := filepath.Join(root, "arkham")
+			if err := os.MkdirAll(beside, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if r.lockOnly {
+				if err := os.WriteFile(storage.SwapLockPath(beside), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := h.resolvable("GOTHAM_CORE_STORAGE_PATH=" + filepath.Join(beside, "main.pebble"))
+			c.StateDirDefault = filepath.Join(root, "state") // absent; creatable by a resolve that creates
+			if name == "create" {
+				blocker := filepath.Join(root, "joker")
+				if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				c.StateDirDefault = filepath.Join(blocker, "state") // under a file: cannot be created
+			}
+			var out bytes.Buffer
+			c.Logger, c.LogOutput = nil, &out
+			state, err := r.run(h, c)
+			if err != nil || state != beside {
+				t.Fatalf("%s resolve = %q, %v; want the fallback %q", name, state, err, beside)
+			}
+			if got := strings.Contains(out.String(), warning); got != r.warnsOn {
+				t.Fatalf("%s resolve logged the could-not-create warning = %v, want %v; log %q", name, got, r.warnsOn, out.String())
+			}
+		})
+	}
 }
