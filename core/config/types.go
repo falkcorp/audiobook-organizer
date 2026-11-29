@@ -88,8 +88,7 @@ type Options struct {
 	OwnerSet func() bool
 	// OwnerKeysOperatorOnlyUntilOwnerSet selects what a ProtectOwner key is
 	// while no owner is set (05-config §1.3.7). false: it is checked as
-	// ProtectAdmin, so an interactive admin may write it (the first admin sets
-	// the owner). true: it is refused to every actor through Apply, the
+	// ProtectAdmin, so an interactive admin may write it. true: it is refused to every actor through Apply, the
 	// internal actor and an API key included, and can be set only on the
 	// operator layers (environment, file, flag); that is the rule an app has
 	// when the owner is only ever set on the server. Once an owner is set both
