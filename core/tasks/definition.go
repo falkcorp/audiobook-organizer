@@ -138,6 +138,16 @@ type Debounce struct {
 	// of at most one dispatch pass (1000 subjects), so a value above that has
 	// no further effect.
 	MaxSubjects int
+
+	// ParseSubjects, when set, reads the subjects out of the params of a start of
+	// this kind, for a kind whose params are not tasks.DebounceParams: an
+	// arrival, and an imported waiting run the boot moves into the hold, are read
+	// through it. Nil: the params are tasks.DebounceParams. It is not
+	// Common.Subjects, which narrows a run's WRITE set to the refs it returns: a
+	// run that reads and writes beyond the subjects it was asked about (a dedup
+	// check that auto-merges another book) must keep its declared write set.
+	// Refs it returns must each name a module, kind and ID.
+	ParseSubjects SubjectsFunc
 }
 
 // The v2 defaults (the v2 registry's types.go:234,239). Names coined by F2-01.

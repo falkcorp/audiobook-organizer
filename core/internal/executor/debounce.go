@@ -805,16 +805,16 @@ func (e *executor) stageArrival(ctx context.Context, b *storage.Batch, p prepare
 }
 
 // debounceSubjects reads the subjects of params for kind d: through the
-// kind's Common.Subjects when it sets one (so a kind that accepts another
+// kind's Debounce.ParseSubjects when it sets one (so a kind that accepts another
 // params shape names its subjects itself), else as tasks.DebounceParams. A
 // start with no subject, or a subject without a module, kind or ID, is
 // refused; duplicates collapse.
 func (e *executor) debounceSubjects(d *def, params json.RawMessage) ([]entity.Ref, error) {
 	var refs []entity.Ref
-	if d.c.Subjects != nil {
-		r, err := d.c.Subjects(params)
+	if parse := d.c.Debounce.ParseSubjects; parse != nil {
+		r, err := parse(params)
 		if err != nil {
-			return nil, fmt.Errorf("executor: %s: Subjects: %w", d.kind, err)
+			return nil, fmt.Errorf("%w: %s: ParseSubjects: %w", tasks.ErrDebounceParams, d.kind, err)
 		}
 		refs = r
 	} else {
