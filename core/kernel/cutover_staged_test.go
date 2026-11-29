@@ -470,6 +470,42 @@ func TestDryRun_StagedStore_ListsThePendingStepsBlockers(t *testing.T) {
 	}
 }
 
+// TestDryRun_StagedStore_SaysThePreflightWasSkipped: with B in progress the
+// dry run and the estimate run no Preflight (as the resuming boot does) and
+// their report says so, naming B, instead of an empty blocker section that
+// reads as a clean check.
+func TestDryRun_StagedStore_SaysThePreflightWasSkipped(t *testing.T) {
+	f := newStaged(t)
+	f.served(1)
+	f.cleanB.Store(true) // B's Preflight lets the bad row through; its Step fails on it
+	if _, err := f.h.boot(f.config(2)); err == nil {
+		t.Fatal("stage 2 with the bad row succeeded; the fixture needs B to fail")
+	}
+	f.cleanB.Store(false) // B's Preflight would now block, if anything ran it
+	c := f.config(2)
+	migs := []datamigrate.DataMigration{f.step(stagedA, 1), f.step(stagedB, 2)}
+	for _, estimate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("estimate=%t", estimate), func(t *testing.T) {
+			f.resetCalls()
+			rep, _ := DryRun(f.h.ctx, c, DryRunOptions{Estimate: estimate, Migrations: migs})
+			if rep == nil {
+				t.Fatal("no report")
+			}
+			for id, n := range f.calls {
+				if n.Load() != 0 {
+					t.Errorf("the dry run ran %s's Preflight %d times", id, n.Load())
+				}
+			}
+			if len(rep.Blockers) != 0 || rep.PreflightSkipped != "cutover step "+stagedB+" is in progress" {
+				t.Fatalf("report blockers=%d skipped=%q, want none and B named", len(rep.Blockers), rep.PreflightSkipped)
+			}
+			if lines := strings.Join(rep.Lines(), "\n"); !strings.Contains(lines, "cutover preflight skipped: cutover step "+stagedB+" is in progress") {
+				t.Errorf("report lines = %q, want the skip line naming B", lines)
+			}
+		})
+	}
+}
+
 // TestPreflight_StagedStore_FreshInstallTwice (s1): a fresh install with the
 // stage-2 build runs both hook steps' Preflights over the empty legacy range
 // (as before this rule: nothing has started), then the fresh-install batch
