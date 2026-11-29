@@ -474,22 +474,85 @@ func TestCutoverBlockers_RefusesWhileTheStoreIsHeld(t *testing.T) {
 	}
 }
 
-// TestCutoverBlockers_RefusesAStartedCutover: a store whose cutover step has
-// its c/storage/dm/ record is refused naming make rollback-restore, for list
-// as for fix and delete. (The level-at-target cell is storage's own test.)
+// failedCutover runs the cutover over c's store as P4b does, with the
+// fixture step failing on case:file/002: the run leaves the step's record in
+// a state that is not done, the store of a boot cut off mid-step.
+func failedCutover(t *testing.T, ctx context.Context, c Config) {
+	t.Helper()
+	k, err := offlineKernel(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = k.closeOffline(context.Background()) }()
+	opts, err := k.storageOptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, sf := &cutoverHandles{}, &fakeSealer{}
+	m := cutoverMigration(h)
+	inner := m.Step
+	m.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+		if string(kv.Key) == "case:file/002" {
+			return errors.New("scarecrow's toxin: the importer fails")
+		}
+		return inner(ctx, kv, w)
+	}
+	dms, err := NewDataMigrations(DataMigrationsConfig{Build: opts.Build, ChunkItems: 7, LevelStep: LevelStep,
+		Quarantine: storage.QuarantineWriter(sf)}, opts.Owners, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.DataSteps = dms.Steps()
+	o, err := storage.Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := o.Prepare(ctx)
+	if err != nil {
+		t.Fatal(errors.Join(err, o.Close()))
+	}
+	defer func() { _ = db.Close() }()
+	h.ks, _ = db.Keyspace("gcpd")
+	sf.db = db
+	if err := db.Migrate(ctx); err == nil {
+		t.Fatal("the failing cutover ran to done; the case proves nothing")
+	}
+}
+
+// TestCutoverBlockers_RefusesAStartedCutover: the open refuses, for list as
+// for fix and delete, a store on which the hook step is in progress (its
+// record not done: the text names the step, says to start the service so it
+// resumes, and names make rollback-restore only as the way back if that boot
+// refuses) and one on which it is done (the finished text, with no rollback
+// advice). (The level-reached cell is storage's own test.)
 func TestCutoverBlockers_RefusesAStartedCutover(t *testing.T) {
-	t.Run("dm record", func(t *testing.T) {
-		rows := cutoverRows(10, 2)
-		h, c := blockersHost(t, rows, false)
+	t.Run("in progress", func(t *testing.T) {
+		h, c := blockersHost(t, cutoverRows(10, 2), false)
+		failedCutover(t, h.ctx, c)
+		for _, ro := range []bool{true, false} {
+			cb, err := OpenCutoverBlockers(h.ctx, c, ro, CutoverBlockersOptions{})
+			if err == nil {
+				_ = cb.Close()
+				t.Fatalf("readOnly=%t: opened a store whose hook step is in progress", ro)
+			}
+			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "cutover step "+blockerStepID+" has started") ||
+				!strings.Contains(err.Error(), "Start the service so the step resumes") || !strings.Contains(err.Error(), "make rollback-restore") {
+				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted naming the step, the restart and make rollback-restore", ro, err)
+			}
+		}
+	})
+	t.Run("done", func(t *testing.T) {
+		h, c := blockersHost(t, cutoverRows(10, 2), false)
 		liveCutover(t, h.ctx, c)
 		for _, ro := range []bool{true, false} {
 			cb, err := OpenCutoverBlockers(h.ctx, c, ro, CutoverBlockersOptions{})
 			if err == nil {
 				_ = cb.Close()
-				t.Fatalf("readOnly=%t: opened a store whose cutover started", ro)
+				t.Fatalf("readOnly=%t: opened a store whose hook step is done", ro)
 			}
-			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "make rollback-restore") {
-				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted naming make rollback-restore", ro, err)
+			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "every cutover step with a preflight has finished") ||
+				strings.Contains(err.Error(), "rollback") {
+				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted with the finished text and no rollback advice", ro, err)
 			}
 		}
 	})
