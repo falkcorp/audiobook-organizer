@@ -201,9 +201,9 @@ type offlineResult struct {
 // Scope, stated plainly: eleven of the fifteen commands reach the store open (or
 // the identity check before it) with the arguments in offlineCommandArgs. Four do
 // not: `storage restore-offline --checkpoint` stops at "no pointer beside the
-// store" (this store has no checkpoint; restore-offline is covered by its own
-// cells, with an archive and with a checkpoint, in offline_restore_hooks_test.go
-// and TestRestoreOffline_OnAFlippedStore...), `storage reset --confirm not-RESET`
+// store" (this store has no checkpoint; restore-offline of an archive on a
+// flipped store is TestRestoreOffline_OnAFlippedStoreOpensTheLiveStoreAndKeepsItsInstallID),
+// `storage reset --confirm not-RESET`
 // stops at the confirmation, `updater fetch-release` at "--version is required",
 // and `config check` runs on its own config options and opens no store. For those
 // four the test proves only that nothing refuses at parse time on the declaration;
