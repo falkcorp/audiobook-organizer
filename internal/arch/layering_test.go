@@ -143,6 +143,7 @@ var layerOf = map[string]int{
 	"internal/startup":                 0, // computed: imports no module package
 	"internal/syncapi/conformance":     0, // computed: imports no module package
 	"internal/syncapi/progress":        0, // computed: imports no module package
+	"internal/taskkit":                 0, // computed: imports no module package (core's tasks only; every books task constructor's SetSchedule helper)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
 	"internal/testutil/durtest":        0, // computed: imports no module package
