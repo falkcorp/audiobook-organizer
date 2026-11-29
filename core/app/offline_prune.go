@@ -85,7 +85,7 @@ func pruneCheckpoints(ctx context.Context, opts Options, mods []module.Module, i
 	if err != nil {
 		return err
 	}
-	dbPath, stateDir, err := resolveOffline(ctx, c, "storage prune-checkpoints")
+	dbPath, stateDir, err := resolveOffline(ctx, c, "storage prune-checkpoints", false)
 	if err != nil {
 		return err
 	}
