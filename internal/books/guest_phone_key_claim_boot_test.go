@@ -112,13 +112,29 @@ func (f *cloudflareFake) revoked() int {
 	return f.deleted
 }
 
-func installCloudflareFake(t *testing.T) *cloudflareFake {
+func installCloudflareFake(t *testing.T, r *runningApp) *cloudflareFake {
 	t.Helper()
 	f := &cloudflareFake{next: http.DefaultTransport}
-	orig := http.DefaultTransport
-	http.DefaultTransport = f
-	t.Cleanup(func() { http.DefaultTransport = orig })
+	swapDefaultTransport(t, r, f)
 	return f
+}
+
+// swapDefaultTransport puts rt in http.DefaultTransport's place for the rest of
+// the test, once r has booted (Register clones DefaultTransport as an
+// *http.Transport and panics on any other RoundTripper). Cleanups run last in,
+// first out, so this one runs before runComposedWith's stop: it stops r first,
+// and the restore never writes DefaultTransport while a Cloudflare call the App
+// started in the background (a deleted guest's policy revoke, through bgWG) is
+// still reading it. stop is once-guarded; runComposedWith's cleanup reports its
+// error.
+func swapDefaultTransport(t *testing.T, r *runningApp, rt http.RoundTripper) {
+	t.Helper()
+	orig := http.DefaultTransport
+	http.DefaultTransport = rt
+	t.Cleanup(func() {
+		_ = r.stop()
+		http.DefaultTransport = orig
+	})
 }
 
 // bootGuestKeyApp boots the composition with the phone-app key feature on; wrap,
@@ -165,7 +181,7 @@ func bootGuestKeyWithMail(t *testing.T, mailHost, mailPort string, wrap ...func(
 	}, nil, nil, nil, wrap...)
 	// After the boot, not before: Register clones http.DefaultTransport as an
 	// *http.Transport and panics on any other RoundTripper.
-	return r, installCloudflareFake(t)
+	return r, installCloudflareFake(t, r)
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any, ck *http.Cookie) *httptest.ResponseRecorder {
