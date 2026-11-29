@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -101,6 +102,16 @@ func (e *folderEnv) folder(sub string, names ...string) (string, []string) {
 	return dir, paths
 }
 
+// real is p with its symlinks resolved, which is how the importer keys paths.
+func (e *folderEnv) real(p string) string {
+	e.t.Helper()
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return r
+}
+
 func (e *folderEnv) tags(m map[string]metadata.Metadata) {
 	metadata.SetMetadataExtractor(tagExtractor(m))
 }
@@ -158,8 +169,9 @@ func TestImportFolder_FourteenChaptersWithOwnTitleTagsIsOneBook(t *testing.T) {
 	if err != nil || book == nil {
 		t.Fatalf("GetBookByID: %v %v", book, err)
 	}
-	if book.FilePath != dir {
-		t.Errorf("book FilePath = %q, want the folder %q", book.FilePath, dir)
+	// The book is keyed on the RESOLVED folder (/var is /private/var on macOS).
+	if book.FilePath != e.real(dir) {
+		t.Errorf("book FilePath = %q, want the resolved folder %q", book.FilePath, e.real(dir))
 	}
 
 	rows, err := e.store.GetBookFiles(resp.ID)
@@ -500,5 +512,242 @@ func TestImportFolder_ConcurrentImportsOfOneFolderMakeOneBook(t *testing.T) {
 	}
 	if ok != 1 || refused != callers-1 || e.bookCount() != 1 {
 		t.Errorf("%d succeeded, %d refused, %d books; want 1, %d, 1", ok, refused, e.bookCount(), callers-1)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The read-back, the owner states, hidden folders and the title fallback.
+// ---------------------------------------------------------------------------
+
+// scannerHook is the store handed to scanner.SetStore: it runs hook once, at the
+// scanner's first book lookup by path, which is inside CreateFolderBookFiles and
+// after the importer's own duplicate check (the importer holds the plain store).
+type scannerHook struct {
+	*database.PebbleStore
+	once sync.Once
+	hook func()
+}
+
+func (h *scannerHook) GetBookByFilePath(p string) (*database.Book, error) {
+	h.once.Do(h.hook)
+	return h.PebbleStore.GetBookByFilePath(p)
+}
+
+// readBackFailure is the importer's store with GetBookFiles failing.
+type readBackFailure struct{ *database.PebbleStore }
+
+func (readBackFailure) GetBookFiles(string) ([]database.BookFile, error) {
+	return nil, errors.New("store gone")
+}
+
+// wrongSetOfRows is the importer's store with the first row GetBookFiles returns
+// moved to a path that is not in the folder: the right count, the wrong set.
+type wrongSetOfRows struct{ *database.PebbleStore }
+
+func (w wrongSetOfRows) GetBookFiles(id string) ([]database.BookFile, error) {
+	rows, err := w.PebbleStore.GetBookFiles(id)
+	if len(rows) > 0 {
+		rows[0].FilePath = filepath.Join(filepath.Dir(rows[0].FilePath), "not-a-file-of-the-folder.mp3")
+	}
+	return rows, err
+}
+
+// injectedRows is the importer's store with extra book_file rows claiming a
+// path, standing in for states the real store refuses to write (a retired row
+// held by a book, a row whose book is gone).
+type injectedRows struct {
+	*database.PebbleStore
+	at map[string][]database.BookFile
+}
+
+func (s injectedRows) BookFilesAtPath(p string) ([]database.BookFile, error) {
+	rows, err := s.PebbleStore.BookFilesAtPath(p)
+	return append(rows, s.at[p]...), err
+}
+
+func (e *folderEnv) bookAtFolder(dir string) *database.Book {
+	e.t.Helper()
+	b, err := e.store.GetBookByFilePath(dir)
+	if err != nil || b == nil {
+		e.t.Fatalf("no book at %s: %v %v", dir, b, err)
+	}
+	return b
+}
+
+// A row another book wins between the guard and the rows' creation (the scan
+// can do exactly this) leaves the new book short. The scanner swallows that, so
+// the importer must read the rows back and say so, naming the book it left.
+func TestImportFolder_ARowTakenMidImportIsReportedIncomplete(t *testing.T) {
+	e := newFolderEnv(t)
+	dir, paths := e.folder("Dark Victory", chapterNames(4)...)
+	e.tags(map[string]metadata.Metadata{})
+	realPaths := make([]string, len(paths))
+	for i, p := range paths {
+		realPaths[i] = e.real(p)
+	}
+	var otherID string
+	scanner.SetStore(&scannerHook{PebbleStore: e.store, hook: func() {
+		other, err := e.store.CreateBook(&database.Book{Title: "Hush", FilePath: filepath.Join(t.TempDir(), "elsewhere")})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		otherID = other.ID
+		if err := e.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: realPaths[1], TrackNumber: 1}); err != nil {
+			t.Error(err)
+		}
+	}})
+
+	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	var incomplete *FolderImportIncompleteError
+	if !errors.As(err, &incomplete) || !errors.Is(err, ErrFolderImportIncomplete) {
+		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
+	}
+	book := e.bookAtFolder(e.real(dir))
+	if incomplete.BookID != book.ID || incomplete.Want != 4 || incomplete.Written != 3 || incomplete.Err != nil {
+		t.Errorf("error = %+v, want book %s, 3 of 4 written", incomplete, book.ID)
+	}
+	if book.ID == otherID {
+		t.Fatal("the book at the folder is the other book")
+	}
+	// Left in place, not cleaned up: the book and its 3 rows are still there.
+	rows, _ := e.store.GetBookFiles(book.ID)
+	if len(rows) != 3 {
+		t.Errorf("the left book has %d rows, want the 3 that were written", len(rows))
+	}
+}
+
+// Same count, wrong set: the rows read back are the right NUMBER but one of them
+// is not a file of the folder. Comparing counts alone calls that complete.
+func TestImportFolder_ARightSizedWrongSetOfRowsIsStillIncomplete(t *testing.T) {
+	e := newFolderEnv(t)
+	dir, _ := e.folder("Endgame", chapterNames(4)...)
+	e.tags(map[string]metadata.Metadata{})
+	svc := NewImportService(wrongSetOfRows{e.store})
+
+	_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	var incomplete *FolderImportIncompleteError
+	if !errors.As(err, &incomplete) {
+		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
+	}
+	if incomplete.Want != 4 || incomplete.Written != 4 {
+		t.Errorf("error = %+v, want 4 rows read of 4 wanted (the wrong 4)", incomplete)
+	}
+}
+
+// When the rows cannot be read back at all, the book still exists and the caller
+// must be told which one: a typed error carrying its id, not a generic failure.
+func TestImportFolder_AReadBackFailureNamesTheBook(t *testing.T) {
+	e := newFolderEnv(t)
+	dir, _ := e.folder("Zero Year", chapterNames(3)...)
+	e.tags(map[string]metadata.Metadata{})
+	svc := NewImportService(readBackFailure{e.store})
+
+	_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	var incomplete *FolderImportIncompleteError
+	if !errors.As(err, &incomplete) || !errors.Is(err, ErrFolderImportIncomplete) {
+		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
+	}
+	book := e.bookAtFolder(e.real(dir))
+	if incomplete.BookID != book.ID || incomplete.Err == nil || incomplete.Want != 3 {
+		t.Errorf("error = %+v, want book %s with the read-back failure and Want 3", incomplete, book.ID)
+	}
+	if !strings.Contains(err.Error(), "store gone") {
+		t.Errorf("the message should carry the cause: %v", err)
+	}
+}
+
+// A retired row and a row whose book is gone are claims too, and the 409 names
+// each by its state.
+func TestImportFolder_RetiredAndMissingOwnersAreRefused(t *testing.T) {
+	cases := map[string]struct {
+		row   database.BookFile
+		state string
+		holds bool // the row's book exists
+	}{
+		"retired": {database.BookFile{ID: "01JRETIRED", BookID: "", Retired: true, VersionID: "01JVERSION", TrackNumber: 1}, "retired", true},
+		"missing": {database.BookFile{ID: "01JGHOSTROW", BookID: "01JNOSUCHBOOK0000000000000", TrackNumber: 1}, "missing", false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			e := newFolderEnv(t)
+			dir, paths := e.folder("Court of Owls", "01.mp3", "02.mp3", "03.mp3")
+			e.tags(map[string]metadata.Metadata{})
+			row := tc.row
+			row.FilePath = e.real(paths[1])
+			if tc.holds {
+				holder, err := e.store.CreateBook(&database.Book{Title: "Hush", FilePath: filepath.Join(t.TempDir(), "elsewhere")})
+				if err != nil {
+					t.Fatal(err)
+				}
+				row.BookID = holder.ID
+			}
+			svc := NewImportService(injectedRows{e.store, map[string][]database.BookFile{row.FilePath: {row}}})
+			before := e.bookCount()
+
+			_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+			var claimed *FolderAlreadyImportedError
+			if !errors.As(err, &claimed) || len(claimed.Owners) != 1 ||
+				claimed.Owners[0].BookID != row.BookID || claimed.Owners[0].State != tc.state || claimed.Files != 1 {
+				t.Fatalf("error = %v (%+v), want one %s owner %s holding 1 file", err, claimed, tc.state, row.BookID)
+			}
+			if got := e.bookCount(); got != before {
+				t.Errorf("a refused import created %d book(s)", got-before)
+			}
+		})
+	}
+}
+
+// Hidden sub-folders (a ".Trash", the scanner's own rule) are not searched for
+// audio; ".alternates" is content and still refuses the import.
+func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T) {
+	t.Run("hidden folder ignored", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", ".Trash/old.mp3", ".cache/deep/older.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if err != nil || resp.FileCount != 2 {
+			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
+		}
+	})
+	t.Run("alternates refused", func(t *testing.T) {
+		e := newFolderEnv(t)
+		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", ".alternates/other.mp3")
+		e.tags(map[string]metadata.Metadata{})
+		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		if !errors.Is(err, ErrFolderNestedAudio) {
+			t.Fatalf("want ErrFolderNestedAudio, got %v", err)
+		}
+		if e.bookCount() != 0 {
+			t.Errorf("a refused import created %d book(s)", e.bookCount())
+		}
+	})
+}
+
+// The title is the folder's unless the assembly got it from a source that speaks
+// for the whole folder. A first chapter's own tag, or its file name, never does.
+func TestFolderBookTitle(t *testing.T) {
+	cases := []struct {
+		name  string
+		src   string
+		title string
+		files int
+		want  string
+	}{
+		{"folder parse", "folder.Title", "Year One", 14, "Year One"},
+		{"chapters agree", "tag.Title(agreed)", "Hush", 14, "Hush"},
+		{"one file, own tag", "tag.Title", "Hush", 1, "Hush"},
+		{"first chapter's tag, many files", "tag.Title", "Hush", 14, "Batman Begins"},
+		{"first file's name", "filename", "The Killing Joke", 14, "Batman Begins"},
+		{"nothing found", "unknown", "", 14, "Batman Begins"},
+		{"blank title", "folder.Title", "  ", 14, "Batman Begins"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bm := &metadata.AssembledMetadata{Title: tc.title, TitleSource: tc.src}
+			if got := folderBookTitle(bm, tc.files, filepath.Join("/data", "Batman Begins")); got != tc.want {
+				t.Errorf("title = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

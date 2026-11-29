@@ -39,11 +39,18 @@ func NewImportFolderHandler(folderImporter FolderImporter, publisher EventPublis
 // Body: {"folder_path": "<directory>"}. 201 with the created book and its files
 // in chapter order. It never organizes: the caller organizes by book id
 // afterwards. Refusals, all before anything is created: 400 (not a directory,
-// no audio, audio in sub-folders, more files than one book may have), 403 (the
-// folder is outside the allowed directories), 404 (no such folder), 409 (a
-// book or file of the folder is already in the library), 503 (the book_file
-// lookup is not ready yet; retry). 500 means the book was created without all
-// of its files; the body names it.
+// no audio, audio in sub-folders, an audio link that does not resolve, more
+// files than one book may have), 403 (the folder, or a link inside it, resolves
+// outside the allowed directories), 404 (no such folder), 409 (a book or file of
+// the folder is already in the library), 503 (the book_file lookup is not ready
+// yet; retry). 500 with code IMPORT_INCOMPLETE and book_id means the book was
+// created without all of its files, or its files could not be read back; the
+// book is left in place.
+//
+// The call is synchronous: it answers when the book and its rows exist, and
+// there is nothing to poll. A hashing pass over a large folder is why it can
+// take a while. If the response is lost, repeating the request answers 409
+// naming the book the first call created (it is not created twice).
 func (h *ImportFolderHandler) ImportFolder(c *gin.Context) {
 	var req importer.ImportFolderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -83,6 +90,7 @@ func respondImportFolderError(c *gin.Context, err error) {
 	case errors.Is(err, importer.ErrFolderNotDirectory),
 		errors.Is(err, importer.ErrFolderNoAudio),
 		errors.Is(err, importer.ErrFolderNestedAudio),
+		errors.Is(err, importer.ErrFolderBadLink),
 		errors.Is(err, importer.ErrFolderTooManyFiles):
 		httputil.RespondWithBadRequest(c, err.Error())
 	case errors.Is(err, database.ErrOwnershipLookupIncomplete):
