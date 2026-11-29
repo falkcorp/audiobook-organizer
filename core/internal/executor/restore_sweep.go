@@ -110,14 +110,16 @@ type RestoreSweepDeps struct {
 //     event and ReasonRestorePlanDropped as its listing reason, whatever its
 //     age: its rows were computed against a store that the restore replaced.
 //     An approval of it is refused with that reason (executor.undecided).
-//   - A run row that cannot be read (it does not decode, it names another
-//     run's ID or no kind, or its key is not a run key), and a succeeded Preview
+//   - A run row that cannot be read (it does not decode or it names another
+//     run's ID or no kind), a key under the run rows that is not a run row's key
+//     (any depth but run/<id>), and a succeeded Preview
 //     whose event pages do not decode (its approval reads them first and is
 //     refused), is counted, logged and left as it is, and the sweep goes on with
 //     the rest. It is given no index entries, so no pass reads it.
 //   - A run that was not terminal, and a plan nobody has decided, are never
-//     left: if the store refuses to end the run or to retire the plan, the
-//     sweep returns the error, the hook fails and the boot does not serve.
+//     left: each is ended by its event and row, else by one write alone (the
+//     row for a run, the reject event for a plan), and if neither is accepted
+//     the sweep returns the error, the hook fails and the boot does not serve.
 //   - The dispatch queue and the kind, state and done indexes are then
 //     reconciled from the rows (taskstore.ReconcileIndexes): an archive's
 //     index entries are not evidence of anything, and a thousand forged
@@ -143,9 +145,10 @@ type RestoreSweepDeps struct {
 // back from those records. The rows left alone (CountRunsUndecodable) are not
 // tallied: nothing changed them, so every call counts them afresh.
 //
-// Every run is its own batch and no two workers share a run: the IDs are
-// distinct, so the workers write disjoint rows (CLAUDE.md, "partition the work
-// into disjoint sets"). The walk reads every run row, terminal history
+// Every run is its own batch and no two workers share a run: a run row's key
+// is run/<id> with exactly two segments (taskstore.ParseRunKey), so the IDs are
+// distinct because the keys are, and the workers write disjoint rows (CLAUDE.md,
+// "partition the work into disjoint sets"). The walk reads every run row, terminal history
 // included, which is why it is a bounded worker pool. The reconcile that follows
 // is one sequential pass over four key families: it needs every worker's answer
 // first and is bounded by the key count, not by per-run work.
@@ -175,15 +178,21 @@ func SweepRestoredRuns(ctx context.Context, d RestoreSweepDeps) (map[string]int,
 			return nil, fmt.Errorf("executor: restore sweep: %w", err)
 		}
 	}
+	// The run rows, found by their keys alone. A run row's key is run/<id> and
+	// nothing else: ParseRunKey takes exactly those, so a key an archive carries
+	// at any other depth (run/<id>/<id>, which names a live run as its last
+	// segment, or run/<x>/<id> with no row of that name) is never read as a run
+	// to sweep. Each such key is counted and logged, and left where it is.
 	var ids []string
-	for id, err := range d.Store.IDs(ctx, taskstore.RunPrefix()) {
-		if errors.Is(err, taskstore.ErrMalformedKey) {
-			log.Warn("a run key that is not a run key was left as it is by the restore sweep", "err", err)
-			add(CountRunsUndecodable, "")
-			continue
-		}
+	for key, err := range d.Store.Keys(ctx, taskstore.RunPrefix()) {
 		if err != nil {
 			return nil, fmt.Errorf("executor: restore sweep: list the run rows: %w", err)
+		}
+		id, perr := taskstore.ParseRunKey(key)
+		if perr != nil {
+			log.Warn("a key under the run rows that is not a run row's key was left as it is by the restore sweep", "key", string(key), "err", perr)
+			add(CountRunsUndecodable, "")
+			continue
 		}
 		ids = append(ids, id)
 	}
@@ -216,6 +225,9 @@ func SweepRestoredRuns(ctx context.Context, d RestoreSweepDeps) (map[string]int,
 			case outRetired:
 				add(CountPlansRetired, tasks.Kind(out.idx.Kind))
 				log.Info("a restored plan was made unapprovable by the restore sweep", "run", id, "kind", out.idx.Kind)
+				if out.eventOnly {
+					log.Warn("a restored plan was retired by its reject event alone: the store refuses to rewrite its row, so its listing reason is the archive's", "run", id)
+				}
 			}
 			return nil
 		})
@@ -289,6 +301,9 @@ type sweptRun struct {
 	// noEvent: outEnded by the row write alone, because the run's event pages
 	// could not be read to extend them.
 	noEvent bool
+	// eventOnly: outRetired by the reject event alone, because the store refused
+	// to rewrite the plan's row.
+	eventOnly bool
 }
 
 // indexOf is tasks' runIndex (tasks/native.go): the keys a run row derives. A
@@ -484,9 +499,48 @@ func retirePlan(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, no
 	next := cur
 	next.Reason = ReasonRestorePlanDropped
 	rec := tallyRun{Action: tallyRetired, Kind: string(cur.Kind)}
-	if err := stageMove(ctx, d, cur, next, tasks.RunEvent{Event: eventReject, Reason: ReasonRestorePlanDropped, At: now()}, rec); err != nil {
+	ev := tasks.RunEvent{Event: eventReject, Reason: ReasonRestorePlanDropped, At: now()}
+	eventOnly := false
+	err := stageMove(ctx, d, cur, next, ev, rec)
+	if errors.Is(err, tasks.ErrRunMalformed) {
+		// The store's record validation refuses the row (a terminal run with no
+		// finish time, which an archive can carry), so it cannot be rewritten. What
+		// ends the plan's approvability is the reject event, which is written on its
+		// own page and not under the row's compare-and-set: write that alone. The
+		// listing reason stays as it was. If this write is refused as well, the error
+		// is the sweep's and the boot does not serve.
+		eventOnly = true
+		err = stageEventOnly(ctx, d, cur, ev, rec)
+	}
+	if err != nil {
 		return err
 	}
-	*out = sweptRun{action: outRetired, idx: indexOf(next), was: cur.State, reason: ReasonRestorePlanDropped}
+	if eventOnly {
+		next = cur // the row is as the archive had it, so it derives the keys it had
+	}
+	*out = sweptRun{action: outRetired, idx: indexOf(next), was: cur.State, reason: ReasonRestorePlanDropped, eventOnly: eventOnly}
 	return nil
+}
+
+// stageEventOnly stages ev as the run's next event alone: the row is not
+// written. The event goes where freeEventSeq says, and the tally is staged with
+// it, in one synced batch.
+func stageEventOnly(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, ev tasks.RunEvent, rec tallyRun) (err error) {
+	b := d.Store.NewBatch()
+	if b == nil {
+		return errors.New("NewBatch returned a nil batch")
+	}
+	defer func() { err = errors.Join(err, b.Close()) }()
+	seq, err := freeEventSeq(ctx, d.Runs, cur.ID, cur.Seq.Event+1)
+	if err != nil {
+		return err
+	}
+	ev.From, ev.To, ev.Attempt, ev.FenceEpoch = cur.State, cur.State, cur.Attempt, cur.FenceEpoch
+	if err := d.Runs.AppendEvent(ctx, b, cur.ID, seq, ev); err != nil {
+		return err
+	}
+	if err := d.stageTally(b, cur.ID, rec); err != nil {
+		return err
+	}
+	return b.Commit(ctx, storage.Sync)
 }
