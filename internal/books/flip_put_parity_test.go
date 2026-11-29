@@ -292,9 +292,11 @@ func TestFlipPUTParity_APIKeyCannotChangeProtectedFamilies(t *testing.T) {
 }
 
 // ownerOnlySignIn names the signInFamilies whose fields fold into
-// core.auth.oidc.providers or its client secrets, one ProtectOwner key: every
-// oauth_* field is owner-only on the identity build, and settable only on the
-// operator layers until an owner is set.
+// core.auth.oidc.providers or its client secrets, one ProtectOwner key: those
+// oauth_* fields are owner-only on the identity build, and settable only on the
+// operator layers until an owner is set. The exception is "oauth redirect":
+// oauth_redirect_base_url is not folded into the list but is its own key,
+// core.auth.oidc.redirect_base_url, which is ProtectAdmin (05-authn key table).
 var ownerOnlySignIn = map[string]bool{"oauth switch": true, "oauth client id": true, "oauth client secret": true}
 
 // windowKeyActor is what the handler builds for a key-authenticated request while
