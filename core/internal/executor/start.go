@@ -890,6 +890,17 @@ func scheduleDriven(recorded string) bool {
 	return false
 }
 
+// systemStartOrigin reports whether a start's recorded origin is a system one: the
+// scheduler's tick or window member, the outbox's dispatch, a core service's
+// stage, or a child of a system run.
+func systemStartOrigin(recorded string) bool {
+	switch originKindOf(recorded) {
+	case "schedule", "window-member", "outbox", "service", "child":
+		return true
+	}
+	return false
+}
+
 // coversEnqueues reports whether a checked set covers every kind d could enqueue,
 // the closure included: the run holding it does the complete work, so a start
 // that meets it has nothing left to add. For a window kind it is every member the
@@ -964,6 +975,20 @@ func (e *executor) mayFoldInto(p prepared, cur tasks.RunRecord) foldVerdict {
 	newSet := carriesSet(p.grants, p.childrenChecked, p.windowChecked)
 	switch {
 	case !curSet && !newSet:
+		// No set on either side, but a start with a system origin (schedule,
+		// window-member, outbox, service, or a child of a system run) is held to its
+		// own origin: the run that absorbs it stages the work, and only a run whose
+		// recorded origin is a system one gives its children the system's
+		// SystemStart exemption (recordOrigin, admitsSystemStart). A tick folded
+		// into a module-client run (origin "") would be skipped, and the absorbing
+		// run's first flagged child refused, so the tick's work would never run. It
+		// takes a run of its own instead, which waits behind the first on the
+		// kind's ConcurrencyKey (every kind that declares Enqueues has one, and a
+		// parent that awaits keeps its key through its children). A start without a
+		// system origin (a module client, a person) keeps folding into any run.
+		if systemStartOrigin(p.origin) && originKindOf(cur.Origin) != originKindOf(p.origin) {
+			return foldNo
+		}
 		return foldSame
 	case curSet && !newSet && scheduleDriven(p.origin) && e.coversEnqueues(p.d, cur.ChildrenChecked, cur.WindowChecked):
 		return foldSame
