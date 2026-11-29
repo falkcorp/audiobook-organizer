@@ -104,6 +104,7 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	assert.NotEmpty(t, in.ManifestSHA256, "the intent names no manifest hash (core's identity boot reads it)")
 	assert.Equal(t, build, in.StagedByBuild)
 	assert.NotEmpty(t, in.InstallID)
+	assert.Nil(t, in.Evidence, "the online stager gathers no restore evidence: a record that carries none is read as owed")
 	assert.Equal(t, []restorejournal.Target{{From: filepath.Join(restorejournal.StagingDir(h.path, id), "db"), To: h.path}}, in.Targets)
 	assert.False(t, exists(h.marker), "the HNSW clean-stop marker of the replaced store survived the stage")
 	// The offline open refuses while the restore is staged.
@@ -116,6 +117,9 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	var steps []string
 	for _, r := range journalOf(t, h.state, id) {
 		steps = append(steps, r.Step)
+		if r.Step == "marker_written" && r.HooksOwed {
+			assert.Nil(t, r.Evidence, "an online-staged restore's marker_written{HooksOwed} carries evidence nobody gathered")
+		}
 	}
 	assert.Contains(t, steps, "swapped", "journal %v", steps)
 	assert.NotContains(t, steps, "rejected", "journal %v", steps)
