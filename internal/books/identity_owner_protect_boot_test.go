@@ -407,7 +407,9 @@ func TestOwnerProtectBoot_LegacyRouteOAuthFieldsAreOwnerOnlyAndSavesStillWork(t 
 	// A form save: the oauth fields as they are, plus one ordinary admin key.
 	// Nothing about sign-in changes, so an admin who is not the owner may make it.
 	save := map[string]any{"enable_rate_limit": false}
-	for _, head := range []string{"oauth_default_role", "oauth_enabled", "oauth_github_client_id", "oauth_google_client_id"} {
+	// The other owner-only keys go back as they are too.
+	for _, head := range []string{"oauth_default_role", "oauth_enabled", "oauth_github_client_id", "oauth_google_client_id",
+		"owner_email", "cf_access_aud", "cf_access_team_domain"} {
 		save[head] = json.RawMessage(viewValue(t, head))
 	}
 	rec = w.legacyPut(t, w.session, save)

@@ -126,7 +126,9 @@ func TestAIBackendsSaveAndReload_RealCoreStore(t *testing.T) {
 // the set and drops it the same way. A new read-only key fails here until it is
 // named, which is when the page needs to know about it too.
 func TestUnchangedSave_OverTheRealCoreStore(t *testing.T) {
-	bootFlippedFresh(t)
+	// The world has an owner, as a deployment's does: the auth switches are
+	// owner-only, so with none even an unchanged resend of them is refused.
+	bootFlippedFresh(t, "ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test")
 	f := config.Current()
 	require.NotNil(t, f)
 	// Core keeps a fail-closed key's value as a stored row even when it equals the
