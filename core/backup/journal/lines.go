@@ -138,7 +138,7 @@ type hookedRecord struct {
 // intent, or the identity of the restore line in the MAC-chained journal file (see
 // the kernel's completion keys). The record travels inside an archive, so a seq
 // alone says nothing: a restored archive can hold a record at the seq a later
-// restore line gets, and a journal whose seqs start again collides with an old one.
+// restore line gets, and a journal whose seqs start again reuses an old one's.
 // An empty key is refused; no Hooked call could read it.
 func MarkHooked(ctx context.Context, ks storage.Keyspace, seq uint64, key string, at time.Time, counts map[string]int) (err error) {
 	if key == "" {
@@ -206,10 +206,11 @@ func Hooked(ctx context.Context, ks storage.Reader, seq uint64, key string) (boo
 }
 
 // HookRecorded reports whether the store holds a record for the restore line seq
-// whatever key it carries. It proves nothing about the run that wrote it, so no
-// decision to skip the hooks may rest on it; it is for the journal's trim, which
-// only asks whether a line may be dropped (a carried record can at worst let an
-// unhooked restore line be trimmed from a journal the boot has already finished
+// whatever key it carries. It proves nothing about the run that wrote it, so
+// whether the hooks run never rests on it (Hooked, with the run's key, decides
+// that); it is for the journal's trim, which only asks whether a line may be
+// dropped (a carried completion record can at worst let a restore line whose
+// hooks have not run be trimmed from a journal the boot has already finished
 // with).
 func HookRecorded(ctx context.Context, ks storage.Reader, seq uint64) (bool, error) {
 	_, err := ks.Get(ctx, hookedKey(seq))

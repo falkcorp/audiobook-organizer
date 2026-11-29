@@ -63,7 +63,7 @@ type hookEnv struct {
 	// gets.
 	RestoreSeq uint64
 	// RestoreID is the restore intent's ID when this run belongs to a restore the
-	// live host staged: minted by restoreswap.NewID (crypto/rand) and kept in the
+	// live host staged: minted by restorejournal.NewID (128 random bits from crypto/rand) and kept in the
 	// restore journal under the state directory, never in the store, so no archive
 	// can carry it. Empty for a replaced or external store and for any run that has
 	// no restore of its own.
@@ -154,6 +154,13 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 	}
 	r := in.Result
 	restoring := in.Restore != nil
+	if restoring && in.Restore.ID == "" {
+		// The restore's ID is what its hook run is called (completionKey, hookRunKey),
+		// and auth's epoch bump and audit's records are not idempotent without one,
+		// so a run with none is not started: deriveRestoreBoot refuses it first, and
+		// this is the same refusal where the key is used.
+		return res, errRestoreNoIntentID
+	}
 	owed := r.Owed
 	if restoring {
 		owed = nil
@@ -168,9 +175,22 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 	}
 
 	done := false
+	var keyless []uint64 // the restore lines whose completion record carries no key
 	if r.RestoreLine != 0 {
-		if done, err = readHooked(ctx, in.KS, in.log(), r.RestoreLine, in.completionKey(r.RestoreLine)); err != nil {
+		st, err := readHooked(ctx, in.KS, in.log(), r.RestoreLine, in.completionKey(r.RestoreLine))
+		if err != nil {
 			return res, fmt.Errorf("kernel: read restore_hooked: %w", err)
+		}
+		done = st == journal.HookedDone
+		if st == journal.HookedKeyless {
+			keyless = append(keyless, r.RestoreLine)
+		}
+	}
+	if !restoring {
+		for _, seq := range r.KeylessOwed {
+			if !slices.Contains(keyless, seq) {
+				keyless = append(keyless, seq)
+			}
 		}
 	}
 	if !done {
@@ -199,6 +219,7 @@ func runRestoreHooks(ctx context.Context, in restoreHooksInput) (res restoreHook
 				return res, err
 			}
 		}
+		warnKeylessRerun(in.log(), keyless, res.Counts)
 		// A replaced store whose restore line could not be journaled held its
 		// head back (reapplyResult.Held): the completed hooks are the record that
 		// now says it, so the head moves here and never before.
@@ -285,7 +306,7 @@ func (in restoreHooksInput) hookedLines() []uint64 {
 // The writer (MarkHooked) and both readers (Hooked here and in unhookedExternal)
 // take it from here and completionKeyOfLine, so they cannot disagree.
 //
-// A restore boot's is its intent's key (hookRunKey: minted by restoreswap.NewID,
+// A restore boot's is its intent's key (hookRunKey: minted by restorejournal.NewID,
 // kept in the restore journal under the state directory), the same on the boot a
 // crash leaves. Any other boot owes the hooks of external restore lines, and each
 // line is called by its own identity in the MAC-chained journal file. "" when the
@@ -308,18 +329,30 @@ func (in restoreHooksInput) completionKey(seq uint64) string {
 
 // readHooked is the one reader of c/backup/restore_hooked for both of its
 // readers (runRestoreHooks and unhookedExternal): the hooks of the line seq are
-// done only when its record carries key. A record that does not is left where it
-// is and ignored, and the hooks run; a record with no key is logged, so an
-// operator who sees sessions end once after an upgrade can find why.
-func readHooked(ctx context.Context, ks storage.Reader, log *slog.Logger, seq uint64, key string) (bool, error) {
+// done only when its record is HookedDone, that is carries key. A record that
+// does not is left where it is and ignored, and the hooks run. A record that
+// names another run is logged here; a record with no key is not, because what
+// it costs (API keys an admin must re-enable) is only known once the hooks have
+// run, and warnKeylessRerun says it then, in one line for the boot.
+func readHooked(ctx context.Context, ks storage.Reader, log *slog.Logger, seq uint64, key string) (journal.HookedState, error) {
 	st, err := journal.ReadHooked(ctx, ks, seq, key)
-	switch st {
-	case journal.HookedKeyless:
-		log.Warn("kernel: the restore_hooked record of this restore line has no key (a record from before the upgrade, or one an archive carried): it is not trusted and the restore hooks run again for the line", "restore_line", seq)
-	case journal.HookedForeign:
+	if st == journal.HookedForeign {
 		log.Warn("kernel: the restore_hooked record of this restore line names another run (an archive carried it, or the journal started again): it is not trusted and the restore hooks run for the line", "restore_line", seq)
 	}
-	return st == journal.HookedDone, err
+	return st, err
+}
+
+// warnKeylessRerun is the one WARN of a boot whose restore hooks ran again
+// because a completion record had no key (written by an earlier build, or
+// carried in an archive). It says what happened and what an admin does, and
+// carries the number of API keys the run left needing an admin, which is what
+// the operator will see. lines are the restore lines whose record was keyless.
+func warnKeylessRerun(log *slog.Logger, lines []uint64, counts map[string]int) {
+	if len(lines) == 0 {
+		return
+	}
+	log.Warn("kernel: a restore completion record had no binding to its restore (an earlier build wrote it, or an archive carried it): the restore hooks ran again; the API keys counted in api_keys_needing_reenable now need an admin to re-enable them from a signed-in session, and signed-in users were signed out",
+		"restore_lines", lines, "api_keys_needing_reenable", counts[auth.CountKeysUnconfirmed])
 }
 
 // completionKeyOfLine is the key of the record of an external restore line: the
