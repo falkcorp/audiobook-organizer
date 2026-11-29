@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -146,44 +147,63 @@ func TestCheckPlan_ARecordThatNamesAnotherRunIsRefused(t *testing.T) {
 	}
 }
 
-// TestSweepRestoredRuns_AValidationRefusalIsCountedNotFatal (b): each shape of
-// row the store's own validation or page decoder refuses while the sweep ends a
-// run or retires a plan is counted with the unreadable rows, logged, left
-// without index entries, and does not stop the sweep: the run beside it is
-// still ended and the restore serves. The shapes: an undecided plan with no
-// finish time, a plan with an event page that does not decode.
-func TestSweepRestoredRuns_AValidationRefusalIsCountedNotFatal(t *testing.T) {
-	for name, damage := range map[string]func(f *sweepFx, plan tasks.RunID){
-		"a plan with a zero finish time": func(f *sweepFx, plan tasks.RunID) {
-			f.rawSet(taskstore.RunKey(string(plan)), forge(f.t, f.rawRow(plan), func(m map[string]any) {
-				m["Finished"] = "0001-01-01T00:00:00Z"
-			}))
-		},
-		"a plan with an event page that does not decode": func(f *sweepFx, plan tasks.RunID) {
-			f.rawBlind(taskstore.PageKey(string(plan), taskstore.PageEvents, taskstore.SeqSeg(900)), []byte("not an event"))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, f, plan := planFx(t)
-			queued := f.put(tasks.StateQueued, sweepPerson, "")
-			damage(f, plan)
+// TestSweepRestoredRuns_APlanWhoseDecisionCannotBeReadIsCountedAndRefused (b):
+// a succeeded Preview whose event pages do not decode cannot be told decided from
+// undecided, so the sweep cannot retire it. It is counted with the unreadable
+// rows, logged, left without index entries, and does not stop the sweep: the run
+// beside it is still ended and the restore serves. It is inert because the
+// approval reads the same pages before it does anything else, so the executor's
+// own code refuses it with the read error; the cell restarts an executor over
+// the store and asks.
+func TestSweepRestoredRuns_APlanWhoseDecisionCannotBeReadIsCountedAndRefused(t *testing.T) {
+	h, f, plan := planFx(t)
+	queued := f.put(tasks.StateQueued, sweepPerson, "")
+	f.rawBlind(taskstore.PageKey(string(plan), taskstore.PageEvents, taskstore.SeqSeg(900)), []byte("not an event"))
 
-			counts, err := SweepRestoredRuns(context.Background(), f.deps())
-			if err != nil {
-				t.Fatalf("a refusal of one row stopped the sweep: %v", err)
-			}
-			if counts[CountRunsUndecodable] != 1 || counts[CountPlansRetired] != 0 || counts[CountRunsInterrupted] != 1 {
-				t.Errorf("counts = %v, want the plan counted undecodable, not retired, and the queued run interrupted", counts)
-			}
-			if r := f.get(queued); r.State != tasks.StateInterruptedDropped {
-				t.Errorf("the run beside it is %s", r.State)
-			}
-			for k := range f.indexKeys() {
-				if strings.Contains(k, string(plan)) {
-					t.Errorf("the refused row kept the index entry %q", k)
-				}
-			}
-		})
+	counts, err := SweepRestoredRuns(context.Background(), f.deps())
+	if err != nil {
+		t.Fatalf("a plan whose pages do not read stopped the sweep: %v", err)
+	}
+	if counts[CountRunsUndecodable] != 1 || counts[CountPlansRetired] != 0 || counts[CountRunsInterrupted] != 1 {
+		t.Errorf("counts = %v, want the plan counted undecodable, not retired, and the queued run interrupted", counts)
+	}
+	if r := f.get(queued); r.State != tasks.StateInterruptedDropped {
+		t.Errorf("the run beside it is %s", r.State)
+	}
+	for k := range f.indexKeys() {
+		if strings.Contains(k, string(plan)) {
+			t.Errorf("the unread plan kept the index entry %q", k)
+		}
+	}
+	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
+	if err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun), plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrRunMalformed) {
+		t.Fatalf("approve of the plan whose decision cannot be read: %v, want ErrRunMalformed", err)
+	}
+}
+
+// TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired (b,
+// refined): a plan nobody has decided is approvable by its state, so the sweep
+// has to retire it or the boot must not serve. Here the plan's row carries a zero
+// finish time, which the store's record validation refuses to rewrite, so the
+// reject event cannot be written: the sweep returns the error naming the plan,
+// and the hook that runs it fails. Counting the plan and leaving it, which an
+// earlier version did, left an approvable plan whose refusal rested on the finish
+// time alone. The plan is still undecided afterwards (no event was written) and
+// nothing else in the store was touched by the failed pass, whose batch for the
+// plan is atomic.
+func TestSweepRestoredRuns_TheBootFailsClosedWhenAnUndecidedPlanCannotBeRetired(t *testing.T) {
+	_, f, plan := planFx(t)
+	f.rawSet(taskstore.RunKey(string(plan)), forge(t, f.rawRow(plan), func(m map[string]any) {
+		m["Finished"] = "0001-01-01T00:00:00Z"
+	}))
+	before := f.events(plan)
+
+	counts, err := SweepRestoredRuns(context.Background(), f.deps())
+	if err == nil || !strings.Contains(err.Error(), string(plan)) || !isErr(err, tasks.ErrRunMalformed) {
+		t.Fatalf("a plan whose retirement is refused = %v (counts %v), want the sweep to fail naming it", err, counts)
+	}
+	if after := f.events(plan); !maps.Equal(before, after) {
+		t.Errorf("the failed pass wrote events for the plan: before %v, after %v", before, after)
 	}
 }
 
