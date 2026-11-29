@@ -146,18 +146,19 @@ func serveReviewRaw(t testing.TB, h *MetadataCacheHandler, query string) (int, [
 // buildReviewableRows touches, captured on the code BEFORE the extraction
 // (task 02-PR17 step 2). Regenerate only for an intended response change:
 // REVIEW_GOLDEN_PRINT=1 go test -run TestReviewQuery_ListingsByteIdentical.
-// C1 added the summary's outside_view count (0 here: every golden book is in the
+// C1 added the summary's failed block (zeros here: no outcome ledger) and its
+// outside_view count (0 here: every golden book is in the
 // library's default view); stripping that key reproduces the previous hashes.
 // 02-PR5b added unreviewable_by_cause.identity_stale (0 here, no retitled
 // row) and nothing else: stripping that key reproduces the previous hashes.
 // 02-PR4 added the summary's ident_counts block and nothing else: without
 // that one assignment the previous hashes pass unchanged.
 var reviewGoldenHashes = map[string]string{
-	"all=true":                              "a72e34a75299e4b1f699eafe580f114b3fc8bb85e6179280df1c1e0ebbeb206f",
-	"limit=5&offset=3":                      "fc3583e0d53693ae66187605781b6866ad0abbf513d9a5bc24d05ae80967331c",
-	"all=true&bucket=unreviewable":          "4d91dd657b00b1c9eec02d0cc78e52e25630b48f39e9b69646e225e240bcb85f",
-	"bucket=unreviewable&limit=2&offset=1":  "2a612931dd5b242cee93a5705501d1ab3d3da51832c8344e4f7afc9297c3f4f9",
-	"ids=" + goldenIDList(0, 3, 13, 17, 22): "cf6bb7e5e04c3d7d19be4d50d46dd3608cc236891203c2ca629c919e1d9dc7a8",
+	"all=true":                              "9cc8052ba2ad0e2d8e0f623b75284a20ba5a9d4cd142a525a32a4a239e0d364e",
+	"limit=5&offset=3":                      "76bf86498c8762cc412d1974aecdaad4068d224a69a70b7b363dbc007ba26779",
+	"all=true&bucket=unreviewable":          "c2c6d75347658c71973628ba5673c7d5d0d3bed89b1ef790a45648d579bee057",
+	"bucket=unreviewable&limit=2&offset=1":  "bb65cc5f74446d856c2d818e7a17fd0988280914a7359d3f194fb1d89b53d46b",
+	"ids=" + goldenIDList(0, 3, 13, 17, 22): "811cc425ab4593c9acf0c00c4b452dd732d6a7e318ffb4c827aa7756a9885fc7",
 }
 
 func goldenIDList(is ...int) string {
@@ -546,16 +547,23 @@ func TestReviewQuery_ChipPausesOtherFilters(t *testing.T) {
 	outside.Bucket, outside.Status = reviewBucketUnreviewable, unreviewableStatusOutsideView
 	outside.Book.ID = "o01"
 	base := baseFromSnapshot(t, snapshotFromCases(t, append(slices.Clone(f.Rows), retitled, outside)))
+	failedSet := map[string]struct{}{f.Rows[0].Book.ID: {}, "i01": {}, "o01": {}}
+	withFailed := func(q *ReviewQuery) *ReviewQuery { q.failed = failedSet; return q }
 	for _, chip := range reviewChips {
-		bare := listIDs(mustEvaluate(t, base, mustReviewQuery(t, map[string]string{"chip": chip})))
-		loaded := listIDs(mustEvaluate(t, base, mustReviewQuery(t, map[string]string{
+		bare := listIDs(mustEvaluate(t, base, withFailed(mustReviewQuery(t, map[string]string{"chip": chip}))))
+		loaded := listIDs(mustEvaluate(t, base, withFailed(mustReviewQuery(t, map[string]string{
 			"chip": chip, "hide_applied": "true", "hide_rejected": "true", "hide_no_match": "true",
 			"hide_runtime": "true", "match_language": "true", "has_transcription": "true",
 			"transcription_matched": "true", "hide_multi_book": "true", "min_confidence": "99",
 			"source": "audible", "hide_skipped": "true", "skipped": "b01,u01",
-		})))
+		}))))
 		require.Equal(t, bare, loaded, chip)
 		require.NotEmpty(t, bare, chip)
+		if failedChipGroup(chip) != "" {
+			// The failed set names an out-of-scope book (o01): it is not listed,
+			// so the chip's count (in-scope rows only) equals its list.
+			require.ElementsMatch(t, []string{f.Rows[0].Book.ID, "i01"}, bare, chip)
+		}
 	}
 	// The title still narrows a chip.
 	narrowed := listIDs(mustEvaluate(t, base, mustReviewQuery(t, map[string]string{"chip": "total", "q": "chapter"})))
