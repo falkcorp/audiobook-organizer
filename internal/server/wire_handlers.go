@@ -123,6 +123,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		mcScanActive = func() bool { return handlers.LibraryScanActive(st.ListActiveOperationsV2) }
 	}
 	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.opRegistry, mcScanActive)
+	if s.outcomeLedger != nil {
+		metaCacheH.SetOutcomes(s.outcomeLedger)
+	}
 	// Kept for the startup warmer (warmMetadataReviewSnapshot). Its background
 	// snapshot rebuilds run in bgWG under bgCtx, so Stop() waits for one
 	// instead of closing the store under it.

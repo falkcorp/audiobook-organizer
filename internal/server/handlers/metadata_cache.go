@@ -34,6 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -197,7 +198,9 @@ type MetadataCacheFetchService interface {
 // MetadataCacheHandler handles the persistent metadata-cache HTTP endpoints.
 type MetadataCacheHandler struct {
 	store MetadataCacheBookStore
-	svc   MetadataCacheFetchService
+	// outcomes feeds the per-stage-group failed chips; nil leaves them at zero.
+	outcomes outcomes.Reader
+	svc      MetadataCacheFetchService
 	// fileIOPool schedules the audio-tag / cover-art file work off the request
 	// path. May be nil; when it is, BatchApplyFromCache logs at warn rather
 	// than skipping silently (see the comment in BatchApplyFromCache).
@@ -761,6 +764,7 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	freshCutoff := derived.freshCutoff
 	summary := derived.summary(&set)
 	summary["ident_counts"] = identCountsSummary(h.store)
+	summary["failed"] = h.failedCounts(&set)
 
 	if wantUnreviewable {
 		if wantIDs == nil {
