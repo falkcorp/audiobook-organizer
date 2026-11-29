@@ -9,16 +9,22 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/fsnotify/fsnotify"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
 )
 
@@ -403,4 +409,218 @@ func sidecarSummary(m map[string][]byte) map[string]string {
 		out[k] = strings.TrimSpace(string(v))
 	}
 	return out
+}
+
+// ------------------------------------------------- read-only commands write nothing
+
+// watchDir records every create, remove and rename of an entry of dir (not of
+// what is under it) until the returned func is called, which returns them as
+// "OP name". inotify sees an entry created and removed again; kqueue (macOS)
+// can miss one, which dirState's modification time still catches.
+func watchDir(t *testing.T, dir string) func() []string {
+	t.Helper()
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Add(dir); err != nil {
+		_ = w.Close()
+		t.Fatal(err)
+	}
+	var (
+		mu  sync.Mutex
+		got []string
+	)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case ev, ok := <-w.Events:
+				if !ok {
+					return
+				}
+				if ev.Has(fsnotify.Create) || ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+					mu.Lock()
+					got = append(got, ev.Op.String()+" "+filepath.Base(ev.Name))
+					mu.Unlock()
+				}
+			case _, ok := <-w.Errors:
+				if !ok {
+					return
+				}
+			}
+		}
+	}()
+	return func() []string {
+		_ = w.Close()
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), got...)
+	}
+}
+
+// dirState is a directory's entries (names, sorted) and its modification time,
+// which moves when an entry is created or removed, even one created and removed
+// again between two reads.
+func dirState(t *testing.T, dir string) string {
+	t.Helper()
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return fmt.Sprintf("mtime=%s entries=%v", fi.ModTime().Format(time.RFC3339Nano), names)
+}
+
+// readOnlyOfflineCommands is every core offline command whose ReadOnly is true
+// for its offlineCommandArgs row, with that row: the commands the two pins
+// below run. It fails the test when the set is smaller than the four this
+// build declares, so a pin that iterates nothing cannot pass.
+func readOnlyOfflineCommands(t *testing.T) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for _, c := range app.OfflineCommands(app.Options{AppID: books.AppID}, books.Module()) {
+		args, ok := offlineCommandArgs[c.Name]
+		if !ok {
+			t.Fatalf("%q has no row in offlineCommandArgs", c.Name)
+		}
+		if c.ReadOnly != nil && c.ReadOnly(args) {
+			out[c.Name] = args
+		}
+	}
+	for _, want := range []string{"config check", "storage quarantine list", "storage quarantine export", "storage cutover-blockers"} {
+		if _, ok := out[want]; !ok {
+			t.Fatalf("%q is not read-only with its offlineCommandArgs row %q: the pins would not run it", want, offlineCommandArgs[want])
+		}
+	}
+	return out
+}
+
+// runReadOnly runs a read-only command on its own copy of the flipped store
+// and returns the copy's paths with the command's output and error. {dir} in
+// its arguments is a scratch directory outside the store's parent and the
+// state directory.
+func runReadOnly(t *testing.T, stateDir, dbPath, name string, args []string, around func(state, db string) func()) (string, error) {
+	t.Helper()
+	state, db := cloneFlippedStore(t, stateDir, dbPath)
+	scratch := t.TempDir()
+	full := strings.Fields(name)
+	for _, a := range args {
+		full = append(full, strings.ReplaceAll(a, "{dir}", scratch))
+	}
+	after := around(state, db)
+	out, err := offlineRun(t, db, full...)
+	after()
+	return out, err
+}
+
+// TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir: pin
+// (b) of app.Command.ReadOnly. Every command declared read-only for its
+// arguments, run through the real cobra wrapper on a served store (the
+// flipped store: the serve boot made its swap lock and sidecars), creates and
+// removes no entry of the store directory, of its parent (a dataset root on
+// prod) or of the state directory, and leaves the three directories'
+// modification times alone. The killed shapes: a validator's CreateTemp
+// probe, an unguarded MkdirAll of the database or playlist directory, and a
+// read-only verb that opens read-write (whose kernel open writes the state
+// directory's sidecars).
+//
+// The kernel's read-only open still opens Pebble read-write (F4-08-RO-OPEN,
+// todo.d): on a served store its LOCK file already exists, so the open
+// creates no entry, but it does take the lock, which is why the command
+// still fails on a read-only mount (pin (c) chmods the parent only).
+func TestReadOnlyOfflineCommands_CreateNothingBesideTheStoreOrInTheStateDir(t *testing.T) {
+	stateDir, dbPath := flippedStore(t)
+	for name, args := range readOnlyOfflineCommands(t) {
+		t.Run(name, func(t *testing.T) {
+			var parentBefore, stateBefore, storeBefore, parentAfter, stateAfter, storeAfter string
+			var parentEv, stateEv, storeEv []string
+			out, err := runReadOnly(t, stateDir, dbPath, name, args, func(state, db string) func() {
+				parent := filepath.Dir(db)
+				parentBefore, stateBefore, storeBefore = dirState(t, parent), dirState(t, state), dirState(t, db)
+				// A coarse filesystem clock would hide an entry made and removed
+				// within the tick the directory was copied in.
+				time.Sleep(20 * time.Millisecond)
+				stopParent, stopState, stopStore := watchDir(t, parent), watchDir(t, state), watchDir(t, db)
+				return func() {
+					parentEv, stateEv, storeEv = stopParent(), stopState(), stopStore()
+					parentAfter, stateAfter, storeAfter = dirState(t, parent), dirState(t, state), dirState(t, db)
+				}
+			})
+			t.Logf("%s %v -> err=%v\n%s", name, args, err, out)
+			if parentAfter != parentBefore || len(parentEv) != 0 {
+				t.Errorf("%s changed the store's parent directory:\nbefore: %s\nafter:  %s\nevents: %v", name, parentBefore, parentAfter, parentEv)
+			}
+			if stateAfter != stateBefore || len(stateEv) != 0 {
+				t.Errorf("%s changed the state directory:\nbefore: %s\nafter:  %s\nevents: %v", name, stateBefore, stateAfter, stateEv)
+			}
+			if storeAfter != storeBefore || len(storeEv) != 0 {
+				t.Errorf("%s changed the store directory:\nbefore: %s\nafter:  %s\nevents: %v", name, storeBefore, storeAfter, storeEv)
+			}
+		})
+	}
+}
+
+// TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly: pin (c). Every
+// command declared read-only for its arguments gives the same result with
+// the store's parent directory at mode 0500 as with it writable: nothing it
+// does needs to write beside the store. (The store directory itself stays
+// writable: the kernel's read-only open still opens Pebble read-write,
+// F4-08-RO-OPEN.) Root writes through any mode, so the cell skips as root.
+func TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes through mode 0500: this cell needs an unprivileged user")
+	}
+	stateDir, dbPath := flippedStore(t)
+	for name, args := range readOnlyOfflineCommands(t) {
+		t.Run(name, func(t *testing.T) {
+			_, wantErr := runReadOnly(t, stateDir, dbPath, name, args, func(string, string) func() { return func() {} })
+			out, err := runReadOnly(t, stateDir, dbPath, name, args, func(_, db string) func() {
+				parent := filepath.Dir(db)
+				if err := os.Chmod(parent, 0o500); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+				return func() {}
+			})
+			t.Logf("%s %v with the parent at 0500 -> err=%v\n%s", name, args, err, out)
+			if fmt.Sprint(err) != fmt.Sprint(wantErr) {
+				t.Errorf("%s with the store's parent at 0500 = %v, with it writable = %v: the command needs to write beside the store\n%s", name, err, wantErr, out)
+			}
+		})
+	}
+}
+
+// TestReadOnlyOfflineCommand_MissingDatabaseDirFailsAndCreatesNothing: a
+// read-only command pointed at a database directory that does not exist says
+// so and creates nothing (initConfig created the directory for every command
+// before ReadOnly). A command that writes still gets the directory, as
+// before: the positive control that the path is the one initConfig reads.
+func TestReadOnlyOfflineCommand_MissingDatabaseDirFailsAndCreatesNothing(t *testing.T) {
+	isolateStateDir(t)
+	restoreRootFlags(t)
+	root := t.TempDir()
+	missing := filepath.Join(root, "arkham", "books.pebble")
+	t.Setenv("ABO_CORE_STORAGE_PATH", missing)
+	out, err := offlineRun(t, missing, "storage", "cutover-blockers", "list")
+	if err == nil || !strings.Contains(err.Error(), "the database directory "+filepath.Dir(missing)+" does not exist") {
+		t.Fatalf("cutover-blockers list on a missing database directory = %v, want it named as missing\n%s", err, out)
+	}
+	if _, serr := os.Stat(filepath.Dir(missing)); !os.IsNotExist(serr) {
+		t.Errorf("the read-only command created %s (stat: %v)", filepath.Dir(missing), serr)
+	}
+	out, err = offlineRun(t, missing, "storage", "quarantine", "purge", "--step", "no-such-step", "--confirm")
+	t.Logf("quarantine purge (writes) on the missing directory -> err=%v\n%s", err, out)
+	if fi, serr := os.Stat(filepath.Dir(missing)); serr != nil || !fi.IsDir() {
+		t.Errorf("a command that writes no longer gets its database directory created: %v", serr)
+	}
 }
