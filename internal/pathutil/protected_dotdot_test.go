@@ -69,3 +69,31 @@ func TestResolveExistingPrefix_DotDotAfterAMissingComponentFailsClosed(t *testin
 	_, err = UnderProtectedPath(l, []string{f.itunes})
 	assert.Error(t, err, "a protected-path check must not read this as unprotected")
 }
+
+// A rune whose low byte is a path separator is part of a name. U+012F is 0x2F
+// ("/") truncated to a byte; splitting on the truncated rune would cut the
+// component where the kernel does not, and resolve a different path.
+func TestResolveExistingPrefix_NonASCIINamesAreNotSplitOnTruncatedRunes(t *testing.T) {
+	f := newProtectedFixture(t)
+	realArkham, err := filepath.EvalSymlinks(f.arkham)
+	require.NoError(t, err)
+	deep := f.link(t, filepath.Dir(f.hush), "deep")
+
+	for _, name := range []string{"a\u012fb", "a\u015cb", "caf\u00e9"} { // U+012F (low byte 0x2F), U+015C (low byte 0x5C), an accent; U+012E is left out, it case-folds onto U+012F on a case-insensitive volume
+		t.Run(name, func(t *testing.T) {
+			// "<name>/.." then a file: the name is one component, so ".." cancels it.
+			l := filepath.Join(f.arkham, "dangling-"+name+".m4b")
+			require.NoError(t, os.Symlink(deep+"/../"+name+"/../gone.m4b", l))
+			got, err := ResolveExistingPrefix(l)
+			// The name does not exist, so a ".." after it fails closed.
+			require.Error(t, err, "got %q", got)
+
+			// The name as the last component is kept whole.
+			l2 := filepath.Join(f.arkham, "dangling2-"+name+".m4b")
+			require.NoError(t, os.Symlink(filepath.Join(f.arkham, name), l2))
+			got, err = ResolveExistingPrefix(l2)
+			require.NoError(t, err)
+			assert.Equal(t, filepath.Join(realArkham, name), got)
+		})
+	}
+}
