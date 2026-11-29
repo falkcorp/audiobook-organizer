@@ -960,6 +960,21 @@ deleted in R2; the SPA switches in the same release (§5B.10).
 
 (`ExportPlain`, the CLI-only decryption of an encrypted archive, lands with encryption, §5B.3.9.)
 
+**No API import or restore before an owner exists (F4-08).** For an app that sets
+`OwnerKeysOperatorOnlyUntilOwnerSet` (05-config §1.3.7; books on the sign-in build), the three routes that
+apply an archive to the store, `POST /backups/import`, `POST /backups/{id}/restore` and `POST /restore/revert`,
+are refused to every caller while no owner is set, whatever the caller's role or credential: `403`,
+code `operator_only_until_owner_set`, a message that names the two ways forward (set an owner, or
+restore offline) and nothing about the archive, and nothing applied. The refusal follows the route's own
+authentication, permission and `Guards` (an unauthorised caller is told that, never this), and it reads
+the owner at call time through `Deps.OwnerSet`, the same derivation as the §4.8 owner gate (05-authn), so an owner set after
+the boot lifts it on the next request; a flag with no owner reader refuses. Once an owner is set the rules above apply unchanged, and with the flag
+off (the HEAD build) nothing changes. Restore before an owner exists is an operator act: `storage
+restore-offline` and the CLI are not routes and are not gated, and neither are archive creation, download,
+verification, rewrap or `DELETE /restore/pending`, none of which applies an archive. Factory reset
+(05-storage §5S.3.15) is not gated: it sets the store and the settings to their defaults and carries no archive or setting
+of the caller's, so it cannot establish an owner.
+
 ### 5B.3.9 Deferred-build members
 
 Archive encryption lands when an app or the owner asks for it (03 §3.4; SIMP4-1, SIMP4-5); no consumer
@@ -1162,6 +1177,7 @@ Health ([05-health](05-health.md)) turns `last_verified` older than 2 × the ver
 | `TestCheckpointEscapeKeepsOwedHooks` | a `KindCheckpoint` restore boot of a served attempt fails its DAG and journals `failed`; the previous binary's `storage restore-offline --checkpoint` finishes it to `applied_offline` with `HooksOwed` and the record's boundary; the next R2 boot reads the store as restored, not replaced, runs the owed hooks and asks no key confirmation (DATA-7) |
 | `TestRollbackRestoreRefusesHotfixPrev` | after an R2 hotfix, `.prev` is the earlier R2 build: `make rollback-restore` refuses before touching anything, naming the checkpoint's `from_vector` and the pre-freeze release's tag, and nothing is restored or re-migrated (DATA-9); re-run with `RELEASE=<that tag>` (a fake source serving the pre-freeze binary) it fetches beside `.prev`, finds the levels equal to `from_vector`, installs it as `.prev` and restores; with `RELEASE` naming a release whose levels differ it refuses and keeps `.prev`; an archive cell checks a `mediacore-backup/1` archive against its manifest `Levels` and a `legacy-abo/0` archive against the levels read from its extracted store, with no manifest stamps involved, and its refusal names the archive's producing release (manifest `AppVersion`, or the `legacy-abo/0` archive's version string) |
 | `TestStagedLegacyRestoreWithBlockerSwapsBack` | a staged `legacy-abo/0` restore whose archive holds an unconvertible user row (and one with an account merge `applying`) is refused by the preflight on the restore boot: step x swaps back, the report is logged, the journal reads `swapped_back`, no checkpoint, `restore` line or `restore_aborted` is written, `inflight.json` is gone, and the original store boots `degraded` (`restore_failed`, reason `cutover_blocked`) |
+| `TestOperatorOnly_*` (core/internal/backuphttp), `TestRestoreBackup_RefusedUnderIdentityWhileNoOwnerIsSet`, `TestRestoreOperatorOnlyBoot_*` | with `OperatorOnlyUntilOwnerSet` and no owner, import, restore and revert are refused (403 `operator_only_until_owner_set`) to a session admin, an owner-assurance session and a delegated session, with no service call, collaborator call or audit record; the route's own guards answer first; an owner set later lifts it at call time and the owner-only rule then applies unchanged; a flag with no owner reader refuses; with the flag off nothing changes; the route table marks exactly the three routes that apply an archive; the same holds for HEAD's legacy `POST /backup/restore` on the sign-in build, through the real HTTP stack |
 | `TestRewriteSwapBackMovesNoCheckpoint` | a `KindRewrite` swap that fails between step c and `applied` leaves every checkpoint directory under `.mediacore-checkpoints/` (none in `failed/`, none `restore_left`, no `delete_after` written), the open cutover checkpoint stays restorable, and a kill after `swapped` resumes forward with M8 deleting the old directory and no second `ErrSwapPending`; a second consecutive swap-back of the same M8 fails the boot with `ErrRewriteSwappedBack` and stages nothing |
 | `TestOrphanedOpenCheckpointDeletedAfterSevenDays` (`synctest`, with 05-storage) | checkpoints moved to `restore/<id>/failed/` or marked `restore_left` by a swap-back, and an open checkpoint whose store was then restored from an archive, are deleted 7 days later, with `storage_checkpoint_open` raised until then (CONFORM-2, DATA-8) |
 | `TestSwapSlotExclusive` | two concurrent stagers of any kinds (archive, revert, reset), in one process and in two: exactly one creates `restore/pending.json`, the other gets `storage.ErrSwapPending`; staging while a swap is in flight gets it too (R8-1, COR8-6) |
