@@ -1,0 +1,1 @@
+The M6 cutover test that pins the AI analyze run's OpenAI gate now follows that gate into `batchSubmitParser` in `internal/server/config_reads.go`, where the shared-helpers refactor moved it. The rule it pins is unchanged: the run is refused unless AI parsing is on and a key is set.
