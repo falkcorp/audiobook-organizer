@@ -8,6 +8,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -173,8 +174,7 @@ func TestSweepRestoredRuns_ManyRunsAcrossTheWorkerPool(t *testing.T) {
 }
 
 // TestSweepRestoredRuns_AnUndecodableRowIsCountedNotFatal: a run row the codec
-// cannot read is counted and left as it is, the other runs are still ended, and
-// the text the sweep recognises is the text tasks puts in that error today.
+// cannot read is counted and left as it is, and the other runs are still ended.
 func TestSweepRestoredRuns_AnUndecodableRowIsCountedNotFatal(t *testing.T) {
 	f := newSweepFx(t)
 	ctx := context.Background()
@@ -193,8 +193,8 @@ func TestSweepRestoredRuns_AnUndecodableRowIsCountedNotFatal(t *testing.T) {
 	_ = b.Close()
 
 	_, err := f.stores.Runs.Get(ctx, badID)
-	if err == nil || !isUndecodable(err) {
-		t.Fatalf("Get of a bad row = %v: the sweep's text %q no longer matches tasks' error", err, undecodableRunText)
+	if !errors.Is(err, tasks.ErrRunMalformed) {
+		t.Fatalf("Get of a bad row = %v, want tasks.ErrRunMalformed", err)
 	}
 	counts, err := SweepRestoredRuns(ctx, f.deps())
 	if err != nil {
