@@ -6,8 +6,9 @@
 // The audiobook-free user menu (F9-02): the account chip, its menu, and the
 // profile and password dialogs, over the shell's auth shape (status, user,
 // logout, refresh). The two server calls are props, so the frame names no
-// audiobook service. UserMenu.tsx (in ABO's web/) binds the legacy auth context and the
-// web API to it.
+// route. The shell's UserMenu (layout/UserMenu.tsx) binds them to core's
+// PATCH /me and PUT /me/password; ABO's web/src/components/layout/UserMenu.tsx
+// binds the legacy auth context and its own calls until F9-03 deletes it.
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -43,7 +44,7 @@ export interface UserMenuFrameProps {
   auth: Pick<AuthState, 'status' | 'user' | 'logout' | 'refresh'>;
   /** Saves the signed-in user's email; the frame refreshes `auth` after it resolves. */
   onSaveProfile?: (email: string) => Promise<unknown>;
-  /** Each save is optional: without it the menu hides that entry (core's client has no route for either yet). */
+  /** Each save is optional: without it the menu hides that entry (a host with no such route, or an account with no password to change). */
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
