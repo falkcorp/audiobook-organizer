@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_search.go
-// version: 1.46.0
+// version: 1.47.0
 // guid: bcba782a-8ed4-4285-be91-2af3eddc90e3
-// last-edited: 2026-11-17
+// last-edited: 2026-11-29
 
 package metafetch
 
@@ -1681,10 +1681,23 @@ func (mfs *Service) searchMetadataForBook(
 		candidates = mfs.RerankTopK(ctx, book, candidates)
 	}
 
+	if opts.StandInSource != "" {
+		for i := range candidates {
+			candidates[i].SearchQuerySource = opts.StandInSource
+			candidates[i].SearchQuery = opts.StandInQuery
+			candidates[i].TranscriptDisagrees = opts.StandInDisagrees
+		}
+	}
 	recordCatalogStageStats(ctx, candidates)
 	searchFanoutLog.Debug("search returning %d candidates for %s (%d variants)", len(candidates),
 		logger.SanitizeLogValue(searchTitle), len(variants))
 
+	// The row's identity is the question the batch fetch's PRIMARY stand-in
+	// asks (SearchOptions.RowQuery), not this rung's: see SearchOptions.
+	rowIn := in
+	if strings.TrimSpace(opts.RowQuery) != "" {
+		rowIn = mfs.resolveSearchInputs(book, opts.RowQuery, opts.RowAuthor, narrator)
+	}
 	return &SearchMetadataResponse{
 		Results:             candidates,
 		Query:               searchTitle,
@@ -1693,8 +1706,8 @@ func (mfs *Service) searchMetadataForBook(
 		SourcesAnswered:     sourcesAnswered,
 		SourcesAsked:        sourcesAsked,
 		SourcesASINAnswered: slices.DeleteFunc(asinHeard, func(n string) bool { _, failed := lookupFailed[n]; return failed }),
-		InputFingerprint:    in.fingerprint(book.Title),
-		LegacyFingerprint:   in.legacyFingerprint(book.Title),
+		InputFingerprint:    rowIn.fingerprint(book.Title),
+		LegacyFingerprint:   rowIn.legacyFingerprint(book.Title),
 		BookASIN:            trimmedASIN(book),
 		carryFilter:         strong.filterCarried,
 		sourceErrs:          sourceErrs,
@@ -1703,6 +1716,7 @@ func (mfs *Service) searchMetadataForBook(
 		catalogAnswered:     catalogMatch != nil,
 		carryFromHash:       opts.CarryFromSourceHash,
 		carryFromRow:        opts.CarryFromRow,
+		standIn:             opts.StandInSource,
 	}, nil
 }
 

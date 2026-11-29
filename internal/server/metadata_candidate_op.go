@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_op.go
-// version: 3.24.0
+// version: 3.25.0
 // guid: 3f7e2c91-b4a0-4d8e-9c5f-1a6b7d8e0f23
-// last-edited: 2026-11-19
+// last-edited: 2026-11-29
 //
 // Registers the metadata.candidate-fetch v2 OperationDef. Pure params
 // type moved to internal/metabatch.FetchOpParams.
@@ -219,6 +219,13 @@ func candidateFetchSelect(ctx context.Context, env candidateFetchEnv) (unfetched
 		sel.ChainCapped, sel.Scanned, sel.Retired, sel.Unsearchable, sel.OwedDue, sel.OwedWaiting, sel.OwedExhausted, database.OwedMaxAsks)
 	env.Log(slog.LevelInfo, msg)
 	candidateFetchLog.Info("%s", msg)
+	if sel.ReaskPrimaryChanged+sel.LadderPending+sel.ReaskDeferred+sel.GoogleLadderPending > 0 {
+		lmsg := fmt.Sprintf("transcript-first search: %d books re-asked because their primary query changed, %d because their later search stand-ins are unasked, "+
+			"%d left for a later tick by the per-tick cap, %d selected with their Google Books step put off until the ladder is fully asked",
+			sel.ReaskPrimaryChanged, sel.LadderPending, sel.ReaskDeferred, sel.GoogleLadderPending)
+		env.Log(slog.LevelInfo, lmsg)
+		candidateFetchLog.Info("%s", lmsg)
+	}
 	return sel, nil
 }
 
