@@ -530,8 +530,9 @@ func TestCutoverBlockers_RefusedFixWritesNothing(t *testing.T) {
 
 // TestCutoverRefusedWhileMergeInProgress (09 §9.2.3, 05-storage §5S.3.13): a
 // user-merge journal at applying or undoing refuses the boot with nothing
-// written and a fix that says to finish or undo the merge on the pre-freeze
-// release, one that storage cutover-blockers does not offer; a terminal
+// written and a fix that names the merge in progress, offers neither
+// storage cutover-blockers fix nor delete, and names no release to finish or
+// undo it on (no tested release does); a terminal
 // journal does not block, its merge is imported, and M3 rewrites the journal
 // once with its invite tokens hashed. The merge-undo 409 merge_permanent cell
 // lands with F4-08.
@@ -551,8 +552,13 @@ func TestCutoverRefusedWhileMergeInProgress(t *testing.T) {
 			if !strings.Contains(b.Reason, c.name) {
 				t.Errorf("reason %q does not name the journal's status %s", b.Reason, c.name)
 			}
-			if !strings.Contains(b.Fix, "finish or undo") || strings.Contains(b.Fix, "cutover-blockers") || offers(b.Fix, "fix") || offers(b.Fix, "delete") {
-				t.Errorf("fix %q must tell the operator to finish or undo the merge and offer neither fix nor delete", b.Fix)
+			if b.Fix != m3.MergeFix || !strings.Contains(b.Fix, "user merge in progress") || strings.Contains(b.Fix, "cutover-blockers") || offers(b.Fix, "fix") || offers(b.Fix, "delete") {
+				t.Errorf("fix %q must name the merge in progress and offer neither fix nor delete", b.Fix)
+			}
+			for _, untested := range []string{"pre-freeze", "finish", "undo", "older", "earlier release", "rollback"} {
+				if strings.Contains(b.Fix, untested) {
+					t.Errorf("fix %q names an untested way out (%q)", b.Fix, untested)
+				}
 			}
 			s := r.beginBlockers(t, mem)
 			for _, action := range []string{storage.CutoverBlockerFix, storage.CutoverBlockerDelete} {
