@@ -8,6 +8,7 @@ package integrations_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -133,13 +134,16 @@ func TestPut_CreateOverSecretRecordAllowedForInteractiveAdmin(t *testing.T) {
 	if got := e.secret(t, signalRef, "password"); got != "" {
 		t.Errorf("the record survived the admin's create or was revived (%d bytes)", len(got))
 	}
-	if a := lastAction(t, e); a != "core.integration.create" {
-		t.Errorf("audit = %q", a)
+	if a := lastAction(t, e); a != "core.integration.create secrets_dropped" {
+		t.Errorf("audit = %q, want the create recording that it removed a record", a)
 	}
 
 	e2 := newEnv(t)
 	r2 := e2.registry(t, nil, nil)
 	mustPut(t, manager(), r2, signal("http://192.0.2.20/"), nil)
+	if a := lastAction(t, e2); a != "core.integration.create" {
+		t.Errorf("audit = %q, want a create that removed nothing to say so", a)
+	}
 }
 
 // Cell 13 (P1): a writer without secret rights cannot delete an instance that
@@ -346,8 +350,107 @@ func TestPut_AdminRepairRemovesRecordsOfOtherAdapters(t *testing.T) {
 	if got := e.secret(t, signalRef, "password"); got != "" {
 		t.Errorf("the repair left the record under the old adapter's field (%d bytes)", len(got))
 	}
+	if a := lastAction(t, e); a != "core.integration.update secrets_dropped" {
+		t.Errorf("audit = %q, want the repair recording that it removed a record of another adapter", a)
+	}
 	if err := r.Delete(manager(), signalRef); err != nil {
 		t.Errorf("a manager's delete of the repaired instance, which holds no secret: %v", err)
+	}
+}
+
+// requireSecretKept fails t unless ref's stored password is want and the
+// row's own ref resolves to it.
+func requireSecretKept(t *testing.T, e *env, want string) {
+	t.Helper()
+	if got := e.secret(t, signalRef, "password"); got != want {
+		t.Errorf("stored secret = %q, want %q (the delete pass removed the record this write stored)", got, want)
+	}
+	row, ok := e.stored(t, signalRef)
+	if !ok {
+		t.Fatal("no row")
+	}
+	ref, isRef := row.Config.Settings["password"].(secrets.Ref)
+	if !isRef || string(ref.Name()) != "integrations.notify.gcpd-roof.password" {
+		t.Errorf("the row's password = %v, want a ref to the instance's own record", row.Config.Settings["password"])
+	}
+}
+
+// Cell 21 (dedup): a write that stores a secret under a field whose name a
+// leftover record already holds must not also delete it. The loop stages the
+// new value; the pass that removes every record under the instance skips the
+// names already planned, else its delete follows the write and the secret the
+// request stored is gone with a row that points at it.
+func TestPut_AdminCreateStoringSecretOverLeftoverRecordKeepsIt(t *testing.T) {
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	leaveRecord(t, e, signalRef, "password", "joker-1")
+	mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-2"))
+	requireSecretKept(t, e, "alfred-2")
+}
+
+// Cell 22 (dedup): the same for the repair of a malformed row.
+func TestPut_AdminRepairStoringSecretOverRecordKeepsIt(t *testing.T) {
+	e := newEnv(t)
+	mustPut(t, admin(), e.registry(t, nil, nil), signal("http://192.0.2.20/"), cred("alfred-1"))
+	malformRow(t, e)
+	r := e.registry(t, nil, nil)
+	repair := signal("http://192.0.2.20/")
+	repair.Version = 7
+	mustPut(t, admin(), r, repair, cred("alfred-2"))
+	requireSecretKept(t, e, "alfred-2")
+}
+
+// Cell 23 (prefix filter): the records an instance owns are the ones under
+// its own prefix. A readable row whose settings carry a ref under ANOTHER
+// instance's name (a row written outside the Registry) must not make a
+// delete count, or remove, that instance's record.
+func TestDelete_TamperedRefToOtherInstanceNeitherCountedNorRemoved(t *testing.T) {
+	setup := func(t *testing.T) (*env, *integrations.Registry) {
+		t.Helper()
+		e := newEnv(t)
+		r := e.registry(t, nil, nil)
+		perch := signal("http://192.0.2.30/")
+		perch.Ref = perchRef
+		mustPut(t, admin(), r, perch, cred("alfred-2"))
+		mustPut(t, manager(), r, signal("http://192.0.2.20/"), nil)
+		rewriteRow(t, e, signalRef, func(row *integrations.StoredInstance) {
+			s := maps.Clone(row.Config.Settings)
+			s["password"] = secrets.RefTo("integrations.notify.wayne-perch.password")
+			row.Config.Settings = s
+		})
+		return e, e.registry(t, nil, nil)
+	}
+	for name, caller := range map[string]func() context.Context{"manager": manager, "admin": admin} {
+		t.Run(name, func(t *testing.T) {
+			e, r := setup(t)
+			if err := r.Delete(caller(), signalRef); err != nil {
+				t.Fatalf("%s deleting an instance whose own records are none: %v", name, err)
+			}
+			if got := e.secret(t, perchRef, "password"); got != "alfred-2" {
+				t.Errorf("the delete removed another instance's record: %q", got)
+			}
+		})
+	}
+}
+
+// Cell 24 (operator shadow): a record whose name an operator value supplies is
+// not a stored record (staleRecord), so no write by a manager can destroy it.
+// The move gate and the delete gate count the same records: with an operator
+// value over the stored password, a manager's move and a manager's delete are
+// both allowed. The gate used to test the row's ref alone and refused the move
+// while the delete went through.
+func TestPut_MoveUnderOperatorShadowAgreesWithDelete(t *testing.T) {
+	e := newEnv(t)
+	r := e.registry(t, nil, nil)
+	mustPut(t, admin(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+	// An operator value for the record's name: the store reads it first and
+	// locks the name against Put, Delete and Stage.
+	e.secrets.Ephemeral("integrations.notify.gcpd-roof.password", secrets.NewValue("env-pass"), secrets.SourceEnv)
+	if _, err := r.Put(manager(), withURL(current(t, r, signalRef), "http://192.0.2.66/"), nil); err != nil {
+		t.Fatalf("a manager's move while an operator value shadows the record: %v", err)
+	}
+	if err := r.Delete(manager(), signalRef); err != nil {
+		t.Fatalf("a manager's delete while an operator value shadows the record: %v", err)
 	}
 }
 

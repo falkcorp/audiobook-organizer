@@ -700,7 +700,7 @@ it on: set `ABO_CORE_AUTH_MODE=required` and restart." The owner-trust-root chec
 `core:integrations.manage` holder writes instance URL and credential fields; creating an instance, changing a
 field that selects which secret is sent (an AI endpoint's `auth_ref`, a metadata source's credential keys), setting
 an instance's `Local` flag (which admits every loopback, private and CGNAT address), or keeping it across a URL
-change, needs the `ProtectAdmin` check, and so does `Registry.Test` with `Local=true`; every instance without
+change, needs the `ProtectAdmin` check; for a native instance the check for `Local` is secret rights (`ProtectAdmin` plus the role named admin, 05-metadata M1.3), and so for `Registry.Test` with `Local=true`; every instance without
 `Local` reaches public addresses plus `lan_allow` only. A secret field whose effective value is operator-sourced is
 bound to its origin, as 05-metadata M1.4 step 2 states (SEC7-3). From R2 this holds for ABO's migrated instances
 too: M6 writes them as native instances, so a non-admin `core:settings.manage` key can no longer repoint a URL and

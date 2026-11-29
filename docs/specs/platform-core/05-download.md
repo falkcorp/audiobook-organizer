@@ -413,9 +413,9 @@ Instances are `download/<id>` records in the one instance registry (05-metadata 
 configures under `download_client.torrent.deluge`);
 qBittorrent `username`, `password`; Transmission `username`, `password`; SABnzbd `api_key`; NZBGet
 `username`, `password`. Every adapter declares `Meta.Egress = EgressConfigured`: a client on the LAN (the
-usual case) needs `Local=true`, which only an interactive `core:admin` holder can set (05-metadata M1.3,
-SEC2-7), or its host listed in `core.integrations.egress.lan_allow`; a URL change clears the stored password
-(SEC-15). The migrated `download/deluge` carries `Local` bound to its stored web URL's origin (05-metadata
+usual case) needs `Local=true`, which needs secret rights (05-metadata M1.3,
+SEC2-7), or its host listed in `core.integrations.egress.lan_allow`; a URL change by a writer with secret rights clears the stored password,
+and one by a writer without them is refused while it is stored (SEC-15). The migrated `download/deluge` carries `Local` bound to its stored web URL's origin (05-metadata
 M1.10), so a LAN Deluge keeps working; a later URL change follows the native rule. Adapters log in lazily on first
 call and re-login once on an auth error with the generation guard of `internal/deluge/client.go:198-221`
 (concurrent callers log in once).
