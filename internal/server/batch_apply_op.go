@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_op.go
-// version: 1.30.0
+// version: 1.30.1
 // guid: 8a3f21d7-6c04-4b91-a2e5-7d0f3b8c5194
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 //
 // batch_apply_op registers the "metadata.batch-apply-cached" v2 OperationDef.
 // The HTTP handler BatchApplyFromCache enqueues this and returns the op id
@@ -28,6 +28,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
+	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -974,6 +975,9 @@ func (r *headBatchApplyRun) Skip(id string, pin *metafetch.CandidatePin) (applyR
 }
 
 func (r *headBatchApplyRun) Apply(ctx context.Context, id string, a batchApplyArgs) applyOutcome {
+	// Stamp the running operation on every ledger entry this book's apply writes
+	// (candidate_apply here, tag_write/cover/rename in the file work below).
+	ctx = outcomes.WithOpID(ctx, maintenanceplugin.OpIDFromContext(ctx))
 	out := applyCachedCandidateForBookTimed(ctx, r.svc, r.books, id, a.WriteBack, a.Check, a.Timings, r.claims, a.Pin, a.Mode)
 	r.refusals.Settle(id, out, a.HadPrior, a.Pin)
 	recordApplyOutcome(ctx, r.outcomes, id, out)

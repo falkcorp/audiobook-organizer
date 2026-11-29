@@ -1,5 +1,5 @@
 // file: internal/outcomes/ledger.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 7e2f9a41-6c3d-4b58-a1d0-3f8c5e9b7d12
 // last-edited: 2026-11-29
 
@@ -62,19 +62,6 @@ func stageIdxKey(st Stage, book string) []byte {
 // Option configures a Ledger.
 type Option func(*Ledger)
 
-// WithRetention sets which failures stay as individual rows.
-func WithRetention(r Retention) Option {
-	return func(l *Ledger) {
-		if r.Window < 0 {
-			r.Window = 0
-		}
-		if r.MinRecent < 0 {
-			r.MinRecent = 0
-		}
-		l.ret = r
-	}
-}
-
 // WithRetentionFunc reads the retention on every record, so a settings change
 // applies without a restart.
 func WithRetentionFunc(f func() Retention) Option {
@@ -97,10 +84,17 @@ func (l *Ledger) redactRoots() []string {
 
 // retention is the current Retention.
 func (l *Ledger) retention() Retention {
+	r := l.ret
 	if l.retFn != nil {
-		return l.retFn()
+		r = l.retFn()
 	}
-	return l.ret
+	if r.Window < 0 {
+		r.Window = 0
+	}
+	if r.MinRecent < 0 {
+		r.MinRecent = 0
+	}
+	return r
 }
 
 // Ledger is the Backend-backed Recorder and Reader.

@@ -1,7 +1,7 @@
 // file: internal/metafetch/apply_timings.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 8d4c2a61-9f3e-4b07-a5d8-1e6b7c0f29a3
-// last-edited: 2026-10-11
+// last-edited: 2026-11-29
 
 package metafetch
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -272,7 +271,7 @@ func (mfs *Service) appendTagWriteFailed(path string, opts fileops.WriteTagsSafe
 		BookFileID: opts.BookFileID, Path: path, Kind: database.FileEventTagWriteFailed,
 		Detail: err.Error(), Actor: tagWriteActor,
 	}); aerr != nil {
-		slog.Warn("file ledger: tag_write_failed event not recorded", "book_file_id", logger.SanitizeLogValue(opts.BookFileID),
-			"err", logger.SanitizeLogValue(aerr.Error()))
+		applyTimingLog.Warn("file ledger: tag_write_failed event not recorded for book file %s: %s",
+			logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(aerr.Error()))
 	}
 }

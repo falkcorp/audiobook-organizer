@@ -1,5 +1,5 @@
 // file: internal/server/handlers/metadata/outcome_record.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8e2b4c71-0a5d-4f93-b6e8-1d7c3a9f5e20
 // last-edited: 2026-11-29
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"log/slog"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -42,6 +41,8 @@ func candidateApplyReason(err error) outcomes.Reason {
 	}
 }
 
+var outcomeRecordLog = logger.New("metadata.outcomes")
+
 // recordCandidateApply writes one candidate_apply entry for a single-book apply.
 func (h *Handler) recordCandidateApply(ctx context.Context, id string, err error) {
 	if h.outcomes == nil {
@@ -54,8 +55,8 @@ func (h *Handler) recordCandidateApply(ctx context.Context, id string, err error
 		e.Detail = err.Error()
 	}
 	if rerr := h.outcomes.Record(ctx, e); rerr != nil {
-		slog.Warn("outcome ledger: record failed", "book_id", logger.SanitizeLogValue(id),
-			"stage", string(outcomes.StageCandidateApply), "err", logger.SanitizeLogValue(rerr.Error()))
+		outcomeRecordLog.Warn("outcome ledger: record failed for book %s stage %s: %s",
+			logger.SanitizeLogValue(id), logger.SanitizeLogValue(string(outcomes.StageCandidateApply)), logger.SanitizeLogValue(rerr.Error()))
 	}
 }
 
