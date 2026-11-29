@@ -113,3 +113,63 @@ func TestOfflineCommands_ReadOnlyDeclaresTheOpenModeAndChangesNone(t *testing.T)
 		})
 	}
 }
+
+// TestOfflineCommands_ReadOnlyCreatesNoStateDirectory: every command
+// declared read-only for its row's arguments, pointed at a served store with
+// a state directory that does not exist (GOTHAM_CORE_PATHS_STATE_DIR names a
+// missing one), refuses with the way out and creates nothing: no state
+// directory, no swap lock, nothing beside the store. A command that opens no
+// store (config check) is not refused, and creates nothing either.
+func TestOfflineCommands_ReadOnlyCreatesNoStateDirectory(t *testing.T) {
+	opts := offlineOpts(t)
+	keeper := blockersKeeper(storage.ClaimReadWrite)
+	served(t, opts, keeper)
+	db := filepath.Join(opts.StateDir, "storage", "main.pebble")
+	missing := filepath.Join(t.TempDir(), "batcave")
+	opts.Env = []string{"GOTHAM_CORE_STORAGE_PATH=" + db, "GOTHAM_CORE_PATHS_STATE_DIR=" + filepath.Join(missing, "state")}
+	cmds := OfflineCommands(opts, keeper)
+	ran := 0
+	for _, row := range offlineOpenBaseline {
+		if !row.readOnly {
+			continue
+		}
+		ran++
+		t.Run(row.name+" "+strings.Join(row.args, " "), func(t *testing.T) {
+			dir := t.TempDir()
+			args := make([]string, len(row.args))
+			for i, a := range row.args {
+				args[i] = strings.ReplaceAll(a, "{dir}", dir)
+			}
+			beside := entriesOf(t, filepath.Dir(db))
+			err := command(t, cmds, row.name).Run(t.Context(), args, io.Discard)
+			t.Logf("%s %v -> %v", row.name, args, err)
+			opensStore := len(row.owners) != 0
+			if opensStore && (err == nil || !strings.Contains(err.Error(), "no state directory exists")) {
+				t.Errorf("%s %v with a missing state directory = %v; want the refusal", row.name, args, err)
+			}
+			if _, serr := os.Lstat(missing); !os.IsNotExist(serr) {
+				t.Errorf("%s %v created %s (or under it): %v", row.name, args, missing, serr)
+			}
+			if after := entriesOf(t, filepath.Dir(db)); !slices.Equal(beside, after) {
+				t.Errorf("%s %v changed the store's parent: before %v, after %v", row.name, args, beside, after)
+			}
+		})
+	}
+	if ran < 4 {
+		t.Fatalf("ran %d read-only rows, want at least 4", ran)
+	}
+}
+
+// entriesOf is dir's entry names, sorted.
+func entriesOf(t *testing.T, dir string) []string {
+	t.Helper()
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, d := range des {
+		out = append(out, d.Name())
+	}
+	return out
+}

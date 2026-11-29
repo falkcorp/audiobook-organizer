@@ -124,7 +124,9 @@ func (k *Kernel) storagePaths(layer, stateDir string) (dbPath, dir string, err e
 // It reads no boot record (so it never sets one aside as .bad) and creates
 // nothing before owner, when set, has been checked: owner names the command
 // (the string storage.RefuseNotStateDirOwner reports) for every command that
-// writes the store or the state directory, "" for a read-only one. Each
+// writes the store or the state directory, "" for one that checks no owner
+// (a dry run); a read-only command resolves through ResolveStorageReadOnly,
+// which creates nothing. Each
 // state directory candidate step 0 would create is refused, before it is
 // created, when it exists and this process is not its owner, and that
 // refusal is returned whatever step 0 then resolves, so a refused default
@@ -135,6 +137,29 @@ func (k *Kernel) storagePaths(layer, stateDir string) (dbPath, dir string, err e
 // Its warnings (the fallback beside the store) go to Config.Logger, else to
 // a text logger on Config.LogOutput, else on standard error.
 func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, owner, false)
+}
+
+// ResolveStorageReadOnly is ResolveStorage for a command that only reads the
+// store (an app.Command whose ReadOnly is true): it creates nothing. Each
+// state directory candidate step 0 would create is only looked at, so the
+// state directory must already exist: the one a service run left. A missing
+// one refuses, naming the candidates and the way out, instead of creating it.
+// The fallback beside the store (the store's parent, a dataset root on a
+// host) is taken only where it already holds the swap lock, the proof that a
+// service kept its state there: otherwise the open's swap lock would create a
+// file beside the store. The open that follows still creates the swap lock's
+// file, mode 0600, in a state directory that exists without one, since a
+// read-only open takes the lock too, to keep out a concurrent offline swap.
+func ResolveStorageReadOnly(ctx context.Context, c Config) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, "", true)
+}
+
+// errStateDirAbsent is a read-only resolve's "mkdir": the candidate does not
+// exist and is not created.
+var errStateDirAbsent = errors.New("does not exist")
+
+func resolveStorage(ctx context.Context, c Config, owner string, readOnly bool) (dbPath, stateDir string, err error) {
 	if c.Logger == nil {
 		w := c.LogOutput
 		if w == nil {
@@ -152,6 +177,22 @@ func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateD
 	in := k.configInput(ctx)
 	var refused error
 	create := in.mkdir(ctx)
+	var absent []string
+	if readOnly {
+		create = func(d string) error {
+			fi, err := bootseam.FS(ctx).Stat(d)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				absent = append(absent, d)
+				return errStateDirAbsent
+			case err != nil:
+				return err
+			case !fi.IsDir():
+				return fmt.Errorf("%s is not a directory", d)
+			}
+			return nil
+		}
+	}
 	in.Mkdir = func(d string) error {
 		if refused != nil {
 			// The refused candidate's fallback is not created either: the
@@ -179,8 +220,19 @@ func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateD
 	if refused != nil {
 		return "", "", refused
 	}
+	stateVar := in.prefix() + "_CORE_PATHS_STATE_DIR"
+	if readOnly && err != nil && len(absent) != 0 {
+		return "", "", fmt.Errorf("kernel: config: no state directory exists (%s %s); this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
+			strings.Join(absent, ", "), errStateDirAbsent, stateVar)
+	}
 	if err != nil {
 		return "", "", err
+	}
+	if readOnly && s0.fellBack {
+		if _, serr := bootseam.FS(ctx).Stat(storage.SwapLockPath(s0.stateDir)); serr != nil {
+			return "", "", fmt.Errorf("kernel: config: the default state directory %q does not exist, and %s beside the store holds no swap lock (%w), so no service has kept its state there; this command only reads the store and creates nothing beside it: start the service once, or set %s to the state directory the service uses",
+				in.StateDirDefault, s0.stateDir, serr, stateVar)
+		}
 	}
 	return k.storagePaths(s0.dbPath, s0.stateDir)
 }
