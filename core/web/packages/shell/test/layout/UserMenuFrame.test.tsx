@@ -140,3 +140,26 @@ describe('UserMenuFrame password values', () => {
     expect(fields.map((f) => (f as HTMLInputElement).value)).toEqual(['old-signal', 'new-signal-1', 'new-signal-1']);
   });
 });
+
+describe('UserMenuFrame password submit', () => {
+  it('sends one change for two Enters while the first is in flight', async () => {
+    const p = props();
+    let finish: () => void = () => {};
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old-signal' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'new-signal-1' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'new-signal-1' } });
+    const confirm = within(dialog).getByLabelText('Confirm new password');
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(p.onChangePassword).toHaveBeenCalledTimes(1);
+  });
+});

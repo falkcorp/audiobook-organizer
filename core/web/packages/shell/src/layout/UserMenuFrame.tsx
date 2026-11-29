@@ -129,6 +129,10 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
   };
 
   const savePassword = async () => {
+    // One submit, one PUT: Enter in the confirmation field is not gated by the
+    // Save button's disabled state, so a second Enter while the first save is
+    // in flight must not send another.
+    if (passwordSaving) return;
     setPasswordError('');
     if (newPassword.length < 8) {
       setPasswordError('New password must be at least 8 characters');
@@ -300,7 +304,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
               size="small"
               type="password"
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void savePassword();
+                if (e.key === 'Enter' && !passwordSaving) void savePassword();
               }}
             />
             {passwordError && (
