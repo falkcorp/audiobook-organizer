@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"math/rand/v2"
@@ -961,8 +962,19 @@ func TestGetOpLogsV2_TailMatchesFull(t *testing.T) {
 //     Ingest*, LogData) and pebbleSetJSON is refused anywhere in the
 //     function, except inside the extra func passed to commitOpV2Row (which
 //     stages queue/act keys into commitOpV2Row's own batch).
+//   - "corpus-gen": an offline corpus generator (scripts/r2corpus/...) that
+//     names the family to pick and clone fixture rows and writes the clones
+//     RAW into a throwaway store through its own Pebble handle, never a
+//     PebbleStore, so there is no timeline index to stage and the key-flow
+//     rule below cannot follow its keys (they are built from templates, not
+//     from the three tokens). It is allowed only for an entry whose file path
+//     starts with scripts/r2corpus/ AND whose file carries a //go:build
+//     constraint that requires an r2corpus_* tag (opv2CorpusGenProblems), so
+//     no shipped binary contains such code. Flow and return checks are not
+//     run for it, and a corpus-gen function is never an allowed key sink for
+//     another role (opv2AllowlistedCallee).
 //
-// In every role a row-key value (an opv2OpKey(...) call, opv2OpPrefix, the
+// In every role but corpus-gen a row-key value (an opv2OpKey(...) call, opv2OpPrefix, the
 // literal, or a variable assigned or ranged from one) may flow only into the
 // callees in opv2KeySinks for that role, or into another allowlisted
 // function; never into any other helper (which could write it) and never
@@ -977,10 +989,15 @@ func TestGetOpLogsV2_TailMatchesFull(t *testing.T) {
 var opv2OpKeyAllowlist = map[string]string{
 	"internal/books/store/pebble_store_ops_v2_timeline.go:const opv2OpPrefix":                           "read",
 	"internal/books/store/pebble_store_ops_v2.go:opv2OpKey":                                             "read",
-	"internal/books/store/pebble_store_ops_v2_timeline.go:var opv2RawRefusedPrefixes":                   "read", // the raw-key guard's refused families
-	"internal/books/store/keyfamilies.go:var keyFamilies":                                               "read", // the db census registry's family prefix; declares the prefix, never writes a row
-	"scripts/r2corpus/shaped/rows.go:var rowShapes":                                                     "read", // the shaped-corpus generator (build tag r2corpus_shaped) names the family only to choose the free-text field a clone pads; it writes clones into a throwaway corpus store with raw Pebble, never through this store
-	"internal/books/cutover/m4/head.go:const prefixOp2":                                                 "read", // M4's frozen copy of the prefix (F5-16): names the family the tasks cutover imports and deletes in one batch with the run; nothing in m4 stages the timeline index because the cutover retires the whole index family with it
+	"internal/books/store/pebble_store_ops_v2_timeline.go:var opv2RawRefusedPrefixes":                   "read",       // the raw-key guard's refused families
+	"internal/books/store/keyfamilies.go:var keyFamilies":                                               "read",       // the db census registry's family prefix; declares the prefix, never writes a row
+	"scripts/r2corpus/shaped/rows.go:var rowShapes":                                                     "corpus-gen", // the R0 shaped-corpus generator (build tag r2corpus_shaped) names the family to choose the free-text field a clone pads
+	"scripts/r2corpus/shapedr2/families.go:var famTable":                                                "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
+	"scripts/r2corpus/shapedr2/families.go:var padFields":                                               "corpus-gen", // names ProgressMessage as the one free-text field a cloned op row may grow
+	"scripts/r2corpus/shapedr2/generate.go:newGen":                                                      "corpus-gen", // reads the family's planned clone count, which sets how many operations are cloned
+	"scripts/r2corpus/shapedr2/generate.go:var famOpV2":                                                 "corpus-gen", // the family's table index, so a clone's op row is hashed for its run record's v2_row_hash
+	"scripts/r2corpus/shapedr2/units.go:(*seedUnits).buildOps":                                          "corpus-gen", // groups the fixture's op rows (and their run, index and event rows) by operation id into clone templates
+	"internal/books/cutover/m4/head.go:const prefixOp2":                                                 "read",       // M4's frozen copy of the prefix (F5-16): names the family the tasks cutover imports and deletes in one batch with the run; nothing in m4 stages the timeline index because the cutover retires the whole index family with it
 	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                 "stage",
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":                "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).ResetOperationV2ForResume":              "stage",
@@ -1177,21 +1194,12 @@ func TestOpsV2RowWritesGoThroughStageOpRow(t *testing.T) {
 			}
 		}
 	}
-	allowlistedCallee := func(name string) bool {
-		keys := byName[name]
-		if len(keys) == 0 {
-			return false
-		}
-		for _, k := range keys {
-			if _, ok := opv2OpKeyAllowlist[k]; !ok {
-				return false
-			}
-		}
-		return true
-	}
+	allowlistedCallee := func(name string) bool { return opv2AllowlistedCallee(byName[name], opv2OpKeyAllowlist) }
 
 	var violations []string
 	seen := map[string]bool{}
+	// relOf is the module-relative file of an allowlist key.
+	relOf := func(key string) string { return key[:strings.Index(key, ".go:")+len(".go")] }
 	check := func(key string, node ast.Node, fd *ast.FuncDecl) {
 		var refs []string
 		ast.Inspect(node, func(n ast.Node) bool {
@@ -1209,6 +1217,17 @@ func TestOpsV2RowWritesGoThroughStageOpRow(t *testing.T) {
 			return
 		}
 		seen[key] = true
+		if role == "corpus-gen" {
+			src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relOf(key))))
+			if err != nil {
+				violations = append(violations, fmt.Sprintf("%s: read its file for the corpus-gen check: %v", key, err))
+				return
+			}
+			for _, p := range opv2CorpusGenProblems(relOf(key), src) {
+				violations = append(violations, key+": "+p)
+			}
+			return
+		}
 		if fd != nil && fd.Body != nil {
 			violations = append(violations, opv2CheckRole(fset, key, role, fd, allowlistedCallee)...)
 		}
@@ -1243,9 +1262,82 @@ func TestOpsV2RowWritesGoThroughStageOpRow(t *testing.T) {
 	}
 }
 
+// opv2AllowlistedCallee reports whether a call to a function named by keys
+// (every function or method of that bare name in the module) counts as a call
+// into an allowlisted function: every one of them is allowlisted, and none is a
+// corpus-gen entry. A corpus-gen function writes rows raw by design, so a key
+// handed to one from a read, stage or sweep function would escape the guard.
+func opv2AllowlistedCallee(keys []string, allowlist map[string]string) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	for _, k := range keys {
+		role, ok := allowlist[k]
+		if !ok || role == "corpus-gen" {
+			return false
+		}
+	}
+	return true
+}
+
+// opv2CorpusGenProblems is why the file rel (module-relative), whose source is
+// src, may not hold a corpus-gen entry: it must sit under scripts/r2corpus/ and
+// carry a //go:build constraint that requires an r2corpus_* tag, so the code is
+// built only into the offline generator and never into a shipped binary. An
+// empty result admits it.
+//
+// "Requires" is read strictly: the constraint is an r2corpus_* tag, or an AND
+// with one as a conjunct (at any depth of ANDs). A negated tag (!r2corpus_x)
+// or an OR with any other alternative does not require it.
+func opv2CorpusGenProblems(rel string, src []byte) []string {
+	var out []string
+	if !strings.HasPrefix(rel, "scripts/r2corpus/") {
+		out = append(out, fmt.Sprintf("role corpus-gen is only for an offline generator under scripts/r2corpus/; %s is not there", rel))
+	}
+	var expr constraint.Expr
+	for _, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "package ") {
+			break
+		}
+		if constraint.IsGoBuild(line) {
+			e, err := constraint.Parse(line)
+			if err != nil {
+				return append(out, fmt.Sprintf("role corpus-gen: %s has an unparsable //go:build line: %v", rel, err))
+			}
+			expr = e
+			break
+		}
+	}
+	var requires func(e constraint.Expr) bool
+	requires = func(e constraint.Expr) bool {
+		switch x := e.(type) {
+		case *constraint.TagExpr:
+			return strings.HasPrefix(x.Tag, "r2corpus_")
+		case *constraint.AndExpr:
+			return requires(x.X) || requires(x.Y)
+		}
+		return false
+	}
+	switch {
+	case expr == nil:
+		out = append(out, fmt.Sprintf("role corpus-gen needs a //go:build r2corpus_* constraint; %s has no //go:build line", rel))
+	case !requires(expr):
+		out = append(out, fmt.Sprintf("role corpus-gen needs a //go:build constraint that requires an r2corpus_* tag; %s has %q", rel, expr.String()))
+	}
+	return out
+}
+
 // opv2CheckRole holds one allowlisted function to its role and to the
 // key-flow rule.
 func opv2CheckRole(fset *token.FileSet, key, role string, fd *ast.FuncDecl, allowlistedCallee func(string) bool) []string {
+	if role == "corpus-gen" {
+		// Checked by file instead (opv2CorpusGenProblems, run by the caller):
+		// a generator's keys are built from fixture templates, which the flow
+		// rule cannot follow, and it writes them raw on purpose into its own
+		// throwaway store.
+		return nil
+	}
 	var out []string
 	add := func(format string, args ...any) { out = append(out, key+": "+fmt.Sprintf(format, args...)) }
 	pos := func(n ast.Node) string { return fset.Position(n.Pos()).String() }
@@ -1877,5 +1969,104 @@ func (p *PebbleStore) Sweep(it iter, batch b) error {
 		if !strings.Contains(joined(v), "DeleteRange") {
 			t.Errorf("%s: flagged, but not for DeleteRange:\n%s", name, joined(v))
 		}
+	}
+}
+
+// TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile pins where the corpus-gen role
+// is admitted: a file under scripts/r2corpus/ whose //go:build constraint
+// requires an r2corpus_* tag. Each refusal is one way a corpus-gen entry could
+// end up in code a shipped binary builds.
+func TestOpv2KeyRatchet_CorpusGenNeedsGeneratorFile(t *testing.T) {
+	src := func(build string) []byte {
+		head := "// file: x.go\n// version: 0.1.0\n\n"
+		if build != "" {
+			head += build + "\n\n"
+		}
+		return []byte(head + "package main\n\nvar famTable = []string{\"opv2:op:\"}\n")
+	}
+	const inTree = "scripts/r2corpus/shapedr2/families.go"
+	for name, c := range map[string]struct {
+		rel, build string
+	}{
+		"the R2 generator's own file":         {inTree, "//go:build r2corpus_shaped_r2"},
+		"an AND that requires the corpus tag": {inTree, "//go:build linux && r2corpus_shaped_r2"},
+		"the corpus tag inside nested ANDs":   {inTree, "//go:build (amd64 && (linux && r2corpus_shaped))"},
+		"the R0 generator's file and its tag": {"scripts/r2corpus/shaped/rows.go", "//go:build r2corpus_shaped"},
+	} {
+		if p := opv2CorpusGenProblems(c.rel, src(c.build)); len(p) != 0 {
+			t.Errorf("%s: refused: %v", name, p)
+		}
+	}
+	for name, c := range map[string]struct {
+		rel, build, want string
+	}{
+		"a tagged file outside scripts/r2corpus/":  {"internal/books/store/corpus.go", "//go:build r2corpus_shaped_r2", "not there"},
+		"a tagged file in another scripts dir":     {"scripts/other/gen.go", "//go:build r2corpus_shaped_r2", "not there"},
+		"an untagged file under scripts/r2corpus/": {inTree, "", "no //go:build line"},
+		"a file whose tag is not a corpus tag":     {inTree, "//go:build integration", "requires an r2corpus_* tag"},
+		"a negated corpus tag":                     {inTree, "//go:build !r2corpus_shaped_r2", "requires an r2corpus_* tag"},
+		"an OR that builds without the corpus tag": {inTree, "//go:build r2corpus_shaped_r2 || linux", "requires an r2corpus_* tag"},
+		"a corpus tag only under a negation":       {inTree, "//go:build !(r2corpus_shaped_r2 && linux)", "requires an r2corpus_* tag"},
+	} {
+		p := opv2CorpusGenProblems(c.rel, src(c.build))
+		if len(p) == 0 {
+			t.Errorf("%s: admitted", name)
+			continue
+		}
+		if !strings.Contains(strings.Join(p, "\n"), c.want) {
+			t.Errorf("%s: refused, but not for %q: %v", name, c.want, p)
+		}
+	}
+	// A //go:build line after the package clause is no constraint.
+	late := []byte("package main\n\n//go:build r2corpus_shaped_r2\n")
+	if p := opv2CorpusGenProblems(inTree, late); len(p) == 0 {
+		t.Error("a //go:build line after the package clause was taken as the file's constraint")
+	}
+}
+
+// TestOpv2KeyRatchet_CorpusGenIsNeverASink pins that a corpus-gen function is
+// not an allowlisted callee: a read, stage or sweep function that handed it a
+// row key would hand the key to code that writes rows raw.
+func TestOpv2KeyRatchet_CorpusGenIsNeverASink(t *testing.T) {
+	allow := map[string]string{
+		"a.go:readIt":                           "read",
+		"scripts/r2corpus/x/gen.go:buildIt":     "corpus-gen",
+		"internal/books/store/b.go:buildIt":     "read",
+		"internal/books/store/c.go:alsoReadsIt": "read",
+	}
+	if !opv2AllowlistedCallee([]string{"a.go:readIt"}, allow) {
+		t.Error("a read function must be an allowed callee")
+	}
+	if opv2AllowlistedCallee([]string{"scripts/r2corpus/x/gen.go:buildIt"}, allow) {
+		t.Error("a corpus-gen function was accepted as a key sink")
+	}
+	if opv2AllowlistedCallee([]string{"internal/books/store/b.go:buildIt", "scripts/r2corpus/x/gen.go:buildIt"}, allow) {
+		t.Error("a name shared with a corpus-gen function was accepted as a key sink")
+	}
+	if opv2AllowlistedCallee(nil, allow) {
+		t.Error("a name no function has was accepted")
+	}
+	// The real allowlist: every corpus-gen entry is admitted by its own file.
+	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for key, role := range opv2OpKeyAllowlist {
+		if role != "corpus-gen" {
+			continue
+		}
+		n++
+		rel := key[:strings.Index(key, ".go:")+len(".go")]
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := opv2CorpusGenProblems(rel, src); len(p) != 0 {
+			t.Errorf("%s: %v", key, p)
+		}
+	}
+	if n == 0 {
+		t.Error("no corpus-gen entry in opv2OpKeyAllowlist")
 	}
 }
