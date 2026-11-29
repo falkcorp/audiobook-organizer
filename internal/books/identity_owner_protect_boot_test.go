@@ -32,8 +32,8 @@ import (
 // Owner-only settings under core identity. Core's rule for a ProtectOwner key
 // is "owner-only once an owner is set"; it holds only while config is told
 // whether an owner is set (the kernel derives that from the Access extension's
-// OwnerSet), and before an owner exists the app chooses between the first admin
-// setting it and nobody setting it through the API
+// OwnerSet), and before an owner exists the app chooses between an admin
+// being able to set it and nobody setting it through the API
 // (app.Options.OwnerKeysOperatorOnlyUntilOwnerSet, which books turns on, as HEAD
 // sets the owner only on the server). These cells boot the real composition
 // (core's kernel, books' declarations and Access extension, the real handlers of
@@ -523,17 +523,15 @@ func TestOwnerProtectBoot_NoOwnerSetEveryKeyRefusesEveryCaller(t *testing.T) {
 	require.Equal(t, before, w.states(t), "HEAD's refusals changed a key")
 }
 
-// TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner is the bootstrap
-// escalation: with no owner set, an interactive admin who writes their own
-// address into owner_email would otherwise become the first owner and open
-// every owner-only key to themselves. The write is refused, owner_email stays
-// unset, and no owner gate opens afterwards: the next owner-only write from the
-// same admin is refused too.
-func TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner(t *testing.T) {
+// TestOwnerProtectBoot_NoOwnerSetOwnerEmailIsNotWritable: with no owner set,
+// the owner setting is not writable through the API by an interactive admin.
+// The write is refused, owner_email stays unset, and no owner gate opens
+// afterwards: the next owner-only write from the same admin is refused too.
+func TestOwnerProtectBoot_NoOwnerSetOwnerEmailIsNotWritable(t *testing.T) {
 	w := bootUnownedWorld(t)
 	const mine = "harvey-dent@example.test"
 	rec := opReq(t, w.r, http.MethodPatch, "/api/core/v1/me", map[string]string{"email": mine}, w.session)
-	require.Equal(t, http.StatusOK, rec.Code, "the admin sets their own address: %s", rec.Body.String())
+	require.Equal(t, http.StatusOK, rec.Code, "the account update: %s", rec.Body.String())
 	updates := w.settingsUpdates(t)
 
 	rec = w.patch(t, w.session, "modules.books.identity.owner_email", fmt.Sprintf("%q", mine))
@@ -547,8 +545,7 @@ func TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner(t *testing.T) {
 	require.False(t, ownerRequiredNow(), "no owner gate may open")
 	require.Equal(t, updates, w.settingsUpdates(t))
 
-	// Still no owner: the same admin cannot name the Access team either, the
-	// first step toward minting the owner's identity.
+	// Still no owner: another owner-only key is refused to the same admin too.
 	rec = w.patch(t, w.session, "modules.books.identity.cf_access_team_domain", `"arkham.example.test"`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.False(t, ownerRequiredNow())
@@ -557,7 +554,7 @@ func TestOwnerProtectBoot_NoOwnerSetAdminCannotBecomeTheOwner(t *testing.T) {
 // TestIdentityOptions_OwnerKeysAreOperatorOnlyUntilAnOwnerExists: books asks
 // core for the operator-only rule, and registers the owner verifier whose
 // OwnerSet the kernel derives "an owner is set" from. Without the flag the
-// world above is the first-admin rule, which lets an admin become the owner.
+// world above would be the admin-writable rule.
 func TestIdentityOptions_OwnerKeysAreOperatorOnlyUntilAnOwnerExists(t *testing.T) {
 	_, opts, _ := composedOptions(t, false, "", nil, nil)
 	require.True(t, opts.OwnerKeysOperatorOnlyUntilOwnerSet)

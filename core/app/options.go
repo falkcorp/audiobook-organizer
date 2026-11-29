@@ -110,8 +110,8 @@ type Options struct {
 	// key unwritable through the API while no owner is set, for every actor, so
 	// the keys that decide who the owner is can be set only on the operator
 	// layers (environment, file, flag) until an owner exists. false keeps the
-	// first-admin rule: an interactive admin may write them while no owner is
-	// set. Whether an owner is set is not the app's to pass: the kernel derives
+	// admin-writable rule: an interactive admin may write them while no owner
+	// is set. Whether an owner is set is not the app's to pass: the kernel derives
 	// it from Authenticators (an extension with Spec.OwnerVerifier whose
 	// OwnerSet reports true), the rule core.auth.owner.required follows, so
 	// config and the owner gate cannot disagree. true therefore needs such an
