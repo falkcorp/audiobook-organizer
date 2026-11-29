@@ -156,8 +156,8 @@ func TestDedupKinds_Conformance(t *testing.T) {
 
 // TestDedupKinds_MatchHEADDefs: every row compares one native kind and the HEAD
 // definition it came from with the same literal row; the rows and the list are
-// the same set (rule R8). The full 32 of the brief are 31 here: dedup.check-book
-// needs core's Requires, which core/tasks does not have at this base (seams.d).
+// the same set (rule R8): all 32 of the brief (dedup.check-book is native on core's
+// Debounce.Requires, F5-18).
 func TestDedupKinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
