@@ -65,6 +65,12 @@ func (e *Engine) foldInto(ctx context.Context, patch *coreconfig.Patch, byPath m
 		if slices.Contains(patch.Unset, coreconfig.Path(name)) {
 			if e.secretMayBeSet(ctx, name) {
 				oidcSecretClear[id] = true // ... or cleared by it
+			} else {
+				// Nothing to clear. Core judges a key's protection before it
+				// looks at whether anything changes, and the secret key is
+				// owner-only, so leaving the unset in the patch would refuse
+				// a form save that sends the empty field on every save.
+				patch.Unset = slices.DeleteFunc(patch.Unset, func(p coreconfig.Path) bool { return string(p) == name })
 			}
 		}
 	}

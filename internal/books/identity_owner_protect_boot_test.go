@@ -50,7 +50,9 @@ const (
 )
 
 // ownerKeys are the seven owner-only keys the settings surface exposes, each
-// with a value that differs from what the boot holds.
+// with a value that differs from what the boot holds. A provider's client secret
+// is owner-only too but is a key per provider entry, and no entry exists at boot:
+// it is covered by TestOwnerProtectBoot_ProviderSecret* (identity_owner_protect_secret_test.go).
 var ownerKeys = []struct {
 	path  string
 	value string
@@ -217,7 +219,12 @@ func (w *opWorld) requireKeyTableIsTheDeclaredOwnerKeys(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &all), rec.Body.String())
 	var declared, table []string
 	for path, ks := range all {
-		if ks.Protection == "owner" {
+		// A provider entry's client secret (core.auth.oidc.<id>.client_secret) is
+		// ProtectOwner too, but it exists once per entry and the entry list is
+		// empty at boot, so it has no row in the table; the cells over it are in
+		// identity_owner_protect_secret_test.go. A boot that does carry an entry
+		// (an operator-supplied provider list) is compared without them.
+		if ks.Protection == "owner" && !oidcEntrySecretPath(path) {
 			declared = append(declared, path)
 		}
 	}
@@ -227,6 +234,14 @@ func (w *opWorld) requireKeyTableIsTheDeclaredOwnerKeys(t *testing.T) {
 	slices.Sort(declared)
 	slices.Sort(table)
 	require.Equal(t, table, declared, "the ProtectOwner keys of this boot differ from ownerKeys: extend the table, with a value that differs from the boot's")
+}
+
+// oidcEntrySecretPath is core.auth.oidc.<id>.client_secret, the secret key of one
+// provider entry.
+func oidcEntrySecretPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "core.auth.oidc.")
+	id, leaf, cut := strings.Cut(rest, ".")
+	return ok && cut && leaf == "client_secret" && id != "" && id != "providers" && !strings.Contains(id, ".")
 }
 
 // keyState is one key as GET /api/core/v1/settings shows it.
