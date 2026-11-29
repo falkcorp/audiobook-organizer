@@ -47,9 +47,9 @@ const (
 const (
 	CountRunsDropped     = "tasks_dropped_by_restore"
 	CountRunsInterrupted = "tasks_interrupted_by_restore"
-	// CountRunsUndecodable counts a run row the sweep can neither read nor
-	// rewrite: it does not decode, it names another run's ID or no kind, or its
-	// key is not a run key.
+	// CountRunsUndecodable counts a row the sweep cannot read and leaves as it
+	// is: it does not decode, it names another run's ID or no kind, its key is
+	// not a run key, or it is a succeeded Preview whose event pages do not decode.
 	CountRunsUndecodable = "tasks_undecodable_by_restore"
 	// CountPlansRetired counts the plans whose approval the restore ended.
 	CountPlansRetired = "tasks_plans_retired_by_restore"
@@ -110,10 +110,14 @@ type RestoreSweepDeps struct {
 //     event and ReasonRestorePlanDropped as its listing reason, whatever its
 //     age: its rows were computed against a store that the restore replaced.
 //     An approval of it is refused with that reason (executor.undecided).
-//   - A run row that cannot be read or rewritten (it does not decode, it names
-//     another run's ID or no kind, or its key is not a run key) is counted,
-//     logged and left as it is, and the sweep goes on with the rest. It is
-//     given no index entries, so no pass reads it.
+//   - A run row that cannot be read (it does not decode, it names another
+//     run's ID or no kind, or its key is not a run key), and a succeeded Preview
+//     whose event pages do not decode (its approval reads them first and is
+//     refused), is counted, logged and left as it is, and the sweep goes on with
+//     the rest. It is given no index entries, so no pass reads it.
+//   - A run that was not terminal, and a plan nobody has decided, are never
+//     left: if the store refuses to end the run or to retire the plan, the
+//     sweep returns the error, the hook fails and the boot does not serve.
 //   - The dispatch queue and the kind, state and done indexes are then
 //     reconciled from the rows (taskstore.ReconcileIndexes): an archive's
 //     index entries are not evidence of anything, and a thousand forged
@@ -267,7 +271,7 @@ type sweepAction uint8
 
 const (
 	outGone       sweepAction = iota // no row at the key
-	outUnreadable                    // the row cannot be read or rewritten: left as it is
+	outUnreadable                    // the row cannot be read: left as it is
 	outKept                          // a terminal run (or a decided plan): untouched
 	outEnded                         // a run that was not terminal, now interrupted_dropped
 	outRetired                       // an undecided plan whose approval was ended
@@ -330,26 +334,27 @@ func sweepOne(ctx context.Context, d RestoreSweepDeps, id tasks.RunID, now func(
 			// not serve. There is no counted-and-left path for it.
 			return endRun(ctx, d, cur, now, &out)
 		}
-		retire, err2 := undecidedPlan(ctx, d.Runs, cur)
-		if err2 == nil {
-			if !retire {
-				out = sweptRun{action: outKept, idx: indexOf(cur)}
-				return nil
-			}
-			err2 = retirePlan(ctx, d, cur, now, &out)
-		}
-		// A terminal run is already inert (nothing runs it); the store's refusal
-		// of the plan's retirement (a record that fails its validation, an event
-		// page that does not decode) is a fact about the row, which is named and
-		// left, and the restore goes on. A plan so left is still not approvable:
-		// a zero finish time is too old, and the approval reads the events it
-		// cannot decode. Anything but a refusal, a storage failure above all, is
-		// the sweep's error.
-		if errors.Is(err2, tasks.ErrRunMalformed) {
-			out = sweptRun{action: outUnreadable, why: err2.Error()}
+		retire, err := undecidedPlan(ctx, d.Runs, cur)
+		if errors.Is(err, tasks.ErrRunMalformed) {
+			// The plan's event pages do not decode, so whether it was decided cannot
+			// be read. Nothing is lost by leaving it: the approval reads the same
+			// pages first (executor.undecided returns the read error), so the
+			// executor's own code refuses it, and the row is counted and named.
+			out = sweptRun{action: outUnreadable, why: err.Error()}
 			return nil
 		}
-		return err2
+		if err != nil {
+			return err
+		}
+		if !retire {
+			out = sweptRun{action: outKept, idx: indexOf(cur)}
+			return nil
+		}
+		// A plan nobody has decided is approvable by its state. Retiring it is
+		// what makes it inert, so a refusal of the retirement, like any other
+		// error, is the sweep's: the hook fails and the boot does not serve. There
+		// is no counted-and-left path for it.
+		return retirePlan(ctx, d, cur, now, &out)
 	})
 	return out, err
 }
