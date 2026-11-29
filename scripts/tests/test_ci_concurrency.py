@@ -47,7 +47,16 @@ def evaluate(template: str, ctx: dict[str, str]) -> str:
     """Render a value that may hold ${{ }} expressions."""
 
     def render(expr: str) -> str:
-        toks = [t for t in _TOKEN.findall(expr) if t]
+        # Every character must belong to a token: a `!`, a double-quoted
+        # string or any other syntax this evaluator does not model fails here
+        # instead of being skipped.
+        toks, at = [], 0
+        while expr[at:].strip():
+            m = _TOKEN.match(expr, at)
+            if not m:
+                raise AssertionError(f"unsupported syntax at {expr[at:]!r} in {expr!r}")
+            toks.append(m.group(1))
+            at = m.end()
         pos = 0
 
         def peek():
@@ -77,6 +86,8 @@ def evaluate(template: str, ctx: dict[str, str]) -> str:
                     take(",")
                     args.append(or_())
                 take(")")
+                if "{{" in fmt or "}}" in fmt:
+                    raise AssertionError(f"format() brace escapes are not modelled: {fmt!r}")
                 return re.sub(r"\{(\d+)\}", lambda m: str(args[int(m.group(1))]), fmt)
             if tok in ("true", "false"):
                 return tok == "true"
@@ -164,6 +175,15 @@ class CiConcurrency(unittest.TestCase):
     def test_dispatch_does_not_cancel(self) -> None:
         _, c = run("workflow_dispatch")
         self.assertEqual(c, "false")
+
+    def test_the_evaluator_refuses_syntax_it_does_not_model(self) -> None:
+        for expr in (
+            "${{ !github.event_name == 'push' }}",
+            '${{ github.event_name == "push" }}',
+            "${{ format('a{{0}}', github.sha) }}",
+        ):
+            with self.subTest(expr=expr), self.assertRaises(AssertionError):
+                evaluate(expr, {"github.event_name": "push", "github.sha": "x"})
 
     def test_push_group_is_not_a_pull_request_group(self) -> None:
         gp, _ = run("push", sha="3" * 40)
