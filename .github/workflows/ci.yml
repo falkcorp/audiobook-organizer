@@ -1160,8 +1160,10 @@ jobs:
     # than the go test `-timeout` PLUS the prelude before go test starts
     # (compiling the split packages for `go test -list`) PLUS the profile
     # merge. The prelude was measured on 2026-11-28 at 17-23 s from this PR's
-    # own cache key, 4.5-6.5 min from a main key at another commit, and 9m49s
-    # cold, so budget 10 minutes: 10 + 25 + merge < 37, about two minutes spare.
+    # own cache key, 4.5-6.5 min from a main key at another commit, 9m49s cold
+    # on a root shard and 10m57s cold on core/4, so budget 11 minutes for
+    # the root shards: 11 + 25 + merge < 37, about one minute spare. core/4
+    # has its own limits (below).
     # The comment here used to say "32 is above 25 m plus a warm compile";
     # a cold run broke it (main push run 46191351878, shard 4/4 killed with no
     # If you raise any test timeout, raise these limits too.
@@ -1193,7 +1195,9 @@ jobs:
     # 43 = the shard step's 37 below + about 2 minutes of checkout, cache
     # restore and apt before it + the cache save (about a minute cold) and the
     # profile upload after it, so a step that times out still saves.
-    timeout-minutes: 43
+    # core/4: 56 = its step's 50 below + the same 6. This limit goes with
+    # core/4 itself, which F4-08 PR B removes.
+    timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1280,17 +1284,29 @@ jobs:
       # save nothing and the next run was just as cold; a step timeout is a
       # failure, so the save below still runs and the next run resumes warm.
       # In the merge queue, which never saves, the step keeps the job's limit.
-      # 37 minutes, from three numbers (2026-11-28): a cold prelude of up to
-      # 10 minutes (9m49s measured); the worst projected root shard after it,
-      # about 16.2 minutes (shard 4/4's whole-package call, ~910 s, plus the
-      # merge), or 20.7 minutes if every package runs 1.3x slow cold; so the
-      # worst cold shard needs ~30.7 minutes and 37 leaves 6.3 minutes. It is
+      # 37 minutes for the root shards, from three numbers (2026-11-28): a cold
+      # prelude of up to 11 minutes (9m49s on a root shard, 10m57s on
+      # core/4); the worst projected root shard after it, about 16.2 minutes
+      # (shard 4/4's whole-package call, ~910 s, plus the merge), or 20.7
+      # minutes if every package runs 1.3x slow cold; so the worst cold shard
+      # needs ~31.7 minutes and 37 leaves 5.3 minutes. It is
       # also above go test's 25m -timeout plus that prelude plus the merge, so
       # a split group's goroutine dump fires first even cold. The whole-package
       # call is bounded only by this limit (see the INVARIANT above).
+      #
+      # core/4 gets 50 (56 in the merge queue, its job's limit), from three
+      # numbers (2026-11-28): its cold prelude took 10m57s (run 46203471723,
+      # no race-short-core entry left to restore); its one go test call
+      # then ran 26m16s without finishing before 37 killed it; and core-ci's
+      # `make -C core ci`, the same core tests plus lint and vet, took
+      # 1699-2413 s (28-40 minutes) in six runs that day. 50 covers the
+      # worst of those with 10 minutes to spare, and covers 11 + 25 + merge.
+      # Main's entry for this flavour is evicted within hours of each save, so
+      # cold is the common case, not the rare one. PR B removes core/4 (core-ci
+      # runs the same tests) and this limit with it.
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 43 || 37 }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && (matrix.shard == 'core/4' && 56 || 43) || (matrix.shard == 'core/4' && 50 || 37) }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
