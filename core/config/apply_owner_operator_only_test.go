@@ -13,7 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/config"
 )
 
-// TestApply_OwnerKeysOperatorOnlyUntilOwnerSet pins meets() for a ProtectOwner
+// TestApply_OwnerKeysOperatorOnlyUntilOwnerSet pins verdict() for a ProtectOwner
 // key over every combination of the store's mode (the flag off or on), what
 // OwnerSet reports (nil, false, true) and who writes. The single-actor cell
 // TestOwnerTrustRootKeysAreOwnerProtected stays the default mode's proof.

@@ -320,14 +320,9 @@ func (s *Store) afterCommit(ctx context.Context, notes []commitNote, res *Result
 	}
 }
 
-// meets reports whether a satisfies protection need (05-config §1.3.7).
-func (s *Store) meets(a Actor, need Protection) bool {
-	met, _ := s.verdict(a, need)
-	return met
-}
-
-// verdict is meets plus whether a refusal is the operator-only rule: a
-// ProtectOwner key, no owner set, and Options.OwnerKeysOperatorOnlyUntilOwnerSet.
+// verdict reports whether a satisfies protection need (05-config §1.3.7), and
+// whether a refusal is the operator-only rule: a ProtectOwner key, no owner
+// set, and Options.OwnerKeysOperatorOnlyUntilOwnerSet.
 // OwnerSet is read once, so the answer and the reason cannot disagree.
 func (s *Store) verdict(a Actor, need Protection) (met, operatorOnly bool) {
 	admin := a.Interactive && a.Can != nil && a.Can(adminPerm)
@@ -350,7 +345,7 @@ func (s *Store) verdict(a Actor, need Protection) (met, operatorOnly bool) {
 	return false, false // ProtectOperator: never through Apply
 }
 
-// protectedRefusal is nil when a meets need for path, else the refusal.
+// protectedRefusal is nil when a satisfies need for path, else the refusal.
 func (s *Store) protectedRefusal(a Actor, path Path, need Protection) *ProtectedError {
 	met, operatorOnly := s.verdict(a, need)
 	if met {
