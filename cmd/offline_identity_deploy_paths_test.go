@@ -25,6 +25,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth/password"
 	"github.com/falkcorp/mediacore/storage"
@@ -514,32 +515,36 @@ func readOnlyOfflineCommands(t *testing.T) map[string][]string {
 // on a store before the flip (preFlipStore: written by HEAD, no core boot has
 // run), where list succeeds: the owner's deploy-day input. That store has no
 // sidecars yet, so a read-write open would be seen creating them.
-//
-// Its state directory gets the swap lock first, taken and released through
-// storage.LockSwapShared, the call every kernel open makes: the release that
-// served the store before the flip has the swap lock (restorejournal's
-// SwapLockName predates fa28ccf1d), so on the owner's store it exists. A
-// store no core build ever opened has none, and the first open of any mode
-// creates it; that is the lock being taken, not a write the pin is about.
 func readOnlyPinStores(t *testing.T) func(name string) (stateDir, dbPath string) {
 	t.Helper()
 	preState, preDB := preFlipStore(t)
-	if err := os.MkdirAll(preState, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	lock, err := storage.LockSwapShared(vfs.Default, preState)
-	if err != nil {
-		t.Fatalf("take the pre-flip store's swap lock: %v", err)
-	}
-	if err := lock.Close(); err != nil {
-		t.Fatal(err)
-	}
 	flipState, flipDB := flippedStore(t)
 	return func(name string) (string, string) {
 		if name == "storage cutover-blockers" {
 			return preState, preDB
 		}
 		return flipState, flipDB
+	}
+}
+
+// servedStateDir makes stateDir what a release that served the store leaves:
+// the directory, 0700, holding the swap lock, taken and released through
+// storage.LockSwapShared, the call every kernel open makes. The release that
+// served prod's store before the flip has the swap lock (restorejournal's
+// SwapLockName predates fa28ccf1d), so on the owner's store both exist. A
+// read-only command refuses a missing state directory rather than create it
+// (kernel.ResolveStorageReadOnly).
+func servedStateDir(t *testing.T, stateDir string) {
+	t.Helper()
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := storage.LockSwapShared(vfs.Default, stateDir)
+	if err != nil {
+		t.Fatalf("take the swap lock in %s: %v", stateDir, err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -650,6 +655,41 @@ func TestReadOnlyOfflineCommands_RunWithTheStoreParentReadOnly(t *testing.T) {
 			t.Logf("%s %v with the parent at 0500 -> err=%v\n%s", name, args, err, out)
 			if err != nil {
 				t.Errorf("%s with the store's parent at 0500 = %v, with it writable it succeeds: the command needs to write beside the store\n%s", name, err, out)
+			}
+		})
+	}
+}
+
+// TestReadOnlyOfflineCommands_MissingStateDirRefusesAndCreatesNothing: every
+// command declared read-only for its arguments, run through the real cobra
+// wrapper on its pin store with ABO_CORE_PATHS_STATE_DIR naming a directory
+// that does not exist, refuses with the way out and creates nothing: not the
+// state directory (kernel.ResolveStorageReadOnly), not the swap lock, nothing
+// beside the store. config check opens no store, so it is not refused, and
+// creates nothing either.
+func TestReadOnlyOfflineCommands_MissingStateDirRefusesAndCreatesNothing(t *testing.T) {
+	storeFor := readOnlyPinStores(t)
+	for name, args := range readOnlyOfflineCommands(t) {
+		t.Run(name, func(t *testing.T) {
+			stateDir, dbPath := storeFor(name)
+			missing := filepath.Join(t.TempDir(), "batcave")
+			var beside string
+			out, err := runReadOnly(t, stateDir, dbPath, name, args, func(_, db string) func() {
+				t.Setenv(config.SecureStateDirEnv, filepath.Join(missing, "state"))
+				config.ResetStateDirForTest()
+				beside = dirState(t, filepath.Dir(db))
+				return func() {
+					if after := dirState(t, filepath.Dir(db)); after != beside {
+						t.Errorf("%s changed the store's parent: before %s, after %s", name, beside, after)
+					}
+				}
+			})
+			t.Logf("%s %v with the state directory missing -> err=%v\n%s", name, args, err, out)
+			if name != "config check" && (err == nil || !strings.Contains(err.Error(), "no state directory exists")) {
+				t.Errorf("%s %v with the state directory missing = %v; want the refusal", name, args, err)
+			}
+			if _, serr := os.Lstat(missing); !os.IsNotExist(serr) {
+				t.Errorf("%s %v created %s (or under it): %v", name, args, missing, serr)
 			}
 		})
 	}

@@ -510,7 +510,9 @@ func TestResetPassword_OnAFlippedStoreSignsInJournalsAndAudits(t *testing.T) {
 
 // preFlipStore is a store HEAD wrote and the flip has not run on: a standalone
 // open (no serve boot, so no level step and no cutover data step has run) holding
-// one HEAD account, which M3 would import.
+// one HEAD account, which M3 would import. Its state directory exists and
+// holds the swap lock, as the release that served it before the flip leaves
+// it (servedStateDir): a read-only command refuses a missing state directory.
 func preFlipStore(t *testing.T) (stateDir, dbPath string) {
 	t.Helper()
 	stateDir, dbPath = isolateCLIStore(t)
@@ -532,6 +534,7 @@ func preFlipStore(t *testing.T) (stateDir, dbPath string) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	servedStateDir(t, stateDir)
 	return stateDir, dbPath
 }
 
