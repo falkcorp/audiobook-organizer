@@ -25,13 +25,20 @@ type batcave struct {
 	archive2 string // a second copy of it, for a second restore
 }
 
-func newBatcave(t *testing.T) *batcave { return newBatcaveSeeded(t, nil) }
+func newBatcave(t *testing.T) *batcave { return newBatcaveOver(t, nil, nil) }
 
 // newBatcaveSeeded is newBatcave with seed run over the store just before the
 // archive is snapshotted, so what it writes is in the archive.
-func newBatcaveSeeded(t *testing.T, seed func(*rxFx)) *batcave {
+func newBatcaveSeeded(t *testing.T, seed func(*rxFx)) *batcave { return newBatcaveOver(t, nil, seed) }
+
+// newBatcaveWith is newBatcave over the given journal keyring (nil is the
+// fixture's): another host's install.
+func newBatcaveWith(t *testing.T, keys journal.Keys) *batcave { return newBatcaveOver(t, keys, nil) }
+
+// newBatcaveOver is both: the keyring and the seed.
+func newBatcaveOver(t *testing.T, keys journal.Keys, seed func(*rxFx)) *batcave {
 	t.Helper()
-	fx := newRxFx(t, nil)
+	fx := newRxFx(t, keys)
 	fx.boot(nil, nil) // served_boot 1
 	g := &batcave{rxFx: fx, robin: fx.user("tim-drake")}
 	fx.key("key-redrobin", g.robin, auth.KeyActive)

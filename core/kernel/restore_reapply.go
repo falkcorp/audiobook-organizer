@@ -26,11 +26,13 @@ import (
 
 // This file is 06 P4d step 2: the journal move, the install check, the
 // classifier, the tail re-apply and the bookkeeping lines (05-backup §5B.3.6
-// row "Boot re-apply" (0)-(5)). It is dark, like the other F4-11 kernel files:
-// nothing in boot.go, kernel.go or main.go calls it, so a boot is exactly what
-// it was. F4-08 wires it after secrets.Open (the keyring is open) and the DB
-// overrides (P4d step 1), before auth.BootWrites and any listener; the function
-// refuses to run without both, which is what TestPostDAGReconcilerOrder reads.
+// row "Boot re-apply" (0)-(5)). It is live: reapplyRevocations is called by
+// runP4dSteps (p4d_steps.go:58), which the identity boot runs (runIdentityP4d,
+// identity_p4d.go:238, reached from identity_boot.go:182) after secrets.Open (the
+// keyring is open) and the DB overrides (P4d step 1), before auth.BootWrites and
+// any listener; the function refuses to run without both, which is what
+// TestPostDAGReconcilerOrder reads. The identity boot is every boot of this build
+// (identityOn returns true, internal/books/identity_flip.go:35).
 // Its inputs are explicit, so the tests drive it over a store and a state
 // directory built in the test, with no booted Kernel.
 //
@@ -1318,7 +1320,9 @@ func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chai
 		if !ok || info.Kind != journal.RestoreExternal || aborted[l.Seq] {
 			continue
 		}
-		done, err := journal.Hooked(ctx, in.KS, l.Seq)
+		// By the line's own key (completionKeyOfLine), not by its seq: the store may
+		// carry a record at that seq that no run of this host wrote.
+		done, err := readHooked(ctx, in.KS, in.log(), l.Seq, completionKeyOfLine(l))
 		if err != nil {
 			return nil, fmt.Errorf("kernel: read restore_hooked: %w", err)
 		}
