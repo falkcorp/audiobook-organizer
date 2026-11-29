@@ -115,12 +115,16 @@ type fakeClient struct {
 
 	starts   []startCall
 	inserted int
-	cancels  []tasks.RunID
-	decides  []decideCall
-	discards []tasks.RunID
-	pauses   []string
-	unpauses int
-	pause    *tasks.Pause
+	// debounced makes Start answer as a Debounce kind does: a held start, a
+	// RunRef with no ID. gets counts Get calls.
+	debounced bool
+	gets      int
+	cancels   []tasks.RunID
+	decides   []decideCall
+	discards  []tasks.RunID
+	pauses    []string
+	unpauses  int
+	pause     *tasks.Pause
 
 	timelineQ tasks.TimelineQuery
 	runsQ     tasks.RunQuery
@@ -166,6 +170,9 @@ func (f *fakeClient) Start(_ context.Context, kind tasks.Kind, req tasks.StartRe
 	if err := f.err("Start"); err != nil {
 		return tasks.RunRef{}, err
 	}
+	if f.debounced {
+		return tasks.RunRef{Debounced: true}, nil
+	}
 	key := string(kind) + "/" + req.IdempotencyKey
 	if req.IdempotencyKey != "" {
 		if id, ok := f.idem[key]; ok {
@@ -186,6 +193,7 @@ func (f *fakeClient) Start(_ context.Context, kind tasks.Kind, req tasks.StartRe
 func (f *fakeClient) Get(_ context.Context, id tasks.RunID) (tasks.RunView, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.gets++
 	if err := f.err("Get"); err != nil {
 		return tasks.RunView{}, err
 	}

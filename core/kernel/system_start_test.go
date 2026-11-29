@@ -109,6 +109,37 @@ func TestSystemStart_DeclarationsP7(t *testing.T) {
 	}
 }
 
+// TestSystemStart_DebounceKindIsNoConsumerTarget (F5-18 cell 18): a ConsumeIntoTask
+// consumer stages its run with its cursor in one batch, and a Debounce start is
+// held, not made, so a Debounce kind is refused as a consumer's target; the same
+// consumer of a kind without Debounce is accepted.
+func TestSystemStart_DebounceKindIsNoConsumerTarget(t *testing.T) {
+	const kind tasks.Kind = "gotham.relocate"
+	target := []outbox.TaskConsumer{{Name: "gotham.relocated", Owner: "gotham", Kind: kind}}
+	build := func(debounced bool) tasks.Definition {
+		return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
+			Common: tasks.Common{
+				Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
+				Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+				Debounce: func() *tasks.Debounce {
+					if debounced {
+						return &tasks.Debounce{}
+					}
+					return nil
+				}(),
+			},
+			Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
+		})
+	}
+	if probs := systemStartDeclProblems([]tasks.Definition{build(false)}, target, nil); len(probs) != 0 {
+		t.Fatalf("a consumer of a plain kind: problems = %v, want none", probs)
+	}
+	probs := systemStartDeclProblems([]tasks.Definition{build(true)}, target, nil)
+	if !slices.ContainsFunc(probs, func(p module.Problem) bool { return strings.Contains(p.Error(), "a Debounce kind") }) {
+		t.Fatalf("a consumer of a Debounce kind: problems = %v, want the Debounce refusal", probs)
+	}
+}
+
 // serviceDeclares is a core service's declaration of exactly the named kinds.
 func serviceDeclares(name string, kinds ...tasks.Kind) []stageService {
 	return []stageService{{name: name, declares: func(k tasks.Kind) bool { return slices.Contains(kinds, k) }}}
