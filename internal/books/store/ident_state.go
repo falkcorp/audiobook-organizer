@@ -223,8 +223,8 @@ func InLibraryDefaultView(b *Book) bool {
 // count and Stale flag) so the rebuild can derive from a partial decode of
 // the rows. The rules, first match wins:
 //
-//	book's MetadataReviewStatus is "matched" or "audio_confirmed"
-//	    (MetadataApplied)                    -> applied, whatever the row says
+//	book's MetadataReviewStatus is "matched", "audio_confirmed" or "auto_filled"
+//	    (MetadataAppliedOrFilled)                    -> applied, whatever the row says
 //	MetadataReviewStatus is "no_match"       -> held, reason "no_match"
 //	no cache row (cache == nil)              -> unasked
 //	row with zero candidates                 -> asked_empty
@@ -246,7 +246,7 @@ func InLibraryDefaultView(b *Book) bool {
 // states.
 func deriveIdent(status *string, hasRow bool, candidates int, stale bool) (IdentState, string) {
 	switch {
-	case MetadataApplied(status):
+	case MetadataAppliedOrFilled(status):
 		return IdentApplied, ""
 	case status != nil && *status == "no_match":
 		return IdentHeld, IdentReasonNoMatch
