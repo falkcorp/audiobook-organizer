@@ -542,9 +542,9 @@ func TestPromise32_EveryResumePolicyIsEndedAcrossARestore(t *testing.T) {
 // Resume policy (the non-Drop kinds are the ones that could have resumed), the
 // restored run is ended and its body never runs.
 func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
-	rec := &startRecorder{}
+	backends := &startRecorder{}
 	h, c := identityHost(t)
-	c.TasksBoot, c.Interim = true, InterimBackends{Holds: rec, Poll: rec, Export: rec}
+	c.TasksBoot, c.Interim = true, InterimBackends{Holds: backends, Poll: backends, Export: backends}
 	first := h.mustBoot(c)
 	var kinds []tasks.Kind
 	for _, d := range first.tasks.defs {
@@ -565,17 +565,17 @@ func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 			nonDrop++
 		}
 		for _, system := range []bool{false, true} {
-			rec := p32Rec(d.Kind(), tasks.StateQueued, p32Person, "")
+			run := p32Rec(d.Kind(), tasks.StateQueued, p32Person, "")
 			if system {
-				rec = p32Rec(d.Kind(), tasks.StateQueued, tasks.Actor{AuthMethod: "system", System: "core"}, "schedule")
+				run = p32Rec(d.Kind(), tasks.StateQueued, tasks.Actor{AuthMethod: "system", System: "core"}, "schedule")
 			}
 			ctx := t.Context()
 			id, err := first.tasks.stores.Runs.NewID(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
-			rec.ID = id
-			if err := first.commitTaskBatch(ctx, func(b *storage.Batch) error { return first.tasks.stores.Runs.Insert(ctx, b, rec) }); err != nil {
+			run.ID = id
+			if err := first.commitTaskBatch(ctx, func(b *storage.Batch) error { return first.tasks.stores.Runs.Insert(ctx, b, run) }); err != nil {
 				t.Fatalf("insert %s: %v", d.Kind(), err)
 			}
 			all = append(all, seeded{d.Kind(), id, system})
@@ -609,9 +609,9 @@ func TestPromise32_EveryKindIsEndedAcrossARestore(t *testing.T) {
 			}
 		})
 	}
-	rec.mu.Lock()
-	ranBackends := len(rec.holds) + rec.polls + rec.export
-	rec.mu.Unlock()
+	backends.mu.Lock()
+	ranBackends := len(backends.holds) + backends.polls + backends.export
+	backends.mu.Unlock()
 	if ranBackends != 0 {
 		t.Errorf("an interim backend ran %d times for restored runs", ranBackends)
 	}
