@@ -857,6 +857,9 @@ func (e *executor) stageFold(ctx context.Context, b *storage.Batch, p prepared) 
 		if cur.Kind != p.d.kind || cur.State != tasks.StateRunning || cur.Mode != p.mode || cur.PlanRef != "" || cur.FinishOnly {
 			continue // a finish-only attempt runs no work for the start either
 		}
+		if e.endHeld(cur) != "" {
+			continue // its work is done and only its end is unstored: not a run to fold into (end_hold.go)
+		}
 		verdict := e.mayFoldInto(p, cur)
 		if verdict == foldNo {
 			continue

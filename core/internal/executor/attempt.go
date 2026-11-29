@@ -775,9 +775,6 @@ func (a *attempt) finish(res json.RawMessage, err error) {
 	a.pmu.Unlock()
 	out, mErr := a.commitEnd(ctx, endDecision{state: state, reason: reason, yield: yield, res: res, err: err,
 		done: done, total: total, current: current})
-	if mErr != nil && !errors.Is(mErr, tasks.ErrRunConflict) {
-		a.log.Error("attempt end not committed; the resume sweep decides at next boot", "err", mErr)
-	}
 	if mErr == nil && yield && out.State == tasks.StateQueued {
 		a.e.ins.yielded(a.d.kind)
 	}

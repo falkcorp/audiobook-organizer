@@ -78,6 +78,14 @@ export interface TaskRunWire {
   blocked_by?: string;
   /** RFC 3339: when the run's unbroken deferral began. */
   deferred_since?: string;
+  /**
+   * Set while the server holds the run's end in memory because storage refused
+   * to record it: the class of the fault (too_large, no_space, io, read_only).
+   * The run did its work but its stored row still reads running or stopping, so
+   * this is what tells a stalled run from one that is still working. Computed at
+   * read time, never stored, and absent for every other run.
+   */
+  end_held?: string;
 }
 
 /**
