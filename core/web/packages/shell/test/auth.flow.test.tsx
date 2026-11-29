@@ -156,14 +156,18 @@ describe('anonymous visitor and login', () => {
     expect(onSignedOut).not.toHaveBeenCalled();
   });
 
-  it('shows a wrong password in place, without leaving /login', async () => {
+  it.each([
+    ['POST /api/core/v1/auth/login wrong-password', 'the username or password is wrong'],
+    ['POST /api/core/v1/auth/login reset-required', 'this account must reset its password with a reset link'],
+    ['POST /api/core/v1/auth/login inactive-user', 'this account is not active'],
+  ] as const)('shows %s in place, without leaving /login', async (key, text) => {
     const onSignedOut = vi.fn();
     const { router } = renderApp(
       '/login',
       {
         'GET /auth/status': () => json(200, STATUS_OK),
         'GET /me': NOT_SIGNED_IN,
-        'POST /auth/login': () => coreProblem('POST /api/core/v1/auth/login wrong-password'),
+        'POST /auth/login': () => coreProblem(key),
       },
       { onSignedOut },
     );
@@ -172,7 +176,7 @@ describe('anonymous visitor and login', () => {
     await user.type(screen.getByLabelText(/^password/i), 'not-it');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('the username or password is wrong')).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/login');
     expect(onSignedOut).not.toHaveBeenCalled();
   });
@@ -295,6 +299,23 @@ describe('setup', () => {
 
     expect(await screen.findByText('the bootstrap token is wrong, expired or spent')).toBeInTheDocument();
     expect(screen.getByLabelText(/bootstrap token/i)).toBeInTheDocument();
+  });
+
+  // core checks the password before the token, and names no reason for a short one.
+  it("shows core's refusal of a password it finds too short", async () => {
+    renderApp('/setup', {
+      'GET /auth/status': () => json(200, { has_users: false, auth_disabled: false, setup_required: true }),
+      'POST /auth/setup': () => coreProblem('POST /api/core/v1/auth/setup too-short'),
+    });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/bootstrap token/i), 'tok-batcave');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(screen.getByLabelText(/username/i), 'bruce');
+    await user.type(screen.getByLabelText(/^password/i), 'short');
+    await user.type(screen.getByLabelText(/confirm password/i), 'short');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('the request is malformed or incomplete')).toBeInTheDocument();
   });
 });
 
