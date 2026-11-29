@@ -613,7 +613,7 @@ One tracking-issue comment, with no hosts, paths, secrets or values:
 ```
 OWNER-05 recorded <date>
 path: A | B; preconditions P1-P7: held
-step 0: merges <n> finished/undone, blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
+step 0: no merge in progress (if one was, you stopped and told the agents), blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
 dry run: done (<n> pending, <n> quarantined, <n> blocking); env check: clean
 deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; signed in before the compaction: yes; compacted before the first stop: yes
 webhooks switched <n>; keyring exported: yes; invites re-sent <n>; smoke run: done | skipped
