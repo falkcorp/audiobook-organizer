@@ -51,6 +51,22 @@ const BooksIdentityLevel = 2
 // through BooksLevelStepRef like M2 names books.level-1.
 const BooksIdentityLevelStepID = "books.level-2"
 
+// ShippedLevels is, per level owner, every level a release has shipped and
+// the cutover data steps it shipped with it: CutoverList.Shipped. It is a
+// manual pin, because what shipped is outside the code: the release that
+// ships a flip appends its level's row here, in the same change that turns
+// the flip on for a release, and never edits an earlier row. A store at a
+// shipped level reads a hook step at that level as in progress
+// (storage.CutoverStepStates), so ValidateCutoverList refuses a data step
+// that would join a shipped level instead of raising a new one.
+// TestShippedLevels_NameRegisteredStepsAtTheirLevel holds each row to a
+// registered step at its own RaisesLevel.
+//
+// Shipped: F3's flip (books level 1, M2), in prod since the F3 release.
+var ShippedLevels = map[storage.Owner]map[int][]string{
+	BooksOwner: {BooksCutoverLevel: {ConfigCutoverID}},
+}
+
 // IDs of the cutover data steps.
 const (
 	// ConfigCutoverID is M2, config and secrets (03 §3.8 row M2; 05-config
