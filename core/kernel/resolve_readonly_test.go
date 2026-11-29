@@ -257,3 +257,56 @@ func TestResolveStorage_FallbackWarningNamesOnlyAnAttemptedCreate(t *testing.T) 
 		})
 	}
 }
+
+// TestResolveStorageReadOnly_NamesADefaultItCouldNotLookAt: a default that is
+// not absent but cannot be looked at (under a file: ENOTDIR; in a directory
+// this user cannot search: EACCES), with the fallback beside the store absent,
+// is refused with the default's own error. The refusal used to list only the
+// absent candidate, so the one that explained why the default was passed over
+// was dropped, and "start the service once" read as the cure.
+func TestResolveStorageReadOnly_NamesADefaultItCouldNotLookAt(t *testing.T) {
+	cases := map[string]struct {
+		setup func(t *testing.T, root string) string // the default's path
+		want  string
+	}{
+		"under a file": {
+			setup: func(t *testing.T, root string) string {
+				blocker := filepath.Join(root, "joker")
+				if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return filepath.Join(blocker, "state")
+			},
+			want: "not a directory",
+		},
+		"in a directory it cannot search": {
+			setup: func(t *testing.T, root string) string {
+				if os.Geteuid() == 0 {
+					t.Skip("root searches any directory")
+				}
+				locked := filepath.Join(root, "asylum")
+				if err := os.Mkdir(locked, 0o000); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+				return filepath.Join(locked, "state")
+			},
+			want: "permission denied",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newSwapHost(t)
+			root := t.TempDir()
+			c := h.resolvable("GOTHAM_CORE_STORAGE_PATH=" + filepath.Join(root, "arkham", "main.pebble")) // arkham: absent
+			c.StateDirDefault = tc.setup(t, root)
+			_, _, err := ResolveStorageReadOnly(h.ctx, c)
+			if err == nil || !strings.Contains(err.Error(), "no state directory exists") {
+				t.Fatalf("ResolveStorageReadOnly = %v; want the refusal", err)
+			}
+			if !strings.Contains(err.Error(), c.StateDirDefault) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("the refusal drops the default's own error (want %q and %q in it): %v", c.StateDirDefault, tc.want, err)
+			}
+		})
+	}
+}
