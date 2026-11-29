@@ -6094,11 +6094,26 @@ export async function runTask(name: string): Promise<Operation | { message: stri
   return response.json();
 }
 
-export async function runMaintenanceWindow(): Promise<void> {
+export interface RunMaintenanceWindowResult {
+  message: string;
+  /** True when a maintenance run was already queued or running, so none was started (the response's `folded`). */
+  folded: boolean;
+  /** The new run's id, or the active run's id when folded. */
+  runId: string;
+}
+
+export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
   const response = await apiFetch(`${API_BASE}/maintenance-window/run`, { method: 'POST' });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to run maintenance window');
   }
+  const body = await response.json().catch(() => null);
+  const data = body?.data ?? body ?? {};
+  return {
+    message: typeof data.message === 'string' ? data.message : 'Maintenance window triggered',
+    folded: data.folded === true,
+    runId: typeof data.run_id === 'string' ? data.run_id : '',
+  };
 }
 
 export async function updateTaskConfig(
