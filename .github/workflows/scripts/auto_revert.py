@@ -222,7 +222,8 @@ def plan_job(event_name: str, tip_sha: str, triage: Triage) -> JobPlan:
       decision on main's real state without anything being touched.
     - Otherwise "act" acts, "rerun" re-runs and nothing else does either.
     Malformed values never reach the shell: a run id that is not digits or a
-    SHA that is not 40 lowercase hex raises.
+    SHA that is not 40 lowercase hex raises, and so does "act" or "rerun"
+    without a run id and a failing SHA.
     """
     if not _FULL_SHA.fullmatch(tip_sha):
         raise ValueError(f"tip is not a full SHA: {tip_sha!r}")
@@ -236,15 +237,23 @@ def plan_job(event_name: str, tip_sha: str, triage: Triage) -> JobPlan:
     if event_name == "workflow_dispatch":
         # The failing_sha input's description promises main's tip when it is
         # empty, so a dispatch decides on the tip even when triage fell back to
-        # the newest run on main.
+        # the newest run on main. The run triage judged is the tip's only when
+        # its SHA is the tip; otherwise its id (and the run link and failed-job
+        # names the later steps derive from it) would describe another commit,
+        # so it is left out.
         return JobPlan(
             True,
             False,
-            run_id,
+            run_id if triage.failing_sha == tip_sha else "",
             tip_sha,
             f"::notice::Manual dispatch: tip-driven triage says '{triage.action}' ({triage.reason}); "
             "deciding as dispatched (dry_run defaults to true), re-running nothing.",
         )
+    if triage.action in ("act", "rerun") and not (run_id and triage.failing_sha):
+        # triage_tip always names the run and its SHA for these; a run list
+        # without databaseId or headSha must not become a re-run of "" or a
+        # revert of nothing.
+        raise ValueError(f"triage {triage.action!r} without a run id and a failing SHA")
     if triage.action == "act":
         return JobPlan(
             True,
