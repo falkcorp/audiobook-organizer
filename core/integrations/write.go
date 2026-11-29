@@ -223,20 +223,22 @@ func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn m
 // unless the same write replaces or clears it, and a write that may not store
 // or clear secrets (w.secrets) can do neither, so for it the move is refused.
 // Without the refusal it could destroy a secret it was refused the clearing
-// of (move the URL away and back).
+// of (move the URL away and back: the first move drops the record, and the
+// move back has nothing to restore). Refusing the destination change itself is
+// what stops that.
 //
 // A readable row holds a secret when its settings carry the field's own ref:
-// the row's ref alone counts, and no record is looked up for it. That is what
-// keeps a manager from unlinking an admin's stored secret by moving the URL
-// away and back (the first move drops the ref and the record, the second has
-// nothing left to restore). A malformed row cannot say, nor which destination
-// its secret was written for, and a create has no row at all, so for those any
-// record under the instance counts (recordsUnderInstance: under every adapter
-// of the kind's secret fields, not just the one the write names): the repair,
-// or the create over it, would delete or orphan it (a record outlives its row
-// when the row went malformed, or was removed behind the registry's back).
-// There only a stored record counts, never an operator value, which is
-// withheld rather than dropped.
+// the row's ref alone is the test, with no record lookup, one predicate for
+// the row. Beyond refusing over a stored record it has one more effect: a
+// manager's move over a dangling ref (a ref whose record is gone) is refused
+// too, where nothing could be lost. A malformed row cannot say, nor which
+// destination its secret was written for, and a create has no row at all, so
+// for those any record under the instance counts (recordsUnderInstance: under
+// every adapter of the kind's secret fields, not just the one the write
+// names): the repair, or the create over it, would delete or orphan it (a
+// record outlives its row when the row went malformed, or was removed behind
+// the registry's back). There only a stored record counts, never an operator
+// value, which is withheld rather than dropped.
 func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored *StoredInstance) (string, bool, error) {
 	if stored == nil || stored.Malformed != "" {
 		held, err := r.recordsUnderInstance(ctx, ref, stored)
@@ -465,7 +467,7 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 			return putPlan{}, err
 		}
 		if held {
-			return putPlan{}, fmt.Errorf("%w: %s holds a stored secret (field %q); changing its destination, repairing its row or creating it over that record would drop it, which needs core:admin, the admin role and an interactive principal", ErrForbidden, ref, f)
+			return putPlan{}, fmt.Errorf("%w: %s holds a secret reference or record (field %q); changing its destination, repairing its row or creating it over a record would drop it, which needs core:admin, the admin role and an interactive principal", ErrForbidden, ref, f)
 		}
 	}
 	kept := secretsKept(stored, destChanged, oldO, newO, suppliesSecret(ref, fs, secretsIn))

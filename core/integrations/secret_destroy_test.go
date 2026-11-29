@@ -499,11 +499,12 @@ func TestPut_MoveRefusedWhileStoreShadowsTheRecord(t *testing.T) {
 	before.assertUntouched(t, e)
 }
 
-// Cell 25 (M2, a ref with no record): the move gate counts the row's ref
-// alone, so a manager is refused even when the record under it is gone (a
-// dangling ref): the first move drops the ref and the second could not
-// restore it. An administrator's move over the same row is allowed and drops
-// nothing, so it carries no secrets_dropped.
+// Cell 25 (a ref with no record): the move gate tests the row's ref alone, so
+// a manager is refused even when the record under it is gone (a dangling
+// ref), where nothing could be lost. While a record exists any gate stops the
+// move away and back; this is the one case only the ref-alone form decides.
+// An administrator's move over the same row is allowed and drops nothing, so
+// it carries no secrets_dropped.
 func TestPut_DanglingRefMoveRefusedForManagerAndNotADropForAdmin(t *testing.T) {
 	setup := func(t *testing.T) (*env, *integrations.Registry) {
 		t.Helper()
