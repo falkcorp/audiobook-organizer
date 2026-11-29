@@ -176,6 +176,20 @@ const (
 	resolveLookup                      // look only, no refusal of its own (LookupStorage)
 )
 
+// noStateDirError is a read-only resolve's refusal for want of a state
+// directory: its own text, and storage.ErrNoStateDir for errors.Is, so the
+// offline commands that report a class tell it from a damaged store.
+// cause, when set, is the lookup error the refusal rests on (the swap lock's
+// Stat), which errors.Is still reaches.
+type noStateDirError struct {
+	msg   string
+	cause error
+}
+
+func (e *noStateDirError) Error() string        { return e.msg }
+func (e *noStateDirError) Unwrap() error        { return e.cause }
+func (e *noStateDirError) Is(target error) bool { return target == storage.ErrNoStateDir }
+
 // errStateDirAbsent is a read-only resolve's "mkdir": the candidate does not
 // exist and is not created.
 var errStateDirAbsent = errors.New("does not exist")
@@ -256,16 +270,16 @@ func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMod
 		if len(unreadable) != 0 {
 			cannotRead = fmt.Sprintf("; the candidate that is not merely absent could not be looked at (%s)", strings.Join(unreadable, "; "))
 		}
-		return "", "", fmt.Errorf("kernel: config: no state directory exists (%s %s)%s; this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
-			strings.Join(absent, ", "), errStateDirAbsent, cannotRead, stateVar)
+		return "", "", &noStateDirError{msg: fmt.Sprintf("kernel: config: no state directory exists (%s %s)%s; this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
+			strings.Join(absent, ", "), errStateDirAbsent, cannotRead, stateVar)}
 	}
 	if err != nil {
 		return "", "", err
 	}
 	if readOnly && s0.fellBack {
 		if _, serr := bootseam.FS(ctx).Stat(storage.SwapLockPath(s0.stateDir)); serr != nil {
-			return "", "", fmt.Errorf("kernel: config: the default state directory %q does not exist, and %s beside the store holds no swap lock (%w), so no service has kept its state there; this command only reads the store and creates nothing beside it: start the service once, or set %s to the state directory the service uses",
-				in.StateDirDefault, s0.stateDir, serr, stateVar)
+			return "", "", &noStateDirError{msg: fmt.Sprintf("kernel: config: the default state directory %q does not exist, and %s beside the store holds no swap lock (%v), so no service has kept its state there; this command only reads the store and creates nothing beside it: start the service once, or set %s to the state directory the service uses",
+				in.StateDirDefault, s0.stateDir, serr, stateVar), cause: serr}
 		}
 	}
 	return k.storagePaths(s0.dbPath, s0.stateDir)

@@ -7,6 +7,7 @@ package kernel
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -308,5 +309,49 @@ func TestResolveStorageReadOnly_NamesADefaultItCouldNotLookAt(t *testing.T) {
 				t.Fatalf("the refusal drops the default's own error (want %q and %q in it): %v", c.StateDirDefault, tc.want, err)
 			}
 		})
+	}
+}
+
+// TestResolveStorageReadOnly_EveryNoStateDirRefusalIsErrNoStateDir: a caller
+// that reports a class (diagnostics user-state) tells "no state directory to
+// read" from a damaged store by errors.Is(err, storage.ErrNoStateDir). All
+// three refusals carry it: a missing named directory, a missing default with
+// no directory beside the store, and a fallback beside the store with no swap
+// lock. The last also keeps the lookup error it rests on. A resolve that
+// refuses for another reason (a relative core.storage.path) does not carry it.
+func TestResolveStorageReadOnly_EveryNoStateDirRefusalIsErrNoStateDir(t *testing.T) {
+	h := newSwapHost(t)
+	root := t.TempDir()
+
+	named := h.resolvable("GOTHAM_CORE_PATHS_STATE_DIR=" + filepath.Join(root, "batcave", "state"))
+	_, _, err := ResolveStorageReadOnly(h.ctx, named)
+	if !errors.Is(err, storage.ErrNoStateDir) {
+		t.Errorf("a missing named state directory = %v; want storage.ErrNoStateDir", err)
+	}
+
+	missing := h.resolvable("GOTHAM_CORE_STORAGE_PATH=" + filepath.Join(root, "arkham", "main.pebble"))
+	missing.StateDirDefault = filepath.Join(root, "state")
+	_, _, err = ResolveStorageReadOnly(h.ctx, missing)
+	if !errors.Is(err, storage.ErrNoStateDir) {
+		t.Errorf("a missing default and store directory = %v; want storage.ErrNoStateDir", err)
+	}
+
+	beside := filepath.Join(root, "gotham")
+	if err := os.MkdirAll(beside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	noLock := h.resolvable("GOTHAM_CORE_STORAGE_PATH=" + filepath.Join(beside, "main.pebble"))
+	noLock.StateDirDefault = filepath.Join(root, "state")
+	_, _, err = ResolveStorageReadOnly(h.ctx, noLock)
+	if !errors.Is(err, storage.ErrNoStateDir) || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a fallback with no swap lock = %v; want storage.ErrNoStateDir wrapping the lock's not-exist", err)
+	}
+
+	if err := os.MkdirAll(h.state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	relative := h.resolvable("GOTHAM_CORE_STORAGE_PATH=relative/main.pebble")
+	if _, _, err = ResolveStorageReadOnly(h.ctx, relative); err == nil || errors.Is(err, storage.ErrNoStateDir) {
+		t.Errorf("a relative core.storage.path = %v; want a refusal that is not ErrNoStateDir", err)
 	}
 }
