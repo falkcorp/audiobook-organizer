@@ -176,7 +176,9 @@ type Record struct {
 	HooksOwed bool `json:"hooks_owed,omitempty"`
 	// Evidence ("applied_offline", and "marker_written" with HooksOwed): the
 	// raw facts of the restore, for the next identity boot to decide whether
-	// the hooks are owed. nil reads as owed.
+	// the hooks are owed. nil on a marker_written{HooksOwed} (an online-staged
+	// restore gathers none) reads as owed; nil on an applied_offline from a
+	// build before this field is a known gap, whose rule is the next boot's.
 	Evidence *Evidence `json:"evidence,omitempty"`
 	// StepID, Attempt and DBPath (KindRewrite "staged" only): the staging
 	// M8's step ID, its attempt checkpoint and the store's path, copied from
