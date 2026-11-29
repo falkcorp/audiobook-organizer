@@ -16,11 +16,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	cpebble "github.com/cockroachdb/pebble/v2"
+	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
@@ -81,13 +84,20 @@ func (w lockedWriter) String() string {
 	return w.buf.String()
 }
 
-// newStaged seeds the legacy rows under the pre-cutover build (level 0) and
-// returns the fixture.
-func newStaged(t *testing.T) *stagedFixture {
+// newStagedEmpty is the fixture over a host with no store yet.
+func newStagedEmpty(t *testing.T) *stagedFixture {
 	t.Helper()
 	f := &stagedFixture{t: t, h: newSwapHost(t), calls: map[string]*atomic.Int32{stagedA: {}, stagedB: {}, stagedC: {}},
 		families: map[string]string{stagedA: "batcave:", stagedB: "arkham:", stagedC: "gotham:"}}
 	f.logMu = lockedWriter{mu: make(chan struct{}, 1), buf: &f.log}
+	return f
+}
+
+// newStaged seeds the legacy rows under the pre-cutover build (level 0) and
+// returns the fixture.
+func newStaged(t *testing.T) *stagedFixture {
+	t.Helper()
+	f := newStagedEmpty(t)
 	k := f.h.mustBoot(f.config(0))
 	lr, _ := k.store.db.Legacy("wayne")
 	b := lr.NewBatch()
@@ -161,21 +171,7 @@ func (f *stagedFixture) step(id string, level int) datamigrate.DataMigration {
 func (f *stagedFixture) config(level int) Config {
 	ids := []string{stagedA, stagedB, stagedC}[:level]
 	m := mod("wayne", nil).with(func(m *module.Manifest) {
-		m.Storage = storage.Spec{Keyspace: true, Level: level}
-		for i, prefix := range []string{"batcave:", "arkham:", "gotham:"} {
-			mode := storage.ClaimReadWrite
-			if i < level {
-				mode = storage.ClaimRetired
-			}
-			m.Storage.Claims = append(m.Storage.Claims, storage.Claim{Prefix: prefix, Mode: mode, Description: "Wayne Enterprises' " + prefix + " rows"})
-		}
-		for l := 1; l <= level; l++ {
-			var after []storage.StepRef
-			if l > 1 {
-				after = []storage.StepRef{{Owner: "wayne", Version: l - 1}}
-			}
-			m.Storage.Migrations = append(m.Storage.Migrations, storage.LevelStep("wayne", l, l, after...))
-		}
+		m.Storage = wayneSpec(level)
 		m.DataMigrations = nil
 		for i, id := range ids {
 			m.DataMigrations = append(m.DataMigrations, f.step(id, i+1))
@@ -185,6 +181,28 @@ func (f *stagedFixture) config(level int) Config {
 	c.Logger = slog.New(slog.NewTextHandler(f.logMu, nil))
 	c.StoragePath, c.StateDir = f.h.db, f.h.state
 	return c
+}
+
+// wayneSpec is wayne's storage spec in stage level's build: that level, its
+// level steps at versions 1..level, the families of the stages up to it
+// retired and the rest read-write.
+func wayneSpec(level int) storage.Spec {
+	spec := storage.Spec{Keyspace: true, Level: level}
+	for i, prefix := range []string{"batcave:", "arkham:", "gotham:"} {
+		mode := storage.ClaimReadWrite
+		if i < level {
+			mode = storage.ClaimRetired
+		}
+		spec.Claims = append(spec.Claims, storage.Claim{Prefix: prefix, Mode: mode, Description: "Wayne Enterprises' " + prefix + " rows"})
+	}
+	for l := 1; l <= level; l++ {
+		var after []storage.StepRef
+		if l > 1 {
+			after = []storage.StepRef{{Owner: "wayne", Version: l - 1}}
+		}
+		spec.Migrations = append(spec.Migrations, storage.LevelStep("wayne", l, l, after...))
+	}
+	return spec
 }
 
 // served boots stage level's build to completion and closes it.
@@ -448,5 +466,193 @@ func TestDryRun_StagedStore_ListsThePendingStepsBlockers(t *testing.T) {
 				t.Errorf("the dry run ran A's Preflight %d times", n)
 			}
 		})
+	}
+}
+
+// TestPreflight_StagedStore_FreshInstallTwice (s1): a fresh install with the
+// stage-2 build runs both hook steps' Preflights over the empty legacy range
+// (as before this rule: nothing has started), then the fresh-install batch
+// leaves wayne at 2 with A and B done. The second boot runs no Preflight:
+// both steps are done, not in progress by level.
+func TestPreflight_StagedStore_FreshInstallTwice(t *testing.T) {
+	f := newStagedEmpty(t)
+	f.drained.Store(true) // A would block if its Preflight ran on the second boot
+	c := f.config(2)
+	f.drained.Store(false)
+	f.h.close(f.h.mustBoot(c))
+	if a, b := f.calls[stagedA].Load(), f.calls[stagedB].Load(); a != 1 || b != 1 {
+		t.Errorf("the fresh install ran A's Preflight %d and B's %d times, want 1 each", a, b)
+	}
+	level, recs := f.state(c)
+	if level != 2 || recs[stagedA] != "done" || recs[stagedB] != "done" {
+		t.Fatalf("after the fresh install wayne=%d records %v, want 2 with A and B done", level, recs)
+	}
+	f.drained.Store(true)
+	f.resetCalls()
+	before := f.logMu.String()
+	f.h.close(f.h.mustBoot(c))
+	for id, n := range f.calls {
+		if n.Load() != 0 {
+			t.Errorf("the second boot ran %s's Preflight %d times", id, n.Load())
+		}
+	}
+	if logged := strings.TrimPrefix(f.logMu.String(), before); strings.Contains(logged, "cutover preflight skipped") {
+		t.Errorf("the second boot logged a skip (a resuming boot) on a finished fresh install: %q", logged)
+	}
+}
+
+// cloneAt is a crash-matrix labeler that clones the store's filesystem as a
+// crash would leave it (vfs.CrashClone, unsynced data dropped) at the Enter
+// of its nth labelled operation, before that operation writes: the state a
+// kill there leaves. nth -1 only records the labels.
+type cloneAt struct {
+	mu     sync.Mutex
+	fs     *vfs.MemFS
+	nth    int
+	labels []string
+	snap   *vfs.MemFS
+}
+
+func (c *cloneAt) Enter(label string) func() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.labels) == c.nth {
+		c.snap = c.fs.CrashClone(vfs.CrashCloneCfg{})
+	}
+	c.labels = append(c.labels, label)
+	return func() {}
+}
+
+func roomy(fs *vfs.MemFS) *vfs.MemFS {
+	fs.TestingSetDiskUsage(vfs.DiskUsage{AvailBytes: 1 << 40, TotalBytes: 1 << 41, UsedBytes: 1 << 40})
+	return fs
+}
+
+// memBoot is P4 of stage level's build over fs at storage level, as the
+// kernel wires it: the cutover preflight at P4a, then Prepare and Migrate.
+func (f *stagedFixture) memBoot(ctx context.Context, fs *vfs.MemFS, level int, log *slog.Logger) error {
+	f.t.Helper()
+	owners := []storage.OwnerSpec{{Owner: "wayne", Enabled: true, Spec: wayneSpec(level)}}
+	var steps []datamigrate.DataMigration
+	for i, id := range []string{stagedA, stagedB, stagedC}[:level] {
+		steps = append(steps, f.step(id, i+1))
+	}
+	dms, err := NewDataMigrations(DataMigrationsConfig{Build: "batcomputer-2", Logger: log, LevelStep: LevelStep,
+		Preflight: CutoverPreflight(log), Quarantine: storage.QuarantineWriter(nil)}, owners, steps...)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	o, err := storage.Open(ctx, storage.OpenOptions{Path: cutoverPath, FS: storage.FSOf(fs), Owners: owners,
+		Build: "batcomputer-2", FreeSpaceMargin: 1, DataSteps: dms.Steps()})
+	if err != nil {
+		return err
+	}
+	if err := dms.Preflight(ctx, o); err != nil {
+		return errors.Join(err, o.Close())
+	}
+	db, err := o.Prepare(ctx)
+	if err != nil {
+		return errors.Join(err, o.Close())
+	}
+	return errors.Join(db.Migrate(ctx), db.Close())
+}
+
+// memStates is wayne's stamp and A's and B's states on fs, opened read-only.
+func memStates(t *testing.T, fs *vfs.MemFS) (int, []storage.CutoverStepState) {
+	t.Helper()
+	ctx := context.Background()
+	o, err := storage.Open(ctx, storage.OpenOptions{Path: cutoverPath, FS: storage.FSOf(fs), ReadOnly: true, FreeSpaceMargin: 1,
+		Owners: []storage.OwnerSpec{{Owner: "wayne", Enabled: true, Spec: wayneSpec(2)}}, Build: "batcomputer-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = o.Close() }()
+	states, err := o.CutoverStepStates(ctx, []storage.CutoverStep{
+		{ID: stagedA, Owner: "wayne", RaisesLevel: 1, HasPreflight: true},
+		{ID: stagedB, Owner: "wayne", RaisesLevel: 2, HasPreflight: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o.Levels()["wayne"], states
+}
+
+// TestPreflight_StagedStore_KillWindowResumes (s5, the kernel twin of s2's
+// kill window): the stage-2 boot is cut right after its level step commits
+// wayne=2 and before B writes any record (the next labelled write). The
+// store then reads B in progress by level with no record and no error (no
+// runtime backstop refuses it), and the next boot logs the skip, runs no
+// Preflight, and B resumes to done.
+func TestPreflight_StagedStore_KillWindowResumes(t *testing.T) {
+	f := newStagedEmpty(t)
+	mem := roomy(vfs.NewCrashableMem())
+	discard := slog.New(slog.DiscardHandler)
+	ctx := context.Background()
+	// Stage 0 writes the rows (no bad row: B runs clean), stage 1 finishes A.
+	o, err := storage.Open(ctx, storage.OpenOptions{Path: cutoverPath, FS: storage.FSOf(mem), Owners: []storage.OwnerSpec{{Owner: "wayne", Enabled: true, Spec: wayneSpec(0)}},
+		Build: "batcomputer-1", FreeSpaceMargin: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := o.Prepare(ctx)
+	if err == nil {
+		err = db.Migrate(ctx)
+	}
+	if err != nil {
+		t.Fatal(errors.Join(err, o.Close()))
+	}
+	lr, _ := db.Legacy("wayne")
+	b := lr.NewBatch()
+	for _, k := range []string{"batcave:cave/001", "arkham:ok:harley", "arkham:ok:ivy"} {
+		if err := b.Set([]byte(k), []byte("a Wayne Enterprises file")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(b.Commit(ctx, storage.Sync), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.memBoot(ctx, mem, 1, discard); err != nil {
+		t.Fatal(err)
+	}
+
+	// The clean stage-2 run's labels, on a copy, locate the level step's commit.
+	rec := &cloneAt{fs: roomy(mem.CrashClone(vfs.CrashCloneCfg{})), nth: -1}
+	if err := f.memBoot(bootseam.With(ctx, &bootseam.Seams{FS: rec.fs, Labels: rec}), rec.fs, 2, discard); err != nil {
+		t.Fatalf("the clean stage-2 run: %v", err)
+	}
+	first := slices.Index(rec.labels, "storage.step.batch")
+	if first < 0 {
+		t.Fatalf("no storage.step.batch in the stage-2 run's labels %q", rec.labels)
+	}
+	kill := &cloneAt{fs: roomy(mem.CrashClone(vfs.CrashCloneCfg{})), nth: first + 1}
+	if err := f.memBoot(bootseam.With(ctx, &bootseam.Seams{FS: kill.fs, Labels: kill}), kill.fs, 2, discard); err != nil {
+		t.Fatalf("the stage-2 run to clone: %v", err)
+	}
+	if kill.snap == nil {
+		t.Fatalf("no clone taken at label %d of %q", first+1, kill.labels)
+	}
+	crashed := roomy(kill.snap)
+	level, states := memStates(t, crashed)
+	if level != 2 || states[0].State != storage.CutoverStepDone || states[1].State != storage.CutoverStepInProgress || states[1].Record != "" {
+		t.Fatalf("at the kill after label %d (%q) wayne=%d states %+v; want 2 with A done and B in progress by level, no record", first, rec.labels, level, states)
+	}
+
+	f.drained.Store(true)
+	f.resetCalls()
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(lockedWriter{mu: make(chan struct{}, 1), buf: &logged}, nil))
+	if err := f.memBoot(ctx, crashed, 2, log); err != nil {
+		t.Fatalf("the resuming boot = %v, want B resumed to done", err)
+	}
+	for id, n := range f.calls {
+		if n.Load() != 0 {
+			t.Errorf("the resuming boot ran %s's Preflight %d times", id, n.Load())
+		}
+	}
+	if !strings.Contains(logged.String(), "cutover preflight skipped") || !strings.Contains(logged.String(), stagedB+" is in progress") {
+		t.Errorf("the resuming boot's log = %q, want the skip naming B", logged.String())
+	}
+	if level, states := memStates(t, crashed); level != 2 || states[1].State != storage.CutoverStepDone {
+		t.Fatalf("after the resuming boot wayne=%d states %+v, want B done", level, states)
 	}
 }
