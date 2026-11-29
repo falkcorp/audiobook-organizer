@@ -180,6 +180,15 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 	if k.swap != nil && k.swap.out.Boot == restoreswap.BootRestore {
 		rb, err := k.deriveRestoreBoot(ctx)
 		if err != nil {
+			// An ID that is not valid cannot reach here in practice: out.ID comes
+			// from restorejournal.InFlightIDs, which lists directory names under
+			// restore/, and a directory name is one path segment. If it ever does
+			// (the ID is empty, "." or ".."), no journal is touched, because a
+			// journal entry for a name that is not a directory of its own would
+			// point outside restore/. The refusal above is then the whole answer:
+			// the boot refuses on every start (fail closed) with errRestoreNoIntentID
+			// naming the ID, and the operator looks at restore/ under the state
+			// directory. Do not "fix" that loop by journaling an invalid ID.
 			if k.restoreWalks() && restorejournal.ValidID(k.swap.out.ID) {
 				// The refused restore stays swapped in and journaled applied, as it
 				// is when swapAfter takes the Owed edge: left at opened, the next
