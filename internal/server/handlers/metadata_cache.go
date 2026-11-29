@@ -71,7 +71,19 @@ const (
 	unreviewableStatusResolvedNoCandidates = "resolved_no_candidates"
 	unreviewableStatusDecodeError          = "decode_error"
 	unreviewableStatusIdentityStale        = "identity_stale"
+	// unreviewableStatusOutsideView: the row's book is outside the library's
+	// default view (not the primary version, in the trash, or quarantined), the
+	// scope the ident chips count. The row is kept, never deleted, and listed
+	// under its own chip so the panel's counts add up; it is NOT part of
+	// `unreviewable` (nothing is wrong with it, it is simply out of scope).
+	unreviewableStatusOutsideView = "outside_view"
 )
+
+// reviewStatusAutoFilled is the book review status PR B writes for a book whose
+// empty fields were filled automatically. It is a string constant here, not
+// the database one, because B may not have merged yet; whichever lands second
+// adapts. It counts as applied for "stop asking".
+const reviewStatusAutoFilled = "auto_filled"
 
 // reviewViewIndex is the retired `view` value that used to serve every row of
 // the bucket with the large candidate fields stripped, for the Review page to
@@ -444,6 +456,16 @@ func (h *MetadataCacheHandler) ListCachedCandidates(c *gin.Context) {
 			if f.MetadataReviewStatus != "matched" {
 				continue
 			}
+		case reviewStatusAutoFilled:
+			if f.MetadataReviewStatus != reviewStatusAutoFilled {
+				continue
+			}
+		case "applied":
+			// Every status that counts as applied (reviewRowStatus).
+			if f.MetadataReviewStatus != "matched" && f.MetadataReviewStatus != "audio_confirmed" &&
+				f.MetadataReviewStatus != reviewStatusAutoFilled {
+				continue
+			}
 		}
 		filtered = append(filtered, cachedRow{sum: sum, title: f.Title, reviewStatus: f.MetadataReviewStatus})
 	}
@@ -741,6 +763,18 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	summary["ident_counts"] = identCountsSummary(h.store)
 
 	if wantUnreviewable {
+		if wantIDs == nil {
+			// outside_view rows have their own chip; the unreviewable listing is
+			// the summary's `unreviewable` count and must equal it. An ids=
+			// request still finds them, so a chip's rows can be fetched by id.
+			kept := unreviewableRows[:0:0]
+			for _, u := range unreviewableRows {
+				if u.status != unreviewableStatusOutsideView {
+					kept = append(kept, u)
+				}
+			}
+			unreviewableRows = kept
+		}
 		start := min(offset, len(unreviewableRows))
 		end := len(unreviewableRows)
 		if limit > 0 {
@@ -887,6 +921,8 @@ func reviewRowStatus(book *database.Book) (status string, reviewed bool) {
 		case "no_match":
 			return reviewStatusNoMatch, true
 		case "matched":
+			return reviewStatusApplied, true
+		case reviewStatusAutoFilled:
 			return reviewStatusApplied, true
 		case "audio_confirmed":
 			// Written by metafetch/service_apply.go when the candidate title
@@ -1056,6 +1092,9 @@ type reviewRows struct {
 
 	matched, noMatch, applied int
 	decodeErrors              int
+	// outsideView counts rows whose book is outside the library's default view
+	// (InLibraryDefaultView). They are in none of the other counters.
+	outsideView int
 	// The no-candidate rows split by whether the book has already been ruled
 	// on. They used to share one counter, and lumping them together is what
 	// put already-resolved books in the "unreviewable" bucket permanently: a
@@ -1121,6 +1160,18 @@ func buildReviewableRows(set *reviewOverlay, now time.Time, withUnreviewable boo
 		rowStale := cacheRowStale(row.loadedCacheRow, out.freshCutoff)
 		if rowStale {
 			out.stale++
+		}
+		if !database.InLibraryDefaultView(row.book) {
+			// Same scope as the ident chips (ident_state.go). Counted and
+			// listed under its own chip; never deleted, and not part of
+			// `unreviewable`. stale and deferred above already counted it, and
+			// the stale/deferred chips list it from this bucket, so those
+			// counts still equal their lists.
+			out.outsideView++
+			if withUnreviewable {
+				out.unreviewable = append(out.unreviewable, unreviewableRow{row: row, status: unreviewableStatusOutsideView, stale: rowStale})
+			}
+			continue
 		}
 		if row.sum.Stale && !reviewed[i] {
 			// The candidates were fetched for a title or author the book no
@@ -1251,6 +1302,10 @@ func (r *reviewRows) summary(set *reviewOverlay) gin.H {
 		// metafetch.cacheSearchResponse no longer does that, so this count is
 		// now a fixed backlog of historical damage rather than a growing one.
 		"resolved_no_candidates": r.noCandidatesReviewed,
+		// Rows whose book is outside the library's default view (not the
+		// primary version, trashed, or quarantined): the scope every other
+		// count here uses. Own chip, own list; never deleted.
+		"outside_view": r.outsideView,
 		// The bulk apply fail-safe (applycap, setting bulk_apply_max_items),
 		// served so the review page can refuse an oversized "Apply selected"
 		// up front instead of splitting it into requests that each fit under

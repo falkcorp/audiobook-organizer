@@ -146,16 +146,18 @@ func serveReviewRaw(t testing.TB, h *MetadataCacheHandler, query string) (int, [
 // buildReviewableRows touches, captured on the code BEFORE the extraction
 // (task 02-PR17 step 2). Regenerate only for an intended response change:
 // REVIEW_GOLDEN_PRINT=1 go test -run TestReviewQuery_ListingsByteIdentical.
+// C1 added the summary's outside_view count (0 here: every golden book is in the
+// library's default view); stripping that key reproduces the previous hashes.
 // 02-PR5b added unreviewable_by_cause.identity_stale (0 here, no retitled
 // row) and nothing else: stripping that key reproduces the previous hashes.
 // 02-PR4 added the summary's ident_counts block and nothing else: without
 // that one assignment the previous hashes pass unchanged.
 var reviewGoldenHashes = map[string]string{
-	"all=true":                              "130cfc616eedf1df0333438fe21268c4c78d4b9cf1bba27b287f6727bae53464",
-	"limit=5&offset=3":                      "ed15ddd735bcf7f8a3154b1f0b91dea9bde046804cf6abf5b3ced5a16ec69a2f",
-	"all=true&bucket=unreviewable":          "52fd8fdbd85592d4eaed72afb77c3681dc6def29081cbb86dcaf770a9a30361b",
-	"bucket=unreviewable&limit=2&offset=1":  "5fe9f5de7dc2f71cfe5754376ce3fc9db0642a610c57af7dd555f3a244f907e0",
-	"ids=" + goldenIDList(0, 3, 13, 17, 22): "f12d519f2c97dfad651cd00279db66cd41a6645f4f1c9577886d49c966652b8f",
+	"all=true":                              "a72e34a75299e4b1f699eafe580f114b3fc8bb85e6179280df1c1e0ebbeb206f",
+	"limit=5&offset=3":                      "fc3583e0d53693ae66187605781b6866ad0abbf513d9a5bc24d05ae80967331c",
+	"all=true&bucket=unreviewable":          "4d91dd657b00b1c9eec02d0cc78e52e25630b48f39e9b69646e225e240bcb85f",
+	"bucket=unreviewable&limit=2&offset=1":  "2a612931dd5b242cee93a5705501d1ab3d3da51832c8344e4f7afc9297c3f4f9",
+	"ids=" + goldenIDList(0, 3, 13, 17, 22): "cf6bb7e5e04c3d7d19be4d50d46dd3608cc236891203c2ca629c919e1d9dc7a8",
 }
 
 func goldenIDList(is ...int) string {
@@ -315,6 +317,11 @@ func snapshotFromCases(t testing.TB, rows []queryCaseRow) *reviewSnapshot {
 		if fr.Book.TranscribedTitle != "" {
 			tt := fr.Book.TranscribedTitle
 			b.TranscribedTitle = &tt
+		}
+		if fr.Status == unreviewableStatusOutsideView {
+			// A quarantined book is outside the library's default view.
+			q := start
+			b.QuarantinedAt = &q
 		}
 		lr := loadedCacheRow{
 			sum:              metafetch.MetadataCacheSummary{BookID: fr.Book.ID, FetchedAt: start.Add(-time.Duration(i) * time.Minute)},
@@ -535,7 +542,10 @@ func TestReviewQuery_ChipPausesOtherFilters(t *testing.T) {
 	retitled := oneTitleRow("Retitled Pending")
 	retitled.Bucket, retitled.Status = reviewBucketUnreviewable, unreviewableStatusIdentityStale
 	retitled.Book.ID = "i01"
-	base := baseFromSnapshot(t, snapshotFromCases(t, append(slices.Clone(f.Rows), retitled)))
+	outside := oneTitleRow("Quarantined Elsewhere")
+	outside.Bucket, outside.Status = reviewBucketUnreviewable, unreviewableStatusOutsideView
+	outside.Book.ID = "o01"
+	base := baseFromSnapshot(t, snapshotFromCases(t, append(slices.Clone(f.Rows), retitled, outside)))
 	for _, chip := range reviewChips {
 		bare := listIDs(mustEvaluate(t, base, mustReviewQuery(t, map[string]string{"chip": chip})))
 		loaded := listIDs(mustEvaluate(t, base, mustReviewQuery(t, map[string]string{
