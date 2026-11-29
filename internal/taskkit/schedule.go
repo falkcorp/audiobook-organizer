@@ -67,3 +67,23 @@ func SetEnqueuedBy(c *tasks.Common, parent tasks.Kind, sched func(tasks.Kind) *t
 	}
 	c.Perms.SystemStart = EnqueuedByScheduledReason
 }
+
+// DebouncedStartReason is the reviewed reason (tasks.Permissions.SystemStart) of
+// a books kind that declares Debounce: each caller's arrival is judged on its own
+// Start, and the run the executor's flush later starts for the subjects it held
+// belongs to no caller, so it is started as the books system actor from the
+// executor's own flush origin (05-tasks, owner item 35). The books system actor
+// is also the one arrival that needs no Start of a caller's, as the module adding
+// subjects to its own kind. It opens no other start: a person's or an API key's
+// arrival keeps Start, the flush's own children are judged on Start too, and
+// core's P7 refuses the flag on a kind that neither declares Debounce nor is
+// started by one of the other reviewed origins.
+const DebouncedStartReason = "the run the executor's debounce flush starts for the subjects the kind held, as the books system actor (no caller owns that run), and the books system actor's own arrival of subjects; a person's or an API key's arrival keeps Start"
+
+// SetDebounce sets Debounce on c and, in the same statement, Perms.SystemStart to
+// DebouncedStartReason, so a Debounce kind can not carry one without the other
+// (registration refuses a Debounce kind with no SystemStart reason).
+func SetDebounce(c *tasks.Common, db *tasks.Debounce) {
+	c.Debounce = db
+	c.Perms.SystemStart = DebouncedStartReason
+}

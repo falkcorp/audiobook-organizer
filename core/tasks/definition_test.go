@@ -398,6 +398,10 @@ func TestConstructors_CommonRules(t *testing.T) {
 			c.Approval = &tasks.Approval{}
 			c.Perms.Approve = rbac.Need("gotham:approve")
 		}, "Debounce with Approval"},
+		"debounce_no_systemstart": {func(c *tasks.Common) {
+			c.Debounce = &tasks.Debounce{}
+			c.Perms.SystemStart = ""
+		}, "Debounce without Perms.SystemStart"},
 		"bad_notify":         {func(c *tasks.Common) { c.Notify = 7 }, "Notify"},
 		"cooperative_zero":   {func(c *tasks.Common) { c.Cancel = tasks.Cooperative(0) }, "positive grace"},
 		"uninterruptible":    {func(c *tasks.Common) { c.Cancel = tasks.Uninterruptible("", 0) }, "needs a reason"},
@@ -418,7 +422,11 @@ func TestConstructors_CommonRules(t *testing.T) {
 	ok(func(c *tasks.Common) { c.Resume = tasks.ResumeContinue; c.Yields = true })
 	ok(func(c *tasks.Common) { c.Timeout = tasks.MaxTimeout; c.ConcurrencyKey = "core.storage.exclusive" })
 	ok(func(c *tasks.Common) { c.Cancel = tasks.Uninterruptible("one atomic rename", time.Minute) })
-	ok(func(c *tasks.Common) { c.Debounce = &tasks.Debounce{}; c.Lanes = []tasks.LaneID{"books.audio-decode"} })
+	ok(func(c *tasks.Common) {
+		c.Debounce = &tasks.Debounce{}
+		c.Perms.SystemStart = "the run the executor's debounce flush starts"
+		c.Lanes = []tasks.LaneID{"books.audio-decode"}
+	})
 }
 
 func TestConstructors_ValidDefinitions(t *testing.T) {
@@ -476,6 +484,7 @@ func TestConstructors_DebounceShapeRefusals(t *testing.T) {
 	}
 	wc := validCommon()
 	wc.Debounce = &tasks.Debounce{}
+	wc.Perms.SystemStart = "the run the executor's debounce flush starts"
 	window := tasks.Task(tasks.WindowNightly, tasks.TaskSpec[struct{}, struct{}]{
 		Common: wc, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})

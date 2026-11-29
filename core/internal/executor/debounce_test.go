@@ -54,8 +54,10 @@ func debounceKind(kind string, window, maxWait time.Duration, edits ...func(*tas
 }
 
 // testFlushStart is the test starter of the flush seam: the kind's own module
-// system actor, Live, the debounce origin. The executor-internal production
-// starter lands with the flush origin; every cell here stands in for it.
+// system actor, Live, the debounce origin, Normal priority, no permission check.
+// Most cells here are about the engine (windows, rows, readiness), not about who
+// the run is, and use it; the production starter (flushRunStart) is the default
+// when the seam is unset, and debounce_origin_test.go runs it.
 func testFlushStart(_ context.Context, d *def, params json.RawMessage) (prepared, error) {
 	return prepared{
 		d: d, req: tasks.StartRequest{Actor: tasks.Actor{AuthMethod: systemMethod, System: d.module}},
@@ -343,35 +345,6 @@ func TestDebounce_ShutdownWaitsForTheFlushAndNothingFlushesAfter(t *testing.T) {
 		}
 		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 1 {
 			t.Fatalf("%d rows after a Shutdown that interrupted the flush, want the one held subject kept", len(rows))
-		}
-	})
-}
-
-// TestDebounce_NoStarterHoldsAndSaysSo: with the flush seam unset (production
-// until the executor-internal flush origin is admitted) nothing is flushed,
-// the rows wait, and Run logs ONE ERROR at boot that names the missing starter.
-// It never drops a row.
-func TestDebounce_NoStarterHoldsAndSaysSo(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var buf bytes.Buffer
-		var mu sync.Mutex
-		lg := slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
-		h := newHarness(t, []tasks.Definition{debounceKind("gotham.clues", time.Second, 5*time.Second)},
-			func(o *Options) { o.Logger = lg })
-		h.hold("gotham.clues", "glove")
-		time.Sleep(time.Minute)
-		synctest.Wait()
-		if recs, _ := h.flushedRuns("gotham.clues"); len(recs) != 0 {
-			t.Fatalf("%d runs with no flush starter", len(recs))
-		}
-		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 1 {
-			t.Fatalf("%d rows with no flush starter, want the held subject kept", len(rows))
-		}
-		mu.Lock()
-		out := buf.String()
-		mu.Unlock()
-		if n := strings.Count(out, "level=ERROR"); n != 1 || !strings.Contains(out, "no starter") {
-			t.Fatalf("log has %d ERROR lines, want one naming the missing starter:\n%s", n, out)
 		}
 	})
 }
