@@ -67,7 +67,7 @@ func (e *executor) Run(ctx context.Context) error {
 	e.bg.Add(2)
 	go e.dispatcher()
 	go e.watchdog()
-	if len(e.deb.kinds) > 0 && e.flushStart != nil {
+	if len(e.deb.kinds) > 0 {
 		e.bg.Add(1)
 		go e.debouncer()
 	}
