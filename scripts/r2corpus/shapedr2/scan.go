@@ -29,6 +29,13 @@ type scanReport struct {
 	OtherKeys int64        `json:"other_keys"`
 }
 
+// tornJSON reports a value that opens like a JSON object or array and does not
+// parse: a torn row. The scan counts these per family, and buildOps refuses a
+// template that holds one, so the generator never multiplies one.
+func tornJSON(v []byte) bool {
+	return len(v) > 0 && (v[0] == '{' || v[0] == '[') && !json.Valid(v)
+}
+
 // scanStore is -mode scan: what a store holds, per counted family. It is a
 // separate code path from generate on purpose: the generator's tests check what
 // generate wrote with it.
@@ -57,7 +64,7 @@ func scanStore(path string) (rep *scanReport, err error) {
 		sf.Keys++
 		sf.RawKeyBytes += int64(len(it.Key()))
 		sf.RawValueBytes += int64(len(it.Value()))
-		if v := it.Value(); len(v) > 0 && (v[0] == '{' || v[0] == '[') && !json.Valid(v) {
+		if tornJSON(it.Value()) {
 			sf.InvalidJSON++
 		}
 	}

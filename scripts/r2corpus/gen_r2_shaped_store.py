@@ -238,6 +238,28 @@ def fold_stage_counts(report: dict, scan: dict) -> list[str]:
     return problems
 
 
+def record_invalid_json(report: dict, fixture_scan: dict, store_scan: dict) -> list[str]:
+    """Record in `invalid_json` the torn values (open like JSON, do not parse) a
+    scan finds per family in the fixture copy before the row writer and in the
+    store after the identity stage, with both totals. Returns the problems: a
+    family holding more torn values than the fixture did. The fixture plants a
+    torn row on purpose; a store with more has cloned one, which P1 never held."""
+    before = {f["prefix"]: f.get("invalid_json", 0) for f in fixture_scan["families"]}
+    fams, problems = [], []
+    for f in store_scan["families"]:
+        now, was = f.get("invalid_json", 0), before.get(f["prefix"], 0)
+        if now or was:
+            fams.append({"prefix": f["prefix"], "fixture": was, "store": now})
+        if now > was:
+            problems.append(f"{f['prefix']} holds {now} torn values, the fixture {was}")
+    report["invalid_json"] = {
+        "fixture": sum(before.values()),
+        "store": sum(f.get("invalid_json", 0) for f in store_scan["families"]),
+        "families": fams,
+    }
+    return problems
+
+
 def scan_store(exe: pathlib.Path, pebble_dir: pathlib.Path, out_json: pathlib.Path) -> dict:
     proc = subprocess.run(
         [str(exe), "-mode", "scan", "-store", str(pebble_dir), "-report", str(out_json)],
@@ -304,6 +326,7 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
     with tempfile.TemporaryDirectory(prefix="shapedr2-") as tmp:
         tmp_dir = pathlib.Path(tmp)
         exe = build_row_writer(args.go, tmp_dir)
+        fixture_scan = scan_store(exe, out / PEBBLE_REL, tmp_dir / "fixture_scan.json")
         cmd = [
             str(exe), "-mode", "generate",
             "-store", str(out / PEBBLE_REL),
@@ -322,9 +345,13 @@ def generate(args: argparse.Namespace) -> tuple[dict, list[dict]]:
             raise GenerateError(f"the row writer exited {proc.returncode}:\n{proc.stderr[-4000:]}")
         report = json.loads((tmp_dir / "report.json").read_text(encoding="utf-8"))
         report["identity_stage"] = run_identity_stage(args.go, out, args.scale, tmp_dir / "identity.json")
-        problems = fold_stage_counts(report, scan_store(exe, out / PEBBLE_REL, tmp_dir / "scan.json"))
+        store_scan = scan_store(exe, out / PEBBLE_REL, tmp_dir / "scan.json")
+        problems = fold_stage_counts(report, store_scan)
         if problems:
             raise GenerateError("the identity stage changed the grown families:\n  " + "\n  ".join(problems))
+        problems = record_invalid_json(report, fixture_scan, store_scan)
+        if problems:
+            raise GenerateError("the generated store holds torn values the fixture did not:\n  " + "\n  ".join(problems))
 
     report["pruned_after_boot"] = prune_to_kept(out)
     entries = store_files(out, exclude=frozenset({STORE_MANIFEST}))

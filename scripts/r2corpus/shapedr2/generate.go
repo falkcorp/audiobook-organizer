@@ -673,6 +673,10 @@ type generateReport struct {
 	OtherKeys int64 `json:"other_keys"`
 	// EventShortfall is the events asked of a template operation with fewer.
 	EventShortfall int64 `json:"event_shortfall"`
+	// SkippedTemplates counts the fixture's would-be templates left out of their
+	// pool because a row of theirs is torn; SkippedTemplateKeys names that row.
+	SkippedTemplates    int64    `json:"skipped_templates"`
+	SkippedTemplateKeys []string `json:"skipped_template_keys,omitempty"`
 }
 
 type familyReport struct {
@@ -699,7 +703,10 @@ type familyReport struct {
 }
 
 func (g *gen) report() *generateReport {
-	rep := &generateReport{Scale: g.scale, OtherKeys: g.fx.other, EventShortfall: g.evtShort.Load()}
+	rep := &generateReport{
+		Scale: g.scale, OtherKeys: g.fx.other, EventShortfall: g.evtShort.Load(),
+		SkippedTemplates: int64(len(g.seed.skipped)), SkippedTemplateKeys: g.seed.skipped,
+	}
 	for i, f := range famTable {
 		fr := familyReport{
 			Prefix: f.prefix, Disposition: f.disp, Reason: f.reason,

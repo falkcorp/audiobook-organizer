@@ -153,6 +153,11 @@ type seedUnits struct {
 	window   struct{ lo, hi int64 } // fixture entries' clock window
 	opWindow struct{ lo, hi int64 } // fixture operations' clock window
 	maxEntry int64                  // largest activity id in the fixture
+	// skipped are the fixture keys of the rows that kept a would-be template out
+	// of its pool because they are torn (tornJSON): the R2 fixture plants a
+	// half-written opv3:run: value on purpose, and cloning it would multiply a
+	// corruption P1 does not have. One key per skipped template, sorted.
+	skipped []string
 }
 
 type rowPair struct {
@@ -399,20 +404,30 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 			s.opWindow.hi = u.base
 		}
 		first = false
-		if g.done && terminalStates[g.state] {
-			s.ops = append(s.ops, u)
+		if !g.done || !terminalStates[g.state] {
+			continue
 		}
+		if k := tornKey(g.rows, g.evts); k != "" {
+			s.skipped = append(s.skipped, k)
+			continue
+		}
+		s.ops = append(s.ops, u)
 	}
 	if len(s.ops) == 0 {
 		return fmt.Errorf("the fixture holds no finished operation (succeeded, failed, canceled or dropped with a done row) to clone")
 	}
-	// States and checkpoints: one unit each, owned by an operation id.
+	// States and checkpoints: one unit each, owned by an operation id; a torn
+	// row is no template either.
 	one := func(prefix string) []*unit {
 		var out []*unit
 		f := famOf(prefix)
 		rows := append([]fxRow(nil), fx.rows[f]...)
 		sort.Slice(rows, func(i, j int) bool { return bytes.Compare(rows[i].key, rows[j].key) < 0 })
 		for _, r := range rows {
+			if tornJSON(r.val) {
+				s.skipped = append(s.skipped, string(r.key))
+				continue
+			}
 			id := strings.Split(string(r.key), ":")[2]
 			u := &unit{id: id}
 			u.slots = []slot{{lit: id, kind: kRole, role: rOp}}
@@ -423,7 +438,26 @@ func (s *seedUnits) buildOps(fx *fixture) error {
 	}
 	s.states = one("opv2:state:")
 	s.ckpts = one("opv3:ckpt:")
+	for prefix, pool := range map[string][]*unit{"opv2:state:": s.states, "opv3:ckpt:": s.ckpts} {
+		if len(pool) == 0 && len(fx.rows[famOf(prefix)]) > 0 {
+			return fmt.Errorf("every %s row in the fixture is torn: no template is left to clone", prefix)
+		}
+	}
+	sort.Strings(s.skipped)
 	return nil
+}
+
+// tornKey is the key of the first torn row (tornJSON) among an operation's
+// rows and events, or "" when every one parses.
+func tornKey(groups ...[]urowRaw) string {
+	for _, rows := range groups {
+		for _, r := range rows {
+			if tornJSON(r.val) {
+				return string(r.key)
+			}
+		}
+	}
+	return ""
 }
 
 func (s *seedUnits) buildOpChildren(fx *fixture) error {

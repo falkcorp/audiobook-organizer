@@ -62,16 +62,37 @@ const (
 
 // shapedR2Report is the part of generator_report.json the tests read.
 type shapedR2Report struct {
-	Scale          float64 `json:"scale"`
-	EventShortfall int64   `json:"event_shortfall"`
-	Families       []struct {
-		Prefix      string `json:"prefix"`
-		Disposition string `json:"disposition"`
-		TargetKeys  int64  `json:"target_keys"`
-		Keys        int64  `json:"keys"`
-		Deviation   int64  `json:"deviation"`
-	} `json:"families"`
-	Identity shapedR2IdentityReport `json:"identity_stage"`
+	Scale          float64                `json:"scale"`
+	EventShortfall int64                  `json:"event_shortfall"`
+	Families       []shapedR2ReportFamily `json:"families"`
+	Identity       shapedR2IdentityReport `json:"identity_stage"`
+	// InvalidJSON is the driver's count of torn values (open like JSON, do not
+	// parse) in the fixture copy before the row writer and in the store after
+	// the identity stage.
+	InvalidJSON *shapedR2InvalidJSON `json:"invalid_json"`
+}
+
+// shapedR2ReportFamily is one family's line of the report.
+type shapedR2ReportFamily struct {
+	Prefix      string `json:"prefix"`
+	Disposition string `json:"disposition"`
+	TargetKeys  int64  `json:"target_keys"`
+	Keys        int64  `json:"keys"`
+	Deviation   int64  `json:"deviation"`
+}
+
+// shapedR2InvalidJSON is the report's torn-value counts, in total and for each
+// family that holds any.
+type shapedR2InvalidJSON struct {
+	Fixture  int64                       `json:"fixture"`
+	Store    int64                       `json:"store"`
+	Families []shapedR2InvalidJSONFamily `json:"families"`
+}
+
+type shapedR2InvalidJSONFamily struct {
+	Prefix  string `json:"prefix"`
+	Fixture int64  `json:"fixture"`
+	Store   int64  `json:"store"`
 }
 
 // shapedR2ReadReport reads generator_report.json at path.
@@ -165,8 +186,9 @@ var shapedR2PinnedDeviations = map[float64]map[string]int64{
 }
 
 // shapedR2ReportProblems is every way the report says the store is not the
-// plan at scale: generated at another scale, an event shortfall, or a family
-// whose deviation is not the pinned one.
+// plan at scale: generated at another scale, an event shortfall, more torn
+// values than the fixture holds (a torn row was cloned), or a family whose
+// deviation is not the pinned one.
 func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
 	var out []string
 	if rep.Scale != scale {
@@ -174,6 +196,19 @@ func shapedR2ReportProblems(rep shapedR2Report, scale float64) []string {
 	}
 	if rep.EventShortfall > 0 {
 		out = append(out, fmt.Sprintf("event_shortfall is %d: operations were cloned with fewer events than planned", rep.EventShortfall))
+	}
+	switch ij := rep.InvalidJSON; {
+	case ij == nil:
+		out = append(out, "the report has no invalid_json count (the driver scans the fixture and the store for torn values)")
+	default:
+		if ij.Store > ij.Fixture {
+			out = append(out, fmt.Sprintf("the store holds %d torn values, the fixture %d: a torn row was cloned", ij.Store, ij.Fixture))
+		}
+		for _, f := range ij.Families {
+			if f.Store > f.Fixture {
+				out = append(out, fmt.Sprintf("family %s holds %d torn values, the fixture %d", f.Prefix, f.Store, f.Fixture))
+			}
+		}
 	}
 	pinned, ok := shapedR2PinnedDeviations[scale]
 	if !ok {
@@ -426,18 +461,14 @@ func TestShapedR2ReportProblems(t *testing.T) {
 		var rep shapedR2Report
 		rep.Scale = 1
 		add := func(prefix string, target, dev int64) {
-			rep.Families = append(rep.Families, struct {
-				Prefix      string `json:"prefix"`
-				Disposition string `json:"disposition"`
-				TargetKeys  int64  `json:"target_keys"`
-				Keys        int64  `json:"keys"`
-				Deviation   int64  `json:"deviation"`
-			}{Prefix: prefix, Disposition: "grow", TargetKeys: target, Keys: target - dev, Deviation: dev})
+			rep.Families = append(rep.Families, shapedR2ReportFamily{Prefix: prefix, Disposition: "grow", TargetKeys: target, Keys: target - dev, Deviation: dev})
 		}
 		for p, dev := range shapedR2PinnedDeviations[1] {
 			add(p, 10_000, dev)
 		}
 		add("opv2:log:", 43_745_789, 0)
+		rep.InvalidJSON = &shapedR2InvalidJSON{Fixture: 1, Store: 1,
+			Families: []shapedR2InvalidJSONFamily{{Prefix: "opv3:run:", Fixture: 1, Store: 1}}}
 		return rep
 	}
 	assert.Empty(t, shapedR2ReportProblems(plan(), 1))
@@ -448,6 +479,10 @@ func TestShapedR2ReportProblems(t *testing.T) {
 	}{
 		"generated at the cell's scale": {func(r *shapedR2Report) { r.Scale = 0.1 }, "generated at scale 0.1, not 1"},
 		"an event shortfall":            {func(r *shapedR2Report) { r.EventShortfall = 3 }, "event_shortfall is 3"},
+		"a cloned torn row": {func(r *shapedR2Report) {
+			r.InvalidJSON.Store, r.InvalidJSON.Families[0].Store = 5, 5
+		}, "family opv3:run: holds 5 torn values, the fixture 1"},
+		"no torn-value count": {func(r *shapedR2Report) { r.InvalidJSON = nil }, "no invalid_json count"},
 		"an unpinned family short": {func(r *shapedR2Report) {
 			f := &r.Families[len(r.Families)-1]
 			f.Keys, f.Deviation = f.Keys-1000, 1000
