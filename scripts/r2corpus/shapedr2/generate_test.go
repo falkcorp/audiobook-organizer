@@ -310,3 +310,27 @@ func TestTorn_ATornTemplateIsNeverCloned(t *testing.T) {
 	assert.EqualValues(t, 2, rep.SkippedTemplates)
 	assert.Equal(t, before, invalidByFamily(t, path), "a torn row was cloned")
 }
+
+func TestReport_MetaValueBytesAreTheRewrittenValue(t *testing.T) {
+	path := copyFixture(t)
+	rep, err := generate(path, p1CountsPath, 0.01, 2, true)
+	require.NoError(t, err)
+	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
+	require.NoError(t, err)
+	defer db.Close()
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv3:meta:"), UpperBound: []byte("opv3:meta:\xff")})
+	require.NoError(t, err)
+	var stored int64
+	for ok := it.First(); ok; ok = it.Next() {
+		stored += int64(len(it.Value()))
+	}
+	require.NoError(t, it.Close())
+	require.Positive(t, stored)
+	for _, f := range rep.Families {
+		if f.Prefix == "opv3:meta:" {
+			assert.Equal(t, stored, f.RawValBytes, "the report's opv3:meta: value bytes")
+			return
+		}
+	}
+	t.Fatal("the report has no opv3:meta: family")
+}
