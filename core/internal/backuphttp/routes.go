@@ -80,24 +80,30 @@ type Deps struct {
 	// When false the owner-guarded routes fall back to Guards.Interactive plus
 	// core:admin, because no principal could hold the owner assurance.
 	OwnerRequired func() bool
-	// OperatorOnlyUntilOwnerSet makes the three routes that apply an archive
-	// (import, restore, revert) refuse every caller, whatever it holds, while
-	// OwnerSet reports no owner: with no owner the owner guards fall back to
-	// core:admin (05-authn §4.8), so without this a restored or imported archive
-	// could reach the stored settings that decide who the owner is without the
-	// operator-only rule those settings otherwise have
+	// OwnerSet reports, per request, whether an owner is set. The three routes
+	// that apply an archive (import, restore, revert) refuse every caller,
+	// whatever it holds, while it reports no owner: with no owner the owner
+	// guards fall back to core:admin (05-authn §4.8), so without the refusal a
+	// restored or imported archive could reach the stored settings that decide who
+	// the owner is without the operator-only rule those settings otherwise have
 	// (config.Options.OwnerKeysOperatorOnlyUntilOwnerSet). The operator restores
-	// offline instead. It is the same flag, set where the app sets that one
-	// (app.Options.OwnerKeysOperatorOnlyUntilOwnerSet); false keeps the routes
-	// as they were. The routes that only read, verify, create, download, delete,
-	// rewrap or cancel are never gated.
-	OperatorOnlyUntilOwnerSet bool
-	// OwnerSet reports, per request, whether an owner is set: the kernel's
-	// ownerSetOf over the authenticators, the fact config and the owner gate
-	// read. Only read when OperatorOnlyUntilOwnerSet is true; nil there reads as
-	// "no owner is ever set", so every apply is refused (fail closed, as the
-	// kernel's boot refuses the flag without an OwnerSet).
+	// offline instead. The default is closed: a nil OwnerSet reads as "no owner is
+	// ever set", so every apply is refused unless AllowApplyBeforeOwner opts out.
+	// It is read on every request, so an owner set after the boot lifts the
+	// refusal on the next one. The routes that only read, verify, create,
+	// download, delete, rewrap or cancel are never gated.
+	//
+	// Nothing mounts these routes yet (Register has no non-test caller). The
+	// mount (F8-04) must pass the kernel's ownerSetOf here, the reader config and
+	// the owner gate use; the archtest TestArchtest_BackuphttpRegisterCallers
+	// fails a non-test caller whose Deps literal sets neither this nor
+	// AllowApplyBeforeOwner.
 	OwnerSet func() bool
+	// AllowApplyBeforeOwner opts out of the refusal above: the apply routes then
+	// follow only their own guards, with or without an owner. It is for an app
+	// that has no operator-only stage before its owner exists; leaving it false is
+	// the safe value, and an app that sets it has decided that on purpose.
+	AllowApplyBeforeOwner bool
 	// MaxImportBytes bounds an import's body; zero is 64 GiB.
 	MaxImportBytes int64
 	// Log receives the cause of an internal failure, which is withheld from
@@ -135,21 +141,21 @@ const (
 
 // api is what the handlers share. Its fields are fixed at Register.
 type api struct {
-	cat           Catalogue
-	rst           Restorer
-	rw            Rewrapper
-	enq           Enqueuer
-	audit         Recorder
-	ownerRequired func() bool
-	operatorOnly  bool
-	ownerSet      func() bool
-	maxImport     int64
-	log           *slog.Logger
+	cat              Catalogue
+	rst              Restorer
+	rw               Rewrapper
+	enq              Enqueuer
+	audit            Recorder
+	ownerRequired    func() bool
+	allowBeforeOwner bool
+	ownerSet         func() bool
+	maxImport        int64
+	log              *slog.Logger
 }
 
 func newAPI(d Deps) *api {
 	a := &api{cat: d.Catalogue, rst: d.Restorer, rw: d.Rewrapper, enq: d.Enqueuer, audit: d.Audit,
-		ownerRequired: d.OwnerRequired, operatorOnly: d.OperatorOnlyUntilOwnerSet, ownerSet: d.OwnerSet,
+		ownerRequired: d.OwnerRequired, allowBeforeOwner: d.AllowApplyBeforeOwner, ownerSet: d.OwnerSet,
 		maxImport: d.MaxImportBytes, log: d.Log}
 	if a.maxImport <= 0 {
 		a.maxImport = defaultMaxImportBytes
@@ -315,12 +321,12 @@ func (a *api) wrap(g gate, h func(http.ResponseWriter, *http.Request, caller)) h
 }
 
 // applyRefused reports whether an archive may not be applied through the API
-// right now: the install is operator-only until an owner is set
-// (Deps.OperatorOnlyUntilOwnerSet) and no owner is. The owner is read on every
-// call, so an owner set after the boot lifts it. A flag with no OwnerSet reads as
-// unowned for ever.
+// right now: no owner is set (Deps.OwnerSet) and the app has not opted out
+// (Deps.AllowApplyBeforeOwner). The owner is read on every call, so an owner set
+// after the boot lifts it. A nil OwnerSet reads as unowned for ever, so the zero
+// Deps refuses.
 func (a *api) applyRefused() bool {
-	if !a.operatorOnly {
+	if a.allowBeforeOwner {
 		return false
 	}
 	return a.ownerSet == nil || !a.ownerSet()

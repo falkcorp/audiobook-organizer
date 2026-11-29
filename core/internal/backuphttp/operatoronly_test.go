@@ -16,8 +16,8 @@ import (
 )
 
 // The routes that apply an archive (import, restore, revert) are operator-only
-// while the install has no owner and runs with Deps.OperatorOnlyUntilOwnerSet.
-// Every cell drives the real route table over the doubles and asserts the new
+// while the install has no owner: the zero Deps refuses, and only an app that
+// sets Deps.AllowApplyBeforeOwner is exempt. Every cell drives the real route table over the doubles and asserts the new
 // code, so a cell cannot pass on an older refusal of the same status.
 
 // applyCases are the gated routes of bhCases, by name.
@@ -34,17 +34,17 @@ func bhCaseNamed(t *testing.T, name string) bhCase {
 	return bhCase{}
 }
 
-// operatorOnlyRig mounts the routes with the flag as on and ownerSet as the
-// owner reader. The owner guard follows ownerSet, as core.auth.owner.required
-// does: while no owner is set it falls back to core:admin, the state the gate
-// exists for.
-func operatorOnlyRig(t *testing.T, on bool, ownerSet func() bool) *bhRig {
+// operatorOnlyRig mounts the routes with ownerSet as the owner reader and
+// allow as the app's opt-out. The owner guard follows ownerSet, as
+// core.auth.owner.required does: while no owner is set it falls back to
+// core:admin, the state the gate exists for.
+func operatorOnlyRig(t *testing.T, allow bool, ownerSet func() bool) *bhRig {
 	t.Helper()
 	r := newBHRig(t)
 	r.ownerRequired = func() bool { return ownerSet != nil && ownerSet() }
 	r.mount(Deps{
 		Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq, Audit: r.rec,
-		OperatorOnlyUntilOwnerSet: on, OwnerSet: ownerSet,
+		OwnerSet: ownerSet, AllowApplyBeforeOwner: allow,
 	})
 	return r
 }
@@ -74,7 +74,7 @@ func TestOperatorOnly_AppliesAreRefusedToEveryCallerWhileUnowned(t *testing.T) {
 			"delegated session": bhAs(auth.MethodSessionDelegated, rbac.CoreAdmin),
 		} {
 			t.Run(name+"/"+who, func(t *testing.T) {
-				r := operatorOnlyRig(t, true, never)
+				r := operatorOnlyRig(t, false, never)
 				refusedOperatorOnly(t, who, r.run(p, c))
 				r.untouched("refused apply")
 				if n := len(r.rec.records); n != 0 {
@@ -92,7 +92,7 @@ func TestOperatorOnly_AKeyIsStillRefused(t *testing.T) {
 	for _, name := range applyCases {
 		c := bhCaseNamed(t, name)
 		t.Run(name, func(t *testing.T) {
-			r := operatorOnlyRig(t, true, never)
+			r := operatorOnlyRig(t, false, never)
 			p := bhAs(auth.MethodAPIKey, rbac.CoreAdmin)
 			if rep := r.run(p, c); rep.status != http.StatusForbidden {
 				t.Errorf("= %d %s, want 403", rep.status, rep.body)
@@ -109,7 +109,7 @@ func TestOperatorOnly_TheGuardsAnswerFirst(t *testing.T) {
 	for _, name := range applyCases {
 		c := bhCaseNamed(t, name)
 		t.Run(name, func(t *testing.T) {
-			r := operatorOnlyRig(t, true, never)
+			r := operatorOnlyRig(t, false, never)
 			if rep := r.run(nil, c); rep.status != http.StatusUnauthorized {
 				t.Errorf("anonymous = %d %s, want 401", rep.status, rep.body)
 			}
@@ -131,7 +131,7 @@ func TestOperatorOnly_AnOwnerLiftsItAtCallTime(t *testing.T) {
 		c := bhCaseNamed(t, name)
 		t.Run(name, func(t *testing.T) {
 			var set atomic.Bool
-			r := operatorOnlyRig(t, true, set.Load)
+			r := operatorOnlyRig(t, false, set.Load)
 			admin := bhAs(auth.MethodSession, rbac.CoreAdmin)
 			refusedOperatorOnly(t, "before the owner", r.run(admin, c))
 			r.untouched("before the owner")
@@ -157,29 +157,110 @@ func TestOperatorOnly_AnOwnerLiftsItAtCallTime(t *testing.T) {
 	}
 }
 
-// TestOperatorOnly_FlagWithoutAnOwnerReaderRefuses: the flag with a nil OwnerSet
-// reads as no owner for ever and fails closed, as the kernel's boot refuses the
-// flag without one.
-func TestOperatorOnly_FlagWithoutAnOwnerReaderRefuses(t *testing.T) {
+// TestOperatorOnly_TheZeroValueRefuses: Deps with no OwnerSet and no opt-out
+// (what a mount that forgot both builds) refuses every apply. The default is
+// closed: this is the cell that fails if the zero value ever means ungated. The
+// caller is an owner-assurance admin, which every existing rule admits.
+func TestOperatorOnly_TheZeroValueRefuses(t *testing.T) {
 	for _, name := range applyCases {
 		c := bhCaseNamed(t, name)
 		t.Run(name, func(t *testing.T) {
-			r := operatorOnlyRig(t, true, nil)
+			r := newBHRig(t)
+			r.ownerRequired = func() bool { return false }
+			r.mount(Deps{Catalogue: r.cat, Restorer: r.rst, Rewrapper: r.rw, Enqueuer: r.enq, Audit: r.rec})
+			refusedOperatorOnly(t, "zero value", r.run(bhOwner(rbac.CoreAdmin), c))
+			r.untouched("zero value")
+			if n := len(r.rec.records); n != 0 {
+				t.Errorf("%d audit records, want none", n)
+			}
+		})
+	}
+}
+
+// TestOperatorOnly_BareDepsRefuseBeforeUnavailable: a literal Deps{} (no
+// collaborators, no OwnerSet, no opt-out) answers an authorised apply with the
+// class refusal, not 503: the default is closed before the route looks for a
+// service. The other routes still answer 503 unavailable.
+func TestOperatorOnly_BareDepsRefuseBeforeUnavailable(t *testing.T) {
+	for _, c := range bhCases() {
+		t.Run(c.name, func(t *testing.T) {
+			r := newBHRig(t)
+			r.ownerRequired = func() bool { return false }
+			r.mount(Deps{})
+			if c.name == "import" || c.name == "restore" || c.name == "revert" {
+				refusedOperatorOnly(t, "bare Deps{}", r.run(bhOwner(rbac.CoreAdmin), c))
+				return
+			}
+			rep := r.run(bhAs(auth.MethodSession, rbac.CoreAdmin), c)
+			if pb := bhProblem(t, rep); rep.status != http.StatusServiceUnavailable || pb.Code != "unavailable" {
+				t.Errorf("bare Deps{} = %d %s, want 503 unavailable", rep.status, rep.body)
+			}
+		})
+	}
+}
+
+// TestOperatorOnly_NoOwnerReaderRefuses: a nil OwnerSet reads as no owner for
+// ever, so the refusal is the same with the opt-out off, whatever else is wired.
+func TestOperatorOnly_NoOwnerReaderRefuses(t *testing.T) {
+	for _, name := range applyCases {
+		c := bhCaseNamed(t, name)
+		t.Run(name, func(t *testing.T) {
+			r := operatorOnlyRig(t, false, nil)
 			refusedOperatorOnly(t, "nil OwnerSet", r.run(bhOwner(rbac.CoreAdmin), c))
 			r.untouched("nil OwnerSet")
 		})
 	}
 }
 
-// TestOperatorOnly_FlagOffChangesNothing: without the flag the routes are what
-// they were, with no owner set: the fallback lets an interactive admin apply,
-// whatever OwnerSet says.
-func TestOperatorOnly_FlagOffChangesNothing(t *testing.T) {
+// TestOperatorOnly_AnOwnerClearedRearmsIt: the owner is read on every request in
+// both directions. With an owner set an apply is allowed and the owner rules
+// apply; once the owner is cleared the next apply is refused with the class
+// code, so an install that goes back to unowned is operator-only again and
+// nothing was cached at construction.
+func TestOperatorOnly_AnOwnerClearedRearmsIt(t *testing.T) {
+	for _, name := range applyCases {
+		c := bhCaseNamed(t, name)
+		t.Run(name, func(t *testing.T) {
+			var set atomic.Bool
+			set.Store(true)
+			r := operatorOnlyRig(t, false, set.Load)
+			if rep := r.run(c.grant(), c); rep.status != c.ok {
+				t.Fatalf("owner while an owner is set = %d %s, want %d", rep.status, rep.body, c.ok)
+			}
+			if c.owner {
+				// The owner rules apply unchanged while owned.
+				rep := r.run(bhAs(auth.MethodSession, rbac.CoreAdmin), c)
+				if pb := bhProblem(t, rep); rep.status != http.StatusForbidden || pb.Code != "owner_required" {
+					t.Errorf("non-owner admin while owned = %d %s, want 403 owner_required", rep.status, rep.body)
+				}
+			}
+			applied := len(r.rec.records)
+
+			set.Store(false)
+			// The owner guard falls back to core:admin once no owner is set, so the
+			// caller that reaches the gate holds it.
+			refusedOperatorOnly(t, "owner after the owner was cleared", r.run(bhOwner(rbac.CoreAdmin), c))
+			refusedOperatorOnly(t, "admin after the owner was cleared", r.run(bhAs(auth.MethodSession, rbac.CoreAdmin), c))
+			if n := len(r.rec.records); n != applied {
+				t.Errorf("%d audit records after the refusals, want %d (the apply before them)", n, applied)
+			}
+			set.Store(true)
+			if rep := r.run(c.grant(), c); rep.status != c.ok {
+				t.Errorf("owner after the owner was set again = %d %s, want %d", rep.status, rep.body, c.ok)
+			}
+		})
+	}
+}
+
+// TestOperatorOnly_OptOutChangesNothing: with AllowApplyBeforeOwner the routes
+// are what they were before the gate existed, with no owner set: the fallback
+// lets an interactive admin apply, whatever OwnerSet says.
+func TestOperatorOnly_OptOutChangesNothing(t *testing.T) {
 	for _, name := range applyCases {
 		c := bhCaseNamed(t, name)
 		for label, set := range map[string]func() bool{"no owner": never, "owner": always, "no reader": nil} {
 			t.Run(name+"/"+label, func(t *testing.T) {
-				r := operatorOnlyRig(t, false, set)
+				r := operatorOnlyRig(t, true, set)
 				r.ownerRequired = func() bool { return false }
 				if rep := r.run(bhAs(auth.MethodSession, rbac.CoreAdmin), c); rep.status != c.ok {
 					t.Errorf("= %d %s, want %d", rep.status, rep.body, c.ok)
@@ -197,7 +278,7 @@ func TestOperatorOnly_OnlyAppliesAreGated(t *testing.T) {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
-			r := operatorOnlyRig(t, true, never)
+			r := operatorOnlyRig(t, false, never)
 			// An interactive admin, which the owner guard's fallback admits while no
 			// owner is set.
 			if rep := r.run(bhAs(auth.MethodSession, rbac.CoreAdmin), c); rep.status != c.ok {
