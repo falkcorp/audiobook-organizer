@@ -263,8 +263,8 @@ func TestOfflineRefusalMatcher_RecognisesTheKernelsSentence(t *testing.T) {
 	_, db := cloneFlippedStore(t, stateDir, dbPath)
 	orig := offlineOptions
 	t.Cleanup(func() { offlineOptions = orig })
-	offlineOptions = func() (app.Options, error) {
-		o, err := orig()
+	offlineOptions = func(readOnly bool) (app.Options, error) {
+		o, err := orig(readOnly)
 		o.IdentityBoot = false
 		return o, err
 	}
@@ -575,8 +575,8 @@ func withoutDeclaration(t *testing.T) {
 	t.Helper()
 	orig := offlineOptions
 	t.Cleanup(func() { offlineOptions = orig })
-	offlineOptions = func() (app.Options, error) {
-		o, err := orig()
+	offlineOptions = func(readOnly bool) (app.Options, error) {
+		o, err := orig(readOnly)
 		o.IdentityBoot = false
 		flags := make(map[coreconfig.Path]string, len(o.ConfigFlags))
 		for k, v := range o.ConfigFlags {
@@ -717,8 +717,8 @@ func runRestoreOffline(t *testing.T, stateDir, dbPath, archive string) restoreEv
 	var logBuf syncBuffer
 	orig := offlineOptions
 	t.Cleanup(func() { offlineOptions = orig })
-	offlineOptions = func() (app.Options, error) {
-		o, err := orig()
+	offlineOptions = func(readOnly bool) (app.Options, error) {
+		o, err := orig(readOnly)
 		o.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
 		return o, err
 	}
