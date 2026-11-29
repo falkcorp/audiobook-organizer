@@ -92,8 +92,8 @@ var shapedR2BootWritten = map[string]shapedR2BootMay{
 // among them maintenance.author-books-legacy-retire and
 // maintenance.activity-filter-index-backfill), and each run writes its operation
 // rows, its log and the activity entries and index rows that describe it. A boot
-// never removes a key of a watched family, in these or any other, and what it adds
-// is bounded (shapedR2BootAppendCap).
+// never removes a key of a watched family, in these or any other, and it adds at
+// most shapedR2BootAppendCap keys to any one of them, whatever the family held.
 var shapedR2BootAppended = map[string]string{
 	"act:change:":    "activity entries for the boot's operations",
 	"act:debug:":     "activity entries for the boot's operations",
@@ -119,11 +119,15 @@ var shapedR2BootAppended = map[string]string{
 	"opv3:run:":      "the boot's operation runs",
 }
 
-// shapedR2BootAppendCap bounds what a boot may add to one appended family: 10% of
-// what the family held, and at least a thousand keys (a small family still gets the
-// boot's own handful of operations). A boot that appends more than that is doing
-// work the gate should look at.
-func shapedR2BootAppendCap(before int64) int64 { return max(1000, before/10) }
+// shapedR2BootAppendCap is the most keys a boot may add to one appended family.
+// It is absolute, not a share of what the family held: what a boot appends is
+// the handful of operations due at start and their activity entries, which does
+// not grow with the store, and a share would let a boot add millions of
+// opv2:log: rows (10% of 43.7M) unnoticed. At scale 1 (CI run 46192951886) each
+// boot added 57-58 opv2:log: keys and at most 176 to any family (act:lvl:,
+// act:src:, act:typ:, one per activity entry); the cap is about ten times that.
+// A boot that appends more is doing work the gate should look at.
+const shapedR2BootAppendCap = 2000
 
 // shapedR2Watched is what the boot invariant covers: every P1 family and core's
 // identity records (users, API keys with their indexes, external identities, the
@@ -435,8 +439,8 @@ func shapedR2BootFindings(t *testing.T, src string) []string {
 	for p, tl := range added {
 		if _, ok := shapedR2BootAppended[p]; !ok {
 			fd.add("the boot added %d keys to family %s, which is not a boot-appended family, e.g. %q", tl.n, p, tl.eg)
-		} else if int64(tl.n) > shapedR2BootAppendCap(before[p]) {
-			fd.add("the boot added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, before[p], shapedR2BootAppendCap(before[p]), tl.eg)
+		} else if tl.n > shapedR2BootAppendCap {
+			fd.add("the boot added %d keys to family %s, which held %d (cap %d), e.g. %q", tl.n, p, before[p], shapedR2BootAppendCap, tl.eg)
 		} else {
 			t.Logf("boot appended %d keys to %s", tl.n, p)
 		}
