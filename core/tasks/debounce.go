@@ -20,9 +20,9 @@ import (
 //
 // A kind may decode a wider shape of its own (for example HEAD's
 // {"type","id"} subject form, which an imported run still carries) provided it
-// also says so through Common.Subjects: the executor reads the subjects of an
-// arrival, and of an imported run it moves into the hold, through that hook
-// when the kind sets it, and through this shape when it does not.
+// also says so through Debounce.ParseSubjects: the executor reads the subjects
+// of an arrival, and of an imported run it moves into the hold, through that
+// hook when the kind sets it, and through this shape when it does not.
 type DebounceParams struct {
 	Subjects []entity.Ref `json:"subjects"`
 }
