@@ -159,6 +159,8 @@ func TestTasksFlipIsDarkBeforeTheSwitch(t *testing.T) {
 	if probs := tasksFlipDarkProblems(files); len(probs) > 0 {
 		t.Fatalf("the tasks flip's dark-base guard found %d problem(s):\n%s", len(probs), strings.Join(probs, "\n"))
 	}
+	// The flip's gate also stands on the promise 32 cells (tasks_flip_promise32_test.go).
+	requirePromise32Cells(t)
 }
 
 // TestTasksFlipDarkGuard_CatchesEachBypass: the guard fails closed on each

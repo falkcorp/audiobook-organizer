@@ -34,10 +34,11 @@ type promise32Cell struct {
 }
 
 var promise32Cells = []promise32Cell{
-	{"core/kernel/promise32_boot_test.go", "TestPromise32_NothingDispatchesBeforeTheSweep", "2: the sweep runs before the dispatcher, a schedule fire and any queued run"},
+	{"core/kernel/promise32_boot_test.go", "TestPromise32_NothingDispatchesBeforeTheSweep", "2 (partial: no outbox ROW, the relay is not wired at this base): the sweep runs before the dispatcher, a schedule fire and a restored queued run of any origin"},
 	{"core/kernel/promise32_boot_test.go", "TestPromise32_PersonRunsAreInterruptedVisiblyAndRestartably", "3: person-started runs are visible, restartable, reasoned and counted"},
 	{"core/kernel/promise32_boot_test.go", "TestPromise32_ARestoredAwaitingDecisionRunIsNotApprovable", "6: a restored awaiting_decision run is not approvable on its stored plan"},
-	{"core/kernel/promise32_boot_test.go", "TestPromise32_EveryKindIsEndedAcrossARestore", "one cell per registered kind, whatever its Resume policy"},
+	{"core/kernel/promise32_boot_test.go", "TestPromise32_EveryResumePolicyIsEndedAcrossARestore", "one kind per Resume policy (Continue, FromZero, Ask, Drop), person and system origin: the sweep is kind-blind"},
+	{"core/kernel/promise32_boot_test.go", "TestPromise32_EveryKindIsEndedAcrossARestore", "every kind the tasks switch registers in core (8 at this base), person and system origin each; kinds outside core rest on the sweep never reading Kind"},
 	{"core/kernel/promise32_boot_test.go", "TestPromise32_APlainRestartStillResumesItsRuns", "the control: only a restore sweeps"},
 	{"core/kernel/promise32_crash_test.go", "TestPromise32_TheSweepSurvivesACrashAroundTheRestoreMarker", "1: a crash before or after the sweep re-runs it, nothing dispatching between"},
 	{"core/kernel/promise32_archive_test.go", "TestPromise32_AForgedArchiveDispatchesNothing", "4: the real archive writer and reader, forged origin and actor"},
@@ -150,6 +151,15 @@ func takesTestingT(fn *ast.FuncDecl) bool {
 
 // TestTasksFlipRequiresPromise32Cells pins the cells over the real tree.
 func TestTasksFlipRequiresPromise32Cells(t *testing.T) {
+	requirePromise32Cells(t)
+}
+
+// requirePromise32Cells fails t when a promise 32 cell of the real tree is
+// missing, renamed, skipped, short-circuited or empty. The dark guard
+// (TestTasksFlipIsDarkBeforeTheSwitch) calls it too, so the test that stands
+// between a build and the tasks flip cannot pass without the cells.
+func requirePromise32Cells(t *testing.T) {
+	t.Helper()
 	root := repoRoot(t)
 	files := map[string][]byte{}
 	for _, c := range promise32Cells {
