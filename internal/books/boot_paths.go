@@ -75,6 +75,15 @@ func ResolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs) (
 	return resolveBootPaths(ctx, mod, boot, false)
 }
 
+// ResolveBootPathsReadOnly is ResolveBootPaths for a command that only reads
+// the store (diagnostics query --raw, a reserved-prefs listing): the same
+// layers and refusals, but it creates no state directory. Where none exists
+// it refuses, naming the way out (app.ResolveStorageReadOnly), as the offline
+// commands that declare themselves read-only do.
+func ResolveBootPathsReadOnly(ctx context.Context, mod module.Module, boot BootInputs) (dbPath, stateDir string, err error) {
+	return resolveBootPaths(ctx, mod, boot, true)
+}
+
 // resolveBootPaths is ResolveBootPaths; readOnly (a command that only reads
 // the store) resolves through app.ResolveStorageReadOnly, which creates no
 // state directory and refuses where none exists.
