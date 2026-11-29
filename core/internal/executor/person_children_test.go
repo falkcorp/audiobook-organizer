@@ -343,16 +343,18 @@ func TestChildrenChecked_TheRuleReadsTheListNotTheRecordAlone(t *testing.T) {
 	}
 }
 
-// TestChildrenChecked_ReadersArePinned: ChildrenChecked is a record the executor
-// writes in one place and trusts in one rule. Every mention of the field in
-// non-test code under core/ (the record's, the run context's and the prepared
-// start's) is one of the sites below, so a StartRequest field, an API, an
-// importer path or a second reader that began to accept or consume it is a new
-// site and fails here.
-func TestChildrenChecked_ReadersArePinned(t *testing.T) {
+// namingSites lists the (file, enclosing func, identifier) sites in non-test code
+// under core/ that name any of idents, as "file func ident" ("" func for a
+// declaration outside one, such as a struct field).
+func namingSites(t *testing.T, idents ...string) []string {
+	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
+	}
+	want := map[string]bool{}
+	for _, id := range idents {
+		want[id] = true
 	}
 	got := map[string]bool{}
 	err = filepath.WalkDir(root, func(path string, de fs.DirEntry, werr error) error {
@@ -372,7 +374,11 @@ func TestChildrenChecked_ReadersArePinned(t *testing.T) {
 		if rerr != nil {
 			return rerr
 		}
-		if !strings.Contains(string(raw), "hildrenChecked") {
+		any := false
+		for id := range want {
+			any = any || strings.Contains(string(raw), id)
+		}
+		if !any {
 			return nil
 		}
 		fset := token.NewFileSet()
@@ -388,7 +394,7 @@ func TestChildrenChecked_ReadersArePinned(t *testing.T) {
 				fn = fd.Name.Name
 			}
 			ast.Inspect(decl, func(n ast.Node) bool {
-				if id, ok := n.(*ast.Ident); ok && (id.Name == "ChildrenChecked" || id.Name == "childrenChecked") {
+				if id, ok := n.(*ast.Ident); ok && want[id.Name] {
 					got[rel+" "+fn+" "+id.Name] = true
 				}
 				return true
@@ -399,31 +405,90 @@ func TestChildrenChecked_ReadersArePinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var have []string
+	for k := range got {
+		have = append(have, k)
+	}
+	sort.Strings(have)
+	return have
+}
+
+// TestChildrenChecked_ReadersArePinned: ChildrenChecked is a record the executor
+// writes in one place and trusts in two rules (the start check and the fold rule).
+// Every mention of the field in non-test code under core/ (the record's, the run
+// context's and the prepared start's) is one of the sites below, so a
+// StartRequest field, an API, an importer path or a third reader that began to
+// accept or consume it is a new site and fails here.
+func TestChildrenChecked_ReadersArePinned(t *testing.T) {
+	have := namingSites(t, "ChildrenChecked", "childrenChecked")
 	want := []string{
 		// the record, its refusal at import and the importer
 		"tasks/stores.go  ChildrenChecked",
 		"tasks/importer.go Run ChildrenChecked",
 		// the executor: the one write (stageStart), the one read of the record
 		// (startAttempt, into the run's context), the computation and inheritance
-		// (childReach), the rule (checkedByStarter, called by permitStart), the
-		// prepared start that carries it to stageStart (prepare)
+		// (childReach), the start rule (checkedByStarter, called by permitStart),
+		// the fold rule (mayFoldInto: the run's stamped list against the start's),
+		// the prepared start that carries it to stageStart (prepare)
 		"internal/executor/start.go stageStart ChildrenChecked",
 		"internal/executor/start.go stageStart childrenChecked",
 		"internal/executor/start.go prepare childrenChecked",
 		"internal/executor/start.go  childrenChecked",
 		"internal/executor/start.go childReach childrenChecked",
 		"internal/executor/start.go checkedByStarter childrenChecked",
+		"internal/executor/start.go mayFoldInto ChildrenChecked",
+		"internal/executor/start.go mayFoldInto childrenChecked",
 		"internal/executor/dispatch.go startAttempt ChildrenChecked",
 		"internal/executor/dispatch.go startAttempt childrenChecked",
 		"internal/executor/origin.go  childrenChecked",
 	}
-	var have []string
-	for k := range got {
-		have = append(have, k)
-	}
-	sort.Strings(have)
 	sort.Strings(want)
 	if !slices.Equal(have, want) {
 		t.Errorf("sites naming ChildrenChecked:\n got %s\nwant %s", strings.Join(have, "\n     "), strings.Join(want, "\n     "))
+	}
+}
+
+// TestGrants_ReadersArePinned: RunRecord.Grants is a digest the executor writes
+// (stageStart, from grantsOf at prepare) and only the fold rule (mayFoldInto) and
+// the idempotency replay compare. It is never authority: no start check, API,
+// importer path or consumer reads it to admit anything, so a new site that does
+// fails here.
+func TestGrants_ReadersArePinned(t *testing.T) {
+	var have []string
+	for _, h := range namingSites(t, "Grants", "grants") {
+		// The exported name is the record's field; the lowercase one is a local of
+		// the executor (the prepared start's and the run context's copy). Other
+		// packages' own grants (the rbac and auth packages, the parity kit) are
+		// other things.
+		if strings.HasSuffix(h, " Grants") || strings.HasPrefix(h, "internal/executor/") {
+			have = append(have, h)
+		}
+	}
+	want := []string{
+		// the record and its refusal at import
+		"tasks/stores.go  Grants",
+		"tasks/importer.go Run Grants",
+		// the executor: the one write (stageStart, from grantsOf at prepare), the
+		// one read of the record into the run context (startAttempt), the fold rule
+		// (mayFoldInto, carriesSet) and the idempotency record (stageIdem, whose
+		// replay compare is in stageStart)
+		"internal/executor/start.go  grants",
+		"internal/executor/start.go prepare grants",
+		"internal/executor/start.go stageStart Grants",
+		"internal/executor/start.go stageStart grants",
+		"internal/executor/start.go stageIdem Grants",
+		"internal/executor/start.go stageIdem grants",
+		"internal/executor/start.go mayFoldInto Grants",
+		"internal/executor/start.go mayFoldInto grants",
+		"internal/executor/start.go carriesSet grants",
+		"internal/executor/start.go grantsOf grants",
+		"internal/executor/start.go  Grants",
+		"internal/executor/dispatch.go startAttempt Grants",
+		"internal/executor/dispatch.go startAttempt grants",
+		"internal/executor/origin.go  grants",
+	}
+	sort.Strings(want)
+	if !slices.Equal(have, want) {
+		t.Errorf("sites naming Grants:\n got %s\nwant %s", strings.Join(have, "\n     "), strings.Join(want, "\n     "))
 	}
 }

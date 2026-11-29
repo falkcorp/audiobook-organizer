@@ -371,6 +371,20 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 			d.problem("Enqueues: %s is listed twice", k)
 		}
 	}
+	// A fold that ignores the params (AnyParams) or unions them (Merge) hands one
+	// starter's run to another, and a run that enqueues children (Enqueues) or is a
+	// window carries what its starter was checked for (RunRecord.ChildrenChecked,
+	// WindowChecked). stageFold keeps such a run to its own actor and set, but a
+	// kind that folds by policy across actors is the shape that rule exists for:
+	// it must say so by opting into SameActorOnly.
+	if (c.Dedupe.AnyParams || c.Dedupe.Merge != nil) && !c.Dedupe.SameActorOnly {
+		if len(c.Enqueues) > 0 {
+			d.problem("Dedupe.AnyParams or Dedupe.Merge with Enqueues needs Dedupe.SameActorOnly: a start folded into another actor's run would drive children admitted on that actor's grants")
+		}
+		if _, ok := WindowName(kind); ok {
+			d.problem("Dedupe.AnyParams or Dedupe.Merge on a window kind needs Dedupe.SameActorOnly: a start folded into another actor's window would run the members that actor was checked for")
+		}
+	}
 	if c.Priority > PrioritySystem {
 		d.problem("unknown Priority %d", c.Priority)
 	}

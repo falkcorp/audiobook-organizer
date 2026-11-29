@@ -217,6 +217,7 @@ func TestMapError(t *testing.T) {
 		{executor.ErrPlanInvalid, 422, "tasks.plan_invalid"},
 		{executor.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
 		{executor.ErrPlanTooOld, 409, "tasks.plan_too_old"},
+		{executor.ErrIdempotencyConflict, 409, "tasks.idempotency_conflict"},
 		{executor.ErrPlanRejected, 409, "tasks.plan_rejected"},
 		{executor.ErrPlanDecided, 409, "tasks.plan_decided"},
 		{executor.ErrNoApproval, 409, "tasks.no_approval"},

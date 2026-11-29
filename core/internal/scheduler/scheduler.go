@@ -628,7 +628,7 @@ func refused(err error) bool {
 	for _, target := range []error{
 		executor.ErrUnknownKind, executor.ErrHeld, executor.ErrNotPermitted,
 		executor.ErrPlanRequired, executor.ErrInvalidPriority, executor.ErrPlanInvalid, executor.ErrPlanTooOld,
-		executor.ErrApprovalRequired, executor.ErrPlanRejected, executor.ErrPlanDecided,
+		executor.ErrApprovalRequired, executor.ErrPlanRejected, executor.ErrPlanDecided, executor.ErrIdempotencyConflict,
 		tasks.ErrModeUnset, tasks.ErrOutsideEffects, tasks.ErrScheduleParams,
 	} {
 		if errors.Is(err, target) {
