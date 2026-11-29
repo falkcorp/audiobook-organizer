@@ -61,9 +61,16 @@ func (e *executor) Run(ctx context.Context) error {
 	if err := e.resumeSweep(ctx); err != nil {
 		return err
 	}
+	if err := e.debounceReload(ctx); err != nil {
+		return err
+	}
 	e.bg.Add(2)
 	go e.dispatcher()
 	go e.watchdog()
+	if len(e.deb.kinds) > 0 && e.flushStart != nil {
+		e.bg.Add(1)
+		go e.debouncer()
+	}
 	e.wakeDispatcher()
 	return nil
 }
