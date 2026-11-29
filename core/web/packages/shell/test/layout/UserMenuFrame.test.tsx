@@ -101,3 +101,42 @@ describe('UserMenuFrame', () => {
     expect(p.auth.logout).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('UserMenuFrame password values', () => {
+  function openPassword(p: UserMenuFrameProps) {
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    const fields = ['Current password', 'New password', 'Confirm new password'].map((l) => within(dialog).getByLabelText(l));
+    fireEvent.change(fields[0], { target: { value: 'old-signal' } });
+    fireEvent.change(fields[1], { target: { value: 'new-signal-1' } });
+    fireEvent.change(fields[2], { target: { value: 'new-signal-1' } });
+    return { dialog, fields };
+  }
+
+  // The fields are read through the elements held before the dialog closes: the
+  // values they last rendered are the values the frame still held in state.
+  it('drops all three when the dialog is cancelled', async () => {
+    const { dialog, fields } = openPassword(props());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    for (const f of fields) await waitFor(() => expect(f).toHaveValue(''));
+  });
+
+  it('drops all three after a successful change', async () => {
+    const p = props();
+    const { dialog, fields } = openPassword(p);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(p.onChangePassword).toHaveBeenCalledTimes(1));
+    for (const f of fields) await waitFor(() => expect(f).toHaveValue(''));
+  });
+
+  it('keeps them after a refused change, so the user can correct one', async () => {
+    const p = props();
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('the current password is wrong'));
+    const { dialog, fields } = openPassword(p);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('the current password is wrong')).toBeInTheDocument();
+    expect(fields.map((f) => (f as HTMLInputElement).value)).toEqual(['old-signal', 'new-signal-1', 'new-signal-1']);
+  });
+});

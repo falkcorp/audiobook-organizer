@@ -80,15 +80,24 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       setProfileError('');
     }
     if (mode === 'password') {
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      clearPasswords();
       setPasswordError('');
     }
     setDialogMode(mode);
   };
 
-  const closeDialog = () => setDialogMode(null);
+  // The three passwords live in state only while the dialog is open: closing it,
+  // by Cancel, Escape, a click outside or a successful save, drops them.
+  const clearPasswords = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+  };
+
+  const closeDialog = () => {
+    clearPasswords();
+    setDialogMode(null);
+  };
 
   const handleLogout = async () => {
     closeMenu();
