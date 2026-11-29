@@ -963,6 +963,68 @@ func TestDebounceFlush_ArrivalRacingTheFlushIsNeitherLostNorDoubled(t *testing.T
 	})
 }
 
+// TestDebounceFlush_TwoArrivalsWithTheSameLastAreToldApart (design cell 10, the
+// tie): a subject held again at the very instant of its row's Last (a coarse
+// clock, or a fixed fake one) after the flush judged it still survives: the
+// guard is the row's revision, which every merge bumps, not a comparison of
+// timestamps. Mutant: compare Last instead of the revision.
+func TestDebounceFlush_TwoArrivalsWithTheSameLastAreToldApart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cmu sync.Mutex
+		t0 := time.Now()
+		cur := t0
+		setNow := func(at time.Time) {
+			cmu.Lock()
+			cur = at
+			cmu.Unlock()
+		}
+		now := func() time.Time {
+			cmu.Lock()
+			defer cmu.Unlock()
+			return cur
+		}
+		req := newFakeReq()
+		req.set("glove", tasks.SubjectReady)
+		req.set("scarf", tasks.SubjectReady)
+		var h *harness
+		var once sync.Once
+		kind := debounceKind("gotham.clues", 2*time.Second, 20*time.Second, func(c *tasks.Common) {
+			inner := req.requirement()
+			c.Debounce.Requires = &tasks.SubjectRequirement{Name: "clue_logged", Check: func(ctx context.Context, s entity.Ref) (tasks.SubjectState, error) {
+				st, err := inner.Check(ctx, s)
+				if s.ID == "glove" {
+					once.Do(func() {
+						setNow(t0) // the second arrival carries the first one's Last exactly
+						h.hold("gotham.clues", "glove")
+						setNow(t0.Add(3 * time.Second))
+					})
+				}
+				return st, err
+			}}
+		})
+		h = newHarness(t, []tasks.Definition{kind}, func(o *Options) { o.flushStart, o.Now = testFlushStart, now })
+		h.hold("gotham.clues", "glove", "scarf") // Last = t0
+		setNow(t0.Add(3 * time.Second))          // the window has passed on the executor's clock
+		time.Sleep(6 * time.Second)
+		synctest.Wait()
+		recs, subjects := h.flushedRuns("gotham.clues")
+		if len(recs) != 2 {
+			t.Fatalf("%d runs %v, want [scarf] then [glove]: the second arrival, with the same Last, was lost", len(recs), subjects)
+		}
+		var runs [][]string
+		for _, s := range subjects {
+			runs = append(runs, subjectIDs(s))
+		}
+		slices.SortFunc(runs, func(a, b []string) int { return strings.Compare(a[0], b[0]) })
+		if !slices.EqualFunc(runs, [][]string{{"glove"}, {"scarf"}}, slices.Equal[[]string]) {
+			t.Fatalf("runs %v, want glove and scarf in separate runs", runs)
+		}
+		if rows := h.heldRowsOf("gotham.clues"); len(rows) != 0 {
+			t.Fatalf("%d rows left", len(rows))
+		}
+	})
+}
+
 // TestDebounceFlush_MaxSubjectsSplitsTheRun (design cell 17): a flush with more
 // ready subjects than MaxSubjects enqueues several runs, first arrivals first,
 // and the unset default is DefaultDebounceMaxSubjects. Mutant: no split.
