@@ -9,7 +9,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
@@ -52,4 +56,97 @@ func (h *Handler) recordCandidateApply(ctx context.Context, id string, err error
 		slog.Warn("outcome ledger: record failed", "book_id", logger.SanitizeLogValue(id),
 			"stage", string(outcomes.StageCandidateApply), "err", logger.SanitizeLogValue(rerr.Error()))
 	}
+}
+
+// SetOutcomeReader installs the ledger reader behind GET /audiobooks/:id/outcomes.
+// Without one the endpoint answers 503 (the history is unavailable, not empty).
+func (h *Handler) SetOutcomeReader(r outcomes.Reader) { h.outcomeReader = r }
+
+// bookOutcomeRow is one ledger entry as the book page shows it.
+type bookOutcomeRow struct {
+	Stage  outcomes.Stage  `json:"stage"`
+	Result outcomes.Result `json:"result"`
+	Reason outcomes.Reason `json:"reason,omitempty"`
+	At     time.Time       `json:"at"`
+	OpID   string          `json:"op_id,omitempty"`
+	Detail string          `json:"detail,omitempty"`
+	FileID string          `json:"file_id,omitempty"`
+}
+
+func outcomeRowOf(e outcomes.Entry) bookOutcomeRow {
+	return bookOutcomeRow{Stage: e.Stage, Result: e.Result, Reason: e.Reason, At: e.At, OpID: e.OpID, Detail: e.Detail, FileID: e.FileID}
+}
+
+// maxArchivedRows bounds one "show older" response; the archive holds every
+// folded entry, and the summary (count, first and last seen, count by reason)
+// is always in the response regardless.
+const maxArchivedRows = 500
+
+// handleGetBookOutcomes handles GET /api/v1/audiobooks/:id/outcomes.
+//
+// It returns, per stage, the latest outcome (ok or failed), the recent failure
+// rows (the ledger's individual rows, newest first) and the archive summary of
+// older folded entries. The folded entries themselves come only with
+// ?archived=<stage>, so the book page's default load never decodes an archive.
+// ?stage=<stage> narrows the recent rows to one stage (the page's deep link).
+func (h *Handler) handleGetBookOutcomes(c *gin.Context) {
+	id := c.Param("id")
+	if h.outcomeReader == nil {
+		httputil.RespondWithServiceUnavailable(c, "the outcome ledger is not available")
+		return
+	}
+	if arch := c.Query("archived"); arch != "" {
+		st := outcomes.Stage(arch)
+		if !st.Valid() {
+			httputil.RespondWithBadRequest(c, "archived must be a known stage")
+			return
+		}
+		all, err := h.outcomeReader.Archived(id, st)
+		if err != nil {
+			httputil.InternalError(c, "failed to read the archived outcomes", err)
+			return
+		}
+		total := len(all)
+		if len(all) > maxArchivedRows {
+			all = all[:maxArchivedRows]
+		}
+		rows := make([]bookOutcomeRow, 0, len(all))
+		for _, e := range all {
+			rows = append(rows, outcomeRowOf(e))
+		}
+		httputil.RespondWithOK(c, gin.H{"stage": st, "archived": rows, "archived_total": total, "truncated": total > len(rows)})
+		return
+	}
+	var only outcomes.Stage
+	if s := c.Query("stage"); s != "" {
+		only = outcomes.Stage(s)
+		if !only.Valid() {
+			httputil.RespondWithBadRequest(c, "stage must be a known stage")
+			return
+		}
+	}
+	recent, err := h.outcomeReader.Failures(id, only, 0)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the outcome history", err)
+		return
+	}
+	last, err := h.outcomeReader.Last(id)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the latest outcomes", err)
+		return
+	}
+	sums, err := h.outcomeReader.ArchiveSummaries(id)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the outcome archive", err)
+		return
+	}
+	rows := make([]bookOutcomeRow, 0, len(recent))
+	for _, e := range recent {
+		rows = append(rows, outcomeRowOf(e))
+	}
+	latest := map[outcomes.Stage]bookOutcomeRow{}
+	for st, e := range last {
+		latest[st] = outcomeRowOf(e)
+	}
+	httputil.RespondWithOK(c, gin.H{"latest": latest, "recent_failures": rows, "archive": sums})
 }
