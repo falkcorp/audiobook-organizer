@@ -221,9 +221,10 @@ var (
 	}
 	// R0 is main at f6698f9bf (F4-08), which serves the reissue route (1619250eb)
 	// and has dropped reconcile/preview (64fdc707e) and the reset pair (623da76d3),
-	// so the flip's only route R0 lacks is its own.
+	// so the routes R0 lacks are the flip's own and the outcome ledger's read.
 	reachWantR2Only = []string{
-		"POST /api/v1/auth/phone-key/claim", // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
+		"GET /api/v1/audiobooks/:id/outcomes", // the per-book outcome ledger: library.view, newer than R0's commit
+		"POST /api/v1/auth/phone-key/claim",   // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
 	}
 )
 
@@ -241,7 +242,11 @@ var (
 // records it since F4-08, and its Owner guard masks its requirement, which
 // reachMaskedRoutes pins.
 var reachWantR2OnlyVerdicts = map[string]string{
-	"POST /api/v1/auth/phone-key/claim": "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+	// library.view and the rate class, the same guard as path-history and narrators:
+	// those routes' recorded letters. The handler only narrows what it returns (the
+	// failure text goes to settings.manage holders), it never refuses.
+	"GET /api/v1/audiobooks/:id/outcomes": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
+	"POST /api/v1/auth/phone-key/claim":   "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
 }
 
 // reachOwnerTableProblems holds the owner-set tables to the manifest and to R0's

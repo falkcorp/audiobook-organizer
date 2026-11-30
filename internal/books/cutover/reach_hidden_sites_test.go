@@ -103,6 +103,7 @@ var reachHiddenExcluded = map[string]string{
 	reachFuncID(reachHandlersDir+"/user_merge.go", "UserHandler", "mergeActor"):            "pinned route by route by reachHandlerAdminFuncs",
 	reachFuncID(reachHandlersDir+"/abs/collections.go", "Handler", "canManageCollections"): "the ABS delegated surface, replayed by F4-07-ABS-REPLAY",
 	reachFuncID(reachHandlersDir+"/opsv3/handler.go", "", "StrictAuthz"):                   "the default for a handler the server did not wire; the wired Authz is opsV3Authz, a site",
+	reachFuncID(reachHandlersDir+"/metadata/outcome_record.go", "", "canSeeOutcomeDetail"): "narrows the outcome ledger response (drops the failure text) and never refuses; the route is R2-only, so no R0 HEAD to compare, and its admission is pinned by reachWantR2OnlyVerdicts; outcome_record_test asserts both the library.view and settings.manage cases",
 	// Seen once go fix turned its role loop into slices.Contains (the form
 	// reachIsPermissionCall matches); the loop form had always escaped the pin.
 	reachFuncID(reachSrvDir+"/guest_key_reissue.go", "", "guestKeyFirstKeyBlocked"): "tests the TARGET user's roles (an admin gets no first phone-app key), not the caller's; the caller is gated by the route's ownerCredRoute",
