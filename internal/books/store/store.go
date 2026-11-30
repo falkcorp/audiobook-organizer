@@ -290,9 +290,12 @@ type Book struct {
 	// LastOrganizedAt is when this book was last stamped by an organize run (organized, re-organized, or confirmed correct).
 	LastOrganizedAt *time.Time `json:"last_organized_at,omitempty"`
 	// MetadataReviewStatus tracks metadata matching: null (nobody has ruled on
-	// this book), "no_match", "matched", or "audio_confirmed" — the last written
-	// by metafetch/service_apply.go when a candidate title matched the book's own
-	// transcribed audio. This comment listed only the first three until
+	// this book), "no_match", "matched", "audio_confirmed" — written by
+	// metafetch/service_apply.go when a candidate title matched the book's own
+	// transcribed audio — or "auto_filled" (MetadataReviewAutoFilled): a plain
+	// fetch filled the book's fields and nobody verified the match. MetadataApplied
+	// stays strict (matched, audio_confirmed); MetadataAppliedOrFilled adds
+	// auto_filled for the consumers that only ask whether to stop asking. This comment listed only the first three until
 	// 2026-09-08, years after the apply path started writing the fourth, and a
 	// switch in handlers/metadata_cache.go trusted it: `audio_confirmed` books
 	// were reported as still awaiting review.

@@ -145,7 +145,7 @@ export interface BookCore {
    */
   last_organized_at?: string;
   /**
-   * MetadataReviewStatus tracks manual metadata matching: null, "no_match", "matched".
+   * MetadataReviewStatus tracks metadata matching: null, "no_match", "matched", "audio_confirmed", or "auto_filled" (a plain fetch filled fields, nobody verified the match).
    */
   metadata_review_status?: string;
   /**

@@ -515,9 +515,15 @@ func (mfs *Service) FetchMetadataForBook(ctx context.Context, id string, intent 
 			// The commit guard checks the owner's rejections once more under
 			// the book's write stripe, the stripe RecordRejection writes
 			// under, so a rejection and this write are ordered.
+			//
+			// The fetch also records that it filled the book
+			// (recordAutoFill): the status is written in the same commit, so
+			// it is one history batch with the fields and undone with them.
+			recordAutoFill(book)
 			updatedBook, updateErr := mfs.commitApply(id, historyBefore, book, credits, src.Name(), "",
 				composeCommitGuards(retiredCommitGuard(intent, id),
-					func(*database.Book) error { return mfs.refuseOwnerRejected(id, src.Name(), pickedTitle, pickedIDs) }))
+					func(*database.Book) error { return mfs.refuseOwnerRejected(id, src.Name(), pickedTitle, pickedIDs) },
+					autoFillCommitGuard(id, historyBefore, book)))
 			if updatedBook == nil {
 				return nil, updateErr
 			}
@@ -724,9 +730,13 @@ func (mfs *Service) FetchMetadataForBookByTitle(ctx context.Context, id string, 
 		// with an error means the write stands and its history did not land;
 		// commitApply logged it and undo refuses that apply. The guard is
 		// the owner-rejection check under the write stripe.
+		//
+		// Like FetchMetadataForBook it records the fill (recordAutoFill).
+		recordAutoFill(book)
 		updatedBook, updateErr := mfs.commitApply(id, historyBefore, book, credits, src.Name(), "",
 			composeCommitGuards(retiredCommitGuard(intent, id),
-				func(*database.Book) error { return mfs.refuseOwnerRejected(id, src.Name(), pickedTitle, pickedIDs) }))
+				func(*database.Book) error { return mfs.refuseOwnerRejected(id, src.Name(), pickedTitle, pickedIDs) },
+				autoFillCommitGuard(id, historyBefore, book)))
 		if updatedBook == nil {
 			return nil, updateErr
 		}
