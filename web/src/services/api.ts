@@ -1,7 +1,7 @@
 // file: web/src/services/api.ts
-// version: 2.215.0
+// version: 2.214.0
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
-// last-edited: 2026-11-29
+// last-edited: 2026-11-21
 
 // API service layer for audiobook-organizer backend
 // Provides typed functions for all backend endpoints

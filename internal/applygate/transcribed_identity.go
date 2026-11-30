@@ -1,7 +1,7 @@
 // file: internal/applygate/transcribed_identity.go
-// version: 1.8.1
+// version: 1.7.0
 // guid: fedfaa92-fca3-4c73-b38b-25f4b0426918
-// last-edited: 2026-11-29
+// last-edited: 2026-11-17
 
 package applygate
 
@@ -19,7 +19,7 @@ import (
 // TranscribedSearch tells the gate that a candidate was found by searching
 // the book's transcribed (audio intro) title rather than its stored title.
 // The batch candidate fetch does that for a book whose stored title is empty,
-// a placeholder or a chapter number (metabatch.ResolveCandidateSearchQuery),
+// a placeholder or a chapter number (metabatch.ResolveCandidateSearchQueryMemo),
 // and the gate then has nothing on the book row to confirm the candidate by:
 // the title check compares against "" or "Chapter 3" and refuses, and a
 // cache row hashed with the transcribed query reads as identity_stale.

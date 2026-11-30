@@ -102,7 +102,7 @@ type MetadataCacheBookStore interface {
 	// GetBookFiles range scan per book, read once and shared by the legacy
 	// filter, the search-title resolver and the row's book info.
 	GetBookFilesForIDsCore(bookIDs []string) (map[string][]database.BookFileCore, error)
-	// SearchQueryReader is everything metabatch.ResolveCandidateSearchQuery
+	// SearchQueryReader is everything metabatch.ResolveCandidateSearchQueryMemo
 	// reads to decide whether a stale row is one a refetch would actually
 	// search (cacheRowStale): the book's files (also metabatch.BookFilesGetter
 	// for BuildCandidateBookInfo), its live authors, the other rows in its

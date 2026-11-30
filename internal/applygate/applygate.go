@@ -1,7 +1,7 @@
 // file: internal/applygate/applygate.go
-// version: 1.24.1
+// version: 1.23.0
 // guid: 2f8d4a61-0c3b-4e7a-9d52-b6e1f3a08c47
-// last-edited: 2026-11-29
+// last-edited: 2026-11-17
 
 // Package applygate is the certainty gate every BULK metadata apply consults
 // before it writes a candidate onto a book: the cached batch apply

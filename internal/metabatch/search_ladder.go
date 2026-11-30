@@ -215,7 +215,7 @@ var trackPrefixRe = regexp.MustCompile(`^\d+\s*[-.)]*\s*`)
 //  1. the trusted transcribed title (the book's, else the first file's) with
 //     the transcribed author, when transcriptFirst;
 //  2. the book's own title (its person-title folder variant when that
-//     applies, as ResolveCandidateSearchQuery);
+//     applies, as ResolveCandidateSearchQueryMemo);
 //  3. the work folder's name;
 //  4. the first file's stem.
 //

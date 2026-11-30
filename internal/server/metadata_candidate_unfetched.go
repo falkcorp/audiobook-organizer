@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_unfetched.go
-// version: 1.9.0
+// version: 1.7.0
 // guid: 6bf34beb-7e2f-40a9-b7a7-c5755a52c7fb
-// last-edited: 2026-11-29
+// last-edited: 2026-11-17
 //
 // Selects the books the scheduled candidate fetch asks the providers about:
 // books never fetched, books whose candidates were invalidated, and books
@@ -189,7 +189,7 @@ type unfetchedSelection struct {
 // whose chain then answers spends nothing, and the share it held is left for
 // a later tick.
 //
-// A book whose search query is not usable (metabatch.ResolveCandidateSearchQuery:
+// A book whose search query is not usable (metabatch.ResolveCandidateSearchQueryMemo:
 // a part row, no usable title) is left out too: the fetch would only skip it,
 // and it would come back every tick.
 //
