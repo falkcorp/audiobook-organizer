@@ -579,3 +579,32 @@ describe('foundViaLabel', () => {
     expect(foundViaLabel(cand('A', 0.9))).toBe('');
   });
 });
+
+describe('foundViaLabel for the identifier stage', () => {
+  it('names where the identifier came from and the identifier itself', () => {
+    expect(
+      foundViaLabel({
+        ...cand('Batman: Year One', 0.9),
+        search_query_source: 'asin_folder_name',
+        search_query: 'B0GOTHAM99',
+      })
+    ).toBe('Found via ASIN in folder name (B0GOTHAM99)');
+    expect(
+      foundViaLabel({
+        ...cand('Hush', 0.9),
+        search_query_source: 'isbn_file_name',
+        search_query: '9780000000019',
+      })
+    ).toBe('Found via ISBN in file name (9780000000019)');
+    expect(foundViaLabel({ ...cand('Hush', 0.9), search_query_source: 'isbn' })).toBe(
+      "Found via the book's ISBN"
+    );
+    expect(
+      foundViaLabel({
+        ...cand('Hush', 0.9),
+        search_query_source: 'asin_file_name',
+        search_query: 'B0ARKHAM11',
+      })
+    ).toBe('Found via ASIN in file name (B0ARKHAM11)');
+  });
+});
