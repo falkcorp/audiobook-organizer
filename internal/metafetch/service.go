@@ -203,6 +203,10 @@ type Service struct {
 	// asinLookupOverride replaces the live Audible/Audnexus ASIN clients in
 	// lookupASIN (tests only; nil in production).
 	asinLookupOverride func(ctx context.Context, providerID, asin string) (*metadata.BookMetadata, error)
+	// localISBNLookupOverride replaces the Open Library dump lookup of the
+	// search's identifier stage (identifier_stage.go; tests only, nil in
+	// production).
+	localISBNLookupOverride func(isbn string) *metadata.BookMetadata
 	// asinBackfillQueue is set by the metafetch plugin's PostInit while the
 	// server may already be applying metadata, so it is read and written
 	// atomically.
