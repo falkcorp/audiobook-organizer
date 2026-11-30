@@ -737,8 +737,18 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 		ex.SearchFingerprint == entry.SearchFingerprint && rowFetchedForASIN(ex, resp.BookASIN) &&
 		nowUTC().Sub(ex.FetchedAt) < database.MetadataCacheTTL {
 		entry.OwedSources = owedAfterSearch(ex.OwedSources, resp)
+		if resp.ladderRung {
+			// A later ladder rung asked another question: a source it heard
+			// from has not answered the primary one it owes.
+			entry.OwedSources = ex.OwedSources
+		}
 	}
-	entry.RungAttempts = rungAttemptsAfter(existing, entry.SearchFingerprint, resp.standIn, nowUTC())
+	// carriedPrev: this write kept every candidate prev held (a merge, or an
+	// empty answer that preserved them). Any other write over a row with
+	// candidates REPLACED them, the ones the later rungs found included, so
+	// the rung stamps vouching for those candidates go with them
+	// (rungAttemptsAfter below) and the ladder asks those rungs again.
+	carriedPrev := false
 
 	switch {
 	case len(raw) > 0 && resp.mergeCached && sameASIN && len(prev.Candidates) > 0:
@@ -762,6 +772,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 			carried = withoutCatalogRows(carried)
 		}
 		entry.Candidates = mergeCandidateRows(raw, carried, resp.mergeRank)
+		carriedPrev = true
 		if len(carried) > 0 && !sameQuestions {
 			entry.FetchedAt = prev.FetchedAt
 			if legacy {
@@ -815,6 +826,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 					carried, legacy := carryCandidates(prev, resp)
 					if len(carried) > 0 {
 						entry.Candidates = carried
+						carriedPrev = true
 						// The carried candidates were fetched for the
 						// earlier row's ASIN, not this search's. A row with
 						// none recorded (written before 2026-10-05) takes
@@ -857,6 +869,36 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	if len(catalogRaw) > 0 || resp.catalogAnswered {
 		entry.Candidates = joinCatalogRows(entry.Candidates, catalogRaw, resp.mergeRank)
 	}
+
+	if resp.ladderRung {
+		// A later ladder rung's answer is not the primary question's: the
+		// row's dates and per-source empty answers stay the primary's
+		// (SearchOptions.LadderRung). Its empty Audible answer would
+		// otherwise settle the primary as known-empty for Audible -- even
+		// when Audible FAILED the primary -- and re-date candidates the
+		// primary found weeks ago as fresh. With no row of the primary's
+		// to keep them from, it records none.
+		entry.EmptyAnswers, entry.LastEmptyFetchAt = nil, nil
+		if prev != nil {
+			entry.EmptyAnswers, entry.LastEmptyFetchAt = prev.EmptyAnswers, prev.LastEmptyFetchAt
+			if len(prev.Candidates) > 0 {
+				entry.FetchedAt = prev.FetchedAt
+			}
+		}
+	}
+	// A rung is answered only when every chain source it asked answered: a
+	// stamp is what lets the ladder skip the rung and Google Books spend its
+	// shared budget (ladderRungsDone), so a rung Audible failed (a 5xx, a
+	// throttle hold, a timeout) stays unstamped and is asked again.
+	stamp := resp.standIn
+	if len(resp.SourcesFailed) > 0 {
+		stamp = ""
+	}
+	stampsFrom := existing
+	if existing != nil && len(existing.Candidates) > 0 && !carriedPrev {
+		stampsFrom = nil
+	}
+	entry.RungAttempts = rungAttemptsAfter(stampsFrom, entry.SearchFingerprint, stamp, nowUTC())
 
 	if mfs.db != nil {
 		if err := mfs.db.PutMetadataCache(entry); err != nil {
