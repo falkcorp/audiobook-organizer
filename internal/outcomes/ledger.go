@@ -13,7 +13,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+var ledgerLog = logger.New("outcomes")
 
 // KV is one key/value pair of a Backend write.
 type KV struct{ Key, Value []byte }
@@ -228,8 +232,13 @@ func (l *Ledger) foldOld(book string, st Stage, fresh *rowRef) ([]KV, [][]byte, 
 	existing, err := l.readArchiveItems(book, st)
 	if err != nil {
 		// An unreadable archive is never overwritten: that would lose it. The
-		// rows stay unfolded and the next record tries again.
-		return nil, nil, err
+		// old rows stay unfolded and the next record tries again. The new row
+		// is still stored: returning the error here would drop it, and every
+		// later record for this book and stage with it, for as long as the
+		// archive stays unreadable.
+		ledgerLog.Warn("outcome archive unreadable for book %s stage %s; old failure rows left unfolded: %s",
+			logger.SanitizeLogValue(book), logger.SanitizeLogValue(string(st)), logger.SanitizeLogValue(err.Error()))
+		return nil, nil, nil
 	}
 	seen := make(map[string]struct{}, len(existing))
 	for _, it := range existing {

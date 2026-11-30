@@ -311,6 +311,35 @@ func TestArchive_UnreadableRecordIsNeverOverwritten(t *testing.T) {
 	assert.Equal(t, "garbage", string(v))
 }
 
+// An unreadable archive with old rows due to fold: the new row is still
+// stored, the old rows stay where they are, and the archive is untouched.
+func TestArchive_UnreadableArchiveStillStoresTheNewRow(t *testing.T) {
+	mem := newMem()
+	l := New(mem, WithRetentionFunc(func() Retention { return Retention{Window: time.Hour, MinRecent: 0} }))
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	l.now = func() time.Time { return now }
+	require.NoError(t, l.Record(context.Background(), Entry{BookID: "joker", Stage: StageTagWrite, Result: ResultFailed,
+		Reason: ReasonWriteError, At: now.Add(-72 * time.Hour), Detail: "old"}))
+	require.NoError(t, mem.Apply([]KV{{archiveKey("joker", StageTagWrite), []byte("garbage")}}, nil))
+
+	err := l.Record(context.Background(), Entry{BookID: "joker", Stage: StageTagWrite, Result: ResultFailed,
+		Reason: ReasonWriteError, At: now.Add(-time.Minute), Detail: "new"})
+	require.NoError(t, err, "a broken archive must not stop the ledger recording")
+
+	rows, err := l.Failures("joker", StageTagWrite, 0)
+	require.NoError(t, err)
+	var details []string
+	for _, r := range rows {
+		details = append(details, r.Detail)
+	}
+	assert.ElementsMatch(t, []string{"new", "old"}, details, "the new row is stored and the old row is not deleted")
+	v, _, _ := mem.Get(archiveKey("joker", StageTagWrite))
+	assert.Equal(t, "garbage", string(v), "the unreadable archive is never overwritten")
+	last, err := l.Last("joker")
+	require.NoError(t, err)
+	assert.Equal(t, "new", last[StageTagWrite].Detail)
+}
+
 // Reports the archive size after a year of daily failures (the nightly job
 // retries a persistently failing book every day), with realistic ULID op ids.
 func TestArchive_YearSize(t *testing.T) {
