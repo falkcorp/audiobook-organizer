@@ -1264,15 +1264,18 @@ func (mfs *Service) searchMetadataForBook(
 		asinToLookup = ownASIN
 	}
 	// proofASIN is the looked-up ASIN only when it is PROOF of the book: the
-	// book's own stored ASIN, or a whole query a person typed as one (no
-	// ladder stand-in). An ASIN read out of a name -- a folder or file-stem
-	// stand-in, a tag title -- is evidence: it is still looked up, but its
-	// answer gets no "Direct ASIN match" floor, no ASIN multiplier, no
-	// first-place tier and no strong status (identifier_stage.go). Before
-	// 2026-11-30 a folder named only by an ASIN had its answer scored 1.0.
+	// book's own stored ASIN, or a whole query a person typed as one -- the
+	// per-book dialog, the one caller that sets BypassProviderThrottle, with
+	// no ladder stand-in named. An ASIN read out of a name -- a folder or
+	// file-stem stand-in (with the transcript-first flag off, and the
+	// provider fallback, the batch fetch searches one without naming it), a
+	// tag title -- is evidence: it is still looked up, but its answer gets no
+	// "Direct ASIN match" floor, no ASIN multiplier, no first-place tier and
+	// no strong status (identifier_stage.go). Before 2026-11-30 a folder named
+	// only by an ASIN had its answer scored 1.0.
 	proofASIN := ""
 	if asinToLookup != "" && (asinToLookup == ownASIN ||
-		(opts.StandInSource == "" && metadata.ASINQuery(searchTitle) == asinToLookup)) {
+		(opts.BypassProviderThrottle && opts.StandInSource == "" && metadata.ASINQuery(searchTitle) == asinToLookup)) {
 		proofASIN = asinToLookup
 	}
 
