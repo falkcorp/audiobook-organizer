@@ -506,6 +506,8 @@ type SearchMetadataResponse struct {
 	// standIn is SearchOptions.StandInSource: cacheSearchResponse stamps it
 	// on the row's RungAttempts.
 	standIn string
+	// ladderRung is SearchOptions.LadderRung.
+	ladderRung bool
 }
 
 // SourceErrors returns the error each failed source returned (keyed like
@@ -585,6 +587,15 @@ type SearchOptions struct {
 	StandInSource    string
 	StandInQuery     string
 	StandInDisagrees bool
+	// LadderRung marks a search of one of the batch fetch's LATER stand-ins
+	// (own title, folder, file stem after the primary), written into the
+	// primary question's row (RowQuery). Its answer adds candidates and its
+	// own RungAttempts stamp, nothing else: the row's bookkeeping (owed chain
+	// sources, per-source empty answers, LastEmptyFetchAt, FetchedAt) records
+	// the PRIMARY question's answers, and a rung asked another question. A
+	// rung's empty Audible answer is not the primary's, and Audnexus heard on
+	// a rung has not paid what it owes the primary.
+	LadderRung bool
 
 	// CarryFromSourceHash names the SourceHash of the book's row the caller
 	// read and vouched for (Service.VouchedCachedRow) when that row was hashed
