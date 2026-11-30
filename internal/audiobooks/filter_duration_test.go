@@ -103,6 +103,20 @@ func TestMetadataApplied_Definition(t *testing.T) {
 	assert.False(t, fieldMatchesValue(nilBook, "metadata", "bogus"))
 }
 
+// A book a plain fetch filled (auto_filled) is applied for the metadata:applied
+// filter, which is the "stop asking" definition; the status is exact, so
+// review:matched does not list it.
+func TestMetadataApplied_AutoFilledCountsAsApplied(t *testing.T) {
+	b := database.Book{ID: "tlh", MetadataReviewStatus: new(database.MetadataReviewAutoFilled)}
+	assert.True(t, BookMetadataApplied(&b))
+	assert.True(t, fieldMatchesValue(b, "metadata", "applied"))
+	assert.False(t, fieldMatchesValue(b, "metadata", "none"))
+	assert.True(t, fieldMatchesValue(b, "review", "auto_filled"))
+	assert.False(t, fieldMatchesValue(b, "review", "matched"))
+	// The strict predicate the verified-identity consumers use does not count it.
+	assert.False(t, database.MetadataApplied(b.MetadataReviewStatus))
+}
+
 func TestOwnerQuery_NeedsMetadataHidesChapters(t *testing.T) {
 	filters := []FieldFilter{
 		{Field: "metadata", Value: "applied", Negated: true},

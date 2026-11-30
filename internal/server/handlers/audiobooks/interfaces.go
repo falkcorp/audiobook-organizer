@@ -234,8 +234,8 @@ type MetadataStateService interface {
 
 // MetadataFetchService is the narrow *metafetch.Service subset used by
 // undoMetadataChange / undoLastApply. It has no cache-invalidation method: the
-// undos write through ModifyBook, and the store drops a book's cached
-// candidates in that write when the title or author changes
+// undos write through ModifyBook, and the store marks a book's cached
+// candidates Stale in that write when the title or author changes
 // (database candidateSearchIdentityChanged).
 type MetadataFetchService interface {
 	// UndoLastApply reverts the book's most recent metadata apply, field by

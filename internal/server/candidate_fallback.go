@@ -175,7 +175,7 @@ type fallbackGate struct {
 }
 
 func fallbackGates(store fallbackGateStore, book *database.Book, searchQuery string) fallbackGate {
-	if database.MetadataApplied(book.MetadataReviewStatus) {
+	if database.MetadataAppliedOrFilled(book.MetadataReviewStatus) {
 		return fallbackGate{Applied: true}
 	}
 	g := applygate.BulkManualOnlyGuard(applygate.ManualOnlyReaders{Files: store, Series: store, Authors: store, Tags: store}, book, searchQuery)

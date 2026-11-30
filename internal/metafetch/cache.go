@@ -613,9 +613,12 @@ func (mfs *Service) FetchAndCacheWithResponse(ctx context.Context, limiter *rate
 // refetch marks itself current on the way past.
 //
 // Dropping candidates because the book changed underneath us is a real need, but
-// it is not this function's job: the store drops the row when a write changes
-// the book's title or author (database candidateSearchIdentityChanged), and
-// InvalidateCachedCandidates does it for the undo and revert paths.
+// it is not this function's job: the store marks the row Stale when a write
+// changes the book's title or author (database candidateSearchIdentityChanged;
+// the apply gate then refuses its candidates and the batch fetch refetches
+// it), and InvalidateCachedCandidates deletes it for the undo and revert paths.
+// A Stale row is not wiped by an empty refetch either: carryStaleCandidates
+// keeps its candidates, still Stale.
 //
 // SourceHash is the discriminator, and this is its first non-diagnostic use.
 // Same inputs + zero results means the providers had nothing to say this time
@@ -734,7 +737,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	}
 
 	switch {
-	case len(raw) > 0 && resp.mergeCached && sameASIN && len(prev.Candidates) > 0:
+	case len(raw) > 0 && resp.mergeCached && sameASIN && len(prev.Candidates) > 0 && !prev.Stale:
 		// Merge (SearchOptions.MergeWithCached): an answer with results is
 		// added to the candidates the row holds for the same inputs and ASIN
 		// instead of replacing them. The earlier candidates are carried by
@@ -764,7 +767,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 		if sameQuestions {
 			entry.EmptyAnswers = mergeEmptyAnswers(prev.EmptyAnswers, nil, nowUTC())
 		}
-	case len(raw) > 0 && len(entry.FallbackAttempts) > 0 && len(prev.Candidates) > 0:
+	case len(raw) > 0 && len(entry.FallbackAttempts) > 0 && len(prev.Candidates) > 0 && !prev.Stale:
 		// A search of the chain that REPLACES the row (a forced or stale
 		// refetch) keeps the candidates a fallback provider found for the
 		// same questions and ASIN: the fallback asked that provider only
@@ -784,7 +787,7 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	// the book's own-ASIN candidate and leave only the others'). They are
 	// carried, ranked with the new answer like every other merge, so a
 	// review-only candidate from a fallback provider still ranks after them.
-	if len(raw) > 0 && sameQuestions && sameASIN && len(resp.SourcesFailed) > 0 && len(prev.Candidates) > 0 {
+	if len(raw) > 0 && sameQuestions && sameASIN && len(resp.SourcesFailed) > 0 && len(prev.Candidates) > 0 && !prev.Stale {
 		failed := make(map[string]bool, len(resp.SourcesFailed))
 		for name := range resp.SourcesFailed {
 			failed[name] = true
@@ -798,13 +801,38 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	// before, and leaves LastEmptyFetchAt nil -- the invariant is "the last time
 	// a search for these inputs came back with nothing", so a search that found
 	// something clears it rather than carrying a stale one forward.
+	staleCarried := false // entry holds a Stale row's candidates kept across a retitle
 	if len(raw) == 0 {
 		now := nowUTC()
 		entry.LastEmptyFetchAt = &now
 		entry.EmptyAnswers = emptyAnswers(resp, now)
 		{
+			// A Stale row (the store marks a retitled or re-credited book's
+			// row Stale and keeps it) is the stored row of the book's OLD
+			// identity: its candidates answer that title. An empty answer for
+			// the new one says nothing against them, and replacing the row
+			// with `Candidates: []` lost them (until 2026-11-29). They are
+			// carried and stay Stale, so every gate still refuses them
+			// (carryStaleCandidates). Two shapes reach here: the row has
+			// another hash (prev is nil), or it already carries this
+			// search's hash because an earlier empty answer stamped it.
+			var staleSrc *MetadataCandidateCache
+			switch {
+			case prev != nil && prev.Stale:
+				staleSrc = prev
+			case prev == nil && existing != nil && existing.Stale:
+				staleSrc = existing
+			}
+			// A catalog answer for the book as it is now (catalogRaw) is an
+			// answer, not an empty one: nothing of the old title is carried
+			// into it, and its rows carry no stamp of the old row's.
+			staleKept := staleSrc != nil && len(staleSrc.Candidates) > 0 && len(catalogRaw) == 0
+			if staleKept {
+				carryStaleCandidates(entry, staleSrc)
+				staleCarried = true
+			}
 			if prev != nil {
-				if len(prev.Candidates) > 0 {
+				if len(prev.Candidates) > 0 && !prev.Stale {
 					carried, legacy := carryCandidates(prev, resp)
 					if len(carried) > 0 {
 						entry.Candidates = carried
@@ -850,16 +878,69 @@ func (mfs *Service) cacheSearchResponse(bookID, query, author, narrator, series 
 	if len(catalogRaw) > 0 || resp.catalogAnswered {
 		entry.Candidates = joinCatalogRows(entry.Candidates, catalogRaw, resp.mergeRank)
 	}
+	if staleCarried && len(entry.Candidates) == 0 {
+		// The catalog answered with nothing and removed the only rows there
+		// were: nothing is kept, so nothing is Stale.
+		entry.Stale, entry.StaleQuestionFP = false, ""
+		staleCarried = false
+	}
 
 	if mfs.db != nil {
 		if err := mfs.db.PutMetadataCache(entry); err != nil {
 			// Cache failure should not break the user's fetch; log and
 			// continue (callers can still consume the in-memory entry).
 			slog.Warn("metafetch FetchAndCache write", "id", logger.SanitizeLogValue(bookID), "error", logger.SanitizeLogValue(err.Error()))
-			return entry
+			return staleAnswerView(entry, staleCarried)
 		}
 	}
-	return entry
+	return staleAnswerView(entry, staleCarried)
+}
+
+// staleAnswerView is what a caller of the search sees as ITS answer. The
+// stored row keeps the candidates carried across a retitle (so the review list
+// can show them), but the search found nothing for the book as it is now, and
+// a caller that turns the returned entry's candidates into a result (the batch
+// op's "matched" row) must not present the old title's candidate as that
+// answer. The view shares everything but the candidate list.
+func staleAnswerView(entry *MetadataCandidateCache, staleCarried bool) *MetadataCandidateCache {
+	if !staleCarried {
+		return entry
+	}
+	view := *entry
+	view.Candidates = nil
+	return &view
+}
+
+// carryStaleCandidates makes entry (a new row an answer of nothing is about to
+// write) keep the candidates of src, a row the store marked Stale because the
+// book was retitled or re-credited after they were fetched. They are kept, not
+// dropped: the review list can still show them, and an empty refetch of the
+// NEW title says nothing against a record found for the old one (this write
+// replaced the row with `Candidates: []` until 2026-11-29, which lost them).
+//
+// They stay Stale (and keep StaleQuestionFP, the OLDEST question, and the
+// FetchedForASIN stamp): every apply gate refuses a Stale row's candidates
+// (CandidateIdentityStale), so nothing is auto-applied against a title they
+// were not fetched for. entry keeps the NEW hash, fingerprint and empty answers,
+// which is what lets CachedBatchVerdict settle the refetch as known-empty
+// instead of asking every provider again on every run. FetchedAt stays the
+// candidates' own date, never relabelled as a fresh look.
+//
+// The candidates are carried as stored: the position filter (carryCandidates)
+// judges a candidate against the book's current title, which is not the
+// question these answered, and a Stale row is never applied anyway. Only a
+// search WITH results replaces the row and clears Stale, as it always did.
+func carryStaleCandidates(entry, src *MetadataCandidateCache) {
+	entry.Candidates = src.Candidates
+	entry.FetchedAt = src.FetchedAt
+	if src.FetchedForASIN != "" {
+		entry.FetchedForASIN = src.FetchedForASIN
+	}
+	entry.Stale = true
+	entry.StaleQuestionFP = src.StaleQuestionFP
+	if entry.StaleQuestionFP == "" {
+		entry.StaleQuestionFP = src.SearchFingerprint
+	}
 }
 
 // carryCandidates returns the candidates of prev (the row for the same
@@ -1520,9 +1601,9 @@ const (
 // them. Two more row shapes are vouched, for carrying only (the batch
 // verdict does not serve them as fresh):
 //   - a legacy row with no SourceHash, the way the apply gate accepts it
-//     (ValidateCachedIdentity fails open; the store drops a row when a write
-//     changes the book's title or author, so one still here was not left
-//     behind by such a change);
+//     (ValidateCachedIdentity fails open; the store marks a row Stale when a
+//     write changes the book's title or author, and a Stale row is never
+//     vouched, so one that is vouched was not left behind by such a change);
 //   - a search dialog's plain fetch (handlers/metadata searchAudiobookMetadata
 //     with no typed query), hashed with no inputs at all because the search
 //     resolved the book's own title and author itself: its search
@@ -1586,6 +1667,14 @@ func (mfs *Service) cachedRowVouched(entry *MetadataCandidateCache, book *databa
 	if entry.Stale {
 		return false
 	}
+	return mfs.cachedRowIdentityMatches(entry, book, query)
+}
+
+// cachedRowIdentityMatches is cachedRowVouched without the Stale test: the
+// row's hash names the book's live identity. A Stale row that passes it was
+// written by an empty refetch of the book as it is now (carryStaleCandidates
+// stamps the new hash), not by the fetch its candidates came from.
+func (mfs *Service) cachedRowIdentityMatches(entry *MetadataCandidateCache, book *database.Book, query string) bool {
 	live, lerr := database.LiveBookAuthorNames(mfs.db, book)
 	if lerr != nil {
 		return false
@@ -1626,7 +1715,21 @@ func (mfs *Service) CachedBatchVerdict(book *database.Book, query, author string
 	}
 	// The row must answer the book as it is now (cachedRowVouched says how;
 	// VouchedCachedRow shares the check).
-	if entry.Stale || !mfs.cachedRowVouched(entry, book, query) {
+	if entry.Stale {
+		// A Stale row is re-asked, with one exception: it holds candidates
+		// kept across a rename (carryStaleCandidates) and the book as it is
+		// now was already asked and every source answered nothing. Re-asking
+		// would call every provider again on every scheduled run (the batch
+		// selector picks Stale rows), so the answer stands for the
+		// known-empty TTL. KnownEmpty, not FreshCandidates: the row's
+		// candidates answer the OLD title and must not be served as the
+		// current one's match. The batch fetch leaves the row alone on it.
+		if mfs.staleKeptSettled(entry, book, query, author) {
+			return entry, BatchVerdictKnownEmpty, nil
+		}
+		return entry, BatchVerdictNone, nil
+	}
+	if !mfs.cachedRowVouched(entry, book, query) {
 		return entry, BatchVerdictNone, nil
 	}
 	// A row from the version "1" ladder for the same inputs keeps its fresh
@@ -1697,6 +1800,45 @@ func (mfs *Service) CachedBatchVerdict(book *database.Book, query, author string
 	return entry, BatchVerdictNone, ask
 }
 
+// staleKeptSettled reports whether a Stale row is the one an empty refetch of
+// the book as it is now left behind (carryStaleCandidates): it still holds the
+// old title's candidates, its hash and its current-version search fingerprint
+// name today's question, and every active source answered nothing to it within
+// MetadataKnownEmptyTTL. Anything less (another hash, an older fingerprint, a
+// source never asked or asked long ago) is re-asked.
+func (mfs *Service) staleKeptSettled(entry *MetadataCandidateCache, book *database.Book, query, author string) bool {
+	if len(entry.Candidates) == 0 || entry.LastEmptyFetchAt == nil || len(entry.EmptyAnswers) == 0 {
+		return false
+	}
+	// The empty answers must be for a question OTHER than the one the kept
+	// candidates answered (StaleQuestionFP, stamped when the store marked the
+	// row Stale). A row whose search fingerprint is that very question was
+	// marked Stale and then restored (a rename undone): the answers it holds
+	// predate the mark and the flag is spurious, so it is re-asked, and
+	// a refetch that finds something clears it.
+	if entry.StaleQuestionFP == "" || entry.StaleQuestionFP == entry.SearchFingerprint {
+		return false
+	}
+	if !mfs.cachedRowIdentityMatches(entry, book, query) {
+		return false
+	}
+	if mfs.matchSearchFingerprint(entry.SearchFingerprint, book, query, author, "") != fingerprintCurrent {
+		return false
+	}
+	active := mfs.ActiveSourceNames()
+	if len(active) == 0 {
+		return false
+	}
+	now := nowUTC()
+	for _, name := range active {
+		at, ok := entry.EmptyAnswers[name]
+		if !ok || now.Sub(at) >= database.MetadataKnownEmptyTTL {
+			return false
+		}
+	}
+	return true
+}
+
 // ListCachedSummaries returns one summary per cached entry, ordered
 // by FetchedAt descending.
 func (mfs *Service) ListCachedSummaries(_ context.Context) ([]MetadataCacheSummary, error) {
@@ -1709,9 +1851,9 @@ func (mfs *Service) ListCachedSummaries(_ context.Context) ([]MetadataCacheSumma
 // InvalidateCachedCandidates removes the cached candidates for bookID. Its
 // callers are the undo and revert handlers, which restore an earlier state of
 // the book. An apply no longer calls it: deleting after every apply destroyed
-// the candidate just applied. The store itself drops the row when a write
+// the candidate just applied. The store itself marks the row Stale when a write
 // changes the book's title or author (database candidateSearchIdentityChanged),
-// and keeps it for an ASIN/ISBN fill, which never makes a candidate wrong.
+// and leaves it alone for an ASIN/ISBN fill, which never makes a candidate wrong.
 //
 // It deliberately does NOT touch the per-provider fetch cache. Every caller
 // is an apply/edit/undo/revert path. Each fetch row carries the
