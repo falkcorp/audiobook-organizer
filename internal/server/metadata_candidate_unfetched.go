@@ -372,6 +372,12 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 					if transcriptFirst && metabatch.IsTranscribedSource(q.Source) {
 						reask[i], primaryChanged[i] = true, true
 					}
+					// The primary search now asks identifier questions it did
+					// not (the book's ISBN, a name's ASIN/ISBN): a library-wide
+					// re-ask like a changed primary, so it is capped like one.
+					if mfs.SearchFingerprintBeforeIdentifiers(entry.SearchFingerprint, b, q.Title, liveAuthorHint(store, b)) {
+						reask[i], primaryChanged[i] = true, true
+					}
 					chainGoogle(i, b, q.Title)
 				case transcriptFirst && metabatch.IsTranscribedSource(q.Source) &&
 					!metabatch.NoUsableCandidate(store, store, b, entry).Usable:

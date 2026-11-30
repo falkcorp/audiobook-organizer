@@ -18,11 +18,13 @@ import rowResult from './testdata/repairs_row_result.json';
 import rowsPage from './testdata/repairs_rows_page.json';
 import scanState from './testdata/database_scan_state.json';
 import stageStatus from './testdata/database_stage_status.json';
+import nameIdentifiers from './testdata/database_name_identifiers.json';
 import type {
   BookAuthor,
   BookCore,
   BookFileCore,
   MetadataProvenanceEntry,
+  NameIdentifiers,
   ScanState,
   StageStatus,
 } from '../generated/database';
@@ -43,7 +45,11 @@ import type {
 // property renamed on the Go side leaves the golden with a key the interface
 // lacks, and an excess key on a non-literal is not an error. SameKeys closes
 // that: the golden is fully populated, so its keys must equal the interface's.
-type SameKeys<G, T> = [keyof G] extends [keyof T] ? ([keyof T] extends [keyof G] ? true : never) : never;
+type SameKeys<G, T> = [keyof G] extends [keyof T]
+  ? [keyof T] extends [keyof G]
+    ? true
+    : never
+  : never;
 
 describe('generated types match the Go wire format', () => {
   it('repairs.Row', () => {
@@ -103,12 +109,28 @@ describe('generated types match the Go wire format', () => {
     const entry: SameKeys<typeof provenance, MetadataProvenanceEntry> = true;
     // The nested copies inside the parents' goldens must agree with the types too.
     const nestedScan: SameKeys<typeof bookFileCore.scan, ScanState> = true;
-    const nestedEntry: SameKeys<(typeof bookCore.metadata_provenance)['synthetic-key'], MetadataProvenanceEntry> = true;
+    const nestedEntry: SameKeys<
+      (typeof bookCore.metadata_provenance)['synthetic-key'],
+      MetadataProvenanceEntry
+    > = true;
     const nestedAuthor: SameKeys<(typeof bookCore.authors)[number], BookAuthor> = true;
+    const names: SameKeys<typeof nameIdentifiers, NameIdentifiers> = true;
+    const nestedNames: SameKeys<typeof bookCore.name_identifiers, NameIdentifiers> = true;
     expect(scanState satisfies ScanState).toBeTruthy();
     expect(stageStatus satisfies StageStatus).toBeTruthy();
     expect(bookAuthor satisfies BookAuthor).toBeTruthy();
     expect(provenance satisfies MetadataProvenanceEntry).toBeTruthy();
-    expect([scan, stage, author, entry, nestedScan, nestedEntry, nestedAuthor]).toEqual(Array(7).fill(true));
+    expect(nameIdentifiers satisfies NameIdentifiers).toBeTruthy();
+    expect([
+      scan,
+      stage,
+      author,
+      entry,
+      nestedScan,
+      nestedEntry,
+      nestedAuthor,
+      names,
+      nestedNames,
+    ]).toEqual(Array(9).fill(true));
   });
 });
