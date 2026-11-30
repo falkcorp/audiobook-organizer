@@ -83,7 +83,7 @@ func TestBulkApply_ManualOnlyGuardSurvivesAMissedImportRoot(t *testing.T) {
 	stale := fmt.Errorf("%w: book b1 (stored a, current b)", metafetch.ErrStaleMetadataCache)
 	books := importRootBooks{fakeBooks: fakeBooks{"b1": book}, rows: rows, files: files, rootsErr: errors.New("store down")}
 
-	if q := metabatch.ResolveCandidateSearchQuery(books, book); q.Usable || q.Title != "" {
+	if q := metabatch.ResolveCandidateSearchQueryMemo(books, book, nil); q.Usable || q.Title != "" {
 		t.Fatalf("fixture: resolver returned %+v; the test needs the missed-root skip (no query)", q)
 	}
 	// Without the rule this fixture is refused identity_stale, which no pin
@@ -125,7 +125,7 @@ func TestWithCachedImportPaths_OneReadPerApplyCall(t *testing.T) {
 	books := withCachedImportPaths(importRootBooks{fakeBooks: fb, rows: rows, files: files, roots: []string{"/imports/x"}, reads: &reads})
 	for _, b := range fb {
 		for range 3 { // the guard, the transcribed-search check, the op-result check
-			metabatch.ResolveCandidateSearchQuery(books, b)
+			metabatch.ResolveCandidateSearchQueryMemo(books, b, nil)
 		}
 	}
 	if n := reads.Load(); n != 1 {
@@ -187,7 +187,7 @@ func TestBulkApply_MissedRootTranscriptionUnderABulkPinIsRefused(t *testing.T) {
 		rows:     map[string]string{"b1": path, "b2": root + "/02.mp3", "b3": root + "/03.mp3", "b4": root + "/04.mp3"},
 		files:    map[string][]database.BookFile{"b1": {{FilePath: path, Duration: database.Secs(dur), FileSize: int64(dur) * 8000, TranscribedTitle: new(chimes)}}},
 		rootsErr: errors.New("store down")}
-	if q := metabatch.ResolveCandidateSearchQuery(books, book); q.Usable || q.Title != "" {
+	if q := metabatch.ResolveCandidateSearchQueryMemo(books, book, nil); q.Usable || q.Title != "" {
 		t.Fatalf("fixture: resolver returned %+v; the test needs the missed-root skip (no query)", q)
 	}
 	cand := metafetch.MetadataCandidate{Title: "The Chimes of Midnight", Author: "Robert Shearman", Score: 0.85, DurationSec: dur, Source: "Audible"}
@@ -285,7 +285,7 @@ func TestBulkApply_BookTranscribedTitleAloneIsRefused(t *testing.T) {
 		rows:     map[string]string{"b1": path, "b2": root + "/02.mp3", "b3": root + "/03.mp3", "b4": root + "/04.mp3"},
 		files:    map[string][]database.BookFile{"b1": {{FilePath: path, Duration: database.Secs(dur), FileSize: int64(dur) * 8000}}},
 		rootsErr: errors.New("store down")}
-	if q := metabatch.ResolveCandidateSearchQuery(books, book); q.Usable || q.Title != "" {
+	if q := metabatch.ResolveCandidateSearchQueryMemo(books, book, nil); q.Usable || q.Title != "" {
 		t.Fatalf("fixture: resolver returned %+v; the test needs the missed-root skip (no query)", q)
 	}
 	cand := metafetch.MetadataCandidate{Title: "The Chimes of Midnight", Author: "Robert Shearman", Score: 0.85, DurationSec: dur, Source: "Audible"}

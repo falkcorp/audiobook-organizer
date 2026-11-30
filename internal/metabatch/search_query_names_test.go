@@ -38,7 +38,7 @@ func TestResolveCandidateSearchQuery_PersonNameTitleFallsBack(t *testing.T) {
 	files := fakeBookFiles{files: []database.BookFile{{FilePath: path, Duration: database.Secs(9 * 3600)}}, raw: knownPeople(t, "Mara Quill")}
 	for _, title := range []string{"Mara Quill", "mara_quill", "Mara-Quill"} {
 		book := database.Book{ID: "b1", Title: title, FilePath: path, Duration: new(9 * 3600)}
-		q := ResolveCandidateSearchQuery(files, &book)
+		q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 		require.True(t, q.Usable, title)
 		assert.Equal(t, "The Paper Garden", q.Title, title)
 		assert.Equal(t, SearchQuerySourceFolderTitle, q.Source, title)
@@ -53,7 +53,7 @@ func TestResolveCandidateSearchQuery_PersonShapedTitleWithoutEvidenceIsSearched(
 	path := "/library/Hammer Fall Rising/Hammer Fall Rising - Unknown Author/book.m4b"
 	files := fakeBookFiles{files: []database.BookFile{{FilePath: path}}, raw: knownPeople(t, "Mara Quill")}
 	book := database.Book{ID: "b1", Title: "Hammer Fall Rising", FilePath: path, Author: &database.Author{Name: "Hammer Fall Rising"}}
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	require.True(t, q.Usable)
 	assert.Equal(t, "Hammer Fall Rising", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
@@ -67,7 +67,7 @@ func TestResolveCandidateSearchQuery_FilenameShapedTitleIsSearched(t *testing.T)
 		path := "/library/Someone/" + title + "/" + title + ".m4b"
 		files := fakeBookFiles{files: []database.BookFile{{FilePath: path, Duration: database.Secs(9 * 3600)}}}
 		book := database.Book{ID: "b1", Title: title, FilePath: path, Duration: new(9 * 3600)}
-		q := ResolveCandidateSearchQuery(files, &book)
+		q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 		require.True(t, q.Usable, title)
 		assert.Equal(t, title, q.Title)
 		assert.Equal(t, SearchQuerySourceTitle, q.Source)
@@ -86,7 +86,7 @@ func TestResolveCandidateSearchQuery_TrackSuffixPartRowsStillSkipped(t *testing.
 		files: []database.BookFile{{FilePath: path, Duration: database.Secs(20 * 60), FileSize: 20 * 60 * 8000}},
 		dir:   siblingRows(dir, self, "Driftworld 24 - The Seventh Lantern - 01.mp3", "Driftworld 24 - The Seventh Lantern - 03.mp3"),
 	}
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	assert.False(t, q.Usable, "%+v", q)
 	assert.Equal(t, SkipKindSiblingPart, q.SkipKind)
 }
@@ -98,12 +98,12 @@ func TestResolveCandidateSearchQuery_PersonNameNeedsTheBooksOwnPerson(t *testing
 	files := fakeBookFiles{files: []database.BookFile{{FilePath: path, Duration: database.Secs(9 * 3600)}}, raw: knownPeople(t, "Mara Quill", "Ada Penn")}
 
 	own := database.Book{ID: "b1", Title: "Mara Quill", FilePath: path, Author: &database.Author{Name: "Mara Quill"}}
-	q := ResolveCandidateSearchQuery(files, &own)
+	q := ResolveCandidateSearchQueryMemo(files, &own, nil)
 	require.True(t, q.Usable)
 	assert.Equal(t, SearchQuerySourceFolderTitle, q.Source, "the author's own name is no title")
 
 	bio := database.Book{ID: "b2", Title: "Ada Penn", FilePath: "/library/Gene Holt/Ada Penn/Ada Penn.m4b", Author: &database.Author{Name: "Gene Holt"}}
-	q = ResolveCandidateSearchQuery(fakeBookFiles{files: []database.BookFile{{FilePath: bio.FilePath}}, raw: files.raw}, &bio)
+	q = ResolveCandidateSearchQueryMemo(fakeBookFiles{files: []database.BookFile{{FilePath: bio.FilePath}}, raw: files.raw}, &bio, nil)
 	require.True(t, q.Usable)
 	assert.Equal(t, "Ada Penn", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source, "a biography titled by its subject is searched")

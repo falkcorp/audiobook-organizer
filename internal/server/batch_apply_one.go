@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_one.go
-// version: 1.47.0
+// version: 1.46.0
 // guid: 4e91c082-77a3-4d16-b5f8-2c0a9e3d4671
-// last-edited: 2026-11-29
+// last-edited: 2026-11-18
 
 package server
 
@@ -78,7 +78,7 @@ type cachedApplyService interface {
 	RenamePreflightWithOptions(id string, candidate metafetch.MetadataCandidate, fields []string, opts metafetch.ApplyOptions) error
 }
 
-// searchQueryResolverReader is what metabatch.ResolveCandidateSearchQuery
+// searchQueryResolverReader is what metabatch.ResolveCandidateSearchQueryMemo
 // reads besides the book itself.
 type searchQueryResolverReader interface {
 	// BookDirLister: the resolver reads the other rows in a book's folder
@@ -681,7 +681,7 @@ func planOpResultApply(books bookReader, id string, cr CandidateResult, claims *
 //
 // The proof is two facts, both about the book as it is NOW:
 //   - the batch fetch would search it by a transcribed title today
-//     (metabatch.ResolveCandidateSearchQuery: its stored title is still
+//     (metabatch.ResolveCandidateSearchQueryMemo: its stored title is still
 //     unsearchable and that transcription is still the first usable one);
 //   - the cache row was written for exactly that query and a current author
 //     (metafetch.Service.CachedQueryMatchesIdentity).
@@ -709,7 +709,7 @@ func cachedTranscribedSearch(svc cachedApplyReader, books bookReader, entry *met
 
 // cachedFolderSearchExplains reports whether a cached row's stale identity is
 // explained by the folder-parse variant: the book still resolves to a
-// folder_person_title query (metabatch.ResolveCandidateSearchQuery: its stored
+// folder_person_title query (metabatch.ResolveCandidateSearchQueryMemo: its stored
 // title is a person's name or its own author, and
 // metadata_fetch.folder_parse_person_title is on) and the row was fetched for
 // exactly that query and the book's current author
@@ -744,7 +744,7 @@ func transcribedFirstFile(books bookReader, book *database.Book) string {
 
 // searchedByStandIn reports whether an op-result candidate's fetch searched a
 // stand-in for the book's title (a transcription or the folder name,
-// metabatch.ResolveCandidateSearchQuery) rather than the title itself.
+// metabatch.ResolveCandidateSearchQueryMemo) rather than the title itself.
 func searchedByStandIn(cr CandidateResult) bool {
 	return cr.SearchQuerySource != "" && cr.SearchQuerySource != metabatch.SearchQuerySourceTitle
 }

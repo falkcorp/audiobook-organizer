@@ -1,7 +1,7 @@
 // file: internal/server/handlers/metadata_cache_stale.go
-// version: 1.16.0
+// version: 1.15.0
 // guid: ba7b75e1-2940-4864-ac78-6a8982bcd9a3
-// last-edited: 2026-11-29
+// last-edited: 2026-11-18
 
 package handlers
 
@@ -46,7 +46,7 @@ import (
 var metadataCacheLog = logger.New("handlers.metadata-cache")
 
 // cacheRowBookReader is the book-store slice loadCacheRows needs: book reads,
-// plus what metabatch.ResolveCandidateSearchQuery reads (files and live
+// plus what metabatch.ResolveCandidateSearchQueryMemo reads (files and live
 // authors) to decide whether a row is searchable at all.
 type cacheRowBookReader interface {
 	GetBookByID(id string) (*database.Book, error)
@@ -80,7 +80,7 @@ type loadedCacheRow struct {
 	// lastChecked is cacheRowLastChecked(entry, sum.FetchedAt): when the
 	// book was last searched for.
 	lastChecked time.Time
-	// searchable is metabatch.ResolveCandidateSearchQuery(...).Usable: false
+	// searchable is metabatch.ResolveCandidateSearchQueryMemo(..., nil).Usable: false
 	// when the candidate fetch would skip the book with "no usable title"
 	// instead of searching it.
 	searchable bool
@@ -477,7 +477,7 @@ func cacheRowLastChecked(entry *metafetch.MetadataCandidateCache, fetchedAt time
 //   - Books the owner marked "no match" (metafetch.IsMarkedNoMatch -- "do not
 //     spend provider quota searching for, or offer, a match they rejected").
 //     ClearMetadataNoMatch makes such a book eligible again.
-//   - Books with no usable search title (metabatch.ResolveCandidateSearchQuery
+//   - Books with no usable search title (metabatch.ResolveCandidateSearchQueryMemo
 //     not Usable: an empty, placeholder or chapter-fragment title with no
 //     transcribed or folder fallback). A retitle or a transcription makes it
 //     searchable, and it is counted from then on.

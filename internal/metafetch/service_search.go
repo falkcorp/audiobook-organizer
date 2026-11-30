@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_search.go
-// version: 1.47.0
+// version: 1.46.0
 // guid: bcba782a-8ed4-4285-be91-2af3eddc90e3
-// last-edited: 2026-11-29
+// last-edited: 2026-11-17
 
 package metafetch
 
@@ -1142,7 +1142,7 @@ func (mfs *Service) searchMetadataForBook(
 	// "Chapter 3", "06 Chapter 6": metadata.IsUnsearchableTitle, the one
 	// predicate the batch and bulk fetches use too) is searched by a stand-in
 	// query (its transcribed title or folder name,
-	// metabatch.ResolveCandidateSearchQuery). The raw title must then
+	// metabatch.ResolveCandidateSearchQueryMemo). The raw title must then
 	// play NO part in the search: it is not sent to a provider as a second
 	// query (a "" search answers with whatever the catalog ranks first -- two
 	// books titled "" "matched" Audible's "Bad in Bed" that way), it adds no
