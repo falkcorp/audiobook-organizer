@@ -478,7 +478,10 @@ func (s *Server) fetchCandidateForBook(
 	// book whose candidates were all unusable, and on every forced refetch.
 	var carryFrom *metafetch.MetadataCandidateCache
 	// ladderOn: the ladder has stand-ins after the primary to ask.
-	ladderOn := transcriptFirst && len(ladder.Rungs) > 1
+	// A ladder needs a chain source to ask (ladderChainOnly): with none
+	// active it does not run, and holds nothing back.
+	ladderChain := ladderChainOnly(chainNames, plan)
+	ladderOn := transcriptFirst && len(ladder.Rungs) > 1 && len(ladderChain) > 0
 	// googleHeld: a book whose ladder is not fully answered never spends the
 	// shared Google Books budget (owner ruling 2026-11-29). The fallback stage
 	// is reached only after the ladder ran to its end or stopped on a usable
@@ -507,7 +510,7 @@ func (s *Server) fetchCandidateForBook(
 		}
 		next, lerr := s.runLadderRest(ctx, mfs, ladderRestInput{
 			store: store, limiter: limiter, book: book, rungs: ladder.Rungs, primaryTitle: query.Title,
-			tagAuthor: authorForHash, chainOnly: splitFallback(chainNames, plan), force: force, entry: entry,
+			tagAuthor: authorForHash, chainOnly: ladderChain, force: force, entry: entry,
 			disagrees: standInDisagrees(store, book, query, folderMemo),
 		})
 		if lerr != nil {
@@ -540,9 +543,15 @@ func (s *Server) fetchCandidateForBook(
 			// by the ASIN checks, or below the apply floor) are not an answer:
 			// a fallback provider that still owes one is asked. A row like this
 			// was stuck before -- served from the cache forever, never selected.
-			if ladderOn && !metabatch.NoUsableCandidate(store, store, book, cached).Usable {
-				// The row's candidates are unusable: the later rungs get
-				// their turn before any fallback provider does.
+			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+				return ladderSatisfied(store, book, cached, asked)
+			}, time.Now().UTC()) {
+				// The row holds no usable candidate that answers a rung
+				// already asked (the ladder's own stop rule, which the
+				// selection reads too: a review-only find of a misfiled
+				// transcript is "usable" but answers nothing), and later
+				// rungs are unasked: they get their turn before any fallback
+				// provider does.
 				carryFrom = cached // the verdict vouched for it
 				next, failed := runLadder(cached)
 				if failed != nil {
