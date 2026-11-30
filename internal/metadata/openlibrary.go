@@ -320,6 +320,22 @@ func (c *OpenLibraryClient) SearchByTitleAndAuthor(ctx context.Context, title, a
 	return searchDocsToMetadata(searchResp.Docs), nil
 }
 
+// LookupLocalISBN looks isbn up in the Open Library dump store alone and never
+// on the network: nil when there is no store, no such edition, or a read
+// fault. The search's identifier stage uses it ahead of the title fan-out,
+// where a network Open Library request would jump the fallback order.
+func LookupLocalISBN(store *openlibrary.OLStore, isbn string) *BookMetadata {
+	if store == nil || strings.TrimSpace(isbn) == "" {
+		return nil
+	}
+	ed, err := store.LookupByISBN(isbn)
+	if err != nil || ed == nil {
+		return nil
+	}
+	meta := editionToMetadata(ed, store)
+	return &meta
+}
+
 // GetBookByISBN fetches book details by ISBN. Checks local dump store first if available.
 func (c *OpenLibraryClient) GetBookByISBN(ctx context.Context, isbn string) (*BookMetadata, error) {
 	if store := c.localStore(); store != nil {

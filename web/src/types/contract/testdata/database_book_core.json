@@ -18,6 +18,12 @@
   "isbn10": "synthetic-ISBN10",
   "isbn13": "synthetic-ISBN13",
   "asin": "synthetic-ASIN",
+  "name_identifiers": {
+    "asin": "synthetic-ASIN",
+    "asin_source": "synthetic-ASINSource",
+    "isbn13": "synthetic-ISBN13",
+    "isbn_source": "synthetic-ISBNSource"
+  },
   "abridged": true,
   "subtitle": "synthetic-Subtitle",
   "page_count": 7,
