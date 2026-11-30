@@ -35,7 +35,9 @@ func TestOfflineOptions_StateDirIsTheOneServeResolves(t *testing.T) {
 			c, _, _ := composedOptions(t, false, "", nil, nil)
 			serve, err := Options(c, ServeInputs{Server: c.serveConfig(), Boot: tc.boot})
 			require.NoError(t, err)
-			off, err := OfflineOptions(tc.boot)
+			// restore-offline stages a swap beside the store: a writing command,
+			// so its resolve is the creating one serve's is (readOnly false).
+			off, err := OfflineOptions(tc.boot, false)
 			require.NoError(t, err)
 
 			require.NotEmpty(t, serve.StateDir, "serve resolved no state directory; the comparison proves nothing")

@@ -96,7 +96,7 @@ func statesOf(t *testing.T, o *Opened, steps []CutoverStep) []string {
 	return out
 }
 
-func wantStates(t *testing.T, name string, o *Opened, steps []CutoverStep, want ...string) {
+func wantStepStates(t *testing.T, name string, o *Opened, steps []CutoverStep, want ...string) {
 	t.Helper()
 	if got := statesOf(t, o, steps); !slices.Equal(got, want) {
 		t.Errorf("%s: states %q, want %q", name, got, want)
@@ -123,7 +123,7 @@ func TestCutoverStepStates(t *testing.T) {
 	o := preUpgradeOpened(t, e)
 
 	// d1: before any cutover, both pending.
-	wantStates(t, "d1 a store whose cutover never began", o, steps, "wayne.batcave-import=pending", "wayne.arkham-import=pending")
+	wantStepStates(t, "d1 a store whose cutover never began", o, steps, "wayne.batcave-import=pending", "wayne.arkham-import=pending")
 	if got, err := o.CutoverStepStates(ctx, nil); err != nil || len(got) != 0 {
 		t.Fatalf("no cutover steps: %v, %v", got, err)
 	}
@@ -136,7 +136,7 @@ func TestCutoverStepStates(t *testing.T) {
 	if err := setRecord(ctx, o.db, stepA.ID, DataMigrationDone); err != nil {
 		t.Fatal(err)
 	}
-	wantStates(t, "a1 prod shape", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+	wantStepStates(t, "a1 prod shape", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=pending")
 	pending, inProgress, done := SplitHookStates(steps, rawStates(t, o, steps))
 	if len(pending) != 1 || pending[0].ID != stepB.ID || len(inProgress) != 0 || len(done) != 1 || done[0].ID != stepA.ID {
 		t.Errorf("a1 split: pending %v, in progress %v, done %v", pending, inProgress, done)
@@ -180,10 +180,10 @@ func TestCutoverStepStates(t *testing.T) {
 	if err := setRecord(ctx, o.db, stepB.ID, DataMigrationDone); err != nil {
 		t.Fatal(err)
 	}
-	wantStates(t, "s3 flipped", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=done")
+	wantStepStates(t, "s3 flipped", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=done")
 
 	// A step raising no level is never in progress by level.
-	wantStates(t, "RaisesLevel 0", o, []CutoverStep{{Owner: "wayne", ID: "wayne.alley-import", HasPreflight: true}}, "wayne.alley-import=pending")
+	wantStepStates(t, "RaisesLevel 0", o, []CutoverStep{{Owner: "wayne", ID: "wayne.alley-import", HasPreflight: true}}, "wayne.alley-import=pending")
 
 	// An undecodable record, and a read error, are errors naming the step.
 	if err := o.db.storageKS().Set(ctx, DataMigrationKey(stepB.ID), []byte{0xff, 0x01}); err != nil {
@@ -229,13 +229,13 @@ func TestCutoverStepStates_CoreOwnerNeverInTheTarget(t *testing.T) {
 	}
 	books := []CutoverStep{stepA, stepB}
 	o.db.boot.stamps = Levels{"wayne": 1, "core": 1}
-	wantStates(t, "e1 prod (wayne 1, core 1)", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+	wantStepStates(t, "e1 prod (wayne 1, core 1)", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
 	o.db.boot.stamps = Levels{"wayne": 1, "core": 2}
-	wantStates(t, "e1 core 2, wayne 1", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+	wantStepStates(t, "e1 core 2, wayne 1", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
 
 	oracle := []CutoverStep{{Owner: "core/oracle", ID: "core/oracle.signal-import", RaisesLevel: 2, HasPreflight: true}}
 	o.db.boot.stamps = Levels{"wayne": 2, "core": 1, "core/oracle": 2}
-	wantStates(t, "e1 core-owned step, core 1", o, oracle, "core/oracle.signal-import=pending")
+	wantStepStates(t, "e1 core-owned step, core 1", o, oracle, "core/oracle.signal-import=pending")
 	o.db.boot.stamps = Levels{"wayne": 1, "core": 2}
 	got, err := o.CutoverStepStates(ctx, oracle)
 	if err != nil {
