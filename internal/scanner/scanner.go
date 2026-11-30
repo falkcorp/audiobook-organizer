@@ -39,6 +39,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/nameident"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
@@ -749,6 +750,19 @@ func classifySkipBook(files []string, cache map[string]database.ScanCacheEntry, 
 		return true, reasonTooFresh
 	}
 	return true, reasonUnchanged
+}
+
+// scannedNameIdentifiers reads an ASIN and an ISBN out of the names of the
+// book's files and its folder (internal/nameident), or nil when there are
+// none. The result is stored as Book.NameIdentifiers and never as the book's
+// ASIN/ISBN: a name is evidence of an edition, not proof of one.
+func scannedNameIdentifiers(b *Book) *database.NameIdentifiers {
+	paths := append(slices.Clone(scanFileSetFor(b)), b.FilePath)
+	f := nameident.Extract(paths...)
+	if f.Empty() {
+		return nil
+	}
+	return &database.NameIdentifiers{ASIN: f.ASIN, ASINSource: f.ASINSource, ISBN13: f.ISBN13, ISBNSource: f.ISBNSource}
 }
 
 // scanFileSetFor returns every file the scan considers part of this book.
@@ -3645,6 +3659,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			LibraryState:      new(ls),
 			Quantity:          new(1),
 			SourceImportPath:  nullablePtr(book.SourceImportPath),
+			NameIdentifiers:   scannedNameIdentifiers(book),
 		}
 
 		// Re-link by embedded AUDIOBOOK_ORGANIZER_ID: if the file contains our ID tag,
@@ -4776,6 +4791,13 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	}
 	if scanned.ASIN != nil && !locked[database.FieldKeyASIN] {
 		dst.ASIN = scanned.ASIN
+	}
+	// Identifiers read from the file and folder names: evidence kept apart from
+	// ASIN/ISBN10/ISBN13 (scannedNameIdentifiers), so this never overwrites an
+	// identifier the book has or a person set. A scan that found none keeps
+	// what an earlier scan found.
+	if scanned.NameIdentifiers != nil {
+		dst.NameIdentifiers = scanned.NameIdentifiers
 	}
 	if scanned.OpenLibraryID != nil {
 		dst.OpenLibraryID = scanned.OpenLibraryID
