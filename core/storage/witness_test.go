@@ -151,7 +151,10 @@ func TestReadWitnesses_Unreadable(t *testing.T) {
 	t.Run("after BeginCutoverBlockers", func(t *testing.T) {
 		op := openReadOnly(t, e)
 		defer op.Close()
-		if _, err := op.BeginCutoverBlockers(ctx, nil); err != nil {
+		// One pending hook step (wayne stands at level 1): the listing refuses a
+		// build with none, and this cell is about the handle after it opens.
+		pending := []CutoverStep{{Owner: "wayne", ID: "wayne.arkham-import", RaisesLevel: 2, HasPreflight: true}}
+		if _, _, err := op.BeginCutoverBlockers(ctx, pending); err != nil {
 			t.Fatalf("BeginCutoverBlockers: %v", err)
 		}
 		wantStates(t, "after BeginCutoverBlockers", op.ReadWitnesses(ctx, WitnessKeyOf("wayne", []byte("cave")), WitnessKeyspaceOf("wayne")),
