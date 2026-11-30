@@ -137,3 +137,24 @@ func TestBatchPrimaryQuery_FlagOffReachesThroughTheImportRootsWrapper(t *testing
 	assert.NotEqual(t, metabatch.SearchQuerySourceTranscribedTitle, got.Source, "the flag is off but the wrapper read it as on")
 	assert.Equal(t, "Year One", got.Title)
 }
+
+// A later rung that FINDS something is merged into the row, never replaces it:
+// the misfiled transcript's review-only find and the own-title rung's find are
+// both on the row afterwards. (An empty rung keeping the row is pinned by
+// TestLadder_EmptyLaterRungKeepsPrimaryCandidatesAndFallbackWaitsForTheLadder;
+// this is the case where the rung has results of its own.)
+func TestLadder_LaterRungWithResultsMergesIntoTheRow(t *testing.T) {
+	f := newFallbackFixture(t, 800)
+	recordAsks(f, map[string]string{"The Long Halloween": "The Long Halloween", "Year One": "Year One"})
+	b := f.ladderBook(t)
+
+	f.fetchOnce(context.Background(), t, b.ID)
+	entry, err := f.store.GetMetadataCache(b.ID)
+	require.NoError(t, err)
+	var titles []string
+	for _, c := range candidatesOf(t, entry) {
+		titles = append(titles, c.Title)
+	}
+	assert.Contains(t, titles, "The Long Halloween", "the own-title rung's answer replaced the primary's candidate")
+	assert.Contains(t, titles, "Year One")
+}
