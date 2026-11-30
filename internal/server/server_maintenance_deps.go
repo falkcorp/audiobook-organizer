@@ -1,7 +1,7 @@
 // file: internal/server/server_maintenance_deps.go
-// version: 1.78.0
+// version: 1.77.1
 // guid: b4c5d6e7-f8a9-0123-7890-345678901234
-// last-edited: 2026-11-29
+// last-edited: 2026-11-21
 
 // This file implements the maintenance.ServerDeps interface on *Server, giving
 // the maintenance plugin access to server internals without creating an import
