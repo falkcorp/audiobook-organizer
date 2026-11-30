@@ -464,6 +464,7 @@ var nonStoreAssertions = map[string]string{
 	"assert ts.(TitleCacheKeyer)":                                   "the title source naming its cache key (authorcredit.titleCacheKey)",
 	"assert providerSource().(AuthorityWaiter)":                     "the process-wide authority provider, not the store",
 	"assert l.(*authority.Snapshot)":                                "an authority listing, not the store",
+	"assert last.(time.Time)":                                       "a sync.Map value (when an allow-list fault was last logged), not the store (fileops.warnEntryFault)",
 }
 
 // TestEveryCapabilityTheConsumersResolveIsClassified (round 3, M1; round 4, m2):
