@@ -122,6 +122,32 @@ func TestCandidateFetch_UnfetchedSelectsNeverFetchedAndNeverApplies(t *testing.T
 	assert.Len(t, first["book_ids"], 2)
 }
 
+// A book a plain fetch filled (review status auto_filled) is already done for
+// the scheduled fetch: it is never selected, like an applied book, while a book
+// with no status is.
+func TestUnfetchedSelection_AutoFilledBookIsLeftAlone(t *testing.T) {
+	s, cleanup := setupTestServer(t)
+	defer cleanup()
+	store := s.storeForWiring()
+	mk := func(b database.Book) *database.Book {
+		t.Helper()
+		got, err := store.CreateBook(&b)
+		require.NoError(t, err)
+		return got
+	}
+	filled := database.MetadataReviewAutoFilled
+	never := mk(database.Book{Title: "Batman: The Long Halloween", FilePath: "/lib/a/Long Halloween/book.m4b"})
+	autoFilled := mk(database.Book{Title: "Batman: Year One", FilePath: "/lib/a/Year One/book.m4b", MetadataReviewStatus: &filled})
+	mfs := metafetch.NewService(store)
+	mfs.SetOverrideSources([]metadata.MetadataSource{&countingSource{name: "SrcA"}})
+	s.metadataFetchService = mfs
+
+	sel, err := unfetchedCandidateBookIDs(context.Background(), store, mfs, s.newFolderMemo(store), nil, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{never.ID}, sel.IDs)
+	assert.NotContains(t, sel.IDs, autoFilled.ID)
+}
+
 // A row marked Stale holds candidates found for an identity the book no
 // longer has: the selection picks it whatever its candidate count, with a
 // fallback provider enabled and with none (where a row with candidates is
