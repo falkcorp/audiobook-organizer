@@ -218,6 +218,12 @@ type Book struct {
 	ISBN10               *string `json:"isbn10,omitempty"`
 	ISBN13               *string `json:"isbn13,omitempty"`
 	ASIN                 *string `json:"asin,omitempty"`
+	// NameIdentifiers are an ASIN and an ISBN the scanner read out of the
+	// book's file and folder names (internal/nameident). They are evidence, not
+	// the book's identity: they never fill ASIN/ISBN10/ISBN13, never feed the
+	// exact-dedup index or the fetch-cache identity, and a search that looks one
+	// up scores the answer like any title answer (metafetch identifier stage).
+	NameIdentifiers *NameIdentifiers `json:"name_identifiers,omitempty"`
 	// Content-matcher SIGNAL fields (captured from provider data previously
 	// decoded-then-dropped). These are identify/match signals, NOT authoritative
 	// served fields: e.g. SeriesPositionRaw preserves the decimal ("1.5") that the

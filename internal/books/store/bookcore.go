@@ -46,6 +46,12 @@ type BookCore struct {
 	ISBN10               *string `json:"isbn10,omitempty"`
 	ISBN13               *string `json:"isbn13,omitempty"`
 	ASIN                 *string `json:"asin,omitempty"`
+	// NameIdentifiers are an ASIN and an ISBN the scanner read out of the
+	// book's file and folder names (internal/nameident). They are evidence, not
+	// the book's identity: they never fill ASIN/ISBN10/ISBN13, never feed the
+	// exact-dedup index or the fetch-cache identity, and a search that looks one
+	// up scores the answer like any title answer (metafetch identifier stage).
+	NameIdentifiers *NameIdentifiers `json:"name_identifiers,omitempty"`
 	// Content-matcher SIGNAL fields — mirrored verbatim from Book (light fields,
 	// so part of the core partition). See the Book declaration for semantics.
 	Abridged                *bool   `json:"abridged,omitempty"`
@@ -207,6 +213,7 @@ func (b *Book) Core() BookCore {
 		ISBN10:                   b.ISBN10,
 		ISBN13:                   b.ISBN13,
 		ASIN:                     b.ASIN,
+		NameIdentifiers:          b.NameIdentifiers,
 		Abridged:                 b.Abridged,
 		Subtitle:                 b.Subtitle,
 		PageCount:                b.PageCount,
@@ -329,6 +336,7 @@ func (c *BookCore) ToBook() Book {
 		ISBN10:                   c.ISBN10,
 		ISBN13:                   c.ISBN13,
 		ASIN:                     c.ASIN,
+		NameIdentifiers:          c.NameIdentifiers,
 		Abridged:                 c.Abridged,
 		Subtitle:                 c.Subtitle,
 		PageCount:                c.PageCount,
@@ -416,4 +424,16 @@ func (c *BookCore) ToBook() Book {
 		MetadataProvenance:       c.MetadataProvenance,
 		MetadataProvenanceAt:     c.MetadataProvenanceAt,
 	}
+}
+
+// NameIdentifiers is what the scanner read out of a book's file and folder
+// names (Book.NameIdentifiers). Each kind is set only when every name that
+// carried one agreed; Source says where it was read ("file_name" or
+// "folder_name", internal/nameident).
+type NameIdentifiers struct {
+	ASIN       string `json:"asin,omitempty"`
+	ASINSource string `json:"asin_source,omitempty"`
+	// ISBN13 is the ISBN in its 13-digit form (an ISBN-10 is converted).
+	ISBN13     string `json:"isbn13,omitempty"`
+	ISBNSource string `json:"isbn_source,omitempty"`
 }
