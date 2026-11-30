@@ -1,1 +1,0 @@
-- [ ] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
