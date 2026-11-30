@@ -126,6 +126,7 @@ var layerOf = map[string]int{
 	"internal/matcher":                 0, // reclassified from domain: imports only internal/personname
 	"internal/metadata/dailyquota":     0, // computed: imports no module package
 	"internal/metastate":               0, // computed: imports no module package
+	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
 	"internal/mtls":                    0, // computed: imports no module package
 	"internal/walkresume":              0, // computed: imports no module package
