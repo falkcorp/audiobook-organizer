@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.63 -->
+<!-- version: 10.78.64 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-11-29 -->
+<!-- last-edited: 2026-11-30 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,162 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **LEGACY-BACKUP-STAMP-ZONE** (gates the F8-04a backup flip: a named precondition and a rehearsal line; own fix PR) HEAD names an archive `audiobooks_<type>_<YYYYMMDD_HHMMSS><ext>` from `time.Now()` in the host's local zone (`internal/backup/backup.go`, `CreateBackup`), and core's catalogue parses that stamp as UTC for every archive with no manifest (`core/backup/catalogue.go` `stampOf`, about :49-53, used by `describe` about :184-186). Every HEAD archive is such an archive. On a host not on UTC, each legacy archive's CreatedAt is off by the zone offset, which skews core's `MaxAge` pruning and the restore picker's displayed time. Across a DST change two archives can sort out of creation order, and core's prune and legacy floor follow that order. The production host is on America/New_York (EST, -0500; `timedatectl`, 2026-11-28 20:53 EST), so this is live there. Design question for the fix PR: (a) core reads the legacy stamp in the zone HEAD wrote it in (the host's zone at write time, which core cannot know for a copied archive), or (b) core prefers the file's mtime when stamp and mtime differ by a whole number of hours (within a minute of it), and keeps the stamp otherwise (a copied or rsync'd archive whose mtime was reset). Pick one, pin it with cells for a non-UTC zone and a DST-boundary pair, and state what a copied archive gets.
+  - Why it gates F8-04a and not the F4-08 deploy: on main (2026-11-28, f23c7cb20) nothing acts on core's CreatedAt for a HEAD archive. `backup.New` has no caller outside `core/backup`, `backuphttp.Register` (`core/internal/backuphttp/routes.go:166`) has none outside its package, and `Svc.Prune` (`core/backup/retention.go:150`), `Svc.Ensure` (`:251`) and `Svc.List` (`core/backup/catalogue.go:284`) run only through that service. HEAD's own retention, newest-backup age and the pre-organize gate use the file's mtime (`internal/backup/backup.go` listBackups/enforceRetention, `internal/organizer/service.go` newestBackupAge). F8-04a constructs the service and registers `PruneTask` at P6, and from then on core's prune order, `MaxAge`, the legacy floor and `Ensure` read this stamp.
+  - Magnitude does not excuse it: a 5-hour skew against limits of days is harmless for age, but across a DST change the order inversion can make core's prune delete the wrong archive.
+  - Option (a) alone cannot be correct in the fall-back repeated hour (F8 lead, 2026-11-28). An archive taken at 01:30 EDT (05:30Z) is named `20261101_013000`, and one taken 45 minutes later at 01:15 EST (06:15Z) is named `20261101_011500`. The name carries no offset, so a parse in America/New_York picks one of the two instants for each, and the later archive still sorts first. Only the mtime orders them. The fix therefore needs the mtime either way. One shape: parse the name in the host's zone, and when the stamp is ambiguous (inside a repeated hour) or more than a small tolerance from the mtime, take the candidate instant closest to the mtime. The other: use the mtime outright for manifest-less archives, at the cost of trusting a timestamp a copy can rewrite. Cells: the reversed-name fall-back pair above, a spring-forward pair (a nonexistent local hour), and a mid-season archive, across `.tar.gz`, `.tar.zst` and `.tar`. F3-07's rehearsal line `f804a_legacy_stamp_zone` (ordering promise #37) plants exactly these, so a naive zone-only parse fails it.
+
+- [ ] **AUTO-FILLED-BACKFILL** After the deploy that records `auto_filled`, run `maintenance.auto-filled-status` (Repairs lane, metadata group) as a trial only: read the count and a 20-book sample (providers and filled fields per row) and check the held rows (`possible_gated_apply`, `status_history`). The owner approves the apply; it is a status-only compare-and-set, undoable per book ("undo last apply") or by reverting its op. Built dry-run-first and not run against any library.
+
+- [ ] **CFACCESS-CONTENDED-503** On the identity build, a first Cloudflare Access sign-in whose `Resolve` loses every retry answers 401 (anonymous) instead of 503 `busy`. `auth.ErrContended` (`core/auth/errors.go:64`, returned from `core/auth/service.go:649`) is not in the pass-through list of the extension's `Resolve` error switch (`internal/cfaccess/extension.go:244`, which passes `ErrStoreUnavailable`, `ErrInactiveUser` and `ErrResetRequired`), so it falls into the `ErrNoCredential` branch. It fails closed, but the person sees a sign-in failure for a transient conflict and the request goes on to the next method. Fix: add `coreauth.ErrContended` to the pass-through case, as the OIDC callback already surfaces it (seams.d/F4-02.md:74), and add a cell where the resolver returns `ErrContended` and the answer is 503 `busy`.
+
+- [ ] **CUTOVER-TRANSPORT-INJECT** Stop the `internal/books/cutover` tests from
+      swapping `http.DefaultTransport`; inject the client through `app.Options`.
+      Three tests still assign the global:
+      - `registered_reach_eval_test.go:1321` (`hermeticOutbound`)
+      - `registered_harness_test.go:756` (owner-boot Access transport)
+      - `reach_status_class_test.go:249` (self-test of the restore)
+      None of them can race today:
+      - The swaps are installed before the boot and restored after `h.Stop`.
+      - The production clients they feed copy the default transport once, at
+        construction: `core/updater/github/github.go:142` and
+        `core/integrations/providerhttp/registry.go:94`.
+      They are still a process-wide write and the same pattern as the
+      books-test race that #5126 fixed. Today's guard
+      (`internal/books/no_default_transport_swap_test.go`) does not cover
+      `cutover/`.
+      Plan:
+      1. Add an `app.Options` field, e.g. `OutboundTransport http.RoundTripper`.
+         nil means today's clone of the default.
+      2. Thread it to the updater's GitHub client and the providerhttp registry
+         in place of their `http.DefaultTransport` clone.
+      3. Thread it to the Access key fetch the owner-boot harness fakes.
+      4. Pass the fake transport through the option in the three tests.
+      5. Delete the swaps, and widen the AST guard to `internal/books/...`.
+
+- [ ] **DEAD-LEGACY-AUTH-GATES** `internal/server/invite_gate.go`, `internal/server/login_gate.go` and `internal/server/bootstrap_gate.go` are residue on the identity build: core's stage 12/13 and its own login ceiling now decide those requests, and these gates guard handlers that answer 410 or read emptied rows. They stay live on the pre-flip path until R2 retires it. Once the pre-flip path is gone, delete the three gates and their tests, and check `deadcode` and the layering test stay green; until then, do not extend them.
+
+- [ ] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
+
+- [ ] **FIXTURE-MEM-HOG** Find which race test process holds the memory in
+      CI's fixture shards, and shrink it.
+      On #5129 at `FIXTURE_JOBS: 3`, four of six `Fixture Tests (no -short,
+      race)` shards peaked at 11.6 to 13.2 GB used of 16 GB. Shard 2/6 also
+      swapped 868 MB. The default budget of 4 left hosted runners dying with
+      "The runner has received a shutdown signal" (five times on 2026-11-29).
+      The step's sampler reads only `/proc/meminfo`, so it cannot name the
+      process.
+      Steps:
+      1. Add a per-process RSS sample to the step: the top three `go test` /
+         `*.test` processes by RSS, every 30 s.
+      2. Check the first suspect: the `internal/books/cutover` slices. Shard
+         4/6's low point came right after cutover#4/5 finished, and 2/6's came
+         late in the shard after cutover#2/5. Look for retained stores or
+         fixtures between tests and for a parallel-test fan-out.
+      3. Once the hog is fixed, consider going back to the CPU-count budget,
+         and bringing the job limit back toward the 35-minute per-PR figure.
+      If a shard dies again at budget 3, budget 2 is pre-authorized (new PR,
+      with its wall-time cost noted).
+
+- [ ] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
+      from steering the factory-reset hook's directories.
+      `POST /api/v1/operations/set-internal-flag` (settings.manage) writes
+      stored `setting:` rows. The factory-reset hook (`internal/books/reset_hook.go`
+      `resetDirs`/`storedDirs`) prefers the stored `root_dir` and
+      `openlibrary_dump_dir` over the effective config, so a stored row can
+      change which directories a reset removes. `configResidual` reads these
+      rows too. It cannot set an owner or OIDC trust on the sign-in build,
+      where the effective config comes from core.
+      Fix: the reset hook reads only the effective config, and the route
+      refuses keys that core config owns. Add cells for both.
+      Found by the S1 auth review on 2026-11-29; it is on the owner's list.
+
+- [ ] **INVITE-MAIL-PLAINDIAL-GUARD** The invite mail sender (`internal/server/invite_guest_access.go:113`) dials the SMTP host with `imail.PlainDial`, which does not go through the outbound egress guard. That is safe only while the host is operator-set: on the identity build `smtp_host` maps to the passthrough path `integrations.notify.email.host` (`internal/books/cutover/rename_data.go:156`), which core config's Apply refuses (`core/config/apply.go:373`) and books' settings write path keeps read-only. seams.d/F7-09-T2.md moves the host to an admin-editable notify/email instance from R2, and the guarded dial is promised there. Add a guard test now that fails if any passthrough destination the invite sender reads becomes writable through Apply or the settings write path while the sender still uses `PlainDial`, so the move cannot land without the guarded dial.
+
+- [ ] **LEGACY-SELF-ROUTES-IDENTITY** On the identity build the legacy self-service routes `POST /api/v1/auth/login`, `PATCH /api/v1/auth/me`, `PUT /api/v1/auth/me/password` and `DELETE /api/v1/auth/sessions/:id` still read books' user and session rows, which the cutover emptied, so they answer 401/404. The SPA uses core's routes, so nothing in the shipped UI hits them, but a script or an older client gets a misleading "wrong password" / "not found" instead of a clear "moved". It fails closed. Fix: answer them 410 under core identity, as the other retired legacy auth routes already do, with the core route named in the body, and add each to the reach oracle (`internal/books/cutover/registered_reach_eval_test.go`) and the verdict sweep.
+
+- [ ] **META-NOCAND-COUNT** The review panel's "no candidates" count and the
+      identification index's count still differ: the panel counts after the
+      legacy-candidate filter in `internal/metafetch/cache.go` and the index
+      (`ident_state.go`) counts raw stored candidates. Make both use one
+      definition (apply the legacy filter on the index side, or expose the
+      filtered state from the cache), then add a test that the two counts agree
+      on the same fixture. Needs the metadata PR B changes to `cache.go` merged.
+
+- [ ] **OIDC-PROVIDERS-SPLIT** If OIDC sign-in comes back on the identity build, split `core.auth.oidc.providers` so only the trust root stays owner-protected: the allow-lists (`allowed_emails`, `allowed_domains`) keep `protect:"owner"`, and the client ids, enabled flag and default role go back to admin-level as they were on the pre-flip build (`internal/books/appconfig/ownerroot.go`). Today the whole list is one ProtectOwner key (`core/kernel/core_sections.go`), so the legacy `oauth_default_role`, `oauth_enabled`, `oauth_github_client_id` and `oauth_google_client_id` fields need the owner; that is accepted only while the identity build constructs no OIDC flow (`core/kernel/identity_mount.go`). Add cells that an admin can change a client id and cannot change an allow-list.
+
+- [ ] **META-C1-WRITEBACK-HANDLER-TEST** No handler test pins that a single-book
+      apply with `write_back=false` reaches the file work as `writeTags=false`:
+      forcing `shouldWriteBack` to true in
+      `internal/server/handlers/metadata/book_scan_lock.go` leaves every
+      `TestApplyAudiobookMetadata_*` green. The metafetch side is pinned by
+      `TestFinishApplyFileWork_WritesTagsOnce`. Add a seam or fake for
+      `FinishApplyFileWork` and a test that fails when the flag is dropped.
+- [ ] **META-C1-PROVENANCE-HASH-COST** `metafetch.withProvenance` now sets
+      `Provenance` on every metafetch tag write, so `fileops.WriteTagsSafe`
+      hashes the whole file with SHA-256 before and after each write and appends
+      two file-ledger events, including files with no `book_file` row (which
+      skipped hashing before). WriteTagsSafe's own comment says this hashing
+      dominated tag-write cost on network storage. Measure a bulk write-back
+      before and after and decide whether the no-row case should skip
+      provenance.
+- [ ] **META-C1-WRITEBACK-COVER-EMBED** With `write_back=false` an apply still
+      embeds the cover art (`finishFileWork` -> `embedCoverInBookFiles`), which
+      rewrites the audio files. This was true before the outcome-ledger PR and
+      holds for the single and batch paths alike. Owner decision: should
+      `write_back=false` also skip the embed?
+- [ ] **META-C1-FOLD-ORDER-TEST** `TestFold_MinRecentKeepsMoreThanTheWindow`
+      checks only how many rows stay recent, not that they are the newest ones.
+      Assert the kept rows' timestamps so a key-order regression in `failID`
+      fails a test.
+- [ ] **META-C1-MERGE-IDENTITY-RACE** `TestMergeIdentity_RealCoreSealRefusesATamperedPrincipal`
+      (`internal/books/identity_user_merge_test.go`) swaps the global
+      `usermerge.DefaultGrants` while a worker in
+      `internal/plugins/maintenance/user_merge.go` reads it; `-race` flagged it
+      once on llm1. Inject the grants instead of swapping the global.
+
+- [ ] **READ-SIDE-LINKS** Hold the readers of a stored book file path to the allow-list at the time of the read. The allow-list check now runs when a path is accepted (`internal/fileops/service.go`), but the file serving (`internal/httputil/rangeserve.go`) and the organize readers open the stored path as it is on disk at that moment, so a link that replaced the file after the path was stored is followed. Fix class: re-check the resolved path when the file is opened, or open without following links (`O_NOFOLLOW`, `openat` from a checked parent). Same gap as the check-then-open window noted under SCAN-WALK-LINKS.
+
+- [ ] **SCAN-WALK-LINKS** Decide what the library scan and the manual folder import should do with links that leave the allow-list. Path arguments are now checked after links are resolved (the allow-list check in `internal/fileops/service.go`), but the scan's folder walk (`internal/scanner/scanner.go`, discovery walk) is a separate design question: either hold what it registers to the same resolved allow-list check, or record that following links to other volumes is intended and say how an operator opts in. Related and not fixed: the gap between the allow-list check and the later open of the file (the tag and probe libraries open by path), which needs the open itself to refuse links.
+
+- [ ] **AUTH-SYSSTATUS-2** Decide whether the system status should be refused
+      outside the restore path for any ID but `auth.SystemUserID`. Two sites
+      still read it by status: `auth.CheckImportUser` (`core/auth/import_check.go`)
+      accepts the system status for any ID, and `mutable` (`core/auth/users.go`)
+      refuses admin changes to any row in the system status. Both fail closed
+      today (a row in that status cannot sign in and no admin can change it),
+      and the restore hook now clamps such rows on an uncovered restore. Cost of
+      keying both on the ID: an import holding such a row is refused (check the
+      HEAD export first), and the tests that build a `u-_system` row in the
+      system status to stand for the system user (users, sessions, templogin,
+      merge) move to `SystemUserID`.
+
+- [ ] **TRANSCRIPT-FIRST-1** Measure the transcript-first re-ask after it is on in production: read `reask_primary_changed`, `ladder_pending` and `google_ladder_pending` from the unfetched-candidate operation log for a few ticks, then raise `metadata_transcript_reask_per_tick` (default 200) if the backlog drains too slowly, and record how far the deferred (waiting for Google) count fell.
+- [ ] **TRANSCRIPT-FIRST-2** Move the other Google callers (bulk fetch, `FetchMetadataForBook`) onto the stand-in ladder, or gate their background Google spend on a finished ladder; they still use the old single-query resolver, so they can ask Google for a book whose transcript was never tried on Audible.
+- [ ] **TRANSCRIPT-FIRST-3** Give a ladder rung a retry backoff. A rung a chain source fails stops the ladder and is asked again on the next tick, so a long Audible or Audnexus outage re-asks every affected book each tick (bounded only by `metadata_transcript_reask_per_tick`). Reuse the primary's `OwedSources` schedule per rung.
+- [ ] **TRANSCRIPT-FIRST-4** When a trusted transcript becomes the primary of a book whose own-title row held only refused candidates, the primary re-ask replaces that row. The own-title rung finds them again unless the transcript rung already satisfied the ladder; decide whether those refused candidates (still hand-applicable) should be carried instead.
+- [ ] **TRANSCRIPT-FIRST-5** `RungAttempts` is keyed by stand-in kind, not by the title asked, so a renamed work folder or file is not asked under its new name until the stamp passes `MetadataKnownEmptyTTL`. Key the stamp by the folded title too.
+- [ ] **TRANSCRIPT-FIRST-6** A transcribed title with no stored intro text is still trusted as the stand-in for a book that has no searchable title (as before this change); the classifier check applies only when the text is on hand. Decide whether to require the text, which would move those books to their folder name.
+- [ ] **TRANSCRIPT-FIRST-7** The transcription auto-match picks the first candidate whose title equals the transcribed title. When two editions share the title and the first fails the op's author check, the book is skipped even if a later one would pass; prefer a title match that also passes the author check.
+- [ ] **TRANSCRIPT-FIRST-8** Open Library waits for the ladder only by call order inside `fetchCandidateForBook`; Google Books has a hard hold (`ladderRungsDone`). Give Open Library the same explicit hold so a future reordering cannot ask it before the ladder ends.
+- [ ] **TRANSCRIPT-FIRST-9** Pin the ladder rung's `CarryFrom(entry)` with a test. When the batch verdict vouches for a row hashed under another author form, the rung's `RowQuery`/`RowAuthor` hash differs from the row's, and `CarryFrom` alone makes the rung merge instead of replacing the row. Removing it passes every test today (review mutant M07). Seed such a row, let a rung answer with results, and assert the earlier candidate stays.
+
+- [ ] **UNOWNED-DESTRUCTIVE-ROUTES** Decide whether destructive admin routes
+      stay open while no owner is set on the sign-in build.
+      Factory reset (including its delete-library-files option) and backup
+      delete fall back to any interactive admin while no owner is set (the
+      SEC4-14 fallback, 05-authn §4.8). Restore and import were made
+      operator-only in that state (S1). These two destroy data rather than
+      apply it, so S1 left them out.
+      Options:
+      (a) keep the fallback;
+      (b) operator-only until an owner is set, as for restore;
+      (c) gate only the delete-library-files reset.
+      The ruling goes in 05-authn §4.8 with cells.
+      Found by the S1 auth review on 2026-11-29.
+
+- [ ] **CLIENT-SECRET-CLEAR-NOT-SET-STILL-DELETES** `internal/books/appconfig/write.go` queues a `DeleteSecret` for every empty `oauth_*_client_secret` of an unregistered secret key, even when `secretMayBeSet` says the secret is not set: a whole-form save that resends the empty field on every save makes one secret-store delete per save (a no-op in effect, but a store write, an undo step and an `Applied` entry). The registered-key path is an `Unset` and makes no such call. Skip the queue entry when the secret is known not to be set (keep it for an unknown state). `TestFold_ClearingAClientSecretAsksForTheOwnerWhenItMightBeSet` pins the call today.
 
 - [ ] **ACCESS-ONE-VERIFIER** (due before R2) Under core identity a Cloudflare Access assertion is judged by two verifiers and two allow-lists. Core's Access extension admits at stage 12 over the late verifier (`s.accessVerifier`) and `modules.books.cfaccess.allowed_emails`. Books' gin stage, verify-only under identity since the F4-08 fix-forward (`cfaccess.CloudflareAccessVerifyOnly`, built in `internal/server/wire_oauth.go`), verifies again with a second network keyset and sets the marker `trustedClientIP` reads (`internal/server/client_trust.go`, the "local peer + verified assertion" branch). The login-ceiling exemption (`newAccessExemption`, `internal/server/login_gate.go`) still decides on books' snapshot `OAuthAllowedEmails` plus `ExtraAllowed`, not core's key. F-A: the second verifier can disagree with core's. F-B: the exemption reads a different list from admission. The proper fix: delete the gin Access stage under identity (cfMW and its mounts on /api/v1, /api/v3, /metrics and /api/events); have `trustedClientIP` use core's `cfaccess.ClientAddrTrust.AccessClientAddr` over the single verifier, as the ABS throttle already does (`identityThrottleKey`); build the exemption from core's allow-list over the same verifier, then drop the second `CFAccessVerifier` in `buildOAuthWiring`. Interim proof that every disagreement lands on the stricter side, until then: `TestIdentityAccessDisagreement_CoreAdmitsBooksFailsKeysOnThePeer` (books' verifier fails where core admitted, so the login throttle keys on the peer, never on CF-Connecting-IP) and `TestIdentityAccessDisagreement_BooksListOnlyGetsTheExemptionNotAdmission` (an address only on books' list gets HEAD's exemption and no admission), both in `internal/server/identity_access_disagreement_test.go`. Keep both passing through the fix, rewritten against the single verifier.
  Part of the same task: the request-carries-a-key check that keeps an assertion from marking a request (`KeyPresented`, `internal/server/middleware/cfaccess_hooks.go:22`, which is `APIKeyFromRequest`) recognises only imported `abk_` keys, so under identity a request carrying a core-native `mck_` key and an assertion is still marked, and the login throttle and `trustedClientIP` key on the visitor address the assertion names instead of the peer. It changes which client address is believed, not who is authorized, and R0 had no `mck_` keys. The single verifier must treat every key form core accepts (`core/auth/middleware.go`) as a presented key, and `TestIdentityAccessMarker_AnAPIKeyNeverBorrowsTheAssertion` (`internal/server/identity_access_marker_test.go`) gets an `mck_` case.
