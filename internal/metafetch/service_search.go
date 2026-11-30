@@ -1717,6 +1717,7 @@ func (mfs *Service) searchMetadataForBook(
 		carryFromHash:       opts.CarryFromSourceHash,
 		carryFromRow:        opts.CarryFromRow,
 		standIn:             opts.StandInSource,
+		ladderRung:          opts.LadderRung,
 	}, nil
 }
 
