@@ -24,16 +24,17 @@
   does it search by title. Google Books is never asked this way.
 - A match found by catalog number is judged by the same rules as any other
   match. A number in a file name might belong to a different book, so it is
-  a clue and not proof. The match only goes through automatically if the
-  title, author and running time agree. The review screen shows "found via
+  a clue and not proof. The match has to pass the same checks as any other
+  match (title, author, series number, running time) before it can be
+  applied automatically. The review screen shows "found via
   ASIN in folder name" (or similar), with the number.
 - One older shortcut is closed. A folder named only by a catalog number used
   to have its match treated as certain. It is now judged on its evidence like
-  everything else. A number the book itself stores, or one a person types into
-  the search box, is still trusted.
+  everything else. A number the book itself stores, or one a person types as
+  the whole search in the book's search box, is still trusted.
 - Books whose earlier lookup found nothing are asked again once they have a
-  new number to try. This goes through the existing daily limit, so it does
-  not flood the stores.
+  new number to try. These repeat lookups count against the existing limit on
+  repeat lookups per scheduled run, so they do not flood the stores.
 
 ## What is not done yet
 
