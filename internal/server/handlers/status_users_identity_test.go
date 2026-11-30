@@ -148,6 +148,18 @@ func TestGetStatusUnderIdentity_SystemAccountIsNotAUser(t *testing.T) {
 	assert.Equal(t, true, one["has_users"])
 	assert.Equal(t, false, one["bootstrap_ready"])
 	assert.Equal(t, true, one["requires_auth"])
+
+	// _system is the system account by its ID, not its status: a row in the
+	// system status under another ID is a user, and _system in another status
+	// is still not one.
+	stray := &coreauth.User{ID: "01JORACLE00000000000000000", Username: "oracle", Status: coreauth.StatusSystem}
+	strayGot := statusBody(t, serveUnderIdentity(t, identityWithUsers(t, coreUsers{list: []*coreauth.User{systemAccount(), stray}}), "/api/v1/auth/status", h.GetStatus))
+	assert.Equal(t, true, strayGot["has_users"], "a row in the system status under another ID")
+	assert.Equal(t, false, strayGot["bootstrap_ready"])
+	sysActive := systemAccount()
+	sysActive.Status = coreauth.StatusActive
+	sysGot := statusBody(t, serveUnderIdentity(t, identityWithUsers(t, coreUsers{list: []*coreauth.User{sysActive}}), "/api/v1/auth/status", h.GetStatus))
+	assert.Equal(t, only, sysGot, "_system in another status")
 }
 
 // TestGetStatusUnderIdentity_AuthOffAndRefusals: auth off keeps HEAD's

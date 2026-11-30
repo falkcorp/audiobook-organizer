@@ -760,6 +760,12 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 // PostRestore is auth's journal.RestoreHook body (§4.14, SEC-16), run in P4d
 // after the journal re-apply and before any service is built. It
 //
+//  0. first, on the rows as the archive left them and whatever the coverage
+//     or the pre-swap store, puts the system user's row back to status system
+//     with no password and, when rc.Revocations is nil (an uncovered
+//     restore), disables and blanks every other row in the system status
+//     (restorePlan.systemRows). The system status exempts no row but
+//     SystemUserID's from any step;
 //  1. re-applies every rc.Revocations line (key revokes and disables, user
 //     disables and deletes with their credentials, epoch bumps, session
 //     revocations; a password.changed user has the restored hash blanked and
@@ -767,15 +773,12 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 //     d.Previous is set, every user.enabled line in its journal place, which
 //     step 2 then clamps (restorePlan.enable);
 //  2. when d.Previous is set, takes the more restrictive of the restored and
-//     the pre-swap state whatever the journal held; then puts the system
-//     user's row back to status system with no password and, when
-//     rc.Revocations is nil (an uncovered restore), disables and blanks every
-//     other row in the system status (restorePlan.systemRows) and sets every
+//     the pre-swap state whatever the journal held; on an uncovered restore it
+//     also blanks, as well as disables, a restored row the pre-swap store does
+//     not hold, and treats a pre-swap row in the system status as no baseline
+//     for the restored hash. When rc.Revocations is nil it then sets every
 //     restored active or disabled key needs_confirmation (a revoked key stays
-//     revoked). The system status exempts no row but SystemUserID's from any
-//     of this. An uncovered restore also blanks, as well as disables, a
-//     restored row the pre-swap store does not hold, and treats a pre-swap
-//     row in the system status as no baseline for the restored hash;
+//     revoked);
 //  3. deletes every session and one-time token and bumps every user's epoch.
 //
 // It is idempotent: a crash before the restore journal reaches "applied"
