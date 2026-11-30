@@ -335,7 +335,9 @@ type MetadataCandidate struct {
 	// ladder (metabatch.SearchRung) whose question found this candidate, and
 	// the title it asked: "transcribed_title", "title", "folder_title", ...
 	// Empty on a candidate no ladder produced (a dialog search, a row cached
-	// before 2026-11-29). The review row shows it; the apply gate reads it.
+	// before 2026-11-29). The review row shows it. The apply gate does not
+	// key on it: it reads the row's identity and TranscriptDisagrees, so a
+	// candidate passes the same checks whichever stand-in found it.
 	SearchQuerySource string `json:"search_query_source,omitempty"`
 	SearchQuery       string `json:"search_query,omitempty"`
 	// TranscriptDisagrees marks a candidate found by the transcript stand-in
