@@ -15,8 +15,13 @@
   looked up by that poor title and often found nothing.
 - The lookup now starts with the spoken title when it is trustworthy. If that
   finds nothing useful, it tries the stored title, then the folder name, then
-  the first file's name. Each answer is added to what the book already has;
-  nothing found earlier is ever thrown away.
+  the first file's name. Each name's answer is added to what the earlier
+  names found; a later name never throws an earlier find away. (The monthly
+  refresh of the book's first question still replaces old suggestions, as it
+  did before, and then the other names are tried again.)
+- If Audible or Audnexus fails on one of the names, the lookup stops there,
+  asks nothing of Open Library or Google, and tries that name again on the
+  next run. A failure is never recorded as "nothing found".
 - The two free-to-ask stores (Audible and Audnexus) are always tried on every
   one of those names before the slower, rationed ones. Open Library and Google
   Books are asked once per book, after all the names have been tried, so the
