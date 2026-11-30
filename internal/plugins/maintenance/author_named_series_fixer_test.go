@@ -189,6 +189,25 @@ func TestAuthorNamedSeriesFixer_Classification(t *testing.T) {
 	}
 }
 
+// A book a plain fetch filled (review status auto_filled) is NOT "the owner's":
+// the repair still lists it as an applicable row. Only an applied book
+// (matched, audio_confirmed) is held as ansSkipApplied.
+func TestAuthorNamedSeriesFixer_AutoFilledBookIsStillARow(t *testing.T) {
+	l := newANSLibrary(t)
+	sid := l.junkSeries
+	b, err := l.st.CreateBook(&database.Book{Title: "Batman: Hush", AuthorID: &l.sandersonID, SeriesID: &sid,
+		FilePath: "/srv/library/hush.m4b", Format: "m4b"})
+	require.NoError(t, err)
+	filled := database.MetadataReviewAutoFilled
+	_, err = l.st.ModifyBook(b.ID, func(bk *database.Book) error { bk.MetadataReviewStatus = &filled; return nil })
+	require.NoError(t, err)
+
+	f := newAuthorNamedSeriesFixer(&Plugin{deps: fakeDeps{store: l.st}})
+	r, ok := l.plan(t, f)[b.ID]
+	require.True(t, ok)
+	assert.Empty(t, r.Skipped, "auto_filled is not an apply: %s", r.SkipReason)
+}
+
 // Apply writes only the approved ids, removes the link and the position,
 // journals after the write, enqueues one forced candidate fetch for the
 // changed books, and is undoable both ways.

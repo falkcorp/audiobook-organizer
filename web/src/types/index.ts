@@ -79,7 +79,7 @@ export interface Audiobook {
   quarantine_reason?: string;
   quarantined_at?: string;
   organize_error?: string;
-  metadata_review_status?: string; // null, "matched", "no_match"
+  metadata_review_status?: string; // null, "matched", "audio_confirmed", "auto_filled", "no_match"
   metadata_updated_at?: string;
   last_written_at?: string;
 
