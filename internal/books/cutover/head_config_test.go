@@ -15,8 +15,8 @@ func TestHeadConfigShape(t *testing.T) {
 	if typ.NumField() < 150 {
 		t.Fatalf("headConfig has %d fields, want at least 150", typ.NumField())
 	}
-	if typ.NumField() != 173 {
-		t.Fatalf("headConfig has %d fields, HEAD has 173", typ.NumField())
+	if typ.NumField() != 175 {
+		t.Fatalf("headConfig has %d fields, HEAD has 175", typ.NumField())
 	}
 	dash := 0
 	for f := range typ.Fields() {
