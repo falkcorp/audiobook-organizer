@@ -226,6 +226,7 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 		}
 	}
 	chainNames := mfs.ActiveSourceNames()
+	ladderChain := ladderChainOnly(chainNames, plan)
 	now := mfs.Now() // the service's clock: the verdict and the recorder read the same one
 	// The ladder's switches, read on every tick so the owner can ramp the cap
 	// or turn the feature off without a restart.
@@ -378,7 +379,7 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 					reask[i], primaryChanged[i] = true, true
 					chainGoogle(i, b, q.Title)
 				}
-				if keep[i] && googleOwed[i] && len(lad.Rungs) > 1 {
+				if keep[i] && googleOwed[i] && len(lad.Rungs) > 1 && len(ladderChain) > 0 {
 					googleOwed[i], ladderHeld[i] = false, true
 				}
 				return nil
@@ -397,7 +398,24 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 					owedWait[i] = true
 				}
 			}
+			// The later rungs are asked before any fallback provider. A row
+			// whose ladder has unasked rungs and no usable candidate that
+			// answers one already asked (the fetch's own stop rule,
+			// ladderSatisfied) is selected for them, counted and capped as
+			// reask; Google is funded only once they are all answered
+			// (ladderRungsDone). That includes a row whose only "usable"
+			// candidates are review-only finds of a misfiled transcript
+			// (TranscriptDisagrees): NoUsableCandidate counts those, the
+			// ladder does not, and a ladder cut short after such a primary
+			// would otherwise never get its own-title rung.
+			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && len(ladderChain) > 0 &&
+				!ladderRungsDone(entry, lad.Rungs, func(asked []metabatch.SearchRung) bool {
+					return ladderSatisfied(store, b, entry, asked)
+				}, now)
 			if metabatch.NoUsableCandidate(store, store, b, entry).Usable {
+				if ladderOpen && !fallbackGates(store, b, q.Title).Applied {
+					keep[i], reask[i] = true, true
+				}
 				markOwed()
 				return nil
 			}
@@ -405,13 +423,6 @@ func unfetchedCandidateBookIDs(ctx context.Context, store unfetchedSelectStore, 
 			if gate.Applied {
 				return nil
 			}
-			// The later rungs are asked before any fallback provider. A row
-			// with nothing usable whose ladder has unasked rungs is selected
-			// for them (counted and capped as reask); Google is funded only
-			// once they are all answered (ladderRungsDone).
-			ladderOpen := transcriptFirst && len(lad.Rungs) > 1 && !ladderRungsDone(entry, lad.Rungs, func(asked []metabatch.SearchRung) bool {
-				return ladderSatisfied(store, b, entry, asked)
-			}, now)
 			if ladderOpen {
 				keep[i], reask[i] = true, true
 			}

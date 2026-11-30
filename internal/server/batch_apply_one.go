@@ -110,6 +110,10 @@ type bookReader interface {
 	// RejectedCandidateReader feeds the gate's owner-rejected leg
 	// (applygate.LoadRejections): the same store the reject handler writes.
 	metafetch.RejectedCandidateReader
+	// SettingReader serves the transcript-first ladder's rollback flag
+	// (batchPrimaryQuery): the apply paths must resolve the same primary
+	// query the fetch did, flag off included.
+	metabatch.SettingReader
 }
 
 // bulkManualOnlyGuard builds the certainty gate's owner-manual-only input
