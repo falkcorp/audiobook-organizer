@@ -45,7 +45,7 @@ var sectionTable = []section{
 	{name: "playlist", prefixes: []string{"playlist_"}, strip: "playlist_"},
 	{name: "purge", prefixes: []string{"purge_"}, strip: "purge_"},
 	{name: "quota", keys: []string{"enable_disk_quota", "disk_quota_percent", "enable_user_quotas"}},
-	{name: "review", keys: []string{"review_apply_enabled", "bulk_apply_max_items"}},
+	{name: "review", keys: []string{"review_apply_enabled", "bulk_apply_max_items", "outcome_recent_days", "outcome_recent_per_stage"}},
 	{name: "scan", keys: []string{"auto_scan_enabled", "auto_scan_debounce_seconds", "concurrent_scans", "min_book_size_bytes", "min_rescan_age_hours", "supported_extensions", "exclude_patterns", "coalesce_shattered_siblings"}, prefixes: []string{"scan_"}, strip: "scan_"},
 	{name: "search", whole: []string{"search"}, keys: []string{"bleve_description_max_chars", "disable_per_user_search_filters", "enabled_sort_indexes"}},
 	{name: "setup", prefixes: []string{"setup_"}, strip: "setup_"},

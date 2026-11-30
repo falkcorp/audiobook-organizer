@@ -361,6 +361,8 @@ type headConfig struct {
 	EnableRateLimit                      bool                        `json:"enable_rate_limit"`
 	ReviewApplyEnabled                   bool                        `json:"review_apply_enabled"`
 	BulkApplyMaxItems                    int                         `json:"bulk_apply_max_items"`
+	OutcomeRecentDays                    int                         `json:"outcome_recent_days"`
+	OutcomeRecentPerStage                int                         `json:"outcome_recent_per_stage"`
 	BasicAuthEnabled                     bool                        `json:"basic_auth_enabled"`
 	BasicAuthUsername                    string                      `json:"basic_auth_username"`
 	BasicAuthPassword                    string                      `json:"basic_auth_password"`
