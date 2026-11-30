@@ -209,6 +209,23 @@ func TestIdentifierStage_OwnISBNIsAskedFirstAndNeverOfGoogle(t *testing.T) {
 	assert.True(t, found, "the dump's answer is a candidate")
 }
 
+// When a title question finds the very product the identifier found, the
+// identifier's candidate wins the dedupe: the pool keeps one candidate, and it
+// says the identifier found it.
+func TestIdentifierStage_IdentifierWinsTheDedupe(t *testing.T) {
+	same := metadata.BookMetadata{Title: "Batman: Year One", Author: idAuthor, ASIN: idNameASIN, DurationSec: 36000, CoverURL: "c"}
+	run := idSearch(t, nameIDBook(&database.NameIdentifiers{ASIN: idNameASIN, ASINSource: "file_name"}),
+		SearchOptions{StandInSource: "title", StandInQuery: idTitle}, idTitle, []metadata.BookMetadata{same}, &same, nil)
+	n := 0
+	for _, c := range run.resp.Results {
+		if c.ASIN == idNameASIN {
+			n++
+			assert.Equal(t, SearchQuerySourceASINFileName, c.SearchQuerySource)
+		}
+	}
+	assert.Equal(t, 1, n, "one candidate per product")
+}
+
 // The gate is not loosened: a name's ASIN that names another book scores
 // exactly as the same answer found by a title question, gets no ASIN floor
 // or boost, and does not outrank the book.
@@ -251,15 +268,20 @@ func TestSearch_StandInASINIsEvidenceTypedASINIsProof(t *testing.T) {
 	odd := metadata.BookMetadata{Title: "Arkham Asylum", Author: "Jeremiah Arkham", ASIN: idNameASIN, DurationSec: 1, CoverURL: "c"}
 	for _, tc := range []struct {
 		name      string
-		standIn   string
+		opts      SearchOptions
 		wantFloor bool
 	}{
-		{"folder stand-in", "folder_title", false},
-		{"typed by a person", "", true},
+		{"folder stand-in", SearchOptions{StandInSource: "folder_title", StandInQuery: idNameASIN}, false},
+		// The batch fetch with the transcript-first flag off, and the provider
+		// fallback, search a folder stand-in without naming it.
+		{"unnamed batch stand-in", SearchOptions{}, false},
+		{"person-initiated but a named stand-in",
+			SearchOptions{BypassProviderThrottle: true, StandInSource: "file_stem", StandInQuery: idNameASIN}, false},
+		{"typed by a person", SearchOptions{BypassProviderThrottle: true}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			book := &database.Book{ID: "bat-2", Title: "Track 01"}
-			run := idSearch(t, book, SearchOptions{StandInSource: tc.standIn, StandInQuery: idNameASIN}, idNameASIN, nil, &odd, nil)
+			run := idSearch(t, book, tc.opts, idNameASIN, nil, &odd, nil)
 			c := candidateByASIN(t, run.resp, idNameASIN)
 			assert.Equal(t, tc.wantFloor, hasStep(c, "asin_match"), "Direct ASIN match step")
 		})
