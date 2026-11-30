@@ -438,11 +438,12 @@ func (p *restorePlan) reapply(ctx context.Context, r journal.Revocation) error {
 // restore with no pre-swap store has nothing to prove the enable committed,
 // so neither may open access. A user that is deleted (by the store or an
 // earlier line), pending, in the system status or already active is left as it
-// is (a system user's row in any other status is put back after the replay, by
-// restorePlan.systemRows): only a disabled user is re-enabled, at the higher of its epoch and the line's. A
-// disabled user marked merged into another (User.MergedInto) is left disabled
-// and counted as nothing: a merged-away account stays disabled for good, and
-// SetStatus refuses to enable it, so a replayed line must not either.
+// is (the system user's row is put back before the replay, by
+// restorePlan.systemRows): only a disabled user is re-enabled, at the higher
+// of its epoch and the line's. A disabled user marked merged into another
+// (User.MergedInto) is left disabled and counted as nothing: a merged-away
+// account stays disabled for good, and SetStatus refuses to enable it, so a
+// replayed line must not either.
 func (p *restorePlan) enable(r journal.Revocation) error {
 	if r.Subject.Module != auditModule || r.Subject.Kind != refKindUser || r.Subject.ID == "" || r.Epoch <= 0 {
 		return fmt.Errorf("%w: malformed %s line at seq %d (subject %q, epoch %d)",

@@ -427,7 +427,9 @@ func New(ctx context.Context, opts Options, d Deps) (*Service, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
 		}
-		if u.Status != StatusSystem {
+		// Only the system user (SystemUserID) leaves setup open: a row in the
+		// system status under any other ID is a user.
+		if u.ID != SystemUserID {
 			s.hasUsers.Store(true)
 			break
 		}

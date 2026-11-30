@@ -454,3 +454,55 @@ func TestRestoreClamp_UnknownStatus(t *testing.T) {
 		})
 	}
 }
+
+// TestSetup_OnlyTheSystemUserLeavesSetupOpen: first-admin setup is open while
+// the store holds no user but the system user (SystemUserID), whatever status
+// that row is in. A row in the system status under any other ID is a user: it
+// sets HasUsers at New and closes Setup's rescan inside its batch, so a store
+// whose other rows a restore left in the system status never reopens setup.
+func TestSetup_OnlyTheSystemUserLeavesSetupOpen(t *testing.T) {
+	setup := func(f *fx, name string) error {
+		_, err := f.svc.Setup(context.Background(), auth.SetupInput{
+			Username: name, Password: "oracle-clocktower-1", BootstrapToken: f.bootToken(auth.DefaultBootstrapTokenTTL), Client: from("192.0.2.64"),
+		})
+		return err
+	}
+	for _, st := range []auth.UserStatus{auth.StatusSystem, auth.StatusActive} {
+		t.Run(fmt.Sprintf("system user %s", st), func(t *testing.T) {
+			f, files := bootFx(t)
+			f.mustBootWrites(nil)
+			plantSystemRow(t, f, st, "")
+			f.svc = f.serviceWith(f.st, files)
+			if f.svc.HasUsers() {
+				t.Fatal("HasUsers with the system user alone")
+			}
+			if err := setup(f, "barbara-gordon"); err != nil {
+				t.Fatalf("setup with the system user alone: %v", err)
+			}
+		})
+	}
+	t.Run("another row in the system status, at New", func(t *testing.T) {
+		f, files := bootFx(t)
+		f.mustBootWrites(nil)
+		f.edit(f.user(clampName), func(u *auth.User) { u.Status = auth.StatusSystem })
+		f.svc = f.serviceWith(f.st, files)
+		if !f.svc.HasUsers() {
+			t.Fatal("a row in the system status under another ID left HasUsers false")
+		}
+		wantErr(t, "setup over a row in the system status", setup(f, "barbara-gordon"), auth.ErrSetupClosed)
+	})
+	t.Run("another row in the system status, at the rescan", func(t *testing.T) {
+		f, _ := bootFx(t)
+		f.mustBootWrites(nil)
+		// Stored behind the service (f.user would rebuild it, setting
+		// HasUsers), so only Setup's rescan inside its batch can see the row.
+		f.commit(func(b *storage.Batch) error {
+			return f.st.PutUser(b, &auth.User{ID: clampID, Username: clampName, Status: auth.StatusSystem,
+				CreatedAt: f.clock(), UpdatedAt: f.clock(), Version: 1})
+		})
+		if f.svc.HasUsers() {
+			t.Fatal("HasUsers set before Setup ran: the cell would not reach the rescan")
+		}
+		wantErr(t, "setup's rescan over a row in the system status", setup(f, "barbara-gordon"), auth.ErrSetupClosed)
+	})
+}
