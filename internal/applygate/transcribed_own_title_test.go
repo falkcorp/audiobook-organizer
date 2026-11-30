@@ -136,3 +136,24 @@ func TestEvaluateTranscribed_TranscriptDisagreesCandidateIsReviewOnly(t *testing
 		t.Fatal("ReviewOnlySource must read the marker and nothing else on an Audible candidate")
 	}
 }
+
+// A title block that is not a field conflict (the candidate's title is the
+// book's series name) is one applyTranscribedTitle could lift. For a book with
+// a searchable title of its own the transcript lifts no title check at all, so
+// a transcript naming the series does not turn "Batman" into an apply for
+// "Batman: Year One".
+func TestEvaluateTranscribed_OwnTitleSearchableKeepsASeriesNameBlock(t *testing.T) {
+	book := database.Book{ID: "b1", Title: "Batman: Year One", Author: &database.Author{Name: "Bruce Wayne"}, Duration: new(36000),
+		Series: &database.Series{Name: "Batman"}, TranscribedTitle: new("Batman"), TranscribedAuthor: new("Bruce Wayne")}
+	cand := metafetch.MetadataCandidate{Title: "Batman", Author: "Bruce Wayne", Score: 0.95, DurationSec: 36600, Source: "Audible"}
+	rt := database.ComputeBookRuntime(&book, nil)
+	base := EvaluateTranscribed(&book, snap(&book), rt, &cand, nil, nil, nil, TranscribedSearch{}, ManualOnlyGuard{})
+	if base.Allowed {
+		t.Fatalf("fixture: the own-title row must refuse the series-name candidate")
+	}
+	ts := TranscribedSearch{Query: "Batman", Author: "Bruce Wayne", Source: "transcribed_title", ExplainsStaleIdentity: true, OwnTitleSearchable: true}
+	c2 := cand
+	if v := EvaluateTranscribed(&book, snap(&book), rt, &c2, metafetch.ErrStaleMetadataCache, nil, nil, ts, ManualOnlyGuard{}); v.Allowed {
+		t.Fatalf("a transcript lifted the series-name title block for a book with its own title")
+	}
+}
