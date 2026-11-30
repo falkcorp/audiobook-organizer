@@ -26,6 +26,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -175,36 +176,78 @@ func (s *Server) runLadderRest(ctx context.Context, mfs *metafetch.Service, in l
 			RowAuthor:        in.tagAuthor,
 			StandInSource:    rung.Source,
 			StandInQuery:     rung.Title,
+			LadderRung:       true,
 		}
 		if metabatch.IsTranscribedSource(rung.Source) {
 			opts.StandInDisagrees = in.disagrees
 		}
 		opts.CarryFrom(entry)
-		fetched, _, err := mfs.FetchAndCacheWithResponse(ctx, in.limiter, in.book.ID, rung.Title, rungAuthor(rung, in.tagAuthor), "", "", opts)
+		fetched, resp, err := mfs.FetchAndCacheWithResponse(ctx, in.limiter, in.book.ID, rung.Title, rungAuthor(rung, in.tagAuthor), "", "", opts)
 		if err != nil {
 			candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeFailed)
 			return entry, fmt.Errorf("search stand-in %s %q: %w", rung.Source, rung.Title, err)
 		}
+		if fetched != nil {
+			// What the sources that did answer found is kept on the row.
+			entry = fetched
+		}
+		if resp != nil && len(resp.SourcesFailed) > 0 {
+			// A chain source could not answer this rung (a 5xx, a throttle
+			// hold, a timeout): the rung is NOT answered -- the row carries
+			// no stamp for it (metafetch cacheSearchResponse) -- and the
+			// ladder stops here, so neither a later rung nor a fallback
+			// provider is asked on an unfinished ladder. The next run asks
+			// this rung again.
+			candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeFailed)
+			return entry, fmt.Errorf("search stand-in %s %q: %s", rung.Source, rung.Title, failedSourcesText(resp.SourcesFailed))
+		}
 		candidateRungRecorder.RecordRung(in.book.ID, rung, rungOutcomeAnswered)
-		entry = fetched
 	}
 	return entry, nil
+}
+
+// failedSourcesText names each failed source with its error, in name order.
+func failedSourcesText(failed map[string]string) string {
+	names := make([]string, 0, len(failed))
+	for n := range failed {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, n := range names {
+		parts = append(parts, n+" failed: "+failed[n])
+	}
+	return strings.Join(parts, "; ")
+}
+
+// ladderChainOnly is the chain sources (Audible, Audnexus) a ladder rung may
+// ask: the active sources less every fallback provider. EMPTY means the ladder
+// cannot run at all -- metafetch reads an empty OnlySources as "every source",
+// so a rung asked with it would reach Open Library and Google Books.
+func ladderChainOnly(chainNames []string, plan []fallbackProvider) []string {
+	return splitFallback(chainNames, plan)
 }
 
 // batchPrimaryQuery is the question a batch candidate fetch's cache row is
 // identified by for book: the primary rung of the ladder
 // (metabatch.ResolveBatchSearchLadder), or the own-title-first query when the
-// rollback flag is off. files carries the flag too when it is the store
-// (metabatch.SettingReader); one that is not reads as the default, ON. The
-// selection, the batch verdict and the apply gate all recompute through this,
+// rollback flag is off. The selection, the batch verdict and the apply gate
+// all recompute through this,
 // so they cannot disagree with the fetch about which row is the book's.
-func batchPrimaryQuery(files metabatch.SearchQueryReader, book *database.Book) metabatch.CandidateSearchQuery {
-	return batchPrimaryQueryMemo(files, book, nil)
+//
+// The rollback flag is read from files itself, which must serve settings: a
+// reader that could not would read the flag as ON, and turning the feature
+// off would then leave the apply paths resolving the transcript-first query
+// while the fetch had gone back to the old one.
+func batchPrimaryQuery(files primaryQueryReader, book *database.Book) metabatch.CandidateSearchQuery {
+	return metabatch.ResolveBatchSearchQueryMemo(files, book, nil, metabatch.TranscriptFirstSearchEnabled(files))
 }
 
-func batchPrimaryQueryMemo(files metabatch.SearchQueryReader, book *database.Book, memo *metabatch.FolderMemo) metabatch.CandidateSearchQuery {
-	sr, _ := files.(metabatch.SettingReader)
-	return metabatch.ResolveBatchSearchQueryMemo(files, book, memo, metabatch.TranscriptFirstSearchEnabled(sr))
+// primaryQueryReader is what batchPrimaryQuery reads: the resolver's store
+// and the ladder's runtime switches.
+type primaryQueryReader interface {
+	metabatch.SearchQueryReader
+	metabatch.SettingReader
 }
 
 // settingReaderFor returns the reader of the ladder's switches for a fetch
