@@ -100,7 +100,24 @@ const FOUND_VIA_LABELS: Record<string, string> = {
   transcribed_title: 'Found via transcript',
   folder_title: 'Found via folder name',
   file_stem: 'Found via file name',
+  // The search's identifier stage: a direct lookup by an identifier. One read
+  // out of a name is evidence, not proof, and the candidate was scored like
+  // any other; the chip says where the identifier came from.
+  isbn: "Found via the book's ISBN",
+  isbn_file_name: 'Found via ISBN in file name',
+  isbn_folder_name: 'Found via ISBN in folder name',
+  asin_file_name: 'Found via ASIN in file name',
+  asin_folder_name: 'Found via ASIN in folder name',
 };
+
+/** Identifier-stage sources: the chip also names the identifier asked. */
+const IDENTIFIER_SOURCES = new Set([
+  'isbn',
+  'isbn_file_name',
+  'isbn_folder_name',
+  'asin_file_name',
+  'asin_folder_name',
+]);
 
 /**
  * The "found via <stand-in>" chip text, or '' when there is nothing to say:
@@ -108,7 +125,12 @@ const FOUND_VIA_LABELS: Record<string, string> = {
  * the ladder carries no provenance.
  */
 export function foundViaLabel(c: MetadataCandidate): string {
-  return FOUND_VIA_LABELS[c.search_query_source ?? ''] ?? '';
+  const src = c.search_query_source ?? '';
+  const label = FOUND_VIA_LABELS[src] ?? '';
+  if (label && IDENTIFIER_SOURCES.has(src) && c.search_query) {
+    return `${label} (${c.search_query})`;
+  }
+  return label;
 }
 
 /** A thumbs-down mark: `id` once the server has recorded it. */
