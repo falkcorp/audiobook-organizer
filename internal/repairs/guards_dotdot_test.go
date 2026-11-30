@@ -317,3 +317,17 @@ func TestFollow_UnrememberedLoopChainPastTheBudgetIsDoubt(t *testing.T) {
 	require.Equal(t, SkipGuardUnreadable, k, why)
 	require.LessOrEqual(t, reads(), maxLinkHops, "every step either spelling takes spends from one budget")
 }
+
+// A link whose only loop cut points back at itself has the same answer
+// whichever path reaches it, so it is remembered: a chain ending in a link
+// that names itself is still read once per link.
+func TestFollow_SelfLoopAnswerIsRemembered(t *testing.T) {
+	const n = 30
+	start := branchingDotDotChain(t, n, func(root string) string {
+		return filepath.Join(root, "lib", "A", "h"+strconv.Itoa(n)+".m4b")
+	})
+	res, reads := countingResolver()
+	k, why := guardWithin(t, res, start)
+	require.Empty(t, k, "a loop points nowhere, so nothing protected is reached: %s", why)
+	require.LessOrEqual(t, reads(), 2*n+1, "a link cut only by a loop back to itself is read once")
+}
