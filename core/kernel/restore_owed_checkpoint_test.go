@@ -1,0 +1,331 @@
+// file: core/kernel/restore_owed_checkpoint_test.go
+// version: 0.1.0
+// guid: 4c625464-92ec-4a2c-af25-e82e3e74f63d
+// last-edited: 2026-11-29
+
+package kernel
+
+import (
+	"bytes"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+
+	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/internal/bootseam"
+	"github.com/falkcorp/mediacore/internal/restoreswap"
+	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/restorejournal"
+)
+
+// cfgWith is the host's identity config with the alfred module's upgrade steps:
+// the seed step, then migs.
+func (h *evHost) cfgWith(migs ...storage.Migration) Config {
+	c := h.cfg
+	c.Modules = []module.Module{storageMod("alfred", nil, append([]storage.Migration{seedStep(1, "cave")}, migs...)...).with(func(m *module.Manifest) {
+		m.Permissions = []rbac.PermissionSpec{{Name: "alfred:signal", Title: "Signal"}}
+	})}
+	return c
+}
+
+// ownerPrincipal is a principal that may do everything, as makeAdmin's actor.
+func ownerPrincipal(u auth.User) *auth.Principal {
+	return &auth.Principal{Method: auth.MethodSession, Perms: holdsAll{}, User: &u}
+}
+
+// keyStatuses is the status of each of user's API keys by name.
+func keyStatuses(t *testing.T, k *Kernel, user auth.UserID) map[string]auth.KeyStatus {
+	t.Helper()
+	out := map[string]auth.KeyStatus{}
+	for key, err := range k.ident.svc.Auth.APIKeys(t.Context(), user) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[key.Name] = key.Status
+	}
+	return out
+}
+
+// S2: a checkpoint restored offline, and the very next boot is the identity
+// boot (no boot in between has bumped the store's generation or turned the
+// journal's evidence stale). The checkpoint was taken by an upgrade after one key
+// was revoked; a second key was revoked after it, and a third was never touched.
+// The restored store has the second key active again. The boot that runs the
+// hooks must copy the audit records the restored store lacks, revoke the second
+// key from the journal, leave the third alone and ask no admin to review: the
+// restore's pre-swap store covers it.
+func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testing.T) {
+	h := newOwedHost(t)
+	v1, v2 := h.cfgWith(), h.cfgWith(caveStep(2, "bane"))
+
+	k := h.mustBoot(v1)
+	oracle := makeAdmin(t, k, "oracle")
+	actor := ownerPrincipal(oracle)
+	for _, name := range []string{"key-robin", "key-lucius", "key-fox"} {
+		if _, _, err := k.ident.svc.Auth.CreateAPIKey(t.Context(), actor, auth.KeySpec{Owner: oracle.ID, Name: name, Scopes: []rbac.Permission{"alfred:signal"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke := func(k *Kernel, name string) {
+		t.Helper()
+		for key, err := range k.ident.svc.Auth.APIKeys(t.Context(), oracle.ID) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key.Name == name {
+				if err := k.ident.svc.Auth.RevokeAPIKey(t.Context(), actor, key.ID); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatalf("no key %s", name)
+	}
+	revoke(k, "key-robin") // before the checkpoint: the restored store holds it
+	h.close(k)
+
+	up := h.mustBoot(v2)     // the upgrade takes the checkpoint here
+	revoke(up, "key-lucius") // after it: only the pre-swap store and the journal hold it
+	h.close(up)
+
+	name := h.pointer()
+	res, err := RestoreOffline(h.ctx, v2, RestoreOfflineRequest{Checkpoint: name, AcceptLoss: true})
+	if err != nil {
+		t.Fatalf("RestoreOffline: %v", err)
+	}
+	ev := h.appliedEvidence(res.ID)
+	if ev.SourceJournalSeq == nil || *ev.SourceJournalSeq == 0 {
+		t.Fatalf("the checkpoint restore recorded seq %v, want the journal's seq at the checkpoint", ev.SourceJournalSeq)
+	}
+	if got := openRestores(t, h); len(got) != 1 || got[0] != res.ID {
+		t.Fatalf("open restores = %v, want [%s]", got, res.ID)
+	}
+
+	k = h.mustBoot(v1)
+	if !k.ident.p4d.Hooks.Ran {
+		t.Fatal("the boot after the checkpoint restore ran no hooks")
+	}
+	rep := k.ident.p4d.Hooks
+	if got := rep.Counts[audit.CountRecordsCopied]; got == 0 {
+		t.Errorf("hook counts %v: no audit record was copied from the pre-swap store", rep.Counts)
+	}
+	if len(rep.Report.AdminsToReview) != 0 {
+		t.Errorf("admins to review = %v, want none: the run was covered", rep.Report.AdminsToReview)
+	}
+	got := keyStatuses(t, k, oracle.ID)
+	want := map[string]auth.KeyStatus{"key-robin": auth.KeyRevoked, "key-lucius": auth.KeyRevoked, "key-fox": auth.KeyActive}
+	for name, st := range want {
+		if got[name] != st {
+			t.Errorf("%s = %q, want %q (all: %v)", name, got[name], st, got)
+		}
+	}
+	if !marked(t, h, res.ID) {
+		t.Error("the restore's journal was not closed")
+	}
+}
+
+// markStatFS is a filesystem on which stat of a restore journal's hooks.done mark
+// fails, as a store whose journal directory this boot cannot probe would: the
+// restore journals read at P0a's end (ListRestores) refuse, and nothing else
+// does.
+type markStatFS struct{ vfs.FS }
+
+func (m markStatFS) Unwrap() vfs.FS { return m.FS }
+
+func (m markStatFS) Stat(name string) (vfs.FileInfo, error) {
+	if filepath.Base(name) == restoreswap.HooksDoneMark {
+		return nil, &os.PathError{Op: "stat", Path: name, Err: fs.ErrPermission}
+	}
+	return m.FS.Stat(name)
+}
+
+// N3: a boot that does not declare the identity build neither reads the restore
+// journals for an open one nor refuses over them: a journal this boot cannot
+// probe does not stop the old build from booting, since only the identity boot
+// adopts a journal. The identity boot, which needs the journals, refuses. The
+// boot filesystem seam admits only the real filesystem or an in-memory one, so
+// the step is called directly, at the state P0a leaves it in.
+func TestOwedRestore_APreFlipBootDoesNotReadTheRestoreJournals(t *testing.T) {
+	h, _ := hostLossRestore(t)
+	ctx := bootseam.With(t.Context(), &bootseam.Seams{BuildID: swapBuild, FS: markStatFS{vfs.Default}})
+	boot := func(identity bool) (*Kernel, error) {
+		k := &Kernel{cfg: Config{StateDir: h.state, IdentityBoot: identity}, swap: &kernelSwap{out: restoreswap.Outcome{Boot: restoreswap.BootPlain}}}
+		return k, k.noteLiveGeneration(ctx)
+	}
+	if k, err := boot(false); err != nil || k.swap.liveGen != nil {
+		t.Errorf("the pre-flip boot over a journal it cannot probe: err %v, live generation %v, want neither", err, k.swap.liveGen)
+	}
+	if _, err := boot(true); err == nil {
+		t.Error("the identity boot over a journal it cannot probe went on: it would run without knowing what is owed")
+	}
+}
+
+// adoptWarn is the WARN the boot logs when it adopts an open restore journal.
+func adoptWarn(t *testing.T, h *evHost) string {
+	t.Helper()
+	var logs bytes.Buffer
+	c := h.cfg
+	c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	h.mustBoot(c)
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "a restore journal is open") {
+			return line
+		}
+	}
+	t.Fatalf("no WARN for the open restore journal in:\n%s", logs.String())
+	return ""
+}
+
+// N1: the WARN of an adopted journal says what coverage the run has, and says it
+// of the journal only when it has it. A restore that recorded no journal seq
+// (foreign) reads the set-aside store but derives no revocation from the journal,
+// so every key needs confirmation; the WARN must not claim the journal covers them.
+func TestOwedRestore_TheAdoptWarnNamesTheCoverageTheRunHas(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(h *evHost, id string)
+		want    []string
+		wantNot []string
+		covered string
+	}{
+		{"seq recorded: the journal covers the keys", func(h *evHost, id string) {
+			h.setEvidence(id, func(e *restorejournal.Evidence) { s := uint64(3); e.SourceJournalSeq = &s })
+		}, []string{"with the journal coverage of the store the restore replaced"}, []string{"fail-closed", "no journal coverage"}, "covered=true"},
+		{"no seq recorded: foreign, the set-aside store is read and the journal covers nothing", func(h *evHost, id string) {},
+			[]string{"no journal coverage of the API keys", "every key needs confirmation"}, []string{"with the journal coverage"}, "covered=false"},
+		{"no set-aside store: fail-closed", func(h *evHost, id string) {
+			if err := os.RemoveAll(h.setAside(id)); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"fail-closed"}, []string{"with the journal coverage"}, "covered=false"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, id := hostLossRestore(t)
+			tc.prepare(h, id)
+			line := adoptWarn(t, h)
+			for _, w := range append(tc.want, tc.covered) {
+				if !strings.Contains(line, w) {
+					t.Errorf("the WARN lacks %q:\n%s", w, line)
+				}
+			}
+			for _, w := range tc.wantNot {
+				if strings.Contains(line, w) {
+					t.Errorf("the WARN says %q:\n%s", w, line)
+				}
+			}
+		})
+	}
+}
+
+// restoreLinesOf is how many restore lines of restore id the host's revocation
+// journal holds.
+func restoreLinesOf(t *testing.T, k *Kernel, id string) int {
+	t.Helper()
+	chain, err := journal.ReadFile(k.ident.journal.Path(), k.sec.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, l := range chain.Lines {
+		if info, ok := l.RestoreInfo(); ok && info.RestoreID == id {
+			n++
+		}
+	}
+	return n
+}
+
+// O6: a restore that was swapped back after it was applied is not owed: a swap
+// back is not a store change, the store the restore placed is gone. Its journal
+// is not adopted and no boot closes it.
+func TestOwedRestore_ASwappedBackRestoreIsNotOwed(t *testing.T) {
+	h, id := hostLossRestore(t)
+	h.rewrite(id, func(recs []restorejournal.Record) []restorejournal.Record {
+		return append(recs, restorejournal.Record{At: owedClock, Step: restoreswap.StepSwappedBack, Actor: "robin"})
+	})
+	if got := openRestores(t, h); len(got) != 0 {
+		t.Fatalf("open restores = %v: a swapped-back restore reads as owed", got)
+	}
+	k := h.mustBoot(h.cfg)
+	if got := k.ident.p4d.Reapply.Class; got == classRestoreBoot {
+		t.Errorf("class = %s: the boot adopted a swapped-back restore", got)
+	}
+	if marked(t, h, id) {
+		t.Error("the boot closed the journal of a restore that was swapped back")
+	}
+}
+
+// M15: the mark that closes an adopted journal is written after the hooks, so a
+// mark that cannot be written leaves the hooks done and the journal open. The
+// boot refuses by name; the next boot runs the hooks again (the generation it
+// recorded is the old one), appends no second restore line and no second set of
+// audit records, and closes the journal. A mark written before the hooks would
+// have closed it on the boot that refused.
+func TestOwedRestore_AMarkThatCannotBeWrittenLeavesTheHooksDoneAndTheJournalOpen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a directory mode does not stop root")
+	}
+	h, id := hostLossRestore(t)
+	dir := filepath.Join(h.state, "restore", id)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := h.boot(h.cfg)
+	if err == nil || !strings.Contains(err.Error(), "close restore journal") {
+		t.Fatalf("the boot with a read-only journal directory = %v, want the refusal to close the journal", err)
+	}
+	if marked(t, h, id) {
+		t.Fatal("the journal was closed with its directory read-only")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran {
+		t.Error("the boot after the refused close did not run the hooks again")
+	}
+	if got := k.ident.p4d.Hooks.Counts[audit.CountRecordsAppended]; got != 0 {
+		t.Errorf("hook counts %v: the second run appended the restore's audit records again", k.ident.p4d.Hooks.Counts)
+	}
+	if got := restoreLinesOf(t, k, id); got != 1 {
+		t.Errorf("restore lines for %s = %d, want the one the first run appended", id, got)
+	}
+	if !marked(t, h, id) {
+		t.Error("the second boot did not close the journal")
+	}
+}
+
+// M13, observed and not pinned: the mark is lost after the hooks ran (a crash
+// between the hooks' last commit and the mark) and the very next boot is the one
+// that finds the journal open, with the first boot's open having moved the
+// store's generation on. What the boot does with the run (run it again fail-closed,
+// or close it on the run's own Done record) is the owner's ruling and the cell
+// states only what must hold under either: the boot serves, the journal ends
+// closed, and the restore has one line. The facts are logged.
+func TestOwedRestore_ALostMarkRebootObservation(t *testing.T) {
+	h, id := hostLossRestore(t)
+	k := h.mustBoot(h.cfg)
+	h.close(k)
+	h.removeMark(id)
+
+	k = h.mustBoot(h.cfg)
+	hooks := k.ident.p4d.Hooks
+	t.Logf("lost mark, next boot: hooks ran = %v, class = %s, admins to review = %v, counts = %v",
+		hooks.Ran, k.ident.p4d.Reapply.Class, hooks.Report.AdminsToReview, hooks.Counts)
+	if !marked(t, h, id) {
+		t.Error("the boot after a lost mark left the journal open")
+	}
+	if got := restoreLinesOf(t, k, id); got != 1 {
+		t.Errorf("restore lines for %s = %d, want 1", id, got)
+	}
+}
