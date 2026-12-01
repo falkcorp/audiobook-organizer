@@ -440,6 +440,43 @@ func TestPasswordLineage_ARestoreDoesNotLeaveAnArchivesLineageBehind(t *testing.
 	}
 }
 
+// Cell M9: a password kept by equal hashes over a pre-swap store that was itself
+// rehashed. The pre-swap lineage (the carried one) is not the lineage derived
+// from the shared hash, so a restore that adopted the derived lineage instead of
+// the pre-swap one would leave a row that reads as a different password's: the
+// post-restore lineage must be exactly the pre-swap Effective, whatever lineage
+// the archive's row carried next to the hash.
+func TestPasswordLineage_EqualHashesOverARehashedPreSwapAdoptTheCarriedLineage(t *testing.T) {
+	for _, rc := range restoreCases {
+		t.Run(rc.name, func(t *testing.T) {
+			restored, preSwap, id, _ := legacyPair(t)
+			preSwap.signInRehashes(lineageUsername, lineagePassword)
+			rehashed, err := preSwap.st.PasswordHash(context.Background(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			then := preSwap.lineageOf(id)
+			if then.Effective == "" || then.Effective == then.FromHash {
+				t.Fatalf("the pre-swap store should carry a lineage that differs from the derived one: %+v", then)
+			}
+			restored.plantRow(id, rehashed, lineageNaming(t, bcryptOf(t, "joker-card")))
+			if now := restored.lineageOf(id); now.Effective == then.Effective || now.FromHash != then.FromHash {
+				t.Fatalf("the archive's row should hold the same hash under another lineage: pre-swap %+v, restored %+v", then, now)
+			}
+
+			if restored.restoreOver(preSwap, id, rc.rc()) {
+				t.Fatal("equal hashes blanked the password")
+			}
+			if got := restored.lineageOf(id); got != then {
+				t.Fatalf("after the restore the lineage is %+v, want the pre-swap store's %+v", got, then)
+			}
+			if _, err := restored.login(lineageUsername, lineagePassword, from("192.0.2.97")); err != nil {
+				t.Fatalf("the kept password no longer signs in: %v", err)
+			}
+		})
+	}
+}
+
 // The same, for a user with no password: a row with no hash never reads a
 // stored lineage, so an archive's lineage planted next to an empty hash (kept
 // by equal hashes) does not become what a later restore matches against.
