@@ -799,3 +799,34 @@ func removeIfExists(fs vfs.FS, path string) error {
 	}
 	return fs.RemoveAll(path)
 }
+
+// generationBeforeOpen is the generation (c/storage/epoch) the store at the
+// kernel's path holds BEFORE this boot opens it, read as verifyStore reads a
+// source: read-only and unprepared, so the boot's own bump of the generation
+// (a store that moved to a new directory runs one above its record) has not
+// happened. It is how the identity boot tells the store an offline restore
+// placed (its journal recorded that generation: restorejournal.Evidence.
+// PlacedGeneration) from any other store, and the boot that first runs its hooks
+// from the ones after. The boolean is false when the generation could not be
+// read (no store, an open error, no record), which proves nothing.
+//
+// It runs only when a restore journal is open (restoreswap.RestoreSummary.Open),
+// so a boot with none opens the store once.
+func (k *Kernel) generationBeforeOpen(ctx context.Context) (uint64, bool) {
+	opts, err := k.storageOptions(ctx)
+	if err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store's generation before this boot could not be prepared to read", "err", err)
+		return 0, false
+	}
+	opts.ReadOnly, opts.MustExist, opts.StateFiles = true, true, nil
+	o, err := storage.Open(ctx, opts)
+	if err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store's generation before this boot could not be read", "err", err)
+		return 0, false
+	}
+	g, st := o.WitnessGeneration(ctx)
+	if err := o.Close(); err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store read for its generation did not close cleanly", "err", err)
+	}
+	return g, st == storage.WitnessSeen
+}

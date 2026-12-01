@@ -402,6 +402,12 @@ func (in restoreHooksInput) run(ctx context.Context, report *hookReport) (map[st
 			return nil, errors.New("kernel: the restore hooks cannot open the pre-swap store")
 		}
 		p, err := in.OpenPrevious(ctx, rb.PreSwapDir)
+		if err != nil && rb.Adopted {
+			// An adopted journal's set-aside store is a convenience for its
+			// coverage, not a thing the boot may refuse over: the run is fail-closed.
+			in.log().Warn("kernel: the set-aside store of an open restore journal does not open: its hooks run fail-closed", "restore", rb.ID, "err", err)
+			return in.runHooks(ctx, report, nil)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("kernel: open the pre-swap store: %w", err)
 		}
@@ -413,6 +419,11 @@ func (in restoreHooksInput) run(ctx context.Context, report *hookReport) (map[st
 		}()
 		prev = p
 	}
+	return in.runHooks(ctx, report, prev)
+}
+
+// runHooks is run over the pre-swap store prev (nil: none is open).
+func (in restoreHooksInput) runHooks(ctx context.Context, report *hookReport, prev previousView) (map[string]int, error) {
 	rc, err := in.context(ctx, prev)
 	if err != nil {
 		return nil, err
