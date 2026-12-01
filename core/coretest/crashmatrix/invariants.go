@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -62,6 +63,14 @@ import (
 //     and every checkpoint holds the fixture's module rows, no module row,
 //     or those of a checkpoint a legal run took (none holds a row written
 //     after it).
+//   - I7: a journal that ended at applied_offline (an offline restore, which
+//     swaps nothing at a boot and owes the restore hooks) is closed by
+//     readiness (restore/<id>/hooks.done), and its hooks completed: no boot
+//     serves with it open, and none closes it over a run that never finished
+//     (restore line journaled, no completion record). A kill or an error at
+//     any write of the hooks' run or at the mark leaves the journal open, and
+//     the boots after it run the hooks again or close it on the run's own Done
+//     record.
 
 // terminal reports whether step is one of machine 1's end states.
 func terminal(step string) bool {
@@ -112,6 +121,9 @@ func endOfAll(js map[string]journal) (end, id string) {
 	end = endNone
 	var rewrites []string
 	for _, jid := range slices.Sorted(maps.Keys(js)) {
+		if js[jid].offline {
+			continue // an offline restore swaps nothing at a boot: I7 holds it, not the end classes
+		}
 		if js[jid].rewrite {
 			rewrites = append(rewrites, jid)
 			continue
@@ -167,6 +179,14 @@ type journal struct {
 	// swap): unlike kind, which only an in-flight journal knows, the staged
 	// record is there for every journal, so a terminal rewrite is recognised.
 	rewrite bool
+	// offline is set for a journal that ended at applied_offline: an offline
+	// restore, which swaps nothing at a boot. It owes the restore hooks, and I7
+	// (not I2's end classes) holds it to them: marked is restore/<id>/hooks.done,
+	// hooksRan that the store holds the completion record of the hooks' run.
+	offline  bool
+	marked   bool
+	hooksRan bool
+	lineHeld bool
 }
 
 // storageStamps is c/storage/level/<owner>'s prefix (05-storage §5S.3.7).
@@ -196,6 +216,17 @@ func read(mem *vfs.MemFS, f Fixture, in *restorejournal.Intent) outcome {
 	if o.journals, o.pending, o.err = readSlot(mem, f.StateDir); o.err != nil {
 		return o
 	}
+	for id, j := range o.journals {
+		if j.offline {
+			if j.hooksRan, o.err = holdsHookedRecord(mem, db, id); o.err != nil {
+				return o
+			}
+			if j.lineHeld, o.err = holdsRestoreLine(mem, f, id); o.err != nil {
+				return o
+			}
+			o.journals[id] = j
+		}
+	}
 	o.end, o.endID = endOfAll(o.journals)
 	switch {
 	case o.end == endApplied:
@@ -217,6 +248,93 @@ func read(mem *vfs.MemFS, f Fixture, in *restorejournal.Intent) outcome {
 	}
 	o.checkpoints, o.partial, o.orphans, o.broken, o.err = readCheckpoints(mem, filepath.Join(filepath.Dir(db), ".mediacore-checkpoints"))
 	return o
+}
+
+// holdsHookedRecord reports whether the live store holds the completion record
+// of restore id's hook run (c/backup/restore_hooked/<seq>, whose key is
+// restore:<id>:seq:<n>): the hooks' last commit, written only by a run that
+// went through every hook. The restore line is no witness: a journal that
+// cannot take it still lets the hooks run (restoreLine), with seq 0.
+func holdsHookedRecord(mem vfs.FS, dbPath, id string) (found bool, err error) {
+	if _, err := mem.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	eng, err := ipebble.Open(dbPath, ipebble.Options{FS: mem, ReadOnly: true, ErrorIfNotExists: true})
+	if errors.Is(err, cpebble.ErrDBDoesNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open %s read-only: %w", dbPath, err)
+	}
+	defer func() { err = errors.Join(err, eng.Close(10*time.Second)) }()
+	it, err := eng.DB().NewIter(nil)
+	if err != nil {
+		return false, err
+	}
+	want := []byte("restore:" + id + ":")
+	for valid := it.First(); valid && !found; valid = it.Next() {
+		if !bytes.Contains(it.Key(), []byte("restore_hooked/")) {
+			continue
+		}
+		v, verr := it.ValueAndErr()
+		if verr != nil {
+			return false, errors.Join(verr, it.Close())
+		}
+		found = bytes.Contains(v, want)
+	}
+	return found, it.Close()
+}
+
+// holdsRestoreLine reports whether the fixture's revocation journal holds a
+// line naming restore id: the line the run appends for the restore, which
+// carries the restore journal's ID in its detail. It scans the files outside
+// the stores and the restore journals for the ID, as the journal's lines are
+// plain JSON.
+func holdsRestoreLine(mem *vfs.MemFS, f Fixture, id string) (bool, error) {
+	var walk func(dir string) (bool, error)
+	walk = func(dir string) (bool, error) {
+		names, err := mem.List(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		for _, n := range names {
+			p := mem.PathJoin(dir, n)
+			fi, err := mem.Stat(p)
+			if err != nil {
+				return false, err
+			}
+			if fi.IsDir() {
+				if n == "restore" || strings.HasSuffix(n, ".pebble") || strings.HasSuffix(n, ".pebble.prev") {
+					continue
+				}
+				if found, err := walk(p); found || err != nil {
+					return found, err
+				}
+				continue
+			}
+			fh, err := mem.Open(p)
+			if err != nil {
+				return false, err
+			}
+			raw, rerr := io.ReadAll(fh)
+			if err := errors.Join(rerr, fh.Close()); err != nil {
+				return false, err
+			}
+			if bytes.Contains(raw, []byte(id)) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	for _, root := range f.roots() {
+		if found, err := walk(root); found || err != nil {
+			return found, err
+		}
+	}
+	return false, nil
 }
 
 // stagedStore is the staged item a restore places at its DB path.
@@ -346,6 +464,13 @@ func readSlot(fsys vfs.FS, stateDir string) (map[string]journal, bool, error) {
 		if len(recs) > 0 {
 			j.last = recs[len(recs)-1].Step
 			j.rewrite = recs[0].Step == restoreswap.StepStaged && recs[0].Note == string(restorejournal.KindRewrite)
+		}
+		if j.offline = j.last == restoreswap.StepAppliedOffline; j.offline {
+			_, merr := fsys.Stat(fsys.PathJoin(p, restoreswap.HooksDoneMark))
+			if merr != nil && !errors.Is(merr, fs.ErrNotExist) {
+				return nil, false, fmt.Errorf("journal %s: %w", n, merr)
+			}
+			j.marked = merr == nil
 		}
 		_, serr := fsys.Stat(fsys.PathJoin(p, restorejournal.InflightName))
 		if serr != nil && !errors.Is(serr, fs.ErrNotExist) {
@@ -522,6 +647,25 @@ func (fr *fixtureRun) violations(o outcome) []string {
 func (fr *fixtureRun) storeViolations(o outcome) []string {
 	var out []string
 	for id, j := range o.journals {
+		if j.offline {
+			// I7: an offline restore's hooks ran and its journal is closed by the
+			// time a boot reaches readiness: the boot after a kill or an error at
+			// any write of the hooks' run (the mark included) runs them again, or
+			// closes the journal on the run's own Done record. A boot that serves
+			// with the journal open, or closes it without the restore line, has
+			// skipped them.
+			switch {
+			case !j.marked:
+				out = append(out, fmt.Sprintf("I7: offline restore journal %s is still open (no hooks.done) at readiness", id))
+			case !j.hooksRan && j.lineHeld:
+				// A journal that cannot take the restore line still lets the hooks run
+				// (restoreLine), with no completion record to write: with no line and
+				// no record the run cannot be told from a skipped one here, and the
+				// kills after the line catch a skip.
+				out = append(out, fmt.Sprintf("I7: offline restore journal %s is closed, its restore line is journaled and the store holds no completion record of its hooks: they never completed", id))
+			}
+			continue
+		}
 		done := terminal(j.last)
 		failed := j.last == restoreswap.StepFailed && j.kind == restorejournal.KindCheckpoint
 		switch {
