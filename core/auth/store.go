@@ -76,6 +76,12 @@ type UserStore interface {
 	// SetPassword stages u with the PHC hash given ("" = no password), with
 	// the same version rule as PutUser.
 	SetPassword(b *storage.Batch, u *User, hash string) error
+	// RehashPassword stages u with hash, the same password under a stronger
+	// derivation (§4.5's transparent rehash), with the same version rule as
+	// PutUser. Unlike SetPassword it is not a change of password: the user's
+	// password lineage is kept as it is. The stored user must have a password;
+	// hash must be a non-empty argon2id or bcrypt PHC hash.
+	RehashPassword(b *storage.Batch, u *User, hash string) error
 	// DeleteUser stages the deletion of u and its username index. u.Version
 	// must equal the stored version.
 	DeleteUser(b *storage.Batch, u *User) error
@@ -86,6 +92,13 @@ type UserStore interface {
 	GetUser(ctx context.Context, id UserID) (*User, error)
 	// PasswordHash returns the stored PHC hash of id ("" when none).
 	PasswordHash(ctx context.Context, id UserID) (string, error)
+	// PasswordLineage returns the opaque lineage of id's password: it differs
+	// between two stores exactly when the password was set (SetPassword) in one
+	// of them after they last agreed, and a RehashPassword never moves it. A
+	// record written before lineages existed reads as a function of its hash,
+	// so two such records agree exactly when their hashes are equal. "" when
+	// the user has no password. Compare it for equality only.
+	PasswordLineage(ctx context.Context, id UserID) (string, error)
 	UserByUsername(ctx context.Context, fold string) (*User, error)
 	ScanUsers(ctx context.Context) iter.Seq2[*User, error] // an undecodable stored record yields ErrUndecodableRecord for that record only
 }
