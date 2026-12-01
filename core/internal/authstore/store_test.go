@@ -490,19 +490,25 @@ func TestUserRecord_LineageIsWrittenOnlyWhereItIsKnown(t *testing.T) {
 	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" {
 		t.Fatalf("an import wrote the lineage %q", rec.PasswordLineage)
 	}
-	stageCommit(t, st, func(b *storage.Batch) error { return st.PutUser(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 2}) })
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.PutUser(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 2})
+	})
 	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" || rec.PasswordHash != bcryptHash {
 		t.Fatalf("PutUser of an imported row: lineage %q, hash kept=%v", rec.PasswordLineage, rec.PasswordHash == bcryptHash)
 	}
 	want := lineageOf(bcryptHash)
-	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != want {
-		t.Fatalf("lineage of the imported row = %q, %v; want lineageOf(its hash)", got, err)
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{Effective: want, FromHash: want}) {
+		t.Fatalf("lineage of the imported row = %+v, %v; want lineageOf(its hash) twice", got, err)
 	}
 	stageCommit(t, st, func(b *storage.Batch) error {
 		return st.RehashPassword(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 3}, argon)
 	})
 	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != want || rec.PasswordHash != argon {
 		t.Fatalf("after the rehash: lineage %q (want the import's), hash is the new one=%v", rec.PasswordLineage, rec.PasswordHash == argon)
+	}
+	// The hash-derived value follows the new hash, the effective one does not.
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{Effective: want, FromHash: lineageOf(argon)}) {
+		t.Fatalf("lineage after the rehash = %+v, %v", got, err)
 	}
 	stageCommit(t, st, func(b *storage.Batch) error {
 		return st.SetPassword(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 4}, argon)

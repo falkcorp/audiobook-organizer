@@ -331,11 +331,17 @@ func passwordKept(t *testing.T, fx Fixture) {
 	errIs(t, "SetPassword(not a PHC hash)", err, auth.ErrBadInput)
 }
 
-func lineageOfUser(t *testing.T, fx Fixture, id auth.UserID) string {
+func lineageRead(t *testing.T, fx Fixture, id auth.UserID) auth.Lineage {
 	t.Helper()
 	l, err := fx.Store.PasswordLineage(bg(), id)
 	must(t, "PasswordLineage "+string(id), err)
 	return l
+}
+
+// lineageOfUser is the effective lineage of id's password.
+func lineageOfUser(t *testing.T, fx Fixture, id auth.UserID) string {
+	t.Helper()
+	return lineageRead(t, fx, id).Effective
 }
 
 // passwordLineage: SetPassword starts a new lineage even for the hash it
@@ -360,6 +366,11 @@ func passwordLineage(t *testing.T, fx Fixture) {
 	}
 	if got := lineageOfUser(t, fx, u.ID); got != l1 {
 		t.Fatal("RehashPassword moved the lineage")
+	}
+	// FromHash follows the stored hash, not the lineage: it is what a set to
+	// the new hash would start, and so differs from the carried lineage.
+	if r := lineageRead(t, fx, u.ID); r.FromHash == "" || r.FromHash == r.Effective {
+		t.Fatalf("after a rehash FromHash = %q, Effective = %q; FromHash must be the new hash's own", r.FromHash, r.Effective)
 	}
 	if !getUser(t, fx, u.ID).HasPassword {
 		t.Fatal("HasPassword is false after a rehash")
@@ -387,8 +398,8 @@ func passwordLineage(t *testing.T, fx Fixture) {
 	must(t, "SetPassword(clear)", commit(t, fx, func(b *storage.Batch) error {
 		return fx.Store.SetPassword(b, user("01JTALIA", "talia-al-ghul", 6), "")
 	}))
-	if got := lineageOfUser(t, fx, u.ID); got != "" {
-		t.Fatalf("lineage after the password was cleared = %q", got)
+	if r := lineageRead(t, fx, u.ID); r != (auth.Lineage{}) {
+		t.Fatalf("lineage after the password was cleared = %+v", r)
 	}
 }
 
@@ -432,6 +443,17 @@ func passwordLineageDefault(t *testing.T, fx Fixture) {
 	}))
 	if got := lineageOfUser(t, fx, "01JIMPA1"); got != lA2 {
 		t.Fatal("a rehash of an imported record moved its lineage off the import's")
+	}
+	// FromHash is independent of the stored field. A record with no field
+	// reads Effective == FromHash; the rehashed one's FromHash is its new
+	// hash's, and a set to that same hash starts exactly that lineage.
+	if r := lineageRead(t, fx, "01JIMPA2"); r.Effective != r.FromHash || r.FromHash != lA2 {
+		t.Fatalf("a record with no lineage field reads %+v, want both = %q", r, lA2)
+	}
+	set2 := user("01JSETA2", "montoya-two", 1)
+	must(t, "SetPassword(rehashed hash)", commit(t, fx, func(b *storage.Batch) error { return fx.Store.SetPassword(b, set2, hA2) }))
+	if got, want := lineageRead(t, fx, "01JIMPA1").FromHash, lineageOfUser(t, fx, "01JSETA2"); got != want || got == lA2 {
+		t.Fatalf("FromHash of the rehashed record = %q, lineage of a set to its hash = %q", got, want)
 	}
 }
 
