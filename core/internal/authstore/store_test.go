@@ -571,3 +571,27 @@ func TestUserRecord_RollbackTargetReadsRowsWithALineage(t *testing.T) {
 		t.Fatalf("a row rewritten by the older shape: lineage field %q, effective %q", rec.PasswordLineage, rec.effectiveLineage())
 	}
 }
+
+// TestUserRecord_NoPasswordReadsNoLineage: a stored lineage next to an empty
+// hash (a row an archive planted, or one a clear left behind in an older
+// build) reads as no lineage, and the next write of the row drops it.
+func TestUserRecord_NoPasswordReadsNoLineage(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	u := &auth.User{ID: "01JHARLEY", Username: "harley", Status: auth.StatusActive, Version: 1}
+	stageCommit(t, st, func(b *storage.Batch) error { return st.PutUser(b, u) })
+	raw, err := codec.JSON[userRecord](1).Encode(userRecord{User: *u, PasswordLineage: lineageOf(authtestArgon(t))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSet(t, st, userKey(u.ID), raw)
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{}) {
+		t.Fatalf("lineage of a row with no hash = %+v, %v", got, err)
+	}
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.PutUser(b, &auth.User{ID: u.ID, Username: "harley", Status: auth.StatusActive, Version: 2})
+	})
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" {
+		t.Fatalf("a write of a row with no hash kept the lineage %q", rec.PasswordLineage)
+	}
+}
