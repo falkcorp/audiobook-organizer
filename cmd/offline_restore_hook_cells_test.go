@@ -583,13 +583,17 @@ func rhHeadCreds(t *testing.T, dbPath, username, keyName string) (rawKey string,
 	return raw, sess
 }
 
-// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming is
-// the rollback and re-upgrade chain end to end, with nothing stood in for the
-// previous build: a HEAD store with the owner's key is flipped by an identity
-// boot, `storage restore-offline --checkpoint` puts the pre-flip checkpoint back,
-// the previous build then serves it (HEAD's own store calls make a key and a
-// session), and the identity boot after it imports the HEAD accounts and keys
-// (M3), runs the restore's hooks and reads the store.
+// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming runs
+// the rollback and re-upgrade chain through the real offline command and the real
+// identity boot: a HEAD store with the owner's key is flipped by an identity boot,
+// `storage restore-offline --checkpoint` puts the pre-flip checkpoint back, HEAD's
+// own store calls make a key and a session in it, and the identity boot after
+// that imports the HEAD accounts and keys (M3) before it runs the restore's hooks.
+//
+// What stands in for the previous build is its store calls (OpenStandalone,
+// CreateAPIKey, CreateSession), not a started HEAD server, and the cell does not
+// assert the store's generation (the kernel cells do, at the recorded generation
+// plus one). It proves the import-then-hooks order and the key rule on that path.
 //
 // The restore's journal covers the interval, so the hooks do not ask every key to
 // confirm. What that must not do is carry the credentials the previous build made
