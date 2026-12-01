@@ -479,7 +479,7 @@ func (s *Store) PutUser(b *storage.Batch, u *auth.User) error {
 }
 
 // AdoptPasswordLineage stages u with the stored hash kept and lineage as the
-// stored lineage (auth.UserStore): the restore hook's write.
+// stored lineage (auth.RestoreLineage): the restore hook's write.
 func (s *Store) AdoptPasswordLineage(b *storage.Batch, u *auth.User, lineage string) error {
 	return s.putUser(b, u, passwordAdopt, lineage)
 }
@@ -677,7 +677,7 @@ func (s *Store) PasswordHash(ctx context.Context, id auth.UserID) (string, error
 }
 
 // PasswordLineage reads both lineages of id's password from one decoded row
-// (auth.UserStore, auth.Lineage).
+// (auth.LineageReader, auth.Lineage).
 func (s *Store) PasswordLineage(ctx context.Context, id auth.UserID) (auth.Lineage, error) {
 	raw, err := s.get(ctx, userKey(id))
 	if err != nil {
