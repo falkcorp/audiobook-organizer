@@ -61,7 +61,9 @@ func (rb *restoreBoot) adopted() bool { return rb != nil && rb.Adopted }
 // provably-live check needs (a read after the open would see the boot's own bump
 // of the generation). A P0a restore boot places its own store, so it reads none.
 func (k *Kernel) noteLiveGeneration(ctx context.Context) error {
-	if k.swap == nil || k.swap.out.Boot == restoreswap.BootRestore {
+	// Only the identity boot adopts a journal, so a build before the flip neither
+	// reads the journals nor refuses to boot over them.
+	if k.swap == nil || k.swap.out.Boot == restoreswap.BootRestore || !k.identityBootDeclared() {
 		return nil
 	}
 	all, err := restoreswap.ListRestores(bootseam.FS(ctx), k.cfg.StateDir)
@@ -202,17 +204,26 @@ func (k *Kernel) adoptOwedRestores(ctx context.Context, o owedRestores) *restore
 	live := len(open) == 1 && o.provablyLive(run)
 	rb.TrustDone = live
 	covered := live && k.coverFromSetAside(ctx, rb, run, log)
+	// The journal covers the keys only when the set-aside store is open and the
+	// restore stated the journal seq the coverage starts at: with no seq (foreign)
+	// the set-aside store is read but no revocation is derived from the journal.
+	journalCovered := covered && !rb.Foreign
 	for _, s := range open {
 		rb.CloseAfter = append(rb.CloseAfter, s.ID)
-		log.Warn("kernel: a restore journal is open: no boot ran its restore hooks, so this boot runs them"+failClosedText(covered),
-			"restore", s.ID, "why", s.Why, "open_journals", len(open), "covered", covered)
+		log.Warn("kernel: a restore journal is open: no boot ran its restore hooks, so this boot runs them"+coverageText(covered, rb.Foreign),
+			"restore", s.ID, "why", s.Why, "open_journals", len(open), "covered", journalCovered)
 	}
 	return rb
 }
 
-// failClosedText is what a WARN says of the run's coverage.
-func failClosedText(covered bool) string {
-	if covered {
+// coverageText is what a WARN says of the run's coverage: setAside is whether the
+// store the restore replaced is open to the hooks, foreign whether the restore
+// stated no journal seq, which leaves the journal covering nothing.
+func coverageText(setAside, foreign bool) string {
+	switch {
+	case setAside && foreign:
+		return ", reading the store the restore replaced but with no journal coverage of the API keys (the restore recorded no journal seq): every key needs confirmation"
+	case setAside:
 		return ", with the journal coverage of the store the restore replaced"
 	}
 	return ", fail-closed (every key needs confirmation, every session is deleted, no audit copy-forward)"
