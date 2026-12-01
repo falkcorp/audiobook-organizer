@@ -403,7 +403,7 @@ func adoptWarn(t *testing.T, h *evHost) string {
 	c := h.cfg
 	c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	h.mustBoot(c)
-	for _, line := range strings.Split(logs.String(), "\n") {
+	for line := range strings.SplitSeq(logs.String(), "\n") {
 		if strings.Contains(line, "level=WARN") && strings.Contains(line, "a restore journal is open") {
 			return line
 		}
