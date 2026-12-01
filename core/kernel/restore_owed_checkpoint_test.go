@@ -302,6 +302,64 @@ func TestOwedRestore_ASecondCheckpointRestoreAfterACoveredOneStaysCovered(t *tes
 	h.close(k)
 }
 
+// epochRunOf is whether the store holds auth's RestoreEpochRun marker of restore
+// id's run: the c/auth row PostRestore's step 3 stages with the credential-epoch
+// bump, whose run key is restore:<id>:seq:<n>. A run that never went through the
+// hooks leaves none, and an archive's completion record (c/backup) is no such row.
+func epochRunOf(t *testing.T, k *Kernel, id string) bool {
+	t.Helper()
+	ks, ok := k.store.db.Keyspace("core/auth")
+	if !ok {
+		t.Fatal("no core/auth keyspace")
+	}
+	want := []byte("restore:" + id + ":")
+	for kv, err := range ks.Scan(t.Context(), storage.ScanOptions{}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(kv.Value, want) {
+			return true
+		}
+	}
+	return false
+}
+
+// A journal that cannot take the restore line does not skip the adopted run's
+// hooks: with no line the run has no completion record to read, and it must still
+// bump the credential epochs, end the sessions and write its marker. The backup
+// directory is read-only, so the journal cannot be created and the restore line
+// cannot be appended (restoreLine logs it and goes on); the cell checks that the
+// run really had no line before it asks for the hooks' marker.
+func TestOwedRestore_AnAdoptedRunWhoseRestoreLineCouldNotBeJournaledStillRunsItsHooks(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	h, id := hostLossRestore(t)
+	dir := resolveBackupDir("", h.cfg.StoragePath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	k := h.mustBoot(h.cfg)
+	if line := k.ident.p4d.Reapply.RestoreLine; line != 0 {
+		t.Fatalf("the restore line was journaled at seq %d: the cell does not exercise a run with none", line)
+	}
+	if !k.ident.p4d.Hooks.Ran {
+		t.Error("an adopted run whose restore line could not be journaled skipped its hooks")
+	}
+	if !epochRunOf(t, k, id) {
+		t.Error("the store holds no marker of the run's credential-epoch bump: the hooks never ran")
+	}
+	if !marked(t, h, id) {
+		t.Error("the restore's journal was not closed")
+	}
+	h.close(k)
+}
+
 // markStatFS is a filesystem on which stat of a restore journal's hooks.done mark
 // fails, as a store whose journal directory this boot cannot probe would: the
 // restore journals read at P0a's end (ListRestores) refuse, and nothing else
