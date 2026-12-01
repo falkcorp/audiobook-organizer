@@ -99,8 +99,9 @@ func revertRestore(t *testing.T) Fixture {
 // evidence of a store that served, and no hook runs. The journal records the
 // placed store's generation, as the restore command does, and the swapper sets
 // the replaced store aside, so the boot that adopts the journal finds a store it
-// can prove is the placed one and a set-aside store to cover the run with: the
-// covered path, TrustDone included. The journal is open (it owes the restore
+// can prove is the placed one and a set-aside store to read: the covered path,
+// TrustDone included, in its foreign shape (the restore states no journal seq, so
+// the journal covers no key). The journal is open (it owes the restore
 // hooks and holds no hooks.done), so the boot adopts it as its restore boot: it
 // runs the hooks and writes the mark that closes the journal, the writer the
 // matrix kills and fails here. A kill or an error at the mark leaves the journal
