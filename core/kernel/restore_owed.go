@@ -91,23 +91,34 @@ type owedRestores struct {
 }
 
 // provablyLive is whether the store this boot opens is the placed store the
-// journal recorded: the generation it held before this boot equals the recorded
-// one, and no other journal records it. A recorded generation that is missing (an
-// online-staged restore, a store whose generation could not be read, a build
-// before the field), a live generation that could not be read, a mismatch and a
-// duplicate (two restores of one archive place the same generation) cannot be
-// proven.
+// journal recorded: the generation it held before this boot is the recorded one
+// (this is the first start since the restore), or the one after it (the build
+// before the flip started once on the restored store, as a rollback does, and
+// bumped it for its new directory), and no other journal could claim the same
+// generation. A recorded generation that is missing (an online-staged restore, a
+// store whose generation could not be read, a build before the field), a live
+// generation that could not be read, one further from the recorded than that,
+// and an ambiguity (two restores of one archive place the same generation, or
+// another journal's own window holds the live one) cannot be proven.
 //
-// The generation is read before this boot's open (generationBeforeOpen), so the
-// boot that first runs the hooks matches, and every later boot, whose store this
-// boot's open bumped for the new directory, does not: a crash before the mark
-// costs a second run, never a skipped one.
+// The generation is read before this boot's open (generationBeforeOpen). A crash
+// between the hooks and the mark leaves the store one generation on, which this
+// window still admits, so the boot after it closes the journal on the run's own
+// Done record (never a skipped run: the record is written only by a run that went
+// through every hook, and it is keyed by this restore's ID).
 func (o owedRestores) provablyLive(s restoreswap.RestoreSummary) bool {
-	if s.Generation == nil || o.Live == nil || *s.Generation != *o.Live {
+	if s.Generation == nil || o.Live == nil {
+		return false
+	}
+	live := *o.Live
+	if live != *s.Generation && live != *s.Generation+1 {
 		return false
 	}
 	for _, other := range o.All {
-		if other.ID != s.ID && other.Generation != nil && *other.Generation == *s.Generation {
+		if other.ID == s.ID || other.Generation == nil {
+			continue
+		}
+		if *other.Generation == live || *other.Generation+1 == live || *other.Generation == *s.Generation {
 			return false
 		}
 	}
