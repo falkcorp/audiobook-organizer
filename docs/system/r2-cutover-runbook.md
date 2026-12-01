@@ -29,7 +29,8 @@ Placeholders, used everywhere below:
    to need `sudo` and no target exists for it, stop: that is a gap, and the [gaps list](#known-gaps) names each one.
    The two steps you do on the server yourself, [P6](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal) and Step 0 on Path B, have nothing to type: the agents put
    one script per step in `~/aorg-owner/` (source: `deploy/owner/`), run it with `--dry-run` first, and you run
-   `bash ~/aorg-owner/<script>.sh`.
+   `bash ~/aorg-owner/<script>.sh`. On a host where no script is staged yet, one script you fetch yourself,
+   `install-step0-helpers.sh`, stages the Step 0 scripts and runs P6 (see [P6](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal)).
 2. **Fixing forward is the default.** Going back after R2 has run throws away writes and brings back revoked
    credentials (see [Roll back](#roll-back)). Roll back only when R2 cannot be fixed in place.
 
@@ -74,7 +75,7 @@ only read them there.
 | P3 | The stopgap is gone: the unit has a finite start timeout again. | `ssh <server> systemctl show -p TimeoutStartUSec audiobook-organizer.service` prints `TimeoutStartUSec=5min`, not `infinity`. If it still says `infinity`, the last deploy predates the fixes: tell the agents before going on. |
 | P4 | Enough free space for R2's first boot (it may take a checkpoint and rewrite ranges). | `ssh <server> df -B1 --output=avail <db parent dir>` must be larger than `ssh <server> du -sb <db dir>`. If not, free space first, or the boot halts before it writes anything. |
 | P5 | The rollback helpers answer. | `make rollback-check` prints the generations list (no `sudo` password prompt, no refusal). |
-| P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers, an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment. **Do it before the prod-copy rehearsal**, not only before Step 7. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: P6 is in place`, after printing an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
+| P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers (and their sudoers lines), an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment, and the Step 0 owner scripts are in `~/aorg-owner/`. **Do it before the prod-copy rehearsal**, not only before Step 7, and in any case before the deploy: a first boot that refuses with exit 78 has no Step 0 list/apply path without it, and `make rollback-restore` fails on the flipped host. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: the Step 0 helpers are in place`, after P6's `done: P6 is in place` and an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
 | P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | the R2-01c PR description |
 
 ### P6: reinstall the rollback helpers (owner, before the prod-copy rehearsal)
@@ -85,15 +86,26 @@ and `make rollback-restore RELEASE=<tag>` fail on the production host (the resto
 flipped binary with that environment), and so would `make export-keyring`. A rollback you cannot run is no rollback,
 so this is done first, not discovered at Step 7.
 
-**Do.** The agents put `r2-p6-reinstall.sh` (source: `deploy/owner/r2-p6-reinstall.sh`, pinned to the commit you are
-deploying) in `~/aorg-owner/` on the host and run it with `--dry-run` first, which does everything except the
-`sudo` install. Then you run, on the deploy host:
+**Do.** On the deploy host, as yourself (never with `sudo`), with `<SHA>` the full 40-character commit you are
+deploying:
 
 ```bash
-bash ~/aorg-owner/r2-p6-reinstall.sh
+[ -d ~/aorg-owner/src/.git ] || git clone -q --filter=blob:none https://github.com/falkcorp/audiobook-organizer.git ~/aorg-owner/src
+git -C ~/aorg-owner/src fetch -q origin main
+git -C ~/aorg-owner/src show origin/main:deploy/owner/install-step0-helpers.sh > ~/aorg-owner/install-step0-helpers.sh
+bash ~/aorg-owner/install-step0-helpers.sh --pin <SHA> --dry-run
+bash ~/aorg-owner/install-step0-helpers.sh --pin <SHA>
 ```
 
-It asks for your `sudo` password once, because the installer runs as root. In order, it:
+`install-step0-helpers.sh` (source: `deploy/owner/install-step0-helpers.sh`) checks out `<SHA>` in
+`~/aorg-owner/src` (on `origin/main`, no local changes), copies that commit's `service-stop.sh`, `service-start.sh`,
+`cutover-blockers-list.sh`, `cutover-blockers-apply.sh` and `r2-p6-reinstall.sh` (its pinned commit set to `<SHA>`)
+into `~/aorg-owner/` (mode 0700; a symlink or a non-file in their place is refused before anything is copied), and
+then runs `r2-p6-reinstall.sh`. With `--dry-run` it runs P6's own dry run, which does everything except the `sudo`
+install. It does not copy `r2-p6-undo.sh`, whose pinned commit is the bundle installed before P6 (see Undo below).
+Already staged? `bash ~/aorg-owner/r2-p6-reinstall.sh` alone is the same P6.
+
+P6 asks for your `sudo` password once, because the installer runs as root. In order, it:
 
 1. checks out the pinned commit in `~/aorg-owner/src` and refuses a commit that is not on `origin/main` or a
    checkout with local changes;
