@@ -1,5 +1,5 @@
 <!-- file: docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md -->
-<!-- version: 1.1.0 -->
+<!-- version: 1.2.0 -->
 <!-- guid: 6c1f0b52-7d3a-4e8b-9a14-3f5e2b8d7c60 -->
 <!-- last-edited: 2026-12-01 -->
 
@@ -137,6 +137,45 @@ workers never touch the same book) that, per superseded book past retention:
 4. Dry-run by default (a preview report listing books, bytes reclaimed, torrents and
    files); apply is a separate, explicit run.
 
+### 3.9 What we keep about files that were reclaimed (recommendation)
+
+Yes, keep the record. Never keep the bytes, always keep the proof. Recommendation: a
+separate **retired-file ledger**, not rows left in the hot file table.
+
+- **What an entry holds:** book and version it belonged to, `superseded_by` (the new
+  m4b's book/version and file), the file's library-relative path (no host paths), size,
+  sha256, codec, duration, bitrate, the audio fingerprint (or a stable digest of it plus
+  the fingerprint store key), the torrent hash and torrent-relative path, the fingerprint
+  verdict and score that authorised removal, `superseded_at`, `reclaimed_at`, and bytes
+  actually reclaimed (0 for the side that shared blocks).
+- **Why a separate keyspace and not `book_file` rows:** `book_file` is read by the
+  scanner, dedup, organise, the ABS mapper and the library listing. Thousands of dead
+  rows would slow every one of those scans and force every reader to learn a "reclaimed"
+  filter, and a reader that forgets the filter would show or re-import a file that no
+  longer exists. A ledger keyed by sha256 and by book is written once, read rarely, and
+  invisible to the hot paths. (Same Pebble store, its own key prefix, so it is covered by
+  the existing backup, restore and cutover machinery rather than a second database.)
+- **What it buys:** (a) the owner can see space at a glance: a summary row (count,
+  bytes reclaimed, bytes still held in the soft-deleted retention window, bytes saved by
+  reflink sharing) maintained as counters, so the UI and an API read it in O(1) instead
+  of summing the ledger; (b) re-download protection: when Deluge or an import sees a
+  torrent or file whose sha256 or torrent hash is in the ledger, it is recognised as
+  already replaced and is not re-imported as a new book; (c) the audit trail that the
+  removal was verified.
+- **Retention:** the ledger is small (a few hundred bytes per file). Keep it
+  indefinitely by default; an optional `reclaim.ledger_retention_days` prunes it, and
+  pruning is the only thing that makes the proof go away.
+- **The repo rule it touches:** the standing rule is NEVER delete `book_file` rows,
+  repoint them. During the soft-delete window the rows stay exactly as they are. At
+  cleanup, each row becomes a ledger entry and the row leaves `book_file` in ONE
+  transaction (write ledger entry, then remove the row, never the reverse; a crash
+  leaves both, which is safe and re-runnable). That is a deliberate use of "repoint": the
+  identity moves to the ledger. It needs an explicit owner exception to the rule; the
+  alternative that needs no exception is to keep the rows with a `reclaimed` state and
+  filter them in every reader, which this plan advises against for the reasons above.
+- **Migration/versioning:** the ledger is a new record type, so it carries a format
+  version from day one and is added to the backup/restore and cutover checks.
+
 ## 4. Phases and exit criteria
 
 0. Spike (read-only): provider chapter source, shape, coverage over a 20-book sample,
@@ -212,12 +251,14 @@ Resolved:
    one side frees NO space, because reflinked files share blocks: the blocks are
    released only when the last reference is gone. See 3.8 step 3b.
 
-Still open (need an answer before phase 5):
+Still open (need an answer before phase 5; item 7 before phase 3):
 
 4. Default retention days when auto cleanup is turned on.
 5. Re-encode target for mp3 sources (bitrate, mono or keep stereo).
 6. Should a refused chapter set still allow the single-m4b build with embedded or
    synthesized chapters, or skip the book?
+7. Approve the retired-file ledger (3.9) as an exception to the never-delete-
+   `book_file`-rows rule, rows moving to the ledger at cleanup in one transaction?
 
 ## 9. Sequencing
 
