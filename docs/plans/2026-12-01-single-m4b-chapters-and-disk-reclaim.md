@@ -1,5 +1,5 @@
 <!-- file: docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md -->
-<!-- version: 1.3.0 -->
+<!-- version: 1.4.0 -->
 <!-- guid: 6c1f0b52-7d3a-4e8b-9a14-3f5e2b8d7c60 -->
 <!-- last-edited: 2026-12-01 -->
 
@@ -431,25 +431,24 @@ Resolved (2026-12-01 02:01 EST):
    data; removing only one side frees no space. Note: in-place imports have no separate
    library copy (3.8 step 5).
 
+Resolved (2026-12-01 13:50 EST):
+
+4. Default retention when auto cleanup is on: 30 days (cleanup itself stays default off).
+5. mp3 and other non-AAC sources: AAC at the source bitrate, capped at 96-128 kb/s, keep
+   the source channel count, never above source.
+6. A refused chapter set: build the single m4b anyway with one chapter per source file
+   and raise a review item showing the rejected set. The book is never skipped.
+7. Ledger and the never-delete-rows rule: no exception needed. Keep the rows (purge
+   already does), hide them in the store read, and keep the ledger as an extra record
+   (3.9).
+9. Audio in a torrent that maps to no book: blocks removal of that torrent and raises a
+   review item; non-audio sidecars are allowed.
+10. A reclaimed release is blocked from re-download, with a one-click owner override.
+
 Still open:
 
-4. (before phase 5) Default retention days when auto cleanup is on. Recommendation: 30.
-5. (before phase 3) Re-encode target for mp3 sources. Recommendation: same bitrate as the
-   source capped at 64 kb/s, keep the source channel count; never above source.
-6. (before phase 3) A refused chapter set: build the single m4b with embedded or
-   synthesized chapters, or skip the book? Recommendation: skip by default; once cleanup
-   runs the single m4b is the only copy, so it should carry real chapters.
-7. (before phase 5) Ledger and the never-delete-rows rule. Revised recommendation: no
-   exception needed. Keep the rows (purge already does), hide them in the store read,
-   and keep the ledger as an extra record (3.9).
 8. (before phase 3) Soft-delete state: new `superseded` status refused by every
    lifecycle transition (recommended), or `alt` plus a supersede record?
-9. (before phase 5) The multi-book torrent ruling cannot be applied literally when a
-   torrent holds audio that is in no book. Recommendation: every audio file must map to a
-   verified superseded version; non-audio sidecars allowed; unmapped audio blocks.
-10. (before phase 6) After reclaim, `CheckFingerprint` blocks re-importing the removed
-    torrent. Should the reclaimed torrent stay blocked (recommended: yes, it was
-    replaced), and where does the owner unblock one?
 
 ## 9. Sequencing
 
