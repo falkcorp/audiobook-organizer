@@ -9,12 +9,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/internal/bootseam"
@@ -463,11 +466,12 @@ func TestOwedRestore_TwoOpenJournalsRunOnceFailClosedAndBothClose(t *testing.T) 
 	}
 }
 
-// C7 (Q3-b): an offline restore A is open and a second restore R is staged online
-// and applied by this boot's P0a. R's run takes A along: one run, fail-closed (A's
-// set-aside store is not R's pre-swap store, so every admin is listed), A's mark
-// written after R's `applied`, nothing left open, and the boot after quiet.
-func TestOwedRestore_ARestoreBootTakesAnOlderOpenJournalAlongFailClosed(t *testing.T) {
+// olderOpenThenStagedRestore is an offline restore (an archive holding an admin)
+// that no boot has run the hooks of, and a second restore staged online over it
+// that the next identity boot applies at P0a. It returns the host, the older
+// restore's ID and the admin.
+func olderOpenThenStagedRestore(t *testing.T) (*evHost, string, auth.User) {
+	t.Helper()
 	src := newOwedHost(t)
 	k0 := src.mustBoot(src.cfg)
 	oracle := makeAdmin(t, k0, "oracle")
@@ -488,7 +492,15 @@ func TestOwedRestore_ARestoreBootTakesAnOlderOpenJournalAlongFailClosed(t *testi
 	if got := openRestores(t, h); !slices.Equal(got, []string{older}) {
 		t.Fatalf("open restores before the boot = %v, want [%s]", got, older)
 	}
+	return h, older, oracle
+}
 
+// C7 (Q3-b): an offline restore A is open and a second restore R is staged online
+// and applied by this boot's P0a. R's run takes A along: one run, fail-closed (A's
+// set-aside store is not R's pre-swap store, so every admin is listed), A's mark
+// written after R's `applied`, nothing left open, and the boot after quiet.
+func TestOwedRestore_ARestoreBootTakesAnOlderOpenJournalAlongFailClosed(t *testing.T) {
+	h, older, oracle := olderOpenThenStagedRestore(t)
 	order := &labelOrder{}
 	h.ctx = bootseam.With(h.t.Context(), &bootseam.Seams{BuildID: swapBuild, Labels: order})
 	k := h.mustBoot(h.cfg)
@@ -512,6 +524,25 @@ func TestOwedRestore_ARestoreBootTakesAnOlderOpenJournalAlongFailClosed(t *testi
 	h.ctx = bootseam.With(h.t.Context(), &bootseam.Seams{BuildID: swapBuild})
 	if again := h.mustBoot(h.cfg); again.ident.p4d.Hooks.Ran {
 		t.Error("the boot after the restore ran the hooks again")
+	}
+}
+
+// C7, the warning: a restore boot that finds an older journal still open says so,
+// naming that journal's ID, and says the run is fail-closed.
+func TestOwedRestore_ARestoreBootWarnsNamingTheOlderOpenJournal(t *testing.T) {
+	h, older, _ := olderOpenThenStagedRestore(t)
+	var logs bytes.Buffer
+	c := h.cfg
+	c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+	h.mustBoot(c)
+	var warned bool
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") && strings.Contains(line, "older_restore="+older) && strings.Contains(line, "fail-closed") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Errorf("no WARN naming the older journal %s and the fail-closed run in:\n%s", older, logs.String())
 	}
 }
 
@@ -569,5 +600,298 @@ func TestOwedRestore_ProdShapePreFlipStoreWithARewriteJournalRunsNoHooks(t *test
 			}
 		}
 		h.close(k)
+	}
+}
+
+// ranOnce boots h's store as the identity build, which runs the hooks of the
+// open restore id (a host loss restore); it returns the store's generation after
+// that boot and the restore line the boot wrote, and closes the kernel.
+func (h *evHost) ranOnce(id string) (gen, line uint64) {
+	h.t.Helper()
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran || !marked(h.t, h, id) {
+		h.t.Fatalf("the first boot ran its hooks = %v, closed = %v", k.ident.p4d.Hooks.Ran, marked(h.t, h, id))
+	}
+	gen, line = owedGeneration(h.t, k), restoreLineOf(h.t, k, id)
+	if line == 0 {
+		h.t.Fatal("the first boot wrote no restore line")
+	}
+	h.close(k)
+	return gen, line
+}
+
+// C10: the Done record of a journal's own hook run closes it only when its store
+// is provably the one the restore placed: the journal recorded the generation the
+// store holds, and no other journal records it. The first boot after the restore
+// passes this (the generation is read before the open bumps it) and every later
+// boot fails it; here the journal is made to read live again after the first boot
+// ran, with the mark lost, to show what each unproven shape does.
+func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T) {
+	type shape struct {
+		name    string
+		prepare func(h *evHost, id string, gen uint64)
+		skip    bool // the hooks are skipped: the Done record counts
+	}
+	setGen := func(g *uint64) func(h *evHost, id string, gen uint64) {
+		return func(h *evHost, id string, _ uint64) {
+			h.setEvidence(id, func(e *restorejournal.Evidence) { e.PlacedGeneration = g })
+		}
+	}
+	plus := func(gen uint64) *uint64 { g := gen + 1; return &g }
+	for _, tc := range []shape{
+		{"live", func(h *evHost, id string, gen uint64) { setGen(&gen)(h, id, gen) }, true},
+		{"generation mismatch", func(h *evHost, id string, gen uint64) { setGen(plus(gen))(h, id, gen) }, false},
+		{"field-less", setGen(nil), false},
+		{"another journal records the same generation", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
+		}, false},
+		{"unreadable journal", func(h *evHost, id string, gen uint64) {
+			raw, err := os.ReadFile(h.journalFile(id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(h.journalFile(id), append([]byte("not json\n"), raw...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"two open journals, the newest holding the Done record", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("r-older-owes", owedClock.Add(-48*time.Hour), restorejournal.KindArchive, oweEvidence(nil))
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, id := hostLossRestore(t)
+			gen, _ := h.ranOnce(id)
+			h.removeMark(id)
+			tc.prepare(h, id, gen)
+
+			k := h.mustBoot(h.cfg)
+			if got := k.ident.p4d.Hooks.Ran; got == tc.skip {
+				t.Errorf("hooks ran = %v, want %v (the Done record counts: %v)", got, !tc.skip, tc.skip)
+			}
+			if !marked(t, h, id) {
+				t.Error("the journal was left open")
+			}
+		})
+	}
+}
+
+// C11 (Q2-b): a completion record counts for a restore line only under exactly
+// restore:<id>:seq:<n>, n that line: a record under a key that merely begins with
+// it, under another seq's, or under another restore's, is read as not done, and
+// the hooks run again, even when every other proof holds.
+func TestOwedRestore_ADoneRecordUnderAnotherKeyIsNotDone(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  func(id string, n uint64) string
+	}{
+		{"a key that begins with it", func(id string, n uint64) string { return fmt.Sprintf("restore:%s:seq:%d", id, n*10) }},
+		{"another seq", func(id string, n uint64) string { return fmt.Sprintf("restore:%s:seq:%d", id, n+1) }},
+		{"another restore", func(_ string, n uint64) string { return fmt.Sprintf("restore:r-joker:seq:%d", n) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, id := hostLossRestore(t)
+			k := h.mustBoot(h.cfg)
+			n := restoreLineOf(t, k, id)
+			gen := owedGeneration(t, k)
+			putHooked(t, k, n, tc.key(id, n))
+			h.close(k)
+			h.removeMark(id)
+			h.setEvidence(id, func(e *restorejournal.Evidence) { e.PlacedGeneration = &gen })
+
+			again := h.mustBoot(h.cfg)
+			if !again.ident.p4d.Hooks.Ran {
+				t.Errorf("the hooks did not run again for a record under %q", tc.key(id, n))
+			}
+		})
+	}
+}
+
+// Q2-a: an archive carries the completion record of a restore that is open on this
+// host. A second offline restore places that archive; the first journal's
+// recorded generation is not the store's, so the record it finds is the
+// archive's and the hooks run.
+func TestOwedRestore_AnArchiveCarryingADoneRecordDoesNotCloseAnOpenJournal(t *testing.T) {
+	h, a := hostLossRestore(t)
+	h.ranOnce(a)
+	saved := h.archiveOf()
+	h.removeMark(a)
+	h.restoreArchive(saved)
+	all, err := restoreswap.ListRestores(bootseam.FS(h.ctx), h.state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range all {
+		if s.ID != a {
+			if err := restoreswap.MarkHooksDone(h.ctx, bootseam.FS(h.ctx), h.state, s.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if got := openRestores(t, h); !slices.Equal(got, []string{a}) {
+		t.Fatalf("open restores = %v, want only %s", got, a)
+	}
+
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran {
+		t.Error("the hooks did not run: the archive's completion record closed the journal")
+	}
+}
+
+// planFor is the restore boot the identity boot would build for h's open
+// journals: it boots the store with the identity switch off, which leaves every
+// journal open, and plans on that kernel.
+func (h *evHost) planFor(liveUnreadable bool) *restoreBoot {
+	h.t.Helper()
+	off := h.cfg
+	off.IdentityBoot = false
+	k := h.mustBoot(off)
+	if liveUnreadable {
+		k.swap.liveGen = nil // the generation the store held before the boot could not be read
+	}
+	rb, err := k.planOwedRestores(h.ctx, nil)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if rb == nil {
+		h.t.Fatal("no restore boot was planned for the open journals")
+	}
+	return rb
+}
+
+// setAside is where the store restore id replaced was set aside.
+func (h *evHost) setAside(id string) string {
+	h.t.Helper()
+	recs := h.journal(id)
+	ev := recs[owedIndex(recs)].Evidence
+	return restorejournal.SetAsideDest(h.state, h.db, id, ev.DBPath)
+}
+
+// Coverage: the sole open journal whose store is provably live and whose
+// set-aside store is there gets the pre-swap store a restore boot gets, and the
+// source's journal seq as its boundary. Each of the four conditions is the only
+// thing missing in one of these shapes: the run is then fail-closed (no pre-swap
+// store), and a seq that was not recorded leaves the pre-swap store open and
+// derives no revocation (foreign).
+func TestOwedRestore_CoverageNeedsASoleLiveJournalAndItsSetAsideStore(t *testing.T) {
+	const seq = 3
+	recorded := func(h *evHost, id string) {
+		h.setEvidence(id, func(e *restorejournal.Evidence) { s := uint64(seq); e.SourceJournalSeq = &s })
+	}
+	for _, tc := range []struct {
+		name         string
+		prepare      func(h *evHost, id string)
+		wantPreSwap  bool
+		wantForeign  bool
+		wantSeq      uint64
+		wantTrusting bool
+	}{
+		{"sole, live, set-aside present, seq recorded", recorded, true, false, seq, true},
+		{"condition d: the source seq was not recorded", func(h *evHost, id string) {}, true, true, 0, true},
+		{"condition a: another journal is open", func(h *evHost, id string) {
+			recorded(h, id)
+			h.plant("r-also-open", owedClock.Add(-time.Hour), restorejournal.KindArchive, oweEvidence(nil))
+		}, false, false, 0, false},
+		{"condition b: the generation does not match", func(h *evHost, id string) {
+			recorded(h, id)
+			h.setEvidence(id, func(e *restorejournal.Evidence) { g := uint64(99); e.PlacedGeneration = &g })
+		}, false, false, 0, false},
+		{"condition b: no generation recorded", func(h *evHost, id string) {
+			recorded(h, id)
+			h.setEvidence(id, func(e *restorejournal.Evidence) { e.PlacedGeneration = nil })
+		}, false, false, 0, false},
+		{"condition c: the set-aside store is gone", func(h *evHost, id string) {
+			recorded(h, id)
+			if err := os.RemoveAll(h.setAside(id)); err != nil {
+				t.Fatal(err)
+			}
+		}, false, false, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, id := hostLossRestore(t)
+			tc.prepare(h, id)
+			rb := h.planFor(false)
+			if got := rb.PreSwapDir != ""; got != tc.wantPreSwap {
+				t.Errorf("pre-swap store %q: set = %v, want %v", rb.PreSwapDir, got, tc.wantPreSwap)
+			}
+			if tc.wantPreSwap && rb.PreSwapDir != h.setAside(id) {
+				t.Errorf("pre-swap store = %q, want the set-aside %q", rb.PreSwapDir, h.setAside(id))
+			}
+			if rb.Foreign != tc.wantForeign {
+				t.Errorf("foreign = %v, want %v", rb.Foreign, tc.wantForeign)
+			}
+			if tc.wantPreSwap && !tc.wantForeign && rb.SourceSeq != tc.wantSeq {
+				t.Errorf("source seq = %d, want %d", rb.SourceSeq, tc.wantSeq)
+			}
+			if rb.TrustDone != tc.wantTrusting {
+				t.Errorf("trust done = %v, want %v", rb.TrustDone, tc.wantTrusting)
+			}
+		})
+	}
+}
+
+// Condition b, the live side: a store whose generation could not be read before
+// the boot opened it proves nothing, whatever the journal recorded.
+func TestOwedRestore_ALiveGenerationThatCouldNotBeReadProvesNothing(t *testing.T) {
+	h, id := hostLossRestore(t)
+	h.setEvidence(id, func(e *restorejournal.Evidence) { s := uint64(3); e.SourceJournalSeq = &s })
+	rb := h.planFor(true)
+	if rb.PreSwapDir != "" || rb.TrustDone {
+		t.Errorf("pre-swap store %q, trust done %v: want fail-closed with no Done record counted", rb.PreSwapDir, rb.TrustDone)
+	}
+}
+
+// Condition c, the second half: a set-aside store that is there but does not
+// open is not a reason to refuse the boot. The run is fail-closed, the hooks run
+// and the journal closes.
+func TestOwedRestore_ASetAsideStoreThatDoesNotOpenRunsFailClosedAndTheBootServes(t *testing.T) {
+	h, id := hostLossRestore(t)
+	prev := h.setAside(id)
+	if err := os.RemoveAll(prev); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(prev, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prev, "MANIFEST-000001"), []byte("batarang"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran || !marked(t, h, id) {
+		t.Errorf("hooks ran = %v, closed = %v, want both", k.ident.p4d.Hooks.Ran, marked(t, h, id))
+	}
+}
+
+// Owner path: the owner upgrades to the identity build, rolls back by restoring
+// the store from before the upgrade offline, and upgrades again. The restore ran
+// no hook when it was applied, so the boot that re-upgrades runs them once (the
+// one sign-out the owner is told of), and the boot after that is quiet.
+func TestOwedRestore_RollbackRestoreThenReUpgradeRunsTheHooksOnce(t *testing.T) {
+	h := newOwedHost(t)
+	h.seedPreFlip()
+	beforeUpgrade := h.archiveOf()
+
+	upgraded := h.mustBoot(h.cfg)
+	makeAdmin(t, upgraded, "oracle")
+	h.close(upgraded)
+
+	ev := h.restoreArchive(beforeUpgrade)
+	wantWitnesses(t, ev, restorejournal.WitnessSeen, restorejournal.WitnessSeen, restorejournal.WitnessAbsent)
+	id := onlyRestore(t, h)
+
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran {
+		t.Fatal("the re-upgrade boot ran no restore hooks")
+	}
+	if !marked(t, h, id) {
+		t.Error("the rollback restore was not closed by the re-upgrade boot")
+	}
+	if got := k.ident.p4d.Hooks.Counts[audit.CountRecordsAppended]; got == 0 {
+		t.Errorf("hook counts %v: the run appended no restore audit records", k.ident.p4d.Hooks.Counts)
+	}
+	h.close(k)
+	if again := h.mustBoot(h.cfg); again.ident.p4d.Hooks.Ran {
+		t.Error("the boot after the re-upgrade ran the hooks again")
 	}
 }
