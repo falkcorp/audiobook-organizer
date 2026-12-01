@@ -120,6 +120,9 @@ func lineageOf(hash string) string {
 // effectiveLineage is the lineage of the record: its field when present, else
 // lineageOf its current hash.
 func (r userRecord) effectiveLineage() string {
+	if r.PasswordHash == "" {
+		return "" // no password has no lineage, whatever a stored field says
+	}
 	if r.PasswordLineage != "" {
 		return r.PasswordLineage
 	}
@@ -463,6 +466,12 @@ func (s *Store) PutUser(b *storage.Batch, u *auth.User) error {
 	return s.putUser(b, u, passwordKeep, "")
 }
 
+// AdoptPasswordLineage stages u with the stored hash kept and lineage as the
+// stored lineage (auth.UserStore): the restore hook's write.
+func (s *Store) AdoptPasswordLineage(b *storage.Batch, u *auth.User, lineage string) error {
+	return s.putUser(b, u, passwordAdopt, lineage)
+}
+
 // SetPassword stages u with hash as its password ("" = none). It is a change
 // of password: the password's lineage restarts at lineageOf(hash).
 func (s *Store) SetPassword(b *storage.Batch, u *auth.User, hash string) error {
@@ -482,9 +491,13 @@ const (
 	passwordKeep   passwordWrite = iota // hash and lineage stay as stored
 	passwordSet                         // a new password: new hash, lineage restarts
 	passwordRehash                      // the same password: new hash, lineage stays
+	passwordAdopt                       // the same hash: lineage replaced
 )
 
-func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, hash string) error {
+// putUser stages u. arg is the new hash for passwordSet and passwordRehash,
+// the new lineage for passwordAdopt, and unused for passwordKeep.
+func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, arg string) error {
+	hash := arg
 	if err := needBatch(b, "PutUser"); err != nil {
 		return err
 	}
@@ -497,7 +510,10 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, hash s
 	if pw == passwordRehash && hash == "" {
 		return fmt.Errorf("%w: a rehash needs a password hash", auth.ErrBadInput)
 	}
-	if pw != passwordKeep && hash != "" {
+	if pw == passwordAdopt && arg == "" {
+		return fmt.Errorf("%w: a lineage to adopt is needed", auth.ErrBadInput)
+	}
+	if (pw == passwordSet || pw == passwordRehash) && hash != "" {
 		if a := password.AlgoOf(hash); a != password.AlgoArgon2id && a != password.AlgoBcrypt {
 			return fmt.Errorf("%w: password hash is not argon2id or bcrypt", auth.ErrBadInput)
 		}
@@ -531,6 +547,14 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, hash s
 			return fmt.Errorf("%w: user %s has no password to rehash", auth.ErrBadInput, u.ID)
 		}
 		newHash, lineage = hash, rec.effectiveLineage()
+	case passwordAdopt:
+		if rec.PasswordHash == "" {
+			return fmt.Errorf("%w: user %s has no password to adopt a lineage for", auth.ErrBadInput, u.ID)
+		}
+		lineage = arg
+	}
+	if newHash == "" {
+		lineage = "" // a user with no password stores no lineage
 	}
 	raw, err := encodeUser(u, newHash, lineage)
 	if err != nil {

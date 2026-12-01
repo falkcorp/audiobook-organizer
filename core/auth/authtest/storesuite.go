@@ -65,6 +65,7 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"PasswordLineageFollowsSetsNotRehashes", passwordLineage},
 		{"PasswordLineageOfRecordsWithoutOne", passwordLineageDefault},
 		{"RehashPasswordRefusals", rehashRefusals},
+		{"AdoptPasswordLineage", adoptLineage},
 		{"DeleteUser", deleteUser},
 		{"GuardUserConflictsOnChange", guardUser},
 		{"UndecodableUserIsPerRecord", undecodableUser},
@@ -485,6 +486,54 @@ func rehashRefusals(t *testing.T, fx Fixture) {
 	errIs(t, "RehashPassword(stale version)", err, storage.ErrConflict)
 	if got, err := fx.Store.PasswordHash(bg(), "01JJONATHAN"); err != nil || got != h {
 		t.Fatalf("a refused rehash changed the hash: %v", err)
+	}
+}
+
+// adoptLineage: the restore hook's write replaces the stored lineage and keeps
+// the hash, the version rule is PutUser's, and it refuses a user without a
+// password and an empty lineage. A user with no password reads no lineage.
+func adoptLineage(t *testing.T, fx Fixture) {
+	h1, h2 := hashOf(t, "venom"), hashOf(t, "antidote")
+	must(t, "SetPassword(donor)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JDONOR", "donor", 1), h2)
+	}))
+	donor := lineageOfUser(t, fx, "01JDONOR")
+	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JBANE", "bane", 1), h1)
+	}))
+	before := lineageRead(t, fx, "01JBANE")
+	if donor == before.Effective {
+		t.Fatal("two sets share a lineage")
+	}
+	must(t, "AdoptPasswordLineage", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane", 2), donor)
+	}))
+	got := lineageRead(t, fx, "01JBANE")
+	if got.Effective != donor || got.FromHash != before.FromHash {
+		t.Fatalf("after adopting: %+v; want Effective %q and FromHash %q kept", got, donor, before.FromHash)
+	}
+	if h, err := fx.Store.PasswordHash(bg(), "01JBANE"); err != nil || h != h1 {
+		t.Fatalf("adopting a lineage changed the hash: %v", err)
+	}
+	putUser(t, fx, user("01JBANE", "bane-two", 3))
+	if got := lineageOfUser(t, fx, "01JBANE"); got != donor {
+		t.Fatal("PutUser moved an adopted lineage")
+	}
+	err := commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 4), "")
+	})
+	errIs(t, "AdoptPasswordLineage(empty)", err, auth.ErrBadInput)
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 9), donor)
+	})
+	errIs(t, "AdoptPasswordLineage(stale version)", err, storage.ErrConflict)
+	putUser(t, fx, user("01JNOPW", "no-password", 1))
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.AdoptPasswordLineage(b, user("01JNOPW", "no-password", 2), donor)
+	})
+	errIs(t, "AdoptPasswordLineage(user without a password)", err, auth.ErrBadInput)
+	if r := lineageRead(t, fx, "01JNOPW"); r != (auth.Lineage{}) {
+		t.Fatalf("a user with no password reads %+v", r)
 	}
 }
 
