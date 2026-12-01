@@ -1,5 +1,5 @@
 <!-- file: docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md -->
-<!-- version: 1.0.0 -->
+<!-- version: 1.1.0 -->
 <!-- guid: 6c1f0b52-7d3a-4e8b-9a14-3f5e2b8d7c60 -->
 <!-- last-edited: 2026-12-01 -->
 
@@ -119,11 +119,21 @@ workers never touch the same book) that, per superseded book past retention:
    files still exist and probe cleanly.
 2. Resolves the torrent(s): book files to torrent hash through the Deluge integration
    data. Remove a torrent only when EVERY file in it belongs to a superseded version
-   (a multi-book torrent stays until all its books are superseded). Honour
+   (a multi-book torrent stays until every book in it is processed). Honour
    `ProtectedPathCache`; if a path is still protected, skip and report.
-3. Calls `RemoveTorrent(hash, removeData=true)`, then deletes any remaining old files
-   not covered by the torrent, recording each removal in the undo journal where
-   reversible and in an audit record where not.
+3. Waits until the torrent's seed ratio AND seed time both meet the configured
+   minimums, and every book in the torrent is processed. Then calls
+   `RemoveTorrent(hash, removeData=true)`.
+3b. Removes the old reflinked copy in the library (the superseded version's files).
+   Order matters for the space accounting, not for safety: the new m4b is already
+   verified, so either side can go first, but the preview must report bytes freed
+   only when BOTH the torrent data and the library copy are removed, since shared
+   blocks free nothing until the last reference goes. Detect the shared-block case
+   (same file cloned) so the report does not double-count or promise space that
+   a surviving reference keeps. If the library copy is NOT a clone of the torrent
+   data (a full copy), each side is counted separately.
+3c. Deletes any remaining old files not covered by the above, recording each removal
+   in the undo journal where reversible and in an audit record where not.
 4. Dry-run by default (a preview report listing books, bytes reclaimed, torrents and
    files); apply is a separate, explicit run.
 
@@ -177,20 +187,36 @@ run first, and sample first. The retention window is the rollback window.
   the preview.
 - Disk headroom while both copies exist: the preview reports peak extra space; run in
   batches sized to free space.
-- Deluge removal taking data a different book still needs: the all-files-superseded rule
-  and the protected-path check.
+- Deluge removal taking data a different book still needs: the every-book-processed
+  rule and the protected-path check.
+- Reflink accounting: removing only the torrent or only the library copy frees no
+  space; the preview and the real reclaimed bytes must be measured on both sides
+  (compare filesystem free space before and after the 20-book sample).
 - Provider rate limits and ToS: spike measures them; cache raw responses.
 - iTunes and ABS library state: the supersede must not flip them back (see the scanner
   state hazard notes); verify in the phase 3 rehearsal.
 
-## 8. Open questions for the owner
+## 8. Owner rulings on the open questions (2026-12-01 02:01 EST) and what is still open
 
-1. Torrent safety: remove a multi-book torrent only when every file in it is
-   superseded?
-2. Seeding: wait for Deluge seed-ratio / seed-time before removal, or ignore them?
-3. Default retention days when the owner turns auto cleanup on?
-4. Re-encode target for mp3 sources (bitrate, mono or keep stereo)?
-5. Should a refused chapter set still allow the single-m4b build with the embedded or
+Resolved:
+
+1. Multi-book torrents: a torrent is removed only after EVERY book in it has been
+   processed (converted, supersede recorded, fingerprint verdict passed). Until then
+   the torrent stays.
+2. Seeding: removal waits for BOTH the seed ratio and the seed time. Both are
+   configurable (`reclaim.min_seed_ratio`, `reclaim.min_seed_days`, either can be set
+   to 0 to ignore it).
+3. Library reflink copy: by default each book already has a reflinked copy in the
+   library (a copy-on-write clone of the torrent's files). Cleanup must therefore
+   remove the library's old reflinked copy as well as the torrent data. Removing only
+   one side frees NO space, because reflinked files share blocks: the blocks are
+   released only when the last reference is gone. See 3.8 step 3b.
+
+Still open (need an answer before phase 5):
+
+4. Default retention days when auto cleanup is turned on.
+5. Re-encode target for mp3 sources (bitrate, mono or keep stereo).
+6. Should a refused chapter set still allow the single-m4b build with embedded or
    synthesized chapters, or skip the book?
 
 ## 9. Sequencing
