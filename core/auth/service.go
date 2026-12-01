@@ -267,7 +267,11 @@ func (s Settings) withDefaults() Settings {
 // use it (OIDC). Invalidation events go out through OnInvalidated, a
 // callback rather than the bus, as rbac's OnChange does (F4-08 A15).
 type Deps struct {
-	Store       Store
+	Store Store
+	// Rehasher stages the password rehash a sign-in performs (§4.5); required.
+	// The same authstore.Store as Store, as the narrow interface the sign-in
+	// path needs: it is not part of Store.
+	Rehasher    PasswordRehasher
 	NewBatch    func() *storage.Batch // an indexed batch over Store's keyspace (authstore.Store.NewBatch)
 	RBAC        *rbac.Service
 	Audit       audit.Logger
@@ -361,6 +365,9 @@ func New(ctx context.Context, opts Options, d Deps) (*Service, error) {
 	var missing []string
 	if d.Store == nil {
 		missing = append(missing, "Store")
+	}
+	if d.Rehasher == nil {
+		missing = append(missing, "Rehasher")
 	}
 	if d.NewBatch == nil {
 		missing = append(missing, "NewBatch")

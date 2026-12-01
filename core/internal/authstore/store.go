@@ -105,16 +105,24 @@ type userRecord struct {
 	PasswordLineage string `json:"password_lineage,omitempty"`
 }
 
-// lineageOf is the lineage a password gets when it is set to hash: the hex
-// SHA-256 of the hash, "" for no password. It is deterministic so that a row
-// without the field, which reads as lineageOf(its hash), agrees with a row
-// that carried the same lineage forward through a rehash.
-func lineageOf(hash string) string {
-	if hash == "" {
+// lineageOf is the lineage a password gets when it is set to hash: the
+// identifier of that stored PHC hash, "" for no password. It is deterministic
+// so that a row without the field, which reads as lineageOf(its hash), agrees
+// with a row that carried the same lineage forward through a rehash.
+func lineageOf(phc string) string {
+	if phc == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(hash))
-	return hex.EncodeToString(sum[:])
+	return phcDigestID(phc)
+}
+
+// phcDigestID is the hex SHA-256 digest of a stored PHC hash string, used as an
+// identifier. The input is the salted, already-derived hash a record holds,
+// never a password, and the digest is compared for equality and never used to
+// verify or derive a credential.
+func phcDigestID(phc string) string {
+	digest := sha256.Sum256([]byte(phc))
+	return hex.EncodeToString(digest[:])
 }
 
 // effectiveLineage is the lineage of the record: its field when present, else
@@ -174,6 +182,10 @@ type Store struct {
 var (
 	_ auth.Store    = (*Store)(nil)
 	_ auth.Importer = (*Store)(nil)
+	// The narrow interfaces the sign-in rehash and the restore hook hold; they
+	// are not part of auth.Store.
+	_ auth.PasswordRehasher = (*Store)(nil)
+	_ auth.RestoreLineage   = (*Store)(nil)
 )
 
 // New returns the store over ks, which must be Owner's keyspace. It writes
