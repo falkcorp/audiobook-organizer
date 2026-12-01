@@ -638,10 +638,23 @@ func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T)
 		}
 	}
 	plus := func(gen uint64) *uint64 { g := gen + 1; return &g }
+	minus := func(gen, n uint64) *uint64 { g := gen - n; return &g }
 	for _, tc := range []shape{
 		{"live", func(h *evHost, id string, gen uint64) { setGen(&gen)(h, id, gen) }, true},
 		{"generation mismatch", func(h *evHost, id string, gen uint64) { setGen(plus(gen))(h, id, gen) }, false},
 		{"field-less", setGen(nil), false},
+		// The window is the recorded generation and the one after it: the build
+		// before the flip may have started once on the restored store and bumped it.
+		{"one generation after the recorded", func(h *evHost, id string, gen uint64) { setGen(minus(gen, 1))(h, id, gen) }, true},
+		{"two generations after the recorded", func(h *evHost, id string, gen uint64) { setGen(minus(gen, 2))(h, id, gen) }, false},
+		{"another journal records the same generation, one before the live one", func(h *evHost, id string, gen uint64) {
+			setGen(minus(gen, 1))(h, id, gen)
+			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
+		}, false},
+		{"another journal's window holds the live generation", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("r-window-overlaps", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
+		}, false},
 		{"another journal records the same generation", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
 			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
