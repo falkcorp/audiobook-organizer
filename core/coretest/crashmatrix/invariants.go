@@ -67,7 +67,8 @@ import (
 //     swaps nothing at a boot and owes the restore hooks) is closed by
 //     readiness (restore/<id>/hooks.done), and its hooks completed: no boot
 //     serves with it open, and none closes it over a run that never finished
-//     (restore line journaled, no completion record). A kill or an error at
+//     (no auth marker of its credential-epoch bump, or the restore line
+//     journaled and no completion record). A kill or an error at
 //     any write of the hooks' run or at the mark leaves the journal open, and
 //     the boots after it run the hooks again or close it on the run's own Done
 //     record.
@@ -182,11 +183,13 @@ type journal struct {
 	// offline is set for a journal that ended at applied_offline: an offline
 	// restore, which swaps nothing at a boot. It owes the restore hooks, and I7
 	// (not I2's end classes) holds it to them: marked is restore/<id>/hooks.done,
-	// hooksRan that the store holds the completion record of the hooks' run.
+	// hooksRan that the store holds the completion record of the hooks' run, and
+	// epochRan that it holds auth's marker of the run's credential-epoch bump.
 	offline  bool
 	marked   bool
 	hooksRan bool
 	lineHeld bool
+	epochRan bool
 }
 
 // storageStamps is c/storage/level/<owner>'s prefix (05-storage §5S.3.7).
@@ -222,6 +225,9 @@ func read(mem *vfs.MemFS, f Fixture, in *restorejournal.Intent) outcome {
 				return o
 			}
 			if j.lineHeld, o.err = holdsRestoreLine(mem, f, id); o.err != nil {
+				return o
+			}
+			if j.epochRan, o.err = holdsEpochRun(mem, db, id); o.err != nil {
 				return o
 			}
 			o.journals[id] = j
@@ -276,6 +282,39 @@ func holdsHookedRecord(mem vfs.FS, dbPath, id string) (found bool, err error) {
 		if !bytes.Contains(it.Key(), []byte("restore_hooked/")) {
 			continue
 		}
+		v, verr := it.ValueAndErr()
+		if verr != nil {
+			return false, errors.Join(verr, it.Close())
+		}
+		found = bytes.Contains(v, want)
+	}
+	return found, it.Close()
+}
+
+// holdsEpochRun reports whether the live store holds auth's RestoreEpochRun
+// marker of restore id's run (a c/auth row whose RunKey is
+// restore:<id>:seq:<n>): PostRestore's step 3 stages it in the batch that bumps
+// every credential epoch and deletes the sign-ins, so a run that went through the
+// hooks leaves it, a journal that could not take the restore line included (the
+// run then keys itself with seq 0), and a run that was skipped does not.
+func holdsEpochRun(mem vfs.FS, dbPath, id string) (found bool, err error) {
+	if _, err := mem.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	eng, err := ipebble.Open(dbPath, ipebble.Options{FS: mem, ReadOnly: true, ErrorIfNotExists: true})
+	if errors.Is(err, cpebble.ErrDBDoesNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open %s read-only: %w", dbPath, err)
+	}
+	defer func() { err = errors.Join(err, eng.Close(10*time.Second)) }()
+	it, err := eng.DB().NewIter(&cpebble.IterOptions{LowerBound: []byte("c/auth/"), UpperBound: []byte("c/auth0")})
+	if err != nil {
+		return false, err
+	}
+	want := []byte("restore:" + id + ":")
+	for valid := it.First(); valid && !found; valid = it.Next() {
 		v, verr := it.ValueAndErr()
 		if verr != nil {
 			return false, errors.Join(verr, it.Close())
@@ -657,6 +696,11 @@ func (fr *fixtureRun) storeViolations(o outcome) []string {
 			switch {
 			case !j.marked:
 				out = append(out, fmt.Sprintf("I7: offline restore journal %s is still open (no hooks.done) at readiness", id))
+			case !j.epochRan:
+				// The one witness a run leaves whether or not its restore line could be
+				// journaled, and one an archive's completion record does not forge:
+				// auth's marker of the credential-epoch bump, keyed by this restore.
+				out = append(out, fmt.Sprintf("I7: offline restore journal %s is closed and the store holds no marker of its run's credential-epoch bump: the hooks never ran", id))
 			case !j.hooksRan && j.lineHeld:
 				// A journal that cannot take the restore line still lets the hooks run
 				// (restoreLine), with no completion record to write: with no line and
