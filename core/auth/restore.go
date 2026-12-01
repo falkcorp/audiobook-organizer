@@ -468,8 +468,17 @@ func (p *restorePlan) enable(r journal.Revocation) error {
 
 // preSwap applies §4.14 step 3: the more restrictive of the restored and the
 // pre-swap state, whatever the journal held.
+//
+// A restored key the pre-swap store does not hold is one the restore did not
+// replace anything for: the restored store was served after it was placed and
+// before this run (the build before the upgrade, started on it as a rollback
+// does) and the key was minted there, by a credential this run revoked or not.
+// Journal coverage says nothing of it, so it needs confirmation, as every key
+// does when there is no coverage. A key the pre-swap store holds keeps the more
+// restrictive status of the two, so a key the owner left alone stays active.
 func (p *restorePlan) preSwap(ctx context.Context) error {
 	prev := p.d.Previous
+	heldBefore := map[string]bool{}
 	for k, err := range prev.ScanAPIKeys(ctx, "") {
 		if err != nil {
 			if leftUndecodable(p.d.log(), "apikey", "", err) {
@@ -477,7 +486,15 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			}
 			return fmt.Errorf("%w: pre-swap keys: %w", ErrStoreUnavailable, err)
 		}
+		heldBefore[k.ID] = true
 		p.setKey(k.ID, k.Status, true)
+	}
+	for _, id := range slices.Sorted(mapKeys(p.keys)) {
+		if !heldBefore[id] {
+			if st := p.keys[id].Status; st == KeyActive || st == KeyDisabled {
+				p.setKey(id, KeyNeedsConfirmation, true)
+			}
+		}
 	}
 	seen := map[UserID]bool{}
 	for u, err := range prev.ScanUsers(ctx) {

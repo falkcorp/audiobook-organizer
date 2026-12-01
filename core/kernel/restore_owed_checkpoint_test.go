@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/module"
@@ -66,7 +67,7 @@ func keyStatuses(t *testing.T, k *Kernel, user auth.UserID) map[string]auth.KeyS
 // key from the journal, leave the third alone and ask no admin to review: the
 // restore's pre-swap store covers it.
 func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testing.T) {
-	checkpointRestoreRunsCovered(t, false)
+	checkpointRestoreRunsCovered(t, false, false)
 }
 
 // S1, the owner's path: the build before the flip is booted once on the restored
@@ -77,13 +78,22 @@ func TestOwedRestore_ACheckpointRestoreRunsCoveredWhenNoBootCameBetween(t *testi
 // checkpoint stays revoked, the one never touched stays active, nobody is asked
 // to review, the journal closes and the boot after that runs nothing.
 func TestOwedRestore_ACheckpointRestoreRunsCoveredAfterOneBootOfThePreviousBuild(t *testing.T) {
-	checkpointRestoreRunsCovered(t, true)
+	checkpointRestoreRunsCovered(t, true, false)
 }
 
-// checkpointRestoreRunsCovered is the checkpoint-restore story of the two cells
+// The window of that path: what the previous build's start left in the store the
+// hooks run over. A session, a temp-login link and an invite minted in it, and an
+// API key written in it (as M3's importer writes one that HEAD minted), are all
+// after the placement. The sessions and the one-time tokens are deleted, and the
+// key needs confirmation, while the key the owner left alone stays active.
+func TestOwedRestore_ACredentialMintedWhileThePreviousBuildServedDoesNotSurvive(t *testing.T) {
+	checkpointRestoreRunsCovered(t, true, true)
+}
+
+// checkpointRestoreRunsCovered is the checkpoint-restore story of the cells
 // above; previousBoot adds one identity-off boot between the restore and the
-// identity boot.
-func checkpointRestoreRunsCovered(t *testing.T, previousBoot bool) {
+// identity boot, and window adds credentials written into c/auth after it.
+func checkpointRestoreRunsCovered(t *testing.T, previousBoot, window bool) {
 	h := newOwedHost(t)
 	v1, v2 := h.cfgWith(), h.cfgWith(caveStep(2, "bane"))
 
@@ -142,6 +152,25 @@ func checkpointRestoreRunsCovered(t *testing.T, previousBoot bool) {
 			t.Fatalf("open restores after the previous build's boot = %v, want [%s]", got, res.ID)
 		}
 	}
+	var minted windowCreds
+	if window {
+		minted = mintInWindow(t, h, v1, oracle)
+	}
+	if previousBoot {
+		// The premise of the path: the store stands one generation past the one the
+		// journal recorded, as the previous build's start left it.
+		pre, err := offlineKernel(v1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		live, ok := pre.generationBeforeOpen(h.ctx)
+		if err := pre.closeOffline(h.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if !ok || ev.PlacedGeneration == nil || live != *ev.PlacedGeneration+1 {
+			t.Fatalf("live generation %d (read %v), recorded %v: want the recorded one plus one", live, ok, ev.PlacedGeneration)
+		}
+	}
 
 	k = h.mustBoot(v1)
 	if !k.ident.p4d.Hooks.Ran {
@@ -156,6 +185,10 @@ func checkpointRestoreRunsCovered(t *testing.T, previousBoot bool) {
 	}
 	got := keyStatuses(t, k, oracle.ID)
 	want := map[string]auth.KeyStatus{"key-robin": auth.KeyRevoked, "key-lucius": auth.KeyRevoked, "key-fox": auth.KeyActive}
+	if window {
+		want["key-window"] = auth.KeyNeedsConfirmation
+		minted.assertGone(t, k)
+	}
 	for name, st := range want {
 		if got[name] != st {
 			t.Errorf("%s = %q, want %q (all: %v)", name, got[name], st, got)
@@ -380,5 +413,104 @@ func TestOwedRestore_ALostMarkIsClosedOnTheRunsOwnDoneRecordOneGenerationOn(t *t
 	}
 	if got := restoreLinesOf(t, k, id); got != 1 {
 		t.Errorf("restore lines for %s = %d, want 1", id, got)
+	}
+}
+
+// windowCreds are the credentials mintInWindow wrote.
+type windowCreds struct {
+	owner             auth.UserID
+	sessionID         string
+	tempLogin, invite auth.Token
+}
+
+// mintInWindow writes credentials into the restored store's c/auth as they would
+// be there when the identity boot's hooks run after the previous build served the
+// store: a session, a temp-login link and an invite (the previous build cannot
+// write these into c/auth, and M3 deletes HEAD's by rule, so they are the closest
+// real rows the hooks must still refuse), and an API key through the importer's
+// own entry point (ImportAPIKey, with the creation time after the placement and
+// Imported set, as M3 stages a key HEAD minted). The store is opened offline
+// through the kernel's own storage options, so nothing migrates.
+func mintInWindow(t *testing.T, h *evHost, cfg Config, owner auth.User) windowCreds {
+	t.Helper()
+	k, err := offlineKernel(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = k.closeOffline(h.ctx) }()
+	opts, err := k.storageOptions(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.MustExist, opts.StateFiles = true, nil
+	opened, err := storage.Open(h.ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := opened.Offline()
+	if err != nil {
+		_ = opened.Close()
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := opened.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ks, ok := db.Keyspace(authstore.Owner)
+	if !ok {
+		t.Fatal("the store has no c/auth keyspace")
+	}
+	st, err := authstore.New(ks, authstore.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	b := st.NewBatch()
+	defer func() { _ = b.Close() }()
+	c := windowCreds{owner: owner.ID}
+	rec := &auth.SessionRecord{UserID: owner.ID, Origin: auth.OriginPassword,
+		CredentialEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}
+	if _, err = st.IssueSession(b, rec); err != nil {
+		t.Fatal(err)
+	}
+	c.sessionID = rec.PublicID
+	if c.tempLogin, err = st.IssueOneTime(b, &auth.OneTimeToken{Kind: auth.OneTimeTempLogin, UserID: owner.ID, CreatedBy: owner.ID,
+		CredentialEpoch: owner.CredentialEpoch, CreatorEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if c.invite, err = st.IssueOneTime(b, &auth.OneTimeToken{Kind: auth.OneTimeInvite, CreatedBy: owner.ID, Username: "huntress", Role: rbac.RoleAdmin,
+		CredentialEpoch: owner.CredentialEpoch, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ImportAPIKey(b, &auth.APIKey{ID: "key-window", Owner: owner.ID, Name: "key-window",
+		Scopes: []rbac.Permission{"alfred:signal"}, Status: auth.KeyActive, CreatedAt: now, ExpiresAt: now.Add(48 * time.Hour), Imported: true},
+		auth.HashCredential(auth.Token("abk_key-window"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Commit(h.ctx, storage.Sync); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// assertGone fails for each credential of c the booted kernel still honours: the
+// session is no longer listed for its user, and neither one-time token resolves.
+func (c windowCreds) assertGone(t *testing.T, k *Kernel) {
+	t.Helper()
+	svc := k.ident.svc.Auth
+	for v, err := range svc.Sessions(t.Context(), c.owner) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.PublicID == c.sessionID {
+			t.Errorf("the session minted in the window still answers (%s)", v.PublicID)
+		}
+	}
+	if _, err := svc.LookupInvite(t.Context(), string(c.invite), auth.ClientInfo{}); err == nil {
+		t.Error("the invite minted in the window still resolves")
+	}
+	if _, err := svc.ConsumeTempLogin(t.Context(), string(c.tempLogin), "", auth.ClientInfo{}); err == nil {
+		t.Error("the temp-login link minted in the window still opens a session")
 	}
 }
