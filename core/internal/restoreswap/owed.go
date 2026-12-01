@@ -77,20 +77,24 @@ func witnessName(w restorejournal.Witness) string {
 // Owes reports whether the record of a restore that was applied with its hooks
 // still to run (step is applied_offline, or marker_written with HooksOwed)
 // says they are owed: any of the three witnesses read seen or unreadable (any
-// value but absent), a seen witness with no install ID (it cannot be shown to
-// be this install's), or the restore's source already said so (hooksOwed, the
-// checkpoint record's hooks_owed, which only counts beside Evidence).
+// value but absent, with or without an install ID), or the restore's source
+// already said so (hooksOwed, the checkpoint record's hooks_owed).
 //
 // No Evidence reads as owed for a marker_written{HooksOwed} (an online-staged
-// restore gathers none) and not owed for an applied_offline, which is a record
-// from a build before the field: the known gap, which only the store
-// classifier decides.
+// restore gathers none). For an applied_offline it reads as owed if and only if
+// its HooksOwed is true: that is an explicit owed signal from the build that
+// wrote it (a build before the evidence field), and honouring it is the
+// fail-closed direction. One with no HooksOwed key is the known gap, which only
+// the store classifier decides.
 func Owes(step string, hooksOwed bool, ev *restorejournal.Evidence) (owed bool, why string) {
 	if ev == nil {
 		if step == StepMarkerWritten {
 			return true, "a restore with no evidence recorded (staged online) owes the hooks"
 		}
-		return false, "applied offline by a build that recorded no evidence"
+		if hooksOwed {
+			return true, "applied offline by a build that recorded no evidence, with its hooks owed"
+		}
+		return false, "applied offline by a build that recorded no evidence and no hooks owed"
 	}
 	// Seen and unreadable both owe, with or without an install ID: no field of
 	// the record clears a restore. Only a witness read absent does. Any value
