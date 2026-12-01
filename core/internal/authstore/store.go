@@ -640,17 +640,18 @@ func (s *Store) PasswordHash(ctx context.Context, id auth.UserID) (string, error
 	return h, err
 }
 
-// PasswordLineage returns the effective lineage of id's password (auth.UserStore).
-func (s *Store) PasswordLineage(ctx context.Context, id auth.UserID) (string, error) {
+// PasswordLineage reads both lineages of id's password from one decoded row
+// (auth.UserStore, auth.Lineage).
+func (s *Store) PasswordLineage(ctx context.Context, id auth.UserID) (auth.Lineage, error) {
 	raw, err := s.get(ctx, userKey(id))
 	if err != nil {
-		return "", err
+		return auth.Lineage{}, err
 	}
 	rec, err := decodeUserRecord(id, raw)
 	if err != nil {
-		return "", err
+		return auth.Lineage{}, err
 	}
-	return rec.effectiveLineage(), nil
+	return auth.Lineage{Effective: rec.effectiveLineage(), FromHash: lineageOf(rec.PasswordHash)}, nil
 }
 
 // UserByUsername reads the user whose folded username is fold.
