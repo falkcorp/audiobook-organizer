@@ -123,8 +123,8 @@ func (h *evHost) rewrite(id string, f func([]restorejournal.Record) []restorejou
 // owedRecord is the record of a restore applied with its hooks owed: the owed
 // record of every journal these cells read.
 func owedIndex(recs []restorejournal.Record) int {
-	for i := len(recs) - 1; i >= 0; i-- {
-		if recs[i].Step == restoreswap.StepAppliedOffline || (recs[i].Step == restoreswap.StepMarkerWritten && recs[i].HooksOwed) {
+	for i, rec := range slices.Backward(recs) {
+		if rec.Step == restoreswap.StepAppliedOffline || (rec.Step == restoreswap.StepMarkerWritten && rec.HooksOwed) {
 			return i
 		}
 	}
@@ -547,7 +547,7 @@ func TestOwedRestore_ARestoreBootWarnsNamingTheOlderOpenJournal(t *testing.T) {
 	c.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	h.mustBoot(c)
 	var warned bool
-	for _, line := range strings.Split(logs.String(), "\n") {
+	for line := range strings.SplitSeq(logs.String(), "\n") {
 		if strings.Contains(line, "level=WARN") && strings.Contains(line, "older_restore="+older) && strings.Contains(line, "fail-closed") {
 			warned = true
 		}
