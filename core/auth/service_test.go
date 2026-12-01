@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -206,7 +207,7 @@ func newFxOwners(t testing.TB, wrap func(rbac.Store) rbac.Store, extra ...storag
 func (f *fx) rebuild() {
 	f.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_"}, InviteSessionTTL: f.inviteSessionTTL}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings, OnInvalidated: f.inval.callback(),
 	})
 	if err != nil {
@@ -478,8 +479,15 @@ func TestNew_RequiresDepsAndWritesNothing(t *testing.T) {
 		t.Fatal("HasUsers on an empty store")
 	}
 	f.user("bruce", rbac.RoleAdmin)
-	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
+	// The password rehash has no default: a sign-in that cannot rehash would
+	// leave every bcrypt password as it is without saying so.
+	if _, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
 		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
+	}); err == nil || !strings.Contains(err.Error(), "Rehasher") {
+		t.Fatalf("New without a Rehasher = %v, want a missing-deps refusal naming it", err)
+	}
+	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -497,7 +505,7 @@ func TestNew_RequiresDepsAndWritesNothing(t *testing.T) {
 // refuses it; ABO's abk_ builds.
 func TestNew_RefusesAnImportedPrefixOverlappingANativeOne(t *testing.T) {
 	f := newFx(t)
-	deps := auth.Deps{Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl}
+	deps := auth.Deps{Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl}
 	for _, p := range []string{"", "mcs_", "mck_", "mcb_x", "mc", "m"} {
 		if _, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_", p}}, deps); !errors.Is(err, auth.ErrBadInput) {
 			t.Errorf("imported prefix %q: New = %v, want ErrBadInput", p, err)

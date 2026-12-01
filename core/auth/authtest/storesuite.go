@@ -30,6 +30,10 @@ import (
 type Fixture struct {
 	// Store is the identity store.
 	Store auth.Store
+	// Rehasher and Lineage are the narrow interfaces the sign-in rehash and the
+	// restore hook hold (they are not part of auth.Store): the same store.
+	Rehasher auth.PasswordRehasher
+	Lineage  auth.RestoreLineage
 	// Importer imports into the same keyspace.
 	Importer auth.Importer
 	// NewBatch opens a batch every write of Store and Importer can join.
@@ -102,7 +106,13 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"ImportIdentityAndInviteAllow", importIdentityAllow},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) { c.run(t, h.New(t)) })
+		t.Run(c.name, func(t *testing.T) {
+			fx := h.New(t)
+			if fx.Rehasher == nil || fx.Lineage == nil {
+				t.Fatal("authtest: Fixture.Rehasher and Fixture.Lineage are required")
+			}
+			c.run(t, fx)
+		})
 	}
 }
 
@@ -334,7 +344,7 @@ func passwordKept(t *testing.T, fx Fixture) {
 
 func lineageRead(t *testing.T, fx Fixture, id auth.UserID) auth.Lineage {
 	t.Helper()
-	l, err := fx.Store.PasswordLineage(bg(), id)
+	l, err := fx.Lineage.PasswordLineage(bg(), id)
 	must(t, "PasswordLineage "+string(id), err)
 	return l
 }
@@ -350,7 +360,7 @@ func lineageOfUser(t *testing.T, fx Fixture, id auth.UserID) string {
 // became, and clearing the password leaves none.
 func passwordLineage(t *testing.T, fx Fixture) {
 	u := user("01JTALIA", "talia", 1)
-	if _, err := fx.Store.PasswordLineage(bg(), "01JTALIA"); !errors.Is(err, auth.ErrNotFound) {
+	if _, err := fx.Lineage.PasswordLineage(bg(), "01JTALIA"); !errors.Is(err, auth.ErrNotFound) {
 		t.Fatalf("PasswordLineage(absent user) = %v, want ErrNotFound", err)
 	}
 	h1, h2 := hashOf(t, "lazarus pit"), hashOf(t, "lazarus pit")
@@ -360,7 +370,7 @@ func passwordLineage(t *testing.T, fx Fixture) {
 		t.Fatal("a password has no lineage")
 	}
 	must(t, "RehashPassword", commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.RehashPassword(b, user("01JTALIA", "talia", 2), h2)
+		return fx.Rehasher.RehashPassword(b, user("01JTALIA", "talia", 2), h2)
 	}))
 	if got, err := fx.Store.PasswordHash(bg(), u.ID); err != nil || got != h2 {
 		t.Fatalf("PasswordHash after the rehash = %q, %v; want the new hash", got, err)
@@ -383,7 +393,7 @@ func passwordLineage(t *testing.T, fx Fixture) {
 	// A rehash after another write still keeps it.
 	h3 := hashOf(t, "lazarus pit")
 	must(t, "RehashPassword(2)", commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.RehashPassword(b, user("01JTALIA", "talia-al-ghul", 4), h3)
+		return fx.Rehasher.RehashPassword(b, user("01JTALIA", "talia-al-ghul", 4), h3)
 	}))
 	if got := lineageOfUser(t, fx, u.ID); got != l1 {
 		t.Fatal("a second RehashPassword moved the lineage")
@@ -440,7 +450,7 @@ func passwordLineageDefault(t *testing.T, fx Fixture) {
 	// it still agrees with a record holding the old hash.
 	hA2 := hashOf(t, "batarang")
 	must(t, "RehashPassword(imported)", commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.RehashPassword(b, user("01JIMPA1", "kate-kane", 2), hA2)
+		return fx.Rehasher.RehashPassword(b, user("01JIMPA1", "kate-kane", 2), hA2)
 	}))
 	if got := lineageOfUser(t, fx, "01JIMPA1"); got != lA2 {
 		t.Fatal("a rehash of an imported record moved its lineage off the import's")
@@ -462,13 +472,13 @@ func passwordLineageDefault(t *testing.T, fx Fixture) {
 // follows the version rule of every user write.
 func rehashRefusals(t *testing.T, fx Fixture) {
 	h := hashOf(t, "scarecrow")
-	err := commit(t, fx, func(b *storage.Batch) error { return fx.Store.RehashPassword(b, user("01JABSENT", "absent", 1), h) })
+	err := commit(t, fx, func(b *storage.Batch) error { return fx.Rehasher.RehashPassword(b, user("01JABSENT", "absent", 1), h) })
 	if err == nil {
 		t.Fatal("RehashPassword created a user")
 	}
 	putUser(t, fx, user("01JJONATHAN", "jonathan-crane", 1))
 	err = commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 2), h)
+		return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 2), h)
 	})
 	errIs(t, "RehashPassword(user without a password)", err, auth.ErrBadInput)
 	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error {
@@ -476,12 +486,12 @@ func rehashRefusals(t *testing.T, fx Fixture) {
 	}))
 	for name, hash := range map[string]string{"empty": "", "not a PHC hash": "plaintext-gas"} {
 		err = commit(t, fx, func(b *storage.Batch) error {
-			return fx.Store.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 3), hash)
+			return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 3), hash)
 		})
 		errIs(t, "RehashPassword("+name+")", err, auth.ErrBadInput)
 	}
 	err = commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 7), hashOf(t, "scarecrow"))
+		return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 7), hashOf(t, "scarecrow"))
 	})
 	errIs(t, "RehashPassword(stale version)", err, storage.ErrConflict)
 	if got, err := fx.Store.PasswordHash(bg(), "01JJONATHAN"); err != nil || got != h {
@@ -506,7 +516,7 @@ func adoptLineage(t *testing.T, fx Fixture) {
 		t.Fatal("two sets share a lineage")
 	}
 	must(t, "AdoptPasswordLineage", commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane", 2), donor)
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane", 2), donor)
 	}))
 	got := lineageRead(t, fx, "01JBANE")
 	if got.Effective != donor || got.FromHash != before.FromHash {
@@ -520,16 +530,16 @@ func adoptLineage(t *testing.T, fx Fixture) {
 		t.Fatal("PutUser moved an adopted lineage")
 	}
 	err := commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 4), "")
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 4), "")
 	})
 	errIs(t, "AdoptPasswordLineage(empty)", err, auth.ErrBadInput)
 	err = commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 9), donor)
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 9), donor)
 	})
 	errIs(t, "AdoptPasswordLineage(stale version)", err, storage.ErrConflict)
 	putUser(t, fx, user("01JNOPW", "no-password", 1))
 	err = commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.AdoptPasswordLineage(b, user("01JNOPW", "no-password", 2), donor)
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JNOPW", "no-password", 2), donor)
 	})
 	errIs(t, "AdoptPasswordLineage(user without a password)", err, auth.ErrBadInput)
 	if r := lineageRead(t, fx, "01JNOPW"); r != (auth.Lineage{}) {

@@ -304,7 +304,7 @@ func (s *Service) rehashPassword(ctx context.Context, u *User, verified, plain s
 			up := *cur
 			up.Version = cur.Version + 1
 			up.UpdatedAt = s.now().UTC()
-			return s.d.Store.RehashPassword(b, &up, next)
+			return s.d.Rehasher.RehashPassword(b, &up, next)
 		})
 	}
 	if err != nil {
