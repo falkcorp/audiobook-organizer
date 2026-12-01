@@ -549,6 +549,112 @@ func TestRestoreOffline_CheckpointTakenByTheLastBoot_NextBootRunsTheHooksOnce(t 
 	}
 }
 
+// rhHeadCreds opens the HEAD store at dbPath the way the previous build does
+// (no identity composition) and makes a key and a session for username, through
+// the store calls HEAD's own handlers make: GenerateAPIKeyToken's hash and
+// CreateAPIKey, CreateSession. It returns the key's raw token and the session.
+func rhHeadCreds(t *testing.T, dbPath, username, keyName string) (rawKey string, sess *database.Session) {
+	t.Helper()
+	s, err := database.OpenStandalone(dbPath, database.StandaloneOptions{})
+	if err != nil {
+		t.Fatalf("open the HEAD store: %v", err)
+	}
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	u, err := s.GetUserByUsername(username)
+	if err != nil || u == nil {
+		t.Fatalf("the HEAD store has no account %s: %v", username, err)
+	}
+	raw, hash, err := database.GenerateAPIKeyToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exp := time.Now().Add(48 * time.Hour)
+	if _, err := s.CreateAPIKey(&database.APIKey{UserID: u.ID, Name: keyName, TokenHash: hash, Scopes: []string{}, Status: "active", ExpiresAt: &exp}); err != nil {
+		t.Fatalf("make the HEAD key %s: %v", keyName, err)
+	}
+	sess, err = s.CreateSession(u.ID, "192.0.2.10", "batwing/1.0", time.Hour, u.CredentialEpoch)
+	if err != nil {
+		t.Fatalf("make the HEAD session: %v", err)
+	}
+	return raw, sess
+}
+
+// TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming is
+// the rollback and re-upgrade chain end to end, with nothing stood in for the
+// previous build: a HEAD store with the owner's key is flipped by an identity
+// boot, `storage restore-offline --checkpoint` puts the pre-flip checkpoint back,
+// the previous build then serves it (HEAD's own store calls make a key and a
+// session), and the identity boot after it imports the HEAD accounts and keys
+// (M3), runs the restore's hooks and reads the store.
+//
+// The restore's journal covers the interval, so the hooks do not ask every key to
+// confirm. What that must not do is carry the credentials the previous build made
+// into the identity store as if they were the owner's: the key it made needs
+// confirming, the session it made answers nothing, and the key the owner left
+// alone stays active.
+func TestRestoreOffline_CheckpointThenPreviousBuildServed_ItsKeyNeedsConfirming(t *testing.T) {
+	stateDir, dbPath := rhPreFlipStore(t)
+	// The owner's key, made before the flip by the previous build's own calls.
+	ownerRaw, _ := rhHeadCreds(t, dbPath, "bruce.wayne", "batmobile")
+	var cookieName string
+	rhServe(t, func(h http.Handler) { // the flip boot: M3 imports the account and the key
+		rec := rhCallReady(t, h, http.MethodPost, "/api/core/v1/auth/login", map[string]string{"username": "bruce.wayne", "password": rhHeadPassword}, nil)
+		ck := rhSessionCookie(rec)
+		if rec.Code != http.StatusOK || ck == nil {
+			t.Fatalf("the imported HEAD account cannot sign in: %d %s", rec.Code, rec.Body.String())
+		}
+		cookieName = ck.Name
+		var keys struct {
+			Items []struct{ Name, Status string } `json:"items"`
+		}
+		if r := rhCall(h, http.MethodGet, "/api/core/v1/api-keys", nil, ck); json.Unmarshal(r.Body.Bytes(), &keys) != nil || len(keys.Items) != 1 || keys.Items[0].Status != "active" {
+			t.Fatalf("the flip did not import the owner's key active: %s", r.Body.String())
+		}
+	})
+	name := rhCheckpointName(t, dbPath)
+	if out, err := rhOfflineRun(t, dbPath, "storage", "restore-offline", "--checkpoint", name, "--accept-loss"); err != nil {
+		t.Fatalf("restore-offline --checkpoint = %v\n%s", err, out)
+	}
+	windowRaw, headSession := rhHeadCreds(t, dbPath, "bruce.wayne", "batwing")
+
+	obs := rhObserveBoot(t, stateDir, dbPath, "bruce.wayne", rhHeadPassword, &http.Cookie{Name: cookieName, Value: headSession.ID})
+	if obs.hookRuns != 1 || len(obs.restoreLines) != 1 {
+		t.Fatalf("want one hook run and one restore line, got %d and %v", obs.hookRuns, obs.restoreLines)
+	}
+	if obs.keys["batmobile"] != "active" {
+		t.Errorf("the owner's key is %q, want active: the interval is covered and nothing touched it (all: %v)", obs.keys["batmobile"], obs.keys)
+	}
+	if obs.keys["batwing"] != "needs_confirmation" && obs.keys["batwing"] != "revoked" {
+		t.Errorf("the key the previous build made is %q, want needs_confirmation or revoked (all: %v)", obs.keys["batwing"], obs.keys)
+	}
+	if obs.oldSession == http.StatusOK {
+		t.Errorf("the session the previous build made answers %d", obs.oldSession)
+	}
+	// The same through the bearer path, which is what a client of either key uses.
+	rhServe(t, func(h http.Handler) {
+		for raw, want := range map[string]bool{ownerRaw: true, windowRaw: false} {
+			req := httptest.NewRequest(http.MethodGet, "/api/core/v1/me", nil)
+			req.Header.Set("Authorization", "Bearer "+raw)
+			req.RemoteAddr = "192.0.2.10:41000"
+			var rec *httptest.ResponseRecorder
+			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+				rec = httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != http.StatusTooEarly || time.Now().After(deadline) {
+					break
+				}
+			}
+			if (rec.Code == http.StatusOK) != want {
+				t.Errorf("a bearer key answers %d, want 200 = %v", rec.Code, want)
+			}
+		}
+	})
+}
+
 // rhHeadPassword is the password of the HEAD account rhPreFlipStore seeds.
 const rhHeadPassword = "correct-horse-battery-staple-gotham"
 
