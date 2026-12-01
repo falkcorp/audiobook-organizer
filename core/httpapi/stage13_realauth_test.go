@@ -101,7 +101,7 @@ func s13RealAuthWith(t *testing.T, exts ...auth.Extension) *auth.Service {
 		t.Fatal(err)
 	}
 	svc, err := auth.New(ctx, auth.Options{}, auth.Deps{
-		Store: st, NewBatch: st.NewBatch, RBAC: rb, Audit: s13Audit{}, Revocations: s13Journal{},
+		Store: st, Rehasher: st, NewBatch: st.NewBatch, RBAC: rb, Audit: s13Audit{}, Revocations: s13Journal{},
 		Clock: func() time.Time { return now }, Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}),
 		Extensions: exts,
 	})
