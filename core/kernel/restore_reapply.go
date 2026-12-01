@@ -129,6 +129,20 @@ type restoreBoot struct {
 	Owed    bool
 	Records []restorejournal.Record
 	Steps   restoreJournal // nil when Owed
+
+	// Adopted is a restore boot the identity boot made of an open owed restore
+	// journal that no P0a swap is running (restore_owed.go): an offline restore's,
+	// or one whose hooks a crash cut short. It is Owed, runs fail-closed
+	// (PreSwapDir "") and walks no journal edge. A Done record of the hooks is
+	// honoured only when TrustDone says the journal is the sole open one and its
+	// store is provably live; otherwise the hooks run, whatever the store carries.
+	Adopted   bool
+	TrustDone bool
+	// CloseAfter are the restore journals this run closes (their hooks.done mark),
+	// each after the run's journal edges: R's `applied` for a P0a restore, or the
+	// hooks' completion for an adopted one. Close writes one mark.
+	CloseAfter []string
+	Close      func(ctx context.Context, id string) error
 }
 
 // reapplyApply is how the re-apply reaches auth's and rbac's stores: closures
