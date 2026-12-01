@@ -621,11 +621,13 @@ func (h *evHost) ranOnce(id string) (gen, line uint64) {
 }
 
 // C10: the Done record of a journal's own hook run closes it only when its store
-// is provably the one the restore placed: the journal recorded the generation the
-// store holds, and no other journal records it. The first boot after the restore
-// passes this (the generation is read before the open bumps it) and every later
-// boot fails it; here the journal is made to read live again after the first boot
-// ran, with the mark lost, to show what each unproven shape does.
+// is provably the one the restore placed: the generation the store holds is the
+// one the journal recorded or the one after it (the previous build started on the
+// store), and no other journal's window holds it. The first boot after the
+// restore passes this (the generation is read before the open bumps it), and so
+// does the one after a crash between the hooks and the mark; here the journal is
+// made to read live again after the first boot ran, with the mark lost, to show
+// what each shape does.
 func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T) {
 	type shape struct {
 		name    string
@@ -651,10 +653,18 @@ func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T)
 			setGen(minus(gen, 1))(h, id, gen)
 			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
 		}, false},
-		{"another journal's window holds the live generation", func(h *evHost, id string, gen uint64) {
+		{"another journal's window holds the live generation: it recorded the one before", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
 			h.plant("r-window-overlaps", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
 		}, false},
+		{"another journal records the live generation while this one records the one before", func(h *evHost, id string, gen uint64) {
+			setGen(minus(gen, 1))(h, id, gen)
+			h.plant("r-records-live", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
+		}, false},
+		{"another journal's window is two generations back", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("r-two-back", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(minus(gen, 2)))
+		}, true},
 		{"another journal records the same generation", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
 			h.plant("r-same-generation", owedClock.Add(-time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
