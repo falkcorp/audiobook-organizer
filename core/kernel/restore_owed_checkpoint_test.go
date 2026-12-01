@@ -203,6 +203,105 @@ func checkpointRestoreRunsCovered(t *testing.T, previousBoot, window bool) {
 	}
 }
 
+// A restore that closes at the generation a later restore places: R1 restores a
+// checkpoint, its identity boot runs the hooks and closes the journal, and R2
+// restores a checkpoint of the store as R1 left it. R1's window (the generation it
+// recorded and the one after it) reaches the generation R2 places, but R1 is the
+// older journal and is closed, so it cannot claim R2's store: R2 is covered like
+// any restore booted straight into the identity build, the audit records are
+// copied forward, nobody is asked to review, a key revoked after R2's checkpoint
+// stays revoked and one never touched stays active.
+func TestOwedRestore_ASecondCheckpointRestoreAfterACoveredOneStaysCovered(t *testing.T) {
+	h := newOwedHost(t)
+	v1, v2 := h.cfgWith(), h.cfgWith(caveStep(2, "bane"))
+
+	k := h.mustBoot(v1)
+	oracle := makeAdmin(t, k, "oracle")
+	actor := ownerPrincipal(oracle)
+	for _, name := range []string{"key-robin", "key-lucius", "key-fox"} {
+		if _, _, err := k.ident.svc.Auth.CreateAPIKey(t.Context(), actor, auth.KeySpec{Owner: oracle.ID, Name: name, Scopes: []rbac.Permission{"alfred:signal"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke := func(k *Kernel, name string) {
+		t.Helper()
+		for key, err := range k.ident.svc.Auth.APIKeys(t.Context(), oracle.ID) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if key.Name == name {
+				if err := k.ident.svc.Auth.RevokeAPIKey(t.Context(), actor, key.ID); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+		}
+		t.Fatalf("no key %s", name)
+	}
+	h.close(k)
+
+	// R1: the checkpoint the first upgrade took, restored after key-robin was
+	// revoked in the upgraded store.
+	up := h.mustBoot(v2)
+	revoke(up, "key-robin")
+	h.close(up)
+	r1, err := RestoreOffline(h.ctx, v2, RestoreOfflineRequest{Checkpoint: h.pointer(), AcceptLoss: true})
+	if err != nil {
+		t.Fatalf("R1 RestoreOffline: %v", err)
+	}
+	ev1 := h.appliedEvidence(r1.ID)
+	k = h.mustBoot(v1)
+	if !k.ident.p4d.Hooks.Ran || !marked(t, h, r1.ID) {
+		t.Fatalf("R1: hooks ran = %v, closed = %v", k.ident.p4d.Hooks.Ran, marked(t, h, r1.ID))
+	}
+	h.close(k)
+
+	// R2: the upgrade after R1 takes a checkpoint of the store as R1 left it;
+	// key-lucius is revoked after it, key-fox never is.
+	up = h.mustBoot(v2)
+	revoke(up, "key-lucius")
+	h.close(up)
+	r2, err := RestoreOffline(h.ctx, v2, RestoreOfflineRequest{Checkpoint: h.pointer(), AcceptLoss: true})
+	if err != nil {
+		t.Fatalf("R2 RestoreOffline: %v", err)
+	}
+	ev2 := h.appliedEvidence(r2.ID)
+	if ev1.PlacedGeneration == nil || ev2.PlacedGeneration == nil {
+		t.Fatalf("recorded generations: R1 %v, R2 %v", ev1.PlacedGeneration, ev2.PlacedGeneration)
+	}
+	// The premise of the cell: R2 places the generation R1's closing boot left, the
+	// one inside R1's window.
+	if *ev2.PlacedGeneration != *ev1.PlacedGeneration+1 {
+		t.Fatalf("R1 placed generation %d, R2 %d: want R2 one after R1", *ev1.PlacedGeneration, *ev2.PlacedGeneration)
+	}
+	if got := openRestores(t, h); len(got) != 1 || got[0] != r2.ID {
+		t.Fatalf("open restores = %v, want [%s]", got, r2.ID)
+	}
+
+	k = h.mustBoot(v1)
+	if !k.ident.p4d.Hooks.Ran {
+		t.Fatal("the boot after R2 ran no hooks")
+	}
+	rep := k.ident.p4d.Hooks
+	if got := rep.Counts[audit.CountRecordsCopied]; got == 0 {
+		t.Errorf("hook counts %v: no audit record was copied from the pre-swap store", rep.Counts)
+	}
+	if len(rep.Report.AdminsToReview) != 0 {
+		t.Errorf("admins to review = %v, want none: R2 was covered", rep.Report.AdminsToReview)
+	}
+	got := keyStatuses(t, k, oracle.ID)
+	want := map[string]auth.KeyStatus{"key-robin": auth.KeyRevoked, "key-lucius": auth.KeyRevoked, "key-fox": auth.KeyActive}
+	for name, st := range want {
+		if got[name] != st {
+			t.Errorf("%s = %q, want %q (all: %v)", name, got[name], st, got)
+		}
+	}
+	if !marked(t, h, r2.ID) {
+		t.Error("R2's journal was not closed")
+	}
+	h.close(k)
+}
+
 // markStatFS is a filesystem on which stat of a restore journal's hooks.done mark
 // fails, as a store whose journal directory this boot cannot probe would: the
 // restore journals read at P0a's end (ListRestores) refuse, and nothing else
