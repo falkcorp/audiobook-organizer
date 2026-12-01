@@ -146,7 +146,9 @@ The old version must NOT go to `trash`: `CleanupTrashedVersions` purges trash af
 days with no fingerprint gate and no opt-in, which would break the default-off ruling.
 Recommendation (owner question 8, item 8): a new status `superseded`, modelled on
 `retired`, which every lifecycle transition refuses, so no TTL path can reach
-`PurgeVersion`. The only exits are undo (swap back) and the cleanup op (3.8). The
+`PurgeVersion`. The only exits are undo (swap back) and ONE dedicated transition,
+`superseded → trash`, that only the cleanup op may take, inside its group lock, after
+3.8 steps 1-4 pass, immediately followed by the purge (3.8 step 5). The
 alternative, leaving it `alt` with a supersede record, is weaker: `alt` is a normal swap
 target, so deleting the new version would silently swap the old one back in.
 
@@ -248,13 +250,16 @@ Per group past retention:
 4. Write ledger entries in state `pending` (3.9) BEFORE removing anything.
 5. Remove, by kind:
    - Torrent data: ONLY through `RemoveTorrent(hash, removeData=true)`. Never unlink
-     files under a save path directly. (`ProtectedPathCache` reports every path under a
-     save path as protected while the torrent exists, so "skip if protected" from 1.2.0
+     files under a save path directly. (`ProtectedPathCache` protects every path under
+     the save path of every active torrent, refreshed every 5 minutes, and save paths
+     are usually folders shared by many torrents, so "skip if protected" from 1.2.0
      would never let the torrent side go.)
-   - Library-side copy: through `MarkTrashed` then `PurgeVersionWithin` with the normal
-     `VersionPurgeGuard`, called directly by the op (not left for the nightly trash
-     sweep). The library path must NOT be protected; if it is, it is an in-place import
-     or under an import path or iTunes, and only the torrent removal may remove it.
+   - Library-side copy: the dedicated `superseded → trash` transition (3.5), then
+     `PurgeVersionWithin` with the normal `VersionPurgeGuard`, called directly by the op
+     (not left for the nightly trash sweep). The library path must NOT be protected
+     (`ProtectedPathCache.IsProtected` false, with `Loaded()` true: an unloaded Deluge
+     list means unknown, not free); if it is protected, it is an in-place import or
+     under an import path or iTunes, and only the torrent removal may remove it.
    - In-place imports (`MarkImportedInPlace`): there is no library copy; the torrent
      removal is the only removal.
    - A file another live row still names stays (`PurgeKept`), with bytes reclaimed 0.
@@ -333,7 +338,8 @@ store-level filter from 3.5; the ledger is an additional, append-mostly record.
 | Torrent holds a sidecar only beyond the book's audio | Removal allowed. |
 | Cleanup run twice / two runs at once | Group locks + idempotent states; second run finds nothing due. |
 | Cleanup during scan, organise, dedup merge | Merge lock; purge refuses or waits. |
-| Superseded version reached by the nightly trash sweep | Impossible: `superseded` is refused by every transition (test it). |
+| Superseded version reached by the nightly trash sweep | Impossible: `superseded` is refused by every transition except the cleanup op's own (test it). |
+| Crash after `superseded → trash`, before the purge | Next cleanup run resumes the purge. If it never runs, the 14-day trash clock purges it, acceptable because every gate already passed and the ledger is `pending`. |
 | `Ratio` = -1 | Seed gate not met. |
 | Old files under the iTunes tree | Purge guard keeps them; group reported as partial. |
 | `malformed-m4b-transcode` picks up a superseded file | Must skip non-active versions (test it). |
@@ -376,7 +382,8 @@ store-level filter from 3.5; the ledger is an additional, append-mostly record.
 - Unit: chapter parser (provider fixtures with Batman comic titles only), validation
   edges (tolerance ±1 ms around the limit, each alignment, non-monotonic offsets, empty
   titles, sub-second chapters), ffmetadata generation, config defaults (everything off),
-  connected-group partitioning, torrent rule (all audio superseded, sidecar-only extra,
+  connected-group partitioning, the `superseded → trash` transition refused for every
+  caller except the cleanup op, torrent rule (all audio superseded, sidecar-only extra,
   unmapped audio), seed gate (including `Ratio` -1), retention comparison, ledger key
   and counter recompute.
 - Mutation checks on the decisions that can lose data: the per-file MINIMUM (a mutant
@@ -480,7 +487,8 @@ Fingerprint (reference = the lossless source concatenated):
 | unrelated text | 0.570 | 0.592 |
 
 Per-file mapped comparison (each mp3 part vs its slice of the m4b, window pipeline,
-±5 s shift): clean re-encode min 0.965; copy-concat min 0.922; swapped min 0.605;
+±5 s shift; computed with the Python port of `bestShiftSimilarity`, which matched the Go
+function on every whole-file pair above): clean re-encode min 0.965; copy-concat min 0.922; swapped min 0.605;
 duplicated part min 0.601 but MEDIAN 0.963.
 
 Cost on one Apple M1 Max, 10.1 h m4b: full decode 22 s; whole-file fpcalc 17 s; one
