@@ -555,6 +555,12 @@ it. Its branches:
 
 **Check:** `curl -s <abo-url>/health` reports `ready` true, and `--version` prints the previous release.
 
+**Upgrading again after a rollback:** the restore applies the store and runs no hook; the first start of the
+upgraded build after it runs the restore's hooks once, and everyone is signed out once (API keys need confirming, sessions
+end). It needs no command of its own: tell the people who use the install before that start. The start after it
+runs nothing. A `storage reset` between the two does not run them either: the first start after the reset does,
+against the fresh store.
+
 **What a restore costs:** every write since the upgrade (imports, edits, phone progress) is lost, and every
 credential revoked, user disabled or password changed on R2 comes back. After a rollback, repeat those
 revocations. This is why fixing forward is the default.
