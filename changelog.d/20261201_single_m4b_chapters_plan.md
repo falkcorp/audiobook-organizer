@@ -1,0 +1,1 @@
+Filed the plan and todo for fetching real chapters, building one single m4b per book, and an opt-in disk cleanup of the superseded copies (`docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md`). Docs only: nothing in the shipped binary changes.
