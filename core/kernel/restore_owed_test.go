@@ -157,6 +157,17 @@ func (h *evHost) plant(id string, at time.Time, kind restorejournal.Kind, owed *
 	h.writeRecords(id, recs)
 }
 
+// firstOf is the time of the restore's first journal record, which orders it
+// among the journals (restoreswap.RestoreSummary.First).
+func firstOf(h *evHost, id string) time.Time {
+	var at time.Time
+	h.rewrite(id, func(recs []restorejournal.Record) []restorejournal.Record {
+		at = recs[0].At
+		return recs
+	})
+	return at
+}
+
 // oweEvidence is the evidence of a restore that owes its hooks (a store that
 // served is the incoming one), recording generation gen.
 func oweEvidence(gen *uint64) *restorejournal.Evidence {
@@ -673,6 +684,16 @@ func TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal(t *testing.T)
 		{"a newer journal records the live generation while this one records the one before", func(h *evHost, id string, gen uint64) {
 			setGen(minus(gen, 1))(h, id, gen)
 			h.plant("r-newer-records-live", time.Now().Add(time.Hour), restorejournal.KindArchive, paidEvidence(&gen))
+		}, false},
+		// Journals that began at the very same instant are ordered by ID, so the order is
+		// total: the one with the greater ID is the newer.
+		{"an equal-First journal with a lesser ID is older: its window holds the live generation", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("0-equal-first-lesser-id", firstOf(h, id), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
+		}, true},
+		{"an equal-First journal with a greater ID is newer: its window holds the live generation", func(h *evHost, id string, gen uint64) {
+			setGen(&gen)(h, id, gen)
+			h.plant("zz-equal-first-greater-id", firstOf(h, id), restorejournal.KindArchive, paidEvidence(minus(gen, 1)))
 		}, false},
 		{"another journal's window is two generations back", func(h *evHost, id string, gen uint64) {
 			setGen(&gen)(h, id, gen)
