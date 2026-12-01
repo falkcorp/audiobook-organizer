@@ -744,11 +744,23 @@ func TestOwedRestore_AnArchiveCarryingADoneRecordDoesNotCloseAnOpenJournal(t *te
 // journal open, and plans on that kernel.
 func (h *evHost) planFor(liveUnreadable bool) *restoreBoot {
 	h.t.Helper()
+	// The generation the store holds before the boot opens it, read as P0a's end
+	// reads it on an identity boot (noteLiveGeneration), which this identity-off
+	// boot, kept from running the hooks, does not.
+	pre, err := offlineKernel(h.cfg)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	g, ok := pre.generationBeforeOpen(h.ctx)
+	if err := pre.closeOffline(h.ctx); err != nil {
+		h.t.Fatal(err)
+	}
 	off := h.cfg
 	off.IdentityBoot = false
 	k := h.mustBoot(off)
-	if liveUnreadable {
-		k.swap.liveGen = nil // the generation the store held before the boot could not be read
+	k.swap.liveGen = nil // the generation the store held before the boot could not be read
+	if ok && !liveUnreadable {
+		k.swap.liveGen = &g
 	}
 	rb, err := k.planOwedRestores(h.ctx, nil)
 	if err != nil {
