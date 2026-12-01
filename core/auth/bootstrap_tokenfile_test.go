@@ -23,7 +23,7 @@ const dottedTokenFile = ".bootstrap-token"
 func (f *fx) serviceWithOptions(opts auth.Options, files auth.StateFiles) (*auth.Service, error) {
 	f.t.Helper()
 	return auth.New(context.Background(), opts, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings, StateFiles: files,
 	})
 }

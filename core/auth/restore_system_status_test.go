@@ -14,6 +14,7 @@ import (
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/keys"
@@ -88,7 +89,7 @@ func clampRestore(t *testing.T, live, prev *fx, isCovered bool, lines ...journal
 	if isCovered {
 		rc = covered(lines...)
 	}
-	var ps auth.Store
+	var ps *authstore.Store
 	if prev != nil {
 		ps = prev.st
 	}
@@ -334,7 +335,7 @@ func TestRestoreSystemUser_RestoredRowIsRepaired(t *testing.T) {
 					if isCovered {
 						rc = covered()
 					}
-					var ps auth.Store
+					var ps *authstore.Store
 					if withPrev {
 						ps = prev.st
 					}

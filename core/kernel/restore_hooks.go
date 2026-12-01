@@ -693,7 +693,7 @@ func restoreHookList(s hookStores) func(env hookEnv) ([]journal.RestoreHook, err
 			if err != nil {
 				return nil, err
 			}
-			authDeps.Previous = pa
+			authDeps.Previous, authDeps.Lineage, authDeps.PreviousLineage = pa, s.Auth, pa
 			roleDeps.Previous, roleDeps.PreviousUsers = pr, &restoreUsers{store: pa, now: s.Clock, readOnly: true}
 		}
 		return []journal.RestoreHook{
