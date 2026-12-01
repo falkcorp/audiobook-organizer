@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
@@ -260,6 +262,25 @@ func TestOwedRestore_ASwappedBackRestoreIsNotOwed(t *testing.T) {
 	}
 	if marked(t, h, id) {
 		t.Error("the boot closed the journal of a restore that was swapped back")
+	}
+}
+
+// O6, the other direction: a swap-back that came before the restore was applied
+// offline is history, not a reason the applied restore owes nothing. Only a
+// swap-back after the owed record cancels it.
+func TestOwedRestore_ASwapBackBeforeTheOfflineApplyDoesNotCancelIt(t *testing.T) {
+	h, id := hostLossRestore(t)
+	h.rewrite(id, func(recs []restorejournal.Record) []restorejournal.Record {
+		i := owedIndex(recs)
+		earlier := restorejournal.Record{At: recs[i].At.Add(-time.Millisecond), Step: restoreswap.StepSwappedBack, Actor: "robin"}
+		return slices.Insert(recs, i, earlier)
+	})
+	if got := openRestores(t, h); len(got) != 1 || got[0] != id {
+		t.Fatalf("open restores = %v, want [%s]: an earlier swap-back cancelled the applied restore", got, id)
+	}
+	k := h.mustBoot(h.cfg)
+	if !k.ident.p4d.Hooks.Ran || !marked(t, h, id) {
+		t.Errorf("hooks ran = %v, closed = %v, want both", k.ident.p4d.Hooks.Ran, marked(t, h, id))
 	}
 }
 
