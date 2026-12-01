@@ -210,6 +210,8 @@ func IdentityUnreachedLabels() map[string]string {
 		[]string{"kernel.reapply.served_boot", "kernel.reapply.restore_line", "kernel.hooks.marked", "kernel.hooks.report", "kernel.hooks.auth", "kernel.hooks.audit"},
 		// The walk's own journal edges between them.
 		[]string{"swap.journal.restore_line", "swap.journal.hooks_done"},
+		// The mark that closes an offline restore's journal once the hooks ran (F5-18 PR B).
+		[]string{restoreswap.LabelHooksMark},
 	) {
 		out[l] = identityFlipOnly
 	}
