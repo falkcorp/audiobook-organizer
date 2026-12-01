@@ -1,5 +1,5 @@
 // file: core/auth/password_lineage_test.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 3b0d6e1a-5c47-4f82-9a1e-70c2d84b6f15
 // last-edited: 2026-11-29
 
@@ -401,6 +401,66 @@ func TestPasswordLineage_CarriedResetFlagRefusesAKeptPassword(t *testing.T) {
 				t.Fatalf("the right password with the reset flag carried over: %v, want ErrResetRequired", err)
 			}
 		})
+	}
+}
+
+// lineageNaming returns a lineage that names plain's hash, read from a third
+// store that set it: what an archive would have to hold to pass a later
+// restore's derived-lineage test for a store that does not hold that hash.
+func lineageNaming(t *testing.T, hash string) string {
+	t.Helper()
+	other := newLoginFx(t)
+	other.withHash(other.user(lineageUsername), hash)
+	return other.lineageOf(lineageUser).Effective
+}
+
+// Two uncovered restores in a row must not launder an archive's lineage. The
+// first keeps a password (here by equal hashes) and its row carried a lineage
+// naming a hash the replaced store never held; if that lineage survived the
+// restore, the next restore's replaced store would hold it, and an archive
+// holding the named hash would pass the derived-lineage test. A kept row
+// leaves the restore with the replaced store's lineage.
+func TestPasswordLineage_ARestoreDoesNotLeaveAnArchivesLineageBehind(t *testing.T) {
+	store1, preSwap0, id, legacy := legacyPair(t)
+	evil := bcryptOf(t, "joker-card")
+	store1.plantRow(id, legacy, lineageNaming(t, evil))
+	if store1.restoreOver(preSwap0, id, uncovered()) {
+		t.Fatal("restore 1 blanked a password with the replaced store's own hash")
+	}
+	if got, want := store1.lineageOf(id).Effective, preSwap0.lineageOf(id).Effective; got != want {
+		t.Fatalf("after restore 1 the lineage is the archive's, not the replaced store's")
+	}
+
+	restored2 := newLoginFx(t)
+	restored2.importLegacy(lineageUsername, legacy)
+	restored2.plantRow(id, evil, "")
+	if !restored2.restoreOver(store1, id, uncovered()) {
+		_, err := restored2.login(lineageUsername, "joker-card", from("192.0.2.99"))
+		t.Fatalf("restore 2 kept a hash the replaced store never held; sign-in with it: %v", err)
+	}
+}
+
+// The same, for a user with no password: a row with no hash never reads a
+// stored lineage, so an archive's lineage planted next to an empty hash (kept
+// by equal hashes) does not become what a later restore matches against.
+func TestPasswordLineage_ANoPasswordRowNeverReadsAStoredLineage(t *testing.T) {
+	store1, preSwap0, id, legacy := legacyPair(t)
+	evil := bcryptOf(t, "joker-card")
+	store1.plantRow(id, "", "")
+	preSwap0.plantRow(id, "", "")
+	store1.plantRow(id, "", lineageNaming(t, evil))
+	if got := store1.lineageOf(id); got != (auth.Lineage{}) {
+		t.Fatalf("a row with no password reads the lineage %+v", got)
+	}
+	store1.mustPostRestore(uncovered(), preSwap0.st)
+	store1.rebuild()
+
+	restored2 := newLoginFx(t)
+	restored2.importLegacy(lineageUsername, legacy)
+	restored2.plantRow(id, evil, "")
+	if !restored2.restoreOver(store1, id, uncovered()) {
+		_, err := restored2.login(lineageUsername, "joker-card", from("192.0.2.98"))
+		t.Fatalf("a user with no password gained one through two restores; sign-in with it: %v", err)
 	}
 }
 
