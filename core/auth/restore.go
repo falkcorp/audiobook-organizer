@@ -500,11 +500,14 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			p.disableUser(u.ID, u.CredentialEpoch, true)
 		}
 		p.carryStanding(u)
-		then, err := prev.PasswordHash(ctx, u.ID)
+		// The lineages, not the hashes: a sign-in after the flip rehashes a
+		// bcrypt password to argon2id, a new hash of the password the
+		// restored record holds. Only a password set since differs.
+		then, err := prev.PasswordLineage(ctx, u.ID)
 		if err != nil {
 			return fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
 		}
-		now, err := p.d.Store.PasswordHash(ctx, u.ID)
+		now, err := p.d.Store.PasswordLineage(ctx, u.ID)
 		if err != nil {
 			return fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
 		}
