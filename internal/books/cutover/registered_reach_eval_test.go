@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-11-22
+// last-edited: 2026-12-02
 
 package cutover_test
 
@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -167,10 +168,25 @@ func probeRequest(method string, r r0Route, principal string) (string, any) {
 
 // ---- sending one request ----
 
+// errClientGone is what a firstWrite answers a write once its request has been
+// cancelled: the answer a real connection gives a handler whose client went
+// away, and the signal net/http handlers (promhttp's encoder among them) stop on.
+var errClientGone = errors.New("the client went away: the request was cancelled")
+
 // firstWrite is a response writer that signals the first status written, so a
 // caller can read the status line of a response whose body never ends.
+//
+// It also behaves like the connection it stands in for. A recorder accepts every
+// write whatever became of the request, so a handler that streams or encodes a
+// large body would run to the end after the probe cancelled it, however long
+// that takes (GET /metrics is a 14 MB body encoded by promhttp, which never
+// looks at the request's context: seconds when idle, minutes on a starved
+// CI runner under -race). A real connection fails the write instead, and every
+// handler that stops on a write error stops there. So once ctx is done,
+// Write and WriteString return errClientGone and write nothing.
 type firstWrite struct {
 	*httptest.ResponseRecorder
+	ctx  context.Context
 	got  chan struct{}
 	once sync.Once
 }
@@ -181,7 +197,23 @@ func (w *firstWrite) WriteHeader(code int) {
 }
 
 func (w *firstWrite) Write(p []byte) (int, error) {
+	if w.ctx.Err() != nil {
+		return 0, errClientGone
+	}
 	n, err := w.ResponseRecorder.Write(p)
+	w.once.Do(func() { close(w.got) })
+	return n, err
+}
+
+// WriteString is io.StringWriter. ResponseRecorder has its own, which the
+// embedding would otherwise promote: it would skip both the cancelled-request
+// failure above and the first-write signal, and gin's writer and every
+// io.WriteString caller reach it.
+func (w *firstWrite) WriteString(s string) (int, error) {
+	if w.ctx.Err() != nil {
+		return 0, errClientGone
+	}
+	n, err := w.ResponseRecorder.WriteString(s)
 	w.once.Do(func() { close(w.got) })
 	return n, err
 }
@@ -221,6 +253,60 @@ func (h *Registered) goroutineDump(method, path, principal string) string {
 	return fmt.Sprintf("%s\nfirst %d lines of the goroutine dump:\n%s", where, goroutineDumpLines, strings.Join(lines, "\n"))
 }
 
+// probeWaits is how long probeOnce waits at each step.
+type probeWaits struct {
+	// noStatus is how long a handler may take to write its first status.
+	noStatus time.Duration
+	// afterStatus is how long a handler that has written its status runs on
+	// before the request is cancelled: long enough for one that finishes at once.
+	afterStatus time.Duration
+	// afterCancel is how long a handler gets to return once its request is
+	// cancelled and its writes fail with errClientGone. A handler that honours the
+	// context or stops on a write error returns in milliseconds; this only bounds
+	// one that does neither, so it is a hang detector and not a budget for work
+	// the handler still has to do.
+	afterCancel time.Duration
+}
+
+var defaultProbeWaits = probeWaits{noStatus: 30 * time.Second, afterStatus: 250 * time.Millisecond, afterCancel: 20 * time.Second}
+
+// serveProbe runs req through handler in its own goroutine and answers with the
+// recorder once the handler has returned. The handler runs on a firstWrite, so
+// the status is read at its first write; if the handler is still running after
+// waits.afterStatus the request is cancelled (cancel must cancel req's context),
+// which fails its later writes, and the handler then has waits.afterCancel to
+// return. A handler that writes no status in waits.noStatus, or does not return
+// after the cancel, is an error carrying dump(), taken while the handler is
+// still where it blocked.
+func serveProbe(handler http.Handler, req *http.Request, cancel context.CancelFunc, waits probeWaits, dump func() string) (*httptest.ResponseRecorder, error) {
+	w := &firstWrite{ResponseRecorder: httptest.NewRecorder(), ctx: req.Context(), got: make(chan struct{})}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(w, req)
+	}()
+	select {
+	case <-done:
+	case <-w.got:
+		select {
+		case <-done:
+		case <-time.After(waits.afterStatus):
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(waits.afterCancel):
+				return nil, fmt.Errorf("the handler did not return after its request was cancelled\n%s", dump())
+			}
+		}
+	case <-time.After(waits.noStatus):
+		// The dump comes before the cancel, so the handler is still where it blocked.
+		d := dump()
+		cancel()
+		return nil, fmt.Errorf("no status within %s\n%s", waits.noStatus, d)
+	}
+	return w.ResponseRecorder, nil
+}
+
 // probeOnce sends one request as p through the root handler and answers with its
 // status line. The handler runs in its own goroutine: once it has written a status
 // the request is cancelled if the handler is still running, and the call returns
@@ -253,33 +339,13 @@ func (h *Registered) probeOnce(p *Principal, method, path string, body any, ri *
 	case p.access != "":
 		req.Header.Set("Cf-Access-Jwt-Assertion", p.access)
 	}
-	w := &firstWrite{ResponseRecorder: httptest.NewRecorder(), got: make(chan struct{})}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.Handler.ServeHTTP(w, req)
-	}()
-	select {
-	case <-done:
-	case <-w.got:
-		select {
-		case <-done:
-		case <-time.After(250 * time.Millisecond):
-			cancel()
-			select {
-			case <-done:
-			case <-time.After(20 * time.Second):
-				return Result{}, fmt.Errorf("%s %s as %s: the handler did not return after its request was cancelled\n%s",
-					method, path, p.Name, h.goroutineDump(method, path, p.Name))
-			}
-		}
-	case <-time.After(30 * time.Second):
-		// The dump comes before the cancel, so the handler is still where it blocked.
-		dump := h.goroutineDump(method, path, p.Name)
-		cancel()
-		return Result{}, fmt.Errorf("%s %s as %s: no status within 30s\n%s", method, path, p.Name, dump)
+	rec, err := serveProbe(h.Handler, req, cancel, defaultProbeWaits, func() string {
+		return h.goroutineDump(method, path, p.Name)
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("%s %s as %s: %w", method, path, p.Name, err)
 	}
-	res := resultOf(w.ResponseRecorder, ri)
+	res := resultOf(rec, ri)
 	h.notRateLimited(res, method, path, p.Name)
 	return res, nil
 }
