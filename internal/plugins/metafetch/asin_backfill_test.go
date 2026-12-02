@@ -936,22 +936,23 @@ func TestASINBackfill_LibraryFranchiseIsSkippedAndCounted(t *testing.T) {
 	t.Cleanup(franchise.ReplaceLibraries([]franchise.Library{
 		{Franchise: "gotham-knights", Terms: []string{"Court of Owls"}},
 	}))
-	owls := metadata.AudibleIdentity{ASIN: "BGK0000001", Title: "Court of Owls Rising", Authors: []string{"Scott Snyder"}, RuntimeMin: 120}
+	owls := metadata.AudibleIdentity{ASIN: "BGK0000001", Title: "Court of Owls Rising", Authors: []string{"Alfred Pennyworth"}, RuntimeMin: 120}
+	hush := metadata.AudibleIdentity{ASIN: "BGK0000002", Title: "Batman: Hush", Authors: []string{"Alfred Pennyworth"}, RuntimeMin: 120, ISBN: "9781844350002"}
 	fa := &fakeAudible{
 		byTitle: map[string][]metadata.AudibleIdentity{
-			"red rising": {rrProduct()},
+			"batman: hush": {hush},
 		},
-		byASIN: map[string]*metadata.AudibleIdentity{"BGK0000001": &owls},
+		byASIN: map[string]*metadata.AudibleIdentity{"BGK0000001": &owls, "BGK0000002": &hush},
 	}
 	p, s := newASINTestPlugin(t, fa)
-	aid := mkAuthor(t, s, "Scott Snyder")
+	aid := mkAuthor(t, s, "Alfred Pennyworth")
 	ser, err := s.CreateSeries("The Court of Owls Saga", &aid)
 	if err != nil {
 		t.Fatal(err)
 	}
 	byTitle := mkBook(t, s, &database.Book{Title: "Batman: Court of Owls", AuthorID: &aid})
-	bySeries := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR), SeriesID: &ser.ID, SeriesSequence: new(1)})
-	byPath := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR), FilePath: "/books/Court of Owls/Red Rising.m4b"})
+	bySeries := mkBook(t, s, &database.Book{Title: "Batman: Hush", AuthorID: &aid, SeriesID: &ser.ID, SeriesSequence: new(1)})
+	byPath := mkBook(t, s, &database.Book{Title: "Batman: Hush", AuthorID: &aid, FilePath: "/books/Court of Owls/Batman Hush.m4b"})
 	byLookup := mkBook(t, s, &database.Book{Title: "Chimes", AuthorID: &aid, ASIN: new("BGK0000001")})
 
 	res := runASIN(t, p, `{"dry_run":false}`).res(t)

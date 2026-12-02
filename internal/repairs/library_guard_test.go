@@ -54,7 +54,7 @@ func TestGuardBooks_LibraryFranchiseTagHolds(t *testing.T) {
 		{Franchise: "gotham-knights", Terms: []string{"Knightfall"}},
 	}))
 	s := newMemStore()
-	s.add("tagged", "Escape from Reality", "/lib/neutral/x", nil)
+	s.add("tagged", "Batman: Hush", "/lib/neutral/x", nil)
 	tags := tagMap{"tagged": {{Tag: "franchise:gotham-knights", Source: "franchise-matcher"}}}
 	k, why, err := GuardBooks(s, tags, nil, NewPathResolver(), []string{"tagged"})
 	require.NoError(t, err)

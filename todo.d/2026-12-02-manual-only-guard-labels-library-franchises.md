@@ -10,3 +10,11 @@
       updated together. Same task: decide whether the Battlestar spin-offs (Caprica,
       Blood & Chrome) need their own terms once the census is read, and whether the
       single-word terms "battlestar" and "galactica" are too wide for books outside the series.
+- [ ] **TODO-CATALOG-MANUAL-ONLY-STALE-LIBRARY** `catalog.BuildEntry` stores `ManualOnly`
+      on each catalog entry at harvest time, so entries harvested before the library list
+      shipped carry `false` for a library named by words alone; the local catalog stage
+      tags a candidate from that stored flag. The gate's own candidate checks read only the
+      candidate's title, first series, publisher and author, so a product that names the
+      library only in its subtitle or a later series passes the catalog stage until the
+      entries are re-harvested. Recompute the flag for existing entries (or re-harvest) and
+      have the gate read every series membership of the candidate.
