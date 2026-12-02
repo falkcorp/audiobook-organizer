@@ -467,3 +467,14 @@ func TestFactoryDefaults_AutoUpdateDefaults(t *testing.T) {
 	assert.Equal(t, 2, snap.AutoUpdate.WindowStart)
 	assert.Equal(t, 5, snap.AutoUpdate.WindowEnd)
 }
+
+func TestValidateDelugePathMappings(t *testing.T) {
+	if errs := validateDelugePathMappings([]DelugePathMap{{From: "/container/downloads", To: "/srv/batcave"}}); len(errs) != 0 {
+		t.Fatalf("absolute rows: %v", errs)
+	}
+	for _, bad := range []DelugePathMap{{From: "", To: "/srv/batcave"}, {From: "/container", To: "batcave"}, {From: "container", To: "/srv"}} {
+		if errs := validateDelugePathMappings([]DelugePathMap{bad}); len(errs) != 1 {
+			t.Fatalf("row %+v: want one problem, got %v", bad, errs)
+		}
+	}
+}
