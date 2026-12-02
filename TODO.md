@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.64 -->
+<!-- version: 10.78.65 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-11-30 -->
+<!-- last-edited: 2026-12-02 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,74 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **F4-08-DIRWRITABLE-EUID** The store-directory write check uses the effective IDs.
+      `config.CheckDatabaseDirWritable` (`internal/config/dirwritable_unix.go`)
+      calls access(2), which checks the real UID and GID. A process whose
+      effective IDs or capabilities differ from its real ones (a setuid
+      wrapper, a unit with `AmbientCapabilities`) can get a different answer
+      from the one its writes get. faccessat(2) with `AT_EACCESS`
+      (`unix.Faccessat(unix.AT_FDCWD, parent, unix.W_OK|unix.X_OK,
+      unix.AT_EACCESS)`) checks the effective IDs instead. It needs a cell
+      that runs the check where the real and effective IDs differ, or a
+      written reason it cannot run in CI.
+
+- [ ] **FALLBACK-STATE-DIR-0700** A fresh non-root install with no state directory configured fails to boot on the swap lock. `Execute` sets the process umask to 0002 (`cmd/root.go:303`, `setUmask` in `cmd/umask_unix.go:11`), then `PersistentPreRun` creates the database directory with `os.MkdirAll(dbDir, 0775)` (`cmd/root.go:488` with this PR, 475 before it), so it comes out 0775. When the default state directory (`/var/lib/audiobook-organizer`) cannot be created and none is configured, the state directory falls back to the database directory (`core/app/app.go:302`, "keeping state files beside the database"), and the swap lock refuses a directory group or others can write (`checkSwapLockDir`, `core/storage/swaplock_flock.go:68`). A deployment that sets its state directory explicitly, or whose database directory already exists, is unaffected. Options: (1) create the database directory 0700 when it will double as the fallback state directory; (2) have the fallback `chmod g-w` a directory it has just created; (3) drop `setUmask`'s group-write for the database and state paths. **Approved: (1)**, the only one that never changes the mode of a directory an operator made. Add a cell that runs the default layout under umask 0002 as a non-root user with no state directory set and expects the boot to open; the cmd fixtures' `privateTempDir` (`cmd/cli_store_test.go`, from #5107) stands in for the 0700 directory until then.
+
+- [ ] **F4-08-RO-OPEN** Offline read-only commands take no Pebble LOCK.
+      A command declared `ReadOnly` (`app.Command.ReadOnly`) must not take the
+      Pebble LOCK or write anything. The kernel's read-only offline open does
+      pass `ReadOnly` through to Pebble (`core/kernel/offline.go` ->
+      `core/storage/boot.go` -> `core/internal/pebble/engine.go`), but Pebble v2
+      still takes the directory lock when `ReadOnly` is set: without a supplied
+      `Options.Lock`, `Open` calls `LockDirectory`, which opens the LOCK file
+      read-write and creates it. So the command fails on a read-only
+      filesystem: `storage cutover-blockers list` on a real `.zfs/snapshot`
+      mount refused with `pebble: open <db>/LOCK: read-only file system`. The
+      fix supplies an `Options.Lock` (or takes a lock-free path) that keeps the
+      refusal next to a live server (the held store): dropping the LOCK must
+      not drop that refusal. It needs: a cell on a store with an unflushed WAL
+      (a read-only open cannot replay it into a flush); a table cell showing
+      every read-write command still takes the lock; and a cell showing the
+      read-only open still refuses while a server holds the store.
+
+- [ ] **F4-08-OWNER-RESET** An owner script and `make` target for the post-flip `users reset-password` fallback.
+      The R2 runbook's Step 4 sign-in check falls back to the offline
+      `users reset-password`, run as the service user on the stopped store
+      once the RC's boot has run its migrations. No owner script under
+      `deploy/owner/` and no `make` target runs it, so the runbook tells the
+      owner to ask the agents, against its rule 1 (no raw `sudo`). It needs a
+      `~/aorg-owner/` script and a Mac-side `make` target in the shape of
+      `cutover-blockers-apply`: refuse unless the unit is `inactive`, run as
+      the service user through the rollback helpers, never print the new
+      password to a log.
+      The runbook has the owner check sign-in before the compaction, and a
+      failed sign-in stops there: the script's own stop is the uncompacted
+      first stop, so the agents decide when it runs.
+
+- [ ] **RESTORE-JOURNAL-ORDER-MONOTONIC** Order offline restore journals by a monotonic value (the replaced store's generation) instead of the wall-clock time of each journal's first record. `newerRestore` in `core/kernel/restore_owed.go` decides which restore's generation window may take coverage away from another, and breaks a tie by ID. A clock that steps back (a corrected host clock, a restore from another machine) can make an older restore look newer. No fail-open path was found: a wrongly-newer journal only makes a later restore owed, never closed without its hooks. Coverage should still not depend on the clock never stepping back. Pinned today by the window rows in `TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal` (`core/kernel/restore_owed_test.go`), including the equal-First ID tie-break.
+
+- [ ] **F4-08-SHIPPED-L2** Add books level 2 (M3) to `ShippedLevels` when F4-08 ships.
+      `internal/books/cutover/stepids.go`'s `ShippedLevels` pins books level 1
+      = {M2} only. The release that turns the identity flip on must append
+      `BooksIdentityLevel: {IdentityCutoverID}` (books level 2 = {M3}) in the
+      same change, so `ValidateCutoverList` refuses a later data step that
+      would join level 2 instead of raising level 3. Never edit the level-1
+      row.
+
+- [ ] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
+      reuses a result for a caller whose reads carry an exclusion, and since
+      2026-10-30 every caller's does (`ActivityHandler.ListActivitySources` sets
+      `ExcludeEntry` for the Repairs check even with users.manage, and
+      `PebbleActivityStore.GetDistinctSources` skips its cache when one is set).
+      So each UI poll (about every 90 s) rescans up to `activityQueryScanBudget`
+      entries and runs the visibility predicate on each. The user-text check got
+      cheaper on 2026-11-30, but the rescan and decode remain. A cache key per
+      visibility class (seeAll or not, the Repairs reader's grant) would let
+      callers of one class share an answer. Needs a decision on how stale a
+      count may be per class, and a cell proving two classes never share one.
+
+- [ ] **NAME-IDENTIFIERS-BACKFILL** Existing books get `Book.NameIdentifiers` only when a scan rewrites their row, so the identifier stage (`internal/metafetch/identifier_stage.go`) does nothing for most of the library until then. Add a dry-run-by-default op that reads each book's stored file paths through `nameident.Extract` and writes only `NameIdentifiers`. It should use `registry.RunItems` with `Concurrency` set and an atomic counter for the Label closure. It must never write ASIN/ISBN10/ISBN13. It was not built in the PR that added the field because a new op now also has to be registered in the platform-core kind map, the head-registry golden, the RBAC verdicts and the schedule parity tests, so it is best added after the cutover settles. Preview first, then apply after a clean 20-book sample (the owner's rule for identifier backfills).
 
 - [ ] **LEGACY-BACKUP-STAMP-ZONE** (gates the F8-04a backup flip: a named precondition and a rehearsal line; own fix PR) HEAD names an archive `audiobooks_<type>_<YYYYMMDD_HHMMSS><ext>` from `time.Now()` in the host's local zone (`internal/backup/backup.go`, `CreateBackup`), and core's catalogue parses that stamp as UTC for every archive with no manifest (`core/backup/catalogue.go` `stampOf`, about :49-53, used by `describe` about :184-186). Every HEAD archive is such an archive. On a host not on UTC, each legacy archive's CreatedAt is off by the zone offset, which skews core's `MaxAge` pruning and the restore picker's displayed time. Across a DST change two archives can sort out of creation order, and core's prune and legacy floor follow that order. The production host is on America/New_York (EST, -0500; `timedatectl`, 2026-11-28 20:53 EST), so this is live there. Design question for the fix PR: (a) core reads the legacy stamp in the zone HEAD wrote it in (the host's zone at write time, which core cannot know for a copied archive), or (b) core prefers the file's mtime when stamp and mtime differ by a whole number of hours (within a minute of it), and keeps the stamp otherwise (a copied or rsync'd archive whose mtime was reset). Pick one, pin it with cells for a non-UTC zone and a DST-boundary pair, and state what a copied archive gets.
   - Why it gates F8-04a and not the F4-08 deploy: on main (2026-11-28, f23c7cb20) nothing acts on core's CreatedAt for a HEAD archive. `backup.New` has no caller outside `core/backup`, `backuphttp.Register` (`core/internal/backuphttp/routes.go:166`) has none outside its package, and `Svc.Prune` (`core/backup/retention.go:150`), `Svc.Ensure` (`:251`) and `Svc.List` (`core/backup/catalogue.go:284`) run only through that service. HEAD's own retention, newest-backup age and the pre-organize gate use the file's mtime (`internal/backup/backup.go` listBackups/enforceRetention, `internal/organizer/service.go` newestBackupAge). F8-04a constructs the service and registers `PruneTask` at P6, and from then on core's prune order, `MaxAge`, the legacy floor and `Ensure` read this stamp.
