@@ -13,22 +13,22 @@ import (
 
 func TestPathMapper_ToLocal(t *testing.T) {
 	m := NewPathMapper([]config.DelugePathMap{
-		{From: "/data", To: "/srv/batcave"},
-		{From: "/data/downloads/incomplete", To: "/srv/arkham/incomplete"}, // longer From wins
-		{From: "relative/from", To: "/srv/ignored"},                         // dropped: not absolute
-		{From: "/gotham", To: "relative/to"},                                // dropped: not absolute
+		{From: "/container", To: "/srv/batcave"},
+		{From: "/container/downloads/incomplete", To: "/srv/arkham/incomplete"}, // longer From wins
+		{From: "relative/from", To: "/srv/ignored"},                             // dropped: not absolute
+		{From: "/gotham", To: "relative/to"},                                    // dropped: not absolute
 	})
 	cases := []struct {
 		name, in, want string
 		ok             bool
 	}{
-		{"exact prefix", "/data", "/srv/batcave", true},
-		{"under prefix", "/data/downloads/bt/Hush.m4b", "/srv/batcave/downloads/bt/Hush.m4b", true},
-		{"longest prefix wins", "/data/downloads/incomplete/Year One", "/srv/arkham/incomplete/Year One", true},
-		{"trailing slash", "/data/downloads/", "/srv/batcave/downloads", true},
-		{"segment boundary only", "/database/Hush.m4b", "/database/Hush.m4b", false},
+		{"exact prefix", "/container", "/srv/batcave", true},
+		{"under prefix", "/container/downloads/gotham/Hush.m4b", "/srv/batcave/downloads/gotham/Hush.m4b", true},
+		{"longest prefix wins", "/container/downloads/incomplete/Year One", "/srv/arkham/incomplete/Year One", true},
+		{"trailing slash", "/container/downloads/", "/srv/batcave/downloads", true},
+		{"segment boundary only", "/containerized/Hush.m4b", "/containerized/Hush.m4b", false},
 		{"unmapped passes through", "/srv/other/Hush.m4b", "/srv/other/Hush.m4b", false},
-		{"traversal never mapped", "/data/../etc/passwd", "/data/../etc/passwd", false},
+		{"traversal never mapped", "/container/../etc/passwd", "/container/../etc/passwd", false},
 		{"relative never mapped", "data/Hush.m4b", "data/Hush.m4b", false},
 		{"empty", "", "", false},
 		{"dropped relative row", "/gotham/Hush.m4b", "/gotham/Hush.m4b", false},
@@ -51,7 +51,7 @@ func TestPathMapper_RootFrom(t *testing.T) {
 }
 
 func TestPathMapper_NoRowsIsIdentity(t *testing.T) {
-	if got, ok := NewPathMapper(nil).ToLocal("/data/Hush.m4b"); ok || got != "/data/Hush.m4b" {
+	if got, ok := NewPathMapper(nil).ToLocal("/container/Hush.m4b"); ok || got != "/container/Hush.m4b" {
 		t.Fatalf("no rows: got (%q, %v)", got, ok)
 	}
 }
@@ -65,8 +65,8 @@ func setPathMappingsForTest(t *testing.T, rows []config.DelugePathMap) {
 }
 
 func TestTorrentDetailAbsPath_Mapped(t *testing.T) {
-	setPathMappingsForTest(t, []config.DelugePathMap{{From: "/data", To: "/srv/batcave"}})
-	d := TorrentDetail{TorrentStatus: TorrentStatus{SavePath: "/data/incomplete", Name: "The Long Halloween"}}
+	setPathMappingsForTest(t, []config.DelugePathMap{{From: "/container", To: "/srv/batcave"}})
+	d := TorrentDetail{TorrentStatus: TorrentStatus{SavePath: "/container/incomplete", Name: "The Long Halloween"}}
 	if got := d.AbsPath(TorrentFile{Path: "The Long Halloween/01.mp3"}); got != "/srv/batcave/incomplete/The Long Halloween/01.mp3" {
 		t.Fatalf("AbsPath = %q", got)
 	}
@@ -80,7 +80,7 @@ func TestTorrentDetailAbsPath_Mapped(t *testing.T) {
 // below was protected only if another torrent reported the host spelling.
 func TestProtectedPathCache_ProtectsMappedSavePath(t *testing.T) {
 	lf := func() (map[string]TorrentStatus, error) {
-		return map[string]TorrentStatus{"aa": {SavePath: "/data/incomplete", Name: "Hush"}}, nil
+		return map[string]TorrentStatus{"aa": {SavePath: "/container/incomplete", Name: "Hush"}}, nil
 	}
 	hostFile := "/srv/batcave/incomplete/Hush/Hush.m4b"
 
@@ -89,13 +89,13 @@ func TestProtectedPathCache_ProtectsMappedSavePath(t *testing.T) {
 		t.Fatalf("control: %s protected without a mapping", hostFile)
 	}
 
-	setPathMappingsForTest(t, []config.DelugePathMap{{From: "/data", To: "/srv/batcave"}})
+	setPathMappingsForTest(t, []config.DelugePathMap{{From: "/container", To: "/srv/batcave"}})
 	cache := newTestCache(lf, nil)
 	if !cache.IsProtected(hostFile) {
 		t.Fatalf("%s must be protected through the mapping", hostFile)
 	}
 	// The spelled form stays protected too: a mapping never protects less.
-	if !cache.IsProtected("/data/incomplete/Hush/Hush.m4b") {
+	if !cache.IsProtected("/container/incomplete/Hush/Hush.m4b") {
 		t.Fatal("the Deluge-spelled save path must stay protected")
 	}
 	if got := cache.ProtectedBy(hostFile); got != ProtectedByDeluge {
