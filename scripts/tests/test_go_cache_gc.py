@@ -1,7 +1,7 @@
 # file: scripts/tests/test_go_cache_gc.py
-# version: 0.1.0
+# version: 0.1.1
 # guid: 2dff6793-6f38-40bd-8eac-fa13100a534e
-# last-edited: 2026-11-28
+# last-edited: 2026-12-02
 """Tests for scripts/ci/go_cache_gc.py: which cache ids each selection may
 delete, the budget verdict around its waiver, and the shell side of the
 closed-PR cleanup run against a fake gh."""
@@ -28,11 +28,16 @@ REPO = Path(__file__).resolve().parents[2]
 SUMS = "ce790195a5290594"
 OLD = "0123456789abcdef"
 MAIN = "refs/heads/main"
+# The pin is read, never spelled (13 §13.2.2 item 4).
+TOOLCHAIN = subprocess.run(
+    ["make", "-s", "-C", str(REPO / "core"), "print-toolchain"],
+    check=True, capture_output=True, text=True,
+).stdout.strip()
 
 
 def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild"):
     tail = f"pr{pr}" if pr is not None else f"main-{slot}"
-    return f"Linux-amd64-{shape}-{flavour}-go1.27.3-{sums}-{tail}"
+    return f"Linux-amd64-{shape}-{flavour}-{TOOLCHAIN}-{sums}-{tail}"
 
 
 def entry(i, key, ref=MAIN, created="2026-11-28T22:00:00Z", size=1 << 30):
