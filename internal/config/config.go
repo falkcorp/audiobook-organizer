@@ -34,6 +34,17 @@ type ITunesPathMap struct {
 	To   string `json:"to"`   // Local path prefix
 }
 
+// DelugePathMap maps a path prefix as Deluge reports it to the directory this
+// host sees the same bytes under. It exists because Deluge commonly runs in a
+// container: its save_path is spelled in the container's namespace ("/data/..."),
+// and the organizer cannot open, protect or import a path spelled that way.
+// From is Deluge's prefix, To this host's; both must be absolute. Matching is
+// longest-From-first on a separator boundary (internal/deluge.PathMapper).
+type DelugePathMap struct {
+	From string `json:"from"` // prefix as Deluge reports it
+	To   string `json:"to"`   // the same directory on this host
+}
+
 // PathAlias renders a server-side filesystem path in a form a remote client can
 // act on: the Windows drive form, the UNC form, and an smb:// URL. Aliases are
 // matched most-specific-first, the same ordering contract pathutil.PathVars
@@ -1668,6 +1679,9 @@ type Config struct {
 	DelugeDiscoveryLabel   string `json:"deluge_discovery_label"`   // label to filter for discovery (e.g. "audiobooks")
 	DelugeDiscoveryEnabled bool   `json:"deluge_discovery_enabled"` // enable /discover endpoint (identify unimported torrents)
 	DelugeMoveEnabled      bool   `json:"deluge_move_enabled"`      // enable MoveStorage calls when books are reorganized
+	// DelugePathMappings translates Deluge's save paths to this host's paths
+	// (see DelugePathMap). Empty means Deluge's paths are this host's paths.
+	DelugePathMappings []DelugePathMap `json:"deluge_path_mappings"`
 	// ProtectedPaths is an explicit list of filesystem path prefixes that must
 	// never be edited in-place (tag writes, renames, deletes). These are merged
 	// with the Deluge save_path set at runtime. iTunes media paths belong here.
@@ -2166,6 +2180,7 @@ func (c *Config) problemsNormalized() []string {
 	// fail-closed library assertions (inert unless itunes.libraries is
 	// populated). See itunes_libraries.go / spec §2.
 	errs = append(errs, c.ITunes.ValidateLibraries(c.ProtectedPaths)...)
+	errs = append(errs, validateDelugePathMappings(c.DelugePathMappings)...)
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
@@ -2450,4 +2465,17 @@ func (c *Config) ResolveFragmentWindowContainmentMin() float64 {
 		return v
 	}
 	return DefaultFragmentWindowContainmentMin
+}
+
+// validateDelugePathMappings reports a deluge_path_mappings row that cannot be
+// applied: a prefix that is empty or relative maps nothing predictable, so it
+// is refused rather than skipped.
+func validateDelugePathMappings(rows []DelugePathMap) []string {
+	var errs []string
+	for i, m := range rows {
+		if !filepath.IsAbs(m.From) || !filepath.IsAbs(m.To) {
+			errs = append(errs, fmt.Sprintf("deluge_path_mappings[%d]: from and to must both be absolute paths", i))
+		}
+	}
+	return errs
 }

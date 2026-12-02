@@ -86,10 +86,26 @@ type TorrentDetail struct {
 	TotalDone      int64         `json:"total_done"`
 }
 
-// AbsPath returns the on-disk path of one of the torrent's files.
+// AbsPath returns the on-disk path of one of the torrent's files, on THIS
+// host: the save path is mapped through deluge_path_mappings (PathMapper), so
+// a container-spelled save path resolves to the file the organizer can open.
 func (d TorrentDetail) AbsPath(f TorrentFile) string {
-	return filepath.Join(d.SavePath, f.Path)
+	return filepath.Join(LocalPath(d.SavePath), f.Path)
 }
+
+// LocalContentPath is the torrent's top-level content (its single file, or its
+// folder) on this host: save_path mapped through deluge_path_mappings, joined
+// with the torrent name. It is the only path a torrent whose metadata Deluge
+// lost (no file list) still offers.
+func (t TorrentStatus) LocalContentPath() string {
+	return filepath.Join(LocalPath(t.SavePath), t.Name)
+}
+
+// MetadataLost reports a torrent Deluge no longer has the .torrent metadata
+// for: it reports no size and (in a detail read) no files. Such a torrent stays
+// "Downloading" forever, Deluge never fires its completion (so no label move
+// runs), and nothing that reads its file list can match it to a book.
+func (t TorrentStatus) MetadataLost() bool { return t.TotalSize <= 0 }
 
 var (
 	// ErrTorrentNotFound means Deluge does not know the torrent (already
