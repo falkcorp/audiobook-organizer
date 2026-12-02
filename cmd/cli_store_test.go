@@ -1,7 +1,7 @@
 // file: cmd/cli_store_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 0c0b5a54-1d2f-4a49-9a8e-7e6a3f1b2c40
-// last-edited: 2026-11-09
+// last-edited: 2026-12-02
 
 package cmd
 
@@ -489,48 +489,138 @@ func TestCLISubcommandsUseOfflineOpen(t *testing.T) {
 		}
 	})
 
+	// A fresh install has no state directory and no store. The commands that
+	// create (scan, seed, transcode-skip, diagnostics cleanup) make the state
+	// directory their offline open needs and then refuse for want of a store
+	// (storage.ErrNoStore). The commands that only read (diagnostics query)
+	// resolve read-only: they refuse for want of the state directory
+	// (storage.ErrNoStateDir) and create nothing at all, the state directory
+	// included. Once a service run has left the state directory, a store that
+	// is still absent is storage.ErrNoStore for every command, and none of
+	// them creates the store.
+	//
+	// Each command gets its own isolated state directory and store, so what
+	// one command made cannot decide what the next one meets: a refusal that
+	// depends on which command ran first is the order-dependence this test
+	// used to have.
 	t.Run("fresh install is refused and nothing is created", func(t *testing.T) {
-		useRealOpener(t)
-		_, dbPath := isolateCLIStore(t)
-		cowV4 := t.TempDir()
-		config.SetForTest(func(c *config.Config) { c.RootDir = cowV4 })
-		scanned := false
-		origScan := scanDirectory
-		t.Cleanup(func() { scanDirectory = origScan })
-		scanDirectory = func(context.Context, string, logger.Logger) ([]scanner.Book, error) {
-			scanned = true
-			return nil, nil
+		type freshCommand struct {
+			name     string
+			readOnly bool // resolves read-only: no state directory is made
+			run      func() error
+			extra    func(t *testing.T) // checks beyond the shared ones, run after the refusal
 		}
-		origSeed := [3]int{seedCount, seedAuthors, seedSeries}
-		seedCount, seedAuthors, seedSeries = 2, 1, 1
-		t.Cleanup(func() { seedCount, seedAuthors, seedSeries = origSeed[0], origSeed[1], origSeed[2] })
+		var scanned bool
+		commands := []freshCommand{
+			{name: "scan", run: func() error { return scanCmd.RunE(scanCmd, nil) }},
+			{name: "seed", run: func() error { return runSeed(seedCmd, nil) }, extra: func(t *testing.T) {
+				// seed names its own fix.
+				if err := runSeed(seedCmd, nil); err == nil || !strings.Contains(err.Error(), "run seed again") {
+					t.Errorf("seed on a fresh install = %v, want the start-the-service-then-seed message", err)
+				}
+			}},
+			{name: "transcode-skip", run: func() error { return runTranscodeSkip(transcodeSkipCmd, []string{"/library/Hush.m4b"}) }},
+			{name: "diagnostics cleanup", run: func() error { return runCleanupInvalidBooks(true, false) }},
+			{name: "diagnostics query", readOnly: true, run: func() error { return runDiagnosticsQuery(1, "book:", false) }},
+		}
 
-		for name, run := range map[string]func() error{
-			"scan":                func() error { return scanCmd.RunE(scanCmd, nil) },
-			"seed":                func() error { return runSeed(seedCmd, nil) },
-			"transcode-skip":      func() error { return runTranscodeSkip(transcodeSkipCmd, []string{"/library/Hush.m4b"}) },
-			"diagnostics cleanup": func() error { return runCleanupInvalidBooks(true, false) },
-			"diagnostics query":   func() error { return runDiagnosticsQuery(1, "book:", false) },
-		} {
-			t.Run(name, func(t *testing.T) {
-				err := run()
-				if !errors.Is(err, storage.ErrNoStore) {
-					t.Fatalf("err = %v, want storage.ErrNoStore", err)
-				}
-				if !strings.Contains(err.Error(), "start the service once") {
-					t.Errorf("err = %q, want it to tell the user to start the service once", err)
-				}
-				if scanned {
-					t.Error("scan ran after the open was refused")
-				}
-				if _, err := os.Stat(dbPath); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("the refused open created the store (%v)", err)
-				}
-			})
+		// arrange isolates one command's state directory and store, with the
+		// service's stubs the command might reach, and returns both paths.
+		arrange := func(t *testing.T) (stateDir, dbPath string) {
+			t.Helper()
+			useRealOpener(t)
+			stateDir, dbPath = isolateCLIStore(t)
+			cowV4 := t.TempDir()
+			config.SetForTest(func(c *config.Config) { c.RootDir = cowV4 })
+			scanned = false
+			origScan := scanDirectory
+			t.Cleanup(func() { scanDirectory = origScan })
+			scanDirectory = func(context.Context, string, logger.Logger) ([]scanner.Book, error) {
+				scanned = true
+				return nil, nil
+			}
+			origSeed := [3]int{seedCount, seedAuthors, seedSeries}
+			seedCount, seedAuthors, seedSeries = 2, 1, 1
+			t.Cleanup(func() { seedCount, seedAuthors, seedSeries = origSeed[0], origSeed[1], origSeed[2] })
+			return stateDir, dbPath
 		}
-		// seed names its own fix.
-		if err := runSeed(seedCmd, nil); err == nil || !strings.Contains(err.Error(), "run seed again") {
-			t.Errorf("seed on a fresh install = %v, want the start-the-service-then-seed message", err)
+		exists := func(p string) bool {
+			_, err := os.Lstat(p)
+			return err == nil
+		}
+
+		for _, c := range commands {
+			t.Run(c.name, func(t *testing.T) {
+				t.Run("no state directory", func(t *testing.T) {
+					stateDir, dbPath := arrange(t)
+					err := c.run()
+					if c.readOnly {
+						if !errors.Is(err, storage.ErrNoStateDir) {
+							t.Fatalf("err = %v, want storage.ErrNoStateDir", err)
+						}
+						if errors.Is(err, storage.ErrNoStore) {
+							t.Errorf("err = %v: a read-only command with no state directory must not claim the store is the missing part", err)
+						}
+					} else {
+						if !errors.Is(err, storage.ErrNoStore) {
+							t.Fatalf("err = %v, want storage.ErrNoStore", err)
+						}
+						if !strings.Contains(err.Error(), "start the service once") {
+							t.Errorf("err = %q, want it to tell the user to start the service once", err)
+						}
+					}
+					if scanned {
+						t.Error("scan ran after the open was refused")
+					}
+					if exists(dbPath) {
+						t.Errorf("the refused open created the store %s", dbPath)
+					}
+					// The state directory is the part the two kinds differ on:
+					// a command that creates makes it (its open needs it), a
+					// command that only reads leaves it absent, and so the
+					// store's directory too.
+					if got := exists(stateDir); got == c.readOnly {
+						t.Errorf("state directory exists = %v after the refusal, want %v (read-only command: %v)", got, !c.readOnly, c.readOnly)
+					}
+					if c.readOnly && exists(filepath.Dir(dbPath)) {
+						t.Errorf("the read-only refusal created the store's directory %s", filepath.Dir(dbPath))
+					}
+					if c.extra != nil {
+						c.extra(t)
+					}
+				})
+
+				// The state directory a service run left, and still no
+				// store: the refusal is the missing store, read-only or not.
+				t.Run("state directory exists, no store", func(t *testing.T) {
+					stateDir, dbPath := arrange(t)
+					if err := os.Mkdir(stateDir, 0o700); err != nil {
+						t.Fatal(err)
+					}
+					err := c.run()
+					if !errors.Is(err, storage.ErrNoStore) {
+						t.Fatalf("err = %v, want storage.ErrNoStore", err)
+					}
+					if errors.Is(err, storage.ErrNoStateDir) {
+						t.Errorf("err = %v: the state directory exists, so it is not what is missing", err)
+					}
+					if !strings.Contains(err.Error(), "start the service once") {
+						t.Errorf("err = %q, want it to tell the user to start the service once", err)
+					}
+					if scanned {
+						t.Error("scan ran after the open was refused")
+					}
+					if exists(dbPath) {
+						t.Errorf("the refused open created the store %s", dbPath)
+					}
+					if c.readOnly && exists(filepath.Dir(dbPath)) {
+						t.Errorf("the read-only refusal created the store's directory %s", filepath.Dir(dbPath))
+					}
+					if c.extra != nil {
+						c.extra(t)
+					}
+				})
+			})
 		}
 	})
 
