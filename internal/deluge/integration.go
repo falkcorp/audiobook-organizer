@@ -37,11 +37,12 @@ func GetClient() *Client {
 	if globalDelugeClient != nil {
 		return globalDelugeClient
 	}
-	url := config.AppConfig.DelugeWebURL
-	pass := config.AppConfig.DelugeWebPassword
+	cfg := &config.AppConfig // one read of the live config for the whole decision
+	url := cfg.DelugeWebURL
+	pass := cfg.DelugeWebPassword
 	// Fall back to download_client.torrent.deluge config.
 	if url == "" {
-		dc := config.AppConfig.DownloadClient.Torrent.Deluge
+		dc := cfg.DownloadClient.Torrent.Deluge
 		if dc.Host != "" {
 			port := dc.Port
 			if port == 0 {
