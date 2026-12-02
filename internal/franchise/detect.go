@@ -212,7 +212,15 @@ func (r Result) Classify() (franchise, rng string) {
 		if len(fc) == 0 {
 			return "", ""
 		}
+		// A Library franchise (Battlestar Galactica) ranks after the three
+		// above; an unlisted id must not default to 0 and tie with Doctor Who.
 		order := map[string]int{DoctorWho: 0, Torchwood: 1, BigFinish: 2}
+		rank := func(f string) int {
+			if r, ok := order[f]; ok {
+				return r
+			}
+			return len(order)
+		}
 		fs := make([]string, 0, len(fc))
 		for f := range fc {
 			fs = append(fs, f)
@@ -223,7 +231,10 @@ func (r Result) Classify() (franchise, rng string) {
 			if fc[fs[i]] != fc[fs[j]] {
 				return fc[fs[i]] > fc[fs[j]]
 			}
-			return order[fs[i]] < order[fs[j]]
+			if rank(fs[i]) != rank(fs[j]) {
+				return rank(fs[i]) < rank(fs[j])
+			}
+			return fs[i] < fs[j]
 		})
 		f := fs[0]
 		// "Big Finish" alongside a Doctor Who range: the release is Doctor

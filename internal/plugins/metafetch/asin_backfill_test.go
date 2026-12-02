@@ -21,6 +21,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -924,5 +925,48 @@ func TestCheckKnownIdentity_RuntimeReason(t *testing.T) {
 	prod.RuntimeMin = 615
 	if v, reason, detail := checkKnownIdentity(facts, prod); v != identityOK || reason != "" || detail != "" {
 		t.Fatalf("ok product: got %q %q %q", v, reason, detail)
+	}
+}
+
+// A book of an owner-manual Library franchise (named by words alone) is
+// counted in skipped_manual_only and never written, by its title, its series
+// row, its path or the Audible product answering for it, as a Doctor Who book
+// is. The list is injected with Batman stand-ins.
+func TestASINBackfill_LibraryFranchiseIsSkippedAndCounted(t *testing.T) {
+	t.Cleanup(franchise.ReplaceLibraries([]franchise.Library{
+		{Franchise: "gotham-knights", Terms: []string{"Court of Owls"}},
+	}))
+	owls := metadata.AudibleIdentity{ASIN: "BGK0000001", Title: "Court of Owls Rising", Authors: []string{"Scott Snyder"}, RuntimeMin: 120}
+	fa := &fakeAudible{
+		byTitle: map[string][]metadata.AudibleIdentity{
+			"red rising": {rrProduct()},
+		},
+		byASIN: map[string]*metadata.AudibleIdentity{"BGK0000001": &owls},
+	}
+	p, s := newASINTestPlugin(t, fa)
+	aid := mkAuthor(t, s, "Scott Snyder")
+	ser, err := s.CreateSeries("The Court of Owls Saga", &aid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTitle := mkBook(t, s, &database.Book{Title: "Batman: Court of Owls", AuthorID: &aid})
+	bySeries := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR), SeriesID: &ser.ID, SeriesSequence: new(1)})
+	byPath := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR), FilePath: "/books/Court of Owls/Red Rising.m4b"})
+	byLookup := mkBook(t, s, &database.Book{Title: "Chimes", AuthorID: &aid, ASIN: new("BGK0000001")})
+
+	res := runASIN(t, p, `{"dry_run":false}`).res(t)
+	if res.SkippedManualOnly != 4 {
+		t.Fatalf("skipped_manual_only = %d, want 4 (result %+v)", res.SkippedManualOnly, res)
+	}
+	for _, b := range []*database.Book{byTitle, bySeries, byPath} {
+		if got := asinOf(t, s, b.ID); got != "" {
+			t.Fatalf("library-franchise book %q got asin %q", b.Title, got)
+		}
+	}
+	if i13, _ := isbnOf(t, s, byLookup.ID); i13 != "" {
+		t.Fatalf("library-franchise book got isbn %q from the asin lookup", i13)
+	}
+	if res.MatchedWritten != 0 || res.ISBNWritten != 0 {
+		t.Fatalf("result = %+v", res)
 	}
 }

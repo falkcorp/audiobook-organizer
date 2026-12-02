@@ -97,6 +97,8 @@ func oracleMatchAll(s string) []Hit {
 	if h, ok := MatchBFDownload(s); ok {
 		out = append(out, h)
 	}
+	// The Library list, with the anchor prefilter off.
+	out = append(out, matchLibraries(f, "", false)...)
 	return out
 }
 

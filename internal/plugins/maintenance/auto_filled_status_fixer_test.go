@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -228,4 +229,45 @@ func TestAutoFilledStatusFixer_ApplyCompareAndSet(t *testing.T) {
 	err = f.Apply(context.Background(), w, repairs.Row{RowID: l.pending,
 		Detail: &afDecision{bookID: l.pending, from: ""}})
 	require.True(t, errors.Is(err, repairs.ErrChangedSincePlan), "the planned status was pending, err = %v", err)
+}
+
+// A book of an owner-manual Library franchise (named by words alone) is
+// skipped and counted by the auto-filled status backfill, whether its title,
+// its series or its path names it, exactly as a Doctor Who book is. The list is
+// injected with Batman stand-ins.
+func TestAutoFilledStatusFixer_LibraryFranchiseIsSkippedAndCounted(t *testing.T) {
+	t.Cleanup(franchise.ReplaceLibraries([]franchise.Library{
+		{Franchise: "gotham-knights", Terms: []string{"Court of Owls"}},
+	}))
+	st, err := database.NewPebbleStoreInMemory(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	ser, err := st.CreateSeries("The Court of Owls Saga", nil)
+	require.NoError(t, err)
+	mk := func(title, path string, seriesID *int) string {
+		b, err := st.CreateBook(&database.Book{Title: title, FilePath: path, Format: "m4b", SeriesID: seriesID})
+		require.NoError(t, err)
+		require.NoError(t, st.RecordMetadataChange(&database.MetadataChangeRecord{BookID: b.ID, Field: "description",
+			ChangeType: "fetched", Source: "Audible", ChangedAt: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC), BatchID: "b-" + b.ID}))
+		return b.ID
+	}
+	byTitle := mk("Batman: Court of Owls", "/srv/library/cw-a.m4b", nil)
+	bySeries := mk("Batman: Year One", "/srv/library/cw-b.m4b", &ser.ID)
+	byPath := mk("Batman: Hush", "/srv/library/Court of Owls/cw-c.m4b", nil)
+	plain := mk("Batman: The Long Halloween", "/srv/library/cw-d.m4b", nil)
+
+	f := newAutoFilledStatusFixer(&Plugin{deps: fakeDeps{store: st}})
+	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: st,
+		Series: repairs.SeriesNamesFrom([]database.Series{*ser})}, &fakeReporter{})
+	require.NoError(t, err)
+	rows := map[string]repairs.Row{}
+	for _, r := range res.Rows {
+		rows[r.RowID] = r
+	}
+	for _, id := range []string{byTitle, bySeries, byPath} {
+		assert.Equal(t, repairs.SkipOwnerManual, rows[id].Skipped, "%s: %s", id, rows[id].SkipReason)
+	}
+	assert.Empty(t, rows[plain].Skipped, rows[plain].SkipReason)
+	assert.Equal(t, 3, res.SkippedByKind[repairs.SkipOwnerManual])
+	assert.Equal(t, 1, res.Applicable)
 }
