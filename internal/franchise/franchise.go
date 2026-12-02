@@ -19,6 +19,9 @@
 //   - Detect: every signal a book carries, with the franchise and range each
 //     one names, and whether it is strong or weak.
 //
+// A second kind of entry, the Library (library.go), holds an owner-manual
+// library named by words alone, with no range terms (Battlestar Galactica).
+//
 // The guards hold on ANY match. The matcher fails toward holding: a false
 // positive costs the owner a manual apply, a miss lets a bulk apply or merge
 // touch a library the owner applies by hand.
@@ -525,8 +528,8 @@ var heldFranchiseTags = map[string]bool{
 }
 
 // IsHeldTag reports whether one tag is a Doctor Who / Big Finish / Torchwood
-// franchise tag (case-insensitive), whatever its source (a person may tag a
-// book by hand).
+// franchise tag or the franchise tag of a Library (library.go),
+// case-insensitive, whatever its source (a person may tag a book by hand).
 func IsHeldTag(tag string) bool {
 	t := strings.ToLower(strings.TrimSpace(tag))
 	return heldFranchiseTags[t] || isLibraryTag(t)
