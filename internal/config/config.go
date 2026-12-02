@@ -36,7 +36,7 @@ type ITunesPathMap struct {
 
 // DelugePathMap maps a path prefix as Deluge reports it to the directory this
 // host sees the same bytes under. It exists because Deluge commonly runs in a
-// container: its save_path is spelled in the container's namespace ("/data/..."),
+// container: its save_path is spelled in the container's namespace ("/container/..."),
 // and the organizer cannot open, protect or import a path spelled that way.
 // From is Deluge's prefix, To this host's; both must be absolute. Matching is
 // longest-From-first on a separator boundary (internal/deluge.PathMapper).

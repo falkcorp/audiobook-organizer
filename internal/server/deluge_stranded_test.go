@@ -109,9 +109,9 @@ const (
 // mapped to this host, IS the imported file: the import links it.
 func TestDiscoverImport_MetadataLost_LinksByContentPath(t *testing.T) {
 	env := newLinkImportEnv(t)
-	mapDelugeForTest(t, "/data/incomplete", env.dlDir)
+	mapDelugeForTest(t, "/container/incomplete", env.dlDir)
 	srv := newStrandedFakeDeluge(t, strandedTorrent{
-		hash: linkTestHash, name: "Example Book.m4b", savePath: "/data/incomplete", state: "Downloading", progress: 100,
+		hash: linkTestHash, name: "Example Book.m4b", savePath: "/container/incomplete", state: "Downloading", progress: 100,
 	})
 	env.useClient(t, srv.URL)
 
@@ -129,19 +129,19 @@ func TestDiscoverImport_MetadataLost_LinksByContentPath(t *testing.T) {
 func TestDiscoverImport_MetadataLost_RefusesOtherPaths(t *testing.T) {
 	cases := map[string]strandedTorrent{
 		// Same folder, different name: another torrent's content.
-		"other name": {name: "Batman Year One.m4b", savePath: "/data/incomplete"},
+		"other name": {name: "Batman Year One.m4b", savePath: "/container/incomplete"},
 		// A name of "." would make the whole shared save folder its content.
-		"dot name": {name: ".", savePath: "/data/incomplete"},
+		"dot name": {name: ".", savePath: "/container/incomplete"},
 		// Unmapped container path: nothing on this host is its content.
 		"unmapped save path": {name: "Example Book.m4b", savePath: "/elsewhere"},
 		// The fallback is for an EMPTY file list only: a torrent that still
 		// has its metadata must match a listed file.
-		"has a file list": {name: "Example Book.m4b", savePath: "/data/incomplete", files: []string{"Other.m4b"}, totalSize: 9},
+		"has a file list": {name: "Example Book.m4b", savePath: "/container/incomplete", files: []string{"Other.m4b"}, totalSize: 9},
 	}
 	for name, tr := range cases {
 		t.Run(name, func(t *testing.T) {
 			env := newLinkImportEnv(t)
-			mapDelugeForTest(t, "/data/incomplete", env.dlDir)
+			mapDelugeForTest(t, "/container/incomplete", env.dlDir)
 			tr.hash, tr.state, tr.progress = linkTestHash, "Downloading", 100
 			env.useClient(t, newStrandedFakeDeluge(t, tr).URL)
 
@@ -160,10 +160,10 @@ func TestDiscoverImport_ContainerSavePath_LinksOnlyWhenMapped(t *testing.T) {
 		t.Run(map[bool]string{true: "mapped", false: "unmapped"}[mapped], func(t *testing.T) {
 			env := newLinkImportEnv(t)
 			if mapped {
-				mapDelugeForTest(t, "/data/incomplete", env.dlDir)
+				mapDelugeForTest(t, "/container/incomplete", env.dlDir)
 			}
 			env.useClient(t, newStrandedFakeDeluge(t, strandedTorrent{
-				hash: linkTestHash, name: "Example Book.m4b", savePath: "/data/incomplete", state: "Seeding",
+				hash: linkTestHash, name: "Example Book.m4b", savePath: "/container/incomplete", state: "Seeding",
 				progress: 100, totalSize: 9, files: []string{"Example Book.m4b"},
 			}).URL)
 
@@ -204,17 +204,17 @@ func getDiscover(t *testing.T, env *linkImportEnv, query string) (int, discoverR
 // test on any method but the two status reads.
 func TestDiscover_StrandedPreview(t *testing.T) {
 	env := newLinkImportEnv(t)
-	mapDelugeForTest(t, "/data/incomplete", env.dlDir)
+	mapDelugeForTest(t, "/container/incomplete", env.dlDir)
 	require.NoError(t, os.WriteFile(filepath.Join(env.dlDir, "Hush.m4b"), []byte("hush"), 0o644))
 	require.NoError(t, os.MkdirAll(filepath.Join(env.dlDir, "Batman Year One"), 0o755))
 	env.useClient(t, newStrandedFakeDeluge(t,
-		strandedTorrent{hash: hushHash, name: "Hush.m4b", savePath: "/data/incomplete", state: "Queued",
+		strandedTorrent{hash: hushHash, name: "Hush.m4b", savePath: "/container/incomplete", state: "Queued",
 			progress: 100, totalSize: 4, files: []string{"Hush.m4b"}},
-		strandedTorrent{hash: yearOneHash, name: "Batman Year One", savePath: "/data/incomplete", state: "Downloading",
+		strandedTorrent{hash: yearOneHash, name: "Batman Year One", savePath: "/container/incomplete", state: "Downloading",
 			progress: 100}, // metadata lost
 		strandedTorrent{hash: killingHash, name: "The Killing Joke.m4b", savePath: "/container/only", state: "Downloading",
 			progress: 100}, // unmapped: not on this host
-		strandedTorrent{hash: arkhamHash, name: "Arkham Asylum.m4b", savePath: "/data/incomplete", state: "Downloading",
+		strandedTorrent{hash: arkhamHash, name: "Arkham Asylum.m4b", savePath: "/container/incomplete", state: "Downloading",
 			progress: 40, totalSize: 9, files: []string{"Arkham Asylum.m4b"}},
 	).URL)
 
@@ -227,7 +227,7 @@ func TestDiscover_StrandedPreview(t *testing.T) {
 	require.Len(t, byHash, 4, "every untracked labeled torrent is a candidate")
 	assert.Equal(t, deluge.DiscoveryStatusFinished, byHash[hushHash].Status)
 	assert.Equal(t, filepath.Join(env.dlDir, "Hush.m4b"), byHash[hushHash].ContentPath, "content_path is the host path")
-	assert.Equal(t, "/data/incomplete/Hush.m4b", byHash[hushHash].RemoteContentPath)
+	assert.Equal(t, "/container/incomplete/Hush.m4b", byHash[hushHash].RemoteContentPath)
 	assert.Equal(t, deluge.DiscoveryStatusMetadataLost, byHash[yearOneHash].Status)
 	assert.Equal(t, deluge.DiscoveryStatusNotOnDisk, byHash[killingHash].Status)
 	assert.Contains(t, byHash[killingHash].Reason, "deluge_path_mappings")
@@ -250,7 +250,7 @@ func TestDiscover_StrandedPreview(t *testing.T) {
 func TestDiscover_MappedPathIsTracked(t *testing.T) {
 	env := newLinkImportEnv(t)
 	srv := newStrandedFakeDeluge(t, strandedTorrent{
-		hash: linkTestHash, name: "Example Book.m4b", savePath: "/data/incomplete", state: "Seeding",
+		hash: linkTestHash, name: "Example Book.m4b", savePath: "/container/incomplete", state: "Seeding",
 		progress: 100, totalSize: 9, files: []string{"Example Book.m4b"},
 	})
 	env.useClient(t, srv.URL)
@@ -262,7 +262,7 @@ func TestDiscover_MappedPathIsTracked(t *testing.T) {
 	_, before := getDiscover(t, env, "?label=audiobooks")
 	require.Equal(t, 1, before.Count)
 
-	mapDelugeForTest(t, "/data/incomplete", env.dlDir)
+	mapDelugeForTest(t, "/container/incomplete", env.dlDir)
 	_, after := getDiscover(t, env, "?label=audiobooks")
 	assert.Zero(t, after.Count, "the mapped content path is a book's file: tracked")
 }
