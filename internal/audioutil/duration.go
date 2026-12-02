@@ -1,7 +1,7 @@
 // file: internal/audioutil/duration.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 03399668-0f87-4d27-b118-8315b574ef23
-// last-edited: 2026-11-04
+// last-edited: 2026-12-02
 
 // Package audioutil holds small, dependency-free helpers shared by the audio
 // processing packages (internal/mediainfo, internal/fingerprint,
@@ -15,11 +15,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // ErrFFprobeNotAvailable is returned by LookupFFprobe when no ffprobe binary can
@@ -97,11 +98,14 @@ func ProbeDurationSeconds(ctx context.Context, ffprobePath, filePath string) (fl
 // once with the concrete reason.
 var mediaInfoWarnOnce sync.Once
 
+var mediaInfoLog = logger.New("audioutil")
+
 func noteMediaInfoFallback(filePath string, err error) {
 	mediaInfoWarnOnce.Do(func() {
-		slog.Warn("audioutil: mediainfo duration probe failed, falling back to ffprobe "+
-			"(logged once)",
-			"file", filePath, "err", err)
+		// logger.Logger, not log/slog: filePath is caller-chosen and err can
+		// carry it, and the Logger's sink sanitises the formatted line.
+		mediaInfoLog.Warn("mediainfo duration probe failed for %s, falling back to ffprobe (logged once): %v",
+			filePath, err)
 	})
 }
 

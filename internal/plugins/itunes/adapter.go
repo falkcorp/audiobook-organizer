@@ -1,7 +1,7 @@
 // file: internal/plugins/itunes/adapter.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: c0d1e2f3-a4b5-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-05-12
+// last-edited: 2026-12-02
 
 package itunes
 
@@ -29,25 +29,34 @@ func NewLoggerWrapper(reporter sdk.Reporter) logger.Logger {
 	}
 }
 
+// format renders a printf-style message and neutralises control characters in
+// the result. The args are file paths, tags and error strings that a request can
+// choose; this wrapper hands a bare slog.Logger the SDK reporter owns, which
+// writes the message verbatim, so unlike logger.StandardLogger nothing
+// downstream would. This is the barrier for go/log-injection on this sink.
+func (lw *loggerWrapper) format(msg string, args []any) string {
+	return logger.SanitizeLogValue(fmt.Sprintf(msg, args...))
+}
+
 func (lw *loggerWrapper) Trace(msg string, args ...any) {
 	// Trace is converted to Debug for slog
-	lw.slog.Debug(fmt.Sprintf(msg, args...))
+	lw.slog.Debug(lw.format(msg, args))
 }
 
 func (lw *loggerWrapper) Debug(msg string, args ...any) {
-	lw.slog.Debug(fmt.Sprintf(msg, args...))
+	lw.slog.Debug(lw.format(msg, args))
 }
 
 func (lw *loggerWrapper) Info(msg string, args ...any) {
-	lw.slog.Info(fmt.Sprintf(msg, args...))
+	lw.slog.Info(lw.format(msg, args))
 }
 
 func (lw *loggerWrapper) Warn(msg string, args ...any) {
-	lw.slog.Warn(fmt.Sprintf(msg, args...))
+	lw.slog.Warn(lw.format(msg, args))
 }
 
 func (lw *loggerWrapper) Error(msg string, args ...any) {
-	lw.slog.Error(fmt.Sprintf(msg, args...))
+	lw.slog.Error(lw.format(msg, args))
 }
 
 func (lw *loggerWrapper) UpdateProgress(current, total int, message string) {

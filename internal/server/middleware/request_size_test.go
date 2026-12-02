@@ -1,7 +1,7 @@
 // file: internal/server/middleware/request_size_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8f5ed221-2f04-49aa-86f7-f63fa1732b2d
-// last-edited: 2026-10-23
+// last-edited: 2026-12-02
 
 package middleware
 
