@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/name_identifiers_backfill_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4bc6403c-4d8e-4d99-8078-796d79ac2c57
 // last-edited: 2026-12-02
 
@@ -7,6 +7,7 @@ package maintenance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -549,4 +550,45 @@ func TestNameIdentifiersBackfill_DefaultsToPreviewThroughTheOp(t *testing.T) {
 	if def.ID != nameIdentifiersBackfillID || def.Run == nil || def.ConcurrencyKey == "" {
 		t.Fatalf("def: %+v", def)
 	}
+}
+
+// Every per-book outcome key moves exactly its own counter, and the key is the
+// JSON field the result reports it under.
+func TestNameIdentTally_RecordMovesExactlyTheNamedCounter(t *testing.T) {
+	outcomes := []string{
+		nameIdentNotFound, nameIdentRetired, nameIdentManualOnly, nameIdentGuardError, nameIdentNoFiles,
+		nameIdentReadFailed, nameIdentNothingFound, nameIdentSetEqual, nameIdentSetDiffers,
+		nameIdentWouldWrite, nameIdentWritten, nameIdentFilledMeanwhile, nameIdentWriteFailed,
+	}
+	for _, o := range outcomes {
+		t.Run(o, func(t *testing.T) {
+			tally := &nameIdentTally{}
+			tally.record(o)
+			raw, err := json.Marshal(tally.result(false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range outcomes {
+				want := float64(0)
+				if k == o {
+					want = 1
+				}
+				if got[k] != want {
+					t.Errorf("after record(%q): %s = %v, want %v", o, k, got[k], want)
+				}
+			}
+		})
+	}
+	t.Run("unknown outcome panics", func(t *testing.T) {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("record of an unknown outcome must panic")
+			}
+		}()
+		(&nameIdentTally{}).record("bogus")
+	})
 }
