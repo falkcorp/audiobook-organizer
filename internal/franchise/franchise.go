@@ -409,6 +409,9 @@ func MatchAll(s string) []Hit {
 			out = append(out, h)
 		}
 	}
+	// The Library list: owner-manual libraries named by words alone
+	// (Battlestar Galactica).
+	out = append(out, matchLibraries(f, lc, filter)...)
 	return out
 }
 
@@ -525,7 +528,8 @@ var heldFranchiseTags = map[string]bool{
 // franchise tag (case-insensitive), whatever its source (a person may tag a
 // book by hand).
 func IsHeldTag(tag string) bool {
-	return heldFranchiseTags[strings.ToLower(strings.TrimSpace(tag))]
+	t := strings.ToLower(strings.TrimSpace(tag))
+	return heldFranchiseTags[t] || isLibraryTag(t)
 }
 
 // HeldByTags reports whether a book's tags mark it (IsHeldTag).
