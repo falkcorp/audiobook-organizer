@@ -130,7 +130,7 @@ func TestNameIdentifiersBackfill_PreviewWritesNothingAndProposesEvidence(t *test
 	for _, r := range res.Rows {
 		byID[r.BookID] = r
 	}
-	if r := byID[hush.ID]; r.ASIN != nidASIN1 || r.ASINSource != nameident.SourceFileName || r.ISBN13 != "" {
+	if r := byID[hush.ID]; r.Title != "Batman: Hush" || r.ASIN != nidASIN1 || r.ASINSource != nameident.SourceFileName || r.ISBN13 != "" {
 		t.Fatalf("hush row: %+v", r)
 	}
 	if r := byID[yearOne.ID]; r.ISBN13 != isbn || r.ISBNSource != nameident.SourceFolderName || r.ASIN != "" {

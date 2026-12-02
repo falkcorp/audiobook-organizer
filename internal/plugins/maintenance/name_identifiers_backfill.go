@@ -105,7 +105,7 @@ const nameIdentifiersBackfillHelp = "Fills Book.NameIdentifiers (an ASIN and an 
 	"Reads each book's book_file rows (never book.file_path) through the same extraction the scanner uses, and writes ONLY NameIdentifiers: never the book's ASIN, ISBN10 or ISBN13, never a tag, a file or a book_file row. " +
 	"Fills only a book that has none stored; a stored value is left alone and counted (already_set_equal, already_set_differs), so a rerun changes nothing. " +
 	"Doctor Who, Big Finish, Torchwood and Battlestar Galactica books are skipped by a code guard (skipped_manual_only); a guard read that fails skips the book (skipped_guard_error). " +
-	"dry_run defaults to true: the preview writes nothing and returns every proposal (book_id, asin, isbn13 and their sources) plus sample_book_ids, 20 proposals spread evenly through the id-sorted list. " +
+	"dry_run defaults to true: the preview writes nothing and returns every proposal (book_id, title, asin, isbn13 and their sources) plus sample_book_ids, 20 proposals spread evenly through the id-sorted list. " +
 	"A live run (dry_run=false) takes explicit book_ids only (at most 5000) and refuses a run with none: judge the 20 sample ids against the preview, run them live, then apply the preview's ids in chunks. " +
 	"Preview-only params: after_book_id and limit slice the walk (proposals are capped at 5000 and proposals_dropped reports any that did not fit). Params: dry_run, book_ids, after_book_id, limit, workers."
 
@@ -143,7 +143,10 @@ type nameIdentifiersBackfillParams struct {
 // nameIdentRow is one proposal (preview) or one write (live). The stored value
 // before a write is always unset: the op fills only an empty field.
 type nameIdentRow struct {
-	BookID     string `json:"book_id"`
+	BookID string `json:"book_id"`
+	// Title is the book's title at read time, so the 20 sample rows can be
+	// judged against the preview without a lookup per book.
+	Title      string `json:"title,omitempty"`
 	ASIN       string `json:"asin,omitempty"`
 	ASINSource string `json:"asin_source,omitempty"`
 	ISBN13     string `json:"isbn13,omitempty"`
@@ -586,7 +589,7 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 		}
 		return
 	}
-	row := nameIdentRow{BookID: core.ID, ASIN: want.ASIN, ASINSource: want.ASINSource, ISBN13: want.ISBN13, ISBNSource: want.ISBNSource}
+	row := nameIdentRow{BookID: core.ID, Title: core.Title, ASIN: want.ASIN, ASINSource: want.ASINSource, ISBN13: want.ISBN13, ISBNSource: want.ISBNSource}
 	if !live {
 		t.wouldWrite.Add(1)
 		t.countKinds(want)
