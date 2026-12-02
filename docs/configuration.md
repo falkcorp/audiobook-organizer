@@ -187,18 +187,24 @@ the general rules above, with no special precedence of their own.
 `deluge_path_mappings` (operator file or settings, a list of `{"from", "to"}`
 rows) maps the save paths Deluge reports to the directories this host sees the
 same files under. Set it when Deluge runs in a container: a save path such as
-`/data/downloads` is otherwise used as spelled, so discovery cannot match the
+`/container/downloads` is otherwise used as spelled, so discovery cannot match the
 torrent to a book or import it, the import's torrent link check fails, and the
 protected-path cache protects a prefix no file on this host is under. Both
 prefixes must be absolute; the longest matching `from` wins, on a path
-separator boundary, and a path holding `..` is never mapped. Its cutover target
-is `core.library.mappings` entries with Source `download:deluge`.
+separator boundary, and a path holding `..` is never mapped. It is a stored
+setting like `itunes.path_mappings`: set it through the settings API or the
+operator file. After the config flip it stays in the stored settings until M6
+carries it to `core.library.mappings` (Source `download:deluge`); there is no
+environment name for it until then.
 
 `GET /api/v1/deluge/discover?stranded=true` (or
 `scripts/deluge_stranded_preview.py`) lists stranded downloads without changing
 anything: labeled torrents Deluge finished, or lost the metadata of, whose
 content is in no book, each with a status (`finished`, `metadata_lost`,
-`not_on_disk`) and a reason.
+`not_on_disk`) and a reason. Cross-check each one before importing: a
+download that was imported without its torrent link and then organized as a
+copy can still be listed, because discovery matches paths against each book's
+current file path, not against every file row.
 
 A value from an operator layer locks its key. A write to a locked Deluge key is
 refused like any other. The password is a secret: it is write-only, is never
