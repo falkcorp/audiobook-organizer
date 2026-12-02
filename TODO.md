@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.65 -->
+<!-- version: 10.78.66 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -73,7 +73,7 @@ into one of the curated sections below, is a normal direct edit.
 
 - [ ] **RESTORE-JOURNAL-ORDER-MONOTONIC** Order offline restore journals by a monotonic value (the replaced store's generation) instead of the wall-clock time of each journal's first record. `newerRestore` in `core/kernel/restore_owed.go` decides which restore's generation window may take coverage away from another, and breaks a tie by ID. A clock that steps back (a corrected host clock, a restore from another machine) can make an older restore look newer. No fail-open path was found: a wrongly-newer journal only makes a later restore owed, never closed without its hooks. Coverage should still not depend on the clock never stepping back. Pinned today by the window rows in `TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal` (`core/kernel/restore_owed_test.go`), including the equal-First ID tie-break.
 
-- [ ] **F4-08-SHIPPED-L2** Add books level 2 (M3) to `ShippedLevels` when F4-08 ships.
+- [x] **F4-08-SHIPPED-L2** Add books level 2 (M3) to `ShippedLevels` when F4-08 ships.
       `internal/books/cutover/stepids.go`'s `ShippedLevels` pins books level 1
       = {M2} only. The release that turns the identity flip on must append
       `BooksIdentityLevel: {IdentityCutoverID}` (books level 2 = {M3}) in the
