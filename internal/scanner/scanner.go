@@ -1,7 +1,7 @@
 // file: internal/scanner/scanner.go
-// version: 1.135.8
+// version: 1.135.9
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-02
 
 package scanner
 
@@ -150,13 +150,20 @@ var (
 // warnSampled increments c and logs at Warn on the first occurrence and every
 // 1000th after — bounded noise on a mass store failure without ever being
 // fully silent. Returns the new count.
+//
+// The args are file paths and error strings, which a request can choose (the
+// folder import hands the scanner a caller-named folder), so the line is
+// formatted and sanitised HERE and handed on as one "%s" argument. Not every
+// logger.Logger sanitises (the SDK-reporter wrapper in internal/plugins/itunes
+// wraps a bare slog.Logger), and a barrier in each implementation is one more
+// place to forget; the sink-side barrier is logger.SanitizeLogValue.
 func warnSampled(c *atomic.Int64, log logger.Logger, format string, args ...any) int64 {
 	n := c.Add(1)
 	if n == 1 || n%1000 == 0 {
 		if log == nil {
 			log = defaultLog
 		}
-		log.Warn(format, args...)
+		log.Warn("%s", logger.SanitizeLogValue(fmt.Sprintf(format, args...)))
 	}
 	return n
 }
