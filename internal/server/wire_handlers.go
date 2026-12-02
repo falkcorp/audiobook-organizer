@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.0
+// version: 2.65.1
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package server
 

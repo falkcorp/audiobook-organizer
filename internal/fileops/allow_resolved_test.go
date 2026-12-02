@@ -51,9 +51,10 @@ func TestIsAllowedResolvedPath(t *testing.T) {
 			}
 		})
 	}
-	// The lexical check still answers for the link spelling only: the reason the
-	// resolved one exists.
+	// IsAllowedPath judges the spelling too (checkAllowed's lexical half), so it
+	// admits the link's spelling and refuses the real path the allow-list never
+	// names: the reason the resolved one exists.
 	if !IsAllowedPath(filepath.Join(linkLib, "Hush"), paths) || IsAllowedPath(filepath.Join(realLib, "Hush"), paths) {
-		t.Error("IsAllowedPath changed: it must stay lexical")
+		t.Error("IsAllowedPath changed: it must admit the allow-listed spelling and refuse a real path spelled outside it")
 	}
 }
