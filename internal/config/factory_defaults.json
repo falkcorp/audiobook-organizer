@@ -97,6 +97,7 @@
   "DelugeDiscoveryEnabled": false,
   "DelugeDiscoveryLabel": "",
   "DelugeMoveEnabled": false,
+  "DelugePathMappings": [],
   "DelugeWebPassword": "",
   "DelugeWebURL": "",
   "DisablePerUserSearchFilters": false,
