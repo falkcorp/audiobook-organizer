@@ -1,7 +1,7 @@
 // file: core/kernel/kernel.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks

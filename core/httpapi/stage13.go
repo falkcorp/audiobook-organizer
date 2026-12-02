@@ -1,7 +1,7 @@
 // file: core/httpapi/stage13.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 12d9b9cf-31b9-4a72-b686-1b854c0bd6fc
-// last-edited: 2026-11-20
+// last-edited: 2026-12-02
 
 package httpapi
 

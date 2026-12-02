@@ -1,7 +1,7 @@
 // file: core/coretest/harness_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 2d3cedf2-afcc-4dd3-818a-7d6ca97695ab
-// last-edited: 2026-11-08
+// last-edited: 2026-12-02
 
 package coretest
 

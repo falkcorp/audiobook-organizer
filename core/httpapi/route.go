@@ -1,7 +1,7 @@
 // file: core/httpapi/route.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: 0e02f805-1af9-41bb-87b2-82fc71cc65f0
-// last-edited: 2026-11-10
+// last-edited: 2026-12-02
 
 // Package httpapi is core's HTTP surface (05-http-api): routes and groups,
 // typed handlers with a required permission, the problem+json error shape and

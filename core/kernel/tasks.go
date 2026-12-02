@@ -1,7 +1,7 @@
 // file: core/kernel/tasks.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-02
 
 package kernel
 

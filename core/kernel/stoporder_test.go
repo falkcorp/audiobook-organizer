@@ -1,7 +1,7 @@
 // file: core/kernel/stoporder_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 059e27d6-41ec-4378-a91e-2addd27673e8
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package kernel
 
