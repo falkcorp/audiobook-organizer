@@ -1079,7 +1079,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 26
+    timeout-minutes: 27
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1103,7 +1103,7 @@ jobs:
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
-      # The step's own limit sits inside the job's (26 m) with room for the
+      # The step's own limit sits inside the job's (27 m) with room for the
       # cache save after it. A job that hits its job limit is cancelled and
       # runs no later step, so a cold build that ran out of time used to save
       # nothing and the next run was just as cold; a step timeout is a failure,
@@ -1115,19 +1115,27 @@ jobs:
       # first. Merge-group run 46956832209 (2026-12-02, PR #5081) went that
       # way: the step started at 20:54:56, the job limit hit at 21:14:03
       # ("exceeded the maximum execution time of 20m0s"), and the runner took
-      # until 21:19:03 to cancel, 25 minutes with no log kept. A step that times out
-      # instead fails at a known point with its log, and the job ends 5
-      # minutes sooner.
+      # until 21:19:03 to cancel, 25 minutes with no log kept. A step that
+      # times out instead fails 22 m after it starts, about 2 minutes sooner,
+      # at a known point and with its log. The cost: a lost runner (see
+      # vet-darwin's exit-143 case) runs no step limit, so that event now
+      # takes 27 + 5 = 32 m instead of 25. And this changes how a slow vet
+      # fails, not whether it can: nobody knows whether run 46956832209 would
+      # have finished, since the other jobs of that run finished cold in
+      # 11-13 m.
       #
       # 22 m, from the 104 vet-integration jobs whose vet step passed in the
       # 150 ci.yml runs of 2026-11-29 to 2026-12-02: 88 restored nothing (the
-      # restore step took under 5 s; 28 of the 29 merge-queue jobs) and took
-      # 491-842 s (645 s p50, 798 s p90, 842 s max); the 16 that restored an
-      # entry took 4-592 s. 22 m is 1.57x that maximum and 1.15x the 12-02
-      # outlier, which ran at least 1147 s and never finished. The job limit
-      # is the step plus about 1 m of setup, the cache save (about 1.5 m) and
-      # 1.5 m of slack. Nothing waits on it longer than the sharded Go test
-      # jobs, whose steps run 37-50 m.
+      # restore step took under 5 s and logged "Cache not found"; 28 of the
+      # 29 merge-queue jobs) and took 491-842 s (645 s p50, 798 s p90, 842 s
+      # max); the 16 that restored an entry spent about 50 s restoring it and
+      # took 4-592 s. 22 m is 1.57x that maximum and covers the cancelled
+      # run's lower bound of 1147 s (the step ran from 20:54:56 to the job
+      # limit). The job limit is the step plus the rest of the job at its
+      # slowest: about 1 m of setup, up to 1 m to restore, up to 1.4 m to save
+      # (28-80 s over the 30 saving runs sampled) and 1.5 m of slack. It is
+      # still shorter than the merge queue's short Go test shards, which allow
+      # 43-56 m.
       #
       # Where the time goes (cold, local, 2026-12-02): one `make
       # vet-integration` took 199 s wall and 1,285 CPU-seconds, so a 4-vCPU
@@ -1141,7 +1149,8 @@ jobs:
       # internal/plugins/maintenance (288k lines, 577 files) is the critical
       # path: one compile of 69 s on a loaded machine, peaking near 10 GiB of
       # resident memory (internal/audiobooks 5 GiB and internal/server 4.4
-      # GiB follow). GOMEMLIMIT=4GiB did not shrink it: that compile was still
+      # GiB follow; measured on darwin/arm64 with go1.27.4 at a load average
+      # of 30-70, not on this runner). GOMEMLIMIT=4GiB did not shrink it: that compile was still
       # running after 180 s against 76 s unrestricted. Splitting that package
       # would cut both the time and the memory risk on this 16 GiB runner.
       #
