@@ -102,10 +102,15 @@ var mediaInfoLog = logger.New("audioutil")
 
 func noteMediaInfoFallback(filePath string, err error) {
 	mediaInfoWarnOnce.Do(func() {
-		// logger.Logger, not log/slog: filePath is caller-chosen and err can
-		// carry it, and the Logger's sink sanitises the formatted line.
-		mediaInfoLog.Warn("mediainfo duration probe failed for %s, falling back to ffprobe (logged once): %v",
-			filePath, err)
+		// logger.Logger, not log/slog. The values are wrapped as well: filePath
+		// is caller-chosen and err can carry it, and a wrapped value is what
+		// go/log-injection recognises as sanitised at this call.
+		reason := "unknown"
+		if err != nil {
+			reason = err.Error()
+		}
+		mediaInfoLog.Warn("mediainfo duration probe failed for %s, falling back to ffprobe (logged once): %s",
+			logger.SanitizeLogValue(filePath), logger.SanitizeLogValue(reason))
 	})
 }
 

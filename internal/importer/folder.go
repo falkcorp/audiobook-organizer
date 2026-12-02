@@ -1,7 +1,7 @@
 // file: internal/importer/folder.go
 // version: 1.0.0
 // guid: db7ae9c2-c5f5-4c17-bbce-b73998844189
-// last-edited: 2026-11-29
+// last-edited: 2026-12-02
 
 package importer
 
@@ -168,10 +168,13 @@ type ImportFolderResponse struct {
 // What it does, in order, with every refusal made BEFORE anything is created:
 //
 //  1. The path must pass fileops.ValidateUserPath, the allow-list ImportFile
-//     uses (ErrPathNotAllowed), and be a directory. That check is lexical, so
-//     the folder is then resolved (symlinks followed) and the RESOLVED path is
-//     checked against the allow-list again, with the allow-list entries resolved
-//     too. The book and every file row are keyed on the resolved paths.
+//     uses (ErrPathNotAllowed), and be a directory. That check answers for the
+//     spelling the caller gave (lexically and with its links resolved), but the
+//     book and every file row are keyed on the RESOLVED folder, and a library
+//     reached through a symlinked root is not spelled under the allow-list once
+//     resolved. So the folder is resolved (symlinks followed) and the RESOLVED
+//     path is checked against the allow-list again, with the allow-list entries
+//     resolved too (fileops.IsAllowedResolvedPath).
 //  2. Sub-folders. Audio files must sit directly in the folder. If ANY
 //     sub-folder, at any depth, holds a supported audio file the import is
 //     refused (ErrFolderNestedAudio) and the caller names the leaf folder it
@@ -247,9 +250,10 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 	if err != nil {
 		return nil, err
 	}
-	// ValidateUserPath is lexical: a link inside an allowed directory that
-	// points out of it passes. Everything below works on the resolved folder, and
-	// the resolved folder is checked against the (resolved) allow-list again.
+	// ValidateUserPath judged the caller's spelling. Everything below works on the
+	// resolved folder, which under a symlinked root is not spelled under the
+	// allow-list, so the resolved folder is checked against the (resolved)
+	// allow-list on its own.
 	realDir, err := filepath.EvalSymlinks(absDir)
 	if err != nil {
 		return nil, fmt.Errorf("folder not found or inaccessible: %w", err)
