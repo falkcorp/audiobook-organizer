@@ -1,7 +1,7 @@
 // file: internal/books/searchindex/spec.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: cb0ec592-4f72-4552-9dc1-2c389fada6ae
-// last-edited: 2026-11-20
+// last-edited: 2026-12-02
 
 // Package searchindex is books' native search index (F7-09 T6): the full-text
 // index declaration over core's storage/index, the document builder, the query

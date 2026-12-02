@@ -1,7 +1,7 @@
 // file: internal/books/searchindex/rebuild.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 0c7e1604-8236-4812-b668-60aedc41cda0
-// last-edited: 2026-11-20
+// last-edited: 2026-12-02
 
 package searchindex
 
