@@ -12,11 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// maintenance.name-identifiers-backfill is registered in the booted server's
-// registry (the registry the binary builds, not the plugin's own list): a lost
-// registration is how an op ends up absent from the deployed binary while its
-// unit tests stay green. It is a previewed writer of the books resource, and
-// two runs never overlap.
+// maintenance.name-identifiers-backfill is in the maintenance plugin's op list,
+// and so in the registry a booted server holds once that list is registered
+// (bootRegisteredOpIDs registers opscatalog.StaticPluginDefs itself, so this
+// proves the list, not production's PostInit; every maintenance op shares that
+// list). A def dropped from it is how an op ends up absent from the deployed
+// binary while its unit tests stay green. It is a previewed writer of the books
+// resource, and two runs never overlap.
 func TestNameIdentifiersBackfillOp_IsRegisteredInTheBinaryRegistry(t *testing.T) {
 	const id = "maintenance.name-identifiers-backfill"
 	srv, ids, _ := bootRegisteredOpIDs(t)
