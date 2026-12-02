@@ -1,7 +1,7 @@
 // file: internal/fileops/service.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-02
 
 package fileops
 
@@ -126,6 +126,21 @@ func isAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 // be absolute and cleaned, as filepath.Abs returns it.
 func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool {
 	return isAllowedPath(absPath, importPaths)
+}
+
+// IsAllowedResolvedPath is the resolved half of IsAllowedPath for a path whose
+// symbolic links are already resolved (filepath.EvalSymlinks): it reports whether
+// realPath lies under an allow-list entry with that entry's own links resolved
+// too. IsAllowedPath cannot answer for such a path, because its lexical half
+// compares the spelling with the allow-list as written, and a library reached
+// through a symlinked root (a RootDir or import path that is a link to a pool,
+// /var -> /private/var on darwin) has real paths that are not spelled under the
+// root. A link that points OUT of every entry is refused, as is a path that
+// cannot be resolved (resolvedAllowed fails closed). Callers that hold only a
+// request-supplied spelling use ValidateUserPath first and this on the result of
+// resolving it.
+func IsAllowedResolvedPath(realPath string, importPaths []database.ImportPath) bool {
+	return resolvedAllowed(realPath, importPaths) == nil
 }
 
 // ValidateUserPath resolves path to an absolute form and verifies it is within
