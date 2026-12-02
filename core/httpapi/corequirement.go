@@ -1,7 +1,7 @@
 // file: core/httpapi/corequirement.go
 // version: 1.0.0
 // guid: f664663f-f1bd-43b1-ba0f-a41e2cc5715d
-// last-edited: 2026-11-28
+// last-edited: 2026-12-02
 
 package httpapi
 
@@ -128,7 +128,7 @@ var (
 // perm is the requirement OpenAPI documents and Routes reports for e: its
 // own, ANDed with the app's co-requirement when it has one. It is DISPLAY
 // only. Stage 13 never judges it: it judges e.info.Perm and e.co one after
-// the other (AuthzRequest.CoPerm), because one merged AllOf would widen
+// the other (AuthzRequest.CoPerms), because one merged AllOf would widen
 // access for the auth-disabled principal. checkPerm and every other reader of
 // the route's own requirement keep e.info.Perm.
 func (e *routeEntry) perm() rbac.Requirement {
