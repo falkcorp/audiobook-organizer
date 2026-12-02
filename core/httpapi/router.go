@@ -1,7 +1,7 @@
 // file: core/httpapi/router.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 592b4b18-11e9-41ab-b2a5-23b0c23383c2
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 package httpapi
 
@@ -203,7 +203,7 @@ type RouteInfo struct {
 	// CoValuePerms are the route's per-value co-requirements (Param and Value
 	// set), each applying only to the requests whose wildcard has that value.
 	// They are not folded into Perm, which no single request carries them
-	// all; OpenAPI lists them as x-co-requirements. nil when the route has
+	// all; OpenAPI lists them as x-mediacore-co-requirements. nil when the route has
 	// none, and always nil in the RouteInfo Handle recorded.
 	CoValuePerms []CoValuePerm
 }
