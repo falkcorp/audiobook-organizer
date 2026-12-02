@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.1
+# version: 3.47.2
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-11-29
+# last-edited: 2026-12-02
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -1079,7 +1079,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 26
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1103,20 +1103,56 @@ jobs:
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
-      # The step's own limit sits inside the job's (20 m) with room for
-      # the cache save after it. A job that hits its job limit is cancelled
-      # and runs no later step, so a cold build that ran out of time used to
-      # save nothing and the next run was just as cold; a step timeout is a
-      # failure, so the save below still runs and the next run resumes warm.
-      # In the merge queue, which never saves, the step keeps the job's limit.
-      # 17 m, measured 2026-11-28 over the last 50 vet-integration runs: 45
-      # were cold, taking 512-804 s (661 s p50, 793 s p90) against the old
-      # 780 s limit; 9 reached it and 3 failed by timeout. 17 m is that
-      # maximum plus about a quarter. A fuller cache, not a longer limit, is
-      # the real fix (#5100).
+      # The step's own limit sits inside the job's (26 m) with room for the
+      # cache save after it. A job that hits its job limit is cancelled and
+      # runs no later step, so a cold build that ran out of time used to save
+      # nothing and the next run was just as cold; a step timeout is a failure,
+      # so the save below still runs and the next run resumes warm.
+      #
+      # One step limit for every event, strictly below the job limit. The
+      # merge queue used to give the step 20 m inside a 20 m job, a limit that
+      # could never fire: checkout, Go and apt use about a minute of the job
+      # first. Merge-group run 46956832209 (2026-12-02, PR #5081) went that
+      # way: the step started at 20:54:56, the job limit hit at 21:14:03
+      # ("exceeded the maximum execution time of 20m0s"), and the runner took
+      # until 21:19:03 to cancel, 25 minutes with no log kept. A step that times out
+      # instead fails at a known point with its log, and the job ends 5
+      # minutes sooner.
+      #
+      # 22 m, from the 104 vet-integration jobs whose vet step passed in the
+      # 150 ci.yml runs of 2026-11-29 to 2026-12-02: 88 restored nothing (the
+      # restore step took under 5 s; 28 of the 29 merge-queue jobs) and took
+      # 491-842 s (645 s p50, 798 s p90, 842 s max); the 16 that restored an
+      # entry took 4-592 s. 22 m is 1.57x that maximum and 1.15x the 12-02
+      # outlier, which ran at least 1147 s and never finished. The job limit
+      # is the step plus about 1 m of setup, the cache save (about 1.5 m) and
+      # 1.5 m of slack. Nothing waits on it longer than the sharded Go test
+      # jobs, whose steps run 37-50 m.
+      #
+      # Where the time goes (cold, local, 2026-12-02): one `make
+      # vet-integration` took 199 s wall and 1,285 CPU-seconds, so a 4-vCPU
+      # runner needs at least 5.4 m and measures 8-14. By summed tool time
+      # about 72 percent is compiling this repo's own packages, 13 percent
+      # third-party packages, 13 percent vet itself, and core/ is 17 percent
+      # of the whole. Running core/ concurrently was measured and does not
+      # help: with both modules at -p=4 the wall time went from 192 s to 197 s
+      # and the CPU time from 1,218 s to 1,357 s, because the runner has no
+      # spare cores. So the make target stays serial. The test variant of
+      # internal/plugins/maintenance (288k lines, 577 files) is the critical
+      # path: one compile of 69 s on a loaded machine, peaking near 10 GiB of
+      # resident memory (internal/audiobooks 5 GiB and internal/server 4.4
+      # GiB follow). GOMEMLIMIT=4GiB did not shrink it: that compile was still
+      # running after 180 s against 76 s unrestricted. Splitting that package
+      # would cut both the time and the memory risk on this 16 GiB runner.
+      #
+      # The cold start itself is the cache loss: main's entries are evicted
+      # before the next run (on 2026-12-02 the repo cache held 12.3 GB against
+      # its 10 GB cap, with no entry older than ten minutes and none from
+      # main). A fuller cache, not a longer limit, is the real fix: #5150,
+      # which replaces #5100.
       - name: go vet -tags integration
         id: vet
-        timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
+        timeout-minutes: 22
         run: make vet-integration
 
       - name: Save Go build cache (integration)
