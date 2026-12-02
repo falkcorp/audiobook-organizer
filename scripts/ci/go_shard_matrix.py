@@ -2,7 +2,7 @@
 # file: scripts/ci/go_shard_matrix.py
 # version: 0.1.0
 # guid: 14275ffe-bf89-4982-ad1c-e127f3549930
-# last-edited: 2026-11-28
+# last-edited: 2026-12-02
 """Print the Go test shard matrices, the single definition ci.yml and nightly.yml share.
 
 ci.yml's `go-test-short-shards` and `fixture-tests` jobs and nightly.yml's

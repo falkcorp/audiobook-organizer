@@ -1,7 +1,7 @@
 # file: scripts/tests/test_go_shard_matrix.py
 # version: 0.1.0
 # guid: 346ea804-05a5-468f-b95e-eeee3f3fab1a
-# last-edited: 2026-11-28
+# last-edited: 2026-12-02
 """Guard: ci.yml and nightly.yml run the same Go test shards, from one definition.
 
 The nightly's Go verdict used to come from one unsharded `go test ./...` that
@@ -183,6 +183,11 @@ class OneDefinitionTest(unittest.TestCase):
             self.assertEqual(
                 attr(ci_jobs[ci_job], "timeout-minutes"), attr(ng_jobs[ng_job], "timeout-minutes")
             )
+        # The fixture shards' concurrency cap is part of the job limit's premise.
+        self.assertEqual(
+            re.findall(r"FIXTURE_JOBS: '(\d+)'", ci_jobs["fixture-tests"]),
+            re.findall(r"FIXTURE_JOBS: '(\d+)'", ng_jobs["go-fixture-shards"]),
+        )
         self.assertRegex(ng_jobs["go-short-shards"], r"SHARD_RACE: -race\n")
         # ci.yml's race expression must still yield -race on a normal run.
         self.assertIn("&& '-race' || ''", ci_jobs["go-test-short-shards"])
