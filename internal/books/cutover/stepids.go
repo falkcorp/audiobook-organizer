@@ -1,7 +1,7 @@
 // file: internal/books/cutover/stepids.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 359f1b3d-0f5d-41f1-b089-851054b4b811
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package cutover
 
@@ -62,9 +62,13 @@ const BooksIdentityLevelStepID = "books.level-2"
 // TestShippedLevels_NameRegisteredStepsAtTheirLevel holds each row to a
 // registered step at its own RaisesLevel.
 //
-// Shipped: F3's flip (books level 1, M2), in prod since the F3 release.
+// Shipped: F3's flip (books level 1, M2), in prod since the F3 release; and
+// F4-08's identity flip (books level 2, M3), applied in prod on 2026-12-02.
 var ShippedLevels = map[storage.Owner]map[int][]string{
-	BooksOwner: {BooksCutoverLevel: {ConfigCutoverID}},
+	BooksOwner: {
+		BooksCutoverLevel:  {ConfigCutoverID},
+		BooksIdentityLevel: {IdentityCutoverID},
+	},
 }
 
 // IDs of the cutover data steps.
