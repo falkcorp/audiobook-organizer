@@ -334,6 +334,7 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		p.introTranscribeDef(),
 		p.fileIntroTranscribeDef(),
 		p.reparseFileIntrosDef(),
+		p.nameIdentifiersBackfillDef(),
 		p.repairTranscribeStatusDef(),
 		p.clearApplyRenameFailuresDef(),
 		p.throttleResetDef(),
