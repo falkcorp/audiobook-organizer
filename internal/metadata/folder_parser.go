@@ -19,7 +19,8 @@ import (
 
 // folderParserLog is the folder parser's logger. The path it parses is
 // caller-chosen (the folder import takes it from a request), so its lines go
-// through logger.Logger, whose sink sanitises them, and not log/slog.
+// through logger.Logger and not log/slog, and every value that comes from the
+// path is wrapped in logger.SanitizeLogValue as well.
 var folderParserLog = logger.New("folder-parser")
 
 // FieldConfidence describes how confident we are about a parsed field.
@@ -101,7 +102,7 @@ func ExtractMetadataFromFolderWith(dirPath string, evidence NameEvidence) (*Fold
 	segments := splitPathSegments(dirPath)
 
 	fm := &FolderMetadata{}
-	folderParserLog.Debug("folder_parser parsing path segments for %s: %d segments", dirPath, len(segments))
+	folderParserLog.Debug("folder_parser parsing path segments for %s: %d segments", logger.SanitizeLogValue(dirPath), len(segments))
 
 	// Walk segments from innermost outward. The innermost segment (segments[last])
 	// is the deepest directory (closest to the files); outermost is the root.
@@ -171,8 +172,9 @@ func ExtractMetadataFromFolderWith(dirPath string, evidence NameEvidence) (*Fold
 		tryExtractAuthorFromDashSplit(innermost, fm)
 	}
 
-	folderParserLog.Debug("folder_parser result: authors=%v series=%q seriesPos=%d title=%q narrator=%q",
-		fm.Authors, fm.SeriesName, fm.SeriesPosition, fm.Title, fm.Narrator)
+	folderParserLog.Debug("folder_parser result: authors=%s series=%s seriesPos=%d title=%s narrator=%s",
+		logger.SanitizeLogValue(strings.Join(fm.Authors, "; ")), logger.SanitizeLogValue(fm.SeriesName), fm.SeriesPosition,
+		logger.SanitizeLogValue(fm.Title), logger.SanitizeLogValue(fm.Narrator))
 	return fm, nil
 }
 
