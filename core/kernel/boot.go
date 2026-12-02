@@ -1,7 +1,7 @@
 // file: core/kernel/boot.go
-// version: 1.0.18
+// version: 1.0.19
 // guid: 0c2d259d-1f0d-46d8-a42f-e27deea9ec56
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package kernel
 
