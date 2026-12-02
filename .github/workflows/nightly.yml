@@ -1,7 +1,7 @@
 # file: .github/workflows/nightly.yml
-# version: 1.7.2
+# version: 1.8.0
 # guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-# last-edited: 2026-11-18
+# last-edited: 2026-12-02
 
 # Nightly full CI: reusable-ci.yml's build, lint and workflow checks (its tests
 # are off, see skip-tests), the repo's own sharded Go suites (go-short-shards
@@ -319,10 +319,12 @@ jobs:
         shard: ${{ fromJSON(needs.shard-matrix.outputs.fixture) }}
     # INVARIANT (ci.yml's): the job cap stays strictly greater than the 25m
     # `-timeout` (FIXTURE_TIMEOUT's default) `make test-fixtures` passes to go
-    # test, plus setup. 35, ci.yml's fixture-tests limit (pinned equal). On
-    # 2026-11-28 the one cold fixture shard (2/6, no race-fixture entry) took
-    # 28m36s of it; warm shards took 12m28s to 14m53s.
-    timeout-minutes: 35
+    # test, plus setup. 45, ci.yml's fixture-tests limit (pinned equal): ci.yml
+    # runs one slice at a time (FIXTURE_JOBS, below), which serializes the heavy
+    # slices. On 2026-11-28, at the old 35, the one cold fixture shard (2/6, no
+    # race-fixture entry) took 28m36s of it with the CPU-count default; warm
+    # shards took 12m28s to 14m53s.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -461,9 +463,15 @@ jobs:
           fi
 
       # FIXTURE_TIMES_FILE makes the run write per-package wall times as JSON.
+      # FIXTURE_JOBS: 3 is ci.yml's cap (pinned equal by test_go_shard_matrix.py):
+      # one -race slice at a time plus the whole-package run at -p 2. The CPU-count
+      # default started four test binaries at once and, on 2026-11-29, five hosted
+      # runs died with "The runner has received a shutdown signal" (suspected
+      # memory exhaustion, not confirmed); see ci.yml's step for the account.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
+          FIXTURE_JOBS: '3'
         run: make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
