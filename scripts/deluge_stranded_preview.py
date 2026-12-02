@@ -21,6 +21,10 @@ It only issues GET requests. It never imports, moves or removes anything; an
 import is a separate, per-torrent POST /api/v1/deluge/discover/import (single
 file) or the folder import, after review.
 
+Cross-check before importing: a download imported without its torrent link
+and then organized as a copy can still be listed, because discovery matches
+paths against each book's current file path, not against every file row.
+
 The route needs deluge_discovery_enabled=true and the integrations.manage
 permission.
 
