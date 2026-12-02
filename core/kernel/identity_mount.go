@@ -1,7 +1,7 @@
 // file: core/kernel/identity_mount.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 91c4e7a2-3b58-4d06-8e1f-0a7d5c92b3e8
-// last-edited: 2026-11-21
+// last-edited: 2026-12-02
 
 package kernel
 
