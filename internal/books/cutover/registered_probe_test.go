@@ -1,5 +1,5 @@
 // file: internal/books/cutover/registered_probe_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3b8e51c4-7d20-4f69-a1c3-95e0d46b2a78
 // last-edited: 2026-12-02
 
@@ -18,25 +18,37 @@ import (
 )
 
 // The oracle's request/cancel/wait core (serveProbe) against handlers that
-// misbehave in each way it must tell apart. The waits are short so a case that is
-// meant to fail costs a fraction of a second, not the 20s the oracle gives a
-// handler.
+// misbehave in each way it must tell apart.
+//
+// These tests run in every -race shard, on the same starved runners the oracle
+// flaked on, so the two kinds of case get different waits. A case that must fail
+// uses short waits (failFast), so it costs a fraction of a second. A case that
+// must pass uses generous ones (passSlow): it returns in milliseconds whatever
+// the wait is, so a long wait costs it nothing, and a goroutine that a loaded
+// machine does not schedule for a while cannot fail it.
 
-var testProbeWaits = probeWaits{
-	noStatus:    400 * time.Millisecond,
-	afterStatus: 30 * time.Millisecond,
-	afterCancel: 300 * time.Millisecond,
-}
+var (
+	failFast = probeWaits{
+		noStatus:    400 * time.Millisecond,
+		afterStatus: 30 * time.Millisecond,
+		afterCancel: 300 * time.Millisecond,
+	}
+	passSlow = probeWaits{
+		noStatus:    10 * time.Second,
+		afterStatus: 30 * time.Millisecond,
+		afterCancel: 10 * time.Second,
+	}
+)
 
-// runServeProbe sends one GET to h through serveProbe and reports whether the
-// handler's dump hook was called. Handlers that block are released at the end of
-// the test, so none outlives it.
-func runServeProbe(t *testing.T, h http.Handler) (rec *httptest.ResponseRecorder, dumped bool, err error) {
+// runServeProbe sends one GET to h through serveProbe with the given waits and
+// reports whether the handler's dump hook was called. Handlers that block are
+// released at the end of the test, so none outlives it.
+func runServeProbe(t *testing.T, waits probeWaits, h http.Handler) (rec *httptest.ResponseRecorder, dumped bool, err error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil).WithContext(ctx)
-	rec, err = serveProbe(h, req, cancel, testProbeWaits, func() string {
+	rec, err = serveProbe(h, req, cancel, waits, func() string {
 		dumped = true
 		return "dump"
 	})
@@ -44,7 +56,7 @@ func runServeProbe(t *testing.T, h http.Handler) (rec *httptest.ResponseRecorder
 }
 
 func TestServeProbe_ReturnsAtOnce(t *testing.T) {
-	rec, dumped, err := runServeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	rec, dumped, err := runServeProbe(t, passSlow, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 		_, _ = io.WriteString(w, "short")
 	}))
@@ -61,7 +73,7 @@ func TestServeProbe_ReturnsAtOnce(t *testing.T) {
 func TestServeProbe_BlockedAfterStatusFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, dumped, err := runServeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	_, dumped, err := runServeProbe(t, failFast, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		<-release
 	}))
@@ -78,7 +90,7 @@ func TestServeProbe_BlockedAfterStatusFails(t *testing.T) {
 func TestServeProbe_WritesForeverIgnoringErrorsFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, _, err := runServeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	_, _, err := runServeProbe(t, failFast, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		for {
 			select {
 			case <-release:
@@ -98,7 +110,7 @@ func TestServeProbe_WritesForeverIgnoringErrorsFails(t *testing.T) {
 func TestServeProbe_NoStatusFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, dumped, err := runServeProbe(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	_, dumped, err := runServeProbe(t, failFast, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	if err == nil || !strings.Contains(err.Error(), "no status within") {
 		t.Fatalf("err = %v, want the no-status error", err)
 	}
@@ -108,16 +120,24 @@ func TestServeProbe_NoStatusFails(t *testing.T) {
 }
 
 // The case the oracle hit: a large body encoded in many small writes by code that
-// never looks at the context (promhttp's GET /metrics). It runs to the end on a
-// recorder however long that takes; on a connection it stops at the first failed
-// write. Here it would take 5000 writes of 1ms, over 16 times the wait after
-// cancel, so it passes only because the writer fails once the request is
-// cancelled.
+// never looks at the context (promhttp's GET /metrics). On a recorder it runs to
+// the end however long that takes; on a connection it stops at the first failed
+// write. The handler here never ends by itself (it stops only on a failed write,
+// or when the test releases it), so it can pass only because the writer fails
+// once the request is cancelled; with that failure removed it outlasts passSlow's
+// afterCancel and the case fails.
 func TestServeProbe_CancelFailsLaterWritesLikeAConnection(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
 	var writes atomic.Int64
 	var sawGone atomic.Bool
-	rec, dumped, err := runServeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		for range 5000 {
+	rec, dumped, err := runServeProbe(t, passSlow, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for {
+			select {
+			case <-release:
+				return
+			default:
+			}
 			if _, err := w.Write([]byte("# a metric line\n")); err != nil {
 				sawGone.Store(errors.Is(err, errClientGone))
 				return
@@ -132,8 +152,8 @@ func TestServeProbe_CancelFailsLaterWritesLikeAConnection(t *testing.T) {
 	if !sawGone.Load() {
 		t.Error("the handler's write after cancel did not fail with errClientGone")
 	}
-	if n := writes.Load(); n == 0 || n >= 5000 {
-		t.Errorf("handler made %d writes, want some but not all 5000 (it should have stopped at the cancel)", n)
+	if writes.Load() == 0 {
+		t.Error("the handler made no write before the cancel")
 	}
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 from the first write", rec.Code)
@@ -142,11 +162,19 @@ func TestServeProbe_CancelFailsLaterWritesLikeAConnection(t *testing.T) {
 
 // ResponseRecorder has its own WriteString; a handler that writes only through it
 // (gin and io.WriteString both do) must still give the probe its status and have
-// its writes fail once the request is cancelled.
+// its writes fail once the request is cancelled. Like the case above it never ends
+// by itself, so only the failed write stops it.
 func TestServeProbe_WriteStringOnlyHandler(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
 	var sawGone atomic.Bool
-	rec, _, err := runServeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		for range 5000 {
+	rec, _, err := runServeProbe(t, passSlow, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for {
+			select {
+			case <-release:
+				return
+			default:
+			}
 			if _, err := io.WriteString(w, "line\n"); err != nil {
 				sawGone.Store(errors.Is(err, errClientGone))
 				return
