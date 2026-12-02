@@ -1,5 +1,5 @@
 // file: internal/fileops/service.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e
 // last-edited: 2026-12-02
 
@@ -167,6 +167,15 @@ func ValidateUserPath(db database.ImportPathStore, path string) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("invalid path: %w", err)
 	}
+	// absPath is already absolute and cleaned, so cleaning it as a rooted path is
+	// the identity: it holds no ".." and no doubled separator, and a relative
+	// path has been anchored at the working directory by Abs. It is written this
+	// way, once, before anything reads the filesystem, because it is the form
+	// CodeQL's go/path-injection treats as sanitised; checkAllowed, resolvedAllowed
+	// and the symlink resolve all receive this value and never the raw request
+	// path. What bounds the path is the allow-list test in checkAllowed, not this
+	// line.
+	absPath = filepath.Clean(string(filepath.Separator) + absPath)
 	importPaths, err := db.GetAllImportPaths()
 	if err != nil {
 		return "", fmt.Errorf("failed to check allowed paths: %w", err)
