@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/name_identifiers_backfill.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 449c6134-229e-40c6-80e3-9c1518c4b147
 // last-edited: 2026-12-02
 
@@ -280,6 +280,40 @@ func (t *nameIdentTally) addRow(r nameIdentRow) {
 	t.mu.Unlock()
 }
 
+// record moves the counter for one book's outcome (a nameIdent* key).
+func (t *nameIdentTally) record(outcome string) {
+	switch outcome {
+	case nameIdentNotFound:
+		t.notFound.Add(1)
+	case nameIdentRetired:
+		t.retired.Add(1)
+	case nameIdentManualOnly:
+		t.manual.Add(1)
+	case nameIdentGuardError:
+		t.guardErr.Add(1)
+	case nameIdentNoFiles:
+		t.noFiles.Add(1)
+	case nameIdentReadFailed:
+		t.readFailed.Add(1)
+	case nameIdentNothingFound:
+		t.nothing.Add(1)
+	case nameIdentSetEqual:
+		t.equal.Add(1)
+	case nameIdentSetDiffers:
+		t.differs.Add(1)
+	case nameIdentWouldWrite:
+		t.wouldWrite.Add(1)
+	case nameIdentWritten:
+		t.written.Add(1)
+	case nameIdentFilledMeanwhile:
+		t.filled.Add(1)
+	case nameIdentWriteFailed:
+		t.writeFailed.Add(1)
+	default:
+		panic("name-identifiers: unknown outcome " + outcome)
+	}
+}
+
 func (t *nameIdentTally) result(dryRun bool) nameIdentifiersBackfillResult {
 	res := nameIdentifiersBackfillResult{
 		DryRun: dryRun, Scanned: t.processed.Load(),
@@ -398,7 +432,7 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			nameIdentOne(env, &chunk[i], live, tally)
+			tally.record(nameIdentOne(env, &chunk[i], live, tally))
 			tally.processed.Add(1)
 		}
 		return nil
@@ -541,29 +575,26 @@ var (
 	errNameIdentRetired = errors.New("book retired during the run")
 )
 
-// nameIdentOne classifies one book and, on a live run, writes it. Exactly one
-// outcome counter moves per call.
-func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameIdentTally) {
+// nameIdentOne classifies one book and, on a live run, writes it. It returns
+// the book's one outcome (a nameIdent* key); the caller records it with
+// nameIdentTally.record, so exactly one outcome counter moves per book.
+func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameIdentTally) string {
 	if core.IsRetired() {
-		t.retired.Add(1)
-		return
+		return nameIdentRetired
 	}
 	book := core.ToBook()
 	files, err := env.reads.GetBookFiles(core.ID)
 	if err != nil {
-		t.readFailed.Add(1)
-		return
+		return nameIdentReadFailed
 	}
 	// The guard first, so a Doctor Who book with no files is counted as what it
 	// is, and a book held by the owner is never inspected further.
 	held, gerr := nameIdentGuard(env, &book, files)
 	switch {
 	case gerr != nil:
-		t.guardErr.Add(1)
-		return
+		return nameIdentGuardError
 	case held:
-		t.manual.Add(1)
-		return
+		return nameIdentManualOnly
 	}
 	paths := make([]string, 0, len(files))
 	for _, f := range files {
@@ -572,53 +603,43 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 		}
 	}
 	if len(paths) == 0 {
-		t.noFiles.Add(1)
-		return
+		return nameIdentNoFiles
 	}
 	found := nameident.Extract(paths...)
 	if found.Empty() {
-		t.nothing.Add(1)
-		return
+		return nameIdentNothingFound
 	}
 	want := database.NameIdentifiers{ASIN: found.ASIN, ASINSource: found.ASINSource, ISBN13: found.ISBN13, ISBNSource: found.ISBNSource}
 	if !nameIdentUnset(core.NameIdentifiers) {
 		if *core.NameIdentifiers == want {
-			t.equal.Add(1)
-		} else {
-			t.differs.Add(1)
+			return nameIdentSetEqual
 		}
-		return
+		return nameIdentSetDiffers
 	}
 	row := nameIdentRow{BookID: core.ID, Title: core.Title, ASIN: want.ASIN, ASINSource: want.ASINSource, ISBN13: want.ISBN13, ISBNSource: want.ISBNSource}
 	if !live {
-		t.wouldWrite.Add(1)
 		t.countKinds(want)
 		t.addRow(row)
-		return
+		return nameIdentWouldWrite
 	}
 
 	// Live: the guard again on the fresh row (a tag, a credit or a file added
 	// since the read still holds the book), then the compare-and-set write.
 	fresh, ferr := env.reads.GetBookByID(core.ID)
 	if ferr != nil {
-		t.readFailed.Add(1)
-		return
+		return nameIdentReadFailed
 	}
 	if fresh == nil {
-		t.notFound.Add(1)
-		return
+		return nameIdentNotFound
 	}
 	freshFiles, ferr := env.reads.GetBookFiles(core.ID)
 	if ferr != nil {
-		t.readFailed.Add(1)
-		return
+		return nameIdentReadFailed
 	}
 	if held, gerr := nameIdentGuard(env, fresh, freshFiles); gerr != nil {
-		t.guardErr.Add(1)
-		return
+		return nameIdentGuardError
 	} else if held {
-		t.manual.Add(1)
-		return
+		return nameIdentManualOnly
 	}
 	written, werr := env.writer.ModifyBook(core.ID, func(cur *database.Book) error {
 		if cur.IsRetired() {
@@ -633,18 +654,17 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 	})
 	switch {
 	case errors.Is(werr, errNameIdentFilled):
-		t.filled.Add(1)
+		return nameIdentFilledMeanwhile
 	case errors.Is(werr, errNameIdentRetired):
-		t.retired.Add(1)
+		return nameIdentRetired
 	case werr != nil:
-		t.writeFailed.Add(1)
+		return nameIdentWriteFailed
 	case written == nil:
-		t.notFound.Add(1)
-	default:
-		t.written.Add(1)
-		t.countKinds(want)
-		t.addRow(row)
+		return nameIdentNotFound
 	}
+	t.countKinds(want)
+	t.addRow(row)
+	return nameIdentWritten
 }
 
 func (t *nameIdentTally) countKinds(w database.NameIdentifiers) {
