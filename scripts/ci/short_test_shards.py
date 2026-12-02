@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/ci/short_test_shards.py
-# version: 1.4.2
+# version: 1.4.3
 # guid: 6c2f9a47-3e1b-4d88-9f05-b7a1d4e3c862
-# last-edited: 2026-11-09
+# last-edited: 2026-12-02
 """Run the whole short Go test suite as one of N shards, then merge coverage.
 
 `make test-short` runs `go test ./... -short -race` as one process tree, so

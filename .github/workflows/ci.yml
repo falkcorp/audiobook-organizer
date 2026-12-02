@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.1
+# version: 3.47.2
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-11-29
+# last-edited: 2026-12-02
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
