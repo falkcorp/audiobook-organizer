@@ -1,7 +1,7 @@
 <!-- file: docs/agent-tasks/platform-core/seams.d/F7-09-T6-core.md -->
-<!-- version: 0.1.0 -->
+<!-- version: 0.1.1 -->
 <!-- guid: 75a9fd71-b676-480d-926f-a24239fc212e -->
-<!-- last-edited: 2026-11-20 -->
+<!-- last-edited: 2026-12-02 -->
 
 # F7-09 T6 core pre-PR: what books' search needs from `storage/index`
 

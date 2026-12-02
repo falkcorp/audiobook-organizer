@@ -1,7 +1,7 @@
 // file: internal/books/searchindex/searchindextest/cutover.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 95fc3dbc-2737-4132-846a-e98c87df8f70
-// last-edited: 2026-11-20
+// last-edited: 2026-12-02
 
 // Package searchindextest is test support for internal/books/searchindex: a
 // fixed-library Source, the recorded R0 answer oracle, the harness that opens
