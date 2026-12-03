@@ -66,6 +66,11 @@ type ScanService struct {
 	// folder. The server layer wires in the auto-organize logic here to avoid
 	// an import cycle (organizer → scanner → organizer).
 	AutoOrganizeFn func(ctx context.Context, books []Book, log logger.Logger)
+
+	// cfg is where the dirty-folder scope reads the configured library and
+	// iTunes roots. Nil means the live config.Get snapshot; a test pins it with
+	// config.Fixed.
+	cfg config.Source
 }
 
 // NewScanService creates a new ScanService backed by the given store and embedding store.
@@ -287,16 +292,9 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		}
 		log.Info("Dirty-folder check took %s", time.Since(loadStart).Round(time.Millisecond))
 		if err == nil && len(dirtyFolders) > 0 {
-			log.Info("Found %d folders with dirty books", len(dirtyFolders))
-			folderSet := make(map[string]bool)
-			for _, f := range foldersToScan {
-				folderSet[f] = true
-			}
-			for _, df := range dirtyFolders {
-				if !folderSet[df] {
-					foldersToScan = append(foldersToScan, df)
-				}
-			}
+			// Only dirty folders under an enabled import path, the library
+			// root or the iTunes root join the scan (dirty_scope.go).
+			foldersToScan = ss.mergeDirtyFolders(foldersToScan, dirtyFolders, log)
 		}
 	}
 
@@ -458,13 +456,14 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		//
 		// The log line below states the exclusion out loud so this is a
 		// visible behaviour, not a silent one.
-		if (forceUpdate || includeRootDir) && config.AppConfig.RootDir != "" {
-			foldersToScan = append(foldersToScan, config.AppConfig.RootDir)
+		rootDir := config.AppConfig.RootDir
+		if (forceUpdate || includeRootDir) && rootDir != "" {
+			foldersToScan = append(foldersToScan, rootDir)
 			if forceUpdate {
-				log.Info("Full rescan: including library path %s", config.AppConfig.RootDir)
+				log.Info("Full rescan: including library path %s", rootDir)
 			} else {
 				log.Info("Including library path %s (incremental: unchanged files are still skipped)",
-					config.AppConfig.RootDir)
+					rootDir)
 			}
 		}
 
@@ -479,10 +478,10 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 			}
 		}
 		log.Info("Scanning %d total folders (%d import paths)", len(foldersToScan), len(folders))
-		if !forceUpdate && !includeRootDir && config.AppConfig.RootDir != "" {
+		if !forceUpdate && !includeRootDir && rootDir != "" {
 			log.Info("Library root %s excluded from this incremental scan (organize destination); "+
 				"use include_root_dir=true to add it (still incremental), or force_update=true "+
-				"to add it AND re-hash everything", config.AppConfig.RootDir)
+				"to add it AND re-hash everything", rootDir)
 		}
 	}
 
