@@ -1270,7 +1270,9 @@ jobs:
   # a compile error in a split package fails `go test -list` and the shard.
   # `short_test_shards.py --check` runs the same check over every test name.
   # Each shard uploads its merged profile as coverage-k.out; the `coverage`
-  # job below merges the four and applies the floor.
+  # job below merges every root shard's (the list comes from
+  # go_shard_matrix.py --coverage-profiles, not a literal here) and applies the
+  # floor. The core shard writes none.
   #
   # The fifth leg, `core/4`, is the one core shard (09 §9.4 R1's CI
   # classification): every package of the nested core module, which `./...`
@@ -1342,7 +1344,7 @@ jobs:
     # profile upload after it, so a step that times out still saves.
     # core/4: 56 = its step's 50 below + the same 6. This limit goes with
     # core/4 itself, which F4-08 PR B removes.
-    timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}
+    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1451,7 +1453,7 @@ jobs:
       # runs the same tests) and this limit with it.
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
-        timeout-minutes: ${{ github.event_name == 'merge_group' && (matrix.shard == 'core/4' && 56 || 43) || (matrix.shard == 'core/4' && 50 || 37) }}
+        timeout-minutes: ${{ github.event_name == 'merge_group' && (startsWith(matrix.shard, 'core/') && 56 || 43) || (startsWith(matrix.shard, 'core/') && 50 || 37) }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
@@ -1483,7 +1485,7 @@ jobs:
   # .ci/coverage-floor.txt) only ran nightly via reusable-ci.yml's separate
   # go-test-coverage/.testcoverage.yml mechanism — never on PRs. It still
   # applies `make ci`'s local gate exactly (coverage-check-short, unchanged),
-  # but to the four shard profiles merged block by block
+  # but to the root shard profiles merged block by block
   # (`short_test_shards.py --merge`, which fails if any shard's profile is
   # missing) instead of a profile from a run of its own. The display name is
   # the one the `coverage-gate` job had, so the check name stays the same.
@@ -1554,10 +1556,10 @@ jobs:
           merge-multiple: true
 
       - name: Merge shard profiles into coverage.out
-        run: >-
-          python3 scripts/ci/short_test_shards.py --merge coverage.out
-          shard-coverage/coverage-1.out shard-coverage/coverage-2.out
-          shard-coverage/coverage-3.out shard-coverage/coverage-4.out
+        run: |
+          profiles=$(python3 scripts/ci/go_shard_matrix.py --coverage-profiles shard-coverage)
+          read -ra files <<< "$profiles"
+          python3 scripts/ci/short_test_shards.py --merge coverage.out "${files[@]}"
 
       - name: Check coverage floor (.ci/coverage-floor.txt)
         run: make coverage-check-short

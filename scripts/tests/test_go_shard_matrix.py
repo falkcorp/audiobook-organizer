@@ -18,6 +18,12 @@ would silently never run at night. These tests fail when:
     than its ci.yml twin;
   * nightly-go-summary does not need every shard job, does not run on
     always(), or lets a skipped or cancelled shard through;
+  * a `${{ }}` expression in either workflow compares against a literal shard
+    (`core/4`, `3/4`): the count lives in the scripts, so a timeout or cache
+    choice must use startsWith(matrix.shard, 'core/');
+  * ci.yml's coverage merge names a coverage-K.out profile by hand instead of
+    taking the list from `go_shard_matrix.py --coverage-profiles`;
+  * the nightly fixture step loses ci.yml's step limit or memory sampler;
   * ci.yml gets a `schedule:` (auto-revert.yml watches its result on main);
   * ci.yml's check names for the two shard jobs change (the merge-queue ruleset
     and the autopilot gate match them by name).
@@ -106,6 +112,33 @@ def restore_inputs(block: str) -> dict[str, str]:
     }
 
 
+# A quoted literal that names a shard: `core/4`, `3/4`. Counts belong to the
+# scripts, so no expression may spell one.
+SHARD_LITERAL = re.compile(r"""['"](?:core|\d+)/\d+['"]""")
+
+
+def expression_shard_literals(text: str) -> list[tuple[int, str]]:
+    """(line, literal) for each shard literal inside a `${{ }}` expression.
+
+    Comment lines are dropped first (their text may quote an expression), and
+    the line number is the expression's first line.
+    """
+    kept = "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
+    out = []
+    for m in re.finditer(r"\$\{\{(.*?)\}\}", kept, re.S):
+        line = kept.count("\n", 0, m.start()) + 1
+        out.extend((line, lit) for lit in SHARD_LITERAL.findall(m.group(1)))
+    return out
+
+
+def step_block(block: str, name_prefix: str) -> str:
+    """The text of the step whose `- name:` starts with name_prefix (8-space steps)."""
+    parts = re.split(r"(?m)^      - name: ", block)
+    hits = [p for p in parts if p.startswith(name_prefix)]
+    assert len(hits) == 1, (name_prefix, len(hits))
+    return hits[0]
+
+
 class MatrixScriptTest(unittest.TestCase):
     def test_short_is_every_root_shard_then_the_core_shard(self) -> None:
         n = sts.SHORT_SHARDS
@@ -120,6 +153,26 @@ class MatrixScriptTest(unittest.TestCase):
             self.assertEqual(sts._parse_shard(spec)[1], sts.SHORT_SHARDS)
         for spec in gsm.fixture_shards():
             self.assertRegex(spec, rf"^[1-{ftp.SHARDS}]/{ftp.SHARDS}$")
+
+    def test_coverage_profiles_are_one_per_root_shard_and_none_for_core(self) -> None:
+        n = sts.SHORT_SHARDS
+        self.assertEqual(
+            gsm.coverage_profiles("d"), [f"d/coverage-{k}.out" for k in range(1, n + 1)]
+        )
+
+    def test_cli_prints_the_coverage_profiles(self) -> None:
+        r = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/ci/go_shard_matrix.py"),
+                "--coverage-profiles",
+                "shard-coverage",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(r.stdout.split(), gsm.coverage_profiles("shard-coverage"))
 
     def test_cli_appends_both_outputs_to_the_github_output_file(self) -> None:
         import tempfile
@@ -152,6 +205,37 @@ class OneDefinitionTest(unittest.TestCase):
                     self.fail(
                         f"{path.name}:{n}: literal shard list; read go_shard_matrix.py's output"
                     )
+
+    def test_no_expression_spells_a_literal_shard(self) -> None:
+        for path in (CI_YML, NIGHTLY_YML):
+            self.assertEqual(
+                expression_shard_literals(path.read_text()),
+                [],
+                f"{path.name}: a ${{{{ }}}} expression names a shard; use "
+                "startsWith(matrix.shard, 'core/') so the count stays in the scripts",
+            )
+
+    def test_the_literal_shard_check_catches_what_it_should(self) -> None:
+        bad = "timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}\n"
+        self.assertEqual(expression_shard_literals(bad), [(1, "'core/4'")])
+        multi = "x: ${{ a &&\n  matrix.shard == '3/4' }}\n"
+        self.assertEqual(expression_shard_literals(multi), [(1, "'3/4'")])
+        for ok in (
+            "timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}\n",
+            "# was ${{ matrix.shard == 'core/4' }}\n",
+            "run: make test-short-shard SHARD=core/4\n",
+        ):
+            self.assertEqual(expression_shard_literals(ok), [], ok)
+
+    def test_the_coverage_merge_takes_its_profiles_from_the_matrix_script(self) -> None:
+        step = step_block(jobs(CI_YML)["coverage"], "Merge shard profiles into coverage.out")
+        self.assertIn("scripts/ci/go_shard_matrix.py --coverage-profiles shard-coverage", step)
+        self.assertNotRegex(step, r"coverage-\d", "a profile is named by hand")
+        # The upload side names the artifact the list refers to.
+        upload = jobs(CI_YML)["go-test-short-shards"]
+        self.assertIn('echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"', upload)
+        self.assertIn("name: coverage-${{ steps.shard.outputs.n }}", upload)
+        self.assertIn("path: coverage-${{ steps.shard.outputs.n }}.out", upload)
 
     def test_the_same_jobs_are_sharded_in_both_workflows(self) -> None:
         self.assertEqual(shard_matrix_jobs(CI_YML), {p[0] for p in PAIRS})
@@ -206,6 +290,30 @@ class OneDefinitionTest(unittest.TestCase):
         self.assertIsNotNone(m, ci_step[0])
         self.assertEqual(ng_step[0], "${{ " + m.group(2) + " }}")
 
+    def test_the_nightly_fixture_step_has_ci_step_limit_and_memory_sampler(self) -> None:
+        name = "Run fixture tests without -short"
+        ci_step = step_block(jobs(CI_YML)["fixture-tests"], name)
+        ng_step = step_block(jobs(NIGHTLY_YML)["go-fixture-shards"], name)
+        # ci.yml: `merge_group && (queue limit) || (normal limit)`; the nightly
+        # never runs in the merge queue, so it carries the normal one.
+        ci_limit = re.search(r"(?m)^        timeout-minutes: (.*)$", ci_step)
+        ng_limit = re.search(r"(?m)^        timeout-minutes: (.*)$", ng_step)
+        self.assertIsNotNone(ci_limit)
+        self.assertIsNotNone(ng_limit, "nightly fixture step has no step limit")
+        m = re.fullmatch(r"\$\{\{ github\.event_name == 'merge_group' && \d+ \|\| (\d+) \}\}", ci_limit.group(1))
+        self.assertIsNotNone(m, ci_limit.group(1))
+        self.assertEqual(ng_limit.group(1), m.group(1))
+        # And it stays inside the job's limit, with room for what follows.
+        job_limit = int(attr(jobs(NIGHTLY_YML)["go-fixture-shards"], "timeout-minutes"))
+        self.assertLess(int(ng_limit.group(1)), job_limit)
+        # The sampler is the same text, from its loop to the make line.
+        sampler = re.compile(r"( while sleep 30; do\n.*?make test-fixtures[^\n]*)", re.S)
+        ci_s, ng_s = sampler.search(ci_step), sampler.search(ng_step)
+        self.assertIsNotNone(ci_s)
+        self.assertIsNotNone(ng_s, "nightly fixture step has no fixture-mem sampler")
+        self.assertIn("fixture-mem:", ng_s.group(1))
+        self.assertEqual(ng_s.group(1), ci_s.group(1))
+
     def test_the_nightly_restores_the_flavours_ci_saves_and_never_saves(self) -> None:
         ci_jobs, ng_jobs = jobs(CI_YML), jobs(NIGHTLY_YML)
         short, fixture = (
@@ -231,6 +339,16 @@ class OneDefinitionTest(unittest.TestCase):
             "auto-revert.yml watches ci.yml; the schedule lives in nightly.yml",
         )
         self.assertRegex(NIGHTLY_YML.read_text(), r"(?m)^  schedule:")
+
+    def test_the_nightly_carries_no_event_branches_it_cannot_reach(self) -> None:
+        # Only schedule and workflow_dispatch start it, so the merge-queue and
+        # pull-request base lookups copied from ci.yml's tasklint step are dead.
+        text = NIGHTLY_YML.read_text()
+        on = text.split("\njobs:\n", 1)[0]
+        self.assertNotRegex(on, r"(?m)^  (merge_group|pull_request)")
+        code = "\n".join(ln for ln in text.split("\n") if not ln.lstrip().startswith("#"))
+        for dead in ("merge_group", "= pull_request"):
+            self.assertNotIn(dead, code)
 
     def test_the_reusable_ci_call_does_not_run_its_own_go_tests(self) -> None:
         self.assertRegex(jobs(NIGHTLY_YML)["full-ci"], r"(?m)^      skip-tests: true$")
