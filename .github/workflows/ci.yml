@@ -1504,6 +1504,20 @@ jobs:
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
         run: |
           echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+          # Memory sampler, same mechanism as the fixture shards' step. About
+          # a third of pull-request runs lose shard 4/4's hosted runner ("The
+          # runner has received a shutdown signal", exit 143) roughly 17
+          # minutes in, with no test failure printed. run_shard defaults to
+          # jobs=0 (every go test call at once) and the Makefile passes no
+          # --jobs, so memory exhaustion is the suspect, unconfirmed. This
+          # prints available memory, swap use and load every 30 s so the next
+          # lost runner shows the last reading before it died. No --jobs cap
+          # yet: that needs the measurement this provides.
+          ( while sleep 30; do
+              echo "shard-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
           make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
 
       # The action saves only when the restore's save input allows it, so a
