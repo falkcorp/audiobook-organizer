@@ -1,5 +1,5 @@
 // file: internal/server/handlers/audiobooks/handler_force_rescan_test.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 8e2b4a17-6c3d-4f9a-b105-7d2e4f8c6a03
 // last-edited: 2026-12-03
 
@@ -103,6 +103,7 @@ func TestForceRescanAudiobook_OutsideScanScopeIsRefusedAndNotFlagged(t *testing.
 	var asked string
 	h.SetDirtyFolderScope(func(dir string) (bool, error) { asked = dir; return false, nil })
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/downloads/incomplete/Hush/hush.m4b"}, nil)
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "f1", BookID: "b1", FilePath: "/downloads/incomplete/Hush/hush.m4b"}}, nil)
 
 	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 	h.ForceRescanAudiobook(c)
@@ -192,6 +193,8 @@ func TestForceRescanAudiobook_UsesTheScansOwnScope(t *testing.T) {
 			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: filepath.Join(tc.dir, "Hush", "hush.m4b")}, nil)
 			if tc.wantCode == http.StatusOK {
 				d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+			} else {
+				d.store.EXPECT().GetBookFiles("b1").Return(nil, nil)
 			}
 			c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
 			h.ForceRescanAudiobook(c)
@@ -200,4 +203,98 @@ func TestForceRescanAudiobook_UsesTheScansOwnScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+// book.file_path is stale for a moved or re-pointed book. GetDirtyBookFolders
+// lists the folders of the book_file rows too, so a book whose recorded path is
+// out of scope but one of whose files is in scope is flagged, not refused.
+func TestForceRescanAudiobook_StaleFilePathWithInScopeBookFileIsFlagged(t *testing.T) {
+	h, d := newHandler(t)
+	var asked []string
+	h.SetDirtyFolderScope(func(dir string) (bool, error) {
+		asked = append(asked, dir)
+		return strings.HasPrefix(dir, "/library/"), nil
+	})
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/stale/Gotham/hush.m4b"}, nil)
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{
+		{ID: "f1", BookID: "b1", FilePath: "/elsewhere/Hush/part1.m4b"},
+		{ID: "f2", BookID: "b1", FilePath: ""},
+		{ID: "f3", BookID: "b1", FilePath: "/library/Gotham/Hush/part2.m4b"},
+	}, nil)
+	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+
+	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
+	h.ForceRescanAudiobook(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d (body %s)", w.Code, w.Body.String())
+	}
+	assert.Equal(t, []string{"/stale/Gotham", "/elsewhere/Hush", "/library/Gotham/Hush"}, asked,
+		"the recorded path is tried first, then each file row's folder (an empty path is skipped), stopping at the first in scope")
+}
+
+func TestForceRescanAudiobook_NoFolderInScopeAmongSeveralIsRefused(t *testing.T) {
+	h, d := newHandler(t)
+	h.SetDirtyFolderScope(func(string) (bool, error) { return false, nil })
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/stale/Gotham/hush.m4b"}, nil)
+	d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{
+		{ID: "f1", BookID: "b1", FilePath: "/elsewhere/Hush/part1.m4b"},
+		{ID: "f2", BookID: "b1", FilePath: "/downloads/Hush/part2.m4b"},
+	}, nil)
+
+	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
+	h.ForceRescanAudiobook(c)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("want 409, got %d (body %s)", w.Code, w.Body.String())
+	}
+}
+
+// A recorded path that is already in scope needs no file read: the strict mock
+// has no GetBookFiles expectation, so reading them fails the test.
+func TestForceRescanAudiobook_InScopeRecordedPathReadsNoFileRows(t *testing.T) {
+	h, d := newHandler(t)
+	h.SetDirtyFolderScope(func(string) (bool, error) { return true, nil })
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/library/Gotham/Hush/hush.m4b"}, nil)
+	d.store.EXPECT().MarkNeedsRescan("b1").Return(nil)
+
+	c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
+	h.ForceRescanAudiobook(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d (body %s)", w.Code, w.Body.String())
+	}
+}
+
+// Neither a failed file read nor a failed scope check on a file's folder may be
+// reported as "out of scope" or as success: 500, nothing flagged.
+func TestForceRescanAudiobook_FileReadOrScopeErrorOnAFileIsA500(t *testing.T) {
+	t.Run("file read fails", func(t *testing.T) {
+		h, d := newHandler(t)
+		h.SetDirtyFolderScope(func(string) (bool, error) { return false, nil })
+		d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/stale/hush.m4b"}, nil)
+		d.store.EXPECT().GetBookFiles("b1").Return(nil, errors.New("pebble read failed"))
+
+		c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
+		h.ForceRescanAudiobook(c)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("want 500, got %d (body %s)", w.Code, w.Body.String())
+		}
+	})
+	t.Run("scope check on a file folder fails", func(t *testing.T) {
+		h, d := newHandler(t)
+		h.SetDirtyFolderScope(func(dir string) (bool, error) {
+			if strings.HasPrefix(dir, "/library") {
+				return false, errors.New("read import paths: db unavailable")
+			}
+			return false, nil
+		})
+		d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", FilePath: "/stale/hush.m4b"}, nil)
+		d.store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "f1", BookID: "b1", FilePath: "/library/Hush/h.m4b"}}, nil)
+
+		c, w := newCtx("POST", "/audiobooks/b1/force-rescan", nil, p("id", "b1"))
+		h.ForceRescanAudiobook(c)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("want 500, got %d (body %s)", w.Code, w.Body.String())
+		}
+	})
 }
