@@ -593,6 +593,7 @@ core/internal/updaterhttp.malformed
 core/internal/updaterhttp.mapPrepare
 core/internal/updaterhttp.unavailable
 core/kernel.CutoverPreflight
+core/kernel.DerivedLabels
 core/kernel.ExitCode
 core/kernel.Kernel.applyLogSettings
 core/kernel.Kernel.bootLogSettings
@@ -610,6 +611,7 @@ core/kernel.backupReasonRank
 core/kernel.beginHealthShutdown
 core/kernel.bootConfig
 core/kernel.buildIdentity
+core/kernel.buildIndexEngine
 core/kernel.buildIntegrations
 core/kernel.classifyStore
 core/kernel.combineBackup
@@ -626,6 +628,9 @@ core/kernel.configOwnerSpec
 core/kernel.coreOutboxConsumers
 core/kernel.coreTopics
 core/kernel.declareAndFreeze
+core/kernel.derivedBuildKind
+core/kernel.derivedLog
+core/kernel.derivedProblems
 core/kernel.describeIntegrationRoutes
 core/kernel.diagnosticsEnqueuer.EnqueueExport
 core/kernel.diagnosticsRoutePatterns
@@ -644,6 +649,9 @@ core/kernel.identityMetrics
 core/kernel.identityRoutes.deps
 core/kernel.identityRoutes.missing
 core/kernel.identityTopicSpecs
+core/kernel.indexOpenerFor
+core/kernel.indexOptions
+core/kernel.indexOwnerSpec
 core/kernel.integrationHealthTopic
 core/kernel.integrationHealthTopicSpec
 core/kernel.integrationsInputs.logger
@@ -701,6 +709,8 @@ core/kernel.liveMapper.Mappings
 core/kernel.liveMapper.ToLocal
 core/kernel.liveMapper.ToRemote
 core/kernel.logHandle
+core/kernel.logIndexRebuild
+core/kernel.markDerivedBuilt
 core/kernel.metricsGate
 core/kernel.mountIdentityRoutes
 core/kernel.mountIntegrationRoutes
@@ -776,6 +786,8 @@ core/kernel.restoreKindLabel
 core/kernel.restoreTokens
 core/kernel.restoreUsers.ScanUsers
 core/kernel.restoreUsers.StageRoles
+core/kernel.runDerived
+core/kernel.runDerivedOne
 core/kernel.runP4dSteps
 core/kernel.runRestoreHooks
 core/kernel.secretsHealth
@@ -786,8 +798,11 @@ core/kernel.servedOlder
 core/kernel.sessionCookieName
 core/kernel.stampRestore.Append
 core/kernel.startHealthLoops
+core/kernel.startIndex
+core/kernel.stopIndex
 core/kernel.syncDirOf
 core/kernel.tasksProbe
+core/kernel.unbuiltBlocking
 core/kernel.updaterDeps
 core/kernel.updaterHealthSource
 core/kernel.updaterOptions
