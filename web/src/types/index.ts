@@ -161,6 +161,9 @@ export enum SortField {
   Year = 'year',
   Series = 'series',
   CreatedAt = 'created_at',
+  // When the user added the book (server: Book.EffectiveAddedAt). Differs from
+  // created_at, the row's creation time, on an organize copy.
+  AddedAt = 'added_at',
   Narrator = 'narrator',
   Genre = 'genre',
   Language = 'language',

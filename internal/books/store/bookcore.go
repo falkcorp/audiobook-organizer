@@ -105,6 +105,9 @@ type BookCore struct {
 	QuarantineReason *string    `json:"quarantine_reason,omitempty"`
 	QuarantinedAt    *time.Time `json:"quarantined_at,omitempty"`
 	CreatedAt        *time.Time `json:"created_at,omitempty"`
+	// AddedAt is when the user added the book, for a row derived from an
+	// earlier row of it (see Book.AddedAt); read it through EffectiveAddedAt.
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// UpdatedAt is set on every DB write (system-level).
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	// MetadataUpdatedAt is set only when user-visible metadata fields change.
@@ -253,6 +256,7 @@ func (b *Book) Core() BookCore {
 		QuarantineReason:         b.QuarantineReason,
 		QuarantinedAt:            b.QuarantinedAt,
 		CreatedAt:                b.CreatedAt,
+		AddedAt:                  b.AddedAt,
 		UpdatedAt:                b.UpdatedAt,
 		MetadataUpdatedAt:        b.MetadataUpdatedAt,
 		LastWrittenAt:            b.LastWrittenAt,
@@ -376,6 +380,7 @@ func (c *BookCore) ToBook() Book {
 		QuarantineReason:         c.QuarantineReason,
 		QuarantinedAt:            c.QuarantinedAt,
 		CreatedAt:                c.CreatedAt,
+		AddedAt:                  c.AddedAt,
 		UpdatedAt:                c.UpdatedAt,
 		MetadataUpdatedAt:        c.MetadataUpdatedAt,
 		LastWrittenAt:            c.LastWrittenAt,
