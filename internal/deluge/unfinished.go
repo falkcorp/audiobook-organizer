@@ -34,37 +34,83 @@ const torrentCompletePct = 100
 // (it comes from the .torrent file), so `.`, `..`, a separator or an absolute
 // name could make the content path equal the save path or climb out of it,
 // and a skip set that names a whole save folder, library root or import root
-// would silence the scan of everything beside or under it. The count is the
-// second result so a caller can say that part of the answer is unknown; the
-// third is a bounded, sorted sample of what was refused and why, for the log.
+// would silence the scan of everything beside or under it. The count is in the
+// result so a caller can say that part of the answer is unknown, with a
+// bounded, sorted sample of what was refused and why, for the log.
 //
 // Paths are as Deluge reports them. The app and Deluge are taken to see the
 // same filesystem, as ProtectedPathCache and DiscoverUnimported already do:
 // there is no Deluge path-mapping setting to translate with.
-func UnfinishedContentPaths(torrents map[string]TorrentStatus) (paths []string, unplaceable int, sample []UnplaceableTorrent) {
+func UnfinishedContentPaths(torrents map[string]TorrentStatus) UnfinishedTorrents {
+	var out UnfinishedTorrents
 	for _, t := range torrents {
 		if t.Progress >= torrentCompletePct {
 			continue
 		}
+		if isStuckState(t.State) {
+			out.StuckTotal++
+			out.StuckSample = append(out.StuckSample, StuckTorrent{Name: t.Name, State: t.State, Progress: t.Progress})
+		}
 		p, reason := contentPath(t.SavePath, t.Name)
 		if reason != "" {
-			unplaceable++
-			sample = append(sample, UnplaceableTorrent{Name: t.Name, Reason: reason})
+			out.Unplaceable++
+			out.UnplaceableSample = append(out.UnplaceableSample, UnplaceableTorrent{Name: t.Name, Reason: reason})
 			continue
 		}
-		paths = append(paths, p)
+		out.Paths = append(out.Paths, p)
 	}
-	sort.Strings(paths)
-	sort.Slice(sample, func(i, j int) bool {
-		if sample[i].Name != sample[j].Name {
-			return sample[i].Name < sample[j].Name
+	sort.Strings(out.Paths)
+	sort.Slice(out.UnplaceableSample, func(i, j int) bool {
+		x, y := out.UnplaceableSample[i], out.UnplaceableSample[j]
+		if x.Name != y.Name {
+			return x.Name < y.Name
 		}
-		return sample[i].Reason < sample[j].Reason
+		return x.Reason < y.Reason
 	})
-	if len(sample) > UnplaceableSampleSize {
-		sample = sample[:UnplaceableSampleSize]
+	sort.Slice(out.StuckSample, func(i, j int) bool {
+		x, y := out.StuckSample[i], out.StuckSample[j]
+		if x.Name != y.Name {
+			return x.Name < y.Name
+		}
+		return x.State < y.State
+	})
+	if len(out.UnplaceableSample) > UnplaceableSampleSize {
+		out.UnplaceableSample = out.UnplaceableSample[:UnplaceableSampleSize]
 	}
-	return paths, unplaceable, sample
+	if len(out.StuckSample) > UnplaceableSampleSize {
+		out.StuckSample = out.StuckSample[:UnplaceableSampleSize]
+	}
+	return out
+}
+
+// UnfinishedTorrents is what UnfinishedContentPaths found.
+type UnfinishedTorrents struct {
+	// Paths are the content paths of the placeable unfinished torrents, sorted.
+	Paths []string
+	// Unplaceable counts unfinished torrents left out for want of a save path or
+	// a safe name; UnplaceableSample names up to UnplaceableSampleSize of them.
+	Unplaceable       int
+	UnplaceableSample []UnplaceableTorrent
+	// StuckTotal counts unfinished torrents that are not downloading at all
+	// (Paused or in Error); StuckSample names up to UnplaceableSampleSize. Their
+	// files stay out of every scan until the torrent finishes or is removed from
+	// Deluge, which only an operator can do, so the log has to say so.
+	StuckTotal  int
+	StuckSample []StuckTorrent
+}
+
+// StuckTorrent is an unfinished torrent that is not making progress. Name is raw
+// Deluge text: sanitize it before logging.
+type StuckTorrent struct {
+	Name     string
+	State    string
+	Progress float64
+}
+
+// isStuckState reports whether a Deluge torrent state means the torrent will not
+// finish by itself.
+func isStuckState(state string) bool {
+	return strings.EqualFold(state, "Paused") || strings.EqualFold(state, "Error")
 }
 
 // UnplaceableSampleSize bounds how many refused torrents UnfinishedContentPaths
@@ -132,11 +178,10 @@ func contentPath(savePath, name string) (path, reason string) {
 
 // UnfinishedContentPaths fetches the torrent list once, bound to ctx, and
 // returns UnfinishedContentPaths of it.
-func (c *Client) UnfinishedContentPaths(ctx context.Context) (paths []string, unplaceable int, sample []UnplaceableTorrent, err error) {
+func (c *Client) UnfinishedContentPaths(ctx context.Context) (UnfinishedTorrents, error) {
 	torrents, err := c.ListTorrentsContext(ctx)
 	if err != nil {
-		return nil, 0, nil, err
+		return UnfinishedTorrents{}, err
 	}
-	paths, unplaceable, sample = UnfinishedContentPaths(torrents)
-	return paths, unplaceable, sample, nil
+	return UnfinishedContentPaths(torrents), nil
 }
