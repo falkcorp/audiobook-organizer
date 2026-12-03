@@ -80,7 +80,8 @@ const (
 	// Usually a save path in Deluge's container namespace with no
 	// deluge_path_mappings row for it.
 	DiscoveryStatusNotOnDisk = "not_on_disk"
-	// DiscoveryStatusDownloading: Deluge still has it below 100%. Not stranded.
+	// DiscoveryStatusDownloading: Deluge still has it below 100%, or is still
+	// fetching a freshly added magnet's metadata. Not stranded.
 	DiscoveryStatusDownloading = "downloading"
 )
 
@@ -92,8 +93,16 @@ func (d DiscoveredTorrent) Stranded() bool { return d.Status != DiscoveryStatusD
 // on this host's disk; mapped is whether a deluge_path_mappings row applied.
 // A metadata-lost torrent's progress is not trusted (Deluge reports anything
 // from 0 to 100 for one), so only its disk state classifies it.
-func classifyDiscovered(d *DiscoveredTorrent, metadataLost, exists, mapped bool) {
+//
+// fetching is a torrent with no size that was added moments ago (a magnet whose
+// metadata the swarm has not supplied yet): it is in progress, so it is neither
+// metadata-lost nor, because its content cannot exist yet, "not on disk" for a
+// reason that would send the owner to fix a mapping.
+func classifyDiscovered(d *DiscoveredTorrent, metadataLost, fetching, exists, mapped bool) {
 	switch {
+	case fetching:
+		d.Status = DiscoveryStatusDownloading
+		d.Reason = "Deluge is still fetching the torrent's metadata (added within the last hour)"
 	case !metadataLost && d.Progress < 100:
 		// Deluge still has the metadata, so its progress is trustworthy, and
 		// a partial download's files need not exist yet. First, so an
@@ -213,6 +222,7 @@ func DiscoverUnimported(store DiscoveryStore, client *Client, label string) ([]D
 
 	idx := BuildLibraryIndex(store)
 	mapper := ConfiguredPathMapper()
+	now := time.Now()
 
 	var unimported []DiscoveredTorrent
 	for _, t := range torrents {
@@ -255,7 +265,7 @@ func DiscoverUnimported(store DiscoveryStore, client *Client, label string) ([]D
 			TotalSize:         t.TotalSize,
 		}
 		_, statErr := os.Stat(contentPath)
-		classifyDiscovered(&d, t.MetadataLost(), statErr == nil, mapped)
+		classifyDiscovered(&d, t.MetadataLost(), t.FetchingMetadata(now), statErr == nil, mapped)
 		unimported = append(unimported, d)
 	}
 	return unimported, nil

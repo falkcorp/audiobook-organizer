@@ -52,7 +52,7 @@ func NewPathMapper(rows []config.DelugePathMap) PathMapper {
 // deluge_path_mappings. It is read per call so a settings change takes effect
 // on the next refresh without a restart.
 func ConfiguredPathMapper() PathMapper {
-	return NewPathMapper(config.AppConfig.DelugePathMappings)
+	return NewPathMapper(config.Snapshot().DelugePathMappings)
 }
 
 // ToLocal maps remote to this host. ok reports whether a row covered it; when

@@ -1480,6 +1480,55 @@ func TestLinkBackfill_PathViewsDifferNote(t *testing.T) {
 	}
 }
 
+// A torrent whose save path Deluge spells in its container namespace is
+// resolved through deluge_path_mappings: with a row covering it the backfill
+// finds the files on this host and links; without one (the control) it cannot
+// open them and says the path views differ.
+func TestLinkBackfill_PathMappingResolvesContainerSavePath(t *testing.T) {
+	const containerSave = "/container/downloads"
+	run := func(t *testing.T, mapped bool) (linkBackfillResult, *linkMock) {
+		f := newLinkFixture(t)
+		tor := f.torrent(t, 1, f.downloads, tfile{"Batman Hush/01.mp3", exampleAudio})
+		tor.SavePath = containerSave // files stay under f.downloads on this host
+		if mapped {
+			prev := config.Get().DelugePathMappings
+			config.SetForTest(func(c *config.Config) {
+				c.DelugePathMappings = []config.DelugePathMap{{From: containerSave, To: f.downloads}}
+			})
+			t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.DelugePathMappings = prev }) })
+		}
+		store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
+		_, client := newFakeDelugeClient(t, tor)
+		res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		return res, store
+	}
+
+	t.Run("mapped", func(t *testing.T) {
+		res, store := run(t, true)
+		if got := linkedCount(t, res); got != 1 || res.Errors != 0 {
+			t.Errorf("linked=%d errors=%d, want 1/0", got, res.Errors)
+		}
+		if got := store.row("bf-1").DelugeHash; got != linkTorrentID(1) {
+			t.Errorf("deluge_hash = %q, want the torrent id", got)
+		}
+	})
+	t.Run("unmapped control", func(t *testing.T) {
+		res, store := run(t, false)
+		if got := linkedCount(t, res); got != 0 {
+			t.Errorf("linked = %d, want 0 without a mapping", got)
+		}
+		if res.Errors != 1 || !strings.Contains(strings.Join(res.Notes, "\n"), "path_views_differ") {
+			t.Errorf("errors=%d notes=%v, want 1 and a path_views_differ note", res.Errors, res.Notes)
+		}
+		if got := store.row("bf-1").DelugeHash; got != "" {
+			t.Errorf("deluge_hash = %q, want it unset", got)
+		}
+	})
+}
+
 // The relink hold-back. A planned row that names no version is held
 // (held_for_relink, nothing written) when its book has an active or alt
 // version with no torrent hash that no row names, or its versions cannot be
