@@ -136,7 +136,7 @@ func organizeHandlersActOnTheLibraryCopy(t *testing.T, origID, copyID string) {
 	orgSvc.SetOrganizeHooks(spy)
 	previewSvc := organizer.NewPreviewService(store)
 	previewSvc.ResolveLibraryCopy = resolve
-	h := handlers.NewOrganizeHandler(store, previewSvc, orgSvc, nil, false)
+	h := handlers.NewOrganizeHandler(store, previewSvc, orgSvc, nil)
 	h.SetLibraryCopyResolver(resolve)
 
 	call := func(method string, fn gin.HandlerFunc) (int, map[string]any) {
