@@ -1289,6 +1289,7 @@ func bookToSummary(b *Book) BookSummary {
 		NarratorsJSON:        b.NarratorsJSON,
 		TranscribedTitle:     b.TranscribedTitle,
 		CreatedAt:            b.CreatedAt,
+		AddedAt:              b.AddedAt,
 		UpdatedAt:            b.UpdatedAt,
 		MetadataUpdatedAt:    b.MetadataUpdatedAt,
 		IsPrimaryVersion:     b.IsPrimaryVersion,
@@ -3101,6 +3102,16 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	// the old object would leave the book displaying the author it just left.
 	if book.Author == nil && !opts.authorAsGiven {
 		book.Author = oldBook.Author
+	}
+	// AddedAt, like CreatedAt, is not something a whole-row UpdateBook caller
+	// means to clear: a nil there is a row built without it (a projection, or
+	// a Book literal), and dropping it would put an organize copy back on top
+	// of Recently Added. The read-modify-write paths (authorAsGiven) hand
+	// their callback the stored row, so a nil there is deliberate -- an undo
+	// of the added-at backfill restores "no value" through ModifyBook -- and
+	// is written as given.
+	if book.AddedAt == nil && !opts.authorAsGiven {
+		book.AddedAt = oldBook.AddedAt
 	}
 	//
 	// Series, unlike Author, is held to SeriesID on every write (create and

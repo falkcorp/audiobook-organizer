@@ -50,7 +50,7 @@ func registryAt(t *testing.T) *repairs.Registry {
 
 func TestRepairsKinds_Count(t *testing.T) {
 	fixers := registryAt(t).List()
-	require.Len(t, fixers, 24, "the maintenance plugin registers 24 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup and maintenance.auto-filled-status)")
+	require.Len(t, fixers, 25, "the maintenance plugin registers 25 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup, maintenance.auto-filled-status and maintenance.added-at-from-source)")
 	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
 	require.Len(t, defs, len(fixers))
 
