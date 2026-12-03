@@ -232,7 +232,7 @@ jobs:
     # tests then run nightly only in the core-nightly job above
     # (`make -C core test-nightly`), and the core/4 branches of these limits
     # become dead and go with it.
-    timeout-minutes: ${{ matrix.shard == 'core/4' && 56 || 43 }}
+    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
     permissions:
       contents: read
     steps:
@@ -246,28 +246,23 @@ jobs:
       # §5T.8.4) diffs the tasklint exemption list against a base commit and
       # fails under CI=true without one. The default checkout stays depth 1;
       # this fetches only the base, at depth 1, and names it in
-      # TASKLINT_SHRINK_BASE: merge_group.base_sha in the merge queue, and on a
-      # pull request the first parent of the merge ref, read from the raw
-      # commit because the shallow boundary hides it from rev-parse. A push has
-      # neither, so the test falls back to origin/main, which is HEAD there.
-      # A workflow_dispatch run (the race=false rehearsal of the merge queue)
-      # on a branch that is behind main has no base of its own either; it
-      # takes the branch's merge base with main from the compare API, so an
-      # exemption main removed after the branch point does not read as one
+      # TASKLINT_SHRINK_BASE. ci.yml's step also handles merge_group and
+      # pull_request; this workflow runs only on schedule and
+      # workflow_dispatch, so those branches are not here. A scheduled run has
+      # no base of its own, so the test falls back to origin/main, which is HEAD
+      # there. A workflow_dispatch run on a branch that is behind main has none
+      # either; it takes the branch's merge base with main from the compare API,
+      # so an exemption main removed after the branch point does not read as one
       # the branch added (rehearsal run 44793448411 failed exactly that way).
       - name: Fetch the tasklint shrink-only base
         env:
           EVENT_NAME: ${{ github.event_name }}
-          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --no-tags --depth=1 origin main
           git rev-parse --verify origin/main
-          base="$MERGE_GROUP_BASE"
-          if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
-            base=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')
-          fi
-          if [ -z "$base" ] && [ "$EVENT_NAME" = workflow_dispatch ]; then
+          base=""
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
             base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
           fi
           if [ -n "$base" ]; then
@@ -303,7 +298,7 @@ jobs:
       # -timeout plus the cold prelude, so a stuck split group's goroutine dump
       # fires before the runner kills the step.
       - name: Run short tests, one shard (race)
-        timeout-minutes: ${{ matrix.shard == 'core/4' && 50 || 37 }}
+        timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 50 || 37 }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: -race
@@ -338,28 +333,23 @@ jobs:
       # §5T.8.4) diffs the tasklint exemption list against a base commit and
       # fails under CI=true without one. The default checkout stays depth 1;
       # this fetches only the base, at depth 1, and names it in
-      # TASKLINT_SHRINK_BASE: merge_group.base_sha in the merge queue, and on a
-      # pull request the first parent of the merge ref, read from the raw
-      # commit because the shallow boundary hides it from rev-parse. A push has
-      # neither, so the test falls back to origin/main, which is HEAD there.
-      # A workflow_dispatch run (the race=false rehearsal of the merge queue)
-      # on a branch that is behind main has no base of its own either; it
-      # takes the branch's merge base with main from the compare API, so an
-      # exemption main removed after the branch point does not read as one
+      # TASKLINT_SHRINK_BASE. ci.yml's step also handles merge_group and
+      # pull_request; this workflow runs only on schedule and
+      # workflow_dispatch, so those branches are not here. A scheduled run has
+      # no base of its own, so the test falls back to origin/main, which is HEAD
+      # there. A workflow_dispatch run on a branch that is behind main has none
+      # either; it takes the branch's merge base with main from the compare API,
+      # so an exemption main removed after the branch point does not read as one
       # the branch added (rehearsal run 44793448411 failed exactly that way).
       - name: Fetch the tasklint shrink-only base
         env:
           EVENT_NAME: ${{ github.event_name }}
-          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch --no-tags --depth=1 origin main
           git rev-parse --verify origin/main
-          base="$MERGE_GROUP_BASE"
-          if [ -z "$base" ] && [ "$EVENT_NAME" = pull_request ]; then
-            base=$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')
-          fi
-          if [ -z "$base" ] && [ "$EVENT_NAME" = workflow_dispatch ]; then
+          base=""
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
             base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
           fi
           if [ -n "$base" ]; then
@@ -468,11 +458,25 @@ jobs:
       # default started four test binaries at once and, on 2026-11-29, five hosted
       # runs died with "The runner has received a shutdown signal" (suspected
       # memory exhaustion, not confirmed); see ci.yml's step for the account.
+      #
+      # The step's own limit is ci.yml's outside the merge queue (42, inside the
+      # job's 45), so a stuck shard fails the step with the job still running
+      # its later steps rather than being cancelled by the job cap. The sampler
+      # is ci.yml's, unchanged: it prints the runner's available memory every
+      # 30 s so a "runner has received a shutdown signal" death, or the headroom
+      # at FIXTURE_JOBS: 3, shows in the log. test_go_shard_matrix.py pins both.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
+        timeout-minutes: 42
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
           FIXTURE_JOBS: '3'
-        run: make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+        run: |
+          ( while sleep 30; do
+              echo "fixture-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
         if: ${{ !cancelled() }}

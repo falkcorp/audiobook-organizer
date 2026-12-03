@@ -16,6 +16,9 @@ code that consumes them lives:
 
 With --github-output FILE (the Actions $GITHUB_OUTPUT file) it appends
 `short=<json>` and `fixture=<json>` lines; it always prints them.
+With --coverage-profiles DIR it instead prints the coverage profile paths the
+root short shards upload (`DIR/coverage-1.out ...`), which ci.yml's `coverage`
+job merges, so that job names no shard count either.
 scripts/tests/test_go_shard_matrix.py pins the workflows to this script.
 Stdlib only.
 """
@@ -43,6 +46,22 @@ def fixture_shards() -> list[str]:
     return [f"{k}/{n}" for k in range(1, n + 1)]
 
 
+def coverage_profiles(directory: str) -> list[str]:
+    """The coverage profile every root short shard uploads, as `DIR/coverage-K.out`.
+
+    ci.yml's go-test-short-shards names each root shard's artifact
+    `coverage-K` (K from the shard's `K/N`) and skips the upload for the core
+    shard, which writes no profile. The `coverage` job merges exactly this
+    list, so a shard added here is merged and a shard whose artifact is missing
+    fails the merge instead of silently lowering the total.
+    """
+    return [
+        f"{directory}/coverage-{spec.split('/')[0]}.out"
+        for spec in short_shards()
+        if not spec.startswith("core/")
+    ]
+
+
 def render() -> dict[str, str]:
     return {
         "short": json.dumps(short_shards(), separators=(",", ":")),
@@ -53,7 +72,15 @@ def render() -> dict[str, str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--github-output", help="append short=... and fixture=... to this file")
+    ap.add_argument(
+        "--coverage-profiles",
+        metavar="DIR",
+        help="print the root shards' coverage profile paths under DIR, space-separated, and exit",
+    )
     args = ap.parse_args(argv)
+    if args.coverage_profiles:
+        print(" ".join(coverage_profiles(args.coverage_profiles)))
+        return 0
     lines = [f"{k}={v}" for k, v in render().items()]
     for line in lines:
         print(line)
