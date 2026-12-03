@@ -1,0 +1,105 @@
+# file: .github/workflows/go-cache-pr-cleanup.yml
+# version: 1.0.0
+# guid: 9d41e6b2-3a7c-4f05-8b19-6e2c0a5d7f34
+# last-edited: 2026-11-28
+
+# When a pull request closes (merged or not), delete every Actions cache on
+# its merge ref, refs/pull/<N>/merge. Cache scope is the ref, so nothing can
+# restore those entries again; left alone they hold the 10 GB repository cache
+# until eviction, which in 2026-11 evicted main's entries instead
+# (scripts/ci/go_cache_gc.py says what the scheme is).
+#
+# pull_request_target, because a fork's or dependabot's pull_request token is
+# read-only and could delete nothing. That event runs with a write token in
+# the base repository, so this job is built to handle nothing from the pull
+# request but its number:
+#   * no checkout of any ref and no action at all (`gh` and python3 from the
+#     runner image only), so no pull request code or action runs;
+#   * the one event value read is the PR number, passed through env and
+#     refused unless it is digits only, before it reaches a URL;
+#   * no other event field (title, branch, body, labels) appears in the file;
+#   * top-level `permissions: {}`, `actions: write` on this job alone;
+#   * triggered by `closed` only.
+# scripts/ci/check_go_cache_scheme.py fails the build if any of that changes,
+# and if the selection below stops matching go_cache_gc.py's SHARED block
+# (unit-tested there: main's and other PRs' caches survive).
+name: Go cache PR cleanup
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  delete-pr-caches:
+    name: Delete the closed PR's caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete every cache on refs/pull/<N>/merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          case "$PR_NUMBER" in ''|*[!0-9]*)
+            echo "::error::pull request number is not digits only"; exit 1 ;;
+          esac
+          list="$RUNNER_TEMP/caches.jsonl"
+          gh api --paginate "repos/$REPO/actions/caches?ref=refs/pull/$PR_NUMBER/merge&per_page=100" \
+            --jq '.actions_caches[] | {id, key, ref, created_at, size_in_bytes}' > "$list"
+          python3 - "$PR_NUMBER" "$list" > "$RUNNER_TEMP/ids.txt" <<'PY'
+          import json
+          import re
+          import sys
+
+          # --- SHARED with .github/workflows/go-cache-pr-cleanup.yml and
+          # go-cache-closed-pr-sweep.yml: begin ---
+          def select_pr_closed(entries, pr):
+              """Ids of every cache a closed pull request left on its own merge ref.
+              Cache scope is the ref, so nothing can restore them once the PR is
+              closed; entries on any other ref (main, another PR) are never selected."""
+              if not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0:
+                  raise ValueError(f"pull request number must be a positive int, got {pr!r}")
+              ref = f"refs/pull/{pr}/merge"
+              return sorted(int(e["id"]) for e in entries if e["ref"] == ref)
+
+
+          PR_REF = re.compile(r"^refs/pull/([0-9]+)/merge$")
+
+
+          def pr_numbers(entries):
+              """The pull request numbers that own a merge-ref cache in ``entries``."""
+              return sorted({int(m[1]) for e in entries if (m := PR_REF.match(e["ref"]))})
+
+
+          def select_closed_sweep(entries, closed):
+              """Ids of every cache on the merge ref of a pull request in ``closed`` (a
+              set of numbers the API reported closed). The one-time sweep for PRs that
+              closed before go-cache-pr-cleanup.yml existed."""
+              ids = []
+              for e in entries:
+                  m = PR_REF.match(e["ref"])
+                  if m and int(m[1]) in closed:
+                      ids.append(int(e["id"]))
+              return sorted(ids)
+
+
+          # --- SHARED: end ---
+
+          pr = int(sys.argv[1])
+          entries = [json.loads(line) for line in open(sys.argv[2]) if line.strip()]
+          for cache_id in select_pr_closed(entries, pr):
+              print(cache_id)
+          PY
+          n=0
+          while read -r id; do
+            echo "deleting cache $id (refs/pull/$PR_NUMBER/merge)"
+            gh api -X DELETE "repos/$REPO/actions/caches/$id"
+            n=$((n + 1))
+          done < "$RUNNER_TEMP/ids.txt"
+          echo "deleted $n cache(s) of closed PR #$PR_NUMBER"
