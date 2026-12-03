@@ -60,7 +60,7 @@ var laneOrder = []struct {
 	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 25 fixers the plugin registers are listed in exactly the owner's order,
+// The 26 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
