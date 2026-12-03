@@ -8,6 +8,7 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -202,14 +203,31 @@ func TestConsolidateOversized_NeverShattersASameTitleGroup(t *testing.T) {
 		require.Len(t, untagged, 1, "a zero threshold must not shatter untagged chapters into one book per file")
 		require.Len(t, untagged[0].SegmentFiles, len(files))
 	})
-	t.Run("one long chapter among short ones is refused, not shattered", func(t *testing.T) {
+	t.Run("one long chapter among short ones is still one book", func(t *testing.T) {
+		// Until 2026-12-02 one long member decided the group: refused here,
+		// one book per file on the untagged path. The files now vote, and a
+		// single long chapter (or a single bad duration) is outvoted.
 		stubChapterDurations(t, 300, map[string]int{files[7]: 3 * 3600})
 		ctx, rc := withScanRunCounters(context.Background())
 		books := consolidateChapterGroupsMode(ctx, files, consolidateOversized)
-		require.Empty(t, books)
+		require.Len(t, books, 1)
+		require.Len(t, books[0].SegmentFiles, len(files))
+		require.Zero(t, rc.oversizedGroups.Load())
+		untagged := consolidateChapterGroups(context.Background(), files)
+		require.Len(t, untagged, 1)
+		require.Len(t, untagged[0].SegmentFiles, len(files))
+	})
+	t.Run("mostly long but not all is refused, not shattered", func(t *testing.T) {
+		long := map[string]int{}
+		for _, f := range files[:len(files)/2+1] {
+			long[f] = 3 * 3600
+		}
+		stubChapterDurations(t, 300, long)
+		ctx, rc := withScanRunCounters(context.Background())
+		require.Empty(t, consolidateChapterGroupsMode(ctx, files, consolidateOversized))
 		require.Equal(t, int64(1), rc.oversizedGroups.Load())
 		require.Equal(t, int64(len(files)), rc.oversizedFiles.Load())
-		// The untagged path still stands such a group per file, as before.
+		// The untagged path stands such a group per file, as before.
 		require.Len(t, consolidateChapterGroups(context.Background(), files), len(files))
 	})
 	t.Run("unreadable durations are refused, not shattered", func(t *testing.T) {
@@ -238,12 +256,17 @@ func TestGroupFileDurationSec_UsesTheStoredRowDuration(t *testing.T) {
 
 	rows, err := f.store.GetBookFiles(f.parent.ID)
 	require.NoError(t, err)
+	// A realistic size (sparse): 777 s in 5 MB is ~51 kbps. A one-byte file
+	// cannot hold 777 s of audio, and since 2026-12-02 such a stored
+	// duration is not trusted (database.DurationTooLongForFile).
+	const size = 5_000_000
 	var known, stale string
 	for i, r := range rows {
+		require.NoError(t, os.Truncate(r.FilePath, size))
 		r.Duration = database.Secs(777)
-		r.FileSize = 1 // every fixture file is one byte
+		r.FileSize = size
 		if i == 1 {
-			r.FileSize = 99 // the file changed since the row was written
+			r.FileSize = size + 1 // the file changed since the row was written
 			stale = r.FilePath
 		} else {
 			known = r.FilePath

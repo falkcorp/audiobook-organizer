@@ -303,8 +303,13 @@ func id3AlbumFile(album string) []byte {
 // which is below the multi-file detector's shared-album threshold, so the book
 // comes from the album group, whose files arrive alphabetically: 10, 11, 12,
 // 5, ... 9. Its SegmentFiles is the positional fallback order and must be
-// numeric; FilePath stays the first file in arrival order (Chapter 10), as
-// before, because it is the book's lookup key.
+// numeric; FilePath stays the first TAGGED file in arrival order (Chapter 10),
+// as before, because it is the book's lookup key.
+//
+// Until 2026-12-02 the untagged Chapter 1..4 stayed out of the book (8
+// segments). They carry the album group's chapter key, so they now join it
+// (foldUntaggedIntoAlbum): 12 segments, and FilePath is still Chapter 10, not
+// the merged list's first file.
 func TestGroupFilesIntoBooks_AlbumGroupSegmentsInNaturalOrder(t *testing.T) {
 	dir := t.TempDir()
 	names := chapterFiles(12)
@@ -332,19 +337,19 @@ func TestGroupFilesIntoBooks_AlbumGroupSegmentsInNaturalOrder(t *testing.T) {
 	var album *Book
 	books := groupFilesIntoBooks(context.Background(), files)
 	for i := range books {
-		if len(books[i].SegmentFiles) == 8 {
+		if len(books[i].SegmentFiles) == 12 {
 			album = &books[i]
 		}
 	}
-	if album == nil {
-		t.Fatalf("no 8-file album-group book; got %d books: %+v", len(books), books)
+	if album == nil || len(books) != 1 {
+		t.Fatalf("want one 12-file album-group book; got %d books: %+v", len(books), books)
 	}
 	for i, p := range album.SegmentFiles {
-		if want := "Chapter " + strconv.Itoa(i+5) + ".mp3"; filepath.Base(p) != want {
+		if want := "Chapter " + strconv.Itoa(i+1) + ".mp3"; filepath.Base(p) != want {
 			t.Fatalf("SegmentFiles[%d] = %s, want %s (full order %v)", i, filepath.Base(p), want, album.SegmentFiles)
 		}
 	}
 	if want := filepath.Join(dir, "Chapter 10.mp3"); album.FilePath != want {
-		t.Errorf("FilePath = %s, want %s (first file in arrival order)", album.FilePath, want)
+		t.Errorf("FilePath = %s, want %s (first tagged file in arrival order)", album.FilePath, want)
 	}
 }

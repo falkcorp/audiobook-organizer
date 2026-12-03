@@ -1,0 +1,407 @@
+// file: internal/scanner/chapter_grouping_corpus_test.go
+// version: 1.0.0
+// guid: 7da3971e-318d-4e1a-a933-57763dd09b9e
+// last-edited: 2026-12-02
+
+package scanner
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+)
+
+// The regression corpus for groupFilesIntoBooks (2026-12-02). Each row is one
+// folder SHAPE measured splitting a single book into one book per file, or a
+// shape that must stay several books. Every fix row is built so that exactly
+// the rule it targets rescues it: TestChapterGroupingCorpus_Mutants switches
+// each rule off and requires its row (and only the rows listed) to fail.
+// Fixture titles are Batman storylines only.
+
+// corpusFileSize is the sparse size every fixture file is truncated to: a
+// realistic chapter file, so a size-based duration check sees real numbers.
+const corpusFileSize = 5_000_000
+
+type corpusFile struct {
+	name  string
+	album string // "" = no readable tag (an untagged or partly downloaded file)
+	sec   int    // the duration a probe reports
+}
+
+// corpusStored is a book_file row the store already holds for a file, the
+// source of the measured bad durations.
+type corpusStored struct {
+	sec, bitrateKbps int
+	size             int64
+}
+
+type corpusRow struct {
+	name   string
+	files  []corpusFile
+	stored map[string]corpusStored // by file name
+	check  func(dir string, books []Book) error
+}
+
+func chapterSeq(format string, n, sec int, album func(i int) string) []corpusFile {
+	out := make([]corpusFile, n)
+	for i := range out {
+		a := ""
+		if album != nil {
+			a = album(i)
+		}
+		out[i] = corpusFile{name: fmt.Sprintf(format, i+1), album: a, sec: sec}
+	}
+	return out
+}
+
+func untagged(int) string { return "" }
+
+// writeCorpusDir writes the files (ID3 album frame when tagged), each
+// truncated sparse to corpusFileSize, and returns the paths in os.ReadDir
+// (alphabetical) order, as the scan walk hands them over.
+func writeCorpusDir(t *testing.T, dir string, files []corpusFile, sizes map[string]int64) []string {
+	t.Helper()
+	for _, f := range files {
+		content := []byte("untagged " + f.name)
+		if f.album != "" {
+			content = append(id3AlbumFile(f.album), []byte("payload "+f.name)...)
+		}
+		p := filepath.Join(dir, f.name)
+		require.NoError(t, os.WriteFile(p, content, 0o644))
+		size := int64(corpusFileSize)
+		if s, ok := sizes[f.name]; ok {
+			size = s
+		}
+		require.NoError(t, os.Truncate(p, size))
+	}
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	paths := make([]string, 0, len(entries))
+	for _, e := range entries {
+		paths = append(paths, filepath.Join(dir, e.Name()))
+	}
+	return paths
+}
+
+// corpusRowsStore serves the row's stored book_file rows by path, the way
+// the scan's duration read sees them.
+type corpusRowsStore struct {
+	*database.PebbleStore
+	rows map[string]database.BookFile
+}
+
+func (s corpusRowsStore) BookFilesAtPath(path string) ([]database.BookFile, error) {
+	if r, ok := s.rows[path]; ok {
+		return []database.BookFile{r}, nil
+	}
+	return nil, nil
+}
+
+// runCorpusRow groups one row's folder and returns the books.
+func runCorpusRow(t *testing.T, row corpusRow) (string, []Book) {
+	t.Helper()
+	dir := t.TempDir()
+	sizes := map[string]int64{}
+	for name, s := range row.stored {
+		sizes[name] = s.size
+	}
+	paths := writeCorpusDir(t, dir, row.files, sizes)
+	perPath := map[string]int{}
+	for _, f := range row.files {
+		perPath[filepath.Join(dir, f.name)] = f.sec
+	}
+	stubChapterDurations(t, 0, perPath)
+	if len(row.stored) > 0 {
+		store, cleanup := setupPebbleStore(t)
+		t.Cleanup(cleanup)
+		rows := map[string]database.BookFile{}
+		for name, s := range row.stored {
+			p := filepath.Join(dir, name)
+			rows[p] = database.BookFile{ID: "row-" + name, BookID: "book-" + name, FilePath: p,
+				FileSize: s.size, BitrateKbps: s.bitrateKbps, Duration: database.Secs(s.sec)}
+		}
+		useScannerStore(t, corpusRowsStore{PebbleStore: store, rows: rows})
+	}
+	return dir, groupFilesIntoBooks(context.Background(), paths)
+}
+
+// --- checks ---
+
+func segBases(b Book) []string {
+	if len(b.SegmentFiles) == 0 {
+		return []string{filepath.Base(b.FilePath)}
+	}
+	out := make([]string, len(b.SegmentFiles))
+	for i, s := range b.SegmentFiles {
+		out[i] = filepath.Base(s)
+	}
+	return out
+}
+
+// wantOneBook: exactly one book, holding names in this order, with FilePath
+// named firstPath ("" = not checked).
+func wantOneBook(names []string, firstPath string) func(string, []Book) error {
+	return func(dir string, books []Book) error {
+		if len(books) != 1 {
+			return fmt.Errorf("want 1 book, got %d: %v", len(books), bookShapes(books))
+		}
+		if got := segBases(books[0]); !slices.Equal(got, names) {
+			return fmt.Errorf("segment order\n got %v\nwant %v", got, names)
+		}
+		if firstPath != "" && books[0].FilePath != filepath.Join(dir, firstPath) {
+			return fmt.Errorf("FilePath %s, want %s", filepath.Base(books[0].FilePath), firstPath)
+		}
+		return nil
+	}
+}
+
+// wantShapes: the books' file counts, as a multiset.
+func wantShapes(counts ...int) func(string, []Book) error {
+	return func(_ string, books []Book) error {
+		got := bookShapes(books)
+		want := slices.Clone(counts)
+		sort.Ints(want)
+		if !slices.Equal(got, want) {
+			return fmt.Errorf("book file counts %v, want %v", got, want)
+		}
+		return nil
+	}
+}
+
+func bookShapes(books []Book) []int {
+	out := make([]int, len(books))
+	for i, b := range books {
+		out[i] = len(segBases(b))
+	}
+	sort.Ints(out)
+	return out
+}
+
+func names(files []corpusFile) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.name
+	}
+	return out
+}
+
+// --- the corpus ---
+
+const (
+	rowNestedParts     = "nested Part/Chapter markers, Part 2 tags unreadable"
+	rowNestedUntagged  = "nested Part/Chapter markers, every tag unreadable"
+	rowOneHourParts    = "seven one-hour parts"
+	rowDiscTrackTitles = "chapter-titled files with disc-track pairs"
+	rowLeadingTitles   = "chapter-titled files with a leading index, few tags"
+	rowMixedTags       = "one book, half its tags unreadable"
+	rowBogusDuration   = "stored durations the files cannot hold"
+	rowOneLongChapter  = "one long chapter among short ones"
+	rowSixTaggedBooks  = "six separate m4b books, each its own album"
+	rowSixPlainBooks   = "six separate m4b books, untagged and unnumbered"
+	rowAuthorShelf     = "an author folder of whole books"
+	rowTwoBooksOneDir  = "two chapter sets in one folder, one tagged"
+)
+
+func corpusRows() []corpusRow {
+	album := func(a string) func(int) string { return func(int) string { return a } }
+
+	// Kenobi-like: chapters numbered per part, no leading index (so the
+	// whole-folder rule cannot claim it). Part 1's tags read, Part 2's do not.
+	var nested []corpusFile
+	for part := 1; part <= 2; part++ {
+		for ch := 1; ch <= 13; ch++ { // 26 files: above the small-folder sample, so the album pass decides
+			a := ""
+			if part == 1 {
+				a = "Gotham Knights"
+			}
+			nested = append(nested, corpusFile{name: fmt.Sprintf("Gotham Knights (Unabridged) Part %d, Chapter %02d.mp3", part, ch), album: a, sec: 400})
+		}
+	}
+	var nestedUntagged []corpusFile
+	for part := 1; part <= 2; part++ {
+		for ch := 1; ch <= 5; ch++ {
+			nestedUntagged = append(nestedUntagged, corpusFile{name: fmt.Sprintf("No Mans Land Part %d, Chapter %d.mp3", part, ch), sec: 400})
+		}
+	}
+
+	discTrack := []corpusFile{
+		{name: "01-01 The Court of Owls (Part 1).mp3", sec: 1500},
+		{name: "01-02 The Court of Owls (Part 2).mp3", sec: 1500},
+		{name: "01-03 Night of the Owls.mp3", sec: 1500},
+		{name: "01-04 City of Owls.mp3", sec: 1500},
+		{name: "02-01 Zero Year.mp3", sec: 1500},
+		{name: "02-02 Endgame.mp3", sec: 1500},
+		{name: "02-03 Death of the Family.mp3", sec: 1500},
+		{name: "02-04 Knightfall.mp3", sec: 1500},
+	}
+
+	titles := []string{"Year One", "The Long Halloween", "Dark Victory", "Hush", "War Games",
+		"Under the Hood", "The Black Mirror", "Cataclysm", "Contagion", "Legacy", "Prodigal", "Fugitive"}
+	var leading []corpusFile
+	for i, title := range titles {
+		a := ""
+		if i%3 == 1 { // never one of the first three files: the small-folder sample would claim it
+			a = "Batman"
+		}
+		leading = append(leading, corpusFile{name: fmt.Sprintf("%02d %s.mp3", i+1, title), album: a, sec: 1500})
+	}
+
+	mixed := chapterSeq("Hush %03d.mp3", 40, 400, func(i int) string {
+		if i%2 == 1 {
+			return "Hush"
+		}
+		return ""
+	})
+
+	bogus := append(chapterSeq("Endgame - Chapter %d.mp3", 4, 533, nil),
+		corpusFile{name: "Endgame Interview.mp3", sec: 900}, corpusFile{name: "Endgame Trailer.mp3", sec: 120})
+	bogusStored := map[string]corpusStored{}
+	for i := 1; i <= 3; i++ {
+		bogusStored[fmt.Sprintf("Endgame - Chapter %d.mp3", i)] = corpusStored{sec: 11_435, bitrateKbps: 77, size: 5_100_000}
+	}
+
+	oneLong := append(chapterSeq("Zero Year - Chapter %d.mp3", 5, 300, nil),
+		corpusFile{name: "Zero Year Interview.mp3", sec: 900}, corpusFile{name: "Zero Year Trailer.mp3", sec: 120})
+	oneLong[2].sec = 900 // a real 15-minute chapter, over the 10-minute threshold
+
+	sixTitles := []string{"Year One", "The Killing Joke", "Arkham Asylum", "The Long Halloween", "Dark Victory", "Hush"}
+	var sixTagged, sixPlain []corpusFile
+	for i, title := range sixTitles {
+		sixTagged = append(sixTagged, corpusFile{name: fmt.Sprintf("%02d - %s.m4b", i+1, title), album: title, sec: 10 * 3600})
+		sixPlain = append(sixPlain, corpusFile{name: title + ".m4b", sec: 10 * 3600})
+	}
+
+	shelf := append(chapterSeq("Batman %02d.mp3", 3, 9*3600, nil),
+		corpusFile{name: "The Killing Joke.mp3", sec: 2 * 3600}, corpusFile{name: "Arkham Asylum.mp3", sec: 3 * 3600})
+
+	twoBooks := append(chapterSeq("Hush %02d.mp3", 10, 300, album("Hush")),
+		chapterSeq("Arkham Asylum %02d.mp3", 10, 300, nil)...)
+
+	return []corpusRow{
+		{name: rowNestedParts, files: nested, check: wantOneBook(names(nested), "Gotham Knights (Unabridged) Part 1, Chapter 01.mp3")},
+		{name: rowNestedUntagged, files: nestedUntagged, check: wantOneBook(names(nestedUntagged), "")},
+		{name: rowOneHourParts, files: chapterSeq("Knightfall Part%02d.mp3", 7, 3600, untagged), check: wantOneBook(names(chapterSeq("Knightfall Part%02d.mp3", 7, 0, nil)), "Knightfall Part01.mp3")},
+		{name: rowDiscTrackTitles, files: discTrack, check: wantOneBook(names(discTrack), "01-01 The Court of Owls (Part 1).mp3")},
+		{name: rowLeadingTitles, files: leading, check: wantOneBook(names(leading), "01 Year One.mp3")},
+		// FilePath is the first TAGGED file: the album group's lookup key.
+		{name: rowMixedTags, files: mixed, check: wantOneBook(names(mixed), "Hush 002.mp3")},
+		{name: rowBogusDuration, files: bogus, stored: bogusStored, check: wantShapes(4, 1, 1)},
+		{name: rowOneLongChapter, files: oneLong, check: wantShapes(5, 1, 1)},
+		{name: rowSixTaggedBooks, files: sixTagged, check: wantShapes(1, 1, 1, 1, 1, 1)},
+		{name: rowSixPlainBooks, files: sixPlain, check: wantShapes(1, 1, 1, 1, 1, 1)},
+		{name: rowAuthorShelf, files: shelf, check: wantShapes(1, 1, 1, 1, 1)},
+		{name: rowTwoBooksOneDir, files: twoBooks, check: wantShapes(10, 10)},
+	}
+}
+
+func TestChapterGroupingCorpus(t *testing.T) {
+	for _, row := range corpusRows() {
+		t.Run(row.name, func(t *testing.T) {
+			dir, books := runCorpusRow(t, row)
+			require.NoError(t, row.check(dir, books))
+		})
+	}
+}
+
+// TestChapterGroupingCorpus_Mutants switches each rule off in turn and
+// requires exactly the listed rows to fail. A rule whose rows still pass
+// without it is not what rescues them; a row failing that is not listed
+// means two rules overlap there and the corpus no longer isolates them.
+func TestChapterGroupingCorpus_Mutants(t *testing.T) {
+	mutants := []struct {
+		name    string
+		disable func(t *testing.T)
+		fails   []string
+	}{
+		{"nested markers", func(t *testing.T) { t.Cleanup(metadata.SetNestedChapterMarkersForTest(false)) },
+			[]string{rowNestedParts, rowNestedUntagged}},
+		{"duration plausibility", func(t *testing.T) { disableGroupingRule(t, ruleDurationPlausibility) },
+			[]string{rowBogusDuration}},
+		{"majority short", func(t *testing.T) { disableGroupingRule(t, ruleMajorityShort) },
+			[]string{rowOneLongChapter}},
+		{"part/disc set", func(t *testing.T) { disableGroupingRule(t, rulePartDiscSet) },
+			[]string{rowOneHourParts}},
+		{"fold untagged", func(t *testing.T) { disableGroupingRule(t, ruleFoldUntagged) },
+			[]string{rowNestedParts, rowMixedTags}},
+		{"folder chapters", func(t *testing.T) { disableGroupingRule(t, ruleFolderChapters) },
+			[]string{rowDiscTrackTitles, rowLeadingTitles}},
+	}
+	rows := corpusRows()
+	for _, m := range mutants {
+		t.Run(m.name, func(t *testing.T) {
+			m.disable(t)
+			var failed []string
+			for _, row := range rows {
+				var err error
+				t.Run(row.name, func(t *testing.T) {
+					dir, books := runCorpusRow(t, row)
+					err = row.check(dir, books)
+				})
+				if err != nil {
+					failed = append(failed, row.name)
+				}
+			}
+			require.ElementsMatch(t, m.fails, failed, "rows failing with %s off", m.name)
+		})
+	}
+}
+
+func disableGroupingRule(t *testing.T, r groupingRule) {
+	t.Helper()
+	prev := disabledGroupingRules.Load()
+	disabledGroupingRules.Store(prev | uint32(r))
+	t.Cleanup(func() { disabledGroupingRules.Store(prev) })
+}
+
+// TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage: real folders
+// of these shapes were imported as one book per file before the fix. A
+// rescan now groups the folder as one book, whose files those books own;
+// the scan must neither create a book over them, nor give any file a second
+// owner, nor repoint a row. Healing them is the separate repair step.
+func TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage(t *testing.T) {
+	store, cleanup := setupPebbleStore(t)
+	defer cleanup()
+	store.WaitForWarmup()
+	useScannerStore(t, store)
+	oldExts := config.Get().SupportedExtensions
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = oldExts }) })
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+
+	files := chapterSeq("Knightfall Part%02d.mp3", 7, 3600, nil)
+	dir := t.TempDir()
+	paths := writeCorpusDir(t, dir, files, nil)
+	stubChapterDurations(t, 3600, nil)
+
+	owner := map[string]string{}
+	for _, p := range paths {
+		b, err := store.CreateBook(&database.Book{Title: filepath.Base(p), FilePath: p})
+		require.NoError(t, err)
+		require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1}))
+		owner[p] = b.ID
+	}
+
+	books := groupFilesIntoBooks(context.Background(), paths)
+	require.Len(t, books, 1, "the rescan must see the folder as one book")
+	require.NoError(t, ProcessBooksParallel(context.Background(), books, 2, nil, logger.New("test")))
+
+	all, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, len(paths), "the rescan created a book over files other books own")
+	for _, p := range paths {
+		rows, err := database.BookFileRowsAtPath(store, p)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "%s has %d rows", filepath.Base(p), len(rows))
+		require.Equal(t, owner[p], rows[0].BookID, "%s was repointed", filepath.Base(p))
+	}
+}

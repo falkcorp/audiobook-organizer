@@ -47,6 +47,11 @@ func TestChapterPosition(t *testing.T) {
 		{"2016 - Reality Alternatives", ChapterKeyLeading, ChapterPos{Parts: []int{2016}}, true},
 		{"My Book", ChapterKeyNone, ChapterPos{}, false},
 		{"Mistborn Book 2", ChapterKeyNone, ChapterPos{}, false},
+		// Nested trailing markers (2026-12-02): every marker is read, front
+		// to back, so Part 1's chapters sort before Part 2's.
+		{"Gotham Knights Part 2, Chapter 03", ChapterKeyMarker, ChapterPos{Parts: []int{2, 3}}, true},
+		{"001 - Gotham Knights Part 1, Chapter 01", ChapterKeyMarker, ChapterPos{Parts: []int{1, 1, 1}}, true},
+		{"Gotham Knights Disc 2 Track 4", ChapterKeyMarker, ChapterPos{Disc: 2, Parts: []int{4}}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.stem, func(t *testing.T) {
@@ -56,6 +61,57 @@ func TestChapterPosition(t *testing.T) {
 			require.Equal(t, tc.ok, ok)
 			require.Equal(t, tc.want, got)
 		})
+	}
+}
+
+// TestChapterGroupKey_NestedMarkers: every part of one book keys alike when
+// its stems carry "Part N, Chapter M". Only markers are stripped a second
+// time: a number in the title stays in the key.
+func TestChapterGroupKey_NestedMarkers(t *testing.T) {
+	cases := []struct{ stem, want string }{
+		{"001 - Gotham Knights (Unabridged) Part 1, Chapter 01", "gotham knights (unabridged)"},
+		{"045 - Gotham Knights (Unabridged) Part 2, Chapter 07", "gotham knights (unabridged)"},
+		{"Gotham Knights Part 2 - Chapter 3", "gotham knights"},
+		{"Gotham Knights Disc 1 Track 04", "gotham knights"},
+		{"Gotham 1989 Part 1", "gotham 1989"},
+		{"Gotham 1989 - Chapter 2", "gotham 1989"},
+	}
+	for _, tc := range cases {
+		key, kind := ChapterGroupKey(tc.stem)
+		require.Equal(t, ChapterKeyMarker, kind, tc.stem)
+		require.Equal(t, tc.want, key, tc.stem)
+	}
+
+	// Mutant check: with nesting off the two parts key apart, which is the
+	// defect this rule fixes.
+	restore := SetNestedChapterMarkersForTest(false)
+	defer restore()
+	k1, _ := ChapterGroupKey(cases[0].stem)
+	k2, _ := ChapterGroupKey(cases[1].stem)
+	require.NotEqual(t, k1, k2)
+}
+
+func TestChapterPartOrDiscNumber(t *testing.T) {
+	cases := []struct {
+		stem string
+		n    int
+		ok   bool
+	}{
+		{"Gotham Knights Part01", 1, true},
+		{"Gotham Knights - Pt. 7", 7, true},
+		{"Disc 2 - Gotham Knights", 2, true},
+		{"Gotham Knights (CD 3)", 3, true},
+		{"01 Gotham Knights Part 4", 4, true},
+		{"Gotham Knights - Chapter 3", 0, false},
+		{"Gotham Knights Track 3", 0, false},
+		{"Gotham Knights Part 1, Chapter 01", 0, false},
+		{"Gotham Knights 03", 0, false},
+		{"Gotham Knights", 0, false},
+	}
+	for _, tc := range cases {
+		n, ok := ChapterPartOrDiscNumber(tc.stem)
+		require.Equal(t, tc.ok, ok, tc.stem)
+		require.Equal(t, tc.n, n, tc.stem)
 	}
 }
 
