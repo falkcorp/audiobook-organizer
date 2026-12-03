@@ -1,0 +1,1 @@
+The folder-books fixer tests no longer use a real author or real book titles in their seed fixture: the shared shelf helper is now `seedAlfredShelf` and holds Batman works by Alfred Pennyworth (Knightfall, Hush, Endgame, Zero Year). Test-only change; path shapes, ordering and assertions are unchanged.
