@@ -820,7 +820,6 @@ func (s *Server) newOrganizeHandler() *handlers.OrganizeHandler {
 		organizePreviewSvc,
 		organizeSvc,
 		publisher,
-		config.AppConfig.AutoOrganize,
 	)
 	organizeH.SetLibraryCopyResolver(resolveLibraryCopy)
 	// An organize the library scan holds past the request's wait bound is
