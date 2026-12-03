@@ -1,7 +1,7 @@
 <!-- file: docs/executive-summaries/2026-12-02-recently-added-date-added-executive-summary.md -->
-<!-- version: 0.1.0 -->
+<!-- version: 0.2.0 -->
 <!-- guid: 5e3b9c07-2d84-4a61-b7f0-8c1e6a49d235 -->
-<!-- last-edited: 2026-12-02 -->
+<!-- last-edited: 2026-12-03 -->
 
 # Organized books no longer flood "Recently Added"
 
@@ -33,6 +33,16 @@ merges.
   "same version group" link are marked for review. Doctor Who, Big Finish,
   Torchwood and Battlestar Galactica books are left for the owner to apply by
   hand.
-- Still to do: transcoding a book to M4B and splitting a book also make new
-  copies, and those copies still look newly added. That follow-up is on the
-  TODO list.
+- The other ways the program makes a new book out of an existing one keep
+  the original date too: converting a book to M4B, the three ways of
+  splitting a book, the iTunes regroup when it has to start a fresh book, and
+  the repair that turns a whole author folder into separate books.
+- The repair's changes can be taken back two ways: "undo last apply" on one
+  book, or undoing the whole repair run from the operations list. Its changes
+  also no longer block a metadata update the library scan had queued for the
+  same book.
+- Before deploying, the owner runs one check that says whether the server's
+  own settings would stop the "Recently Added" shelf from using its fast
+  index, and how to fix it if so. Going back to the previous version after
+  running the repair would lose the dates it set, so the full repair run waits
+  until going back is ruled out.
