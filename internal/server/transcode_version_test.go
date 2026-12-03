@@ -1,7 +1,7 @@
 // file: internal/server/transcode_version_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 2f8a6d19-7c4e-4b35-a1d0-9e3b5c7f2a68
-// last-edited: 2026-09-24
+// last-edited: 2026-12-03
 
 package server
 
@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
 
@@ -77,4 +79,27 @@ func TestRecordTranscodedVersion_IneligibleOutputIsNotCrowned(t *testing.T) {
 	require.NoError(t, err)
 	f.RequireSinglePrimary(t, "g", lib)
 	require.Equal(t, "false", f.Flag(t, nb.ID))
+}
+
+// The M4B record is the original re-encoded, not a new book: it carries the
+// original's date added, so it does not land on AudioBooth's Recently Added
+// shelf. Its own created_at stays the transcode time.
+func TestRecordTranscodedVersion_OutputKeepsTheOriginalsDateAdded(t *testing.T) {
+	f := vptest.New(t)
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
+	added := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
+	_, err := f.S.ModifyBook(orig, func(b *database.Book) error { b.AddedAt = &added; return nil })
+	require.NoError(t, err)
+	b, err := f.S.GetBookByID(orig)
+	require.NoError(t, err)
+
+	nb, inPlace, err := recordTranscodedVersion(context.Background(), f.S, b,
+		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
+	require.NoError(t, err)
+	require.False(t, inPlace)
+	got, err := f.S.GetBookByID(nb.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.AddedAt, "the M4B record inherits a date added")
+	require.True(t, got.AddedAt.Equal(added), "AddedAt = %v, want the original's %v", got.AddedAt, added)
+	require.True(t, got.CreatedAt.After(added), "its own created_at is the transcode time")
 }

@@ -1,7 +1,7 @@
 // file: internal/server/handlers/versions.go
-// version: 1.13.5
+// version: 1.14.0
 // guid: 7e3c1a92-4b8d-4f60-9a2e-1c0d5f8b6a47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-03
 
 package handlers
 
@@ -874,6 +874,9 @@ func (h *VersionsHandler) SplitVersion(c *gin.Context) {
 		Publisher:        sourceBook.Publisher,
 		VersionGroupID:   &gid,
 		IsPrimaryVersion: &primaryFlag,
+		// Its files were added with the source: it lists as added when the
+		// source was, not as new on AudioBooth's Recently Added shelf.
+		AddedAt: database.InheritedAddedAt(sourceBook),
 	}
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
@@ -1150,6 +1153,9 @@ func (h *VersionsHandler) SplitSegmentsToBooks(c *gin.Context) {
 			Publisher: sourceBook.Publisher,
 			Duration:  &durationSec,
 			FileSize:  &f.FileSize,
+			// The file was added with the source: the new book lists as
+			// added when the source was, not as new on Recently Added.
+			AddedAt: database.InheritedAddedAt(sourceBook),
 		}
 
 		// The new book inherits the source's series link verbatim; a series
@@ -1290,6 +1296,9 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		// ABS lists only library_state "organized" books, so a new book with
 		// no state would vanish from ABS while its source still shows.
 		LibraryState: sourceBook.LibraryState,
+		// Its files were added with the source: it lists as added when the
+		// source was, not as new on AudioBooth's Recently Added shelf.
+		AddedAt: database.InheritedAddedAt(sourceBook),
 	}
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
