@@ -351,6 +351,19 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		return err
 	}
 
+	// What this run leaves for a later scan: files and folders of torrents still
+	// below 100%, and new files whose tags and audio cannot be read. The torrent
+	// list is fetched ONCE here for the whole run (not per folder), fail open if
+	// the download client does not answer, and the folders of unfinished torrents
+	// leave the list before any is walked. ctx carries the tally to
+	// ScanDirectoryParallel and ProcessBooksParallel, which share this summary.
+	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
+	if ownDeferrals {
+		defer deferrals.reportSummary(log)
+	}
+	deferrals.ensureFetched(ctx, log)
+	foldersToScan = deferrals.dropUnfinishedFolders(foldersToScan)
+
 	// Scan each folder
 	stats := &ScanStats{}
 	var processedFiles atomic.Int32

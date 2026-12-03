@@ -295,10 +295,18 @@ var torrentDetailFields = append(append([]string{}, torrentFields...),
 
 // ListTorrents returns all torrents with the standard field set.
 func (c *Client) ListTorrents() (map[string]TorrentStatus, error) {
-	if err := c.Login(); err != nil {
+	return c.ListTorrentsContext(context.Background())
+}
+
+// ListTorrentsContext is ListTorrents bound to ctx: the login and the status
+// call both abort when ctx is done, so a caller on a hot path (the library
+// scan) can bound the round trip far below the client's 5-minute transport
+// timeout.
+func (c *Client) ListTorrentsContext(ctx context.Context) (map[string]TorrentStatus, error) {
+	if err := c.LoginContext(ctx); err != nil {
 		return nil, err
 	}
-	result, err := c.callAuthed("core.get_torrents_status", map[string]any{}, torrentFields)
+	result, err := c.callAuthedCtx(ctx, "core.get_torrents_status", map[string]any{}, torrentFields)
 	if err != nil {
 		return nil, err
 	}
