@@ -33,7 +33,7 @@ const (
 func ApplyStoreTunables(indexes []string, countsIntervalSeconds int) {
 	if unknown := database.SetEnabledSortIndexes(indexes); len(unknown) > 0 {
 		fmt.Fprintf(os.Stderr, "Warning: unknown enabled_sort_indexes entries ignored: %v "+
-			"(the environment form is a JSON list: ABO_BOOKS_SEARCH_ENABLED_SORT_INDEXES='[\"year\",\"created_at\"]')\n", unknown)
+			"(the environment form is a JSON list: ABO_BOOKS_SEARCH_ENABLED_SORT_INDEXES='[\"year\",\"created_at\",\"added_at\"]')\n", unknown)
 	}
 	built := database.EnabledSortIndexFields()
 	config.Mutate(func(c *config.Config) { c.EnabledSortIndexes = built })

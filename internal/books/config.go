@@ -964,7 +964,7 @@ func searchDefaults() searchSettings {
 	return searchSettings{
 		BleveDescriptionMaxChars:    500,
 		DisablePerUserSearchFilters: false,
-		EnabledSortIndexes:          []string{"year", "added_at"},
+		EnabledSortIndexes:          []string{"year", "created_at", "added_at"},
 		ResultCache: searchResultCache{
 			Enabled:     true,
 			MaxBytes:    134217728,
