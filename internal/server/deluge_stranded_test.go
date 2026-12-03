@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -31,6 +32,7 @@ type strandedTorrent struct {
 	hash, name, savePath, state string
 	progress                    float64
 	totalSize                   int64
+	timeAdded                   float64  // Unix seconds; 0 = not reported
 	files                       []string // relative to savePath; nil = metadata lost
 }
 
@@ -51,6 +53,7 @@ func newStrandedFakeDeluge(t *testing.T, torrents ...strandedTorrent) *httptest.
 		return map[string]any{
 			"hash": tr.hash, "name": tr.name, "save_path": tr.savePath, "state": tr.state,
 			"progress": tr.progress, "label": "audiobooks", "total_size": tr.totalSize, "files": files,
+			"time_added": tr.timeAdded,
 		}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +153,132 @@ func TestDiscoverImport_MetadataLost_RefusesOtherPaths(t *testing.T) {
 			assert.Contains(t, w.Body.String(), "content_path is not a file of that torrent")
 			assert.Zero(t, env.bookCount(t))
 		})
+	}
+}
+
+// A metadata-lost FOLDER torrent: the torrent's name is the folder, and a file
+// inside it links; a file in a sibling folder that merely shares the name as a
+// prefix does not.
+func TestDiscoverImport_MetadataLost_FolderTorrent(t *testing.T) {
+	cases := []struct {
+		name       string
+		rel        string // file under the save folder, as the import's content_path
+		wantStatus int
+	}{
+		{"file in the torrent folder", "Batman Year One/Part 1.m4b", http.StatusCreated},
+		{"file nested deeper in the torrent folder", "Batman Year One/Disc 2/Part 1.m4b", http.StatusCreated},
+		{"file in a sibling folder sharing the name as a prefix", "Batman Year One Two/Part 1.m4b", http.StatusBadRequest},
+		{"file beside the folder sharing the name as a prefix", "Batman Year One Part 1.m4b", http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newLinkImportEnv(t)
+			mapDelugeForTest(t, "/container/incomplete", env.dlDir)
+			content := filepath.Join(env.dlDir, filepath.FromSlash(tc.rel))
+			require.NoError(t, os.MkdirAll(filepath.Dir(content), 0o755))
+			require.NoError(t, os.WriteFile(content, []byte("audiodata"), 0o644))
+			env.useClient(t, newStrandedFakeDeluge(t, strandedTorrent{
+				hash: yearOneHash, name: "Batman Year One", savePath: "/container/incomplete",
+				state: "Downloading", progress: 100, // metadata lost: no size, no files
+			}).URL)
+
+			w := env.post(t, map[string]string{"content_path": content, "torrent_hash": yearOneHash})
+			require.Equal(t, tc.wantStatus, w.Code, "body: %s", w.Body.String())
+			if tc.wantStatus == http.StatusCreated {
+				assert.True(t, decodeLinkResp(t, w).TorrentLinked, "a file of a metadata-lost folder torrent must link")
+				return
+			}
+			assert.Contains(t, w.Body.String(), "content_path is not a file of that torrent")
+			assert.Zero(t, env.bookCount(t))
+		})
+	}
+}
+
+// underMetadataLessContent decides on strings alone: the content path must be
+// the torrent's own path or lie under it as a whole path segment.
+func TestUnderMetadataLessContent(t *testing.T) {
+	dir := t.TempDir()
+	mapDelugeForTest(t, "/container/incomplete", dir)
+	status := func(name string) deluge.TorrentStatus {
+		return deluge.TorrentStatus{Name: name, SavePath: "/container/incomplete"}
+	}
+	sep := string(filepath.Separator)
+	cases := []struct {
+		name string
+		t    deluge.TorrentStatus
+		want string
+		ok   bool
+	}{
+		{"the content path itself", status("Hush"), filepath.Join(dir, "Hush"), true},
+		{"a file under the folder", status("Hush"), filepath.Join(dir, "Hush", "Part 1.m4b"), true},
+		{"a file deeper under the folder", status("Hush"), filepath.Join(dir, "Hush", "Disc 2", "Part 1.m4b"), true},
+		// The prefix check must end at a path separator: "Hush Two" and
+		// "Hush.m4b" begin with "Hush" but are other torrents' content.
+		{"a sibling folder sharing the name as a prefix", status("Hush"), filepath.Join(dir, "Hush Two", "Part 1.m4b"), false},
+		{"the sibling folder itself", status("Hush"), filepath.Join(dir, "Hush Two"), false},
+		{"a sibling file sharing the name as a prefix", status("Hush"), filepath.Join(dir, "Hush.m4b"), false},
+		{"the save folder", status("Hush"), dir, false},
+		{"a sibling whose name only extends the torrent name", status("Hush"), dir + sep + "Hushed", false},
+		// A name carrying a separator is never trusted, even when the joined
+		// path would contain want.
+		{"a name containing a slash", status("Hush/Two"), filepath.Join(dir, "Hush", "Two", "Part 1.m4b"), false},
+		{"a name containing a slash, content path itself", status("Hush/Two"), filepath.Join(dir, "Hush", "Two"), false},
+		{"a name climbing out with dot-dot", status("../Hush"), filepath.Join(filepath.Dir(dir), "Hush", "Part 1.m4b"), false},
+		{"a name containing a backslash", status(`Hush\Two`), filepath.Join(dir, `Hush\Two`), false},
+		{"an empty name", status(""), filepath.Join(dir, "Part 1.m4b"), false},
+		{"a dot name", status("."), filepath.Join(dir, "Part 1.m4b"), false},
+		{"a dot-dot name", status(".."), filepath.Join(filepath.Dir(dir), "Part 1.m4b"), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.ok, underMetadataLessContent(tc.t, tc.want))
+		})
+	}
+}
+
+// A magnet Deluge was given moments ago reports no size until the swarm supplies
+// the metadata. It is still downloading, not stranded, and above all not blamed
+// on a missing path mapping; the same torrent added long ago is metadata-lost.
+func TestDiscover_FreshMagnetIsNotStranded(t *testing.T) {
+	env := newLinkImportEnv(t)
+	mapDelugeForTest(t, "/container/incomplete", env.dlDir)
+	require.NoError(t, os.MkdirAll(filepath.Join(env.dlDir, "Batman Year One"), 0o755))
+	now := float64(time.Now().Unix())
+	day := float64(24 * 60 * 60)
+	env.useClient(t, newStrandedFakeDeluge(t,
+		// Fresh and unmapped: its content cannot exist yet, whatever the mapping.
+		strandedTorrent{hash: killingHash, name: "The Killing Joke.m4b", savePath: "/container/only", state: "Downloading",
+			timeAdded: now - 60},
+		// Old, no size, content on disk: metadata lost.
+		strandedTorrent{hash: yearOneHash, name: "Batman Year One", savePath: "/container/incomplete", state: "Downloading",
+			progress: 100, timeAdded: now - 90*day},
+		// Old, no size, unmapped: a real mapping problem, still reported as one.
+		strandedTorrent{hash: hushHash, name: "Hush.m4b", savePath: "/container/only", state: "Downloading",
+			timeAdded: now - 90*day},
+		// No add time reported: not exempted on no evidence.
+		strandedTorrent{hash: arkhamHash, name: "Arkham Asylum.m4b", savePath: "/container/only", state: "Downloading"},
+	).URL)
+
+	code, all := getDiscover(t, env, "?label=audiobooks")
+	require.Equal(t, http.StatusOK, code)
+	byHash := map[string]deluge.DiscoveredTorrent{}
+	for _, d := range all.Candidates {
+		byHash[d.Hash] = d
+	}
+	require.Len(t, byHash, 4)
+	assert.Equal(t, deluge.DiscoveryStatusDownloading, byHash[killingHash].Status)
+	assert.NotContains(t, byHash[killingHash].Reason, "deluge_path_mappings")
+	assert.Contains(t, byHash[killingHash].Reason, "metadata")
+	assert.Equal(t, deluge.DiscoveryStatusMetadataLost, byHash[yearOneHash].Status)
+	assert.Equal(t, deluge.DiscoveryStatusNotOnDisk, byHash[hushHash].Status)
+	assert.Contains(t, byHash[hushHash].Reason, "deluge_path_mappings")
+	assert.Equal(t, deluge.DiscoveryStatusNotOnDisk, byHash[arkhamHash].Status)
+
+	code, stranded := getDiscover(t, env, "?label=audiobooks&stranded=true")
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, 3, stranded.Count)
+	for _, d := range stranded.Candidates {
+		assert.NotEqual(t, killingHash, d.Hash, "a fresh magnet is not stranded")
 	}
 }
 

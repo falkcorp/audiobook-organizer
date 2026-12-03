@@ -59,6 +59,11 @@ type TorrentStatus struct {
 	// TotalSize is filled by ListTorrents (and the detail reads); GetTorrent
 	// does not request total_size.
 	TotalSize int64 `json:"total_size"`
+	// TimeAdded is when Deluge was given the torrent, Unix seconds (may be
+	// fractional); 0 means unknown. It is requested by the list read as well as
+	// the detail read, because a torrent still fetching its metadata looks
+	// exactly like one that lost it except for how recently it was added.
+	TimeAdded float64 `json:"time_added"`
 }
 
 // TorrentFile is one entry of Deluge's `files` status field. Path is relative
@@ -77,7 +82,6 @@ type TorrentDetail struct {
 	// Ratio is share ratio; Deluge reports -1 when total_done is 0.
 	Ratio          float64       `json:"ratio"`
 	SeedingTime    int64         `json:"seeding_time"` // seconds
-	TimeAdded      float64       `json:"time_added"`
 	CompletedTime  float64       `json:"completed_time"`
 	IsFinished     bool          `json:"is_finished"`
 	Files          []TorrentFile `json:"files"`
@@ -105,7 +109,27 @@ func (t TorrentStatus) LocalContentPath() string {
 // for: it reports no size and (in a detail read) no files. Such a torrent stays
 // "Downloading" forever, Deluge never fires its completion (so no label move
 // runs), and nothing that reads its file list can match it to a book.
+//
+// A magnet link Deluge has only just been given also reports no size until the
+// swarm has supplied the metadata; FetchingMetadata tells that case apart.
 func (t TorrentStatus) MetadataLost() bool { return t.TotalSize <= 0 }
+
+// MetadataFetchGrace is how long after being added a torrent with no size is
+// taken to be a magnet still fetching its metadata rather than one that lost it.
+// Fetching normally takes seconds to minutes; the torrents Deluge actually lost
+// the metadata of were added months ago.
+const MetadataFetchGrace = time.Hour
+
+// FetchingMetadata reports a torrent that has no size yet but was added within
+// MetadataFetchGrace of now: a fresh magnet, not a metadata-lost torrent. An
+// unknown add time (0) never counts, so a torrent is only exempted on evidence.
+func (t TorrentStatus) FetchingMetadata(now time.Time) bool {
+	if !t.MetadataLost() || t.TimeAdded <= 0 {
+		return false
+	}
+	age := now.Sub(time.Unix(int64(t.TimeAdded), 0))
+	return age < MetadataFetchGrace
+}
 
 var (
 	// ErrTorrentNotFound means Deluge does not know the torrent (already
@@ -301,12 +325,12 @@ func (c *Client) LoginContext(ctx context.Context) error {
 // torrentFields is the standard field set requested from Deluge.
 // label comes from the Label plugin; Deluge returns "" if it isn't installed
 // or if the torrent has no label — both are safe to ignore.
-var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "label", "total_size"}
+var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "label", "total_size", "time_added"}
 
 // torrentDetailFields is torrentFields plus the cleanup-decision fields. It is
 // built from a copy so the two lists cannot drift.
 var torrentDetailFields = append(append([]string{}, torrentFields...),
-	"ratio", "seeding_time", "time_added", "completed_time", "is_finished",
+	"ratio", "seeding_time", "completed_time", "is_finished",
 	"files", "file_progress", "file_priorities", "total_done")
 
 // ListTorrents returns all torrents with the standard field set.
