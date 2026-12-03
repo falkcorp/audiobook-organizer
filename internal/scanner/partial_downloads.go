@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
@@ -55,6 +57,9 @@ const (
 	unfinishedFetchTimeout = 30 * time.Second
 	// deferralSampleSize bounds how many paths each summary line names.
 	deferralSampleSize = 5
+	// degradedQuietWindow is how recently a file must have been written to be
+	// held back when Deluge cannot be asked what is still downloading.
+	degradedQuietWindow = 10 * time.Minute
 )
 
 // unfinishedRoot is one unfinished torrent's content path as Deluge reported
@@ -77,8 +82,31 @@ type unfinishedSet struct {
 // newUnfinishedSet builds the set, or returns nil when there is nothing to
 // match. Relative entries and ones that resolve to the top of the filesystem
 // are ignored: either would match far more than one torrent's content.
-func newUnfinishedSet(paths []string) *unfinishedSet {
+//
+// guards are the roots a scan is built on (library root, import paths, iTunes
+// and other protected roots). An entry that EQUALS or CONTAINS one is refused
+// and returned in refused, not matched: a torrent content path is one torrent's
+// own file or folder, so one that sits above a configured root would suppress
+// the scan of the whole library or import root. Deluge save paths and torrent
+// names are not trusted to be sane, and the deluge package refuses unsafe names
+// too, so this is the second layer. An entry strictly BELOW a guard (a torrent
+// downloading into an import path, the normal case) is kept. Both the spelled
+// and the symlink-resolved form of each side are compared, so a link cannot
+// hide a root.
+func newUnfinishedSet(paths, guards []string) (set *unfinishedSet, refused []string) {
 	s := &unfinishedSet{}
+	gs := make([]guardRoot, 0, len(guards))
+	for _, g := range guards {
+		if g == "" || !filepath.IsAbs(g) {
+			continue
+		}
+		spelled := filepath.Clean(g)
+		resolved, err := pathutil.ResolveExistingPrefix(spelled)
+		if err != nil {
+			resolved = spelled
+		}
+		gs = append(gs, guardRoot{spelled: spelled, resolved: resolved})
+	}
 	seen := make(map[string]struct{}, len(paths))
 	for _, p := range paths {
 		if p == "" || !filepath.IsAbs(p) {
@@ -96,12 +124,57 @@ func newUnfinishedSet(paths []string) *unfinishedSet {
 		if filepath.Dir(spelled) == spelled || filepath.Dir(resolved) == resolved {
 			continue
 		}
+		if containsGuard(gs, spelled, resolved) {
+			refused = append(refused, spelled)
+			continue
+		}
 		s.roots = append(s.roots, unfinishedRoot{spelled: spelled, resolved: resolved})
 	}
 	if len(s.roots) == 0 {
-		return nil
+		return nil, refused
 	}
-	return s
+	return s, refused
+}
+
+// unfinishedGuardRoots lists the roots a torrent content path must never equal
+// or contain (newUnfinishedSet): the library root, every import path (enabled
+// or not), the iTunes media root and the folders of the iTunes library files.
+// It is deliberately configuration only: the folder a scan happens to be walking
+// is not a guard, because a scan of one torrent's own folder should skip it. store is whatever the caller holds;
+// it is asked for import paths only if it can say. An import-path lookup that
+// fails is logged and the other roots still apply. Entries that are not
+// absolute local paths (an iTunes file:// URL, a Windows path) are dropped by
+// newUnfinishedSet.
+func unfinishedGuardRoots(store any, log logger.Logger) []string {
+	roots := config.ConfiguredScanRoots()
+	if ips, ok := store.(interface {
+		GetAllImportPaths() ([]database.ImportPath, error)
+	}); ok {
+		paths, err := ips.GetAllImportPaths()
+		if err != nil {
+			log.Warn("Partial-download check: could not list import paths (%v); torrent paths are checked against the library and iTunes roots only", err)
+		}
+		for _, ip := range paths {
+			roots = append(roots, ip.Path)
+		}
+	}
+	return roots
+}
+
+// guardRoot is one configured root as spelled and with symlinks resolved.
+type guardRoot struct {
+	spelled  string
+	resolved string
+}
+
+// containsGuard reports whether a guard root equals or lies under the entry.
+func containsGuard(gs []guardRoot, spelled, resolved string) bool {
+	for _, g := range gs {
+		if pathutil.IsWithin(g.spelled, spelled) || pathutil.IsWithin(g.resolved, resolved) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *unfinishedSet) coversSpelled(clean string) bool {
@@ -169,14 +242,20 @@ func (s *unfinishedSet) coversEntry(path, resolvedDir string, e fs.DirEntry) boo
 type scanDeferrals struct {
 	fetchOnce sync.Once
 	set       *unfinishedSet
+	// fetchFailed is set when a source is installed but could not answer. It is
+	// written inside fetchOnce.Do and read only after Do has returned (every
+	// walk calls ensureFetched before it starts workers), so it needs no lock.
+	fetchFailed bool
 
 	partialFiles   atomic.Int64
 	partialFolders atomic.Int64
 	unreadable     atomic.Int64
+	recentFiles    atomic.Int64
 
 	mu                sync.Mutex
 	partialSamples    []string
 	unreadableSamples []string
+	recentSamples     []string
 }
 
 type scanDeferralsKey struct{}
@@ -198,13 +277,22 @@ func withScanDeferrals(ctx context.Context) (out context.Context, d *scanDeferra
 }
 
 // ensureFetched asks the installed source, once per run, which torrents are
-// unfinished. FAIL OPEN: with no source installed, no torrents unfinished, or a
-// source that errors (Deluge down, wrong password, timeout), the set stays nil
-// and nothing is skipped on this account, so a scan still works without Deluge.
-// The error case is warned about once per run, in words that say what that
-// means; the no-source case is silent because it is a configuration, not a
-// fault.
-func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger) {
+// unfinished. guards lazily lists the configured roots the scan is built on
+// (see newUnfinishedSet); it runs at most once per run, only when there is a
+// path to check, and the first caller's is the run's.
+//
+// FAIL OPEN, with a short quiet window. With no source installed or no torrents
+// unfinished the set stays nil and nothing is skipped on this account, so a scan
+// still works without Deluge. A source that errors (Deluge down, wrong password,
+// timeout) also leaves the set nil, because which files belong to a download is
+// unknown; the scan then holds back audio files modified within
+// degradedQuietWindow (holdRecent), the one cheap signal that a file is still
+// being written. RESIDUAL RISK: a download that has stalled for longer than the
+// window (no peers, paused) has an old mtime and is scanned while Deluge is
+// down. The error case is warned about once per run, in words that say what
+// that means; the no-source case is silent because it is a configuration, not
+// a fault.
+func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, guards func() []string) {
 	d.fetchOnce.Do(func() {
 		src := currentUnfinishedSource()
 		if src == nil {
@@ -214,10 +302,27 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger) {
 		defer cancel()
 		paths, err := src(fctx)
 		if err != nil {
-			log.Warn("Partial-download check unavailable, so files in torrents that are still downloading are NOT being skipped on this scan: %v", err)
+			d.fetchFailed = true
+			log.Warn("Partial-download check unavailable (%v): files in torrents that are still downloading are NOT being skipped on this scan; only audio files modified in the last %s are held back, so a download that has stalled longer than that will be scanned", err, degradedQuietWindow)
 			return
 		}
-		d.set = newUnfinishedSet(paths)
+		var roots []string
+		if len(paths) > 0 && guards != nil {
+			roots = guards()
+		}
+		set, refused := newUnfinishedSet(paths, roots)
+		d.set = set
+		if len(refused) > 0 {
+			sample := refused
+			if len(sample) > deferralSampleSize {
+				sample = sample[:deferralSampleSize]
+			}
+			for i := range sample {
+				sample[i] = logger.SanitizeLogValue(sample[i])
+			}
+			log.Warn("Partial-download check: ignored %d unfinished torrent content path(s) that equal or contain a library, import or iTunes root, so they cannot be used to skip files (sample: %s)",
+				len(refused), strings.Join(sample, "; "))
+		}
 		if d.set != nil {
 			log.Info("Partial-download check: %d unfinished torrent(s); files under their content are skipped on this scan", len(d.set.roots))
 		}
@@ -241,6 +346,34 @@ func (d *scanDeferrals) notePartial(path string, folder bool) {
 	d.mu.Lock()
 	if len(d.partialSamples) < deferralSampleSize {
 		d.partialSamples = append(d.partialSamples, logger.SanitizeLogValue(path))
+	}
+	d.mu.Unlock()
+}
+
+// holdRecent reports whether e is an audio file to leave for the next scan
+// because it was written within degradedQuietWindow while the download client
+// could not be asked (fetchFailed). It is never true with a working or absent
+// client, so a normal scan pays no stat per file. A file whose mtime cannot be
+// read, or lies in the future (clock skew), is not held, so no file can be
+// held forever. Files only: a directory's mtime does not move when a file
+// inside it is written.
+func (d *scanDeferrals) holdRecent(e fs.DirEntry) bool {
+	if d == nil || !d.fetchFailed {
+		return false
+	}
+	info, err := e.Info()
+	if err != nil {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	return age >= 0 && age < degradedQuietWindow
+}
+
+func (d *scanDeferrals) noteRecent(path string) {
+	d.recentFiles.Add(1)
+	d.mu.Lock()
+	if len(d.recentSamples) < deferralSampleSize {
+		d.recentSamples = append(d.recentSamples, logger.SanitizeLogValue(path))
 	}
 	d.mu.Unlock()
 }
@@ -285,6 +418,13 @@ func (d *scanDeferrals) reportSummary(log logger.Logger) {
 		d.mu.Unlock()
 		log.Info("Skipped %d audio file(s) and %d folder(s) that belong to Deluge torrents still below 100%%; a later scan picks them up once the torrent finishes (sample: %s)",
 			files, folders, sample)
+	}
+	if n := d.recentFiles.Load(); n > 0 {
+		d.mu.Lock()
+		sample := strings.Join(d.recentSamples, "; ")
+		d.mu.Unlock()
+		log.Warn("Held back %d audio file(s) modified in the last %s because Deluge could not be asked whether they are still downloading; a later scan picks them up (sample: %s)",
+			n, degradedQuietWindow, sample)
 	}
 	if n := d.unreadable.Load(); n > 0 {
 		d.mu.Lock()
