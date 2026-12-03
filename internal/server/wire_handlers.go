@@ -148,7 +148,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.opRegistry,
 		s.eventBus,
 		config.AppConfig.RootDir,
-		config.AppConfig.AutoOrganize,
+		// Read per request, not captured here: see FilesystemHandler.autoOrganize.
+		func() bool { return config.Snapshot().AutoOrganize },
 	)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.

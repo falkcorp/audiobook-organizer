@@ -211,10 +211,13 @@ const absItemsCountTTL = 60 * time.Second
 // alternate versions of books already present.
 //
 //   - IsPrimaryVersion collapses alternate versions to a single entry.
-//   - LibraryState "organized" drops rows whose file is not in the managed library
-//     (pebble_store_stats.go computes its organized_books the same way, via a
-//     rootDir path prefix; the two are expected to agree and the acceptance check
-//     compares them).
+//   - LibraryState "organized" is a STATE test, not a location test: it keeps a row
+//     only when its library_state is exactly "organized", wherever its file lives,
+//     and drops every other row (imported, suspicious, organized_source, and a row
+//     with no state at all). A book added by import/file that was never organized
+//     is dropped by it however good its metadata. pebble_store_stats.go computes
+//     its organized_books differently, by a rootDir path prefix, so the two counts
+//     can disagree; the acceptance check compares them.
 //   - ExcludeQuarantined: a quarantined file cannot be played, so listing it only
 //     produces a failed playback attempt.
 //
