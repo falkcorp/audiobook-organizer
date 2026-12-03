@@ -8,13 +8,18 @@ package deluge
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 func TestUnfinishedContentPaths_OnlyBelowHundredPercent(t *testing.T) {
@@ -24,7 +29,7 @@ func TestUnfinishedContentPaths_OnlyBelowHundredPercent(t *testing.T) {
 		"c": {Name: "Hush", SavePath: "/dl", Progress: 0},
 		"d": {Name: "Knightfall", SavePath: "/dl/Bane", Progress: 42.5},
 	}
-	got, unplaceable := UnfinishedContentPaths(torrents)
+	got, unplaceable, _ := UnfinishedContentPaths(torrents)
 	// Sorted, so a scan's log and its sample are stable run to run.
 	want := []string{
 		filepath.Join("/dl/Bane", "Knightfall"),
@@ -47,7 +52,7 @@ func TestUnfinishedContentPaths_NeverReturnsTheSharedSavePath(t *testing.T) {
 		"done":    {Name: "Batman Year One", SavePath: "/dl", Progress: 100},
 		"partial": {Name: "Hush", SavePath: "/dl", Progress: 12},
 	}
-	got, _ := UnfinishedContentPaths(torrents)
+	got, _, _ := UnfinishedContentPaths(torrents)
 	for _, p := range got {
 		if p == "/dl" {
 			t.Fatalf("returned the shared save_path %q", p)
@@ -66,12 +71,114 @@ func TestUnfinishedContentPaths_UnplaceableTorrentsAreCountedNotGuessed(t *testi
 		"nopath": {Name: "Hush", SavePath: "", Progress: 10},
 		"fine":   {Name: "Bane", SavePath: "/dl", Progress: 10},
 	}
-	got, unplaceable := UnfinishedContentPaths(torrents)
+	got, unplaceable, _ := UnfinishedContentPaths(torrents)
 	if unplaceable != 2 {
 		t.Fatalf("unplaceable = %d, want 2", unplaceable)
 	}
 	if len(got) != 1 || got[0] != filepath.Join("/dl", "Bane") {
 		t.Fatalf("paths = %v", got)
+	}
+}
+
+// A torrent name is text from the .torrent file. Anything that is not one safe
+// path component must be refused and counted, so a hostile name can never make
+// the skip set name a save folder, a library root or a parent directory. The
+// reason is asserted per row: it is what tells the guards apart, so removing
+// any one of them changes a row's reason (or lets it through).
+func TestUnfinishedContentPaths_RefusesUnsafeNames(t *testing.T) {
+	tests := []struct {
+		name   string
+		reason string
+	}{
+		{".", reasonDotName},
+		{"..", reasonDotName},
+		{"a/b", reasonSeparator},
+		{"../x", reasonSeparator},
+		{`..\x`, reasonSeparator},
+		{`a\b`, reasonSeparator},
+		{"/etc", reasonAbsoluteName},
+		{"/", reasonAbsoluteName},
+		{"", reasonEmptyName},
+		{"Hush\x00Returns", reasonNULName},
+		{"\x00", reasonNULName},
+	}
+	for _, tc := range tests {
+		t.Run(tc.reason+"/"+strings.ReplaceAll(tc.name, "\x00", "NUL"), func(t *testing.T) {
+			torrents := map[string]TorrentStatus{
+				"hostile": {Name: tc.name, SavePath: "/dl", Progress: 10},
+			}
+			paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+			if len(paths) != 0 {
+				t.Fatalf("name %q produced content paths %v, want none", tc.name, paths)
+			}
+			if unplaceable != 1 {
+				t.Fatalf("unplaceable = %d, want 1", unplaceable)
+			}
+			if len(sample) != 1 || sample[0].Reason != tc.reason || sample[0].Name != tc.name {
+				t.Fatalf("sample = %+v, want reason %q", sample, tc.reason)
+			}
+			if got := unsafeTorrentName(tc.name); got != tc.reason {
+				t.Fatalf("unsafeTorrentName(%q) = %q, want %q", tc.name, got, tc.reason)
+			}
+		})
+	}
+}
+
+// Names that merely resemble the dangerous ones are ordinary components and
+// stay: refusing them would drop a real torrent from the skip set. These rows
+// kill a too-broad guard such as HasPrefix(name, "..").
+func TestUnfinishedContentPaths_KeepsLegitimateNames(t *testing.T) {
+	for _, name := range []string{
+		"Batman Year One", "...", "..Extras", "a..b", ".hidden", "Batman: Hush (2002)",
+		"Bruce Wayne \u2013 Origins", "Hush.m4b", " spaced ",
+	} {
+		torrents := map[string]TorrentStatus{"t": {Name: name, SavePath: "/dl", Progress: 10}}
+		paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+		want := filepath.Join("/dl", name)
+		if unplaceable != 0 || len(sample) != 0 || len(paths) != 1 || paths[0] != want {
+			t.Fatalf("name %q: paths=%v unplaceable=%d sample=%v, want [%s]", name, paths, unplaceable, sample, want)
+		}
+	}
+}
+
+// A refused name must not take a good torrent down with it, and the sample is
+// bounded and sorted so the log line is small and stable.
+func TestUnfinishedContentPaths_SampleIsBoundedAndSorted(t *testing.T) {
+	torrents := map[string]TorrentStatus{"ok": {Name: "Hush", SavePath: "/dl", Progress: 1}}
+	for i := 0; i < UnplaceableSampleSize+4; i++ {
+		torrents[fmt.Sprintf("bad%d", i)] = TorrentStatus{Name: fmt.Sprintf("../x%d", i), SavePath: "/dl", Progress: 1}
+	}
+	paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+	if len(paths) != 1 || paths[0] != filepath.Join("/dl", "Hush") {
+		t.Fatalf("paths = %v", paths)
+	}
+	if unplaceable != UnplaceableSampleSize+4 {
+		t.Fatalf("unplaceable = %d", unplaceable)
+	}
+	if len(sample) != UnplaceableSampleSize {
+		t.Fatalf("sample has %d entries, want %d", len(sample), UnplaceableSampleSize)
+	}
+	if !sort.SliceIsSorted(sample, func(i, j int) bool { return sample[i].Name < sample[j].Name }) {
+		t.Fatalf("sample not sorted: %+v", sample)
+	}
+}
+
+// contentPath keeps the joined path strictly below the save path even if the
+// name rules were relaxed: equal to it, or outside it, is refused.
+func TestContentPath_RequiresStrictlyBelowSavePath(t *testing.T) {
+	if p, r := contentPath("/dl", "Hush"); p != filepath.Join("/dl", "Hush") || r != "" {
+		t.Fatalf("legit: %q %q", p, r)
+	}
+	if _, r := contentPath("", "Hush"); r != reasonNoSavePath {
+		t.Fatalf("no save path: reason %q", r)
+	}
+	// The strictness itself, on the predicate contentPath relies on.
+	for _, tc := range []struct{ save, joined string }{
+		{"/dl", "/dl"}, {"/dl", "/"}, {"/dl", "/dl/.."}, {"/dl", "/other/Hush"}, {"/dl", "/dlx/Hush"},
+	} {
+		if pathutil.IsUnderRoot(tc.save, tc.joined) {
+			t.Fatalf("IsUnderRoot(%q, %q) = true, want false", tc.save, tc.joined)
+		}
 	}
 }
 
@@ -103,7 +210,7 @@ func TestClientUnfinishedContentPaths_OneListCall(t *testing.T) {
 		"a": {Name: "Hush", SavePath: "/dl", Progress: 50},
 		"b": {Name: "Bane", SavePath: "/dl", Progress: 100},
 	})
-	paths, unplaceable, err := c.UnfinishedContentPaths(context.Background())
+	paths, unplaceable, _, err := c.UnfinishedContentPaths(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

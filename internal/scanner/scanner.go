@@ -1095,7 +1095,9 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	// fetch on ctx; a direct caller (the folder watcher, library.import) gets
 	// its own and reports it when this walk ends.
 	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
-	deferrals.ensureFetched(ctx, scanLog)
+	deferrals.ensureFetched(ctx, scanLog, func() []string {
+		return unfinishedGuardRoots(getStore(), scanLog)
+	})
 	unfinished := deferrals.unfinished()
 	if ownDeferrals {
 		defer deferrals.reportSummary(scanLog)
@@ -1331,6 +1333,12 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 					// first scan after the torrent finishes.
 					if unfinished.coversEntry(path, resolvedDir, entry) {
 						deferrals.notePartial(path, false)
+						continue
+					}
+					// Deluge could not be asked: a file written moments ago may be
+					// a download in flight, so it waits for the next scan.
+					if deferrals.holdRecent(entry) {
+						deferrals.noteRecent(path)
 						continue
 					}
 					audioFiles = append(audioFiles, path)
