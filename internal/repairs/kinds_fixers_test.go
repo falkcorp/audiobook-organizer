@@ -21,7 +21,7 @@ import (
 )
 
 // These tests build the real maintenance plugin's registry, as that package's
-// own tests do, and ask what the 24 fixers it registers at this base become.
+// own tests do, and ask what the 26 fixers it registers at this base become.
 
 // atomScopes is books' atom table, the resolver the kernel hands KindDeps.
 func atomScopes(atom auth.Permission) ([]rbac.Permission, bool) {

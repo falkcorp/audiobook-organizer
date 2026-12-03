@@ -24,9 +24,12 @@ USAGE (from a checkout that holds .env and .claude/.api-token)
     python3 scripts/added_at_backfill.py preview
         Show the server's enabled_sort_indexes, run a fresh plan, and print
         the counts and the first 20 rows that would be written. Writes nothing.
-    python3 scripts/added_at_backfill.py apply-sample <plan_op_id>
-        Apply the first 20 applicable rows of that plan (the sample gate).
-        Check them in the library / AudioBooth before going further.
+    python3 scripts/added_at_backfill.py apply-sample <plan_op_id> [--include-group-fallback]
+        Apply the first 20 applicable rows of that plan (the sample gate),
+        chosen exactly as apply-rest chooses: rows dated by the weaker
+        group-fallback link are left out unless --include-group-fallback is
+        given (preview lists the same rows). Check them in the library /
+        AudioBooth before going further.
     python3 scripts/added_at_backfill.py apply-rest <plan_op_id> [--include-group-fallback]
         Apply every remaining applicable row of the same preview plan (the 20
         sample rows are re-checked, found already dated, and left alone; they
@@ -145,6 +148,34 @@ def rows_page(api: API, op: str, offset: int, limit: int) -> dict:
     if code != 200 or not isinstance(data, dict):
         sys.exit(f"reading plan rows failed: HTTP {code}: {data}")
     return data
+
+
+def select_rows(fetch, include_group: bool, limit: int | None = None) -> tuple[list[dict], int]:
+    """Return (applicable rows to write, group-fallback rows left out).
+
+    The one selection apply-sample, apply-rest and preview all use, so the
+    sample can never contain a row apply-rest would leave out. Rows dated by
+    the weaker group-fallback link (flag group_fallback) are dropped unless
+    include_group. fetch(offset, limit) returns one page of the rows endpoint.
+    With a limit it stops once that many rows are selected, paging past
+    dropped rows so the sample still fills.
+    """
+    rows: list[dict] = []
+    skipped = 0
+    offset = 0
+    while True:
+        page = fetch(offset, PAGE)
+        got = page.get("rows") or []
+        for r in got:
+            if not include_group and "group_fallback" in (r.get("flags") or []):
+                skipped += 1
+                continue
+            rows.append(r)
+            if limit is not None and len(rows) >= limit:
+                return rows, skipped
+        offset += len(got)
+        if not got or offset >= int(page.get("total") or 0):
+            return rows, skipped
 
 
 # Operation states (internal/operations/state): these three are still live;
@@ -273,12 +304,13 @@ def cmd_preview(api: API) -> None:
     op = started["operation_id"]
     print(f"plan operation: {op} (waiting for it to finish)")
     wait_op(api, op, "plan")
-    page = rows_page(api, op, 0, SAMPLE)
+    page = rows_page(api, op, 0, 1)
     print(f"applicable rows: {page.get('applicable')}")
     print(f"held, by reason: {json.dumps(page.get('skipped_by_kind') or {}, sort_keys=True)}")
     print(f"flagged: {json.dumps(page.get('by_flag') or {}, sort_keys=True)}")
+    sample, _ = select_rows(lambda o, n: rows_page(api, op, o, n), False, SAMPLE)
     print(f"\nfirst {SAMPLE} rows (these are what apply-sample writes):")
-    for r in page.get("rows") or []:
+    for r in sample:
         cur, prop = r.get("current") or {}, r.get("proposed") or {}
         flag = " [group_fallback]" if "group_fallback" in (r.get("flags") or []) else ""
         print(
@@ -310,12 +342,19 @@ def apply_rows(api: API, op: str, ids: list[str]) -> None:
             )
 
 
-def cmd_apply_sample(api: API, op: str) -> None:
-    page = rows_page(api, op, 0, SAMPLE)
-    ids = [r["row_id"] for r in page.get("rows") or []]
+def cmd_apply_sample(api: API, op: str, include_group: bool) -> None:
+    rows, skipped_group = select_rows(lambda o, n: rows_page(api, op, o, n), include_group, SAMPLE)
+    ids = [r["row_id"] for r in rows]
     if not ids:
         sys.exit("no applicable rows in that plan")
-    print(f"applying the {len(ids)}-row sample of plan {op}")
+    print(
+        f"applying the {len(ids)}-row sample of plan {op}"
+        + (
+            f"; leaving {skipped_group} group-fallback rows (pass --include-group-fallback)"
+            if skipped_group
+            else ""
+        )
+    )
     apply_rows(api, op, ids)
     print(
         "check those books in the library and AudioBooth, then run apply-rest with the same plan id"
@@ -325,24 +364,12 @@ def cmd_apply_sample(api: API, op: str) -> None:
 
 def cmd_apply_rest(api: API, op: str, include_group: bool) -> None:
     print(ROLLBACK_NOTE)
-    ids: list[str] = []
-    skipped_group = 0
     # Every applicable row of the preview plan, the sample included: a row
     # already written is refused when it is re-checked at apply (the copy now
     # carries a date added), so nothing is written twice. The preview plan is
     # never pruned; only the refresh plans an apply starts are.
-    offset = 0
-    while True:
-        page = rows_page(api, op, offset, PAGE)
-        rows = page.get("rows") or []
-        for r in rows:
-            if not include_group and "group_fallback" in (r.get("flags") or []):
-                skipped_group += 1
-                continue
-            ids.append(r["row_id"])
-        offset += len(rows)
-        if not rows or offset >= int(page.get("total") or 0):
-            break
+    rows, skipped_group = select_rows(lambda o, n: rows_page(api, op, o, n), include_group)
+    ids = [r["row_id"] for r in rows]
     print(
         f"applying {len(ids)} rows of plan {op}"
         + (
@@ -390,7 +417,7 @@ def main() -> None:
     elif not args.plan_op_id:
         sys.exit(f"{args.command} needs the plan_op_id that preview printed")
     elif args.command == "apply-sample":
-        cmd_apply_sample(api, args.plan_op_id)
+        cmd_apply_sample(api, args.plan_op_id, args.include_group_fallback)
     else:
         cmd_apply_rest(api, args.plan_op_id, args.include_group_fallback)
 
