@@ -287,6 +287,17 @@ type Request struct {
 	// library.organize op. The post-scan auto-organize hook leaves it false:
 	// it runs inside the scan, which must never wait on its own lock table.
 	LockBooksAgainstScan bool
+	// RequireReadableAudio holds back a book whose audio is not known to read:
+	// a book with no duration, or with a book_file whose duration probes keep
+	// failing (database.DurationUnreadable). Each is counted as
+	// OutcomeUnreadableAudio. The scan hands the book to this filter again on every
+	// later run, so it is organized as soon as its duration is filled in (the
+	// duration backfill, or a rescan after the file changes); nothing here
+	// re-probes it. Set by the post-scan auto-organize hook, which copies whatever the scan just created into the
+	// library: a file of a torrent still downloading, or one whose audio does
+	// not read, would otherwise be copied (and version-linked) as if it were a
+	// whole book. A manual organize leaves it false: its caller chose the book.
+	RequireReadableAudio bool
 }
 
 // Stats holds organize operation statistics.
@@ -406,7 +417,7 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	}
 
 	// Filter books that need organizing
-	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log)
+	booksToOrganize, alreadyCorrect, heldBack := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{requireReadableAudio: req.RequireReadableAudio})
 
 	logMsg = fmt.Sprintf("Found %d books that need organizing, %d already correct (out of %d total)",
 		len(booksToOrganize), len(alreadyCorrect), len(allBooks))
@@ -417,6 +428,7 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	stats := orgSvc.organizeBooksOpts(ctx, booksToOrganize, alreadyCorrect, log, req.OperationID, req.LockBooksAgainstScan, scope)
 	stats.addCollision(OutcomePlaceholderSkipped, heldBack.placeholderTitle)
 	stats.addCollision(OutcomeVersionGroupUnreadable, heldBack.versionGroupUnreadable)
+	stats.addCollision(OutcomeUnreadableAudio, heldBack.unreadableAudio)
 	for outcome, n := range scopeHeld {
 		stats.addCollision(outcome, n)
 	}
@@ -783,7 +795,7 @@ func (orgSvc *Service) autoBackup(ctx context.Context, log logger.Logger) backup
 }
 
 func (orgSvc *Service) FilterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger) ([]database.Book, []database.Book) {
-	toOrganize, alreadyCorrect, _ := orgSvc.filterBooksNeedingOrganization(allBooks, log)
+	toOrganize, alreadyCorrect, _ := orgSvc.filterBooksNeedingOrganization(allBooks, log, filterOptions{})
 	return toOrganize, alreadyCorrect
 }
 
@@ -793,11 +805,18 @@ func (orgSvc *Service) FilterBooksNeedingOrganization(allBooks []database.Book, 
 type filterHeldBack struct {
 	placeholderTitle       int // OutcomePlaceholderSkipped
 	versionGroupUnreadable int // OutcomeVersionGroupUnreadable
+	unreadableAudio        int // OutcomeUnreadableAudio
+}
+
+// filterOptions are the run-level switches of the organize filter.
+type filterOptions struct {
+	// requireReadableAudio is Request.RequireReadableAudio.
+	requireReadableAudio bool
 }
 
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
 // counts of books held back that PerformOrganizeStats reports as outcomes.
-func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger) ([]database.Book, []database.Book, filterHeldBack) {
+func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger, opts filterOptions) ([]database.Book, []database.Book, filterHeldBack) {
 	booksToOrganize := make([]database.Book, 0)
 	alreadyCorrect := make([]database.Book, 0)
 	skippedMissingFiles := 0
@@ -805,6 +824,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedUnresolvedAuthor := 0
 	skippedPlaceholderTitle := 0
 	skippedVersionGroupUnreadable := 0
+	skippedUnreadableAudio := 0
 	for i, book := range allBooks {
 		// Update progress during filtering so the UI doesn't show 0/0
 		if i%500 == 0 || i == len(allBooks)-1 {
@@ -908,7 +928,22 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 			skippedPlaceholderTitle++
 			continue
 		}
+		// Audio gate (Request.RequireReadableAudio): last, so only a book that
+		// would otherwise be organized is counted. A book with no duration, or
+		// with a file whose duration probes keep failing, is not copied into the
+		// library. It is looked at again on every later run and organized once its
+		// duration is known; this filter itself never re-probes.
+		if opts.requireReadableAudio {
+			if why := orgSvc.audioNotKnownReadable(&book, log); why != "" {
+				skippedUnreadableAudio++
+				log.Debug("Organize: holding back %s: %s", book.ID, why)
+				continue
+			}
+		}
 		booksToOrganize = append(booksToOrganize, book)
+	}
+	if skippedUnreadableAudio > 0 {
+		log.Warn("Organize: Held back %d book(s) whose audio is not known to read (no duration, or an unreadable file); they are considered again on every later run and organized once their duration is known", skippedUnreadableAudio)
 	}
 	if skippedUnresolvedAuthor > 0 {
 		log.Info("Organize: Deferred %d book(s) with unresolved author — run metadata fetch, then organize renames them properly", skippedUnresolvedAuthor)
@@ -928,7 +963,34 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	return booksToOrganize, alreadyCorrect, filterHeldBack{
 		placeholderTitle:       skippedPlaceholderTitle,
 		versionGroupUnreadable: skippedVersionGroupUnreadable,
+		unreadableAudio:        skippedUnreadableAudio,
 	}
+}
+
+// audioNotKnownReadable says why book's audio is not known to read, or "" when
+// it is: the book has a positive duration and none of its present files is at
+// the unreadable-probe ceiling. A store error reading the files is NOT held
+// against the book (the duration alone decides): the organize filter already
+// treats an unreadable book_file list as its own skip, and this gate must not
+// turn a transient read error into a second reason to refuse.
+func (orgSvc *Service) audioNotKnownReadable(book *database.Book, log logger.Logger) string {
+	if book.Duration == nil || *book.Duration <= 0 {
+		return "duration is 0"
+	}
+	files, err := orgSvc.db.GetBookFiles(book.ID)
+	if err != nil {
+		log.Debug("Organize: audio gate could not read book_files of %s: %v", book.ID, err)
+		return ""
+	}
+	for i := range files {
+		if files[i].Missing {
+			continue
+		}
+		if files[i].DurationState() == database.DurationUnreadable {
+			return "a book file's audio is unreadable"
+		}
+	}
+	return ""
 }
 
 // bookNeedsReOrganize checks whether a book already in RootDir needs to be

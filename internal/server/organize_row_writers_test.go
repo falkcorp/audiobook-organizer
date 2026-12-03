@@ -28,6 +28,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
 // Three callers moved audio into the library and then wrote the book row by
@@ -73,8 +74,12 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	author, err := store.CreateAuthor("Some Author")
 	require.NoError(t, err)
 
+	// A measured duration is REQUIRED too: the auto-organize hook holds back a
+	// book whose audio is not known to read (Request.RequireReadableAudio), and
+	// a book with no duration is exactly that.
+	duration := 3600
 	book, err := store.CreateBook(&database.Book{
-		FilePath: srcDir, Title: "Some Title", AuthorID: &author.ID,
+		FilePath: srcDir, Title: "Some Title", AuthorID: &author.ID, Duration: &duration,
 	})
 	require.NoError(t, err)
 
@@ -428,8 +433,10 @@ func TestFolderAutoScanOpDelegatesToTheOrganizeHook(t *testing.T) {
 	store := rowWritersStore(t)
 
 	folder := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "Some Author - Some Title.m4b"),
-		[]byte("audio-bytes"), 0o644))
+	// Real audio of a measurable length: a scan defers a new single-file book
+	// whose tags and audio both fail to read, and the auto-organize hook holds
+	// back a book with no duration, so placeholder bytes never reach organize.
+	tooltest.WriteSilentAudio(t, filepath.Join(folder, "Some Author - Some Title.m4b"), 3)
 
 	scanner.SetStore(store)
 	t.Cleanup(func() { scanner.SetStore(nil) })
@@ -520,8 +527,10 @@ func TestPerformScanOrganizeRecordsChangesUnderRunContextOpID(t *testing.T) {
 	store := rowWritersStore(t)
 
 	folder := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(folder, "Some Author - Some Title.m4b"),
-		[]byte("audio-bytes"), 0o644))
+	// Real audio of a measurable length: a scan defers a new single-file book
+	// whose tags and audio both fail to read, and the auto-organize hook holds
+	// back a book with no duration, so placeholder bytes never reach organize.
+	tooltest.WriteSilentAudio(t, filepath.Join(folder, "Some Author - Some Title.m4b"), 3)
 
 	scanner.SetStore(store)
 	t.Cleanup(func() { scanner.SetStore(nil) })
