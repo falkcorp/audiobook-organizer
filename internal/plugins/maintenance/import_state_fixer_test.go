@@ -65,19 +65,34 @@ func newISLibrary(t *testing.T) *isLibrary {
 	require.NoError(t, err)
 	l.bsgSeries = book("Batman: The Cult", "h", func(b *database.Book) { b.SeriesID = &series.ID })
 	l.bsgPath = book("Batman: Ego", "battlestar galactica", nil)
-	l.doctorWho = book("Doctor Who: Placebo Effect", "i", nil)
+	// Held by series name, not by title: the title is a fixture, the series is
+	// what the framework's franchise guard reads here.
+	dwSeries, err := st.CreateSeries("Doctor Who", nil)
+	require.NoError(t, err)
+	l.doctorWho = book("Batman: Gotham by Gaslight", "i", func(b *database.Book) { b.SeriesID = &dwSeries.ID })
 	return l
 }
 
 func (l *isLibrary) plan(t *testing.T, f *importStateFixer) (*repairs.PlanResult, map[string]repairs.Row) {
 	t.Helper()
-	res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st}, &fakeReporter{})
+	res, err := repairs.RunPlan(context.Background(), f, nil,
+		repairs.PlanDeps{Guard: l.st, Series: l.seriesNames(t)}, &fakeReporter{})
 	require.NoError(t, err)
 	byID := map[string]repairs.Row{}
 	for _, r := range res.Rows {
 		byID[r.RowID] = r
 	}
 	return res, byID
+}
+
+// seriesNames is the framework guard's series reader, built the way the
+// production plan builds it: a book is held as Doctor Who by its series name,
+// not by anything in its title.
+func (l *isLibrary) seriesNames(t *testing.T) repairs.SeriesNamer {
+	t.Helper()
+	series, err := l.st.GetAllSeries()
+	require.NoError(t, err)
+	return repairs.SeriesNamesFrom(series)
 }
 
 func (l *isLibrary) state(t *testing.T, id string) *string {
@@ -140,7 +155,7 @@ func TestImportStateFixer_ApplyWritesOnlyTheStateAndIsUndoable(t *testing.T) {
 	require.NoError(t, err)
 	out, err := repairs.RunApply(context.Background(), f, res, "plan-1",
 		[]string{l.nilState, l.emptyState, l.notPrimary, l.bsgSeries, l.doctorWho}, false,
-		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+		repairs.ApplyDeps{Guard: l.st, Series: l.seriesNames(t), Writer: w, OpID: opID}, &fakeReporter{})
 	require.NoError(t, err)
 	require.Equal(t, 2, out.Applied, "%v", out.ByOutcome)
 
