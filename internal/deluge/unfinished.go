@@ -47,15 +47,18 @@ func UnfinishedContentPaths(torrents map[string]TorrentStatus) UnfinishedTorrent
 		if t.Progress >= torrentCompletePct {
 			continue
 		}
-		if isStuckState(t.State) {
-			out.StuckTotal++
-			out.StuckSample = append(out.StuckSample, StuckTorrent{Name: t.Name, State: t.State, Progress: t.Progress})
-		}
 		p, reason := contentPath(t.SavePath, t.Name)
 		if reason != "" {
 			out.Unplaceable++
 			out.UnplaceableSample = append(out.UnplaceableSample, UnplaceableTorrent{Name: t.Name, Reason: reason})
 			continue
+		}
+		// Counted only once the torrent is placeable: the stuck report says its
+		// files stay out of every scan, which is false for one that has no
+		// content path to skip.
+		if isStuckState(t.State) {
+			out.StuckTotal++
+			out.StuckSample = append(out.StuckSample, StuckTorrent{Name: t.Name, State: t.State, Progress: t.Progress})
 		}
 		out.Paths = append(out.Paths, p)
 	}
