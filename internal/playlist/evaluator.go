@@ -718,7 +718,9 @@ func compareBookField(a, b *database.Book, field string) int {
 	case "duration":
 		return intCmp(derefInt(a.Duration), derefInt(b.Duration))
 	case "date_added", "added":
-		return timeCmp(derefTime(a.CreatedAt), derefTime(b.CreatedAt))
+		// When the book was ADDED (AddedAt, else CreatedAt): an organize copy's
+		// row is created at organize time but keeps its source's date added.
+		return timeCmp(derefTime(a.EffectiveAddedAt()), derefTime(b.EffectiveAddedAt()))
 	case "date_modified", "modified":
 		return timeCmp(derefTime(a.UpdatedAt), derefTime(b.UpdatedAt))
 	case "itunes_last_played":

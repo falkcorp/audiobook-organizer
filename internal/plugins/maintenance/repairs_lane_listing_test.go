@@ -52,6 +52,7 @@ var laneOrder = []struct {
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},
 	{"retired-versions", repairs.GroupVersions, "Retire trashed books into their survivor"},
 	{"maintenance.relink-pre-fix-imports", repairs.GroupVersions, "Relink old imports to their versions"},
+	{"maintenance.added-at-from-source", repairs.GroupVersions, "Fix the date added on organized copies"},
 
 	{"maintenance.scan-title-revert", repairs.GroupImports, "Revert titles a scan rewrote"},
 	{"maintenance.audible-read-status", repairs.GroupImports, "Import read status from Audible"},
