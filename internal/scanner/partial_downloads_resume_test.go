@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/config"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -91,4 +93,63 @@ func TestPerformScan_SkippedFolderAdvancesTheCheckpoint(t *testing.T) {
 	assert.Contains(t, got, [2]int{2, 0}, "folder index 1 (the torrent folder) is checkpointed as done: %v", got)
 	assert.False(t, anyContains(rec.infoLines(), "Scanning folder: "+unfinished),
 		"the torrent's folder is skipped before any walk of it starts: %v", rec.infoLines())
+}
+
+// The walk resolves its root once and matches each directory it reaches against
+// that resolved root plus the relative path. This is the leg that catches a
+// walk made through a link when Deluge reports the real path: the spelled
+// path of the directory matches nothing.
+func TestCoversWalkedDir_UsesTheWalkRootResolvedOnce(t *testing.T) {
+	base := evalBase(t)
+	real := filepath.Join(base, "real-downloads")
+	unfinished := filepath.Join(real, "Hush")
+	finished := filepath.Join(real, "Knightfall")
+	for _, d := range []string{unfinished, finished} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+	link := filepath.Join(base, "link-to-downloads")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	set, _ := newUnfinishedSet([]string{unfinished}, nil)
+	require.NotNil(t, set)
+
+	// Deluge reports the real folder; the walk root is the link.
+	assert.False(t, set.coversSpelled(filepath.Join(link, "Hush")),
+		"precondition: the spelled path through the link matches nothing")
+	assert.True(t, set.coversWalkedDir(filepath.Join(link, "Hush"), link, real),
+		"the resolved root joined with the relative path names the unfinished folder")
+	assert.True(t, set.coversWalkedDir(filepath.Join(link, "Hush", "CD2"), link, real))
+	assert.False(t, set.coversWalkedDir(filepath.Join(link, "Knightfall"), link, real), "a finished sibling is not covered")
+	assert.False(t, set.coversWalkedDir(link, link, real), "the root itself is the shared save path")
+	// Without a resolved root, or for a path outside the walk root, it falls back
+	// to resolving that path itself.
+	assert.True(t, set.coversWalkedDir(filepath.Join(link, "Hush"), link, ""))
+	assert.True(t, set.coversWalkedDir(filepath.Join(link, "Hush"), filepath.Join(base, "elsewhere"), real))
+}
+
+// End to end: a library root reached through a linked ANCESTOR (a mount
+// point that is a link to the real volume), with Deluge reporting the real path.
+func TestScanDirectoryParallel_WalkRootReachedThroughALinkedAncestor(t *testing.T) {
+	base := evalBase(t)
+	realParent := filepath.Join(base, "volume")
+	unfinished := filepath.Join(realParent, "dl", "Hush")
+	finished := filepath.Join(realParent, "dl", "Knightfall")
+	for _, d := range []string{unfinished, finished} {
+		touch(t, d, "01.mp3")
+	}
+	linkParent := filepath.Join(base, "mnt")
+	if err := os.Symlink(realParent, linkParent); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	installUnfinished(t, func(context.Context) ([]string, error) { return []string{unfinished}, nil })
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+
+	books, err := ScanDirectoryParallel(context.Background(), filepath.Join(linkParent, "dl"), 2, logger.New("test"))
+	require.NoError(t, err)
+	got := walked(books)
+	assert.True(t, anyContains(got, "Knightfall"), "the finished torrent is scanned through the link: %v", got)
+	assert.False(t, anyContains(got, "Hush"), "the unfinished torrent is skipped through the link: %v", got)
 }

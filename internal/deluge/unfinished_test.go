@@ -279,6 +279,9 @@ func TestUnfinishedContentPaths_ReportsStuckTorrents(t *testing.T) {
 		"d":  {Name: "Bane", SavePath: "/dl", State: "Downloading", Progress: 50},
 		"q":  {Name: "Robin", SavePath: "/dl", State: "Queued", Progress: 0},
 		"ok": {Name: "Done", SavePath: "/dl", State: "Paused", Progress: 100},
+		// Paused but unplaceable: it has no content path to skip, so it belongs
+		// to the unplaceable report, not the stuck one.
+		"bad": {Name: "../Joker", SavePath: "/dl", State: "Paused", Progress: 10},
 	}
 	r := UnfinishedContentPaths(torrents)
 	if r.StuckTotal != 2 || len(r.StuckSample) != 2 {
@@ -286,6 +289,9 @@ func TestUnfinishedContentPaths_ReportsStuckTorrents(t *testing.T) {
 	}
 	if r.StuckSample[0].Name != "Hush" || r.StuckSample[1].Name != "Knightfall" {
 		t.Fatalf("sample not sorted by name: %+v", r.StuckSample)
+	}
+	if r.Unplaceable != 1 {
+		t.Fatalf("unplaceable = %d, want the unsafe name", r.Unplaceable)
 	}
 	// Stuck torrents are still skipped: reporting them does not release them.
 	if len(r.Paths) != 4 {
