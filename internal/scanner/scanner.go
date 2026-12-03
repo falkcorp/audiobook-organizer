@@ -1419,6 +1419,18 @@ func scannedBookDuration(mi *mediainfo.MediaInfo) (sec int, ok bool) {
 	return mi.Duration, true
 }
 
+// newFileHasNoBook reports whether the store positively says path has no book
+// row. A store that cannot say (none installed, a read error) answers false:
+// treated as "has a row", so nothing is refused on a guess.
+func newFileHasNoBook(path string) bool {
+	store := getStore()
+	if store == nil {
+		return false
+	}
+	existing, err := store.GetBookByFilePath(path)
+	return err == nil && existing == nil
+}
+
 // newFileAudioUnreadable reports whether path is a file the scan has no book
 // for yet whose audio cannot be read either. It is asked only after the tag
 // read failed. A file that already has a row keeps the old behaviour (the row
@@ -1426,11 +1438,7 @@ func scannedBookDuration(mi *mediainfo.MediaInfo) (sec int, ok bool) {
 // and a probe that could not run (ffprobe missing, a dead mount) does not make
 // a file unreadable (bookfileaudio.AudioUnreadable).
 func newFileAudioUnreadable(path string, scanLog logger.Logger) bool {
-	store := getStore()
-	if store == nil {
-		return false
-	}
-	if existing, err := store.GetBookByFilePath(path); err != nil || existing != nil {
+	if !newFileHasNoBook(path) {
 		return false
 	}
 	unreadable, why := bookfileaudio.AudioUnreadable(path)
@@ -1884,10 +1892,20 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// from the tags), so nothing about the audio is known. Whether the
 			// audio itself reads is decided here; the refusal itself is below,
 			// after the failure bookkeeping.
-			// A read that stalled (timed out) or was cancelled is not probed again:
-			// the second probe would stall the same way, or run after the scan
-			// was stopped.
-			unreadableNew := mi == nil && !processFileStalled(ctx, pfErr) && newFileAudioUnreadable(filePath, scanLog)
+			// A read that stalled (timed out) or was cancelled is not probed again
+			// (the second probe would stall the same way, or run after the scan
+			// was stopped), but a NEW file whose read stalled is still deferred,
+			// exactly as one whose audio is known unreadable is: a stalled read
+			// of a file with no book is the sparse, still-being-written file
+			// this refusal exists for.
+			var unreadableNew bool
+			if mi == nil {
+				if processFileStalled(ctx, pfErr) {
+					unreadableNew = newFileHasNoBook(filePath)
+				} else {
+					unreadableNew = newFileAudioUnreadable(filePath, scanLog)
+				}
+			}
 			if pfErr != nil {
 				failures.Record(scanLog, FileFailure{Path: filePath, Stage: FileFailureStageRead, Reason: pfErr.Error()})
 				fallbackUsed = true
