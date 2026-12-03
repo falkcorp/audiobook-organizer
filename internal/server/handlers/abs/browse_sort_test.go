@@ -131,7 +131,7 @@ func TestEnabledSortIndexDefaultsAreRecognised(t *testing.T) {
 	// sees only *Book and stripBookForMemdb nils Book.Author, so it ordered
 	// every row under one empty key. Sorting by author is now served by
 	// resolving the name while materialising the match set.
-	defaults := []string{"year", "added_at"}
+	defaults := []string{"year", "created_at", "added_at"}
 
 	if unknown := database.SetEnabledSortIndexes(defaults); len(unknown) > 0 {
 		t.Fatalf("config default names the store does not recognise: %v", unknown)
@@ -154,8 +154,11 @@ func TestEnabledSortIndexDefaultsAreRecognised(t *testing.T) {
 		// Date Added / ABS "Recently Added": indexed 2026-10-11 so it stops
 		// materialising and sorting the whole visible set per request. It
 		// orders by added_at (Book.EffectiveAddedAt) since 2026-12-02, and the
-		// default index moved with it.
+		// default set gained that index.
 		"addedAt": "added_at",
+		// The file's creation time: still the row's created_at, and its index
+		// stayed in the default beside added_at.
+		"birthtimeMs": "created_at",
 	} {
 		got := absSortField(key)
 		if got != want {
