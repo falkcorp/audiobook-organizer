@@ -30,40 +30,42 @@ func (s *dirtyFoldersStore) GetDirtyBookFoldersContext(context.Context) ([]strin
 	return s.dirty, nil
 }
 
-// The resume checkpoint is an index into the folder list. A folder that is an
+// The resume checkpoint is an index into the folder list, vouched for by a
+// fingerprint of the folders up to it (ScanCheckpoint). A folder that is an
 // unfinished torrent's content is skipped inside the loop, not removed from the
-// list, so a resumed run's index still names the folder it was saved for.
+// list, so the index and the fingerprint keep describing the same folders.
 //
 // List here: [import path, torrent folder (unfinished), later folder]. Resuming
-// at index 2 must scan the later folder; with the torrent folder removed from
-// the list the list would have 2 entries and index 2 would run past the end.
+// at index 2 with the fingerprint of that list must scan the later folder; with
+// the torrent folder removed from the list the list would have 2 entries and
+// index 2 would run past the end (or, with the fingerprint recomputed over the
+// shorter list, be discarded and restart from the first folder).
 func TestPerformScan_ResumeIndexSurvivesAnUnfinishedFolderInTheList(t *testing.T) {
-	base := evalBase(t)
-	unfinished := filepath.Join(base, "dl", "Hush")
-	later := filepath.Join(base, "dl", "Knightfall")
+	st, root := installDirtyFoldersStore(t, "Hush", "Knightfall")
+	unfinished, later := filepath.Join(root, "Hush"), filepath.Join(root, "Knightfall")
 	touch(t, unfinished, "01.mp3")
 	// The later folder holds no audio: the stub store implements only what a
 	// scan of folders needs, and nothing here may reach book creation.
 	require.NoError(t, os.MkdirAll(later, 0o755))
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{unfinished}, nil })
-
-	slow := installSlowWorksStore(t, 0)
-	st := &dirtyFoldersStore{slowWorksStore: slow, dirty: []string{unfinished, later}}
-	SetStore(st)
 	ss := NewScanService(st)
 
+	list := []string{root, unfinished, later}
 	var mu sync.Mutex
-	var checkpoints [][2]int
+	var checkpoints []ScanCheckpoint
 	rec := newLevelRecorder()
 	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
-		ResumeFolderIdx: 2,
-		Checkpoint: func(folderIdx, itemOffset int) {
+		ResumeFolderIdx:          2,
+		ResumeFoldersFingerprint: fingerprintAt(folderPrefixFingerprints(list), 2),
+		Checkpoint: func(c ScanCheckpoint) {
 			mu.Lock()
-			checkpoints = append(checkpoints, [2]int{folderIdx, itemOffset})
+			checkpoints = append(checkpoints, c)
 			mu.Unlock()
 		},
 	}, rec))
 
+	assert.False(t, anyContains(rec.infoLines(), "Discarding scan checkpoint"),
+		"the fingerprint of the intact list must be accepted: %v", rec.infoLines())
 	assert.True(t, anyContains(rec.infoLines(), "Scanning folder: "+later),
 		"the folder at the resume index must be scanned; log: %v", rec.infoLines())
 	assert.False(t, anyContains(rec.infoLines(), "Scanning folder: "+unfinished), "the unfinished torrent's folder is not walked")
@@ -71,28 +73,56 @@ func TestPerformScan_ResumeIndexSurvivesAnUnfinishedFolderInTheList(t *testing.T
 	mu.Lock()
 	defer mu.Unlock()
 	require.NotEmpty(t, checkpoints)
-	assert.Equal(t, [2]int{3, 0}, checkpoints[len(checkpoints)-1], "the last folder finished at its own index")
+	last := checkpoints[len(checkpoints)-1]
+	assert.Equal(t, 3, last.FolderIdx, "the last folder finished at its own index")
+	assert.Equal(t, fingerprintAt(folderPrefixFingerprints(list), 3), last.FoldersFingerprint)
 }
 
-// A skipped folder is recorded as completed, so a restart does not wait on it.
-func TestPerformScan_SkippedFolderAdvancesTheCheckpoint(t *testing.T) {
-	base := evalBase(t)
-	unfinished := filepath.Join(base, "dl", "Hush")
+// A skipped folder is recorded as completed, with the fingerprint of the
+// unmodified list, and that checkpoint is accepted by a later resume: a restart
+// after a deploy neither waits on the folder nor discards the position.
+func TestPerformScan_SkippedFolderAdvancesTheCheckpointAndItRoundTrips(t *testing.T) {
+	st, root := installDirtyFoldersStore(t, "Hush")
+	unfinished := filepath.Join(root, "Hush")
 	touch(t, unfinished, "01.mp3")
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{unfinished}, nil })
-	slow := installSlowWorksStore(t, 0)
-	st := &dirtyFoldersStore{slowWorksStore: slow, dirty: []string{unfinished}}
-	SetStore(st)
 	ss := NewScanService(st)
 
-	var got [][2]int
+	var got []ScanCheckpoint
 	rec := newLevelRecorder()
 	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
-		Checkpoint: func(i, o int) { got = append(got, [2]int{i, o}) },
+		Checkpoint: func(c ScanCheckpoint) { got = append(got, c) },
 	}, rec))
-	assert.Contains(t, got, [2]int{2, 0}, "folder index 1 (the torrent folder) is checkpointed as done: %v", got)
+	list := []string{root, unfinished}
+	want := ScanCheckpoint{FolderIdx: 2, FoldersFingerprint: fingerprintAt(folderPrefixFingerprints(list), 2)}
+	assert.Contains(t, got, want, "folder index 1 (the torrent folder) is checkpointed as done: %v", got)
 	assert.False(t, anyContains(rec.infoLines(), "Scanning folder: "+unfinished),
 		"the torrent's folder is skipped before any walk of it starts: %v", rec.infoLines())
+
+	// Feed that checkpoint back: it describes this run's list, so it is kept.
+	rec2 := newLevelRecorder()
+	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
+		ResumeFolderIdx: want.FolderIdx, ResumeFoldersFingerprint: want.FoldersFingerprint,
+	}, rec2))
+	assert.False(t, anyContains(rec2.infoLines(), "Discarding scan checkpoint"), "%v", rec2.infoLines())
+}
+
+// installDirtyFoldersStore installs the startup-only stub with an import path
+// and dirty folders named under it (a dirty folder joins a scan only when it is
+// under an import path), and returns the store and the import path.
+func installDirtyFoldersStore(t *testing.T, dirtyNames ...string) (*dirtyFoldersStore, string) {
+	t.Helper()
+	slow := installSlowWorksStore(t, 0)
+	root, err := filepath.EvalSymlinks(slow.importPath)
+	require.NoError(t, err)
+	slow.importPath = root
+	var dirty []string
+	for _, n := range dirtyNames {
+		dirty = append(dirty, filepath.Join(root, n))
+	}
+	st := &dirtyFoldersStore{slowWorksStore: slow, dirty: dirty}
+	SetStore(st)
+	return st, root
 }
 
 // The walk resolves its root once and matches each directory it reaches against
