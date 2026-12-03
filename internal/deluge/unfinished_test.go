@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
@@ -296,5 +297,41 @@ func TestUnfinishedContentPaths_ReportsStuckTorrents(t *testing.T) {
 	// Stuck torrents are still skipped: reporting them does not release them.
 	if len(r.Paths) != 4 {
 		t.Fatalf("paths = %v, want all four unfinished torrents", r.Paths)
+	}
+}
+
+// An unfinished torrent whose save_path Deluge reports in its container
+// spelling must be skipped at the host path the scanner walks. Without the
+// mapping the skip set names a folder no host file is under and the partial
+// download is scanned as if it were finished.
+func TestUnfinishedContentPaths_MapsSavePathThroughDelugePathMappings(t *testing.T) {
+	torrents := map[string]TorrentStatus{
+		"a": {Name: "Hush", SavePath: "/container/incomplete", Progress: 40},
+		"b": {Name: "Knightfall", SavePath: "/srv/arkham/incomplete", Progress: 10}, // no row covers it
+		"c": {Name: "Year One", SavePath: "/container/done", Progress: 100},         // finished: never listed
+		"d": {Name: "Zero Hour", SavePath: "", Progress: 5},                         // no save path: still unplaceable
+	}
+
+	// Positive control: with no rows the paths are Deluge's own spelling.
+	before := UnfinishedContentPaths(torrents)
+	wantBefore := []string{
+		filepath.Join("/container/incomplete", "Hush"),
+		filepath.Join("/srv/arkham/incomplete", "Knightfall"),
+	}
+	if !reflect.DeepEqual(before.Paths, wantBefore) {
+		t.Fatalf("control (no rows): Paths = %v, want %v", before.Paths, wantBefore)
+	}
+
+	setPathMappingsForTest(t, []config.DelugePathMap{{From: "/container", To: "/srv/batcave"}})
+	got := UnfinishedContentPaths(torrents)
+	want := []string{
+		filepath.Join("/srv/arkham/incomplete", "Knightfall"),
+		filepath.Join("/srv/batcave/incomplete", "Hush"),
+	}
+	if !reflect.DeepEqual(got.Paths, want) {
+		t.Fatalf("mapped: Paths = %v, want %v", got.Paths, want)
+	}
+	if got.Unplaceable != 1 || got.UnplaceableSample[0].Reason != reasonNoSavePath {
+		t.Fatalf("mapped: Unplaceable = %d %+v, want 1 (%q)", got.Unplaceable, got.UnplaceableSample, reasonNoSavePath)
 	}
 }
