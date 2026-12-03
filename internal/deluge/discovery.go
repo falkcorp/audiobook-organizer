@@ -103,7 +103,7 @@ func classifyDiscovered(d *DiscoveredTorrent, metadataLost, fetching, exists, ma
 	case fetching:
 		d.Status = DiscoveryStatusDownloading
 		d.Reason = "Deluge is still fetching the torrent's metadata (added within the last hour)"
-	case !metadataLost && d.Progress < 100:
+	case !metadataLost && d.Progress < torrentCompletePct:
 		// Deluge still has the metadata, so its progress is trustworthy, and
 		// a partial download's files need not exist yet. First, so an
 		// in-progress torrent is never reported as stranded.
