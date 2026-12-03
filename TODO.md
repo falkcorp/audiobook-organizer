@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.66 -->
+<!-- version: 10.78.67 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-12-02 -->
+<!-- last-edited: 2026-12-03 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,50 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **W3-RATE-EXPENSIVE** Owner decision, no code change: RateExpensive is a
+      separate per-client bucket of the same size as RateDefault
+      (`core/internal/httpmw/ratelimit.go:59` keys the bucket class|client), so a
+      client that mixes expensive and ordinary routes gets up to twice HEAD's
+      request budget. Decide whether that doubling is accepted, or whether the
+      two classes should share one budget per client; record the answer in the
+      decisions log.
+
+- [ ] **W6-APP-COREQUIREMENT** Core-owned native routes can require only core
+      scopes: `core/httpapi/router.go` checkPerm R6 refuses a foreign scope
+      (ErrForeignScope). The fix is app-declared co-requirements through
+      `app.Options`, which the router ANDs with the route's own permission, with
+      R6 relaxed only for the path the app declared, plus an archtest that core
+      never names an app scope. No migrated principal is affected today, but a
+      native role created after R2 holding only the core scope would pass a
+      route the app meant to protect with its own scope. It must land before the
+      R2 release.
+
+- [ ] **ASIN-BACKFILL-SCHEDULE-GATE** The `asin_backfill` scheduled task ships at a 6 hour interval and sends `dry_run:false`, so on a fresh deploy the first tick writes ASINs and ISBNs for the whole library with no preview or sample. That bypasses the owner's preview, 20-book sample, apply rule for identifier backfills. Make the first scheduled run after an upgrade a preview (or ship the interval at 0 until an owner turns it on), and say so in the task description. Until then the runbook turns the schedule off before the first preview.
+
+- [ ] **AUTO-FILLED-COUNTS-ASIN-BACKFILL** `maintenance.auto-filled-status` reads every `fetched` history row in title, author, series, narrator, description, publisher, language, asin, isbn10, isbn13 and cover_url as proof that a metadata fetch filled the book, with no date cutoff and no source exclusion. `metafetch.asin-backfill` writes `fetched` rows for asin and isbn13 under the source `Audible (asin-backfill)`, so a book it filled is planned as a plain fetch and would be marked `auto_filled`, which stops it being asked for metadata. Exclude rows whose source is the ASIN backfill (or whose only filled fields are asin and isbn13) from the fixer's evidence, and add a test with a book filled only by the ASIN backfill. Until then the post-deploy runbook filters those rows out by hand.
+
+- [ ] **BSG-MANUAL-ONLY-GUARD** Battlestar Galactica books are meant to stay manual-only like Doctor Who, Big Finish and Torchwood, but no code enforces it: `internal/applygate/manual_only.go` and the Repairs framework guard name only those three, and nothing in `internal/` mentions Battlestar. `metafetch.asin-backfill` and the Repairs fixers therefore treat a Battlestar book as writable. Add the franchise to the shared manual-only check (title, series, tags, file paths, candidate fields, as for the others), with a test per caller, so the post-deploy backfills do not depend on a hand-built exclusion list.
+
+- [ ] **PURGE-BY-BOOK-IDS-AND-FOLDER-REPOINT** The trashed split books of a re-imported folder cannot be purged away: `library.purge-soft-deleted` keeps every trashed book that still owns `book_file` rows, has no book filter (its params are `delete_files`, `older_than_days`, `trashed_before`, so it acts on the whole trash), and the folder import (`POST /api/v1/import/folder`) answers 409 on any existing row, live or trashed. Book file rows are never deleted, so the legal way to free them is a repoint. Add a previewed, explicit-ids operation that moves the file rows of named trashed books onto the book the import created (or imports onto them), with history, an undo, and a refusal for any row it cannot place. It needs an owner ruling on the approach first: a repoint tool, importing a fresh copy of the folder at new paths, or restoring the split books and merging them.
+
+- [ ] **TODO-SINGLE-M4B-CHAPTERS-RECLAIM** Real chapters from the provider, one clean
+      single m4b per book, and an opt-in cleanup that reclaims the disk the old copies
+      use. Owner rulings 2026-12-01: multi-file books are NOT chaptered in place; build
+      ONE new single m4b carrying the chapters and metadata, move the old version to a
+      soft-deleted state; cleanup is USER-CONFIGURABLE (on/off, retention days, default
+      off); before anything is removed an audio fingerprint must show the new and old
+      files are the same recording; then remove the torrent from Deluge and the old
+      copies. Nothing here is built. Finding behind it: no code fetches provider
+      chapters (`internal/metadata/audible.go` reads catalog fields only); stored
+      chapters come only from markers probed in the audio files
+      (`scanner.PersistChaptersForBook`, `maintenance.chapters-backfill`).
+      Review 2026-12-01 (plan 1.3.0): seven owner questions remain (retention days,
+      bitrate, refused chapters, ledger vs rows, `superseded` status, torrents holding
+      unimported audio, re-download block); decodes must run on the decode worker.
+      Full plan, phases, tests, rollback and open questions:
+      `docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md`. Sequence it after
+      the platform-core deploy and the ASIN backfills, because it needs applied ASINs.
 
 - [ ] **F4-08-DIRWRITABLE-EUID** The store-directory write check uses the effective IDs.
       `config.CheckDatabaseDirWritable` (`internal/config/dirwritable_unix.go`)
