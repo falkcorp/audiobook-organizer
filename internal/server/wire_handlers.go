@@ -635,6 +635,15 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		}
 		return s.opRegistry.EnqueueOp(ctx, purgeSoftDeletedOpID, params, opts...)
 	})
+	// A force-rescan flags a book only where a scan would walk its folder
+	// (scanner.ScanService.DirtyFolderInScope). s.scanService is read at call
+	// time: it is assigned after the handlers are wired.
+	audiobooksH.SetDirtyFolderScope(func(dir string) (bool, error) {
+		if s.scanService == nil {
+			return false, fmt.Errorf("scan service not initialized")
+		}
+		return s.scanService.DirtyFolderInScope(dir)
+	})
 	audiobooksH.SetSearchResultCached(func(search string, authorID, seriesID *int, f audiobookspkg.ListFilters) bool {
 		return s.audiobookService != nil && s.audiobookService.SearchIsCached(search, authorID, seriesID, f)
 	})

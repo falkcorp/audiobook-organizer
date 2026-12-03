@@ -57,9 +57,12 @@ type AudiobookBookStore interface {
 	//
 	// It is precise because the scan already honours the flag end-to-end:
 	// GetDirtyBookFolders adds the book's immediate parent directory to the scan
-	// list (even outside the configured import paths), and classifySkipFile returns
-	// false for a book with NeedsRescan set while still skipping every unchanged
-	// sibling in that directory. Cost is one directory walk plus one book.
+	// list, but only when it is under an enabled import path, the library root or
+	// the iTunes media root (scanner dirtyFolderScope; ForceRescanAudiobook
+	// refuses a book outside them rather than flag it for nothing), and
+	// classifySkipFile returns false for a book with NeedsRescan set while still
+	// skipping every unchanged sibling in that directory. Cost is one directory
+	// walk plus one book.
 	MarkNeedsRescan(bookID string) error
 }
 

@@ -1,14 +1,16 @@
 // file: internal/scanner/dirty_scope.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 5d0e7b1c-2a43-4c8f-9b6e-7f13a8c2d490
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package scanner
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
@@ -16,6 +18,52 @@ import (
 
 // dirtyScopeSampleSize bounds how many dropped folders the scan log names.
 const dirtyScopeSampleSize = 5
+
+// scopeVerdict is why a dirty folder is in or out of scope. The three drop
+// reasons are separate verdicts because they have different remedies: no root
+// matching is "add an import path", resolving outside a root is a symlink the
+// operator may not know about, and an unresolvable path is a broken mount.
+type scopeVerdict int
+
+const (
+	// scopeIn: the folder is a root or under one, as spelled and resolved.
+	scopeIn scopeVerdict = iota
+	// scopeNoRootMatch: no root contains the folder as it is spelled (this
+	// also covers an empty or relative folder).
+	scopeNoRootMatch
+	// scopeOutsideRoot: the folder is under a root as spelled, but its
+	// symbolic links resolve it to a place outside that root.
+	scopeOutsideRoot
+	// scopeUnresolvable: the folder is under a root as spelled but could not
+	// be resolved (a link cycle, an unreadable ancestor); it fails closed.
+	scopeUnresolvable
+)
+
+// dropTally counts dropped dirty folders by reason and keeps a bounded sample.
+type dropTally struct {
+	noRootMatch  int
+	outsideRoot  int
+	unresolvable int
+	sample       []string
+}
+
+func (t *dropTally) total() int { return t.noRootMatch + t.outsideRoot + t.unresolvable }
+
+func (t *dropTally) add(dir string, v scopeVerdict) {
+	switch v {
+	case scopeNoRootMatch:
+		t.noRootMatch++
+	case scopeOutsideRoot:
+		t.outsideRoot++
+	case scopeUnresolvable:
+		t.unresolvable++
+	default:
+		return
+	}
+	if len(t.sample) < dirtyScopeSampleSize {
+		t.sample = append(t.sample, dir)
+	}
+}
 
 // scopeRoot is one folder the scanner is allowed to walk for a dirty book:
 // the spelling it was configured under and where it resolves on disk.
@@ -43,7 +91,14 @@ type dirtyFolderScope struct {
 // directory accident, not a place). A root that cannot be resolved on disk
 // admits nothing, and a root that resolves to the top of the filesystem is
 // ignored, since it would admit every absolute path.
-func newDirtyFolderScope(roots []string, log logger.Logger) *dirtyFolderScope {
+//
+// warn reports a root that was dropped; nil discards the report. The scan passes
+// its logger's Warn; a per-request caller passes nil so a bad root is reported
+// once per scan rather than once per click.
+func newDirtyFolderScope(roots []string, warn func(format string, args ...any)) *dirtyFolderScope {
+	if warn == nil {
+		warn = func(string, ...any) {}
+	}
 	s := &dirtyFolderScope{}
 	seen := make(map[string]struct{}, len(roots))
 	for _, r := range roots {
@@ -57,12 +112,12 @@ func newDirtyFolderScope(roots []string, log logger.Logger) *dirtyFolderScope {
 		seen[spelled] = struct{}{}
 		resolved, err := pathutil.ResolveExistingPrefix(spelled)
 		if err != nil {
-			log.Warn("Dirty-folder scope: root %s cannot be resolved and admits no dirty folders: %s",
+			warn("Dirty-folder scope: root %s cannot be resolved and admits no dirty folders: %s",
 				logger.SanitizeLogValue(spelled), logger.SanitizeLogValue(err.Error()))
 			continue
 		}
 		if filepath.Dir(resolved) == resolved {
-			log.Warn("Dirty-folder scope: root %s resolves to the filesystem root and is ignored: it would admit every folder",
+			warn("Dirty-folder scope: root %s resolves to the filesystem root and is ignored: it would admit every folder",
 				logger.SanitizeLogValue(spelled))
 			continue
 		}
@@ -71,19 +126,19 @@ func newDirtyFolderScope(roots []string, log logger.Logger) *dirtyFolderScope {
 	return s
 }
 
-// contains reports whether dir is a root or lies under one, both as spelled
-// and with its symbolic links resolved. Both legs must hold for the SAME root:
-// a link under a root that points outside it is out of scope, and so is a
-// path that is only under a root once a link is followed. A dir that cannot be
-// resolved (a link cycle, an unreadable ancestor) fails closed.
+// classify says whether dir is a root or lies under one, both as spelled and
+// with its symbolic links resolved, and if not, why not. Both legs must hold for
+// the SAME root: a link under a root that points outside it is out of scope, and
+// so is a path that is only under a root once a link is followed. A dir that
+// cannot be resolved (a link cycle, an unreadable ancestor) fails closed.
 //
 // This is the same two-leg test fileops.checkAllowed applies to request-
 // supplied paths, narrowed to the roots a scan is actually fed from: fileops'
 // own allow-list also holds the folder-browser's default prefixes (/home,
 // /mnt, ...), which would admit nearly every download folder.
-func (s *dirtyFolderScope) contains(dir string) bool {
+func (s *dirtyFolderScope) classify(dir string) scopeVerdict {
 	if dir == "" || !filepath.IsAbs(dir) {
-		return false
+		return scopeNoRootMatch
 	}
 	clean := filepath.Clean(dir)
 	var candidates []scopeRoot
@@ -93,81 +148,117 @@ func (s *dirtyFolderScope) contains(dir string) bool {
 		}
 	}
 	if len(candidates) == 0 {
-		return false
+		return scopeNoRootMatch
 	}
 	resolved, err := pathutil.ResolveExistingPrefix(clean)
 	if err != nil {
-		return false
+		return scopeUnresolvable
 	}
 	for _, r := range candidates {
 		if pathutil.IsWithin(resolved, r.resolved) {
-			return true
+			return scopeIn
 		}
 	}
-	return false
+	return scopeOutsideRoot
 }
 
-// partition splits dirty into the folders in scope and those outside it,
-// keeping the input order. Resolving a folder is a handful of lstat calls, so
-// this stays a plain loop: it is not DB, network or CPU work, and a worker
-// pool would only add ordering and locking for no wall-clock gain.
-func (s *dirtyFolderScope) partition(dirty []string) (kept, dropped []string) {
+// contains reports whether dir is in scope (classify == scopeIn).
+func (s *dirtyFolderScope) contains(dir string) bool { return s.classify(dir) == scopeIn }
+
+// partition splits dirty into the folders in scope, keeping the input order,
+// and tallies the rest by reason. Resolving a folder is a handful of lstat
+// calls, so this stays a plain loop: it is not DB, network or CPU work, and a
+// worker pool would only add ordering and locking for no wall-clock gain.
+func (s *dirtyFolderScope) partition(dirty []string) (kept []string, dropped dropTally) {
 	for _, d := range dirty {
-		if s.contains(d) {
+		if v := s.classify(d); v == scopeIn {
 			kept = append(kept, d)
 		} else {
-			dropped = append(dropped, d)
+			dropped.add(d, v)
 		}
 	}
 	return kept, dropped
 }
 
-// dirtyScopeRoots lists the configured places a dirty folder may come from.
-// A failure to read the import paths leaves them out (so fewer folders are
-// admitted, never more) and is logged.
-func (ss *ScanService) dirtyScopeRoots(log logger.Logger) []string {
+// scopeRootsFor lists the places a dirty folder may come from: every enabled
+// import path, the library root and the iTunes media root. The scan and the
+// force-rescan handler both build their scope from it, so they cannot disagree
+// about which folders a scan would walk.
+func scopeRootsFor(importPaths []database.ImportPath, cfg *config.Config) []string {
 	var roots []string
-	importPaths, err := ss.db.GetAllImportPaths()
-	if err != nil {
-		log.Warn("Dirty-folder scope: cannot read import paths, admitting only the library and iTunes roots: %v", err)
-	}
 	for _, ip := range importPaths {
 		if ip.Enabled {
 			roots = append(roots, ip.Path)
 		}
 	}
+	return append(roots, cfg.RootDir, cfg.ITunes.MediaRoot)
+}
+
+// dirtyScopeRoots lists the configured places a dirty folder may come from for
+// a scan. A failure to read the import paths leaves them out (so fewer folders
+// are admitted, never more) and is logged. It also warns when
+// itunes.media_root is set to something that is not an absolute local path: the
+// scope ignores such a root without a word otherwise, and every iTunes-side
+// dirty folder is then dropped.
+func (ss *ScanService) dirtyScopeRoots(log logger.Logger) []string {
+	importPaths, err := ss.db.GetAllImportPaths()
+	if err != nil {
+		log.Warn("Dirty-folder scope: cannot read import paths, admitting only the library and iTunes roots: %v", err)
+	}
 	cfg := ss.config()
-	roots = append(roots, cfg.RootDir, cfg.ITunes.MediaRoot)
-	return roots
+	if mr := cfg.ITunes.MediaRoot; mr != "" && !filepath.IsAbs(mr) {
+		log.Warn("Dirty-folder scope: itunes.media_root %s is not an absolute local path (a URL, a relative path or another OS's spelling), so it is ignored and no iTunes folder can join a scan through its dirty books",
+			logger.SanitizeLogValue(mr))
+	}
+	return scopeRootsFor(importPaths, cfg)
+}
+
+// DirtyFolderInScope reports whether a scan would walk dir if a book in it were
+// flagged needs_rescan: whether it is under an enabled import path, the library
+// root or the iTunes root. The force-rescan endpoint asks it before flagging a
+// book, because a flag on a book outside the scope is silently never acted on.
+//
+// A failure to read the import paths is returned, not folded into "out of
+// scope": at request time that would tell the user their book is outside every
+// root when the truth is that the answer is unknown.
+func (ss *ScanService) DirtyFolderInScope(dir string) (bool, error) {
+	importPaths, err := ss.db.GetAllImportPaths()
+	if err != nil {
+		return false, fmt.Errorf("read import paths: %w", err)
+	}
+	return newDirtyFolderScope(scopeRootsFor(importPaths, ss.config()), nil).contains(dir), nil
 }
 
 // config is the settings snapshot this service reads: the injected source, or
-// the live one.
+// config.Snapshot (a value copy taken under the config read lock).
+//
+// Not config.Get: internal/arch's TestConfigCOWReadersWaitForTestWriters
+// refuses a production Get() while the scanner package still has direct test
+// writers of config.AppConfig, and Snapshot reads the same mirror those
+// writers assign. It must not be &config.AppConfig either, which is the
+// unsynchronised legacy global.
 func (ss *ScanService) config() *config.Config {
 	if ss.cfg != nil {
 		return ss.cfg()
 	}
-	return &config.AppConfig
+	snap := config.Snapshot()
+	return &snap
 }
 
 // mergeDirtyFolders appends to foldersToScan every dirty folder that is in
-// scope and not already listed, and logs how many were dropped with a sample.
-// It returns the extended list.
+// scope and not already listed, and logs how many were dropped, by reason, with
+// a sample. It returns the extended list.
 func (ss *ScanService) mergeDirtyFolders(foldersToScan, dirtyFolders []string, log logger.Logger) []string {
-	scope := newDirtyFolderScope(ss.dirtyScopeRoots(log), log)
+	scope := newDirtyFolderScope(ss.dirtyScopeRoots(log), log.Warn)
 	kept, dropped := scope.partition(dirtyFolders)
 
-	if len(dropped) > 0 {
-		sample := dropped
-		if len(sample) > dirtyScopeSampleSize {
-			sample = sample[:dirtyScopeSampleSize]
-		}
-		clean := make([]string, len(sample))
-		for i, d := range sample {
+	if n := dropped.total(); n > 0 {
+		clean := make([]string, len(dropped.sample))
+		for i, d := range dropped.sample {
 			clean[i] = logger.SanitizeLogValue(d)
 		}
-		log.Info("Dirty-folder scope: dropped %d of %d dirty folders outside every enabled import path, the library root and the iTunes root (sample: %s)",
-			len(dropped), len(dirtyFolders), strings.Join(clean, "; "))
+		log.Info("Dirty-folder scope: dropped %d of %d dirty folders (%d under no enabled import path, library root or iTunes root as spelled; %d resolving outside the root they are under; %d that could not be resolved); sample: %s",
+			n, len(dirtyFolders), dropped.noRootMatch, dropped.outsideRoot, dropped.unresolvable, strings.Join(clean, "; "))
 	}
 
 	folderSet := make(map[string]bool, len(foldersToScan))

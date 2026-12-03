@@ -1,7 +1,7 @@
 // file: internal/server/library_core_ops.go
-// version: 1.16.2
+// version: 1.16.3
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-19
+// last-edited: 2026-12-03
 
 // library_core_ops registers the scan, organize, and transcode OperationDefs
 // that previously went through the legacy BridgeQueue.
@@ -97,7 +97,9 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		//
 		// This now genuinely continues mid-scan. resumeRestart() merges the saved
 		// checkpoint blob into params; scanner.LibraryScanParams carries matching
-		// resume_folder_idx / resume_item_offset fields, and the scan path calls
+		// resume_folder_idx / resume_item_offset / resume_folders_fingerprint
+		// fields (the fingerprint is what lets the scan refuse an index that was
+		// counted against a different folder list), and the scan path calls
 		// Checkpoint() after every completed chunk of books and every completed
 		// folder.
 		//
@@ -212,20 +214,22 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 	}
 
 	scanReq := &scanner.ScanRequest{
-		FolderPath:       p.FolderPath,
-		ForceUpdate:      p.ForceUpdate,
-		IncludeRootDir:   p.IncludeRootDir,
-		ResumeFolderIdx:  p.ResumeFolderIdx,
-		ResumeItemOffset: p.ResumeItemOffset,
-		Checkpoint: func(folderIdx, itemOffset int) {
+		FolderPath:               p.FolderPath,
+		ForceUpdate:              p.ForceUpdate,
+		IncludeRootDir:           p.IncludeRootDir,
+		ResumeFolderIdx:          p.ResumeFolderIdx,
+		ResumeItemOffset:         p.ResumeItemOffset,
+		ResumeFoldersFingerprint: p.ResumeFoldersFingerprint,
+		Checkpoint: func(cp scanner.ScanCheckpoint) {
 			// Errors are deliberately swallowed: a checkpoint is an
 			// optimisation for the NEXT run, and failing the scan
 			// because we could not record where it got to would trade a
 			// working scan for a lost one.
 			if env.Checkpoint != nil {
 				_ = env.Checkpoint(scanner.LibraryScanCheckpoint{
-					ResumeFolderIdx:  folderIdx,
-					ResumeItemOffset: itemOffset,
+					ResumeFolderIdx:          cp.FolderIdx,
+					ResumeItemOffset:         cp.ItemOffset,
+					ResumeFoldersFingerprint: cp.FoldersFingerprint,
 				})
 			}
 		},
@@ -309,7 +313,7 @@ func libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p scanner.Librar
 	if ok, rerr := rc.Restore(&ck); rerr != nil {
 		return nil, fmt.Errorf("%s: restore checkpoint: %w", kind, rerr)
 	} else if ok {
-		p.ResumeFolderIdx, p.ResumeItemOffset = ck.ResumeFolderIdx, ck.ResumeItemOffset
+		p.ResumeFolderIdx, p.ResumeItemOffset, p.ResumeFoldersFingerprint = ck.ResumeFolderIdx, ck.ResumeItemOffset, ck.ResumeFoldersFingerprint
 	}
 	w, err := t7NewWriter(kind, deps, rc)
 	if err != nil {
