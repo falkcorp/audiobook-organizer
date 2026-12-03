@@ -1,7 +1,7 @@
 // file: internal/scanner/dirty_scope_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 0c9a4e6d-83b5-4f27-a1d8-52e7b9f3c614
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package scanner
 
@@ -27,6 +27,7 @@ type infoRecorder struct {
 	logger.Logger
 	mu    sync.Mutex
 	infos []string
+	warns []string
 }
 
 func newInfoRecorder() *infoRecorder { return &infoRecorder{Logger: logger.New("test")} }
@@ -36,6 +37,19 @@ func (l *infoRecorder) Info(format string, args ...any) {
 	l.infos = append(l.infos, fmt.Sprintf(format, args...))
 	l.mu.Unlock()
 	l.Logger.Info(format, args...)
+}
+
+func (l *infoRecorder) Warn(format string, args ...any) {
+	l.mu.Lock()
+	l.warns = append(l.warns, fmt.Sprintf(format, args...))
+	l.mu.Unlock()
+	l.Logger.Warn(format, args...)
+}
+
+func (l *infoRecorder) warnLines() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.warns...)
 }
 
 func (l *infoRecorder) lines() []string {
@@ -104,7 +118,7 @@ func TestMergeDirtyFolders_KeepsInScopeDropsTheRest(t *testing.T) {
 	ss := f.apply(t)
 
 	inImport := mkdir(t, f.importPath, "Batman Year One")
-	inLibrary := mkdir(t, f.libraryRoot, "Frank Miller", "The Dark Knight Returns")
+	inLibrary := mkdir(t, f.libraryRoot, "Alfred Pennyworth", "The Dark Knight Returns")
 	inITunes := mkdir(t, f.itunesRoot, "Music", "The Long Halloween")
 	inDownloads := mkdir(t, f.downloads, "Hush")
 	inDisabled := mkdir(t, f.disabledPath, "Knightfall")
@@ -318,4 +332,141 @@ func TestScan_DirtyFolderOutsideScopeIsNeverWalked(t *testing.T) {
 	}
 	assert.True(t, walkedInside, "a dirty folder under an enabled import path is still scanned; log: %v", rec.lines())
 	assert.False(t, walkedOutside, "a dirty folder outside every root must not be scanned")
+}
+
+// The three drop reasons are told apart, because each has a different remedy:
+// add an import path, find the symlink, or fix the mount.
+func TestClassify_SeparatesTheThreeDropReasons(t *testing.T) {
+	f := newScopeFixture(t)
+	scope := newDirtyFolderScope([]string{f.importPath}, nil)
+
+	inside := mkdir(t, f.importPath, "Batman Year One")
+	assert.Equal(t, scopeIn, scope.classify(inside))
+	assert.Equal(t, scopeNoRootMatch, scope.classify(filepath.Join(f.downloads, "Hush")))
+	assert.Equal(t, scopeNoRootMatch, scope.classify(""))
+	assert.Equal(t, scopeNoRootMatch, scope.classify("Batman Year One"), "a relative folder matches no root")
+
+	escape := filepath.Join(f.importPath, "Venom Link")
+	if err := os.Symlink(f.downloads, escape); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	assert.Equal(t, scopeOutsideRoot, scope.classify(filepath.Join(escape, "Bane")),
+		"under the root as spelled, resolving outside it")
+
+	a, b := filepath.Join(f.importPath, "Two-Face A"), filepath.Join(f.importPath, "Two-Face B")
+	require.NoError(t, os.Symlink(b, a))
+	require.NoError(t, os.Symlink(a, b))
+	assert.Equal(t, scopeUnresolvable, scope.classify(filepath.Join(a, "Harvey Dent")),
+		"a link cycle cannot be resolved and fails closed")
+}
+
+// The per-reason counts are what tells an operator whether to add an import
+// path, hunt a symlink or fix a mount, so each count must reach the log line.
+func TestMergeDirtyFolders_LogsACountPerDropReason(t *testing.T) {
+	f := newScopeFixture(t)
+	ss := f.apply(t)
+
+	noRoot1 := mkdir(t, f.downloads, "Hush")
+	noRoot2 := mkdir(t, f.downloads, "Bane")
+	noRoot3 := mkdir(t, f.disabledPath, "Knightfall")
+	escape := filepath.Join(f.importPath, "Venom Link")
+	if err := os.Symlink(f.downloads, escape); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	outside := filepath.Join(escape, "Bane")
+	a, b := filepath.Join(f.libraryRoot, "Two-Face A"), filepath.Join(f.libraryRoot, "Two-Face B")
+	require.NoError(t, os.Symlink(b, a))
+	require.NoError(t, os.Symlink(a, b))
+	unresolvable1 := filepath.Join(a, "Harvey Dent")
+	unresolvable2 := filepath.Join(b, "Two-Face")
+	keep := mkdir(t, f.importPath, "Batman Year One")
+
+	rec := newInfoRecorder()
+	got := ss.mergeDirtyFolders(nil, []string{noRoot1, noRoot2, noRoot3, outside, unresolvable1, unresolvable2, keep}, rec)
+	assert.Equal(t, []string{keep}, got)
+
+	var summary string
+	for _, l := range rec.lines() {
+		if strings.Contains(l, "Dirty-folder scope: dropped") {
+			summary = l
+		}
+	}
+	require.NotEmpty(t, summary, "log: %v", rec.lines())
+	assert.Contains(t, summary, "dropped 6 of 7")
+	assert.Contains(t, summary, "3 under no enabled import path, library root or iTunes root as spelled")
+	assert.Contains(t, summary, "1 resolving outside the root they are under")
+	assert.Contains(t, summary, "2 that could not be resolved")
+}
+
+func TestScanRoots_WarnsWhenITunesMediaRootIsNotAnAbsoluteLocalPath(t *testing.T) {
+	f := newScopeFixture(t)
+	for _, tc := range []struct {
+		name, mediaRoot string
+		wantWarn        bool
+	}{
+		{"url", "smb://wayne-tower.example/Media", true},
+		{"relative", "Wayne Tower Media", true},
+		{"windows spelling", `D:\Wayne Tower Media`, true},
+		{"absolute", f.itunesRoot, false},
+		{"unset", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ss := f.apply(t)
+			ss.cfg = config.Fixed(&config.Config{RootDir: f.libraryRoot, ITunes: config.ITunesConfig{MediaRoot: tc.mediaRoot}})
+			rec := newInfoRecorder()
+			ss.mergeDirtyFolders(nil, nil, rec)
+
+			var warned bool
+			for _, w := range rec.warnLines() {
+				if strings.Contains(w, "itunes.media_root") {
+					warned = true
+				}
+			}
+			assert.Equal(t, tc.wantWarn, warned, "warns: %v", rec.warnLines())
+		})
+	}
+}
+
+// DirtyFolderInScope is what the force-rescan endpoint asks before it flags a
+// book. It must answer from the same roots the scan uses.
+func TestDirtyFolderInScope(t *testing.T) {
+	f := newScopeFixture(t)
+	ss := f.apply(t)
+	for dir, want := range map[string]bool{
+		mkdir(t, f.importPath, "Batman Year One"):     true,
+		mkdir(t, f.libraryRoot, "Hush"):               true,
+		mkdir(t, f.itunesRoot, "Music", "Knightfall"): true,
+		mkdir(t, f.downloads, "Bane"):                 false,
+		mkdir(t, f.disabledPath, "Year Two"):          false,
+		"":                                            false,
+	} {
+		got, err := ss.DirtyFolderInScope(dir)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, "DirtyFolderInScope(%q)", dir)
+	}
+}
+
+// An unreadable import-path list must surface as an error: reporting it as
+// "out of scope" would tell the user their book is outside every root when the
+// truth is that nobody knows.
+func TestDirtyFolderInScope_ImportPathReadErrorIsAnError(t *testing.T) {
+	f := newScopeFixture(t)
+	ss := NewScanService(&database.MockStore{
+		GetAllImportPathsFunc: func() ([]database.ImportPath, error) { return nil, fmt.Errorf("db unavailable") },
+	})
+	ss.cfg = f.source()
+	inImport := mkdir(t, f.importPath, "Batman Year One")
+
+	ok, err := ss.DirtyFolderInScope(inImport)
+	require.Error(t, err)
+	assert.False(t, ok)
+}
+
+// The default Source is a config.Snapshot copy: a later write to the live
+// config must not be visible through a snapshot already taken, and the service
+// must not hand out the address of the global itself.
+func TestConfig_LiveSnapshotIsACopyNotTheGlobal(t *testing.T) {
+	ss := NewScanService(&database.MockStore{})
+	got := ss.config()
+	assert.NotSame(t, &config.AppConfig, got, "config() must not return the legacy global's address")
 }
