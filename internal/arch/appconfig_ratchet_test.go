@@ -75,7 +75,7 @@ var appConfigRatchet = map[string]int{
 	"internal/plugins/metafetch":          1,
 	"internal/reconcile":                  8,
 	"internal/remux":                      2,
-	"internal/scanner":                    35,
+	"internal/scanner":                    31,
 	"internal/scheduler":                  59,
 	"internal/search":                     1,
 	"internal/server":                     171,
