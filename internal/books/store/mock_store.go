@@ -119,6 +119,7 @@ type MockStore struct {
 	CreateBookFunc                       func(book *Book) (*Book, error)
 	UpdateBookFunc                       func(id string, book *Book) (*Book, error)
 	ModifyBookFunc                       func(id string, fn func(*Book) error) (*Book, error)
+	ModifyBookPreservingUpdatedAtFunc    func(id string, fn func(*Book) error) (*Book, error)
 	FillBookMediaInfoFunc                func(id string, patch BookMediaInfoPatch) (*Book, error)
 	UpdateBookRatingFunc                 func(id string, req UpdateBookRatingRequest) error
 	UpdateBookRatingError                error
@@ -1580,6 +1581,18 @@ func (m *MockStore) ModifyBook(id string, fn func(*Book) error) (*Book, error) {
 		return nil, err
 	}
 	return m.UpdateBook(id, book)
+}
+
+// ModifyBookPreservingUpdatedAt uses ModifyBookPreservingUpdatedAtFunc when set;
+// otherwise it behaves as ModifyBook (the mock stamps no UpdatedAt on a write, so
+// there is nothing to preserve). Not part of Store, like
+// ModifyBookFileReportingRecompute: a consumer resolves it with
+// database.AsCapability.
+func (m *MockStore) ModifyBookPreservingUpdatedAt(id string, fn func(*Book) error) (*Book, error) {
+	if m.ModifyBookPreservingUpdatedAtFunc != nil {
+		return m.ModifyBookPreservingUpdatedAtFunc(id, fn)
+	}
+	return m.ModifyBook(id, fn)
 }
 
 func (m *MockStore) FillBookMediaInfo(id string, patch BookMediaInfoPatch) (*Book, error) {
