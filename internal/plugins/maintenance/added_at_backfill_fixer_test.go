@@ -452,10 +452,28 @@ func (d aaHistDeps) FragmentRepairReader() FragmentRepairReader { return d.hist 
 // re-plan of an apply run shares one more; with the index trusted it reads
 // point by point. Both reach the same verdicts.
 func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
-	verdicts := func(rows map[string]repairs.Row) map[string]string {
-		out := map[string]string{}
+	// Book ids differ between two fixtures, so every row's verdict is keyed
+	// by its title (the fixture's titles name its roles); rows sharing a
+	// title are compared as a sorted list. A proposed date taken from a
+	// row's created_at differs between fixtures, so only the fixed dates are
+	// compared as values.
+	fixed := map[string]bool{}
+	for _, d := range []time.Time{aaAdded2023, aaAdded2024, aaAdded2022Zoned} {
+		fixed[d.UTC().Format(time.RFC3339)] = true
+	}
+	verdicts := func(l *aaLibrary, rows map[string]repairs.Row) map[string][]string {
+		out := map[string][]string{}
 		for id, r := range rows {
-			out[id] = r.Skipped + "|" + r.Proposed["added_at"] + "|" + r.Fingerprint
+			b, err := l.st.GetBookByID(id)
+			require.NoError(t, err)
+			proposed := r.Proposed["added_at"]
+			if proposed != "" && !fixed[proposed] {
+				proposed = "(a created_at)"
+			}
+			out[b.Title] = append(out[b.Title], r.Skipped+"|"+proposed+"|"+r.Risk)
+		}
+		for k := range out {
+			slices.Sort(out[k])
 		}
 		return out
 	}
@@ -468,15 +486,17 @@ func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
 		return l, h, f, res, rows
 	}
 
-	_, hu, _, _, untrusted := run(t, false)
+	lu, hu, _, _, untrusted := run(t, false)
 	assert.Equal(t, int32(1), hu.scans.Load(), "untrusted index: one journal pass")
 	assert.Zero(t, hu.bookReads.Load(), "untrusted index: no per-book GetBookChanges (each would be a full scan)")
 
 	l, ht, f, res, trusted := run(t, true)
 	assert.Zero(t, ht.scans.Load(), "trusted index: no full pass")
 	assert.NotZero(t, ht.bookReads.Load(), "trusted index: point reads")
-	// Book ids differ between the two fixtures; compare by fixture role.
-	assert.Equal(t, len(verdicts(untrusted)), len(verdicts(trusted)))
+	// The skip kind, proposed date and risk of every row, both ways.
+	vu, vt := verdicts(lu, untrusted), verdicts(l, trusted)
+	require.Len(t, vu, len(untrusted)-1, "one key per title (the two Earth One copies share theirs)")
+	assert.Equal(t, vu, vt, "the one-pass view and the point reads reach the same verdicts")
 	assert.Equal(t, untrusted[hu.rowOf(t, "Batman: Year One")].Proposed, trusted[l.journalCopy].Proposed)
 
 	// An apply run whose index turns untrusted: one pass for the whole run,
