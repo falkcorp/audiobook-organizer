@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Moved here from internal/scanner (chapter_consolidation.go) on 2026-09-28 so
@@ -61,13 +62,165 @@ var (
 	chapterSeriesWordRe = regexp.MustCompile(`(?i)(?:^|[\s\-–—_.,(\[])(?:book|bk|volume|vol|no|#)\.?$`)
 )
 
+// maxNestedTrailingMarkers bounds how many trailing markers one stem may
+// carry ("Part 1, Chapter 01" is two). Real stems carry at most three
+// ("Disc 1 Part 2 Chapter 3"); the bound only keeps a pathological stem from
+// looping long.
+const maxNestedTrailingMarkers = 4
+
+// nestedChapterMarkers switches the stripping of nested trailing markers on.
+// It is always on in production; SetNestedChapterMarkersForTest turns it off so
+// a test can prove a fixture depends on it (a mutant check).
+var nestedChapterMarkers atomic.Bool
+
+func init() { nestedChapterMarkers.Store(true) }
+
+// SetNestedChapterMarkersForTest switches nested trailing-marker stripping on
+// or off and returns a func restoring the previous setting. Tests only.
+func SetNestedChapterMarkersForTest(on bool) (restore func()) {
+	prev := nestedChapterMarkers.Swap(on)
+	return func() { nestedChapterMarkers.Store(prev) }
+}
+
+// chapterMarker is one marker piece a stem parse stripped: its word,
+// lower-cased and without a trailing dot ("part", "disc", "chapter"), and the
+// number it carried.
+type chapterMarker struct {
+	word string
+	n    int
+}
+
+// isPartOrDisc reports whether the marker divides a work into volumes rather
+// than chapters: part/pt, disc/disk/cd.
+func (m chapterMarker) isPartOrDisc() bool {
+	switch m.word {
+	case "part", "pt", "disc", "disk", "cd":
+		return true
+	}
+	return false
+}
+
+// chapterStem is a stem parsed into its title text and the chapter numbering
+// around it. ChapterGroupKey and ChapterPosition both read it, so the two can
+// never disagree about which pieces of a stem are numbering.
+type chapterStem struct {
+	rest    string // the title text left after stripping
+	suffix  string // "|of N" for the of-total shape
+	kind    ChapterKeyKind
+	pos     ChapterPos
+	markers []chapterMarker // marker pieces, front to back
+}
+
+func parseChapterStem(stem string) (p chapterStem) {
+	s := strings.TrimSpace(stem)
+	if chapterDateRe.MatchString(s) {
+		return chapterStem{}
+	}
+	take := func(disc bool, n int) {
+		if disc {
+			p.pos.Disc = n
+		} else {
+			p.pos.Parts = append(p.pos.Parts, n)
+		}
+	}
+	addMarker := func(piece string) {
+		if disc, n, ok := markerPiece(piece); ok {
+			take(disc, n)
+			p.markers = append(p.markers, chapterMarker{word: markerWord(piece), n: n})
+		}
+	}
+
+	if loc := chapterLeadingMarkerRe.FindStringIndex(s); loc != nil {
+		addMarker(s[:loc[1]])
+		s, p.kind = s[loc[1]:], ChapterKeyMarker
+	} else if m := chapterLeadingPairRe.FindStringSubmatchIndex(s); m != nil {
+		a, aerr := strconv.Atoi(s[m[2]:m[3]])
+		b, berr := strconv.Atoi(s[m[4]:m[5]])
+		if aerr == nil && berr == nil {
+			take(false, a)
+			take(false, b)
+			p.pos.LeadPair = true
+		}
+		s, p.kind = s[m[1]:], ChapterKeyLeading
+	} else if loc := chapterLeadingNumRe.FindStringIndex(s); loc != nil {
+		if n, ok := firstNum(chapterAnyNumRe, s[:loc[1]], 0); ok {
+			take(false, n)
+		}
+		s, p.kind = s[loc[1]:], ChapterKeyLeading
+	}
+
+	switch {
+	case chapterTrailingMarkerRe.MatchString(s):
+		// "Title Part 1, Chapter 01" carries two markers. Until 2026-12-02
+		// only the outer one was stripped, so the key kept "part 1" and each
+		// part of one book keyed apart. The inner markers are stripped too,
+		// but only MARKERS: "Title 1989 Part 1" keeps its "1989".
+		var trail []string
+		for range maxNestedTrailingMarkers {
+			piece := chapterTrailingMarkerRe.FindString(s)
+			if piece == "" {
+				break
+			}
+			trail = append(trail, piece)
+			s = s[:len(s)-len(piece)]
+			if !nestedChapterMarkers.Load() {
+				break
+			}
+		}
+		// Stripped back to front; numbered front to back, so "Part 1,
+		// Chapter 2" sorts before "Part 2, Chapter 1".
+		for i := len(trail) - 1; i >= 0; i-- {
+			addMarker(trail[i])
+		}
+		p.kind = ChapterKeyMarker
+	case chapterTrailingOfRe.MatchString(s):
+		piece := chapterTrailingOfRe.FindString(s)
+		p.suffix = "|of " + chapterTrailingOfRe.FindStringSubmatch(s)[1]
+		if n, ok := firstNum(chapterOfNumRe, piece, 1); ok {
+			take(false, n)
+		}
+		s = s[:len(s)-len(piece)]
+		if p.kind == ChapterKeyNone {
+			p.kind = ChapterKeyOfTotal
+		}
+	case chapterTrailingNumRe.MatchString(s):
+		piece := chapterTrailingNumRe.FindString(s)
+		rest := s[:len(s)-len(piece)]
+		if rest != "" && !chapterSeriesWordRe.MatchString(strings.TrimSpace(rest)) {
+			if n, ok := firstNum(chapterAnyNumRe, piece, 0); ok {
+				take(false, n)
+			}
+			s = rest
+			if p.kind == ChapterKeyNone {
+				p.kind = ChapterKeyTrailingNumber
+			}
+		}
+	}
+	if p.kind == ChapterKeyNone {
+		return chapterStem{}
+	}
+	p.rest = s
+	return p
+}
+
+// markerWord is the marker word of a stripped marker piece, lower-cased.
+func markerWord(piece string) string {
+	m := chapterMarkerNumRe.FindStringSubmatch(piece)
+	if m == nil {
+		return ""
+	}
+	return strings.ToLower(m[1])
+}
+
 // ChapterGroupKey reduces a filename stem to the key its chapter siblings
-// share, by stripping ONE leading and ONE trailing chapter number:
+// share, by stripping the leading chapter number and the trailing one (every
+// trailing marker, when markers nest):
 //
 //	"01 - My Book"          -> "my book"   (leading)
 //	"98"                    -> ""          (leading; bare chapter number)
 //	"My Book - Chapter 12"  -> "my book"   (marker)
 //	"My Book Disc 2"        -> "my book"   (marker)
+//	"My Book Part 2, Chapter 01" -> "my book" (nested markers)
 //	"My Book 3 of 12"       -> "my book|of 12" (of-total; the total is kept so
 //	                           two differently-sized sets do not merge)
 //	"My Book 01"            -> "my book"   (trailing number)
@@ -84,46 +237,26 @@ var (
 // consolidateChapterGroups and the fragment-consolidation repair both still
 // require ≥3 files and short durations before they group anything.
 func ChapterGroupKey(stem string) (key string, kind ChapterKeyKind) {
-	s := strings.TrimSpace(stem)
-	if chapterDateRe.MatchString(s) {
+	p := parseChapterStem(stem)
+	if p.kind == ChapterKeyNone {
 		return "", ChapterKeyNone
 	}
-
-	if loc := chapterLeadingMarkerRe.FindStringIndex(s); loc != nil {
-		s, kind = s[loc[1]:], ChapterKeyMarker
-	} else if loc := chapterLeadingPairRe.FindStringIndex(s); loc != nil {
-		s, kind = s[loc[1]:], ChapterKeyLeading
-	} else if loc := chapterLeadingNumRe.FindStringIndex(s); loc != nil {
-		s, kind = s[loc[1]:], ChapterKeyLeading
-	}
-
-	suffix := ""
-	switch {
-	case chapterTrailingMarkerRe.MatchString(s):
-		s = chapterTrailingMarkerRe.ReplaceAllString(s, "")
-		kind = ChapterKeyMarker
-	case chapterTrailingOfRe.MatchString(s):
-		suffix = "|of " + chapterTrailingOfRe.FindStringSubmatch(s)[1]
-		s = chapterTrailingOfRe.ReplaceAllString(s, "")
-		if kind == ChapterKeyNone {
-			kind = ChapterKeyOfTotal
-		}
-	case chapterTrailingNumRe.MatchString(s):
-		rest := chapterTrailingNumRe.ReplaceAllString(s, "")
-		if rest != "" && !chapterSeriesWordRe.MatchString(strings.TrimSpace(rest)) {
-			s = rest
-			if kind == ChapterKeyNone {
-				kind = ChapterKeyTrailingNumber
-			}
-		}
-	}
-	if kind == ChapterKeyNone {
-		return "", ChapterKeyNone
-	}
-
-	s = strings.Trim(strings.ToLower(s), " -–—_.,:")
+	s := strings.Trim(strings.ToLower(p.rest), " -–—_.,:")
 	s = strings.Join(strings.Fields(s), " ")
-	return s + suffix, kind
+	return s + p.suffix, p.kind
+}
+
+// ChapterPartOrDiscNumber reports the number of the stem's volume marker
+// ("Title Part01", "Disc 2 - Title", "Title (CD 3)") when the stem carries
+// exactly one marker and it is a part or disc marker. A chapter or track
+// marker, or a stem with nested markers ("Part 1, Chapter 01"), is not a
+// volume of a book: ok is false.
+func ChapterPartOrDiscNumber(stem string) (n int, ok bool) {
+	p := parseChapterStem(stem)
+	if len(p.markers) != 1 || !p.markers[0].isPartOrDisc() {
+		return 0, false
+	}
+	return p.markers[0].n, true
 }
 
 // HasLeadingChapterNumber reports whether the stem opens with a bare number
@@ -222,65 +355,11 @@ func firstNum(re *regexp.Regexp, piece string, group int) (int, bool) {
 //
 // ok is false when the stem carries no chapter numbering (ChapterKeyNone).
 func ChapterPosition(stem string) (pos ChapterPos, ok bool) {
-	s := strings.TrimSpace(stem)
-	if chapterDateRe.MatchString(s) {
+	p := parseChapterStem(stem)
+	if p.kind == ChapterKeyNone || (p.pos.Disc == 0 && len(p.pos.Parts) == 0 && !p.pos.LeadPair) {
 		return ChapterPos{}, false
 	}
-	take := func(disc bool, n int) {
-		if disc {
-			pos.Disc = n
-		} else {
-			pos.Parts = append(pos.Parts, n)
-		}
-	}
-	if loc := chapterLeadingMarkerRe.FindStringIndex(s); loc != nil {
-		if disc, n, mok := markerPiece(s[:loc[1]]); mok {
-			take(disc, n)
-			ok = true
-		}
-		s = s[loc[1]:]
-	} else if m := chapterLeadingPairRe.FindStringSubmatchIndex(s); m != nil {
-		a, aerr := strconv.Atoi(s[m[2]:m[3]])
-		b, berr := strconv.Atoi(s[m[4]:m[5]])
-		if aerr == nil && berr == nil {
-			take(false, a)
-			take(false, b)
-			pos.LeadPair = true
-			ok = true
-		}
-		s = s[m[1]:]
-	} else if loc := chapterLeadingNumRe.FindStringIndex(s); loc != nil {
-		if n, nok := firstNum(chapterAnyNumRe, s[:loc[1]], 0); nok {
-			take(false, n)
-			ok = true
-		}
-		s = s[loc[1]:]
-	}
-	switch {
-	case chapterTrailingMarkerRe.MatchString(s):
-		piece := chapterTrailingMarkerRe.FindString(s)
-		if disc, n, mok := markerPiece(piece); mok {
-			take(disc, n)
-			ok = true
-		}
-	case chapterTrailingOfRe.MatchString(s):
-		if n, nok := firstNum(chapterOfNumRe, chapterTrailingOfRe.FindString(s), 1); nok {
-			take(false, n)
-			ok = true
-		}
-	case chapterTrailingNumRe.MatchString(s):
-		rest := chapterTrailingNumRe.ReplaceAllString(s, "")
-		if rest != "" && !chapterSeriesWordRe.MatchString(strings.TrimSpace(rest)) {
-			if n, nok := firstNum(chapterAnyNumRe, chapterTrailingNumRe.FindString(s), 0); nok {
-				take(false, n)
-				ok = true
-			}
-		}
-	}
-	if !ok {
-		return ChapterPos{}, false
-	}
-	return pos, true
+	return p.pos, true
 }
 
 // discFolderRe matches a disc folder name: "CD1", "Disc 2", "Disk_03",

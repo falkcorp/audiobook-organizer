@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 
@@ -40,13 +41,51 @@ const (
 func chapterGroupKey(stem string) (string, chapterKeyKind) { return metadata.ChapterGroupKey(stem) }
 
 // chapterFileDurationSec reads one file's duration in seconds, 0 when it
-// cannot be read. A package var so tests can supply durations without real
-// audio; production never reassigns it.
+// cannot be read or the read is more audio than the file can hold (see
+// database.DurationTooLongForFile; the bitrate leg is not used here because
+// mediainfo substitutes a default bitrate when it cannot read one). A package
+// var so tests can supply durations without real audio; production never
+// reassigns it.
 var chapterFileDurationSec = func(path string) int {
-	if mi, err := mediainfo.Extract(path); err == nil && mi != nil && mi.Duration > 0 {
-		return mi.Duration
+	mi, err := mediainfo.Extract(path)
+	if err != nil || mi == nil || mi.Duration <= 0 {
+		return 0
 	}
-	return 0
+	if groupingRuleOn(ruleDurationPlausibility) {
+		if fi, serr := os.Stat(path); serr == nil && database.DurationTooLongForFile(fi.Size(), mi.Duration, 0) {
+			return 0
+		}
+	}
+	return mi.Duration
+}
+
+// groupingRule names one of the chapter-grouping rules added on 2026-12-02,
+// so a test can switch exactly one off and prove its fixture depends on it (a
+// mutant check). Production never disables any.
+type groupingRule uint32
+
+const (
+	// ruleDurationPlausibility: a duration more than the file can hold is
+	// unknown, not long.
+	ruleDurationPlausibility groupingRule = 1 << iota
+	// ruleMajorityShort: a same-key group whose files are MOSTLY short is a
+	// chapter sequence; one long member no longer splits it.
+	ruleMajorityShort
+	// rulePartDiscSet: a same-key group numbered by part/disc markers with
+	// contiguous numbers is one book whatever its length.
+	rulePartDiscSet
+	// ruleFoldUntagged: untagged files keyed like the folder's single album
+	// group join it.
+	ruleFoldUntagged
+	// ruleFolderChapters: a folder of chapter-titled files with a contiguous
+	// leading index or disc-track pair is one book.
+	ruleFolderChapters
+)
+
+var disabledGroupingRules atomic.Uint32
+
+func groupingRuleOn(r groupingRule) bool {
+	return disabledGroupingRules.Load()&uint32(r) == 0
 }
 
 // durationProbeSem bounds duration probes across the WHOLE scan. The
@@ -86,14 +125,84 @@ func storedBookFileDurationSec(path string) int {
 	if err != nil {
 		return 0
 	}
-	cores := make([]database.BookFileCore, len(rows))
 	for i := range rows {
-		cores[i] = rows[i].Core()
+		core := rows[i].Core()
+		// The shared rule: a present row, same size, whose "seconds" are not
+		// really milliseconds (that would read as a 1000x-long chapter and
+		// push the group into the long/shelf branch).
+		sec := database.KnownDurationAtPath([]database.BookFileCore{core}, fi.Size(), "")
+		if sec <= 0 {
+			continue
+		}
+		// And not more audio than the file can hold. A stored 11,435 s for
+		// a 5.1 MB, 77 kbps file (really ~530 s) once made its whole group
+		// "long" and split a book into one book per file. The row's own
+		// bitrate is used here: a wrong verdict only costs one probe.
+		if groupingRuleOn(ruleDurationPlausibility) && database.DurationTooLongForFile(fi.Size(), sec, core.BitrateKbps) {
+			continue
+		}
+		return sec
 	}
-	// The shared rule: a present row, same size, whose "seconds" are not
-	// really milliseconds (that would read as a 1000x-long chapter and push
-	// the group into the long/shelf branch).
-	return database.KnownDurationAtPath(cores, fi.Size(), "")
+	return 0
+}
+
+// readGroupDurations reads every path's duration (groupFileDurationSec) with
+// bounded concurrency: the goroutine count is capped here, the probe count
+// scan-wide by durationProbeSem. A non-nil error means ctx was canceled.
+func readGroupDurations(ctx context.Context, paths []string) ([]int, error) {
+	durations := make([]int, len(paths))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(runtime.NumCPU())
+	for i := range paths {
+		g.Go(func() error {
+			if gctx.Err() != nil {
+				return gctx.Err()
+			}
+			durations[i] = groupFileDurationSec(paths[i])
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	return durations, nil
+}
+
+// contiguousFromStart reports whether nums, taken as a set, are distinct and
+// run from 0 or 1 with no gap. Starting at 0 or 1 is what keeps a shelf of
+// years ("1997 - …", "1998 - …") from reading as a numbered set.
+func contiguousFromStart(nums []int) bool {
+	if len(nums) == 0 {
+		return false
+	}
+	s := slices.Clone(nums)
+	slices.Sort(s)
+	if s[0] != 0 && s[0] != 1 {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if s[i] != s[i-1]+1 {
+			return false
+		}
+	}
+	return true
+}
+
+// partOrDiscSet reports whether every path in the group is numbered by a
+// part or disc marker (metadata.ChapterPartOrDiscNumber) and the numbers run
+// contiguously from 0 or 1. Such a group is the volumes of one book: "Title
+// Part01" … "Title Part07" at an hour each is one book, and duration is no
+// evidence against it.
+func partOrDiscSet(paths []string) bool {
+	nums := make([]int, 0, len(paths))
+	for _, p := range paths {
+		n, ok := metadata.ChapterPartOrDiscNumber(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+		if !ok {
+			return false
+		}
+		nums = append(nums, n)
+	}
+	return contiguousFromStart(nums)
 }
 
 // consolidateMode selects how consolidateChapterGroups treats a same-key group
@@ -113,21 +222,25 @@ const (
 // consolidateChapterGroups inspects a list of audio files (files with no album
 // tag and no playlist claim) and detects chapter-naming patterns. Files are
 // grouped by chapterGroupKey -- leading numbers, trailing numbers, "Chapter N",
-// "Part N", "Disc N", "N of M". When a group has ≥ 3 files AND each file
-// individually averages below the chapter_consolidation_threshold_min setting
-// (default 10 min; 0 or less means the default, never "off"), the whole
-// group is emitted as a single multi-file Book with the total duration;
-// otherwise each file becomes its own Book.
+// "Part N", "Disc N", "N of M". A group of ≥ 3 files becomes a single
+// multi-file Book when either
 //
-// Files with no chapter numbering are passed through unchanged. Groups that
-// contain at least one file exceeding the threshold are not consolidated
-// (mixed durations → likely separate books with similar names, e.g. an author
-// shelf of "Mistborn 1", "Mistborn 2").
+//   - every file is numbered by a part or disc marker and the numbers run
+//     contiguously from 0 or 1 (the volumes of one book, whatever their
+//     length; partOrDiscSet), or
+//   - strictly more of its readable files are short than long, measured
+//     against the chapter_consolidation_threshold_min setting (default 10
+//     min; 0 or less means the default, never "off"). A duration more than
+//     the file can hold counts as unreadable (database.DurationTooLongForFile).
 //
-// A consolidated group has NO file ceiling. One key, three or more files and
-// every file short is the chapter-sequence evidence maxDirectoryBookFiles
-// stands in for when there is none: an author shelf is whole books, and a
-// shelf of whole books cannot pass "every file short". So a 1,200-chapter
+// Otherwise each file becomes its own Book. Files with no chapter numbering
+// are passed through unchanged. A group of mostly long files is not
+// consolidated: an author shelf of "Mistborn 1", "Mistborn 2" is whole books.
+//
+// A duration-proven group has NO file ceiling. One key, three or more files
+// and mostly short files is the chapter-sequence evidence
+// maxDirectoryBookFiles stands in for when there is none: an author shelf is
+// whole books, and a shelf of whole books is not mostly short. So a 1,200-chapter
 // single title becomes one book (marked chapterSequence, which exempts it from
 // createBookFilesForBookWithAudio's backstop too) instead of importing nothing.
 func consolidateChapterGroups(ctx context.Context, files []string) []Book {
@@ -201,32 +314,45 @@ func consolidateChapterGroupsMode(ctx context.Context, files []string, mode cons
 			continue
 		}
 
-		// Read duration for every file in the group (best-effort). The
-		// goroutine count is bounded here; the probe count is bounded
-		// scan-wide by durationProbeSem inside groupFileDurationSec.
-		// readable counts how many durations are KNOWN -- distinct from
-		// "short".
-		durations := make([]int, len(group))
-		g, gctx := errgroup.WithContext(ctx)
-		g.SetLimit(runtime.NumCPU())
-		for i := range group {
-			g.Go(func() error {
-				if gctx.Err() != nil {
-					return gctx.Err()
-				}
-				durations[i] = groupFileDurationSec(group[i].path)
-				return nil
-			})
+		paths := make([]string, len(group))
+		for i, c := range group {
+			paths[i] = c.path
 		}
-		if err := g.Wait(); err != nil {
+
+		// Read duration for every file in the group (best-effort). readable
+		// counts how many durations are KNOWN -- distinct from "short".
+		durations, err := readGroupDurations(ctx, paths)
+		if err != nil {
 			return nil // canceled: the caller discards a partial result on ctx error
 		}
 		readable := 0
+		totalSec := 0
 		for i := range group {
 			group[i].duration = durations[i]
+			totalSec += durations[i]
 			if durations[i] > 0 {
 				readable++
 			}
+		}
+
+		// Volumes of one book: "Title Part01" … "Title Part07", or "Disc 1"
+		// … "Disc 9", numbered contiguously from 0 or 1. Until 2026-12-02
+		// seven one-hour parts were "long" and stood as seven books. Length
+		// is no evidence against volumes, so the durations are only summed.
+		// It never sets chapterSequence (that flag means "short files" and
+		// lifts the file ceiling), and a set above the ceiling is not claimed
+		// here.
+		if groupingRuleOn(rulePartDiscSet) && len(group) <= maxDirectoryBookFiles && partOrDiscSet(paths) {
+			segs := slices.Clone(paths)
+			slices.SortFunc(segs, util.CompareNatural)
+			logger.InfoCtx(ctx, "scanner chapter consolidation merging part/disc set", "count", len(group), "key", key, "total_sec", totalSec)
+			books = append(books, Book{
+				FilePath:     group[0].path,
+				Format:       strings.ToLower(filepath.Ext(group[0].path)),
+				Duration:     totalSec,
+				SegmentFiles: segs,
+			})
+			continue
 		}
 
 		// R-8: when mediainfo failed for every file in the group, duration
@@ -247,17 +373,27 @@ func consolidateChapterGroupsMode(ctx context.Context, files []string, mode cons
 			continue
 		}
 
-		totalSec := 0
 		long := 0
 		for _, c := range group {
-			totalSec += c.duration
 			if c.duration > thresholdSec {
 				long++
 			}
 		}
 		avgSec := totalSec / len(group)
 
-		if long > 0 || avgSec >= thresholdSec {
+		// Chapters or whole books? Until 2026-12-02 ONE long file decided it:
+		// any member over the threshold (or an average over it) stood the
+		// whole group per file, so a single bad duration split a book into one
+		// book per file. Now the readable files vote: the group is chapters
+		// when strictly more of them are short than long. A shelf of whole
+		// books is long throughout, so it still never merges.
+		var notChapters bool
+		if groupingRuleOn(ruleMajorityShort) {
+			notChapters = long*2 >= readable
+		} else {
+			notChapters = long > 0 || avgSec >= thresholdSec
+		}
+		if notChapters {
 			if mode == consolidateUntagged {
 				// Files are individually long or mixed → don't consolidate.
 				books = perFile(books, group)
@@ -277,15 +413,11 @@ func consolidateChapterGroupsMode(ctx context.Context, files []string, mode cons
 			continue
 		}
 
-		// All files are short and share a chapter key → consolidate. The
-		// segments go in natural order ("Chapter 2" before "Chapter 10"):
-		// SegmentFiles is the positional order the book falls back to when tag
-		// numbers are refused. FilePath stays the first file in arrival order,
-		// as before, because it is the book's lookup key on the next scan.
-		paths := make([]string, len(group))
-		for i, c := range group {
-			paths[i] = c.path
-		}
+		// Mostly-short files sharing a chapter key → consolidate. The segments
+		// go in natural order ("Chapter 2" before "Chapter 10"): SegmentFiles
+		// is the positional order the book falls back to when tag numbers are
+		// refused. FilePath stays the first file in arrival order, as before,
+		// because it is the book's lookup key on the next scan.
 		slices.SortFunc(paths, util.CompareNatural)
 		logger.InfoCtx(ctx, "scanner chapter consolidation merging files", "count", len(group), "key", key, "avg_sec_per_file", avgSec, "total_sec", totalSec)
 		books = append(books, Book{

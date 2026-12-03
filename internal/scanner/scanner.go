@@ -3250,6 +3250,9 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 			for i, s := range sorted {
 				segs[i] = s.Path
 			}
+			// The detector orders by ONE number per stem, and for "Part 1,
+			// Chapter 03" it reads the chapter, interleaving the parts.
+			orderByChapterPosition(segs)
 			logger.InfoCtx(ctx, "scanner multi-file group detected",
 				"dir", filepath.Dir(segs[0]),
 				"count", len(segs),
@@ -3371,6 +3374,10 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 		}
 	}
 
+	// How many album tags the folder's files disagree on, counted before the
+	// playlist groups join albumGroups below.
+	tagAlbums := len(albumGroups)
+
 	// For files with no album tag, try CUE/M3U playlist grouping as fallback
 	if len(noAlbum) > 1 {
 		dirPath := filepath.Dir(noAlbum[0])
@@ -3395,6 +3402,33 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 				}
 			}
 			noAlbum = remaining
+		}
+	}
+	playlistGrouped := len(albumGroups) > tagAlbums
+
+	// A folder of chapter-titled files numbered by a contiguous leading index
+	// or disc-track pair ("01-03 <chapter title>") is one book. Every stem
+	// has its own title, so no chapter key groups them, and with partly
+	// unreadable tags no album claims them all. A playlist is explicit
+	// evidence and wins; disagreeing album tags mean separate books.
+	if !playlistGrouped && tagAlbums <= 1 {
+		if book, ok := folderChapterBook(ctx, files); ok {
+			return []Book{book}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
+
+	// Untagged files keyed like the folder's ONE album group join it. A
+	// partial download leaves some files of a book with unreadable tags: the
+	// readable ones form the album group and, until 2026-12-02, the rest were
+	// left to consolidateChapterGroups as a second book (or one book per
+	// file). Only files whose chapter key a tagged member carries join, so an
+	// untagged book of another name in the same folder stays apart.
+	if !playlistGrouped && tagAlbums == 1 && len(noAlbum) > 0 && groupingRuleOn(ruleFoldUntagged) {
+		for album, albumFiles := range albumGroups {
+			albumGroups[album], noAlbum = foldUntaggedIntoAlbum(albumFiles, noAlbum)
 		}
 	}
 
