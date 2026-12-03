@@ -76,9 +76,13 @@ const nameIdentifiersBackfillID = "maintenance.name-identifiers-backfill"
 //
 // Concurrency: the books are processed in disjoint chunks through
 // registry.RunItems with an explicit Concurrency (runtime.NumCPU by default).
-// No two workers can touch the same book. A write is ModifyBook, which
-// serialises with the scanner's own write of the same book on the per-book
-// lock and re-reads the row under it, so neither can revert the other.
+// No two workers can touch the same book. A write is ModifyBookPreservingUpdatedAt,
+// ModifyBook that leaves UpdatedAt alone: it serialises with the scanner's own
+// write of the same book on the per-book lock and re-reads the row under it, so
+// neither can revert the other. The stamp is left alone because metadata.batch-save
+// skips a book only when UpdatedAt is not after LastWrittenAt, and no tag carries
+// NameIdentifiers: a stamped write would make the next batch-save rewrite
+// identical tags into the audio files of every book this op filled.
 
 const (
 	// nameIdentChunkSize is how many books one work item names.
@@ -201,9 +205,12 @@ type nameIdentReads interface {
 	database.BookAuthorReader
 }
 
-// nameIdentWriter is the op's one write.
+// nameIdentWriter is the op's one write: ModifyBook without the UpdatedAt stamp
+// (see the Concurrency note above). It is the store capability
+// database.BookModifierPreservingUpdatedAt, not ModifyBook, on purpose: a writer
+// that could only offer ModifyBook must not satisfy it.
 type nameIdentWriter interface {
-	ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error)
+	ModifyBookPreservingUpdatedAt(id string, fn func(*database.Book) error) (*database.Book, error)
 }
 
 // nameIdentEnv is what the core reaches the world through.
@@ -256,7 +263,15 @@ func (p *Plugin) runNameIdentifiersBackfill(ctx context.Context, rawParams json.
 	}
 	env := nameIdentEnv{reads: store, tags: p.deps.BookTagReader(), reporter: reporter, workers: params.Workers}
 	if !dryRun {
-		env.writer = store
+		// Resolved with AsCapability because the store is not Store (it may be
+		// wrapped by a decorator that hides capabilities). A store without it is
+		// refused, never written with ModifyBook: that would stamp UpdatedAt and
+		// bring back the batch-save rewrite this write exists to avoid.
+		w, ok := database.AsCapability[database.BookModifierPreservingUpdatedAt](store)
+		if !ok {
+			return fmt.Errorf("%s: the store cannot write a book without stamping UpdatedAt (no ModifyBookPreservingUpdatedAt); refusing a live run", nameIdentifiersBackfillID)
+		}
+		env.writer = w
 	}
 	res, err := nameIdentifiersBackfillCore(ctx, params, dryRun, env)
 	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
@@ -646,7 +661,7 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 	if outcome != "" {
 		return outcome
 	}
-	written, werr := env.writer.ModifyBook(core.ID, func(cur *database.Book) error {
+	written, werr := env.writer.ModifyBookPreservingUpdatedAt(core.ID, func(cur *database.Book) error {
 		if cur.IsRetired() {
 			return errNameIdentRetired
 		}
