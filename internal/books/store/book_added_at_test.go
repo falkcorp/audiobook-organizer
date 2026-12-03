@@ -1,11 +1,13 @@
 // file: internal/books/store/book_added_at_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 1a7e4c92-6b3d-4f05-8e2a-9d5c0b81f736
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package store
 
 import (
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -177,4 +179,59 @@ func TestAddedAtIndexedMatchesUnindexed(t *testing.T) {
 		}
 		prev = eff
 	}
+}
+
+// addedAtObserver records the books a ChangeObserver is told about.
+type addedAtObserver struct {
+	mu      sync.Mutex
+	changed []string
+}
+
+func (o *addedAtObserver) BooksChanged(ids ...string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.changed = append(o.changed, ids...)
+}
+func (o *addedAtObserver) BooksNeedReindex(...string)   {}
+func (o *addedAtObserver) BookCreditsChanged(...string) {}
+func (o *addedAtObserver) AuthorRenamed(int)            {}
+func (o *addedAtObserver) SeriesRenamed(int)            {}
+
+func (o *addedAtObserver) saw(id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Contains(o.changed, id)
+}
+
+// A write that sets or clears AddedAt reports the book to the store's change
+// observer, which is how the search index (date_added) and the result cache
+// follow it (internal/server/search_observer.go): the backfill's writes and
+// their revert re-index the books they touch, with no rebuild. A row that is
+// never written keeps AddedAt nil, and its document's date_added is its
+// created_at as before.
+func TestAddedAt_WritesReachTheChangeObserver(t *testing.T) {
+	st, err := NewPebbleStoreInMemory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	b, err := st.CreateBook(&Book{Title: "Batman: Year One", FilePath: "/srv/library/year-one.m4b", Format: "m4b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(v *time.Time) {
+		t.Helper()
+		o := &addedAtObserver{}
+		st.SetChangeObserver(o)
+		defer st.ClearChangeObserver(o)
+		if _, err := st.ModifyBook(b.ID, func(x *Book) error { x.AddedAt = v; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if !o.saw(b.ID) {
+			t.Fatalf("setting AddedAt to %v did not report book %s to the change observer", v, b.ID)
+		}
+	}
+	added := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
+	set(&added)
+	set(nil)
 }
