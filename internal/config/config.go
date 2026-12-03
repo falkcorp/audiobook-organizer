@@ -1765,15 +1765,21 @@ type Config struct {
 	// Enable the fields that are actually
 	// sorted by, and measure warmup afterwards.
 	//
-	// Defaults to {"year", "added_at"}. created_at was added 2026-10-11 (owner
-	// decision): ABS "Recently Added" and the Library tab's sort-by-date-added
-	// otherwise materialise and sort the whole ~16.5k visible set per request
-	// (~30-39 ms, ~78 MB allocated); measured ~7 µs with the index, for ~19 MB of
-	// memdb and slightly slower inserts. On 2026-12-02 both of those sorts moved
-	// from created_at to added_at (Book.EffectiveAddedAt: an organize copy keeps
-	// its source's added time), so the default index moved with them; a config
-	// that still names created_at keeps that index and the two sorts fall back
-	// to materialise-and-sort until it names added_at. Before any default existed this was empty, and the
+	// Defaults to {"year", "created_at", "added_at"}. created_at was added
+	// 2026-10-11 (owner decision): ABS "Recently Added" and the Library tab's
+	// sort-by-date-added otherwise materialise and sort the whole ~16.5k visible
+	// set per request (~30-39 ms, ~78 MB allocated); measured ~7 µs with the
+	// index, for ~19 MB of memdb and slightly slower inserts. On 2026-12-02 both
+	// of those sorts moved to added_at (Book.EffectiveAddedAt: an organize copy
+	// keeps its source's added time), so added_at joined the default; created_at
+	// stayed, because ABS birthtimeMs and the Library's Created column still
+	// sort by it. Scaled from the ~19-22 MB per key measured at ~48.9k books,
+	// each key is an estimated ~27-31 MB of memdb at ~70k rows. A config
+	// that names its own list (a stored override, or the env form
+	// ABO_BOOKS_SEARCH_ENABLED_SORT_INDEXES) replaces this default whole: one
+	// without added_at leaves Recently Added on materialise-and-sort.
+	// scripts/added_at_backfill.py check-config reports which applies before a
+	// deploy. Before any default existed this was empty, and the
 	// ABS handler's sort keys resolved to indexes that were never registered,
 	// so every non-title sort returned unordered rows behind a 200 OK. Kept
 	// deliberately narrow because each index taxes scan insert throughput; see

@@ -359,10 +359,11 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 var defaultsMovedSinceHEAD = map[config.Path]struct{ head, now any }{
 	// 2026-12-02 (abs-added-at-original): ABS "Recently Added" and the
 	// Library's date-added sort order by Book.EffectiveAddedAt, so the shipped
-	// index moved from created_at to added_at.
+	// set gained added_at. created_at stays: ABS birthtimeMs and the Library's
+	// Created column still sort by it.
 	"modules.books.search.enabled_sort_indexes": {
 		head: []any{"year", "created_at"},
-		now:  []any{"year", "added_at"},
+		now:  []any{"year", "created_at", "added_at"},
 	},
 }
 
