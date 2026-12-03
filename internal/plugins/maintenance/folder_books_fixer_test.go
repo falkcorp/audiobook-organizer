@@ -94,44 +94,44 @@ func fbFindRow(res *repairs.PlanResult, bookID string) *repairs.Row {
 // only place the fixer creates books (organize never moves a file there).
 const fbITunes = "books/itunes/iTunes Media/Audiobooks"
 
-// seedWolfe builds an author shelf "Gene Wolfe" under base holding four works:
-// two proper books (Shadow, Claw), Citadel (one file, also held by gOn's
-// single-file book G when gOn is "citadel"), and Sword (01 and 02, held by no
-// proper book; with gOn "sword" G holds Sword/02 instead). Two folder-books
+// seedAlfredShelf builds an author shelf "Alfred Pennyworth" under base holding four works:
+// two proper books (Knightfall, Hush), Endgame (one file, also held by gOn's
+// single-file book G when gOn is "endgame"), and Zero Year (01 and 02, held by no
+// proper book; with gOn "zero year" G holds Zero Year/02 instead). Two folder-books
 // hold all of it: FB (primary) and FB2 (an exact duplicate) in one version
-// group with Shadow (organized).
-func (f *fragFixture) seedWolfe(t *testing.T, base, gOn string) (all []string) {
+// group with Knightfall (organized).
+func (f *fragFixture) seedAlfredShelf(t *testing.T, base, gOn string) (all []string) {
 	t.Helper()
-	rel := func(s string) string { return filepath.Join(base, "Gene Wolfe", s) }
-	var shadow, claw, citadel, sword []string
+	rel := func(s string) string { return filepath.Join(base, "Alfred Pennyworth", s) }
+	var knightfall, hush, endgame, zeroYear []string
 	for i := 1; i <= 3; i++ {
-		shadow = append(shadow, f.file(t, rel(fmt.Sprintf("Shadow/0%d.mp3", i)), 10))
-		claw = append(claw, f.file(t, rel(fmt.Sprintf("Claw/0%d.mp3", i)), 10))
+		knightfall = append(knightfall, f.file(t, rel(fmt.Sprintf("Knightfall/0%d.mp3", i)), 10))
+		hush = append(hush, f.file(t, rel(fmt.Sprintf("Hush/0%d.mp3", i)), 10))
 	}
-	citadel = append(citadel, f.file(t, rel("Citadel/01.mp3"), 10))
+	endgame = append(endgame, f.file(t, rel("Endgame/01.mp3"), 10))
 	for i := 1; i <= 2; i++ {
-		sword = append(sword, f.file(t, rel(fmt.Sprintf("Sword/0%d.mp3", i)), 10))
+		zeroYear = append(zeroYear, f.file(t, rel(fmt.Sprintf("Zero Year/0%d.mp3", i)), 10))
 	}
-	f.fbBook(t, "shadow", "The Shadow of the Torturer", f.path(rel("Shadow")), 3600, shadow...)
-	f.fbBook(t, "claw", "The Claw of the Conciliator", f.path(rel("Claw")), 3600, claw...)
+	f.fbBook(t, "knightfall", "Knightfall Broken Bat", f.path(rel("Knightfall")), 3600, knightfall...)
+	f.fbBook(t, "hush", "Hush Unmasked", f.path(rel("Hush")), 3600, hush...)
 	switch gOn {
-	case "citadel":
-		f.fbBook(t, "g", "Citadel 01", citadel[0], 1200, citadel[0])
-	case "sword":
-		f.fbBook(t, "g", "Sword 02", sword[1], 1200, sword[1])
+	case "endgame":
+		f.fbBook(t, "g", "Endgame 01", endgame[0], 1200, endgame[0])
+	case "zero year":
+		f.fbBook(t, "g", "Zero Year 02", zeroYear[1], 1200, zeroYear[1])
 	}
-	all = append(append(append(append(all, shadow...), claw...), citadel...), sword...)
-	author, err := f.s.CreateAuthor("Gene Wolfe")
+	all = append(append(append(append(all, knightfall...), hush...), endgame...), zeroYear...)
+	author, err := f.s.CreateAuthor("Alfred Pennyworth")
 	require.NoError(t, err)
 	for _, role := range []string{"fb", "fb2"} {
-		id := f.fbBook(t, role, "Gene Wolfe", f.path(filepath.Join(base, "Gene Wolfe")), 1200, all...)
+		id := f.fbBook(t, role, "Alfred Pennyworth", f.path(filepath.Join(base, "Alfred Pennyworth")), 1200, all...)
 		_, err := f.s.ModifyBook(id, func(b *database.Book) error { b.AuthorID = &author.ID; return nil })
 		require.NoError(t, err)
 	}
-	f.setVG(t, f.ids["fb"], "vg-wolfe", true)
-	f.setVG(t, f.ids["fb2"], "vg-wolfe", false)
-	f.setVG(t, f.ids["shadow"], "vg-wolfe", false)
-	f.organized(t, f.ids["shadow"])
+	f.setVG(t, f.ids["fb"], "vg-pennyworth", true)
+	f.setVG(t, f.ids["fb2"], "vg-pennyworth", false)
+	f.setVG(t, f.ids["knightfall"], "vg-pennyworth", false)
+	f.organized(t, f.ids["knightfall"])
 	return all
 }
 
@@ -156,11 +156,11 @@ func (f *fragFixture) fbSingleRow(t *testing.T, opID string) repairs.Row {
 
 func TestFolderBooksFixer_ApplyAndRevert(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	fb, fb2 := f.ids["fb"], f.ids["fb2"]
-	swordDir := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword"))
+	swordDir := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year"))
 	sw1 := filepath.Join(swordDir, "01.mp3")
-	// A row-level iTunes id on the folder-book's copy of Sword/01: allowed,
+	// A row-level iTunes id on the folder-book's copy of Zero Year/01: allowed,
 	// and it must stay where it is.
 	f.fbSetRow(t, "fb", 7, func(r *database.BookFile) { r.ITunesPersistentID = "00000000000000AB" })
 
@@ -174,7 +174,7 @@ func TestFolderBooksFixer_ApplyAndRevert(t *testing.T) {
 	require.True(t, row.Applicable(), "skipped: %s %s", row.Skipped, row.SkipReason)
 	require.Equal(t, "1", row.Proposed["new_books"])
 	require.Equal(t, "7", row.Proposed["held"])
-	require.Contains(t, row.BookIDs, f.ids["shadow"], "the version group's other members are row books")
+	require.Contains(t, row.BookIDs, f.ids["knightfall"], "the version group's other members are row books")
 	rowsBefore := fbRowCount(t, f.s)
 
 	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
@@ -190,16 +190,16 @@ func TestFolderBooksFixer_ApplyAndRevert(t *testing.T) {
 	pid, err := f.s.GetBookFileByID(fb, f.rowIDs["fb-7"])
 	require.NoError(t, err)
 	require.Equal(t, "00000000000000AB", pid.ITunesPersistentID, "the iTunes id stays on its row")
-	sh, err := f.s.GetBookByID(f.ids["shadow"])
+	sh, err := f.s.GetBookByID(f.ids["knightfall"])
 	require.NoError(t, err)
 	require.True(t, sh.IsPrimaryVersion != nil && *sh.IsPrimaryVersion, "primacy handed to the real book")
 
-	// One new book over Sword, credited to the shelf's author, at the Sword
+	// One new book over Zero Year, credited to the shelf's author, at the Zero Year
 	// folder: a rescan of that folder finds this book at its path.
 	created, err := f.s.GetBookByFilePath(swordDir)
 	require.NoError(t, err)
 	require.NotNil(t, created, "the created book owns its folder path")
-	require.Equal(t, "Sword", created.Title)
+	require.Equal(t, "Zero Year", created.Title)
 	require.False(t, created.IsSoftDeleted())
 	require.NotNil(t, created.AuthorID)
 	crows, err := f.s.GetBookFiles(created.ID)
@@ -251,9 +251,9 @@ func TestFolderBooksFixer_ApplyAndRevert(t *testing.T) {
 	require.True(t, f.live(t, "fb2"))
 	b, err := f.s.GetBookByID(fb)
 	require.NoError(t, err)
-	require.Equal(t, f.path(filepath.Join(fbITunes, "Gene Wolfe")), b.FilePath)
+	require.Equal(t, f.path(filepath.Join(fbITunes, "Alfred Pennyworth")), b.FilePath)
 	require.True(t, b.IsPrimaryVersion == nil || *b.IsPrimaryVersion, "FB is primary again")
-	sh, err = f.s.GetBookByID(f.ids["shadow"])
+	sh, err = f.s.GetBookByID(f.ids["knightfall"])
 	require.NoError(t, err)
 	require.False(t, sh.IsPrimaryVersion == nil || *sh.IsPrimaryVersion)
 	created, err = f.s.GetBookByID(created.ID)
@@ -273,23 +273,23 @@ func TestFolderBooksFixer_RevertRefusesAMovedCreatedBook(t *testing.T) {
 	for _, how := range []string{"moved", "linked", "retitled"} {
 		t.Run(how, func(t *testing.T) {
 			f := newGlobalRootFragFixture(t)
-			f.seedWolfe(t, fbITunes, "citadel")
+			f.seedAlfredShelf(t, fbITunes, "endgame")
 			row := f.fbSingleRow(t, "op-plan")
 			out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
 			require.Equal(t, 1, out.Applied, "%+v", out.Rows)
-			created, err := f.s.GetBookByFilePath(f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword")))
+			created, err := f.s.GetBookByFilePath(f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year")))
 			require.NoError(t, err)
 			require.NotNil(t, created)
 			if how == "moved" {
 				rows, err := f.s.GetBookFiles(created.ID)
 				require.NoError(t, err)
 				r := rows[0]
-				r.FilePath = f.path("Gene Wolfe/Sword/01.mp3")
+				r.FilePath = f.path("Alfred Pennyworth/Zero Year/01.mp3")
 				require.NoError(t, f.s.UpdateBookFile(r.ID, &r))
 			} else if how == "linked" {
 				f.setVG(t, created.ID, "vg-other", true)
 			} else {
-				_, err := f.s.ModifyBook(created.ID, func(b *database.Book) error { b.Title = "Sword (edited)"; return nil })
+				_, err := f.s.ModifyBook(created.ID, func(b *database.Book) error { b.Title = "Zero Year (edited)"; return nil })
 				require.NoError(t, err)
 			}
 			var c *database.OperationChange
@@ -313,19 +313,19 @@ func TestFolderBooksFixer_RevertRefusesAMovedCreatedBook(t *testing.T) {
 // TestFolderBooksFixer_SkipKinds: the shapes that list a row without applying it.
 func TestFolderBooksFixer_SkipKinds(t *testing.T) {
 	t.Run("split work", func(t *testing.T) {
-		// G holds Sword/02, Sword/01 is orphaned: a new book would be a
-		// second, partial Sword.
+		// G holds Zero Year/02, Zero Year/01 is orphaned: a new book would be a
+		// second, partial Zero Year.
 		f := newGlobalRootFragFixture(t)
-		f.seedWolfe(t, fbITunes, "sword")
+		f.seedAlfredShelf(t, fbITunes, "zero year")
 		row := f.fbSingleRow(t, "op-plan")
 		require.Equal(t, fbSkipSplitWork, row.Skipped, row.SkipReason)
 	})
 	t.Run("duplicate title", func(t *testing.T) {
 		f := newGlobalRootFragFixture(t)
-		f.seedWolfe(t, fbITunes, "citadel")
-		a, err := f.s.GetAuthorByName("Gene Wolfe")
+		f.seedAlfredShelf(t, fbITunes, "endgame")
+		a, err := f.s.GetAuthorByName("Alfred Pennyworth")
 		require.NoError(t, err)
-		id := f.fbBook(t, "other", "Sword", f.path("Elsewhere/Sword.m4b"), 3600)
+		id := f.fbBook(t, "other", "Zero Year", f.path("Elsewhere/Zero Year.m4b"), 3600)
 		_, err = f.s.ModifyBook(id, func(b *database.Book) error { b.AuthorID = &a.ID; return nil })
 		require.NoError(t, err)
 		row := f.fbSingleRow(t, "op-plan")
@@ -333,17 +333,17 @@ func TestFolderBooksFixer_SkipKinds(t *testing.T) {
 	})
 	t.Run("new book outside iTunes", func(t *testing.T) {
 		f := newGlobalRootFragFixture(t)
-		f.seedWolfe(t, "", "citadel")
+		f.seedAlfredShelf(t, "", "endgame")
 		row := f.fbSingleRow(t, "op-plan")
 		require.Equal(t, fbSkipNeedsNewBook, row.Skipped, row.SkipReason)
 	})
 	t.Run("no heir", func(t *testing.T) {
-		// Shadow cannot be crowned (not organized): FB is held, not retired
+		// Knightfall cannot be crowned (not organized): FB is held, not retired
 		// into a headless group.
 		f := newGlobalRootFragFixture(t)
-		f.seedWolfe(t, fbITunes, "citadel")
+		f.seedAlfredShelf(t, fbITunes, "endgame")
 		imported := "imported"
-		_, err := f.s.ModifyBook(f.ids["shadow"], func(b *database.Book) error { b.LibraryState = &imported; return nil })
+		_, err := f.s.ModifyBook(f.ids["knightfall"], func(b *database.Book) error { b.LibraryState = &imported; return nil })
 		require.NoError(t, err)
 		row := f.fbSingleRow(t, "op-plan")
 		require.Equal(t, fbSkipNoHeir, row.Skipped, row.SkipReason)
@@ -355,8 +355,8 @@ func TestFolderBooksFixer_SkipKinds(t *testing.T) {
 // and nobody who needs it: the row applies.
 func TestFolderBooksFixer_GroupOfOnlyFolderBooksNeedsNoHeir(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
-	f.setVG(t, f.ids["shadow"], "vg-shadow", true)
+	f.seedAlfredShelf(t, fbITunes, "endgame")
+	f.setVG(t, f.ids["knightfall"], "vg-knightfall", true)
 	row := f.fbSingleRow(t, "op-plan")
 	require.True(t, row.Applicable(), "%s %s", row.Skipped, row.SkipReason)
 	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
@@ -369,7 +369,7 @@ func TestFolderBooksFixer_GroupOfOnlyFolderBooksNeedsNoHeir(t *testing.T) {
 // retires them. The rows still say present: the disk decides, not the flag.
 func TestFolderBooksFixer_MissingOrphansBuildNothing(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	all := f.seedWolfe(t, fbITunes, "citadel")
+	all := f.seedAlfredShelf(t, fbITunes, "endgame")
 	for _, i := range []int{7, 8} {
 		require.NoError(t, os.Remove(all[i]))
 	}
@@ -651,7 +651,7 @@ func TestFBStemAndGroupKey(t *testing.T) {
 		"/r/A/Awakened Essence - 00.mp3":     "Awakened Essence",
 		"/r/A/Book Title (3 of 12).mp3":      "Book Title",
 		"/r/A/Book Title - Part 2.m4b":       "Book Title",
-		"/r/A/The Claw - Chapter 07 - x.mp3": "The Claw",
+		"/r/A/The Hush - Chapter 07 - x.mp3": "The Hush",
 		"/r/A/Falling Fast - A Reynolds.m4b": "Falling Fast - A Reynolds",
 	}
 	for p, want := range cases {
@@ -676,7 +676,7 @@ func TestFBStemAndGroupKey(t *testing.T) {
 // Finish / Torchwood for this one.
 func TestFolderBooksFixer_ITunesOptOutIsThisFixerOnly(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	ids := []string{f.ids["fb"], f.ids["fb2"]}
 	kind, _, err := repairs.GuardBooks(f.s, nil, nil, repairs.NewPathResolver(), ids)
 	require.NoError(t, err)
@@ -757,8 +757,8 @@ func TestFolderBooksFixer_ResumeAfterCrash(t *testing.T) {
 	}{{"book", 0}, {"row", 1}} {
 		t.Run(fmt.Sprintf("%s-%d", stop.stage, stop.n), func(t *testing.T) {
 			f := newGlobalRootFragFixture(t)
-			f.seedWolfe(t, fbITunes, "citadel")
-			sw1 := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword", "01.mp3"))
+			f.seedAlfredShelf(t, fbITunes, "endgame")
+			sw1 := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year", "01.mp3"))
 			row := f.fbSingleRow(t, "op-plan")
 			fbCrashHook = func(stage string, n int) error {
 				if stage == stop.stage && n == stop.n {
@@ -788,7 +788,7 @@ func TestFolderBooksFixer_ResumeAfterCrash(t *testing.T) {
 					others[o.BookID] = true
 				}
 			}
-			require.Len(t, others, 1, "one created book holds Sword/01")
+			require.Len(t, others, 1, "one created book holds Zero Year/01")
 			for id := range others {
 				b, err := f.s.GetBookByID(id)
 				require.NoError(t, err)
@@ -802,16 +802,16 @@ func TestFolderBooksFixer_ResumeAfterCrash(t *testing.T) {
 }
 
 // fbSeedMinor adds one file on a second shelf (the library root, outside
-// iTunes) to both Wolfe folder-books; heldBy, when set, is a proper book
+// iTunes) to both Pennyworth folder-books; heldBy, when set, is a proper book
 // holding it.
 func (f *fragFixture) fbSeedMinor(t *testing.T, heldBy bool) string {
 	t.Helper()
-	p := f.file(t, "library/Gene Wolfe/Arkham Asylum/01.mp3", 10)
+	p := f.file(t, "library/Alfred Pennyworth/Arkham Asylum/01.mp3", 10)
 	for _, role := range []string{"fb", "fb2"} {
 		f.row(t, role+"-minor", f.ids[role], p, "", 190, 1200, 10)
 	}
 	if heldBy {
-		f.fbBook(t, "arkham", "Arkham Asylum", f.path("library/Gene Wolfe/Arkham Asylum"), 3600, p)
+		f.fbBook(t, "arkham", "Arkham Asylum", f.path("library/Alfred Pennyworth/Arkham Asylum"), 3600, p)
 	}
 	return p
 }
@@ -824,7 +824,7 @@ func (f *fragFixture) fbSeedMinor(t *testing.T, heldBy bool) string {
 func TestFolderBooksFixer_MixedShelfRowPlansAndResumes(t *testing.T) {
 	t.Run("orphan minor is listed", func(t *testing.T) {
 		f := newGlobalRootFragFixture(t)
-		f.seedWolfe(t, fbITunes, "citadel")
+		f.seedAlfredShelf(t, fbITunes, "endgame")
 		f.fbSeedMinor(t, false)
 		row := f.fbSingleRow(t, "op-plan")
 		require.Equal(t, fbSkipMixedShelf, row.Skipped, "%s", row.SkipReason)
@@ -838,9 +838,9 @@ func TestFolderBooksFixer_MixedShelfRowPlansAndResumes(t *testing.T) {
 	}{{"book", 0}, {"row", 1}} {
 		t.Run(fmt.Sprintf("resume-%s-%d", stop.stage, stop.n), func(t *testing.T) {
 			f := newGlobalRootFragFixture(t)
-			f.seedWolfe(t, fbITunes, "citadel")
+			f.seedAlfredShelf(t, fbITunes, "endgame")
 			f.fbSeedMinor(t, true)
-			flat := f.file(t, filepath.Join(fbITunes, "Gene Wolfe", "Year One.mp3"), 10)
+			flat := f.file(t, filepath.Join(fbITunes, "Alfred Pennyworth", "Year One.mp3"), 10)
 			for _, role := range []string{"fb", "fb2"} {
 				f.row(t, role+"-flat", f.ids[role], flat, "", 191, 3600, 11)
 			}
@@ -851,7 +851,7 @@ func TestFolderBooksFixer_MixedShelfRowPlansAndResumes(t *testing.T) {
 				if stage == "book" {
 					books++
 				}
-				// Sword's group is first (dir: sorts before stem:); stop
+				// Zero Year's group is first (dir: sorts before stem:); stop
 				// in the second, the flat file's.
 				if books == 2 && stage == stop.stage && n == stop.n {
 					return fmt.Errorf("injected stop at %s %d", stage, n)
@@ -889,9 +889,9 @@ func TestFolderBooksFixer_MixedShelfRowPlansAndResumes(t *testing.T) {
 // the row skips rather than bring it back.
 func TestFolderBooksFixer_PreviouslyResolvedFileIsNotRecreated(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
-	sw1 := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword", "01.mp3"))
-	id := f.fbBook(t, "loser", "Sword (old)", sw1, 1200, sw1)
+	f.seedAlfredShelf(t, fbITunes, "endgame")
+	sw1 := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year", "01.mp3"))
+	id := f.fbBook(t, "loser", "Zero Year (old)", sw1, 1200, sw1)
 	yes := true
 	now := time.Now()
 	_, err := f.s.ModifyBook(id, func(b *database.Book) error {
@@ -924,12 +924,12 @@ func TestFolderBooksFixer_RootFolderOnlyRetires(t *testing.T) {
 // the merge lock.
 func TestFolderBooksFixer_DuplicateCreatedAfterPlan(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	row := f.fbSingleRow(t, "op-plan")
 	require.True(t, row.Applicable(), "%s %s", row.Skipped, row.SkipReason)
-	a, err := f.s.GetAuthorByName("Gene Wolfe")
+	a, err := f.s.GetAuthorByName("Alfred Pennyworth")
 	require.NoError(t, err)
-	id := f.fbBook(t, "late", "Sword", f.path("Elsewhere/Sword.m4b"), 3600)
+	id := f.fbBook(t, "late", "Zero Year", f.path("Elsewhere/Zero Year.m4b"), 3600)
 	_, err = f.s.ModifyBook(id, func(b *database.Book) error { b.AuthorID = &a.ID; return nil })
 	require.NoError(t, err)
 	require.NoError(t, f.s.SetBookAuthors(id, []database.BookAuthor{{BookID: id, AuthorID: a.ID, Role: "author"}}))
@@ -939,16 +939,16 @@ func TestFolderBooksFixer_DuplicateCreatedAfterPlan(t *testing.T) {
 }
 
 // TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile: folder-books A
-// (fb, fb2 over Gene Wolfe) and B (over the whole iTunes media folder, a
-// superset) share Sword; A's rows say Missing and B's are present. Missing is
-// per row, so A must not read Sword as missing from its own copy: it builds
-// Sword from B's present row, and B, whose only keeper of Sword (A) holds no
+// (fb, fb2 over Alfred Pennyworth) and B (over the whole iTunes media folder, a
+// superset) share Zero Year; A's rows say Missing and B's are present. Missing is
+// per row, so A must not read Zero Year as missing from its own copy: it builds
+// Zero Year from B's present row, and B, whose only keeper of Zero Year (A) holds no
 // present copy, waits instead of retiring first and stranding the file on
 // soft-deleted books.
 func TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	all := f.seedWolfe(t, fbITunes, "citadel")
-	sw1 := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword", "01.mp3"))
+	all := f.seedAlfredShelf(t, fbITunes, "endgame")
+	sw1 := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year", "01.mp3"))
 	for _, role := range []string{"fb", "fb2"} {
 		for _, i := range []int{7, 8} {
 			f.fbSetRow(t, role, i, func(r *database.BookFile) { r.Missing = true })
@@ -966,7 +966,7 @@ func TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile(t *testing.T) {
 	require.NotNil(t, a)
 	require.NotNil(t, b)
 	require.True(t, a.Applicable(), "%s %s", a.Skipped, a.SkipReason)
-	require.Equal(t, "1", a.Proposed["new_books"], "Sword has a present copy on B: not missing")
+	require.Equal(t, "1", a.Proposed["new_books"], "Zero Year has a present copy on B: not missing")
 	require.Equal(t, "0", a.Proposed["missing_orphans"])
 	require.Equal(t, fbSkipOnlyPresentCopy, b.Skipped, b.SkipReason)
 
@@ -975,7 +975,7 @@ func TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile(t *testing.T) {
 	require.False(t, f.live(t, "fb"))
 	require.True(t, f.live(t, "root"), "B waited")
 
-	// Now Sword's keeper is the created book with a present row: B retires.
+	// Now Zero Year's keeper is the created book with a present row: B retires.
 	again := f.fbPlan(t, fbFixerID, "op-plan-2")
 	b = fbFindRow(again, f.ids["root"])
 	require.NotNil(t, b)
@@ -994,7 +994,7 @@ func TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile(t *testing.T) {
 			livePresent++
 		}
 	}
-	require.Equal(t, 1, livePresent, "Sword/01 keeps exactly one live, present holder")
+	require.Equal(t, 1, livePresent, "Zero Year/01 keeps exactly one live, present holder")
 	byPath, err := f.s.GetBookFileByPath(sw1)
 	require.NoError(t, err)
 	require.NotNil(t, byPath)
@@ -1051,11 +1051,11 @@ func TestFolderBooksFixer_DuplicateIsSymmetric(t *testing.T) {
 		for _, when := range []string{"before-plan", "after-plan"} {
 			t.Run(kind+"/"+when, func(t *testing.T) {
 				f := newGlobalRootFragFixture(t)
-				f.seedWolfe(t, fbITunes, "citadel")
-				swordDir := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword"))
+				f.seedAlfredShelf(t, fbITunes, "endgame")
+				swordDir := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year"))
 				add := func() {
 					if kind == "authorless" {
-						f.fbBook(t, "late", "Sword", f.path("Elsewhere/Sword.m4b"), 3600)
+						f.fbBook(t, "late", "Zero Year", f.path("Elsewhere/Zero Year.m4b"), 3600)
 					} else {
 						f.fbBook(t, "late", "Some Other Title", swordDir, 3600)
 					}
@@ -1084,8 +1084,8 @@ func TestFolderBooksFixer_DuplicateIsSymmetric(t *testing.T) {
 // row.
 func TestFolderBooksFixer_RevertReindexesAnAlreadyHiddenBook(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
-	swordDir := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword"))
+	f.seedAlfredShelf(t, fbITunes, "endgame")
+	swordDir := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year"))
 	sw1 := filepath.Join(swordDir, "01.mp3")
 	row := f.fbSingleRow(t, "op-plan")
 	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
@@ -1112,12 +1112,12 @@ func TestFolderBooksFixer_RevertReindexesAnAlreadyHiddenBook(t *testing.T) {
 }
 
 // TestFolderBooksFixer_StrandCheckRunsUnderTheLock: B is applicable at plan
-// (A's copy of Sword is present, so A keeps it); A's rows turn Missing
+// (A's copy of Zero Year is present, so A keeps it); A's rows turn Missing
 // before the apply, and B's apply refuses under the merge lock instead of
 // retiring the only present copy.
 func TestFolderBooksFixer_StrandCheckRunsUnderTheLock(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	all := f.seedWolfe(t, fbITunes, "citadel")
+	all := f.seedAlfredShelf(t, fbITunes, "endgame")
 	var ann []string
 	for i := 1; i <= 3; i++ {
 		ann = append(ann, f.file(t, filepath.Join(fbITunes, "Ann", "Work One", fmt.Sprintf("0%d.mp3", i)), 10))
@@ -1171,25 +1171,25 @@ func TestFolderBooksFixer_DupNowFindsTheDuplicateAmongManySameTitleBooks(t *test
 }
 
 // fbSeedAnn adds a second author shelf "Ann Author" holding two proper books
-// and an orphan "Sword" folder, under an authorless folder-book: its Sword
-// group is created with no author, so it duplicates Gene Wolfe's Sword.
+// and an orphan "Zero Year" folder, under an authorless folder-book: its Zero Year
+// group is created with no author, so it duplicates Alfred Pennyworth's Zero Year.
 func (f *fragFixture) fbSeedAnn(t *testing.T) {
 	t.Helper()
 	rel := func(s string) string { return filepath.Join(fbITunes, "Ann Author", s) }
-	var one, two, sword []string
+	var one, two, zeroYear []string
 	for i := 1; i <= 3; i++ {
 		one = append(one, f.file(t, rel(fmt.Sprintf("One/0%d.mp3", i)), 10))
 		two = append(two, f.file(t, rel(fmt.Sprintf("Two/0%d.mp3", i)), 10))
 	}
 	for i := 1; i <= 2; i++ {
-		sword = append(sword, f.file(t, rel(fmt.Sprintf("Sword/0%d.mp3", i)), 10))
+		zeroYear = append(zeroYear, f.file(t, rel(fmt.Sprintf("Zero Year/0%d.mp3", i)), 10))
 	}
 	f.fbBook(t, "ann-one", "Book One", f.path(rel("One")), 3600, one...)
 	f.fbBook(t, "ann-two", "Book Two", f.path(rel("Two")), 3600, two...)
 	_, err := f.s.CreateAuthor("Ann Author")
 	require.NoError(t, err)
 	f.fbBook(t, "ann", "Ann Author", f.path(filepath.Join(fbITunes, "Ann Author")), 1200,
-		append(append(append([]string(nil), one...), two...), sword...)...)
+		append(append(append([]string(nil), one...), two...), zeroYear...)...)
 }
 
 // liveTitled counts live books whose fbNorm title is title.
@@ -1207,12 +1207,12 @@ func (f *fragFixture) liveTitled(t *testing.T, title string) int {
 }
 
 // TestFolderBooksFixer_TwoRowsOfOneApplyCreateOneTitle: two rows of ONE
-// apply both plan a new "Sword"; the second, under the merge lock, sees the
+// apply both plan a new "Zero Year"; the second, under the merge lock, sees the
 // first's book (its create and un-hide moved the library generation, so the
 // shared title index is rebuilt) and refuses.
 func TestFolderBooksFixer_TwoRowsOfOneApplyCreateOneTitle(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	f.fbSeedAnn(t)
 	res := f.fbPlan(t, fbFixerID, "op-plan")
 	a, b := fbFindRow(res, f.ids["fb"]), fbFindRow(res, f.ids["ann"])
@@ -1220,10 +1220,10 @@ func TestFolderBooksFixer_TwoRowsOfOneApplyCreateOneTitle(t *testing.T) {
 	require.NotNil(t, b)
 	require.True(t, a.Applicable(), "%s %s", a.Skipped, a.SkipReason)
 	require.True(t, b.Applicable(), "%s %s", b.Skipped, b.SkipReason)
-	require.Zero(t, f.liveTitled(t, "Sword"))
+	require.Zero(t, f.liveTitled(t, "Zero Year"))
 	out := f.fbApply(t, "op-plan", "op-apply", []string{a.RowID, b.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
-	require.Equal(t, 1, f.liveTitled(t, "Sword"), "one Sword, not two")
+	require.Equal(t, 1, f.liveTitled(t, "Zero Year"), "one Zero Year, not two")
 }
 
 // TestFolderBooksFixer_RetitleAfterTheIndexIsCaught: the shared title index
@@ -1232,17 +1232,17 @@ func TestFolderBooksFixer_TwoRowsOfOneApplyCreateOneTitle(t *testing.T) {
 // index under the lock and refuses.
 func TestFolderBooksFixer_RetitleAfterTheIndexIsCaught(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	id := f.fbBook(t, "renamed", "Something Else", f.path("Elsewhere/x.m4b"), 3600)
 	row := f.fbSingleRow(t, "op-plan")
 	require.True(t, row.Applicable(), "%s %s", row.Skipped, row.SkipReason)
 	fixer, ok := f.p.repairsReg.Get(fbFixerID)
 	require.True(t, ok)
 	fx := fixer.(*folderBooksFixer)
-	idx, err := fx.titleIndex(f.s, "sword")
+	idx, err := fx.titleIndex(f.s, "zero year")
 	require.NoError(t, err)
 	require.Empty(t, idx)
-	_, err = f.s.ModifyBook(id, func(b *database.Book) error { b.Title = "Sword"; return nil })
+	_, err = f.s.ModifyBook(id, func(b *database.Book) error { b.Title = "Zero Year"; return nil })
 	require.NoError(t, err)
 	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
 	require.Equal(t, 0, out.Applied, "%+v", out.Rows)
@@ -1255,8 +1255,8 @@ func TestFolderBooksFixer_CreatedRowChangedBeforeClaim(t *testing.T) {
 	for _, how := range []string{"moved", "vanished"} {
 		t.Run(how, func(t *testing.T) {
 			f := newGlobalRootFragFixture(t)
-			f.seedWolfe(t, fbITunes, "citadel")
-			swordDir := f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword"))
+			f.seedAlfredShelf(t, fbITunes, "endgame")
+			swordDir := f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year"))
 			row := f.fbSingleRow(t, "op-plan")
 			hit := false
 			fbCrashHook = func(stage string, n int) error {
@@ -1297,7 +1297,7 @@ func TestFolderBooksFixer_SourceRowChangedBeforeReindex(t *testing.T) {
 	for _, how := range []string{"vanished", "moved"} {
 		t.Run(how, func(t *testing.T) {
 			f := newGlobalRootFragFixture(t)
-			f.seedWolfe(t, fbITunes, "citadel")
+			f.seedAlfredShelf(t, fbITunes, "endgame")
 			row := f.fbSingleRow(t, "op-plan")
 			hit := false
 			fbCrashHook = func(stage string, n int) error {
@@ -1393,10 +1393,10 @@ func TestFolderBooksFixer_DupNowIgnoresSeriesSuffixes(t *testing.T) {
 // live book of the same author.
 func TestFolderBooksFixer_PlanSkipsDupOfLiveBookWithSeriesSubtitle(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	head, err := f.s.GetBookByID(f.ids["fb"])
 	require.NoError(t, err)
-	id := f.fbBook(t, "other", "Sword: The Batman Saga, Book 1", f.path("Elsewhere/Sword.m4b"), 3600)
+	id := f.fbBook(t, "other", "Zero Year: The Batman Saga, Book 1", f.path("Elsewhere/Zero Year.m4b"), 3600)
 	_, err = f.s.ModifyBook(id, func(b *database.Book) error { b.AuthorID = head.AuthorID; return nil })
 	require.NoError(t, err)
 	row := f.fbSingleRow(t, "op-plan")
