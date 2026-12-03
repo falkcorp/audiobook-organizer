@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/nameident"
 )
 
@@ -544,11 +546,82 @@ func TestNameIdentifiersBackfill_ParallelChunksAddUp(t *testing.T) {
 	}
 }
 
+// nidResultReporter is fakeReporter plus a SetResult sink that is safe to call
+// from the RunItems workers, so a test can read what the op persisted.
+type nidResultReporter struct {
+	fakeReporter
+	mu     sync.Mutex
+	result any
+}
+
+func (r *nidResultReporter) SetResult(v any) error {
+	r.mu.Lock()
+	r.result = v
+	r.mu.Unlock()
+	return nil
+}
+
+// The op as the registry runs it: Run called with the params a caller that sends
+// nothing produces. Empty, null and {} bodies are a PREVIEW: the proposal is
+// reported, nothing is stored. A live mode with no ids is refused, and a
+// disagreeing dry_run/dryRun pair is refused, with nothing stored either way.
 func TestNameIdentifiersBackfill_DefaultsToPreviewThroughTheOp(t *testing.T) {
-	p := &Plugin{}
+	s := newRepairPebble(t)
+	b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
+	p := &Plugin{deps: fakeDeps{store: s}}
 	def := p.nameIdentifiersBackfillDef()
 	if def.ID != nameIdentifiersBackfillID || def.Run == nil || def.ConcurrencyKey == "" {
 		t.Fatalf("def: %+v", def)
+	}
+	stored := func() *database.NameIdentifiers {
+		got, err := s.GetBookByID(b.ID)
+		if err != nil || got == nil {
+			t.Fatalf("read back: %v", err)
+		}
+		return got.NameIdentifiers
+	}
+
+	for name, raw := range map[string]json.RawMessage{"nil": nil, "null": json.RawMessage("null"), "empty object": json.RawMessage("{}")} {
+		t.Run("default preview/"+name, func(t *testing.T) {
+			rep := &nidResultReporter{}
+			if err := def.Run(context.Background(), raw, rep); err != nil {
+				t.Fatal(err)
+			}
+			res, ok := rep.result.(nameIdentifiersBackfillResult)
+			if !ok {
+				t.Fatalf("persisted result is %T", rep.result)
+			}
+			if !res.DryRun || res.WouldWrite != 1 || res.Written != 0 || len(res.Rows) != 1 || res.Rows[0].BookID != b.ID {
+				t.Fatalf("omitted dry_run must preview: %+v", res)
+			}
+			if stored() != nil {
+				t.Fatal("the default run wrote NameIdentifiers")
+			}
+		})
+	}
+
+	for name, raw := range map[string]string{
+		"live without ids":     `{"dry_run":false}`,
+		"live camel no ids":    `{"dryRun":false}`,
+		"dry_run/dryRun clash": `{"dry_run":true,"dryRun":false,"book_ids":["` + b.ID + `"]}`,
+	} {
+		t.Run("refused/"+name, func(t *testing.T) {
+			if err := def.Run(context.Background(), json.RawMessage(raw), &nidResultReporter{}); err == nil {
+				t.Fatal("want a refusal")
+			}
+			if stored() != nil {
+				t.Fatal("a refused run wrote NameIdentifiers")
+			}
+		})
+	}
+
+	// Explicit ids plus dry_run=false is the one way to a write, through the op too.
+	rep := &nidResultReporter{}
+	if err := def.Run(context.Background(), json.RawMessage(`{"dry_run":false,"book_ids":["`+b.ID+`"]}`), rep); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := rep.result.(nameIdentifiersBackfillResult); res.Written != 1 || stored() == nil || stored().ASIN != nidASIN1 {
+		t.Fatalf("explicit live run: %+v, stored %+v", rep.result, stored())
 	}
 }
 
@@ -591,4 +664,290 @@ func TestNameIdentTally_RecordMovesExactlyTheNamedCounter(t *testing.T) {
 		}()
 		(&nameIdentTally{}).record("bogus")
 	})
+}
+
+// nidSynth serves a synthetic library through the Complete listing (paged like
+// the store's, optionally returning every book twice, as a walk over a library
+// that changes between pages can) and synthetic book_file rows, so a test can
+// run a library-scale walk without writing thousands of rows. Everything else
+// (authors, series, books) falls through to the empty store underneath.
+type nidSynth struct {
+	*database.PebbleStore
+	cores []database.BookCore
+}
+
+func nidSynthLibrary(s *database.PebbleStore, n int, twice bool) nidSynth {
+	var cores []database.BookCore
+	for i := range n {
+		c := database.BookCore{ID: fmt.Sprintf("nid-%05d", i), Title: fmt.Sprintf("Batman: Issue %d", i)}
+		cores = append(cores, c)
+		if twice {
+			cores = append(cores, c)
+		}
+	}
+	return nidSynth{PebbleStore: s, cores: cores}
+}
+
+func (f nidSynth) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error) {
+	if offset >= len(f.cores) {
+		return nil, nil
+	}
+	return f.cores[offset:min(offset+limit, len(f.cores))], nil
+}
+
+func (f nidSynth) GetBookFiles(id string) ([]database.BookFile, error) {
+	var i int
+	if _, err := fmt.Sscanf(id, "nid-%d", &i); err != nil {
+		return f.PebbleStore.GetBookFiles(id)
+	}
+	return []database.BookFile{{BookID: id, FilePath: fmt.Sprintf("/lib/Issue %d/Issue B0SYN%05d.m4b", i, i)}}, nil
+}
+
+// A whole-library preview with more proposals than the cap: the sample is drawn
+// from ALL proposals, so it spans the id range instead of being the lowest ids
+// that survived the cap.
+func TestNameIdentifiersBackfill_SampleSpansProposalsBeyondTheCap(t *testing.T) {
+	const n = 2 * nameIdentProposalCap
+	lib := nidSynthLibrary(newRepairPebble(t), n, false)
+	res, err := nidRun(t, nidEnv(lib, nil, 8), nameIdentifiersBackfillParams{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Scanned != n || res.WouldWrite != n || len(res.Rows) != nameIdentProposalCap || res.ProposalsDropped != n-nameIdentProposalCap {
+		t.Fatalf("scanned %d would_write %d rows %d dropped %d", res.Scanned, res.WouldWrite, len(res.Rows), res.ProposalsDropped)
+	}
+	if len(res.SampleBookIDs) != nameIdentSampleSize {
+		t.Fatalf("sample has %d ids, want %d", len(res.SampleBookIDs), nameIdentSampleSize)
+	}
+	for i, id := range res.SampleBookIDs {
+		if want := fmt.Sprintf("nid-%05d", i*n/nameIdentSampleSize); id != want {
+			t.Fatalf("sample[%d] = %s, want %s (an even spread over all %d proposals)", i, id, want, n)
+		}
+	}
+	// The spread reaches past the last row the capped list kept.
+	if last := res.Rows[len(res.Rows)-1].BookID; res.SampleBookIDs[len(res.SampleBookIDs)-1] <= last {
+		t.Fatalf("the sample ends at %s, inside the capped rows (last %s): it was drawn after the cap", res.SampleBookIDs[len(res.SampleBookIDs)-1], last)
+	}
+}
+
+// The preview walk reads pages by offset over a library that can change under
+// it, so a book can come back twice. It is scanned, counted and proposed once.
+func TestNameIdentifiersBackfill_PreviewWalkDedupesBooks(t *testing.T) {
+	const n = 40
+	lib := nidSynthLibrary(newRepairPebble(t), n, true)
+	res, err := nidRun(t, nidEnv(lib, nil, 4), nameIdentifiersBackfillParams{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Scanned != n || res.WouldWrite != n || len(res.Rows) != n || nidSum(res) != n {
+		t.Fatalf("duplicates were processed twice: %+v", res)
+	}
+	seen := map[string]bool{}
+	for _, r := range res.Rows {
+		if seen[r.BookID] {
+			t.Fatalf("book %s proposed twice", r.BookID)
+		}
+		seen[r.BookID] = true
+	}
+	// The slice cursor counts distinct books too: limit 10 covers 10 books, not 5.
+	sliced, err := nidRun(t, nidEnv(lib, nil, 4), nameIdentifiersBackfillParams{Limit: 10}, true)
+	if err != nil || sliced.Scanned != 10 || sliced.SliceNextAfter != "nid-00009" {
+		t.Fatalf("sliced: %+v %v", sliced, err)
+	}
+}
+
+// nidSwitch changes the world between the live run's first read of a book and
+// the fresh-row recheck right before its write. hook runs once per book, on the
+// SECOND GetBookByID (the first is the run's own selection read).
+type nidSwitch struct {
+	*database.PebbleStore
+	mu    sync.Mutex
+	calls map[string]int
+	hook  func(id string)
+}
+
+func (f *nidSwitch) GetBookByID(id string) (*database.Book, error) {
+	f.mu.Lock()
+	f.calls[id]++
+	n := f.calls[id]
+	f.mu.Unlock()
+	if n == 2 && f.hook != nil {
+		f.hook(id)
+	}
+	return f.PebbleStore.GetBookByID(id)
+}
+
+type nidSwitchTags struct {
+	mu   sync.Mutex
+	held map[string]bool
+}
+
+func (t *nidSwitchTags) hold(id string) { t.mu.Lock(); t.held[id] = true; t.mu.Unlock() }
+func (t *nidSwitchTags) GetBookTagsDetailed(id string) ([]database.BookTag, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.held[id] {
+		return []database.BookTag{{BookID: id, Tag: franchise.FranchiseTagPrefix + franchise.DoctorWho}}, nil
+	}
+	return nil, nil
+}
+
+// A book that becomes manual-only-held after the run first read it (a franchise
+// tag, a series, an author credit added meanwhile) is skipped by the guard on the
+// fresh row, and nothing is written. Without that recheck the write lands.
+func TestNameIdentifiersBackfill_HeldBetweenReadAndWriteIsSkipped(t *testing.T) {
+	cases := []struct {
+		name string
+		// arm returns the hook that makes the book held.
+		arm func(t *testing.T, s *database.PebbleStore, tags *nidSwitchTags) func(id string)
+	}{
+		{"franchise tag", func(t *testing.T, s *database.PebbleStore, tags *nidSwitchTags) func(string) {
+			return tags.hold
+		}},
+		{"series", func(t *testing.T, s *database.PebbleStore, tags *nidSwitchTags) func(string) {
+			sr, err := s.CreateSeries("Torchwood", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func(id string) {
+				if _, err := s.ModifyBook(id, func(b *database.Book) error { b.SeriesID = &sr.ID; return nil }); err != nil {
+					t.Error(err)
+				}
+			}
+		}},
+		{"author credit", func(t *testing.T, s *database.PebbleStore, tags *nidSwitchTags) func(string) {
+			a, err := s.CreateAuthor("Big Finish Productions")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return func(id string) {
+				if _, err := s.ModifyBook(id, func(b *database.Book) error { b.AuthorID = &a.ID; return nil }); err != nil {
+					t.Error(err)
+				}
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newRepairPebble(t)
+			b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
+			tags := &nidSwitchTags{held: map[string]bool{}}
+			sw := &nidSwitch{PebbleStore: s, calls: map[string]int{}, hook: c.arm(t, s, tags)}
+			env := nameIdentEnv{reads: sw, tags: tags, writer: s, reporter: &fakeReporter{}, workers: 1}
+
+			// Control: before the hook fires the book is not held, so the run reaches the recheck.
+			if held, err := nameIdentGuard(env, nidBookOf(t, s, b.ID), nidFilesOf(t, s, b.ID)); err != nil || held {
+				t.Fatalf("control: the book is held before the switch: held=%v err=%v", held, err)
+			}
+
+			res, err := nidRun(t, env, nameIdentifiersBackfillParams{BookIDs: []string{b.ID}}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sw.calls[b.ID] < 2 {
+				t.Fatalf("the fresh-row read never happened (%d GetBookByID calls)", sw.calls[b.ID])
+			}
+			if res.SkippedManual != 1 || res.Written != 0 || len(res.Rows) != 0 || res.WithASIN != 0 || nidSum(res) != res.Scanned {
+				t.Fatalf("a book held after the first read must be skipped_manual_only: %+v", res)
+			}
+			if got, _ := s.GetBookByID(b.ID); got.NameIdentifiers != nil {
+				t.Fatalf("a held book was written: %+v", got.NameIdentifiers)
+			}
+		})
+	}
+}
+
+func nidBookOf(t *testing.T, s *database.PebbleStore, id string) *database.Book {
+	t.Helper()
+	b, err := s.GetBookByID(id)
+	if err != nil || b == nil {
+		t.Fatalf("read book %s: %v", id, err)
+	}
+	return b
+}
+
+func nidFilesOf(t *testing.T, s *database.PebbleStore, id string) []database.BookFile {
+	t.Helper()
+	f, err := s.GetBookFiles(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// filesSwitch serves a different set of book_file rows on the SECOND
+// GetBookFiles of a book (the fresh read right before the write).
+type filesSwitch struct {
+	*database.PebbleStore
+	mu    sync.Mutex
+	calls map[string]int
+	fresh func([]database.BookFile) []database.BookFile
+}
+
+func (f *filesSwitch) GetBookFiles(id string) ([]database.BookFile, error) {
+	files, err := f.PebbleStore.GetBookFiles(id)
+	f.mu.Lock()
+	f.calls[id]++
+	n := f.calls[id]
+	f.mu.Unlock()
+	if err != nil || n < 2 {
+		return files, err
+	}
+	return f.fresh(files), nil
+}
+
+// The value written is extracted from the fresh rows the guard just cleared, not
+// from the first read's: the stored value, the reported row and the counters all
+// agree with the fresh rows. When the fresh rows hold no evidence (or no rows),
+// nothing is written.
+func TestNameIdentifiersBackfill_WritesWhatTheFreshRowsHold(t *testing.T) {
+	rename := func(name string) func([]database.BookFile) []database.BookFile {
+		return func(in []database.BookFile) []database.BookFile {
+			out := slicesCloneFiles(in)
+			for i := range out {
+				out[i].FilePath = "/lib/Hush/" + name
+			}
+			return out
+		}
+	}
+	cases := []struct {
+		name  string
+		fresh func([]database.BookFile) []database.BookFile
+		// wantASIN is what must be stored ("" = nothing written) and the outcome counter that moves.
+		wantASIN                 string
+		wantNothing, wantNoFiles int64
+	}{
+		{"fresh rows name another ASIN", rename("Hush " + nidASIN2 + ".m4b"), nidASIN2, 0, 0},
+		{"fresh rows hold no identifier", rename("hush.m4b"), "", 1, 0},
+		{"fresh rows are gone", func([]database.BookFile) []database.BookFile { return nil }, "", 0, 1},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newRepairPebble(t)
+			b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
+			env := nidEnv(&filesSwitch{PebbleStore: s, calls: map[string]int{}, fresh: c.fresh}, s, 1)
+			res, err := nidRun(t, env, nameIdentifiersBackfillParams{BookIDs: []string{b.ID}}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := s.GetBookByID(b.ID)
+			if c.wantASIN == "" {
+				if got.NameIdentifiers != nil || res.Written != 0 || len(res.Rows) != 0 || res.WithASIN != 0 ||
+					res.NoIdentifiers != c.wantNothing || res.SkippedNoFiles != c.wantNoFiles || nidSum(res) != res.Scanned {
+					t.Fatalf("nothing may be written from fresh rows with no evidence: %+v stored %+v", res, got.NameIdentifiers)
+				}
+				return
+			}
+			if res.Written != 1 || res.WithASIN != 1 || len(res.Rows) != 1 || res.Rows[0].ASIN != c.wantASIN ||
+				got.NameIdentifiers == nil || got.NameIdentifiers.ASIN != c.wantASIN {
+				t.Fatalf("want ASIN %s written from the fresh rows: %+v stored %+v", c.wantASIN, res, got.NameIdentifiers)
+			}
+		})
+	}
+}
+
+func slicesCloneFiles(in []database.BookFile) []database.BookFile {
+	out := make([]database.BookFile, len(in))
+	copy(out, in)
+	return out
 }
