@@ -191,8 +191,21 @@ type firstWrite struct {
 	once sync.Once
 }
 
+// WriteHeader signals the status, except for a problem document. Every writer of
+// one in this codebase (core/httpapi writeJSON, httpmw plainProblem, auth
+// writeUnavailable, confighttp's writeJSON, libraryhttp's write) sends its body in
+// exactly one Write after WriteHeader, and resultOf reads that body's code to tell
+// stage 13's refusal from an admission. Signalling at WriteHeader would start the
+// afterStatus timer before the body is written: a handler that stalls longer than
+// afterStatus between the two would be cancelled, its body Write would fail with
+// errClientGone, and the recorder would hold a problem status with no body. So the
+// body's Write signals instead. A problem header followed by no body at all still
+// ends: the handler returns and serveProbe sees it done.
 func (w *firstWrite) WriteHeader(code int) {
 	w.ResponseRecorder.WriteHeader(code)
+	if strings.HasPrefix(w.ResponseRecorder.Header().Get("Content-Type"), "application/problem+json") {
+		return
+	}
 	w.once.Do(func() { close(w.got) })
 }
 
