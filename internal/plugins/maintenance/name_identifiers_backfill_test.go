@@ -230,10 +230,13 @@ func TestNameIdentifiersBackfill_LiveWritesOnlyNameIdentifiers(t *testing.T) {
 	if *after.ASIN != "B0OWNASIN1" || *after.ISBN10 != "0306406152" || *after.ISBN13 != *before.ISBN13 {
 		t.Fatal("the book's own identifiers moved")
 	}
-	// Every other field is as it was (the write stamps UpdatedAt itself).
+	// Every other field is as it was, UpdatedAt included: a stamped write would
+	// make metadata.batch-save rewrite identical tags into the book's files.
+	if before.UpdatedAt == nil || after.UpdatedAt == nil || !after.UpdatedAt.Equal(*before.UpdatedAt) {
+		t.Fatalf("the write moved UpdatedAt: before %v after %v", before.UpdatedAt, after.UpdatedAt)
+	}
 	b1, b2 := *before, *after
 	b1.NameIdentifiers, b2.NameIdentifiers = nil, nil
-	b1.UpdatedAt, b2.UpdatedAt = nil, nil
 	if !reflect.DeepEqual(b1, b2) {
 		t.Fatalf("the write changed more than NameIdentifiers:\nbefore %+v\nafter  %+v", b1, b2)
 	}
@@ -383,14 +386,14 @@ func TestNameIdentifiersBackfill_FailsClosedOnReadErrors(t *testing.T) {
 // compare-and-set inside ModifyBook leaves the other writer's value alone.
 type nidRacer struct{ s *database.PebbleStore }
 
-func (r nidRacer) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
+func (r nidRacer) ModifyBookPreservingUpdatedAt(id string, fn func(*database.Book) error) (*database.Book, error) {
 	if _, err := r.s.ModifyBook(id, func(b *database.Book) error {
 		b.NameIdentifiers = &database.NameIdentifiers{ISBN13: nidISBN13("978000000001"), ISBNSource: nameident.SourceFolderName}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return r.s.ModifyBook(id, fn)
+	return r.s.ModifyBookPreservingUpdatedAt(id, fn)
 }
 
 func TestNameIdentifiersBackfill_FilledMeanwhileIsKept(t *testing.T) {
@@ -616,12 +619,49 @@ func TestNameIdentifiersBackfill_DefaultsToPreviewThroughTheOp(t *testing.T) {
 	}
 
 	// Explicit ids plus dry_run=false is the one way to a write, through the op too.
+	// The store is resolved through the real wiring here (AsCapability on what
+	// the deps hand over), and the write leaves UpdatedAt where it was.
+	preRow, _ := s.GetBookByID(b.ID)
 	rep := &nidResultReporter{}
 	if err := def.Run(context.Background(), json.RawMessage(`{"dry_run":false,"book_ids":["`+b.ID+`"]}`), rep); err != nil {
 		t.Fatal(err)
 	}
 	if res, _ := rep.result.(nameIdentifiersBackfillResult); res.Written != 1 || stored() == nil || stored().ASIN != nidASIN1 {
 		t.Fatalf("explicit live run: %+v, stored %+v", rep.result, stored())
+	}
+	if postRow, _ := s.GetBookByID(b.ID); preRow.UpdatedAt == nil || postRow.UpdatedAt == nil || !postRow.UpdatedAt.Equal(*preRow.UpdatedAt) {
+		t.Fatalf("the live run through the op moved UpdatedAt: before %v after %v", preRow.UpdatedAt, postRow.UpdatedAt)
+	}
+}
+
+// nidOpaqueStore hides every capability of the store it wraps (it embeds the
+// Store interface and does not opt into unwrapping), standing in for a store
+// that cannot write without stamping UpdatedAt.
+type nidOpaqueStore struct{ database.Store }
+
+// A live run on a store without the UpdatedAt-preserving write is refused and
+// writes nothing: it must never fall back to ModifyBook, which stamps UpdatedAt.
+// The preview is unaffected, since it writes nothing.
+func TestNameIdentifiersBackfill_LiveRefusedWithoutThePreservingWrite(t *testing.T) {
+	s := newRepairPebble(t)
+	b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
+	before, _ := s.GetBookByID(b.ID)
+	def := (&Plugin{deps: fakeDeps{store: nidOpaqueStore{s}}}).nameIdentifiersBackfillDef()
+
+	if err := def.Run(context.Background(), json.RawMessage(`{"dry_run":false,"book_ids":["`+b.ID+`"]}`), &nidResultReporter{}); err == nil {
+		t.Fatal("a live run on a store without ModifyBookPreservingUpdatedAt must be refused")
+	}
+	after, _ := s.GetBookByID(b.ID)
+	if after.NameIdentifiers != nil || !after.UpdatedAt.Equal(*before.UpdatedAt) {
+		t.Fatalf("the refused run wrote: %+v updated %v -> %v", after.NameIdentifiers, before.UpdatedAt, after.UpdatedAt)
+	}
+
+	rep := &nidResultReporter{}
+	if err := def.Run(context.Background(), nil, rep); err != nil {
+		t.Fatalf("the preview needs no write capability: %v", err)
+	}
+	if res, _ := rep.result.(nameIdentifiersBackfillResult); !res.DryRun || res.WouldWrite != 1 {
+		t.Fatalf("preview: %+v", rep.result)
 	}
 }
 
