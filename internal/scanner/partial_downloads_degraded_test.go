@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 
@@ -170,16 +171,16 @@ func TestProcessFileStalled(t *testing.T) {
 	assert.True(t, processFileStalled(cancelled, nil), "a cancelled scan asks nothing more of any file")
 }
 
-// A read that TIMES OUT is not followed by the audio probe: the probe would
-// stall the same way. The control is the same file whose read merely fails,
-// which is probed once.
-func TestProcessBooksParallel_NoFallbackProbeAfterAStalledRead(t *testing.T) {
+// A read that TIMES OUT is not followed by the audio probe (it would stall the
+// same way), and a NEW file whose read stalled is still deferred like one whose
+// audio is known unreadable: no book, no scan-cache entry, counted. The control
+// is a read that fails outright, which is probed once and refused the same way.
+func TestProcessBooksParallel_StalledReadOfANewFileIsDeferredWithoutASecondProbe(t *testing.T) {
 	store := withProcessBooksStore(t)
 	saved := stubSaver(t, store)
 	_, bad := readableAndUnreadable(t)
 	probes := fakeProbeCount(t)
 
-	// Control: the read fails outright.
 	prevWork, prevTimeout := processFileWork, processFileTimeout
 	t.Cleanup(func() { processFileWork, processFileTimeout = prevWork, prevTimeout })
 	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
@@ -189,6 +190,7 @@ func TestProcessBooksParallel_NoFallbackProbeAfterAStalledRead(t *testing.T) {
 	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
 	assert.EqualValues(t, 1, probes.Load(), "a read that failed is followed by one audio probe")
 	assert.EqualValues(t, 1, deferrals.unreadable.Load())
+	assert.Empty(t, *saved)
 
 	// The read stalls past its bound.
 	release := make(chan struct{})
@@ -202,8 +204,58 @@ func TestProcessBooksParallel_NoFallbackProbeAfterAStalledRead(t *testing.T) {
 	ctx, deferrals, _ = withScanDeferrals(context.Background())
 	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
 	assert.EqualValues(t, 0, probes.Load(), "a stalled read must not be probed a second time")
+	assert.EqualValues(t, 1, deferrals.unreadable.Load(), "the stalled new file is deferred, not made into a book")
+	assert.Empty(t, *saved, "no book for a new file whose read stalled")
+	cache, err := store.GetScanCacheMap()
+	require.NoError(t, err)
+	_, stamped := cache[bad]
+	assert.False(t, stamped, "no scan-cache entry, so the next scan reads it again")
+}
+
+// A file that already has a book keeps today's behaviour when its read stalls:
+// the row is processed, not refused.
+func TestProcessBooksParallel_StalledReadOfAKnownFileIsStillProcessed(t *testing.T) {
+	store := withProcessBooksStore(t)
+	saved := stubSaver(t, store)
+	_, bad := readableAndUnreadable(t)
+	_, err := store.CreateBook(&database.Book{FilePath: bad, Title: "Half Downloaded"})
+	require.NoError(t, err)
+
+	prevWork, prevTimeout := processFileWork, processFileTimeout
+	t.Cleanup(func() { processFileWork, processFileTimeout = prevWork, prevTimeout })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		<-release
+		return nil, nil, "", nil
+	}
+	processFileTimeout = 30 * time.Millisecond
+	ctx, deferrals, _ := withScanDeferrals(context.Background())
+	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
+	assert.Equal(t, []string{bad}, *saved)
 	assert.EqualValues(t, 0, deferrals.unreadable.Load())
-	assert.NotEmpty(t, *saved, "the file is handled as before (no book is refused on a stall)")
+}
+
+// A cancelled scan saves nothing for a new file and probes nothing.
+func TestProcessBooksParallel_CancelledScanSavesAndProbesNothing(t *testing.T) {
+	store := withProcessBooksStore(t)
+	saved := stubSaver(t, store)
+	_, bad := readableAndUnreadable(t)
+	probes := fakeProbeCount(t)
+
+	prevWork := processFileWork
+	t.Cleanup(func() { processFileWork = prevWork })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		<-release
+		return nil, nil, "", nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(30 * time.Millisecond); cancel() }()
+	_ = ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil)
+	assert.Empty(t, *saved, "nothing is saved for a file whose read was cancelled")
+	assert.EqualValues(t, 0, probes.Load(), "and nothing is probed after the cancel")
 }
 
 func fakeProbeCount(t *testing.T) *atomic.Int32 {
