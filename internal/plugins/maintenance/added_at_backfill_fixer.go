@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/added_at_backfill_fixer.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 9c3e5a71-2f4b-4d86-b1e0-7a58c2d94f13
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package maintenance
 
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,6 +39,10 @@ const (
 	aaSkipNotEarlier  = "source_not_earlier"
 	aaSkipManualBSG   = "skipped_owner_manual_bsg"
 	aaSkipChainBroken = "source_chain_unreadable"
+	// aaSkipNotACopy: the row's import record is at another path, so it was
+	// created elsewhere and moved here (an original organized in place), not
+	// minted by copy-organize. Its created_at is already its added time.
+	aaSkipNotACopy = "not_a_copy"
 )
 
 // Link bases: how a copy's source was found.
@@ -55,10 +60,6 @@ const (
 	// two above, so the row is Risk "review" and flagged.
 	aaBasisGroup = "group"
 )
-
-// aaNotACopy marks a decided row that is not an organize copy at all; Plan
-// drops it, it is never a plan row.
-const aaNotACopy = "not_a_copy"
 
 // aaClassCopy is the class of every row: an organize copy.
 const aaClassCopy = "organize_copy"
@@ -87,8 +88,9 @@ const aaMaxChain = 16
 // the group holds exactly one organized_source member older than the copy and
 // no other unrecorded copy that member could have made -- that member. A row
 // whose import record is at another path was created elsewhere and moved (an
-// original organized in place), so it is not a copy and not a row. A copy of
-// a copy is followed to the first row that carries its
+// original organized in place): it is not a copy, and it is listed held as
+// not_a_copy so the count is visible. A copy of a copy is followed to the
+// first row that carries its
 // own added time. The proposed AddedAt is that row's EffectiveAddedAt, and only
 // when it is strictly earlier than the copy's own date: the backfill never
 // makes a book look newer.
@@ -139,13 +141,137 @@ func (f *addedAtBackfillFixer) Meta() repairs.Meta {
 func (f *addedAtBackfillFixer) ITunesDatabaseOnly() bool { return true }
 
 // aaReader is what one row's decision reads. Plan serves the books from one
-// whole-library read; Replan reads them fresh.
+// whole-library read; Replan reads them fresh. The organize records come
+// from journal (aaJournal), never from hist.GetBookChanges directly.
 type aaReader struct {
 	book    func(id string) (*database.BookCore, error)
 	members func(groupID string) ([]database.BookCore, error)
 	series  func(id int) string
 	hist    FragmentRepairReader
+	journal *aaJournal
 }
+
+// aaJournalCheckEvery is how many journal rows the one-pass read decodes
+// between cancellation checks.
+const aaJournalCheckEvery = 20000
+
+// aaJournal serves the organize records (book_create rows of field
+// organized_version) aaSourceOf reads, for any book.
+//
+// WHY. A row reads the journal of the copy, of every hop of its source chain
+// and of every rival in its group. On a PebbleStore whose opchange_by_book
+// index is not trusted yet (pebble_store_operations.go GetBookChanges), each
+// of those GetBookChanges calls is a full scan of the journal, and Plan fans
+// them over titleRepairWorkers() workers: thousands of full scans. So, as
+// the fragment fixer's loadJournal does, an untrusted index is replaced by ONE
+// ScanOperationChanges pass that keeps only the organize records (a small
+// set: one row per organize copy ever made). A trusted index keeps the point
+// reads. The decision latches: once a pass has run (or the index has been
+// seen untrusted) every later read is served from the pass, so the reads of
+// one Plan or one apply run never mix two views.
+//
+// Inside an apply run the view is shared by every row's Replan (BeginApply),
+// so an untrusted index costs one pass per run, not one per row. The pass can
+// then be older than a row's re-check, and that is safe: organize records are
+// only ever appended (a copy's record is written when the copy is created,
+// before any plan could list it), so a record the pass lacks belongs to a
+// copy created after the pass. Such a copy reads as unrecorded, which can
+// only add a rival (hold the row) or change the row's fingerprint
+// (changed_since_plan); it can never let a write through that a fresh read
+// would refuse.
+type aaJournal struct {
+	ctx     context.Context
+	hist    FragmentRepairReader
+	scanner opChangeScanner // nil when the store cannot scan
+
+	latched atomic.Bool
+	once    sync.Once
+	byBook  map[string][]*database.OperationChange
+	err     error
+}
+
+func newAAJournal(ctx context.Context, hist FragmentRepairReader) *aaJournal {
+	j := &aaJournal{ctx: ctx, hist: hist}
+	if sc, ok := database.AsCapability[opChangeScanner](hist); ok {
+		j.scanner = sc
+	}
+	return j
+}
+
+// usePass reports whether reads come from the one-pass view: the store can
+// scan, and the pass already ran or the index is not usable now.
+func (j *aaJournal) usePass() bool {
+	if j.scanner == nil {
+		return false
+	}
+	if j.latched.Load() || !indexStillUsable(j.hist) {
+		j.latched.Store(true)
+		return true
+	}
+	return false
+}
+
+// prime runs the pass now when reads will need it, so Plan fails on a
+// journal it cannot read instead of holding every row as an error.
+func (j *aaJournal) prime() error {
+	if !j.usePass() {
+		return nil
+	}
+	j.once.Do(j.scan)
+	return j.err
+}
+
+func (j *aaJournal) scan() {
+	byBook := map[string][]*database.OperationChange{}
+	n := 0
+	j.err = j.scanner.ScanOperationChanges(func(c *database.OperationChange) error {
+		if n++; n%aaJournalCheckEvery == 0 {
+			if err := j.ctx.Err(); err != nil {
+				return err
+			}
+		}
+		if aaIsOrganizeRecord(c) {
+			byBook[c.BookID] = append(byBook[c.BookID], c)
+		}
+		return nil
+	})
+	if j.err != nil {
+		j.err = fmt.Errorf("scan the change journal: %w", j.err)
+		return
+	}
+	j.byBook = byBook
+}
+
+// organizeRecords returns bookID's organize records.
+func (j *aaJournal) organizeRecords(bookID string) ([]*database.OperationChange, error) {
+	if j.usePass() {
+		j.once.Do(j.scan)
+		if j.err != nil {
+			return nil, j.err
+		}
+		return j.byBook[bookID], nil
+	}
+	changes, err := j.hist.GetBookChanges(bookID)
+	if err != nil {
+		return nil, err
+	}
+	var out []*database.OperationChange
+	for _, c := range changes {
+		if aaIsOrganizeRecord(c) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// aaIsOrganizeRecord reports whether c is the book_create row
+// CreateOrganizedVersion journals for a copy ("version_of:<source id> ...").
+func aaIsOrganizeRecord(c *database.OperationChange) bool {
+	return c != nil && c.ChangeType == "book_create" && c.FieldName == "organized_version"
+}
+
+// aaSessionKey carries the apply run's *aaJournal (BeginApply).
+type aaSessionKey struct{}
 
 // aaLink is one hop of a copy's source chain.
 type aaLink struct {
@@ -156,14 +282,11 @@ type aaLink struct {
 // aaSourceOf finds the row copy was organized from by the strong links only
 // (journal, then path). "" when neither names one.
 func aaSourceOf(r aaReader, copy *database.BookCore) (string, string, error) {
-	changes, err := r.hist.GetBookChanges(copy.ID)
+	changes, err := r.journal.organizeRecords(copy.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("read the change journal of %s: %w", copy.ID, err)
 	}
 	for _, c := range changes {
-		if c == nil || c.ChangeType != "book_create" || c.FieldName != "organized_version" {
-			continue
-		}
 		rest, ok := strings.CutPrefix(c.NewValue, "version_of:")
 		if !ok {
 			continue
@@ -276,9 +399,10 @@ func aaRow(r aaReader, copy *database.BookCore) repairs.Row {
 			return skip("error", perr.Error())
 		}
 		if aaImportedElsewhere(paths, copy.FilePath) {
-			// Not a copy: the caller drops it from the plan.
-			row.Skipped = aaNotACopy
-			return row
+			// Listed held under its own kind, never dropped: the owner sees
+			// how many organized rows were judged originals, and why.
+			return skip(aaSkipNotACopy, "the book was imported at another path and moved here (organized in place), so it is "+
+				"not a copy and its created_at is already when it was added")
 		}
 		members, merr := r.members(*copy.VersionGroupID)
 		if merr != nil {
@@ -515,19 +639,23 @@ func (f *addedAtBackfillFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 		members: func(gid string) ([]database.BookCore, error) { return groups[gid], nil },
 		series:  func(id int) string { return seriesName[id] },
 		hist:    hist,
+		journal: newAAJournal(ctx, hist),
+	}
+	if len(cands) > 0 {
+		if err := r.journal.prime(); err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, err
+		}
 	}
 	rows := make([]repairs.Row, len(cands))
-	keep := make([]bool, len(cands))
 	var done atomic.Int64
-	// Each worker reads one copy's journal and path history (point reads) and
-	// writes only rows[i], keep[i].
+	// Each worker reads one copy's path history (point reads) and organize
+	// records (aaJournal) and writes only rows[i].
 	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
-		row := aaRow(r, cands[i])
-		if row.Skipped == aaNotACopy {
-			return nil
-		}
-		rows[i], keep[i] = row, true
+		rows[i] = aaRow(r, cands[i])
 		return nil
 	}, registry.RunItemsOptions{
 		Concurrency: titleRepairWorkers(),
@@ -538,13 +666,32 @@ func (f *addedAtBackfillFixer) Plan(ctx context.Context, _ json.RawMessage, rep 
 	if runErr != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	out := make([]repairs.Row, 0, len(rows))
-	for i := range rows {
-		if keep[i] {
-			out = append(out, rows[i])
-		}
+	return rows, nil
+}
+
+var _ repairs.ApplyScoped = (*addedAtBackfillFixer)(nil)
+
+// BeginApply implements repairs.ApplyScoped: every Replan of the run shares
+// one aaJournal, so an untrusted opchange_by_book index costs one journal
+// pass per run rather than one per row (see aaJournal for why that is safe).
+func (f *addedAtBackfillFixer) BeginApply(ctx context.Context, _ bool) (context.Context, func()) {
+	st := f.p.fixerStores(ctx)
+	if st == nil {
+		return ctx, func() {}
 	}
-	return out, nil
+	hist := st.FragmentRepairReader()
+	if hist == nil {
+		return ctx, func() {}
+	}
+	return context.WithValue(ctx, aaSessionKey{}, newAAJournal(ctx, hist)), func() {}
+}
+
+// aaJournalFor is the apply run's journal view, or a fresh one outside a run.
+func aaJournalFor(ctx context.Context, hist FragmentRepairReader) *aaJournal {
+	if j, ok := ctx.Value(aaSessionKey{}).(*aaJournal); ok && j != nil {
+		return j
+	}
+	return newAAJournal(ctx, hist)
 }
 
 // Replan reads the copy, its group and its source chain again.
@@ -574,7 +721,6 @@ func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 	if core.IsRetired() {
 		return held(aaSkipRetired, "the book was moved to the trash or merged into another book", b.Title), nil
 	}
-	var seriesName map[int]string
 	r := aaReader{
 		book: func(id string) (*database.BookCore, error) {
 			x, err := store.GetBookByID(id)
@@ -595,18 +741,18 @@ func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 			}
 			return out, nil
 		},
+		// One point read per series a chain names, not the whole series
+		// table per row. A failed read names nothing, as Plan's map does for
+		// a missing id; the Doctor Who guard reads series on its own.
 		series: func(id int) string {
-			if seriesName == nil {
-				seriesName = map[int]string{}
-				if rows, err := store.GetAllSeries(); err == nil {
-					for i := range rows {
-						seriesName[rows[i].ID] = rows[i].Name
-					}
-				}
+			s, err := store.GetSeriesByID(id)
+			if err != nil || s == nil {
+				return ""
 			}
-			return seriesName[id]
+			return s.Name
 		},
-		hist: hist,
+		hist:    hist,
+		journal: aaJournalFor(ctx, hist),
 	}
 	if !aaCandidate(&core) {
 		if core.AddedAt != nil {
@@ -614,11 +760,7 @@ func (f *addedAtBackfillFixer) Replan(ctx context.Context, _ json.RawMessage, pl
 		}
 		return held(aaSkipNoSource, "the book is no longer a live organized copy in a version group", b.Title), nil
 	}
-	row := aaRow(r, &core)
-	if row.Skipped == aaNotACopy {
-		return held(aaSkipNoSource, "the book was created elsewhere and moved here; it is not a copy", b.Title), nil
-	}
-	return row, nil
+	return aaRow(r, &core), nil
 }
 
 // Apply sets the copy's AddedAt, a compare-and-set on "still unset". The
@@ -638,7 +780,10 @@ func (f *addedAtBackfillFixer) Apply(_ context.Context, w *repairs.Writer, fresh
 		if oldV, rerr = database.RenderBookField(b, addedAtField); rerr != nil {
 			return rerr
 		}
-		to := d.to
+		// UTC, so the journaled NewValue and the stored value render the
+		// same (the revert's compare-and-set compares them as text) whatever
+		// zone the source's time was stored in.
+		to := d.to.UTC()
 		b.AddedAt = &to
 		newV, rerr = database.RenderBookField(b, addedAtField)
 		return rerr
