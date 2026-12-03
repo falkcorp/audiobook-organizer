@@ -182,7 +182,9 @@ type nameIdentifiersBackfillResult struct {
 	// at most nameIdentProposalCap. ProposalsDropped counts the rest.
 	Rows             []nameIdentRow `json:"rows"`
 	ProposalsDropped int64          `json:"proposals_dropped"`
-	// SampleBookIDs is the preview's 20-book sample (empty on a live run).
+	// SampleBookIDs is the preview's 20-book sample (empty on a live run). It
+	// spans ALL proposals, so when the cap binds a sampled id can be one the
+	// capped Rows list does not carry.
 	SampleBookIDs []string `json:"sample_book_ids,omitempty"`
 	// SliceNextAfter, on a sliced preview that hit its limit, is the id to pass
 	// as after_book_id for the next slice.
@@ -327,6 +329,12 @@ func (t *nameIdentTally) result(dryRun bool) nameIdentifiersBackfillResult {
 	rows := slices.Clone(t.rows)
 	t.mu.Unlock()
 	sort.Slice(rows, func(i, j int) bool { return rows[i].BookID < rows[j].BookID })
+	// The sample is drawn from every proposal, BEFORE the cap trims the list:
+	// sampling the trimmed rows would only ever see the lowest ids of a
+	// whole-library preview that overflowed the cap.
+	if dryRun {
+		res.SampleBookIDs = nameIdentSample(rows, nameIdentSampleSize)
+	}
 	if len(rows) > nameIdentProposalCap {
 		res.ProposalsDropped = int64(len(rows) - nameIdentProposalCap)
 		rows = rows[:nameIdentProposalCap]
@@ -440,9 +448,6 @@ func nameIdentifiersBackfillCore(ctx context.Context, params nameIdentifiersBack
 
 	res := tally.result(dryRun)
 	res.SliceNextAfter = nextAfter
-	if dryRun {
-		res.SampleBookIDs = nameIdentSample(res.Rows, nameIdentSampleSize)
-	}
 	if runErr == nil && res.ReadFailed+res.WriteFailed > 0 {
 		runErr = fmt.Errorf("%s: %d books could not be read and %d could not be written; a rerun retries them",
 			nameIdentifiersBackfillID, res.ReadFailed, res.WriteFailed)
@@ -500,6 +505,10 @@ func nameIdentSelect(r nameIdentReads, ids []string, params nameIdentifiersBackf
 		}
 	}
 	sort.Slice(cores, func(i, j int) bool { return cores[i].ID < cores[j].ID })
+	// The pages are read by offset over a library that can change under the walk,
+	// so a book can come back on two pages. A duplicate would be scanned, counted
+	// and proposed twice (and written twice by a live run's apply list).
+	cores = slices.CompactFunc(cores, func(a, b database.BookCore) bool { return a.ID == b.ID })
 	if params.AfterBookID != "" {
 		cores = cores[sort.Search(len(cores), func(i int) bool { return cores[i].ID > params.AfterBookID }):]
 	}
@@ -596,30 +605,19 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 	case held:
 		return nameIdentManualOnly
 	}
-	paths := make([]string, 0, len(files))
-	for _, f := range files {
-		if f.FilePath != "" {
-			paths = append(paths, f.FilePath)
-		}
+	want, outcome := nameIdentWant(files)
+	if outcome != "" {
+		return outcome
 	}
-	if len(paths) == 0 {
-		return nameIdentNoFiles
-	}
-	found := nameident.Extract(paths...)
-	if found.Empty() {
-		return nameIdentNothingFound
-	}
-	want := database.NameIdentifiers{ASIN: found.ASIN, ASINSource: found.ASINSource, ISBN13: found.ISBN13, ISBNSource: found.ISBNSource}
 	if !nameIdentUnset(core.NameIdentifiers) {
 		if *core.NameIdentifiers == want {
 			return nameIdentSetEqual
 		}
 		return nameIdentSetDiffers
 	}
-	row := nameIdentRow{BookID: core.ID, Title: core.Title, ASIN: want.ASIN, ASINSource: want.ASINSource, ISBN13: want.ISBN13, ISBNSource: want.ISBNSource}
 	if !live {
 		t.countKinds(want)
-		t.addRow(row)
+		t.addRow(nameIdentRowOf(core, want))
 		return nameIdentWouldWrite
 	}
 
@@ -640,6 +638,13 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 		return nameIdentGuardError
 	} else if held {
 		return nameIdentManualOnly
+	}
+	// What is written is extracted from the rows the guard just cleared, not from
+	// the first read's: a file added, renamed or removed since then changes the
+	// evidence, and the value stored must be the value of the rows checked.
+	want, outcome = nameIdentWant(freshFiles)
+	if outcome != "" {
+		return outcome
 	}
 	written, werr := env.writer.ModifyBook(core.ID, func(cur *database.Book) error {
 		if cur.IsRetired() {
@@ -663,8 +668,32 @@ func nameIdentOne(env nameIdentEnv, core *database.BookCore, live bool, t *nameI
 		return nameIdentNotFound
 	}
 	t.countKinds(want)
-	t.addRow(row)
+	t.addRow(nameIdentRowOf(core, want))
 	return nameIdentWritten
+}
+
+// nameIdentWant extracts the identifiers from the live book_file rows' paths.
+// outcome is "" when there is something to propose, else the book's outcome key
+// (skipped_no_files: no row carries a path; no_identifiers: the names hold none).
+func nameIdentWant(files []database.BookFile) (want database.NameIdentifiers, outcome string) {
+	paths := make([]string, 0, len(files))
+	for _, f := range files {
+		if f.FilePath != "" {
+			paths = append(paths, f.FilePath)
+		}
+	}
+	if len(paths) == 0 {
+		return want, nameIdentNoFiles
+	}
+	found := nameident.Extract(paths...)
+	if found.Empty() {
+		return want, nameIdentNothingFound
+	}
+	return database.NameIdentifiers{ASIN: found.ASIN, ASINSource: found.ASINSource, ISBN13: found.ISBN13, ISBNSource: found.ISBNSource}, ""
+}
+
+func nameIdentRowOf(core *database.BookCore, w database.NameIdentifiers) nameIdentRow {
+	return nameIdentRow{BookID: core.ID, Title: core.Title, ASIN: w.ASIN, ASINSource: w.ASINSource, ISBN13: w.ISBN13, ISBNSource: w.ISBNSource}
 }
 
 func (t *nameIdentTally) countKinds(w database.NameIdentifiers) {
