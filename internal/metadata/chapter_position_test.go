@@ -47,11 +47,8 @@ func TestChapterPosition(t *testing.T) {
 		{"2016 - Reality Alternatives", ChapterKeyLeading, ChapterPos{Parts: []int{2016}}, true},
 		{"My Book", ChapterKeyNone, ChapterPos{}, false},
 		{"Mistborn Book 2", ChapterKeyNone, ChapterPos{}, false},
-		// Nested trailing markers (2026-12-02): every marker is read, front
-		// to back, so Part 1's chapters sort before Part 2's.
-		{"Gotham Knights Part 2, Chapter 03", ChapterKeyMarker, ChapterPos{Parts: []int{2, 3}}, true},
-		{"001 - Gotham Knights Part 1, Chapter 01", ChapterKeyMarker, ChapterPos{Parts: []int{1, 1, 1}}, true},
-		{"Gotham Knights Disc 2 Track 4", ChapterKeyMarker, ChapterPos{Disc: 2, Parts: []int{4}}, true},
+		// Nested trailing markers: the plain parse reads only the last one.
+		{"Gotham Knights Part 2, Chapter 03", ChapterKeyMarker, ChapterPos{Parts: []int{3}}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.stem, func(t *testing.T) {
@@ -67,6 +64,29 @@ func TestChapterPosition(t *testing.T) {
 // TestChapterGroupKey_NestedMarkers: every part of one book keys alike when
 // its stems carry "Part N, Chapter M". Only markers are stripped a second
 // time: a number in the title stays in the key.
+// TestChapterPositionNested: every marker is read, front to back, so Part
+// 1's chapters sort before Part 2's.
+func TestChapterPositionNested(t *testing.T) {
+	cases := []struct {
+		stem string
+		want ChapterPos
+	}{
+		{"Gotham Knights Part 2, Chapter 03", ChapterPos{Parts: []int{2, 3}}},
+		{"001 - Gotham Knights Part 1, Chapter 01", ChapterPos{Parts: []int{1, 1, 1}}},
+		{"Gotham Knights Disc 2 Track 4", ChapterPos{Disc: 2, Parts: []int{4}}},
+		{"01 - My Book", ChapterPos{Parts: []int{1}}},
+		{"8-02 Rubicon", ChapterPos{Parts: []int{8, 2}, LeadPair: true}},
+	}
+	for _, tc := range cases {
+		got, ok := ChapterPositionNested(tc.stem)
+		require.True(t, ok, tc.stem)
+		require.Equal(t, tc.want, got, tc.stem)
+	}
+	p1, _ := ChapterPositionNested("Gotham Knights Part 1, Chapter 09")
+	p2, _ := ChapterPositionNested("Gotham Knights Part 2, Chapter 01")
+	require.Equal(t, -1, p1.Compare(p2))
+}
+
 func TestChapterGroupKey_NestedMarkers(t *testing.T) {
 	cases := []struct{ stem, want string }{
 		{"001 - Gotham Knights (Unabridged) Part 1, Chapter 01", "gotham knights (unabridged)"},
@@ -77,17 +97,23 @@ func TestChapterGroupKey_NestedMarkers(t *testing.T) {
 		{"Gotham 1989 - Chapter 2", "gotham 1989"},
 	}
 	for _, tc := range cases {
-		key, kind := ChapterGroupKey(tc.stem)
+		key, kind := ChapterGroupKeyNested(tc.stem)
 		require.Equal(t, ChapterKeyMarker, kind, tc.stem)
 		require.Equal(t, tc.want, key, tc.stem)
 	}
 
-	// Mutant check: with nesting off the two parts key apart, which is the
-	// defect this rule fixes.
-	restore := SetNestedChapterMarkersForTest(false)
-	defer restore()
+	// The plain key, which the fragment repair still uses, keeps the outer
+	// part marker: the two parts key apart.
 	k1, _ := ChapterGroupKey(cases[0].stem)
 	k2, _ := ChapterGroupKey(cases[1].stem)
+	require.NotEqual(t, k1, k2)
+
+	// Mutant check: with nesting off the nested key splits the parts too,
+	// which is the defect this rule fixes.
+	restore := SetNestedChapterMarkersForTest(false)
+	defer restore()
+	k1, _ = ChapterGroupKeyNested(cases[0].stem)
+	k2, _ = ChapterGroupKeyNested(cases[1].stem)
 	require.NotEqual(t, k1, k2)
 }
 

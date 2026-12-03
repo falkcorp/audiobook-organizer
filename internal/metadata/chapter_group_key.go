@@ -68,9 +68,10 @@ var (
 // looping long.
 const maxNestedTrailingMarkers = 4
 
-// nestedChapterMarkers switches the stripping of nested trailing markers on.
-// It is always on in production; SetNestedChapterMarkersForTest turns it off so
-// a test can prove a fixture depends on it (a mutant check).
+// nestedChapterMarkers switches the stripping of nested trailing markers on
+// for the *Nested entry points. It is always on in production;
+// SetNestedChapterMarkersForTest turns it off so a test can prove a fixture
+// depends on it (a mutant check).
 var nestedChapterMarkers atomic.Bool
 
 func init() { nestedChapterMarkers.Store(true) }
@@ -111,7 +112,9 @@ type chapterStem struct {
 	markers []chapterMarker // marker pieces, front to back
 }
 
-func parseChapterStem(stem string) (p chapterStem) {
+// parseChapterStem parses stem. nested strips every trailing marker ("Part 1,
+// Chapter 01") instead of only the last one.
+func parseChapterStem(stem string, nested bool) (p chapterStem) {
 	s := strings.TrimSpace(stem)
 	if chapterDateRe.MatchString(s) {
 		return chapterStem{}
@@ -151,10 +154,10 @@ func parseChapterStem(stem string) (p chapterStem) {
 
 	switch {
 	case chapterTrailingMarkerRe.MatchString(s):
-		// "Title Part 1, Chapter 01" carries two markers. Until 2026-12-02
-		// only the outer one was stripped, so the key kept "part 1" and each
-		// part of one book keyed apart. The inner markers are stripped too,
-		// but only MARKERS: "Title 1989 Part 1" keeps its "1989".
+		// "Title Part 1, Chapter 01" carries two markers. Stripping only the
+		// outer one keeps "part 1" in the key, and each part of one book keys
+		// apart. When nested, the inner markers are stripped too, but only
+		// MARKERS: "Title 1989 Part 1" keeps its "1989".
 		var trail []string
 		for range maxNestedTrailingMarkers {
 			piece := chapterTrailingMarkerRe.FindString(s)
@@ -163,12 +166,13 @@ func parseChapterStem(stem string) (p chapterStem) {
 			}
 			trail = append(trail, piece)
 			s = s[:len(s)-len(piece)]
-			if !nestedChapterMarkers.Load() {
+			if !nested || !nestedChapterMarkers.Load() {
 				break
 			}
 		}
 		// Stripped back to front; numbered front to back, so "Part 1,
-		// Chapter 2" sorts before "Part 2, Chapter 1".
+		// Chapter 2" sorts before "Part 2, Chapter 1". Without nested only
+		// the last marker is stripped, as before 2026-12-02.
 		for i := len(trail) - 1; i >= 0; i-- {
 			addMarker(trail[i])
 		}
@@ -213,14 +217,12 @@ func markerWord(piece string) string {
 }
 
 // ChapterGroupKey reduces a filename stem to the key its chapter siblings
-// share, by stripping the leading chapter number and the trailing one (every
-// trailing marker, when markers nest):
+// share, by stripping ONE leading and ONE trailing chapter number:
 //
 //	"01 - My Book"          -> "my book"   (leading)
 //	"98"                    -> ""          (leading; bare chapter number)
 //	"My Book - Chapter 12"  -> "my book"   (marker)
 //	"My Book Disc 2"        -> "my book"   (marker)
-//	"My Book Part 2, Chapter 01" -> "my book" (nested markers)
 //	"My Book 3 of 12"       -> "my book|of 12" (of-total; the total is kept so
 //	                           two differently-sized sets do not merge)
 //	"My Book 01"            -> "my book"   (trailing number)
@@ -237,7 +239,26 @@ func markerWord(piece string) string {
 // consolidateChapterGroups and the fragment-consolidation repair both still
 // require ≥3 files and short durations before they group anything.
 func ChapterGroupKey(stem string) (key string, kind ChapterKeyKind) {
-	p := parseChapterStem(stem)
+	return parseChapterStem(stem, false).key()
+}
+
+// ChapterGroupKeyNested is ChapterGroupKey stripping EVERY trailing marker,
+// so the parts of one book share a key:
+//
+//	"My Book Part 1, Chapter 01" -> "my book"
+//	"My Book Part 2, Chapter 07" -> "my book"
+//	"My Book 1989 Part 1"        -> "my book 1989" (only markers repeat)
+//
+// The scanner groups with it (2026-12-02). The fragment-consolidation repair
+// still uses ChapterGroupKey: its folder-set rule holds a numbered set with a
+// gap ("Part 102-Chapter 2" … with 101 missing), and the key-group path a
+// nested key would send such a set to has no such hold. Moving the repair
+// over is its own change.
+func ChapterGroupKeyNested(stem string) (key string, kind ChapterKeyKind) {
+	return parseChapterStem(stem, true).key()
+}
+
+func (p chapterStem) key() (string, ChapterKeyKind) {
 	if p.kind == ChapterKeyNone {
 		return "", ChapterKeyNone
 	}
@@ -252,7 +273,7 @@ func ChapterGroupKey(stem string) (key string, kind ChapterKeyKind) {
 // marker, or a stem with nested markers ("Part 1, Chapter 01"), is not a
 // volume of a book: ok is false.
 func ChapterPartOrDiscNumber(stem string) (n int, ok bool) {
-	p := parseChapterStem(stem)
+	p := parseChapterStem(stem, true)
 	if len(p.markers) != 1 || !p.markers[0].isPartOrDisc() {
 		return 0, false
 	}
@@ -355,7 +376,19 @@ func firstNum(re *regexp.Regexp, piece string, group int) (int, bool) {
 //
 // ok is false when the stem carries no chapter numbering (ChapterKeyNone).
 func ChapterPosition(stem string) (pos ChapterPos, ok bool) {
-	p := parseChapterStem(stem)
+	return parseChapterStem(stem, false).position()
+}
+
+// ChapterPositionNested is ChapterPosition reading every trailing marker,
+// front to back, the pieces ChapterGroupKeyNested strips:
+//
+//	"My Book Part 2, Chapter 03"  -> {Parts: [2, 3]}
+//	"My Book Disc 2 Track 4"      -> {Disc: 2, Parts: [4]}
+func ChapterPositionNested(stem string) (pos ChapterPos, ok bool) {
+	return parseChapterStem(stem, true).position()
+}
+
+func (p chapterStem) position() (ChapterPos, bool) {
 	if p.kind == ChapterKeyNone || (p.pos.Disc == 0 && len(p.pos.Parts) == 0 && !p.pos.LeadPair) {
 		return ChapterPos{}, false
 	}

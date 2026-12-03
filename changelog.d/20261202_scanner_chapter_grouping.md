@@ -5,14 +5,17 @@
 `groupFilesIntoBooks` split a single book's folder into one book per file in
 five measured shapes. The scan now groups them as one book:
 
-- **Nested markers.** `metadata.ChapterGroupKey` stripped only one trailing
+- **Nested markers.** `metadata.ChapterGroupKey` strips only one trailing
   marker, so "Title Part 1, Chapter 01" and "Title Part 2, Chapter 01" keyed
-  apart. Every trailing marker is now stripped (numbers in the title are
-  kept), and `ChapterPosition` reads them front to back, so Part 1's chapters
-  sort before Part 2's. This rule is shared with the fragment-consolidation
-  repair. A multi-file detector group is re-ordered by these positions when
-  every file has a distinct one, so a fully untagged nested folder no longer
-  interleaves its parts.
+  apart. The scanner now uses `ChapterGroupKeyNested`, which strips every
+  trailing marker (numbers in the title are kept), and
+  `ChapterPositionNested`, which reads them front to back, so Part 1's
+  chapters sort before Part 2's. A multi-file detector group is re-ordered by
+  these positions when every file has a distinct one, so a fully untagged
+  nested folder no longer interleaves its parts. The fragment-consolidation
+  repair keeps the plain key: with the nested one, a "Part 102-Chapter 2"
+  set missing a track would leave the folder-set rule (which holds gaps) for
+  the key-group path (which does not).
 - **Bad durations.** A duration more than the file can hold (implied bitrate
   under 4 kbps, or more than twice what the row's own bitrate allows) is now
   unknown, not long (`store.DurationTooLongForFile`). A stored row of
