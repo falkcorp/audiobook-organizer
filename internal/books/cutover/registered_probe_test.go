@@ -21,21 +21,37 @@ import (
 // misbehave in each way it must tell apart.
 //
 // These tests run in every -race shard, on the same starved runners the oracle
-// flaked on, so the two kinds of case get different waits. A case that must fail
-// uses short waits (failFast), so it costs a fraction of a second. A case that
-// must pass uses generous ones (passSlow): it returns in milliseconds whatever
-// the wait is, so a long wait costs it nothing, and a goroutine that a loaded
-// machine does not schedule for a while cannot fail it.
+// flaked on, so each case gets waits that cannot fail it by being short.
+//
+// Every wait that a case does not exist to exceed is generous, because a wait
+// that is long costs nothing when the handler is quick. Only the wait a case
+// must run out is short, so the case is quick too:
+//   - noStatusFast, for the one case that must see no status (NoStatusFails);
+//   - hangAfterStatus, afterCancel short, for the cases whose handler must
+//     outlast the cancel (BlockedAfterStatusFails, WritesForeverIgnoringErrorsFails);
+//   - passSlow, afterStatus short, for the cases that need the cancel to come
+//     (a handler that stops only on a failed write);
+//   - returnsAtOnce, afterStatus long, for the case that must never be cancelled.
 
 var (
-	failFast = probeWaits{
+	noStatusFast = probeWaits{
 		noStatus:    400 * time.Millisecond,
+		afterStatus: 30 * time.Millisecond,
+		afterCancel: 300 * time.Millisecond,
+	}
+	hangAfterStatus = probeWaits{
+		noStatus:    10 * time.Second,
 		afterStatus: 30 * time.Millisecond,
 		afterCancel: 300 * time.Millisecond,
 	}
 	passSlow = probeWaits{
 		noStatus:    10 * time.Second,
 		afterStatus: 30 * time.Millisecond,
+		afterCancel: 10 * time.Second,
+	}
+	returnsAtOnce = probeWaits{
+		noStatus:    10 * time.Second,
+		afterStatus: 10 * time.Second,
 		afterCancel: 10 * time.Second,
 	}
 )
@@ -56,7 +72,7 @@ func runServeProbe(t *testing.T, waits probeWaits, h http.Handler) (rec *httptes
 }
 
 func TestServeProbe_ReturnsAtOnce(t *testing.T) {
-	rec, dumped, err := runServeProbe(t, passSlow, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	rec, dumped, err := runServeProbe(t, returnsAtOnce, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTeapot)
 		_, _ = io.WriteString(w, "short")
 	}))
@@ -73,7 +89,7 @@ func TestServeProbe_ReturnsAtOnce(t *testing.T) {
 func TestServeProbe_BlockedAfterStatusFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, dumped, err := runServeProbe(t, failFast, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	_, dumped, err := runServeProbe(t, hangAfterStatus, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		<-release
 	}))
@@ -90,7 +106,7 @@ func TestServeProbe_BlockedAfterStatusFails(t *testing.T) {
 func TestServeProbe_WritesForeverIgnoringErrorsFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, _, err := runServeProbe(t, failFast, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	_, _, err := runServeProbe(t, hangAfterStatus, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		for {
 			select {
 			case <-release:
@@ -110,7 +126,7 @@ func TestServeProbe_WritesForeverIgnoringErrorsFails(t *testing.T) {
 func TestServeProbe_NoStatusFails(t *testing.T) {
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	_, dumped, err := runServeProbe(t, failFast, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	_, dumped, err := runServeProbe(t, noStatusFast, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	if err == nil || !strings.Contains(err.Error(), "no status within") {
 		t.Fatalf("err = %v, want the no-status error", err)
 	}
@@ -190,5 +206,33 @@ func TestServeProbe_WriteStringOnlyHandler(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200 from the first WriteString", rec.Code)
+	}
+}
+
+// A problem writer may stall between WriteHeader and its one body Write (an
+// encoder or a log call, on a starved runner). The probe must not take the header
+// for a response that has begun and cancel the request while the body is still
+// to come: the body's Write would fail, the recorder would hold a 401 with no
+// body, and resultOf would read no code and call stage 13's refusal an
+// admission. Mutant: with firstWrite.WriteHeader signalling for a problem
+// document too, the stall (five times afterStatus) outlasts the timer and this
+// fails with an empty body and Stage13Unobserved.
+func TestServeProbe_ProblemWriterStallingBeforeBodyStillRefuses(t *testing.T) {
+	const body = `{"type":"https://mediacore.dev/problems/authentication_required","title":"Unauthorized","status":401,"code":"authentication_required","request_id":""}` + "\n"
+	rec, dumped, err := runServeProbe(t, passSlow, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnauthorized)
+		time.Sleep(5 * passSlow.afterStatus)
+		_, _ = io.WriteString(w, body)
+	}))
+	if err != nil || dumped {
+		t.Fatalf("a problem writer that stalls before its body: err = %v, dumped = %v", err, dumped)
+	}
+	if rec.Body.String() != body {
+		t.Fatalf("body = %q, want the whole problem document", rec.Body.String())
+	}
+	res := resultOf(rec, nil)
+	if res.Stage13 != Stage13Refused || res.Code != "authentication_required" {
+		t.Fatalf("verdict = stage13 %v code %q, want Stage13Refused authentication_required", res.Stage13, res.Code)
 	}
 }
