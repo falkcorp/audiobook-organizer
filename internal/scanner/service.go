@@ -67,9 +67,9 @@ type ScanService struct {
 	// an import cycle (organizer → scanner → organizer).
 	AutoOrganizeFn func(ctx context.Context, books []Book, log logger.Logger)
 
-	// cfg is where the dirty-folder scope reads the configured library and
-	// iTunes roots. Nil means the live config.Get snapshot; a test pins it with
-	// config.Fixed.
+	// cfg is where the folder list and the dirty-folder scope read the
+	// configured library and iTunes roots. Nil means a live config.Snapshot
+	// (see config()); a test pins it with config.Fixed.
 	cfg config.Source
 }
 
@@ -113,18 +113,24 @@ type ScanRequest struct {
 	// run's checkpoint. Folders before ResumeFolderIdx are skipped entirely;
 	// within ResumeFolderIdx the first ResumeItemOffset books are skipped.
 	//
+	// ResumeFoldersFingerprint is what makes that index safe to apply: it
+	// identifies the folder list the index was counted against (see
+	// scan_resume.go). A position whose fingerprint does not match the list this
+	// run built is discarded and the scan starts from the first folder.
+	//
 	// Per-FOLDER granularity alone is not enough and that is the whole reason
 	// the offset exists: a single production folder holds ~14,000 items, so both
 	// the tag pass and the metadata pass run for hours INSIDE one folder. A
 	// checkpoint that can only say "folder 3 of 5" throws away most of a day's
 	// work on a restart.
-	ResumeFolderIdx  int
-	ResumeItemOffset int
+	ResumeFolderIdx          int
+	ResumeItemOffset         int
+	ResumeFoldersFingerprint string
 
 	// Checkpoint, when non-nil, persists resume position. It is called after
 	// each completed chunk of books and once per completed folder. Implementations
 	// must be safe to call from the scan goroutine and should not block.
-	Checkpoint func(folderIdx, itemOffset int)
+	Checkpoint func(ScanCheckpoint)
 
 	// OnAIPhaseWarning, when non-nil, is called with each line of a failed
 	// inline AI-parse phase's AIPhaseSummary (the phase.String() verdict, then
@@ -352,6 +358,8 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	// Scan each folder
 	stats := &ScanStats{}
 	var processedFiles atomic.Int32
+	req = resolveResume(req, foldersToScan, log)
+	checkpoint := folderCheckpointer(req.Checkpoint, foldersToScan)
 
 	for folderIdx, folderPath := range foldersToScan {
 		// Both cancellation channels have to be checked here. log.IsCanceled()
@@ -388,15 +396,15 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 			itemOffset = req.ResumeItemOffset
 		}
 
-		err := ss.scanFolder(ctx, folderIdx, folderPath, foldersToScan, &discoveredBooks, &processedFiles, stats, opID, itemOffset, req.Checkpoint, req.OnAIPhaseWarning, log)
+		err := ss.scanFolder(ctx, folderIdx, folderPath, foldersToScan, &discoveredBooks, &processedFiles, stats, opID, itemOffset, checkpoint, req.OnAIPhaseWarning, log)
 		if err != nil {
 			log.Error("Error scanning folder %s: %v", folderPath, err)
 			continue
 		}
 		// The folder finished. Record that, so a restart begins at the next
 		// folder with a zero offset rather than re-entering this one.
-		if req.Checkpoint != nil {
-			req.Checkpoint(folderIdx+1, 0)
+		if checkpoint != nil {
+			checkpoint(folderIdx+1, 0)
 		}
 	}
 
@@ -456,7 +464,7 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		//
 		// The log line below states the exclusion out loud so this is a
 		// visible behaviour, not a silent one.
-		rootDir := config.AppConfig.RootDir
+		rootDir := ss.config().RootDir
 		if (forceUpdate || includeRootDir) && rootDir != "" {
 			foldersToScan = append(foldersToScan, rootDir)
 			if forceUpdate {
