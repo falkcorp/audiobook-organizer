@@ -37,7 +37,7 @@ func GetClient() *Client {
 	if globalDelugeClient != nil {
 		return globalDelugeClient
 	}
-	cfg := &config.AppConfig // one read of the live config for the whole decision
+	cfg := config.Snapshot() // one consistent copy of the config for the whole decision
 	url := cfg.DelugeWebURL
 	pass := cfg.DelugeWebPassword
 	// Fall back to download_client.torrent.deluge config.
