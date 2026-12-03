@@ -408,8 +408,11 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		// the checkpoint keeps naming the same folder; it counts as completed for
 		// resume purposes, since the next run will look at it again anyway.
 		if deferrals.skipFolder(folderPath) {
-			if req.Checkpoint != nil {
-				req.Checkpoint(folderIdx+1, 0)
+			// folderCheckpointer attaches the folder-list fingerprint. The list
+			// is intact (nothing was removed from it), so the fingerprint this
+			// writes is the one resolveResume recomputes for the same list.
+			if checkpoint != nil {
+				checkpoint(folderIdx+1, 0)
 			}
 			continue
 		}
