@@ -1,19 +1,22 @@
 // file: internal/plugins/maintenance/added_at_backfill_fixer_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 6e1b8d24-3a9f-4c57-b0d8-5f2a7c946e31
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package maintenance
 
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -53,11 +56,17 @@ type aaLibrary struct {
 	dwCopy string
 	// datedCopy already carries AddedAt; trashedCopy is retired. Neither is a row.
 	datedCopy, trashedCopy string
+	// zonedSrc carries an AddedAt stored in a non-UTC zone; zonedCopy is its
+	// journal-linked copy. The apply writes UTC, so the op revert's text
+	// compare-and-set still matches whatever the source's zone.
+	zonedSrc, zonedCopy string
 }
 
 var (
 	aaAdded2023 = time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
 	aaAdded2024 = time.Date(2024, 3, 1, 8, 0, 0, 0, time.UTC)
+	// aaAdded2022Zoned is in a fixed -05:00 zone, not UTC.
+	aaAdded2022Zoned = time.Date(2022, 11, 1, 8, 0, 0, 0, time.FixedZone("", -5*3600))
 )
 
 func newAALibrary(t *testing.T) *aaLibrary {
@@ -126,6 +135,7 @@ func newAALibrary(t *testing.T) *aaLibrary {
 		func(b *database.Book) { b.SeriesID = &dwSeries.ID })
 	datedSrc := book("Batman: Gothic", "import", "organized_source", "g-dated", nil)
 	trashedSrc := book("Batman: Venom", "import", "organized_source", "g-trash", nil)
+	l.zonedSrc = book("Batman: The Court of Owls", "import", "organized_source", "g-zoned", at(aaAdded2022Zoned))
 
 	// The copies, all created after every source.
 	l.journalCopy = book("Batman: Year One", "library", "organized", "g-journal", nil)
@@ -160,6 +170,8 @@ func newAALibrary(t *testing.T) *aaLibrary {
 	l.trashedCopy = book("Batman: Venom", "library", "organized", "g-trash",
 		func(b *database.Book) { yes := true; b.MarkedForDeletion = &yes })
 	journal(l.trashedCopy, trashedSrc)
+	l.zonedCopy = book("Batman: The Court of Owls", "library", "organized", "g-zoned", nil)
+	journal(l.zonedCopy, l.zonedSrc)
 	return l
 }
 
@@ -199,6 +211,7 @@ func TestAddedAtBackfill_Classification(t *testing.T) {
 		l.groupCopy:   l.createdAt(t, l.groupSrc),
 		l.chainCopy:   aaAdded2023, // the ROOT's date, not the intermediate copy's
 		l.datedCopy2:  aaAdded2023, // the dated intermediate's date, not its newer root's
+		l.zonedCopy:   aaAdded2022Zoned.UTC(),
 	}
 	for id, want := range applicable {
 		r, ok := rows[id]
@@ -222,9 +235,18 @@ func TestAddedAtBackfill_Classification(t *testing.T) {
 	assert.Equal(t, aaSkipManualBSG, rows[l.bsgCopy].Skipped, "Battlestar Galactica is left to the owner")
 	assert.Equal(t, repairs.SkipOwnerManual, rows[l.dwCopy].Skipped, "a Doctor Who source holds the copy (framework guard)")
 
-	for _, id := range []string{l.inPlace, l.datedCopy, l.trashedCopy} {
+	// An original organized in place is listed held under its own kind, never
+	// dropped, so the owner sees how many organized rows were judged originals.
+	assert.Equal(t, aaSkipNotACopy, rows[l.inPlace].Skipped, "organized in place: not a copy, listed held")
+	assert.NotEmpty(t, rows[l.inPlace].Fingerprint)
+	fresh, err := f.Replan(context.Background(), nil, rows[l.inPlace], &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, aaSkipNotACopy, fresh.Skipped, "the re-plan holds it under the same kind")
+	assert.Equal(t, rows[l.inPlace].Fingerprint, fresh.Fingerprint, "and with the same fingerprint")
+
+	for _, id := range []string{l.datedCopy, l.trashedCopy} {
 		r, listed := rows[id]
-		assert.False(t, listed, "%s is not a row (organized in place, already dated, or retired): %+v", id, r)
+		assert.False(t, listed, "%s is not a row (already dated, or retired): %+v", id, r)
 	}
 }
 
@@ -326,4 +348,162 @@ func TestAddedAtBackfill_ApplyCompareAndSet(t *testing.T) {
 	b, err := l.st.GetBookByID(l.datedCopy)
 	require.NoError(t, err)
 	assert.True(t, b.AddedAt.Equal(aaAdded2024), "the existing date is not replaced")
+}
+
+// Reverting the apply OPERATION (not "undo last apply") clears every date it
+// wrote: the revert engine knows added_at (undo.revertableBookFields) and
+// renders a *time.Time the way the apply journaled it. One source's time is
+// stored in a non-UTC zone.
+func TestAddedAtBackfill_OperationRevertRestoresAddedAt(t *testing.T) {
+	l := newAALibrary(t)
+	f := newAddedAtBackfillFixer(&Plugin{deps: fakeDeps{store: l.st}})
+	res, _ := l.plan(t, f)
+
+	copies := []string{l.journalCopy, l.pathCopy, l.chainCopy, l.zonedCopy}
+	before := map[string]*database.Book{}
+	for _, id := range append(slices.Clone(copies), l.journalSrc, l.chainRoot, l.chainMid, l.zonedSrc) {
+		b, err := l.st.GetBookByID(id)
+		require.NoError(t, err)
+		before[id] = b
+	}
+	const opID = "op-aa-revert"
+	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, opID)
+	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", copies, false,
+		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: opID}, &fakeReporter{})
+	require.NoError(t, err)
+	require.Equal(t, len(copies), out.Applied, "%v", out.ByOutcome)
+	for _, id := range copies {
+		b, err := l.st.GetBookByID(id)
+		require.NoError(t, err)
+		require.NotNil(t, b.AddedAt, "%s dated by the apply", id)
+	}
+	zoned, err := l.st.GetBookByID(l.zonedCopy)
+	require.NoError(t, err)
+	assert.True(t, zoned.AddedAt.Equal(aaAdded2022Zoned), "the zoned source's instant")
+	// Written and journaled in UTC, the value the preview showed: the history
+	// and the revert's text compare-and-set see one spelling of it.
+	changes, err := l.st.GetOperationChanges(opID)
+	require.NoError(t, err)
+	var zonedNew string
+	for _, c := range changes {
+		if c.BookID == l.zonedCopy && c.FieldName == addedAtField {
+			zonedNew = c.NewValue
+		}
+	}
+	assert.Equal(t, `"`+aaAdded2022Zoned.UTC().Format(time.RFC3339)+`"`, zonedNew)
+
+	rev, err := audiobooks.NewRevertService(l.st).RevertOperation(opID)
+	require.NoError(t, err)
+	assert.Equal(t, len(copies), rev.Restored, "one restored row per written copy: %+v", rev)
+	assert.Zero(t, rev.Failed, "revert: %+v", rev)
+	assert.Zero(t, rev.NotRestorable, "added_at is restorable: %+v", rev)
+
+	for _, id := range copies {
+		b, err := l.st.GetBookByID(id)
+		require.NoError(t, err)
+		assert.Nil(t, b.AddedAt, "%s: the revert clears the date", id)
+		assert.True(t, b.CreatedAt.Equal(*before[id].CreatedAt), "%s: created_at untouched", id)
+		assert.True(t, b.EffectiveAddedAt().Equal(*before[id].CreatedAt), "%s: falls back to created_at", id)
+	}
+	for _, id := range []string{l.journalSrc, l.chainRoot, l.chainMid, l.zonedSrc} {
+		b, err := l.st.GetBookByID(id)
+		require.NoError(t, err)
+		if before[id].AddedAt == nil {
+			assert.Nil(t, b.AddedAt, "source %s untouched", id)
+		} else {
+			require.NotNil(t, b.AddedAt, "source %s keeps its date", id)
+			assert.True(t, b.AddedAt.Equal(*before[id].AddedAt), "source %s untouched", id)
+		}
+		assert.True(t, b.CreatedAt.Equal(*before[id].CreatedAt))
+	}
+}
+
+// aaCountingHist is the fixture store as the fixer's FragmentRepairReader,
+// counting per-book journal reads and one-pass scans, with the
+// opchange_by_book index reported usable or not.
+type aaCountingHist struct {
+	*database.PebbleStore
+	indexed   atomic.Bool
+	bookReads atomic.Int32
+	scans     atomic.Int32
+}
+
+func (h *aaCountingHist) GetBookChanges(id string) ([]*database.OperationChange, error) {
+	h.bookReads.Add(1)
+	return h.PebbleStore.GetBookChanges(id)
+}
+
+func (h *aaCountingHist) ScanOperationChanges(fn func(*database.OperationChange) error) error {
+	h.scans.Add(1)
+	return h.PebbleStore.ScanOperationChanges(fn)
+}
+
+func (h *aaCountingHist) OpChangeByBookIndexUsable() bool { return h.indexed.Load() }
+
+type aaHistDeps struct {
+	fakeDeps
+	hist FragmentRepairReader
+}
+
+func (d aaHistDeps) FragmentRepairReader() FragmentRepairReader { return d.hist }
+
+// With the opchange_by_book index untrusted, every GetBookChanges is a full
+// journal scan, so the plan reads the organize records in ONE pass and every
+// re-plan of an apply run shares one more; with the index trusted it reads
+// point by point. Both reach the same verdicts.
+func TestAddedAtBackfill_JournalReadsFollowTheIndex(t *testing.T) {
+	verdicts := func(rows map[string]repairs.Row) map[string]string {
+		out := map[string]string{}
+		for id, r := range rows {
+			out[id] = r.Skipped + "|" + r.Proposed["added_at"] + "|" + r.Fingerprint
+		}
+		return out
+	}
+	run := func(t *testing.T, indexed bool) (*aaLibrary, *aaCountingHist, *addedAtBackfillFixer, *repairs.PlanResult, map[string]repairs.Row) {
+		l := newAALibrary(t)
+		h := &aaCountingHist{PebbleStore: l.st}
+		h.indexed.Store(indexed)
+		f := newAddedAtBackfillFixer(&Plugin{deps: aaHistDeps{fakeDeps: fakeDeps{store: l.st}, hist: h}})
+		res, rows := l.plan(t, f)
+		return l, h, f, res, rows
+	}
+
+	_, hu, _, _, untrusted := run(t, false)
+	assert.Equal(t, int32(1), hu.scans.Load(), "untrusted index: one journal pass")
+	assert.Zero(t, hu.bookReads.Load(), "untrusted index: no per-book GetBookChanges (each would be a full scan)")
+
+	l, ht, f, res, trusted := run(t, true)
+	assert.Zero(t, ht.scans.Load(), "trusted index: no full pass")
+	assert.NotZero(t, ht.bookReads.Load(), "trusted index: point reads")
+	// Book ids differ between the two fixtures; compare by fixture role.
+	assert.Equal(t, len(verdicts(untrusted)), len(verdicts(trusted)))
+	assert.Equal(t, untrusted[hu.rowOf(t, "Batman: Year One")].Proposed, trusted[l.journalCopy].Proposed)
+
+	// An apply run whose index turns untrusted: one pass for the whole run,
+	// not one per row (BeginApply shares the view).
+	ht.indexed.Store(false)
+	ht.scans.Store(0)
+	ht.bookReads.Store(0)
+	ids := []string{l.journalCopy, l.pathCopy, l.chainCopy, l.zonedCopy, l.rivalA}
+	w := repairs.NewWriter(l.st, l.st, f.ID(), "bulk_update", "repairs-").WithJournal(l.st, l.st, "op-aa-scan")
+	out, err := repairs.RunApply(context.Background(), f, res, "plan-1", ids, false,
+		repairs.ApplyDeps{Guard: l.st, Writer: w, OpID: "op-aa-scan"}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, 4, out.Applied, "%v", out.ByOutcome)
+	assert.Equal(t, int32(1), ht.scans.Load(), "one journal pass for the run's %d re-plans", len(ids))
+	assert.Zero(t, ht.bookReads.Load())
+}
+
+// rowOf is the copy (state organized) titled title, for comparing two fixtures.
+func (h *aaCountingHist) rowOf(t *testing.T, title string) string {
+	t.Helper()
+	all, err := h.PebbleStore.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	for i := range all {
+		if all[i].Title == title && all[i].LibraryState != nil && *all[i].LibraryState == "organized" {
+			return all[i].ID
+		}
+	}
+	t.Fatalf("no organized copy titled %q", title)
+	return ""
 }
