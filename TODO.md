@@ -530,7 +530,7 @@ into one of the curated sections below, is a normal direct edit.
       `compress.go`). #2244 is in sign-in code and goes first. Each one is
       either fixed in code or dismissed with a written reason.
 
-- [ ] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
+- [x] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
       poor results, while the phone app's Recently Added shelf (the ABS API,
       `addedAt` mapped to `created_at` in `internal/server/handlers/abs/browse.go`)
       shows the right books. Find why the web Library view disagrees with that
@@ -539,6 +539,9 @@ into one of the curated sections below, is a normal direct edit.
       page of the Library view sorted by date added, newest first, lists the
       same books in the same order as the phone app's Recently Added. Low
       priority: after the platform-core plan (owner, 2026-11-27).
+      Done 2026-12-03 (#5178): the Library "Date added" sort and `date_added` filter, the ABS
+      Recently Added shelf, smart playlists and the search index all read `EffectiveAddedAt`
+      (the inherited `added_at`, else `created_at`), so they agree. Not run against prod yet.
 
 - [ ] **META-TTL** Stop expiring found metadata answers after 180 days
       (`DefaultMetadataFetchCacheTTLDays` in `internal/config/config.go`, and
@@ -3634,7 +3637,7 @@ into one of the curated sections below, is a normal direct edit.
         shutdown. Decide whether a user cancel should win against the shutdown
         stamp.
 
-- [ ] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
+- [x] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
       index (`enabled_sort_indexes`; the default enabled set is `{year}`). Today the ABS
       Recently Added shelf and the Library tab's `sort=addedAt&desc=1` both materialise the
       whole visible set and sort it before cutting the page: measured on a 68k-row / ~17k
@@ -3650,6 +3653,9 @@ into one of the curated sections below, is a normal direct edit.
       limit 40: 78.5 MB / 57 ms per call down to 20 KB / 3.2 ms. **Remaining: only the
       owner's decision whether to enable the `created_at` index** (that would take the 3.2
       ms to ~7 us for ~19 MB of memory and slower inserts).
+      Done 2026-12-03 (#5178): the default `enabled_sort_indexes` is now `{year, created_at, added_at}`.
+      A stored or env list replaces the default whole: run `scripts/added_at_backfill.py check-config`
+      before deploying (the setting reloads on restart only).
 
 - [ ] **ABS-JUNK-AUTHOR-NAMES** Owner review: trial and apply the junk-author repair for the
       tag-shrapnel author rows the ABS Newest Authors shelf exposed on 2026-10-10 (an HTML
