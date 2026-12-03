@@ -1090,6 +1090,17 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 
 	scanLog.Info("Scanning for audiobook files (using %d workers)...", workers)
 
+	// Files that belong to a torrent still downloading are left out of the walk
+	// (partial_downloads.go). A scan run carries the tally and the one torrent
+	// fetch on ctx; a direct caller (the folder watcher, library.import) gets
+	// its own and reports it when this walk ends.
+	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
+	deferrals.ensureFetched(ctx, scanLog)
+	unfinished := deferrals.unfinished()
+	if ownDeferrals {
+		defer deferrals.reportSummary(scanLog)
+	}
+
 	// Counted on this call's own counters, not package globals: a concurrent
 	// walk must not add its refusals to this one's summary.
 	ctx, walkCounts := withScanRunCounters(ctx)
@@ -1192,11 +1203,23 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			return nil
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
+			// A link into a folder whose torrent is still downloading is not
+			// walked either (the link's target is resolved for the check).
+			if unfinished.covers(path) {
+				deferrals.notePartial(path, true)
+				return nil
+			}
 			// Symlinked directories are registered for scanning. Non-directory
 			// symlinks return false and are intentionally ignored; stat
 			// failures are warn-logged + counted inside registerDirectory (M8).
 			_ = registerDirectory(path, info)
 			return nil
+		}
+		if d.IsDir() && unfinished.covers(path) {
+			// The folder of a torrent still below 100%: nothing under it is read
+			// until the torrent finishes.
+			deferrals.notePartial(path, true)
+			return filepath.SkipDir
 		}
 		if d.IsDir() {
 			// Generalises what used to be a single hard-coded `.failed` check.
@@ -1282,6 +1305,15 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				return
 			}
 
+			// The directory's resolved form is taken once, so each file below is
+			// matched against the unfinished torrents without its own resolve.
+			var resolvedDir string
+			if unfinished != nil {
+				if r, rerr := pathutil.ResolveExistingPrefix(scanDir); rerr == nil {
+					resolvedDir = r
+				}
+			}
+
 			// Collect all supported audio files in this directory
 			var audioFiles []string
 			for _, entry := range entries {
@@ -1294,6 +1326,13 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				}
 				ext := strings.ToLower(filepath.Ext(path))
 				if slices.Contains(config.AppConfig.SupportedExtensions, ext) {
+					// A file of a torrent still below 100% is skipped before any
+					// tag read or scan-cache entry, so it is read afresh by the
+					// first scan after the torrent finishes.
+					if unfinished.coversEntry(path, resolvedDir, entry) {
+						deferrals.notePartial(path, false)
+						continue
+					}
 					audioFiles = append(audioFiles, path)
 				}
 			}
@@ -1354,6 +1393,27 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	return books, nil
 }
 
+// newFileAudioUnreadable reports whether path is a file the scan has no book
+// for yet whose audio cannot be read either. It is asked only after the tag
+// read failed. A file that already has a row keeps the old behaviour (the row
+// is updated, not refused), a store that cannot say is treated as "has a row",
+// and a probe that could not run (ffprobe missing, a dead mount) does not make
+// a file unreadable (bookfileaudio.AudioUnreadable).
+func newFileAudioUnreadable(path string, scanLog logger.Logger) bool {
+	store := getStore()
+	if store == nil {
+		return false
+	}
+	if existing, err := store.GetBookByFilePath(path); err != nil || existing != nil {
+		return false
+	}
+	unreadable, why := bookfileaudio.AudioUnreadable(path)
+	if unreadable {
+		scanLog.Debug("not creating a book for %s: tags and audio are both unreadable (%s)", path, why)
+	}
+	return unreadable
+}
+
 // ProcessBooks processes the discovered books to extract metadata and identify series.
 // If scanLog is nil, a default logger is used.
 func ProcessBooks(books []Book, scanLog logger.Logger) error {
@@ -1398,6 +1458,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	ownFailures := failures == nil
 	skips := ownershipSkipsFrom(ctx)
 	ownSkips := skips == nil
+	// What this run leaves for a later scan (an unreadable new file). A scan
+	// run carries one on ctx; a direct caller gets its own, reported below.
+	deferrals := scanDeferralsFrom(ctx)
+	ownDeferrals := deferrals == nil
+	if ownDeferrals {
+		deferrals = &scanDeferrals{}
+	}
 	if ownSkips {
 		skips = &OwnershipSkips{}
 	}
@@ -1786,6 +1853,11 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// days. A timeout arrives here as an ordinary pfErr and takes the
 			// existing fallback + fail-count path below.
 			meta, mi, fileHash, pfErr := ProcessFileWithTimeout(ctx, filePath)
+			// mi is nil exactly when the tag read failed (ProcessFile builds it
+			// from the tags), so nothing about the audio is known. Whether the
+			// audio itself reads is decided here; the refusal itself is below,
+			// after the failure bookkeeping.
+			unreadableNew := mi == nil && newFileAudioUnreadable(filePath, scanLog)
 			if pfErr != nil {
 				failures.Record(scanLog, FileFailure{Path: filePath, Stage: FileFailureStageRead, Reason: pfErr.Error()})
 				fallbackUsed = true
@@ -1846,6 +1918,14 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					}
 				}
 				books[idx].FileHash = fileHash
+			}
+			// No book is created for a new file whose tags and audio both fail
+			// to read: the likeliest cause is a file still being written. It is
+			// counted and logged, not an error (nothing goes to errChan), and no
+			// scan-cache entry is written, so the next scan reads it again.
+			if unreadableNew {
+				deferrals.noteUnreadable(filePath)
+				return
 			}
 		}
 
@@ -2076,6 +2156,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	}
 	if ownSkips {
 		skips.ReportSummary(scanLog)
+	}
+	if ownDeferrals {
+		deferrals.reportSummary(scanLog)
 	}
 
 	// Per-run store-failure summary (H5): once per run, not per file.

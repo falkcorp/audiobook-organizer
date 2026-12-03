@@ -1422,6 +1422,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// Wire post-folder auto-organize hook (breaks scanner→organizer import cycle).
 	server.scanService.AutoOrganizeFn = server.autoOrganizeScannedBooks
 
+	// Keep scans off files of torrents still below 100% (process-global, like
+	// SetScanHooks): the scanner takes the lookup, not a download client.
+	scanner.SetUnfinishedDownloadsSource(delugeUnfinishedDownloads)
+
 	// Note: the search index is opened in Start(), not here, so
 	// tests that construct a Server without calling Start don't
 	// leak Bleve file handles.
@@ -1770,7 +1774,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// "" for its op ID. Outside a tracked op the ID is "" and no rows are
 	// written.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx)}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
