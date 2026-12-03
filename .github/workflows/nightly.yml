@@ -107,6 +107,9 @@ jobs:
   production-shaped-store:
     name: production-shaped-store
     runs-on: ubuntu-latest
+    # go.sum digest for go-cache-gc.
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -513,3 +516,35 @@ jobs:
         run: |
           python3 scripts/ci/require_all_success.py \
             "shard-matrix=$MATRIX" "go-short-shards=$SHORT" "go-fixture-shards=$FIXTURE"
+
+  # After this workflow's Go cache savers: delete main's entries they
+  # superseded (an older slot, go.sum or Go version of the same flavour, once
+  # an entry for the current go.sum is present), then print every main entry's
+  # size against scripts/ci/go_cache_gc.py's budget table, warning at 25% over
+  # and on a flavour with no main entry (evicted). Its own job because it holds
+  # the workflow's only `actions: write`, and it runs no test or repo build.
+  go-cache-gc:
+    name: go-cache-gc
+    needs: [production-shaped-store]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout (scripts/ci only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - name: Delete superseded Go cache entries and report sizes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SUMS_0: ${{ needs.production-shaped-store.outputs.gocache-sums }}
+        run: >-
+          python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
+          --sums "$SUMS_0"
+          --family build:plain
