@@ -537,7 +537,7 @@ func TestExistingListPathUnchanged(t *testing.T) {
 	if _, err := c.ListTorrents(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"hash", "name", "save_path", "state", "progress", "label", "total_size"}
+	want := []string{"hash", "name", "save_path", "state", "progress", "label", "total_size", "time_added"}
 	if got := asStrings(t, rec.calls[0].Params[1]); !reflect.DeepEqual(got, want) {
 		t.Errorf("fields = %v", got)
 	}
@@ -688,5 +688,29 @@ func TestGetTorrentDetailContext_HangingServerHonoursDeadline(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("GetTorrentDetailContext ignored its context deadline")
+	}
+}
+
+// A torrent with no size is a magnet still fetching its metadata only while it
+// is fresh; an old one lost its metadata, and an unknown add time proves nothing.
+func TestTorrentStatus_FetchingMetadata(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	at := func(age time.Duration) float64 { return float64(now.Add(-age).Unix()) }
+	cases := []struct {
+		name string
+		t    TorrentStatus
+		want bool
+	}{
+		{"fresh and no size", TorrentStatus{TimeAdded: at(time.Minute)}, true},
+		{"just inside the grace", TorrentStatus{TimeAdded: at(MetadataFetchGrace - time.Second)}, true},
+		{"just past the grace", TorrentStatus{TimeAdded: at(MetadataFetchGrace + time.Second)}, false},
+		{"old and no size", TorrentStatus{TimeAdded: at(90 * 24 * time.Hour)}, false},
+		{"fresh but sized", TorrentStatus{TimeAdded: at(time.Minute), TotalSize: 9}, false},
+		{"add time unknown", TorrentStatus{}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.t.FetchingMetadata(now); got != tc.want {
+			t.Errorf("%s: FetchingMetadata = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
