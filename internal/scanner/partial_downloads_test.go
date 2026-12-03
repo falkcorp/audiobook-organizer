@@ -96,7 +96,7 @@ func TestUnfinishedSet_Matching(t *testing.T) {
 	base := evalBase(t)
 	folder := filepath.Join(base, "Hush")
 	file := filepath.Join(base, "Batman Beyond.m4b")
-	set := newUnfinishedSet([]string{folder, file})
+	set, _ := newUnfinishedSet([]string{folder, file}, nil)
 	require.NotNil(t, set)
 
 	cases := []struct {
@@ -137,23 +137,24 @@ func TestUnfinishedSet_ResolvesSymbolicLinks(t *testing.T) {
 	}
 
 	// Deluge reports the real folder; the walk arrives through the link.
-	set := newUnfinishedSet([]string{real})
+	set, _ := newUnfinishedSet([]string{real}, nil)
 	require.NotNil(t, set)
 	assert.True(t, set.covers(filepath.Join(link, "01.mp3")), "a file reached through a link into the unfinished folder")
 	assert.True(t, set.covers(link))
 
 	// And the other way round: Deluge reports the link spelling.
-	bySpelling := newUnfinishedSet([]string{link})
+	bySpelling, _ := newUnfinishedSet([]string{link}, nil)
 	require.NotNil(t, bySpelling)
 	assert.True(t, bySpelling.covers(filepath.Join(real, "01.mp3")), "the real path of a folder Deluge reports by a link")
 }
 
 func TestUnfinishedSet_IgnoresEntriesThatWouldMatchTooMuch(t *testing.T) {
-	assert.Nil(t, newUnfinishedSet(nil))
-	assert.Nil(t, newUnfinishedSet([]string{"", "relative/Hush", string(filepath.Separator)}),
-		"empty, relative and filesystem-root entries are not content paths")
+	none, _ := newUnfinishedSet(nil, nil)
+	assert.Nil(t, none)
+	none, _ = newUnfinishedSet([]string{"", "relative/Hush", string(filepath.Separator)}, nil)
+	assert.Nil(t, none, "empty, relative and filesystem-root entries are not content paths")
 	base := evalBase(t)
-	set := newUnfinishedSet([]string{"relative/Hush", filepath.Join(base, "Hush"), filepath.Join(base, "Hush")})
+	set, _ := newUnfinishedSet([]string{"relative/Hush", filepath.Join(base, "Hush"), filepath.Join(base, "Hush")}, nil)
 	require.NotNil(t, set)
 	assert.Len(t, set.roots, 1, "the relative entry is dropped and the duplicate folded")
 }
@@ -166,7 +167,7 @@ func TestEnsureFetched_FailsOpenAndSaysSo(t *testing.T) {
 	})
 	rec := newLevelRecorder()
 	d := &scanDeferrals{}
-	d.ensureFetched(context.Background(), rec)
+	d.ensureFetched(context.Background(), rec, nil)
 
 	assert.Nil(t, d.unfinished(), "an unreachable client leaves nothing to skip")
 	assert.False(t, d.unfinished().covers("/anywhere/01.mp3"))
@@ -180,7 +181,7 @@ func TestEnsureFetched_NoSourceIsSilentAndFetchesNothing(t *testing.T) {
 	SetUnfinishedDownloadsSource(nil)
 	rec := newLevelRecorder()
 	d := &scanDeferrals{}
-	d.ensureFetched(context.Background(), rec)
+	d.ensureFetched(context.Background(), rec, nil)
 	assert.Nil(t, d.unfinished())
 	assert.Empty(t, rec.warnLines(), "no download client configured is a configuration, not a fault")
 }
@@ -198,7 +199,7 @@ func TestEnsureFetched_AsksOncePerRunEvenFromManyWorkers(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d.ensureFetched(context.Background(), logger.New("test"))
+			d.ensureFetched(context.Background(), logger.New("test"), nil)
 		}()
 	}
 	wg.Wait()
@@ -295,9 +296,12 @@ func TestScanDirectoryParallel_SkipsFilesOfUnfinishedTorrents(t *testing.T) {
 }
 
 // FAIL OPEN, end to end: with the download client unreachable the walk reads
-// every file, exactly as it did before this check existed.
+// every file that has been quiet for a while, as it did before this check
+// existed (the files here are aged past the quiet window; see
+// partial_downloads_degraded_test.go for the ones that are not).
 func TestScanDirectoryParallel_FailsOpenWhenDelugeUnreachable(t *testing.T) {
 	l := newUnfinishedLayout(t)
+	ageAll(t, l.root)
 	installUnfinished(t, func(context.Context) ([]string, error) { return nil, errors.New("deluge: timeout") })
 
 	rec := newLevelRecorder()
@@ -327,7 +331,7 @@ func TestScanDirectoryParallel_UsesTheRunsOneFetch(t *testing.T) {
 	calls := installUnfinished(t, func(context.Context) ([]string, error) { return l.paths(), nil })
 
 	ctx, d, _ := withScanDeferrals(context.Background())
-	d.ensureFetched(ctx, logger.New("test"))
+	d.ensureFetched(ctx, logger.New("test"), nil)
 	for i := 0; i < 3; i++ {
 		_, err := ScanDirectoryParallel(ctx, l.root, 2, logger.New("test"))
 		require.NoError(t, err)
@@ -342,7 +346,7 @@ func TestDropUnfinishedFolders_KeepsOrderAndByContentPath(t *testing.T) {
 	l := newUnfinishedLayout(t)
 	installUnfinished(t, func(context.Context) ([]string, error) { return l.paths(), nil })
 	d := &scanDeferrals{}
-	d.ensureFetched(context.Background(), logger.New("test"))
+	d.ensureFetched(context.Background(), logger.New("test"), nil)
 
 	folders := []string{l.finished, l.unfinished, l.lookalike, filepath.Join(l.unfinished, "CD2"), l.root}
 	got := d.dropUnfinishedFolders(folders)
