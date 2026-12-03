@@ -3629,10 +3629,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			duration = &book.Duration
 		}
 
-		// libraryStateImported is the DEFAULT, not an observation: it means "this
+		// LibraryStateImported is the DEFAULT, not an observation: it means "this
 		// scan derived no state for the row", which is why applyScannerFields
 		// refuses to overlay it onto a row that already has one.
-		ls := libraryStateImported
+		ls := LibraryStateImported
 		if book.LibraryState != "" {
 			ls = book.LibraryState
 		}

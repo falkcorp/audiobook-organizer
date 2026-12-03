@@ -84,9 +84,9 @@ func init() { maintenance.Register(&repointVersionPrimaryJob{}) }
 type repointVersionPrimaryJob struct{}
 
 // Library-state literals. There is no shared constant for these in
-// internal/books/store (only scanner/override_guard.go's unexported
-// libraryStateImported), so they are spelled here with this note rather than
-// reaching into another package for a private identifier.
+// internal/books/store (only scanner.LibraryStateImported, in
+// scanner/override_guard.go), so they are spelled here with this note rather
+// than reaching into the scanner package from a maintenance job.
 const (
 	repointStateImported  = "imported"
 	repointStateOrganized = "organized"

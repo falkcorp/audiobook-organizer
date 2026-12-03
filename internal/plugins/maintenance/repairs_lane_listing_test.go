@@ -56,9 +56,10 @@ var laneOrder = []struct {
 	{"maintenance.scan-title-revert", repairs.GroupImports, "Revert titles a scan rewrote"},
 	{"maintenance.audible-read-status", repairs.GroupImports, "Import read status from Audible"},
 	{"master-list-import", repairs.GroupImports, "Import read status from a master list"},
+	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 24 fixers the plugin registers are listed in exactly the owner's order,
+// The 25 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
