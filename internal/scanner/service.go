@@ -355,7 +355,8 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	// below 100%, and new files whose tags and audio cannot be read. The torrent
 	// list is fetched ONCE here for the whole run (not per folder), fail open if
 	// the download client does not answer, and the folders of unfinished torrents
-	// leave the list before any is walked. ctx carries the tally to
+	// are skipped by the loop below without being removed from the list (the
+	// resume checkpoint indexes it). ctx carries the tally to
 	// ScanDirectoryParallel and ProcessBooksParallel, which share this summary.
 	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
 	if ownDeferrals {
@@ -364,7 +365,6 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	deferrals.ensureFetched(ctx, log, func() []string {
 		return unfinishedGuardRoots(ss.db, log)
 	})
-	foldersToScan = deferrals.dropUnfinishedFolders(foldersToScan)
 
 	// Scan each folder
 	stats := &ScanStats{}
@@ -395,6 +395,16 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		if folderIdx < req.ResumeFolderIdx {
 			log.Info("Resuming: skipping folder %d/%d (already completed): %s",
 				folderIdx+1, len(foldersToScan), folderPath)
+			continue
+		}
+		// A folder that is an unfinished torrent's content is not walked until the
+		// torrent finishes. It stays in foldersToScan so every index above and in
+		// the checkpoint keeps naming the same folder; it counts as completed for
+		// resume purposes, since the next run will look at it again anyway.
+		if deferrals.skipFolder(folderPath) {
+			if req.Checkpoint != nil {
+				req.Checkpoint(folderIdx+1, 0)
+			}
 			continue
 		}
 		// Within the folder the previous run died in, skip the books it already

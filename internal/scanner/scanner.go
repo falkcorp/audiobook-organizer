@@ -1099,6 +1099,14 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		return unfinishedGuardRoots(getStore(), scanLog)
 	})
 	unfinished := deferrals.unfinished()
+	// The walk root's symlink-resolved form, taken once, so each directory the
+	// walk reaches is matched without a resolution of its own.
+	var resolvedRootDir string
+	if unfinished != nil {
+		if r, rerr := pathutil.ResolveExistingPrefix(rootDir); rerr == nil {
+			resolvedRootDir = r
+		}
+	}
 	if ownDeferrals {
 		defer deferrals.reportSummary(scanLog)
 	}
@@ -1217,7 +1225,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			_ = registerDirectory(path, info)
 			return nil
 		}
-		if d.IsDir() && unfinished.covers(path) {
+		if d.IsDir() && unfinished.coversWalkedDir(path, rootDir, resolvedRootDir) {
 			// The folder of a torrent still below 100%: nothing under it is read
 			// until the torrent finishes.
 			deferrals.notePartial(path, true)
@@ -1401,6 +1409,16 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	return books, nil
 }
 
+// scannedBookDuration is the duration a scan may write to Book.Duration from mi:
+// the one read from the audio stream, and none when it is absent or only an
+// estimate.
+func scannedBookDuration(mi *mediainfo.MediaInfo) (sec int, ok bool) {
+	if mi == nil || mi.Duration <= 0 || mi.DurationEstimated {
+		return 0, false
+	}
+	return mi.Duration, true
+}
+
 // newFileAudioUnreadable reports whether path is a file the scan has no book
 // for yet whose audio cannot be read either. It is asked only after the tag
 // read failed. A file that already has a row keeps the old behaviour (the row
@@ -1417,7 +1435,8 @@ func newFileAudioUnreadable(path string, scanLog logger.Logger) bool {
 	}
 	unreadable, why := bookfileaudio.AudioUnreadable(path)
 	if unreadable {
-		scanLog.Debug("not creating a book for %s: tags and audio are both unreadable (%s)", path, why)
+		scanLog.Debug("not creating a book for %s: tags and audio are both unreadable (%s)",
+			logger.SanitizeLogValue(path), logger.SanitizeLogValue(why))
 	}
 	return unreadable
 }
@@ -1865,7 +1884,10 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// from the tags), so nothing about the audio is known. Whether the
 			// audio itself reads is decided here; the refusal itself is below,
 			// after the failure bookkeeping.
-			unreadableNew := mi == nil && newFileAudioUnreadable(filePath, scanLog)
+			// A read that stalled (timed out) or was cancelled is not probed again:
+			// the second probe would stall the same way, or run after the scan
+			// was stopped.
+			unreadableNew := mi == nil && !processFileStalled(ctx, pfErr) && newFileAudioUnreadable(filePath, scanLog)
 			if pfErr != nil {
 				failures.Record(scanLog, FileFailure{Path: filePath, Stage: FileFailureStageRead, Reason: pfErr.Error()})
 				fallbackUsed = true
@@ -1921,8 +1943,16 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if mi.Format != "" {
 						books[idx].Format = "." + strings.TrimPrefix(strings.ToLower(mi.Format), ".")
 					}
-					if mi.Duration > 0 {
-						books[idx].Duration = mi.Duration
+					// Only a duration read from the audio stream is the book's
+					// duration. An ESTIMATE (fileSize / bitrate, which a
+					// half-downloaded preallocated file also gives) is left out:
+					// writing it made a partial file look like a measured book,
+					// and the readable-audio gate decides from the file rows, not
+					// from this field. The estimate still reaches the book_file
+					// row through fileMediaInfo, where EnsureDuration records it
+					// as a failed probe, not as a duration.
+					if sec, ok := scannedBookDuration(mi); ok {
+						books[idx].Duration = sec
 					}
 				}
 				books[idx].FileHash = fileHash

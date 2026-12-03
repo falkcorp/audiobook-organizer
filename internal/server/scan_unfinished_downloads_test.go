@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -52,7 +53,7 @@ func useDelugeAt(t *testing.T, url string) {
 // "nothing is unfinished" and runs as it always did.
 func TestDelugeUnfinishedDownloads_NoClientConfiguredMeansNothingUnfinished(t *testing.T) {
 	useDelugeAt(t, "")
-	paths, err := delugeUnfinishedDownloads(context.Background())
+	paths, err := delugeUnfinishedDownloads(context.Background(), logger.New("test"))
 	require.NoError(t, err)
 	require.Empty(t, paths)
 }
@@ -76,7 +77,7 @@ func TestDelugeUnfinishedDownloads_ReturnsContentPathsOfUnfinishedTorrents(t *te
 	defer srv.Close()
 	useDelugeAt(t, srv.URL)
 
-	paths, err := delugeUnfinishedDownloads(context.Background())
+	paths, err := delugeUnfinishedDownloads(context.Background(), logger.New("test"))
 	require.NoError(t, err)
 	require.Equal(t, []string{filepath.Join("/dl", "Hush")}, paths,
 		"only the unfinished torrent's own content path, never the shared save path")
@@ -90,7 +91,7 @@ func TestDelugeUnfinishedDownloads_UnreachableClientIsAnError(t *testing.T) {
 	srv.Close() // nothing listens any more
 	useDelugeAt(t, url)
 
-	_, err := delugeUnfinishedDownloads(context.Background())
+	_, err := delugeUnfinishedDownloads(context.Background(), logger.New("test"))
 	require.Error(t, err)
 }
 
@@ -186,7 +187,7 @@ func TestDelugeUnfinishedDownloads_HostileTorrentNamesCannotSuppressAScan(t *tes
 	defer srv.Close()
 	useDelugeAt(t, srv.URL)
 
-	paths, err := delugeUnfinishedDownloads(context.Background())
+	paths, err := delugeUnfinishedDownloads(context.Background(), logger.New("test"))
 	require.NoError(t, err)
 	require.Equal(t, []string{filepath.Join(base, "Hush")}, paths, "only the one well-formed name becomes a skip entry")
 
@@ -204,4 +205,57 @@ func TestDelugeUnfinishedDownloads_HostileTorrentNamesCannotSuppressAScan(t *tes
 		}
 	}
 	require.True(t, found, "the save folder must still be scanned")
+}
+
+// runLogRecorder keeps the Info and Warn lines the lookup writes, to show they
+// go to the logger it was handed (the scan run's own) and nowhere else.
+type runLogRecorder struct {
+	logger.Logger
+	infos, warns []string
+}
+
+func (l *runLogRecorder) Info(format string, args ...any) {
+	l.infos = append(l.infos, fmt.Sprintf(format, args...))
+}
+func (l *runLogRecorder) Warn(format string, args ...any) {
+	l.warns = append(l.warns, fmt.Sprintf(format, args...))
+}
+
+// Refused and stuck torrents are reported on the run's log, with the hostile
+// name sanitized: the count at Warn, the sample at Info; a Paused or Error
+// torrent at Warn with its state. Paused and Error torrents are still skipped.
+func TestDelugeUnfinishedDownloads_ReportsRefusedAndStuckTorrentsOnTheRunLog(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var result any = true
+		if req.Method == "core.get_torrents_status" {
+			result = map[string]map[string]any{
+				"bad":    {"hash": "bad", "name": "../Joker\nforged log line", "save_path": "/dl", "state": "Downloading", "progress": 5.0},
+				"paused": {"hash": "paused", "name": "Hush", "save_path": "/dl", "state": "Paused", "progress": 40.0},
+				"active": {"hash": "active", "name": "Knightfall", "save_path": "/dl", "state": "Downloading", "progress": 50.0},
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": req.ID, "result": result, "error": nil})
+	}))
+	defer srv.Close()
+	useDelugeAt(t, srv.URL)
+
+	rec := &runLogRecorder{Logger: logger.New("test")}
+	paths, err := delugeUnfinishedDownloads(context.Background(), rec)
+	require.NoError(t, err)
+	require.Equal(t, []string{filepath.Join("/dl", "Hush"), filepath.Join("/dl", "Knightfall")}, paths,
+		"a Paused torrent is still skipped; only the unsafe name is refused")
+
+	all := strings.Join(append(append([]string{}, rec.warns...), rec.infos...), "\n")
+	require.NotContains(t, all, "\nforged log line", "a newline in a torrent name must not start a log line")
+	require.Len(t, rec.warns, 2, "%v", rec.warns)
+	require.Contains(t, strings.Join(rec.warns, "\n"), "1 unfinished torrent(s) cannot be placed on disk")
+	require.Contains(t, strings.Join(rec.warns, "\n"), "Paused or in Error")
+	require.Contains(t, strings.Join(rec.warns, "\n"), `"Hush" (Paused, 40%)`)
+	require.Len(t, rec.infos, 1, "%v", rec.infos)
+	require.Contains(t, rec.infos[0], "refused torrents")
 }

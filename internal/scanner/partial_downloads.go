@@ -7,7 +7,9 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,9 +28,12 @@ import (
 // so the scanner needs no download-client dependency, and it is called once per
 // scan, not once per folder or file.
 //
+// log is the scan run's own logger, for what the lookup has to say about the
+// torrent list (torrents it cannot place, torrents that are stuck).
+//
 // A nil error with no paths means "nothing is downloading" and also "no
 // download client is configured"; the scan treats them alike.
-type UnfinishedDownloadsFunc func(ctx context.Context) ([]string, error)
+type UnfinishedDownloadsFunc func(ctx context.Context, log logger.Logger) ([]string, error)
 
 var (
 	unfinishedMu     sync.RWMutex
@@ -51,16 +56,17 @@ func currentUnfinishedSource() UnfinishedDownloadsFunc {
 }
 
 const (
-	// unfinishedFetchTimeout bounds the one torrent-list round trip a scan
-	// makes. A Deluge that does not answer must cost a scan seconds, not the
-	// download client's own transport timeout.
-	unfinishedFetchTimeout = 30 * time.Second
 	// deferralSampleSize bounds how many paths each summary line names.
 	deferralSampleSize = 5
 	// degradedQuietWindow is how recently a file must have been written to be
 	// held back when Deluge cannot be asked what is still downloading.
 	degradedQuietWindow = 10 * time.Minute
 )
+
+// unfinishedFetchTimeout bounds the one torrent-list round trip a scan makes. A
+// Deluge that does not answer must cost a scan seconds, not the download
+// client's own transport timeout. A variable so the bound is testable.
+var unfinishedFetchTimeout = 30 * time.Second
 
 // unfinishedRoot is one unfinished torrent's content path as Deluge reported
 // it and where it resolves on disk.
@@ -211,6 +217,31 @@ func (s *unfinishedSet) covers(path string) bool {
 	return false
 }
 
+// coversWalkedDir is covers for a real (not symbolic-link) directory the walk of
+// rootDir reached: its resolved form is the walk root's, resolved ONCE by the
+// caller as resolvedRoot, joined with the path relative to rootDir. WalkDir does
+// not follow links, so nothing between the root and such a directory is one;
+// this replaces a symlink resolution per walked directory (tens of thousands on
+// a library). An empty resolvedRoot, or a path that is not under rootDir, falls
+// back to covers.
+func (s *unfinishedSet) coversWalkedDir(path, rootDir, resolvedRoot string) bool {
+	if s == nil || path == "" {
+		return false
+	}
+	clean := filepath.Clean(path)
+	if s.coversSpelled(clean) {
+		return true
+	}
+	if resolvedRoot == "" {
+		return s.covers(path)
+	}
+	rel, err := filepath.Rel(rootDir, clean)
+	if err != nil || pathutil.RelEscapesBase(rel) || filepath.IsAbs(rel) {
+		return s.covers(path)
+	}
+	return s.coversResolved(filepath.Join(resolvedRoot, rel))
+}
+
 // coversEntry is covers for one directory entry whose parent directory's
 // resolved form the caller already holds, so a directory of N files costs one
 // symlink resolution, not N. A symlinked entry is resolved on its own.
@@ -298,9 +329,7 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, gu
 		if src == nil {
 			return
 		}
-		fctx, cancel := context.WithTimeout(ctx, unfinishedFetchTimeout)
-		defer cancel()
-		paths, err := src(fctx)
+		paths, err := fetchBounded(ctx, log, src, unfinishedFetchTimeout)
 		if err != nil {
 			d.fetchFailed = true
 			log.Warn("Partial-download check unavailable (%v): files in torrents that are still downloading are NOT being skipped on this scan; only audio files modified in the last %s are held back, so a download that has stalled longer than that will be scanned", err, degradedQuietWindow)
@@ -325,8 +354,54 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, gu
 		}
 		if d.set != nil {
 			log.Info("Partial-download check: %d unfinished torrent(s); files under their content are skipped on this scan", len(d.set.roots))
+			// Deluge reports paths as IT sees them. If none of them exists here
+			// (a container's mount, a different host), the set can never match a
+			// file, and the scan would quietly read the partial downloads.
+			if n := len(d.set.roots); countExistingRoots(d.set) == 0 {
+				log.Warn("Partial-download check: none of the %d unfinished torrent content path(s) exists on this machine, so nothing can be skipped; Deluge may see a different filesystem than the app does", n)
+			}
 		}
 	})
+}
+
+// countExistingRoots is how many of the set's content paths exist on disk. A
+// torrent that has not written its first piece has no file yet, so zero of a
+// few is a hint, not proof; it is only ever a warning.
+func countExistingRoots(s *unfinishedSet) int {
+	n := 0
+	for _, r := range s.roots {
+		if _, err := os.Lstat(r.spelled); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// fetchBounded runs src under a HARD time bound. Passing the context down is not
+// enough: the Deluge client holds its mutex across the login and list round
+// trips and is shared process-wide, so a call can sit behind another caller's
+// stalled request and ignore its context. The call runs in a goroutine and the
+// caller stops waiting at the deadline, abandoning the goroutine (buffered
+// channel, so it never blocks on send) the way bookfileaudio's boundedProbe
+// abandons a stuck probe.
+func fetchBounded(ctx context.Context, log logger.Logger, src UnfinishedDownloadsFunc, bound time.Duration) ([]string, error) {
+	fctx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+	type result struct {
+		paths []string
+		err   error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		paths, err := src(fctx, log)
+		ch <- result{paths, err}
+	}()
+	select {
+	case r := <-ch:
+		return r.paths, r.err
+	case <-fctx.Done():
+		return nil, fmt.Errorf("torrent list did not answer within %s: %w", bound, fctx.Err())
+	}
 }
 
 // unfinished is the set fetched by ensureFetched; nil when there is none.
@@ -387,26 +462,22 @@ func (d *scanDeferrals) noteUnreadable(path string) {
 	d.mu.Unlock()
 }
 
-// dropUnfinishedFolders removes from folders every one that belongs to an
-// unfinished torrent, so a folder the scan was about to walk is never walked
-// while its torrent is still downloading. It keeps the input order.
+// skipFolder reports whether folder belongs to an unfinished torrent and, when
+// it does, counts it as deferred. The caller `continue`s past it INSIDE its
+// folder loop and leaves the folder list itself intact: the resume checkpoint
+// (ScanRequest.ResumeFolderIdx / Checkpoint) is an index into that list, so
+// removing entries from it would make a resumed run's index point at a
+// different folder.
 //
 // This is by content path, never by a torrent's save_path: a save_path is
 // shared with every finished torrent saved beside it.
-func (d *scanDeferrals) dropUnfinishedFolders(folders []string) []string {
+func (d *scanDeferrals) skipFolder(folder string) bool {
 	set := d.unfinished()
-	if set == nil {
-		return folders
+	if set == nil || !set.covers(folder) {
+		return false
 	}
-	kept := folders[:0:0]
-	for _, f := range folders {
-		if set.covers(f) {
-			d.notePartial(f, true)
-			continue
-		}
-		kept = append(kept, f)
-	}
-	return kept
+	d.notePartial(folder, true)
+	return true
 }
 
 // reportSummary logs what the run left for later: one line per kind, only when
