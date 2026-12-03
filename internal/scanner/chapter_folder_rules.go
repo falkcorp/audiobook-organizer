@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -154,12 +153,13 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 // books, one of them tagged, shares a key and is still whole books. The
 // empty key never folds: "01" and "Chapter 1" both reduce to it, and two
 // numbered runs in one folder are not thereby one book. Nothing folds past
-// maxDirectoryBookFiles.
+// maxDirectoryBookFiles. thresholdSec is chapterThresholdMin in seconds,
+// passed in so the scanner reads the setting in one place.
 //
 // A folded file that is new on disk joins the album book's row on the next
 // scan (checkFileOwnership's staged arrival), which is why the evidence must
 // hold before anything is folded.
-func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string) (grown, rest []string, err error) {
+func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, thresholdSec int) (grown, rest []string, err error) {
 	if len(albumFiles) >= maxDirectoryBookFiles {
 		return albumFiles, untagged, nil
 	}
@@ -188,7 +188,6 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string) (
 		return albumFiles, untagged, nil
 	}
 
-	thresholdSec := config.AppConfig.ResolveChapterConsolidationThresholdMin() * 60
 	joins := map[string]bool{}
 	size := len(albumFiles)
 	for _, key := range keys {

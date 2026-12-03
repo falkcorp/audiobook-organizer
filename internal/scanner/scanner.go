@@ -3430,8 +3430,9 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// an untagged book of another name -- or a shelf of whole books sharing
 	// the name -- stays apart.
 	if !playlistGrouped && tagAlbums == 1 && len(noAlbum) > 0 && groupingRuleOn(ruleFoldUntagged) {
+		thresholdSec := chapterThresholdMin() * 60
 		for album, albumFiles := range albumGroups {
-			grown, rest, ferr := foldUntaggedIntoAlbum(ctx, albumFiles, noAlbum)
+			grown, rest, ferr := foldUntaggedIntoAlbum(ctx, albumFiles, noAlbum, thresholdSec)
 			if ferr != nil {
 				return nil // canceled: the caller discards a partial result on ctx error
 			}

@@ -315,17 +315,26 @@ func consolidateChapterGroups(ctx context.Context, files []string) []Book {
 	return consolidateChapterGroupsMode(ctx, files, consolidateUntagged)
 }
 
+// chapterThresholdMin is the chapter-consolidation threshold in minutes: a
+// file at or above it is book-length for the chapter vote. It is the
+// scanner's one read of the setting; foldUntaggedIntoAlbum takes the value
+// as a parameter rather than reading the config again.
+//
+// Until 2026-10-03 a threshold of 0 switched untagged consolidation off and
+// returned one book per file. A stray 0 -- the zero value of any
+// partially-populated Config -- did exactly that in production for eleven
+// days with no log line, so 0 now resolves to the default like any other
+// unusable value. See config.ResolveChapterConsolidationThresholdMin.
+func chapterThresholdMin() int {
+	return config.AppConfig.ResolveChapterConsolidationThresholdMin()
+}
+
 func consolidateChapterGroupsMode(ctx context.Context, files []string, mode consolidateMode) []Book {
 	if len(files) == 0 {
 		return nil
 	}
 
-	// Until 2026-10-03 a threshold of 0 switched untagged consolidation off
-	// here and returned one book per file. A stray 0 -- the zero value of any
-	// partially-populated Config -- did exactly that in production for eleven
-	// days with no log line, so 0 now resolves to the default like any other
-	// unusable value. See config.ResolveChapterConsolidationThresholdMin.
-	thresholdMin := config.AppConfig.ResolveChapterConsolidationThresholdMin()
+	thresholdMin := chapterThresholdMin()
 	thresholdSec := thresholdMin * 60
 
 	type candidate struct {
