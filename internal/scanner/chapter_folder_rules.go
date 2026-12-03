@@ -49,7 +49,7 @@ func folderChapterBook(ctx context.Context, files []string) (Book, bool) {
 	pairs := 0
 	for i, f := range files {
 		stem := stemOf(f)
-		pos, ok := metadata.ChapterPosition(stem)
+		pos, ok := metadata.ChapterPositionNested(stem)
 		if !ok || len(pos.Parts) == 0 || !metadata.HasLeadingChapterNumber(stem) {
 			return Book{}, false
 		}
@@ -153,14 +153,14 @@ func foldUntaggedIntoAlbum(albumFiles, untagged []string) (grown, rest []string)
 }
 
 // orderByChapterPosition re-sorts segs by the position each stem carries
-// (metadata.ChapterPosition: disc first, then every stripped number front to
+// (metadata.ChapterPositionNested: disc first, then every stripped number front to
 // back) when every stem has one and no two are equal; otherwise segs is left
 // as it came. "Part 1, Chapter 03" then sorts inside Part 1 rather than among
 // the other parts' third chapters.
 func orderByChapterPosition(segs []string) {
 	pos := make(map[string]metadata.ChapterPos, len(segs))
 	for _, s := range segs {
-		p, ok := metadata.ChapterPosition(stemOf(s))
+		p, ok := metadata.ChapterPositionNested(stemOf(s))
 		if !ok {
 			return
 		}

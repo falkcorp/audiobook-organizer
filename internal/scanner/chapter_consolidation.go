@@ -38,7 +38,12 @@ const (
 	chapterKeyTrailingNumber = metadata.ChapterKeyTrailingNumber
 )
 
-func chapterGroupKey(stem string) (string, chapterKeyKind) { return metadata.ChapterGroupKey(stem) }
+// chapterGroupKey is the NESTED key (2026-12-02): "Title Part 1, Chapter 01"
+// and "Title Part 2, Chapter 01" share one key. See
+// metadata.ChapterGroupKeyNested for why the repair keeps the plain one.
+func chapterGroupKey(stem string) (string, chapterKeyKind) {
+	return metadata.ChapterGroupKeyNested(stem)
+}
 
 // chapterFileDurationSec reads one file's duration in seconds, 0 when it
 // cannot be read or the read is more audio than the file can hold (see
