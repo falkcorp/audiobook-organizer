@@ -63,10 +63,10 @@ func (l *levelRecorder) warnLines() []string {
 
 // installUnfinished sets the scanner's lookup of unfinished torrents for one
 // test and restores "none" afterwards. calls counts how often it was asked.
-func installUnfinished(t *testing.T, fn UnfinishedDownloadsFunc) *atomic.Int32 {
+func installUnfinished(t *testing.T, fn func(context.Context) ([]string, error)) *atomic.Int32 {
 	t.Helper()
 	var calls atomic.Int32
-	SetUnfinishedDownloadsSource(func(ctx context.Context) ([]string, error) {
+	SetUnfinishedDownloadsSource(func(ctx context.Context, _ logger.Logger) ([]string, error) {
 		calls.Add(1)
 		return fn(ctx)
 	})
@@ -342,17 +342,19 @@ func TestScanDirectoryParallel_UsesTheRunsOneFetch(t *testing.T) {
 	assert.EqualValues(t, 3, d.partialFiles.Load())
 }
 
-func TestDropUnfinishedFolders_KeepsOrderAndByContentPath(t *testing.T) {
+func TestSkipFolder_ByContentPathNeverBySharedSavePath(t *testing.T) {
 	l := newUnfinishedLayout(t)
 	installUnfinished(t, func(context.Context) ([]string, error) { return l.paths(), nil })
 	d := &scanDeferrals{}
 	d.ensureFetched(context.Background(), logger.New("test"), nil)
 
-	folders := []string{l.finished, l.unfinished, l.lookalike, filepath.Join(l.unfinished, "CD2"), l.root}
-	got := d.dropUnfinishedFolders(folders)
-	assert.Equal(t, []string{l.finished, l.lookalike, l.root}, got,
-		"only the unfinished torrent's own folder and what is under it leave the list; the shared save path stays")
+	assert.False(t, d.skipFolder(l.finished))
+	assert.True(t, d.skipFolder(l.unfinished))
+	assert.False(t, d.skipFolder(l.lookalike), "a name that merely starts alike is a different torrent")
+	assert.True(t, d.skipFolder(filepath.Join(l.unfinished, "CD2")))
+	assert.False(t, d.skipFolder(l.root), "the shared save path stays")
 	assert.EqualValues(t, 2, d.partialFolders.Load())
+	assert.False(t, (&scanDeferrals{}).skipFolder(l.unfinished), "no set, no skip")
 }
 
 // Through the real scan: a folder that is an unfinished torrent's content is not

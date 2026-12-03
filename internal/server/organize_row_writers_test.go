@@ -84,9 +84,13 @@ func newRowWritersFixture(t *testing.T, store *database.PebbleStore) rowWritersF
 	require.NoError(t, err)
 
 	for i, p := range srcFiles {
-		require.NoError(t, store.CreateBookFile(&database.BookFile{
+		// A measured row, as a scan leaves it: the gate decides from the files'
+		// recorded duration state (these placeholder bytes would not probe).
+		bf := &database.BookFile{
 			BookID: book.ID, FilePath: p, TrackNumber: i + 1, TrackCount: len(srcFiles),
-		}))
+		}
+		require.NoError(t, bf.SetMeasuredDuration(duration/len(srcFiles)))
+		require.NoError(t, store.CreateBookFile(bf))
 	}
 
 	old := config.Snapshot()

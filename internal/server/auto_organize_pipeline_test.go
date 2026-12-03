@@ -338,6 +338,16 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 				full.Duration = nil
 				_, uerr := store.UpdateBook(full.ID, full)
 				require.NoError(t, uerr)
+				// The gate decides from the book's files, not from Book.Duration:
+				// put every present file in the state a failed probe leaves.
+				files, ferr := store.GetBookFiles(full.ID)
+				require.NoError(t, ferr)
+				for j := range files {
+					files[j].Duration = nil
+					files[j].Scan.DurationOK = database.StageStatus{}
+					files[j].RecordDurationProbeFailure("ffprobe: exit status 1")
+					require.NoError(t, store.UpdateBookFile(files[j].ID, &files[j]))
+				}
 			}
 		}
 		srv.autoOrganizeScannedBooks(ctx, b, l)
@@ -378,9 +388,15 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	dur := 3600
 	book, err := store.GetBookByID(books[0].ID)
 	require.NoError(t, err)
-	book.Duration = &dur // what the duration backfill does
+	book.Duration = &dur // what the duration backfill does, to the book and its files
 	_, err = store.UpdateBook(book.ID, book)
 	require.NoError(t, err)
+	files, err := store.GetBookFiles(book.ID)
+	require.NoError(t, err)
+	for i := range files {
+		require.NoError(t, files[i].SetMeasuredDuration(1200))
+		require.NoError(t, store.UpdateBookFile(files[i].ID, &files[i]))
+	}
 	scan()
 	require.Equal(t, 1, copiesInRoot(), "once its duration is known the next scan organizes it")
 }
