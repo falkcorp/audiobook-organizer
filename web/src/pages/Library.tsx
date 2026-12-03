@@ -2167,7 +2167,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
 
   const handleSortChange = (newSort: SortField) => {
     setSortChoice(newSort);
-    if (newSort === SortField.CreatedAt) {
+    if (newSort === SortField.CreatedAt || newSort === SortField.AddedAt) {
       setSortOrder(SortOrder.Descending);
     }
   };

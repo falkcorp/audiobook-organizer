@@ -2526,6 +2526,13 @@ func (orgSvc *Service) CreateOrganizedVersion(book *database.Book, landing *Land
 		VersionGroupID:       &versionGroupID,
 		IsPrimaryVersion:     &isPrimary,
 		Quality:              book.Quality,
+		// The copy is the same book the user added, not a new one: it lists as
+		// added when the source was added. Its own CreatedAt (stamped by
+		// CreateBook) is the organize time, and until 2026-12-02 every "added"
+		// surface read that, so an organize batch of old books took over
+		// AudioBooth's Recently Added shelf. book is a page projection
+		// (ToBook), which carries AddedAt and CreatedAt.
+		AddedAt: database.InheritedAddedAt(book),
 	}
 
 	if !isDir {

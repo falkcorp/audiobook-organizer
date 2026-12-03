@@ -325,6 +325,7 @@ func (m *MemStore) GetBookSummaries(limit, offset int, f BookSummaryFilter) ([]B
 			NarratorsJSON:        b.NarratorsJSON,
 			TranscribedTitle:     b.TranscribedTitle,
 			CreatedAt:            b.CreatedAt,
+			AddedAt:              b.AddedAt,
 			UpdatedAt:            b.UpdatedAt,
 			MetadataUpdatedAt:    b.MetadataUpdatedAt,
 			IsPrimaryVersion:     b.IsPrimaryVersion,
