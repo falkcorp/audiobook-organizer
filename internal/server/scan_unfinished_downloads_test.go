@@ -153,3 +153,55 @@ func TestNewServerInstallsTheUnfinishedDownloadsLookupForScans(t *testing.T) {
 	}
 	require.True(t, found, "the finished torrent beside it must still be scanned: %v", paths)
 }
+
+// A torrent whose name is `.`, `..`, a path or an absolute path must not turn
+// into a skip entry for the save folder, its parent or anywhere else: through
+// the wiring a scan of the save folder still reads every finished torrent in it.
+func TestDelugeUnfinishedDownloads_HostileTorrentNamesCannotSuppressAScan(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	finished := filepath.Join(base, "Batman Year One")
+	require.NoError(t, os.MkdirAll(finished, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(finished, "01.mp3"), []byte("audio"), 0o644))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     int    `json:"id"`
+			Method string `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		var result any = true
+		if req.Method == "core.get_torrents_status" {
+			result = map[string]map[string]any{
+				"dot":      {"hash": "dot", "name": ".", "save_path": base, "progress": 1.0},
+				"dotdot":   {"hash": "dotdot", "name": "..", "save_path": base, "progress": 1.0},
+				"nested":   {"hash": "nested", "name": "a/b", "save_path": base, "progress": 1.0},
+				"escape":   {"hash": "escape", "name": `..\x`, "save_path": base, "progress": 1.0},
+				"absolute": {"hash": "absolute", "name": base, "save_path": base, "progress": 1.0},
+				"good":     {"hash": "good", "name": "Hush", "save_path": base, "progress": 1.0},
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": req.ID, "result": result, "error": nil})
+	}))
+	defer srv.Close()
+	useDelugeAt(t, srv.URL)
+
+	paths, err := delugeUnfinishedDownloads(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, []string{filepath.Join(base, "Hush")}, paths, "only the one well-formed name becomes a skip entry")
+
+	scanner.SetUnfinishedDownloadsSource(delugeUnfinishedDownloads)
+	t.Cleanup(func() { scanner.SetUnfinishedDownloadsSource(nil) })
+	prevExts := config.Snapshot().SupportedExtensions
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = prevExts }) })
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+	books, err := scanner.ScanDirectoryParallel(context.Background(), base, 2, logger.New("test"))
+	require.NoError(t, err)
+	found := false
+	for _, b := range books {
+		if strings.Contains(b.FilePath, "Batman Year One") {
+			found = true
+		}
+	}
+	require.True(t, found, "the save folder must still be scanned")
+}

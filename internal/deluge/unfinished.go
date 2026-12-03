@@ -9,6 +9,9 @@ import (
 	"context"
 	"path/filepath"
 	"sort"
+	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 )
 
 // torrentCompletePct is Deluge's `progress` value for a finished torrent.
@@ -25,36 +28,115 @@ const torrentCompletePct = 100
 // is usually a folder shared by many torrents, so returning it would also name
 // every finished torrent saved beside the unfinished one.
 //
-// A torrent with no save_path or no name is left out: with either missing the
-// content path degenerates to a shared folder (or to "."), which is the very
-// thing this must not return. The count of those is the second result so a
-// caller can say that part of the answer is unknown.
+// A torrent that cannot be placed is left out and counted, never guessed at.
+// That is a torrent with no save_path, or whose name is not one safe path
+// component (see unsafeTorrentName). The name is attacker-controlled text
+// (it comes from the .torrent file), so `.`, `..`, a separator or an absolute
+// name could make the content path equal the save path or climb out of it,
+// and a skip set that names a whole save folder, library root or import root
+// would silence the scan of everything beside or under it. The count is the
+// second result so a caller can say that part of the answer is unknown; the
+// third is a bounded, sorted sample of what was refused and why, for the log.
 //
 // Paths are as Deluge reports them. The app and Deluge are taken to see the
 // same filesystem, as ProtectedPathCache and DiscoverUnimported already do:
 // there is no Deluge path-mapping setting to translate with.
-func UnfinishedContentPaths(torrents map[string]TorrentStatus) (paths []string, unplaceable int) {
+func UnfinishedContentPaths(torrents map[string]TorrentStatus) (paths []string, unplaceable int, sample []UnplaceableTorrent) {
 	for _, t := range torrents {
 		if t.Progress >= torrentCompletePct {
 			continue
 		}
-		if t.SavePath == "" || t.Name == "" {
+		p, reason := contentPath(t.SavePath, t.Name)
+		if reason != "" {
 			unplaceable++
+			sample = append(sample, UnplaceableTorrent{Name: t.Name, Reason: reason})
 			continue
 		}
-		paths = append(paths, filepath.Join(t.SavePath, t.Name))
+		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	return paths, unplaceable
+	sort.Slice(sample, func(i, j int) bool {
+		if sample[i].Name != sample[j].Name {
+			return sample[i].Name < sample[j].Name
+		}
+		return sample[i].Reason < sample[j].Reason
+	})
+	if len(sample) > UnplaceableSampleSize {
+		sample = sample[:UnplaceableSampleSize]
+	}
+	return paths, unplaceable, sample
+}
+
+// UnplaceableSampleSize bounds how many refused torrents UnfinishedContentPaths
+// reports by name.
+const UnplaceableSampleSize = 5
+
+// UnplaceableTorrent is one unfinished torrent whose content path could not be
+// built, and why. Name is raw Deluge text: sanitize it before logging.
+type UnplaceableTorrent struct {
+	Name   string
+	Reason string
+}
+
+// Reasons a torrent cannot be placed.
+const (
+	reasonNoSavePath   = "no save path"
+	reasonEmptyName    = "empty name"
+	reasonDotName      = "name is . or .."
+	reasonNULName      = "name contains NUL"
+	reasonAbsoluteName = "name is an absolute path"
+	reasonSeparator    = "name contains a path separator"
+	reasonEscapes      = "content path is not strictly below the save path"
+)
+
+// unsafeTorrentName says why name is not a single safe path component, or
+// returns "" when it is. Both '/' and '\' count as separators on every
+// platform: on Linux `..\x` is one odd filename, but it is not a name a
+// torrent client would produce for content and is refused all the same.
+// Names that merely look like dot names ("...", "..Extras") are components
+// like any other and stay.
+func unsafeTorrentName(name string) string {
+	switch {
+	case name == "":
+		return reasonEmptyName
+	case name == "." || name == "..":
+		return reasonDotName
+	case strings.ContainsRune(name, 0):
+		return reasonNULName
+	case filepath.IsAbs(name) || filepath.VolumeName(name) != "":
+		return reasonAbsoluteName
+	case strings.ContainsAny(name, `/\`):
+		return reasonSeparator
+	}
+	return ""
+}
+
+// contentPath is save_path joined with name, or a reason it cannot be built.
+// The joined path must lie strictly below save_path: equal to it would name
+// the whole shared folder, and outside it would name somebody else's files.
+// With a name that passed unsafeTorrentName the second test cannot fail; it is
+// kept so that a future relaxation of the name rules cannot reopen the hole.
+func contentPath(savePath, name string) (path, reason string) {
+	if savePath == "" {
+		return "", reasonNoSavePath
+	}
+	if r := unsafeTorrentName(name); r != "" {
+		return "", r
+	}
+	joined := filepath.Join(savePath, name)
+	if !pathutil.IsUnderRoot(savePath, joined) {
+		return "", reasonEscapes
+	}
+	return joined, ""
 }
 
 // UnfinishedContentPaths fetches the torrent list once, bound to ctx, and
 // returns UnfinishedContentPaths of it.
-func (c *Client) UnfinishedContentPaths(ctx context.Context) (paths []string, unplaceable int, err error) {
+func (c *Client) UnfinishedContentPaths(ctx context.Context) (paths []string, unplaceable int, sample []UnplaceableTorrent, err error) {
 	torrents, err := c.ListTorrentsContext(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	paths, unplaceable = UnfinishedContentPaths(torrents)
-	return paths, unplaceable, nil
+	paths, unplaceable, sample = UnfinishedContentPaths(torrents)
+	return paths, unplaceable, sample, nil
 }

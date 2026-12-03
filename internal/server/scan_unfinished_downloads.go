@@ -7,6 +7,8 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -22,14 +24,22 @@ func delugeUnfinishedDownloads(ctx context.Context) ([]string, error) {
 	if c == nil {
 		return nil, nil
 	}
-	paths, unplaceable, err := c.UnfinishedContentPaths(ctx)
+	paths, unplaceable, sample, err := c.UnfinishedContentPaths(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if unplaceable > 0 {
-		// An unfinished torrent with no name or save path has no content path to
-		// skip; its files cannot be told apart from finished ones.
-		logger.New("scan").Warn("Partial-download check: %d unfinished torrent(s) have no name or save path, so their files cannot be skipped", unplaceable)
+		// An unfinished torrent with no save path, or a name that is not one safe
+		// path component, has no content path to skip; its files cannot be told
+		// apart from finished ones. The names are torrent-file text, so they are
+		// sanitized and quoted before they reach the log.
+		log := logger.New("scan")
+		log.Warn("Partial-download check: %d unfinished torrent(s) cannot be placed on disk (no save path, or an unsafe name), so their files cannot be skipped", unplaceable)
+		refused := make([]string, 0, len(sample))
+		for _, u := range sample {
+			refused = append(refused, fmt.Sprintf("%q (%s)", logger.SanitizeLogValue(u.Name), u.Reason))
+		}
+		log.Info("Partial-download check: refused torrents (sample of %d): %s", len(refused), strings.Join(refused, "; "))
 	}
 	return paths, nil
 }

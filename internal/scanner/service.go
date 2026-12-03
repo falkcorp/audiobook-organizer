@@ -361,7 +361,9 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	if ownDeferrals {
 		defer deferrals.reportSummary(log)
 	}
-	deferrals.ensureFetched(ctx, log)
+	deferrals.ensureFetched(ctx, log, func() []string {
+		return unfinishedGuardRoots(ss.db, log)
+	})
 	foldersToScan = deferrals.dropUnfinishedFolders(foldersToScan)
 
 	// Scan each folder
