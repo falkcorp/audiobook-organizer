@@ -1,5 +1,5 @@
 // file: internal/server/force_rescan_scope_wiring_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 4c1e7a93-5b20-4d68-8f3a-9e0d2b6c1f57
 // last-edited: 2026-12-03
 
@@ -39,6 +39,16 @@ func TestForceRescan_WiredToTheScansScope(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// A moved book keeps a stale recorded path while its file row is in the
+	// library: the scan lists the file row's folder, so the book is flagged.
+	stale, err := store.CreateBook(&database.Book{
+		Title: "Knightfall", Format: "m4b", FilePath: filepath.Join(t.TempDir(), "incomplete", "knightfall.m4b"),
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.CreateBookFile(&database.BookFile{
+		BookID: stale.ID, FilePath: filepath.Join(rootDir, "Gotham", "knightfall.m4b"),
+	}))
+
 	post := func(id string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/audiobooks/%s/force-rescan", id), nil)
 		w := httptest.NewRecorder()
@@ -59,4 +69,11 @@ func TestForceRescan_WiredToTheScansScope(t *testing.T) {
 	got, err = store.GetBookByID(inDownloads.ID)
 	require.NoError(t, err)
 	assert.True(t, got.NeedsRescan == nil || !*got.NeedsRescan, "a book in a download folder is not flagged")
+
+	w = post(stale.ID)
+	require.Equal(t, http.StatusOK, w.Code, "a stale recorded path with a file row in the library is flagged: %s", w.Body.String())
+	got, err = store.GetBookByID(stale.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.NeedsRescan)
+	assert.True(t, *got.NeedsRescan)
 }
