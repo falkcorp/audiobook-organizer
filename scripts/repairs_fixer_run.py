@@ -41,7 +41,9 @@ import urllib.error
 import urllib.request
 
 DEFAULT_FIXER = "maintenance.import-library-state"
-TERMINAL = {"completed", "failed", "canceled", "cancelled", "error"}
+# Operation states (internal/operations/state): these three are still live;
+# every other state ("completed", "failed", "canceled", "interrupted_*") is final.
+LIVE_STATES = ("queued", "waiting_deps", "running")
 
 
 def read_key(token_file: str) -> str:
@@ -124,15 +126,38 @@ def applicable_ids(api: Api, fixer: str, plan_op: str, limit: int | None) -> lis
     return ids if limit is None else ids[:limit]
 
 
-def wait_for_op(api: Api, op_id: str, timeout: int) -> dict:
+def wait_for_op(api: Api, op_id: str, timeout: int) -> tuple[str, object]:
+    """Wait for the operation to leave a live state; return (status, result_data).
+
+    The state is GET /operations/v2/:id -> data.operation.status. The result is
+    GET /operations/:id/result -> data.result_data (the v2 body carries no
+    result). The result is read for a failed or interrupted op too: a partial
+    apply's counts say what was written.
+    """
     deadline = time.time() + timeout
+    status = ""
     while time.time() < deadline:
-        code, body = api.call("GET", f"/api/v1/operations/v2/{op_id}")
-        op = data(body) if code == 200 else {}
-        if str(op.get("status", "")).lower() in TERMINAL:
-            return op
+        code, body = api.call("GET", f"/api/v1/operations/v2/{op_id}?limit=1")
+        op = data(body).get("operation") if code == 200 else None
+        status = str(op.get("status") or "") if isinstance(op, dict) else ""
+        if status and status not in LIVE_STATES:
+            break
         time.sleep(3)
-    sys.exit(f"operation {op_id} did not finish within {timeout}s")
+    else:
+        sys.exit(
+            f"operation {op_id} still {status or 'unreadable'} after {timeout}s; "
+            "check Settings > Repairs"
+        )
+    code, body = api.call("GET", f"/api/v1/operations/{op_id}/result")
+    if code != 200:
+        sys.exit(
+            f"operation {op_id} ended {status}; reading its result failed: HTTP {code}: {body}"
+        )
+    result = data(body).get("result_data")
+    if isinstance(result, str):
+        with contextlib.suppress(ValueError):
+            result = json.loads(result)
+    return status, result
 
 
 def cmd_plan(api: Api, a: argparse.Namespace) -> None:
@@ -174,19 +199,18 @@ def cmd_apply(api: Api, a: argparse.Namespace) -> None:
     if code not in (200, 202):
         sys.exit(f"apply start failed: HTTP {code}: {body}")
     op_id = data(body)["operation_id"]
-    op = wait_for_op(api, op_id, a.timeout)
-    result = op.get("result_data")
-    if isinstance(result, str):
-        with contextlib.suppress(ValueError):
-            result = json.loads(result)
+    status, result = wait_for_op(api, op_id, a.timeout)
     mode = "WRITE" if a.write else "dry run (nothing written)"
-    print(f"mode {mode}; rows selected {len(ids)}; operation {op_id}; status {op.get('status')}")
+    print(f"mode {mode}; rows selected {len(ids)}; operation {op_id}; status {status}")
     if isinstance(result, dict):
         print(
-            f"applied {result.get('applied')}  by_outcome {json.dumps(result.get('by_outcome') or {}, sort_keys=True)}"
+            f"applied {result.get('applied')}  failed {result.get('failed')}  "
+            f"by_outcome {json.dumps(result.get('by_outcome') or {}, sort_keys=True)}"
         )
     else:
         print(f"result {result}")
+    if status != "completed":
+        sys.exit(f"operation {op_id} ended {status}, not completed")
 
 
 def main() -> None:
