@@ -233,7 +233,7 @@ func TestConfigCutover_EffectiveConfigUnchanged(t *testing.T) {
 			require.Equal(t, legacyoauth.New(legacyoauth.Config{DefaultRole: head.OAuthDefaultRole}).DefaultRole,
 				legacyoauth.New(legacyoauth.Config{DefaultRole: flipped.OAuthDefaultRole}).DefaultRole, "the role a new OAuth user gets")
 			require.Equal(t, fx.dbPath, flipped.DatabasePath, "database_path is the opened store")
-			require.Equal(t, []string{"year", "created_at"}, flipped.EnabledSortIndexes)
+			require.Equal(t, []string{"year", "added_at"}, flipped.EnabledSortIndexes)
 			// Nothing the planner staged was refused by core's schema: a refused value
 			// is quarantined, sealed, and the setting it carried is off after the
 			// flip (HEAD's OAuth sign-in was, until the fold wrote complete entries).

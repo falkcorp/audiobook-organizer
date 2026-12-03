@@ -393,7 +393,7 @@ func TestFixers_PlanReplanAndApplyReadOnlyTheShellStores(t *testing.T) {
 	real := fakeDeps{store: st, root: root, labels: &fakeLabels{}}
 	reg := New(tripDeps{ServerDeps: real, t: t}).Repairs()
 	fixers := reg.List()
-	require.Len(t, fixers, 24)
+	require.Len(t, fixers, 25)
 	for _, f := range fixers {
 		t.Run(f.ID(), func(t *testing.T) {
 			rec := recordingStores{FixerStores: pluginFixerStores{real}, mu: &sync.Mutex{}, hits: map[string]int{}}
