@@ -216,7 +216,7 @@ const (
 func corpusRows() []corpusRow {
 	album := func(a string) func(int) string { return func(int) string { return a } }
 
-	// Kenobi-like: chapters numbered per part, no leading index (so the
+	// Chapters numbered per part, no leading index (so the
 	// whole-folder rule cannot claim it). Part 1's tags read, Part 2's do not.
 	var nested []corpusFile
 	for part := 1; part <= 2; part++ {
@@ -398,6 +398,61 @@ func TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage(t *testing.T) {
 	all, err := store.GetAllBooksCore(0, 0)
 	require.NoError(t, err)
 	require.Len(t, all, len(paths), "the rescan created a book over files other books own")
+	for _, p := range paths {
+		rows, err := database.BookFileRowsAtPath(store, p)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "%s has %d rows", filepath.Base(p), len(rows))
+		require.Equal(t, owner[p], rows[0].BookID, "%s was repointed", filepath.Base(p))
+	}
+}
+
+// TestChapterGrouping_RescanOfHalfTaggedFolderDoesNoDamage is the fold
+// shape's rescan: the tagged half was imported as one album book, the
+// untagged half as one book per file. The rescan sees one book over all of
+// them; it must create nothing and repoint nothing.
+func TestChapterGrouping_RescanOfHalfTaggedFolderDoesNoDamage(t *testing.T) {
+	store, cleanup := setupPebbleStore(t)
+	defer cleanup()
+	store.WaitForWarmup()
+	useScannerStore(t, store)
+	oldExts := config.Get().SupportedExtensions
+	t.Cleanup(func() { config.SetForTest(func(c *config.Config) { c.SupportedExtensions = oldExts }) })
+	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3"} })
+
+	files := chapterSeq("Hush %03d.mp3", 30, 400, func(i int) string {
+		if i%2 == 1 {
+			return "Hush"
+		}
+		return ""
+	})
+	dir := t.TempDir()
+	paths := writeCorpusDir(t, dir, files, nil)
+	stubChapterDurations(t, 400, nil)
+
+	owner := map[string]string{}
+	album, err := store.CreateBook(&database.Book{Title: "Hush", FilePath: filepath.Join(dir, "Hush 002.mp3")})
+	require.NoError(t, err)
+	for i, f := range files {
+		p := filepath.Join(dir, f.name)
+		id := album.ID
+		if f.album == "" {
+			b, err := store.CreateBook(&database.Book{Title: f.name, FilePath: p})
+			require.NoError(t, err)
+			id = b.ID
+		}
+		require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: id, FilePath: p, TrackNumber: i + 1}))
+		owner[p] = id
+	}
+	before, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+
+	books := groupFilesIntoBooks(context.Background(), paths)
+	require.Len(t, books, 1, "the rescan must see the folder as one book")
+	require.NoError(t, ProcessBooksParallel(context.Background(), books, 2, nil, logger.New("test")))
+
+	after, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, after, len(before), "the rescan created a book over files other books own")
 	for _, p := range paths {
 		rows, err := database.BookFileRowsAtPath(store, p)
 		require.NoError(t, err)
