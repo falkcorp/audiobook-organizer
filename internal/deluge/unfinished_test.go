@@ -29,7 +29,8 @@ func TestUnfinishedContentPaths_OnlyBelowHundredPercent(t *testing.T) {
 		"c": {Name: "Hush", SavePath: "/dl", Progress: 0},
 		"d": {Name: "Knightfall", SavePath: "/dl/Bane", Progress: 42.5},
 	}
-	got, unplaceable, _ := UnfinishedContentPaths(torrents)
+	r := UnfinishedContentPaths(torrents)
+	got, unplaceable := r.Paths, r.Unplaceable
 	// Sorted, so a scan's log and its sample are stable run to run.
 	want := []string{
 		filepath.Join("/dl/Bane", "Knightfall"),
@@ -52,7 +53,7 @@ func TestUnfinishedContentPaths_NeverReturnsTheSharedSavePath(t *testing.T) {
 		"done":    {Name: "Batman Year One", SavePath: "/dl", Progress: 100},
 		"partial": {Name: "Hush", SavePath: "/dl", Progress: 12},
 	}
-	got, _, _ := UnfinishedContentPaths(torrents)
+	got := UnfinishedContentPaths(torrents).Paths
 	for _, p := range got {
 		if p == "/dl" {
 			t.Fatalf("returned the shared save_path %q", p)
@@ -71,7 +72,8 @@ func TestUnfinishedContentPaths_UnplaceableTorrentsAreCountedNotGuessed(t *testi
 		"nopath": {Name: "Hush", SavePath: "", Progress: 10},
 		"fine":   {Name: "Bane", SavePath: "/dl", Progress: 10},
 	}
-	got, unplaceable, _ := UnfinishedContentPaths(torrents)
+	r := UnfinishedContentPaths(torrents)
+	got, unplaceable := r.Paths, r.Unplaceable
 	if unplaceable != 2 {
 		t.Fatalf("unplaceable = %d, want 2", unplaceable)
 	}
@@ -107,7 +109,8 @@ func TestUnfinishedContentPaths_RefusesUnsafeNames(t *testing.T) {
 			torrents := map[string]TorrentStatus{
 				"hostile": {Name: tc.name, SavePath: "/dl", Progress: 10},
 			}
-			paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+			r := UnfinishedContentPaths(torrents)
+			paths, unplaceable, sample := r.Paths, r.Unplaceable, r.UnplaceableSample
 			if len(paths) != 0 {
 				t.Fatalf("name %q produced content paths %v, want none", tc.name, paths)
 			}
@@ -133,7 +136,8 @@ func TestUnfinishedContentPaths_KeepsLegitimateNames(t *testing.T) {
 		"Bruce Wayne \u2013 Origins", "Hush.m4b", " spaced ",
 	} {
 		torrents := map[string]TorrentStatus{"t": {Name: name, SavePath: "/dl", Progress: 10}}
-		paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+		r := UnfinishedContentPaths(torrents)
+		paths, unplaceable, sample := r.Paths, r.Unplaceable, r.UnplaceableSample
 		want := filepath.Join("/dl", name)
 		if unplaceable != 0 || len(sample) != 0 || len(paths) != 1 || paths[0] != want {
 			t.Fatalf("name %q: paths=%v unplaceable=%d sample=%v, want [%s]", name, paths, unplaceable, sample, want)
@@ -148,7 +152,8 @@ func TestUnfinishedContentPaths_SampleIsBoundedAndSorted(t *testing.T) {
 	for i := 0; i < UnplaceableSampleSize+4; i++ {
 		torrents[fmt.Sprintf("bad%d", i)] = TorrentStatus{Name: fmt.Sprintf("../x%d", i), SavePath: "/dl", Progress: 1}
 	}
-	paths, unplaceable, sample := UnfinishedContentPaths(torrents)
+	r := UnfinishedContentPaths(torrents)
+	paths, unplaceable, sample := r.Paths, r.Unplaceable, r.UnplaceableSample
 	if len(paths) != 1 || paths[0] != filepath.Join("/dl", "Hush") {
 		t.Fatalf("paths = %v", paths)
 	}
@@ -210,7 +215,8 @@ func TestClientUnfinishedContentPaths_OneListCall(t *testing.T) {
 		"a": {Name: "Hush", SavePath: "/dl", Progress: 50},
 		"b": {Name: "Bane", SavePath: "/dl", Progress: 100},
 	})
-	paths, unplaceable, _, err := c.UnfinishedContentPaths(context.Background())
+	res, err := c.UnfinishedContentPaths(context.Background())
+	paths, unplaceable := res.Paths, res.Unplaceable
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,5 +266,29 @@ func TestListTorrentsContext_HonoursCancellation(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("ListTorrentsContext ignored its context")
+	}
+}
+
+// A torrent that is below 100% but not downloading (Paused, Error) keeps its
+// files out of every scan until an operator deals with it, so it is reported
+// separately. Downloading and queued torrents are not stuck.
+func TestUnfinishedContentPaths_ReportsStuckTorrents(t *testing.T) {
+	torrents := map[string]TorrentStatus{
+		"p":  {Name: "Hush", SavePath: "/dl", State: "Paused", Progress: 40},
+		"e":  {Name: "Knightfall", SavePath: "/dl", State: "error", Progress: 3},
+		"d":  {Name: "Bane", SavePath: "/dl", State: "Downloading", Progress: 50},
+		"q":  {Name: "Robin", SavePath: "/dl", State: "Queued", Progress: 0},
+		"ok": {Name: "Done", SavePath: "/dl", State: "Paused", Progress: 100},
+	}
+	r := UnfinishedContentPaths(torrents)
+	if r.StuckTotal != 2 || len(r.StuckSample) != 2 {
+		t.Fatalf("stuck = %d %+v, want the Paused and Error ones only", r.StuckTotal, r.StuckSample)
+	}
+	if r.StuckSample[0].Name != "Hush" || r.StuckSample[1].Name != "Knightfall" {
+		t.Fatalf("sample not sorted by name: %+v", r.StuckSample)
+	}
+	// Stuck torrents are still skipped: reporting them does not release them.
+	if len(r.Paths) != 4 {
+		t.Fatalf("paths = %v, want all four unfinished torrents", r.Paths)
 	}
 }
