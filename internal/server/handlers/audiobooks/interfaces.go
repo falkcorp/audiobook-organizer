@@ -56,8 +56,8 @@ type AudiobookBookStore interface {
 	// directly, so "rescan this one book" would re-read all 1,458.
 	//
 	// It is precise because the scan already honours the flag end-to-end:
-	// GetDirtyBookFolders adds the book's immediate parent directory to the scan
-	// list, but only when it is under an enabled import path, the library root or
+	// GetDirtyBookFolders adds the parent directory of the book's recorded path
+	// and of each of its book_file rows to the scan list, but only when it is under an enabled import path, the library root or
 	// the iTunes media root (scanner dirtyFolderScope; ForceRescanAudiobook
 	// refuses a book outside them rather than flag it for nothing), and
 	// classifySkipFile returns false for a book with NeedsRescan set while still

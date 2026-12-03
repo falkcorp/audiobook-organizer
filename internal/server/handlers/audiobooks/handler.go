@@ -49,6 +49,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -1390,8 +1391,10 @@ const CodeOutsideScanScope = "OUTSIDE_SCAN_SCOPE"
 // second marker on the book row (schema, store, interface and mock changes) to
 // serve a folder the user can already add as an import path.
 //
-// A book with no recorded file path has no folder for GetDirtyBookFolders to
-// return, so there is nothing to scope; it is flagged as before.
+// The folder checked is the book's recorded path's folder or, failing that, the
+// folder of any of its book_file rows (GetDirtyBookFolders lists both, because
+// the recorded path goes stale). A book with no recorded file path is flagged
+// without a scope check, as it was before.
 //
 // It deliberately does NOT trigger a scan. The flag is durable and the next
 // scheduled incremental picks it up; triggering here would queue behind any
@@ -1413,14 +1416,12 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 			httputil.RespondWithInternalError(c, "scan scope not configured")
 			return
 		}
-		// The folder GetDirtyBookFolders derives from this book.
-		dir := filepath.Dir(book.FilePath)
-		inScope, scopeErr := h.dirtyFolderInScope(dir)
+		reachable, scopeErr := h.scanReachesBook(store, book)
 		if scopeErr != nil {
 			httputil.InternalError(c, "failed to check whether a scan would reach the audiobook's folder", scopeErr)
 			return
 		}
-		if !inScope {
+		if !reachable {
 			httputil.RespondWithError(c, http.StatusConflict,
 				"this audiobook's folder is outside every enabled import path, the library root and the iTunes media root, so a scan would not re-read it; "+
 					"add its folder as an import path and try again, or scan that folder with force_update=true (which re-reads every file in it)",
@@ -1439,6 +1440,36 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 		"needs_rescan": true,
 		"message":      "audiobook flagged for a full re-read by the next scan",
 	})
+}
+
+// scanReachesBook reports whether a scan would walk a folder holding the book:
+// the folder of its recorded FilePath, or, when that is out of scope, the folder
+// of any of its book_file rows. book.file_path goes stale (a moved or
+// re-pointed book keeps its old path on the row while its files live elsewhere),
+// and GetDirtyBookFolders lists the folders of both, so the check has to as
+// well, or a book whose files sit under an import path is refused for a stale
+// path. The file rows are read only when the recorded path's folder is out of
+// scope: the common case costs no extra read. This is a single-book route, so
+// the one GetBookFiles read is not an N+1.
+func (h *Handler) scanReachesBook(store AudiobooksStore, book *database.Book) (bool, error) {
+	inScope, err := h.dirtyFolderInScope(filepath.Dir(book.FilePath))
+	if err != nil || inScope {
+		return inScope, err
+	}
+	files, err := store.GetBookFiles(book.ID)
+	if err != nil {
+		return false, fmt.Errorf("read the book's files: %w", err)
+	}
+	for _, f := range files {
+		if f.FilePath == "" {
+			continue
+		}
+		inScope, err := h.dirtyFolderInScope(filepath.Dir(f.FilePath))
+		if err != nil || inScope {
+			return inScope, err
+		}
+	}
+	return false, nil
 }
 
 // RestoreAudiobook handles POST /audiobooks/:id/restore.
