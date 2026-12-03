@@ -1,7 +1,7 @@
 // file: internal/books/store/book_added_at.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 4b0f6c2e-8d1a-4e57-9a63-2c7e5b9d1f08
-// last-edited: 2026-12-02
+// last-edited: 2026-12-03
 
 package store
 
@@ -68,5 +68,23 @@ func InheritedAddedAt(src *Book) *time.Time {
 		return nil
 	}
 	c := *t
+	return &c
+}
+
+// EarliestInheritedAddedAt is InheritedAddedAt for a row built from the files
+// of several rows (a regroup's fresh book, a folder-book's work): a copy of
+// the earliest effective added time among srcs, when the first of those
+// files was added. nil entries are skipped; nil when no src has a date.
+func EarliestInheritedAddedAt(srcs ...*Book) *time.Time {
+	var first *time.Time
+	for _, src := range srcs {
+		if t := src.EffectiveAddedAt(); t != nil && (first == nil || t.Before(*first)) {
+			first = t
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	c := *first
 	return &c
 }

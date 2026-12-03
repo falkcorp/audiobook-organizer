@@ -42,6 +42,14 @@ func TestEffectiveAddedAt_FallsBackToCreatedAt(t *testing.T) {
 	if got := InheritedAddedAt(&Book{AddedAt: &added, CreatedAt: &created}); got == nil || !got.Equal(added) || got == &added {
 		t.Errorf("InheritedAddedAt = %v, want a copy of %v", got, added)
 	}
+	older := time.Date(2022, 1, 1, 9, 0, 0, 0, time.UTC)
+	got := EarliestInheritedAddedAt(&Book{CreatedAt: &created}, nil, &Book{AddedAt: &added, CreatedAt: &created}, &Book{CreatedAt: &older})
+	if got == nil || !got.Equal(older) || got == &older {
+		t.Errorf("EarliestInheritedAddedAt = %v, want a copy of %v", got, older)
+	}
+	if got := EarliestInheritedAddedAt(nil, &Book{}); got != nil {
+		t.Errorf("EarliestInheritedAddedAt of undated rows = %v, want nil", got)
+	}
 }
 
 // A whole-row UpdateBook built without AddedAt keeps the stored one (a copy
