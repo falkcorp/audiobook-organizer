@@ -287,16 +287,27 @@ type Request struct {
 	// library.organize op. The post-scan auto-organize hook leaves it false:
 	// it runs inside the scan, which must never wait on its own lock table.
 	LockBooksAgainstScan bool
-	// RequireReadableAudio holds back a book whose audio is not known to read:
-	// a book with no duration, or with a book_file whose duration probes keep
-	// failing (database.DurationUnreadable). Each is counted as
-	// OutcomeUnreadableAudio. The scan hands the book to this filter again on every
-	// later run, so it is organized as soon as its duration is filled in (the
-	// duration backfill, or a rescan after the file changes); nothing here
-	// re-probes it. Set by the post-scan auto-organize hook, which copies whatever the scan just created into the
-	// library: a file of a torrent still downloading, or one whose audio does
-	// not read, would otherwise be copied (and version-linked) as if it were a
-	// whole book. A manual organize leaves it false: its caller chose the book.
+	// RequireReadableAudio holds back a book whose audio shows a recorded file
+	// fault: a present book_file whose duration probes failed (it has failed at
+	// least once, up to the ceiling database.DeepScanMaxAttempts), or no duration
+	// at all. The decision is made from the present book_file rows' recorded
+	// duration state, not from Book.Duration: a row that was never probed is
+	// probed once, bounded, inside the filter and the result is stored, and an
+	// ESTIMATED duration (fileSize / bitrate, as a half-downloaded preallocated
+	// file gives) is not a duration. Each held book is counted as
+	// OutcomeUnreadableAudio.
+	//
+	// A held book is NOT released by anything that runs on its own. It is offered
+	// to this filter again by every later scan, and it passes once its rows have a
+	// measured duration, which happens when a scan re-reads the file after it
+	// changed (a finished download), or when someone runs the duration backfill
+	// (maintenance.duration-backfill, manual only). Set by the post-scan
+	// auto-organize hook, which copies whatever the scan just created into the
+	// library: a file of a torrent still downloading, or one whose audio does not
+	// read, would otherwise be copied (and version-linked) as if it were a whole
+	// book. Manual organize (library.organize) leaves it false: its caller chose
+	// the book. Other callers that go through the post-scan hook, such as
+	// library.import, are gated like a scan.
 	RequireReadableAudio bool
 }
 
@@ -825,6 +836,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedPlaceholderTitle := 0
 	skippedVersionGroupUnreadable := 0
 	skippedUnreadableAudio := 0
+	gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
 	for i, book := range allBooks {
 		// Update progress during filtering so the UI doesn't show 0/0
 		if i%500 == 0 || i == len(allBooks)-1 {
@@ -929,12 +941,12 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 			continue
 		}
 		// Audio gate (Request.RequireReadableAudio): last, so only a book that
-		// would otherwise be organized is counted. A book with no duration, or
-		// with a file whose duration probes keep failing, is not copied into the
-		// library. It is looked at again on every later run and organized once its
-		// duration is known; this filter itself never re-probes.
+		// would otherwise be organized is counted. A book with a recorded file
+		// fault, or no duration at all, is not copied into the library. It is
+		// looked at again on every later run (see Request.RequireReadableAudio for
+		// what releases it).
 		if opts.requireReadableAudio {
-			if why := orgSvc.audioNotKnownReadable(&book, log); why != "" {
+			if why := gate.heldReason(&book, log); why != "" {
 				skippedUnreadableAudio++
 				log.Debug("Organize: holding back %s: %s", book.ID, why)
 				continue
@@ -943,7 +955,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		booksToOrganize = append(booksToOrganize, book)
 	}
 	if skippedUnreadableAudio > 0 {
-		log.Warn("Organize: Held back %d book(s) whose audio is not known to read (no duration, or an unreadable file); they are considered again on every later run and organized once their duration is known", skippedUnreadableAudio)
+		log.Warn("Organize: Held back %d book(s) with a recorded audio fault (a file whose duration probe failed, or no duration at all); every later run considers them again, and they pass once a scan re-reads a changed file or the duration backfill measures them", skippedUnreadableAudio)
 	}
 	if skippedUnresolvedAuthor > 0 {
 		log.Info("Organize: Deferred %d book(s) with unresolved author — run metadata fetch, then organize renames them properly", skippedUnresolvedAuthor)
@@ -967,28 +979,84 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	}
 }
 
-// audioNotKnownReadable says why book's audio is not known to read, or "" when
-// it is: the book has a positive duration and none of its present files is at
-// the unreadable-probe ceiling. A store error reading the files is NOT held
-// against the book (the duration alone decides): the organize filter already
-// treats an unreadable book_file list as its own skip, and this gate must not
-// turn a transient read error into a second reason to refuse.
-func (orgSvc *Service) audioNotKnownReadable(book *database.Book, log logger.Logger) string {
-	if book.Duration == nil || *book.Duration <= 0 {
-		return "duration is 0"
-	}
-	files, err := orgSvc.db.GetBookFiles(book.ID)
+// maxAudioGateProbesPerRun bounds how many never-probed book_file rows one
+// organize run probes inside the audio gate. Each probe is itself bounded
+// (bookfileaudio.ProbeTimeout) and its result is stored, so a run that hits the
+// cap holds the rest back and the next run continues where it stopped. In
+// steady state there are none to probe: the scan measures a row when it creates
+// it, so only rows whose probe could not run are ever left unprobed.
+const maxAudioGateProbesPerRun = 100
+
+// audioGate decides Request.RequireReadableAudio for one organize run; it holds
+// the run's probe budget.
+type audioGate struct {
+	svc        *Service
+	probesLeft int
+}
+
+// heldReason says why book is held back by the audio gate, or "" when it may be
+// organized. The decision comes from the PRESENT book_file rows' recorded
+// duration state (database.BookFile.DurationState), never from Book.Duration
+// alone, which is nil for books a scan wrote before the rows were measured and
+// could carry a fileSize / bitrate estimate:
+//
+//   - a row with a recorded probe failure (ProbeFailed, Unreadable) holds the
+//     book: a file fault is on record;
+//   - a row never probed (Unprobed) is probed once through
+//     bookfileaudio.EnsureDuration, bounded, and the row is stored; the new
+//     state then decides. A probe that could not run (no ffprobe, a dead mount)
+//     leaves the row unprobed, which is unknown, not a fault;
+//   - with no fault on record the book passes when any row has a measured
+//     duration, or, failing that, when Book.Duration is positive; otherwise it
+//     is held as having no duration at all.
+//
+// A store error reading the rows is not held against the book (the duration
+// alone decides): the organize filter already has its own handling for an
+// unreadable book_file list, and this gate must not turn a transient read error
+// into a second reason to refuse.
+func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
+	files, err := g.svc.db.GetBookFiles(book.ID)
 	if err != nil {
 		log.Debug("Organize: audio gate could not read book_files of %s: %v", book.ID, err)
-		return ""
+		return durationOnlyReason(book)
 	}
+	measured := 0
 	for i := range files {
-		if files[i].Missing {
+		f := &files[i]
+		if f.Missing || f.FilePath == "" {
 			continue
 		}
-		if files[i].DurationState() == database.DurationUnreadable {
-			return "a book file's audio is unreadable"
+		state := f.DurationState()
+		if state == database.DurationUnprobed {
+			if g.probesLeft <= 0 {
+				return "the audio gate's probe budget for this run is spent; the file is probed on the next run"
+			}
+			g.probesLeft--
+			src := bookfileaudio.EnsureDuration(f, bookfileaudio.Known{}, log)
+			if src == bookfileaudio.SourceProbe || src == bookfileaudio.SourceProbeFailed {
+				if uerr := g.svc.db.UpdateBookFile(f.ID, f); uerr != nil {
+					log.Warn("Organize: audio gate probed %s but could not store the result: %v", logger.SanitizeLogValue(f.FilePath), uerr)
+				}
+			}
+			state = f.DurationState()
 		}
+		switch state {
+		case database.DurationKnown:
+			measured++
+		case database.DurationProbeFailed, database.DurationUnreadable:
+			return "a book file's audio failed to probe (" + state.String() + ")"
+		}
+	}
+	if measured > 0 {
+		return ""
+	}
+	return durationOnlyReason(book)
+}
+
+// durationOnlyReason holds a book whose Book.Duration is nil or 0.
+func durationOnlyReason(book *database.Book) string {
+	if book.Duration == nil || *book.Duration <= 0 {
+		return "no duration is known"
 	}
 	return ""
 }

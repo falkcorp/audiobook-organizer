@@ -8,11 +8,18 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -87,4 +94,152 @@ func TestHoldRecent_Boundaries(t *testing.T) {
 	assert.False(t, up.holdRecent(set("recent2.mp3", time.Minute)), "never with a working or absent client")
 	var nilD *scanDeferrals
 	assert.False(t, nilD.holdRecent(set("recent3.mp3", time.Minute)))
+}
+
+// A fileSize / bitrate ESTIMATE is not the book's duration. A half-downloaded
+// preallocated file reports one, and writing it made the partial file look
+// like a measured book.
+func TestScannedBookDuration_NeverTakesAnEstimate(t *testing.T) {
+	d, ok := scannedBookDuration(&mediainfo.MediaInfo{Duration: 3600})
+	assert.True(t, ok)
+	assert.Equal(t, 3600, d)
+	_, ok = scannedBookDuration(&mediainfo.MediaInfo{Duration: 3600, DurationEstimated: true})
+	assert.False(t, ok, "an estimated duration is unknown")
+	_, ok = scannedBookDuration(&mediainfo.MediaInfo{})
+	assert.False(t, ok)
+	_, ok = scannedBookDuration(nil)
+	assert.False(t, ok)
+}
+
+// The 30 s bound on the one torrent-list call is HARD. The Deluge client holds
+// its mutex across the round trip and is shared, so a call can ignore the
+// context it was given; the scan must stop waiting anyway and fail open.
+func TestEnsureFetched_TheTimeoutIsHardEvenWhenTheSourceIgnoresItsContext(t *testing.T) {
+	old := unfinishedFetchTimeout
+	unfinishedFetchTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { unfinishedFetchTimeout = old })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	installUnfinished(t, func(context.Context) ([]string, error) {
+		<-release // ignores ctx, like a call stuck behind the client's mutex
+		return nil, nil
+	})
+
+	rec := newLevelRecorder()
+	d := &scanDeferrals{}
+	done := make(chan struct{})
+	go func() { d.ensureFetched(context.Background(), rec, nil); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ensureFetched waited on a source that ignores its context")
+	}
+	assert.True(t, d.fetchFailed, "a timeout is the degraded case")
+	assert.Nil(t, d.unfinished())
+	warns := rec.warnLines()
+	require.Len(t, warns, 1)
+	assert.Contains(t, warns[0], "did not answer within")
+}
+
+func TestFetchBounded_ReturnsTheAnswerOfAFastSourceAndHonoursACancelledParent(t *testing.T) {
+	paths, err := fetchBounded(context.Background(), nil, func(context.Context, logger.Logger) ([]string, error) { return []string{"/a"}, nil }, time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/a"}, paths)
+
+	boom := errors.New("boom")
+	_, err = fetchBounded(context.Background(), nil, func(context.Context, logger.Logger) ([]string, error) { return nil, boom }, time.Second)
+	assert.ErrorIs(t, err, boom)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	release := make(chan struct{})
+	defer close(release)
+	_, err = fetchBounded(ctx, nil, func(context.Context, logger.Logger) ([]string, error) { <-release; return nil, nil }, time.Hour)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestProcessFileStalled(t *testing.T) {
+	live := context.Background()
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.False(t, processFileStalled(live, nil))
+	assert.False(t, processFileStalled(live, errors.New("tag: unreadable")), "an ordinary read failure is not a stall")
+	assert.True(t, processFileStalled(live, fmt.Errorf("x: %w", errProcessFileTimeout)))
+	assert.True(t, processFileStalled(live, fmt.Errorf("x: %w", context.Canceled)))
+	assert.True(t, processFileStalled(live, fmt.Errorf("x: %w", context.DeadlineExceeded)))
+	assert.True(t, processFileStalled(cancelled, nil), "a cancelled scan asks nothing more of any file")
+}
+
+// A read that TIMES OUT is not followed by the audio probe: the probe would
+// stall the same way. The control is the same file whose read merely fails,
+// which is probed once.
+func TestProcessBooksParallel_NoFallbackProbeAfterAStalledRead(t *testing.T) {
+	store := withProcessBooksStore(t)
+	saved := stubSaver(t, store)
+	_, bad := readableAndUnreadable(t)
+	probes := fakeProbeCount(t)
+
+	// Control: the read fails outright.
+	prevWork, prevTimeout := processFileWork, processFileTimeout
+	t.Cleanup(func() { processFileWork, processFileTimeout = prevWork, prevTimeout })
+	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		return nil, nil, "", errors.New("tag: cannot read")
+	}
+	ctx, deferrals, _ := withScanDeferrals(context.Background())
+	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
+	assert.EqualValues(t, 1, probes.Load(), "a read that failed is followed by one audio probe")
+	assert.EqualValues(t, 1, deferrals.unreadable.Load())
+
+	// The read stalls past its bound.
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		<-release
+		return nil, nil, "", nil
+	}
+	processFileTimeout = 30 * time.Millisecond
+	probes.Store(0)
+	ctx, deferrals, _ = withScanDeferrals(context.Background())
+	require.NoError(t, ProcessBooksParallel(ctx, []Book{{FilePath: bad, Format: ".mp3"}}, 1, nil, nil))
+	assert.EqualValues(t, 0, probes.Load(), "a stalled read must not be probed a second time")
+	assert.EqualValues(t, 0, deferrals.unreadable.Load())
+	assert.NotEmpty(t, *saved, "the file is handled as before (no book is refused on a stall)")
+}
+
+func fakeProbeCount(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	var n atomic.Int32
+	restore := bookfileaudio.SetProbeForTesting(func(string) (*mediainfo.MediaInfo, error) {
+		n.Add(1)
+		return &mediainfo.MediaInfo{}, nil // reads as 0 s: the file's fault
+	})
+	t.Cleanup(restore)
+	return &n
+}
+
+// Deluge reports paths as IT sees them. When none of them exists on this
+// machine (a container mount, another host) the set can never match a file, so
+// the run says so once instead of quietly scanning partial downloads.
+func TestEnsureFetched_WarnsOnceWhenNoContentPathExistsOnDisk(t *testing.T) {
+	base := evalBase(t)
+	present := filepath.Join(base, "dl", "Hush")
+	touch(t, present, "01.mp3")
+	missing := filepath.Join(base, "elsewhere", "Knightfall")
+
+	run := func(paths ...string) []string {
+		installUnfinished(t, func(context.Context) ([]string, error) { return paths, nil })
+		rec := newLevelRecorder()
+		d := &scanDeferrals{}
+		d.ensureFetched(context.Background(), rec, nil)
+		d.ensureFetched(context.Background(), rec, nil) // the fetch, and so the warning, happens once
+		return rec.warnLines()
+	}
+
+	warns := run(missing)
+	require.Len(t, warns, 1, "%v", warns)
+	assert.Contains(t, warns[0], "none of the 1 unfinished torrent content path(s) exists")
+
+	assert.Empty(t, run(present), "a path that exists is the normal case")
+	assert.Empty(t, run(present, missing), "one of two existing is a torrent that has not written its first piece, not a mismatch")
+	assert.Empty(t, run(), "no unfinished torrents, nothing to compare")
 }

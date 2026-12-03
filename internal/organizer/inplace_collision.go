@@ -86,8 +86,9 @@ const (
 	OutcomeVersionGroupUnreadable = "version_group_unreadable"
 	OutcomeSkippedDurable         = "skipped_durable"
 	// OutcomeUnreadableAudio counts books the filter held back under
-	// Request.RequireReadableAudio: no duration, or a book_file whose audio
-	// probes keep failing. The next run retries them.
+	// Request.RequireReadableAudio: a book_file with a recorded duration-probe
+	// failure, or no measured duration at all. Later runs offer them again; see
+	// Request.RequireReadableAudio for what releases one.
 	OutcomeUnreadableAudio = "unreadable_audio"
 	// OutcomeUnresolvedConflict covers occupied destinations this code does
 	// not decide: a directory book meeting a non-empty directory, a byte-equal
