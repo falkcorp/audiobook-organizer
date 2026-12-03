@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.2
+# version: 3.47.3
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-02
+# last-edited: 2026-12-03
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -964,6 +964,21 @@ jobs:
           flavour: linux-vet-build
           save: main-and-pr
 
+      # Modules are fetched here, not by the vet step below: a stalled fetch
+      # fails in minutes and retries (scripts/ci/go_mod_download.sh) instead
+      # of freezing `go vet`. On 2026-12-03 these vet jobs restored no module
+      # cache ("Cache not found" every run: the repo cache is over its cap), so
+      # vet fetched ~140 modules itself, logged its last "go: downloading" line
+      # within 10 s, then hung until the runner received a shutdown signal
+      # (exit 143, 6-7 min; jobs 144428346095, 144297558635, 144309901303) or
+      # ran to the job limit (144445425012); job 144332440717 died on a
+      # proxy.golang.org HTTP/2 stream error. A cold download takes about 9 s,
+      # so 3 attempts of 90 s each fit the 8 m step limit. No effect on a warm
+      # module cache (one no-op pass). The job limit is unchanged.
+      - name: Download Go modules (retrying)
+        timeout-minutes: 8
+        run: scripts/ci/go_mod_download.sh
+
       - name: Install system packages
         timeout-minutes: 4
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -1024,6 +1039,12 @@ jobs:
         with:
           flavour: darwin
           save: main-and-pr
+
+      # Fetched with a retry and its own limit, not by vet itself: see the
+      # "Download Go modules (retrying)" step of go-vet-build.
+      - name: Download Go modules (retrying)
+        timeout-minutes: 8
+        run: scripts/ci/go_mod_download.sh
 
       # The step's own limit sits inside the job's (20 m) with room for
       # the cache save after it. A job that hits its job limit is cancelled
@@ -1099,6 +1120,12 @@ jobs:
         with:
           flavour: integration
           save: main-and-pr
+
+      # Fetched with a retry and its own limit, not by vet itself: see the
+      # "Download Go modules (retrying)" step of go-vet-build.
+      - name: Download Go modules (retrying)
+        timeout-minutes: 8
+        run: scripts/ci/go_mod_download.sh
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
