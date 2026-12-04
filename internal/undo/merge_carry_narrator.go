@@ -19,11 +19,12 @@ import (
 // MergeCarryNarratorMove (the column value the carry wrote).
 //
 // A metadata_update row cannot carry this. The narrator column is only half of
-// a narrator credit: the store derives the book_narrators junction from the
-// column after the write (syncNarratorJunctionAfterWrite), and that sync is
-// one-way. Putting the column back to "" leaves the junction on the carried
-// cast, which ABS prefers over the column. This row journals both halves, so
-// the revert takes both back (revertMergeCarryNarrator).
+// a narrator credit: the book_narrators junction is the other half, and putting
+// the column back to "" leaves the junction on the carried cast, which ABS
+// prefers over the column. This row journals both halves, so the revert takes
+// both back (revertMergeCarryNarrator). The carry writes the column and the
+// junction in one commit (repairs.Writer.ModifyBookAndCredits), and the row
+// names the junction it wrote (MergeCarryNarratorMove.NarratorsAfter).
 //
 // The carry only runs on a survivor whose column AND junction are empty, so the
 // junction before is empty by construction. It is journaled anyway: the revert

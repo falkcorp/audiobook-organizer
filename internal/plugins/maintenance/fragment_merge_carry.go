@@ -50,8 +50,9 @@ import (
 //     because picking one would be a guess. A survivor that has a narrator
 //     credit in the book_narrators junction has a narrator even when its
 //     column is empty (ABS prefers the junction): it is left alone, and holds
-//     nothing. The store derives the junction from the column after a write, so
-//     the carry journals both halves (undo.ChangeTypeMergeCarryNarrator).
+//     nothing. The column and the junction are written in ONE commit (the
+//     narrators resolved before the lock, the junction checked empty under it),
+//     and the carry journals both halves (undo.ChangeTypeMergeCarryNarrator).
 //   - cover_url: the survivor's own is kept; when it has none, the first
 //     source (in the order given: chapter order) that has one. A survivor
 //     that has a cover FILE named for its id (metadata.CoverPathForBook,
@@ -96,14 +97,32 @@ import (
 // as a metadata_update row (the revertable fields of undo.revertableBookFields),
 // compare-and-set against the value the write replaced, so the operation revert
 // puts the survivor's original fields back. The narrator is journaled as one
-// merge_carry_narrator row (the column and the junction before, the column
-// written) and the author as one merge_carry_author row (the survivor's credit
-// list and primary before, the list and primary written): a reverse that puts
-// the column or the primary back alone would leave the credit rows on the carried
-// cast. Their reverts judge each half on its own, so a run cut off between the two
-// writes of the author carry (credits written, primary not) is finished by the
-// revert instead of refused. The writes are idempotent: a resumed row finds the
-// survivor already carrying the target and writes nothing.
+// merge_carry_narrator row (the column and the junction before; the column and
+// the junction written) and the author as one merge_carry_author row (the
+// survivor's credit list and primary before; the list and primary written, and
+// which snapshot authors were live): a reverse that puts the column or the
+// primary back alone would leave the credit rows on the carried cast.
+//
+// ONE COMMIT. The narrator carry and the author carry are each one
+// repairs.Writer.ModifyBookAndCredits commit (the store's ModifyBookCredits: the
+// book row and both credit lists under the book's write stripe and both credit
+// stripes), with the undo row journaled inside it, before the commit. What the
+// carry decides (the survivor has no real author, the narrator junction is
+// empty, the primary the row names as "before") it decides on what the commit is
+// handed under the stripes, never on a read taken earlier, so a writer that
+// lands between the carry's reads and its commit is seen and respected. There
+// is no half-applied survivor (credits written, primary not). Narrator ids are
+// resolved BEFORE the call (the commit runs under the stripes and makes no
+// store write), so a refused commit can leave a narrator record created, as the
+// store's own column-to-junction sync does.
+//
+// Rows journaled by the older two-step carry (credits, then the primary; the
+// column, then a junction the store derived) still revert: the author row without
+// snapshot_live finishes a half-applied book, and the narrator row without
+// narrators_after compares the junction by the carried credit's people
+// (audiobooks.revertMergeCarryAuthorTwoStep, checkCarriedNarrators). The writes
+// are idempotent: a resumed row finds the survivor already carrying the target
+// and writes nothing.
 
 // carryFacts are the fields of one book the carry reads, held by value (a
 // library listing keeps one per book, and must not pin its source rows).
