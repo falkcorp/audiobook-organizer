@@ -297,16 +297,14 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 // acceptedSet reports whether the book has a stored set the pipeline would
 // accept: a detected or provider set, or an embedded one that passes the rule.
 func acceptedSet(row Row, set setSummary, stored bool) bool {
-	if !stored {
+	if !stored || !chaptersource.Authoritative(row.StoredSource) {
 		return false
 	}
-	switch {
-	case row.StoredSource == chaptersource.Detected, chaptersource.IsProvider(row.StoredSource):
-		return true
-	case row.StoredSource == chaptersource.Embedded:
+	if row.StoredSource == chaptersource.Embedded {
+		// Embedded is authoritative only when the markers are a real chapter list.
 		return set.verdict.Real
 	}
-	return false
+	return true
 }
 
 // pendingRefusals reads the pending chapters.refused items, keyed by book ID.

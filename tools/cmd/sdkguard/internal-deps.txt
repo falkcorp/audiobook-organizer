@@ -18,6 +18,7 @@ github.com/falkcorp/audiobook-organizer/internal/auth
 github.com/falkcorp/audiobook-organizer/internal/books/store
 github.com/falkcorp/audiobook-organizer/internal/cache
 github.com/falkcorp/audiobook-organizer/internal/chaptershape
+github.com/falkcorp/audiobook-organizer/internal/chaptersource
 github.com/falkcorp/audiobook-organizer/internal/dedup/unified
 github.com/falkcorp/audiobook-organizer/internal/fingerprint
 github.com/falkcorp/audiobook-organizer/internal/logger
