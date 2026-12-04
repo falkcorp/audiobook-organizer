@@ -16,6 +16,7 @@
 #   slow.wav    answers after 0.4 s
 #   timed*.wav  answers "heard:<name>" as a str that also carries timestamped segments
 #               (SEGMENTS below), as the real backends do
+#   wanted*.wav the same, but only when the request asked for segments (want_segments)
 #   anything    answers "heard:<name>"
 #   any file whose bytes end in HANGME hangs (uploads choose their own file name)
 #   gilhang.wav sleeps in a native call that HOLDS THE GIL, so no Python thread (the
@@ -61,7 +62,7 @@ class FakeBackend:
             "pid": os.getpid(),
         }
 
-    def transcribe(self, path):
+    def transcribe(self, path, want_segments=False):
         name = os.path.basename(path)
         with open(path, "rb") as f:
             if f.read().endswith(b"HANGME"):  # an upload names its own temp file
@@ -80,6 +81,10 @@ class FakeBackend:
             time.sleep(0.4)
         if name.startswith("timed"):
             return _Timed(f"heard:{name}")
+        if name.startswith("wanted"):
+            # Segments only for a request that asked: the cost model of the real
+            # backend, where timestamps are decoded only when wanted.
+            return _Timed(f"heard:{name}") if want_segments else f"heard:{name}"
         return f"heard:{name}"
 
 
@@ -121,8 +126,8 @@ class FakeTranscriber:
         self.compute_type = compute_type
         self.pid = os.getpid()
 
-    def transcribe(self, path):
-        return FakeBackend({}).transcribe(path)
+    def transcribe(self, path, want_segments=False):
+        return FakeBackend({}).transcribe(path, want_segments)
 
 
 def make_pinned(arg):
