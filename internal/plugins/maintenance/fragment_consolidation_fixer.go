@@ -1296,18 +1296,19 @@ type fragLibrary struct {
 	// written) does not hold the row. nil (a library built without a store)
 	// locks nothing, which holds a conflicting row: the safe side.
 	survivorLocks func(bookID string) (*database.FieldLocks, error)
-	// credits and hasNarrators read a book's author credits (with names) and
-	// whether it has narrator junction rows. The carry asks them only for a row
+	// carryStore is the store the merge carry reads a book's author credits
+	// (with names) and narrator junction from. The carry asks it only for a row
 	// where an author or narrator fill is in view: the sources' credit lists to
 	// pick the most complete, the survivor's own credits and narrators to leave
-	// a survivor that already has them alone (fragment_merge_carry.go). nil (a
+	// a survivor that already has them alone (fragment_merge_carry.go). It is a
+	// store, not a pair of func fields, so fragCarryPlan builds the readers it
+	// hands the planner as literals the fixer-stores pass can follow. nil (a
 	// library built without a store) reads neither.
-	credits      func(bookID string) ([]carryCredit, error)
-	hasNarrators func(bookID string) (bool, error)
+	carryStore OpsStore
 }
 
-// readCarryFrom sets the readers the merge carry asks (lib.survivorLocks,
-// lib.credits, lib.hasNarrators) to read from store.
+// readCarryFrom sets the readers the merge carry asks (lib.survivorLocks and
+// lib.carryStore) to read from store.
 func (lib *fragLibrary) readCarryFrom(store OpsStore) {
 	lib.survivorLocks = func(id string) (*database.FieldLocks, error) {
 		l, err := database.LoadFieldLocks(store, id)
@@ -1316,8 +1317,7 @@ func (lib *fragLibrary) readCarryFrom(store OpsStore) {
 		}
 		return &l, nil
 	}
-	lib.credits = func(id string) ([]carryCredit, error) { return storeCredits(store, id) }
-	lib.hasNarrators = func(id string) (bool, error) { return storeHasNarrators(store, id) }
+	lib.carryStore = store
 }
 
 // mergeFlagFollows is lib.flagFollows, read from the sibling-move journals
