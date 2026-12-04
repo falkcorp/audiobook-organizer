@@ -316,10 +316,13 @@ type Request struct {
 	// Set by the post-scan auto-organize hook, which copies whatever the scan
 	// just created into the library: a file of a torrent still downloading, or
 	// one whose audio does not read, would otherwise be copied (and
-	// version-linked) as if it were a whole book. Manual organize
-	// (library.organize) leaves it false: its caller chose the book. Other
-	// callers that go through the post-scan hook, such as library.import, are
-	// gated like a scan.
+	// version-linked) as if it were a whole book. Other callers that go through
+	// the post-scan hook, such as library.import, are gated like a scan.
+	//
+	// library.organize sets it for every automatic or bulk run (the scheduled
+	// task, a run with no book IDs, import's auto_organize follow-up) and leaves
+	// it false when a person named the books: their choice stands
+	// (server.organizeEnforcesAudioGate).
 	RequireReadableAudio bool
 }
 
@@ -1013,6 +1016,13 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 // cap holds the rest back and the next run continues where it stopped. In
 // steady state there are none to probe: the scan measures a row when it creates
 // it, so only rows whose probe could not run are ever left unprobed.
+//
+// It counts probes that RAN. One that could not (no mediainfo or ffprobe, a dead
+// mount, a non-audio extension) is given back (audioGate.refundProbe): such rows
+// are the ones left unprobed run after run, in the same order, so charging them
+// would let the first hundred starve every later row for ever. Under concurrency
+// a book can read the budget as spent in the instant before such a refund lands;
+// it is held for this run and probed on the next, like any book past the cap.
 const maxAudioGateProbesPerRun = 100
 
 // heldSampleSize bounds how many held books the filter's warn line names.
@@ -1082,14 +1092,27 @@ func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
 				}
 				return "a book file's audio failed to probe (" + state.String() + "); the gate's probe budget for this run is spent, so the retry waits for the next run"
 			}
-			if retry {
-				g.svc.audioRetries.mark(f.ID)
-			}
 			src := bookfileaudio.EnsureDuration(f, bookfileaudio.Known{}, log)
-			if src == bookfileaudio.SourceProbe || src == bookfileaudio.SourceProbeFailed {
+			switch src {
+			case bookfileaudio.SourceProbe, bookfileaudio.SourceProbeFailed:
+				// A real attempt on the file: it keeps its place in the budget,
+				// and a retry uses up the row's gap.
+				if retry {
+					g.svc.audioRetries.mark(f.ID)
+				}
 				if uerr := g.svc.db.UpdateBookFile(f.ID, f); uerr != nil {
 					log.Warn("Organize: audio gate probed %s but could not store the result: %v", logger.SanitizeLogValue(f.FilePath), uerr)
 				}
+			default:
+				// The probe could not run (no mediainfo or ffprobe, a dead
+				// mount, an extension that is not audio) or there was nothing to
+				// probe: it measured nothing, recorded no attempt and left the
+				// row as it was. Charging it to the budget would let the first
+				// maxAudioGateProbesPerRun such rows, which sit in the same order
+				// on every run, use the whole budget and starve every later row
+				// for ever. So it is given back, and the retry gap is left
+				// unspent for the same reason.
+				g.refundProbe()
 			}
 			state = f.DurationState()
 		}

@@ -26,6 +26,14 @@
   left alone instead of being imported as a book. Without a recent list the
   old ten-minute rule still applies.
 - The scan result now shows how many files were left for later and why.
+- The nightly organize run and the organize that follows an automatic import
+  now apply the same hold-back rule as the scan. Before, the scan held a book
+  back and the nightly run copied it into the library anyway. Organizing a
+  book you picked yourself is unchanged and is never held back.
+- The rule's per-run limit on measurements could be used up by files whose
+  measurement could not run at all (for example when the measuring tool is
+  missing), which left every file behind them unmeasured on every run. Those
+  attempts no longer count against the limit.
 
 ## What is not done yet
 

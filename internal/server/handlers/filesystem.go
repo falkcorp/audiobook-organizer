@@ -407,7 +407,11 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 	// different condition. Symmetrically, an explicit false is never ORed with
 	// it: a caller that said no is not organized because the setting is on.
 	resp := gin.H{"id": result.ID, "title": result.Title, "file_path": result.FilePath}
-	if opID, skipped := h.enqueueImportOrganize(c, result.ID, result.AuthorResolved); skipped != "" {
+	// The organize audio gate follows the same split: an omitted organize
+	// followed the auto_organize setting, so no one chose this book and the
+	// gate is on; an explicit organize:true is a person's request for this one
+	// book and is not gated (see server.organizeEnforcesAudioGate).
+	if opID, skipped := h.enqueueImportOrganize(c, result.ID, result.AuthorResolved, req.Organize == nil); skipped != "" {
 		resp["organize_skipped"] = skipped
 	} else {
 		resp["organize_operation_id"] = opID
@@ -427,7 +431,7 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 // folder-create path above. A nil enqueuer and a failed enqueue mean the same
 // thing here — the import succeeded, the organize did not happen — and both are
 // reported rather than inferred.
-func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, bookID string, authorResolved bool) (string, string) {
+func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, bookID string, authorResolved, automatic bool) (string, string) {
 	if !authorResolved {
 		// The SECOND gate, and the one that kept organize-on-import inert for
 		// untagged files even after the book_file gate was closed.
@@ -458,6 +462,9 @@ func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, bookID string,
 	}
 	opID, err := h.opEnqueuer.EnqueueOp(c.Request.Context(), "library.organize", libraryOrganizeParams{
 		BookIDs: []string{bookID},
+		// automatic: the organize was decided by the auto_organize setting, not
+		// by the caller, so the audio gate holds the book if its audio is bad.
+		RequireReadableAudio: automatic,
 	})
 	if err != nil {
 		slog.Warn("import: organize enqueue failed; the book was imported but not organized",
@@ -518,4 +525,7 @@ type libraryOrganizeParams struct {
 	// whole library. omitzero still omits nil, so today's bytes are unchanged.
 	BookIDs            []string `json:"book_ids,omitzero"`
 	FetchMetadataFirst bool     `json:"fetch_metadata_first"`
+	// RequireReadableAudio mirrors server.libraryOrganizeParams: it turns the
+	// organize audio gate on for a run that names its books.
+	RequireReadableAudio bool `json:"require_readable_audio,omitempty"`
 }

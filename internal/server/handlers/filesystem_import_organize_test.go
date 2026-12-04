@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -483,4 +484,60 @@ func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
 	if enq.calls != 1 {
 		t.Fatalf("auto_organize turned on: want 1 enqueue, got %d", enq.calls)
 	}
+}
+
+// doImportFileJSON is doImportFile with the request body and the
+// auto_organize setting under the test's control, for the cases that depend on
+// whether `organize` was sent at all.
+func doImportFileJSON(t *testing.T, body map[string]any, auto func() bool, enq handlers.SplitBookOpEnqueuer) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
+		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
+	}}
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto)
+	raw, _ := json.Marshal(body)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/import/file", bytes.NewReader(raw))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.ImportFile(c)
+	return w
+}
+
+// The organize audio gate follows who decided to organize. An import that did
+// not say (organize omitted) was organized because the auto_organize setting
+// is on: no one chose the book, so the library.organize op it enqueues asks for
+// the gate, and a book the scan-time gate held is not organized and
+// version-linked a moment later by this path. An explicit organize:true is a
+// person's request for that one book and is not gated.
+func TestImportFile_OrganizeAudioGateFollowsWhoDecidedToOrganize(t *testing.T) {
+	gate := func(t *testing.T, enq *autoscanEnqueuer) bool {
+		t.Helper()
+		require.Equal(t, 1, enq.calls)
+		raw, err := json.Marshal(enq.gotParams)
+		require.NoError(t, err)
+		var p struct {
+			Require bool `json:"require_readable_audio"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &p))
+		return p.Require
+	}
+	t.Run("omitted, auto_organize on: gated", func(t *testing.T) {
+		enq := &autoscanEnqueuer{returnID: "op-1"}
+		w := doImportFileJSON(t, map[string]any{"file_path": importedFilePath}, autoOn, enq)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		require.True(t, gate(t, enq), "an import organized because auto_organize is on must be gated")
+	})
+	t.Run("explicit true: a person's request, not gated", func(t *testing.T) {
+		enq := &autoscanEnqueuer{returnID: "op-1"}
+		w := doImportFileJSON(t, map[string]any{"file_path": importedFilePath, "organize": true}, autoOn, enq)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		require.False(t, gate(t, enq))
+	})
+	t.Run("explicit true with auto_organize off: not gated", func(t *testing.T) {
+		enq := &autoscanEnqueuer{returnID: "op-1"}
+		doImportFileJSON(t, map[string]any{"file_path": importedFilePath, "organize": true}, autoOff, enq)
+		require.False(t, gate(t, enq))
+	})
 }

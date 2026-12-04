@@ -87,6 +87,13 @@ func (g *audioGate) takeProbe() bool {
 	return true
 }
 
+// refundProbe gives back a unit takeProbe spent on a probe that did not run.
+func (g *audioGate) refundProbe() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.probesLeft++
+}
+
 // needsRetry reports whether a row in this state with this recorded error is one
 // the gate measures again instead of holding on the record alone: a probe
 // failure with attempts left, and a ceiling reached through timeouts (a slow or
