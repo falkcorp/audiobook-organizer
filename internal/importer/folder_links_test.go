@@ -6,6 +6,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -53,7 +54,7 @@ func TestImportFolder_ALinkedFolderOutOfTheAllowListIsRefused(t *testing.T) {
 	link(t, outside, alias)
 	e.tags(map[string]metadata.Metadata{})
 
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: alias})
 	if !errors.Is(err, fileops.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
@@ -69,7 +70,7 @@ func TestImportFolder_ALinkedFileOutOfTheAllowListRefusesTheWholeImport(t *testi
 	link(t, outside[0], filepath.Join(dir, "02.mp3"))
 	e.tags(map[string]metadata.Metadata{})
 
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if !errors.Is(err, ErrFolderBadLink) {
 		t.Fatalf("want ErrFolderBadLink, got %v", err)
 	}
@@ -91,7 +92,7 @@ func TestImportFolder_ALinkedFolderOutOfTheAllowListInsideTheFolderIsRefused(t *
 	link(t, outside, filepath.Join(dir, "Bonus"))
 	e.tags(map[string]metadata.Metadata{})
 
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, fileops.ErrPathNotAllowed) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, fileops.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
 	if e.bookCount() != 0 {
@@ -109,7 +110,7 @@ func TestImportFolder_ALinkedFileInsideTheAllowListIsRefused(t *testing.T) {
 	link(t, shelf[0], filepath.Join(dir, "02.mp3"))
 	e.tags(map[string]metadata.Metadata{})
 
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if !errors.Is(err, ErrFolderBadLink) || !strings.Contains(err.Error(), "02.mp3") {
 		t.Fatalf("want ErrFolderBadLink naming 02.mp3, got %v", err)
 	}
@@ -127,7 +128,7 @@ func TestImportFolder_ALinkedFolderInsideTheAllowListIsStoredResolved(t *testing
 	link(t, dir, alias)
 	e.tags(map[string]metadata.Metadata{})
 
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: alias})
 	if err != nil {
 		t.Fatalf("ImportFolder: %v", err)
 	}
@@ -156,7 +157,7 @@ func TestImportFolder_ALinkedSubfolderWithAudioIsNestedAudio(t *testing.T) {
 	link(t, filepath.Dir(shelf[0]), filepath.Join(dir, "Bonus"))
 	e.tags(map[string]metadata.Metadata{})
 
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
 		t.Fatalf("want ErrFolderNestedAudio, got %v", err)
 	}
 	if e.bookCount() != 0 {
@@ -173,7 +174,7 @@ func TestImportFolder_DanglingAudioLinksRefuseAndOtherLinksAreIgnored(t *testing
 		dir, _ := e.folder("Hush", "01.mp3")
 		link(t, filepath.Join(e.root, "no-such-file"), filepath.Join(dir, "02.mp3"))
 		e.tags(map[string]metadata.Metadata{})
-		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if !errors.Is(err, ErrFolderBadLink) || !strings.Contains(err.Error(), "02.mp3") {
 			t.Fatalf("want ErrFolderBadLink naming 02.mp3, got %v", err)
 		}
@@ -184,7 +185,7 @@ func TestImportFolder_DanglingAudioLinksRefuseAndOtherLinksAreIgnored(t *testing
 		_, outside := outsideFolder(t, "cover.jpg")
 		link(t, outside[0], filepath.Join(dir, "cover.jpg"))
 		e.tags(map[string]metadata.Metadata{})
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil || resp.FileCount != 2 {
 			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
 		}
@@ -211,14 +212,14 @@ func TestImportFolder_ASymlinkAliasOfAnImportedFolderIsRefused(t *testing.T) {
 				first, second = alias, dir
 			}
 
-			resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: first})
+			resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: first})
 			if err != nil {
 				t.Fatalf("first import: %v", err)
 			}
 			if resp.FolderPath != e.real(dir) {
 				t.Errorf("the book is at %q, want the resolved folder %q", resp.FolderPath, e.real(dir))
 			}
-			if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: second}); !errors.Is(err, ErrFolderAlreadyImported) {
+			if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: second}); !errors.Is(err, ErrFolderAlreadyImported) {
 				t.Errorf("second import through the other spelling: want ErrFolderAlreadyImported, got %v", err)
 			}
 			if e.bookCount() != 1 {
@@ -245,7 +246,7 @@ func TestImportFolder_ConcurrentImportsThroughTwoSpellingsMakeOneBook(t *testing
 			if i%2 == 1 {
 				p = alias
 			}
-			_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: p})
+			_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: p})
 			errs <- err
 		}()
 	}
@@ -269,6 +270,7 @@ func TestImportFolder_ConcurrentImportsThroughTwoSpellingsMakeOneBook(t *testing
 // pool), and a folder reached through it is keyed on its real path.
 func TestImportFolder_AllowListRootThroughASymlinkStillWorks(t *testing.T) {
 	withSupportedExt(t)
+	stubAudio(t, readableAudio)
 	base := t.TempDir()
 	realRoot := filepath.Join(base, "pool", "library")
 	if err := os.MkdirAll(filepath.Join(realRoot, "Hush"), 0o755); err != nil {
@@ -287,7 +289,7 @@ func TestImportFolder_AllowListRootThroughASymlinkStillWorks(t *testing.T) {
 	metadata.SetMetadataExtractor(tagExtractor(map[string]metadata.Metadata{}))
 	svc := NewImportService(store)
 
-	resp, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: filepath.Join(linkRoot, "Hush")})
+	resp, err := svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: filepath.Join(linkRoot, "Hush")})
 	if err != nil {
 		t.Fatalf("ImportFolder through a linked root: %v", err)
 	}
@@ -320,7 +322,7 @@ func TestImportFolder_RowsStoredUnderTheCallersSpellingAreFound(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+		_, err = e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: alias})
 		var claimed *FolderAlreadyImportedError
 		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID {
 			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
@@ -339,7 +341,7 @@ func TestImportFolder_RowsStoredUnderTheCallersSpellingAreFound(t *testing.T) {
 		if err := e.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: row, TrackNumber: 1}); err != nil {
 			t.Fatal(err)
 		}
-		_, err = e.svc.ImportFolder(&ImportFolderRequest{FolderPath: alias})
+		_, err = e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: alias})
 		var claimed *FolderAlreadyImportedError
 		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID || claimed.Files != 1 {
 			t.Fatalf("want a 409 naming %s for 1 file, got %v", other.ID, err)
@@ -380,7 +382,7 @@ func TestImportFolder_TheSameFileUnderAnotherSpellingIsAClaim(t *testing.T) {
 		e.tags(map[string]metadata.Metadata{})
 		other := hashed(t, e, "Knightfall", filepath.Join(alias, "01.mp3"), files[0])
 
-		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		var claimed *FolderAlreadyImportedError
 		if !errors.As(err, &claimed) || len(claimed.Owners) != 1 || claimed.Owners[0].BookID != other.ID {
 			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
@@ -402,7 +404,7 @@ func TestImportFolder_TheSameFileUnderAnotherSpellingIsAClaim(t *testing.T) {
 		e.tags(map[string]metadata.Metadata{})
 		other := hashed(t, e, "Knightfall", shelf[0], files[0])
 
-		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		var claimed *FolderAlreadyImportedError
 		if !errors.As(err, &claimed) || claimed.Owners[0].BookID != other.ID {
 			t.Fatalf("want a 409 naming %s, got %v", other.ID, err)
@@ -415,7 +417,7 @@ func TestImportFolder_TheSameFileUnderAnotherSpellingIsAClaim(t *testing.T) {
 		e.tags(map[string]metadata.Metadata{})
 		hashed(t, e, "Knightfall", copies[0], copies[0])
 
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil || resp.FileCount != 2 {
 			t.Fatalf("want the 2-file import to go ahead beside a copy, got %+v, %v", resp, err)
 		}
@@ -426,7 +428,7 @@ func TestImportFolder_TheSameFileUnderAnotherSpellingIsAClaim(t *testing.T) {
 		e.tags(map[string]metadata.Metadata{})
 		hashed(t, e, "Knightfall", filepath.Join(e.root, "Gone", "01.mp3"), files[0])
 
-		if resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); err != nil || resp.FileCount != 2 {
+		if resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); err != nil || resp.FileCount != 2 {
 			t.Fatalf("want the import to go ahead, got %+v, %v", resp, err)
 		}
 	})

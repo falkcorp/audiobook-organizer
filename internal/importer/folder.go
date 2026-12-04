@@ -6,6 +6,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,7 +15,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
 	"github.com/falkcorp/audiobook-organizer/internal/audioext"
@@ -29,11 +29,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
-
-// folderHashWorkers bounds how many files ImportFolder hashes at once. The
-// work is a read of up to 100 MB per file (see scanner.ComputeFileHash) off a
-// disk or NAS, so it is I/O-bound: a small fixed number, not NumCPU.
-const folderHashWorkers = 4
 
 // folderImportLocks serializes imports of one folder within this process, from
 // the duplicate check through the book_file rows, so a doubled request cannot
@@ -60,6 +55,15 @@ var (
 	// of it is already a book_file row. The concrete error is a
 	// *FolderAlreadyImportedError naming the books.
 	ErrFolderAlreadyImported = errors.New("folder is already part of the library")
+	// ErrFolderHeld: the folder is still being written (a torrent below 100%
+	// owns it or one of its files, or a file was written moments ago while the
+	// download client could not be asked). The concrete error is a
+	// *FolderHeldError. Nothing was created; retry once the download finishes.
+	ErrFolderHeld = errors.New("folder is still downloading")
+	// ErrFolderUnreadableAudio: a file's tags and audio both failed to read, the
+	// scan's rule for a file it makes no book for. The concrete error is a
+	// *FolderUnreadableError.
+	ErrFolderUnreadableAudio = errors.New("folder holds audio that cannot be read")
 	// ErrFolderImportIncomplete: the book was created but its book_file rows
 	// are not all there. The concrete error is a *FolderImportIncompleteError.
 	ErrFolderImportIncomplete = errors.New("folder import left the book without all of its files")
@@ -96,6 +100,43 @@ func (e *FolderAlreadyImportedError) Error() string {
 // Is makes errors.Is(err, ErrFolderAlreadyImported) hold for every owner set.
 func (e *FolderAlreadyImportedError) Is(target error) bool { return target == ErrFolderAlreadyImported }
 
+// FolderHeldError is the concrete error behind ErrFolderHeld.
+type FolderHeldError struct {
+	// Reason is scanner.FolderHoldPartialDownload or
+	// scanner.FolderHoldRecentlyWritten.
+	Reason scanner.FolderHoldReason
+	// Paths names a few of the held paths; Count is how many there were.
+	Paths []string
+	Count int
+}
+
+func (e *FolderHeldError) Error() string {
+	why := "belongs to a torrent that is still below 100%"
+	if e.Reason == scanner.FolderHoldRecentlyWritten {
+		why = "was written within the last few minutes and the download client could not be asked whether it is still downloading"
+	}
+	return fmt.Sprintf("%s: %d path(s) %s (%s); nothing was imported, retry once the download has finished",
+		ErrFolderHeld, e.Count, why, strings.Join(e.Paths, "; "))
+}
+
+// Is makes errors.Is(err, ErrFolderHeld) hold.
+func (e *FolderHeldError) Is(target error) bool { return target == ErrFolderHeld }
+
+// FolderUnreadableError is the concrete error behind ErrFolderUnreadableAudio.
+type FolderUnreadableError struct {
+	// Files names a few of the unreadable files (base names); Count is how many.
+	Files []string
+	Count int
+}
+
+func (e *FolderUnreadableError) Error() string {
+	return fmt.Sprintf("%s: %d file(s) have unreadable tags and unreadable audio (%s); nothing was imported, "+
+		"they may still be downloading or be damaged", ErrFolderUnreadableAudio, e.Count, strings.Join(e.Files, "; "))
+}
+
+// Is makes errors.Is(err, ErrFolderUnreadableAudio) hold.
+func (e *FolderUnreadableError) Is(target error) bool { return target == ErrFolderUnreadableAudio }
+
 // FolderImportIncompleteError is the concrete error behind
 // ErrFolderImportIncomplete. The book exists in every case; BookID names it.
 type FolderImportIncompleteError struct {
@@ -125,11 +166,23 @@ func (e *FolderImportIncompleteError) Unwrap() error { return e.Err }
 
 // ImportFolderRequest is the body of POST /api/v1/import/folder.
 //
-// There is deliberately no organize flag: the import never organizes. The
-// caller organizes afterwards, by book id, as it does after a Deluge discover
-// import.
+// Organize is the same tri-state as ImportFileRequest.Organize, resolved by
+// ShouldOrganize: omitted follows the library's auto_organize setting, an
+// explicit value wins in either direction. Like ImportFileRequest.Organize it is
+// honored by the HTTP layer only (the handler enqueues library.organize for the
+// created book); ImportFolder never organizes and never moves a file.
 type ImportFolderRequest struct {
 	FolderPath string `json:"folder_path" binding:"required"`
+	Organize   *bool  `json:"organize"`
+}
+
+// ShouldOrganize resolves Organize against the library's auto_organize setting,
+// exactly as ImportFileRequest.ShouldOrganize does.
+func (r *ImportFolderRequest) ShouldOrganize(autoOrganize bool) bool {
+	if r.Organize != nil {
+		return *r.Organize
+	}
+	return autoOrganize
 }
 
 // ImportFolderFile is one imported file in chapter order.
@@ -152,11 +205,19 @@ type ImportFolderResponse struct {
 	// a book without a resolved author, so a caller organizing afterwards
 	// should check it first.
 	AuthorResolved bool `json:"author_resolved"`
+	// OrganizeOperationID and OrganizeSkipped are filled by the HTTP layer, never
+	// by ImportFolder: the operation queued to organize the book, or the reason
+	// none was queued (see ImportFolderRequest.Organize). Both are empty when the
+	// request did not resolve to organize.
+	OrganizeOperationID string `json:"organize_operation_id,omitempty"`
+	OrganizeSkipped     string `json:"organize_skipped,omitempty"`
 }
 
 // ImportFolder imports the folder at req.FolderPath as ONE book: one book row
 // whose book_file rows are every supported audio file directly in the folder,
-// in chapter order. It never organizes and never moves or modifies a file.
+// in chapter order. It never organizes and never moves or modifies a file (the
+// HTTP layer queues library.organize afterwards when the request, or the
+// auto_organize setting, asks for it).
 //
 // Why it exists. A multi-file download (a folder of chapter files) used to have
 // two routes in, and both lose it: the folder scan groups files into books by
@@ -192,7 +253,22 @@ type ImportFolderResponse struct {
 //     inside the allow-list or the import is refused (ErrPathNotAllowed).
 //  3. At least one file (ErrFolderNoAudio), at most scanner.MaxFolderBookFiles
 //     (ErrFolderTooManyFiles).
-//  4. Duplicates. If a book is already stored at the folder, or ANY of the
+//  4. Downloads. The folder goes through the scan's own partial-download gate
+//     (scanner.HoldFolderBook): a folder, or a file in it, that belongs to a
+//     torrent still below 100% (or, when the download client cannot be asked,
+//     a file written in the last few minutes) is refused whole
+//     (*FolderHeldError). A scan skips the held files and imports the rest; one
+//     book is every file or none, so this refuses instead.
+//  5. Readability. Every file is read once (scanner.ReadFolderFiles: tags,
+//     content hash). A file whose tags and audio both fail to read is the scan's
+//     "no book for it" rule, and refuses the folder (*FolderUnreadableError).
+//  6. Grouping. The files go through the scan's grouping
+//     (scanner.GroupFolderFiles, groupFilesIntoBooks). When it makes exactly one
+//     book of them its file order is used (chapter positions, "Part 2, Chapter
+//     01" after "Part 1, Chapter 12"); when it would split the folder the
+//     natural filename order stays, because this endpoint is the explicit
+//     statement that the folder is one book. The split is logged.
+//  7. Duplicates. If a book is already stored at the folder, or ANY of the
 //     files already has a book_file row (any book, any state: live,
 //     soft-deleted, retired or dangling), under any spelling of the path (the
 //     resolved path, the caller's spelling of the folder, or the same
@@ -203,30 +279,35 @@ type ImportFolderResponse struct {
 //     file held by a soft-deleted book would stay on that book and the new one
 //     would silently come out short. The lookup fails closed while the store
 //     cannot answer completely (just after a restart); the caller retries.
-//  5. Book metadata comes from metadata.AssembleBookMetadataWith over the
+//  8. Book metadata comes from metadata.AssembleBookMetadataWith over the
 //     folder and the book's first chapter (the folder name, the chapters'
 //     agreed title, the folder's author and series evidence), never from one
 //     chapter's title tag: when the chapters disagree on a title the folder
 //     name wins. The author, series and descriptive fields then go through the
 //     same rules as ImportFile (newBookFromMetadata).
-//  6. The book is created at the folder, and its rows are made by
+//  9. The book is created at the folder, and its rows are made by
 //     scanner.CreateFolderBookFiles, the scan's own multi-file creation, given
-//     the files in natural filename order. The track numbers the tags state
+//     the files in the order step 6 settled (natural filename order unless the
+//     scan's grouping proved a chapter order). The track numbers the tags state
 //     replace that order only when they are trusted for the book as a whole
 //     (all files tagged, no repeats), so a rip with partial or repeated track
-//     tags falls back to natural filename order for every file.
-//  7. The rows are read back and compared with the files. A shortfall is
+//     tags falls back to that order for every file.
+//  10. The rows are read back and compared with the files. A shortfall is
 //     returned as *FolderImportIncompleteError, never as success. The book is
 //     left in place: deleting rows we just wrote is not something this path
 //     does on its own.
+//
+// The book row is built by newBookFromMetadata, so it carries the same library
+// state a scan or ImportFile gives a new book (scanner.LibraryStateImported).
 //
 // Unlike ImportFile no BookVersion is created: a version links ONE book_file
 // row, and a scanned multi-file book has none either.
 //
 // Synchronous. The call returns when the book and its rows exist; there is
-// nothing to poll. Hashing and the tag read for the title are done before the
-// duplicate check, so a refused folder pays for them; in exchange the window
-// between the check and the book's creation holds only store calls. A retry of a
+// nothing to poll. Reading and hashing the files and the tag read for the title
+// are done before the duplicate check, so a refused folder pays for them; in
+// exchange the window between the check and the book's creation holds only
+// store calls. ctx bounds the download-client lookup and every file read. A retry of a
 // call whose answer was lost gets a 409 naming the book the first call made.
 //
 // Links hold at listing time. A file entry that is a symlink is refused when the
@@ -236,16 +317,16 @@ type ImportFolderResponse struct {
 // and what a later reader opens when it follows that path is the reader's to
 // check. Enforcing the allow-list on the read side is separate work.
 //
-// Concurrency. Content hashes (the one per-file cost this function can pay in
-// parallel; the scan's row loop is sequential) are computed by a pool of
-// folderHashWorkers into a slice indexed by file, so the result and the order
-// of the rows do not depend on scheduling. Imports of one folder are
+// Concurrency. The file reads (the one per-file cost this function can pay in
+// parallel; the scan's row loop is sequential) run in a small bounded pool
+// (scanner.ReadFolderFiles) into a slice indexed by file, so the result and the
+// order of the rows do not depend on scheduling. Imports of one folder are
 // serialized; imports of different folders are not.
 //
 // scanner.SetStore must have been called with the store this service holds (the
 // server does), because the scanner's creation path and the folder-name
 // evidence read the scanner's store.
-func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderResponse, error) {
+func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequest) (*ImportFolderResponse, error) {
 	absDir, err := fileops.ValidateUserPath(is.db, req.FolderPath)
 	if err != nil {
 		return nil, err
@@ -300,10 +381,43 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 			ErrFolderTooManyFiles, len(listed), scanner.MaxFolderBookFiles)
 	}
 	files := listed
+	importLog := logger.New("importer")
+
+	// The scan's partial-download gate, before any file is read: a folder still
+	// being written is refused whole.
+	if hold := scanner.HoldFolderBook(ctx, realDir, files, importLog); hold != nil {
+		return nil, &FolderHeldError{Reason: hold.Reason, Paths: hold.Paths, Count: hold.Count}
+	}
 
 	// The slow, read-only work comes BEFORE the duplicate check, so the window
 	// between that check and the book's creation holds only store calls.
-	hashes := hashFolderFiles(files)
+	hashes, unreadable, err := scanner.ReadFolderFiles(ctx, files, importLog)
+	if err != nil {
+		return nil, fmt.Errorf("could not read the folder's files: %w", err)
+	}
+	if len(unreadable) > 0 {
+		names := make([]string, 0, len(unreadable))
+		for _, f := range unreadable {
+			if len(names) == 5 {
+				break
+			}
+			names = append(names, logger.SanitizeLogValue(filepath.Base(f)))
+		}
+		return nil, &FolderUnreadableError{Files: names, Count: len(unreadable)}
+	}
+
+	// The scan's grouping decides the order of the files when it proves them one
+	// book; see GroupFolderFiles for why a split does not refuse the import.
+	ordered, groupedBooks := scanner.GroupFolderFiles(ctx, files)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if groupedBooks > 1 {
+		importLog.Info("folder import of %s: the scan's grouping would make %d books of its %d files; importing them as one book because the folder was named explicitly",
+			logger.SanitizeLogValue(realDir), groupedBooks, len(files))
+	}
+	files = ordered
+
 	bm, err := metadata.AssembleBookMetadataWith(realDir, files[0], len(files), 0, scanner.FolderNameEvidence())
 	if err != nil {
 		return nil, fmt.Errorf("failed to assemble metadata: %w", err)
@@ -330,7 +444,7 @@ func (is *ImportService) ImportFolder(req *ImportFolderRequest) (*ImportFolderRe
 		}
 	}
 
-	scanner.CreateFolderBookFiles(realDir, files, hashes, logger.New("importer"))
+	scanner.CreateFolderBookFiles(realDir, files, hashes, importLog)
 
 	rows, err := is.db.GetBookFiles(created.ID)
 	if err != nil {
@@ -474,7 +588,7 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 
 // checkFolderUnclaimed refuses the import when a book is already stored at the
 // folder or any of its files already has a book_file row. See ImportFolder,
-// step 4.
+// step 7.
 //
 // Every spelling is asked: the stores key on path strings, so a row written
 // through a link and a lookup through its target do not meet (the same hazard
@@ -617,33 +731,6 @@ func (is *ImportService) ownerState(row database.BookFile) (string, error) {
 		return "soft_deleted", nil
 	}
 	return "live", nil
-}
-
-// hashFolderFiles computes scanner.ComputeFileHash for every file with at most
-// folderHashWorkers reads at once. The result maps a path to its hash; a file
-// that could not be hashed is absent, and the row writer hashes it itself.
-func hashFolderFiles(files []string) map[string]string {
-	sums := make([]string, len(files))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, folderHashWorkers)
-	for i, f := range files {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			if h, err := scanner.ComputeFileHash(f); err == nil {
-				sums[i] = h
-			}
-		}()
-	}
-	wg.Wait()
-	out := make(map[string]string, len(files))
-	for i, f := range files {
-		if sums[i] != "" {
-			out[f] = sums[i]
-		}
-	}
-	return out
 }
 
 // rowsCoverFiles reports whether rows hold exactly one row per file.
