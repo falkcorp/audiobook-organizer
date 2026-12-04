@@ -124,7 +124,7 @@ func assertSize(t *testing.T, path string, want int64) {
 	}
 }
 
-// End to end through organizeBooksOpts: a directory book whose computed target is
+// End to end through organizeBooksHeld: a directory book whose computed target is
 // an existing EMPTY folder is moved into it. Before 2026-09-24 this counted as
 // Failed with "destination already exists".
 func TestOrganize_DirectoryBookOntoEmptyTargetDir(t *testing.T) {
@@ -148,7 +148,7 @@ func TestOrganize_DirectoryBookOntoEmptyTargetDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stats := svc.organizeBooksOpts(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil)
+	stats := svc.organizeBooksHeld(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil, nil)
 	if stats.Failed != 0 || stats.Skipped != 0 {
 		t.Fatalf("directory book onto an empty target must organize, got %+v", stats)
 	}

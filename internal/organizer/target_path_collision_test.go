@@ -72,7 +72,7 @@ func (l *warnCapturingLogger) snapshot() []string {
 }
 
 // newCollisionMockStore builds a MockStore that can hydrate/update the given
-// books by ID — the minimum organizeBooksOpts' already-in-place branch needs
+// books by ID — the minimum organizeBooksHeld' already-in-place branch needs
 // (stampOrganizeMetadata -> modifyBook -> ModifyBook).
 func newCollisionMockStore(books map[string]*database.Book) *database.MockStore {
 	return &database.MockStore{
@@ -88,7 +88,7 @@ func newCollisionMockStore(books map[string]*database.Book) *database.MockStore 
 }
 
 // TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath drives
-// organizeBooksOpts directly (bypassing FilterBooksNeedingOrganization, which
+// organizeBooksHeld directly (bypassing FilterBooksNeedingOrganization, which
 // would otherwise divert an already-at-target book into alreadyCorrect
 // before it ever reaches the worker loop this brief instruments) with two
 // different books whose Title/Author combination computes the identical
@@ -172,8 +172,8 @@ func TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath(t *testing.T) {
 	svc := NewService(mockDB)
 	testLog := &warnCapturingLogger{}
 
-	stats := svc.organizeBooksOpts(context.Background(),
-		[]database.Book{*bookA, *bookB, *bookC}, nil, testLog, "", false, nil)
+	stats := svc.organizeBooksHeld(context.Background(),
+		[]database.Book{*bookA, *bookB, *bookC}, nil, testLog, "", false, nil, nil)
 
 	// (a) No behavior change: all three books still organize successfully.
 	if stats.Failed != 0 {

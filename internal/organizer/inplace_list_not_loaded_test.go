@@ -133,7 +133,7 @@ func TestOrganizeBooks_DelugeListNotLoadedIsCountedAndWarnedOncePerRun(t *testin
 	}
 
 	log := &warnRecorder{}
-	stats := svc.organizeBooksOpts(context.Background(), books, nil, log, "", false, nil)
+	stats := svc.organizeBooksHeld(context.Background(), books, nil, log, "", false, nil, nil)
 	if stats.Collisions[OutcomeProtectedListNotLoaded] != len(books) || stats.Failed != 0 || stats.Skipped != len(books) {
 		t.Fatalf("want %d protected_list_not_loaded skips and no failures, got %+v", len(books), stats)
 	}

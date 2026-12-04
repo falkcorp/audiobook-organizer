@@ -77,7 +77,7 @@ type OrganizerBookFileStore interface {
 	// partial failure cannot leave the organized copy owning some of its audio.
 	BatchCreateBookFiles(files []*database.BookFile) error
 	// GetBookFilesForIDsCore reads every candidate's rows in one call, for the
-	// folder scope (scopeBooks, and the per-book re-check in organizeBooksOpts).
+	// folder scope (scopeBooks, and the per-book re-check in organizeBooksHeld).
 	GetBookFilesForIDsCore(bookIDs []string) (map[string][]database.BookFileCore, error)
 }
 
@@ -267,7 +267,7 @@ type Request struct {
 	// outside are held back and counted (OutcomeStraddlesFolderScope,
 	// OutcomeFilePathOutsideFolderScope), and each book is re-checked as it is
 	// just before its organize (OutcomeLeftFolderScope when nothing is inside
-	// any more; see organizeBooksOpts). nil means no folder restriction. A
+	// any more; see organizeBooksHeld). nil means no folder restriction. A
 	// non-nil value that is empty, relative, or contains ".." fails the run
 	// with ErrInvalidFolderScope instead of widening it (see newFolderScope).
 	// "/" is accepted and every absolute path is inside it, so "/" means every
@@ -908,6 +908,9 @@ type filterOptions struct {
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
 // counts of books held back that PerformOrganizeStats reports as outcomes.
 func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger, opts filterOptions) ([]database.Book, []database.Book, filterHeldBack) {
+	// One read of the library root for the whole filter: every book is judged against
+	// the same RootDir, and the read is not repeated per book.
+	rootDir := config.AppConfig.RootDir
 	alreadyCorrect := make([]database.Book, 0)
 	skippedMissingFiles := 0
 	skippedDeleted := 0
@@ -965,7 +968,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 			}
 		}
 		// If already in root directory, check if path needs updating based on current metadata
-		if config.AppConfig.RootDir != "" && pathutil.IsWithin(book.FilePath, config.AppConfig.RootDir) {
+		if bookIsInLibrary(&book, rootDir) {
 			needsReOrganize, err := orgSvc.bookNeedsReOrganize(&book, log)
 			if err != nil {
 				log.Debug("Organize: Cannot compute target for %s: %s", book.Title, err.Error())
@@ -986,7 +989,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		// For books outside RootDir, rely on book_files to determine readiness.
 		// Avoid os.Stat on 140K+ paths during filter — that was the main bottleneck.
 		// organizeBook() will skip individual missing files when it runs.
-		if config.AppConfig.RootDir == "" || !pathutil.IsWithin(book.FilePath, config.AppConfig.RootDir) {
+		if !bookIsInLibrary(&book, rootDir) {
 			bookFiles, bfErr := orgSvc.db.GetBookFiles(book.ID)
 			if bfErr != nil || len(bookFiles) == 0 {
 				// No book_files: can't organize without knowing which files to copy.
@@ -1043,7 +1046,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		// organize's.
 		var gated []database.Book
 		for i := range candidates {
-			if !bookIsInLibrary(&candidates[i]) {
+			if !bookIsInLibrary(&candidates[i], rootDir) {
 				gated = append(gated, candidates[i])
 			}
 		}
@@ -1052,7 +1055,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		booksToOrganize = make([]database.Book, 0, len(candidates))
 		next := 0 // gated and gatedReasons are in candidates' order
 		for i := range candidates {
-			if bookIsInLibrary(&candidates[i]) {
+			if bookIsInLibrary(&candidates[i], rootDir) {
 				booksToOrganize = append(booksToOrganize, candidates[i])
 				continue
 			}
@@ -1110,10 +1113,10 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 // it is held for this run and probed on the next, like any book past the cap.
 const maxAudioGateProbesPerRun = 100
 
-// bookIsInLibrary reports whether the book's file_path is already under RootDir,
+// bookIsInLibrary reports whether the book's file_path is already under rootDir,
 // the books the filter re-organizes in place instead of copying in.
-func bookIsInLibrary(book *database.Book) bool {
-	return config.AppConfig.RootDir != "" && pathutil.IsWithin(book.FilePath, config.AppConfig.RootDir)
+func bookIsInLibrary(book *database.Book, rootDir string) bool {
+	return rootDir != "" && pathutil.IsWithin(book.FilePath, rootDir)
 }
 
 // heldSampleSize bounds how many held books the filter's warn line names.
@@ -1571,7 +1574,7 @@ func (orgSvc *Service) stampOrganizeMetadata(bookID, operationID string, when ti
 	})
 }
 
-// stampAlreadyCorrectWorkers bounds the bulk stamp. It matches organizeBooksOpts'
+// stampAlreadyCorrectWorkers bounds the bulk stamp. It matches organizeBooksHeld'
 // own numWorkers: the work is one Pebble read plus one write per book, and both
 // loops hit the same store.
 const stampAlreadyCorrectWorkers = 8
@@ -1671,7 +1674,7 @@ const (
 // write, so an operation's summary and its change log cannot disagree.
 //
 // It is THE row-writing step after OrganizeOneBook, for every caller.
-// organizeBooksOpts, the batch-save op and metafetch's library copy all go
+// organizeBooksHeld, the batch-save op and metafetch's library copy all go
 // through it; until 2026-09-02 each had its own copy of this branch and three
 // of the copies wrote no book_file rows at all -- files moved, rows still
 // naming the source. A caller that needs to act on the outcome (a handler's
@@ -1762,7 +1765,7 @@ func (orgSvc *Service) CommitLanding(book *database.Book, landing *Landing, oper
 	createdBook, createErr := orgSvc.CreateOrganizedVersion(book, landing, operationID, log)
 	if createErr != nil {
 		// Record the failure against the operation, the same way the
-		// file-operation failure path in organizeBooksOpts does. This used to be
+		// file-operation failure path in organizeBooksHeld does. This used to be
 		// skipped: the op's summary said N failed and the change log held
 		// fewer than N organize_failed rows, and the gap looked like clean
 		// books rather than unrecorded failures.
@@ -1807,7 +1810,7 @@ const OutcomeScanBusy = "scan_busy"
 // sameIntPtr reports whether a and b are both nil or point at equal values.
 func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// organizeBooksOpts organizes the given books. With lockBooks it takes per-book scan locks (below).
+// organizeBooksHeld organizes the given books. With lockBooks it takes per-book scan locks (below).
 //
 // With lockBooks each book is organized under its scan lock, in two passes
 // like batch-apply-candidates: pass 1 only TRIES each lock, so a book the scan
@@ -1825,14 +1828,11 @@ func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil |
 // file_path in between. So the same rule (folderScope.admit) is applied again
 // to the row about to be organized, and a book that no longer passes is
 // skipped and counted under its held-back outcome.
-func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope) *Stats {
-	return orgSvc.organizeBooksHeld(ctx, booksToOrganize, alreadyCorrect, log, operationID, lockBooks, scope, nil)
-}
-
-// organizeBooksHeld is organizeBooksOpts for a run whose filter held books back:
-// held (outcome -> count, nil for none) is carried on the returned Stats and
-// reported in the run's summary line and organize_summary row, which are written
-// before this returns and so cannot be amended by the caller afterwards.
+//
+// held (outcome -> count, nil for none) is what the run's filter held back: it is
+// carried on the returned Stats and reported in the run's summary line and
+// organize_summary row, which are written before this returns and so cannot be
+// amended by the caller afterwards.
 func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int) *Stats {
 	stats := &Stats{Total: len(booksToOrganize) + len(alreadyCorrect)}
 	if len(held) > 0 {
@@ -1844,7 +1844,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 	var progressCounter atomic.Int64
 
 	// pathMu/claimedPaths back a run-scoped, detection-only check for two
-	// different books computing the SAME target path in one organizeBooksOpts
+	// different books computing the SAME target path in one organizeBooksHeld
 	// call (DEC-11). Purely observational — it never changes which path a
 	// book organizes to; the fix (deduping the collision) is deferred. See
 	// docs/plans/DECISIONS-PENDING.md row 11.
@@ -2295,7 +2295,7 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 // this decides it the same way as the other two callers so it never arises.
 //
 // WHY THIS IS A METHOD AND NOT AN INLINE `if`: this branch used to live only
-// inside organizeBooksOpts' worker loop. The post-scan auto-organize hook in
+// inside organizeBooksHeld' worker loop. The post-scan auto-organize hook in
 // package server called Organizer.OrganizeBook directly, so every multi-file
 // book it touched failed with
 //
