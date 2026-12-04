@@ -94,6 +94,14 @@ To obtain an API key:
 | `POST` | `/api/v1/dedup/scan` · `/scan-llm` · `/scan-acoustid` · `/split-book-scan` | Trigger the dedup scans (each enqueues a v2 op). The book-signature scan runs only as the `dedup.book-signature-scan` op (`POST /operations/v2`) |
 | `GET` | `/api/v1/dedup/stats` | Dedup statistics |
 
+### Chapter Review Queue
+
+Books whose chapters need a human's eye (`internal/server/handlers/chapters`, derived on every call by `internal/chapterreview`). Read-only; needs `library.view`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/chapters/review` | Page of books listed for one or more reasons: `synthesized` (the player shows the per-file fallback: a stored set tagged `synthesized`, a legacy one-chapter-per-file set, or no stored set at all), `fake_markers` (a stored embedded or legacy set that is not a real chapter list, such as "Track 1..N" markers or a single whole-book chapter) and `refused` (a detected or provider set failed verification; a pending `chapters.refused` review item holds it). Query: `reason`, `files=single\|multi`, `q` (title or author), `sort=title\|duration\|files`, `order=asc\|desc`, `limit` (1 to 1000, default 50), `offset`. An unknown value is a 400 with a per-parameter code (`CHAPTER_REVIEW_REASON_INVALID`, `_FILES_`, `_SORT_`, `_ORDER_`, `_LIMIT_`, `_OFFSET_`). Response: `items`, `count`, `total` (before paging), `limit`, `offset`, and `counts` per reason with the `files` and `q` filters applied but not `reason`. Each item carries `book_id`, `title`, `author`, `reasons`, `stored_source` (`embedded`, `provider:<name>`, `detected`, `synthesized`, `unknown` for a row stored before provenance existed, or `none`), `effective_source`, `stored_chapter_count`, `markers_rejected_because`, `file_count`, `duration_sec` and, for `refused`, `refusal` (`review_item_id`, `attempted_source`, `reason`). 503 when the store cannot scan chapter sets |
+
 ### Review Queue
 
 The producer-agnostic review queue behind the `/review` workspace's **Review queue** lane (`internal/server/handlers/review`). Reads need `library.view`; mutations need `library.edit-metadata`.

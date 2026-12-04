@@ -78,6 +78,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -664,6 +665,7 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 		for i, ch := range chs {
 			dbChapters[i] = database.Chapter{
 				ID: ch.ID, StartSec: ch.StartSec, EndSec: ch.EndSec, Title: ch.Title,
+				Source: chaptersource.Embedded,
 			}
 		}
 		if serr := env.Writer.SaveChaptersForBook(id, dbChapters); serr != nil {

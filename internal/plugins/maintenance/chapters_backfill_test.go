@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 )
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -169,6 +170,9 @@ func TestChaptersBackfill_SingleFileWithMarkers_PersistsVerbatim(t *testing.T) {
 			got[i].EndSec != want[i].EndSec ||
 			got[i].Title != want[i].Title {
 			t.Fatalf("chapter %d = %+v, want %+v", i, got[i], want[i])
+		}
+		if got[i].Source != chaptersource.Embedded {
+			t.Fatalf("chapter %d source = %q, want %q: the backfill reads the container's own markers", i, got[i].Source, chaptersource.Embedded)
 		}
 	}
 	// The timeline must be cumulative and gapless — a chapter list that does not
