@@ -3552,7 +3552,7 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// unreadable tags no album claims them all. A playlist is explicit
 	// evidence and wins; disagreeing album tags mean separate books.
 	if !playlistGrouped && tagAlbums <= 1 {
-		if book, ok := folderChapterBook(ctx, files, tagged); ok {
+		if book, ok := folderChapterBook(ctx, files, tagged, tagAlbums, playlistGrouped); ok {
 			return []Book{book}
 		}
 		if ctx.Err() != nil {
