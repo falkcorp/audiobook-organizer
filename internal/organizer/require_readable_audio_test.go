@@ -699,6 +699,8 @@ func TestOrganizeBooks_BookMovedOutOfTheLibraryMidRunIsGated(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, store, root := setupInPlace(t)
+			// A book copied in from outside RootDir needs a strategy to copy by.
+			config.Mutate(func(c *config.Config) { c.OrganizationStrategy = "copy" })
 			fakeProbe(t, func(string) (*mediainfo.MediaInfo, error) { return &mediainfo.MediaInfo{}, nil })
 			// The stored row: outside the library, as the scan left it.
 			b := audioGateBook(t, store, "moved-out", secs(3600), 3600*boolToInt(!tc.wantHeld), tc.failedProbes)
@@ -709,7 +711,8 @@ func TestOrganizeBooks_BookMovedOutOfTheLibraryMidRunIsGated(t *testing.T) {
 				t.Fatalf("fixture: listed in library = %v, stored in library = %v", bookIsInLibrary(&listed, root), bookIsInLibrary(b, root))
 			}
 
-			stats := svc.organizeBooksHeld(context.Background(), []database.Book{listed}, nil, &noopLogger{}, "", true, nil, nil, &audioRecheck{rootDir: root})
+			log := &failureRecordingLogger{}
+			stats := svc.organizeBooksHeld(context.Background(), []database.Book{listed}, nil, log, "", true, nil, nil, &audioRecheck{rootDir: root})
 
 			if tc.wantHeld {
 				if stats.Skipped != 1 || stats.Collisions[OutcomeUnreadableAudio] != 1 || stats.Organized+stats.ReOrganized != 0 || stats.Failed != 0 {
@@ -721,7 +724,7 @@ func TestOrganizeBooks_BookMovedOutOfTheLibraryMidRunIsGated(t *testing.T) {
 				return
 			}
 			if stats.Skipped != 0 || stats.Organized+stats.ReOrganized != 1 {
-				t.Fatalf("want the healthy moved book organized, got %+v", stats)
+				t.Fatalf("want the healthy moved book organized, got %+v (failures %v)", stats, log.failures)
 			}
 			if n := countAudioUnder(t, root); n == 0 {
 				t.Fatal("the healthy book was not copied into the library")
