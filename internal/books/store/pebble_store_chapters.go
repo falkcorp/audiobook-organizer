@@ -161,8 +161,8 @@ type ChapterSetScanner interface {
 	// table it could not fully read would under-report.
 	ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error
 	// ChapterGeneration is a counter that moves on every write to the two stores
-	// the chapter review queue reads: the chapter table (SaveChaptersForBook,
-	// DeleteChaptersForBook, and a DeleteBook that removed a set) and the
+	// the chapter review queue reads: the chapter table (SaveChaptersForBook and
+	// DeleteChaptersForBook; a DeleteBook moves ListingGeneration instead) and the
 	// chapters.refused review items (every upsert that wrote, decision, claim and
 	// delete, and a RebuildReviewStatusIndex that wrote). Read it BEFORE a scan: a
 	// result built from a scan is then current as of that generation or newer,
@@ -171,15 +171,20 @@ type ChapterSetScanner interface {
 	// engine is invisible to it), and not book, book-file or version rows: those
 	// move ListingGeneration, which a cache of the queue compares as well.
 	ChapterGeneration() uint64
-	// ListingGeneration is ChapterGeneration for everything else the queue lists
+	// ListingGeneration is ChapterGeneration for the rest of what the queue lists
 	// from (not the older LibraryGeneration, which deliberately ignores book-file
-	// writes): a counter that moves on every write to a book row (create, update,
-	// soft-delete or restore, merge, delete), a book-file row (create, update,
-	// retire, unretire, move, duration or title write, delete), an author, series
-	// or narrator row, and a book version row (the active version decides which of
-	// a book's files count). Read both BEFORE a scan and compare both: a result is
-	// current only when neither counter has moved past what it was built from. It
-	// counts this process's writes only.
+	// writes). It moves only for a write that changes a field the queue reads: a
+	// book written with a different title, author_id or soft-delete flag, a book
+	// created or deleted; a book file created, deleted, or written with a different
+	// book_id, version_id, retired flag, duration, title, path or original
+	// filename; an author created, deleted or renamed; a version write that
+	// changes which version of a book is active. It does NOT move for the writes a
+	// library scan makes on every file (scan-cache stamps, fingerprints, hashes),
+	// nor for credits, series, narrators, works, import paths, aliases or blocked
+	// hashes. Where a write cannot be compared with the row it replaces it moves.
+	// The field list is in listing_fields.go. Read both counters BEFORE a scan and
+	// compare both: a result is current only when neither has moved past what it
+	// was built from. It counts this process's writes only.
 	ListingGeneration() uint64
 	// ActiveVersionIDs returns each book's active version ID, for the books that
 	// have one (the idx:bv:active: index): one prefix scan, so a derivation over
@@ -193,11 +198,10 @@ var _ ChapterSetScanner = (*PebbleStore)(nil)
 // ChapterGeneration implements ChapterSetScanner.
 func (p *PebbleStore) ChapterGeneration() uint64 { return p.chapterGen.Load() }
 
-// ListingGeneration implements ChapterSetScanner. It is bumped in two places:
-// memSyncWithStore (memdb_sync.go), which every book, book-file, author, series
-// and narrator writer passes after its Pebble commit, and the three book version
-// writers (CreateBookVersion, UpdateBookVersion, DeleteBookVersionIf), whose rows
-// the memdb does not mirror.
+// ListingGeneration implements ChapterSetScanner. It is bumped by the memdb
+// write-through helpers that replace a book, book-file or author row
+// (memSyncListing in memdb_sync.go, when a listed field differs) and by the book
+// version writers when the active version changes (pebble_store.go).
 func (p *PebbleStore) ListingGeneration() uint64 { return p.listingGen.Load() }
 
 // ActiveVersionIDs implements ChapterSetScanner with one prefix iterator.

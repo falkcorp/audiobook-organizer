@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+
+	"github.com/hashicorp/go-memdb"
 )
 
 // Write-through helpers from PebbleStore → MemStore.
@@ -62,16 +64,10 @@ func (p *PebbleStore) memSync(op string, fn func(txn memTxn) error) {
 // a captured pointer is nil (loss silently dropped) or stale (loss recorded on
 // a store nobody reads). The MemStore that actually applies the op is the only
 // correct target, and only applyMemSync knows which one that is.
-func (p *PebbleStore) memSyncWithStore(op string, fn func(txn memTxn, m *MemStore) error) {
-	// listingGen moves AFTER the write-through is applied (or buffered, or dropped
-	// because memdb is off, in which case reads fall back to Pebble, which already
-	// holds the commit): a reader that read the counter and then the rows must never
-	// see the old row under the new count. Deferred so the early returns below
-	// (buffer overflow, no memdb) move it too. This is the one hook every book,
-	// book-file, author, series and narrator writer already passes after its Pebble
-	// commit, so a new writer of those rows is covered without adding a call; see
-	// ListingGeneration (pebble_store_chapters.go).
-	defer p.listingGen.Add(1)
+//
+// It reports what became of the write (memSyncOutcome), which memSyncListing uses
+// to decide whether the listing generation must move.
+func (p *PebbleStore) memSyncWithStore(op string, fn func(txn memTxn, m *MemStore) error) memSyncOutcome {
 	p.memPending.mu.Lock()
 	if p.memPending.state == memPendingBuffering {
 		if len(p.memPending.ops) >= memPendingOpCap {
@@ -86,11 +82,11 @@ func (p *PebbleStore) memSyncWithStore(op string, fn func(txn memTxn, m *MemStor
 			p.memPending.mu.Unlock()
 			slog.Error("memdb warmup: pending write buffer overflowed, abandoning memdb for this process; reads fall back to Pebble until restart",
 				"op", op, "buffered_ops", buffered, "cap", memPendingOpCap)
-			return
+			return memSyncDeferred
 		}
 		p.memPending.ops = append(p.memPending.ops, memPendingOp{op: op, fn: fn})
 		p.memPending.mu.Unlock()
-		return
+		return memSyncDeferred
 	}
 	// Not buffering: either memdb is live (apply now) or it was never published
 	// / was abandoned (nothing to do — Pebble is authoritative and every read
@@ -98,12 +94,51 @@ func (p *PebbleStore) memSyncWithStore(op string, fn func(txn memTxn, m *MemStor
 	m := p.mem()
 	p.memPending.mu.Unlock()
 	if m == nil {
-		return
+		return memSyncSkipped
 	}
 	if memSyncApplyHook != nil {
 		memSyncApplyHook(op)
 	}
 	applyMemSync(m, op, fn)
+	return memSyncApplied
+}
+
+// memSyncOutcome is what memSyncWithStore did with a write-through.
+type memSyncOutcome int
+
+const (
+	// memSyncApplied: run against the published memdb, before the call returned.
+	memSyncApplied memSyncOutcome = iota
+	// memSyncDeferred: buffered for the warmup replay (or dropped on buffer
+	// overflow, which abandons memdb). The closure has not run, or never will.
+	memSyncDeferred
+	// memSyncSkipped: no memdb to write; Pebble is authoritative.
+	memSyncSkipped
+)
+
+// memSyncListing is memSyncWithStore for a write to a row the chapter review queue
+// lists from. fn reports whether the write changed a field the queue reads
+// (listing_fields.go), comparing the row it replaces with the row it writes inside
+// the memdb write transaction, where both are in hand. ListingGeneration moves,
+// after the write-through has applied, when fn says so.
+//
+// It also moves when the comparison cannot be made: the write was buffered for the
+// warmup replay or dropped because memdb is off (no old row in hand), or fn failed
+// (memdb is now known-incomplete). Fail toward freshness: a counter that moves too
+// often only costs a rebuild; one that does not move serves a stale queue.
+func (p *PebbleStore) memSyncListing(op string, fn func(txn memTxn, m *MemStore) (changed bool, err error)) {
+	// Written only by fn, which runs synchronously inside memSyncWithStore when the
+	// outcome is memSyncApplied; in the deferred case it runs later on another
+	// goroutine and is never read.
+	var changed bool
+	outcome := p.memSyncWithStore(op, func(txn memTxn, m *MemStore) error {
+		c, err := fn(txn, m)
+		changed = c || err != nil
+		return err
+	})
+	if outcome != memSyncApplied || changed {
+		p.listingGen.Add(1)
+	}
 }
 
 // memSyncApplyHook runs just before a live memdb write-through applies.
@@ -140,6 +175,7 @@ func applyMemSync(m *MemStore, op string, fn func(txn memTxn, m *MemStore) error
 // memTxn aliases the memdb transaction type so callers don't have to import
 // the memdb package directly.
 type memTxn interface {
+	Get(table, index string, args ...any) (memdb.ResultIterator, error)
 	Insert(table string, obj any) error
 	Delete(table string, obj any) error
 	DeleteAll(table, index string, args ...any) (int, error)
@@ -204,13 +240,21 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 	// rather than optional. The flag makes the ref counter fall through to the
 	// authoritative Pebble scan; the retained rows just avoid making it worse in
 	// the meantime.
-	p.memSyncWithStore("UpsertBook", func(txn memTxn, m *MemStore) error {
+	p.memSyncListing("UpsertBook", func(txn memTxn, m *MemStore) (bool, error) {
+		// What the queue lists: the book row's listed fields and its file set
+		// (listing_fields.go), compared against what memdb holds before it is replaced.
+		var old *Book
+		if obj, err := txn.First(memTableBooks, memIdxID, snapshot.ID); err == nil && obj != nil {
+			old, _ = obj.(*Book)
+		}
+		changed := bookListingChanged(old, &snapshot)
+
 		// Strip heavy fields (Description, BookSigV1, etc.) — memdb
 		// only needs lightweight projections for indexed iteration.
 		// Pebble retains the full Book; callers needing full payload
 		// hit GetBookByID. See memdb_strip.go.
 		if err := txn.Insert(memTableBooks, stripBookForMemdb(&snapshot)); err != nil {
-			return fmt.Errorf("insert book: %w", err)
+			return true, fmt.Errorf("insert book: %w", err)
 		}
 
 		// book_authors: clear existing rows for this book, then reinsert from Pebble.
@@ -220,12 +264,12 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 				"book_id", snapshot.ID, "error", baErr)
 		} else {
 			if _, err := txn.DeleteAll(memTableBookAuthors, memIdxBookID, snapshot.ID); err != nil {
-				return fmt.Errorf("clear book_authors: %w", err)
+				return true, fmt.Errorf("clear book_authors: %w", err)
 			}
 			for i := range bas {
 				ba := bas[i]
 				if err := txn.Insert(memTableBookAuthors, &ba); err != nil {
-					return fmt.Errorf("insert book_author: %w", err)
+					return true, fmt.Errorf("insert book_author: %w", err)
 				}
 			}
 		}
@@ -237,12 +281,12 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 				"book_id", snapshot.ID, "error", bnErr)
 		} else {
 			if _, err := txn.DeleteAll(memTableBookNarrators, memIdxBookID, snapshot.ID); err != nil {
-				return fmt.Errorf("clear book_narrators: %w", err)
+				return true, fmt.Errorf("clear book_narrators: %w", err)
 			}
 			for i := range bns {
 				bn := bns[i]
 				if err := txn.Insert(memTableBookNarrators, &bn); err != nil {
-					return fmt.Errorf("insert book_narrator: %w", err)
+					return true, fmt.Errorf("insert book_narrator: %w", err)
 				}
 			}
 		}
@@ -250,21 +294,25 @@ func (p *PebbleStore) UpsertBookToMemDB(ctx context.Context, book *Book) {
 		// book_files: clear and reload from Pebble. Flagging matters here too --
 		// purge-empty-authors' require_zero_files safety reads a file count.
 		if fileErr != nil {
+			changed = true // the memdb rows are left as they were, and may be wrong
 			m.recordLostRows(memTableBookFiles, 1)
 			slog.Error("memdb sync: could not reload book_files, leaving memdb rows in place and flagging the table as known-incomplete",
 				"book_id", snapshot.ID, "error", fileErr)
 		} else {
+			if fc, err := bookFilesListingChanged(txn, snapshot.ID, files); err != nil || fc {
+				changed = true
+			}
 			if _, err := txn.DeleteAll(memTableBookFiles, memIdxBookID, snapshot.ID); err != nil {
-				return fmt.Errorf("clear book_files: %w", err)
+				return true, fmt.Errorf("clear book_files: %w", err)
 			}
 			for i := range files {
 				bf := files[i]
 				if err := txn.Insert(memTableBookFiles, stripBookFileForMemdb(&bf)); err != nil {
-					return fmt.Errorf("insert book_file: %w", err)
+					return true, fmt.Errorf("insert book_file: %w", err)
 				}
 			}
 		}
-		return nil
+		return changed, nil
 	})
 }
 
@@ -277,24 +325,25 @@ func (p *PebbleStore) DeleteBookFromMemDB(ctx context.Context, bookID string) {
 	// buffered) the write-through, so a reader re-evaluating on the
 	// announcement cannot read the old memdb row and be stamped current.
 	defer p.notifyBooksChanged(bookID)
-	p.memSync("DeleteBook", func(txn memTxn) error {
+	// A book delete always moves the listing generation (listing_fields.go).
+	p.memSyncListing("DeleteBook", func(txn memTxn, _ *MemStore) (bool, error) {
 		// Look up existing book object so we can call Delete with the same struct.
 		obj, err := txn.First(memTableBooks, memIdxID, bookID)
 		if err == nil && obj != nil {
 			if err := txn.Delete(memTableBooks, obj); err != nil {
-				return fmt.Errorf("delete book: %w", err)
+				return true, fmt.Errorf("delete book: %w", err)
 			}
 		}
 		if _, err := txn.DeleteAll(memTableBookAuthors, memIdxBookID, bookID); err != nil {
-			return fmt.Errorf("delete book_authors: %w", err)
+			return true, fmt.Errorf("delete book_authors: %w", err)
 		}
 		if _, err := txn.DeleteAll(memTableBookNarrators, memIdxBookID, bookID); err != nil {
-			return fmt.Errorf("delete book_narrators: %w", err)
+			return true, fmt.Errorf("delete book_narrators: %w", err)
 		}
 		if _, err := txn.DeleteAll(memTableBookFiles, memIdxBookID, bookID); err != nil {
-			return fmt.Errorf("delete book_files: %w", err)
+			return true, fmt.Errorf("delete book_files: %w", err)
 		}
-		return nil
+		return true, nil
 	})
 }
 
@@ -305,8 +354,16 @@ func (p *PebbleStore) UpsertBookFileToMemDB(bf *BookFile) {
 		return
 	}
 	snapshot := *bf // copy at enqueue — see the data-race rule on UpsertBookToMemDB
-	p.memSync("UpsertBookFile", func(txn memTxn) error {
-		return txn.Insert(memTableBookFiles, stripBookFileForMemdb(&snapshot))
+	// Scan-cache stamps, fingerprints and hash writes arrive here once per scanned
+	// file and change none of the listed fields: they must not move the listing
+	// generation (listing_fields.go).
+	p.memSyncListing("UpsertBookFile", func(txn memTxn, _ *MemStore) (bool, error) {
+		var old *BookFile
+		if obj, err := txn.First(memTableBookFiles, memIdxID, snapshot.ID); err == nil && obj != nil {
+			old, _ = obj.(*BookFile)
+		}
+		changed := bookFileListingChanged(old, &snapshot)
+		return changed, txn.Insert(memTableBookFiles, stripBookFileForMemdb(&snapshot))
 	})
 }
 
@@ -314,12 +371,13 @@ func (p *PebbleStore) DeleteBookFileFromMemDB(fileID string) {
 	if fileID == "" {
 		return
 	}
-	p.memSync("DeleteBookFile", func(txn memTxn) error {
+	// A file delete always moves the listing generation (listing_fields.go).
+	p.memSyncListing("DeleteBookFile", func(txn memTxn, _ *MemStore) (bool, error) {
 		obj, err := txn.First(memTableBookFiles, memIdxID, fileID)
 		if err == nil && obj != nil {
-			return txn.Delete(memTableBookFiles, obj)
+			return true, txn.Delete(memTableBookFiles, obj)
 		}
-		return nil
+		return true, nil
 	})
 }
 
@@ -339,7 +397,8 @@ func (p *PebbleStore) DeleteBookFilesFromMemDB(fileIDs []string) {
 	if len(fileIDs) == 0 {
 		return
 	}
-	p.memSync("DeleteBookFiles", func(txn memTxn) error {
+	// A file delete always moves the listing generation (listing_fields.go).
+	p.memSyncListing("DeleteBookFiles", func(txn memTxn, _ *MemStore) (bool, error) {
 		for _, id := range fileIDs {
 			if id == "" {
 				continue
@@ -352,10 +411,10 @@ func (p *PebbleStore) DeleteBookFilesFromMemDB(fileIDs []string) {
 				continue
 			}
 			if err := txn.Delete(memTableBookFiles, obj); err != nil {
-				return fmt.Errorf("delete book_file %s: %w", id, err)
+				return true, fmt.Errorf("delete book_file %s: %w", id, err)
 			}
 		}
-		return nil
+		return true, nil
 	})
 }
 
@@ -366,18 +425,27 @@ func (p *PebbleStore) UpsertAuthorToMemDB(a *Author) {
 		return
 	}
 	snapshot := *a // copy at enqueue — see the data-race rule on UpsertBookToMemDB
-	p.memSync("UpsertAuthor", func(txn memTxn) error {
-		return txn.Insert(memTableAuthors, &snapshot)
+	// Only the name is listed (listing_fields.go): an author row written for any
+	// other reason does not move the listing generation.
+	p.memSyncListing("UpsertAuthor", func(txn memTxn, _ *MemStore) (bool, error) {
+		var old *Author
+		if obj, err := txn.First(memTableAuthors, memIdxID, snapshot.ID); err == nil && obj != nil {
+			old, _ = obj.(*Author)
+		}
+		changed := authorListingChanged(old, &snapshot)
+		return changed, txn.Insert(memTableAuthors, &snapshot)
 	})
 }
 
 func (p *PebbleStore) DeleteAuthorFromMemDB(id int) {
-	p.memSync("DeleteAuthor", func(txn memTxn) error {
+	// An author delete always moves the listing generation: the name beside every
+	// book that named it goes with it (listing_fields.go).
+	p.memSyncListing("DeleteAuthor", func(txn memTxn, _ *MemStore) (bool, error) {
 		obj, err := txn.First(memTableAuthors, memIdxID, id)
 		if err == nil && obj != nil {
-			return txn.Delete(memTableAuthors, obj)
+			return true, txn.Delete(memTableAuthors, obj)
 		}
-		return nil
+		return true, nil
 	})
 }
 
