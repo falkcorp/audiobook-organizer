@@ -21,17 +21,20 @@
 // (ScanChapterSets) whose per-set work is a JSON decode and a title check. That
 // is still O(library) per derivation, and the route is reachable by every request,
 // so Index (index.go) caches the derived rows keyed on the chapter-table
-// generation, behind singleflight: a page or filter request is then a slice of the
-// cached list. Nothing in Derive is per-item blocking work, so there is no worker
-// pool to size; the bulk readers are what make one unnecessary.
+// generation, with at most one derivation in flight. A request then costs no
+// derivation and no sort: the cached table (table.go) keeps one pre-sorted order
+// per sort key and pre-lowered search text, so an unfiltered page is a slice of an
+// order and a filtered request is one linear pass over it. Nothing in Derive is
+// per-item blocking work, so there is no worker pool to size; the bulk readers are
+// what make one unnecessary.
 package chapterreview
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
+	"math"
+	"path/filepath"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -56,13 +59,29 @@ const (
 	// and placeholder titles ("Track 03"). The boundaries are kept; only the
 	// titles need replacing. The set is NOT replaced on the ladder.
 	ReasonNeedsTitles = "needs_titles"
+	// ReasonCoverage: a stored set on a MULTI-file book whose last chapter ends
+	// well short of (or past) the total duration of the book's live files: the
+	// chapters stop where an earlier file set stopped, or run on past the audio
+	// that is left. The usual cause is a file added to (or retired from) a book
+	// after its chapters were written, e.g. an embedded single-file m4b that later
+	// gained a second file. Only claimed when every live file has a known duration.
+	ReasonCoverage = "coverage_mismatch"
 	// ReasonRefused: a detected or provider set failed verification and was not
 	// stored; a chapters.refused review item holds it.
 	ReasonRefused = "refused"
 )
 
 // Reasons lists every reason, in display order.
-var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonSingleChapter, ReasonNeedsTitles, ReasonRefused}
+var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonSingleChapter, ReasonNeedsTitles, ReasonCoverage, ReasonRefused}
+
+// Coverage tolerance: a set covers its book when its last chapter ends within the
+// larger of CoverageToleranceFloorSec and CoverageToleranceFraction of the total
+// duration of the book's live files. Chapter tables round, a re-probe moves a file's
+// duration by a second or two, and a trailing credits gap is normal.
+const (
+	CoverageToleranceFloorSec = 30.0
+	CoverageToleranceFraction = 0.02
+)
 
 // File-count filters.
 const (
@@ -127,6 +146,9 @@ type Row struct {
 	// no stored set at all.
 	EffectiveSource    string `json:"effective_source"`
 	StoredChapterCount int    `json:"stored_chapter_count"`
+	// StoredEndSec is the end of the stored set's last chapter, in seconds; compare
+	// it with DurationSec to see what ReasonCoverage saw. Zero with no stored set.
+	StoredEndSec float64 `json:"stored_end_sec,omitempty"`
 	// MarkersReason is the chaptersource.Reason* token behind ReasonFakeMarkers,
 	// ReasonSingleChapter or ReasonNeedsTitles.
 	MarkersReason string `json:"markers_reason,omitempty"`
@@ -162,7 +184,12 @@ type Result struct {
 type setSummary struct {
 	source  string // database.ChapterSetSource: effective, Unknown for legacy or disagreeing rows
 	count   int
+	endSec  float64 // the largest chapter end: where the set stops
 	verdict chaptersource.Verdict
+	// onePerFile is set only for a source-less (legacy) set on a multi-file book:
+	// true when it has the shape the scanner's per-file synthesis writes (one
+	// chapter per live file, each titled as a file).
+	onePerFile bool
 }
 
 // validate reports a Deps that cannot derive the queue.
@@ -178,6 +205,14 @@ func (d Deps) validate() error {
 	return nil
 }
 
+// bookFiles is what Derive keeps of one book's live (not retired) audio files.
+type bookFiles struct {
+	count       int
+	durationSec int     // sum of the known durations
+	unknownDur  int     // live files with no measured duration
+	idx         []int32 // indexes into the book-file slice
+}
+
 // Derive builds every row of the queue, unfiltered and unsorted: each book with
 // at least one reason. It is the expensive half of a request: Index caches it,
 // and Select cuts a page out of it.
@@ -185,16 +220,48 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 	if err := d.validate(); err != nil {
 		return nil, err
 	}
+	// The files are read first: a legacy set is judged against its book's files
+	// while the chapter table is walked, so the walk never has to keep a set.
+	files, err := d.Library.GetAllBookFilesCore()
+	if err != nil {
+		return nil, fmt.Errorf("chapter review: read book files: %w", err)
+	}
+	byBook := make(map[string]*bookFiles)
+	for i := range files {
+		f := &files[i]
+		if f.Retired {
+			continue
+		}
+		t := byBook[f.BookID]
+		if t == nil {
+			t = &bookFiles{}
+			byBook[f.BookID] = t
+		}
+		t.count++
+		t.idx = append(t.idx, int32(i))
+		if f.Duration != nil && *f.Duration > 0 {
+			t.durationSec += *f.Duration
+		} else {
+			t.unknownDur++
+		}
+	}
+
 	sets := make(map[string]setSummary)
 	if err := d.Sets.ScanChapterSets(func(bookID string, chapters []database.Chapter) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		spans := make([]chaptersource.Span, len(chapters))
+		end := 0.0
 		for i, c := range chapters {
 			spans[i] = chaptersource.Span{StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title}
+			end = max(end, c.EndSec)
 		}
-		sets[bookID] = setSummary{source: database.ChapterSetSource(chapters), count: len(chapters), verdict: chaptersource.ClassifyEmbedded(spans)}
+		sum := setSummary{source: database.ChapterSetSource(chapters), count: len(chapters), endSec: end, verdict: chaptersource.ClassifyEmbedded(spans)}
+		if bf := byBook[bookID]; sum.source == chaptersource.Unknown && bf != nil && bf.count > 1 {
+			sum.onePerFile = isOnePerFile(chapters, files, bf.idx)
+		}
+		sets[bookID] = sum
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("chapter review: scan chapter sets: %w", err)
@@ -203,25 +270,6 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 	refusals, err := pendingRefusals(d.Reviews)
 	if err != nil {
 		return nil, err
-	}
-
-	files, err := d.Library.GetAllBookFilesCore()
-	if err != nil {
-		return nil, fmt.Errorf("chapter review: read book files: %w", err)
-	}
-	type fileTotals struct{ count, durationSec int }
-	byBook := make(map[string]fileTotals)
-	for i := range files {
-		f := &files[i]
-		if f.Retired {
-			continue
-		}
-		t := byBook[f.BookID]
-		t.count++
-		if f.Duration != nil {
-			t.durationSec += *f.Duration
-		}
-		byBook[f.BookID] = t
 	}
 
 	books, err := d.Library.ListBookSearchRows()
@@ -234,11 +282,11 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		ft, ok := byBook[b.ID]
-		if !ok || ft.count == 0 {
+		bf, ok := byBook[b.ID]
+		if !ok || bf.count == 0 {
 			continue // no audio files: there is nothing to put chapters on
 		}
-		row := classify(b, ft.count, ft.durationSec, sets, refusals)
+		row := classify(b, *bf, sets, refusals)
 		if len(row.Reasons) == 0 {
 			continue
 		}
@@ -247,50 +295,67 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 	return rows, nil
 }
 
-// Select filters, counts, sorts and pages derived rows. It does not modify rows
-// (an Index shares one slice between concurrent requests) and the Rows it returns
-// are copies of the structs; the slices and Refusal inside them are shared and
-// must be treated as read-only.
-func Select(rows []Row, q Query) Result {
-	needle := strings.ToLower(strings.TrimSpace(q.Search))
-	counts := map[string]int{}
-	var picked []Row
-	for i := range rows {
-		row := &rows[i]
-		if q.Files == FilesSingle && row.FileCount != 1 || q.Files == FilesMulti && row.FileCount < 2 {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(row.Title), needle) &&
-			!strings.Contains(strings.ToLower(row.Author), needle) {
-			continue
-		}
-		for _, r := range row.Reasons {
-			counts[r]++
-		}
-		if q.Reason != "" && !slices.Contains(row.Reasons, q.Reason) {
-			continue
-		}
-		picked = append(picked, *row)
+// isOnePerFile reports whether chapters have the shape the scanner's per-file
+// synthesis writes for the book whose live files are files[idx]: one chapter per
+// file, each titled with a file's title, file name, or file name without its
+// extension (scanner.chaptersAreOnePerFile, whose rule this repeats; that package
+// cannot be imported here). Files and chapters are paired as a set, not by
+// position: GetAllBookFilesCore does not return a book's files in track order.
+// The pairing is a bipartite matching, so two files that share a name cannot make
+// a correct set fail.
+func isOnePerFile(chapters []database.Chapter, files []database.BookFileCore, idx []int32) bool {
+	if len(chapters) != len(idx) {
+		return false
 	}
-
-	sortRows(picked, q.Sort, q.Desc)
-	total := len(picked)
-	start := min(max(q.Offset, 0), total)
-	end := total
-	if q.Limit > 0 {
-		end = min(start+q.Limit, total)
+	matches := func(title string, f *database.BookFileCore) bool {
+		base := filepath.Base(f.FilePath)
+		return title == base || title == strings.TrimSuffix(base, filepath.Ext(base)) || (f.Title != "" && title == f.Title)
 	}
-	return Result{Rows: picked[start:end], Total: total, Counts: counts}
+	// owner[j] is the chapter currently paired with file j, or -1.
+	owner := make([]int, len(idx))
+	for j := range owner {
+		owner[j] = -1
+	}
+	var try func(c int, seen []bool) bool
+	try = func(c int, seen []bool) bool {
+		for j, fi := range idx {
+			if seen[j] || !matches(chapters[c].Title, &files[fi]) {
+				continue
+			}
+			seen[j] = true
+			if owner[j] < 0 || try(owner[j], seen) {
+				owner[j] = c
+				return true
+			}
+		}
+		return false
+	}
+	for c := range chapters {
+		if !try(c, make([]bool, len(idx))) {
+			return false
+		}
+	}
+	return true
 }
 
-// classify decides which reasons apply to one book. fileCount is at least 1.
-func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[string]setSummary, refusals map[string]Refusal) Row {
+// Select filters, counts, sorts and pages derived rows. It builds a fresh table
+// (table.go) of rows on every call, so it is for one-off use over rows nobody else
+// holds; a server answers from Index, which builds the table once per derivation.
+// It does not modify rows and the Rows it returns are copies of the structs; the
+// slices and Refusal inside them are shared with rows and must be treated as
+// read-only.
+func Select(rows []Row, q Query) Result {
+	return newTable(rows).Select(q)
+}
+
+// classify decides which reasons apply to one book. bf has at least one file.
+func classify(b database.BookSearchRow, bf bookFiles, sets map[string]setSummary, refusals map[string]Refusal) Row {
 	row := Row{
 		BookID:       b.ID,
 		Title:        b.Title,
 		Author:       b.AuthorName,
-		FileCount:    fileCount,
-		DurationSec:  durationSec,
+		FileCount:    bf.count,
+		DurationSec:  bf.durationSec,
 		StoredSource: StoredNone,
 		Reasons:      []string{},
 	}
@@ -301,19 +366,21 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 		row.Reasons = append(row.Reasons, ReasonSynthesized)
 	default:
 		row.StoredChapterCount = set.count
+		row.StoredEndSec = set.endSec
 		row.StoredSource = set.source
 		row.EffectiveSource = row.StoredSource
 		switch {
 		case row.StoredSource == chaptersource.Synthesized:
 			row.Reasons = append(row.Reasons, ReasonSynthesized)
-		case row.StoredSource == chaptersource.Unknown && fileCount > 1:
-			// A set with no recorded source on a MULTI-file book is the scanner's
-			// per-file synthesis. No writer has ever stored anything else on a
-			// multi-file book: the embedded probe (scan and chapters backfill) runs
-			// on single-file books only, and the detector and provider fetch that
-			// would write the other sources did not exist before provenance did. So
-			// the set's chapter count is not needed to tell (it drifts when files
-			// are added or retired after the set was written).
+		case row.StoredSource == chaptersource.Unknown && set.onePerFile:
+			// A set with no recorded source that has the per-file synthesis shape on
+			// a multi-file book (one chapter per live file, each titled as a file) is
+			// the scanner's synthesis. This is a SHAPE test, not an assumption about
+			// the writers: a set of another shape on a multi-file book is real, e.g.
+			// an embedded m4b's chapters on a book that later gained a file
+			// (scanner.resynthesizeChaptersAfterAppend keeps a set it did not
+			// synthesize), or one a person edited. It is judged like any other legacy
+			// set below, and ReasonCoverage catches the files it does not reach.
 			row.EffectiveSource = chaptersource.Synthesized
 			row.Reasons = append(row.Reasons, ReasonSynthesized)
 		case row.StoredSource == chaptersource.Embedded || row.StoredSource == chaptersource.Unknown:
@@ -321,6 +388,9 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 				row.MarkersReason = set.verdict.Reason
 				row.Reasons = append(row.Reasons, reason)
 			}
+		}
+		if coverageMismatch(set.endSec, bf) {
+			row.Reasons = append(row.Reasons, ReasonCoverage)
 		}
 	}
 	// A refusal only counts while the book has no accepted authoritative set
@@ -331,6 +401,20 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 		row.Reasons = append(row.Reasons, ReasonRefused)
 	}
 	return row
+}
+
+// coverageMismatch reports whether a stored set on a multi-file book stops
+// short of, or runs past, the audio the book now has. It makes no claim for a
+// single-file book (a trailing credits chapter is normal there, and the file is
+// the chapter table's own source), or when any live file has no measured duration
+// (the total is then a lower bound and the comparison would flag every such book).
+func coverageMismatch(endSec float64, bf bookFiles) bool {
+	if bf.count < 2 || bf.unknownDur > 0 || bf.durationSec <= 0 {
+		return false
+	}
+	total := float64(bf.durationSec)
+	tol := max(CoverageToleranceFloorSec, CoverageToleranceFraction*total)
+	return math.Abs(endSec-total) > tol
 }
 
 // markersReason maps a chaptersource verdict on a stored embedded (or legacy)
@@ -393,29 +477,4 @@ func pendingRefusals(r Reviews) (map[string]Refusal, error) {
 			return out, nil
 		}
 	}
-}
-
-func sortRows(rows []Row, key string, desc bool) {
-	less := func(a, b Row) int {
-		switch key {
-		case SortDuration:
-			if c := cmp.Compare(a.DurationSec, b.DurationSec); c != 0 {
-				return c
-			}
-		case SortFiles:
-			if c := cmp.Compare(a.FileCount, b.FileCount); c != 0 {
-				return c
-			}
-		}
-		if c := cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.BookID, b.BookID)
-	}
-	slices.SortStableFunc(rows, func(a, b Row) int {
-		if desc {
-			return less(b, a)
-		}
-		return less(a, b)
-	})
 }

@@ -10,7 +10,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,30 +36,69 @@ type fakeLibrary struct {
 func (f fakeLibrary) ListBookSearchRows() ([]database.BookSearchRow, error) { return f.books, nil }
 func (f fakeLibrary) GetAllBookFilesCore() ([]database.BookFileCore, error) { return f.files, nil }
 
-// fakeSets is the chapter-table scanner. gen is the chapter generation, scans
+// fakeSets is the chapter-table scanner. gen is the chapter generation, genCalls
+// counts ChapterGeneration reads (every request reads it once on arrival, every
+// build once before its scan, so a test can tell when callers have arrived), scans
 // counts ScanChapterSets calls, and gate (when non-nil) blocks a scan until it is
 // closed, so a test can hold a derivation open.
+//
+// A scan copies the data on entry, BEFORE it waits at the gate, as the real store
+// does (the iterator's view is fixed when it opens): a write that lands while the
+// scan is held is not in that scan's result, which is what lets a test tell a build
+// that began before a write from one that began after it.
 type fakeSets struct {
-	order []string
-	sets  map[string][]database.Chapter
-	err   error
-	gen   atomic.Uint64
-	scans atomic.Int64
-	gate  chan struct{}
+	mu       sync.Mutex
+	order    []string
+	sets     map[string][]database.Chapter
+	err      error
+	gen      atomic.Uint64
+	genCalls atomic.Int64
+	scans    atomic.Int64
+	gate     chan struct{}
 }
 
-func (f *fakeSets) ChapterGeneration() uint64 { return f.gen.Load() }
+func (f *fakeSets) ChapterGeneration() uint64 {
+	f.genCalls.Add(1)
+	return f.gen.Load()
+}
+
+// put replaces one book's stored set, as a chapter write would (the caller moves
+// the generation).
+func (f *fakeSets) put(id string, chapters []database.Chapter) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.sets[id]; !ok {
+		f.order = append(f.order, id)
+		slices.Sort(f.order)
+	}
+	f.sets[id] = chapters
+}
+
+func (f *fakeSets) setGate(g chan struct{}) {
+	f.mu.Lock()
+	f.gate = g
+	f.mu.Unlock()
+}
+
+func (f *fakeSets) setErr(err error) {
+	f.mu.Lock()
+	f.err = err
+	f.mu.Unlock()
+}
 
 func (f *fakeSets) ScanChapterSets(fn func(string, []database.Chapter) error) error {
 	f.scans.Add(1)
-	if f.gate != nil {
-		<-f.gate
+	f.mu.Lock()
+	order, data, gate, err := slices.Clone(f.order), maps.Clone(f.sets), f.gate, f.err
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
 	}
-	if f.err != nil {
-		return f.err
+	if err != nil {
+		return err
 	}
-	for _, id := range f.order {
-		if err := fn(id, f.sets[id]); err != nil {
+	for _, id := range order {
+		if err := fn(id, data[id]); err != nil {
 			return err
 		}
 	}
@@ -75,6 +122,24 @@ func (f fakeReviews) ListReviewItems(flt database.ReviewFilter) ([]database.Revi
 func fileOf(bookID string, secs int) database.BookFileCore {
 	d := secs
 	return database.BookFileCore{ID: bookID + "-f", BookID: bookID, Duration: &d}
+}
+
+// namedFile is one live file of a multi-file book: a title, a path and a duration.
+func namedFile(bookID, name string, secs int) database.BookFileCore {
+	d := secs
+	return database.BookFileCore{ID: bookID + "-" + name, BookID: bookID, Title: name, FilePath: "/library/" + bookID + "/" + name + ".mp3", Duration: &d}
+}
+
+// unmeasuredFile is a live file whose duration was never measured.
+func unmeasuredFile(bookID, name string) database.BookFileCore {
+	return database.BookFileCore{ID: bookID + "-" + name, BookID: bookID, Title: name, FilePath: "/library/" + bookID + "/" + name + ".mp3"}
+}
+
+// setEnd is where irregularSet(...titles) ends, so a file's duration can be made
+// to match a set exactly.
+func setEnd(source string, titles ...string) int {
+	set := irregularSet(source, titles...)
+	return int(set[len(set)-1].EndSec)
 }
 
 func set(source string, titles ...string) []database.Chapter {
@@ -113,6 +178,7 @@ func refusal(t *testing.T, bookID, attempted string) database.ReviewItem {
 // fixture is a small Gotham library; every shape the queue distinguishes appears once.
 func fixture(t *testing.T) Deps {
 	t.Helper()
+	gainedEnd := setEnd("", "Opening", "The Joke", "Epilogue")
 	books := []database.BookSearchRow{
 		{ID: "b-nostore", Title: "Year One", AuthorName: "Bruce Wayne"},
 		{ID: "b-synth", Title: "The Long Halloween", AuthorName: "Selina Kyle"},
@@ -127,12 +193,20 @@ func fixture(t *testing.T) Deps {
 		{ID: "b-nofiles", Title: "Batman: Hush Returns", AuthorName: "Selina Kyle"},
 		{ID: "b-retired", Title: "Batman: Contagion", AuthorName: "Harvey Dent"},
 		{ID: "b-needs-titles", Title: "Arkham Asylum", AuthorName: "Leslie Thompkins"},
-		{ID: "b-legacy-drift", Title: "Battle for the Cowl", AuthorName: "Tim Drake"},
+		{ID: "b-legacy-gained-file", Title: "Battle for the Cowl", AuthorName: "Tim Drake"},
+		{ID: "b-embedded-gained-file", Title: "Night of the Owls", AuthorName: "Jason Todd"},
+		{ID: "b-detected-multi", Title: "Death of the Family", AuthorName: "Jim Gordon"},
+		{ID: "b-unmeasured-multi", Title: "Under the Red Hood", AuthorName: "Oswald Cobblepot"},
 	}
 	files := []database.BookFileCore{
 		fileOf("b-nostore", 36000),
-		fileOf("b-synth", 3000), fileOf("b-synth", 3000),
-		fileOf("b-legacy-multi", 1000), fileOf("b-legacy-multi", 1000), fileOf("b-legacy-multi", 1000),
+		// Multi-file books carry durations that agree with their stored sets (the
+		// set() helper writes 600 s chapters), so only the books that mean to
+		// disagree do.
+		fileOf("b-synth", 600), fileOf("b-synth", 600),
+		// Listed out of order on purpose: the library read does not return a book's
+		// files in track order, and the shape test must not depend on it.
+		namedFile("b-legacy-multi", "Disc 3", 600), namedFile("b-legacy-multi", "Disc 1", 600), namedFile("b-legacy-multi", "Disc 2", 600),
 		fileOf("b-legacy-single-whole", 7200),
 		fileOf("b-legacy-real", 5400),
 		fileOf("b-track-rip", 9000),
@@ -141,7 +215,15 @@ func fixture(t *testing.T) Deps {
 		fileOf("b-refused", 6000),
 		fileOf("b-refused-superseded", 6000),
 		fileOf("b-needs-titles", 9000),
-		fileOf("b-legacy-drift", 1000), fileOf("b-legacy-drift", 1000), fileOf("b-legacy-drift", 1000), fileOf("b-legacy-drift", 1000),
+		// A legacy set of real chapters whose book later gained a second file: the
+		// set ends where the first file did.
+		namedFile("b-legacy-gained-file", "Part A", gainedEnd), namedFile("b-legacy-gained-file", "Part B", 3000),
+		// An embedded single m4b's chapters, then a second file was added.
+		namedFile("b-embedded-gained-file", "Part A", gainedEnd), namedFile("b-embedded-gained-file", "Part B", 4000),
+		// A detected set that covers both files exactly: nothing to review.
+		namedFile("b-detected-multi", "Part A", 1800), namedFile("b-detected-multi", "Part B", gainedEnd-1800),
+		// One file was never measured: the total is unknown and no claim is made.
+		namedFile("b-unmeasured-multi", "Part A", 600), unmeasuredFile("b-unmeasured-multi", "Part B"),
 	}
 	retired := fileOf("b-retired", 100)
 	retired.Retired = true
@@ -149,7 +231,7 @@ func fixture(t *testing.T) Deps {
 
 	sets := map[string][]database.Chapter{
 		"b-synth":               set(chaptersource.Synthesized, "Part 1", "Part 2"),
-		"b-legacy-multi":        set("", "Disc 1", "Disc 2", "Disc 3-ish"),
+		"b-legacy-multi":        set("", "Disc 1", "Disc 2", "Disc 3"),
 		"b-legacy-single-whole": set("", "Hush"),
 		"b-legacy-real":         set("", "Opening", "The Joke", "Epilogue"),
 		"b-track-rip":           set(chaptersource.Embedded, "Track 01", "Track 02", "Track 03"),
@@ -158,11 +240,17 @@ func fixture(t *testing.T) Deps {
 		"b-refused-superseded":  set(chaptersource.Detected, "Chapter One", "Chapter Two"),
 		// Real boundaries, placeholder titles: only the titles need replacing.
 		"b-needs-titles": irregularSet(chaptersource.Embedded, "Track 01", "Track 02", "Track 03", "Track 04"),
-		// Four files but a two-chapter legacy set: the set's count has drifted from
-		// the file count (a file was added after it was written), and its titles read
-		// as real. It is still the per-file synthesis, because no writer ever stored
-		// anything else on a multi-file book.
-		"b-legacy-drift": set("", "Opening", "Closing"),
+		// Real chapters from before provenance existed, on a book that has since
+		// gained a second file. The set is not one chapter per file, so it is not the
+		// scanner's synthesis; it just stops where the first file did.
+		"b-legacy-gained-file": irregularSet("", "Opening", "The Joke", "Epilogue"),
+		// The same for an embedded single m4b's markers.
+		"b-embedded-gained-file": irregularSet(chaptersource.Embedded, "Opening", "The Joke", "Epilogue"),
+		// Detected chapters that cover both files.
+		"b-detected-multi": irregularSet(chaptersource.Detected, "Opening", "The Joke", "Epilogue"),
+		// Markers that end far short of the one file whose duration is known, with
+		// the other file never measured.
+		"b-unmeasured-multi": irregularSet(chaptersource.Embedded, "Opening", "The Joke", "Epilogue"),
 	}
 	order := make([]string, 0, len(sets))
 	for id := range sets {
@@ -205,11 +293,13 @@ func TestSelect_ClassifiesEveryShape(t *testing.T) {
 		"b-nostore":             {ReasonSynthesized},
 		"b-synth":               {ReasonSynthesized},
 		"b-legacy-multi":        {ReasonSynthesized},
-		"b-legacy-drift":        {ReasonSynthesized},
 		"b-legacy-single-whole": {ReasonSingleChapter},
 		"b-track-rip":           {ReasonFakeMarkers},
 		"b-needs-titles":        {ReasonNeedsTitles},
 		"b-refused":             {ReasonSynthesized, ReasonRefused},
+		// Both books gained a file after their real chapters were written.
+		"b-legacy-gained-file":   {ReasonCoverage},
+		"b-embedded-gained-file": {ReasonCoverage},
 	}
 	got := reasonsOf(res)
 	if len(got) != len(want) {
@@ -220,13 +310,16 @@ func TestSelect_ClassifiesEveryShape(t *testing.T) {
 			t.Errorf("%s: reasons %v, want %v", id, got[id], reasons)
 		}
 	}
-	for _, id := range []string{"b-legacy-real", "b-detected", "b-provider", "b-refused-superseded", "b-nofiles", "b-retired"} {
+	for _, id := range []string{"b-legacy-real", "b-detected", "b-provider", "b-refused-superseded", "b-nofiles", "b-retired",
+		"b-detected-multi",   // two files, set ends where they do
+		"b-unmeasured-multi", // a file with no duration: no claim
+	} {
 		if _, listed := got[id]; listed {
 			t.Errorf("%s must not be listed", id)
 		}
 	}
-	if res.Total != 8 {
-		t.Errorf("Total = %d, want 8", res.Total)
+	if res.Total != 9 {
+		t.Errorf("Total = %d, want 9", res.Total)
 	}
 }
 
@@ -259,11 +352,17 @@ func TestSelect_RowDetail(t *testing.T) {
 	if r := rows["b-legacy-single-whole"]; r.MarkersReason != chaptersource.ReasonSingleChapter {
 		t.Errorf("single whole-book chapter: %+v", r)
 	}
-	// The set's chapter count (2) differs from the file count (4) and the titles
-	// read as real; it is the per-file synthesis all the same.
-	if r := rows["b-legacy-drift"]; r.StoredChapterCount != 2 || r.FileCount != 4 ||
-		r.EffectiveSource != chaptersource.Synthesized || r.MarkersReason != "" {
-		t.Errorf("legacy set on a multi-file book whose count drifted: %+v", r)
+	// A legacy set of real chapters on a book that gained a file is NOT the
+	// per-file synthesis: it keeps its legacy source, and what it misses is the
+	// second file.
+	if r := rows["b-legacy-gained-file"]; r.StoredChapterCount != 3 || r.FileCount != 2 || r.StoredSource != chaptersource.Unknown ||
+		r.EffectiveSource != chaptersource.Unknown || r.MarkersReason != "" ||
+		r.StoredEndSec != float64(setEnd("", "Opening", "The Joke", "Epilogue")) || r.DurationSec != setEnd("", "Opening", "The Joke", "Epilogue")+3000 {
+		t.Errorf("legacy set on a book that gained a file: %+v", r)
+	}
+	if r := rows["b-embedded-gained-file"]; r.StoredSource != chaptersource.Embedded || r.EffectiveSource != chaptersource.Embedded ||
+		r.FileCount != 2 || r.DurationSec != setEnd("", "Opening", "The Joke", "Epilogue")+4000 {
+		t.Errorf("embedded set on a book that gained a file: %+v", r)
 	}
 	r := rows["b-refused"]
 	if r.Refusal == nil || r.Refusal.ReviewItemID != "rv-b-refused" || r.Refusal.AttemptedSource != chaptersource.Detected {
@@ -282,8 +381,8 @@ func TestSelect_FiltersAndCounts(t *testing.T) {
 		t.Fatalf("reason=refused: %+v", res.Rows)
 	}
 	// The reason filter does not change the chip counts.
-	if res.Counts[ReasonSynthesized] != 5 || res.Counts[ReasonFakeMarkers] != 1 || res.Counts[ReasonSingleChapter] != 1 ||
-		res.Counts[ReasonNeedsTitles] != 1 || res.Counts[ReasonRefused] != 1 {
+	if res.Counts[ReasonSynthesized] != 4 || res.Counts[ReasonFakeMarkers] != 1 || res.Counts[ReasonSingleChapter] != 1 ||
+		res.Counts[ReasonNeedsTitles] != 1 || res.Counts[ReasonCoverage] != 2 || res.Counts[ReasonRefused] != 1 {
 		t.Errorf("counts under reason filter: %v", res.Counts)
 	}
 
@@ -297,8 +396,8 @@ func TestSelect_FiltersAndCounts(t *testing.T) {
 		t.Errorf("files=single total = %d", res.Total)
 	}
 	res, _ = build(context.Background(), d, Query{Files: FilesMulti})
-	if res.Total != 3 {
-		t.Errorf("files=multi total = %d, want 3 (b-synth, b-legacy-multi, b-legacy-drift)", res.Total)
+	if res.Total != 4 {
+		t.Errorf("files=multi total = %d, want 4 (b-synth, b-legacy-multi, b-legacy-gained-file, b-embedded-gained-file)", res.Total)
 	}
 
 	res, _ = build(context.Background(), d, Query{Search: "  kyle "})
@@ -351,7 +450,7 @@ func TestSelect_Sort(t *testing.T) {
 		t.Errorf("longest first: got %s", res.Rows[0].BookID)
 	}
 	res, _ = build(context.Background(), d, Query{Sort: SortFiles, Desc: true})
-	if res.Rows[0].BookID != "b-legacy-drift" {
+	if res.Rows[0].BookID != "b-legacy-multi" {
 		t.Errorf("most files first: got %s", res.Rows[0].BookID)
 	}
 	res, _ = build(context.Background(), d, Query{})
@@ -401,22 +500,163 @@ func TestSelect_ErrorsAreNotEmptyQueues(t *testing.T) {
 	}
 }
 
-// Fixtures use Batman characters only (the repo is public). This pins the cast so
-// a real person's name cannot slip into a fixture row unnoticed.
-func TestFixtureAuthorsAreBatmanCharacters(t *testing.T) {
-	cast := map[string]bool{
-		"Bruce Wayne": true, "Selina Kyle": true, "Alfred Pennyworth": true, "Barbara Gordon": true,
-		"Dick Grayson": true, "Lucius Fox": true, "Harvey Dent": true, "Leslie Thompkins": true,
-		"Tim Drake": true, "Jason Todd": true, "Jim Gordon": true, "Oswald Cobblepot": true,
+// Fixtures use Batman characters and Batman comic titles only (the repo is public).
+// batmanCast and batmanTitles are the allow-lists; a fixture that needs a new name
+// adds it here on purpose, which is the point.
+var batmanCast = map[string]bool{
+	"Bruce Wayne": true, "Selina Kyle": true, "Alfred Pennyworth": true, "Barbara Gordon": true,
+	"Dick Grayson": true, "Lucius Fox": true, "Harvey Dent": true, "Leslie Thompkins": true,
+	"Tim Drake": true, "Jason Todd": true, "Jim Gordon": true, "Oswald Cobblepot": true,
+}
+
+var batmanTitles = map[string]bool{
+	"Year One": true, "The Long Halloween": true, "Dark Victory": true, "Hush": true,
+	"The Killing Joke": true, "Knightfall": true, "Batman: Earth One": true, "Court of Owls": true,
+	"Zero Year": true, "Endgame": true, "Batman: Hush Returns": true, "Batman: Contagion": true,
+	"Arkham Asylum": true, "Battle for the Cowl": true, "Night of the Owls": true,
+	"Death of the Family": true, "Under the Red Hood": true,
+}
+
+// syntheticTitle is the generated rows of the bulk tests ("bulk-0007").
+func syntheticTitle(s string) bool {
+	rest, ok := strings.CutPrefix(s, "bulk-")
+	if !ok {
+		return false
 	}
+	_, err := strconv.Atoi(rest)
+	return err == nil
+}
+
+func TestFixtureAuthorsAreBatmanCharacters(t *testing.T) {
 	lib, ok := fixture(t).Library.(fakeLibrary)
 	if !ok {
 		t.Fatal("fixture library is not a fakeLibrary")
 	}
 	for _, b := range lib.books {
-		if !cast[b.AuthorName] {
+		if !batmanCast[b.AuthorName] {
 			t.Errorf("book %s has author %q, which is not on the Batman cast list", b.ID, b.AuthorName)
 		}
+		if !batmanTitles[b.Title] {
+			t.Errorf("book %s has title %q, which is not on the Batman title list", b.ID, b.Title)
+		}
+	}
+}
+
+// The other chapter test files build their own books. This reads their source and
+// checks every book title and author they write as a literal: a Title, AuthorName
+// or Author field of a Book or BookSearchRow literal, and the title argument of the
+// handler tests' addBook helper. Generated titles are not literals and are not
+// seen; the synthetic "bulk-NNNN" form is the only one the repo's tests use.
+func TestChapterTestFixturesUseBatmanBooksOnly(t *testing.T) {
+	root := repoRoot(t)
+	files := []string{
+		"internal/chapterreview/review_test.go",
+		"internal/chaptersource/source_test.go",
+		"internal/books/store/chapter_provenance_test.go",
+		"internal/books/store/chapter_generation_gaps_test.go",
+		"internal/server/handlers/chapters/handler_test.go",
+		"internal/server/handlers/abs/chapter_source_wire_internal_test.go",
+	}
+	checked := 0
+	for _, rel := range files {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(rel)), nil, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		lit := func(e ast.Expr) (string, bool) {
+			b, ok := e.(*ast.BasicLit)
+			if !ok || b.Kind != token.STRING {
+				return "", false
+			}
+			v, err := strconv.Unquote(b.Value)
+			return v, err == nil
+		}
+		check := func(pos token.Pos, what, v string, allowed map[string]bool) {
+			checked++
+			if !allowed[v] && !syntheticTitle(v) {
+				t.Errorf("%s: %s %q is not on the Batman %s list", fset.Position(pos), what, v, what)
+			}
+		}
+		typeName := func(e ast.Expr) string {
+			switch ty := e.(type) {
+			case *ast.Ident:
+				return ty.Name
+			case *ast.SelectorExpr:
+				return ty.Sel.Name
+			}
+			return ""
+		}
+		isBook := func(name string) bool { return name == "Book" || name == "BookSearchRow" }
+		checkFields := func(cl *ast.CompositeLit) {
+			for _, el := range cl.Elts {
+				kv, ok := el.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				key, _ := kv.Key.(*ast.Ident)
+				v, isLit := lit(kv.Value)
+				if key == nil || !isLit {
+					continue
+				}
+				switch key.Name {
+				case "Title":
+					check(kv.Pos(), "title", v, batmanTitles)
+				case "AuthorName", "Author":
+					check(kv.Pos(), "cast", v, batmanCast)
+				}
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.CompositeLit:
+				switch ty := n.Type.(type) {
+				case *ast.ArrayType: // []database.BookSearchRow{{...}, {...}}: the elements name no type
+					if isBook(typeName(ty.Elt)) {
+						for _, el := range n.Elts {
+							if elt, ok := el.(*ast.CompositeLit); ok && elt.Type == nil {
+								checkFields(elt)
+							}
+						}
+					}
+				default:
+					if isBook(typeName(n.Type)) {
+						checkFields(n)
+					}
+				}
+			case *ast.CallExpr:
+				if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "addBook" && len(n.Args) >= 3 {
+					if v, isLit := lit(n.Args[2]); isLit {
+						check(n.Pos(), "title", v, batmanTitles)
+					}
+				}
+			}
+			return true
+		})
+	}
+	// The scan must have found fixtures to look at, or it passes by reading nothing.
+	if checked < 20 {
+		t.Fatalf("the fixture scan checked only %d literals; the patterns it looks for have drifted", checked)
+	}
+}
+
+// repoRoot finds the module root from the test's working directory (not
+// runtime.Caller: CI builds with -trimpath).
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found above the test's working directory")
+		}
+		dir = parent
 	}
 }
 
@@ -465,7 +705,40 @@ func TestIndex_QueryEqualsbuild(t *testing.T) {
 
 func scansOf(d Deps) int64 { return d.Sets.(*fakeSets).scans.Load() }
 
-// The point of the cache: a page or filter request is a slice of one derivation.
+// waitFor polls cond until it holds or the deadline passes. The tests below wait on
+// counters the code under test moves (scans started, generation reads), never on a
+// sleep.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// fakeClock is the Index's clock; the builder goroutine reads it while the test
+// advances it, so it is locked.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)} }
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// The point of the cache: a page or filter request is answered from one derivation.
 func TestIndex_ServesPagesAndFiltersFromOneDerivation(t *testing.T) {
 	d := fixture(t)
 	ix := NewIndex(d, time.Hour)
@@ -491,7 +764,7 @@ func TestIndex_RebuildsWhenTheChapterGenerationMoves(t *testing.T) {
 	}
 
 	// The whole-book chapter is replaced with a real set, as a save would.
-	sets.sets["b-legacy-single-whole"] = irregularSet(chaptersource.Detected, "Hush: Part One", "Hush: Part Two", "Hush: Part Three")
+	sets.put("b-legacy-single-whole", irregularSet(chaptersource.Detected, "Hush: Part One", "Hush: Part Two", "Hush: Part Three"))
 	stale, _ := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
 	if stale.Total != 1 || scansOf(d) != 1 {
 		t.Fatalf("with the generation unchanged the cached rows are served: total %d, scans %d", stale.Total, scansOf(d))
@@ -506,32 +779,146 @@ func TestIndex_RebuildsWhenTheChapterGenerationMoves(t *testing.T) {
 	}
 }
 
-// Changes the generation cannot see (a book or file row) show up when the TTL runs out.
-func TestIndex_RebuildsAfterTheTTL(t *testing.T) {
+// Changes the generation cannot see (a book or file row) show up once the TTL runs
+// out. The request that finds the queue past its TTL is answered from the last
+// snapshot at once and a refresh runs behind it.
+func TestIndex_RefreshesBehindARequestAfterTheTTL(t *testing.T) {
 	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
 	ix := NewIndex(d, time.Minute)
-	clock := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	ix.now = func() time.Time { return clock }
+	clock := newFakeClock()
+	ix.now = clock.Now
 	if _, err := ix.Query(context.Background(), Query{}); err != nil {
 		t.Fatal(err)
 	}
-	clock = clock.Add(59 * time.Second)
+	clock.Advance(59 * time.Second)
 	if _, err := ix.Query(context.Background(), Query{}); err != nil || scansOf(d) != 1 {
 		t.Fatalf("inside the TTL: %v scans %d", err, scansOf(d))
 	}
-	clock = clock.Add(2 * time.Second)
-	if _, err := ix.Query(context.Background(), Query{}); err != nil || scansOf(d) != 2 {
-		t.Fatalf("past the TTL: %v scans %d, want 2", err, scansOf(d))
+
+	// A change the generation does not see: the whole-book chapter is replaced
+	// without a write the counter noticed.
+	sets.put("b-legacy-single-whole", irregularSet(chaptersource.Detected, "Hush: Part One", "Hush: Part Two", "Hush: Part Three"))
+	clock.Advance(2 * time.Second)
+	gate := make(chan struct{})
+	sets.setGate(gate) // hold the refresh open: the request must not wait for it
+	old, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
+	if err != nil || old.Total != 1 {
+		t.Fatalf("past the TTL the last snapshot is served at once: %v total %d", err, old.Total)
+	}
+	waitFor(t, "the background refresh to start", func() bool { return scansOf(d) == 2 })
+	close(gate)
+	waitFor(t, "the refresh to publish", func() bool {
+		res, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
+		return err == nil && res.Total == 0
+	})
+	if n := scansOf(d); n != 2 {
+		t.Fatalf("one refresh, then the new snapshot is fresh: scans %d, want 2", n)
+	}
+}
+
+// Past the TTL a burst of requests triggers one refresh, not one each, and none of
+// them waits for it.
+func TestIndex_ABurstPastTheTTLStartsOneRefresh(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	ix := NewIndex(d, time.Minute)
+	clock := newFakeClock()
+	ix.now = clock.Now
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(2 * time.Minute)
+	sets.setGate(make(chan struct{})) // never released until the end: any waiting request hangs
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := ix.Query(context.Background(), Query{})
+			if err == nil && res.Total != 9 {
+				err = fmt.Errorf("total %d, want 9", res.Total)
+			}
+			errs <- err
+		}()
+	}
+	wg.Wait() // returns only if no request waited on the held refresh
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	waitFor(t, "the one refresh to start", func() bool { return scansOf(d) >= 2 })
+	if n := scansOf(d); n != 2 {
+		t.Fatalf("16 requests past the TTL ran %d derivations in total, want 2 (the first and one refresh)", n)
+	}
+	sets.mu.Lock()
+	gate := sets.gate
+	sets.mu.Unlock()
+	close(gate)
+}
+
+// A write the request arrived after still forces a wait, TTL or not: serving the
+// last snapshot is only for a queue that is old, never for one that is wrong.
+func TestIndex_AWriteBeatsTheStaleServe(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	ix := NewIndex(d, time.Minute)
+	clock := newFakeClock()
+	ix.now = clock.Now
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(2 * time.Minute)
+	sets.put("b-legacy-single-whole", irregularSet(chaptersource.Detected, "Hush: Part One", "Hush: Part Two", "Hush: Part Three"))
+	sets.gen.Add(1)
+	res, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
+	if err != nil || res.Total != 0 {
+		t.Fatalf("a request after a write must not be served the older snapshot: %v total %d", err, res.Total)
+	}
+}
+
+// A refresh that keeps failing does not freeze the queue forever: inside the stale
+// window the last snapshot is served, past MaxStaleFactor*ttl the failure reaches
+// the request.
+func TestIndex_AFailingRefreshIsBoundedByTheStaleCap(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	ix := NewIndex(d, time.Minute)
+	clock := newFakeClock()
+	ix.now = clock.Now
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	sets.setErr(errors.New("disk read failed"))
+
+	clock.Advance(2 * time.Minute)
+	res, err := ix.Query(context.Background(), Query{})
+	if err != nil || res.Total != 9 {
+		t.Fatalf("inside the stale window the last snapshot is served: %v total %d", err, res.Total)
+	}
+	waitFor(t, "the failing refresh to run", func() bool { return scansOf(d) >= 2 })
+
+	clock.Advance(time.Duration(MaxStaleFactor) * time.Minute)
+	if _, err := ix.Query(context.Background(), Query{}); err == nil {
+		t.Fatal("past the stale cap a failing rebuild must reach the request")
+	}
+	sets.setErr(nil)
+	if res, err := ix.Query(context.Background(), Query{}); err != nil || res.Total != 9 {
+		t.Fatalf("once the store recovers the next request rebuilds: %v total %d", err, res.Total)
 	}
 }
 
 // Concurrent requests share one derivation. Whenever each of them arrives, the
 // scan count stays at one: an early arrival joins the in-flight build and a late
 // one reads the finished snapshot.
-func TestIndex_ConcurrentRequestsShareOnebuild(t *testing.T) {
+func TestIndex_ConcurrentRequestsShareOneBuild(t *testing.T) {
 	d := fixture(t)
 	sets := d.Sets.(*fakeSets)
-	sets.gate = make(chan struct{})
+	sets.setGate(make(chan struct{}))
 	ix := NewIndex(d, time.Hour)
 
 	var wg sync.WaitGroup
@@ -541,16 +928,15 @@ func TestIndex_ConcurrentRequestsShareOnebuild(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			res, err := ix.Query(context.Background(), Query{})
-			if err == nil && res.Total != 8 {
-				err = fmt.Errorf("total %d, want 8", res.Total)
+			if err == nil && res.Total != 9 {
+				err = fmt.Errorf("total %d, want 9", res.Total)
 			}
 			errs <- err
 		}()
 	}
-	for sets.scans.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	time.Sleep(20 * time.Millisecond)
+	// 16 arrivals plus the one build's own read: every request has read the
+	// generation, so every request is waiting on (or about to join) the one build.
+	waitFor(t, "all 16 requests to arrive", func() bool { return sets.genCalls.Load() >= 17 })
 	close(sets.gate)
 	wg.Wait()
 	close(errs)
@@ -564,39 +950,122 @@ func TestIndex_ConcurrentRequestsShareOnebuild(t *testing.T) {
 	}
 }
 
-// A request that arrives after a write must not join a build that began before it.
-func TestIndex_ARequestAfterAWriteDoesNotJoinAnOlderbuild(t *testing.T) {
+// The pile-up this guards against: every write moves the generation, a scan or a
+// backfill writes continuously, and a build per generation started a full-library
+// derivation for every request that arrived in that window. With one build in
+// flight, however many requests arrive while writes keep landing, they share the
+// build under way and at most one more.
+func TestIndex_ManyRequestsDuringContinuousWritesRunAtMostTwoBuilds(t *testing.T) {
 	d := fixture(t)
 	sets := d.Sets.(*fakeSets)
-	sets.gate = make(chan struct{})
+	sets.setGate(make(chan struct{}))
 	ix := NewIndex(d, time.Hour)
 
-	done := make(chan error, 2)
-	go func() { _, err := ix.Query(context.Background(), Query{}); done <- err }()
-	for sets.scans.Load() < 1 {
-		time.Sleep(time.Millisecond)
+	var wg sync.WaitGroup
+	errs := make(chan error, 17)
+	query := func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := ix.Query(context.Background(), Query{})
+			if err == nil && res.Total != 9 {
+				err = fmt.Errorf("total %d, want 9", res.Total)
+			}
+			errs <- err
+		}()
 	}
-	sets.gen.Add(1) // a chapter write lands while the first derivation is running
-	go func() { _, err := ix.Query(context.Background(), Query{}); done <- err }()
-	for sets.scans.Load() < 2 {
-		time.Sleep(time.Millisecond)
+	query() // starts the first build and holds it at the gate
+	waitFor(t, "the first build to be scanning", func() bool { return sets.scans.Load() == 1 })
+
+	stop := make(chan struct{})
+	bumperDone := make(chan struct{})
+	go func() { // a scan or backfill: the generation never stops moving
+		defer close(bumperDone)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				sets.gen.Add(1)
+				time.Sleep(50 * time.Microsecond)
+			}
+		}
+	}()
+	const callers = 16
+	for range callers {
+		sets.gen.Add(1) // each request arrives after a write the running build did not see
+		query()
 	}
+	// The first request read the generation twice (its own and the build's); every
+	// later one once. When the count is there, all 16 have arrived.
+	waitFor(t, "all later requests to arrive", func() bool { return sets.genCalls.Load() >= 2+callers })
 	close(sets.gate)
-	for range 2 {
-		if err := <-done; err != nil {
-			t.Fatal(err)
+	wg.Wait()
+	close(stop)
+	<-bumperDone
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Error(err)
 		}
 	}
-	if _, err := ix.Query(context.Background(), Query{}); err != nil || sets.scans.Load() != 2 {
-		t.Fatalf("the newer generation's snapshot must be the cached one: %v scans %d", err, sets.scans.Load())
+	if n := sets.scans.Load(); n > 2 {
+		t.Fatalf("%d requests during continuous writes ran %d derivations, want at most 2", callers+1, n)
+	}
+}
+
+// The ordering guarantee survives the single build: a request that arrives after a
+// write never returns data older than that write, even when a build that began
+// before the write is still running when it arrives.
+func TestIndex_ARequestAfterAWriteNeverSeesOlderData(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	sets.setGate(make(chan struct{}))
+	ix := NewIndex(d, time.Hour)
+
+	type answer struct {
+		total int
+		err   error
+	}
+	before := make(chan answer, 1)
+	go func() {
+		res, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
+		before <- answer{res.Total, err}
+	}()
+	waitFor(t, "the first build to be scanning", func() bool { return sets.scans.Load() == 1 })
+
+	// The write lands while that build is held: its scan already took its copy of the
+	// data, so it will publish the old set.
+	sets.put("b-legacy-single-whole", irregularSet(chaptersource.Detected, "Hush: Part One", "Hush: Part Two", "Hush: Part Three"))
+	sets.gen.Add(1)
+	after := make(chan answer, 1)
+	go func() {
+		res, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter})
+		after <- answer{res.Total, err}
+	}()
+	waitFor(t, "the later request to arrive", func() bool { return sets.genCalls.Load() >= 3 })
+	close(sets.gate)
+
+	if a := <-after; a.err != nil || a.total != 0 {
+		t.Fatalf("the request after the write: %+v, want total 0 (the replaced set is no longer a single chapter)", a)
+	}
+	if a := <-before; a.err != nil {
+		t.Fatalf("the request before the write: %v", a.err)
+	}
+	if n := sets.scans.Load(); n != 2 {
+		t.Fatalf("scans = %d, want 2: the build that began before the write, and one that began after it", n)
+	}
+	// The newer snapshot is the cached one.
+	if res, err := ix.Query(context.Background(), Query{Reason: ReasonSingleChapter}); err != nil || res.Total != 0 || sets.scans.Load() != 2 {
+		t.Fatalf("the newer generation's snapshot must be the cached one: %v total %d scans %d", err, res.Total, sets.scans.Load())
 	}
 }
 
 // One client hanging up must not fail the shared derivation for the others.
-func TestIndex_ACancelledCallerDoesNotFailTheSharedbuild(t *testing.T) {
+func TestIndex_ACancelledCallerDoesNotFailTheSharedBuild(t *testing.T) {
 	d := fixture(t)
 	sets := d.Sets.(*fakeSets)
-	sets.gate = make(chan struct{})
+	sets.setGate(make(chan struct{}))
 	ix := NewIndex(d, time.Hour)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -604,9 +1073,7 @@ func TestIndex_ACancelledCallerDoesNotFailTheSharedbuild(t *testing.T) {
 	go func() { _, err := ix.Query(ctx, Query{}); gone <- err }()
 	other := make(chan error, 1)
 	go func() { _, err := ix.Query(context.Background(), Query{}); other <- err }()
-	for sets.scans.Load() < 1 {
-		time.Sleep(time.Millisecond)
-	}
+	waitFor(t, "the build to be scanning", func() bool { return sets.scans.Load() >= 1 })
 	cancel()
 	if err := <-gone; !errors.Is(err, context.Canceled) {
 		t.Fatalf("the cancelled caller got %v, want context.Canceled", err)
@@ -620,17 +1087,247 @@ func TestIndex_ACancelledCallerDoesNotFailTheSharedbuild(t *testing.T) {
 func TestIndex_ErrorsAreNotCached(t *testing.T) {
 	d := fixture(t)
 	sets := d.Sets.(*fakeSets)
-	sets.err = errors.New("disk read failed")
+	sets.setErr(errors.New("disk read failed"))
 	ix := NewIndex(d, time.Hour)
 	if _, err := ix.Query(context.Background(), Query{}); err == nil {
 		t.Fatal("a failed derivation must be an error")
 	}
-	sets.err = nil
+	sets.setErr(nil)
 	res, err := ix.Query(context.Background(), Query{})
-	if err != nil || res.Total != 8 {
+	if err != nil || res.Total != 9 {
 		t.Fatalf("after the store recovers: %v total %d", err, res.Total)
 	}
 	if _, err := NewIndex(Deps{Library: d.Library, Reviews: d.Reviews}, 0).Query(context.Background(), Query{}); err == nil {
 		t.Fatal("an index over a store that cannot scan chapter sets must be an error")
+	}
+}
+
+// ---- the table is held to the sort-and-filter reference it replaced ----------
+
+// referenceSelect is the algorithm the table replaced, kept as the reference: copy
+// the matching rows, lower-case per comparison, sort the copy.
+func referenceSelect(rows []Row, q Query) Result {
+	needle := strings.ToLower(strings.TrimSpace(q.Search))
+	counts := map[string]int{}
+	var picked []Row
+	for i := range rows {
+		row := &rows[i]
+		if q.Files == FilesSingle && row.FileCount != 1 || q.Files == FilesMulti && row.FileCount < 2 {
+			continue
+		}
+		if needle != "" && !strings.Contains(strings.ToLower(row.Title), needle) &&
+			!strings.Contains(strings.ToLower(row.Author), needle) {
+			continue
+		}
+		for _, r := range row.Reasons {
+			counts[r]++
+		}
+		if q.Reason != "" && !slices.Contains(row.Reasons, q.Reason) {
+			continue
+		}
+		picked = append(picked, *row)
+	}
+	less := func(a, b Row) int {
+		switch q.Sort {
+		case SortDuration:
+			if c := cmpInt(a.DurationSec, b.DurationSec); c != 0 {
+				return c
+			}
+		case SortFiles:
+			if c := cmpInt(a.FileCount, b.FileCount); c != 0 {
+				return c
+			}
+		}
+		if c := strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); c != 0 {
+			return c
+		}
+		return strings.Compare(a.BookID, b.BookID)
+	}
+	slices.SortStableFunc(picked, func(a, b Row) int {
+		if q.Desc {
+			return less(b, a)
+		}
+		return less(a, b)
+	})
+	total := len(picked)
+	start := min(max(q.Offset, 0), total)
+	end := total
+	if q.Limit > 0 {
+		end = min(start+q.Limit, total)
+	}
+	return Result{Rows: picked[start:end], Total: total, Counts: counts}
+}
+
+func cmpInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// tieRows is a list built to make every tie-break matter: titles that differ only
+// in case, many rows with the same duration and file count, and every reason
+// combination.
+func tieRows() []Row {
+	titles := []string{"Hush", "hush", "HUSH", "Year One", "year one", "Knightfall", "Zero Year", "Endgame"}
+	authors := []string{"Selina Kyle", "Bruce Wayne", "", "Lucius Fox"}
+	combos := [][]string{
+		{ReasonSynthesized}, {ReasonFakeMarkers}, {ReasonSynthesized, ReasonRefused}, {ReasonNeedsTitles},
+		{ReasonCoverage}, {ReasonSingleChapter}, {ReasonSynthesized, ReasonCoverage}, {ReasonRefused},
+	}
+	rows := make([]Row, 0, 90)
+	for i := range 90 {
+		rows = append(rows, Row{
+			BookID:      fmt.Sprintf("bk-%03d", (i*37)%90), // not in ID order
+			Title:       titles[i%len(titles)],
+			Author:      authors[i%len(authors)],
+			Reasons:     combos[(i/3)%len(combos)],
+			FileCount:   1 + i%3,
+			DurationSec: 100 * (1 + (i/5)%4),
+		})
+	}
+	return rows
+}
+
+func resultsEqual(a, b Result) string {
+	if a.Total != b.Total {
+		return fmt.Sprintf("total %d vs %d", a.Total, b.Total)
+	}
+	if len(a.Rows) != len(b.Rows) {
+		return fmt.Sprintf("%d rows vs %d", len(a.Rows), len(b.Rows))
+	}
+	for i := range a.Rows {
+		if a.Rows[i].BookID != b.Rows[i].BookID {
+			return fmt.Sprintf("row %d: %s vs %s", i, a.Rows[i].BookID, b.Rows[i].BookID)
+		}
+	}
+	if !maps.Equal(a.Counts, b.Counts) {
+		return fmt.Sprintf("counts %v vs %v", a.Counts, b.Counts)
+	}
+	return ""
+}
+
+func TestTable_SelectEqualsTheSortAndFilterReference(t *testing.T) {
+	derived, err := Derive(context.Background(), fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, rows := range map[string][]Row{"fixture": derived, "ties": tieRows(), "empty": nil} {
+		tb := newTable(rows)
+		n := 0
+		for _, reason := range append([]string{""}, Reasons...) {
+			for _, files := range []string{"", FilesSingle, FilesMulti, "bogus"} {
+				for _, search := range []string{"", "  KYLE ", "hush", "zzz"} {
+					for _, sortKey := range []string{"", SortTitle, SortDuration, SortFiles, "bogus"} {
+						for _, desc := range []bool{false, true} {
+							for _, page := range [][2]int{{0, 0}, {0, 3}, {2, 3}, {7, 1000}, {-4, 2}, {500, 3}} {
+								q := Query{Reason: reason, Files: files, Search: search, Sort: sortKey, Desc: desc, Offset: page[0], Limit: page[1]}
+								want := referenceSelect(rows, q)
+								got := tb.Select(q)
+								if diff := resultsEqual(got, want); diff != "" {
+									t.Fatalf("%s: query %+v: %s", name, q, diff)
+								}
+								n++
+							}
+						}
+					}
+				}
+			}
+		}
+		if n < 1000 {
+			t.Fatalf("%s: compared only %d queries", name, n)
+		}
+	}
+}
+
+// A page is never a nil list, and the Counts a caller gets is its own map: changing
+// it must not change the next request's answer (the table's per-reason counts are
+// shared).
+func TestTable_SelectResultsAreSafeToKeep(t *testing.T) {
+	tb := newTable(tieRows())
+	first := tb.Select(Query{Limit: 2})
+	first.Counts[ReasonSynthesized] = -1
+	first.Rows[0].Title = "changed"
+	second := tb.Select(Query{Limit: 2})
+	if second.Counts[ReasonSynthesized] <= 0 || second.Rows[0].Title == "changed" {
+		t.Fatalf("a caller's edits reached the table: %+v", second)
+	}
+	empty := tb.Select(Query{Search: "no such book"})
+	if empty.Rows == nil || len(empty.Rows) != 0 || empty.Total != 0 {
+		t.Fatalf("an empty page is an empty list: %+v", empty)
+	}
+}
+
+// ---- multi-file inference and coverage ---------------------------------------
+
+func TestIsOnePerFile(t *testing.T) {
+	file := func(title, name string) database.BookFileCore {
+		return database.BookFileCore{Title: title, FilePath: "/library/" + name}
+	}
+	chapters := func(titles ...string) []database.Chapter {
+		out := make([]database.Chapter, len(titles))
+		for i, title := range titles {
+			out[i] = database.Chapter{ID: i, Title: title}
+		}
+		return out
+	}
+	idx := func(n int) []int32 {
+		out := make([]int32, n)
+		for i := range out {
+			out[i] = int32(i)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name     string
+		chapters []database.Chapter
+		files    []database.BookFileCore
+		want     bool
+	}{
+		{"titles match file titles", chapters("Disc 1", "Disc 2"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, true},
+		{"files in another order", chapters("Disc 1", "Disc 2"), []database.BookFileCore{file("Disc 2", "b.mp3"), file("Disc 1", "a.mp3")}, true},
+		{"titles match file names", chapters("a.mp3", "b.mp3"), []database.BookFileCore{file("", "a.mp3"), file("", "b.mp3")}, true},
+		{"titles match names without the extension", chapters("a", "b"), []database.BookFileCore{file("", "a.mp3"), file("", "b.mp3")}, true},
+		{"fewer chapters than files", chapters("Disc 1"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
+		{"more chapters than files", chapters("Disc 1", "Disc 2", "Disc 3"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
+		{"same count, real titles", chapters("Opening", "Epilogue"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
+		{"one file cannot carry two chapters", chapters("Disc 1", "Disc 1"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
+		// Chapter "X" fits both files, chapter "Y" only the first: a first-fit pairing
+		// gives the first file to "X" and strands "Y".
+		{"a first-fit pairing would fail", chapters("X", "Y"), []database.BookFileCore{file("X", "Y.mp3"), file("X", "b.mp3")}, true},
+	} {
+		if got := isOnePerFile(tc.chapters, tc.files, idx(len(tc.files))); got != tc.want {
+			t.Errorf("%s: isOnePerFile = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCoverageMismatch(t *testing.T) {
+	multi := func(totalSec int) bookFiles { return bookFiles{count: 2, durationSec: totalSec} }
+	for _, tc := range []struct {
+		name   string
+		endSec float64
+		bf     bookFiles
+		want   bool
+	}{
+		{"exact", 6000, multi(6000), false},
+		{"short by the 30 s floor", 570, multi(600), false},
+		{"short by more than the floor", 569, multi(600), true},
+		{"short by 2 percent of a long book", 9800, multi(10000), false},
+		{"short by more than 2 percent", 9799, multi(10000), true},
+		{"the floor beats 2 percent of a short book", 590, multi(600), false},
+		{"runs past the audio by more than the tolerance", 10201, multi(10000), true},
+		{"runs past the audio within the tolerance", 10200, multi(10000), false},
+		{"a second file the set does not reach", 3000, multi(7000), true},
+		{"a single file is never claimed", 100, bookFiles{count: 1, durationSec: 6000}, false},
+		{"an unmeasured file makes no claim", 100, bookFiles{count: 2, durationSec: 600, unknownDur: 1}, false},
+		{"no known duration makes no claim", 100, bookFiles{count: 2}, false},
+	} {
+		if got := coverageMismatch(tc.endSec, tc.bf); got != tc.want {
+			t.Errorf("%s: coverageMismatch(%v, %+v) = %v, want %v", tc.name, tc.endSec, tc.bf, got, tc.want)
+		}
 	}
 }
