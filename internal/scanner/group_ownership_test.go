@@ -7,9 +7,11 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -124,6 +126,17 @@ func (f *splitFolderFixture) scan(t *testing.T) int {
 	return skips.Total()
 }
 
+// group is groupFilesIntoBooks over the folder with the run's scan-cache map
+// installed, as the walk of an incremental scan sees it.
+func (f *splitFolderFixture) group(t *testing.T) []Book {
+	t.Helper()
+	cache, err := f.store.GetScanCacheMap()
+	require.NoError(t, err)
+	release := AcquireScanCache(cache)
+	defer release()
+	return groupFilesIntoBooks(context.Background(), f.paths(t))
+}
+
 // state is what the scan must leave alone: every book's path, and the one
 // owner of every file.
 func (f *splitFolderFixture) state(t *testing.T) (map[string]string, map[string]string) {
@@ -209,6 +222,9 @@ func TestRescanOfSplitChapterFolder_DoesNotFreeze(t *testing.T) {
 				require.Equal(t, "Gotham Press", f.publisher(t, id), "%s: its tags were not read", names[i])
 			}
 
+			require.Len(t, f.group(t), 1,
+				"an unchanged folder must be kept as the rules grouped it (the worker skips it): no ownership read")
+
 			f.write(t, names[2], tc.album(2), "Wayne Enterprises", base.Add(time.Hour))
 			require.NoError(t, f.store.MarkNeedsRescan(ids[4]))
 
@@ -285,33 +301,145 @@ func TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze(t *testing.T) {
 }
 
 // TestSplitGroupByOwner pins the shape each existing owner gets back, and
-// that an ownerless file is a book of its own only when a book sits at it.
+// that an ownerless file is a book of its own only when it may be read as
+// itself.
 func TestSplitGroupByOwner(t *testing.T) {
 	dir := "/library/Hush"
 	p := func(n string) string { return filepath.Join(dir, n) }
 	group := &Book{
-		FilePath: p("Hush 10.mp3"),
-		SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 3.mp3"), p("Hush 10.mp3"), p("Hush 4.mp3"),
-			p("Hush 5.mp3"), p("Hush 6.mp3"), p("Hush 7.mp3")},
+		FilePath: p("Hush 1.mp3"),
+		SegmentFiles: []string{p("Hush 1.mp3"), p("Hush 2.mp3"), p("Hush 3.mp3"), p("Hush 4.mp3"),
+			p("Hush 5.mp3"), p("Hush 6.mp3"), p("Hush 10.mp3"), p("Hush 11.mp3"), p("Hush 12.mp3")},
 		sharesDirectory: true,
 	}
 	owner := map[string]string{
-		p("Hush 2.mp3"): "A", p("Hush 10.mp3"): "A", p("Hush 3.mp3"): "B",
-		p("Hush 4.mp3"): "", p("Hush 5.mp3"): "C", p("Hush 6.mp3"): "C", p("Hush 7.mp3"): "",
+		p("Hush 1.mp3"): "A", p("Hush 2.mp3"): "D", p("Hush 10.mp3"): "D", p("Hush 3.mp3"): "B",
+		p("Hush 4.mp3"): "", p("Hush 5.mp3"): "C", p("Hush 6.mp3"): "C", p("Hush 11.mp3"): "",
+		p("Hush 12.mp3"): "A",
 	}
-	bookAt := func(f string) (bool, error) { return f == p("Hush 4.mp3"), nil }
-	parts, unimported, err := splitGroupByOwner(group, owner, bookAt)
+	// D's stored key is "Hush 10"; C's is its folder, so it takes its first
+	// file in byte order; A holds the group's key.
+	ownerPaths := map[string]string{"A": p("Hush 1.mp3"), "B": p("Hush 3.mp3"), "C": dir, "D": p("Hush 10.mp3")}
+	readAsItself := func(f string) (bool, error) { return f == p("Hush 4.mp3"), nil }
+	parts, unimported, err := splitGroupByOwner(group, owner, ownerPaths, readAsItself)
 	require.NoError(t, err)
-	require.Equal(t, 1, unimported, "Hush 7 has no row and no book: it must be left out")
+	require.Equal(t, 1, unimported, "Hush 11 may not be read as itself: it must be left out")
 	require.Equal(t, []Book{
+		{FilePath: p("Hush 1.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 1.mp3"), p("Hush 12.mp3")}, sharesDirectory: true},
 		{FilePath: p("Hush 10.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 10.mp3")}, sharesDirectory: true},
 		{FilePath: p("Hush 3.mp3"), Format: ".mp3"},
 		{FilePath: p("Hush 4.mp3"), Format: ".mp3"},
 		{FilePath: p("Hush 5.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 5.mp3"), p("Hush 6.mp3")}, sharesDirectory: true},
 	}, parts)
 
-	_, _, err = splitGroupByOwner(group, owner, func(string) (bool, error) { return false, os.ErrPermission })
+	_, _, err = splitGroupByOwner(group, owner, ownerPaths, func(string) (bool, error) { return false, os.ErrPermission })
 	require.ErrorIs(t, err, os.ErrPermission, "a lookup error must reach the caller, which keeps the group")
+}
+
+// TestRescanOfSplitFolder_OwnerKeepsItsLookupKey: unpadded chapter numbers
+// sort "10" before "2" by name but after it by number. A book owning "2
+// Robin" and "10 Bane", stored at "10 Bane", is handed back at "10 Bane":
+// taking the first file in natural order would move its row to "2 Robin".
+func TestRescanOfSplitFolder_OwnerKeepsItsLookupKey(t *testing.T) {
+	names := []string{"1 The Joker.mp3", "2 Robin.mp3", "3 Two-Face.mp3", "4 The Penguin.mp3", "5 Poison Ivy.mp3",
+		"6 Catwoman.mp3", "7 Scarecrow.mp3", "8 Mr. Freeze.mp3", "9 Harley Quinn.mp3", "10 Bane.mp3"}
+	// Five of ten tagged, the first file not: the detector wants 75% and the
+	// small-folder fast path reads only the first three files by name.
+	tagged := map[string]bool{"2 Robin.mp3": true, "3 Two-Face.mp3": true, "4 The Penguin.mp3": true, "5 Poison Ivy.mp3": true, "10 Bane.mp3": true}
+	// Each stored key is the one a fallback would not pick: natural order
+	// picks "2 Robin" over "10 Bane", byte order picks "10 Bane" over
+	// "2 Robin". Only the owner's stored FilePath keeps both.
+	for _, stored := range []string{"10 Bane.mp3", "2 Robin.mp3"} {
+		t.Run("stored at "+stored, func(t *testing.T) {
+			f := newSplitFolderFixture(t)
+			base := time.Now().Add(-48 * time.Hour)
+			path := map[string]string{}
+			for _, n := range names {
+				album := ""
+				if tagged[n] {
+					album = "Knightfall"
+				}
+				path[n] = f.write(t, n, album, "Gotham Press", base)
+			}
+			owner := f.book(t, "Knightfall", path[stored], path["2 Robin.mp3"], path["10 Bane.mp3"])
+			for _, n := range names {
+				if n != "2 Robin.mp3" && n != "10 Bane.mp3" {
+					f.book(t, n, path[n], path[n])
+				}
+			}
+			grouped := groupFilesByRules(context.Background(), f.paths(t))
+			require.Len(t, grouped, 1, "precondition: the folder rule must group the folder as one book")
+			require.Equal(t, path["1 The Joker.mp3"], grouped[0].FilePath, "precondition: the group's key is not the owner's")
+			require.NoError(t, f.store.MarkNeedsRescan(owner))
+			paths0, owners0 := f.state(t)
+
+			require.Zero(t, f.scan(t), "the scan refused a book for its files' ownership")
+			require.False(t, f.needsRescan(t, owner), "the owner was not re-read")
+			paths1, owners1 := f.state(t)
+			require.Equal(t, path[stored], paths1[owner], "the owner's row moved off its lookup key")
+			require.Equal(t, paths0, paths1, "a book was created, removed or moved")
+			require.Equal(t, owners0, owners1, "a file changed owner")
+		})
+	}
+}
+
+// TestRescanOfSplitFolder_BookAtPathIsNotRewritten: a file no book owns is
+// read as the book at its path only when that book is live, has no rows at
+// all and owns nothing in the group. A book whose FilePath is stale (its one
+// row is elsewhere) or that is in the trash must not be rewritten from the
+// file's tags and hash -- a wrong hash on a live row also misleads dedup.
+func TestRescanOfSplitFolder_BookAtPathIsNotRewritten(t *testing.T) {
+	names := []string{"01 The Joker.mp3", "02 The Riddler.mp3", "03 Two-Face.mp3", "04 The Penguin.mp3"}
+	for _, tc := range []struct {
+		name string
+		make func(t *testing.T, f *splitFolderFixture, at string) string
+	}{
+		{"stale path: its row is elsewhere", func(t *testing.T, f *splitFolderFixture, at string) string {
+			elsewhere := filepath.Join(t.TempDir(), "The Joker.mp3")
+			require.NoError(t, os.WriteFile(elsewhere, []byte("elsewhere"), 0o644))
+			b, err := f.store.CreateBook(&database.Book{Title: "The Joker", FilePath: at, FileHash: new("deadbeef")})
+			require.NoError(t, err)
+			require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: elsewhere, TrackNumber: 1}))
+			return b.ID
+		}},
+		{"in the trash", func(t *testing.T, f *splitFolderFixture, at string) string {
+			b, err := f.store.CreateBook(&database.Book{Title: "The Joker", FilePath: at, FileHash: new("deadbeef"),
+				MarkedForDeletion: new(true)})
+			require.NoError(t, err)
+			return b.ID
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newSplitFolderFixture(t)
+			base := time.Now().Add(-48 * time.Hour)
+			var paths []string
+			for _, n := range names {
+				paths = append(paths, f.write(t, n, "", "Gotham Press", base))
+			}
+			id := tc.make(t, f, paths[0])
+			require.NoError(t, f.store.MarkNeedsRescan(id))
+			before, err := f.store.GetAllBooksCore(0, 0)
+			require.NoError(t, err)
+
+			books := f.group(t)
+			require.Len(t, books, 1, "nothing may be read as the book at the first file: the group must stay as it was")
+			f.scan(t)
+
+			b, err := f.store.GetBookByID(id)
+			require.NoError(t, err)
+			require.NotNil(t, b.FileHash)
+			require.Equal(t, "deadbeef", *b.FileHash, "the book at the path took the file's hash")
+			require.Empty(t, f.publisher(t, id), "the book at the path took the file's tags")
+			after, err := f.store.GetAllBooksCore(0, 0)
+			require.NoError(t, err)
+			require.Len(t, after, len(before), "a book was created")
+			for _, p := range paths {
+				rows, err := database.BookFileRowsAtPath(f.store, p)
+				require.NoError(t, err)
+				require.Empty(t, rows, "%s got a row", filepath.Base(p))
+			}
+		})
+	}
 }
 
 // TestRescanOfSplitFolderWithANewFile_MintsNothing: five books own five
@@ -441,4 +569,174 @@ func TestCheckFileOwnership_Regroup(t *testing.T) {
 			require.Equal(t, want(f), v.regroup)
 		})
 	}
+}
+
+// TestHandBackToOwners_RetiredOnlyFile: a group holding a file only a retired
+// row claims is refused with the retired version's holder as its "owner". The
+// books handed back are the files' real owners; the retired file has no book
+// at its path, so it stays out, and the holder is not named as an owner.
+func TestHandBackToOwners_RetiredOnlyFile(t *testing.T) {
+	f := newRetiredScanFixture(t)
+	a := f.write("batcave/01.mp3", "joker")
+	b := f.write("batcave/02.mp3", "riddler")
+	retired := f.write("batcave/03.mp3", "two-face")
+	owner := map[string]string{}
+	for _, p := range []string{a, b} {
+		bk, err := f.store.CreateBook(&database.Book{Title: filepath.Base(p), FilePath: p})
+		require.NoError(t, err)
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: bk.ID, FilePath: p, TrackNumber: 1}))
+		owner[p] = bk.ID
+	}
+	f.retiredRow(retired, "h-two-face")
+	group := &Book{FilePath: a, SegmentFiles: []string{a, b, retired}}
+
+	v, err := checkFileOwnership(group)
+	require.NoError(t, err)
+	require.Contains(t, v.reason, "retired version of book", "precondition: the retired-only refusal")
+	require.Equal(t, map[string]string{a: owner[a], b: owner[b], retired: ""}, v.regroup)
+
+	parts, d, ok := handBackToOwners(f.store, group)
+	require.True(t, ok)
+	require.Equal(t, []Book{{FilePath: a, Format: ".mp3"}, {FilePath: b, Format: ".mp3"}}, parts)
+	want := []string{owner[a], owner[b]}
+	slices.Sort(want)
+	require.Equal(t, want, d.owners, "the logged owners must be the books handed back, not the retired holder")
+	require.NotContains(t, d.owners, f.holder.ID)
+	require.Equal(t, 1, d.unimported)
+	require.Equal(t, 2, d.accepted)
+}
+
+// TestDeferGroupsToOwnership_KeepsTheGroup covers the cases that leave the
+// group as the rules made it, so the save decides exactly as before.
+func TestDeferGroupsToOwnership_KeepsTheGroup(t *testing.T) {
+	t.Run("an ownership read that fails", func(t *testing.T) {
+		f := newOwnershipFixture(t)
+		other, err := f.store.CreateBook(&database.Book{Title: "Hush", FilePath: f.loose[0]})
+		require.NoError(t, err)
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: other.ID, FilePath: f.loose[0], TrackNumber: 1}))
+		segs := append(append([]string{}, f.chapters...), f.loose...)
+		group := Book{FilePath: segs[0], SegmentFiles: segs}
+		useScannerStore(t, f.store)
+		require.Len(t, deferGroupsToOwnership(context.Background(), []Book{group}), 2,
+			"precondition: with a working store this group is handed back")
+		useScannerStore(t, ownershipErrStore{f.store})
+		require.Equal(t, []Book{group}, deferGroupsToOwnership(context.Background(), []Book{group}))
+	})
+	t.Run("every book handed back would be refused too", func(t *testing.T) {
+		f := newOwnershipFixture(t)
+		useScannerStore(t, f.store)
+		// Two books, each owning one file here and one in another folder:
+		// each one-file part is "part of a larger book" and refused.
+		elsewhere := t.TempDir()
+		var segs []string
+		for i, p := range f.loose {
+			b, err := f.store.CreateBook(&database.Book{Title: filepath.Base(p), FilePath: filepath.Join(elsewhere, fmt.Sprintf("x%d.mp3", i))})
+			require.NoError(t, err)
+			require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1}))
+			other := filepath.Join(elsewhere, fmt.Sprintf("x%d.mp3", i))
+			require.NoError(t, os.WriteFile(other, []byte("x"), 0o644))
+			require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: other, TrackNumber: 2}))
+			segs = append(segs, p)
+		}
+		group := Book{FilePath: segs[0], SegmentFiles: segs}
+		v, err := checkFileOwnership(&group)
+		require.NoError(t, err)
+		require.NotNil(t, v.regroup, "precondition: several owners")
+		_, d, ok := handBackToOwners(f.store, &group)
+		require.False(t, ok, "a split whose every book the save refuses changes nothing and must not be counted")
+		require.Equal(t, 2, d.refused)
+		ctx, counters := withScanRunCounters(context.Background())
+		require.Equal(t, []Book{group}, deferGroupsToOwnership(ctx, []Book{group}))
+		require.Zero(t, counters.groupsDeferred.Load(), "a group kept as it was must not be counted as handed back")
+		require.Zero(t, counters.groupsDeferredFiles.Load())
+	})
+}
+
+// TestRowlessLiveBookAt pins who an ownerless file may be read as: only a live
+// book with no book_file rows at all that owns nothing in the group. A book
+// with a row anywhere (a stale FilePath), a trashed one, a retired shell, one
+// of the group's owners and a missing one are all refused, and a store error
+// reaches the caller.
+func TestRowlessLiveBookAt(t *testing.T) {
+	f := newRetiredScanFixture(t)
+	at := func(name string) string { return f.write("batcave/"+name+".mp3", name) }
+	create := func(path string, mark bool) *database.Book {
+		b := &database.Book{Title: filepath.Base(path), FilePath: path}
+		if mark {
+			b.MarkedForDeletion = new(true)
+		}
+		created, err := f.store.CreateBook(b)
+		require.NoError(t, err)
+		return created
+	}
+	owners := map[string]bool{}
+
+	live := at("01 Joker")
+	create(live, false)
+
+	stale := at("02 Riddler")
+	staleBook := create(stale, false)
+	require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: staleBook.ID, FilePath: at("elsewhere"), TrackNumber: 1}))
+
+	trashed := at("03 Penguin")
+	create(trashed, true)
+
+	ownerPath := at("04 Bane")
+	ownerBook := create(ownerPath, false)
+	owners[ownerBook.ID] = true
+
+	// The holder's row sits at another path, so only the retired row makes the
+	// shell: its own FilePath is the one the scan reads.
+	shellPath := f.shell.FilePath
+	f.retiredRow(at("05 Scarecrow"), "h-scarecrow")
+
+	for _, tc := range []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"live, no rows, not an owner", live, true},
+		{"live with a row elsewhere", stale, false},
+		{"in the trash", trashed, false},
+		{"one of the group's owners", ownerPath, false},
+		{"a retired shell", shellPath, false},
+		{"no book at the path", at("06 Ivy"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := rowlessLiveBookAt(f.store, tc.path, owners)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+	t.Run("a store error", func(t *testing.T) {
+		got, err := rowlessLiveBookAt(bookFilesErrStore{f.store}, live, owners)
+		require.Error(t, err)
+		require.False(t, got)
+	})
+}
+
+// bookFilesErrStore fails the row read, to prove the rowless test fails closed.
+type bookFilesErrStore struct{ *database.PebbleStore }
+
+func (bookFilesErrStore) GetBookFiles(string) ([]database.BookFile, error) {
+	return nil, errors.New("injected: book file read failed")
+}
+
+// TestFolderChapterBook_ReportsItsEvidence: the rule returns the median
+// duration and the numbering shape it accepted a folder on, which the caller
+// puts on its log line.
+func TestFolderChapterBook_ReportsItsEvidence(t *testing.T) {
+	f := newSplitFolderFixture(t) // stubs every duration to 600 s
+	base := time.Now().Add(-48 * time.Hour)
+	for _, n := range []string{"01 The Joker.mp3", "02 The Riddler.mp3", "03 Two-Face.mp3", "04 The Penguin.mp3"} {
+		f.write(t, n, "", "Gotham Press", base)
+	}
+	book, facts, ok := folderChapterBook(context.Background(), f.paths(t), 0)
+	require.True(t, ok, "precondition: the folder rule accepts the folder")
+	require.Len(t, book.SegmentFiles, 4)
+	require.Equal(t, folderChapterFacts{MedianSec: 600, DiscTrackPairs: false}, facts)
+
+	_, facts, ok = folderChapterBook(context.Background(), f.paths(t)[:2], 0)
+	require.False(t, ok, "a folder under three files is not claimed")
+	require.Zero(t, facts, "nothing is reported for a folder the rule did not accept")
 }

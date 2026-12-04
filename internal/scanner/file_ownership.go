@@ -88,6 +88,9 @@ type fileOwnershipVerdict struct {
 	// more than one does. groupFilesIntoBooks hands such a group back to the
 	// existing books, one book per owner (deferGroupsToOwnership).
 	regroup map[string]string
+	// ownerPaths, set with regroup, is each owning book's stored FilePath:
+	// the lookup key a book handed back keeps when it is one of its files.
+	ownerPaths map[string]string
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -238,6 +241,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 
 	state := make(map[string]ownerState)    // bookID -> what it is
+	ownerPaths := make(map[string]string)   // bookID -> its stored FilePath
 	fileOwners := make(map[string][]string) // scanned file -> owning book IDs (live or soft-deleted)
 	retired := make(map[string][]retiredClaim)
 	anyLive := false
@@ -266,6 +270,9 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 				if err != nil {
 					return fileOwnershipVerdict{}, fmt.Errorf("owner lookup %s for %s: %w", r.BookID, f, err)
 				}
+				if b != nil {
+					ownerPaths[r.BookID] = b.FilePath
+				}
 				switch {
 				case b == nil:
 					st = ownerGone
@@ -287,7 +294,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 
 	if v, ok := retiredOnlyVerdict(scanned, fileOwners, retired); ok {
-		v.regroup = ownerOfEachFile(scanned, fileOwners, state, anyLive)
+		v.regroup, v.ownerPaths = ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths
 		return v, nil
 	}
 
@@ -320,7 +327,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 		if overlays("") {
 			return fileOwnershipVerdict{skip: true, owners: []string{atPath.ID},
 				reason:  "another book already sits at this group's first file; the group would overwrite it",
-				regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive)}, nil
+				regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths: ownerPaths}, nil
 		}
 		return fileOwnershipVerdict{}, nil
 	}
@@ -332,7 +339,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 
 	if len(owners) > 1 {
 		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books",
-			regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive)}, nil
+			regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths: ownerPaths}, nil
 	}
 
 	// One owner. It is this same book only when every one of its PRESENT rows
