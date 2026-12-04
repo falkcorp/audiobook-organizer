@@ -557,7 +557,7 @@ func hasCoverURL(b *database.Book) bool {
 // junction are read through lib only for a row where an author or narrator fill
 // is in view; the survivor's field locks are read only when there is something
 // to carry or to hold. Both are few rows of the library. A library built without
-// a store reads neither (lib.credits, lib.hasNarrators nil).
+// a store reads neither (lib.carryStore nil).
 func fragCarryPlan(lib *fragLibrary, plan *fragGroupPlan, rootDir string) (mergeCarryPlan, error) {
 	sb, ok := lib.books[plan.SurvivorID]
 	if !ok {
@@ -570,10 +570,19 @@ func fragCarryPlan(lib *fragLibrary, plan *fragGroupPlan, rootDir string) (merge
 		}
 	}
 	survivor := sb.carry.book(plan.SurvivorID)
+	// The credit and narrator readers are literals over lib.carryStore (not
+	// func fields read off lib), so the fixer-stores pass follows them to the
+	// store they read; absent a store they stay nil, which skips what needs them.
+	var credits func(bookID string) ([]carryCredit, error)
+	var hasNarrators func(bookID string) (bool, error)
+	if st := lib.carryStore; st != nil {
+		credits = func(id string) ([]carryCredit, error) { return storeCredits(st, id) }
+		hasNarrators = func(id string) (bool, error) { return storeHasNarrators(st, id) }
+	}
 	env := carryEnv{
 		dir:          plan.Dir,
-		credits:      lib.credits,
-		hasNarrators: lib.hasNarrators,
+		credits:      credits,
+		hasNarrators: hasNarrators,
 		seriesExists: func(id int) (bool, error) { _, ok := lib.series[id]; return ok, nil },
 		ownCover:     func() bool { return rootDir != "" && metadata.CoverPathForBook(rootDir, plan.SurvivorID) != "" },
 		realAuthor: func(b *database.Book) (*carryAuthor, error) {
