@@ -37,6 +37,7 @@ import errno
 import hashlib
 import json
 import logging
+import math
 import ntpath
 import os
 import posixpath
@@ -57,6 +58,9 @@ log = logging.getLogger("whisper_path_pipeline")
 PATH_MAP_ENV = "WHISPER_PATH_MAP"
 DEFAULT_CLIP_SECONDS = 90
 MAX_CLIP_SECONDS = 600
+# The furthest into a file a job may start its clip: past any real book (about 11.5
+# days), and it keeps the number handed to ffmpeg a sane one.
+MAX_OFFSET_SECONDS = 1_000_000
 DEFAULT_EXTRACT_TIMEOUT_S = 120
 DEFAULT_EXTRACT_WORKERS = 4
 DEFAULT_HEALTH_PATH_TIMEOUT_S = 2.5
@@ -251,6 +255,13 @@ CAT_SECONDS_INVALID = "seconds_invalid"
 CAT_PATH_INVALID = "path_invalid"
 CAT_PATH_TOO_LONG = "path_too_long"
 CAT_JOB_NOT_OBJECT = "job_not_object"
+CAT_OFFSET_INVALID = "offset_invalid"
+CAT_SEGMENTS_INVALID = "segments_invalid"
+# The clip cut at a NON-ZERO offset came out empty: the offset is at or past the end of
+# the audio (or the audio there cannot be decoded). It is the CALLER's window that is
+# wrong, so it is a bad_request, never the durable ffmpeg_error verdict about the file
+# that an empty clip at offset 0 still is.
+CAT_OFFSET_PAST_END = "offset_past_end"
 # ffmpeg_error: why the clip could not be cut, always about the FILE (a worker-side fault
 # is worker_misconfigured). The first two come from checking the WAV ffmpeg wrote; the
 # next five from a fixed table over ffmpeg's stderr (FFMPEG_STDERR_CATEGORIES); other is
@@ -297,7 +308,15 @@ CODE_CATEGORIES = {
         {CAT_COMPONENT_TOO_LONG, CAT_BAD_CHARACTER, CAT_TRAILING_DOT_OR_SPACE, CAT_RESERVED_NAME}
     ),
     ERR_BAD_REQUEST: frozenset(
-        {CAT_SECONDS_INVALID, CAT_PATH_INVALID, CAT_PATH_TOO_LONG, CAT_JOB_NOT_OBJECT}
+        {
+            CAT_SECONDS_INVALID,
+            CAT_PATH_INVALID,
+            CAT_PATH_TOO_LONG,
+            CAT_JOB_NOT_OBJECT,
+            CAT_OFFSET_INVALID,
+            CAT_SEGMENTS_INVALID,
+            CAT_OFFSET_PAST_END,
+        }
     ),
     ERR_FFMPEG: frozenset(
         {
@@ -673,6 +692,96 @@ def check_seconds(value: Any) -> int:
     return value
 
 
+def check_offset(value: Any) -> float:
+    """A job's "offset": where in the file its clip starts, in seconds. A real number,
+    finite (Python's JSON reader accepts NaN and Infinity, so this must say no) and in
+    0..MAX_OFFSET_SECONDS; a bool is not a number here."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not 0 <= value <= MAX_OFFSET_SECONDS
+    ):
+        raise PathJobError(
+            ERR_BAD_REQUEST,
+            f"offset must be a number in 0..{MAX_OFFSET_SECONDS}",
+            category=CAT_OFFSET_INVALID,
+        )
+    return float(value)
+
+
+def check_segments_flag(value: Any) -> bool:
+    """A job's "segments": a JSON boolean, nothing else (1 and "true" are mistakes)."""
+    if not isinstance(value, bool):
+        raise PathJobError(
+            ERR_BAD_REQUEST, "segments must be a boolean", category=CAT_SEGMENTS_INVALID
+        )
+    return value
+
+
+class Transcript(str):
+    """The text of a clip that also carries the timestamped segments behind it.
+
+    A str on purpose: `Transcript` is what a backend's transcribe() may return in
+    place of a plain str, and everything that already handles the text (equality, len,
+    json, the journal) keeps working untouched, because the value IS the text, computed
+    exactly as before. `segments` is None when the backend gives none, else the list
+    shape_segments() made. It is only ever READ through segments_of(), and it does not
+    survive a str operation (strip, concatenation), which is right: those make new text.
+    """
+
+    segments: list[dict] | None
+
+    def __new__(cls, text: str, segments: list[dict] | None = None):
+        obj = super().__new__(cls, text)
+        obj.segments = segments
+        return obj
+
+
+def segments_of(transcript: Any) -> list[dict] | None:
+    """The segments a backend's answer carries, or None for a plain str (or a backend
+    that gives none): the answer then has no "segments" key, which is "not reported",
+    never an empty list ("no speech")."""
+    return getattr(transcript, "segments", None)
+
+
+def _segment_field(seg: Any, name: str) -> Any:
+    return seg.get(name) if isinstance(seg, dict) else getattr(seg, name, None)
+
+
+def shape_segments(raw: Any) -> list[dict]:
+    """A backend's segments as the wire list [{"start","end","text"}], in seconds from
+    the start of the clip.
+
+    Accepts dicts (mlx_whisper) and objects with .start/.end/.text (faster-whisper) and
+    keeps ONLY those three fields, so tokens, logprobs and word timings never reach a
+    pipe or a body. Times are rounded to milliseconds. A segment whose times are not
+    finite, are negative, or run backwards is DROPPED (and counted in one log line): the
+    Go client discards a whole list that holds one, and a NaN would make Starlette fail
+    the whole response (it serialises with allow_nan=False). A valid empty list is a
+    clip with no speech."""
+    out: list[dict] = []
+    dropped = 0
+    for seg in raw or ():
+        start, end, text = (_segment_field(seg, k) for k in ("start", "end", "text"))
+        usable = (
+            all(isinstance(t, (int, float)) and not isinstance(t, bool) for t in (start, end))
+            and math.isfinite(start)
+            and math.isfinite(end)
+            and 0 <= start <= end
+            and isinstance(text, str)
+        )
+        if not usable:
+            dropped += 1
+            continue
+        out.append(
+            {"start": round(float(start), 3), "end": round(float(end), 3), "text": text.strip()}
+        )
+    if dropped:
+        log.warning("dropped %d unusable segment(s) of %d", dropped, dropped + len(out))
+    return out
+
+
 def error_result(e: BaseException, where: str | None = None) -> dict:
     """The {"text","error"} answer for a failed job, and the only way one is made.
 
@@ -768,6 +877,19 @@ def _stderr_line_faults_on(stderr: bytes, path: str, phrase: str) -> bool:
         if phrase in line and any(sp in line for sp in spellings):
             return True
     return False
+
+
+def wav_has_no_frames(path: str) -> bool:
+    """True when `path` is a WAV with a header and no samples (or too short to hold
+    even a header). False for one that has samples, and for anything unreadable or that
+    does not parse: those are validate_wav's to classify, not an answer about length."""
+    try:
+        if os.path.getsize(path) <= 44:
+            return True
+        with wave.open(path, "rb") as w:
+            return w.getnframes() <= 0
+    except (wave.Error, EOFError, OSError):
+        return False
 
 
 def validate_wav(path: str) -> None:
@@ -982,6 +1104,17 @@ class PathPipeline:
             )
         return self.map_server_path(job.get("path"), pairs), seconds
 
+    def check_window(self, job: dict) -> tuple[float | None, bool]:
+        """(offset, want_segments) of a validated job; raises PathJobError.
+
+        offset is None when the job has no "offset" (the clip starts at the start of the
+        file, as it always did); want_segments is False unless the job said "segments":
+        true. Both are optional and independent, so a job from a client that predates
+        them is exactly the job it always was."""
+        offset = check_offset(job["offset"]) if "offset" in job else None
+        want = check_segments_flag(job["segments"]) if "segments" in job else False
+        return offset, want
+
     # ── extraction ───────────────────────────────────────────────────────────
 
     def _raise_ffmpeg_failure(self, src: str, stderr: bytes, wav: str | None = None) -> None:
@@ -1034,8 +1167,18 @@ class PathPipeline:
             ERR_FFMPEG, _ffmpeg_tail(stderr), category=ffmpeg_stderr_category(stderr, paths)
         )
 
-    def extract_clip(self, src: str, seconds: int) -> tuple[str, str]:
-        """Extract the first `seconds` of `src` to a validated 16 kHz mono WAV.
+    def extract_clip(self, src: str, seconds: int, offset: float | None = None) -> tuple[str, str]:
+        """Extract `seconds` of `src` to a validated 16 kHz mono WAV: the first
+        `seconds` of the file, or, when `offset` is given, the `seconds` that start
+        `offset` seconds in.
+
+        The seek is an INPUT seek (-ss before -i), so ffmpeg jumps to the offset and
+        reads only the window from the library mount rather than decoding up to it. For
+        the audiobook containers this worker accepts the cut lands on the requested time
+        to within a codec frame (ffmpeg decodes from the keyframe before it and trims).
+        A window that starts at or past the end of the audio comes out empty and is
+        answered bad_request: offset_past_end, not ffmpeg_error: an empty clip at a
+        non-zero offset says the window is wrong, not that the file will not decode.
 
         Returns (tmpdir, wav_path); the CALLER removes tmpdir. ffmpeg writes a name
         inside a fresh mkdtemp directory with -y, never a NamedTemporaryFile (which
@@ -1064,7 +1207,7 @@ class PathPipeline:
                         "-format_whitelist",
                         FORMAT_WHITELIST,
                         "-ss",
-                        "0",
+                        "0" if offset is None else f"{offset:.3f}",
                         "-t",
                         str(seconds),
                         # Local files only: no network protocol can be reached through
@@ -1101,6 +1244,14 @@ class PathPipeline:
                 raise PathJobError(ERR_WORKER_MISCONFIGURED, str(e), category=CAT_SPAWN_FAILED)
             if proc.returncode != 0:
                 self._raise_ffmpeg_failure(src, proc.stderr, wav)
+            if offset and wav_has_no_frames(wav):
+                # ffmpeg exits 0 and writes a WAV with a header and no samples when the
+                # seek lands at or past the end of the audio.
+                raise PathJobError(
+                    ERR_BAD_REQUEST,
+                    f"no audio at offset {offset:.3f}s",
+                    category=CAT_OFFSET_PAST_END,
+                )
             validate_wav(wav)
             return tmpdir, wav
         except BaseException:
@@ -1121,6 +1272,24 @@ class PathPipeline:
 
     # ── batch handling ───────────────────────────────────────────────────────
 
+    @staticmethod
+    def success_result(text: str, offset: float | None, want_segments: bool) -> dict:
+        """The answer for a job that transcribed. `text` may be a Transcript.
+
+        An untimed job gets {"text","error"} and nothing else, byte for byte what it
+        always got. A job with an offset also gets "offset", the one this worker
+        applied: the client treats a timed job whose answer does not echo its offset as
+        cut from the wrong place (an older worker), so the echo is what makes a
+        mismatched deploy visible. A job that asked for segments gets "segments" when the
+        backend gave them; a backend that gave none leaves the key out (not reported),
+        never [] (no speech)."""
+        out: dict = {"text": text, "error": None}
+        if offset is not None:
+            out["offset"] = offset
+        if want_segments and (segs := segments_of(text)) is not None:
+            out["segments"] = segs
+        return out
+
     def run_path_jobs(
         self,
         jobs: dict[str, Any],
@@ -1129,7 +1298,8 @@ class PathPipeline:
     ) -> dict[str, dict]:
         """Run every job; never raises. One result per key, errors isolated.
 
-        `transcribe(wav_path)` is the server's model: it returns the text, or
+        `transcribe(wav_path)` is the server's model: it returns the text (a plain
+        str, or a Transcript that also carries timestamped segments), or
         raises PathJobError (a coded verdict), ChildFaultError (it could not
         start), or any other exception (a whisper_error).
 
@@ -1140,11 +1310,13 @@ class PathPipeline:
         clip when they finish (discard_extraction)."""
         results: dict[str, dict] = {}
         pending: dict[str, concurrent.futures.Future] = {}
+        windows: dict[str, tuple[float | None, bool]] = {}
         pool = self.get_extract_pool()
         refused: list[tuple[str, PathJobError]] = []
         for key, job in jobs.items():
             try:
                 src, seconds = self.prepare_path_job(job)
+                windows[key] = self.check_window(job)
             except PathJobError as e:
                 results[key] = error_result(e)
                 refused.append((key, e))
@@ -1156,7 +1328,13 @@ class PathPipeline:
                 results[key] = error_result(refusal)
                 refused.append((key, refusal))
                 continue
-            pending[key] = pool.submit(self.extract_clip, src, seconds)
+            offset = windows[key][0]
+            # An untimed job is cut exactly as it always was (two arguments).
+            pending[key] = (
+                pool.submit(self.extract_clip, src, seconds)
+                if offset is None
+                else pool.submit(self.extract_clip, src, seconds, offset)
+            )
         log_refusals(refused, len(jobs))
         start_fault: ChildFaultError | None = None
         try:
@@ -1181,7 +1359,7 @@ class PathPipeline:
                         continue
                     text = transcribe(wav)
                     log.info(f"transcribed path job {key}: {len(text)} chars")
-                    results[key] = {"text": text, "error": None}
+                    results[key] = self.success_result(text, *windows[key])
                 except PathJobError as e:
                     results[key] = error_result(e, f"path job {key} failed")
                 except ChildFaultError as e:
@@ -1222,6 +1400,11 @@ class PathPipeline:
         pairs, err = self.path_map()
         out: dict = {
             "path_pipeline": bool(pairs),
+            # This build honours a job's "offset" and returns "segments" for a job
+            # that asks for them. An older worker omits the key; the Go client
+            # refuses to send it a timed job, which it would cut from the start of
+            # the file.
+            "path_windows": True,
             "path_prefixes": [server for server, _ in pairs],
             "path_roots": [
                 {"prefix": server, "readable": probe and self.root_readable(local)}
@@ -1425,7 +1608,11 @@ def install_path_routes(
 
     @app.post("/transcribe-path-batch")
     def transcribe_path_batch(body: Annotated[dict, Body()], request: Request):
-        """{"jobs": {key: {"path","seconds"}}} -> {"results": {key: {"text","error"}}}.
+        """{"jobs": {key: {"path","seconds"[,"offset","segments"]}}} ->
+        {"results": {key: {"text","error"[,"offset","segments"]}}}.
+
+        "offset" (seconds into the file) starts the clip there; the answer echoes it.
+        "segments": true adds [{"start","end","text"}] in seconds from the clip's start.
 
         Keys are echoed verbatim. Jobs are validated one by one, not through one
         request model, so a single malformed job cannot 422 the whole batch.
