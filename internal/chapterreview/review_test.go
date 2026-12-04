@@ -197,6 +197,7 @@ func fixture(t *testing.T) Deps {
 		{ID: "b-embedded-gained-file", Title: "Night of the Owls", AuthorName: "Jason Todd"},
 		{ID: "b-detected-multi", Title: "Death of the Family", AuthorName: "Jim Gordon"},
 		{ID: "b-unmeasured-multi", Title: "Under the Red Hood", AuthorName: "Oswald Cobblepot"},
+		{ID: "b-legacy-moved-files", Title: "Gotham Central", AuthorName: "Alfred Pennyworth"},
 	}
 	files := []database.BookFileCore{
 		fileOf("b-nostore", 36000),
@@ -225,6 +226,20 @@ func fixture(t *testing.T) Deps {
 		// One file was never measured: the total is unknown and no claim is made.
 		namedFile("b-unmeasured-multi", "Part A", 600), unmeasuredFile("b-unmeasured-multi", "Part B"),
 	}
+	// A legacy per-file set whose files were organized after it was written: the
+	// paths changed and the file rows carry no title, so only the name each file was
+	// imported under (OriginalFilename) still matches the chapter titles. The file
+	// durations differ from the chapter lengths (same total), so the length test
+	// cannot rescue it either.
+	for i, secs := range []int{500, 600, 700, 800} {
+		d := secs
+		files = append(files, database.BookFileCore{
+			ID: fmt.Sprintf("b-legacy-moved-files-%d", i+1), BookID: "b-legacy-moved-files",
+			FilePath:         fmt.Sprintf("/library/organized/gotham-central-%02d.mp3", i+1),
+			OriginalFilename: fmt.Sprintf("Disc %d.mp3", i+1),
+			Duration:         &d,
+		})
+	}
 	retired := fileOf("b-retired", 100)
 	retired.Retired = true
 	files = append(files, retired)
@@ -251,6 +266,11 @@ func fixture(t *testing.T) Deps {
 		// Markers that end far short of the one file whose duration is known, with
 		// the other file never measured.
 		"b-unmeasured-multi": irregularSet(chaptersource.Embedded, "Opening", "The Joke", "Epilogue"),
+		// Four chapters titled by the old file names, lengths 600+600+600+800.
+		"b-legacy-moved-files": {
+			{ID: 0, StartSec: 0, EndSec: 600, Title: "Disc 1"}, {ID: 1, StartSec: 600, EndSec: 1200, Title: "Disc 2"},
+			{ID: 2, StartSec: 1200, EndSec: 1800, Title: "Disc 3"}, {ID: 3, StartSec: 1800, EndSec: 2600, Title: "Disc 4"},
+		},
 	}
 	order := make([]string, 0, len(sets))
 	for id := range sets {
@@ -293,6 +313,7 @@ func TestSelect_ClassifiesEveryShape(t *testing.T) {
 		"b-nostore":             {ReasonSynthesized},
 		"b-synth":               {ReasonSynthesized},
 		"b-legacy-multi":        {ReasonSynthesized},
+		"b-legacy-moved-files":  {ReasonSynthesized},
 		"b-legacy-single-whole": {ReasonSingleChapter},
 		"b-track-rip":           {ReasonFakeMarkers},
 		"b-needs-titles":        {ReasonNeedsTitles},
@@ -318,8 +339,8 @@ func TestSelect_ClassifiesEveryShape(t *testing.T) {
 			t.Errorf("%s must not be listed", id)
 		}
 	}
-	if res.Total != 9 {
-		t.Errorf("Total = %d, want 9", res.Total)
+	if res.Total != fixtureTotal {
+		t.Errorf("Total = %d, want %d", res.Total, fixtureTotal)
 	}
 }
 
@@ -335,6 +356,11 @@ func TestSelect_RowDetail(t *testing.T) {
 	if r := rows["b-nostore"]; r.StoredSource != StoredNone || r.EffectiveSource != chaptersource.Synthesized ||
 		r.FileCount != 1 || r.DurationSec != 36000 || r.StoredChapterCount != 0 {
 		t.Errorf("no stored set: %+v", r)
+	}
+	// Files organized after the set was written still read as the per-file set, by
+	// the name each was imported under.
+	if r := rows["b-legacy-moved-files"]; r.StoredSource != chaptersource.Unknown || r.EffectiveSource != chaptersource.Synthesized || r.FileCount != 4 {
+		t.Errorf("legacy per-file set on files that were moved: %+v", r)
 	}
 	if r := rows["b-legacy-multi"]; r.StoredSource != chaptersource.Unknown || r.EffectiveSource != chaptersource.Synthesized || r.FileCount != 3 {
 		t.Errorf("legacy per-file set is inferred synthesized: %+v", r)
@@ -381,7 +407,7 @@ func TestSelect_FiltersAndCounts(t *testing.T) {
 		t.Fatalf("reason=refused: %+v", res.Rows)
 	}
 	// The reason filter does not change the chip counts.
-	if res.Counts[ReasonSynthesized] != 4 || res.Counts[ReasonFakeMarkers] != 1 || res.Counts[ReasonSingleChapter] != 1 ||
+	if res.Counts[ReasonSynthesized] != 5 || res.Counts[ReasonFakeMarkers] != 1 || res.Counts[ReasonSingleChapter] != 1 ||
 		res.Counts[ReasonNeedsTitles] != 1 || res.Counts[ReasonCoverage] != 2 || res.Counts[ReasonRefused] != 1 {
 		t.Errorf("counts under reason filter: %v", res.Counts)
 	}
@@ -396,8 +422,8 @@ func TestSelect_FiltersAndCounts(t *testing.T) {
 		t.Errorf("files=single total = %d", res.Total)
 	}
 	res, _ = build(context.Background(), d, Query{Files: FilesMulti})
-	if res.Total != 4 {
-		t.Errorf("files=multi total = %d, want 4 (b-synth, b-legacy-multi, b-legacy-gained-file, b-embedded-gained-file)", res.Total)
+	if res.Total != 5 {
+		t.Errorf("files=multi total = %d, want 5 (b-synth, b-legacy-multi, b-legacy-moved-files, b-legacy-gained-file, b-embedded-gained-file)", res.Total)
 	}
 
 	res, _ = build(context.Background(), d, Query{Search: "  kyle "})
@@ -450,7 +476,7 @@ func TestSelect_Sort(t *testing.T) {
 		t.Errorf("longest first: got %s", res.Rows[0].BookID)
 	}
 	res, _ = build(context.Background(), d, Query{Sort: SortFiles, Desc: true})
-	if res.Rows[0].BookID != "b-legacy-multi" {
+	if res.Rows[0].BookID != "b-legacy-moved-files" {
 		t.Errorf("most files first: got %s", res.Rows[0].BookID)
 	}
 	res, _ = build(context.Background(), d, Query{})
@@ -514,7 +540,7 @@ var batmanTitles = map[string]bool{
 	"The Killing Joke": true, "Knightfall": true, "Batman: Earth One": true, "Court of Owls": true,
 	"Zero Year": true, "Endgame": true, "Batman: Hush Returns": true, "Batman: Contagion": true,
 	"Arkham Asylum": true, "Battle for the Cowl": true, "Night of the Owls": true,
-	"Death of the Family": true, "Under the Red Hood": true,
+	"Death of the Family": true, "Under the Red Hood": true, "Gotham Central": true,
 }
 
 // syntheticTitle is the generated rows of the bulk tests ("bulk-0007").
@@ -703,6 +729,9 @@ func TestIndex_QueryEqualsbuild(t *testing.T) {
 	}
 }
 
+// fixtureTotal is the number of books the fixture lists.
+const fixtureTotal = 10
+
 func scansOf(d Deps) int64 { return d.Sets.(*fakeSets).scans.Load() }
 
 // waitFor polls cond until it holds or the deadline passes. The tests below wait on
@@ -838,8 +867,8 @@ func TestIndex_ABurstPastTheTTLStartsOneRefresh(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			res, err := ix.Query(context.Background(), Query{})
-			if err == nil && res.Total != 9 {
-				err = fmt.Errorf("total %d, want 9", res.Total)
+			if err == nil && res.Total != fixtureTotal {
+				err = fmt.Errorf("total %d, want %d", res.Total, fixtureTotal)
 			}
 			errs <- err
 		}()
@@ -897,7 +926,7 @@ func TestIndex_AFailingRefreshIsBoundedByTheStaleCap(t *testing.T) {
 
 	clock.Advance(2 * time.Minute)
 	res, err := ix.Query(context.Background(), Query{})
-	if err != nil || res.Total != 9 {
+	if err != nil || res.Total != fixtureTotal {
 		t.Fatalf("inside the stale window the last snapshot is served: %v total %d", err, res.Total)
 	}
 	waitFor(t, "the failing refresh to run", func() bool { return scansOf(d) >= 2 })
@@ -907,7 +936,7 @@ func TestIndex_AFailingRefreshIsBoundedByTheStaleCap(t *testing.T) {
 		t.Fatal("past the stale cap a failing rebuild must reach the request")
 	}
 	sets.setErr(nil)
-	if res, err := ix.Query(context.Background(), Query{}); err != nil || res.Total != 9 {
+	if res, err := ix.Query(context.Background(), Query{}); err != nil || res.Total != fixtureTotal {
 		t.Fatalf("once the store recovers the next request rebuilds: %v total %d", err, res.Total)
 	}
 }
@@ -928,8 +957,8 @@ func TestIndex_ConcurrentRequestsShareOneBuild(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			res, err := ix.Query(context.Background(), Query{})
-			if err == nil && res.Total != 9 {
-				err = fmt.Errorf("total %d, want 9", res.Total)
+			if err == nil && res.Total != fixtureTotal {
+				err = fmt.Errorf("total %d, want %d", res.Total, fixtureTotal)
 			}
 			errs <- err
 		}()
@@ -968,8 +997,8 @@ func TestIndex_ManyRequestsDuringContinuousWritesRunAtMostTwoBuilds(t *testing.T
 		go func() {
 			defer wg.Done()
 			res, err := ix.Query(context.Background(), Query{})
-			if err == nil && res.Total != 9 {
-				err = fmt.Errorf("total %d, want 9", res.Total)
+			if err == nil && res.Total != fixtureTotal {
+				err = fmt.Errorf("total %d, want %d", res.Total, fixtureTotal)
 			}
 			errs <- err
 		}()
@@ -1094,7 +1123,7 @@ func TestIndex_ErrorsAreNotCached(t *testing.T) {
 	}
 	sets.setErr(nil)
 	res, err := ix.Query(context.Background(), Query{})
-	if err != nil || res.Total != 9 {
+	if err != nil || res.Total != fixtureTotal {
 		t.Fatalf("after the store recovers: %v total %d", err, res.Total)
 	}
 	if _, err := NewIndex(Deps{Library: d.Library, Reviews: d.Reviews}, 0).Query(context.Background(), Query{}); err == nil {
@@ -1267,10 +1296,23 @@ func TestIsOnePerFile(t *testing.T) {
 	file := func(title, name string) database.BookFileCore {
 		return database.BookFileCore{Title: title, FilePath: "/library/" + name}
 	}
+	withDur := func(f database.BookFileCore, secs int) database.BookFileCore {
+		f.Duration = &secs
+		return f
+	}
 	chapters := func(titles ...string) []database.Chapter {
 		out := make([]database.Chapter, len(titles))
 		for i, title := range titles {
 			out[i] = database.Chapter{ID: i, Title: title}
+		}
+		return out
+	}
+	timed := func(lengths ...float64) []database.Chapter {
+		out := make([]database.Chapter, len(lengths))
+		start := 0.0
+		for i, l := range lengths {
+			out[i] = database.Chapter{ID: i, StartSec: start, EndSec: start + l, Title: fmt.Sprintf("Chapter %d", i+1)}
+			start += l
 		}
 		return out
 	}
@@ -1281,6 +1323,7 @@ func TestIsOnePerFile(t *testing.T) {
 		}
 		return out
 	}
+	moved := database.BookFileCore{FilePath: "/library/organized/book-01.mp3", OriginalFilename: "Disc 1.mp3"}
 	for _, tc := range []struct {
 		name     string
 		chapters []database.Chapter
@@ -1291,13 +1334,22 @@ func TestIsOnePerFile(t *testing.T) {
 		{"files in another order", chapters("Disc 1", "Disc 2"), []database.BookFileCore{file("Disc 2", "b.mp3"), file("Disc 1", "a.mp3")}, true},
 		{"titles match file names", chapters("a.mp3", "b.mp3"), []database.BookFileCore{file("", "a.mp3"), file("", "b.mp3")}, true},
 		{"titles match names without the extension", chapters("a", "b"), []database.BookFileCore{file("", "a.mp3"), file("", "b.mp3")}, true},
+		{"titles match the name a file was imported under", chapters("Disc 1", "b"), []database.BookFileCore{moved, file("", "b.mp3")}, true},
 		{"fewer chapters than files", chapters("Disc 1"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
 		{"more chapters than files", chapters("Disc 1", "Disc 2", "Disc 3"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
-		{"same count, real titles", chapters("Opening", "Epilogue"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
+		{"same count, real titles, no durations", chapters("Opening", "Epilogue"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
 		{"one file cannot carry two chapters", chapters("Disc 1", "Disc 1"), []database.BookFileCore{file("Disc 1", "a.mp3"), file("Disc 2", "b.mp3")}, false},
 		// Chapter "X" fits both files, chapter "Y" only the first: a first-fit pairing
 		// gives the first file to "X" and strands "Y".
 		{"a first-fit pairing would fail", chapters("X", "Y"), []database.BookFileCore{file("X", "Y.mp3"), file("X", "b.mp3")}, true},
+		// No name matches (the files were renamed and retitled); the lengths are the
+		// files' durations, in another order.
+		{"lengths match durations as sets", timed(900, 300, 600), []database.BookFileCore{
+			withDur(file("", "x.mp3"), 600), withDur(file("", "y.mp3"), 900), withDur(file("", "z.mp3"), 301)}, true},
+		{"lengths within a percent", timed(6000, 6000), []database.BookFileCore{withDur(file("", "x.mp3"), 6050), withDur(file("", "y.mp3"), 5960)}, true},
+		{"lengths that differ", timed(900, 300, 600), []database.BookFileCore{
+			withDur(file("", "x.mp3"), 600), withDur(file("", "y.mp3"), 900), withDur(file("", "z.mp3"), 400)}, false},
+		{"one unmeasured file: the length test makes no claim", timed(900, 300), []database.BookFileCore{withDur(file("", "x.mp3"), 900), file("", "y.mp3")}, false},
 	} {
 		if got := isOnePerFile(tc.chapters, tc.files, idx(len(tc.files))); got != tc.want {
 			t.Errorf("%s: isOnePerFile = %v, want %v", tc.name, got, tc.want)

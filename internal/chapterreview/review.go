@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -297,19 +298,44 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 
 // isOnePerFile reports whether chapters have the shape the scanner's per-file
 // synthesis writes for the book whose live files are files[idx]: one chapter per
-// file, each titled with a file's title, file name, or file name without its
-// extension (scanner.chaptersAreOnePerFile, whose rule this repeats; that package
-// cannot be imported here). Files and chapters are paired as a set, not by
-// position: GetAllBookFilesCore does not return a book's files in track order.
-// The pairing is a bipartite matching, so two files that share a name cannot make
-// a correct set fail.
+// file. Either of two tests establishes it, because each has a blind spot the other
+// covers:
+//
+//   - By title: each chapter is titled with a distinct file's title, file name, name
+//     without its extension, or the name the file was imported under
+//     (scanner.chaptersAreOnePerFile's rule, which that package cannot export here,
+//     plus OriginalFilename). The titles were fixed when the set was written, and an
+//     organize move or a tag write-back changes a file's path and title afterwards,
+//     which is what OriginalFilename and the second test are for.
+//   - By length: every live file has a measured duration and the chapters' lengths
+//     are the files' durations, as sets, within a second or two. This one does not
+//     read a name at all.
+//
+// Files and chapters are paired as sets, not by position: GetAllBookFilesCore does
+// not return a book's files in track order. The title pairing is a bipartite
+// matching, so two files that share a name cannot make a correct set fail.
 func isOnePerFile(chapters []database.Chapter, files []database.BookFileCore, idx []int32) bool {
 	if len(chapters) != len(idx) {
 		return false
 	}
+	return titlesMatchFiles(chapters, files, idx) || lengthsMatchFiles(chapters, files, idx)
+}
+
+func titlesMatchFiles(chapters []database.Chapter, files []database.BookFileCore, idx []int32) bool {
 	matches := func(title string, f *database.BookFileCore) bool {
-		base := filepath.Base(f.FilePath)
-		return title == base || title == strings.TrimSuffix(base, filepath.Ext(base)) || (f.Title != "" && title == f.Title)
+		if f.Title != "" && title == f.Title {
+			return true
+		}
+		for _, path := range []string{f.FilePath, f.OriginalFilename} {
+			if path == "" {
+				continue
+			}
+			base := filepath.Base(path)
+			if title == base || title == strings.TrimSuffix(base, filepath.Ext(base)) {
+				return true
+			}
+		}
+		return false
 	}
 	// owner[j] is the chapter currently paired with file j, or -1.
 	owner := make([]int, len(idx))
@@ -332,6 +358,33 @@ func isOnePerFile(chapters []database.Chapter, files []database.BookFileCore, id
 	}
 	for c := range chapters {
 		if !try(c, make([]bool, len(idx))) {
+			return false
+		}
+	}
+	return true
+}
+
+// lengthsMatchFiles reports whether the chapters' lengths equal the files'
+// durations as sorted lists, each within the larger of one percent and two seconds
+// (the chapter table keeps fractions, the file row whole seconds). It claims
+// nothing when any file has no measured duration.
+func lengthsMatchFiles(chapters []database.Chapter, files []database.BookFileCore, idx []int32) bool {
+	lengths := make([]float64, len(chapters))
+	durs := make([]float64, len(idx))
+	for i, c := range chapters {
+		lengths[i] = c.EndSec - c.StartSec
+	}
+	for j, fi := range idx {
+		d := files[fi].Duration
+		if d == nil || *d <= 0 {
+			return false
+		}
+		durs[j] = float64(*d)
+	}
+	slices.Sort(lengths)
+	slices.Sort(durs)
+	for i := range durs {
+		if math.Abs(lengths[i]-durs[i]) > max(2.0, 0.01*durs[i]) {
 			return false
 		}
 	}
