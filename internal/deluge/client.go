@@ -84,6 +84,10 @@ type TorrentDetail struct {
 	FileProgress   []float64     `json:"file_progress"`
 	FilePriorities []int         `json:"file_priorities"`
 	TotalDone      int64         `json:"total_done"`
+	// PieceLength is the torrent's piece size in bytes; 0 means Deluge did not
+	// report it. A piece is the smallest span Deluge verifies, so a hole shorter
+	// than one cannot be a stretch of unwritten data.
+	PieceLength int64 `json:"piece_length"`
 }
 
 // AbsPath returns the on-disk path of one of the torrent's files.
@@ -291,7 +295,7 @@ var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "
 // built from a copy so the two lists cannot drift.
 var torrentDetailFields = append(append([]string{}, torrentFields...),
 	"ratio", "seeding_time", "time_added", "completed_time", "is_finished",
-	"files", "file_progress", "file_priorities", "total_done")
+	"files", "file_progress", "file_priorities", "total_done", "piece_length")
 
 // ListTorrents returns all torrents with the standard field set.
 func (c *Client) ListTorrents() (map[string]TorrentStatus, error) {
