@@ -183,7 +183,7 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, t
 //
 // Distinct positions, because two files at one position are two copies of one
 // chapter, not a chapter and the rest of its book: the part/disc route already refuses duplicates
-// (contiguousFromStart) but the duration route did not. A joiner whose
+// (folderrule.ContiguousFromStart) but the duration route did not. A joiner whose
 // position (metadata.ChapterPositionNested) equals one the tagged files or an
 // earlier joiner hold stays out, in arrival order. A joiner with no readable
 // position cannot be shown distinct and stays out too; tagged members with no
