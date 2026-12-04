@@ -77,3 +77,17 @@ func decodeSegments(raw json.RawMessage) (segs []Segment, reported bool, problem
 	}
 	return segs, true, ""
 }
+
+// reconcileSegments rejects a segments list that contradicts the transcript it
+// came with: a well-formed EMPTY list next to non-empty text. Recognised speech
+// has at least one segment, so the pair means the worker lost its segments (a
+// worker that dropped every unusable one before this check existed would send
+// exactly this) and an empty list read as "no speech" would tell a boundary check
+// there is no announcement. The result is then "not reported" with the reason in
+// SegmentsProblem, like a malformed list; the text is untouched.
+func reconcileSegments(r *BatchResult) {
+	if r.SegmentsReported && len(r.Segments) == 0 && strings.TrimSpace(r.Text) != "" {
+		r.Segments, r.SegmentsReported = nil, false
+		r.SegmentsProblem = "segments is empty but the transcript has text"
+	}
+}
