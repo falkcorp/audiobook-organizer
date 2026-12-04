@@ -30,6 +30,9 @@ type transcodeVersionStore interface {
 	versionprimary.EnsureStore
 	CreateBook(book *database.Book) (*database.Book, error)
 	CreateBookFile(file *database.BookFile) error
+	// GetBookAuthors reads the original's author credits, which the output's
+	// CreateBook carries over (Book.Authors).
+	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
 }
 
 // recordTranscodedVersion records a finished transcode's output as a new
@@ -165,6 +168,14 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 	// since deleted is not carried onto a new row, which the store would refuse
 	// (and the transcode's record with it).
 	database.DropDanglingSeriesRef(store, nb, "transcode.m4b-record")
+	// The output is the same book, so it carries the same ordered author
+	// credits; AuthorID alone credits only the primary. A read that fails leaves
+	// the list unset and CreateBook credits AuthorID, never nobody.
+	if credits, cerr := store.GetBookAuthors(original.ID); cerr != nil {
+		logf("warn", fmt.Sprintf("Could not read the original's author credits, the M4B record is credited its primary author only: %v", cerr))
+	} else {
+		nb.Authors = copyCreditsFor(credits, nb.ID)
+	}
 	if _, cerr := store.CreateBook(nb); cerr != nil {
 		logf("warn", fmt.Sprintf("Failed to create M4B version record, updating original: %v", cerr))
 		rewritten, updateErr := transcodeLockedGroupWrite(store, original.ID, groupID, groupID, func(b *database.Book) error {
@@ -290,4 +301,17 @@ func nonEmpty(s string) *string {
 		return nil
 	}
 	return &s
+}
+
+// copyCreditsFor is rows re-addressed to bookID, in the order given.
+func copyCreditsFor(rows []database.BookAuthor, bookID string) []database.BookAuthor {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]database.BookAuthor, len(rows))
+	for i, r := range rows {
+		r.BookID = bookID
+		out[i] = r
+	}
+	return out
 }
