@@ -1,5 +1,5 @@
 // file: internal/server/handlers/opaccess/file_moves_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 7d20b6e1-4c93-4f58-b2a9-e51c0d83f764
 // last-edited: 2026-12-04
 
@@ -189,3 +189,58 @@ func TestStampApplyRename(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A security review's probes, as stored params. Each holds two keys that differ
+// only in case: encoding/json reads the later one as sent, and the other one
+// once a map has sorted the object (ops v3's mode resolution, the registry's
+// checkpoint merge on a resume). Whichever way a single reader decides, another
+// decides the opposite, so the rule treats every one of them as asking for the
+// move, and the stamp leaves them alone for the rule to refuse.
+func TestFileMoveStartPermissions_CaseVariantKeysAskForTheMove(t *testing.T) {
+	organize := []auth.Permission{auth.PermLibraryOrganize}
+	for _, tc := range []struct {
+		name   string
+		defID  string
+		params string
+	}{
+		// 1. the kind is read two ways, so the apply kind's rename rule is skipped
+		{"apply-when-scanned kind twice", ApplyWhenScannedDefID, `{"kind":"apply-candidate","KIND":"write-back","book_id":"b1","rename":false}`},
+		{"apply-when-scanned kind twice, native kind", ApplyWhenScannedNativeKind, `{"KIND":"write-back","kind":"apply-candidate","book_id":"b1","rename":false}`},
+		// 2. the decision is read two ways: tags only as sent, a rename once resorted
+		{"apply-when-scanned rename twice", ApplyWhenScannedDefID, `{"kind":"write-back","rename":true,"RENAME":false}`},
+		{"apply-when-scanned rename twice, false last", ApplyWhenScannedDefID, `{"kind":"apply-candidate","RENAME":true,"rename":false}`},
+		// 3. the batch apply's decision, flipped by the resume merge
+		{"batch apply rename twice", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true,"RENAME":false}`},
+		{"batch apply rename twice, native kind", BatchApplyCachedNativeKind, `{"book_ids":["b1"],"Rename":false,"rename":false}`},
+		{"batch apply identical keys", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false,"rename":false}`},
+		// the other two moving defs read their flag the same way
+		{"batch save organize twice", BatchSaveDefID, `{"book_ids":["b1"],"organize":false,"ORGANIZE":false}`},
+		{"bulk write-back rename twice", BulkWriteBackDefID, `{"book_ids":["b1"],"rename":false,"Rename":false}`},
+		// a collision nowhere near the decision still means the bytes are not
+		// to be trusted to read the same everywhere
+		{"nested collision", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false,"pins":{"b1":{"hash":"x","HASH":"y"}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := FileMoveStartPermissions(tc.defID, []byte(tc.params))
+			if len(got) != 1 || got[0] != organize[0] {
+				t.Fatalf("FileMoveStartPermissions(%q, %s) = %v, want %v", tc.defID, tc.params, got, organize)
+			}
+			// a caller's stamp does not paper over it: the params come back as sent
+			for _, may := range []bool{true, false} {
+				if out := StampApplyRename(tc.defID, []byte(tc.params), may); string(out) != tc.params {
+					t.Errorf("StampApplyRename(%q, %s, %v) = %s, want the params unchanged", tc.defID, tc.params, may, out)
+				}
+			}
+		})
+	}
+
+	// the same keys without a collision are not asked about
+	for _, tc := range []struct{ defID, params string }{
+		{BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false,"pins":{"b1":{"hash":"x"}}}`},
+		{ApplyWhenScannedDefID, `{"kind":"write-back","rename":false}`},
+	} {
+		if got := FileMoveStartPermissions(tc.defID, []byte(tc.params)); got != nil {
+			t.Errorf("FileMoveStartPermissions(%q, %s) = %v, want nil", tc.defID, tc.params, got)
+		}
+	}
+}

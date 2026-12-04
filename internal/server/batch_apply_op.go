@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_op.go
-// version: 1.30.1
+// version: 1.31.0
 // guid: 8a3f21d7-6c04-4b91-a2e5-7d0f3b8c5194
-// last-edited: 2026-11-29
+// last-edited: 2026-12-04
 //
 // batch_apply_op registers the "metadata.batch-apply-cached" v2 OperationDef.
 // The HTTP handler BatchApplyFromCache enqueues this and returns the op id
@@ -153,8 +153,8 @@ func summarizeBatchApplyQueued(params json.RawMessage) (int, int, string) {
 // re-deriving the slice arithmetic and proving only that the copy agrees with
 // itself.
 //
-// bookIDs is this attempt's work; watermark indexes into it. pins and mode
-// are the run's own (batchApplyOpParams.Pins and .Mode).
+// bookIDs is this attempt's work; watermark indexes into it. pins, mode and
+// rename are the run's own (batchApplyOpParams.Pins, .Mode and .Rename).
 //
 // deferred is the books the write-back gate never let through. They sit BELOW
 // the watermark — runOne returned nil for them so the loop could keep going —
@@ -168,6 +168,7 @@ func batchApplyCheckpointState(
 	deferred []string,
 	pins map[string]metafetch.CandidatePin,
 	mode string,
+	rename *bool,
 ) batchApplyOpParams {
 	watermark = min(max(watermark, 0), len(bookIDs))
 	remaining := bookIDs[watermark:]
@@ -199,6 +200,11 @@ func batchApplyCheckpointState(
 		OriginalTotal: originalTotal,
 		Pins:          pinsFor(remaining, pins),
 		Mode:          mode,
+		// The run's rename decision travels with it, as the pins and mode do:
+		// a resumed run reads its decision from the checkpoint too, so what
+		// the first attempt was allowed to do cannot depend on how the
+		// params' own spelling of it survives the merge back onto the row.
+		Rename: rename,
 	}
 }
 
@@ -846,7 +852,7 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		CheckpointState: func(_ context.Context, watermark int) error {
 			st := batchApplyCheckpointState(
 				bookIDs, p.WriteBack, originalTotal, watermark,
-				snapshotGateDeferred(), p.Pins, p.Mode)
+				snapshotGateDeferred(), p.Pins, p.Mode, p.Rename)
 			return env.Checkpoint(st)
 		},
 	}, runOne)
@@ -1017,8 +1023,8 @@ func sameRenameDecision(a, b *bool) bool {
 
 // batchApplyOverlay is what HEAD's registry does with a checkpoint: the keys the
 // checkpoint carries replace the params'. batchApplyCheckpointState always
-// writes the remaining books and write_back; the total, pins and mode only when
-// non-empty (omitempty), so an absent key leaves the params' value standing.
+// writes the remaining books and write_back; the total, pins, mode and rename
+// only when non-empty (omitempty), so an absent key leaves the params' value standing.
 func batchApplyOverlay(p, ck batchApplyOpParams) batchApplyOpParams {
 	p.BookIDs, p.WriteBack = ck.BookIDs, ck.WriteBack
 	if ck.OriginalTotal != 0 {
@@ -1029,6 +1035,9 @@ func batchApplyOverlay(p, ck batchApplyOpParams) batchApplyOpParams {
 	}
 	if ck.Mode != "" {
 		p.Mode = ck.Mode
+	}
+	if ck.Rename != nil {
+		p.Rename = ck.Rename
 	}
 	return p
 }

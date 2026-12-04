@@ -1,5 +1,5 @@
 // file: internal/server/file_move_start_permission_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: e4a91c37-0d58-4b2f-96c1-83f7b5d20a6e
 // last-edited: 2026-12-04
 
@@ -138,6 +138,24 @@ func TestFileMoveKinds_NativeDecideIsJudgedAgainstStoredParams(t *testing.T) {
 			require.False(t, unreadable.IsZero(), "params the run could not read fail closed")
 			require.False(t, editsOnly.satisfies(unreadable))
 		})
+	}
+
+	// Stored params that hold two keys differing only in case read one way as
+	// stored and another once a map has sorted them (a resume's merge), so the
+	// hook cannot tell what the run will do: every such row asks for more, and
+	// an edit-only caller cannot continue it. A security review's probes.
+	for _, tc := range []struct{ id, params string }{
+		{applyWhenScannedOpID, `{"kind":"apply-candidate","KIND":"write-back","book_id":"b1"}`},
+		{applyWhenScannedOpID, `{"kind":"write-back","rename":true,"RENAME":false}`},
+		{batchApplyCachedOpID, `{"book_ids":["b1"],"rename":true,"RENAME":false}`},
+		{bulkWriteBackOpID, `{"book_ids":["b1"],"rename":false,"Rename":false}`},
+		{batchSaveOpID, `{"book_ids":["b1"],"organize":false,"ORGANIZE":false}`},
+	} {
+		hook := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(tc.id))).Perms.ParamRequirement
+		req := hook(json.RawMessage(tc.params))
+		require.False(t, req.IsZero(), "%s: colliding stored params %s must ask for more", tc.id, tc.params)
+		require.False(t, editsOnly.satisfies(req), "%s: an edit-only caller must not continue %s", tc.id, tc.params)
+		require.True(t, organizes.satisfies(req), "%s: an organizer can", tc.id)
 	}
 
 	// The organize twin requires library.organize on its own, and needs no hook.

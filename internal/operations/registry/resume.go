@@ -1,7 +1,7 @@
 // file: internal/operations/registry/resume.go
-// version: 1.17.2
+// version: 1.18.0
 // guid: 3c4d5e6f-7a8b-9012-cdef-012345678901
-// last-edited: 2026-11-09
+// last-edited: 2026-12-04
 
 package registry
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -462,6 +463,19 @@ func mergeJSONParams(base, overlay []byte) ([]byte, error) {
 	var over map[string]any
 	if err := json.Unmarshal(overlay, &over); err != nil {
 		return nil, err
+	}
+	// An overlay key replaces the base key it names however the two are
+	// spelled: encoding/json matches a field name case-insensitively, so a base
+	// {"RENAME":false} left beside an overlay {"rename":true} would be two
+	// keys for one field, and the merged object would mean whichever the map's
+	// sorted serialization happened to put last.
+	for k := range merged {
+		for ov := range over {
+			if k != ov && strings.EqualFold(k, ov) {
+				delete(merged, k)
+				break
+			}
+		}
 	}
 	maps.Copy(merged, over)
 	return json.Marshal(merged)
