@@ -87,21 +87,50 @@ the title hold.
 Without F2, F1 would have made 14 rows of one 14-disc work each assemble a
 book of one disc, titled after its disc folder.
 
-`numberedDiscSiblings` finds candidate folders under one parent whose names
-match once the leading number is set aside, and the set is held whole
-(`numbered_set_unsure`). Simulated on all row folders of the prod plan, the
-rule matches exactly those 14 rows and no other row.
+`numberedDiscSiblings` finds folders under one parent whose names match once
+the number is set aside, and holds them whole (`numbered_set_unsure`). It
+reads:
+
+- **Both number positions.** A leading number (`01_<name>`) or a closing
+  one, with or without a part word (`<name> Part 2`, `<name> 3`). A name
+  that ends in a volume word (`<series> Book 2`, `Vol. 2`) is separate
+  works and is not read as a disc. Neither is a year (`<name> 1989`).
+- **Every folder the library knows.** It reads the candidates' import
+  folders and also every file row of the snapshot. So the last disc is still
+  held when its sibling discs were already assembled into a multi-file book.
+- **Every row shape.** It holds the numbered set, and also the key-group
+  row a disc forms when all its files share one name (`Dark Victory 01` to
+  `Dark Victory 08`).
+
+The rule only adds holds, so a false match costs a row and never makes a
+wrong merge. On the prod plan the leading form matches the 14 rows above.
+Among the 5,311 folders the stored rows name in their reasons, the closing
+form matches only `lone_chapter` folders, so it holds no row that is
+applicable today. The fresh plan run (below) shows the full count.
 
 ### F3: junk author fields do not make two authors
 
-- **`realAuthorID`.** A non-person-shaped author that equals the book's own
-  title is now treated as missing ("chap-01" by "chap-01"). The rule was
-  already applied to an author equal to the folder name.
+- **`realAuthorID`.**
+  - A non-person-shaped author that equals the book's own title is now
+    treated as missing ("chap-01" by "chap-01"). The rule was already
+    applied to an author equal to the folder name.
+  - It reads the member's own import folder, and the work folder above it
+    when that folder is a disc folder. Every caller now passes that folder.
+    `groupAuthor` used to pass the row's folder, which for a parent set is
+    the folder above the members.
   - A person-shaped name stays an author even when the title repeats it.
 - **`fragMixedAuthors`** (the folder and parent sets) now uses `realAuthorID`,
   as `numberedSets` already did.
-- **`fragAuthorsDiffer`** treats two names with the same letters and digits
-  as one name ("- Jane Author").
+- **`fragAuthorsDiffer`** treats two names as one when `fragNameKey` gives
+  both the same non-empty key ("- Jane Author" is Jane Author).
+  - `fragNameKey` keeps letters, digits and combining marks. Marks carry
+    the vowels of scripts such as Devanagari and Thai, so names that differ
+    only by a vowel sign stay two names.
+  - A name with no letters at all ("-", "?") is never the same name as
+    another.
+- **`numberedSets`** compares its members' authors by the same name key, not
+  by author row, so two rows of one name do not hold a set. Checked on all 8
+  numbered-set "different authors" rows: none has two rows of one name.
 
 Two real authors still hold the set.
 
@@ -110,7 +139,17 @@ Two real authors still hold the set.
 | Fix | Rows released from their current hold | Expected applicable | Why not more |
 |---|---:|---:|---|
 | F1 + F2 | 15 | +0 to +1 | 14 rows move to the F2 disc hold. They also had no survivor, because their primaries are the renamed copies and not the kept members (G3). The 1 remaining row has a survivor and no long files. It may still meet the same-audio hold against its source-side twin, which sits in a `no_survivor` row of the same work. |
-| F3 | 4 | +0 to +4 | All 4 rows are organized, primary, under 120 min and have a survivor. Each next meets the folder-set join, version-group and duplicate-audio holds, which rows cannot replay. **At least 1 of the 4 has members whose version groups hold download-folder sources (the D1 shape).** Apply it only after D1, or apply it knowing the hand-off promotes those sources. |
+| F3 | 4 | +0 to +4 | All 4 rows are organized, primary, under 120 min and have a survivor. Each next meets the folder-set join, version-group and duplicate-audio holds, which rows cannot replay. **1 of the 4 has members whose version groups hold download-folder sources (the D1 shape). It must be held or left out of any apply until D1 is decided**: applying it lets the hand-off promote those sources. |
+
+### Before any apply
+
+- Run a fresh `fragment-consolidation` plan on the deployed build. Diff it
+  against `01M8ZJFFGMRBVJZ7J9GQ1AFDVX` row by row, and review every row whose
+  state changed, before applying anything.
+- Leave out the D1-shaped F3 row named above until D1 is decided.
+- The 139 `numbered_set_unsure` rows held as "the folder is named for the
+  files' author" were not re-checked against the wider `realAuthorID`. In
+  the fresh plan, check any of them that moves.
 
 ## Gaps that need an owner decision or a bigger design
 
@@ -132,12 +171,17 @@ Options:
    - Pair by the added-at link (journal, then path).
    - Hold any chapter that cannot be paired (`skipped_unpaired_version`).
    - This keeps the copy's ABS item and listening progress.
+   - Effort: 2 to 3 PRs (planner class, apply pairing, tests). Risk: medium
+     to high. It touches version groups and apply. The `review` risk and the
+     sample gate limit the damage.
 2. **Merge the copy side only.** The source side stays split, and the
    existing hand-off crowns each chapter's source primary. ABS does not show
    them (they are not organized), but the library then holds N unorganized
-   primaries.
+   primaries. Effort: 1 PR. Risk: medium (many primaries nobody sees).
 3. **Retire the copy side and re-organize the merged source side.** This
    makes new book ids, so each chapter's ABS item and progress are lost.
+   Effort: 1 PR. Risk: high. Listeners lose their progress, and that cannot
+   be undone.
 
 ### G2: ambiguous parents, 4,009 fragments
 
@@ -150,11 +194,15 @@ parents are duplicate copies of one another or author megarows.
      should resolve to one parent once the duplicates merge.
    - About 950 have one real parent plus a megarow, so they should resolve
      once `folder-books` splits the megarow.
+   - Effort: 0 PRs. Two existing reviewed lane runs. Risk: low, but slow,
+     because both lanes need owner review.
 2. **Teach the planner to pick a parent itself.** When every candidate parent
    is in one version group with the same file count and duration, pick its
    primary. This is faster, but it duplicates `duplicate-copies`' survivor
-   rules.
-3. **Leave them manual.**
+   rules. Effort: 1 PR. Risk: medium (two copies of the survivor rules that
+   can drift apart).
+3. **Leave them manual.** Effort: 0. Risk: none, but 4,009 fragments stay
+   unmerged.
 
 ### G3: cross-disc numbered sets, 14 rows / about 300 books, plus the disc-track sets
 
@@ -172,11 +220,13 @@ Options:
    `folderChapterBook` into `internal/chaptershape` (it already accepts
    contiguous disc-track pairs), and call it from a new `titled-folder-set`
    class that treats numbered sibling folders as discs. Copy-primary survivor
-   election goes in the same PR.
+   election goes in the same PR. Effort: 2 PRs (the lift, then the class).
+   Risk: medium. It adds a new apply class and shares code with the scanner.
 2. **Treat numbered sibling folders as disc folders in `groupDir` only.** This
    is not enough. `numberedSets` hands disc folders to the key groups, and
-   these stems ("01_001") carry no key, so nothing forms.
-3. **Leave them held** for a merge by hand.
+   these stems ("01_001") carry no key, so nothing forms. Effort: 1 PR.
+   Risk: low, but it releases nothing.
+3. **Leave them held** for a merge by hand. Effort: 0. Risk: none.
 
 ### G4: misrecorded import data, 74 rows / 975 books and 16 concatenated paths
 
@@ -188,13 +238,20 @@ first. The live `book_file` paths are clean.
 These are data defects from the import step, not planner logic. 29 of the
 rows also have their files missing.
 
-1. **Recommended: a journaled data repair.** Rewrite the import path rows
-   from the live file path where the recorded name is a bare number shared by
-   every member of a folder, then plan again.
-2. **Teach the planner to fall back.** When every member's recorded original
-   name is the same bare number, order by the current file name and require
-   the live `track_number` to agree.
-3. **Leave them held.**
+1. **Recommended: make the planner fall back, read-only, and fix the
+   importer step.**
+   - When every member's recorded original name is the same bare number,
+     order by the current file name, and require the live `track_number` to
+     agree.
+   - Separately, find and fix the import step that wrote a second absolute
+     path into the import path, so no new rows are written that way.
+   - Effort: 2 PRs. Risk: low to medium. The fallback only reads data, and
+     the `track_number` check holds any set where the two orders disagree.
+2. **A journaled data repair.** Rewrite the import path rows from the live
+   file path. **Not recommended.** The import rows are the only record of
+   where a file came from. Rewriting them destroys that provenance, even
+   with a journal. Effort: 1 PR and a lane run. Risk: high.
+3. **Leave them held.** Effort: 0. Risk: none.
 
 ### G5: files missing on disk, 1,338 rows / 4,785 books
 
@@ -203,8 +260,8 @@ relocate the file, or retire the stale row. A `book_file` row is never
 deleted. It is repointed, or its book is retired.
 
 1. **Recommended:** run the missing-file relocate lane over these book ids
-   first.
-2. **Leave them held.**
+   first. Effort: 0 PRs, one reviewed lane run. Risk: low.
+2. **Leave them held.** Effort: 0. Risk: none.
 
 ### G6: time-range split names, 2 rows / 27 books
 
@@ -212,15 +269,18 @@ These are files named by start and end offset ("…_000m_00s__058m_32s…").
 They are one work, but the leading number is the same on every file.
 
 1. **Recommended:** read the start offset as the order key in `chapterPos`,
-   with a corpus test, in a follow-up.
-2. **Merge by hand.**
+   with a corpus test, in a follow-up. Effort: 1 PR. Risk: low (only the
+   order key changes).
+2. **Merge by hand.** Effort: 2 manual merges. Risk: low.
 
 ### G7: counted parts over the duration gate, 1 row / 3 books
 
 Each part ("N of M", with M equal to the file count) runs 120 min or more.
 
-1. **Recommended: leave it held.** It is one row, merged by hand.
-2. **Exempt complete counted-part sets from the gate.**
+1. **Recommended: leave it held.** It is one row, merged by hand. Effort: 1
+   manual merge. Risk: low.
+2. **Exempt complete counted-part sets from the gate.** Effort: 1 PR. Risk:
+   medium. It weakens the gate that keeps whole books from being merged.
 
 ### G8: `fragNumberedMin = 8`
 
@@ -236,7 +296,9 @@ The size limit that does bind is `fragMinGroup = 3`, one step earlier. A
 folder with only 2 numbered files never forms a set. Both files land in
 `lone_chapter`: 426 folders (852 books) in this plan. Two files are no
 evidence of a chapter sequence, so this PR leaves that limit alone. Those
-folders are part of the `lone_chapter` census in G1.
+folders are part of the `lone_chapter` census in G1. Lowering either limit
+would take 1 PR. Risk: high, because a shelf of short works would be
+merged into one book.
 
 ## Not changed, and why
 
