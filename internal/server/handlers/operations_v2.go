@@ -9,6 +9,7 @@
 package handlers
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -726,6 +727,13 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "params must be JSON")
 		return
 	}
+	// An apply carries the caller's rename decision from here on, so the run
+	// cannot rename for a caller who may not, whatever the library's
+	// auto_rename_on_apply says when it gets to the files.
+	if stamped := h.stampApplyRename(c, body.DefID, raw); !bytes.Equal(stamped, raw) {
+		raw = stamped
+		body.Params = json.RawMessage(stamped)
+	}
 	if !h.defPermissionsHeld(c, body.DefID, raw) {
 		return
 	}
@@ -807,16 +815,36 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, p
 	}
 	required = slices.Concat(required, opaccess.FileMoveStartPermissions(defID, params))
 	for _, p := range required {
-		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
-		if !bridged {
-			held = auth.Can(c.Request.Context(), p)
-		}
-		if !held {
+		if !h.callerHolds(c, p) {
 			httputil.RespondWithForbidden(c, "permission denied: "+string(p))
 			return false
 		}
 	}
 	return true
+}
+
+// callerHolds reports whether the caller holds p, judged as defPermissionsHeld
+// judges each permission: through the principal stage 12 bound under core
+// identity, by the legacy permission set otherwise, and as held when neither
+// enforces (auth off).
+func (h *OperationsV2Handler) callerHolds(c *gin.Context, p auth.Permission) bool {
+	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	if !bridged && !h.enforcePerms {
+		return true
+	}
+	if bridged {
+		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
+		return held
+	}
+	return auth.Can(c.Request.Context(), p)
+}
+
+// stampApplyRename returns params with the caller's rename decision recorded in
+// them (opaccess.StampApplyRename): rename:true when the caller holds
+// library.organize, rename:false when not. Trigger and retry call it before they
+// judge and enqueue, so the run carries the decision it was started under.
+func (h *OperationsV2Handler) stampApplyRename(c *gin.Context, defID string, params []byte) []byte {
+	return opaccess.StampApplyRename(defID, params, h.callerHolds(c, auth.PermLibraryOrganize))
 }
 
 // isRetryableV2Status reports whether a v2 row is finished from the caller's
@@ -890,12 +918,21 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 		return
 	}
 	// A retry starts a run with the old run's params, so what those params ask
-	// for (a Repairs fixer, a file move) is asked of the retrying caller.
-	if !h.defPermissionsHeld(c, row.DefID, []byte(row.Params)) {
+	// for (a Repairs fixer, a file move) is asked of the retrying caller. A new
+	// run of an apply that carries no rename decision (it was started by the
+	// scheduler, or before decisions were recorded) is stamped with this
+	// caller's, so it cannot rename for a caller who may not; an interrupted run
+	// is resumed in place with the params it already has, which are asked as
+	// they stand.
+	retryParams := []byte(row.Params)
+	if !opsregistry.IsInterruptedStatus(row.Status) {
+		retryParams = h.stampApplyRename(c, row.DefID, retryParams)
+	}
+	if !h.defPermissionsHeld(c, row.DefID, retryParams) {
 		return
 	}
 	// A Repairs run is retried only by a caller who may start its fixer.
-	if !h.repairsStartAllowed(c, row.DefID, []byte(row.Params)) {
+	if !h.repairsStartAllowed(c, row.DefID, retryParams) {
 		return
 	}
 
@@ -909,8 +946,8 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	// byte-identical params. An empty stored value is left nil, which EnqueueOp
 	// normalizes to "{}" exactly as a fresh trigger with no params would.
 	var params any
-	if strings.TrimSpace(row.Params) != "" {
-		params = json.RawMessage(row.Params)
+	if strings.TrimSpace(string(retryParams)) != "" {
+		params = json.RawMessage(retryParams)
 	}
 
 	newID, err := h.registry.EnqueueOp(c.Request.Context(), row.DefID, params, servermiddleware.ActorOptions(c)...)

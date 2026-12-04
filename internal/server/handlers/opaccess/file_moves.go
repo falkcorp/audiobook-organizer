@@ -8,9 +8,10 @@ package opaccess
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
+	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 // The write-back definitions that move or rename files when their params say
@@ -50,17 +51,23 @@ const (
 // library.bulk-write-back with rename, a metadata.apply-when-scanned with
 // rename, and for the definitions whose run is a metadata apply
 // (metadata.batch-apply-cached, and metadata.apply-when-scanned of an apply
-// kind) when the library renames applied files (auto_rename_on_apply) and the
-// params do not withhold it. It returns nil for any other definition and for
-// params that ask for tag writes only.
+// kind) unless the params withhold it with rename:false. It returns nil for any
+// other definition and for params that ask for tag writes only.
 //
-// An apply's rename is a policy of the library, so a caller who may write tags
-// but not organize can still start one by saying so: rename:false in the params
-// is "tags only", and the run honours it (metafetch.WithRename). The v1 routes
-// decide that for the caller; a start through a generic route says it itself,
-// and one that leaves it unset or true asks library.organize while the policy
-// renames. rename:true asks for it regardless of the policy, because the policy
-// can change before the run does.
+// An apply's rename is a policy of the library, and what a caller may do about
+// it is decided by the caller's permission, once, when the run is started: the
+// run's rename param is that decision (metafetch.WithRename), rename:false is
+// "tags only" and the run honours it, rename:true is "this caller may rename"
+// and the library's policy then decides at run time. A start that carries no
+// decision is therefore a request for the move, and asks library.organize,
+// whatever the policy says now: the policy can change between the start and the
+// run, so reading it here would let an unstamped run rename for a caller who
+// could not. The routes that start a run on a caller's behalf record the
+// decision first (StampApplyRename); the ones that resume a stored run cannot
+// (a decide, an in-place retry, a finish), so they are asked what the stored
+// params say, and a run stored without a decision needs library.organize to be
+// resumed by a caller. Only a run enqueued with no principal (the scheduler,
+// maintenance) carries no decision on purpose.
 //
 // This is the one rule every caller-driven start asks: the v1 metadata routes
 // (batch-write-back, bulk-write-back, and the single write-back's
@@ -120,13 +127,74 @@ func FileMoveStartPermissions(defID string, params []byte) []auth.Permission {
 }
 
 // applyRenames reports whether an apply start with the given rename param is a
-// request for the rename: explicitly asked, or left to the library's policy
-// while the policy renames.
+// request for the rename: anything but an explicit rename:false. A start that
+// states nothing has not decided, and the library's policy is not read here, for
+// the reason on FileMoveStartPermissions.
 func applyRenames(rename *bool) bool {
-	if rename != nil {
-		return *rename
+	return rename == nil || *rename
+}
+
+// StampApplyRename records the caller's rename decision in the params of an
+// apply start that carries none: rename:true when the caller may organize,
+// rename:false when not. The run honours it (metafetch.WithRename), so a caller
+// who may only write tags gets a tags-only run however the library's
+// auto_rename_on_apply setting reads when the run gets to the files, and a
+// caller who may organize gets the setting's own answer, as the v1 routes give.
+//
+// It applies to the definitions whose run is a metadata apply:
+// metadata.batch-apply-cached, and metadata.apply-when-scanned of an apply kind.
+// A decision already in the params is left alone, so a retry keeps the first
+// caller's, and FileMoveStartPermissions asks the retrying caller for it.
+// Params that cannot be read, or are not an object, are returned as they came:
+// the rule then treats them as asking for the move.
+//
+// Every route that enqueues a run for a caller from params it was handed (the
+// generic v2 trigger and retry, ops v3 start) calls this before it asks
+// FileMoveStartPermissions and before it enqueues. A run enqueued with no
+// principal is not stamped, and follows the setting.
+func StampApplyRename(defID string, params []byte, mayOrganize bool) []byte {
+	switch defID {
+	case BatchApplyCachedDefID, BatchApplyCachedNativeKind:
+	case ApplyWhenScannedDefID, ApplyWhenScannedNativeKind:
+		var p struct {
+			Kind string `json:"kind"`
+		}
+		if !decodeParams(params, &p) ||
+			(p.Kind != QueuedKindApplyCandidate && p.Kind != QueuedKindOpResultCandidate) {
+			return params
+		}
+	default:
+		return params
 	}
-	return metafetch.AutoRenamePolicy()
+
+	fields := map[string]json.RawMessage{}
+	if t := bytes.TrimSpace(params); len(t) != 0 && !bytes.Equal(t, []byte("null")) {
+		if json.Unmarshal(t, &fields) != nil {
+			return params
+		}
+	}
+	// encoding/json matches the field name case-insensitively, so any spelling
+	// of the key that holds a value is a decision. Spellings that hold null
+	// state none and are replaced.
+	for k, v := range fields {
+		if !strings.EqualFold(k, "rename") {
+			continue
+		}
+		if !bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+			return params
+		}
+	}
+	for k := range fields {
+		if strings.EqualFold(k, "rename") {
+			delete(fields, k)
+		}
+	}
+	fields["rename"] = json.RawMessage(strconv.FormatBool(mayOrganize))
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return params
+	}
+	return out
 }
 
 // decodeParams decodes params into into and reports whether they were readable.
