@@ -144,10 +144,11 @@ func (creditsReadFails) GetBookAuthors(string) ([]database.BookAuthor, error) {
 	return nil, errors.New("credits read failed")
 }
 
-// A failed read of the original's credits does not fail the transcode record:
-// it warns, and CreateBook credits the primary author from AuthorID, never
-// nobody.
-func TestRecordTranscodedVersion_UnreadableCreditsWarnAndCreditThePrimary(t *testing.T) {
+// A failed read of the original's credits does not fail the transcode record,
+// but it is not "the original has none" either: the record is created without
+// credits and a warning says so, because crediting AuthorID would credit a book
+// whose original's guards may hold it, and nothing here can tell.
+func TestRecordTranscodedVersion_UnreadableCreditsWarnAndCreditNobody(t *testing.T) {
 	f := vptest.New(t)
 	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
 	bruce, err := f.S.CreateAuthor("Bruce Wayne")
@@ -178,6 +179,32 @@ func TestRecordTranscodedVersion_UnreadableCreditsWarnAndCreditThePrimary(t *tes
 	require.Contains(t, warns[0], "credits read failed")
 	got, err := f.S.GetBookAuthors(nb.ID)
 	require.NoError(t, err)
-	require.Equal(t, []database.BookAuthor{{BookID: nb.ID, AuthorID: bruce.ID, Role: "author", Position: 0}}, got,
-		"the primary author only, derived from AuthorID")
+	require.Empty(t, got, "no credit is derived from AuthorID when the original's credits could not be read")
+}
+
+// A hands-off original (the credits backfill's guards hold it, so its credit
+// row is empty although AuthorID names a creditable author) gives the M4B
+// record no credit either: the record is the same book, and CreateBook
+// crediting AuthorID would give it one its original does not have.
+func TestRecordTranscodedVersion_OriginalWithNoCreditsGivesTheOutputNone(t *testing.T) {
+	f := vptest.New(t)
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
+	bruce, err := f.S.CreateAuthor("Bruce Wayne")
+	require.NoError(t, err)
+	_, err = f.S.ModifyBook(orig, func(b *database.Book) error { b.AuthorID = &bruce.ID; return nil })
+	require.NoError(t, err)
+	require.NoError(t, f.S.SetBookAuthors(orig, nil))
+	got, err := f.S.GetBookAuthors(orig)
+	require.NoError(t, err)
+	require.Empty(t, got, "test setup: the original's credit row is empty")
+	b, err := f.S.GetBookByID(orig)
+	require.NoError(t, err)
+
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
+	require.NoError(t, err)
+
+	got, err = f.S.GetBookAuthors(nb.ID)
+	require.NoError(t, err)
+	require.Empty(t, got, "the output must not be credited what its original is not")
 }

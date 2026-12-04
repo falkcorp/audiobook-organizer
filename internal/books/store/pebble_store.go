@@ -2769,7 +2769,7 @@ func (p *PebbleStore) createBook(book *Book, legacyUncredited bool) (*Book, erro
 	var credits createCredits
 	if !legacyUncredited {
 		var err error
-		if credits, err = p.createBookAuthorCredits(book, minted); err != nil {
+		if credits, err = p.createBookAuthorCredits(p.db, book, minted); err != nil {
 			return nil, err
 		}
 	}

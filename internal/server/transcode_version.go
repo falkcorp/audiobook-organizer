@@ -168,13 +168,19 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 	// since deleted is not carried onto a new row, which the store would refuse
 	// (and the transcode's record with it).
 	database.DropDanglingSeriesRef(store, nb, "transcode.m4b-record")
-	// The output is the same book, so it carries the same ordered author
-	// credits; AuthorID alone credits only the primary. A read that fails leaves
-	// the list unset and CreateBook credits AuthorID, never nobody.
+	// The output is the same book, so it is credited exactly as the original is:
+	// its ordered credits, or none when the original has none (a book the
+	// credits backfill's guards hold, such as the owner's hands-off books, is
+	// credited nobody on purpose, and CreateBook crediting AuthorID would give
+	// the copy a credit the original lacks). A read that fails is not "none":
+	// the record is created uncredited, with a warning, rather than crediting
+	// AuthorID without knowing what the original holds; the credits backfill
+	// lists it.
 	if credits, cerr := store.GetBookAuthors(original.ID); cerr != nil {
-		logf("warn", fmt.Sprintf("Could not read the original's author credits, the M4B record is credited its primary author only: %v", cerr))
+		nb.NoDerivedCredit = true
+		logf("warn", fmt.Sprintf("Could not read the original's author credits, the M4B record is created without any: %v", cerr))
 	} else {
-		nb.Authors = copyCreditsFor(credits, nb.ID)
+		nb.InheritCredits(credits)
 	}
 	if _, cerr := store.CreateBook(nb); cerr != nil {
 		logf("warn", fmt.Sprintf("Failed to create M4B version record, updating original: %v", cerr))
@@ -301,17 +307,4 @@ func nonEmpty(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// copyCreditsFor is rows re-addressed to bookID, in the order given.
-func copyCreditsFor(rows []database.BookAuthor, bookID string) []database.BookAuthor {
-	if len(rows) == 0 {
-		return nil
-	}
-	out := make([]database.BookAuthor, len(rows))
-	for i, r := range rows {
-		r.BookID = bookID
-		out[i] = r
-	}
-	return out
 }
