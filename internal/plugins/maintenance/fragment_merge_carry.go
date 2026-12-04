@@ -821,6 +821,16 @@ func carryNarratorOnto(store OpsStore, w *repairs.Writer, id, narrator string) (
 			if strOf(b.Narrator) != colBefore || !emptyStr(b.Narrator) {
 				return fmt.Errorf("%w: survivor %s narrator is no longer %q as read", repairs.ErrChangedSincePlan, id, colBefore)
 			}
+			// The junction too, read again under the book's write lock: a narrator
+			// credited since the first read would be replaced by the store's
+			// column-to-junction sync, and the revert could not bring it back.
+			now, nerr := store.GetBookNarrators(id)
+			if nerr != nil {
+				return fmt.Errorf("read narrators of %s: %w", id, nerr)
+			}
+			if len(now) > 0 {
+				return fmt.Errorf("%w: survivor %s was credited a narrator since it was read", repairs.ErrChangedSincePlan, id)
+			}
 			b.Narrator = &narrator
 			return nil
 		})
