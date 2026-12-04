@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
-	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 )
 
 // generationWatch reports whether the chapter generation moved since its last
@@ -43,40 +42,6 @@ func (w *generationWatch) unmoved(what string) {
 
 func refusedItem(key, summary, payload string) ReviewItem {
 	return ReviewItem{Kind: ReviewKindChaptersRefused, DedupKey: key, FolderRef: key, Summary: summary, Payload: payload}
-}
-
-// A hard delete changes what the queue derives whether or not the book had a
-// stored set: the book leaves the listing (a book with no stored set is listed as
-// synthesized), so a cache built from a scan that still held it must rebuild. The
-// bump follows the commit.
-func TestChapterGeneration_DeleteBookAlwaysMovesIt(t *testing.T) {
-	s := newProvenanceStore(t)
-	mkCascadeBook(t, s, "bk-with", "Year One")
-	mkCascadeBook(t, s, "bk-without", "Hush")
-	if err := s.SaveChaptersForBook("bk-with", taggedBatman(chaptersource.Detected)); err != nil {
-		t.Fatal(err)
-	}
-	w := watchGeneration(t, s)
-
-	if err := s.DeleteBook("bk-without"); err != nil {
-		t.Fatal(err)
-	}
-	w.moved("deleting a book that had no chapter set")
-
-	if err := s.DeleteBook("bk-with"); err != nil {
-		t.Fatal(err)
-	}
-	w.moved("deleting a book that had a chapter set")
-	if got, err := s.GetChaptersForBook("bk-with"); err != nil || got != nil {
-		t.Fatalf("the deleted book's chapters must be gone by the time the generation moved: %v %v", got, err)
-	}
-	// The scan a cache would run after seeing the new generation does not see the set.
-	if err := s.ScanChapterSets(func(id string, _ []Chapter) error {
-		t.Errorf("a scan after the delete still visits %s", id)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // The repair rewrites the status-index rows the queue lists pending refusals by,

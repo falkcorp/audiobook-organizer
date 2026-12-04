@@ -43,7 +43,8 @@ const buildKey = "derive"
 
 // generations is the pair of store counters a snapshot is compared with:
 // database.ChapterSetScanner.ChapterGeneration (chapter table and refusal items)
-// and ListingGeneration (book, book-file, author and version rows). They are
+// and ListingGeneration (a change to a listed field of a book, book-file or author
+// row, or to which version is active; not a scan's per-file stamps). They are
 // compared component by component, never summed: a sum can be equal while one
 // component is behind.
 type generations struct{ chapter, listing uint64 }
