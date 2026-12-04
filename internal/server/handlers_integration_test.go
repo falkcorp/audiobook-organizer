@@ -471,7 +471,7 @@ func (b *errBrowser) RemoveExclusion(_ context.Context, _ string) error { return
 // TestBrowseFilesystem_NoPath tests the BrowseFilesystem handler without path.
 func TestBrowseFilesystem_NoPath(t *testing.T) {
 	browser := &errBrowser{err: fmt.Errorf("path is required")}
-	h := handlers.NewFilesystemHandler(nil, browser, nil, nil, nil, nil, "", func() bool { return false })
+	h := handlers.NewFilesystemHandler(nil, browser, nil, nil, nil, nil, "", func() bool { return false }, nil)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/browse?path=", nil)
