@@ -1,7 +1,7 @@
 # file: internal/books/cutover/kindrename/testdata/head_registry.golden
-# version: 1.0.0
+# version: 1.0.1
 # guid: 0b6d3f81-72a4-4c59-8e1d-93f5a2c7b640
-# last-edited: 2026-11-18
+# last-edited: 2026-12-04
 #
 # HEAD's registered operation IDs and FormerIDs aliases, as a booted registry
 # reports them (internal/server/kindrename_inputs_test.go writes and checks
@@ -140,6 +140,7 @@ id maintenance.build-folder-book-files
 id maintenance.bulk-deluge-import
 id maintenance.bulk-write-back
 id maintenance.chapters-backfill
+id maintenance.chapters-verify
 id maintenance.cleanup-activity-log
 id maintenance.cleanup-empty-folders
 id maintenance.cleanup-old-backups

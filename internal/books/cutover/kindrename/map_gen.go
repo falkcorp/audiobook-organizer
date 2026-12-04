@@ -132,6 +132,7 @@ var defTargets = map[string]Target{
 	"maintenance.bulk-fetch-metadata":                {Kind: "books.retired.maintenance.bulk-fetch-metadata", Rule: RuleRetired},
 	"maintenance.bulk-write-back":                    {Kind: "books.maintenance.bulk-write-back", Rule: RuleBooks},
 	"maintenance.chapters-backfill":                  {Kind: "books.maintenance.chapters-backfill", Rule: RuleBooks},
+	"maintenance.chapters-verify":                    {Kind: "books.maintenance.chapters-verify", Rule: RuleBooks},
 	"maintenance.cleanup-activity-log":               {Kind: "books.maintenance.cleanup-activity-log", Rule: RuleBooks},
 	"maintenance.cleanup-backups":                    {Kind: "books.retired.maintenance.cleanup-backups", Rule: RuleRetired},
 	"maintenance.cleanup-empty-folders":              {Kind: "books.maintenance.cleanup-empty-folders", Rule: RuleBooks},

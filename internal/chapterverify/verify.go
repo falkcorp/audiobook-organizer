@@ -1,0 +1,438 @@
+// file: internal/chapterverify/verify.go
+// version: 1.0.0
+// guid: 3c7e1a94-d2f5-4b68-8e03-a9b4c6d1f270
+// last-edited: 2026-12-04
+
+package chapterverify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
+)
+
+// This file is the per-book job of the transcript check (plan section 8a, C2):
+// plan the windows, ask the whisper pool for them, and judge the answer. The
+// pure pieces (PlanWindows, MatchChapters, Judge) are in the sibling files; the
+// only thing here that touches the outside world is the Transcriber it is
+// handed, so the whole job runs against a fake in tests.
+//
+// What it never does: decode audio (the worker cuts and transcribes the clips
+// itself, from a path on the library mount), write a chapter, or record a
+// strike against a file. A book it cannot judge is Incomplete, with the reason,
+// and is simply asked again by a later run.
+
+// Transcriber sends path jobs (a window of one file each) to the whisper pool
+// and returns one result per key. It has the shape, and in production is,
+// transcribe.TranscribeByPathBatch: a per-window failure is a BatchResult.Error
+// inside a successful return, and a non-nil error is about the batch as a
+// whole (the pool did not answer). On an error the map may still hold the
+// results that settled before it.
+type Transcriber func(ctx context.Context, jobs map[string]transcribe.PathJob, opts transcribe.BatchOptions) (map[string]transcribe.BatchResult, error)
+
+// maxClipSec is the longest clip a worker accepts for one job
+// (whisper_path_pipeline.py MAX_CLIP_SECONDS, advertised as max_seconds in its
+// /health). A planned window is split below it: a book whose chapters are a few
+// seconds apart merges into one long window, and the worker would answer
+// seconds_invalid for the whole of it.
+const maxClipSec = 600
+
+// Outcome is the verdict recorded for one book.
+type Outcome string
+
+const (
+	// OutcomePass: enough boundaries are announced, and the set is not
+	// consistently off.
+	OutcomePass Outcome = "pass"
+	// OutcomeShift: the set passes and is consistently off by one amount
+	// (Verdict.Shift). The shifted set, not this one, is what would be written.
+	OutcomeShift Outcome = "shift_suggested"
+	// OutcomeFail: the narration does not announce the set's chapters
+	// (Verdict.Refusal has the per-boundary numbers), or the set is not a
+	// timeline at all (CauseInvalidSet). A fail is evidence about the SET and
+	// sends the book to the next rung of the source ladder.
+	OutcomeFail Outcome = "fail"
+	// OutcomeIncomplete: the book was not judged. The Cause says why; it is
+	// never evidence about the set and never a strike against the file, and a
+	// later run asks again.
+	OutcomeIncomplete Outcome = "incomplete"
+)
+
+// Cause says why an Outcome is what it is when the verdict itself does not
+// (Incomplete, and a Fail that did not need a transcript).
+type Cause string
+
+const (
+	// CauseInvalidSet (Fail): the chapter starts are not finite, not at or
+	// after zero, or not strictly increasing, so the set is not a timeline and
+	// nothing was sent to a worker.
+	CauseInvalidSet Cause = "invalid_set"
+	// CauseNoFile (Incomplete): the book has no file to read.
+	CauseNoFile Cause = "no_file"
+	// CauseStaleDuration (Incomplete): the stored duration does not match the
+	// file: it is missing, a chapter starts at or past it, or the worker says a
+	// window starts past the end of the file (bad_request: offset_past_end).
+	// It is the caller's arithmetic that is wrong, not the file; re-measure the
+	// file and ask again.
+	CauseStaleDuration Cause = "stale_duration"
+	// CauseWorkerUnavailable (Incomplete): the pool did not answer, or answered
+	// that it could not take the job (no answer, abandoned, worker fault).
+	CauseWorkerUnavailable Cause = "worker_unavailable"
+	// CauseWindowRejected (Incomplete): the worker refused a window as a bad
+	// request other than offset_past_end.
+	CauseWindowRejected Cause = "window_rejected"
+	// CauseWindowFailed (Incomplete): a window failed for a reason about the
+	// file or the decoder (unreadable, undecodable, a decoder timeout). Detail
+	// has the worker's error code. No strike is recorded: this job keeps no
+	// strike state.
+	CauseWindowFailed Cause = "window_failed"
+	// CauseSegmentsUnusable (Incomplete): a window came back without usable
+	// timestamped segments (an older worker, a malformed list, or segments
+	// that lie outside the clip).
+	CauseSegmentsUnusable Cause = "segments_unusable"
+	// CauseMissingResult (Incomplete): the answer held nothing for a window.
+	CauseMissingResult Cause = "missing_result"
+	// CauseClipShort (Incomplete): every window was answered but some boundary
+	// lies beyond the end of the clip the worker cut, so the file is shorter
+	// than its stored duration. Stale-duration in another guise, found by
+	// the worker's own measurement.
+	CauseClipShort Cause = "clip_short"
+)
+
+// causeOrder ranks the causes when different windows of one book fail for
+// different reasons: the first is the one reported, because it is the one the
+// operator can act on (an unreachable pool explains every other symptom).
+var causeOrder = []Cause{
+	CauseWorkerUnavailable, CauseStaleDuration, CauseWindowRejected,
+	CauseWindowFailed, CauseSegmentsUnusable, CauseMissingResult,
+}
+
+// Book is one book to verify: a single file, the proposed chapter set on its
+// timeline, and the file's duration. A multi-file book is not a Book: its
+// boundaries do not lie in one file, so a window offset would not be a file
+// offset.
+type Book struct {
+	// ID names the book in the job keys the worker sees; it is not a path.
+	ID string
+	// Path is the file, a path on the server (the worker maps it to its own
+	// mount of the library). It is never opened here.
+	Path string
+	// DurationSec is the file's stored duration, which clamps the windows to
+	// the book.
+	DurationSec float64
+	// Chapters is the proposed set, ordered by StartSec.
+	Chapters []Chapter
+}
+
+// Result is the recorded verdict for one book.
+type Result struct {
+	Outcome Outcome
+	// Cause and Detail say why, for an Incomplete and for a Fail that needed no
+	// transcript. Detail never carries a worker address or a path: it is
+	// stored.
+	Cause  Cause
+	Detail string
+	// Windows and AudioSec are what was (or, for a Plan, would be) asked of the
+	// worker: the number of clips and their total length.
+	Windows  int
+	AudioSec int
+	// Truncated counts clips the worker cut shorter than asked because the file
+	// ends inside them. A truncated clip is not an error; it is reported
+	// because a file shorter than its stored duration usually means the
+	// duration is stale.
+	Truncated int
+	// Verdict is the judgement of the transcripts when there was one (Pass,
+	// Shift and a Fail by refusal).
+	Verdict *Verdict
+	// Err is the full error behind a CauseWorkerUnavailable, for the caller's
+	// log. It can name worker addresses, so it is not part of the stored record.
+	Err error `json:"-"`
+}
+
+// Planned is what a book needs from the worker, before anything is sent.
+type Planned struct {
+	// Jobs is keyed by job key, in plan order via Order.
+	Jobs  map[string]transcribe.PathJob
+	Order []string
+	// windows[i] is the window Jobs[Order[i]] was cut from.
+	windows []Window
+}
+
+// AudioSec is the total length of the clips Jobs ask for.
+func (p Planned) AudioSec() int {
+	n := 0
+	for _, j := range p.Jobs {
+		n += j.Seconds
+	}
+	return n
+}
+
+// Verifier runs the transcript check for one book at a time. It holds no
+// per-book state, so one Verifier serves concurrent Verify calls.
+type Verifier struct {
+	// Transcribe is how a window gets transcribed. Required for Verify; Plan
+	// does not use it.
+	Transcribe Transcriber
+	// Journal, when non-nil, is the durable result cache the pool consults: a
+	// window of an unchanged file is served from it and never sent again, so a
+	// restarted or repeated run costs only the windows not yet transcribed.
+	Journal transcribe.ResultJournal
+	Cfg     Config
+}
+
+// Config groups the tunables of the three stages.
+type Config struct {
+	Plan    PlanConfig
+	Match   MatchConfig
+	Verdict VerdictConfig
+}
+
+// DefaultConfig is the three stages' own defaults.
+func DefaultConfig() Config {
+	return Config{Plan: DefaultPlanConfig(), Match: DefaultMatchConfig(), Verdict: DefaultVerdictConfig()}
+}
+
+// Validate reports a config that cannot verify anything.
+func (c Config) Validate() error {
+	if err := c.Plan.Validate(); err != nil {
+		return err
+	}
+	if err := c.Match.Validate(); err != nil {
+		return err
+	}
+	return c.Verdict.Validate()
+}
+
+// jobKey names window i of a book in the job map.
+func jobKey(bookID string, i int) string { return fmt.Sprintf("%s#w%d", bookID, i) }
+
+// Plan decides what to ask of the worker for b, with no worker involved. When
+// the book cannot be planned the Result is already the verdict (an invalid set
+// is a Fail, a missing file or a duration the chapters do not fit is an
+// Incomplete) and Planned is the zero value; otherwise the Result is nil.
+//
+// It is what a preview runs: the cost of a live run (clips and seconds of
+// audio) and every verdict that needs no transcript.
+func (v Verifier) Plan(b Book) (Planned, *Result, error) {
+	if err := v.Cfg.Validate(); err != nil {
+		return Planned{}, nil, err
+	}
+	if res := checkBook(b); res != nil {
+		return Planned{}, res, nil
+	}
+	wins, err := PlanWindows(b.Chapters, b.DurationSec, v.Cfg.Plan)
+	if err != nil {
+		// checkBook already ruled out every start the planner refuses, so this
+		// is a config the planner will not take: the caller's error, not the book's.
+		return Planned{}, nil, err
+	}
+	wins = splitWindows(wins)
+	pl := Planned{Jobs: make(map[string]transcribe.PathJob, len(wins)), windows: wins}
+	for i, w := range wins {
+		key := jobKey(b.ID, i)
+		pl.Order = append(pl.Order, key)
+		pl.Jobs[key] = transcribe.PathJob{
+			Path:    b.Path,
+			Seconds: clipSeconds(wins, i),
+			Window:  &transcribe.PathWindow{Offset: w.StartSec},
+		}
+	}
+	return pl, nil, nil
+}
+
+// checkBook returns the verdict that needs no transcript, or nil.
+func checkBook(b Book) *Result {
+	if len(b.Chapters) == 0 {
+		return &Result{Outcome: OutcomeFail, Cause: CauseInvalidSet, Detail: "the set has no chapters"}
+	}
+	prev := math.Inf(-1)
+	for i, c := range b.Chapters {
+		switch {
+		case !finite(c.StartSec) || c.StartSec < 0:
+			return &Result{Outcome: OutcomeFail, Cause: CauseInvalidSet, Detail: fmt.Sprintf("chapter %d does not start at a finite time of zero or more (%v s)", i, c.StartSec)}
+		case c.StartSec <= prev:
+			return &Result{Outcome: OutcomeFail, Cause: CauseInvalidSet, Detail: fmt.Sprintf("chapter %d starts at %.1f s, not after the previous chapter (%.1f s)", i, c.StartSec, prev)}
+		}
+		prev = c.StartSec
+	}
+	if strings.TrimSpace(b.Path) == "" {
+		return &Result{Outcome: OutcomeIncomplete, Cause: CauseNoFile, Detail: "the book has no file path"}
+	}
+	if !finite(b.DurationSec) || b.DurationSec <= 0 {
+		return &Result{Outcome: OutcomeIncomplete, Cause: CauseStaleDuration, Detail: "the file has no usable stored duration"}
+	}
+	if last := b.Chapters[len(b.Chapters)-1].StartSec; last >= b.DurationSec {
+		return &Result{Outcome: OutcomeIncomplete, Cause: CauseStaleDuration,
+			Detail: fmt.Sprintf("the last chapter starts at %.1f s but the stored duration is %.1f s", last, b.DurationSec)}
+	}
+	return nil
+}
+
+// splitWindows cuts every window longer than maxClipSec into pieces that touch
+// end to start. Touching windows are legal to the matcher (only an overlap is
+// refused), and a heading that straddles a cut is the only thing lost.
+func splitWindows(wins []Window) []Window {
+	var out []Window
+	for _, w := range wins {
+		for start := w.StartSec; start < w.EndSec; start += maxClipSec {
+			out = append(out, Window{StartSec: start, EndSec: math.Min(w.EndSec, start+maxClipSec), Boundaries: w.Boundaries})
+		}
+	}
+	return out
+}
+
+// clipSeconds is the whole-second length asked for window i. A job's length is
+// an integer, so the window is rounded up, but never so far that it runs into
+// the next window: two transcripts of the same stretch would give one spoken
+// heading two identities (newPool refuses overlapping windows for that
+// reason). The gap to the next window is at least the window's own length, so
+// the cap costs at most the rounding.
+func clipSeconds(wins []Window, i int) int {
+	w := wins[i]
+	n := int(math.Ceil(w.EndSec - w.StartSec))
+	if i+1 < len(wins) {
+		n = min(n, int(math.Floor(wins[i+1].StartSec-w.StartSec)))
+	}
+	return min(max(n, 1), maxClipSec)
+}
+
+// Verify runs the transcript check for b. The error is only ever a cancelled
+// context or an invalid config; every other failure is an Incomplete result.
+func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
+	if v.Transcribe == nil {
+		return Result{}, errors.New("chapterverify: no transcriber")
+	}
+	pl, early, err := v.Plan(b)
+	if err != nil {
+		return Result{}, err
+	}
+	if early != nil {
+		return *early, nil
+	}
+	res := Result{Windows: len(pl.Order), AudioSec: pl.AudioSec()}
+
+	answers, terr := v.Transcribe(ctx, pl.Jobs, transcribe.BatchOptions{Journal: v.Journal})
+	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if terr != nil {
+		// Never a verdict: the batch did not finish. Whatever settled is not
+		// judged either, since the set is only known once every window is in.
+		res.Outcome, res.Cause, res.Err = OutcomeIncomplete, CauseWorkerUnavailable, terr
+		res.Detail = "the whisper pool did not answer the batch; ask again later"
+		return res, nil
+	}
+
+	problems := map[Cause][]string{}
+	note := func(c Cause, detail string) { problems[c] = append(problems[c], detail) }
+	transcripts := make([]Transcript, 0, len(pl.Order))
+	for i, key := range pl.Order {
+		w, job := pl.windows[i], pl.Jobs[key]
+		r, ok := answers[key]
+		if !ok {
+			note(CauseMissingResult, "no answer for a window")
+			continue
+		}
+		if r.Error != "" {
+			c, detail := classifyWindowError(r.Error)
+			note(c, detail)
+			continue
+		}
+		if !r.SegmentsReported {
+			detail := r.SegmentsProblem
+			if detail == "" {
+				detail = "the worker did not report segments"
+			}
+			note(CauseSegmentsUnusable, detail)
+			continue
+		}
+		length := float64(job.Seconds)
+		if r.ClipSeconds > 0 && r.ClipSeconds < length {
+			length = r.ClipSeconds
+			res.Truncated++
+		}
+		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: w.StartSec + length, Boundaries: w.Boundaries}}
+		for _, s := range r.Segments {
+			t.Segments = append(t.Segments, Segment(s))
+		}
+		transcripts = append(transcripts, t)
+	}
+	if c, detail, bad := summarise(problems, len(pl.Order)); bad {
+		res.Outcome, res.Cause, res.Detail = OutcomeIncomplete, c, detail
+		return res, nil
+	}
+
+	results, merr := MatchChapters(b.Chapters, transcripts, v.Cfg.Match)
+	if merr != nil {
+		// The segments are not on the clip they came with (newPool's check):
+		// a fault of the worker's answer, never a verdict on the set.
+		res.Outcome, res.Cause, res.Detail = OutcomeIncomplete, CauseSegmentsUnusable, merr.Error()
+		return res, nil
+	}
+	verdict, jerr := Judge(results, v.Cfg.Verdict)
+	var inc *IncompleteError
+	switch {
+	case errors.As(jerr, &inc):
+		res.Outcome, res.Cause = OutcomeIncomplete, CauseClipShort
+		res.Detail = fmt.Sprintf("%d of %d boundaries lie beyond the end of the transcribed clips (boundaries %v): the file is shorter than its stored duration",
+			len(inc.Missing), inc.Total, inc.Missing)
+		return res, nil
+	case jerr != nil:
+		return Result{}, jerr
+	}
+	res.Verdict = &verdict
+	switch {
+	case !verdict.Pass:
+		res.Outcome = OutcomeFail
+	case verdict.Shift != nil:
+		res.Outcome = OutcomeShift
+	default:
+		res.Outcome = OutcomePass
+	}
+	return res, nil
+}
+
+// classifyWindowError maps one window's worker error to a cause. Only the code
+// is kept as detail: the worker's text can name a path.
+func classifyWindowError(errText string) (Cause, string) {
+	code := transcribe.PathErrorCode(errText)
+	switch {
+	case transcribe.IsNoAnswer(errText):
+		return CauseWorkerUnavailable, "the worker could not take a window (" + code + ")"
+	case code == transcribe.PathErrBadRequest && strings.Contains(errText, "offset_past_end"):
+		return CauseStaleDuration, "a window starts past the end of the file (offset_past_end)"
+	case code == transcribe.PathErrBadRequest:
+		return CauseWindowRejected, "a window was refused as a bad request"
+	case code == "":
+		return CauseWindowFailed, "a window failed (no error code)"
+	default:
+		return CauseWindowFailed, "a window failed (" + code + ")"
+	}
+}
+
+// summarise picks the reported cause and states how many of the windows had a
+// problem. bad is false when no window had one.
+func summarise(problems map[Cause][]string, total int) (cause Cause, detail string, bad bool) {
+	for _, c := range causeOrder {
+		if d := problems[c]; len(d) > 0 {
+			// One representative line, then the count: the lines of one cause are
+			// the same text but for the window.
+			distinct := map[string]bool{}
+			for _, s := range d {
+				distinct[s] = true
+			}
+			lines := make([]string, 0, len(distinct))
+			for s := range distinct {
+				lines = append(lines, s)
+			}
+			sort.Strings(lines)
+			return c, fmt.Sprintf("%d of %d windows: %s", len(d), total, strings.Join(lines, "; ")), true
+		}
+	}
+	return "", "", false
+}

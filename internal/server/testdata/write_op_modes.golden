@@ -1,7 +1,7 @@
 # file: internal/server/testdata/write_op_modes.golden
-# version: 1.27.2
+# version: 1.27.3
 # guid: 656b77a9-3e50-456c-9945-dbbebbd7e041
-# last-edited: 2026-11-17
+# last-edited: 2026-12-04
 #
 # What `{}` does for every registered operation that can write (declares
 # library.write, files.write or db.migrate, declares the resources it writes
@@ -134,6 +134,7 @@ maintenance.booksig-sidecar-migrate	preview
 maintenance.build-folder-book-files	preview
 maintenance.bulk-write-back	no-mode
 maintenance.chapters-backfill	preview
+maintenance.chapters-verify	preview
 maintenance.cleanup-activity-log	no-mode
 maintenance.cleanup-old-backups	no-mode
 maintenance.clear-apply-rename-failures	preview
