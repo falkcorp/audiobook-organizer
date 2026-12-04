@@ -157,7 +157,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 426, atoms, "s.perm routes: the 421 s.perm call sites plus the five worker routes of its one shared s.perm")
+			assert.Equal(t, 427, atoms, "s.perm routes: the 422 s.perm call sites plus the five worker routes of its one shared s.perm")
 		})
 	}
 }

@@ -250,8 +250,8 @@ var reachWantR2OnlyVerdicts = map[string]string{
 	// library.view and the rate class, the same guard (and so the same letters) as
 	// the outcome ledger above. A read-only list derived from the library; it
 	// refuses nothing beyond its requirement.
-	"GET /api/v1/chapters/review": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
-	"POST /api/v1/auth/phone-key/claim":   "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+	"GET /api/v1/chapters/review":       "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
+	"POST /api/v1/auth/phone-key/claim": "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
 }
 
 // reachOwnerTableProblems holds the owner-set tables to the manifest and to R0's

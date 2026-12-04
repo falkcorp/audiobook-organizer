@@ -40,10 +40,19 @@ type Handler struct {
 	deps chapterreview.Deps
 }
 
-// New builds the handler over the wide store. A store that cannot scan chapter
-// sets (anything that is not, or does not wrap, the Pebble store) yields a
-// handler that answers 503 instead of an empty queue.
-func New(store database.Store) *Handler {
+// Store is what the handler reads: the bulk library readers and the review item
+// lister the queue is derived from. It is deliberately not the wide store interface; the
+// chapter-set scan is a capability resolved from the same value (below), so the
+// handler names no wide interface.
+type Store interface {
+	chapterreview.Library
+	chapterreview.Reviews
+}
+
+// New builds the handler over store. A store that cannot scan chapter sets
+// (anything that is not, or does not wrap, the Pebble store) yields a handler
+// that answers 503 instead of an empty queue.
+func New(store Store) *Handler {
 	h := &Handler{}
 	if store == nil {
 		return h
