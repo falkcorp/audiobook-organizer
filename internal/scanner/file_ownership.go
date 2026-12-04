@@ -90,12 +90,17 @@ func (v fileOwnershipVerdict) asSkip(path string) *ownershipSkip {
 
 // scannedFilesOf returns the files a scanned Book would claim: its segment
 // list, its own path for a single-file book, or -- for a directory-shaped book
-// (no segment list, FilePath is a folder) -- the audio files directly in that
-// folder, enumerated the way createBookFilesForBookWithAudio will enumerate them when it
-// mints the book's rows.
+// (no segment list, FilePath is a folder) -- the audio files of that folder the
+// scan claimed (Book.directoryFiles: the walk's list, which leaves out files of
+// an unfinished download). A directory book with no such list is enumerated
+// from the folder, the way createBookFilesForBookWithAudio enumerates it when
+// it is given none.
 func scannedFilesOf(book *Book) ([]string, error) {
 	if len(book.SegmentFiles) > 0 {
 		return book.SegmentFiles, nil
+	}
+	if len(book.directoryFiles) > 0 {
+		return book.directoryFiles, nil
 	}
 	if book.FilePath == "" {
 		return nil, nil
