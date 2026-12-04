@@ -1098,3 +1098,42 @@ func mapKeys(m map[string]string) []string {
 	slices.Sort(out)
 	return out
 }
+
+// lateNarratorStore credits a narrator on the third read (the plan reads once, the carry once):
+// the early looks find the junction empty, a concurrent writer fills it
+// before the column write.
+type lateNarratorStore struct {
+	database.Store
+	reads *int
+	fill  func()
+}
+
+func (s lateNarratorStore) GetBookNarrators(id string) ([]database.BookNarrator, error) {
+	*s.reads++
+	if *s.reads == 3 {
+		s.fill()
+	}
+	return s.Store.GetBookNarrators(id)
+}
+
+// A narrator credited between the carry's read and its column write is not
+// replaced: the write is refused before it happens (ErrChangedSincePlan), the
+// junction stays the other writer's.
+func TestFragmentMergeCarry_NarratorCreditedMidCarryIsNotOverwritten(t *testing.T) {
+	f := newFragFixture(t)
+	_, survivor, others := carrySet(t, f)
+	carryModify(t, f, others[0], func(b *database.Book) { b.Narrator = carryStr("Alfred Pennyworth") })
+	lucius, err := f.s.CreateNarrator("Lucius Fox")
+	require.NoError(t, err)
+	reads := 0
+	store := lateNarratorStore{Store: f.s, reads: &reads, fill: func() {
+		require.NoError(t, f.s.SetBookNarrators(survivor, []database.BookNarrator{{BookID: survivor, NarratorID: lucius.ID, Role: "narrator"}}))
+	}}
+	const opID = "op-narr-race"
+	_, err = carryOntoSurvivor(store, f.fragWriter(t, opID), f.root, f.path(carryDir), survivor, others)
+	require.ErrorIs(t, err, repairs.ErrChangedSincePlan)
+	rows := narratorRows(t, f, survivor)
+	require.Len(t, rows, 1)
+	require.Equal(t, lucius.ID, rows[0].NarratorID, "the other writer's junction stands")
+	require.True(t, carryBook(t, f, survivor).Narrator == nil || *carryBook(t, f, survivor).Narrator == "", "the column was not written")
+}
