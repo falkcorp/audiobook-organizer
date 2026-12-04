@@ -169,12 +169,12 @@ func (h *Handler) checkQueuedCandidate(q QueuedApply) error {
 	return nil
 }
 
-// queuedRenameContext puts the rename decision the request made (the apply
+// QueuedRenameContext puts the rename decision the request made (the apply
 // kinds' QueuedApply.Rename) on ctx, so the queued run renames for exactly the
 // caller who queued it: one without library.organize cannot rename by waiting
 // for the scan. A queued apply with no decision (written before the field
 // existed, or queued by a system caller) follows auto_rename_on_apply.
-func queuedRenameContext(ctx context.Context, q QueuedApply) context.Context {
+func QueuedRenameContext(ctx context.Context, q QueuedApply) context.Context {
 	if q.Rename == nil {
 		return ctx
 	}
@@ -510,7 +510,7 @@ func (h *Handler) RunQueuedApply(ctx context.Context, q QueuedApply, beat func(m
 			bookLockLog.Info("queued apply for book %s not run: %s", logger.SanitizeLogValue(q.BookID), logger.SanitizeLogValue(err.Error()))
 			return err
 		}
-		ctx = queuedRenameContext(ctx, q)
+		ctx = QueuedRenameContext(ctx, q)
 		_, err := h.applyCandidateCore(ctx, q.BookID, *q.Candidate, q.Fields, q.WriteBack, q.ApplyBatchID, q.OverrideASINConflict)
 		return err
 	case QueuedWriteBack:

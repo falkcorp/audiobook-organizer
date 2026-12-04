@@ -26,6 +26,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
+	metadatahandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 )
 
 // asCaller runs one batch-apply-candidates request as a caller holding exactly
@@ -241,4 +243,98 @@ func TestMergeBatchApplyQueuedParams_KeepsRenameDecisionsApart(t *testing.T) {
 	assert.ElementsMatch(t, []string{"a", "b"}, out.BookIDs)
 	require.NotNil(t, out.Rename, "the merged run keeps the decision")
 	assert.False(t, *out.Rename)
+}
+
+// ── a generic start with no rename param, end to end ─────────────────────────
+
+// The generic routes stamp the caller's decision into the params of an apply
+// start that carries none (opaccess.StampApplyRename). These tests take params as
+// the stamp writes them for a caller without library.organize, decode them as the
+// op does, and follow them to where the file work is decided, with
+// auto_rename_on_apply ON: nothing may rename. The same params stamped for a
+// caller who may organize leave the setting to decide.
+
+func policyRenamesFor(t *testing.T) {
+	t.Helper()
+	orig := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(orig) })
+	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = true })
+	require.True(t, metafetch.AutoRenamePolicy())
+}
+
+func TestStampedCachedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.T) {
+	policyRenamesFor(t)
+	for _, tc := range []struct {
+		name        string
+		mayOrganize bool
+		wantRename  bool
+	}{
+		{"edit-only caller", false, false},
+		{"organizer", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stamped := opaccess.StampApplyRename(opaccess.BatchApplyCachedDefID, []byte(`{"book_ids":["b1"]}`), tc.mayOrganize)
+			var params batchApplyOpParams
+			require.NoError(t, json.Unmarshal(stamped, &params))
+			require.NotNil(t, params.Rename, "the run carries the caller's decision")
+
+			stop := errors.New("stop after the stand-down")
+			var seen context.Context
+			env := batchApplyEnv{
+				StandDown: func(ctx context.Context, _ string) (t7Hold, error) {
+					seen = ctx
+					return t7Hold{}, stop
+				},
+			}
+			require.ErrorIs(t, batchApplyCore(context.Background(), params, env), stop)
+			assert.Equal(t, tc.wantRename, metafetch.RenameFor(seen),
+				"RenameFor on the run's context with the setting on")
+		})
+	}
+}
+
+func TestStampedQueuedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.T) {
+	policyRenamesFor(t)
+	prev := finishApplyFileWork
+	finishApplyFileWork = func(*metafetch.Service, context.Context, string, string, bool, bool, metafetch.FetchIntent, func() error) error {
+		return nil
+	}
+	t.Cleanup(func() { finishApplyFileWork = prev })
+
+	for _, kind := range []string{metadatahandler.QueuedApplyCandidate, metadatahandler.QueuedOpResultCandidate} {
+		for _, tc := range []struct {
+			name        string
+			mayOrganize bool
+			wantRename  bool
+		}{
+			{"edit-only caller", false, false},
+			{"organizer", true, true},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				stamped := opaccess.StampApplyRename(opaccess.ApplyWhenScannedDefID,
+					[]byte(`{"kind":"`+kind+`","book_id":"b1","operation_id":"op1"}`), tc.mayOrganize)
+				var params applyWhenScannedParams
+				require.NoError(t, json.Unmarshal(stamped, &params))
+				require.NotNil(t, params.QueuedApply.Rename, "the run carries the caller's decision")
+
+				// the context the queued run applies with
+				ctx := metadatahandler.QueuedRenameContext(context.Background(), params.QueuedApply)
+				assert.Equal(t, tc.wantRename, metafetch.RenameFor(ctx))
+
+				// and the file work it hands to the pool records the same decision
+				kv := &kvRecorder{}
+				pool := NewFileIOPool(1)
+				pool.SetStore(kv)
+				release := make(chan struct{})
+				require.True(t, pool.SubmitTyped("block", "hold", metafetch.Unattended, func() { <-release }))
+				t.Cleanup(func() { close(release); pool.Stop() })
+				s := &Server{fileIOPool: pool, metadataFetchService: &metafetch.Service{}}
+				s.submitOpResultFileWork(ctx, "b1", "")
+				var job FileIOJob
+				require.NoError(t, json.Unmarshal(kv.get(pebbleKey("b1", "apply_metadata")), &job))
+				require.NotNil(t, job.Rename)
+				assert.Equal(t, tc.mayOrganize, *job.Rename)
+			})
+		}
+	}
 }

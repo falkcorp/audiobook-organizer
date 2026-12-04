@@ -758,8 +758,8 @@ func t7StartRequirement(perms []auth.Permission) rbac.Requirement {
 // whose params can ask for files to be moved or renamed while their definition
 // asks only library.edit_metadata (books:edit-class scopes): metadata.batch-save
 // (organize), library.bulk-write-back (rename), metadata.apply-when-scanned
-// (rename, and an apply kind's policy rename) and metadata.batch-apply-cached
-// (the policy rename). The task API's generic start judges Perms.Start alone, so
+// (rename, and an apply kind's rename unless its params withhold it) and
+// metadata.batch-apply-cached (likewise). The task API's generic start judges Perms.Start alone, so
 // it would start them without library.organize. The v1 metadata routes, POST
 // /operations/v2 and /api/v3/ops start them under opaccess.FileMoveStartPermissions,
 // which judges the params.

@@ -79,10 +79,11 @@ type batchApplyOpParams struct {
 	// the files (metafetch.WithRename), made while the caller was known: whether
 	// the caller holds library.organize. Whether the library wants the rename
 	// (auto_rename_on_apply) is read where the file work runs. The v1 route sets
-	// it; a start through a generic route either sends it or is judged by
-	// opaccess.FileMoveStartPermissions (library.organize when the policy
-	// renames and it is unset or true). nil is a system run and may rename as
-	// the policy says.
+	// it, and so do the generic routes: a start that sends none is stamped with
+	// the caller's (opaccess.StampApplyRename), and a stated rename:true is
+	// judged by opaccess.FileMoveStartPermissions (library.organize). nil is a
+	// run enqueued with no principal (the scheduler), which may rename as the
+	// policy says.
 	Rename *bool `json:"rename,omitempty"`
 }
 

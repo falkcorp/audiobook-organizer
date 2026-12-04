@@ -6,6 +6,9 @@
 package opaccess
 
 import (
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -63,52 +66,126 @@ func TestFileMoveStartPermissions(t *testing.T) {
 	}
 }
 
-// An apply's rename is the library's policy (auto_rename_on_apply), so a start
-// whose run is a metadata apply asks library.organize while the policy renames,
-// unless the params withhold it (rename:false, "tags only"). rename:true asks
-// for it whatever the policy says, because the policy can change before the run
-// does.
-func TestFileMoveStartPermissions_ApplyRenameFollowsThePolicy(t *testing.T) {
+// An apply's rename is decided by the caller's permission when the run starts,
+// and the run's rename param is that decision. A start that carries none has
+// not decided, so it asks library.organize whatever auto_rename_on_apply says
+// now: the setting can change between the start and the run, so the rule must
+// not read it (it would let an unstamped run rename for a caller who may not).
+// rename:false is "tags only" and asks nothing.
+func TestFileMoveStartPermissions_UnstatedApplyRenameIsARequest(t *testing.T) {
 	organize := []auth.Permission{auth.PermLibraryOrganize}
 	cases := []struct {
 		name   string
 		defID  string
 		params string
-		policy bool
 		want   []auth.Permission
 	}{
 		// the cached bulk apply
-		{"batch apply, policy renames, rename unset", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, true, organize},
-		{"batch apply native kind, policy renames, rename unset", BatchApplyCachedNativeKind, `{"book_ids":["b1"]}`, true, organize},
-		{"batch apply, policy renames, rename withheld", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false}`, true, nil},
-		{"batch apply, policy renames, rename allowed", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true}`, true, organize},
-		{"batch apply, policy off, rename unset", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, false, nil},
-		{"batch apply, policy off, rename allowed", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true}`, false, organize},
-		{"batch apply, policy off, rename withheld", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false}`, false, nil},
-		{"batch apply Rename spelling", BatchApplyCachedDefID, `{"Rename":true}`, false, organize},
-		{"batch apply unreadable params", BatchApplyCachedDefID, `{"rename":"yes"}`, false, organize},
+		{"batch apply, rename unset", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, organize},
+		{"batch apply native kind, rename unset", BatchApplyCachedNativeKind, `{"book_ids":["b1"]}`, organize},
+		{"batch apply, no params", BatchApplyCachedDefID, ``, organize},
+		{"batch apply, null rename", BatchApplyCachedDefID, `{"rename":null}`, organize},
+		{"batch apply, rename withheld", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false}`, nil},
+		{"batch apply, rename allowed", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true}`, organize},
+		{"batch apply Rename spelling", BatchApplyCachedDefID, `{"Rename":true}`, organize},
+		{"batch apply RENAME withheld spelling", BatchApplyCachedDefID, `{"RENAME":false}`, nil},
+		{"batch apply unreadable params", BatchApplyCachedDefID, `{"rename":"yes"}`, organize},
 		// a queued apply kind
-		{"queued apply, policy renames, rename unset", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, true, organize},
-		{"queued apply native kind, policy renames, rename unset", ApplyWhenScannedNativeKind, `{"kind":"apply-candidate","book_id":"b1"}`, true, organize},
-		{"queued apply, policy renames, rename withheld", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":false}`, true, nil},
-		{"queued apply, policy off, rename unset", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, false, nil},
-		{"queued apply, policy off, rename allowed", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":true}`, false, organize},
-		{"queued op-result apply, policy renames, rename unset", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","operation_id":"op1"}`, true, organize},
-		{"queued op-result apply, policy renames, rename withheld", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","rename":false}`, true, nil},
-		{"queued Kind spelling", ApplyWhenScannedDefID, `{"KIND":"apply-candidate","book_id":"b1"}`, true, organize},
-		// the kinds that do not reach the apply pipeline are not policy renames
-		{"queued write-back follows its own flag, policy renames", ApplyWhenScannedDefID, `{"kind":"write-back","book_id":"b1"}`, true, nil},
-		{"queued fetch, policy renames", ApplyWhenScannedDefID, `{"kind":"fetch","book_id":"b1"}`, true, nil},
+		{"queued apply, rename unset", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, organize},
+		{"queued apply native kind, rename unset", ApplyWhenScannedNativeKind, `{"kind":"apply-candidate","book_id":"b1"}`, organize},
+		{"queued apply, rename withheld", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":false}`, nil},
+		{"queued apply, rename allowed", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":true}`, organize},
+		{"queued op-result apply, rename unset", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","operation_id":"op1"}`, organize},
+		{"queued op-result apply, rename withheld", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","rename":false}`, nil},
+		{"queued Kind spelling", ApplyWhenScannedDefID, `{"KIND":"apply-candidate","book_id":"b1"}`, organize},
+		// the kinds that do not reach the apply pipeline are not apply renames
+		{"queued write-back follows its own flag", ApplyWhenScannedDefID, `{"kind":"write-back","book_id":"b1"}`, nil},
+		{"queued fetch", ApplyWhenScannedDefID, `{"kind":"fetch","book_id":"b1"}`, nil},
+	}
+	for _, policy := range []bool{true, false} {
+		for _, tc := range cases {
+			t.Run(fmt.Sprintf("policy=%v/%s", policy, tc.name), func(t *testing.T) {
+				orig := config.Snapshot()
+				t.Cleanup(func() { config.ReplaceForTest(orig) })
+				config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = policy })
+				got := FileMoveStartPermissions(tc.defID, []byte(tc.params))
+				if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+					t.Fatalf("FileMoveStartPermissions(%q, %s) with policy %v = %v, want %v", tc.defID, tc.params, policy, got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// StampApplyRename records the caller's decision where the params carry none,
+// and nowhere else.
+func TestStampApplyRename(t *testing.T) {
+	cases := []struct {
+		name   string
+		defID  string
+		params string
+		may    bool
+		want   string // "" = returned as it came
+		rename *bool  // the decision the stamped params carry; nil = unchanged
+	}{
+		{"cached apply, caller may", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, true, "", ptr(true)},
+		{"cached apply, caller may not", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, false, "", ptr(false)},
+		{"cached apply native kind, caller may not", BatchApplyCachedNativeKind, `{"book_ids":["b1"]}`, false, "", ptr(false)},
+		{"cached apply, no params", BatchApplyCachedDefID, ``, false, "", ptr(false)},
+		{"cached apply, null params", BatchApplyCachedDefID, `null`, true, "", ptr(true)},
+		{"cached apply, null rename is replaced", BatchApplyCachedDefID, `{"rename":null,"book_ids":["b1"]}`, false, "", ptr(false)},
+		{"cached apply, Rename null spelling is replaced", BatchApplyCachedDefID, `{"Rename":null}`, true, "", ptr(true)},
+		{"queued apply, caller may not", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, false, "", ptr(false)},
+		{"queued op-result apply, caller may", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1"}`, true, "", ptr(true)},
+		{"queued apply native kind, caller may not", ApplyWhenScannedNativeKind, `{"kind":"apply-candidate","book_id":"b1"}`, false, "", ptr(false)},
+		// a decision already there is kept, whoever is asking
+		{"decision false kept for a caller who may", BatchApplyCachedDefID, `{"rename":false}`, true, `{"rename":false}`, nil},
+		{"decision true kept for a caller who may not", BatchApplyCachedDefID, `{"rename":true}`, false, `{"rename":true}`, nil},
+		{"decision kept under another spelling", BatchApplyCachedDefID, `{"RENAME":true}`, false, `{"RENAME":true}`, nil},
+		{"queued decision kept", ApplyWhenScannedDefID, `{"kind":"apply-candidate","rename":false}`, true, `{"kind":"apply-candidate","rename":false}`, nil},
+		// not an apply
+		{"queued write-back is not stamped", ApplyWhenScannedDefID, `{"kind":"write-back","book_id":"b1"}`, true, `{"kind":"write-back","book_id":"b1"}`, nil},
+		{"queued kind missing is not stamped", ApplyWhenScannedDefID, `{"book_id":"b1"}`, true, `{"book_id":"b1"}`, nil},
+		{"another def is not stamped", BulkWriteBackDefID, `{"book_ids":["b1"]}`, true, `{"book_ids":["b1"]}`, nil},
+		{"batch save is not stamped", BatchSaveDefID, `{"organize":true}`, false, `{"organize":true}`, nil},
+		// unreadable params are left for the rule to refuse
+		{"unreadable params", BatchApplyCachedDefID, `{"rename":`, true, `{"rename":`, nil},
+		{"params that are not an object", BatchApplyCachedDefID, `[1]`, true, `[1]`, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			orig := config.Snapshot()
-			t.Cleanup(func() { config.ReplaceForTest(orig) })
-			config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = tc.policy })
-			got := FileMoveStartPermissions(tc.defID, []byte(tc.params))
-			if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
-				t.Fatalf("FileMoveStartPermissions(%q, %s) with policy %v = %v, want %v", tc.defID, tc.params, tc.policy, got, tc.want)
+			got := StampApplyRename(tc.defID, []byte(tc.params), tc.may)
+			if tc.rename == nil {
+				if string(got) != tc.want {
+					t.Fatalf("StampApplyRename(%q, %s, %v) = %s, want it returned as it came (%s)", tc.defID, tc.params, tc.may, got, tc.want)
+				}
+				return
+			}
+			var decoded struct {
+				Rename *bool `json:"rename"`
+			}
+			if err := json.Unmarshal(got, &decoded); err != nil || decoded.Rename == nil || *decoded.Rename != *tc.rename {
+				t.Fatalf("StampApplyRename(%q, %s, %v) = %s, want rename:%v", tc.defID, tc.params, tc.may, got, *tc.rename)
+			}
+			// the stamp must not lose what else the params said
+			var before, after map[string]json.RawMessage
+			_ = json.Unmarshal([]byte(tc.params), &before)
+			_ = json.Unmarshal(got, &after)
+			for k, v := range before {
+				if strings.EqualFold(k, "rename") {
+					continue
+				}
+				if string(after[k]) != string(v) {
+					t.Fatalf("StampApplyRename dropped or changed %q: %s -> %s", k, v, after[k])
+				}
+			}
+			// and the rule now sees a decision: nothing asked when it is false
+			need := FileMoveStartPermissions(tc.defID, got)
+			if *tc.rename == (len(need) == 0) {
+				t.Fatalf("after stamping rename:%v the rule asks %v", *tc.rename, need)
 			}
 		})
 	}
 }
+
+func ptr[T any](v T) *T { return &v }
