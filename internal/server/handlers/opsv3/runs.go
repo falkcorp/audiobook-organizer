@@ -183,6 +183,10 @@ func (h *Handler) StartRun(c *gin.Context) {
 	// What the params ask for beyond the definition's own permissions: the
 	// batch save and bulk write-back declare library.edit_metadata and move
 	// files only when their params say so, which takes library.organize.
+	// An apply carries the caller's rename decision from here on, so the run
+	// cannot rename for a caller who may not, whatever the library's
+	// auto_rename_on_apply says when it gets to the files.
+	params = opaccess.StampApplyRename(defID, params, h.d.Authz.Holds(c, auth.PermLibraryOrganize))
 	if !h.requireAll(c, opaccess.FileMoveStartPermissions(defID, params)) {
 		return
 	}

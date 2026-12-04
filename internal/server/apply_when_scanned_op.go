@@ -472,9 +472,7 @@ func (s *Server) runQueuedOpResultCandidate(ctx context.Context, q metadatahandl
 	}
 	defer hold.Release()
 	defer invalidateMetadataResultsCache()
-	if q.Rename != nil {
-		ctx = metafetch.WithRename(ctx, *q.Rename)
-	}
+	ctx = metadatahandler.QueuedRenameContext(ctx, q)
 	byBook, claims, err := s.loadOpResultApplyInputs(ctx, q.OperationID)
 	if err != nil {
 		return err
