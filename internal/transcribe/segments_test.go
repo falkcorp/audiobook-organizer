@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"reflect"
 	"strconv"
@@ -215,9 +216,9 @@ func TestTranscribeByPathBatch_TimedAnswerWithoutTheOffsetEchoIsAWorkerFault(t *
 	w.respond = func(key string, job map[string]any) map[string]any {
 		switch key {
 		case "echoes":
-			return timedAnswer(job, []any{})
+			return timedAnswer(job, []any{map[string]any{"start": 0, "end": 2.5, "text": "Year One"}})
 		case "wrong":
-			a := timedAnswer(job, []any{})
+			a := timedAnswer(job, []any{map[string]any{"start": 0, "end": 2.5, "text": "Year One"}})
 			a["offset"] = 0.0 // applied a different offset than asked
 			return a
 		default: // "silent": no echo at all, segments and all
@@ -341,10 +342,11 @@ func TestJournalResult_RoundTripsEverySegmentState(t *testing.T) {
 		"text only (an intro transcript)": {Text: "Year One"},
 		"segments":                        {Text: "x", Segments: []Segment{segOwls, segYear}, SegmentsReported: true},
 		"reported, no speech":             {Text: "x", Segments: []Segment{}, SegmentsReported: true},
+		"segments and the clip length":    {Text: "x", Segments: []Segment{segOwls}, SegmentsReported: true, ClipSeconds: 4.25},
 	}
 	for name, want := range cases {
 		t.Run(name, func(t *testing.T) {
-			b, err := json.Marshal(journalResult{Text: want.Text, Segments: want.Segments, SegmentsReported: want.SegmentsReported})
+			b, err := json.Marshal(journalResult{Text: want.Text, Segments: want.Segments, SegmentsReported: want.SegmentsReported, ClipSeconds: want.ClipSeconds})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -391,6 +393,22 @@ func oldPathSignature(t *testing.T, j PathJob) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// windowedPathSignature is oldPathSignature plus a window marker and offset.
+func windowedPathSignature(t *testing.T, j PathJob, marker, offset string) string {
+	t.Helper()
+	fi, err := os.Stat(j.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	for _, part := range []string{j.Path, strconv.FormatInt(fi.Size(), 10), strconv.FormatInt(fi.ModTime().UnixNano(), 10), strconv.Itoa(j.Seconds), marker, offset} {
+		h.Write([]byte(strconv.Itoa(len(part))))
+		h.Write([]byte{':'})
+		h.Write([]byte(part))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 func TestPathSignature_WindowsKeyApartAndUntimedKeysAreUnchanged(t *testing.T) {
 	base := pathJobs(t, 1)["book-a"]
 	untimed := pathSignature(base)
@@ -413,7 +431,17 @@ func TestPathSignature_WindowsKeyApartAndUntimedKeysAreUnchanged(t *testing.T) {
 		}
 		seen[s] = name
 	}
-	if at(30) != at(30) {
+	// The timed key is pinned to its marker and version, written out independently of
+	// pathSignature: bumping window/v1 is how a later fix to timed decoding retires
+	// every timed journal entry, and it must not happen by accident.
+	if want := windowedPathSignature(t, base, "window/v1", "30"); at(30) != want {
+		t.Errorf("a timed job's key = %s, want the window/v1 key %s", at(30), want)
+	}
+	if at(30) == windowedPathSignature(t, base, "window", "30") {
+		t.Error("the timed key must not equal the unversioned marker's key")
+	}
+	first, second := at(30), at(30)
+	if first != second {
 		t.Error("the same window must key the same")
 	}
 	long := base
@@ -505,9 +533,9 @@ func TestSendPathBatch_ATimedAnswerNeedsItsOffsetEchoed(t *testing.T) {
 	w.respond = func(key string, job map[string]any) map[string]any {
 		switch key {
 		case "echoes":
-			return timedAnswer(job, []any{})
+			return timedAnswer(job, []any{map[string]any{"start": 0, "end": 2.5, "text": "Year One"}})
 		case "wrong":
-			a := timedAnswer(job, []any{})
+			a := timedAnswer(job, []any{map[string]any{"start": 0, "end": 2.5, "text": "Year One"}})
 			a["offset"] = 0.0
 			return a
 		case "untimed":
@@ -541,5 +569,229 @@ func TestSendPathBatch_ATimedAnswerNeedsItsOffsetEchoed(t *testing.T) {
 	// An untimed job never needs an echo.
 	if r := got["untimed"]; r.Error != "" || r.Text != "Year One" {
 		t.Errorf("untimed: %+v", r)
+	}
+}
+
+// ── review of #5203: segments that contradict their text, the journal, clip length, offsets ──
+
+func TestReconcileSegments(t *testing.T) {
+	cases := []struct {
+		name         string
+		in           BatchResult
+		wantReported bool
+		wantProblem  bool
+	}{
+		{"empty list beside text is a worker that lost its segments", BatchResult{Text: "Year One", Segments: []Segment{}, SegmentsReported: true}, false, true},
+		{"empty list beside blank text is no speech", BatchResult{Text: "  ", Segments: []Segment{}, SegmentsReported: true}, true, false},
+		{"empty list beside no text is no speech", BatchResult{Segments: []Segment{}, SegmentsReported: true}, true, false},
+		{"a non-empty list is left alone", BatchResult{Text: "Year One", Segments: []Segment{segYear}, SegmentsReported: true}, true, false},
+		{"not reported stays not reported", BatchResult{Text: "Year One"}, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := c.in
+			reconcileSegments(&r)
+			if r.SegmentsReported != c.wantReported || (r.SegmentsProblem != "") != c.wantProblem {
+				t.Errorf("reported=%v problem=%q, want reported=%v problem=%v", r.SegmentsReported, r.SegmentsProblem, c.wantReported, c.wantProblem)
+			}
+			if c.wantProblem && r.Segments != nil {
+				t.Errorf("segments kept next to a problem: %+v", r.Segments)
+			}
+			if r.Text != c.in.Text {
+				t.Errorf("the text changed: %q", r.Text)
+			}
+		})
+	}
+}
+
+func TestTranscribeByPathBatch_EmptySegmentsBesideTextAreAProblemAndNotJournalled(t *testing.T) {
+	w := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
+	w.respond = func(key string, job map[string]any) map[string]any {
+		a := timedAnswer(job, []any{})
+		if key == "silence" {
+			a["text"] = ""
+		}
+		return a
+	}
+	useEndpoints(t, 0, w.srv.URL)
+	jobs := timedJobs(t, map[string]float64{"lost": 10, "silence": 20})
+	j := newMapJournal()
+	res, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := res["lost"]; r.SegmentsReported || r.Segments != nil || r.SegmentsProblem == "" || r.Text != "heard" {
+		t.Errorf("lost: an empty list beside text was read as no speech: %+v", r)
+	}
+	if r := res["silence"]; !r.SegmentsReported || len(r.Segments) != 0 || r.SegmentsProblem != "" {
+		t.Errorf("silence: a genuine no-speech window was refused: %+v", r)
+	}
+	if j.len() != 0 {
+		t.Errorf("journal holds %d entries: the degraded result must not be pinned, and a no-speech window has no text to journal", j.len())
+	}
+}
+
+func TestTranscribeByPathBatch_ATimedResultWithoutSegmentsIsNotJournalled(t *testing.T) {
+	w := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
+	w.respond = func(key string, job map[string]any) map[string]any {
+		switch key {
+		case "malformed":
+			return timedAnswer(job, []map[string]any{{"start": 3, "end": 2, "text": "Robin"}})
+		case "absent":
+			return timedAnswer(job, nil)
+		default: // "good"
+			return timedAnswer(job, []map[string]any{{"start": 0, "end": 2.5, "text": "Year One"}})
+		}
+	}
+	useEndpoints(t, 0, w.srv.URL)
+	jobs := timedJobs(t, map[string]float64{"malformed": 10, "absent": 20, "good": 30})
+	j := newMapJournal()
+	for run := 1; run <= 2; run++ {
+		if _, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j}); err != nil {
+			t.Fatal(err)
+		}
+		if j.len() != 1 {
+			t.Fatalf("run %d: journal holds %d entries, want only the result with segments", run, j.len())
+		}
+	}
+	// The rerun re-asked the two degraded jobs and was served the good one.
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.requests) != 2 || len(w.requests[0]) != 3 || len(w.requests[1]) != 2 {
+		t.Fatalf("requests = %v, want one with all 3 jobs and one with the 2 degraded", w.requests)
+	}
+	if _, good := w.requests[1]["good"]; good {
+		t.Error("the journalled good job was sent again")
+	}
+}
+
+func TestTranscribeByPathBatch_AnUntimedResultIsStillJournalledWithoutSegments(t *testing.T) {
+	w := newPathWorker(t, pathHealth(nil))
+	useEndpoints(t, 0, w.srv.URL)
+	j := newMapJournal()
+	if _, err := TranscribeByPathBatch(context.Background(), pathJobs(t, 2), BatchOptions{Journal: j}); err != nil {
+		t.Fatal(err)
+	}
+	if j.len() != 2 {
+		t.Errorf("journal holds %d entries, want 2: the segments rule is for timed jobs only", j.len())
+	}
+}
+
+func TestTranscribeByPathBatch_ClipSecondsAreReturnedAndSurviveTheJournal(t *testing.T) {
+	w := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
+	w.respond = func(key string, job map[string]any) map[string]any {
+		a := timedAnswer(job, []map[string]any{{"start": 0, "end": 2.5, "text": "Year One"}})
+		switch key {
+		case "short":
+			a["clip_seconds"] = 4.25
+		case "string":
+			a["clip_seconds"] = "NaN"
+		case "zero":
+			a["clip_seconds"] = 0
+		case "negative":
+			a["clip_seconds"] = -3
+		} // "absent": no clip_seconds (nothing known)
+		return a
+	}
+	useEndpoints(t, 0, w.srv.URL)
+	jobs := timedJobs(t, map[string]float64{"short": 900, "absent": 10, "string": 20, "zero": 30, "negative": 40})
+	j := newMapJournal()
+	first, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := first["short"].ClipSeconds; got != 4.25 {
+		t.Errorf("short: ClipSeconds = %v, want 4.25", got)
+	}
+	for _, id := range []string{"absent", "string", "zero", "negative"} {
+		if r := first[id]; r.ClipSeconds != 0 || r.Error != "" {
+			t.Errorf("%s: %+v, want ClipSeconds 0 (not reported) and the result kept", id, r)
+		}
+	}
+	second, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second["short"].ClipSeconds; got != 4.25 {
+		t.Errorf("short, served from the journal: ClipSeconds = %v, want 4.25", got)
+	}
+}
+
+func TestRejectInvalidWindows(t *testing.T) {
+	good := PathJob{Path: "/srv/library/a.m4b", Seconds: 20}
+	jobs := map[string]PathJob{
+		"untimed": good,
+		"zero":    {Path: good.Path, Seconds: 20, Window: &PathWindow{Offset: 0}},
+		"nan":     {Path: good.Path, Seconds: 20, Window: &PathWindow{Offset: math.NaN()}},
+		"inf":     {Path: good.Path, Seconds: 20, Window: &PathWindow{Offset: math.Inf(1)}},
+		"neginf":  {Path: good.Path, Seconds: 20, Window: &PathWindow{Offset: math.Inf(-1)}},
+		"minus":   {Path: good.Path, Seconds: 20, Window: &PathWindow{Offset: -0.5}},
+	}
+	ok, rejected := rejectInvalidWindows(jobs)
+	if len(ok) != 2 || ok["untimed"].Path == "" || ok["zero"].Window == nil {
+		t.Errorf("sendable jobs = %v, want untimed and zero", ok)
+	}
+	for _, id := range []string{"nan", "inf", "neginf", "minus"} {
+		r, bad := rejected[id]
+		if !bad || r.Error != "bad_request: offset_invalid" || PathErrorCode(r.Error) != PathErrBadRequest {
+			t.Errorf("%s: %+v, want bad_request: offset_invalid", id, r)
+		}
+	}
+	if same, none := rejectInvalidWindows(map[string]PathJob{"untimed": good}); len(none) != 0 || len(same) != 1 {
+		t.Errorf("nothing to reject, got %v and %v", same, none)
+	}
+}
+
+func TestTranscribeByPathBatch_AnInvalidOffsetFailsThatJobAloneNotItsChunk(t *testing.T) {
+	// json.Marshal refuses NaN and Inf, so an unvalidated one failed the whole chunk:
+	// every job in it, the untimed ones included, as an endpoint failure.
+	w := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
+	w.respond = func(key string, job map[string]any) map[string]any {
+		return timedAnswer(job, []map[string]any{{"start": 0, "end": 2.5, "text": "Year One"}})
+	}
+	useEndpoints(t, 0, w.srv.URL)
+	files := pathJobs(t, 3)
+	jobs := map[string]PathJob{
+		"untimed": files["book-a"],
+		"good":    {Path: files["book-b"].Path, Seconds: 20, Window: &PathWindow{Offset: 5}},
+		"nan":     {Path: files["book-c"].Path, Seconds: 20, Window: &PathWindow{Offset: math.NaN()}},
+	}
+	res, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{})
+	if err != nil {
+		t.Fatalf("an invalid offset failed the whole request: %v", err)
+	}
+	if r := res["nan"]; r.Error != "bad_request: offset_invalid" || r.Text != "" {
+		t.Errorf("nan: %+v", r)
+	}
+	for _, id := range []string{"untimed", "good"} {
+		if r := res[id]; r.Error != "" || r.Text == "" {
+			t.Errorf("%s: a neighbour of the invalid job was lost: %+v", id, r)
+		}
+	}
+	if _, sent := w.jobsSeen()["nan"]; sent {
+		t.Error("the invalid job reached the worker")
+	}
+}
+
+func TestTranscribeByPathBatch_OnlyInvalidOffsetsAnswersWithoutAnyWorker(t *testing.T) {
+	// No endpoint is configured: the answer must not depend on one.
+	useEndpoints(t, 0)
+	jobs := map[string]PathJob{"inf": {Path: "/srv/library/a.m4b", Seconds: 20, Window: &PathWindow{Offset: math.Inf(1)}}}
+	res, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{})
+	if err != nil {
+		t.Fatalf("err = %v, want the per-job answer alone", err)
+	}
+	if r := res["inf"]; r.Error != "bad_request: offset_invalid" {
+		t.Errorf("inf: %+v", r)
+	}
+}
+
+func TestClipSecondsOf(t *testing.T) {
+	for raw, want := range map[string]float64{
+		``: 0, `null`: 0, `4.25`: 4.25, `10`: 10, `0`: 0, `-3`: 0, `"NaN"`: 0, `"4.25"`: 0, `true`: 0, `{}`: 0, `[]`: 0, `1e999`: 0,
+	} {
+		if got := clipSecondsOf(json.RawMessage(raw)); got != want {
+			t.Errorf("clipSecondsOf(%q) = %v, want %v", raw, got, want)
+		}
 	}
 }

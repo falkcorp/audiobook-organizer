@@ -94,19 +94,29 @@ def test_dict_and_object_segments_are_reduced_to_three_fields_in_milliseconds():
         None,
     ],
 )
-def test_an_unusable_segment_is_dropped_and_the_good_ones_survive(bad, caplog):
-    out = wpp.shape_segments([OWLS, bad, YEAR_ONE])
-    assert out == [OWLS, YEAR_ONE]
-    # What leaves is always valid JSON in the strict sense Starlette serialises with.
-    json.dumps(out, allow_nan=False)
-    assert "dropped 1 unusable" in caplog.text
+def test_one_unusable_segment_makes_the_whole_list_not_reported(bad, caplog):
+    # Never thinned: a list that silently lost the segment holding an announcement
+    # would read as "no announcement here".
+    assert wpp.shape_segments([OWLS, bad, YEAR_ONE]) is None
+    assert "is unusable" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "bad", [{"start": float("nan"), "end": 1.0, "text": "Robin"}, "not a segment", None]
+)
+def test_a_list_of_only_unusable_segments_is_not_reported_never_no_speech(bad):
+    # Dropping every segment used to leave [], which the client reads as "no speech"
+    # next to a transcript that has text.
+    assert wpp.shape_segments([bad]) is None
+    assert wpp.shape_segments([bad, bad]) is None
 
 
 def test_no_segments_is_an_empty_list_and_equal_times_are_kept():
-    assert wpp.shape_segments(None) == []
+    assert wpp.shape_segments(None) is None, "no list at all is not a clip with no speech"
     assert wpp.shape_segments([]) == []
     zero = {"start": 4.0, "end": 4.0, "text": "Hush"}
     assert wpp.shape_segments([zero]) == [zero]
+    json.dumps(wpp.shape_segments([OWLS, zero]), allow_nan=False)
 
 
 def test_a_transcript_is_its_text_and_segments_of_reads_only_what_it_carries():
@@ -172,7 +182,19 @@ def lib(tmp_path, monkeypatch):
     return wpp.PathPipeline()
 
 
-def _client(pipeline, transcribe):
+CLIP_S = 10
+
+
+def _silence(path, seconds):
+    """A 16 kHz mono WAV of `seconds` of silence, so audio_seconds measures a real clip."""
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(b"\x00\x00" * int(RATE * seconds))
+
+
+def _client(pipeline, transcribe, clip_s=CLIP_S):
     """The path routes over `pipeline`, extraction stubbed to record how it was called.
 
     The stub clip holds no audio: the transcribe callback decides the answer."""
@@ -182,7 +204,7 @@ def _client(pipeline, transcribe):
         calls.append((os.path.basename(src), seconds, *rest))
         d = tempfile.mkdtemp(prefix="seg-clip-")
         wav = pathlib.Path(d) / "clip.wav"
-        wav.write_bytes(b"clip")
+        _silence(wav, clip_s)
         return d, str(wav)
 
     pipeline.extract_clip = extract
@@ -198,6 +220,7 @@ def _job(**extra):
 
 
 def test_an_untimed_job_is_cut_and_answered_exactly_as_before(lib):
+    # A strict one-argument callable: an untimed job must not be called with the flag.
     client, calls = _client(lib, lambda wav: wpp.Transcript("Year One", [YEAR_ONE]))
     res = client.post("/transcribe-path-batch", json={"jobs": {"k": _job()}}).json()["results"]
     # The backend HAD segments; a job that did not ask gets none, and no offset echo.
@@ -206,7 +229,9 @@ def test_an_untimed_job_is_cut_and_answered_exactly_as_before(lib):
 
 
 def test_a_timed_job_is_cut_at_its_offset_and_answered_with_segments_and_the_echo(lib):
-    client, calls = _client(lib, lambda wav: wpp.Transcript("x", [OWLS, YEAR_ONE]))
+    client, calls = _client(
+        lib, lambda wav, want_segments=False: wpp.Transcript("x", [OWLS, YEAR_ONE])
+    )
     res = client.post(
         "/transcribe-path-batch", json={"jobs": {"k": _job(offset=125.5, segments=True)}}
     ).json()["results"]
@@ -214,13 +239,14 @@ def test_a_timed_job_is_cut_at_its_offset_and_answered_with_segments_and_the_ech
         "text": "x",
         "error": None,
         "offset": 125.5,
+        "clip_seconds": 10.0,
         "segments": [OWLS, YEAR_ONE],
     }
     assert calls == [("Year One.m4b", 20, 125.5)]
 
 
 def test_offset_zero_is_still_a_timed_job(lib):
-    client, calls = _client(lib, lambda wav: wpp.Transcript("x", [OWLS]))
+    client, calls = _client(lib, lambda wav, want_segments=False: wpp.Transcript("x", [OWLS]))
     res = client.post(
         "/transcribe-path-batch", json={"jobs": {"k": _job(offset=0, segments=True)}}
     ).json()["results"]["k"]
@@ -229,18 +255,18 @@ def test_offset_zero_is_still_a_timed_job(lib):
 
 
 def test_segments_without_an_offset_and_an_offset_without_segments(lib):
-    client, calls = _client(lib, lambda wav: wpp.Transcript("x", [OWLS]))
+    client, calls = _client(lib, lambda wav, want_segments=False: wpp.Transcript("x", [OWLS]))
     res = client.post(
         "/transcribe-path-batch",
         json={"jobs": {"s": _job(segments=True), "o": _job(offset=7)}},
     ).json()["results"]
     assert res["s"] == {"text": "x", "error": None, "segments": [OWLS]}
-    assert res["o"] == {"text": "x", "error": None, "offset": 7.0}
+    assert res["o"] == {"text": "x", "error": None, "offset": 7.0, "clip_seconds": 10.0}
 
 
 def test_no_speech_is_an_empty_list_and_a_backend_with_no_segments_is_no_key(lib):
     answers = iter([wpp.Transcript("", []), "plain text from a backend with no timestamps"])
-    client, _ = _client(lib, lambda wav: next(answers))
+    client, _ = _client(lib, lambda wav, want_segments=False: next(answers))
     res = client.post(
         "/transcribe-path-batch",
         json={"jobs": {"a": _job(offset=1, segments=True), "b": _job(offset=2, segments=True)}},
@@ -262,7 +288,7 @@ def test_no_speech_is_an_empty_list_and_a_backend_with_no_segments_is_no_key(lib
     ],
 )
 def test_a_malformed_window_is_that_jobs_bad_request_and_never_reaches_extraction(lib, extra, wire):
-    client, calls = _client(lib, lambda wav: "ok")
+    client, calls = _client(lib, lambda wav, want_segments=False: "ok")
     res = client.post(
         "/transcribe-path-batch", json={"jobs": {"bad": _job(**extra), "good": _job()}}
     ).json()["results"]
@@ -272,7 +298,7 @@ def test_a_malformed_window_is_that_jobs_bad_request_and_never_reaches_extractio
 
 
 def test_python_accepts_nan_in_json_so_the_worker_must_refuse_it(lib):
-    client, calls = _client(lib, lambda wav: "ok")
+    client, calls = _client(lib, lambda wav, want_segments=False: "ok")
     raw = '{"jobs": {"k": {"path": "/lib/Gotham/books/Wayne/Year One.m4b", "seconds": 20, "offset": NaN}}}'
     res = client.post(
         "/transcribe-path-batch", content=raw, headers={"content-type": "application/json"}
@@ -280,12 +306,15 @@ def test_python_accepts_nan_in_json_so_the_worker_must_refuse_it(lib):
     assert res["k"]["error"] == "bad_request: offset_invalid" and calls == []
 
 
-def test_a_backend_that_produced_a_nan_cannot_fail_the_response(lib):
-    # The backend's own list is reshaped before it is kept: NaN dropped, the rest sent.
+def test_a_backend_that_produced_a_nan_reports_no_segments_and_cannot_fail_the_response(lib):
+    # One bad segment makes the backend's list None, so the answer has no "segments"
+    # key (not reported), not a thinned list and not [].
     segs = wpp.shape_segments([{"start": float("nan"), "end": 1.0, "text": "x"}, OWLS])
-    client, _ = _client(lib, lambda wav: wpp.Transcript("x", segs))
+    client, _ = _client(lib, lambda wav, want_segments=False: wpp.Transcript("x", segs))
     r = client.post("/transcribe-path-batch", json={"jobs": {"k": _job(offset=1, segments=True)}})
-    assert r.status_code == 200 and r.json()["results"]["k"]["segments"] == [OWLS]
+    assert r.status_code == 200
+    res = r.json()["results"]["k"]
+    assert res["text"] == "x" and "segments" not in res and res["offset"] == 1.0
 
 
 def test_health_advertises_that_this_worker_honours_windows(lib):
@@ -293,7 +322,7 @@ def test_health_advertises_that_this_worker_honours_windows(lib):
 
 
 def test_an_error_answer_carries_neither_offset_nor_segments(lib):
-    def boom(wav):
+    def boom(wav, want_segments=False):
         raise RuntimeError("model exploded: /srv/vault/secret")
 
     client, _ = _client(lib, boom)
@@ -483,6 +512,143 @@ def test_the_faster_whisper_backend_returns_the_same_text_and_its_segments():
     # The text is what " ".join(...).strip() always gave: segments never rebuild it.
     assert out == " Chapter One: The Court of Owls  Year One".strip()
     assert wpp.segments_of(out) == [OWLS, YEAR_ONE]
+
+
+# ── segments stay inside the clip (clamp_segments, clip_seconds) ──────────────
+
+
+def test_clamp_segments_cuts_ends_to_the_clip_and_drops_a_segment_in_the_padding():
+    inside = {"start": 8.0, "end": 12.0, "text": "Robin"}  # starts inside, ends in padding
+    padding = {"start": 10.5, "end": 14.0, "text": "Hush"}  # wholly past the audio
+    at_end = {"start": 10.0, "end": 10.0, "text": "Hush"}  # starts exactly at the end
+    out = wpp.clamp_segments([OWLS, inside, padding, at_end], 10.0)
+    assert out == [OWLS, {"start": 8.0, "end": 10.0, "text": "Robin"}]
+    assert wpp.clamp_segments([OWLS, YEAR_ONE], 10.0) == [OWLS, YEAR_ONE], "inside stays as is"
+    assert inside["end"] == 12.0, "the backend's own list is not mutated"
+
+
+def test_a_segment_ending_past_the_clip_is_clamped_in_the_answer(lib):
+    padded = [
+        OWLS,
+        {"start": 8.0, "end": 12.0, "text": "Robin"},
+        {"start": 11.0, "end": 13.0, "text": "x"},
+    ]
+    client, _ = _client(lib, lambda wav, want_segments=False: wpp.Transcript("x", padded))
+    res = client.post(
+        "/transcribe-path-batch", json={"jobs": {"k": _job(offset=3, segments=True)}}
+    ).json()["results"]["k"]
+    assert res["clip_seconds"] == 10.0
+    assert res["segments"] == [OWLS, {"start": 8.0, "end": 10.0, "text": "Robin"}]
+
+
+def test_a_window_near_the_end_of_a_file_says_how_short_its_clip_was(lib):
+    # The window asked for 20 s; the file had 4.25 s left. The client must be able to
+    # see that, or it reads the end of the file as silence.
+    client, _ = _client(
+        lib, lambda wav, want_segments=False: wpp.Transcript("x", [OWLS]), clip_s=4.25
+    )
+    res = client.post(
+        "/transcribe-path-batch", json={"jobs": {"k": _job(offset=900, segments=True)}}
+    ).json()["results"]["k"]
+    assert res["clip_seconds"] == 4.25 and res["segments"] == [OWLS]
+
+
+def test_an_unmeasurable_clip_is_not_clamped_and_reports_no_length():
+    answer = wpp.PathPipeline.success_result(wpp.Transcript("x", [OWLS]), 5.0, True, 0.0)
+    assert answer == {"text": "x", "error": None, "offset": 5.0, "segments": [OWLS]}
+    assert wpp.PathPipeline.success_result(wpp.Transcript("x", [OWLS]), 5.0, True, None) == answer
+
+
+# ── want_segments reaches the decoder only for a job that wants it ───────────
+
+
+def test_the_pipeline_asks_for_segments_only_for_a_job_that_wants_them(lib):
+    seen = []
+
+    def transcribe(wav, **kw):
+        seen.append(kw)
+        return wpp.Transcript("x", [OWLS])
+
+    client, _ = _client(lib, transcribe)
+    client.post(
+        "/transcribe-path-batch",
+        json={"jobs": {"plain": _job(), "timed": _job(offset=1, segments=True)}},
+    )
+    # One untimed call (no keyword at all) and one that asked.
+    assert sorted(seen, key=len) == [{}, {"want_segments": True}]
+
+
+class _RecordingBatched:
+    """BatchedInferencePipeline's stand-in: records the keyword arguments of each call."""
+
+    def __init__(self):
+        self.calls = []
+
+    def transcribe(self, audio, **kw):
+        self.calls.append(kw)
+        segs = [
+            types.SimpleNamespace(start=s["start"], end=s["end"], text=" " + s["text"], words=None)
+            for s in (OWLS, YEAR_ONE)
+        ]
+        return iter(segs), types.SimpleNamespace(language="en")
+
+
+def _batched_transcriber():
+    t = ws.FasterWhisperTranscriber.__new__(ws.FasterWhisperTranscriber)
+    t._batched, t._model, t._batch_size = _RecordingBatched(), None, 8
+    t.device, t.compute_type, t.batched, t.device_source = "cpu", "int8", True, "model"
+    return t
+
+
+def test_the_batched_faster_whisper_path_decodes_timestamps_only_when_asked():
+    # BatchedInferencePipeline defaults to without_timestamps=True, which returns one
+    # segment per VAD chunk of up to 30 s: right for text, useless for placing a
+    # chapter announcement. Untimed jobs must keep the arguments (so the text and the
+    # decode_fingerprint) they always had.
+    t = _batched_transcriber()
+    plain = t.transcribe("clip.wav")
+    timed = t.transcribe("clip.wav", want_segments=True)
+    untimed_kw, timed_kw = t._batched.calls
+    assert "without_timestamps" not in untimed_kw
+    assert timed_kw["without_timestamps"] is False
+    # Same call otherwise, so only the timestamp tokens differ.
+    assert {k: v for k, v in timed_kw.items() if k != "without_timestamps"} == untimed_kw
+    assert plain == timed and wpp.segments_of(timed) == [OWLS, YEAR_ONE]
+
+
+def test_the_flag_travels_engine_to_runner_to_transcriber_only_when_set(tmp_path):
+    t = _batched_transcriber()
+    engine = ws.Engine([ws.InProcessRunner(t)])
+    wav = _wav(tmp_path, "a.wav")
+    engine.run(wav, 1.0)
+    engine.run(wav, 1.0, want_segments=True)
+    untimed_kw, timed_kw = t._batched.calls
+    assert "without_timestamps" not in untimed_kw and timed_kw["without_timestamps"] is False
+
+
+def test_a_transcriber_that_predates_the_flag_still_serves_untimed_jobs():
+    class OneArg:
+        def transcribe(self, audio):
+            return "heard"
+
+    backend = ws.ChildBackend.__new__(ws.ChildBackend)
+    backend._transcriber = OneArg()
+    assert backend.transcribe("clip.wav") == "heard"
+    with pytest.raises(TypeError):
+        backend.transcribe("clip.wav", want_segments=True)
+
+
+def test_the_decode_child_pipe_carries_the_want_segments_flag(tmp_path):
+    child = wdc.DecodeChild("whisper_fake_backend:make", {}, ready_timeout_s=60.0)
+    try:
+        child.start()
+        asked = child.run(_wav(tmp_path, "wanted1.wav"), 20, want_segments=True)
+        not_asked = child.run(_wav(tmp_path, "wanted2.wav"), 20)
+    finally:
+        child.shutdown()
+    assert asked == "heard:wanted1.wav" and wpp.segments_of(asked) == [OWLS, YEAR_ONE]
+    assert not_asked == "heard:wanted2.wav" and wpp.segments_of(not_asked) is None
+    assert type(not_asked) is str
 
 
 if __name__ == "__main__":  # pragma: no cover
