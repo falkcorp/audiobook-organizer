@@ -318,7 +318,7 @@ func TestPartialCopies_PlanVerdicts(t *testing.T) {
 	assert.Equal(t, repairs.RiskReview, rows[l.copies["recopy"]].Risk)
 }
 
-// A copy found only through its source's row is a row of the copy.
+// The plan reads only: no book or book_file row changes.
 func TestPartialCopies_NothingIsWritten(t *testing.T) {
 	l := pcKitchenSink(t)
 	before, err := l.st.GetAllBooksCore(0, 0)
@@ -496,7 +496,7 @@ func TestPartialCopies_PlanRunsOnAPool(t *testing.T) {
 	default:
 		t.Fatal("no two copies were ever in the evidence read together: the plan ran sequentially")
 	}
-	assert.LessOrEqual(t, int(peak.Load()), partialCopiesWorkers*2, "the pool is bounded (each worker holds at most a copy's stat and its source's)")
+	assert.LessOrEqual(t, int(peak.Load()), partialCopiesWorkers, "the pool is bounded: a worker's copy stat and source stat are one after the other")
 	require.Len(t, res.Rows, copies)
 	for key, id := range l.copies {
 		assert.Equal(t, pcClassRecopy, rows[id].Class, key)
