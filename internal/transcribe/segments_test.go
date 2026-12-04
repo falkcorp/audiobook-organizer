@@ -186,7 +186,9 @@ func TestTranscribeByPathBatch_TimedJobIsRefusedByAWorkerWithoutPathWindows(t *t
 
 func TestTranscribeByPathBatch_MixedPoolSendsTimedJobsOnlyToWindowWorkers(t *testing.T) {
 	windows := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
-	windows.respond = func(_ string, job map[string]any) map[string]any { return timedAnswer(job, []any{}) }
+	windows.respond = func(_ string, job map[string]any) map[string]any {
+		return timedAnswer(job, []any{map[string]any{"start": 0, "end": 2.5, "text": "Year One"}})
+	}
 	older := newPathWorker(t, pathHealth(nil)) // path pipeline, no windows
 	useEndpoints(t, 0, older.srv.URL, windows.srv.URL)
 	res, err := TranscribeByPathBatch(context.Background(),
