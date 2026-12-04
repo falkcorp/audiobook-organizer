@@ -1,5 +1,5 @@
 // file: internal/server/handlers/opaccess/file_moves_test.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 7d20b6e1-4c93-4f58-b2a9-e51c0d83f764
 // last-edited: 2026-12-04
 
@@ -218,6 +218,11 @@ func TestFileMoveStartPermissions_CaseVariantKeysAskForTheMove(t *testing.T) {
 		{"bulk write-back rename twice", BulkWriteBackDefID, `{"book_ids":["b1"],"rename":false,"Rename":false}`},
 		// a collision nowhere near the decision still means the bytes are not
 		// to be trusted to read the same everywhere
+		// no decision stated anywhere: the stamp would write one, and with it
+		// pick a side of a pair it cannot tell apart
+		{"batch apply, no rename, ids twice", BatchApplyCachedDefID, `{"book_ids":["b1"],"Book_IDs":["b2"]}`},
+		{"batch apply, no rename, nested pair", BatchApplyCachedDefID, `{"book_ids":["b1"],"pins":{"b1":{"hash":"x","HASH":"y"}}}`},
+		{"apply-when-scanned, no rename, kind twice", ApplyWhenScannedDefID, `{"kind":"apply-candidate","KIND":"write-back","book_id":"b1"}`},
 		{"nested collision", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false,"pins":{"b1":{"hash":"x","HASH":"y"}}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
