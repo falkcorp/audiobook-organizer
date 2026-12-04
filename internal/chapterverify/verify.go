@@ -273,14 +273,32 @@ func checkBook(b Book) *Result {
 	return nil
 }
 
+// splitEpsilonSec absorbs the float error of subtracting two window starts that
+// were each computed by addition: it is far above the error (about 1e-13 s at the
+// scale of a book) and far below anything a clip length could resolve.
+const splitEpsilonSec = 1e-9
+
 // splitWindows cuts every window longer than maxClipSec into pieces that touch
 // end to start. Touching windows are legal to the matcher (only an overlap is
 // refused), and a heading that straddles a cut is the only thing lost.
+//
+// Piece k of a window starts at its StartSec + k*maxClipSec and every piece but
+// the last is exactly maxClipSec long. The starts are computed from the window's
+// own start, never by accumulating, so that a start such as 429.323 gives
+// 1029.323, 1629.323, ... to the last bit that float addition allows, and
+// clipSeconds then reads each gap as 600 s. Accumulating start += maxClipSec in
+// float, and flooring the difference of two starts, read it as 599 and left a
+// second of the book that no clip covered.
 func splitWindows(wins []Window) []Window {
 	var out []Window
 	for _, w := range wins {
-		for start := w.StartSec; start < w.EndSec; start += maxClipSec {
-			out = append(out, Window{StartSec: start, EndSec: math.Min(w.EndSec, start+maxClipSec), Boundaries: w.Boundaries})
+		pieces := max(int(math.Ceil((w.EndSec-w.StartSec)/maxClipSec-splitEpsilonSec)), 1)
+		for k := 0; k < pieces; k++ {
+			end := w.EndSec
+			if k < pieces-1 {
+				end = w.StartSec + float64(k+1)*maxClipSec
+			}
+			out = append(out, Window{StartSec: w.StartSec + float64(k)*maxClipSec, EndSec: end, Boundaries: w.Boundaries})
 		}
 	}
 	return out
@@ -291,14 +309,28 @@ func splitWindows(wins []Window) []Window {
 // the next window: two transcripts of the same stretch would give one spoken
 // heading two identities (newPool refuses overlapping windows for that
 // reason). The gap to the next window is at least the window's own length, so
-// the cap costs at most the rounding.
+// the cap costs at most the rounding. The gap is floored with splitEpsilonSec
+// of slack: it is a difference of two floats, and 599.9999999999999 is a 600 s
+// gap, not a 599 s one.
 func clipSeconds(wins []Window, i int) int {
 	w := wins[i]
 	n := int(math.Ceil(w.EndSec - w.StartSec))
 	if i+1 < len(wins) {
-		n = min(n, int(math.Floor(wins[i+1].StartSec-w.StartSec)))
+		n = min(n, int(math.Floor(wins[i+1].StartSec-w.StartSec+splitEpsilonSec)))
 	}
 	return min(max(n, 1), maxClipSec)
+}
+
+// clipEnd is where the clip cut for window i ends on the book's timeline: its
+// start plus length, but never past the start of the next window. A clip that
+// runs exactly up to the next one can come out an ulp past it in float, and
+// newPool refuses overlapping stretches.
+func clipEnd(wins []Window, i int, length float64) float64 {
+	end := wins[i].StartSec + length
+	if i+1 < len(wins) && end > wins[i+1].StartSec && end-wins[i+1].StartSec <= splitEpsilonSec {
+		return wins[i+1].StartSec
+	}
+	return end
 }
 
 // Verify runs the transcript check for b. The error is only ever a cancelled
@@ -356,7 +388,7 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 			length = r.ClipSeconds
 			res.Truncated++
 		}
-		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: w.StartSec + length, Boundaries: w.Boundaries}}
+		t := Transcript{Window: Window{StartSec: w.StartSec, EndSec: clipEnd(pl.windows, i, length), Boundaries: w.Boundaries}}
 		for _, s := range r.Segments {
 			t.Segments = append(t.Segments, Segment(s))
 		}
