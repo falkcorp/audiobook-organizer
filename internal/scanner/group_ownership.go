@@ -7,13 +7,14 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -40,14 +41,16 @@ const deferredGroupOwnerSample = 10
 // existing owner: the owner's files (a single-file book, or a multi-file book
 // keeping the owner's own lookup key, splitGroupByOwner). Each of those books
 // takes the ordinary path, its own lock, read, stamp and flag clear. Nothing
-// is merged, no row is moved or deleted and no library state changes here;
-// the folder is logged as a candidate for the fragment-consolidation repair,
-// which is what merges split books.
+// is merged and no book_file row is moved or deleted here. A rescan reads and
+// writes the owning books the way any scan of them does (an album book whose
+// row sits at its folder has it moved to its first file, as an ungrouped album
+// rescan does); the folder is logged as a candidate for the
+// fragment-consolidation repair, which is what merges split books.
 //
 // A file no one book owns (no row, a contested one, or only a retired row's
-// claim) becomes a single-file book only when the book at its path is a live
-// book with no book_file rows at all and is not one of the group's owners:
-// the rowless book a group was laid over, read as itself so it gets its row.
+// claim) becomes a single-file book only when no row of any book claims it and
+// the book at its path is a live book with no book_file rows at all: the
+// rowless book a group was laid over, read as itself so it gets its row.
 // A book at that path with rows elsewhere (a stale FilePath), a trashed book
 // or a retired shell would be rewritten from a file that is not its own -- its
 // hash too, which poisons the hash lookups dedup reads -- so the file is left
@@ -56,6 +59,16 @@ const deferredGroupOwnerSample = 10
 // for it now would add one more single-file book to the split the repair is
 // undoing. It is imported once the folder has one owner, as that book's
 // staged arrival (checkFileOwnership step 4).
+//
+// A part handed back is bound to the book it was handed back to (Book.handBack):
+// the walk decides who owns a file, but the save runs later, under the scan
+// lock, and may find another book at the file's path (the path index holds one
+// book per path, so a book fragment consolidation emptied, or one with a stale
+// FilePath, still answers there). It refuses the part then, as an ownership
+// skip with no write, instead of reading the file onto that book. The walk
+// applies the same rule (handBackTarget.refusal), so a part the save would
+// refuse is counted as refused and a split whose every part would be refused
+// is not made.
 //
 // COST. The check runs in the walk, before the worker's skip check, so it is
 // gated on the same classification (classifySkipBook against the run's
@@ -83,7 +96,7 @@ func deferGroupsToOwnership(ctx context.Context, books []Book) []Book {
 	globalScanCacheMu.RLock()
 	cache := globalScanCache
 	globalScanCacheMu.RUnlock()
-	freshCutoff := rescanFreshCutoff(time.Now(), config.AppConfig.MinRescanAgeHours)
+	freshCutoff, _ := rescanGateNow(time.Now())
 
 	out := make([]Book, 0, len(books))
 	for i := range books {
@@ -107,6 +120,66 @@ func deferGroupsToOwnership(ctx context.Context, books []Book) []Book {
 	return out
 }
 
+// handBackTarget binds a part deferGroupsToOwnership handed back to the one
+// existing book the save must resolve for it. The zero value binds nothing.
+type handBackTarget struct {
+	// bookID is the owner the part was handed back to, or, with rowless, the
+	// rowless live book at its file.
+	bookID string
+	// rowless: bookID is a book with no rows that an ownerless file is read
+	// as (rowlessLiveBookAt), not an owner.
+	rowless bool
+}
+
+// refusal says why the save must refuse a part handed back to t.bookID, or ""
+// when it may proceed: every book the lookups named for it (at its path, by
+// its organizer-ID tag, owning its files) must be that book, one of them must
+// exist, and it must not be in the trash. Anything else would write the part's
+// hash, tags and rows onto a different book, or mint a book for a file the
+// group's refusal had left alone. Trashed owners are refused too: the group is
+// refused on main when every owner is trashed, so that a scan does not revive
+// what the user deleted.
+func (t handBackTarget) refusal(e *scanExisting) string {
+	if t.bookID == "" {
+		return ""
+	}
+	var resolved *database.Book
+	for _, named := range []*database.Book{e.byPath, e.byOrgID, e.byOwner} {
+		if named == nil {
+			continue
+		}
+		if named.ID != t.bookID {
+			return fmt.Sprintf("handed back to book %s, but book %s is the one at this file", t.bookID, named.ID)
+		}
+		resolved = named
+	}
+	switch {
+	case resolved == nil:
+		return fmt.Sprintf("handed back to book %s, which owns no row of this file and sits at no path of it", t.bookID)
+	case resolved.IsSoftDeleted():
+		return fmt.Sprintf("handed back to book %s, which is in the trash", t.bookID)
+	}
+	return ""
+}
+
+// stillHolds re-reads, under the scan lock, what made an ownerless file
+// readable as the rowless book t.bookID: the walk decided it, and a book that
+// gained a row, or a claim on the file, since is no longer rowless. "" when it
+// holds or t is not a rowless binding.
+func (t handBackTarget) stillHolds(store scannerStore, path string) (string, error) {
+	if !t.rowless {
+		return "", nil
+	}
+	at, err := rowlessLiveBookAt(store, path)
+	if err != nil {
+		return "", err
+	}
+	if at == nil || at.ID != t.bookID {
+		return fmt.Sprintf("handed back as the rowless book %s, which no longer qualifies (it gained a row, a claim on the file was made, or it left the path)", t.bookID), nil
+	}
+	return "", nil
+}
+
 // deferredGroup is what handing one group back did, for its log line.
 type deferredGroup struct {
 	reason     string
@@ -125,23 +198,26 @@ func handBackToOwners(store scannerStore, group *Book) ([]Book, deferredGroup, b
 	if err != nil || !v.skip || v.regroup == nil {
 		return nil, d, false
 	}
-	owners := map[string]bool{}
+	seen := map[string]bool{}
 	for _, id := range v.regroup {
-		if id != "" && !owners[id] {
-			owners[id] = true
+		if id != "" && !seen[id] {
+			seen[id] = true
 			d.owners = append(d.owners, id)
 		}
 	}
 	slices.Sort(d.owners)
-	parts, unimported, err := splitGroupByOwner(group, v.regroup, v.ownerPaths, func(f string) (bool, error) {
-		return rowlessLiveBookAt(store, f, owners)
+	parts, unimported, err := splitGroupByOwner(group, v.regroup, v.ownerPaths, func(f string) (string, error) {
+		at, err := rowlessLiveBookAt(store, f)
+		if at == nil || err != nil {
+			return "", err
+		}
+		return at.ID, nil
 	})
 	if err != nil || len(parts) == 0 || (len(parts) == 1 && sameFiles(parts[0], group)) {
 		return nil, d, false
 	}
 	for i := range parts {
-		pv, perr := checkFileOwnership(&parts[i])
-		if perr != nil || (pv.skip && pv.appendTo == "") {
+		if handedBackPartRefused(store, &parts[i]) {
 			d.refused++
 		} else {
 			d.accepted++
@@ -154,21 +230,52 @@ func handBackToOwners(store scannerStore, group *Book) ([]Book, deferredGroup, b
 	return parts, d, true
 }
 
-// rowlessLiveBookAt reports whether the book at path is one an ownerless file
-// of a handed-back group may be read as: a live book (not trashed, not a
-// retired shell) with no book_file rows at all, and not one of the group's
-// owners. Any other book at that path keeps its row untouched.
-func rowlessLiveBookAt(store scannerStore, path string, owners map[string]bool) (bool, error) {
+// handedBackPartRefused reports whether the save would refuse part, a book
+// splitGroupByOwner returned: its files' ownership verdict, and then the rule
+// of handBackTarget.refusal against the books at its path and owning its files,
+// read the way lookupScanExisting reads them. A store error counts as refused
+// (the save fails closed on it too).
+func handedBackPartRefused(store scannerStore, part *Book) bool {
+	v, err := checkFileOwnership(part)
+	if err != nil || (v.skip && v.appendTo == "") {
+		return true
+	}
+	e := &scanExisting{}
+	if err := e.lookupPathAndOwner(store, part.FilePath, v.sameBook); err != nil {
+		return true
+	}
+	return part.handBack.refusal(e) != ""
+}
+
+// rowlessLiveBookAt is the book an ownerless file of a handed-back group may be
+// read as, or nil: the book at path when it is live (not trashed, not a
+// retired shell) and has no book_file rows at all, and no row of any book --
+// live, contested or retired -- claims the file. A file two live books claim,
+// or only a retired row does, is refused by the save as it was by the group
+// (retiredOnlyVerdict); reading it as the book at its path would mint a live
+// row beside those claims. Any other book at the path keeps its row untouched.
+//
+// It runs at the walk and again in the save, under the scan lock
+// (handBackTarget.stillHolds), so a book that gained a row in between is not
+// read as itself.
+func rowlessLiveBookAt(store scannerStore, path string) (*database.Book, error) {
 	at, err := store.GetBookByFilePath(path)
-	if err != nil || at == nil || at.IsSoftDeleted() || owners[at.ID] {
-		return false, err
+	if err != nil || at == nil || at.IsSoftDeleted() {
+		return nil, err
 	}
 	rows, err := store.GetBookFiles(at.ID)
 	if err != nil || len(rows) > 0 {
-		return false, err
+		return nil, err
+	}
+	claims, err := database.BookFileRowsAtPath(store, path)
+	if err != nil || len(claims) > 0 {
+		return nil, err
 	}
 	shell, err := isRetiredShell(store, at.ID)
-	return err == nil && !shell, err
+	if err != nil || shell {
+		return nil, err
+	}
+	return at, nil
 }
 
 // sameFiles reports whether part claims exactly the group's files.
@@ -191,8 +298,10 @@ func sameFiles(part Book, group *Book) bool {
 // splitGroupByOwner is the group as the existing books hold it: one book per
 // owner in owner[f], in the order the owners' first files appear in the
 // group. A file whose owner is "" is a single-file book when readAsItself
-// says so, and is otherwise left out and counted in unimported. A
-// readAsItself error is returned and the caller keeps the group.
+// names the book it is read as (a non-empty id), and is otherwise left out and
+// counted in unimported. A readAsItself error is returned and the caller keeps
+// the group. Every book returned carries the id of the book it was handed back
+// to (Book.handBack), which the save holds it to.
 //
 // An owner with several files becomes a multi-file book with SegmentFiles in
 // natural order and the group's sharesDirectory and chapterSequence. Its
@@ -201,20 +310,22 @@ func sameFiles(part Book, group *Book) bool {
 // FilePath when the owner holds it, else its first file in byte order -- the
 // os.ReadDir order the album grouping takes its first file from. Natural
 // order would move a key from "Chapter 10" to "Chapter 2".
-func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsItself func(path string) (bool, error)) (parts []Book, unimported int, err error) {
-	single := func(f string) Book {
-		return Book{FilePath: f, Format: strings.ToLower(filepath.Ext(f))}
+func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsItself func(path string) (string, error)) (parts []Book, unimported int, err error) {
+	single := func(f string, target handBackTarget) Book {
+		return Book{FilePath: f, Format: strings.ToLower(filepath.Ext(f)), handBack: target}
 	}
 	byOwner := map[string][]string{}
-	var order []string // owner ids, and "\x00" + path for an ownerless file read as itself
+	itself := map[string]string{} // ownerless file read as itself -> the book it is
+	var order []string            // owner ids, and "\x00" + path for an ownerless file read as itself
 	for _, f := range group.SegmentFiles {
 		id := owner[f]
 		if id == "" {
-			ok, err := readAsItself(f)
+			bookID, err := readAsItself(f)
 			if err != nil {
 				return nil, 0, err
 			}
-			if ok {
+			if bookID != "" {
+				itself[f] = bookID
 				order = append(order, "\x00"+f)
 			} else {
 				unimported++
@@ -229,12 +340,12 @@ func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsI
 	parts = make([]Book, 0, len(order))
 	for _, key := range order {
 		if f, ok := strings.CutPrefix(key, "\x00"); ok {
-			parts = append(parts, single(f))
+			parts = append(parts, single(f, handBackTarget{bookID: itself[f], rowless: true}))
 			continue
 		}
 		files := byOwner[key]
 		if len(files) == 1 {
-			parts = append(parts, single(files[0]))
+			parts = append(parts, single(files[0], handBackTarget{bookID: key}))
 			continue
 		}
 		segs := slices.Clone(files)
@@ -254,6 +365,7 @@ func splitGroupByOwner(group *Book, owner, ownerPaths map[string]string, readAsI
 			SegmentFiles:    segs,
 			sharesDirectory: group.sharesDirectory,
 			chapterSequence: group.chapterSequence,
+			handBack:        handBackTarget{bookID: key},
 		})
 	}
 	return parts, unimported, nil

@@ -649,6 +649,16 @@ func rescanFreshCutoff(now time.Time, minAgeHours int) int64 {
 	return now.Add(-time.Duration(minAgeHours) * time.Hour).Unix()
 }
 
+// rescanGateNow is the rescan-age gate as configured at now: its cutoff
+// (rescanFreshCutoff) and the MinRescanAgeHours behind it, for the callers that
+// log the setting. It is the one place the scanner reads that setting, so the
+// walk's ownership check (deferGroupsToOwnership), the run's worker skip check
+// and the scan-cache write-back cannot disagree on what "fresh" is.
+func rescanGateNow(now time.Time) (cutoff int64, minAgeHours int) {
+	minAgeHours = config.AppConfig.MinRescanAgeHours
+	return rescanFreshCutoff(now, minAgeHours), minAgeHours
+}
+
 // classifySkipFile decides whether a file can be skipped, and says why. The
 // order of the checks matters for attribution: a dirty entry whose mtime also
 // changed is reported as dirty, because the forced rescan is the reason a
@@ -889,6 +899,11 @@ type Book struct {
 	// maxDirectoryBookFiles backstop does not apply to it.
 	chapterSequence bool
 
+	// handBack is set on a book deferGroupsToOwnership handed back to the
+	// existing book that owns its files: the book the save must resolve, or
+	// refuse the part (handBackTarget). Zero on every other book.
+	handBack handBackTarget
+
 	// rowSnaps is the scanner's snapshot of each book row it holds the scan
 	// lock for (scan_book_lock.go), keyed by row ID: taken under the lock
 	// before the tag read and refreshed after every write the scanner makes,
@@ -1078,7 +1093,7 @@ func writeBackScanCache(filePath string, fi os.FileInfo, scanLog logger.Logger) 
 	// covers both halves -- the row just created for a fresh file, and a
 	// re-read of a file that is STILL moving -- because every processed file
 	// reaches this same write-back.
-	if fi.ModTime().Unix() > rescanFreshCutoff(time.Now(), config.AppConfig.MinRescanAgeHours) {
+	if cutoff, _ := rescanGateNow(time.Now()); fi.ModTime().Unix() > cutoff {
 		if merr := store.MarkNeedsRescan(dbBook.ID); merr != nil {
 			// Not silent: losing this leaves a still-changing file gated for a
 			// full period on half-written metadata, which is the precise
@@ -1580,13 +1595,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// Computed ONCE for the run, not per file: a cutoff that drifts while the
 	// scan walks 40k files would make the gate's verdict depend on where in the
 	// run a file happened to land.
-	freshCutoff := rescanFreshCutoff(time.Now(), config.AppConfig.MinRescanAgeHours)
-	if config.AppConfig.MinRescanAgeHours > 0 {
+	freshCutoff, minRescanAgeHours := rescanGateNow(time.Now())
+	if minRescanAgeHours > 0 {
 		scanLog.Info("rescan-age gate active: a changed file is re-read only once its mtime is older than %dh",
-			config.AppConfig.MinRescanAgeHours)
+			minRescanAgeHours)
 	} else {
 		scanLog.Info("rescan-age gate disabled (min_rescan_age_hours=%d): every changed file is re-read",
-			config.AppConfig.MinRescanAgeHours)
+			minRescanAgeHours)
 	}
 
 	// progressCh serializes progress updates so callbacks and progress output
@@ -3767,6 +3782,24 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// Known retired content: the library already holds these bytes as
 			// a version another book keeps out of its live files.
 			return found.retired.asSkip(book.FilePath), errFileOwnedByOtherBook
+		}
+		// A part handed back to the book that owns its file
+		// (deferGroupsToOwnership) is saved onto THAT book or not at all. The
+		// walk chose it from the file rows; the book at the path, by organizer
+		// ID or owning the files may be another one by now, or have been
+		// another all along (the path index holds one book per path), and the
+		// save would write this file's hash, tags and rows onto it. Refused
+		// here, under the scan lock and before anything is created or written.
+		if why := book.handBack.refusal(found); why != "" {
+			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
+		}
+		why, rerr := book.handBack.stillHolds(getStore(), book.FilePath)
+		if rerr != nil {
+			scanRunCountersFrom(ctx).ownershipLookupErr.Add(1)
+			return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, rerr)
+		}
+		if why != "" {
+			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
 		}
 
 		// An EXISTING row keeps its title, author, series and position
