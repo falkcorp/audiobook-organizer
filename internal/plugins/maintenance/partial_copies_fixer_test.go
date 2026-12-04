@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,18 +27,50 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
-// pcFakeTorrents answers the fixer's one Deluge read from a fixed list, the
-// way the real client does: a hash it does not know is simply absent.
+// pcFakeTorrents answers the fixer's Deluge reads from a fixed list, the way
+// the real client does: a hash it does not know is simply absent.
 type pcFakeTorrents struct {
 	details []deluge.TorrentDetail
-	err     error
-	calls   atomic.Int32
-	// hang makes the read wait for its context, as a stuck Deluge does.
+	// incomplete is Deluge's download_location.
+	incomplete string
+	// err fails every detail read; listErr and rootsErr fail the listing and the
+	// settings read.
+	err, listErr, rootsErr error
+	// failHash fails the one detail chunk that asks for this hash.
+	failHash                           string
+	listCalls, rootsCalls, detailCalls atomic.Int32
+	// hang makes a detail read wait for its context, as a stuck Deluge does.
 	hang bool
+	mu   sync.Mutex
+	// chunks records the hashes of each detail read.
+	chunks [][]string
+}
+
+func (r *pcFakeTorrents) ListTorrentsContext(context.Context) (map[string]deluge.TorrentStatus, error) {
+	r.listCalls.Add(1)
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	out := map[string]deluge.TorrentStatus{}
+	for _, d := range r.details {
+		out[d.Hash] = d.TorrentStatus
+	}
+	return out, nil
+}
+
+func (r *pcFakeTorrents) DownloadLocationsContext(context.Context) (deluge.DownloadLocations, error) {
+	r.rootsCalls.Add(1)
+	if r.rootsErr != nil {
+		return deluge.DownloadLocations{}, r.rootsErr
+	}
+	return deluge.DownloadLocations{Incomplete: r.incomplete}, nil
 }
 
 func (r *pcFakeTorrents) ListTorrentDetailsContext(ctx context.Context, hashes []string) ([]deluge.TorrentDetail, error) {
-	r.calls.Add(1)
+	r.detailCalls.Add(1)
+	r.mu.Lock()
+	r.chunks = append(r.chunks, slices.Clone(hashes))
+	r.mu.Unlock()
 	if r.hang {
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -47,6 +81,9 @@ func (r *pcFakeTorrents) ListTorrentDetailsContext(ctx context.Context, hashes [
 	want := map[string]bool{}
 	for _, h := range hashes {
 		want[h] = true
+	}
+	if r.failHash != "" && want[r.failHash] {
+		return nil, errors.New("connection reset")
 	}
 	var out []deluge.TorrentDetail
 	for _, d := range r.details {
@@ -60,7 +97,7 @@ func (r *pcFakeTorrents) ListTorrentDetailsContext(ctx context.Context, hashes [
 // pcScenario describes one Batman copy, the torrent it was made from and what
 // is on disk.
 type pcScenario struct {
-	// expected is the size Deluge reports for the torrent's one file.
+	// expected is the size Deluge reports for the torrent's file.
 	expected int64
 	// copyData is the organized copy's content; srcData the finished file at
 	// the torrent's path (nil = not on disk).
@@ -86,6 +123,36 @@ type pcScenario struct {
 	series string
 	// origHash makes both rows carry the same sampled original hash.
 	origHash bool
+
+	// state is Deluge's state of the torrent ("" = Seeding).
+	state string
+	// noCopyFile: the copy's file is not on disk.
+	noCopyFile bool
+	// copyMissing: the copy's file row is marked missing.
+	copyMissing bool
+	// area: no row names a torrent and no torrent exists, but the source's file
+	// and import folder are under Deluge's download folder.
+	area bool
+	// areaPath is area with no import folder recorded: only the file path says.
+	areaPath bool
+	// pathOnly: no row names a torrent, but the source's file is the content
+	// path of a torrent Deluge lists.
+	pathOnly bool
+	// pack: the torrent is a two-book pack; this book's file is BookA/01.mp3 (at
+	// fileProg, priority 1) and the other book's BookB/01.mp3 is deselected
+	// (priority 0, unstarted).
+	pack bool
+	// track2 makes the book two files in a "Book" folder of the torrent: "both"
+	// (the source has both rows), "torrentOnly" (the source has one row, the
+	// torrent wants the second file) or "deselected" (as torrentOnly, the second
+	// file at priority 0). The copy always has the first file only.
+	track2 string
+	// foldIn adds a second copy row for the same track: "missingTwin" (marked
+	// missing) or "twoDownloads" (live, of another torrent).
+	foldIn string
+	// pieceLength is the torrent's piece size (0 = not reported).
+	pieceLength int64
+	// fileSizeNote: leave the source row's size alone (no effect on verdicts).
 }
 
 // pcLibrary is the fixture: every scenario is one source + one copy in a
@@ -96,6 +163,7 @@ type pcLibrary struct {
 	dir     string
 	torrent *pcFakeTorrents
 	copies  map[string]string
+	sources map[string]string
 	n       int
 }
 
@@ -104,10 +172,14 @@ func newPCLibrary(t *testing.T) *pcLibrary {
 	st, err := database.NewPebbleStoreInMemory(t.TempDir())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	return &pcLibrary{t: t, st: st, dir: t.TempDir(), torrent: &pcFakeTorrents{}, copies: map[string]string{}}
+	dir := t.TempDir()
+	return &pcLibrary{t: t, st: st, dir: dir, torrent: &pcFakeTorrents{incomplete: filepath.Join(dir, "bt", "incomplete")},
+		copies: map[string]string{}, sources: map[string]string{}}
 }
 
 func pcFill(n int64) []byte { return bytes.Repeat([]byte{7}, int(n)) }
+
+func (l *pcLibrary) hashOf(n int) string { return fmt.Sprintf("%040x", n) }
 
 func (l *pcLibrary) add(key, title string, s pcScenario) string {
 	t := l.t
@@ -115,6 +187,14 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 	l.n++
 	group := fmt.Sprintf("g-pc-%d", l.n)
 	strp := func(v string) *string { return &v }
+	downloads := filepath.Join(l.dir, "bt", "complete")
+	if s.area || s.areaPath {
+		downloads = l.torrent.incomplete
+	}
+	importRoot := ""
+	if s.area {
+		importRoot = l.torrent.incomplete
+	}
 	mk := func(path, state string, mut func(*database.Book)) *database.Book {
 		b, err := l.st.CreateBook(&database.Book{Title: title, FilePath: path, Format: "mp3"})
 		require.NoError(t, err)
@@ -131,18 +211,36 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 		return b
 	}
 
-	hash := fmt.Sprintf("%040x", l.n)
-	save := filepath.Join(l.dir, fmt.Sprintf("dl%d", l.n))
+	hash := l.hashOf(l.n)
+	save := filepath.Join(downloads, fmt.Sprintf("dl%d", l.n))
 	name := "01.mp3"
-	torrentPath := filepath.Join(save, name)
-	require.NoError(t, os.MkdirAll(save, 0o755))
+	dirRel := ""
+	switch {
+	case s.pack:
+		dirRel = "BookA"
+	case s.track2 != "":
+		dirRel = "Book"
+	}
+	relName := filepath.ToSlash(filepath.Join(dirRel, name))
+	torrentPath := filepath.Join(save, dirRel, name)
+	require.NoError(t, os.MkdirAll(filepath.Dir(torrentPath), 0o755))
 	if s.srcData != nil {
 		require.NoError(t, os.WriteFile(torrentPath, s.srcData, 0o644))
 	}
 	copyPath := filepath.Join(l.dir, fmt.Sprintf("lib%d", l.n)+".mp3")
-	require.NoError(t, os.WriteFile(copyPath, s.copyData, 0o644))
+	if !s.noCopyFile {
+		require.NoError(t, os.WriteFile(copyPath, s.copyData, 0o644))
+	}
+	torrentPath2 := filepath.Join(save, dirRel, "02.mp3")
+	if s.track2 != "" && s.srcData != nil {
+		require.NoError(t, os.WriteFile(torrentPath2, s.srcData, 0o644))
+	}
 
-	src := mk(torrentPath, "organized_source", nil)
+	src := mk(torrentPath, "organized_source", func(x *database.Book) {
+		if importRoot != "" {
+			x.SourceImportPath = strp(importRoot)
+		}
+	})
 	cp := mk(copyPath, "organized", func(x *database.Book) {
 		if s.series != "" {
 			sr, err := l.st.CreateSeries(s.series, nil)
@@ -160,9 +258,15 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 	if s.hash != "" {
 		storedHash = s.hash
 	}
+	if s.area || s.areaPath || s.pathOnly {
+		storedHash = ""
+	}
 	origPath, srcFilePath, fileName := torrentPath, torrentPath, name
 	if s.noMatch {
 		origPath, srcFilePath, fileName = "/nowhere/x.mp3", "/nowhere/y.mp3", "zzz.mp3"
+	}
+	if s.pathOnly || s.area || s.areaPath {
+		origPath = ""
 	}
 	origHash, kind := "", ""
 	if s.origHash {
@@ -171,24 +275,63 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 	srcRow := &database.BookFile{BookID: src.ID, FilePath: srcFilePath, OriginalFilename: fileName, FileSize: s.expected,
 		DelugeHash: storedHash, OriginalFileHash: origHash, OriginalFileHashKind: kind}
 	cpRow := &database.BookFile{BookID: cp.ID, FilePath: copyPath, OriginalFilename: fileName, FileSize: int64(len(s.copyData)),
-		DelugeHash: storedHash, DelugeOriginalPath: origPath, OriginalFileHash: origHash, OriginalFileHashKind: kind}
+		DelugeHash: storedHash, DelugeOriginalPath: origPath, OriginalFileHash: origHash, OriginalFileHashKind: kind,
+		Missing: s.copyMissing}
 	if s.onSourceOnly {
 		cpRow.DelugeHash, cpRow.DelugeOriginalPath = "", ""
 	}
 	require.NoError(t, l.st.CreateBookFile(srcRow))
 	require.NoError(t, l.st.CreateBookFile(cpRow))
+	if s.track2 == "both" {
+		require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: src.ID, FilePath: torrentPath2, OriginalFilename: "02.mp3",
+			FileSize: s.expected, DelugeHash: storedHash}))
+	}
+	switch s.foldIn {
+	case "missingTwin":
+		require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: cp.ID, FilePath: filepath.Join(l.dir, fmt.Sprintf("gone%d.mp3", l.n)),
+			OriginalFilename: fileName, DelugeHash: storedHash, Missing: true}))
+	case "twoDownloads":
+		other := fmt.Sprintf("%040x", 9000+l.n)
+		second := filepath.Join(l.dir, fmt.Sprintf("lib%db.mp3", l.n))
+		require.NoError(t, os.WriteFile(second, s.copyData, 0o644))
+		require.NoError(t, l.st.CreateBookFile(&database.BookFile{BookID: cp.ID, FilePath: second, OriginalFilename: fileName,
+			DelugeHash: other, DelugeOriginalPath: "/other/download/" + name}))
+	}
 
 	if !s.unknown && s.hash == "" {
 		created, err := l.st.GetBookByID(cp.ID)
 		require.NoError(t, err)
 		require.NotNil(t, created.CreatedAt)
+		state := s.state
+		if state == "" {
+			state = "Seeding"
+		}
 		d := deluge.TorrentDetail{
-			TorrentStatus: deluge.TorrentStatus{Hash: hash, SavePath: save, Progress: s.progress, State: "Seeding"},
+			TorrentStatus: deluge.TorrentStatus{Hash: hash, SavePath: save, Progress: s.progress, State: state},
 			IsFinished:    s.finished,
-			Files:         []deluge.TorrentFile{{Index: 0, Path: name, Size: s.expected}},
+			Files:         []deluge.TorrentFile{{Index: 0, Path: relName, Size: s.expected}},
+			PieceLength:   s.pieceLength,
+		}
+		if s.pathOnly {
+			d.Name = relName
 		}
 		if s.fileProg >= 0 {
 			d.FileProgress = []float64{s.fileProg}
+		}
+		switch {
+		case s.pack:
+			d.Files = append(d.Files, deluge.TorrentFile{Index: 1, Path: "BookB/01.mp3", Size: s.expected})
+			d.FileProgress = []float64{s.fileProg, 0}
+			d.FilePriorities = []int{1, 0}
+		case s.track2 != "":
+			d.Files = append(d.Files, deluge.TorrentFile{Index: 1, Path: "Book/02.mp3", Size: s.expected})
+			if s.fileProg >= 0 {
+				d.FileProgress = []float64{s.fileProg, s.fileProg}
+			}
+			d.FilePriorities = []int{1, 1}
+			if s.track2 == "deselected" {
+				d.FilePriorities = []int{1, 0}
+			}
 		}
 		if !s.noCompleted {
 			d.CompletedTime = float64(created.CreatedAt.Add(s.completed).UnixNano()) / 1e9
@@ -196,6 +339,7 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 		l.torrent.details = append(l.torrent.details, d)
 	}
 	l.copies[key] = cp.ID
+	l.sources[key] = src.ID
 	return cp.ID
 }
 
@@ -233,7 +377,8 @@ func pcKitchenSink(t *testing.T) *pcLibrary {
 	// The torrent is still downloading and the copy is short: hold.
 	l.add("holdProven", "Batman: The Long Halloween", pcScenario{expected: full, copyData: short, srcData: pcFill(2000), progress: 40, fileProg: 0.4})
 	// Still downloading; the copy has the full size and no empty stretch, so
-	// nothing proves it short, but it was copied from an unfinished file: hold.
+	// nothing proves it short. It was copied from an unfinished file, which is
+	// the time leg alone: held, never offered to an apply.
 	l.add("holdSuspected", "Batman: Hush", pcScenario{expected: full, copyData: whole, srcData: pcFill(2000), progress: 40, fileProg: 0.4})
 	// Torrent finished BEFORE the copy; the copy is short (tag writes change
 	// sizes): not partial on size alone.
@@ -264,8 +409,8 @@ func pcKitchenSink(t *testing.T) *pcLibrary {
 	l.add("groupFallback", "Batman: Noel", pcScenario{expected: full, copyData: short, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour, noJournal: true})
 	// A Battlestar Galactica copy is the owner's.
 	l.add("bsg", "Batman: Death of the Family", pcScenario{expected: full, copyData: short, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour, series: "Battlestar Galactica"})
-	// Deluge has no completion time: the time leg cannot hold on a date, and the
-	// torrent is finished.
+	// Deluge has no completion time: the copy cannot be dated against it, so it
+	// is unknown, not clean and not partial.
 	l.add("noCompletion", "Batman: Endgame", pcScenario{expected: full, copyData: short, srcData: whole, finished: true, progress: 100, fileProg: 1, noCompleted: true})
 	return l
 }
@@ -274,7 +419,9 @@ func TestPartialCopies_PlanVerdicts(t *testing.T) {
 	l := pcKitchenSink(t)
 	f := l.fixer(l.torrent)
 	res, rows := l.plan(context.Background(), f)
-	require.Equal(t, int32(1), l.torrent.calls.Load(), "one Deluge read per plan")
+	assert.Equal(t, int32(1), l.torrent.listCalls.Load(), "one listing read per plan")
+	assert.Equal(t, int32(1), l.torrent.rootsCalls.Load(), "one settings read per plan")
+	assert.Equal(t, int32(1), l.torrent.detailCalls.Load(), "16 torrents are one detail chunk")
 
 	type want struct {
 		class   string
@@ -283,7 +430,7 @@ func TestPartialCopies_PlanVerdicts(t *testing.T) {
 	cases := map[string]want{
 		"recopy":         {pcClassRecopy, ""},
 		"holdProven":     {pcClassHold, ""},
-		"holdSuspected":  {pcClassHold, ""},
+		"holdSuspected":  {pcClassUnproven, pcClassUnproven},
 		"sizeOnly":       {pcClassUnproven, pcClassUnproven},
 		"gone":           {pcClassGone, pcClassGone},
 		"timeOnly":       {pcClassUnproven, pcClassUnproven},
@@ -296,7 +443,7 @@ func TestPartialCopies_PlanVerdicts(t *testing.T) {
 		"noMatch":        {pcClassUnproven, pcClassUnproven},
 		"groupFallback":  {pcClassRecopy, pcSkipSourceLink},
 		"bsg":            {pcClassRecopy, aaSkipManualBSG},
-		"noCompletion":   {pcClassUnproven, pcClassUnproven},
+		"noCompletion":   {pcClassUnverifiable, pcClassUnverifiable},
 	}
 	for key, w := range cases {
 		r, ok := rows[l.copies[key]]
@@ -316,6 +463,21 @@ func TestPartialCopies_PlanVerdicts(t *testing.T) {
 	assert.NotEmpty(t, rows[l.copies["holdProven"]].Proposed["primary_version"])
 	// The torrent finished and the copy is partial, the owner's gate: review.
 	assert.Equal(t, repairs.RiskReview, rows[l.copies["recopy"]].Risk)
+	// Only a PROVEN copy is ever offered to a hold: a copy that merely came from
+	// an unfinished file is held, with no proposal.
+	assert.Empty(t, rows[l.copies["holdSuspected"]].Proposed)
+}
+
+// A copy made from an unfinished file whose bytes look right is the time leg
+// alone: held, whatever the torrent's progress.
+func TestPartialCopies_SuspectedIsHeldNotApplicable(t *testing.T) {
+	l := newPCLibrary(t)
+	id := l.add("suspected", "Batman: Hush", pcScenario{expected: 4096, copyData: pcFill(4096), srcData: pcFill(2000), progress: 40, fileProg: 0.4})
+	_, rows := l.plan(context.Background(), l.fixer(l.torrent))
+	r := rows[id]
+	assert.Equal(t, pcClassUnproven, r.Class)
+	assert.False(t, r.Applicable())
+	assert.Empty(t, r.Proposed)
 }
 
 // The plan reads only: no book or book_file row changes.
@@ -352,23 +514,45 @@ func TestPartialCopies_PlanOnlyAndApplyRefuses(t *testing.T) {
 // is called partial and none is applicable.
 func TestPartialCopies_FailsClosedWhenDelugeIsDown(t *testing.T) {
 	cases := map[string]struct {
-		rd      pcTorrentReader
+		rd      func() pcTorrentReader
 		timeout time.Duration
+		// global: Deluge could not be read at all (the listing or the settings),
+		// so even a malformed hash is "not judged". Otherwise the reads that failed
+		// are the chunks, and a malformed hash is still its own class.
+		global bool
+		// listed is the log line the plan must emit.
+		logged string
 	}{
-		"read error":     {rd: &pcFakeTorrents{err: errors.New("connection refused")}},
-		"not configured": {rd: nil},
-		"timed out":      {rd: &pcFakeTorrents{hang: true}, timeout: 80 * time.Millisecond},
+		"listing error":  {rd: func() pcTorrentReader { return &pcFakeTorrents{listErr: errors.New("connection refused")} }, global: true, logged: "discovery"},
+		"settings error": {rd: func() pcTorrentReader { return &pcFakeTorrents{rootsErr: errors.New("method failure")} }, global: true, logged: "discovery"},
+		"not configured": {rd: func() pcTorrentReader { return nil }, global: true, logged: "discovery"},
+		"detail error":   {rd: func() pcTorrentReader { return &pcFakeTorrents{err: errors.New("connection refused")} }, logged: "details"},
+		"timed out":      {rd: func() pcTorrentReader { return &pcFakeTorrents{hang: true} }, timeout: 80 * time.Millisecond, logged: "details"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			l := pcKitchenSink(t)
-			f := l.fixer(c.rd)
+			rd := c.rd()
+			if fk, ok := rd.(*pcFakeTorrents); ok {
+				fk.details, fk.incomplete = l.torrent.details, l.torrent.incomplete
+			}
+			f := l.fixer(rd)
 			f.delugeTimeout = c.timeout
-			_, rows := l.plan(context.Background(), f)
+			series, err := l.st.GetAllSeries()
+			require.NoError(t, err)
+			rep := &fakeReporter{}
+			res, err := repairs.RunPlan(context.Background(), f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, rep)
+			require.NoError(t, err)
+			rows := map[string]repairs.Row{}
+			for _, r := range res.Rows {
+				rows[r.RowID] = r
+			}
 
-			// The copies that are linked to a torrent at all are all listed, held.
 			require.NotEmpty(t, rows)
 			for id, r := range rows {
+				if !c.global && r.Class == pcClassBadHash {
+					continue
+				}
 				assert.Equal(t, pcClassUnreachable, r.Class, "%s", id)
 				assert.Equal(t, pcClassUnreachable, r.Skipped, "%s", id)
 				assert.False(t, r.Applicable(), "%s", id)
@@ -377,6 +561,13 @@ func TestPartialCopies_FailsClosedWhenDelugeIsDown(t *testing.T) {
 			// it is not judged either, so it is listed too.
 			_, ok := rows[l.copies["clean"]]
 			assert.True(t, ok, "a copy that cannot be judged is listed, never assumed clean")
+			rep.mu.Lock()
+			defer rep.mu.Unlock()
+			found := false
+			for _, m := range rep.logs {
+				found = found || strings.Contains(m, "Deluge cannot be read") || strings.Contains(m, "details could not be read")
+			}
+			assert.True(t, found, "the plan must say Deluge could not be read: %v", rep.logs)
 		})
 	}
 }
@@ -410,7 +601,7 @@ func TestPartialCopies_FingerprintStableAndReplanAgrees(t *testing.T) {
 	}
 	for key, id := range l.copies {
 		planned, ok := first[id]
-		re, err := f.Replan(context.Background(), nil, repairs.Row{RowID: id}, &fakeReporter{})
+		re, err := f.Replan(context.Background(), nil, planned, &fakeReporter{})
 		require.NoError(t, err, key)
 		if !ok {
 			assert.Equal(t, pcSkipNotPartial, re.Skipped, "%s: a clean copy re-plans as not partial", key)
@@ -421,7 +612,7 @@ func TestPartialCopies_FingerprintStableAndReplanAgrees(t *testing.T) {
 		assert.Equal(t, planned.Fingerprint, re.Fingerprint, "%s", key)
 	}
 	// A re-plan that cannot reach Deluge holds the row.
-	down := l.fixer(&pcFakeTorrents{err: errors.New("down")})
+	down := l.fixer(&pcFakeTorrents{listErr: errors.New("down")})
 	re, err := down.Replan(context.Background(), nil, repairs.Row{RowID: l.copies["recopy"]}, &fakeReporter{})
 	require.NoError(t, err)
 	assert.Equal(t, pcClassUnreachable, re.Skipped)
@@ -467,7 +658,7 @@ func TestPartialCopies_PlanRunsOnAPool(t *testing.T) {
 	pair := make(chan struct{})
 	var once sync.Once
 	var seen = map[string]int{}
-	f.stat = func(path string) (int64, error) {
+	f.stat = func(path string) (pcStatInfo, error) {
 		n := inflight.Add(1)
 		defer inflight.Add(-1)
 		for {
@@ -487,7 +678,7 @@ func TestPartialCopies_PlanRunsOnAPool(t *testing.T) {
 		mu.Lock()
 		seen[path]++
 		mu.Unlock()
-		return pcStatSize(path)
+		return pcStat(path)
 	}
 
 	res, rows := l.plan(context.Background(), f)
@@ -501,5 +692,352 @@ func TestPartialCopies_PlanRunsOnAPool(t *testing.T) {
 	for key, id := range l.copies {
 		assert.Equal(t, pcClassRecopy, rows[id].Class, key)
 	}
-	assert.Equal(t, int32(1), l.torrent.calls.Load())
+	assert.Equal(t, int32(1), l.torrent.listCalls.Load())
+}
+
+// pcHardeningSink is one library with the cases of the review's blockers in it.
+func pcHardeningSink(t *testing.T) *pcLibrary {
+	l := newPCLibrary(t)
+	const full = 4096
+	short := pcFill(1024)
+	whole := pcFill(full)
+	hour := time.Hour
+	done := pcScenario{expected: full, copyData: short, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour}
+	with := func(mut func(*pcScenario)) pcScenario {
+		s := done
+		mut(&s)
+		return s
+	}
+
+	// A copy file that is not on disk is unknown, never clean.
+	l.add("absentCopy", "Batman: Year One", with(func(s *pcScenario) { s.noCopyFile = true }))
+	// A row marked missing is unknown, never clean.
+	l.add("missingRow", "Batman: Hush", with(func(s *pcScenario) { s.copyMissing = true }))
+	// Deluge has no completion time (completed_time 0).
+	l.add("completedZero", "Batman: Knightfall", with(func(s *pcScenario) { s.noCompleted = true; s.copyData = whole }))
+	// Deluge reports the torrent in an Error state; progress is not trustworthy.
+	l.add("stateError", "Batman: The Cult", with(func(s *pcScenario) { s.state = "Error" }))
+	for i, st := range []string{"Checking", "Moving", "Allocating"} {
+		l.add("state"+st, fmt.Sprintf("Batman: Issue %d", i), with(func(s *pcScenario) { s.state = strings.ToLower(st) }))
+	}
+	// The ~420 shape: a copy from the download folder with no hash on any row and
+	// no torrent. Found by the import folder, and by the file path alone.
+	l.add("areaImport", "Batman: Arkham Knight", pcScenario{expected: full, copyData: short, srcData: whole, area: true})
+	l.add("areaPath", "Batman: Arkham City", pcScenario{expected: full, copyData: short, srcData: whole, areaPath: true})
+	// No row names a torrent but the source's file is a torrent's content path:
+	// the hash is learned from the path, and the copy is judged like any other.
+	l.add("pathOnly", "Batman: Gothic", with(func(s *pcScenario) { s.pathOnly = true }))
+	// A two-book pack: the other book is deselected, the torrent is not at 100%,
+	// but every file of THIS book is complete: nothing to wait for.
+	l.add("pack", "Batman: Venom", pcScenario{expected: full, copyData: short, srcData: whole, finished: true, progress: 60, fileProg: 1, completed: hour, pack: true})
+	// The same pack with this book's file still downloading: wait.
+	l.add("packWaiting", "Batman: Noel", pcScenario{expected: full, copyData: short, srcData: pcFill(2000), finished: false, progress: 30, fileProg: 0.5, pack: true})
+	// Fold-ins.
+	l.add("foldMissing", "Batman: Endgame", with(func(s *pcScenario) { s.foldIn = "missingTwin" }))
+	l.add("foldTwoDownloads", "Batman: Zero Year", with(func(s *pcScenario) { s.foldIn = "twoDownloads" }))
+	// Coverage: the copy holds one of the book's two files.
+	l.add("coverageShort", "Batman: Earth One", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour, track2: "both"})
+	// The torrent wants a second file the source never had a row for: still short.
+	l.add("coverageTorrent", "Batman: Year Two", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour, track2: "torrentOnly"})
+	// The second file is deselected: not wanted, so the copy is complete.
+	l.add("coverageDeselected", "Batman: Dark Victory", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: -hour, track2: "deselected"})
+	// The copy is short on files but was made after the torrent finished: held.
+	l.add("coverageLate", "Batman: The Killing Joke", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: -hour, track2: "both"})
+	// A hole shorter than 1 MiB but as long as a piece, in a file longer than
+	// the size Deluge expects.
+	holey := pcFill(8192)
+	for i := 4096; i < 8192; i++ {
+		holey[i] = 0
+	}
+	l.add("pieceHole", "Batman: The Court of Owls", pcScenario{expected: 4096, copyData: holey, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour, pieceLength: 4096})
+	// The same file with no piece length reported: 1 MiB is the threshold, so the
+	// hole is not seen: one leg alone.
+	l.add("noPieceLength", "Batman: Earth Two", pcScenario{expected: 4096, copyData: holey, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: hour})
+	return l
+}
+
+func TestPartialCopies_HardeningVerdicts(t *testing.T) {
+	l := pcHardeningSink(t)
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	type want struct{ class, skipped string }
+	cases := map[string]want{
+		"absentCopy":       {pcClassUnverifiable, pcClassUnverifiable},
+		"missingRow":       {pcClassUnverifiable, pcClassUnverifiable},
+		"completedZero":    {pcClassUnverifiable, pcClassUnverifiable},
+		"stateError":       {pcClassUnverifiable, pcClassUnverifiable},
+		"stateChecking":    {pcClassUnverifiable, pcClassUnverifiable},
+		"stateMoving":      {pcClassUnverifiable, pcClassUnverifiable},
+		"stateAllocating":  {pcClassUnverifiable, pcClassUnverifiable},
+		"areaImport":       {pcClassUnlinked, pcClassUnlinked},
+		"areaPath":         {pcClassUnlinked, pcClassUnlinked},
+		"pathOnly":         {pcClassRecopy, ""},
+		"pack":             {pcClassRecopy, ""},
+		"packWaiting":      {pcClassHold, ""},
+		"foldMissing":      {pcClassSuperseded, pcClassSuperseded},
+		"foldTwoDownloads": {pcClassSuperseded, pcClassSuperseded},
+		"coverageShort":    {pcClassRecopy, ""},
+		"coverageTorrent":  {pcClassRecopy, ""},
+		"coverageLate":     {pcClassUnproven, pcClassUnproven},
+		"pieceHole":        {pcClassRecopy, ""},
+		"noPieceLength":    {pcClassUnproven, pcClassUnproven},
+	}
+	for key, w := range cases {
+		r, ok := rows[l.copies[key]]
+		require.True(t, ok, "%s: no row", key)
+		assert.Equal(t, w.class, r.Class, "%s: class (%s)", key, r.Reason)
+		assert.Equal(t, w.skipped, r.Skipped, "%s: skipped (%s)", key, r.SkipReason)
+		assert.NotEmpty(t, r.Evidence, "%s: evidence", key)
+		assert.False(t, w.skipped != "" && r.Applicable(), "%s must not be applicable", key)
+	}
+	// The deselected second file is not wanted, and the copy was made after the
+	// torrent finished and holds its one file in full: clean, so no row.
+	_, ok := rows[l.copies["coverageDeselected"]]
+	assert.False(t, ok, "a copy of every WANTED file is complete")
+
+	// What the owner reads names the reason.
+	assert.Contains(t, strings.Join(rows[l.copies["coverageShort"]].Evidence, "\n"), "holds 1 of the 2 file(s)")
+	assert.Contains(t, strings.Join(rows[l.copies["absentCopy"]].Evidence, "\n"), "cannot be read")
+	assert.Contains(t, strings.Join(rows[l.copies["stateError"]].Evidence, "\n"), "state Error")
+	assert.Contains(t, strings.Join(rows[l.copies["completedZero"]].Evidence, "\n"), "no completion time")
+	assert.Contains(t, strings.Join(rows[l.copies["pathOnly"]].Evidence, "\n"), "content path")
+	// A missing record is never read as a clean file.
+	assert.Contains(t, strings.Join(rows[l.copies["missingRow"]].Evidence, "\n"), "marked missing")
+}
+
+// Plan and Replan run the same discovery, so every hardened row re-plans to the
+// verdict the plan reached, fingerprint included.
+func TestPartialCopies_HardeningReplanAgrees(t *testing.T) {
+	l := pcHardeningSink(t)
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	for key, id := range l.copies {
+		planned, ok := rows[id]
+		re, err := f.Replan(context.Background(), nil, planned, &fakeReporter{})
+		require.NoError(t, err, key)
+		if !ok {
+			assert.Equal(t, pcSkipNotPartial, re.Skipped, key)
+			continue
+		}
+		assert.Equal(t, planned.Class, re.Class, key)
+		assert.Equal(t, planned.Skipped, re.Skipped, key)
+		assert.Equal(t, planned.Fingerprint, re.Fingerprint, key)
+	}
+}
+
+// Discovery is the union of the three legs; a copy found by only the download
+// folder is listed even though nothing names a torrent.
+func TestPartialCopies_DiscoveryIsTheUnion(t *testing.T) {
+	l := pcHardeningSink(t)
+	// A copy nothing ties to a torrent or the download folder is not found.
+	l.add("unrelated", "Batman: Hush", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096), unknown: true, hash: "", onSourceOnly: false})
+	// Strip the hash from its rows so no leg finds it.
+	for _, id := range []string{l.copies["unrelated"], l.sources["unrelated"]} {
+		files, err := l.st.GetBookFiles(id)
+		require.NoError(t, err)
+		for i := range files {
+			files[i].DelugeHash, files[i].DelugeOriginalPath = "", ""
+			require.NoError(t, l.st.UpdateBookFile(files[i].ID, &files[i]))
+		}
+	}
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	_, found := rows[l.copies["unrelated"]]
+	assert.False(t, found, "no leg ties this copy to Deluge")
+	for _, k := range []string{"areaImport", "areaPath", "pathOnly", "recopy"} {
+		if id, ok := l.copies[k]; ok {
+			_, listed := rows[id]
+			assert.True(t, listed, k)
+		}
+	}
+}
+
+// One failed detail chunk holds only its own torrents; the chunk that answered
+// is judged.
+func TestPartialCopies_FailedChunkHoldsOnlyItsTorrents(t *testing.T) {
+	l := newPCLibrary(t)
+	const copies = 60
+	whole := pcFill(4096)
+	for i := 1; i <= copies; i++ {
+		l.add(fmt.Sprintf("c%02d", i), fmt.Sprintf("Batman: Issue %d", i), pcScenario{expected: 4096, copyData: pcFill(1024), srcData: whole,
+			finished: true, progress: 100, fileProg: 1, completed: time.Hour})
+	}
+	// Hashes sort numerically (fixed width): the first chunk is torrents 1-50.
+	l.torrent.failHash = l.hashOf(1)
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	require.Len(t, rows, copies)
+	assert.Equal(t, int32(2), l.torrent.detailCalls.Load(), "60 torrents are two chunks of 50 and 10")
+	for i := 1; i <= copies; i++ {
+		r := rows[l.copies[fmt.Sprintf("c%02d", i)]]
+		if i <= pcDetailChunk {
+			assert.Equal(t, pcClassUnreachable, r.Class, "torrent %d was in the failed chunk", i)
+			assert.False(t, r.Applicable())
+		} else {
+			assert.Equal(t, pcClassRecopy, r.Class, "torrent %d was in the chunk that answered", i)
+		}
+	}
+	require.Len(t, l.torrent.chunks, 2)
+	assert.Len(t, l.torrent.chunks[0], pcDetailChunk)
+}
+
+// Each chunk has its own deadline: a hung chunk times out and the plan still ends.
+func TestPartialCopies_EachChunkHasItsOwnDeadline(t *testing.T) {
+	l := newPCLibrary(t)
+	for i := 1; i <= 3; i++ {
+		l.add(fmt.Sprintf("c%d", i), fmt.Sprintf("Batman: Issue %d", i), pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096),
+			finished: true, progress: 100, fileProg: 1, completed: time.Hour})
+	}
+	l.torrent.hang = true
+	f := l.fixer(l.torrent)
+	f.delugeTimeout = 60 * time.Millisecond
+	start := time.Now()
+	_, rows := l.plan(context.Background(), f)
+	assert.Less(t, time.Since(start), 10*time.Second)
+	for _, r := range rows {
+		assert.Equal(t, pcClassUnreachable, r.Class)
+	}
+}
+
+// A re-plan does not scan a file whose size and modification time are what the
+// plan saw; a file that changed is scanned again.
+func TestPartialCopies_ReplanSkipsUnchangedScans(t *testing.T) {
+	l := newPCLibrary(t)
+	// The copy predates the torrent's finish and is full size: the zero-run scan
+	// of the copy is the evidence.
+	id := l.add("timeOnly", "Batman: Knightfall", pcScenario{expected: 4096, copyData: pcFill(4096), srcData: pcFill(4096),
+		finished: true, progress: 100, fileProg: 1, completed: time.Hour})
+	f := l.fixer(l.torrent)
+	var scans atomic.Int32
+	f.zeroRun = func(ctx context.Context, p string, minRun int64) (bool, error) {
+		scans.Add(1)
+		return pcHasZeroRun(ctx, p, minRun)
+	}
+	rows, err := f.Plan(context.Background(), nil, &fakeReporter{})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.NotEmpty(t, rows[0].State, "the plan keeps what it scanned")
+	assert.NotContains(t, string(rows[0].State), string(filepath.Separator)+"lib", "no path is stored in the state")
+	planScans := scans.Load()
+	require.Positive(t, planScans)
+
+	re, err := f.Replan(context.Background(), nil, rows[0], &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, planScans, scans.Load(), "an unchanged file is not scanned again")
+	assert.Equal(t, rows[0].Fingerprint, re.Fingerprint)
+	assert.Equal(t, rows[0].Class, re.Class)
+
+	// A changed modification time is scanned again.
+	files, err := l.st.GetBookFiles(id)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	later := time.Now().Add(time.Hour)
+	require.NoError(t, os.Chtimes(files[0].FilePath, later, later))
+	_, err = f.Replan(context.Background(), nil, rows[0], &fakeReporter{})
+	require.NoError(t, err)
+	assert.Greater(t, scans.Load(), planScans, "a file that changed is scanned again")
+}
+
+func TestPartialCopies_FilePriorityIsIndexedByFileIndex(t *testing.T) {
+	// The files are listed out of index order: the entry for file index 1 is
+	// first. Priorities, like progress, are indexed by the file's own index.
+	d := &deluge.TorrentDetail{
+		Files:          []deluge.TorrentFile{{Index: 1, Path: "b.mp3"}, {Index: 0, Path: "a.mp3"}},
+		FileProgress:   []float64{1, 0},
+		FilePriorities: []int{0, 7},
+	}
+	p, ok := pcFilePriority(d, d.Files[0])
+	assert.True(t, ok)
+	assert.Equal(t, 7, p, "file index 1 has priority 7")
+	p, ok = pcFilePriority(d, d.Files[1])
+	assert.True(t, ok)
+	assert.Equal(t, 0, p)
+	pr, ok := pcFileProgress(d, d.Files[0])
+	assert.True(t, ok)
+	assert.Equal(t, 0.0, pr)
+
+	// A priority list of the wrong length, or an index outside it, is unknown.
+	d.FilePriorities = []int{1}
+	_, ok = pcFilePriority(d, d.Files[0])
+	assert.False(t, ok)
+	d.FilePriorities = []int{1, 1}
+	_, ok = pcFilePriority(d, deluge.TorrentFile{Index: 5})
+	assert.False(t, ok)
+	_, ok = pcFilePriority(d, deluge.TorrentFile{Index: -1})
+	assert.False(t, ok)
+}
+
+func TestPartialCopies_CopyTimeIgnoresATimeCarriedFromTheSource(t *testing.T) {
+	src := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	later := src.Add(48 * time.Hour)
+	book := src.Add(24 * time.Hour)
+	mk := func(created time.Time) database.BookFileCore { return database.BookFileCore{CreatedAt: created} }
+	sf := mk(src)
+
+	// An organize copies the source's row: the file's time equals the source's, so
+	// it is the SOURCE's time and the book's is used.
+	got, basis, ok := pcCopyTime(mk(src), &sf, &book)
+	require.True(t, ok)
+	assert.Equal(t, book, got)
+	assert.Contains(t, basis, "book record")
+
+	// A file time of its own is used when it is the earlier.
+	own := src.Add(time.Hour)
+	got, basis, ok = pcCopyTime(mk(own), &sf, &book)
+	require.True(t, ok)
+	assert.Equal(t, own, got)
+	assert.Equal(t, "the file record", basis)
+
+	// A later file time never hides the earlier book time.
+	got, _, ok = pcCopyTime(mk(later), &sf, &book)
+	require.True(t, ok)
+	assert.Equal(t, book, got)
+
+	// No book time and only a carried file time: unknown.
+	_, _, ok = pcCopyTime(mk(src), &sf, nil)
+	assert.False(t, ok)
+	// Nothing recorded: unknown.
+	_, _, ok = pcCopyTime(database.BookFileCore{}, nil, nil)
+	assert.False(t, ok)
+}
+
+func TestPartialCopies_MinRunIsTheShorterOfAMiBAndAPiece(t *testing.T) {
+	assert.EqualValues(t, pcZeroRunMin, pcMinRun(nil))
+	assert.EqualValues(t, pcZeroRunMin, pcMinRun(&deluge.TorrentDetail{}))
+	assert.EqualValues(t, 16384, pcMinRun(&deluge.TorrentDetail{PieceLength: 16384}))
+	assert.EqualValues(t, pcZeroRunMin, pcMinRun(&deluge.TorrentDetail{PieceLength: 4 << 20}))
+}
+
+func TestPartialCopies_IndexMatchesPathsByDirectoryChain(t *testing.T) {
+	root := filepath.Join(string(filepath.Separator), "bt", "incomplete")
+	ix := &pcIndex{
+		content: map[string]string{
+			filepath.Join(string(filepath.Separator), "bt", "complete", "Knightfall"): "aaa",
+			filepath.Join(string(filepath.Separator), "bt", "complete", "Contested"):  pcAmbiguous,
+			filepath.Join(string(filepath.Separator), "bt", "complete", "single.mp3"): "bbb",
+		},
+		roots: map[string]bool{root: true},
+	}
+	sep := string(filepath.Separator)
+	assert.Equal(t, "aaa", ix.hashUnder(sep+filepath.Join("bt", "complete", "Knightfall", "Disc1", "01.mp3")))
+	assert.Equal(t, "bbb", ix.hashUnder(sep+filepath.Join("bt", "complete", "single.mp3")), "a single-file torrent's content path is the file")
+	assert.Empty(t, ix.hashUnder(sep+filepath.Join("bt", "complete", "Contested", "01.mp3")), "two torrents claim it: nobody does")
+	assert.Empty(t, ix.hashUnder(sep+filepath.Join("bt", "complete", "Other", "01.mp3")))
+	assert.Empty(t, ix.hashUnder(filepath.Join("bt", "complete", "Knightfall", "01.mp3")), "a relative path names nothing certain")
+	// The import folder equal to the root counts, as does anything under it.
+	assert.True(t, ix.inArea(root))
+	assert.True(t, ix.inArea(filepath.Join(root, "Hush", "01.mp3")))
+	assert.False(t, ix.inArea(sep+filepath.Join("bt", "incomplete2", "x.mp3")))
+	assert.False(t, ix.inArea(sep+"bt"))
+	var nilIx *pcIndex
+	assert.Empty(t, nilIx.hashUnder(root))
+	assert.False(t, nilIx.inArea(root))
+}
+
+func TestPartialCopies_CommonDir(t *testing.T) {
+	assert.Equal(t, "Book", pcCommonDir([]string{"Book/01.mp3", "Book/02.mp3"}))
+	assert.Equal(t, "Pack", pcCommonDir([]string{"Pack/A/01.mp3", "Pack/B/01.mp3"}))
+	assert.Equal(t, ".", pcCommonDir([]string{"A/01.mp3", "B/01.mp3"}))
+	assert.Equal(t, ".", pcCommonDir([]string{"01.mp3"}))
+	assert.Equal(t, "A/B", pcCommonDir([]string{"A/B/01.mp3"}))
 }
