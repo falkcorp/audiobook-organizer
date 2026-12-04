@@ -534,8 +534,19 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		Timeout:         4 * time.Hour,
 		ResumePolicy:    opsregistry.ResumeDrop,
 		ConcurrencyKey:  "library.organize",
-		Permissions:     []auth.Permission{auth.PermScanTrigger},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// library.organize moves and renames files library-wide, so it takes
+		// library.organize, the permission every other file-moving route
+		// (organize one book, relocate, restore, revert) already requires and
+		// library.transcode below declares. scan.trigger alone is only the
+		// start-route floor: it was the whole requirement here until
+		// 2026-12-03, which let a scan-only role organize the library.
+		//
+		// Def permissions are enforced by the HTTP start handlers and the
+		// native kind's start requirement, not by EnqueueOp, so system
+		// runs (the library_organize schedule, the post-scan auto-organize
+		// hook) enqueue without a principal and are not refused.
+		Permissions:  []auth.Permission{auth.PermLibraryOrganize},
+		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p libraryOrganizeParams
 			if len(rawParams) > 0 {
