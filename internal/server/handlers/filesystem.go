@@ -92,6 +92,8 @@ type FilesystemHandler struct {
 	// turned off (or on). The scan hook reads the live value, and so must this.
 	// May be nil (read as off).
 	autoOrganize func() bool
+	// holds answers whether the caller may organize; see importOrganizer.holds.
+	holds PermissionHolds
 }
 
 // autoOrganizeOn reports the auto_organize setting as it is now.
@@ -100,7 +102,9 @@ func (h *FilesystemHandler) autoOrganizeOn() bool {
 }
 
 // NewFilesystemHandler constructs a FilesystemHandler.
-// opEnqueuer may be nil; the handler falls back to a synchronous scan.
+// opEnqueuer may be nil; the handler falls back to a synchronous scan. holds is
+// how POST /import/file asks whether the caller may organize (the route itself
+// only requires scan.trigger); nil means the caller may not.
 func NewFilesystemHandler(
 	store FilesystemStore,
 	browser FilesystemBrowser,
@@ -110,6 +114,7 @@ func NewFilesystemHandler(
 	publisher EventPublisher,
 	rootDir string,
 	autoOrganize func() bool,
+	holds PermissionHolds,
 ) *FilesystemHandler {
 	return &FilesystemHandler{
 		store:        store,
@@ -120,6 +125,7 @@ func NewFilesystemHandler(
 		publisher:    publisher,
 		rootDir:      rootDir,
 		autoOrganize: autoOrganize,
+		holds:        holds,
 	}
 }
 
@@ -407,7 +413,7 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 	// different condition. Symmetrically, an explicit false is never ORed with
 	// it: a caller that said no is not organized because the setting is on.
 	resp := gin.H{"id": result.ID, "title": result.Title, "file_path": result.FilePath}
-	if opID, skipped := h.enqueueImportOrganize(c, result.ID, result.AuthorResolved); skipped != "" {
+	if opID, skipped := h.enqueueImportOrganize(c, req.Organize != nil, result.ID, result.AuthorResolved); skipped != "" {
 		resp["organize_skipped"] = skipped
 	} else {
 		resp["organize_operation_id"] = opID
@@ -417,8 +423,8 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 
 // enqueueImportOrganize queues a library.organize run for one freshly-imported
 // book; see importOrganizer.enqueue, which both import handlers share.
-func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, bookID string, authorResolved bool) (string, string) {
-	return importOrganizer{opEnqueuer: h.opEnqueuer, rootDir: h.rootDir}.enqueue(c.Request.Context(), bookID, authorResolved)
+func (h *FilesystemHandler) enqueueImportOrganize(c *gin.Context, explicit bool, bookID string, authorResolved bool) (string, string) {
+	return importOrganizer{opEnqueuer: h.opEnqueuer, rootDir: h.rootDir, holds: h.holds}.enqueue(c, explicit, bookID, authorResolved)
 }
 
 // -----------------------------------------------------------------------
