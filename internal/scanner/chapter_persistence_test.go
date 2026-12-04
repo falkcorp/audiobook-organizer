@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
@@ -86,6 +87,9 @@ func TestPersistChaptersForBook_SingleFileM4B_UsesEmbeddedChapters(t *testing.T)
 	if chs[0].StartSec != 0 {
 		t.Errorf("chs[0].StartSec = %v, want 0", chs[0].StartSec)
 	}
+	if got := database.ChapterSetSource(chs); got != chaptersource.Embedded {
+		t.Errorf("source of the stored set = %q, want %q", got, chaptersource.Embedded)
+	}
 	wantTitle := "The Odyssey: Book 01"
 	if chs[0].Title != wantTitle {
 		t.Errorf("chs[0].Title = %q, want %q", chs[0].Title, wantTitle)
@@ -137,6 +141,9 @@ func TestPersistChaptersForBook_MultiFileMP3s_SynthesizesFromTrackTags(t *testin
 	}
 	if chs[0].Title != "The Odyssey: Book 01" {
 		t.Errorf("chs[0].Title = %q, want %q (from tag, not filename)", chs[0].Title, "The Odyssey: Book 01")
+	}
+	if got := database.ChapterSetSource(chs); got != chaptersource.Synthesized {
+		t.Errorf("source of the stored set = %q, want %q", got, chaptersource.Synthesized)
 	}
 	if chs[0].StartSec != 0 {
 		t.Errorf("chs[0].StartSec = %v, want 0", chs[0].StartSec)
