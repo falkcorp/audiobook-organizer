@@ -170,7 +170,8 @@ func TestPlanGapWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Window{{93, 118, []int{0, 1}}, {397, 417, []int{2}}}
+	// The first window is the implicit boundary at the start of the book.
+	want := []Window{{0, 15, []int{StartOfBook}}, {93, 118, []int{0, 1}}, {397, 417, []int{2}}}
 	if !reflect.DeepEqual(wins, want) {
 		t.Fatalf("windows = %+v, want %+v", wins, want)
 	}
@@ -197,5 +198,140 @@ func TestDetectChaptersTitleInNextSegment(t *testing.T) {
 				t.Fatalf("chapters = %+v, want title %q", det.Chapters, tc.want)
 			}
 		})
+	}
+}
+
+// A gap that runs to the end of the book has no chapter after it. The planner
+// used to fail on it ("boundary 1 at 3600 s is outside the book") while the
+// detector took it; now both drop it, and the detector says why.
+func TestTrailingGapIsDroppedByPlannerAndDetector(t *testing.T) {
+	gaps := []Gap{{1795, 1800}, {3590, 3600}}
+	wins, err := PlanGapWindows(gaps, 3600, DefaultPlanConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Window{{0, 15, []int{StartOfBook}}, {1795, 1815, []int{0}}}
+	if !reflect.DeepEqual(wins, want) {
+		t.Fatalf("windows = %+v, want %+v", wins, want)
+	}
+	det, err := DetectChapters(gaps, render(wins, []announce{{at: 1800.3, text: "Chapter One."}}), 3600, DefaultDetectConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(det.Gaps) != 2 || det.Gaps[1].Accepted || det.Gaps[1].Reason != ReasonTrailingGap || det.Gaps[1].GapIndex != 1 {
+		t.Fatalf("gaps = %+v", det.Gaps)
+	}
+	if len(det.Chapters) != 1 || det.Chapters[0].StartSec != 1800 {
+		t.Fatalf("chapters = %+v", det.Chapters)
+	}
+	// A gap past the end is still an error in both.
+	if _, err := PlanGapWindows([]Gap{{3590, 3601}}, 3600, DefaultPlanConfig()); err == nil {
+		t.Error("PlanGapWindows: a gap past the end must be an error")
+	}
+	// And the planner now judges overlap and bad gaps as the detector does.
+	if _, err := PlanGapWindows([]Gap{{10, 20}, {15, 25}}, 3600, DefaultPlanConfig()); err == nil {
+		t.Error("PlanGapWindows: overlapping gaps must be an error")
+	}
+	if _, err := PlanGapWindows([]Gap{{10, 5}}, 3600, DefaultPlanConfig()); err == nil {
+		t.Error("PlanGapWindows: a backwards gap must be an error")
+	}
+}
+
+// The start of the book is a boundary. These are the reviewer's inputs.
+func TestDetectChaptersStartOfBook(t *testing.T) {
+	t.Run("first chapter with no silence before it", func(t *testing.T) {
+		det := detect(t, []Gap{{1795, 1800}}, []announce{
+			{at: 0.5, dur: 2, text: "Chapter One."},
+			{at: 1800.3, text: "Chapter Two."},
+		})
+		if len(det.Chapters) != 2 {
+			t.Fatalf("chapters = %+v start = %+v", det.Chapters, det.Start)
+		}
+		first := det.Chapters[0]
+		if first.StartSec != 0 || first.Title != "Chapter 1" || first.GapIndex != StartOfBook {
+			t.Fatalf("first = %+v", first)
+		}
+		if det.Start == nil || !det.Start.Accepted || det.Chapters[1].StartSec != 1800 || det.Chapters[1].GapIndex != 0 {
+			t.Fatalf("start = %+v second = %+v", det.Start, det.Chapters[1])
+		}
+		if len(det.Gaps) != 1 {
+			t.Fatalf("Gaps is one entry per input gap, got %d", len(det.Gaps))
+		}
+	})
+	t.Run("leading silence belongs to the first chapter", func(t *testing.T) {
+		det := detect(t, []Gap{{0, 1.5}}, []announce{{at: 1.8, dur: 2, text: "Chapter One."}})
+		if len(det.Chapters) != 1 || det.Chapters[0].StartSec != 0 || det.Chapters[0].GapIndex != 0 {
+			t.Fatalf("chapters = %+v", det.Chapters)
+		}
+		if det.Start != nil {
+			t.Fatalf("a gap at 0 s is the start of the book already: %+v", det.Start)
+		}
+	})
+	t.Run("a long leading silence is still matched at its end", func(t *testing.T) {
+		// Eight seconds of silence is past the 6 s tolerance of a match at 0 s.
+		det := detect(t, []Gap{{0, 8}}, []announce{{at: 8.3, dur: 2, text: "Chapter One."}})
+		if len(det.Chapters) != 1 || det.Chapters[0].StartSec != 0 || det.Chapters[0].Evidence.OffsetSec < 0.2 {
+			t.Fatalf("chapters = %+v", det.Chapters)
+		}
+	})
+	t.Run("credits then silence then chapter: nothing is invented at 0", func(t *testing.T) {
+		det := detect(t, []Gap{{95, 98}}, []announce{{at: 98.3, text: "Chapter One."}})
+		if len(det.Chapters) != 1 || det.Chapters[0].StartSec != 98 {
+			t.Fatalf("chapters = %+v", det.Chapters)
+		}
+		if det.Start == nil || det.Start.Accepted || det.Start.GapIndex != StartOfBook {
+			t.Fatalf("start = %+v", det.Start)
+		}
+	})
+	t.Run("a gap just inside the start takes the announcement it is nearest to", func(t *testing.T) {
+		det := detect(t, []Gap{{0.2, 0.5}}, []announce{{at: 0.3, dur: 0.4, text: "Chapter One."}})
+		if len(det.Chapters) != 1 || det.Chapters[0].GapIndex != 0 || det.Start == nil || det.Start.Accepted {
+			t.Fatalf("chapters = %+v start = %+v", det.Chapters, det.Start)
+		}
+	})
+	t.Run("a chapter closer than the minimum to the start is too close", func(t *testing.T) {
+		det := detect(t, []Gap{{0.2, 0.8}}, []announce{
+			{at: 0.1, dur: 0.3, text: "Chapter One."},
+			{at: 0.9, dur: 0.3, text: "Chapter Two."},
+		})
+		if len(det.Chapters) != 1 || det.Chapters[0].GapIndex != StartOfBook || det.Gaps[0].Reason != ReasonTooClose {
+			t.Fatalf("chapters = %+v gaps = %+v", det.Chapters, det.Gaps)
+		}
+	})
+	t.Run("planner windows for the start merge with a near gap", func(t *testing.T) {
+		wins, err := PlanGapWindows([]Gap{{8, 10}}, 3600, DefaultPlanConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []Window{{0, 25, []int{StartOfBook, 0}}}
+		if !reflect.DeepEqual(wins, want) {
+			t.Fatalf("windows = %+v, want %+v", wins, want)
+		}
+	})
+}
+
+// Detecting and matching share one claiming step, so a set of gaps and the same
+// set as chapters must agree on which boundaries an announcement confirms.
+func TestDetectChaptersClaimsLikeMatchChapters(t *testing.T) {
+	gaps := []Gap{{698, 700}, {703, 706}}
+	says := []announce{{at: 704.5, dur: 2, text: "Chapter Nine."}}
+	det := detect(t, gaps, says)
+
+	chapters := []Chapter{{StartSec: 700}, {StartSec: 706}}
+	wins, err := PlanWindows(chapters, 5000, DefaultPlanConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := MatchChapters(chapters, render(wins, says), MatchConfig{EarlySec: 1, LateSec: 6})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range rs {
+		if rs[i].Confirmed != det.Gaps[i].Accepted || rs[i].Reason != det.Gaps[i].Reason {
+			t.Errorf("boundary %d: match says %v/%s, detect says %v/%s", i, rs[i].Confirmed, rs[i].Reason, det.Gaps[i].Accepted, det.Gaps[i].Reason)
+		}
+	}
+	if confirmedCount(rs) != 1 {
+		t.Fatalf("one announcement, one boundary: %+v", rs)
 	}
 }
