@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
 // version: 0.1.1
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-12-02
+// last-edited: 2026-12-04
 
 package cutover_test
 
@@ -1314,7 +1314,7 @@ const (
 
 // The recorded task starts and approvals, as pseudo-routes.
 const (
-	registeredTasks     = 236
+	registeredTasks     = 237 // 236 until maintenance.chapters-verify (C2) added its start route
 	registeredApprovals = 1
 )
 
