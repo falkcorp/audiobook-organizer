@@ -87,6 +87,11 @@ const (
 	CauseInvalidSet Cause = "invalid_set"
 	// CauseNoFile (Incomplete): the book has no file to read.
 	CauseNoFile Cause = "no_file"
+	// CauseFileMissing (Incomplete): the book has a file path and nothing
+	// readable is there (the path does not resolve to a regular file on the
+	// server). Set by the caller that stats the file before it sends anything to
+	// a worker; Verify itself never opens a file. Not evidence about the chapters.
+	CauseFileMissing Cause = "file_missing"
 	// CauseStaleDuration (Incomplete): the stored duration does not match the
 	// file: it is missing, a chapter starts at or past it, or the worker says a
 	// window starts past the end of the file (bad_request: offset_past_end).
