@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_go_cache_scheme.py
-# version: 1.0.1
+# version: 1.0.2
 # guid: 594e1525-38ec-4482-8348-8b1d5922cff3
-# last-edited: 2026-11-29
+# last-edited: 2026-12-03
 """Fail when a Go job in the main workflows leaves the go-build-cache scheme.
 
 The scheme and its flavour table are in .github/workflows/ci.yml's header. The
@@ -514,17 +514,19 @@ DOCKER_IMAGE = ".github/workflows/docker-image.yml"
 
 def _docker_cache_errors(text: str) -> list[str]:
     """docker-image.yml's buildkit layer cache: every export is main's push
-    only and mode=min. PR exports (mode=max, about 1.6 GB per PR ref) were the
-    largest thing crowding main's Go caches out of the 10 GB cache."""
+    only and mode=max (mode=min exports only the final image's layers, so the
+    go-builder and frontend-builder stages would never be cached). PR exports
+    (about 1.6 GB per PR ref) were the largest thing crowding main's Go caches
+    out of the 10 GB cache."""
     errs = []
     lines = [(n, ln) for n, ln in enumerate(text.split("\n"), 1) if re.match(r"^\s+cache-to:", ln)]
     if not lines:
         errs.append(f"{DOCKER_IMAGE}: no cache-to line found; this check cannot see its exports")
     for n, ln in lines:
-        if "github.event_name == 'push'" not in ln or "mode=min" not in ln or "mode=max" in ln:
+        if "github.event_name == 'push'" not in ln or "mode=max" not in ln or "mode=min" in ln:
             errs.append(
                 f"{DOCKER_IMAGE}:{n}: the layer cache may be exported only by main's push, "
-                "with mode=min (`${{ github.event_name == 'push' && 'type=gha,mode=min,...' || '' }}`)"
+                "with mode=max (`${{ github.event_name == 'push' && 'type=gha,mode=max,...' || '' }}`)"
             )
     return errs
 

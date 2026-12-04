@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.2
+# version: 3.47.3
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-02
+# last-edited: 2026-12-03
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -1197,7 +1197,13 @@ jobs:
 
       # Every module of both modules' graphs, not only what the vet built,
       # so the one module entry serves every flavour.
+      # A failed or stalled download must not be saved: main's gomod-<sums> key
+      # is exact and never overwritten, so an incomplete module cache would be
+      # frozen until go.sum changes. The save below passes mod-save-allowed
+      # only when this step succeeded.
       - name: Download every module for the module cache
+        id: moddl
+        timeout-minutes: 3
         if: ${{ !cancelled() && steps.gocache.outputs.mod-save-allowed == 'true' && steps.gocache.outputs.mod-cache-hit != 'true' }}
         run: go mod download && go -C core mod download
 
@@ -1212,7 +1218,7 @@ jobs:
           complete: ${{ steps.vet.outcome == 'success' }}
           mod-key: ${{ steps.gocache.outputs.mod-key }}
           mod-cache-hit: ${{ steps.gocache.outputs.mod-cache-hit }}
-          mod-save-allowed: ${{ steps.gocache.outputs.mod-save-allowed }}
+          mod-save-allowed: ${{ steps.gocache.outputs.mod-save-allowed == 'true' && steps.moddl.outcome == 'success' }}
 
   # Project-specific: verify mockery mocks are not stale
   mocks-check:
