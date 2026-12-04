@@ -76,6 +76,10 @@ type Writer struct {
 	// credits is the book-credit surface (writer_credits.go); nil until
 	// WithCredits. Its rows go through journal above.
 	credits CreditStore
+	// creditsRow is the one-commit write of a book row and its credit lists
+	// (ModifyBookAndCredits), resolved from the store WithCredits was given;
+	// nil when that store cannot make the commit.
+	creditsRow BookCreditsRowStore
 
 	// fieldStates is the metadata field-state surface (writer_locks.go); nil
 	// until WithFieldStates. Its locks are journaled through journal above.

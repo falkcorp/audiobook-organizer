@@ -43,6 +43,13 @@ type MergeCarryNarratorBefore struct {
 type MergeCarryNarratorMove struct {
 	// Narrator is the column value the carry wrote (never empty).
 	Narrator string `json:"narrator"`
+	// NarratorsAfter is the junction exactly as the carry wrote it, in the same
+	// commit as the column. A pointer: a row without the field (an empty list
+	// excepted) was written by the older carry, which wrote only the column and
+	// let the store derive the junction afterwards, so its revert can only
+	// recognise the derived rows by the people the credit names
+	// (revertMergeCarryNarrator); a row with it is compared row for row.
+	NarratorsAfter *[]database.BookNarrator `json:"narrators_after,omitempty"`
 }
 
 // DecodeMergeCarryNarrator parses a ChangeTypeMergeCarryNarrator row. A row

@@ -46,9 +46,20 @@ type UndoEntry struct {
 // WithCredits wires w to write book credits through store. The rows are
 // journaled through WithJournal's op journal; without it ModifyCredits and
 // RecordChange fail with ErrNotJournaled.
+//
+// It also resolves the store's one-commit credits write (BookCreditsRowStore,
+// through any opted-in decorator chain) for ModifyBookAndCredits; a store
+// without it leaves that method refusing, never falling back to two writes.
 func (w *Writer) WithCredits(store CreditStore) *Writer {
 	w.credits = store
+	w.creditsRow, _ = database.AsCapability[BookCreditsRowStore](store)
 	return w
+}
+
+// BookCreditsRowStore is the store's one write of a book row together with both
+// of its credit lists (database.BookCreditsModifier's ModifyBookCredits).
+type BookCreditsRowStore interface {
+	ModifyBookCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error)
 }
 
 // RecordChange journals one undo row under the apply op's id outside a
@@ -98,6 +109,75 @@ func (w *Writer) ModifyCredits(bookID string, fn func(cur []database.BookAuthor)
 		w.writes.Add(1)
 	}
 	return next, nil
+}
+
+// ModifyBookAndCredits changes a book's row AND its credit lists in ONE commit
+// (the store's ModifyBookCredits): under the book's write stripe and both
+// credit stripes it hands fn the fresh row and lists, journals the undo row fn
+// returns BEFORE the commit, and commits row and lists together. There is no
+// state in which the row changed and the lists did not, and no other writer of
+// either can land between fn's reads and the commit; fn decides on what it is
+// handed, never on a read taken earlier.
+//
+// It does not run the Narrator-column to junction sync, so a caller that
+// changes the column leaves the junction in step itself (resolving narrator ids
+// BEFORE the call: fn runs under the stripes and must do no store writes).
+//
+// fn returns the undo row describing the change; returning
+// database.ErrSkipBookWrite writes and journals nothing, and any other error
+// aborts without writing (wrap ErrChangedSincePlan for a compare-and-set
+// refusal). History is recorded for the tracked fields that changed, marked
+// apply_op_journaled: the lists live only in the op journal, so undo-last-apply
+// must refuse the batch rather than put the row's fields back alone. The
+// returned fields are the changed ones; both are nil when fn skipped. A store
+// that cannot make the one commit returns an error wrapping
+// database.ErrBookCreditsUnsupported.
+func (w *Writer) ModifyBookAndCredits(bookID string, fn func(book *database.Book, credits *database.BookCreditsEdit) (UndoEntry, error)) ([]string, error) {
+	if err := w.denyTagsOnly("ModifyBookAndCredits"); err != nil {
+		return nil, err
+	}
+	if w.creditsRow == nil {
+		return nil, fmt.Errorf("repairs: book %s: %w", bookID, database.ErrBookCreditsUnsupported)
+	}
+	if err := w.beat("book and credits of " + bookID); err != nil {
+		return nil, err
+	}
+	var before, after *database.Book
+	skipped := false
+	written, _, err := w.creditsRow.ModifyBookCredits(bookID, func(b *database.Book, c *database.BookCreditsEdit) error {
+		before, after, skipped = nil, nil, false
+		snap, serr := database.SnapshotBook(b)
+		if serr != nil {
+			return serr
+		}
+		entry, ferr := fn(b, c)
+		if ferr != nil {
+			skipped = errors.Is(ferr, database.ErrSkipBookWrite)
+			return ferr
+		}
+		if jerr := w.RecordChange(bookID, entry); jerr != nil {
+			return jerr
+		}
+		post, perr := database.SnapshotBook(b)
+		if perr != nil {
+			return perr
+		}
+		before, after = snap, post
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if skipped {
+		return nil, nil
+	}
+	if written == nil {
+		return nil, fmt.Errorf("%w: book %s vanished", ErrChangedSincePlan, bookID)
+	}
+	w.writes.Add(1)
+	hist := w.core.History()
+	fields, _ := hist.RecordDiff(bookID, hist.NewBatchID(), before, after, w.journaledBook(bookID))
+	return fields, nil
 }
 
 // SetPrimaryAuthor rewrites bookID's primary AuthorID from `from` to `to`
