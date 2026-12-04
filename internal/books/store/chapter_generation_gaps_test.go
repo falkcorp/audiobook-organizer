@@ -45,10 +45,11 @@ func refusedItem(key, summary, payload string) ReviewItem {
 	return ReviewItem{Kind: ReviewKindChaptersRefused, DedupKey: key, FolderRef: key, Summary: summary, Payload: payload}
 }
 
-// A hard delete that removes a book's stored chapter set changes what the queue
-// derives (the set is gone), after the commit. One that had no set removes nothing
-// the queue reads, so it must not invalidate the cache.
-func TestChapterGeneration_DeleteBookMovesItOnlyWhenASetExisted(t *testing.T) {
+// A hard delete changes what the queue derives whether or not the book had a
+// stored set: the book leaves the listing (a book with no stored set is listed as
+// synthesized), so a cache built from a scan that still held it must rebuild. The
+// bump follows the commit.
+func TestChapterGeneration_DeleteBookAlwaysMovesIt(t *testing.T) {
 	s := newProvenanceStore(t)
 	mkCascadeBook(t, s, "bk-with", "Year One")
 	mkCascadeBook(t, s, "bk-without", "Hush")
@@ -60,7 +61,7 @@ func TestChapterGeneration_DeleteBookMovesItOnlyWhenASetExisted(t *testing.T) {
 	if err := s.DeleteBook("bk-without"); err != nil {
 		t.Fatal(err)
 	}
-	w.unmoved("deleting a book that had no chapter set")
+	w.moved("deleting a book that had no chapter set")
 
 	if err := s.DeleteBook("bk-with"); err != nil {
 		t.Fatal(err)
