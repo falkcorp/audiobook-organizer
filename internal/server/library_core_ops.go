@@ -268,6 +268,16 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 					slog.String("error", err.Error()))
 			}
 		},
+		// What the run left for a later scan (torrents still downloading,
+		// files held back while Deluge could not be asked, new files that
+		// could not be read). Not failures; the counts are on the result so
+		// "my torrent never showed up" is answerable without the log.
+		OnDeferrals: func(t scanner.DeferralTally) {
+			if err := setResult(map[string]any{"deferred": t}); err != nil {
+				env.Log(slog.LevelWarn, "library.scan: could not persist the deferred-file counts",
+					slog.String("error", err.Error()))
+			}
+		},
 	}
 	err := env.Writer.PerformScan(ctx, scanReq, operations.LoggerFromReporter(env.reporter()))
 	resultMu.Lock()

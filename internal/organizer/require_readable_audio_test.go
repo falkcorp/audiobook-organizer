@@ -8,11 +8,13 @@ package organizer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -88,7 +90,8 @@ func rowOf(t *testing.T, store *database.PebbleStore, bookID string) database.Bo
 }
 
 // The gate decides from the present rows' recorded duration state, probing a row
-// that was never probed once and storing what it finds. Each row of this table
+// that was never probed once (and a row with a failure on record again, see
+// TestAudioGate_RetriesATransientProbeFailure) and storing what it finds. Each row of this table
 // kills a different mistake: deciding from Book.Duration alone (cases 1, 2 and
 // 6), trusting an estimate (3), treating "could not probe" as a fault (5) or as
 // proof of a duration (6), and not holding a recorded fault (7, 8).
@@ -116,8 +119,11 @@ func TestFilter_RequireReadableAudio(t *testing.T) {
 			func(string) (*mediainfo.MediaInfo, error) { return nil, exec.ErrNotFound }, false, true, database.DurationUnprobed},
 		{"never probed, probe cannot run, no duration anywhere: held", nil, 0, 0,
 			func(string) (*mediainfo.MediaInfo, error) { return nil, exec.ErrNotFound }, true, true, database.DurationUnprobed},
-		{"one recorded failed probe: a file fault on record, held even with a book duration", secs(3600), 0, 1, nil, true, false, database.DurationProbeFailed},
-		{"file at the probe-failure ceiling: held", secs(3600), 0, database.DeepScanMaxAttempts, nil, true, false, database.DurationUnreadable},
+		{"one recorded failed probe, measured again and still failing: held, one more attempt stored", secs(3600), 0, 1,
+			func(string) (*mediainfo.MediaInfo, error) { return &mediainfo.MediaInfo{}, nil }, true, true, database.DurationProbeFailed},
+		{"one recorded failed probe, measured again and now readable: released (a transient fault)", secs(3600), 0, 1,
+			realProbe(3600), false, true, database.DurationKnown},
+		{"file at the probe-failure ceiling: settled, held without a probe", secs(3600), 0, database.DeepScanMaxAttempts, nil, true, false, database.DurationUnreadable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,5 +321,157 @@ func TestPerformOrganizeStats_RequireReadableAudioReportsHeldBackBooks(t *testin
 	}
 	if got := stats.Collisions[OutcomeUnreadableAudio]; got != 0 {
 		t.Fatalf("flag off must hold nothing back, got %d", got)
+	}
+}
+
+// freezeRetryClock pins the gate's retry clock for one test and returns a func
+// that moves it forward. Tests that move it must not run in parallel: the clock
+// and the probe are package state.
+func freezeRetryClock(t *testing.T) (advance func(time.Duration)) {
+	t.Helper()
+	prev := audioRetryNow
+	now := time.Date(2026, 12, 3, 3, 0, 0, 0, time.UTC)
+	audioRetryNow = func() time.Time { return now }
+	t.Cleanup(func() { audioRetryNow = prev })
+	return func(d time.Duration) { now = now.Add(d) }
+}
+
+// A probe that failed once on a good file (an ffprobe hiccup while the scan read
+// it) is on record as ProbeFailed, and nothing else ever looks at that row again:
+// the scan skips an unchanged file and the backfill is manual. The gate measures
+// it again on a later run, releases the book when it reads, and counts a failure
+// that repeats toward the ceiling, at most once per audioRetryMinInterval.
+func TestAudioGate_RetriesATransientProbeFailure(t *testing.T) {
+	advance := freezeRetryClock(t)
+	svc, store, root := setupInPlace(t)
+	healthy := false
+	calls := fakeProbe(t, func(string) (*mediainfo.MediaInfo, error) {
+		if healthy {
+			return &mediainfo.MediaInfo{Duration: 3600, Codec: "MP3"}, nil
+		}
+		return &mediainfo.MediaInfo{}, nil // ffprobe ran and reported 0 s
+	})
+	b := audioGateBook(t, store, root, "transient", secs(3600), 0, 1)
+	run := func() string { return (&audioGate{svc: svc, probesLeft: 10}).heldReason(b, &noopLogger{}) }
+
+	// Run 1: due, measured again, fails again: held, attempt 2 stored.
+	if why := run(); why == "" {
+		t.Fatal("a file that still fails must stay held")
+	}
+	if got := rowOf(t, store, b.ID).Scan.DurationOK.Attempts; got != 2 || calls.Load() != 1 {
+		t.Fatalf("attempts=%d probes=%d, want 2 attempts from 1 probe", got, calls.Load())
+	}
+
+	// Run 2 inside the gap: held on the record, NOT probed, so a burst of scans
+	// cannot walk the row to the ceiling in minutes.
+	advance(audioRetryMinInterval - time.Minute)
+	if why := run(); why == "" || calls.Load() != 1 {
+		t.Fatalf("inside the gap the gate must hold without probing, why=%q probes=%d", why, calls.Load())
+	}
+
+	// Run 3 past the gap, ffprobe is healthy again: released and stored.
+	advance(2 * time.Minute)
+	healthy = true
+	if why := run(); why != "" {
+		t.Fatalf("a row that reads on the retry must release the book, held: %s", why)
+	}
+	row := rowOf(t, store, b.ID)
+	if sec, ok := row.DurationSec(); !ok || sec != 3600 || row.DurationState() != database.DurationKnown {
+		t.Fatalf("stored row = %d known=%v state=%s, want 3600 known", sec, ok, row.DurationState())
+	}
+}
+
+// The retries are bounded two ways. A failure that keeps repeating reaches the
+// ceiling and is then settled (never probed again, whatever the gap), and the
+// retry spends the same per-run budget as a first probe.
+func TestAudioGate_RetriesStopAtTheCeilingAndShareTheBudget(t *testing.T) {
+	advance := freezeRetryClock(t)
+	svc, store, root := setupInPlace(t)
+	calls := fakeProbe(t, func(string) (*mediainfo.MediaInfo, error) { return &mediainfo.MediaInfo{}, nil })
+	b := audioGateBook(t, store, root, "ceiling", secs(3600), 0, 1)
+	g := func(budget int) *audioGate { return &audioGate{svc: svc, probesLeft: budget} }
+
+	for range database.DeepScanMaxAttempts - 1 { // attempts 2 and 3
+		if why := g(5).heldReason(b, &noopLogger{}); why == "" {
+			t.Fatal("held until the ceiling")
+		}
+		advance(audioRetryMinInterval + time.Minute)
+	}
+	if got := rowOf(t, store, b.ID).DurationState(); got != database.DurationUnreadable {
+		t.Fatalf("state after the failing retries = %s, want unreadable", got)
+	}
+	n := calls.Load()
+	if why := g(5).heldReason(b, &noopLogger{}); why == "" || calls.Load() != n {
+		t.Fatalf("a settled row must be held without a probe, why=%q probes %d->%d", why, n, calls.Load())
+	}
+
+	// The budget: a row due for a retry but past the run's budget is held with a
+	// reason that says the retry waits, and its gap is NOT used up.
+	c := audioGateBook(t, store, root, "budget-retry", secs(3600), 0, 1)
+	before := calls.Load()
+	if why := g(0).heldReason(c, &noopLogger{}); !strings.Contains(why, "budget") || calls.Load() != before {
+		t.Fatalf("with no budget left the retry must wait, why=%q probes %d->%d", why, before, calls.Load())
+	}
+	if why := g(1).heldReason(c, &noopLogger{}); why == "" || calls.Load() != before+1 {
+		t.Fatalf("the next run's budget must run the retry, why=%q probes=%d", why, calls.Load())
+	}
+}
+
+// A ceiling reached through TIMEOUTS is not a bad file (a stalled mount times
+// every probe out), so the gate measures it again, the same rule the scanner and
+// the duration backfill apply. One reached through real failures is settled.
+func TestAudioGate_TimeoutCeilingIsRetriedOtherCeilingIsNot(t *testing.T) {
+	freezeRetryClock(t)
+	svc, store, root := setupInPlace(t)
+	calls := fakeProbe(t, realProbe(1800))
+
+	timedOut := audioGateBook(t, store, root, "timed-out", secs(3600), 0, 0)
+	f := rowOf(t, store, timedOut.ID)
+	for range database.DeepScanMaxAttempts {
+		f.RecordDurationProbeFailure(database.DurationProbeTimeoutPrefix + "media probe timed out")
+	}
+	if err := store.UpdateBookFile(f.ID, &f); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowOf(t, store, timedOut.ID).DurationState(); got != database.DurationUnreadable {
+		t.Fatalf("setup: state = %s, want unreadable", got)
+	}
+	if why := (&audioGate{svc: svc, probesLeft: 5}).heldReason(timedOut, &noopLogger{}); why != "" || calls.Load() != 1 {
+		t.Fatalf("a timeout ceiling must be measured again and released, why=%q probes=%d", why, calls.Load())
+	}
+
+	bad := audioGateBook(t, store, root, "really-bad", secs(3600), 0, database.DeepScanMaxAttempts)
+	if why := (&audioGate{svc: svc, probesLeft: 5}).heldReason(bad, &noopLogger{}); why == "" || calls.Load() != 1 {
+		t.Fatalf("a real-failure ceiling is settled: held without a probe, why=%q probes=%d", why, calls.Load())
+	}
+}
+
+// The gate runs over a whole folder's books on a pool. The verdicts must come
+// back aligned with the books and the budget must hold across workers: with a
+// budget of 3 and 12 never-probed books, exactly 3 are measured (and released)
+// and the rest are held on the spent budget.
+func TestAudioGate_EvaluateIsAlignedAndBoundedAcrossWorkers(t *testing.T) {
+	svc, store, root := setupInPlace(t)
+	calls := fakeProbe(t, realProbe(600))
+	var books []database.Book
+	for i := range 12 {
+		books = append(books, *audioGateBook(t, store, root, fmt.Sprintf("pool-%02d", i), nil, 0, 0))
+	}
+	reasons := (&audioGate{svc: svc, probesLeft: 3}).evaluate(books, &noopLogger{})
+	if len(reasons) != len(books) {
+		t.Fatalf("got %d verdicts for %d books", len(reasons), len(books))
+	}
+	released := 0
+	for i, why := range reasons {
+		_, known := rowOf(t, store, books[i].ID).DurationSec()
+		if (why == "") != known {
+			t.Fatalf("verdict %d (%q) does not match its own book's stored row (known=%v): verdicts are misaligned", i, why, known)
+		}
+		if why == "" {
+			released++
+		}
+	}
+	if released != 3 || calls.Load() != 3 {
+		t.Fatalf("released=%d probes=%d, want the budget of 3 exactly", released, calls.Load())
 	}
 }

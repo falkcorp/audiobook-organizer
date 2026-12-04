@@ -47,6 +47,8 @@ func SetUnfinishedDownloadsSource(fn UnfinishedDownloadsFunc) {
 	unfinishedMu.Lock()
 	defer unfinishedMu.Unlock()
 	unfinishedSource = fn
+	// What the previous source last reported describes another client.
+	forgetLastKnownUnfinished()
 }
 
 func currentUnfinishedSource() UnfinishedDownloadsFunc {
@@ -62,6 +64,61 @@ const (
 	// held back when Deluge cannot be asked what is still downloading.
 	degradedQuietWindow = 10 * time.Minute
 )
+
+// lastKnownUnfinishedMaxAge is how long the answer of the last successful torrent
+// list stands in for a failed one. Long enough to ride out a Deluge restart or a
+// night of downtime, short enough that a torrent which finished or was removed
+// during an outage stops being skipped (it is only DELAYED while it is: the next
+// scan with Deluge back reads it). A variable so the bound is testable. It is a
+// constant of the scanner, not a setting: a new config field would be one more
+// AppConfig read in this package.
+var lastKnownUnfinishedMaxAge = 24 * time.Hour
+
+// scanNow is the clock the last-known answer's age is judged by.
+var scanNow = time.Now
+
+// lastKnownUnfinished is the content paths the last SUCCESSFUL torrent-list call
+// reported, shared by every scan in this process. It is in memory: a restart
+// during an outage loses it, and the first scan after that restart falls back to
+// the quiet window alone (a download that stalled longer than it is then read).
+// An empty list is a real answer ("nothing is downloading") and is kept, so an
+// outage never revives an older, longer list.
+var (
+	lastKnownMu   sync.Mutex
+	lastKnownPath []string
+	lastKnownAt   time.Time
+)
+
+func rememberUnfinished(paths []string) {
+	lastKnownMu.Lock()
+	defer lastKnownMu.Unlock()
+	lastKnownPath = append([]string(nil), paths...)
+	lastKnownAt = scanNow()
+}
+
+func forgetLastKnownUnfinished() {
+	lastKnownMu.Lock()
+	defer lastKnownMu.Unlock()
+	lastKnownPath, lastKnownAt = nil, time.Time{}
+}
+
+// recallUnfinished returns the last known paths and their age, or ok=false when
+// there is none or it is older than lastKnownUnfinishedMaxAge.
+func recallUnfinished() (paths []string, age time.Duration, ok bool) {
+	lastKnownMu.Lock()
+	defer lastKnownMu.Unlock()
+	if lastKnownAt.IsZero() {
+		return nil, 0, false
+	}
+	age = scanNow().Sub(lastKnownAt)
+	if age < 0 {
+		age = 0 // the clock moved back; skipping is the safe direction
+	}
+	if age > lastKnownUnfinishedMaxAge {
+		return nil, age, false
+	}
+	return append([]string(nil), lastKnownPath...), age, true
+}
 
 // unfinishedFetchTimeout bounds the one torrent-list round trip a scan makes. A
 // Deluge that does not answer must cost a scan seconds, not the download
@@ -277,6 +334,9 @@ type scanDeferrals struct {
 	// written inside fetchOnce.Do and read only after Do has returned (every
 	// walk calls ensureFetched before it starts workers), so it needs no lock.
 	fetchFailed bool
+	// usedLastKnown is set (inside fetchOnce.Do, read after it) when the skip
+	// set came from the last successful answer because this run's call failed.
+	usedLastKnown bool
 
 	partialFiles   atomic.Int64
 	partialFolders atomic.Int64
@@ -312,17 +372,29 @@ func withScanDeferrals(ctx context.Context) (out context.Context, d *scanDeferra
 // (see newUnfinishedSet); it runs at most once per run, only when there is a
 // path to check, and the first caller's is the run's.
 //
-// FAIL OPEN, with a short quiet window. With no source installed or no torrents
-// unfinished the set stays nil and nothing is skipped on this account, so a scan
-// still works without Deluge. A source that errors (Deluge down, wrong password,
-// timeout) also leaves the set nil, because which files belong to a download is
-// unknown; the scan then holds back audio files modified within
-// degradedQuietWindow (holdRecent), the one cheap signal that a file is still
-// being written. RESIDUAL RISK: a download that has stalled for longer than the
-// window (no peers, paused) has an old mtime and is scanned while Deluge is
-// down. The error case is warned about once per run, in words that say what
-// that means; the no-source case is silent because it is a configuration, not
-// a fault.
+// FAIL OPEN, but not blind. With no source installed or no torrents unfinished
+// the set stays nil and nothing is skipped on this account, so a scan still
+// works without Deluge. A source that errors (Deluge down, wrong password,
+// timeout) leaves unknown which files belong to a download, and two things then
+// stand in for the answer:
+//
+//   - the last SUCCESSFUL answer, kept in this process for up to
+//     lastKnownUnfinishedMaxAge. A torrent that was downloading when Deluge went
+//     away is almost always still on that list, including one that has stalled for
+//     hours, which is exactly what the quiet window below cannot see. Content
+//     paths that finished meanwhile are skipped a little longer, never read
+//     wrongly;
+//   - the quiet window: audio files modified within degradedQuietWindow are held
+//     back (holdRecent), the one cheap signal that a file is still being written.
+//
+// RESIDUAL RISK, narrower than it was: a torrent Deluge was never asked about
+// (added during the outage, or the process restarted during it, which empties
+// the in-memory answer, or an outage longer than the max age) that has stalled
+// for longer than the quiet window is read. The audio gate then still holds the
+// book unless its audio happens to read as complete (a fast-start, preallocated
+// file can), so this is a reduction, not a proof. The error case is warned about
+// once per run, in words that say which of these applies; the no-source case is
+// silent because it is a configuration, not a fault.
 func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, guards func() []string) {
 	d.fetchOnce.Do(func() {
 		src := currentUnfinishedSource()
@@ -332,36 +404,51 @@ func (d *scanDeferrals) ensureFetched(ctx context.Context, log logger.Logger, gu
 		paths, err := fetchBounded(ctx, log, src, unfinishedFetchTimeout)
 		if err != nil {
 			d.fetchFailed = true
-			log.Warn("Partial-download check unavailable (%v): files in torrents that are still downloading are NOT being skipped on this scan; only audio files modified in the last %s are held back, so a download that has stalled longer than that will be scanned", err, degradedQuietWindow)
+			prev, age, ok := recallUnfinished()
+			if !ok {
+				log.Warn("Partial-download check unavailable (%v): files in torrents that are still downloading are NOT being skipped on this scan, and there is no recent answer to fall back on; only audio files modified in the last %s are held back, so a download that has stalled longer than that will be scanned", err, degradedQuietWindow)
+				return
+			}
+			d.usedLastKnown = true
+			log.Warn("Partial-download check unavailable (%v): using the list of unfinished torrents from %s ago (%d torrent(s)); files under them are skipped, and audio files modified in the last %s are also held back. A torrent that was not on that list and has stalled longer than that will be scanned",
+				err, age.Round(time.Second), len(prev), degradedQuietWindow)
+			d.install(prev, guards, log)
 			return
 		}
-		var roots []string
-		if len(paths) > 0 && guards != nil {
-			roots = guards()
-		}
-		set, refused := newUnfinishedSet(paths, roots)
-		d.set = set
-		if len(refused) > 0 {
-			sample := refused
-			if len(sample) > deferralSampleSize {
-				sample = sample[:deferralSampleSize]
-			}
-			for i := range sample {
-				sample[i] = logger.SanitizeLogValue(sample[i])
-			}
-			log.Warn("Partial-download check: ignored %d unfinished torrent content path(s) that equal or contain a library, import or iTunes root, so they cannot be used to skip files (sample: %s)",
-				len(refused), strings.Join(sample, "; "))
-		}
-		if d.set != nil {
-			log.Info("Partial-download check: %d unfinished torrent(s); files under their content are skipped on this scan", len(d.set.roots))
-			// Deluge reports paths as IT sees them. If none of them exists here
-			// (a container's mount, a different host), the set can never match a
-			// file, and the scan would quietly read the partial downloads.
-			if n := len(d.set.roots); countExistingRoots(d.set) == 0 {
-				log.Warn("Partial-download check: none of the %d unfinished torrent content path(s) exists on this machine, so nothing can be skipped; Deluge may see a different filesystem than the app does", n)
-			}
-		}
+		rememberUnfinished(paths)
+		d.install(paths, guards, log)
 	})
+}
+
+// install builds the run's skip set from content paths and reports what it
+// found. Shared by a fresh answer and a remembered one.
+func (d *scanDeferrals) install(paths []string, guards func() []string, log logger.Logger) {
+	var roots []string
+	if len(paths) > 0 && guards != nil {
+		roots = guards()
+	}
+	set, refused := newUnfinishedSet(paths, roots)
+	d.set = set
+	if len(refused) > 0 {
+		sample := refused
+		if len(sample) > deferralSampleSize {
+			sample = sample[:deferralSampleSize]
+		}
+		for i := range sample {
+			sample[i] = logger.SanitizeLogValue(sample[i])
+		}
+		log.Warn("Partial-download check: ignored %d unfinished torrent content path(s) that equal or contain a library, import or iTunes root, so they cannot be used to skip files (sample: %s)",
+			len(refused), strings.Join(sample, "; "))
+	}
+	if d.set != nil {
+		log.Info("Partial-download check: %d unfinished torrent(s); files under their content are skipped on this scan", len(d.set.roots))
+		// Deluge reports paths as IT sees them. If none of them exists here
+		// (a container's mount, a different host), the set can never match a
+		// file, and the scan would quietly read the partial downloads.
+		if n := len(d.set.roots); countExistingRoots(d.set) == 0 {
+			log.Warn("Partial-download check: none of the %d unfinished torrent content path(s) exists on this machine, so nothing can be skipped; Deluge may see a different filesystem than the app does", n)
+		}
+	}
 }
 
 // countExistingRoots is how many of the set's content paths exist on disk. A
@@ -478,6 +565,40 @@ func (d *scanDeferrals) skipFolder(folder string) bool {
 	}
 	d.notePartial(folder, true)
 	return true
+}
+
+// DeferralTally is what one scan run left for a later scan, for the scan
+// operation's result: the log lines say the same, but a count a person can read
+// without the log is how "my torrent never showed up" gets answered. Every item
+// is picked up by the first scan that finds it settled; none is an error.
+type DeferralTally struct {
+	// PartialFiles and PartialFolders were skipped because they belong to a
+	// torrent still below 100% (or, with UsedLastKnownList, that was when Deluge
+	// last answered).
+	PartialFiles   int `json:"partial_files"`
+	PartialFolders int `json:"partial_folders"`
+	// RecentFiles were held back for being written in the last
+	// degradedQuietWindow while Deluge could not be asked.
+	RecentFiles int `json:"recent_files"`
+	// UnreadableNew are new files whose tags and audio could not be read, so no
+	// book was created.
+	UnreadableNew int `json:"unreadable_new"`
+	// UsedLastKnownList: Deluge did not answer this run and the skip set is the
+	// last answer, not a fresh one.
+	UsedLastKnownList bool `json:"used_last_known_list,omitempty"`
+}
+
+// Empty reports whether the run deferred nothing and used no stand-in answer.
+func (t DeferralTally) Empty() bool { return t == DeferralTally{} }
+
+func (d *scanDeferrals) tally() DeferralTally {
+	return DeferralTally{
+		PartialFiles:      int(d.partialFiles.Load()),
+		PartialFolders:    int(d.partialFolders.Load()),
+		RecentFiles:       int(d.recentFiles.Load()),
+		UnreadableNew:     int(d.unreadable.Load()),
+		UsedLastKnownList: d.usedLastKnown,
+	}
 }
 
 // reportSummary logs what the run left for later: one line per kind, only when
