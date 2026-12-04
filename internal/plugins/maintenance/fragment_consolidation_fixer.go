@@ -316,6 +316,11 @@ const (
 	fragSkipTrackOrder      = "skipped_track_order"
 	fragSkipNoSurvivor      = "skipped_no_survivor"
 	fragSkipStranded        = "skipped_stranded"
+	// fragSkipFillConflict: the members disagree on a field the survivor
+	// lacks (narrator, ASIN, series), so which value the merged book takes
+	// would be a guess (fragment_merge_carry.go). The row is listed, never
+	// applied; the owner picks the value by hand.
+	fragSkipFillConflict = "skipped_fill_conflict"
 	// fragSkipCoOwner: a file the row would fold is also a row of another
 	// LIVE book that is not part of the row and is no path twin (a real
 	// title, or facts that contradict the fragment's). Which book keeps the
@@ -554,6 +559,9 @@ type fragBook struct {
 	// VersionGroup is version_group_id ("" unset): replanGroup reads it to
 	// tell a primary crowned by this row's own retire hand-off.
 	VersionGroup string
+	// carry is what a merge would carry onto this book as the survivor, or
+	// from it as a member (fragment_merge_carry.go).
+	carry carryFacts
 }
 
 func fragBookFrom(id, title, path string, author, series *int, softDeleted bool, state *string, primary *bool, pid, merged *string) fragBook {
@@ -574,6 +582,7 @@ func fragBookOf(b *database.Book) fragBook {
 		b.IsPrimaryVersion, b.ITunesPersistentID, b.MergedIntoBookID)
 	fb.ASIN = dcStr(b.ASIN)
 	fb.VersionGroup = dcStr(b.VersionGroupID)
+	fb.carry = carryFactsOf(b)
 	return fb
 }
 
@@ -1363,6 +1372,7 @@ func (f *fragmentFixer) loadLibraryFrom(store OpsStore, list func(limit, offset 
 		// The folder chapter sets' version-group test reads it at plan time
 		// (a re-plan reads it through fragBookOf).
 		fb.VersionGroup = dcStr(b.VersionGroupID)
+		fb.carry = carryFactsOfCore(b)
 		lib.books[b.ID] = fb
 	}
 	cores, err := listFiles()
@@ -6404,6 +6414,14 @@ func (f *fragmentFixer) noParentRow(lib *fragLibrary, dir, key string, cs []*fra
 	if plan.Folder != "" {
 		r.Proposed["book_path"] = plan.Folder
 	}
+	// What the retired members hold that the survivor lacks goes onto it at
+	// apply. Shown here, and a conflict holds the row; deliberately NOT in
+	// the fingerprint below: once applied the survivor already carries it, and
+	// a resumed row must re-plan to the fingerprint it was applied under.
+	carry, carryErr := fragCarryPlan(lib, plan, f.p.deps.RootDir())
+	if s := carry.summary(); s != "" {
+		r.Proposed["carry"] = s
+	}
 	r.Reason = fmt.Sprintf("%d chapter files from one folder were imported as %d separate books", len(cs), len(cs))
 	switch {
 	case missing > 0:
@@ -6417,6 +6435,10 @@ func (f *fragmentFixer) noParentRow(lib *fragLibrary, dir, key string, cs []*fra
 		r.Skipped, r.SkipReason = fragSkipTrackOrder, orderProblem+": the chapter order cannot be told"
 	case plan.SurvivorID == "":
 		r.Skipped, r.SkipReason = fragSkipNoSurvivor, "no member can take the others' files: none is organized and primary, and none is a primary unorganized book either (an organized member that is not primary blocks the fallback)"
+	case carryErr != nil:
+		r.Skipped, r.SkipReason = fragSkipUnreadable, "the date, cover and narrator the merged book would carry could not be planned: "+carryErr.Error()
+	case len(carry.Conflicts) > 0:
+		r.Skipped, r.SkipReason = fragSkipFillConflict, "the members disagree on what the merged book would take, so one would be a guess: "+strings.Join(carry.Conflicts, "; ")
 	}
 	if k, why := f.guard(lib, books, extra); k != "" {
 		r.Class, r.Skipped, r.SkipReason = fragClassManual, k, why
@@ -8316,6 +8338,15 @@ func (f *fragmentFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repa
 			if err := w.Journal(plan.SurvivorID, undo.ChangeTypeRepairPlanRecord, fragRecordField(locked.RowID), "", rec); err != nil {
 				return err
 			}
+		}
+		// What the retired books held that the survivor lacks (the earliest
+		// date added, a cover, a narrator, ...) goes onto it before anything
+		// moves, so a row can never count as finished without it. The
+		// writes are idempotent and journaled (fragment_merge_carry.go).
+		carried, err := carryOntoSurvivor(store, w, f.p.deps.RootDir(), plan.SurvivorID, planSourceIDs(plan))
+		steps += carried
+		if err != nil {
+			return partial(err)
 		}
 		for _, m := range plan.Members {
 			if err := ctx.Err(); err != nil {
