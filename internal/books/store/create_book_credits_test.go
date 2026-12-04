@@ -7,6 +7,8 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"strconv"
 	"testing"
 
@@ -165,7 +167,7 @@ func TestCreateBook_CallerSuppliedIDKeepsAnExistingCreditRow(t *testing.T) {
 		{AuthorID: bruce.ID, Role: "author", Position: 0},
 		{AuthorID: selina.ID, Role: "co-author", Position: 1},
 	}))
-	_, err = s.CreateBook(&Book{ID: id2, Title: "Batman: Hush 2", FilePath: "/tmp/cbc-restore2.m4b", AuthorID: &harvey.ID,
+	_, err = s.CreateBook(&Book{ID: id2, Title: "Batman: Knightfall", FilePath: "/tmp/cbc-restore2.m4b", AuthorID: &harvey.ID,
 		Authors: []BookAuthor{{AuthorID: harvey.ID, Role: "author", Position: 0}}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Harvey Dent"}, creditAuthorNames(t, s, id2))
@@ -189,7 +191,7 @@ func TestCreateBook_AuthorBooksTrustFollowsTheStagedCredit(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, s.authorBooksVerifiedThisBoot.Load(), "a credited create must not cost the index its trust")
 
-	_, err = s.CreateBook(&Book{Title: "Batman: Earth Two", FilePath: "/tmp/cbc-trust-bad.m4b", AuthorID: &placeholder.ID})
+	_, err = s.CreateBook(&Book{Title: "Batman: The Killing Joke", FilePath: "/tmp/cbc-trust-bad.m4b", AuthorID: &placeholder.ID})
 	require.NoError(t, err)
 	require.False(t, s.authorBooksVerifiedThisBoot.Load(), "an uncredited AuthorID must revoke trust")
 }
@@ -256,7 +258,7 @@ func TestCreateBook_DerivedFillHoldsAPersonLockedAuthorField(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, rows, "a person-locked author field is not filled")
 
-	_, err = s.CreateBook(&Book{ID: repairLocked, Title: "Batman: Year Four", FilePath: "/tmp/cbc-repair-locked.m4b", AuthorID: &bruce.ID})
+	_, err = s.CreateBook(&Book{ID: repairLocked, Title: "Batman: The Long Halloween", FilePath: "/tmp/cbc-repair-locked.m4b", AuthorID: &bruce.ID})
 	require.NoError(t, err)
 	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, repairLocked), "a repair's bare lock does not hold the fill")
 }
@@ -269,7 +271,7 @@ func TestCreateBook_AnUnreadableAuthorRowRefusesTheFillNotTheCreate(t *testing.T
 	bruce := cbcAuthor(t, s, "Bruce Wayne")
 	require.NoError(t, s.db.Set([]byte("author:"+strconv.Itoa(bruce.ID)), []byte("{not json"), pebble.Sync))
 
-	created, err := s.CreateBook(&Book{Title: "Batman: Year Five", FilePath: "/tmp/cbc-bad-author.m4b", AuthorID: &bruce.ID})
+	created, err := s.CreateBook(&Book{Title: "Batman: Dark Victory", FilePath: "/tmp/cbc-bad-author.m4b", AuthorID: &bruce.ID})
 	require.NoError(t, err, "an author the fill cannot read must not block the book")
 	require.NotNil(t, created)
 	rows, err := s.GetBookAuthors(created.ID)
@@ -278,4 +280,79 @@ func TestCreateBook_AnUnreadableAuthorRowRefusesTheFillNotTheCreate(t *testing.T
 	got, err := s.GetBookByID(created.ID)
 	require.NoError(t, err)
 	require.NotNil(t, got, "the book row was written")
+}
+
+// NoDerivedCredit is how a book derived from another says "credit what my
+// source holds, which is nothing": CreateBook must not fall back to crediting
+// AuthorID. An explicit list still wins, and a stored row under a
+// caller-supplied id is left alone.
+func TestCreateBook_NoDerivedCreditSuppressesTheOneAuthorFill(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+	selina := cbcAuthor(t, s, "Selina Kyle")
+
+	created, err := s.CreateBook(&Book{Title: "Batman: Hush", FilePath: "/tmp/cbc-nodf.m4b", AuthorID: &bruce.ID, NoDerivedCredit: true})
+	require.NoError(t, err)
+	require.Empty(t, creditAuthorNames(t, s, created.ID), "no list and NoDerivedCredit: nobody is credited")
+
+	// Without the flag the same book is credited its AuthorID.
+	plain, err := s.CreateBook(&Book{Title: "Batman: Hush", FilePath: "/tmp/cbc-plain.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, plain.ID))
+
+	// An explicit list is written as given; the flag does not drop it.
+	listed, err := s.CreateBook(&Book{Title: "Batman: Hush", FilePath: "/tmp/cbc-listed.m4b", AuthorID: &bruce.ID, NoDerivedCredit: true,
+		Authors: []BookAuthor{{AuthorID: bruce.ID, Role: "author", Position: 0}, {AuthorID: selina.ID, Role: "co-author", Position: 1}}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne", "Selina Kyle"}, creditAuthorNames(t, s, listed.ID))
+
+	// A stored row under a caller-supplied id survives a flagged create.
+	const id = "01CBCNODERIVEDCREDIT00001"
+	require.NoError(t, s.SetBookAuthors(id, []BookAuthor{{AuthorID: selina.ID, Role: "author", Position: 0}}))
+	_, err = s.CreateBook(&Book{ID: id, Title: "Batman: Hush", FilePath: "/tmp/cbc-nodf-restore.m4b", AuthorID: &bruce.ID, NoDerivedCredit: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Selina Kyle"}, creditAuthorNames(t, s, id))
+
+	// The flag is an input, never stored: a read back carries none.
+	got, err := s.GetBookByID(created.ID)
+	require.NoError(t, err)
+	require.False(t, got.NoDerivedCredit)
+}
+
+// creditRowReadFails fails the read of any key, as a Pebble I/O error would.
+type creditRowReadFails struct{ gatedReader }
+
+func (creditRowReadFails) Get([]byte) ([]byte, io.Closer, error) {
+	return nil, nil, errors.New("pebble: i/o error")
+}
+
+// A stored credit row that cannot be read (an I/O error, not a missing or
+// undecodable row) is handled by what the create was going to do with it. A
+// credit the create only DERIVES is refused with a warning and never fails the
+// create: that is the promise createBookAuthorCredits makes. An explicit list
+// needs the old row's author ids to retire its author -> books keys, so
+// writing it without them would leave stale keys behind: that create fails. A
+// create that writes nothing (NoDerivedCredit, no list) does not read the row.
+func TestCreateBookAuthorCredits_UnreadableStoredRow(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+	const id = "01CBCUNREADABLEROW000001"
+	failing := creditRowReadFails{s.db}
+
+	derived, err := s.createBookAuthorCredits(failing, &Book{ID: id, Title: "Batman: Hush", AuthorID: &bruce.ID}, false)
+	require.NoError(t, err, "a derived credit never fails the create")
+	require.Empty(t, derived.rows, "the fill is refused when the stored row cannot be read")
+
+	_, err = s.createBookAuthorCredits(failing, &Book{ID: id, Title: "Batman: Hush", AuthorID: &bruce.ID,
+		Authors: []BookAuthor{{AuthorID: bruce.ID, Role: "author", Position: 0}}}, false)
+	require.ErrorContains(t, err, "read book_authors of "+id, "an explicit list cannot be written without the old row")
+
+	none, err := s.createBookAuthorCredits(failing, &Book{ID: id, Title: "Batman: Hush", AuthorID: &bruce.ID, NoDerivedCredit: true}, false)
+	require.NoError(t, err)
+	require.Empty(t, none.rows)
+
+	// And the same derived create against the real reader still fills.
+	filled, err := s.createBookAuthorCredits(s.db, &Book{ID: id, Title: "Batman: Hush", AuthorID: &bruce.ID}, false)
+	require.NoError(t, err)
+	require.Len(t, filled.rows, 1)
 }
