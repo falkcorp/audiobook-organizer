@@ -1786,7 +1786,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			var firstFile string
 			var fileCount int
 			if held := books[idx].directoryFiles; len(held) > 0 {
-				firstFile, fileCount = held[0], len(held)
+				// slices.Min is the byte-order first path, which is what
+				// FindFirstAudioFile (sort.Strings) picks from the same folder.
+				firstFile, fileCount = slices.Min(held), len(held)
 			} else {
 				firstFile = metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
 				fileCount = countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)

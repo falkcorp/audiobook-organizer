@@ -108,6 +108,12 @@ const (
 	// ruleFolderAlbumCoverage: when the folder has an album tag, the folder
 	// rule needs at least half its files to carry it.
 	ruleFolderAlbumCoverage
+	// ruleFoldSameFormat: an untagged file joins a tagged group only in the
+	// tagged files' container format; another format is another copy.
+	ruleFoldSameFormat
+	// ruleFoldDistinctPositions: an untagged file joins a tagged group only at
+	// a chapter position the group does not already hold.
+	ruleFoldDistinctPositions
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
