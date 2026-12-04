@@ -70,6 +70,20 @@ func TestDirectoryBook_HeldFileGetsNoRowUntilItsTorrentFinishes(t *testing.T) {
 	got := rowPaths()
 	require.ElementsMatch(t, []string{filepath.Join(dir, names[1]), filepath.Join(dir, names[2])}, got,
 		"the book owns the two finished files and not the one a torrent still holds")
+	// The book's identity hash is taken from its first claimed file. A
+	// re-listing of the folder would pick the held file (it sorts first) and
+	// hash a file that is still downloading.
+	wantHash, err := ComputeFileHash(filepath.Join(dir, names[1]))
+	require.NoError(t, err)
+	heldHash, err := ComputeFileHash(held)
+	require.NoError(t, err)
+	require.NotEqual(t, wantHash, heldHash, "fixture files must differ or the assertion proves nothing")
+	all, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.NotNil(t, all[0].FileHash)
+	require.Equal(t, wantHash, *all[0].FileHash,
+		"the book is hashed from its first claimed file, not from the held one")
 
 	// Scan 2: the torrent finished. The file is new to the book and joins it.
 	installUnfinished(t, func(context.Context) ([]string, error) { return nil, nil })
