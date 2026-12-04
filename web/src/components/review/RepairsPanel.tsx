@@ -524,6 +524,7 @@ export const SKIP_KIND_LABEL: Record<string, string> = {
   skipped_no_survivor: 'No book can keep the chapters',
   skipped_stranded: 'Emptied by an unfinished repair',
   skipped_numbered_set_unsure: 'Numbered files may be several works',
+  skipped_fill_conflict: 'The chapters disagree on a narrator, ASIN or series: pick one by hand',
   skipped_what_if: 'What-if plan (never applied)',
   skipped_interrupted_run: 'An earlier repair of this folder did not finish',
   // maintenance.merge-cleanup (a preview: nothing here has an Apply control).
