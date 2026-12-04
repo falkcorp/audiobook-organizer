@@ -1,7 +1,7 @@
 # file: scripts/tests/test_go_cache_gc.py
-# version: 0.1.1
+# version: 0.1.2
 # guid: 2dff6793-6f38-40bd-8eac-fa13100a534e
-# last-edited: 2026-12-02
+# last-edited: 2026-12-03
 """Tests for scripts/ci/go_cache_gc.py: which cache ids each selection may
 delete, the budget verdict around its waiver, and the shell side of the
 closed-PR cleanup run against a fake gh."""
@@ -40,6 +40,10 @@ def build(flavour, sums=SUMS, slot="2026-11-28-3", pr=None, shape="gobuild"):
     return f"Linux-amd64-{shape}-{flavour}-{TOOLCHAIN}-{sums}-{tail}"
 
 
+def partial(key, run=123456, attempt=1):
+    return f"{key}-partial-{run}-{attempt}"
+
+
 def entry(i, key, ref=MAIN, created="2026-11-28T22:00:00Z", size=1 << 30):
     return {"id": i, "key": key, "ref": ref, "created_at": created, "size_in_bytes": size}
 
@@ -56,6 +60,19 @@ class ParseKey(unittest.TestCase):
         self.assertEqual(gc.parse_key(build("plain", pr=5095)), ("build:plain", SUMS, 5095))
         self.assertEqual(gc.parse_key(f"Linux-amd64-gomod-{SUMS}"), ("gomod", SUMS, None))
         self.assertEqual(gc.parse_key(f"Linux-amd64-gomod-{SUMS}-pr7"), ("gomod", SUMS, 7))
+
+    def test_partial_suffix_parses_as_the_same_family(self) -> None:
+        full = build("race-short")
+        self.assertEqual(gc.parse_key(partial(full)), gc.parse_key(full))
+        self.assertTrue(gc.is_partial_key(partial(full)))
+        self.assertFalse(gc.is_partial_key(full))
+        # the old gocache shape and a pull request key take the suffix too
+        self.assertEqual(gc.parse_key(partial(build("darwin", shape="gocache")))[0], "build:darwin")
+        self.assertEqual(gc.parse_key(partial(build("plain", pr=9))), ("build:plain", SUMS, 9))
+
+    def test_malformed_partial_is_not_go_cache(self) -> None:
+        for suffix in ("-partial-1", "-partial-x-1", "-partial-1-2-3"):
+            self.assertIsNone(gc.parse_key(build("darwin") + suffix), suffix)
 
     def test_other_keys_are_not_go_cache(self) -> None:
         for key in ("node-cache-Linux-x64-npm-abc", f"Linux-go-1.27.3-{SUMS}", "buildkit-blah"):
@@ -98,6 +115,30 @@ class MainSuperseded(unittest.TestCase):
             entry(2, build("race-short"), created="2026-11-28T22:00:00Z"),
         ]
         self.assertEqual(gc.select_main_superseded(entries, ["build:race-short"], SUMS), [])
+
+    def test_partial_older_than_the_newest_full_entry_is_deleted(self) -> None:
+        entries = [
+            entry(1, partial(build("darwin")), created="2026-11-28T10:00:00Z"),
+            entry(2, partial(build("darwin", OLD)), created="2026-11-27T10:00:00Z"),
+            entry(3, build("darwin"), created="2026-11-28T22:00:00Z"),
+        ]
+        self.assertEqual(gc.select_main_superseded(entries, ["build:darwin"], SUMS), [1, 2])
+
+    def test_partial_newer_than_the_newest_full_entry_is_kept(self) -> None:
+        entries = [
+            entry(1, build("darwin"), created="2026-11-28T10:00:00Z"),
+            entry(2, partial(build("darwin", slot="2026-11-29-0")), created="2026-11-29T01:00:00Z"),
+        ]
+        self.assertEqual(gc.select_main_superseded(entries, ["build:darwin"], SUMS), [])
+
+    def test_a_partial_alone_is_not_a_current_entry(self) -> None:
+        # Only a partial for the current go.sum exists: the old full entry is
+        # all a resume has to fall back on, so nothing is deleted.
+        entries = [
+            entry(1, build("darwin", OLD), created="2026-11-27T13:00:00Z"),
+            entry(2, partial(build("darwin")), created="2026-11-28T22:00:00Z"),
+        ]
+        self.assertEqual(gc.select_main_superseded(entries, ["build:darwin"], SUMS), [])
 
     def test_family_not_passed_is_kept(self) -> None:
         entries = [
@@ -193,6 +234,18 @@ class Budget(unittest.TestCase):
         rows = {r.family: r for r in gc.BUDGET_ROWS}
         self.assertEqual(rows["gomod-pr"].count, gc.GOSUM_PRS_TOLERATED)
         self.assertEqual(rows["gomod-pr"].mib, rows["gomod"].mib)
+
+    def test_every_family_ci_passes_to_the_gc_has_a_budget_row(self) -> None:
+        ci = (REPO / ".github/workflows/ci.yml").read_text()
+        families = set(re.findall(r"--family ([a-z:0-9-]+)", ci))
+        self.assertIn("build:linux-vet-build", families)
+        for family in families:
+            self.assertIsNotNone(gc.budget_mib(family), family)
+
+    def test_report_ignores_partial_entries(self) -> None:
+        lines, warnings = gc.report([entry(1, partial(build("darwin")))], ["build:darwin"])
+        self.assertEqual(lines, [])
+        self.assertTrue(any("no build:darwin entry on main" in w for w in warnings), warnings)
 
     def test_report_warns_on_growth_and_on_a_missing_family(self) -> None:
         want = gc.budget_mib("build:darwin")

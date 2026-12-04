@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/ci/go_cache_gc.py
-# version: 1.0.0
+# version: 1.1.0
 # guid: 2c0f8a51-7d3e-4b6a-9e15-4f8d2b7c6a90
-# last-edited: 2026-11-28
+# last-edited: 2026-12-03
 """Delete superseded Go cache entries on main, report main's entry sizes, and
 hold the cache budget table.
 
@@ -53,22 +53,34 @@ MAIN_REF = "refs/heads/main"
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-main-<date>-<slot>
 # <os>-<arch>-gocache-<flavour>-<go version>-<go.sum digest>-pr<N>
 # Both build shapes are one family, "build:<flavour>", so main-gc deletes an
-# old gocache entry once a gobuild entry for the current go.sum exists. The
+# old gocache entry once a gobuild entry for the current go.sum exists. A
+# build entry saved by a job whose build did not finish carries the save
+# action's suffix, <key>-partial-<run id>-<attempt>; it parses as the same
+# family (see is_partial_key), so main-gc can delete it. The
 # flavour is lazy and must be followed by "-go<digit>", so "race-short" never
 # matches an entry of "race-short-core".
 BUILD_KEY = re.compile(
     r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-go(?:build|cache)-(?P<flavour>[a-z0-9]+(?:-[a-z0-9]+)*?)"
     r"-(?P<ver>go[0-9][0-9a-z.]*)-(?P<sums>[0-9a-f]{16})"
-    r"-(?:main-(?P<slot>[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-3])|pr(?P<pr>[0-9]+))$"
+    r"-(?:main-(?P<slot>[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-3])|pr(?P<pr>[0-9]+))"
+    r"(?P<partial>-partial-[0-9]+-[0-9]+)?$"
 )
 GOMOD_KEY = re.compile(
     r"^(?P<os>[A-Za-z]+)-(?P<arch>[a-z0-9]+)-gomod-(?P<sums>[0-9a-f]{16})(?:-pr(?P<pr>[0-9]+))?$"
 )
 
 
+def is_partial_key(key):
+    """True for a build-cache key with the save action's -partial-<run>-<attempt>
+    suffix (a job whose build timed out or failed saved it)."""
+    m = BUILD_KEY.match(key)
+    return bool(m and m["partial"])
+
+
 def parse_key(key):
     """(family, sums, pr) for a Go cache key, or None for any other key.
-    family is "build:<flavour>" or "gomod"; pr is an int or None."""
+    family is "build:<flavour>" or "gomod"; pr is an int or None. A -partial-
+    suffix is accepted and ignored here; is_partial_key reports it."""
     m = BUILD_KEY.match(key)
     if m:
         family = "build:" + m["flavour"]
@@ -127,8 +139,12 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
     For each family: when an entry of that family on ``ref`` exists for
     ``sums`` (confirmed present by key), every entry of the family on ``ref``
     created before the newest such entry is superseded: an older 6-hour slot
-    for the same go.sum, any older go.sum, any older Go version. A family with
-    no current entry (its save was cut short, or evicted) deletes nothing.
+    for the same go.sum, any older go.sum, any older Go version. A -partial-
+    entry (a failed or timed-out run's save) is deletable by the same rule, but
+    never counts as the current entry: only a complete entry proves the family
+    was saved, and a partial newer than the newest complete one is kept, since
+    the next run resumes from it. A family with no complete current entry (its
+    save was cut short, or evicted) deletes nothing.
     Entries on any other ref, pull request keys and other families are never
     selected."""
     if not re.fullmatch(r"[0-9a-f]{16}", sums or ""):
@@ -140,7 +156,7 @@ def select_main_superseded(entries, families, sums, ref=MAIN_REF):
             parsed = parse_key(e["key"])
             if e["ref"] == ref and parsed is not None and parsed[0] == family and parsed[2] is None:
                 mine.append((e, parsed))
-        current = [e for e, p in mine if p[1] == sums]
+        current = [e for e, p in mine if p[1] == sums and not is_partial_key(e["key"])]
         if not current:
             continue
         newest = max(_ts(e["created_at"]) for e in current)
@@ -162,7 +178,7 @@ class Row:
     source: str
 
 
-BUDGET_MEASURED = "2026-11-28"
+BUDGET_MEASURED = "2026-11-28"  # linux-vet-build row added 2026-12-03, an estimate
 CAP_BYTES = 10 * 10**9  # GitHub's per-repository cache limit
 BUDGET_BYTES = 8 * 10**9  # the scheme must fit in 80% of it
 # Open go.sum-changing pull requests the budget tolerates at once (each saves
@@ -186,6 +202,14 @@ BUDGET_ROWS: tuple[Row, ...] = (
     ),
     Row("build:race-short-core", 2706, 1, "ESTIMATE: raw 8712+954 MiB x 0.28 (evicted)"),
     Row("build:plain", 938, 1, "ESTIMATE: raw 2394+954 MiB x 0.28 (evicted)"),
+    Row(
+        "build:linux-vet-build",
+        1947,
+        1,
+        "ESTIMATE: build:integration's measured 2346 MiB x 0.83, dropping core/'s 17% share "
+        "of the vet's tool time (this flavour is root only, vet plus go build, same linux/amd64 "
+        "cgo shape, no tags; not yet listed from main)",
+    ),
     Row("gomod", 509, 1, "measured: root+core go mod download, 954 MiB on disk, zstd -3"),
     Row("gomod-pr", 509, GOSUM_PRS_TOLERATED, "per open go.sum-changing PR (GOSUM_PRS_TOLERATED)"),
     # Everything else in the cache, so the total is the repository's, not
@@ -195,9 +219,8 @@ BUDGET_ROWS: tuple[Row, ...] = (
         1540,
         1,
         "UPPER BOUND, to measure after the merge: main's push is now the only export "
-        "(docker-image.yml, mode=min, scopes docker-image and docker-image-cgo); 1540 MiB "
-        "was one PR ref's mode=max export (4.81 GB on 3 PR refs, 2026-11-28), and mode=min "
-        "exports less",
+        "(docker-image.yml, mode=max, scopes docker-image and docker-image-cgo); 1540 MiB "
+        "was one PR ref's mode=max export (4.81 GB on 3 PR refs, 2026-11-28)",
     ),
     # Fixed-key caches (setup-node's npm cache, the r0 release and prefreeze
     # downloads): a PR saves only when main's entry is missing, so with main's
@@ -252,7 +275,13 @@ def report(entries, families, ref=MAIN_REF) -> tuple[list[str], list[str]]:
         mine = []
         for e in entries:
             parsed = parse_key(e["key"])
-            if e["ref"] == ref and parsed is not None and parsed[0] == family and parsed[2] is None:
+            if (
+                e["ref"] == ref
+                and parsed is not None
+                and parsed[0] == family
+                and parsed[2] is None
+                and not is_partial_key(e["key"])
+            ):
                 mine.append(e)
         want = budget_mib(family)
         if not mine:

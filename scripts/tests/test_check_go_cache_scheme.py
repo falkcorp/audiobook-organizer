@@ -1,7 +1,7 @@
 # file: scripts/tests/test_check_go_cache_scheme.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: dca5c141-4f96-4e98-9ac6-c7759170145f
-# last-edited: 2026-11-28
+# last-edited: 2026-12-03
 """Tests for scripts/ci/check_go_cache_scheme.py: the repo's own workflows
 conform, and each way a Go job can leave the go-build-cache scheme fails."""
 
@@ -312,18 +312,18 @@ class RepoCopy(unittest.TestCase):
     def test_a_pr_buildkit_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "${{ github.event_name == 'push' && 'type=gha,mode=min,scope=docker-image,ignore-error=true' || '' }}",
+            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}",
             "type=gha,mode=max,scope=docker-image,ignore-error=true",
         )
         self.assertTrue(any("only by main's push" in x for x in e), e)
 
-    def test_a_mode_max_main_export_fails(self) -> None:
+    def test_a_mode_min_main_export_fails(self) -> None:
         e = self.edit(
             cgc.DOCKER_IMAGE,
-            "'type=gha,mode=min,scope=docker-image-cgo",
             "'type=gha,mode=max,scope=docker-image-cgo",
+            "'type=gha,mode=min,scope=docker-image-cgo",
         )
-        self.assertTrue(any("mode=min" in x for x in e), e)
+        self.assertTrue(any("mode=max" in x for x in e), e)
 
     def test_the_budget_fails_after_its_waiver(self) -> None:
         self.assertEqual(cgc.check(self.root, TODAY), [])
