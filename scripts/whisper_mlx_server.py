@@ -152,6 +152,7 @@ from whisper_path_pipeline import (  # noqa: E402
     ChildFaultError,
     PathJobError,
     PathPipeline,
+    Transcript,
     abandon_deadline,
     abandoned_result,
     audio_seconds,
@@ -160,6 +161,8 @@ from whisper_path_pipeline import (  # noqa: E402
     misconfigured_error,
     past,
     public_model_name,
+    segments_of,
+    shape_segments,
     wire_error,
 )
 
@@ -495,7 +498,11 @@ class InferenceChild:
             msg = json.loads(line)
             if msg.get("error"):
                 raise RuntimeError(str(msg["error"]))
-            return (msg.get("text") or "").strip()
+            text = (msg.get("text") or "").strip()
+            segs = msg.get("segments")
+            # Reshaped here too: what the child sent is validated, not trusted, before
+            # it can reach a response body. No list is a plain str, as before.
+            return Transcript(text, shape_segments(segs)) if isinstance(segs, list) else text
         finally:
             self._set_busy(None)
 
@@ -529,7 +536,11 @@ def _mlx_backend():
             # loop on those, emitting the same phrase repeatedly.
             condition_on_previous_text=CONDITION_ON_PREVIOUS_TEXT,
         )
-        return (result.get("text") or "").strip()
+        # The text is computed exactly as it always was; the segments ride along
+        # for a path job that asks for them (a Transcript is a str).
+        return Transcript(
+            (result.get("text") or "").strip(), shape_segments(result.get("segments"))
+        )
 
     return transcribe
 
@@ -574,7 +585,11 @@ def _child_main(req_fd: int, resp_fd: int) -> None:
     for raw in req:
         try:
             path = json.loads(raw)["path"]
-            send({"text": transcribe(path)})
+            answer = transcribe(path)
+            reply = {"text": str(answer)}
+            if (segs := segments_of(answer)) is not None:
+                reply["segments"] = segs
+            send(reply)
         except Exception as e:
             send({"error": f"{type(e).__name__}: {e}"})
 

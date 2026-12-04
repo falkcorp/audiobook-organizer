@@ -26,6 +26,22 @@ var batchWhisperPy []byte
 type BatchResult struct {
 	Text  string
 	Error string // non-empty means transcription failed for this item
+	// Segments are the timestamped stretches of speech the worker recognised, in
+	// seconds from the start of the transcribed clip (for a path job with a
+	// Window, from Window.Offset). Only a job that asked for them (PathJob.Window)
+	// gets any: the local uv script (batch_whisper.py) does not emit segments,
+	// though parseLocalBatchOutput would read them if it did. See
+	// SegmentsReported for what nil means.
+	Segments []Segment
+	// SegmentsReported is true when the worker sent a well-formed segments list.
+	// With it, an empty Segments is "no speech recognised"; without it, Segments
+	// is nil and nothing is known (an older worker, a job that did not ask, or a
+	// list that was malformed, in which case SegmentsProblem says why). Text is
+	// valid either way.
+	SegmentsReported bool
+	// SegmentsProblem is why a segments list the worker sent was discarded; empty
+	// when there was none or it was fine. For logs and diagnostics only.
+	SegmentsProblem string
 	// Condemned marks a result the DISPATCHER made, not a worker: this file was
 	// the only job in its request on distinct workers and each of them failed on
 	// it. It is the strongest evidence the pool can give about a file, so the
@@ -240,27 +256,40 @@ func TranscribeBatchOpts(ctx context.Context, jobs map[string]string, opts Batch
 		return nil, fmt.Errorf("transcribe batch: uv run: %w: %s", err, errMsg)
 	}
 
-	var raw map[string]struct {
-		Text  string  `json:"text"`
-		Error *string `json:"error"`
-	}
-	if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
-		return nil, fmt.Errorf("transcribe batch: parse output: %w", err)
-	}
-
-	results := make(map[string]BatchResult, len(raw))
-	for k, v := range raw {
-		r := BatchResult{Text: v.Text}
-		if v.Error != nil {
-			r.Error = *v.Error
-		}
-		results[k] = r
+	results, err := parseLocalBatchOutput(stdout.Bytes())
+	if err != nil {
+		return nil, err
 	}
 	// The local subprocess returns all results at once, so we can only report
 	// completion (not per-book). The op def's generous ProgressTimeout covers
 	// the silent gap during a local-fallback batch.
 	if onProgress != nil {
 		onProgress(len(results), len(jobs))
+	}
+	return results, nil
+}
+
+// parseLocalBatchOutput decodes batch_whisper.py's stdout: one object per job
+// key with text, error and (new) segments. The segments stay raw per result, so
+// a malformed list costs that result its segments (see decodeSegments), never
+// the whole batch.
+func parseLocalBatchOutput(out []byte) (map[string]BatchResult, error) {
+	var raw map[string]struct {
+		Text     string          `json:"text"`
+		Error    *string         `json:"error"`
+		Segments json.RawMessage `json:"segments"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, fmt.Errorf("transcribe batch: parse output: %w", err)
+	}
+	results := make(map[string]BatchResult, len(raw))
+	for k, v := range raw {
+		r := BatchResult{Text: v.Text}
+		r.Segments, r.SegmentsReported, r.SegmentsProblem = decodeSegments(v.Segments)
+		if v.Error != nil {
+			r.Error = *v.Error
+		}
+		results[k] = r
 	}
 	return results, nil
 }

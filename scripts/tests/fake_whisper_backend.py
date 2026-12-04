@@ -15,11 +15,26 @@
 #   contains KILLKILL  the process SIGKILLs itself (what jetsam or an operator does
 #                      from outside; the parent sees exit code -9)
 #   contains ABRTABRT  the process aborts (SIGABRT, a decoder crash signal)
+#   contains TIMEDTIMED  returns the text "heard-<byte length>" as a str that also carries
+#                      timestamped segments (SEGMENTS below), as the real backends do
 #   anything else      returns "heard-<byte length>"
 
 import os
 import signal
 import time
+
+# What a timed fake clip "said": Batman comic titles, in seconds from the clip start.
+SEGMENTS = [
+    {"start": 0.0, "end": 2.5, "text": "Chapter One: The Court of Owls"},
+    {"start": 2.5, "end": 6.0, "text": "Year One"},
+]
+
+
+class _Timed(str):
+    """A str with .segments: the shape of whisper_path_pipeline.Transcript, without
+    importing it (this module must load in a spawned child without fastapi)."""
+
+    segments = SEGMENTS
 
 
 def factory():
@@ -38,6 +53,8 @@ def factory():
             time.sleep(60)
         if b"ABRTABRT" in data:
             os.abort()
+        if b"TIMEDTIMED" in data:
+            return _Timed(f"heard-{len(data)}")
         return f"heard-{len(data)}"
 
     return transcribe

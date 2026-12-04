@@ -128,6 +128,7 @@ from whisper_path_pipeline import (  # noqa: E402
     BodyLimitMiddleware,
     ChildFaultError,
     PathPipeline,
+    Transcript,
     abandon_deadline,
     abandoned_result,
     audio_seconds,
@@ -136,6 +137,7 @@ from whisper_path_pipeline import (  # noqa: E402
     misconfigured_error,
     past,
     public_model_name,
+    shape_segments,
 )
 
 DEVICES = ("auto", "cpu", "cuda")
@@ -469,7 +471,10 @@ class FasterWhisperTranscriber:
                 vad_filter=True,
                 vad_parameters=VAD_PARAMS,
             )
-        return " ".join(s.text for s in segments).strip()
+        # faster-whisper yields segments lazily, once: materialise them so the text
+        # (computed exactly as before) and the timestamps come from the same pass.
+        segments = list(segments)
+        return Transcript(" ".join(s.text for s in segments).strip(), shape_segments(segments))
 
 
 @dataclasses.dataclass
