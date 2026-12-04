@@ -320,19 +320,24 @@ func TestSplitGroupByOwner(t *testing.T) {
 	// D's stored key is "Hush 10"; C's is its folder, so it takes its first
 	// file in byte order; A holds the group's key.
 	ownerPaths := map[string]string{"A": p("Hush 1.mp3"), "B": p("Hush 3.mp3"), "C": dir, "D": p("Hush 10.mp3")}
-	readAsItself := func(f string) (bool, error) { return f == p("Hush 4.mp3"), nil }
+	readAsItself := func(f string) (string, error) {
+		if f == p("Hush 4.mp3") {
+			return "R", nil
+		}
+		return "", nil
+	}
 	parts, unimported, err := splitGroupByOwner(group, owner, ownerPaths, readAsItself)
 	require.NoError(t, err)
 	require.Equal(t, 1, unimported, "Hush 11 may not be read as itself: it must be left out")
 	require.Equal(t, []Book{
-		{FilePath: p("Hush 1.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 1.mp3"), p("Hush 12.mp3")}, sharesDirectory: true},
-		{FilePath: p("Hush 10.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 10.mp3")}, sharesDirectory: true},
-		{FilePath: p("Hush 3.mp3"), Format: ".mp3"},
-		{FilePath: p("Hush 4.mp3"), Format: ".mp3"},
-		{FilePath: p("Hush 5.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 5.mp3"), p("Hush 6.mp3")}, sharesDirectory: true},
+		{FilePath: p("Hush 1.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 1.mp3"), p("Hush 12.mp3")}, sharesDirectory: true, handBack: handBackTarget{bookID: "A"}},
+		{FilePath: p("Hush 10.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 10.mp3")}, sharesDirectory: true, handBack: handBackTarget{bookID: "D"}},
+		{FilePath: p("Hush 3.mp3"), Format: ".mp3", handBack: handBackTarget{bookID: "B"}},
+		{FilePath: p("Hush 4.mp3"), Format: ".mp3", handBack: handBackTarget{bookID: "R", rowless: true}},
+		{FilePath: p("Hush 5.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 5.mp3"), p("Hush 6.mp3")}, sharesDirectory: true, handBack: handBackTarget{bookID: "C"}},
 	}, parts)
 
-	_, _, err = splitGroupByOwner(group, owner, ownerPaths, func(string) (bool, error) { return false, os.ErrPermission })
+	_, _, err = splitGroupByOwner(group, owner, ownerPaths, func(string) (string, error) { return "", os.ErrPermission })
 	require.ErrorIs(t, err, os.ErrPermission, "a lookup error must reach the caller, which keeps the group")
 }
 
@@ -597,7 +602,10 @@ func TestHandBackToOwners_RetiredOnlyFile(t *testing.T) {
 
 	parts, d, ok := handBackToOwners(f.store, group)
 	require.True(t, ok)
-	require.Equal(t, []Book{{FilePath: a, Format: ".mp3"}, {FilePath: b, Format: ".mp3"}}, parts)
+	require.Equal(t, []Book{
+		{FilePath: a, Format: ".mp3", handBack: handBackTarget{bookID: owner[a]}},
+		{FilePath: b, Format: ".mp3", handBack: handBackTarget{bookID: owner[b]}},
+	}, parts)
 	want := []string{owner[a], owner[b]}
 	slices.Sort(want)
 	require.Equal(t, want, d.owners, "the logged owners must be the books handed back, not the retired holder")
@@ -653,10 +661,10 @@ func TestDeferGroupsToOwnership_KeepsTheGroup(t *testing.T) {
 }
 
 // TestRowlessLiveBookAt pins who an ownerless file may be read as: only a live
-// book with no book_file rows at all that owns nothing in the group. A book
-// with a row anywhere (a stale FilePath), a trashed one, a retired shell, one
-// of the group's owners and a missing one are all refused, and a store error
-// reaches the caller.
+// book with no book_file rows at all, at a file no row of any book claims. A
+// book with a row anywhere (a stale FilePath), a trashed one, a retired shell,
+// a missing one, and a rowless book over a file that is retired-only or
+// contested are all refused, and a store error reaches the caller.
 func TestRowlessLiveBookAt(t *testing.T) {
 	f := newRetiredScanFixture(t)
 	at := func(name string) string { return f.write("batcave/"+name+".mp3", name) }
@@ -669,10 +677,9 @@ func TestRowlessLiveBookAt(t *testing.T) {
 		require.NoError(t, err)
 		return created
 	}
-	owners := map[string]bool{}
 
 	live := at("01 Joker")
-	create(live, false)
+	liveBook := create(live, false)
 
 	stale := at("02 Riddler")
 	staleBook := create(stale, false)
@@ -683,35 +690,54 @@ func TestRowlessLiveBookAt(t *testing.T) {
 
 	ownerPath := at("04 Bane")
 	ownerBook := create(ownerPath, false)
-	owners[ownerBook.ID] = true
+	require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: ownerBook.ID, FilePath: ownerPath, TrackNumber: 1}))
 
 	// The holder's row sits at another path, so only the retired row makes the
 	// shell: its own FilePath is the one the scan reads.
 	shellPath := f.shell.FilePath
 	f.retiredRow(at("05 Scarecrow"), "h-scarecrow")
 
+	// A rowless live book at a file only a retired row claims, and at one
+	// two live books claim: the file is contested or retired, not unclaimed.
+	retiredOnly := at("07 Gordon")
+	create(retiredOnly, false)
+	f.retiredRow(retiredOnly, "h-gordon")
+	contested := at("08 Alfred")
+	create(contested, false)
+	for _, title := range []string{"Year Two", "Year Three"} {
+		claimant := create(at(title), false)
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: claimant.ID, FilePath: contested, TrackNumber: 1}))
+	}
+
 	for _, tc := range []struct {
 		name string
 		path string
-		want bool
+		want string
 	}{
-		{"live, no rows, not an owner", live, true},
-		{"live with a row elsewhere", stale, false},
-		{"in the trash", trashed, false},
-		{"one of the group's owners", ownerPath, false},
-		{"a retired shell", shellPath, false},
-		{"no book at the path", at("06 Ivy"), false},
+		{"live, no rows, unclaimed", live, liveBook.ID},
+		{"live with a row elsewhere", stale, ""},
+		{"in the trash", trashed, ""},
+		{"an owner of the file (it has a row)", ownerPath, ""},
+		{"a retired shell", shellPath, ""},
+		{"no book at the path", at("06 Ivy"), ""},
+		{"live and rowless, but only a retired row claims the file", retiredOnly, ""},
+		{"live and rowless, but two live books claim the file", contested, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := rowlessLiveBookAt(f.store, tc.path, owners)
+			got, err := rowlessLiveBookAt(f.store, tc.path)
 			require.NoError(t, err)
-			require.Equal(t, tc.want, got)
+			if tc.want == "" {
+				require.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			require.Equal(t, tc.want, got.ID)
 		})
 	}
 	t.Run("a store error", func(t *testing.T) {
-		got, err := rowlessLiveBookAt(bookFilesErrStore{f.store}, live, owners)
+		got, err := rowlessLiveBookAt(bookFilesErrStore{f.store}, live)
 		require.Error(t, err)
-		require.False(t, got)
+		require.Nil(t, got)
 	})
 }
 
