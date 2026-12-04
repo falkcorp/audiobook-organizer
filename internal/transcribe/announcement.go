@@ -85,3 +85,29 @@ func ParseAnnouncement(s string) (Announcement, bool) {
 // rule ParseAnnouncement applies to Announcement.Title, for a caller whose
 // heading and title arrived in separate pieces of text.
 func TitleAfterHeading(rest string) string { return chapterTitleAfter(rest) }
+
+// ParseSpokenNumber reads s as ONE number and nothing else: digits ("7", "07"),
+// or spelled-out cardinals ("seven", "twenty-one", "one hundred and five"),
+// with surrounding space and sentence punctuation ignored. It reports false for
+// anything with more in it ("seven eleven"), for a roman numeral ("I" is a
+// pronoun far more often than a one) and for an ordinal without "the".
+//
+// numbers.go's grammar is deliberately anchored to a keyword so that a bare
+// number in running prose is never a chapter number. This is the opposite
+// policy, for the one caller that has an independent reason to believe the
+// number: a narrator who announces a chapter by its number alone ("Seven.")
+// confirms a provider title that already says "Chapter 7", and ONLY that. The
+// caller owns that restriction; this function does not make a bare number a
+// heading.
+func ParseSpokenNumber(s string) (int, bool) {
+	s = strings.Trim(s, " \t\r\n.,:;!?…\"'()")
+	if s == "" {
+		return 0, false
+	}
+	if numDigitsRe.MatchString(s) {
+		n, used, ok := scanNumber(s)
+		return n, ok && used == len(s)
+	}
+	n, used, ok := scanSpelled(s, false)
+	return n, ok && used == len(s)
+}
