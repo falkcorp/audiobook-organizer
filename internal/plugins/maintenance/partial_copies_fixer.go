@@ -244,12 +244,20 @@ func pcDefaultTorrents() pcTorrentReader {
 // 0 to 100, with is_finished).
 //
 // FAILS CLOSED on Deluge. The plan reads Deluge with bounded reads: the torrent
-// listing and the download-folder setting (a failure of either holds every
-// torrent-linked copy as deluge_unreachable and lists the discovery as not
-// run), then the detail of the torrents found, in chunks of 50 each under its
-// own deadline (a failed chunk holds only the copies of its torrents). A torrent
-// Deluge does not return from a chunk that answered is torrent_gone, never
-// assumed complete; a malformed torrent hash holds only its own copy.
+// listing and the download-folder setting (a failure of either fails the plan,
+// because two of the three discovery legs would find nothing and the copies they
+// find would vanish unremarked), then the detail of the torrents found, in chunks
+// of 50 each under its own deadline (a failed chunk holds only the copies of its
+// torrents as deluge_unreachable). A torrent Deluge does not return from a chunk
+// that answered is torrent_gone, never assumed complete; a malformed torrent hash
+// holds only its own copy.
+//
+// NO DELUGE CONFIGURED is not a failure: there is nothing to ask and nothing to
+// rerun, so a trial of the preview on a host without one must not fail. With no
+// file record naming a torrent the plan is empty (and says why in its log); with
+// some, those copies are held as deluge_unreachable and the log warns that the
+// copies tied to a torrent only by a path or the download folder cannot be found.
+// A Deluge that is configured but cannot be read does fail the plan.
 //
 // PATHS. Deluge may spell its paths as its own container does. Every Deluge
 // path read here (each torrent's save path, which dates the content-path index
@@ -257,6 +265,12 @@ func pcDefaultTorrents() pcTorrentReader {
 // torrents) is mapped to this host through the deluge_path_mappings setting
 // (deluge.LocalPath / TorrentDetail.AbsPath), as the scanner's unfinished-
 // download check does. With no mapping configured the paths are used as given.
+// The mapper is built once per plan (with the torrent listing) and every torrent
+// file's path is mapped and guarded once when its detail is read: a file path that
+// is empty, absolute, holds a NUL or a ".." segment, or does not lie strictly
+// below the torrent's save path is refused, counted in the plan's log and never
+// stat'ed or read (TorrentDetail.AbsPath, which other callers use, has no such
+// guard).
 //
 // Nothing is written: no row, no file, no journal. Rows read the framework's
 // guards over the copy and its source (iTunes, Doctor Who, Big Finish,
@@ -281,10 +295,15 @@ type partialCopiesFixer struct {
 	zeroRun func(ctx context.Context, path string, minRun int64) (bool, error)
 	// hash is filehash.BookFileHash; replaceable by tests.
 	hash func(path string) (string, error)
+	// pathMapper builds the Deluge-to-host path mapper from the live settings. A
+	// plan or re-plan asks for it once, when it reads the torrent listing, and
+	// keeps the answer for every path it maps; tests count the calls.
+	pathMapper func() deluge.PathMapper
 }
 
 func newPartialCopiesFixer(p *Plugin) *partialCopiesFixer {
-	return &partialCopiesFixer{p: p, torrents: pcDefaultTorrents, stat: pcStat, zeroRun: pcHasZeroRun, hash: filehash.BookFileHash}
+	return &partialCopiesFixer{p: p, torrents: pcDefaultTorrents, stat: pcStat, zeroRun: pcHasZeroRun, hash: filehash.BookFileHash,
+		pathMapper: deluge.ConfiguredPathMapper}
 }
 
 var (
@@ -377,6 +396,12 @@ type pcIndex struct {
 	// refused are the download folders that were left out of roots because they
 	// hold the library root: every copy would lie "in the download folder".
 	refused []string
+	// unplaced counts the distinct Deluge save paths (and the download folder
+	// setting) that name no place on this host once mapped: not absolute, or
+	// spelled the way another operating system spells paths. A torrent saved
+	// there cannot be found by its content path and its folder is not part of the
+	// download area, so copies found only through them are not found.
+	unplaced int
 }
 
 // pcWalk calls fn on p and then each parent of p, stopping when fn answers true.
@@ -436,14 +461,85 @@ func (ix *pcIndex) inArea(p string) bool {
 // pcDeluge is what one plan (or re-plan) learned from Deluge.
 type pcDeluge struct {
 	ix *pcIndex
+	// mapper is the path mapper of this plan, built once with the listing and
+	// used for every file path of the details read after it.
+	mapper deluge.PathMapper
 	// byHash holds the torrents Deluge returned, by lower-case hash.
-	byHash map[string]*deluge.TorrentDetail
+	byHash map[string]*pcTorrent
+	// refusedFiles counts the torrent files whose path was refused when the
+	// details were read (see pcSafeJoin).
+	refusedFiles int
 	// down says why Deluge could not be read at all (listing or settings);
 	// "" means it answered.
 	down string
+	// notConfigured: down because there is no Deluge to ask. It is the one down
+	// answer that does not fail a plan (see Plan).
+	notConfigured bool
 	// chunkDown says, per lower-case hash, why the chunk that held it could not
 	// be read; only that chunk's torrents are here.
 	chunkDown map[string]string
+}
+
+// pcTorrent is one torrent's detail with the path of each of its files on THIS
+// host, worked out once when the detail was read. The rows read it from many
+// workers and never write it.
+type pcTorrent struct {
+	*deluge.TorrentDetail
+	// local maps a file's index to its path on this host. A file whose path was
+	// refused (see pcSafeJoin) is absent: it is never stat'ed or opened.
+	local map[int]string
+}
+
+// abs is the path of one of the torrent's files on this host, or false when the
+// path the torrent lists for it was refused.
+func (t *pcTorrent) abs(tf deluge.TorrentFile) (string, bool) {
+	p, ok := t.local[tf.Index]
+	return p, ok
+}
+
+// pcDotDot reports a ".." segment, split on both separators: a torrent client
+// on another operating system may spell either.
+func pcDotDot(p string) bool {
+	return slices.Contains(strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }), "..")
+}
+
+// pcSafeJoin is the path of a torrent file on this host: the torrent's save path
+// (already mapped) joined with the path the torrent lists for the file. It is the
+// content-path rule of deluge.TorrentContentPath applied to a file path: the save
+// path must be absolute and free of "..", the file path must be a non-empty
+// relative one with no "..", no NUL and no volume or root, and the result must
+// lie strictly below the save path. A torrent file list is data from a remote
+// service, and the answer is stat'ed and read; one entry must not name a file
+// outside its torrent's folder.
+func pcSafeJoin(save, rel string) (string, bool) {
+	switch {
+	case save == "" || !filepath.IsAbs(save) || pcDotDot(save) || strings.ContainsRune(save, 0):
+		return "", false
+	case rel == "" || strings.ContainsRune(rel, 0) || pcDotDot(rel):
+		return "", false
+	case filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, `\`):
+		return "", false
+	}
+	joined := filepath.Join(save, rel)
+	if !pathutil.IsUnderRoot(save, joined) {
+		return "", false
+	}
+	return joined, true
+}
+
+// pcMapTorrent builds a torrent whose file paths are mapped to this host and
+// guarded, once. The mapper is the plan's, not a fresh one per file.
+func pcMapTorrent(d deluge.TorrentDetail, mapper deluge.PathMapper) (t *pcTorrent, refused int) {
+	t = &pcTorrent{TorrentDetail: &d, local: make(map[int]string, len(d.Files))}
+	save, _ := mapper.ToLocal(d.SavePath)
+	for _, f := range d.Files {
+		if p, ok := pcSafeJoin(save, f.Path); ok {
+			t.local[f.Index] = p
+		} else {
+			refused++
+		}
+	}
+	return t, refused
 }
 
 // pcEnv is everything one row's decision reads. Plan and Replan build it over
@@ -600,7 +696,7 @@ type pcFileResult struct {
 	final bool
 	// torrent is the (lower-case) hash, "" when the file names none.
 	torrent string
-	d       *deluge.TorrentDetail
+	d       *pcTorrent
 	// tf is the torrent file the copy file is; nil when none could be told.
 	tf *deluge.TorrentFile
 	// timeLeg: the copy was made before the torrent completed, or the file it
@@ -685,15 +781,16 @@ func pcStateCannotJudge(state string) bool {
 // recorded original path, else the source file's path, else a file name that
 // exactly one torrent file has. The recorded original path goes stale when
 // Deluge's storage is moved after an organize, which is why it is not the
-// only rule. Nil when no rule gives one certain file.
-func pcMatchTorrentFile(d *deluge.TorrentDetail, origPath, srcPath, name string) (*deluge.TorrentFile, string) {
+// only rule. A file whose listed path was refused (pcSafeJoin) is never matched
+// by a path. Nil when no rule gives one certain file.
+func pcMatchTorrentFile(d *pcTorrent, origPath, srcPath, name string) (*deluge.TorrentFile, string) {
 	for _, rule := range []struct{ path, why string }{{origPath, "the recorded torrent path"}, {srcPath, "the source file's path"}} {
 		if rule.path == "" {
 			continue
 		}
 		want := filepath.Clean(rule.path)
 		for i := range d.Files {
-			if filepath.Clean(d.AbsPath(d.Files[i])) == want {
+			if p, ok := d.abs(d.Files[i]); ok && p == want {
 				return &d.Files[i], rule.why
 			}
 		}
@@ -932,13 +1029,14 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 		res.fp = append(res.fp, "down:"+id)
 		return finish(pcFileDown)
 	}
-	d := e.dl.byHash[id]
-	if d == nil {
+	pt := e.dl.byHash[id]
+	if pt == nil {
 		res.add("Deluge does not know torrent %s, so nothing says whether the file it was copied from was complete", short)
 		res.fp = append(res.fp, "gone:"+id)
 		return finish(pcFileGone)
 	}
-	res.d = d
+	d := pt.TorrentDetail
+	res.d = pt
 	if pcStateCannotJudge(d.State) {
 		res.add("Deluge reports torrent %s in state %s, so its progress cannot be trusted", short, logger.SanitizeLogValue(d.State))
 		res.fp = append(res.fp, "state:"+id+":"+strings.ToLower(d.State))
@@ -948,7 +1046,7 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 	if sf != nil {
 		srcPath = sf.FilePath
 	}
-	tf, via := pcMatchTorrentFile(d, ref.origPath, srcPath, cf.OriginalFilename)
+	tf, via := pcMatchTorrentFile(pt, ref.origPath, srcPath, cf.OriginalFilename)
 	if tf == nil {
 		res.add("no file of torrent %s can be told to be this one", short)
 		res.fp = append(res.fp, "nomatch:"+id)
@@ -965,16 +1063,25 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 	// torrent's completion; without either the leg cannot be judged on a date,
 	// and a file that is not itself incomplete is then unknown, not clean.
 	//
-	// A file that is incomplete NOW does not date the copy by itself. When the
-	// torrent finished before the copy was made and the file is incomplete
-	// again (rechecked, moved, re-queued, partly deleted), whether the copy was
-	// made from a whole file is unknown, and so is whether the file on disk is
-	// still the one the copy came from: unverifiable, never the time leg.
+	// A WANTED file that is incomplete NOW, of a torrent Deluge has a completion
+	// time for, does not date the copy by itself, and neither does the copy
+	// predating that time. The torrent finished once and the file has regressed
+	// (rechecked, moved, re-queued, partly deleted), so whether the copy was made
+	// from a whole file is unknown, and so is whether the file on disk is still the
+	// one the copy came from: unverifiable, never the time leg, whatever the copy's
+	// date. (A torrent that never finished has no completion time; its incomplete
+	// file is the unfinished download the leg is about. A file Deluge is not
+	// downloading, priority 0, is not wanted: it never finishes, and the date
+	// decides as it always did.)
 	timeLeg := false
 	regressed := false
 	copyAt, basis, haveCopyAt := pcCopyTime(cf, sf, book)
 	var completed time.Time
 	switch {
+	case d.CompletedTime > 0 && srcIncomplete && !res.neverFinishes:
+		regressed = true
+		completed = pcUnixTime(d.CompletedTime)
+		res.unverifiable = append(res.unverifiable, "the torrent finished once but the file is incomplete now, so what the copy was made from is unknown")
 	case d.CompletedTime <= 0:
 		res.unverifiable = append(res.unverifiable, "Deluge has no completion time for the torrent")
 	case !haveCopyAt:
@@ -1057,8 +1164,12 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 		// A duration the store could not tell from milliseconds is not
 		// comparable with one in seconds: skip the leg when either side looks
 		// like one (the store repairs such a value on write; an old row may not
-		// have been), rather than compare a repaired value with a raw one.
-		if cok && sok && !database.DurationLooksLikeMillis(cf.FileSize, c) && !database.DurationLooksLikeMillis(sf.FileSize, s) &&
+		// have been), rather than compare a repaired value with a raw one. That
+		// test needs the file's size (DurationLooksLikeMillis answers "no" when it
+		// is unknown, which is "cannot judge", not "seconds"), so a side with no
+		// recorded size cannot be told from milliseconds and the leg is skipped.
+		if cok && sok && cf.FileSize > 0 && sf.FileSize > 0 &&
+			!database.DurationLooksLikeMillis(cf.FileSize, c) && !database.DurationLooksLikeMillis(sf.FileSize, s) &&
 			s-c > max(pcMinDurationGapSec, s/50) {
 			durationLeg, copySec, srcSec = true, c, s
 		}
@@ -1101,7 +1212,7 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 		res.add("the copy's recorded length is %d s, the source's is %d s", copySec, srcSec)
 	}
 	if regressed {
-		res.add("the torrent finished before the copy was made, but this file is incomplete now")
+		res.add("the torrent has a completion time, but this file is incomplete now")
 	}
 	if res.neverFinishes {
 		res.add("Deluge is not downloading this file (priority 0), so it will not finish")
@@ -1151,7 +1262,7 @@ func (e *pcEnv) hashNow(rc *pcRowCtx, p string) (string, error) {
 
 // pcScope is what one torrent says about the files of ONE book.
 type pcScope struct {
-	d *deluge.TorrentDetail
+	d *pcTorrent
 	// covered are the torrent file indexes the copy's live files are; want are
 	// the indexes the book has: the copy's and the source's matched ones.
 	covered, want map[int]bool
@@ -1162,8 +1273,14 @@ type pcScope struct {
 	// folder the book's files share. Evidence only: a chapter-per-book folder or
 	// a pack holds other books' files there.
 	siblings int
-	// wantedIncomplete: a file of the book is not complete.
+	// wantedIncomplete: a file of the book is not complete and the torrent has
+	// never finished (Deluge has no completion time): the copy has to wait.
 	wantedIncomplete bool
+	// wantedRegressed: a file of the book is not complete although Deluge has a
+	// completion time for the torrent. The torrent finished once and a file has
+	// regressed, so waiting for it is not the answer and the finished file cannot
+	// be relied on: the row is source_unverified, never hold_incomplete.
+	wantedRegressed bool
 }
 
 // pcCommonDir is the deepest folder that holds every given torrent-relative
@@ -1237,7 +1354,7 @@ func (e *pcEnv) scopes(rs []pcFileResult, srcFiles []database.BookFileCore) map[
 				if s.want[f.Index] || !strings.HasPrefix(f.Path, scope+"/") || !audio.MatchPath(f.Path) {
 					continue
 				}
-				if pri, ok := pcFilePriority(s.d, f); ok && pri == 0 {
+				if pri, ok := pcFilePriority(s.d.TorrentDetail, f); ok && pri == 0 {
 					continue
 				}
 				s.siblings++
@@ -1253,11 +1370,15 @@ func (e *pcEnv) scopes(rs []pcFileResult, srcFiles []database.BookFileCore) map[
 			if !s.want[f.Index] {
 				continue
 			}
-			if pri, ok := pcFilePriority(s.d, f); ok && pri == 0 {
+			if pri, ok := pcFilePriority(s.d.TorrentDetail, f); ok && pri == 0 {
 				continue
 			}
-			if !pcFileComplete(s.d, f) {
-				s.wantedIncomplete = true
+			if !pcFileComplete(s.d.TorrentDetail, f) {
+				if s.d.CompletedTime > 0 {
+					s.wantedRegressed = true
+				} else {
+					s.wantedIncomplete = true
+				}
 			}
 		}
 	}
@@ -1270,8 +1391,10 @@ func (e *pcEnv) settle(ctx context.Context, rc *pcRowCtx, r *pcFileResult, s *pc
 	if r.final {
 		return
 	}
+	regressed := false
 	if s != nil {
 		r.sourceIncomplete = s.wantedIncomplete
+		regressed = s.wantedRegressed
 	}
 	byteLeg := r.byteLeg
 	switch {
@@ -1285,6 +1408,12 @@ func (e *pcEnv) settle(ctx context.Context, rc *pcRowCtx, r *pcFileResult, s *pc
 		switch {
 		case r.neverFinishes:
 			r.sourceUnverified = true
+		case regressed:
+			// The torrent finished once and a file of this book is incomplete now:
+			// not a wait (the torrent is not unfinished) and not a file to re-copy
+			// from (it is not the one the copy came from).
+			r.sourceUnverified = true
+			r.add("the torrent finished once, but a file of this book is incomplete now, so the finished file cannot be relied on")
 		case !r.sourceIncomplete:
 			r.sourceUnverified = !e.sourceOK(ctx, rc, r)
 		}
@@ -1304,8 +1433,15 @@ func (e *pcEnv) settle(ctx context.Context, rc *pcRowCtx, r *pcFileResult, s *pc
 // torrent expects, and holds no run of zero bytes. The answer is recorded in
 // the evidence.
 func (e *pcEnv) sourceOK(ctx context.Context, rc *pcRowCtx, r *pcFileResult) bool {
-	p := r.d.AbsPath(*r.tf)
 	want := r.tf.Size
+	p, ok := r.d.abs(*r.tf)
+	if !ok {
+		// The path the torrent lists for the file was refused when its detail was
+		// read (pcSafeJoin): it is not looked for, so nothing outside the torrent's
+		// folder is stat'ed or read.
+		r.evidence = append(r.evidence, fmt.Sprintf("%s: the torrent lists this file at a path that is not inside its own folder, so the finished file is not looked for", filepath.Base(r.tf.Path)))
+		return false
+	}
 	name := filepath.Base(p)
 	st, err := e.f.stat(p)
 	switch {
@@ -1316,7 +1452,7 @@ func (e *pcEnv) sourceOK(ctx context.Context, rc *pcRowCtx, r *pcFileResult) boo
 		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file is %d bytes, not the %d the torrent expects", name, st.Size, want))
 		return false
 	}
-	z, zerr := e.zeroScan(ctx, rc, p, st, pcMinRun(r.d))
+	z, zerr := e.zeroScan(ctx, rc, p, st, pcMinRun(r.d.TorrentDetail))
 	switch {
 	case zerr != nil:
 		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file could not be scanned (%s)", name, pcErrKind(zerr)))
@@ -1531,7 +1667,10 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 			linked = append(linked, linkedFile{cf, ref})
 		}
 	}
-	if len(linked) == 0 {
+	// With Deluge unreadable the path and folder legs find nothing (the index is
+	// blind), so "no linked file" is not "not a copy of a torrent": the row is held
+	// as unreachable below, never reported as not partial.
+	if len(linked) == 0 && e.dl.down == "" {
 		return repairs.Row{}, false
 	}
 	row.Current = map[string]string{"files": fmt.Sprint(len(copyFiles)), "torrent_files": fmt.Sprint(len(linked))}
@@ -1594,7 +1733,7 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 		if s.siblings > 0 {
 			row.Evidence = append(row.Evidence, fmt.Sprintf("torrent %s: lists %d more audio file(s) in the same folder, which may be other books (not counted)", id[:8], s.siblings))
 		}
-		fp = append(fp, "scope:"+id, fmt.Sprint(len(s.want)), fmt.Sprint(len(s.covered)), fmt.Sprint(s.sourceFilesMissing), fmt.Sprint(s.siblings), fmt.Sprint(s.wantedIncomplete))
+		fp = append(fp, "scope:"+id, fmt.Sprint(len(s.want)), fmt.Sprint(len(s.covered)), fmt.Sprint(s.sourceFilesMissing), fmt.Sprint(s.siblings), fmt.Sprint(s.wantedIncomplete), fmt.Sprint(s.wantedRegressed))
 	}
 	for i := range results {
 		e.settle(ctx, rc, &results[i], scopes[results[i].torrent])
@@ -1667,13 +1806,13 @@ func pcDownReason(err error) string {
 // deadline. Either failing is a "down" answer for the whole plan, never a
 // smaller discovery that would read as "no such copies".
 func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
-	out := pcDeluge{byHash: map[string]*deluge.TorrentDetail{}, chunkDown: map[string]string{}}
+	out := pcDeluge{byHash: map[string]*pcTorrent{}, chunkDown: map[string]string{}}
 	var rd pcTorrentReader
 	if f.torrents != nil {
 		rd = f.torrents()
 	}
 	if rd == nil {
-		out.down = "Deluge is not configured"
+		out.down, out.notConfigured = "Deluge is not configured", true
 		return out
 	}
 	limit := f.delugeTimeout
@@ -1701,12 +1840,22 @@ func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
 			libRoot = filepath.Clean(r)
 		}
 	}
-	// The mapper is built once: deluge.LocalPath takes a config snapshot and
-	// sorts the mapping rows on every call, and the listing can be thousands of
-	// torrents.
-	mapper := deluge.ConfiguredPathMapper()
+	// The mapper is built once, here, and kept for the detail reads of the same
+	// plan: deluge.LocalPath takes a config snapshot and sorts the mapping rows on
+	// every call, and the listing can be thousands of torrents with a file list
+	// each.
+	mapFn := f.pathMapper
+	if mapFn == nil {
+		mapFn = deluge.ConfiguredPathMapper
+	}
+	mapper := mapFn()
+	out.mapper = mapper
+	unplaced := map[string]bool{}
 	local := func(remote string) string {
 		p, _ := mapper.ToLocal(remote)
+		if remote != "" && !filepath.IsAbs(p) {
+			unplaced[remote] = true
+		}
 		return p
 	}
 	// addRoot takes a path as Deluge spells it. A folder that is, or holds, the
@@ -1745,6 +1894,7 @@ func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
 		}
 	}
 	sort.Strings(ix.refused)
+	ix.unplaced = len(unplaced)
 	out.ix = ix
 	return out
 }
@@ -1755,9 +1905,11 @@ func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
 // and stops: Deluge is not answering, and one deadline per remaining chunk
 // would add up to a plan that sits for minutes (a 5,000 torrent library is 100
 // chunks). A torrent missing from a chunk that answered is absent from byHash, which the
-// torrent missing from a chunk that answered is absent from byHash, which the
 // rows read as torrent_gone. A hash that is not a hash is left out of the
-// request, so it holds only its own row.
+// request, so it holds only its own row. Every torrent that answers has the path
+// of each of its files mapped to this host and guarded once, here, with the
+// mapper of the plan's listing (see pcMapTorrent); the files whose path was
+// refused are counted in dl.refusedFiles.
 func (f *partialCopiesFixer) pcLoadDetails(ctx context.Context, dl *pcDeluge, hashes []string) {
 	valid := map[string]bool{}
 	for _, h := range hashes {
@@ -1809,8 +1961,9 @@ func (f *partialCopiesFixer) pcLoadDetails(ctx context.Context, dl *pcDeluge, ha
 			continue
 		}
 		for i := range details {
-			d := details[i]
-			dl.byHash[strings.ToLower(d.Hash)] = &d
+			t, refused := pcMapTorrent(details[i], dl.mapper)
+			dl.refusedFiles += refused
+			dl.byHash[strings.ToLower(details[i].Hash)] = t
 		}
 	}
 }
@@ -1874,19 +2027,36 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if env.dl.down != "" {
+	if env.dl.down != "" && !env.dl.notConfigured {
 		// Two of the three discovery legs read Deluge. Without them a plan would
 		// find only the copies whose file records carry a torrent hash, and the
 		// copies found by torrent path or by the download folder would vanish
 		// from the preview with nothing saying so. The plan fails instead, and
 		// the owner reruns it when Deluge answers. (A torrent whose DETAIL cannot
 		// be read, below, is a different case: its own copies are listed held.)
+		//
+		// A Deluge that is not configured at all is the one exception: there is
+		// nothing to ask and nothing the owner could rerun, so a trial of the
+		// preview must not fail on it. It is handled below: the copies whose file
+		// records name a torrent are held as unreachable, and with none the plan is
+		// empty.
 		return nil, fmt.Errorf("partial-download copies: Deluge cannot be read, so the copies tied to a torrent path or the download folder cannot be found and the plan did not run: %s", env.dl.down)
 	}
-	if n := len(env.dl.ix.refused); n > 0 {
-		// A count, not the folders: this fixer keeps paths out of the lane.
-		_ = rep.Log(slog.LevelWarn, "partial-download copies: a Deluge download folder holds the library root, so it is not treated as a download area",
-			slog.Int("folders", n))
+	if env.dl.ix != nil {
+		if n := len(env.dl.ix.refused); n > 0 {
+			// A count, not the folders: this fixer keeps paths out of the lane.
+			_ = rep.Log(slog.LevelWarn, "partial-download copies: a Deluge download folder holds the library root, so it is not treated as a download area",
+				slog.Int("folders", n))
+		}
+		if n := env.dl.ix.unplaced; n > 0 {
+			// Counted, never named. These save paths (and a download folder
+			// setting) are not absolute on this host, often because Deluge spells
+			// them the way another operating system does and no mapping covers
+			// them; torrents saved there are not found by path and their folders
+			// are not part of the download area.
+			_ = rep.Log(slog.LevelWarn, "partial-download copies: some Deluge save paths are not absolute paths on this host (not mapped, or spelled for another operating system), so copies found only through them are not found",
+				slog.Int("paths", n))
+		}
 	}
 
 	// The journal is read for every candidate (the source an organize recorded
@@ -1928,11 +2098,21 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		}
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].ID < cands[j].ID })
+	if env.dl.notConfigured {
+		// Only a file record's torrent hash could link a copy: the path and folder
+		// legs read Deluge's listing, and there is none.
+		if len(cands) == 0 {
+			_ = rep.Log(slog.LevelInfo, "partial-download copies: Deluge is not configured and no file record names a torrent, so there is nothing to judge")
+			return []repairs.Row{}, nil
+		}
+		_ = rep.Log(slog.LevelWarn, "partial-download copies: Deluge is not configured, so the copies whose file records name a torrent are listed as not judged, and copies tied to a torrent only by a path or the download folder cannot be found",
+			slog.Int("copies", len(cands)))
+	}
 	if len(cands) == 0 {
 		_ = rep.Log(slog.LevelInfo, "partial-download copies: no copy is tied to a torrent or the download folder")
 		return []repairs.Row{}, nil
 	}
-	if env.dl.down == "" {
+	if !env.dl.notConfigured {
 		f.pcLoadDetails(ctx, &env.dl, hashes)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -1943,6 +2123,11 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		if n := len(env.dl.chunkDown); n > 0 {
 			_ = rep.Log(slog.LevelWarn, "partial-download copies: some torrent details could not be read, so their copies are listed as not judged",
 				slog.Int("torrents", n))
+		}
+		if n := env.dl.refusedFiles; n > 0 {
+			// A count, not the paths: a torrent file list is remote data.
+			_ = rep.Log(slog.LevelWarn, "partial-download copies: some torrent files are listed at a path outside their torrent's folder, so they are not looked for on disk",
+				slog.Int("files", n))
 		}
 	}
 
@@ -2013,7 +2198,7 @@ func (f *partialCopiesFixer) pcIndexFor(ctx context.Context) pcDeluge {
 		}
 		sess.dl, sess.ok = dl, true
 	}
-	return pcDeluge{ix: sess.dl.ix, byHash: map[string]*deluge.TorrentDetail{}, chunkDown: map[string]string{}}
+	return pcDeluge{ix: sess.dl.ix, mapper: sess.dl.mapper, byHash: map[string]*pcTorrent{}, chunkDown: map[string]string{}}
 }
 
 // Replan reads the copy, its source and Deluge again for the one row, with the

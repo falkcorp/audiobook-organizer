@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1147,10 +1148,10 @@ func TestPartialCopies_SiblingFilesOfATorrentAreNotALeg(t *testing.T) {
 	assert.Equal(t, pcClassUnproven, r.Class, r.Reason)
 }
 
-// The length leg compares seconds with seconds: a duration the store would read
-// as milliseconds (an implausible bitrate for the file size) is not comparable
-// and the leg is skipped, rather than comparing a repaired value with a raw one.
-func TestPartialCopies_LengthLegSkipsMillisecondValues(t *testing.T) {
+// pcLengthLeg is the harness of the length leg: whether the leg holds for a copy
+// and a source with the given measured lengths (seconds) and recorded sizes.
+func pcLengthLeg(t *testing.T) func(copySec, srcSec int, copySize, srcSize int64) bool {
+	t.Helper()
 	dir := t.TempDir()
 	write := func(name string) string {
 		p := filepath.Join(dir, name)
@@ -1160,23 +1161,45 @@ func TestPartialCopies_LengthLegSkipsMillisecondValues(t *testing.T) {
 	srcPath, copyPath := write("src.mp3"), write("copy.mp3")
 	hash := fmt.Sprintf("%040x", 1)
 	now := time.Now()
-	d := &deluge.TorrentDetail{
+	d := deluge.TorrentDetail{
 		TorrentStatus: deluge.TorrentStatus{Hash: hash, SavePath: dir, Progress: 100},
 		IsFinished:    true,
 		Files:         []deluge.TorrentFile{{Index: 0, Path: "src.mp3", Size: 4096}},
 		FileProgress:  []float64{1},
 		CompletedTime: float64(now.Add(time.Hour).UnixNano()) / 1e9,
 	}
-	env := &pcEnv{f: newPartialCopiesFixer(&Plugin{}), dl: pcDeluge{byHash: map[string]*deluge.TorrentDetail{hash: d}}}
-	leg := func(copySec, srcSec int) bool {
-		cf := database.BookFileCore{ID: "c", BookID: "bc", FilePath: copyPath, FileSize: 4096, Duration: &copySec, CreatedAt: now, DelugeHash: hash}
-		sf := database.BookFileCore{ID: "s", BookID: "bs", FilePath: srcPath, FileSize: 4096, Duration: &srcSec, CreatedAt: now.Add(-time.Hour), DelugeHash: hash}
+	pt, refused := pcMapTorrent(d, deluge.PathMapper{})
+	require.Zero(t, refused)
+	env := &pcEnv{f: newPartialCopiesFixer(&Plugin{}), dl: pcDeluge{byHash: map[string]*pcTorrent{hash: pt}}}
+	return func(copySec, srcSec int, copySize, srcSize int64) bool {
+		cf := database.BookFileCore{ID: "c", BookID: "bc", FilePath: copyPath, FileSize: copySize, Duration: &copySec, CreatedAt: now, DelugeHash: hash}
+		sf := database.BookFileCore{ID: "s", BookID: "bs", FilePath: srcPath, FileSize: srcSize, Duration: &srcSec, CreatedAt: now.Add(-time.Hour), DelugeHash: hash}
 		r := env.pcFile(context.Background(), &pcRowCtx{fresh: map[string]pcMemo{}}, cf, &sf, pcRef{hash: hash}, &now)
 		return r.byteLeg
 	}
-	require.True(t, leg(2, 8), "control: plausible lengths, a clear gap")
-	assert.False(t, leg(2000, 8), "the copy's value looks like milliseconds")
-	assert.False(t, leg(2, 8000), "the source's value looks like milliseconds")
+}
+
+// The length leg compares seconds with seconds: a duration the store would read
+// as milliseconds (an implausible bitrate for the file size) is not comparable
+// and the leg is skipped, rather than comparing a repaired value with a raw one.
+func TestPartialCopies_LengthLegSkipsMillisecondValues(t *testing.T) {
+	leg := pcLengthLeg(t)
+	require.True(t, leg(2, 8, 4096, 4096), "control: plausible lengths, a clear gap")
+	assert.False(t, leg(2000, 8, 4096, 4096), "the copy's value looks like milliseconds")
+	assert.False(t, leg(2, 8000, 4096, 4096), "the source's value looks like milliseconds")
+}
+
+// DurationLooksLikeMillis answers "no" when a file's size is not recorded, which
+// is "cannot judge", not "seconds". A side with no size therefore cannot be told
+// from milliseconds, and the leg is skipped: a source of size 0 with 8000 against
+// a copy's 8 s must not read as a copy 7,992 s short.
+func TestPartialCopies_LengthLegNeedsBothSizes(t *testing.T) {
+	leg := pcLengthLeg(t)
+	require.True(t, leg(2, 8, 4096, 4096), "control: both sizes recorded, a clear gap")
+	assert.False(t, leg(8, 8000, 4096, 0), "the source has no recorded size: its 8000 may be milliseconds")
+	assert.False(t, leg(2, 8, 0, 4096), "the copy has no recorded size: its length cannot be judged")
+	assert.False(t, leg(2, 8, 0, 0), "neither size is recorded")
+	assert.False(t, leg(2, 8, -1, 4096), "a negative size is no size")
 }
 
 // The listing and settings reads feed two of the three discovery legs (the
@@ -1191,7 +1214,6 @@ func TestPartialCopies_PlanFailsWhenTheIndexCannotBeRead(t *testing.T) {
 		"settings error": func(l *pcLibrary) pcTorrentReader {
 			return &pcFakeTorrents{details: l.torrent.details, rootsErr: errors.New("method failure")}
 		},
-		"not configured": func(*pcLibrary) pcTorrentReader { return nil },
 	}
 	for name, mk := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1406,4 +1428,413 @@ func TestPartialCopies_ARunDoesNotCacheAFailedListing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, pcClassRecopy, second.Class, "the next row reads Deluge again and is judged")
 	assert.Equal(t, int32(2), l.torrent.listCalls.Load())
+}
+
+// pcAttrReporter records the attributes of each log line as well as its message
+// (the shared fakeReporter keeps only the message).
+type pcAttrReporter struct {
+	*fakeReporter
+	amu   sync.Mutex
+	lines []pcLogLine
+}
+
+type pcLogLine struct {
+	level slog.Level
+	msg   string
+	attrs map[string]int64
+}
+
+func (r *pcAttrReporter) Log(level slog.Level, msg string, attrs ...slog.Attr) error {
+	m := map[string]int64{}
+	for _, a := range attrs {
+		if a.Value.Kind() == slog.KindInt64 {
+			m[a.Key] = a.Value.Int64()
+		}
+	}
+	r.amu.Lock()
+	r.lines = append(r.lines, pcLogLine{level, msg, m})
+	r.amu.Unlock()
+	return r.fakeReporter.Log(level, msg, attrs...)
+}
+
+// find is the first line whose message holds sub.
+func (r *pcAttrReporter) find(sub string) (pcLogLine, bool) {
+	r.amu.Lock()
+	defer r.amu.Unlock()
+	for _, l := range r.lines {
+		if strings.Contains(l.msg, sub) {
+			return l, true
+		}
+	}
+	return pcLogLine{}, false
+}
+
+func (l *pcLibrary) planWith(ctx context.Context, f *partialCopiesFixer, rep *pcAttrReporter) (*repairs.PlanResult, error) {
+	l.t.Helper()
+	series, err := l.st.GetAllSeries()
+	require.NoError(l.t, err)
+	return repairs.RunPlan(ctx, f, nil, repairs.PlanDeps{Guard: l.st, Series: repairs.SeriesNamesFrom(series)}, rep)
+}
+
+func newPCAttrReporter() *pcAttrReporter { return &pcAttrReporter{fakeReporter: &fakeReporter{}} }
+
+// A torrent that finished once (Deluge has a completion time) and has a wanted
+// file that is incomplete now has regressed (rechecked, moved, partly deleted).
+// A copy that predates the recorded completion is not thereby proven to have come
+// from an unfinished file, and "wait for the torrent to finish" is not the answer
+// for a torrent that already did: held as unverifiable (the copy's own file) or
+// source_unverified (another wanted file of the book), never hold_incomplete, and
+// never with a primary version proposed.
+func TestPartialCopies_ARegressedWantedFileIsNeverAWait(t *testing.T) {
+	l := newPCLibrary(t)
+	short, whole := pcFill(1024), pcFill(4096)
+	// The copy's own file is incomplete now, the copy predates the completion.
+	own := l.add("own", "Batman: Year One", pcScenario{expected: 4096, copyData: short, srcData: pcFill(2000), finished: false, progress: 50,
+		fileProg: 0.5, completed: time.Hour, state: "Downloading"})
+	// The copy's file is complete; the book's other wanted file is not.
+	other := l.add("other", "Batman: Hush", pcScenario{expected: 4096, copyData: short, srcData: whole, finished: false, progress: 75,
+		fileProg: 1, completed: time.Hour, track2: "both"})
+	l.torrent.details[len(l.torrent.details)-1].FileProgress = []float64{1, 0.5}
+	// Control: the same shape of a torrent that never finished (no completion
+	// time) is a wait, as before.
+	ctl := l.add("ctl", "Batman: Dark Victory", pcScenario{expected: 4096, copyData: short, srcData: pcFill(2000), finished: false, progress: 40,
+		fileProg: 0.4})
+
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	r := rows[own]
+	assert.Equal(t, pcClassUnverifiable, r.Class, "own file regressed: %s", r.Reason)
+	assert.False(t, r.Applicable())
+	assert.NotContains(t, r.Proposed, "primary_version")
+	assert.Contains(t, strings.Join(r.Evidence, "\n"), "completion time")
+
+	r = rows[other]
+	assert.Equal(t, pcClassSourceUnverified, r.Class, "another wanted file regressed: %s", r.Reason)
+	assert.False(t, r.Applicable())
+	assert.NotContains(t, r.Proposed, "primary_version")
+	assert.Contains(t, strings.Join(r.Evidence, "\n"), "finished once")
+
+	r = rows[ctl]
+	assert.Equal(t, pcClassHold, r.Class, "a torrent that never finished is a wait: %s", r.Reason)
+	assert.Equal(t, l.sources["ctl"], r.Proposed["primary_version"])
+
+	// Replan agrees, fingerprint included.
+	for _, id := range []string{own, other, ctl} {
+		re, err := f.Replan(context.Background(), nil, rows[id], &fakeReporter{})
+		require.NoError(t, err)
+		assert.Equal(t, rows[id].Class, re.Class)
+		assert.Equal(t, rows[id].Fingerprint, re.Fingerprint)
+	}
+}
+
+// The lineage leg compares the source as it is now with the hash the organize
+// recorded. A source that is still being written (incomplete by Deluge's account)
+// hashes differently from the file the copy came from whatever happened to the
+// copy: the leg must not run on it. A preallocated file is the full size on disk
+// while incomplete, so the size guard does not hide this one.
+func TestPartialCopies_LineageNeedsASourceDelugeCallsComplete(t *testing.T) {
+	l := newPCLibrary(t)
+	whole := pcFill(4096)
+	id := l.add("writing", "Batman: Venom", pcScenario{expected: 4096, copyData: whole, srcData: whole, finished: false, progress: 40,
+		fileProg: 0.4, origHash: true, state: "Downloading"})
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	r := rows[id]
+	assert.Equal(t, pcClassUnproven, r.Class, "the time leg alone: %s", r.Reason)
+	assert.False(t, r.Applicable())
+	assert.NotContains(t, strings.Join(r.Evidence, "\n"), "has changed since")
+	assert.NotContains(t, r.Proposed, "primary_version")
+}
+
+// ... and a source that is not the size Deluge expects is not whole on disk, so
+// its hash says nothing about the copy either. (Mutated, this row is proven and
+// then held as source_unverified, a different class.)
+func TestPartialCopies_LineageNeedsASourceOfTheExpectedSize(t *testing.T) {
+	l := newPCLibrary(t)
+	id := l.add("odd", "Batman: Gotham Central", pcScenario{expected: 4096, copyData: pcFill(4096), srcData: pcFill(5000), finished: true,
+		progress: 100, fileProg: 1, completed: time.Hour, origHash: true})
+	f := l.fixer(l.torrent)
+	_, rows := l.plan(context.Background(), f)
+	r := rows[id]
+	assert.Equal(t, pcClassUnproven, r.Class, "the time leg alone: %s", r.Reason)
+	assert.NotContains(t, strings.Join(r.Evidence, "\n"), "has changed since")
+
+	// Control: the same row with a source of the expected size and a hash that
+	// differs is proven (and, the source being whole and clean, re-copyable).
+	ctl := l.add("whole", "Batman: Gotham Central II", pcScenario{expected: 4096, copyData: pcFill(4096), srcData: pcFill(4096), finished: true,
+		progress: 100, fileProg: 1, completed: time.Hour, origHash: true})
+	_, rows = l.plan(context.Background(), f)
+	assert.Equal(t, pcClassRecopy, rows[ctl].Class, rows[ctl].Reason)
+	assert.Contains(t, strings.Join(rows[ctl].Evidence, "\n"), "has changed since")
+}
+
+// A re-plan with Deluge's index unreadable cannot find a copy by its path or the
+// download folder, so "no linked file" is not "not a partial copy": the row is
+// held as unreachable.
+func TestPartialCopies_ReplanWithTheIndexDownIsHeldNotNotPartial(t *testing.T) {
+	l := newPCLibrary(t)
+	whole := pcFill(4096)
+	byPath := l.add("byPath", "Batman: Gothic", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: whole, finished: true, progress: 100,
+		fileProg: 1, completed: time.Hour, pathOnly: true})
+	byArea := l.add("byArea", "Batman: Arkham City", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: whole, areaPath: true})
+
+	// Control: with the index readable both are found and judged.
+	f := l.fixer(l.torrent)
+	re, err := f.Replan(context.Background(), nil, repairs.Row{RowID: byPath}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, pcClassRecopy, re.Class, re.Reason)
+	re, err = f.Replan(context.Background(), nil, repairs.Row{RowID: byArea}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, pcClassUnlinked, re.Class, re.Reason)
+
+	for name, rd := range map[string]pcTorrentReader{
+		"listing error":  &pcFakeTorrents{details: l.torrent.details, incomplete: l.torrent.incomplete, listErr: errors.New("connection refused")},
+		"settings error": &pcFakeTorrents{details: l.torrent.details, rootsErr: errors.New("method failure")},
+		"not configured": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			down := l.fixer(rd)
+			for _, id := range []string{byPath, byArea} {
+				re, err := down.Replan(context.Background(), nil, repairs.Row{RowID: id}, &fakeReporter{})
+				require.NoError(t, err)
+				assert.Equal(t, pcClassUnreachable, re.Class, "%s: %s", id, re.Reason)
+				assert.Equal(t, pcClassUnreachable, re.Skipped, id)
+				assert.NotEqual(t, pcSkipNotPartial, re.Skipped, id)
+				assert.False(t, re.Applicable(), id)
+			}
+		})
+	}
+}
+
+// With no Deluge configured there is nothing to ask and nothing to rerun, so a
+// trial of the preview must not fail on it. With no file record naming a torrent
+// the plan is empty; with some, those copies are held as unreachable and the log
+// warns that the copies found only by path or folder cannot be found. A Deluge
+// that is configured but cannot be read still fails the plan
+// (TestPartialCopies_PlanFailsWhenTheIndexCannotBeRead).
+func TestPartialCopies_NoDelugeConfiguredDoesNotFailThePlan(t *testing.T) {
+	t.Run("no row names a torrent", func(t *testing.T) {
+		l := newPCLibrary(t)
+		l.add("pathOnly", "Batman: Gothic", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096), finished: true, progress: 100,
+			fileProg: 1, completed: time.Hour, pathOnly: true})
+		l.add("area", "Batman: Arkham City", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096), areaPath: true})
+		rep := newPCAttrReporter()
+		res, err := l.planWith(context.Background(), l.fixer(nil), rep)
+		require.NoError(t, err, "no Deluge configured is not a failed plan")
+		assert.Empty(t, res.Rows)
+		line, ok := rep.find("not configured and no file record names a torrent")
+		require.True(t, ok, "the plan says why it is empty: %v", rep.fakeReporter.logs)
+		assert.Equal(t, slog.LevelInfo, line.level)
+	})
+	t.Run("some rows name a torrent", func(t *testing.T) {
+		l := pcHardeningSink(t)
+		rep := newPCAttrReporter()
+		res, err := l.planWith(context.Background(), l.fixer(nil), rep)
+		require.NoError(t, err)
+		require.NotEmpty(t, res.Rows)
+		for _, r := range res.Rows {
+			// A fold-in is decided from the rows alone; everything else needs Deluge.
+			if r.Class == pcClassSuperseded {
+				continue
+			}
+			assert.Equal(t, pcClassUnreachable, r.Class, "%s: %s", r.RowID, r.Reason)
+			assert.Equal(t, pcClassUnreachable, r.Skipped, r.RowID)
+			assert.False(t, r.Applicable(), r.RowID)
+		}
+		rows := map[string]repairs.Row{}
+		for _, r := range res.Rows {
+			rows[r.RowID] = r
+		}
+		for _, k := range []string{"areaImport", "areaPath", "pathOnly"} {
+			_, found := rows[l.copies[k]]
+			assert.False(t, found, "%s is found only by a path or the download folder, which needs Deluge's listing", k)
+		}
+		_, found := rows[l.copies["stateError"]]
+		assert.True(t, found, "a copy whose file record names a torrent is listed, held")
+		line, ok := rep.find("Deluge is not configured, so the copies whose file records name a torrent")
+		require.True(t, ok, "the plan warns: %v", rep.fakeReporter.logs)
+		assert.Equal(t, slog.LevelWarn, line.level)
+		assert.Equal(t, int64(len(res.Rows)), line.attrs["copies"], "every candidate is listed, held")
+	})
+	t.Run("a configured Deluge that cannot be read still fails", func(t *testing.T) {
+		l := pcHardeningSink(t)
+		f := l.fixer(&pcFakeTorrents{listErr: errors.New("connection refused")})
+		_, err := l.planWith(context.Background(), f, newPCAttrReporter())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Deluge cannot be read")
+	})
+}
+
+// The Deluge file list is data from a remote service and its paths are stat'ed and
+// read. Each path is mapped once, when the detail is read, and one that is empty,
+// absolute, holds a NUL or a ".." segment (either separator), or does not lie
+// strictly below the save path is refused.
+func TestPartialCopies_TorrentFilePathsAreGuarded(t *testing.T) {
+	save := filepath.Join(string(filepath.Separator), "bt", "complete", "dl1")
+	cases := map[string]struct {
+		save, rel string
+		ok        bool
+	}{
+		"plain":                {save, "Book/01.mp3", true},
+		"single file":          {save, "01.mp3", true},
+		"dots in a name":       {save, "Book/..Extras/01.mp3", true},
+		"parent":               {save, "../01.mp3", false},
+		"parent in the middle": {save, "Book/../../01.mp3", false},
+		"parent backslash":     {save, `Book\..\..\01.mp3`, false},
+		"absolute":             {save, "/etc/passwd", false},
+		"leading backslash":    {save, `\etc\passwd`, false},
+		"NUL":                  {save, "Book/01\x00.mp3", false},
+		"empty":                {save, "", false},
+		"dot":                  {save, ".", false},
+		"no save path":         {"", "01.mp3", false},
+		"relative save path":   {"bt/complete", "01.mp3", false},
+		// Built by hand: filepath.Join would clean the ".." away before the guard sees it.
+		"save path climbs": {string(filepath.Separator) + "bt" + string(filepath.Separator) + ".." + string(filepath.Separator) + "etc", "01.mp3", false},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, ok := pcSafeJoin(c.save, c.rel)
+			assert.Equal(t, c.ok, ok, got)
+			if ok {
+				assert.Equal(t, filepath.Join(c.save, c.rel), got)
+			}
+		})
+	}
+
+	d := deluge.TorrentDetail{
+		TorrentStatus: deluge.TorrentStatus{Hash: fmt.Sprintf("%040x", 1), SavePath: "/container/dl1"},
+		Files: []deluge.TorrentFile{{Index: 0, Path: "Book/01.mp3"}, {Index: 1, Path: "../../etc/passwd"},
+			{Index: 2, Path: "/etc/passwd"}, {Index: 3, Path: "Book/02.mp3"}},
+	}
+	mapper := deluge.NewPathMapper([]config.DelugePathMap{{From: "/container", To: "/host/bt"}})
+	pt, refused := pcMapTorrent(d, mapper)
+	assert.Equal(t, 2, refused)
+	p, ok := pt.abs(d.Files[0])
+	assert.True(t, ok)
+	assert.Equal(t, filepath.Join("/host/bt", "dl1", "Book", "01.mp3"), p, "mapped through deluge_path_mappings")
+	_, ok = pt.abs(d.Files[1])
+	assert.False(t, ok, "a path that climbs out of the torrent's folder is refused")
+	_, ok = pt.abs(d.Files[2])
+	assert.False(t, ok)
+	_, ok = pt.abs(d.Files[3])
+	assert.True(t, ok)
+
+	// A save path no mapping covers, spelled for another system, places nothing.
+	pt, refused = pcMapTorrent(deluge.TorrentDetail{TorrentStatus: deluge.TorrentStatus{SavePath: `C:\Downloads\Batman`},
+		Files: []deluge.TorrentFile{{Index: 0, Path: "01.mp3"}}}, mapper)
+	assert.Equal(t, 1, refused)
+	assert.Empty(t, pt.local)
+}
+
+// A file the torrent lists at a path outside its folder is never looked for on
+// disk: its finished file is not stat'ed, and the row cannot be offered a re-copy
+// from it. (Without the guard the escaped path is stat'ed and read, and the row
+// is re-copyable.)
+func TestPartialCopies_AnEscapingTorrentFileIsNeverStatted(t *testing.T) {
+	l := newPCLibrary(t)
+	id := l.add("escape", "Batman: Year One", pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096), finished: true, progress: 100,
+		fileProg: 1, completed: time.Hour})
+	d := &l.torrent.details[len(l.torrent.details)-1]
+	d.Files[0].Path = "../outside/01.mp3"
+	escaped := filepath.Join(d.SavePath, "../outside/01.mp3")
+	require.NoError(t, os.MkdirAll(filepath.Dir(escaped), 0o755))
+	require.NoError(t, os.WriteFile(escaped, pcFill(4096), 0o644))
+
+	f := l.fixer(l.torrent)
+	var mu sync.Mutex
+	var statted []string
+	f.stat = func(p string) (pcStatInfo, error) {
+		mu.Lock()
+		statted = append(statted, filepath.Clean(p))
+		mu.Unlock()
+		return pcStat(p)
+	}
+	rep := newPCAttrReporter()
+	res, err := l.planWith(context.Background(), f, rep)
+	require.NoError(t, err)
+	var r repairs.Row
+	for _, x := range res.Rows {
+		if x.RowID == id {
+			r = x
+		}
+	}
+	require.Equal(t, id, r.RowID)
+	assert.Equal(t, pcClassSourceUnverified, r.Class, r.Reason)
+	assert.False(t, r.Applicable())
+	assert.Contains(t, strings.Join(r.Evidence, "\n"), "not inside its own folder")
+	mu.Lock()
+	defer mu.Unlock()
+	assert.NotContains(t, statted, filepath.Clean(escaped), "the escaping path must not be stat'ed")
+	line, ok := rep.find("outside their torrent's folder")
+	require.True(t, ok, "the plan counts the refused files: %v", rep.fakeReporter.logs)
+	assert.Equal(t, int64(1), line.attrs["files"])
+}
+
+// The path mapper is built once for a plan, however many copies and torrent files
+// the plan has: it is a config snapshot plus a sort, and used to be rebuilt for
+// every file of every torrent inside the per-file loops.
+func TestPartialCopies_ThePathMapperIsBuiltOncePerPlan(t *testing.T) {
+	calls := func(copies int) int32 {
+		l := newPCLibrary(t)
+		for i := 1; i <= copies; i++ {
+			l.add(fmt.Sprintf("c%d", i), fmt.Sprintf("Batman: Issue %d", i), pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096),
+				finished: true, progress: 100, fileProg: 1, completed: time.Hour, track2: "both"})
+		}
+		f := l.fixer(l.torrent)
+		var n atomic.Int32
+		f.pathMapper = func() deluge.PathMapper { n.Add(1); return deluge.PathMapper{} }
+		_, rows := l.plan(context.Background(), f)
+		require.Len(t, rows, copies)
+		return n.Load()
+	}
+	assert.Equal(t, int32(1), calls(2))
+	assert.Equal(t, int32(1), calls(12), "the count does not grow with the number of copies or files")
+
+	// An apply run builds it once for all its re-plans.
+	l := newPCLibrary(t)
+	for i := 1; i <= 4; i++ {
+		l.add(fmt.Sprintf("c%d", i), fmt.Sprintf("Batman: Issue %d", i), pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096),
+			finished: true, progress: 100, fileProg: 1, completed: time.Hour})
+	}
+	f := l.fixer(l.torrent)
+	var n atomic.Int32
+	f.pathMapper = func() deluge.PathMapper { n.Add(1); return deluge.PathMapper{} }
+	ctx, end := f.BeginApply(context.Background(), false)
+	defer end()
+	for key, id := range l.copies {
+		re, err := f.Replan(ctx, nil, repairs.Row{RowID: id}, &fakeReporter{})
+		require.NoError(t, err, key)
+		assert.Equal(t, pcClassRecopy, re.Class, key)
+	}
+	assert.Equal(t, int32(1), n.Load())
+}
+
+// A Deluge save path that is not an absolute path on this host (spelled for
+// another operating system and covered by no mapping) is dropped from the
+// download area and the content index. The plan counts them, never names them.
+func TestPartialCopies_UnplacedSavePathsAreCounted(t *testing.T) {
+	l := pcHardeningSink(t)
+	for i, sp := range []string{`C:\Downloads\Batman`, `D:\More\Robin`} {
+		l.torrent.details = append(l.torrent.details, deluge.TorrentDetail{
+			TorrentStatus: deluge.TorrentStatus{Hash: fmt.Sprintf("%040x", 8000+i), SavePath: sp, Progress: 40, State: "Downloading"},
+		})
+	}
+	rep := newPCAttrReporter()
+	_, err := l.planWith(context.Background(), l.fixer(l.torrent), rep)
+	require.NoError(t, err)
+	line, ok := rep.find("not absolute paths on this host")
+	require.True(t, ok, "the plan says some save paths were dropped: %v", rep.fakeReporter.logs)
+	assert.Equal(t, slog.LevelWarn, line.level)
+	assert.Equal(t, int64(2), line.attrs["paths"])
+	for _, m := range rep.fakeReporter.logs {
+		assert.NotContains(t, m, "Downloads", "a count, not the path")
+	}
+
+	// Control: nothing is counted when every save path is absolute.
+	l2 := pcHardeningSink(t)
+	rep2 := newPCAttrReporter()
+	_, err = l2.planWith(context.Background(), l2.fixer(l2.torrent), rep2)
+	require.NoError(t, err)
+	_, ok = rep2.find("not absolute paths on this host")
+	assert.False(t, ok)
 }
