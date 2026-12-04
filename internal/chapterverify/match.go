@@ -133,21 +133,79 @@ type BoundaryResult struct {
 // "Chapter One." between them confirm one of them, not both. A boundary whose
 // announcements all went to a nearer neighbour is ReasonDuplicate.
 func MatchChapters(chapters []Chapter, transcripts []Transcript, cfg MatchConfig) ([]BoundaryResult, error) {
+	results, _, err := MatchWithUnmatched(chapters, transcripts, cfg)
+	return results, err
+}
+
+// MatchWithUnmatched is MatchChapters plus the recall signal: how many chapter
+// headings the narrator speaks in the transcribed windows that lie within
+// tolerance of NO boundary of the set. A heading that is near some boundary but
+// was given to a nearer one is not counted (that is ReasonDuplicate on the
+// boundary that lost it); a heading that no boundary reaches is one the set
+// does not account for. It says one of two things: the set is offset by more
+// than the tolerance (then the boundaries beside it are unconfirmed), or the
+// set skips chapters the narrator announces (then its own boundaries can all be
+// confirmed and the set still passes). Windows are only cut around boundaries,
+// so this sees the stretch around each, not the whole book: it is a floor on
+// what the set misses, never a count of it.
+func MatchWithUnmatched(chapters []Chapter, transcripts []Transcript, cfg MatchConfig) ([]BoundaryResult, int, error) {
 	if err := cfg.Validate(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	p, err := newPool(transcripts)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	probes := make([]probe, len(chapters))
 	for i, c := range chapters {
 		if !finite(c.StartSec) {
-			return nil, fmt.Errorf("chapterverify: chapter %d has a non-finite start", i)
+			return nil, 0, fmt.Errorf("chapterverify: chapter %d has a non-finite start", i)
 		}
 		probes[i] = p.probe(i, c.StartSec, c.Title, cfg)
 	}
-	return resolve(probes), nil
+	near := map[annKey]bool{}
+	for _, pr := range probes {
+		for _, c := range pr.cands {
+			near[c.key] = true
+		}
+	}
+	unmatched := 0
+	for i := range p.segs {
+		if p.continued[i] {
+			continue
+		}
+		for _, k := range p.headingKeys(i) {
+			if !near[k] {
+				unmatched++
+			}
+		}
+	}
+	return resolve(probes), unmatched, nil
+}
+
+// headingKeys returns the key of every spoken chapter heading that starts in
+// segment i, wherever it lies in time. It reads headings as scan does with no
+// provider title to help (a bare number or a title is not a heading), so every
+// key it returns is one scan would offer to a boundary whose time was near.
+func (p *pool) headingKeys(i int) []annKey {
+	s := p.segs[i]
+	var out []annKey
+	for _, sen := range splitSentences(s.text) {
+		start := skipLead(s.text, sen.start, sen.end)
+		if start >= sen.end {
+			continue
+		}
+		if _, ok := readHeading(p.segs, i, start); ok {
+			out = append(out, annKey{seg: i, pos: start})
+			continue
+		}
+		for _, pos := range wordStarts(s.text, start, sen.end) {
+			if _, ok := p.runOn(i, pos, sen.end, expectation{}); ok {
+				out = append(out, annKey{seg: i, pos: pos})
+			}
+		}
+	}
+	return out
 }
 
 // annKey identifies one spoken heading in the pool: the segment it starts in

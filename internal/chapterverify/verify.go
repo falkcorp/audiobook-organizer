@@ -52,11 +52,24 @@ const (
 	// OutcomeShift: the set passes and is consistently off by one amount
 	// (Verdict.Shift). The shifted set, not this one, is what would be written.
 	OutcomeShift Outcome = "shift_suggested"
-	// OutcomeFail: the narration does not announce the set's chapters
-	// (Verdict.Refusal has the per-boundary numbers), or the set is not a
-	// timeline at all (CauseInvalidSet). A fail is evidence about the SET and
-	// sends the book to the next rung of the source ladder.
+	// OutcomeFail: the narration announces chapters and the set does not line up
+	// with them: too few boundaries are announced AND either the narrator is
+	// heard announcing chapters at times the set does not reach
+	// (Result.UnmatchedHeadings > 0: a set offset by more than the tolerance, or
+	// one that skips chapters), or the boundaries are crowded onto one heading
+	// (duplicate announcements); Verdict.Refusal has the per-boundary numbers.
+	// Also the set that is not a timeline at all (CauseInvalidSet). A fail is
+	// evidence about the SET and sends the book to the next rung of the source
+	// ladder.
 	OutcomeFail Outcome = "fail"
+	// OutcomeUnannounced: too few boundaries are announced, and the reason is
+	// that the narrator does not announce chapters: at most boundaries there is
+	// speech and no heading, and no heading is heard anywhere else in the
+	// transcribed windows either. That is no evidence about the set (many
+	// narrators never say a chapter heading), so it is not a Fail and is no
+	// reason to drop the set for the next rung's: it is a set the transcript
+	// cannot confirm. Verdict.Refusal and the unconfirmed boundaries are kept.
+	OutcomeUnannounced Outcome = "unannounced"
 	// OutcomeIncomplete: the book was not judged. The Cause says why; it is
 	// never evidence about the set and never a strike against the file, and a
 	// later run asks again.
@@ -95,6 +108,12 @@ const (
 	// timestamped segments (an older worker, a malformed list, or segments
 	// that lie outside the clip).
 	CauseSegmentsUnusable Cause = "segments_unusable"
+	// CauseNoSpeech (Incomplete): the windows were answered, but at most of the
+	// boundaries (more than VerdictConfig.MaxNoSpeechFraction) the recogniser
+	// heard no speech: a silent stretch, or a recognition that failed quietly
+	// and returned nothing. Not evidence about the set; the audio at the
+	// boundaries is not known.
+	CauseNoSpeech Cause = "no_speech"
 	// CauseMissingResult (Incomplete): the answer held nothing for a window.
 	CauseMissingResult Cause = "missing_result"
 	// CauseClipShort (Incomplete): every window was answered but some boundary
@@ -147,8 +166,14 @@ type Result struct {
 	// duration is stale.
 	Truncated int
 	// Verdict is the judgement of the transcripts when there was one (Pass,
-	// Shift and a Fail by refusal).
+	// Shift, a Fail by refusal and an Unannounced).
 	Verdict *Verdict
+	// UnmatchedHeadings is the recall signal: how many chapter headings the
+	// narrator speaks in the transcribed windows that lie within tolerance of no
+	// boundary of the set (MatchWithUnmatched). Set whenever the transcripts were
+	// matched, and meaningful on a Pass too: a set can pass with every one of its
+	// boundaries announced and still skip chapters the narrator announces.
+	UnmatchedHeadings int
 	// Err is the full error behind a CauseWorkerUnavailable, for the caller's
 	// log. It can name worker addresses, so it is not part of the stored record.
 	Err error `json:"-"`
@@ -399,7 +424,7 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 		return res, nil
 	}
 
-	results, merr := MatchChapters(b.Chapters, transcripts, v.Cfg.Match)
+	results, unmatched, merr := MatchWithUnmatched(b.Chapters, transcripts, v.Cfg.Match)
 	if merr != nil {
 		// The segments are not on the clip they came with (newPool's check):
 		// a fault of the worker's answer, never a verdict on the set.
@@ -409,6 +434,12 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 	verdict, jerr := Judge(results, v.Cfg.Verdict)
 	var inc *IncompleteError
 	switch {
+	case errors.As(jerr, &inc) && len(inc.Missing) == 0:
+		res.Outcome, res.Cause = OutcomeIncomplete, CauseNoSpeech
+		res.UnmatchedHeadings = unmatched
+		res.Detail = fmt.Sprintf("no speech was recognised near %d of %d boundaries (boundaries %v): the audio there was not heard, so the set was not judged",
+			len(inc.Silent), inc.Total, inc.Silent)
+		return res, nil
 	case errors.As(jerr, &inc):
 		res.Outcome, res.Cause = OutcomeIncomplete, CauseClipShort
 		res.Detail = fmt.Sprintf("%d of %d boundaries lie beyond the end of the transcribed clips (boundaries %v): the file is shorter than its stored duration",
@@ -418,7 +449,12 @@ func (v Verifier) Verify(ctx context.Context, b Book) (Result, error) {
 		return Result{}, jerr
 	}
 	res.Verdict = &verdict
+	res.UnmatchedHeadings = unmatched
 	switch {
+	case !verdict.Pass && unmatched == 0 && verdict.MostlyUnannounced(v.Cfg.Verdict):
+		res.Outcome = OutcomeUnannounced
+		res.Detail = fmt.Sprintf("%d of %d boundaries have speech and no chapter announcement, and no announcement is heard anywhere else in the windows: the narrator does not announce chapters, so the set is neither confirmed nor refuted",
+			verdict.NoAnnouncement, verdict.Total)
 	case !verdict.Pass:
 		res.Outcome = OutcomeFail
 	case verdict.Shift != nil:

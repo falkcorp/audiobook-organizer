@@ -159,22 +159,28 @@ func TestVerify_ShiftSuggested(t *testing.T) {
 	}
 }
 
-func TestVerify_FailWhenNothingIsAnnounced(t *testing.T) {
+// A narrator who never says a heading is no evidence about the set: speech at
+// every boundary and no announcement anywhere is unannounced, not a refusal that
+// would send the book to the next rung of the ladder.
+func TestVerify_UnannouncedWhenTheNarrationHasNoHeadings(t *testing.T) {
 	b := testBook(5)
 	var says []announce
 	for _, c := range b.Chapters {
 		says = append(says, narration(c.StartSec+1))
 	}
 	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
-	if res.Outcome != OutcomeFail || res.Verdict == nil || res.Verdict.Refusal == nil {
-		t.Fatalf("want a fail carrying its refusal, got %s", res.Outcome)
+	if res.Outcome != OutcomeUnannounced || res.Verdict == nil || res.Verdict.Refusal == nil {
+		t.Fatalf("want unannounced carrying its refusal, got %s/%s", res.Outcome, res.Cause)
 	}
-	if len(res.Verdict.Refusal.Boundaries) != 5 || res.Verdict.Confirmed != 0 {
-		t.Fatalf("the refusal must carry every boundary's numbers: %+v", res.Verdict.Refusal)
+	if len(res.Verdict.Refusal.Boundaries) != 5 || res.Verdict.Confirmed != 0 || res.Verdict.NoAnnouncement != 5 {
+		t.Fatalf("the verdict must carry every boundary's numbers: %+v", res.Verdict)
+	}
+	if res.UnmatchedHeadings != 0 || res.Detail == "" {
+		t.Fatalf("unmatched=%d detail=%q, want 0 and an explanation", res.UnmatchedHeadings, res.Detail)
 	}
 }
 
-func TestVerify_FailWhenOnlyAFewAreAnnounced(t *testing.T) {
+func TestVerify_UnannouncedWhenOnlyAFewAreAnnounced(t *testing.T) {
 	b := testBook(10)
 	var says []announce
 	for i, c := range b.Chapters {
@@ -184,8 +190,108 @@ func TestVerify_FailWhenOnlyAFewAreAnnounced(t *testing.T) {
 		says = append(says, narration(c.StartSec+4))
 	}
 	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
-	if res.Outcome != OutcomeFail || res.Verdict.Confirmed != 3 || res.Verdict.Total != 10 {
-		t.Fatalf("3 of 10 announced must fail the 70%% line, got %s %d/%d", res.Outcome, res.Verdict.Confirmed, res.Verdict.Total)
+	if res.Outcome != OutcomeUnannounced || res.Verdict.Confirmed != 3 || res.Verdict.Total != 10 {
+		t.Fatalf("3 of 10 announced, the rest narrated without a heading: want unannounced (3/10), got %s %d/%d", res.Outcome, res.Verdict.Confirmed, res.Verdict.Total)
+	}
+}
+
+// Headings heard in the windows but away from every boundary are evidence about
+// the set (it is offset by more than the tolerance), so the refusal stays a Fail.
+func TestVerify_FailWhenTheNarratorAnnouncesWhereTheSetDoesNotReach(t *testing.T) {
+	b := testBook(10)
+	var says []announce
+	for i, c := range b.Chapters {
+		says = append(says, narration(c.StartSec+1), announce{at: c.StartSec + 12, text: numberedHeading(i)})
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeFail || res.Verdict == nil || res.Verdict.Refusal == nil || res.Verdict.Confirmed != 0 {
+		t.Fatalf("a set 12 s off its announcements must fail, got %s (%+v)", res.Outcome, res.Verdict)
+	}
+	if res.UnmatchedHeadings != 10 {
+		t.Fatalf("unmatched headings = %d, want 10 (one beside each boundary)", res.UnmatchedHeadings)
+	}
+}
+
+func TestVerify_FailWhenOnlyAFewAreAnnouncedAndTheRestAreElsewhere(t *testing.T) {
+	// 3 of 10 confirmed, and a heading sits 12 s past each of two other boundaries.
+	b := testBook(10)
+	var says []announce
+	for i, c := range b.Chapters {
+		switch {
+		case i < 3:
+			says = append(says, announce{at: c.StartSec + 1, text: numberedHeading(i)})
+		case i < 5:
+			says = append(says, announce{at: c.StartSec + 12, text: numberedHeading(i)})
+		}
+		says = append(says, narration(c.StartSec+4))
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeFail || res.Verdict.Confirmed != 3 || res.UnmatchedHeadings != 2 {
+		t.Fatalf("got %s confirmed=%d unmatched=%d, want fail 3 and 2", res.Outcome, res.Verdict.Confirmed, res.UnmatchedHeadings)
+	}
+}
+
+// A silent recognition at most boundaries says nothing about the chapters.
+func TestVerify_MostlySilentWindowsAreIncompleteNotRefused(t *testing.T) {
+	b := testBook(10)
+	var says []announce
+	for i, c := range b.Chapters {
+		if i < 4 { // 4 boundaries have speech, 6 are silent
+			says = append(says, announce{at: c.StartSec + 1, text: numberedHeading(i)}, narration(c.StartSec+4))
+		}
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseNoSpeech || res.Verdict != nil {
+		t.Fatalf("got %s/%s verdict=%v, want incomplete/no_speech with no verdict", res.Outcome, res.Cause, res.Verdict)
+	}
+	if !strings.Contains(res.Detail, "6 of 10") {
+		t.Fatalf("detail %q lacks the count", res.Detail)
+	}
+
+	// Every window empty (a recogniser that returned nothing at all).
+	res = mustVerify(t, newVerifier(&fakeWorker{}), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseNoSpeech {
+		t.Fatalf("all silent: got %s/%s, want incomplete/no_speech", res.Outcome, res.Cause)
+	}
+}
+
+func TestVerify_HalfSilentIsStillJudged(t *testing.T) {
+	b := testBook(10)
+	var says []announce
+	for i, c := range b.Chapters {
+		if i < 5 { // 5 announced, 5 silent: not MORE than half silent
+			says = append(says, announce{at: c.StartSec + 1, text: numberedHeading(i)}, narration(c.StartSec+4))
+		}
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeFail || res.Verdict == nil || res.Verdict.Confirmed != 5 || res.Verdict.NoSpeech != 5 {
+		t.Fatalf("got %s %+v, want a judged fail with 5 confirmed and 5 silent", res.Outcome, res.Verdict)
+	}
+}
+
+// The recall signal: a set can pass with every one of its boundaries announced
+// and still skip a chapter the narrator announces between them.
+func TestVerify_UnmatchedHeadingsAreCountedOnAPass(t *testing.T) {
+	b := Book{ID: "bk-batman", Path: "/library/gotham/the-long-halloween.m4b", DurationSec: 3000, Chapters: []Chapter{
+		{StartSec: 100, Title: "Year One"}, {StartSec: 130, Title: "Hush"}, {StartSec: 160, Title: "Knightfall"},
+	}}
+	says := []announce{
+		{at: 101, text: numberedHeading(0)}, narration(104),
+		{at: 112, text: numberedHeading(1)}, // a chapter the set does not have: 12 s after boundary 0, 18 s before boundary 1
+		{at: 131, text: numberedHeading(2)}, narration(134),
+		{at: 161, text: numberedHeading(3)}, narration(164),
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomePass || res.Verdict.Confirmed != 3 {
+		t.Fatalf("got %s %+v, want a pass with 3 confirmed", res.Outcome, res.Verdict)
+	}
+	if res.UnmatchedHeadings != 1 {
+		t.Fatalf("unmatched headings = %d, want 1", res.UnmatchedHeadings)
+	}
+	// And a set whose every heading is accounted for reports none.
+	res = mustVerify(t, newVerifier(&fakeWorker{says: announcedSet(testBook(5).Chapters, 1)}), testBook(5))
+	if res.UnmatchedHeadings != 0 {
+		t.Fatalf("an aligned set reports %d unmatched headings", res.UnmatchedHeadings)
 	}
 }
 

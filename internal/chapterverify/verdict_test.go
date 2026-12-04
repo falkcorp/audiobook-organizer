@@ -34,14 +34,15 @@ func verifyBook(t *testing.T, proposed []Chapter, says []announce, vcfg VerdictC
 }
 
 // saysAtOffset has the narrator announce every chapter `lag` seconds after its
-// proposed boundary, for the first n chapters only.
+// proposed boundary, for the first n chapters only. The others are narrated
+// without a heading: there is speech at the boundary and nothing announced, which
+// is not the same as a silent stretch.
 func saysAtOffset(chapters []Chapter, lag float64, n int) []announce {
 	var says []announce
 	for i, c := range chapters {
-		if i >= n {
-			break
+		if i < n {
+			says = append(says, announce{at: c.StartSec + lag, text: numberedHeading(i) + " " + c.Title + "."})
 		}
-		says = append(says, announce{at: c.StartSec + lag, text: numberedHeading(i) + " " + c.Title + "."})
 		says = append(says, narration(c.StartSec+lag+3))
 	}
 	return says
@@ -143,6 +144,7 @@ func TestJudgeShiftNeedsLowSpreadAndSamples(t *testing.T) {
 	few := batmanChapters(3)
 	v = verifyBook(t, few, saysAtOffset(few, 4, 2), VerdictConfig{
 		MinConfirmedFraction: 0.5, MinShiftSamples: 3, MaxShiftSpreadSec: 1.5, MinShiftAgreement: 0.8, MinShiftSec: 2,
+		MaxNoSpeechFraction: 0.5, MinUnannouncedFraction: 0.5,
 	})
 	if !v.Pass || v.Shift != nil {
 		t.Fatalf("two samples: pass=%v shift=%+v", v.Pass, v.Shift)
@@ -162,7 +164,11 @@ func TestJudgeNominalLag(t *testing.T) {
 // A set shifted by more than the window can see is refused, with the numbers.
 func TestJudgeShiftBeyondTheWindowIsRefused(t *testing.T) {
 	chapters := batmanChapters(10)
-	v := verifyBook(t, chapters, saysAtOffset(chapters, 40, 10), DefaultVerdictConfig())
+	says := saysAtOffset(chapters, 40, 10)
+	for _, c := range chapters {
+		says = append(says, narration(c.StartSec+1))
+	}
+	v := verifyBook(t, chapters, says, DefaultVerdictConfig())
 	if v.Pass || v.Refusal == nil || v.Confirmed != 0 {
 		t.Fatalf("verdict = %+v", v)
 	}
@@ -251,6 +257,72 @@ func TestJudgeMissingTranscriptsAreIncompleteNotRefused(t *testing.T) {
 	})
 }
 
+// boundariesWith returns n transitions of which the first `with` have the
+// reason and the rest are confirmed.
+func boundariesWith(n, with int, reason Reason) []BoundaryResult {
+	out := make([]BoundaryResult, n)
+	for i := range out {
+		out[i] = BoundaryResult{Index: i, BoundarySec: float64(100 * (i + 1))}
+		if i < with {
+			out[i].Reason = reason
+			continue
+		}
+		out[i].Confirmed, out[i].Reason = true, ReasonConfirmed
+		out[i].Evidence = &Evidence{Kind: EvidenceMarker, OffsetSec: 0.5}
+	}
+	return out
+}
+
+// More than half the boundaries silent is not a refusal: the recogniser heard
+// nothing, which says nothing about the chapters.
+func TestJudgeMostlySilentIsIncompleteNotRefused(t *testing.T) {
+	for _, tc := range []struct {
+		silent         int
+		wantIncomplete bool
+	}{{10, true}, {6, true}, {5, false}, {0, false}} {
+		v, err := Judge(boundariesWith(10, tc.silent, ReasonNoSpeech), DefaultVerdictConfig())
+		var inc *IncompleteError
+		if got := errors.As(err, &inc); got != tc.wantIncomplete {
+			t.Fatalf("%d of 10 silent: err = %v, want incomplete=%v", tc.silent, err, tc.wantIncomplete)
+		}
+		if tc.wantIncomplete {
+			if !errors.Is(err, ErrIncomplete) || len(inc.Silent) != tc.silent || len(inc.Missing) != 0 || inc.Total != 10 || v.Refusal != nil {
+				t.Fatalf("%d of 10 silent: incomplete = %+v verdict = %+v", tc.silent, inc, v)
+			}
+			if !strings.Contains(err.Error(), "no speech") {
+				t.Fatalf("error text %q does not say why", err)
+			}
+		} else if v.NoSpeech != tc.silent {
+			t.Fatalf("%d of 10 silent: verdict counts %d", tc.silent, v.NoSpeech)
+		}
+	}
+}
+
+func TestVerdictMostlyUnannounced(t *testing.T) {
+	cfg := DefaultVerdictConfig()
+	for _, tc := range []struct {
+		unannounced int
+		want        bool
+	}{{10, true}, {6, true}, {5, false}, {0, false}} {
+		v, err := Judge(boundariesWith(10, tc.unannounced, ReasonNoAnnouncement), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 10 - n confirmed: the set is refused unless at least 7 are confirmed.
+		if got := v.MostlyUnannounced(cfg); got != (tc.want && !v.Pass) {
+			t.Fatalf("%d of 10 without an announcement (pass=%v): MostlyUnannounced = %v, want %v", tc.unannounced, v.Pass, got, tc.want)
+		}
+		if v.NoAnnouncement != tc.unannounced {
+			t.Fatalf("verdict counts %d, want %d", v.NoAnnouncement, tc.unannounced)
+		}
+	}
+	// A passing set is never unannounced, however the rest came out.
+	v, _ := Judge(boundariesWith(10, 0, ReasonNoAnnouncement), cfg)
+	if !v.Pass || v.MostlyUnannounced(cfg) {
+		t.Fatalf("a passing set must not be unannounced: %+v", v)
+	}
+}
+
 func TestJudgeEdgeCases(t *testing.T) {
 	v, err := Judge(nil, DefaultVerdictConfig())
 	if err != nil {
@@ -270,6 +342,20 @@ func TestJudgeEdgeCases(t *testing.T) {
 		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MinShiftAgreement: 1.1},
 		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MinShiftAgreement: math.NaN()},
 	} {
+		if _, err := Judge(nil, bad); err == nil {
+			t.Errorf("config %+v should be refused", bad)
+		}
+	}
+	// The two share limits are validated as well: a limit of zero would call every
+	// set silent or unannounced.
+	for _, mutate := range []func(*VerdictConfig){
+		func(c *VerdictConfig) { c.MaxNoSpeechFraction = 0 },
+		func(c *VerdictConfig) { c.MaxNoSpeechFraction = 1.1 },
+		func(c *VerdictConfig) { c.MinUnannouncedFraction = 0 },
+		func(c *VerdictConfig) { c.MinUnannouncedFraction = math.NaN() },
+	} {
+		bad := DefaultVerdictConfig()
+		mutate(&bad)
 		if _, err := Judge(nil, bad); err == nil {
 			t.Errorf("config %+v should be refused", bad)
 		}
