@@ -687,6 +687,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// A single-book apply the library scan holds past the request's wait
 	// bound is handed to metadata.apply-when-scanned (apply_when_scanned_op.go).
 	metadataH.SetQueuedApplyEnqueuer(s)
+	// The write-back routes require library.edit_metadata; renaming files needs
+	// library.organize, asked of the caller through the server's own permission
+	// semantics (auth disabled, first-run bypass, core identity).
+	metadataH.SetPermissionHolds(metadatahandler.PermissionHolds(s.permHolds()))
 	if s.outcomeLedger != nil {
 		metadataH.SetOutcomes(s.outcomeLedger)
 		metadataH.SetOutcomeReader(s.outcomeLedger)
