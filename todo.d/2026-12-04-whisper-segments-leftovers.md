@@ -1,0 +1,4 @@
+- [ ] **Whisper timestamped segments (#5203): three leftovers from the review**
+  - [ ] A request that mixes timed and untimed jobs is gated as timed for all of them, so during a partial rollout its untimed jobs are restricted to `path_windows` workers too. Choose the refusal per job (or split the request by capability) in `TranscribeByPathBatch`, `internal/transcribe/path.go` (the `refusal := pathRefusal` loop).
+  - [ ] A no-speech window (empty text) is never journalled, because `endpointJournal.put` skips an empty `Text` (`internal/transcribe/journal.go`), so it is re-transcribed on every run. Journal a reported-empty timed result, which needs a way to tell it from a failed one.
+  - [ ] Jobs rejected up front for an invalid `Window.Offset` (`rejectInvalidWindows`, `internal/transcribe/path.go`) are not counted in `OnProgress`, so the progress total excludes them. Count them as done, or add them to the total.
