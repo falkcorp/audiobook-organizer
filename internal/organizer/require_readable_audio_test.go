@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -665,28 +666,113 @@ func TestPerformOrganizeStats_InLibraryBookWithAnAudioFaultIsRenamedNotHeld(t *t
 	}
 }
 
+// countAudioUnder counts the .mp3 files under dir.
+func countAudioUnder(t *testing.T, dir string) int {
+	t.Helper()
+	n := 0
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Ext(p) == ".mp3" {
+			n++
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("walk %s: %v", dir, err)
+	}
+	return n
+}
+
+// The filter gates only books outside RootDir, but a run with the gate on re-reads
+// each book under its scan lock just before organizing it. A book the filter saw
+// INSIDE the library and a scan has since pointed outside would be copied in
+// unchecked: the audio gate has to be applied to the row as it is now. The
+// control with a healthy file proves the same path organizes a book the gate
+// passes, so the hold is the gate speaking and not the move failing.
+func TestOrganizeBooks_BookMovedOutOfTheLibraryMidRunIsGated(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		failedProbes int
+		wantHeld     bool
+	}{
+		{"settled fault on record is held and not copied in", database.DeepScanMaxAttempts, true},
+		{"healthy file is organized", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, store, root := setupInPlace(t)
+			fakeProbe(t, func(string) (*mediainfo.MediaInfo, error) { return &mediainfo.MediaInfo{}, nil })
+			// The stored row: outside the library, as the scan left it.
+			b := audioGateBook(t, store, "moved-out", secs(3600), 3600*boolToInt(!tc.wantHeld), tc.failedProbes)
+			// The listing the filter judged: the same book, then inside the library.
+			listed := *b
+			listed.FilePath = filepath.Join(root, "misfiled", "moved-out.mp3")
+			if !bookIsInLibrary(&listed, root) || bookIsInLibrary(b, root) {
+				t.Fatalf("fixture: listed in library = %v, stored in library = %v", bookIsInLibrary(&listed, root), bookIsInLibrary(b, root))
+			}
+
+			stats := svc.organizeBooksHeld(context.Background(), []database.Book{listed}, nil, &noopLogger{}, "", true, nil, nil, &audioRecheck{rootDir: root})
+
+			if tc.wantHeld {
+				if stats.Skipped != 1 || stats.Collisions[OutcomeUnreadableAudio] != 1 || stats.Organized+stats.ReOrganized != 0 || stats.Failed != 0 {
+					t.Fatalf("want the moved book skipped as unreadable_audio, got %+v", stats)
+				}
+				if n := countAudioUnder(t, root); n != 0 {
+					t.Fatalf("%d audio file(s) were copied into the library for a book the gate holds", n)
+				}
+				return
+			}
+			if stats.Skipped != 0 || stats.Organized+stats.ReOrganized != 1 {
+				t.Fatalf("want the healthy moved book organized, got %+v", stats)
+			}
+			if n := countAudioUnder(t, root); n == 0 {
+				t.Fatal("the healthy book was not copied into the library")
+			}
+		})
+	}
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // claim is check-and-record in one step: of any number of callers racing for one
 // row inside the gap, exactly one is granted it, and release gives it back.
+//
+// The overlap is forced, not hoped for. claim reads the clock before it takes
+// the ledger's lock, so a clock that parks every caller until all of them have
+// read it puts every caller between "decided it is due" and "records it" at the
+// same moment. A check that is separate from the record would then grant every
+// one of them; the atomic claim grants exactly one, whatever the scheduler does.
 func TestAudioRetryLedger_ClaimIsAtomic(t *testing.T) {
 	advance := freezeRetryClock(t)
+	frozen := audioRetryNow
 	var l audioRetryLedger
 
 	const racers = 64
+	var arrived atomic.Int32
+	allArrived := make(chan struct{})
+	audioRetryNow = func() time.Time {
+		if arrived.Add(1) == racers {
+			close(allArrived)
+		}
+		<-allArrived
+		return frozen()
+	}
 	var granted atomic.Int32
-	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for range racers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			<-start
 			if l.claim("row") {
 				granted.Add(1)
 			}
 		}()
 	}
-	close(start)
 	wg.Wait()
+	audioRetryNow = frozen
 	if granted.Load() != 1 {
 		t.Fatalf("%d of %d racing claims were granted, want exactly 1", granted.Load(), racers)
 	}
@@ -712,10 +798,13 @@ func TestAudioRetryLedger_ClaimIsAtomic(t *testing.T) {
 
 // Two runs inside the gate at once (the post-scan hook under library.scan's
 // ConcurrencyKey, the scheduled organize under its own) over a book whose row has
-// a failure on record: the row is measured once, and the failure counts as ONE
-// more attempt, not one per run. With a separate check and record, every run
-// that read "due" before the first finished probed the row, and a single
-// transient fault walked it toward the three-attempt ceiling in one burst.
+// a failure on record: the row is measured once. With a separate check and
+// record, every run that read "due" before the first finished probed the row, so
+// the same file was probed once per run. Each of those runs then stored its own
+// copy of the row, so the last store won and the others' results were lost; the
+// attempt count the rows end on does not tell the two behaviours apart (every
+// run starts from the same stored count), which is why only the probe count is
+// asserted.
 func TestAudioGate_ConcurrentRunsMeasureAFailedRowOnce(t *testing.T) {
 	freezeRetryClock(t)
 	svc, store, _ := setupInPlace(t)
@@ -744,9 +833,6 @@ func TestAudioGate_ConcurrentRunsMeasureAFailedRowOnce(t *testing.T) {
 
 	if calls.Load() != 1 {
 		t.Fatalf("%d concurrent runs probed the row %d times, want 1", runs, calls.Load())
-	}
-	if got := rowOf(t, store, b.ID).Scan.DurationOK.Attempts; got != 2 {
-		t.Fatalf("attempts = %d, want 2 (the one on record plus one retry)", got)
 	}
 	for i, why := range reasons {
 		if why == "" {

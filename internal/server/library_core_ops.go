@@ -636,8 +636,11 @@ func organizeResult(stats *organizer.Stats) map[string]any {
 	}
 	conflicts := make(map[string]int)
 	for outcome, n := range stats.Collisions {
-		if stats.Held[outcome] == 0 && n > 0 {
-			conflicts[outcome] = n
+		// Collisions[o] counts every book with outcome o, the filter's held books
+		// (Held[o]) included; conflicts is what is left, the books that reached
+		// the per-book step and ended in o (a folder-scope skip, a re-check hold).
+		if rest := n - stats.Held[outcome]; rest > 0 {
+			conflicts[outcome] = rest
 		}
 	}
 	if len(conflicts) > 0 {
@@ -682,7 +685,7 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		FetchMetadataFirst: p.FetchMetadataFirst,
 		OperationID:        opID,
 		// Per-book scan lock: a running scan never reads a book while
-		// this organize moves it (organizer.organizeBooksOpts).
+		// this organize moves it (organizer.organizeBooksHeld).
 		LockBooksAgainstScan: true,
 		// Automatic and bulk runs honour the audio gate, a user's explicit
 		// pick does not: organizeEnforcesAudioGate says which is which.

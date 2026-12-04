@@ -321,6 +321,36 @@ func TestLibraryOrganizeCoreReportsOutcomeCountsOnTheOpResult(t *testing.T) {
 		})
 	}
 
+	t.Run("conflicts keep the books that ended in an outcome the filter also held", func(t *testing.T) {
+		// 3 books in unreadable_audio: 2 held by the filter before the run, 1
+		// skipped by the per-book re-check during it. Only the third is a conflict;
+		// the old rule dropped the whole outcome as soon as any book was held.
+		got := organizeResult(&organizer.Stats{
+			Total:      5,
+			Skipped:    1,
+			Held:       map[string]int{organizer.OutcomeUnreadableAudio: 2},
+			Collisions: map[string]int{organizer.OutcomeUnreadableAudio: 3, organizer.OutcomeLeftFolderScope: 1},
+		})
+		require.Equal(t, map[string]int{
+			organizer.OutcomeUnreadableAudio: 1,
+			organizer.OutcomeLeftFolderScope: 1,
+		}, got["conflicts"])
+		require.Equal(t, 2, got["held_total"])
+
+		// A folder-scope skip under an outcome the load also held.
+		scoped := organizeResult(&organizer.Stats{
+			Held:       map[string]int{organizer.OutcomeLeftFolderScope: 1},
+			Collisions: map[string]int{organizer.OutcomeLeftFolderScope: 2},
+		})
+		require.Equal(t, map[string]int{organizer.OutcomeLeftFolderScope: 1}, scoped["conflicts"])
+
+		onlyHeld := organizeResult(&organizer.Stats{
+			Held:       map[string]int{organizer.OutcomeUnreadableAudio: 2},
+			Collisions: map[string]int{organizer.OutcomeUnreadableAudio: 2},
+		})
+		require.NotContains(t, onlyHeld, "conflicts", "books only the filter held are not conflicts")
+	})
+
 	t.Run("nothing held is an explicit zero, and no stats means no result", func(t *testing.T) {
 		got := organizeResult(&organizer.Stats{Organized: 1, Total: 1})
 		require.Equal(t, 0, got["held_total"])

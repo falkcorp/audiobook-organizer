@@ -465,13 +465,17 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	log.Debug("Organize: %s", logMsg)
 
 	// Perform organization
+	var recheck *audioRecheck
+	if req.RequireReadableAudio {
+		recheck = &audioRecheck{rootDir: heldBack.rootDir}
+	}
 	held := heldBack.counts()
 	for outcome, n := range scopeHeld {
 		if n > 0 {
 			held[outcome] += n
 		}
 	}
-	stats := orgSvc.organizeBooksHeld(ctx, booksToOrganize, alreadyCorrect, log, req.OperationID, req.LockBooksAgainstScan, scope, held)
+	stats := orgSvc.organizeBooksHeld(ctx, booksToOrganize, alreadyCorrect, log, req.OperationID, req.LockBooksAgainstScan, scope, held, recheck)
 	for outcome, n := range held {
 		stats.addCollision(outcome, n)
 	}
@@ -882,6 +886,11 @@ type filterHeldBack struct {
 	placeholderTitle       int // OutcomePlaceholderSkipped
 	versionGroupUnreadable int // OutcomeVersionGroupUnreadable
 	unreadableAudio        int // OutcomeUnreadableAudio
+
+	// rootDir is the library root the filter judged every book against. The run
+	// reuses it (audioRecheck) so the filter and the per-book re-check agree on
+	// which books were inside the library without a second config read.
+	rootDir string
 }
 
 // counts is the held-back books by outcome, omitting reasons that held none.
@@ -1095,6 +1104,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		placeholderTitle:       skippedPlaceholderTitle,
 		versionGroupUnreadable: skippedVersionGroupUnreadable,
 		unreadableAudio:        skippedUnreadableAudio,
+		rootDir:                rootDir,
 	}
 }
 
@@ -1129,6 +1139,17 @@ type audioGate struct {
 	svc        *Service
 	mu         sync.Mutex
 	probesLeft int
+}
+
+// audioRecheck carries what the per-book step of an organize run needs to apply
+// the audio gate to a book the filter did not gate. The filter gates only books
+// outside the library (a book inside it is renamed in place, no bytes copied),
+// but a book is re-read under its scan lock just before it is organized, and a
+// scan can have moved its file_path out of the library in between. Organized as
+// it is now it would be COPIED in, unchecked: exactly what the gate exists to
+// stop. rootDir is the root the filter used.
+type audioRecheck struct {
+	rootDir string
 }
 
 // heldReason says why book is held back by the audio gate, or "" when it may be
@@ -1833,7 +1854,11 @@ func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil |
 // carried on the returned Stats and reported in the run's summary line and
 // organize_summary row, which are written before this returns and so cannot be
 // amended by the caller afterwards.
-func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int) *Stats {
+//
+// recheck, when non-nil (the run has the audio gate on), is the gate's second
+// look at a book that moved out of the library after the filter judged it (see
+// audioRecheck). nil for a run without the gate.
+func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int, recheck *audioRecheck) *Stats {
 	stats := &Stats{Total: len(booksToOrganize) + len(alreadyCorrect)}
 	if len(held) > 0 {
 		stats.Held = held
@@ -1857,6 +1882,13 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 	fragmentCollapsed := orgSvc.detectFragmentCollapse(ctx, booksToOrganize)
 
 	const numWorkers = 8
+
+	// The re-check's own probe budget: the filter's gate is local to the filter,
+	// and a re-check is rare (a book moved out of the library mid-run).
+	var recheckGate *audioGate
+	if recheck != nil {
+		recheckGate = &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+	}
 
 	// organizeOne is one book's organize: file operations, rows, iTunes
 	// write-back and progress. The caller holds the book's scan lock when
@@ -1897,7 +1929,21 @@ func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []
 			if fresh.Series == nil && sameIntPtr(fresh.SeriesID, book.SeriesID) {
 				fresh.Series = book.Series
 			}
+			listed := book
 			book = *fresh
+			if recheck != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
+				// The filter saw this book inside the library and so did not
+				// gate it; it is outside now. Gate it as the filter would have.
+				if reason := recheckGate.heldReason(&book, log); reason != "" {
+					log.Warn("Organize: holding back %s: it moved out of the library after the filter and %s", book.ID, reason)
+					statsMu.Lock()
+					stats.Skipped++
+					stats.addCollision(OutcomeUnreadableAudio, 1)
+					statsMu.Unlock()
+					progressCounter.Add(1)
+					return
+				}
+			}
 		}
 
 		if scope != nil {
