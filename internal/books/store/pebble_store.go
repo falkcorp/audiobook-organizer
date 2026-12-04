@@ -259,18 +259,23 @@ type PebbleStore struct {
 	// chapterGen counts this process's writes to the two stores the chapter
 	// review queue reads, so a cache of the queue (ChapterSetScanner.ChapterGeneration,
 	// pebble_store_chapters.go) can tell it is stale: every SaveChaptersForBook and
-	// DeleteChaptersForBook, a DeleteBook that removed a chapter set, every write of
-	// a chapters.refused review item (upsert, decide, claim, delete: each goes
-	// through noteChapterRefusalWrite) and a RebuildReviewStatusIndex that wrote.
-	// It does not see a book or book-file row change (listingGen does), and it does
-	// not see another process's writes.
+	// DeleteChaptersForBook, every write of a chapters.refused review item (upsert,
+	// decide, claim, delete: each goes through noteChapterRefusalWrite) and a
+	// RebuildReviewStatusIndex that wrote. It is not moved by DeleteBook (a book
+	// delete moves listingGen, even when it removes a chapter set), by any book or
+	// book-file row change (listingGen), or by another process's writes.
 	chapterGen atomic.Uint64
-	// listingGen counts this process's writes to the rows the chapter review queue
-	// derives its listing from besides the chapter table: book rows (create, update,
-	// soft-delete, merge, delete), book-file rows (create, update, retire, move,
-	// duration, delete), the author rows a book's listing names, and the book
-	// version rows that say which files are the active version's. See
-	// ListingGeneration (pebble_store_chapters.go) for where it is bumped and why.
+	// listingGen counts this process's writes that change a field the chapter
+	// review queue lists from besides the chapter table. Exactly these move it:
+	// a book row written with a different title, author_id or soft-delete flag
+	// (or a book row that did not exist), a book delete; a book-file row written
+	// with a different book_id, version_id, retired flag, duration, title, file
+	// path or original filename (or a file row that did not exist), a file delete;
+	// an author written with a different name (or new), an author delete; a
+	// version write that changes which version is active; and any of those
+	// write-throughs that cannot be compared (buffered for the warmup replay, memdb
+	// off, failed). Scan-cache stamps, fingerprints, hashes, credits, series,
+	// narrators and every other column do not. The list lives in listing_fields.go.
 	listingGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
@@ -4132,10 +4137,9 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	}
 
 	// Delete this book's persisted chapter list (abs-sync TASK-06), only when
-	// one exists (stageDeleteIfPresent: no tombstone for an absent key). The
-	// chapter generation moves after the commit (below), whether or not a set
-	// existed: a chapter-review cache built from a scan that held the book must
-	// not keep serving it.
+	// one exists (stageDeleteIfPresent: no tombstone for an absent key). A cache
+	// of the chapter review queue that held the set learns of the delete from the
+	// listing generation, which the memdb write-through below moves.
 	if _, err := p.stageDeleteIfPresent(batch, chaptersKey(id)); err != nil {
 		batch.Close()
 		return err
@@ -4281,12 +4285,11 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	if cacheRowDeleted {
 		p.bumpMetadataCacheGeneration(id)
 	}
-	// After the commit, never before: a scan that began between a bump and the
-	// commit would still read the book and its set and be filed under the new
-	// generation. Unconditional: a delete that removed no set still removes the
-	// book from the listing the queue derives (a book with no stored set is listed
-	// as synthesized), and the generation is what a cached queue is compared with.
-	p.chapterGen.Add(1)
+	// No chapter-generation bump here: the memdb write-through below moves
+	// listingGen on every book delete (DeleteBookFromMemDB), after the commit, and
+	// the queue's cache is compared with both counters. That one path covers a
+	// delete that removed a chapter set and one that removed none (a book with no
+	// stored set is listed as synthesized, so its delete changes the listing too).
 	unlockNarrators()
 	unlockAuthors()
 	authorsLocked = false
@@ -5109,8 +5112,11 @@ func (p *PebbleStore) CreateBookVersion(v *BookVersion) (*BookVersion, error) {
 	if err := b.Commit(pebble.Sync); err != nil {
 		return nil, err
 	}
-	// After the commit: see UpdateBookVersion.
-	p.listingGen.Add(1)
+	// After the commit: only an active version moves the active-version index
+	// (see UpdateBookVersion).
+	if v.Status == BookVersionStatusActive {
+		p.listingGen.Add(1)
+	}
 	return v, nil
 }
 
@@ -5246,9 +5252,14 @@ func (p *PebbleStore) UpdateBookVersion(v *BookVersion) error {
 	if err := b.Commit(pebble.Sync); err != nil {
 		return err
 	}
-	// After the commit: a status change moves the active-version index, which
-	// decides which files the chapter review queue counts (ListingGeneration).
-	p.listingGen.Add(1)
+	// After the commit: the active-version index decides which files the chapter
+	// review queue counts, so the counter moves when this write set or cleared it
+	// (listing_fields.go). A rewrite of a version that was and stays the book's
+	// active one leaves the index as it was.
+	if (prev.Status == BookVersionStatusActive) != (v.Status == BookVersionStatusActive) ||
+		(v.Status == BookVersionStatusActive && prev.BookID != v.BookID) {
+		p.listingGen.Add(1)
+	}
 	return nil
 }
 
@@ -5408,9 +5419,11 @@ func (p *PebbleStore) DeleteBookVersionIf(id string, guard func(cur *BookVersion
 	if err := b.Commit(pebble.Sync); err != nil {
 		return err
 	}
-	// After the commit: the active-version index decides which files the chapter
-	// review queue counts (ListingGeneration).
-	p.listingGen.Add(1)
+	// After the commit: only deleting the active version changes the index the
+	// chapter review queue counts files by (listing_fields.go).
+	if v.Status == BookVersionStatusActive {
+		p.listingGen.Add(1)
+	}
 	return nil
 }
 
