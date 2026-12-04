@@ -12,13 +12,23 @@ import (
 	"testing"
 )
 
+// matchSingle matches one chapter against transcripts. The matcher only takes a
+// whole set, because claiming an announcement needs to see every boundary.
+func matchSingle(ch Chapter, trs []Transcript, cfg MatchConfig) (BoundaryResult, error) {
+	rs, err := MatchChapters([]Chapter{ch}, trs, cfg)
+	if err != nil {
+		return BoundaryResult{}, err
+	}
+	return rs[0], nil
+}
+
 // matchOne runs the matcher on a single boundary at 100 s whose window is
 // [95, 115]. The segments' times are relative to the clip, so a heading said
 // at 100.0 s has Start 5.
 func matchOne(t *testing.T, title string, segs ...Segment) BoundaryResult {
 	t.Helper()
 	tr := []Transcript{{Window: Window{StartSec: 95, EndSec: 115, Boundaries: []int{0}}, Segments: segs}}
-	r, err := MatchBoundary(0, Chapter{StartSec: 100, Title: title}, tr, DefaultMatchConfig())
+	r, err := matchSingle(Chapter{StartSec: 100, Title: title}, tr, DefaultMatchConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +164,7 @@ func TestMatchBoundaryFarAnnouncementIsNotAMatch(t *testing.T) {
 			seg(45, 48, "Chapter Seven. The Cult."), // 40 s after the boundary
 		},
 	}}
-	r, err := MatchBoundary(0, Chapter{StartSec: 100}, tr, DefaultMatchConfig())
+	r, err := matchSingle(Chapter{StartSec: 100}, tr, DefaultMatchConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,38 +233,38 @@ func TestMatchBoundaryReasons(t *testing.T) {
 	chapter := Chapter{StartSec: 100}
 
 	t.Run("no window covers the boundary", func(t *testing.T) {
-		r, _ := MatchBoundary(0, chapter, []Transcript{{Window: Window{StartSec: 300, EndSec: 320}, Segments: []Segment{seg(0, 2, "Chapter One.")}}}, cfg)
+		r, _ := matchSingle(chapter, []Transcript{{Window: Window{StartSec: 300, EndSec: 320}, Segments: []Segment{seg(0, 2, "Chapter One.")}}}, cfg)
 		if r.Confirmed || r.Reason != ReasonNoTranscript {
 			t.Fatalf("got %+v", r)
 		}
 	})
 	t.Run("no transcripts at all", func(t *testing.T) {
-		r, _ := MatchBoundary(0, chapter, nil, cfg)
+		r, _ := matchSingle(chapter, nil, cfg)
 		if r.Reason != ReasonNoTranscript {
 			t.Fatalf("got %+v", r)
 		}
 	})
 	t.Run("window covers but nothing was recognised", func(t *testing.T) {
-		r, _ := MatchBoundary(0, chapter, []Transcript{{Window: win}}, cfg)
+		r, _ := matchSingle(chapter, []Transcript{{Window: win}}, cfg)
 		if r.Reason != ReasonNoSpeech {
 			t.Fatalf("got %+v", r)
 		}
 	})
 	t.Run("blank segments are no speech", func(t *testing.T) {
-		r, _ := MatchBoundary(0, chapter, []Transcript{{Window: win, Segments: []Segment{seg(5, 8, "   ")}}}, cfg)
+		r, _ := matchSingle(chapter, []Transcript{{Window: win, Segments: []Segment{seg(5, 8, "   ")}}}, cfg)
 		if r.Reason != ReasonNoSpeech {
 			t.Fatalf("got %+v", r)
 		}
 	})
 	t.Run("speech outside tolerance only", func(t *testing.T) {
 		w := Window{StartSec: 95, EndSec: 200}
-		r, _ := MatchBoundary(0, chapter, []Transcript{{Window: w, Segments: []Segment{seg(80, 85, "Bruce Wayne watched.")}}}, cfg)
+		r, _ := matchSingle(chapter, []Transcript{{Window: w, Segments: []Segment{seg(80, 85, "Bruce Wayne watched.")}}}, cfg)
 		if r.Reason != ReasonNoSpeech {
 			t.Fatalf("got %+v", r)
 		}
 	})
 	t.Run("invalid config is an error", func(t *testing.T) {
-		if _, err := MatchBoundary(0, chapter, nil, MatchConfig{EarlySec: -1}); err == nil {
+		if _, err := matchSingle(chapter, nil, MatchConfig{EarlySec: -1}); err == nil {
 			t.Fatal("want an error")
 		}
 	})
@@ -287,4 +297,277 @@ func TestSplitSentences(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", tc.text, got, tc.want)
 		}
 	}
+}
+
+// matchSet matches several chapters against one transcript whose window starts
+// at winStart and runs for winLen seconds. Segment times are clip-relative.
+func matchSet(t *testing.T, chapters []Chapter, winStart, winLen float64, segs ...Segment) []BoundaryResult {
+	t.Helper()
+	tr := []Transcript{{Window: Window{StartSec: winStart, EndSec: winStart + winLen}, Segments: segs}}
+	rs, err := MatchChapters(chapters, tr, DefaultMatchConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rs
+}
+
+func confirmedCount(rs []BoundaryResult) int {
+	n := 0
+	for _, r := range rs {
+		if r.Confirmed {
+			n++
+		}
+	}
+	return n
+}
+
+// One spoken announcement is evidence for ONE boundary. These are the
+// reviewer's probes: before, each confirmed both boundaries.
+func TestMatchChaptersOneAnnouncementConfirmsOneBoundary(t *testing.T) {
+	t.Run("chapter one said between chapters at 100 s and 106 s", func(t *testing.T) {
+		rs := matchSet(t, []Chapter{{StartSec: 100}, {StartSec: 106}}, 95, 31, seg(9, 11.5, "Chapter One."))
+		if confirmedCount(rs) != 1 {
+			t.Fatalf("confirmed %d, want exactly 1: %+v", confirmedCount(rs), rs)
+		}
+		// 104 s is 2 s before 106 s and 4 s after 100 s.
+		if !rs[1].Confirmed || rs[0].Confirmed || rs[0].Reason != ReasonDuplicate {
+			t.Fatalf("the nearer boundary keeps it and the other is a duplicate: %+v", rs)
+		}
+	})
+	t.Run("dedication at 100 s and prologue at 108 s with prologue said at 109 s", func(t *testing.T) {
+		rs := matchSet(t, []Chapter{{StartSec: 100, Title: "Dedication"}, {StartSec: 108, Title: "Prologue"}}, 95, 31, seg(14, 15.5, "Prologue."))
+		if confirmedCount(rs) != 1 || !rs[1].Confirmed || rs[0].Reason != ReasonDuplicate {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+	t.Run("both announced is both confirmed", func(t *testing.T) {
+		rs := matchSet(t, []Chapter{{StartSec: 100}, {StartSec: 106}}, 95, 31,
+			seg(5.5, 7, "Chapter One."), seg(11.5, 13, "Chapter Two."))
+		if confirmedCount(rs) != 2 || rs[0].Evidence.Number != 1 || rs[1].Evidence.Number != 2 {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+	t.Run("equidistant goes to the earlier boundary", func(t *testing.T) {
+		rs := matchSet(t, []Chapter{{StartSec: 100}, {StartSec: 108}}, 95, 31, seg(9, 11, "Chapter One."))
+		if !rs[0].Confirmed || rs[1].Confirmed {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+	t.Run("input order does not matter", func(t *testing.T) {
+		rs := matchSet(t, []Chapter{{StartSec: 106}, {StartSec: 100}}, 95, 31, seg(9, 11.5, "Chapter One."))
+		if confirmedCount(rs) != 1 || !rs[0].Confirmed || rs[1].Reason != ReasonDuplicate {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+	t.Run("a boundary that loses one announcement still has its other evidence", func(t *testing.T) {
+		chapters := []Chapter{{StartSec: 100, Title: "The Killing Joke"}, {StartSec: 106, Title: "Hush"}}
+		rs := matchSet(t, chapters, 95, 31, seg(6, 8, "The Killing Joke."), seg(9.5, 12, "Chapter Three."))
+		if confirmedCount(rs) != 2 || rs[0].Evidence.Kind != EvidenceTitle || rs[1].Evidence.Kind != EvidenceMarker {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+	t.Run("a title only the farther boundary has is not claimable by the nearer one", func(t *testing.T) {
+		chapters := []Chapter{{StartSec: 100, Title: "The Killing Joke"}, {StartSec: 106, Title: "Hush"}}
+		rs := matchSet(t, chapters, 95, 31, seg(9.5, 12, "The Killing Joke."))
+		// 104.5 s is nearer to 106 s, but it is not Hush's title and was never a
+		// candidate for it, so the Killing Joke boundary keeps it.
+		if !rs[0].Confirmed || rs[1].Confirmed || rs[1].Reason != ReasonNoAnnouncement {
+			t.Fatalf("got %+v", rs)
+		}
+	})
+}
+
+func TestMatchBoundaryBareNumber(t *testing.T) {
+	tests := []struct {
+		name       string
+		title      string
+		text       string
+		wantOK     bool
+		wantKind   EvidenceKind
+		wantNumber int
+	}{
+		{name: "number word", title: "Chapter 7", text: "Seven.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 7},
+		{name: "digit", title: "Chapter 7", text: "7.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 7},
+		{name: "lowercase without punctuation", title: "Chapter 7", text: "seven", wantOK: true, wantKind: EvidenceNumber, wantNumber: 7},
+		{name: "compound number", title: "Chapter 21", text: "Twenty-one.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 21},
+		{name: "provider title 1, spoken word", title: "1", text: "One.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 1},
+		{name: "provider title 01, spoken word", title: "01", text: "One.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 1},
+		{name: "provider title 1, spoken digit", title: "1", text: "1.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 1},
+		{name: "provider title 01, spoken digit", title: "01", text: "1.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 1},
+		{name: "provider title 007 is chapter 7", title: "007", text: "Seven.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 7},
+		{name: "provider number with a full stop", title: "7.", text: "Seven.", wantOK: true, wantKind: EvidenceNumber, wantNumber: 7},
+		{name: "the heading still wins", title: "Chapter 7", text: "Chapter seven.", wantOK: true, wantKind: EvidenceMarker, wantNumber: 7},
+		{name: "a different number", title: "Chapter 7", text: "Eight."},
+		{name: "a different number for 01", title: "01", text: "Two."},
+		{name: "two numbers", title: "Chapter 7", text: "Seven eleven."},
+		{name: "not the whole sentence", title: "Chapter 7", text: "Seven men stood guard."},
+		{name: "no provider number", title: "The Cowl", text: "Seven."},
+		{name: "no provider title at all", title: "", text: "Seven."},
+		{name: "a roman numeral is a pronoun", title: "Chapter 1", text: "I."},
+		{name: "a provider part is not a chapter", title: "Part 7", text: "Seven."},
+		{name: "a year is not a chapter number", title: "Chapter 7", text: "1939."},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := matchOne(t, tc.title, seg(5, 6.5, tc.text), seg(6.6, 9, "Bruce Wayne watched the city from the rooftop."))
+			if r.Confirmed != tc.wantOK {
+				t.Fatalf("Confirmed = %v (reason %s, evidence %+v), want %v", r.Confirmed, r.Reason, r.Evidence, tc.wantOK)
+			}
+			if !tc.wantOK {
+				return
+			}
+			ev := r.Evidence
+			if ev.Kind != tc.wantKind || ev.Number != tc.wantNumber || ev.NumberMismatch {
+				t.Fatalf("evidence = %+v, want %s %d", ev, tc.wantKind, tc.wantNumber)
+			}
+		})
+	}
+}
+
+// Only a full stop or a title may end a heading. A comma that starts more
+// narration does not: these are the reviewer's inputs.
+func TestMatchBoundaryHeadingMustEndTheSentenceOrBeATitle(t *testing.T) {
+	refused := []string{
+		"Part Two, Bruce knew, was harder.",
+		"Section 3, paragraph 2 states the rule.",
+		"Introduction, please, Alfred said.",
+		"Chapter Seven Bruce stared at the ceiling.",
+		// Accepted before the tightening (the intro classifier's rule), now narration.
+		"Prologue Bruce Wayne stood on the ledge.",
+		"Chapter seven of the manual described the cowl.",
+	}
+	for _, text := range refused {
+		t.Run("refused "+text, func(t *testing.T) {
+			if r := matchOne(t, "", seg(5, 8, text)); r.Confirmed {
+				t.Fatalf("%q confirmed: %+v", text, r.Evidence)
+			}
+		})
+	}
+	accepted := []struct {
+		text      string
+		wantTitle string
+	}{
+		{"Chapter seven,", ""},
+		{"Chapter seven:", ""},
+		{"Chapter Seven.", ""},
+		{"Chapter 5, The Joker's Gambit.", "The Joker's Gambit"},
+		{"Chapter Seven - The Long Halloween", "The Long Halloween"},
+		{"Chapter 12: Hush", "Hush"},
+		{"Chapter Seven The Long Halloween", "The Long Halloween"},
+		{"Prologue. Bruce Wayne stood on the ledge.", ""},
+		{"Prologue", ""},
+		{"Part Two, Year Two.", "Year Two"},
+	}
+	for _, tc := range accepted {
+		t.Run("accepted "+tc.text, func(t *testing.T) {
+			r := matchOne(t, "", seg(5, 8, tc.text))
+			if !r.Confirmed || r.Evidence.Kind != EvidenceMarker || r.Evidence.SpokenTitle != tc.wantTitle {
+				t.Fatalf("%q: confirmed=%v evidence=%+v, want title %q", tc.text, r.Confirmed, r.Evidence, tc.wantTitle)
+			}
+		})
+	}
+}
+
+// How whisper writes a heading down: split across segments, led by glued
+// punctuation, or run on from the sentence before it.
+func TestMatchBoundaryWhisperFormatting(t *testing.T) {
+	t.Run("heading split across segments", func(t *testing.T) {
+		r := matchOne(t, "", seg(5, 5.8, "Chapter"), seg(6.2, 7.5, "seven."))
+		if !r.Confirmed || r.Evidence.Keyword != "chapter" || r.Evidence.Number != 7 || r.Evidence.Heard != "Chapter seven" {
+			t.Fatalf("got %v %+v", r.Confirmed, r.Evidence)
+		}
+		if math.Abs(r.Evidence.OffsetSec) > 0.1 {
+			t.Fatalf("a split heading is placed where it starts: offset %v", r.Evidence.OffsetSec)
+		}
+	})
+	t.Run("split heading then its title", func(t *testing.T) {
+		r := matchOne(t, "", seg(5, 5.8, "Chapter"), seg(6.2, 7.5, "seven."), seg(8, 10, "The Long Halloween."))
+		if !r.Confirmed || r.Evidence.SpokenTitle != "The Long Halloween" {
+			t.Fatalf("got %v %+v", r.Confirmed, r.Evidence)
+		}
+	})
+	t.Run("split heading with the title in the number's segment", func(t *testing.T) {
+		r := matchOne(t, "", seg(5, 5.8, "Chapter"), seg(6.2, 9, "seven. The Long Halloween."))
+		if !r.Confirmed || r.Evidence.Number != 7 || r.Evidence.SpokenTitle != "The Long Halloween" {
+			t.Fatalf("got %v %+v", r.Confirmed, r.Evidence)
+		}
+	})
+	t.Run("keyword and number too far apart are not one heading", func(t *testing.T) {
+		if r := matchOne(t, "", seg(5, 5.8, "Chapter"), seg(9, 10, "seven.")); r.Confirmed {
+			t.Fatalf("got %+v", r.Evidence)
+		}
+	})
+	t.Run("the number's segment is not read again as a bare number", func(t *testing.T) {
+		r := matchOne(t, "Chapter 7", seg(5, 5.8, "Chapter"), seg(6.2, 7.5, "seven."))
+		if !r.Confirmed || r.Evidence.Kind != EvidenceMarker {
+			t.Fatalf("got %v %+v", r.Confirmed, r.Evidence)
+		}
+		p, err := newPool([]Transcript{{Window: Window{StartSec: 95, EndSec: 115}, Segments: []Segment{seg(5, 5.8, "Chapter"), seg(6.2, 7.5, "seven.")}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.continued[0] || !p.continued[1] {
+			t.Fatalf("continued = %v, want [false true]", p.continued)
+		}
+	})
+	t.Run("a lone keyword with no number after it", func(t *testing.T) {
+		if r := matchOne(t, "", seg(5, 5.8, "Chapter"), seg(6.2, 8, "Bruce Wayne watched the city.")); r.Confirmed {
+			t.Fatalf("got %+v", r.Evidence)
+		}
+	})
+
+	for _, text := range []string{"...Chapter One.", "…Chapter One.", "- Chapter One.", "“Chapter One.”", "— Chapter One."} {
+		t.Run("leading punctuation "+text, func(t *testing.T) {
+			r := matchOne(t, "", seg(5, 8, text))
+			if !r.Confirmed || r.Evidence.Keyword != "chapter" || r.Evidence.Number != 1 {
+				t.Fatalf("%q: got %v %+v", text, r.Confirmed, r.Evidence)
+			}
+			if r.Evidence.OffsetSec < -0.1 || r.Evidence.OffsetSec > 1.5 {
+				t.Fatalf("%q: offset %v is not where the heading starts", text, r.Evidence.OffsetSec)
+			}
+		})
+	}
+
+	runOn := []struct {
+		name  string
+		title string
+		text  string
+		want  bool
+	}{
+		{"run-on heading with a matching provider title", "The Long Halloween", "That was the end of it Chapter Seven The Long Halloween", true},
+		{"run-on with the provider's numbered title", "Chapter 7: The Long Halloween", "That was the end of it Chapter Seven The Long Halloween", true},
+		{"run-on heading with no title to match", "", "That was the end of it Chapter Seven The Long Halloween", false},
+		{"run-on heading with a different provider title", "Year One", "That was the end of it Chapter Seven The Long Halloween", false},
+		{"run-on heading ending the segment", "", "That was the end of it, Chapter Seven.", true},
+		{"run-on heading ending the segment, no punctuation", "", "That was the end of it Chapter Seven", true},
+		{"lowercase and unpunctuated stays refused", "", "that was the end of it chapter seven", false},
+		{"lowercase unless a provider title matches", "The Long Halloween", "that was the end of it chapter seven the long halloween", true},
+		{"a chapter mentioned and then more narration", "", "Bruce read Chapter Seven of the manual twice.", false},
+		{"a lowercase chapter mentioned at the end", "", "Bruce read chapter seven.", false},
+		{"ellipsis glued mid-segment", "", "He said nothing...Chapter One.", true},
+		{"no number, no run-on heading", "", "That was the end of it, Chapter.", false},
+	}
+	for _, tc := range runOn {
+		t.Run(tc.name, func(t *testing.T) {
+			r := matchOne(t, tc.title, seg(5, 9, tc.text))
+			if r.Confirmed != tc.want {
+				t.Fatalf("%q: Confirmed = %v (evidence %+v), want %v", tc.text, r.Confirmed, r.Evidence, tc.want)
+			}
+		})
+	}
+
+	t.Run("a run-on heading is timed where it starts, not where its sentence starts", func(t *testing.T) {
+		// 16 s of segment, heading in its last tenth: late in the window, still inside tolerance.
+		r := matchOne(t, "", seg(0, 10, "Gotham was quiet that night and so it ended, Chapter One."))
+		if !r.Confirmed {
+			t.Fatalf("got %+v", r)
+		}
+		if r.Evidence.OffsetSec < 0 || r.Evidence.OffsetSec > 10 {
+			t.Fatalf("offset %v", r.Evidence.OffsetSec)
+		}
+		start := 95 + 10*float64(len("Gotham was quiet that night and so it ended, "))/float64(len("Gotham was quiet that night and so it ended, Chapter One."))
+		if math.Abs(r.Evidence.AtSec-start) > 0.01 {
+			t.Fatalf("AtSec = %v, want %v (the heading's position)", r.Evidence.AtSec, start)
+		}
+	})
 }
