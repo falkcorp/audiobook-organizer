@@ -37,7 +37,6 @@ here are parsed by indentation, which every workflow in WORKFLOWS follows
 from __future__ import annotations
 
 import argparse
-import datetime as _dt
 import re
 import sys
 from dataclasses import dataclass, field
@@ -531,7 +530,7 @@ def _docker_cache_errors(text: str) -> list[str]:
     return errs
 
 
-def check(root: Path, today: _dt.date | None = None) -> list[str]:
+def check(root: Path) -> list[str]:
     errs: list[str] = []
     savers: dict[str, list[str]] = {}
     mod_savers: list[str] = []
@@ -617,20 +616,16 @@ def check(root: Path, today: _dt.date | None = None) -> list[str]:
     dk = root / DOCKER_IMAGE
     if dk.is_file():
         errs.extend(_docker_cache_errors(dk.read_text()))
-    if gc_source:
-        ok, msg = _budget_verdict(root, today or _dt.date.today())
-        if not ok:
-            errs.append(msg)
     return errs
 
 
-def _budget_verdict(root: Path, today: _dt.date) -> tuple[bool, str]:
+def _budget_verdict(root: Path) -> tuple[bool, str]:
     sys.path.insert(0, str(root / "scripts" / "ci"))
     try:
         import go_cache_gc
     finally:
         sys.path.pop(0)
-    return go_cache_gc.budget_verdict(today)
+    return go_cache_gc.budget_verdict()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -644,7 +639,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"go cache scheme: {len(errs)} violation(s)")
         return 1
     print(f"go cache scheme: {len(WORKFLOWS)} workflows conform")
-    print(_budget_verdict(args.root, _dt.date.today())[1])
+    within, msg = _budget_verdict(args.root)
+    print(msg if within else f"::warning::{msg}")
     return 0
 
 

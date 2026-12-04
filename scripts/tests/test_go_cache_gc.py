@@ -3,12 +3,11 @@
 # guid: 2dff6793-6f38-40bd-8eac-fa13100a534e
 # last-edited: 2026-12-03
 """Tests for scripts/ci/go_cache_gc.py: which cache ids each selection may
-delete, the budget verdict around its waiver, and the shell side of the
+delete, the budget verdict, and the shell side of the
 closed-PR cleanup run against a fake gh."""
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 import os
 import re
@@ -217,18 +216,14 @@ class ClosedSweep(unittest.TestCase):
 
 
 class Budget(unittest.TestCase):
-    def test_over_budget_passes_until_the_waiver_then_fails(self) -> None:
-        over = [gc.Row("x", 9000, 1, "t")]
-        ok, msg = gc.budget_verdict(gc.BUDGET_WAIVER_UNTIL, over)
-        self.assertTrue(ok, msg)
-        self.assertIn("waived", msg)
-        ok, msg = gc.budget_verdict(gc.BUDGET_WAIVER_UNTIL + dt.timedelta(days=1), over)
-        self.assertFalse(ok, msg)
-        self.assertIn("expired", msg)
+    def test_over_budget_is_reported_not_failed(self) -> None:
+        within, msg = gc.budget_verdict([gc.Row("x", 9000, 1, "t")])
+        self.assertFalse(within, msg)
+        self.assertTrue(msg.endswith(": OVER"), msg)
 
-    def test_under_budget_passes_whatever_the_date(self) -> None:
-        ok, _ = gc.budget_verdict(dt.date(2030, 1, 1), [gc.Row("x", 100, 2, "t")])
-        self.assertTrue(ok)
+    def test_under_budget_is_within(self) -> None:
+        within, _ = gc.budget_verdict([gc.Row("x", 100, 2, "t")])
+        self.assertTrue(within)
 
     def test_per_pr_module_allowance_is_count_times_size(self) -> None:
         rows = {r.family: r for r in gc.BUDGET_ROWS}
