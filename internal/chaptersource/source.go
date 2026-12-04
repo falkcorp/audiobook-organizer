@@ -176,6 +176,15 @@ func ClassifyEmbedded(in []Span) Verdict {
 			return Verdict{Reason: ReasonMalformedSpans}
 		}
 	}
+	// One title on every span of a regular grid is a placeholder by repetition even
+	// when the title is not one by shape: a rip tool that names every track after the
+	// book ("<book> - 2019", "Gotham Central") leaves a grid of N identical chapters
+	// that navigates nowhere. Distinct titles on a grid stay real (a 1939/1974/1986
+	// list is a list of years), and identical titles on irregular boundaries stay
+	// real (the boundaries are somebody's).
+	if identicalTitles(spans) && isGrid(spans) {
+		return Verdict{Reason: ReasonFakeGrid}
+	}
 	for _, s := range spans {
 		if !IsPlaceholderTitle(s.Title) {
 			return Verdict{Real: true}
@@ -185,6 +194,18 @@ func ClassifyEmbedded(in []Span) Verdict {
 		return Verdict{Reason: ReasonFakeGrid}
 	}
 	return Verdict{Real: true, Reason: ReasonPlaceholderTitles}
+}
+
+// identicalTitles reports whether every span carries the same title, compared
+// trimmed and case-folded.
+func identicalTitles(spans []Span) bool {
+	first := strings.ToLower(strings.TrimSpace(spans[0].Title))
+	for _, s := range spans[1:] {
+		if strings.ToLower(strings.TrimSpace(s.Title)) != first {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanSpans collapses spans that share a start after ms rounding (keeping the
