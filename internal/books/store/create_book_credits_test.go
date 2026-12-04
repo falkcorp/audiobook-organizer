@@ -319,6 +319,42 @@ func TestCreateBook_NoDerivedCreditSuppressesTheOneAuthorFill(t *testing.T) {
 	require.False(t, got.NoDerivedCredit)
 }
 
+// A derived create returns, and writes through to memdb, the book as stored:
+// the credit rows it wrote stamped with the new id, and no NoDerivedCredit
+// directive (an input, never state). Before, the memdb row and the returned
+// book kept the caller's list with BookID "" and NoDerivedCredit=true.
+func TestCreateBook_DerivedCreateReturnsAndMirrorsWhatWasWritten(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+	s.WaitForWarmup()
+	require.True(t, s.IsMemReady(), "memdb must be live or the memdb half of this test proves nothing")
+
+	listed, err := s.CreateBook(&Book{Title: "Batman: Hush", FilePath: "/tmp/cbc-mirror-listed.m4b", AuthorID: &bruce.ID, NoDerivedCredit: true,
+		Authors: []BookAuthor{{AuthorID: bruce.ID, Role: "author", Position: 0}}})
+	require.NoError(t, err)
+	want := []BookAuthor{{BookID: listed.ID, AuthorID: bruce.ID, Role: "author", Position: 0}}
+	require.False(t, listed.NoDerivedCredit)
+	require.Equal(t, want, listed.Authors, "the returned book carries the rows written, stamped with the new id")
+
+	inMem, err := s.mem().GetBooksByAuthorIDAllVersions(bruce.ID, 0, 0)
+	require.NoError(t, err)
+	var found *Book
+	for i := range inMem {
+		if inMem[i].ID == listed.ID {
+			found = &inMem[i]
+		}
+	}
+	require.NotNil(t, found, "the created book is listed in memdb")
+	require.False(t, found.NoDerivedCredit)
+	require.Equal(t, want, found.Authors)
+
+	// No list and NoDerivedCredit: nothing is written, so no Authors either.
+	none, err := s.CreateBook(&Book{Title: "Batman: Hush", FilePath: "/tmp/cbc-mirror-none.m4b", AuthorID: &bruce.ID, NoDerivedCredit: true})
+	require.NoError(t, err)
+	require.False(t, none.NoDerivedCredit)
+	require.Empty(t, none.Authors)
+}
+
 // creditRowReadFails fails the read of any key, as a Pebble I/O error would.
 type creditRowReadFails struct{ gatedReader }
 
