@@ -255,6 +255,46 @@ def markdown_inputs(root: Path) -> set[str]:
     return found
 
 
+_WEB_TEST_FILE = re.compile(r"\.test\.tsx?$")
+_WEB_READER = re.compile(r"readFileSync|readdirSync|fs\.read|repoFile\(")
+_WEB_UP_LITERAL = re.compile(r"""['"]((?:\.\./)+[^'"]*)['"]""")
+_WEB_REPOFILE_LITERAL = re.compile(r"""repoFile\(\s*['"]([^'"]+)['"]""")
+
+
+def web_test_inputs_outside_web(root: Path) -> set[str]:
+    """Repo files outside ``web/`` that a vitest test reads as an input.
+
+    A test file that calls readFileSync/readdirSync (or the ``repoFile`` helper) and
+    names a ``../``-climbing literal has that literal resolved against its own
+    directory; ``repoFile('x')`` literals resolve against the repo root. A literal
+    that is a directory yields every file under it.
+    """
+    found: set[str] = set()
+    web = root / "web"
+    for tf in sorted((web / "src").rglob("*")):
+        if not tf.is_file() or not _WEB_TEST_FILE.search(tf.name):
+            continue
+        text = tf.read_text()
+        if not _WEB_READER.search(text):
+            continue
+        targets = [(tf.parent / m).resolve() for m in _WEB_UP_LITERAL.findall(text)]
+        targets += [(root / m).resolve() for m in _WEB_REPOFILE_LITERAL.findall(text)]
+        for t in targets:
+            try:
+                rel = t.relative_to(root.resolve())
+            except ValueError:
+                continue
+            if rel.parts[0] in ("web", "core"):
+                continue
+            if t.is_dir():
+                found.update(
+                    p.relative_to(root.resolve()).as_posix() for p in t.rglob("*") if p.is_file()
+                )
+            elif t.is_file():
+                found.add(rel.as_posix())
+    return found
+
+
 def inputs_without_a_case(root: Path, script: str) -> list[str]:
     """Markdown inputs for which the classifier says ``go=false``."""
     return sorted(p for p in markdown_inputs(root) if classify(script, [p]).get("go") != "true")
@@ -301,6 +341,19 @@ class ClassifierTests(unittest.TestCase):
     def test_no_diff_range_fails_open(self):
         got = classify(self.script, [], event="merge_group")
         self.assertEqual((got["go"], got["web"]), ("true", "true"))
+
+    def test_every_file_outside_web_a_vitest_test_reads_sets_web(self):
+        inputs = web_test_inputs_outside_web(ROOT)
+        self.assertIn("internal/books/cutover/kindrename/map_gen.go", inputs, "the scan found nothing")
+        self.assertIn("internal/books/cutover/kindrename/testdata/head_registry.golden", inputs)
+        missing = sorted(p for p in inputs if classify(self.script, [p]).get("web") != "true")
+        self.assertEqual(
+            missing,
+            [],
+            "a vitest test reads these files outside web/, but the classifier does not set "
+            "web=true for them, so a PR that changes only them skips Frontend Unit Tests: "
+            "add them to the web-input case in ci.yml and extraction-gates.yml",
+        )
 
     def test_every_markdown_a_go_test_or_embed_reads_sets_go(self):
         self.assertEqual(
