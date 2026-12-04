@@ -21,7 +21,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
+	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
 
@@ -32,7 +34,7 @@ type fakeFolderImporter struct {
 	calls  int
 }
 
-func (f *fakeFolderImporter) ImportFolder(req *importer.ImportFolderRequest) (*importer.ImportFolderResponse, error) {
+func (f *fakeFolderImporter) ImportFolder(_ context.Context, req *importer.ImportFolderRequest) (*importer.ImportFolderResponse, error) {
 	f.calls++
 	f.gotReq = req
 	if f.err != nil {
@@ -49,9 +51,34 @@ func (p *recordingPublisher) Publish(_ context.Context, e plugin.Event) {
 
 func doImportFolder(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	return doImportFolderOrganizing(t, imp, pub, nil, "/library", nil, body)
+}
+
+// orgEnqueuer records the operations a handler queues.
+type orgEnqueuer struct {
+	defs   []string
+	params []any
+	opID   string
+	err    error
+}
+
+func (e *orgEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ ...opsregistry.EnqueueOption) (string, error) {
+	e.defs = append(e.defs, defID)
+	e.params = append(e.params, params)
+	return e.opID, e.err
+}
+
+// doImportFolderOrganizing is doImportFolder with the organize wiring spelled
+// out. enq is a typed-nil-safe parameter: pass nil for "no registry".
+func doImportFolderOrganizing(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, body string) *httptest.ResponseRecorder {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub).ImportFolder)
+	var opEnqueuer handlers.SplitBookOpEnqueuer
+	if enq != nil {
+		opEnqueuer = enq
+	}
+	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub, opEnqueuer, rootDir, autoOrganize).ImportFolder)
 	req := httptest.NewRequest(http.MethodPost, "/import/folder", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -114,6 +141,8 @@ func TestImportFolderHandler_ErrorStatuses(t *testing.T) {
 		{"no audio", importer.ErrFolderNoAudio, http.StatusBadRequest},
 		{"audio in sub-folders", fmt.Errorf("%w: Bonus/01.mp3", importer.ErrFolderNestedAudio), http.StatusBadRequest},
 		{"too many files", importer.ErrFolderTooManyFiles, http.StatusBadRequest},
+		{"unreadable audio", &importer.FolderUnreadableError{Files: []string{"02.mp3"}, Count: 1}, http.StatusBadRequest},
+		{"still downloading", &importer.FolderHeldError{Reason: scanner.FolderHoldPartialDownload, Paths: []string{"/downloads/x"}, Count: 1}, http.StatusConflict},
 		{"audio link that does not resolve", fmt.Errorf("%w: 02.mp3", importer.ErrFolderBadLink), http.StatusBadRequest},
 		{"link out of the allowed directories", fmt.Errorf("%w: 02.mp3 is a link that resolves outside the allowed directories", fileops.ErrPathNotAllowed), http.StatusForbidden},
 		{"already imported", &importer.FolderAlreadyImportedError{
@@ -174,4 +203,118 @@ func TestImportFolderHandler_ReadBackFailureCarriesTheBookID(t *testing.T) {
 		body.BookID != "01JBOOK" || body.Code != "IMPORT_INCOMPLETE" {
 		t.Errorf("got %d %s, want 500 IMPORT_INCOMPLETE with book_id 01JBOOK", w.Code, w.Body)
 	}
+}
+
+// The held-folder 409 carries its own code and the held paths, so a caller can
+// tell "still downloading, retry" from "already in the library".
+func TestImportFolderHandler_HeldBodyCarriesCodeAndPaths(t *testing.T) {
+	w := doImportFolder(t, &fakeFolderImporter{err: &importer.FolderHeldError{
+		Reason: scanner.FolderHoldRecentlyWritten, Paths: []string{"/downloads/x/01.mp3"}, Count: 2}}, nil, `{"folder_path":"/d"}`)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	var body struct {
+		Code   string   `json:"code"`
+		Reason string   `json:"reason"`
+		Paths  []string `json:"paths"`
+		Held   int      `json:"held"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Code != "FOLDER_HELD" ||
+		body.Reason != "recently_written" || len(body.Paths) != 1 || body.Held != 2 {
+		t.Errorf("409 body = %s (%v)", w.Body, err)
+	}
+}
+
+func organizeResp() *importer.ImportFolderResponse {
+	return &importer.ImportFolderResponse{ID: "01JBOOKID0000000000000000", Title: "Year One", FolderPath: "/library/Year One",
+		FileCount: 1, Files: []importer.ImportFolderFile{{FileName: "01.mp3", TrackNumber: 1}}, AuthorResolved: true}
+}
+
+type organizeBody struct {
+	Data struct {
+		OperationID string `json:"organize_operation_id"`
+		Skipped     string `json:"organize_skipped"`
+	} `json:"data"`
+}
+
+// The organize flag is the import/file tri-state: omitted follows auto_organize,
+// an explicit value wins in either direction.
+func TestImportFolderHandler_OrganizeFlagIsTriState(t *testing.T) {
+	cases := []struct {
+		name         string
+		body         string
+		autoOrganize bool
+		wantEnqueue  bool
+	}{
+		{"omitted, auto on", `{"folder_path":"/d"}`, true, true},
+		{"omitted, auto off", `{"folder_path":"/d"}`, false, false},
+		{"null, auto on", `{"folder_path":"/d","organize":null}`, true, true},
+		{"explicit false beats auto on", `{"folder_path":"/d","organize":false}`, true, false},
+		{"explicit true beats auto off", `{"folder_path":"/d","organize":true}`, false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			enq := &orgEnqueuer{opID: "op-1"}
+			w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: organizeResp()}, nil, enq, "/library",
+				func() bool { return tc.autoOrganize }, tc.body)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("status = %d: %s", w.Code, w.Body)
+			}
+			var got organizeBody
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantEnqueue {
+				if len(enq.defs) != 1 || enq.defs[0] != "library.organize" || got.Data.OperationID != "op-1" {
+					t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
+				}
+			} else if len(enq.defs) != 0 || got.Data.OperationID != "" || got.Data.Skipped != "" {
+				t.Errorf("organize ran when it should not have: %v, body %s", enq.defs, w.Body)
+			}
+		})
+	}
+}
+
+// An organize that cannot be queued is reported, never advertised.
+func TestImportFolderHandler_OrganizeSkippedIsReported(t *testing.T) {
+	auto := func() bool { return false }
+	body := `{"folder_path":"/d","organize":true}`
+
+	t.Run("no author", func(t *testing.T) {
+		resp := organizeResp()
+		resp.AuthorResolved = false
+		enq := &orgEnqueuer{opID: "op-1"}
+		w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: resp}, nil, enq, "/library", auto, body)
+		var got organizeBody
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if len(enq.defs) != 0 || got.Data.Skipped == "" || got.Data.OperationID != "" {
+			t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
+		}
+	})
+	t.Run("no registry", func(t *testing.T) {
+		w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: organizeResp()}, nil, nil, "/library", auto, body)
+		var got organizeBody
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != http.StatusCreated || got.Data.Skipped != "operation registry unavailable" {
+			t.Errorf("status %d, body %s", w.Code, w.Body)
+		}
+	})
+	t.Run("no root dir", func(t *testing.T) {
+		enq := &orgEnqueuer{opID: "op-1"}
+		w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: organizeResp()}, nil, enq, "", auto, body)
+		var got organizeBody
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if len(enq.defs) != 0 || got.Data.Skipped != "root_dir is not configured" {
+			t.Errorf("enqueued %v, body %s", enq.defs, w.Body)
+		}
+	})
+	t.Run("enqueue fails", func(t *testing.T) {
+		enq := &orgEnqueuer{err: errors.New("registry closed")}
+		w := doImportFolderOrganizing(t, &fakeFolderImporter{resp: organizeResp()}, nil, enq, "/library", auto, body)
+		var got organizeBody
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != http.StatusCreated || got.Data.Skipped != "enqueue failed" || got.Data.OperationID != "" {
+			t.Errorf("status %d, body %s", w.Code, w.Body)
+		}
+	})
 }

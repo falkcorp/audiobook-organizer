@@ -6,6 +6,7 @@
 package importer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,9 +16,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 )
@@ -60,6 +63,20 @@ func chapterTag(title string, track, total int) metadata.Metadata {
 	return m
 }
 
+// readableAudio is a probe that finds every file a readable minute of audio.
+func readableAudio(string) (*mediainfo.MediaInfo, error) {
+	return &mediainfo.MediaInfo{Duration: 60}, nil
+}
+
+// stubAudio replaces the duration probe for the test. The fixtures are not real
+// audio, so without it a host with ffprobe installed would find every file
+// unreadable (the folder import refuses a file whose tags and audio both fail
+// to read) and a host without it would not: the verdict must not depend on it.
+func stubAudio(t *testing.T, probe func(string) (*mediainfo.MediaInfo, error)) {
+	t.Helper()
+	t.Cleanup(bookfileaudio.SetProbeForTesting(probe))
+}
+
 // folderEnv is a real store, the allowed library root, and the scanner wired to
 // the same store, as the server wires them.
 type folderEnv struct {
@@ -72,6 +89,7 @@ type folderEnv struct {
 func newFolderEnv(t *testing.T) *folderEnv {
 	t.Helper()
 	withSupportedExt(t)
+	stubAudio(t, readableAudio)
 	// The temp dir is resolved so the root has no links in it on any host (on
 	// macOS /var is a link to /private/var, which would make every spelling
 	// check pass for the wrong reason: a link in the root, not in the cell).
@@ -159,7 +177,7 @@ func TestImportFolder_FourteenChaptersWithOwnTitleTagsIsOneBook(t *testing.T) {
 	}
 	e.tags(tags)
 
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if err != nil {
 		t.Fatalf("ImportFolder: %v", err)
 	}
@@ -219,7 +237,7 @@ func TestImportFolder_PartialTrackTagsFallBackToNaturalFilenameOrder(t *testing.
 		"Chapter 11.mp3": chapterTag("Endgame", 1, 4),
 	})
 
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if err != nil {
 		t.Fatalf("ImportFolder: %v", err)
 	}
@@ -242,7 +260,7 @@ func TestImportFolder_UnreadableTagsStillImportInNaturalOrder(t *testing.T) {
 	dir, _ := e.folder("Batman Year One", "Part 3.mp3", "Part 1.mp3", "Part 20.mp3", "Part 2.mp3")
 	e.tags(map[string]metadata.Metadata{}) // every read fails
 
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if err != nil {
 		t.Fatalf("ImportFolder: %v", err)
 	}
@@ -267,7 +285,7 @@ func TestImportFolder_RefusesOutsideAllowedDirectories(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(outside, "01.mp3"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: outside})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: outside})
 	if !errors.Is(err, fileops.ErrPathNotAllowed) {
 		t.Fatalf("want ErrPathNotAllowed, got %v", err)
 	}
@@ -279,12 +297,12 @@ func TestImportFolder_RefusesOutsideAllowedDirectories(t *testing.T) {
 func TestImportFolder_RefusesEmptyAndNonAudioFolders(t *testing.T) {
 	e := newFolderEnv(t)
 	empty, _ := e.folder("Empty Cowl")
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: empty}); !errors.Is(err, ErrFolderNoAudio) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: empty}); !errors.Is(err, ErrFolderNoAudio) {
 		t.Errorf("empty folder: want ErrFolderNoAudio, got %v", err)
 	}
 	// Cover art, a cue sheet and a Mac resource-fork stub are not chapters.
 	junk, _ := e.folder("Junk Only", "cover.jpg", "book.cue", "._01.mp3")
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: junk}); !errors.Is(err, ErrFolderNoAudio) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: junk}); !errors.Is(err, ErrFolderNoAudio) {
 		t.Errorf("non-audio folder: want ErrFolderNoAudio, got %v", err)
 	}
 	if e.bookCount() != 0 {
@@ -295,10 +313,10 @@ func TestImportFolder_RefusesEmptyAndNonAudioFolders(t *testing.T) {
 func TestImportFolder_RefusesAFileAndAMissingPath(t *testing.T) {
 	e := newFolderEnv(t)
 	_, paths := e.folder("Bat Signal", "01.mp3")
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: paths[0]}); !errors.Is(err, ErrFolderNotDirectory) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: paths[0]}); !errors.Is(err, ErrFolderNotDirectory) {
 		t.Errorf("a file: want ErrFolderNotDirectory, got %v", err)
 	}
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: filepath.Join(e.root, "Never Existed")})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: filepath.Join(e.root, "Never Existed")})
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing folder: want os.ErrNotExist, got %v", err)
 	}
@@ -320,7 +338,7 @@ func TestImportFolder_RefusesAudioInSubfolders(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newFolderEnv(t)
 			dir, _ := e.folder("Shelf", tc.files...)
-			_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+			_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 			if !errors.Is(err, ErrFolderNestedAudio) {
 				t.Fatalf("want ErrFolderNestedAudio, got %v", err)
 			}
@@ -338,10 +356,10 @@ func TestImportFolder_AllowsAudiolessSubfoldersAndNamedLeaf(t *testing.T) {
 	dir, _ := e.folder("Shelf", "Hush/01.mp3", "Hush/02.mp3", "Knightfall/01.mp3", "Art/front.jpg")
 	e.tags(map[string]metadata.Metadata{})
 
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
 		t.Fatalf("the shelf: want ErrFolderNestedAudio, got %v", err)
 	}
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: filepath.Join(dir, "Hush")})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: filepath.Join(dir, "Hush")})
 	if err != nil {
 		t.Fatalf("the leaf: %v", err)
 	}
@@ -350,7 +368,7 @@ func TestImportFolder_AllowsAudiolessSubfoldersAndNamedLeaf(t *testing.T) {
 	}
 
 	art, _ := e.folder("Book With Art", "01.mp3", "scans/page1.jpg")
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: art}); err != nil {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: art}); err != nil {
 		t.Errorf("a sub-folder with no audio must not refuse: %v", err)
 	}
 }
@@ -362,7 +380,7 @@ func TestImportFolder_RefusesMoreFilesThanOneBookMayHold(t *testing.T) {
 		names[i] = fmt.Sprintf("%04d.mp3", i)
 	}
 	dir, _ := e.folder("Whole Shelf", names...)
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderTooManyFiles) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderTooManyFiles) {
 		t.Fatalf("want ErrFolderTooManyFiles, got %v", err)
 	}
 	if e.bookCount() != 0 {
@@ -406,7 +424,7 @@ func TestImportFolder_RefusesFilesAlreadyInTheLibrary(t *testing.T) {
 			ownerID, state := setup(t, e, paths[1])
 			before := e.bookCount()
 
-			_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+			_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 			if !errors.Is(err, ErrFolderAlreadyImported) {
 				t.Fatalf("want ErrFolderAlreadyImported, got %v", err)
 			}
@@ -428,10 +446,10 @@ func TestImportFolder_SecondImportAndBookAtFolderAreRefused(t *testing.T) {
 	e := newFolderEnv(t)
 	dir, _ := e.folder("Zero Year", chapterNames(3)...)
 	e.tags(map[string]metadata.Metadata{})
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); err != nil {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); err != nil {
 		t.Fatalf("first import: %v", err)
 	}
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderAlreadyImported) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderAlreadyImported) {
 		t.Errorf("second import: want ErrFolderAlreadyImported, got %v", err)
 	}
 	if e.bookCount() != 1 {
@@ -442,7 +460,7 @@ func TestImportFolder_SecondImportAndBookAtFolderAreRefused(t *testing.T) {
 	if _, err := e.store.CreateBook(&database.Book{Title: "Endgame", FilePath: other}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: other}); !errors.Is(err, ErrFolderAlreadyImported) {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: other}); !errors.Is(err, ErrFolderAlreadyImported) {
 		t.Errorf("book at folder: want ErrFolderAlreadyImported, got %v", err)
 	}
 }
@@ -453,7 +471,7 @@ func TestImportFolder_IgnoresHiddenAudioNamedFiles(t *testing.T) {
 	e := newFolderEnv(t)
 	dir, _ := e.folder("Batman and Son", "01.mp3", "02.mp3", "._01.mp3", "._02.mp3")
 	e.tags(map[string]metadata.Metadata{})
-	resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +499,7 @@ func TestImportFolder_LeavesTheFilesAlone(t *testing.T) {
 		}
 		before[i] = string(b)
 	}
-	if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); err != nil {
+	if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); err != nil {
 		t.Fatal(err)
 	}
 	for i, p := range paths {
@@ -503,7 +521,7 @@ func TestImportFolder_ConcurrentImportsOfOneFolderMakeOneBook(t *testing.T) {
 	errs := make(chan error, callers)
 	for range callers {
 		go func() {
-			_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+			_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 			errs <- err
 		}()
 	}
@@ -606,7 +624,7 @@ func TestImportFolder_ARowTakenMidImportIsReportedIncomplete(t *testing.T) {
 		}
 	}})
 
-	_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	var incomplete *FolderImportIncompleteError
 	if !errors.As(err, &incomplete) || !errors.Is(err, ErrFolderImportIncomplete) {
 		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
@@ -633,7 +651,7 @@ func TestImportFolder_ARightSizedWrongSetOfRowsIsStillIncomplete(t *testing.T) {
 	e.tags(map[string]metadata.Metadata{})
 	svc := NewImportService(wrongSetOfRows{e.store})
 
-	_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	var incomplete *FolderImportIncompleteError
 	if !errors.As(err, &incomplete) {
 		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
@@ -651,7 +669,7 @@ func TestImportFolder_AReadBackFailureNamesTheBook(t *testing.T) {
 	e.tags(map[string]metadata.Metadata{})
 	svc := NewImportService(readBackFailure{e.store})
 
-	_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+	_, err := svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 	var incomplete *FolderImportIncompleteError
 	if !errors.As(err, &incomplete) || !errors.Is(err, ErrFolderImportIncomplete) {
 		t.Fatalf("want *FolderImportIncompleteError, got %v", err)
@@ -693,7 +711,7 @@ func TestImportFolder_RetiredAndMissingOwnersAreRefused(t *testing.T) {
 			svc := NewImportService(injectedRows{e.store, map[string][]database.BookFile{row.FilePath: {row}}})
 			before := e.bookCount()
 
-			_, err := svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+			_, err := svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 			var claimed *FolderAlreadyImportedError
 			if !errors.As(err, &claimed) || len(claimed.Owners) != 1 ||
 				claimed.Owners[0].BookID != row.BookID || claimed.Owners[0].State != tc.state || claimed.Files != 1 {
@@ -713,7 +731,7 @@ func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T)
 		e := newFolderEnv(t)
 		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", ".Trash/old.mp3", ".cache/deep/older.mp3")
 		e.tags(map[string]metadata.Metadata{})
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil || resp.FileCount != 2 {
 			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
 		}
@@ -723,7 +741,7 @@ func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T)
 		e := newFolderEnv(t)
 		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", "Extras/notes.txt", "Extras/.Trash/old.mp3")
 		e.tags(map[string]metadata.Metadata{})
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil || resp.FileCount != 2 {
 			t.Fatalf("want a 2-file import, got %+v, %v", resp, err)
 		}
@@ -732,7 +750,7 @@ func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T)
 		e := newFolderEnv(t)
 		dir, _ := e.folder("Hush", "01.mp3", "Extras/.Trash/old.mp3", "Extras/bonus/b.mp3")
 		e.tags(map[string]metadata.Metadata{})
-		if _, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
+		if _, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir}); !errors.Is(err, ErrFolderNestedAudio) {
 			t.Fatalf("want ErrFolderNestedAudio, got %v", err)
 		}
 	})
@@ -740,7 +758,7 @@ func TestImportFolder_HiddenSubfoldersAreSkippedButAlternatesIsNot(t *testing.T)
 		e := newFolderEnv(t)
 		dir, _ := e.folder("Hush", "01.mp3", "02.mp3", ".alternates/other.mp3")
 		e.tags(map[string]metadata.Metadata{})
-		_, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		_, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if !errors.Is(err, ErrFolderNestedAudio) {
 			t.Fatalf("want ErrFolderNestedAudio, got %v", err)
 		}
@@ -800,7 +818,7 @@ func TestImportFolder_AFirstChapterTitleTagIsNotTheBooksTitle(t *testing.T) {
 			tags[n] = chapterTag(chapterTitles[i], 5-i, 5)
 		}
 		e.tags(tags)
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil {
 			t.Fatalf("ImportFolder: %v", err)
 		}
@@ -813,7 +831,7 @@ func TestImportFolder_AFirstChapterTitleTagIsNotTheBooksTitle(t *testing.T) {
 		noExtensionList(t)
 		dir, _ := e.folder("Year One", "ch01.mp3")
 		e.tags(map[string]metadata.Metadata{"ch01.mp3": chapterTag("Hush", 0, 0)})
-		resp, err := e.svc.ImportFolder(&ImportFolderRequest{FolderPath: dir})
+		resp, err := e.svc.ImportFolder(context.Background(), &ImportFolderRequest{FolderPath: dir})
 		if err != nil {
 			t.Fatalf("ImportFolder: %v", err)
 		}
