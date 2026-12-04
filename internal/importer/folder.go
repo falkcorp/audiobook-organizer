@@ -434,9 +434,9 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 		return nil, err
 	}
 
-	created, err := is.db.CreateBook(book)
+	created, err := is.createFolderBook(realDir, book)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create book: %w", err)
+		return nil, err
 	}
 	if len(importAuthors) > 1 {
 		if err := is.db.SetBookAuthors(created.ID, authorcredit.Credits(created.ID, importAuthors)); err != nil {
@@ -584,6 +584,43 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 		}
 	}
 	return files, nested, nil
+}
+
+// createFolderBook creates the folder's book row, create-if-absent under the
+// scanner's own path stripe (scanner.LockBookPath), the one every creator of a
+// book row at a path takes.
+//
+// folderImportLocks keeps two folder imports apart, but the scanner does not
+// take it: a scan that reaches the same folder creates its row under
+// LockBookPath alone. checkFolderUnclaimed ran before the folder's metadata was
+// assembled and the row was built, so a scan (or anything else that creates a
+// row at a path) can land its row in that window. A folder has no file hash to
+// fall back on (every hash-duplicate branch is skipped for a directory-shaped
+// book), so the path lookup is the only thing between the two writers and two
+// rows at one folder. The path is re-read inside the stripe and the row is
+// created before it is released: whoever is second sees the first one's row.
+// Here that is the same 409 a repeated request gets, naming the book that won.
+//
+// The stripe is keyed on realDir because that is the FilePath the row is
+// created with (newBookFromMetadata(meta, realDir)), so every spelling of the
+// folder meets at one lock. It is held for a store read and a store write only.
+func (is *ImportService) createFolderBook(realDir string, book *database.Book) (*database.Book, error) {
+	unlock := scanner.LockBookPath(realDir)
+	defer unlock()
+	raced, err := is.db.GetBookByFilePath(realDir)
+	if err != nil {
+		return nil, fmt.Errorf("book lookup for the folder failed: %w", err)
+	}
+	if raced != nil {
+		return nil, &FolderAlreadyImportedError{
+			Owners: []FolderOwner{{BookID: raced.ID, State: "folder_path"}},
+		}
+	}
+	created, err := is.db.CreateBook(book)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create book: %w", err)
+	}
+	return created, nil
 }
 
 // checkFolderUnclaimed refuses the import when a book is already stored at the
