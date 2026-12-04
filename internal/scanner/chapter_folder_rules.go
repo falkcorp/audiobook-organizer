@@ -41,13 +41,14 @@ func stemOf(path string) string {
 // book; a partial download leaves the readable tags in the majority.
 //
 // ok is false when any test fails or ctx is canceled; nothing is claimed then
-// and the ordinary grouping runs.
-func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, bool) {
+// and the ordinary grouping runs. facts is the evidence the rule accepted, for
+// the caller's log line: the rule itself logs nothing.
+func folderChapterBook(ctx context.Context, files []string, tagged int) (book Book, facts folderChapterFacts, ok bool) {
 	if !groupingRuleOn(ruleFolderChapters) || len(files) < 3 || len(files) > maxDirectoryBookFiles {
-		return Book{}, false
+		return Book{}, facts, false
 	}
 	if tagged > 0 && tagged*2 < len(files) && groupingRuleOn(ruleFolderAlbumCoverage) {
-		return Book{}, false
+		return Book{}, facts, false
 	}
 	contiguous := func(nums []int) bool {
 		return contiguousFromStart(nums) || !groupingRuleOn(ruleFolderContiguityGuard)
@@ -62,7 +63,7 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 		stem := stemOf(f)
 		pos, ok := metadata.ChapterPositionNested(stem)
 		if !ok || len(pos.Parts) == 0 || !metadata.HasLeadingChapterNumber(stem) {
-			return Book{}, false
+			return Book{}, facts, false
 		}
 		if pos.LeadPair {
 			pairs++
@@ -76,7 +77,7 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 			lead[i] = it.pos.Parts[0]
 		}
 		if !contiguous(lead) {
-			return Book{}, false
+			return Book{}, facts, false
 		}
 	case len(items):
 		tracks := map[int][]int{}
@@ -86,20 +87,20 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 		discs := make([]int, 0, len(tracks))
 		for d, ts := range tracks {
 			if !contiguous(ts) {
-				return Book{}, false
+				return Book{}, facts, false
 			}
 			discs = append(discs, d)
 		}
 		if !contiguous(discs) {
-			return Book{}, false
+			return Book{}, facts, false
 		}
 	default:
-		return Book{}, false // a mix of pairs and single indices is no one numbering
+		return Book{}, facts, false // a mix of pairs and single indices is no one numbering
 	}
 
 	durations, err := readGroupDurations(ctx, files)
 	if err != nil {
-		return Book{}, false
+		return Book{}, facts, false
 	}
 	var known []int
 	for _, d := range durations {
@@ -108,7 +109,7 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 		}
 	}
 	if len(known) == 0 {
-		return Book{}, false
+		return Book{}, facts, false
 	}
 	slices.Sort(known)
 	median := known[len(known)/2]
@@ -116,7 +117,7 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 		median = (known[len(known)/2-1] + known[len(known)/2]) / 2
 	}
 	if median > folderChapterMaxMedianSec && groupingRuleOn(ruleFolderMedianGuard) {
-		return Book{}, false
+		return Book{}, facts, false
 	}
 
 	slices.SortStableFunc(items, func(a, b posFile) int {
@@ -133,7 +134,13 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 		FilePath:     files[0],
 		Format:       strings.ToLower(filepath.Ext(files[0])),
 		SegmentFiles: segs,
-	}, true
+	}, folderChapterFacts{MedianSec: median, DiscTrackPairs: pairs > 0}, true
+}
+
+// folderChapterFacts is the evidence folderChapterBook accepted a folder on.
+type folderChapterFacts struct {
+	MedianSec      int
+	DiscTrackPairs bool
 }
 
 // foldUntaggedIntoAlbum moves untagged files into the folder's one album

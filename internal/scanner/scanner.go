@@ -1122,7 +1122,7 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		}
 		if d := walkCounts.groupsDeferred.Load(); d > 0 {
 			scanLog.Info("scan walk summary: %d grouped book(s) (%d files) were not applied because their files already belong to separate books; "+
-				"each of those books was scanned on its own, %d file(s) no one book owns were left unimported until the folder has one owner, "+
+				"the books owning their files were scanned on their own, %d file(s) no one book owns were left unimported until the folder has one owner, "+
 				"and the folders are candidates for the fragment-consolidation repair (up to %d listed above)",
 				d, walkCounts.groupsDeferredFiles.Load(), walkCounts.groupsDeferredUnimported.Load(), MaxFileFailureSamples)
 		}
@@ -3573,9 +3573,9 @@ func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...fun
 	// unreadable tags no album claims them all. A playlist is explicit
 	// evidence and wins; disagreeing album tags mean separate books.
 	if !playlistGrouped && tagAlbums <= 1 {
-		if book, ok := folderChapterBook(ctx, files, tagged); ok {
+		if book, facts, ok := folderChapterBook(ctx, files, tagged); ok {
 			logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
-				"dir", filepath.Dir(files[0]), "count", len(files))
+				"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", facts.MedianSec, "disc_track_pairs", facts.DiscTrackPairs)
 			return []Book{book}
 		}
 		if ctx.Err() != nil {
