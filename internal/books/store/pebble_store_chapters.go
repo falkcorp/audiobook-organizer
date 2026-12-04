@@ -167,16 +167,56 @@ type ChapterSetScanner interface {
 	// delete, and a RebuildReviewStatusIndex that wrote). Read it BEFORE a scan: a
 	// result built from a scan is then current as of that generation or newer,
 	// never older, so a cache keyed on it can only be too eager to rebuild, not
-	// stale. It counts this process's writes only: another process on the same
-	// engine, and a change to a book or book-file row (which also moves what the
-	// queue lists), are invisible to it, so a cache must also expire by time.
+	// stale. It counts this process's writes only (another process on the same
+	// engine is invisible to it), and not book, book-file or version rows: those
+	// move ListingGeneration, which a cache of the queue compares as well.
 	ChapterGeneration() uint64
+	// ListingGeneration is ChapterGeneration for everything else the queue lists
+	// from (not the older LibraryGeneration, which deliberately ignores book-file
+	// writes): a counter that moves on every write to a book row (create, update,
+	// soft-delete or restore, merge, delete), a book-file row (create, update,
+	// retire, unretire, move, duration or title write, delete), an author, series
+	// or narrator row, and a book version row (the active version decides which of
+	// a book's files count). Read both BEFORE a scan and compare both: a result is
+	// current only when neither counter has moved past what it was built from. It
+	// counts this process's writes only.
+	ListingGeneration() uint64
+	// ActiveVersionIDs returns each book's active version ID, for the books that
+	// have one (the idx:bv:active: index): one prefix scan, so a derivation over
+	// the whole library need not ask per book. A book absent from the map has no
+	// active version.
+	ActiveVersionIDs() (map[string]string, error)
 }
 
 var _ ChapterSetScanner = (*PebbleStore)(nil)
 
 // ChapterGeneration implements ChapterSetScanner.
 func (p *PebbleStore) ChapterGeneration() uint64 { return p.chapterGen.Load() }
+
+// ListingGeneration implements ChapterSetScanner. It is bumped in two places:
+// memSyncWithStore (memdb_sync.go), which every book, book-file, author, series
+// and narrator writer passes after its Pebble commit, and the three book version
+// writers (CreateBookVersion, UpdateBookVersion, DeleteBookVersionIf), whose rows
+// the memdb does not mirror.
+func (p *PebbleStore) ListingGeneration() uint64 { return p.listingGen.Load() }
+
+// ActiveVersionIDs implements ChapterSetScanner with one prefix iterator.
+func (p *PebbleStore) ActiveVersionIDs() (map[string]string, error) {
+	prefix := []byte("idx:bv:active:")
+	iter, err := p.db.NewIter(&pebble.IterOptions{LowerBound: prefix, UpperBound: prefixEnd(prefix)})
+	if err != nil {
+		return nil, fmt.Errorf("pebble scan active versions: %w", err)
+	}
+	defer iter.Close()
+	out := map[string]string{}
+	for ok := iter.First(); ok; ok = iter.Next() {
+		out[string(iter.Key()[len(prefix):])] = string(iter.Value())
+	}
+	if err := iter.Error(); err != nil {
+		return nil, fmt.Errorf("pebble scan active versions: %w", err)
+	}
+	return out, nil
+}
 
 // ScanChapterSets implements ChapterSetScanner with one prefix iterator.
 func (p *PebbleStore) ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error {

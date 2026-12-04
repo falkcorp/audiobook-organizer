@@ -63,6 +63,15 @@ func (p *PebbleStore) memSync(op string, fn func(txn memTxn) error) {
 // a store nobody reads). The MemStore that actually applies the op is the only
 // correct target, and only applyMemSync knows which one that is.
 func (p *PebbleStore) memSyncWithStore(op string, fn func(txn memTxn, m *MemStore) error) {
+	// listingGen moves AFTER the write-through is applied (or buffered, or dropped
+	// because memdb is off, in which case reads fall back to Pebble, which already
+	// holds the commit): a reader that read the counter and then the rows must never
+	// see the old row under the new count. Deferred so the early returns below
+	// (buffer overflow, no memdb) move it too. This is the one hook every book,
+	// book-file, author, series and narrator writer already passes after its Pebble
+	// commit, so a new writer of those rows is covered without adding a call; see
+	// ListingGeneration (pebble_store_chapters.go).
+	defer p.listingGen.Add(1)
 	p.memPending.mu.Lock()
 	if p.memPending.state == memPendingBuffering {
 		if len(p.memPending.ops) >= memPendingOpCap {

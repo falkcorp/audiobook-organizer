@@ -262,9 +262,16 @@ type PebbleStore struct {
 	// DeleteChaptersForBook, a DeleteBook that removed a chapter set, every write of
 	// a chapters.refused review item (upsert, decide, claim, delete: each goes
 	// through noteChapterRefusalWrite) and a RebuildReviewStatusIndex that wrote.
-	// It does not see a book or book-file row change, and it does not see another
-	// process's writes.
-	chapterGen               atomic.Uint64
+	// It does not see a book or book-file row change (listingGen does), and it does
+	// not see another process's writes.
+	chapterGen atomic.Uint64
+	// listingGen counts this process's writes to the rows the chapter review queue
+	// derives its listing from besides the chapter table: book rows (create, update,
+	// soft-delete, merge, delete), book-file rows (create, update, retire, move,
+	// duration, delete), the author rows a book's listing names, and the book
+	// version rows that say which files are the active version's. See
+	// ListingGeneration (pebble_store_chapters.go) for where it is bumped and why.
+	listingGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
 	nameIdx                  nameIndexLocks       // per-family writer locks for the name indexes; lock order in pebble_store_name_index.go
@@ -4125,12 +4132,11 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	}
 
 	// Delete this book's persisted chapter list (abs-sync TASK-06), only when
-	// one exists (stageDeleteIfPresent: no tombstone for an absent key). Whether
-	// it was staged is remembered: the chapter generation moves after the commit
-	// (below), because a chapter-review cache that was built from a scan holding
-	// the deleted set must not keep serving it.
-	chaptersDeleted, err := p.stageDeleteIfPresent(batch, chaptersKey(id))
-	if err != nil {
+	// one exists (stageDeleteIfPresent: no tombstone for an absent key). The
+	// chapter generation moves after the commit (below), whether or not a set
+	// existed: a chapter-review cache built from a scan that held the book must
+	// not keep serving it.
+	if _, err := p.stageDeleteIfPresent(batch, chaptersKey(id)); err != nil {
 		batch.Close()
 		return err
 	}
@@ -4275,11 +4281,12 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	if cacheRowDeleted {
 		p.bumpMetadataCacheGeneration(id)
 	}
-	if chaptersDeleted {
-		// After the commit, never before: a scan that began between a bump and the
-		// commit would still read the set and be filed under the new generation.
-		p.chapterGen.Add(1)
-	}
+	// After the commit, never before: a scan that began between a bump and the
+	// commit would still read the book and its set and be filed under the new
+	// generation. Unconditional: a delete that removed no set still removes the
+	// book from the listing the queue derives (a book with no stored set is listed
+	// as synthesized), and the generation is what a cached queue is compared with.
+	p.chapterGen.Add(1)
 	unlockNarrators()
 	unlockAuthors()
 	authorsLocked = false
@@ -5102,6 +5109,8 @@ func (p *PebbleStore) CreateBookVersion(v *BookVersion) (*BookVersion, error) {
 	if err := b.Commit(pebble.Sync); err != nil {
 		return nil, err
 	}
+	// After the commit: see UpdateBookVersion.
+	p.listingGen.Add(1)
 	return v, nil
 }
 
@@ -5234,7 +5243,13 @@ func (p *PebbleStore) UpdateBookVersion(v *BookVersion) error {
 			}
 		}
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	// After the commit: a status change moves the active-version index, which
+	// decides which files the chapter review queue counts (ListingGeneration).
+	p.listingGen.Add(1)
+	return nil
 }
 
 // refusePurgeTransition enforces the purging claim, under the version's stripe
@@ -5390,7 +5405,13 @@ func (p *PebbleStore) DeleteBookVersionIf(id string, guard func(cur *BookVersion
 			return err
 		}
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	// After the commit: the active-version index decides which files the chapter
+	// review queue counts (ListingGeneration).
+	p.listingGen.Add(1)
+	return nil
 }
 
 func (p *PebbleStore) GetBookVersionByTorrentHash(hash string) (*BookVersion, error) {
