@@ -63,6 +63,13 @@ func renameOf(t *testing.T, params any) *bool {
 // the params the registry was handed (nil when nothing was enqueued).
 func triggerApply(t *testing.T, defID, params string, perms []auth.Permission) (int, any) {
 	t.Helper()
+	code, enqueued, _ := triggerApplyBody(t, defID, params, perms)
+	return code, enqueued
+}
+
+// triggerApplyBody is triggerApply with the response body.
+func triggerApplyBody(t *testing.T, defID, params string, perms []auth.Permission) (int, any, string) {
+	t.Helper()
 	var enqueued any
 	registry := handlersmocks.NewMockOperationsRegistry(t)
 	registry.EXPECT().Def(defID).Return(writeBackDef(defID), true)
@@ -73,7 +80,7 @@ func triggerApply(t *testing.T, defID, params string, perms []auth.Permission) (
 	c, w := newOpsV2Ctx(http.MethodPost, "/operations/v2", `{"def_id":"`+defID+`","params":`+params+`}`, nil)
 	withCallerPerms(c, perms...)
 	h.TriggerOperationV2(c)
-	return w.Code, enqueued
+	return w.Code, enqueued, w.Body.String()
 }
 
 // A start with no rename param is stamped with the caller's decision, so the
@@ -249,4 +256,94 @@ func TestTriggerOperationV2_ApplyStampUnderAuthOffAllowsTheRename(t *testing.T) 
 	r := renameOf(t, enqueued)
 	require.NotNil(t, r)
 	assert.True(t, *r)
+}
+
+// skippedOf reads the v1-shaped rename_skipped fields out of a 202 body.
+func skippedOf(t *testing.T, body string) (bool, string) {
+	t.Helper()
+	var out struct {
+		RenameSkipped       bool   `json:"rename_skipped"`
+		RenameSkippedReason string `json:"rename_skipped_reason"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &out), body)
+	return out.RenameSkipped, out.RenameSkippedReason
+}
+
+func setPolicy(t *testing.T, on bool) {
+	t.Helper()
+	orig := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(orig) })
+	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = on })
+}
+
+// A caller whose stamped decision withholds a rename the setting would have done
+// is told so on the 202, as the v1 routes tell it (rename_skipped). No flag when
+// the caller may rename, when the setting would not have renamed anyway, or when
+// the caller withheld the rename itself.
+func TestTriggerOperationV2_ApplyReportsAWithheldRename(t *testing.T) {
+	for defID, params := range applyStarts {
+		t.Run(defID, func(t *testing.T) {
+			setPolicy(t, true)
+			code, _, body := triggerApplyBody(t, defID, params, tagEditorPerms)
+			require.Equal(t, http.StatusAccepted, code)
+			skipped, reason := skippedOf(t, body)
+			assert.True(t, skipped, body)
+			assert.Equal(t, "permission denied: library.organize", reason)
+
+			_, _, body = triggerApplyBody(t, defID, params, organizerPerms)
+			skipped, _ = skippedOf(t, body)
+			assert.False(t, skipped, "an organizer is not told its rename was skipped: %s", body)
+
+			setPolicy(t, false)
+			_, _, body = triggerApplyBody(t, defID, params, tagEditorPerms)
+			skipped, _ = skippedOf(t, body)
+			assert.False(t, skipped, "the setting would not have renamed: %s", body)
+
+			setPolicy(t, true)
+			stated := `{"book_ids":["b1"],"rename":false}`
+			if defID == "metadata.apply-when-scanned" {
+				stated = `{"kind":"apply-candidate","book_id":"b1","rename":false}`
+			}
+			_, _, body = triggerApplyBody(t, defID, stated, tagEditorPerms)
+			skipped, _ = skippedOf(t, body)
+			assert.False(t, skipped, "the caller withheld the rename itself: %s", body)
+		})
+	}
+}
+
+func TestRetryOperationV2_ApplyReportsAWithheldRename(t *testing.T) {
+	retryBody := func(t *testing.T, defID, params string, perms []auth.Permission) string {
+		t.Helper()
+		store := databasemocks.NewMockOpsV2Store(t)
+		store.EXPECT().GetOperationV2("op-old").Return(&database.OperationV2Row{
+			ID: "op-old", DefID: defID, Status: "failed", Params: params,
+		}, nil)
+		registry := handlersmocks.NewMockOperationsRegistry(t)
+		registry.EXPECT().Def(defID).Return(writeBackDef(defID), true)
+		registry.EXPECT().EnqueueOp(mock.Anything, defID, mock.Anything).Return("", nil)
+		h := handlers.NewOperationsV2Handler(store, registry, nil, true)
+		c, w := newOpsV2Ctx(http.MethodPost, "/operations/v2/op-old/retry", "", gin.Params{{Key: "id", Value: "op-old"}})
+		withCallerPerms(c, perms...)
+		h.RetryOperationV2(c)
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+		// the retry route answers in the standard {"data": ...} envelope
+		var env struct {
+			Data json.RawMessage `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &env), w.Body.String())
+		return string(env.Data)
+	}
+	for defID, params := range applyStarts {
+		t.Run(defID, func(t *testing.T) {
+			setPolicy(t, true)
+			skipped, reason := skippedOf(t, retryBody(t, defID, params, tagEditorPerms))
+			assert.True(t, skipped)
+			assert.Equal(t, "permission denied: library.organize", reason)
+			skipped, _ = skippedOf(t, retryBody(t, defID, params, organizerPerms))
+			assert.False(t, skipped)
+			setPolicy(t, false)
+			skipped, _ = skippedOf(t, retryBody(t, defID, params, tagEditorPerms))
+			assert.False(t, skipped)
+		})
+	}
 }

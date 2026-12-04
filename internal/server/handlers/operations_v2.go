@@ -730,7 +730,8 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 	// An apply carries the caller's rename decision from here on, so the run
 	// cannot rename for a caller who may not, whatever the library's
 	// auto_rename_on_apply says when it gets to the files.
-	if stamped := h.stampApplyRename(c, body.DefID, raw); !bytes.Equal(stamped, raw) {
+	stamped, renameSkipped := h.stampApplyRename(c, body.DefID, raw)
+	if !bytes.Equal(stamped, raw) {
 		raw = stamped
 		body.Params = json.RawMessage(stamped)
 	}
@@ -749,7 +750,7 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusAccepted, gin.H{"op_id": opID})
+	c.JSON(http.StatusAccepted, withRenameSkipped(gin.H{"op_id": opID}, renameSkipped))
 }
 
 // repairsStartAllowed is the fixer check a start of a Repairs definition
@@ -842,9 +843,22 @@ func (h *OperationsV2Handler) callerHolds(c *gin.Context, p auth.Permission) boo
 // stampApplyRename returns params with the caller's rename decision recorded in
 // them (opaccess.StampApplyRename): rename:true when the caller holds
 // library.organize, rename:false when not. Trigger and retry call it before they
-// judge and enqueue, so the run carries the decision it was started under.
-func (h *OperationsV2Handler) stampApplyRename(c *gin.Context, defID string, params []byte) []byte {
-	return opaccess.StampApplyRename(defID, params, h.callerHolds(c, auth.PermLibraryOrganize))
+// judge and enqueue, so the run carries the decision it was started under. The
+// second result is true when the stamp withheld a rename the library's setting
+// would have done, which the 202 then says (rename_skipped).
+func (h *OperationsV2Handler) stampApplyRename(c *gin.Context, defID string, params []byte) ([]byte, bool) {
+	may := h.callerHolds(c, auth.PermLibraryOrganize)
+	stamped := opaccess.StampApplyRename(defID, params, may)
+	return stamped, opaccess.RenameWithheld(params, stamped, may)
+}
+
+// withRenameSkipped adds the v1 routes' rename_skipped fields to a 202 body.
+func withRenameSkipped(body gin.H, skipped bool) gin.H {
+	if skipped {
+		body["rename_skipped"] = true
+		body["rename_skipped_reason"] = opaccess.RenameSkippedReason
+	}
+	return body
 }
 
 // isRetryableV2Status reports whether a v2 row is finished from the caller's
@@ -925,8 +939,9 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	// is resumed in place with the params it already has, which are asked as
 	// they stand.
 	retryParams := []byte(row.Params)
+	renameSkipped := false
 	if !opsregistry.IsInterruptedStatus(row.Status) {
-		retryParams = h.stampApplyRename(c, row.DefID, retryParams)
+		retryParams, renameSkipped = h.stampApplyRename(c, row.DefID, retryParams)
 	}
 	if !h.defPermissionsHeld(c, row.DefID, retryParams) {
 		return
@@ -964,12 +979,12 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	}
 	slog.Info("retry: enqueued new run of finished operation",
 		"old_op_id", logger.SanitizeLogValue(id), "old_status", row.Status, "new_op_id", newID, "def_id", row.DefID)
-	httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
+	httputil.RespondWithSuccess(c, http.StatusAccepted, withRenameSkipped(gin.H{
 		"id":     newID,
 		"def_id": row.DefID,
 		"status": status,
 		"mode":   retryModeRequeuedNew,
-	})
+	}, renameSkipped))
 }
 
 // retryInterruptedInPlace is RetryOperationV2's interrupted-row branch. The

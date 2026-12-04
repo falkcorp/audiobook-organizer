@@ -186,7 +186,10 @@ func (h *Handler) StartRun(c *gin.Context) {
 	// An apply carries the caller's rename decision from here on, so the run
 	// cannot rename for a caller who may not, whatever the library's
 	// auto_rename_on_apply says when it gets to the files.
-	params = opaccess.StampApplyRename(defID, params, h.d.Authz.Holds(c, auth.PermLibraryOrganize))
+	mayOrganize := h.d.Authz.Holds(c, auth.PermLibraryOrganize)
+	unstamped := params
+	params = opaccess.StampApplyRename(defID, params, mayOrganize)
+	renameSkipped := opaccess.RenameWithheld(unstamped, params, mayOrganize)
 	if !h.requireAll(c, opaccess.FileMoveStartPermissions(defID, params)) {
 		return
 	}
@@ -226,10 +229,10 @@ func (h *Handler) StartRun(c *gin.Context) {
 	if runID == "" {
 		// EnqueueOp's contract for a batchable def: ("", nil) means the
 		// request joined a pending batch and no run exists yet.
-		accepted(c, gin.H{"batched": true})
+		accepted(c, withRenameSkipped(gin.H{"batched": true}, renameSkipped))
 		return
 	}
-	accepted(c, gin.H{"run_id": runID})
+	accepted(c, withRenameSkipped(gin.H{"run_id": runID}, renameSkipped))
 }
 
 // isEmptyBody: a POST with no body at all (an empty params, a plain approve)
@@ -492,4 +495,15 @@ func verifiedForApproval(m auth.Method) bool {
 		return true
 	}
 	return false
+}
+
+// withRenameSkipped adds the v1 routes' rename_skipped fields to a 202 body: the
+// caller may not organize, so the stamped decision withholds a rename the
+// library's setting would have done.
+func withRenameSkipped(body gin.H, skipped bool) gin.H {
+	if skipped {
+		body["rename_skipped"] = true
+		body["rename_skipped_reason"] = opaccess.RenameSkippedReason
+	}
+	return body
 }

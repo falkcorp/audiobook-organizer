@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
 // The write-back definitions that move or rename files when their params say
@@ -195,6 +196,22 @@ func StampApplyRename(defID string, params []byte, mayOrganize bool) []byte {
 		return params
 	}
 	return out
+}
+
+// RenameSkippedReason is the reason a response gives when a start's rename was
+// withheld for a caller who may not organize; the v1 routes' rename_skipped_reason.
+const RenameSkippedReason = "permission denied: " + string(auth.PermLibraryOrganize)
+
+// RenameWithheld reports whether stamping the params of a start (in, and
+// stamped as StampApplyRename returned them) withheld a rename the library's
+// auto_rename_on_apply setting would otherwise have done: the caller may not
+// organize, the stamp recorded that, and the setting renames. The start
+// routes answer with rename_skipped when it is true, as the v1 routes do, so a
+// caller who asked for nothing is still told its files will not be renamed. A
+// caller that stated rename:false itself is not told (it already knows), and
+// the rule above never reads the setting: this is for the response only.
+func RenameWithheld(in, stamped []byte, mayOrganize bool) bool {
+	return !mayOrganize && !bytes.Equal(in, stamped) && metafetch.AutoRenamePolicy()
 }
 
 // decodeParams decodes params into into and reports whether they were readable.
