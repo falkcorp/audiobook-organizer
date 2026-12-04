@@ -37,11 +37,16 @@ func GetClient() *Client {
 	if globalDelugeClient != nil {
 		return globalDelugeClient
 	}
-	url := config.AppConfig.DelugeWebURL
-	pass := config.AppConfig.DelugeWebPassword
+	// One synchronised read for all three fields. GetClient is reached from
+	// goroutines that outlive the call that started them (the scanner's torrent
+	// list fetch is abandoned at its deadline), so reading the config.AppConfig
+	// mirror field by field with no lock raced every config publish.
+	cfg := config.Snapshot()
+	url := cfg.DelugeWebURL
+	pass := cfg.DelugeWebPassword
 	// Fall back to download_client.torrent.deluge config.
 	if url == "" {
-		dc := config.AppConfig.DownloadClient.Torrent.Deluge
+		dc := cfg.DownloadClient.Torrent.Deluge
 		if dc.Host != "" {
 			port := dc.Port
 			if port == 0 {
@@ -120,7 +125,7 @@ func NotifyDelugeMoveStorageToDir(torrentHash, dir string) {
 	if torrentHash == "" {
 		return
 	}
-	if !config.AppConfig.DelugeMoveEnabled {
+	if !config.Snapshot().DelugeMoveEnabled {
 		slog.Info("deluge move_storage skipped (deluge_move_enabledfalse) →", "torrentHash", torrentHash, "dir", dir)
 		return
 	}
