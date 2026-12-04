@@ -7,9 +7,12 @@ package store
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
 
 // createCredits is what createBook stages for a new book's author credit row.
@@ -43,7 +46,7 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 // credits only the CO-authors of a multi-author tag (creditScannedAuthors
 // returns for fewer than two), so a single-author scan left AuthorID set and
 // the book_authors join empty. The ABS mapper reads the join only
-// (GetAuthorsByBookIDs), so those books reached AuthorBooth with no author.
+// (GetAuthorsByBookIDs), so those books reached AudioBooth with no author.
 //
 // Where the rows come from, in order:
 //
@@ -51,13 +54,15 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 //     written as given (normalised, stamped with the book's id).
 //  2. Otherwise [Book.AuthorID] at position 0, the same fill the credits
 //     backfill makes for author_id_join_empty (maintenance.credits-backfill,
-//     class author_fill_from_author_id), with the same refusals: AuthorID must
-//     name a live author (not dangling, not a tombstone redirect), that author
-//     must not be the placeholder ("Unknown Author"), and the Book.Author
-//     snapshot must not name another author, since with an empty join the
-//     organizer files the book under the snapshot and a fill would flip the
-//     filing author. A refused fill writes nothing; the book stays an empty
-//     join the backfill's review classes list.
+//     class author_fill_from_author_id), with the same refusals (see
+//     creditableAuthorID): a dangling or tombstoned author, the placeholder
+//     ("Unknown Author"), a Book.Author snapshot naming another author, the
+//     owner's hands-off books (Doctor Who / Big Finish / Torchwood, files under
+//     books/itunes/**, via internal/handsoff, the same functions the backfill's
+//     guard calls) and a person-locked author field. A refused fill writes
+//     nothing; the book stays an empty join the backfill's review and held
+//     classes list. A read the check needs that fails refuses the fill too (and
+//     warns): a create is never failed for a credit it only derives.
 //  3. Otherwise nothing.
 //
 // A caller-supplied ID can already have a credit row (a restore, a seed): when
@@ -88,10 +93,7 @@ func (p *PebbleStore) createBookAuthorCredits(book *Book, minted bool) (createCr
 	case explicit:
 		rows = append([]BookAuthor(nil), book.Authors...)
 	default:
-		id, ok, err := p.creditableAuthorID(book)
-		if err != nil {
-			return out, err
-		}
+		id, ok := p.creditableAuthorID(book, minted)
 		if !ok {
 			return out, nil
 		}
@@ -107,26 +109,85 @@ func (p *PebbleStore) createBookAuthorCredits(book *Book, minted bool) (createCr
 }
 
 // creditableAuthorID returns book.AuthorID when a one-author credit row may be
-// derived from it; see createBookAuthorCredits for the refusals.
-func (p *PebbleStore) creditableAuthorID(book *Book) (int, bool, error) {
+// derived from it; see createBookAuthorCredits for the refusals. It never fails
+// the create: a read that errors refuses the fill and logs a warning, because
+// before the credit row was staged here such a read did not exist and the
+// create succeeded.
+//
+// minted says the id was minted by this create, so no stored state (field
+// locks) can exist for it and that read is skipped.
+func (p *PebbleStore) creditableAuthorID(book *Book, minted bool) (int, bool) {
 	if book.AuthorID == nil || *book.AuthorID <= 0 {
-		return 0, false, nil
+		return 0, false
 	}
 	id := *book.AuthorID
+	refuse := func(what string, err error) (int, bool) {
+		slog.Warn("create book: author credit not derived, the book is created without it",
+			"book_id", logger.SanitizeLogValue(book.ID), "author_id", id, "read", what,
+			"error", logger.SanitizeLogValue(err.Error()))
+		return 0, false
+	}
 	a, err := p.GetAuthorByID(id)
 	if err != nil {
-		return 0, false, fmt.Errorf("read author %d of new book %s: %w", id, book.ID, err)
+		return refuse("author", err)
 	}
 	if a == nil || a.ID != id || authorname.IsPlaceholder(a.Name) {
-		return 0, false, nil
+		return 0, false
 	}
 	if snap := book.Author; snap != nil {
 		if snap.ID > 0 && snap.ID != id {
-			return 0, false, nil
+			return 0, false
 		}
 		if snap.ID <= 0 && strings.TrimSpace(snap.Name) != "" && !strings.EqualFold(strings.TrimSpace(snap.Name), strings.TrimSpace(a.Name)) {
-			return 0, false, nil
+			return 0, false
 		}
 	}
-	return id, true, nil
+
+	// The owner's hands-off books, as the credits backfill holds them. Its
+	// guard also reads what only a stored book has (book_file rows, transcribed
+	// fields, franchise tags, symlinks); the create has the row's own fields.
+	fields := handsoff.Fields{
+		Paths:     []string{book.FilePath},
+		Title:     book.Title,
+		Authors:   []string{a.Name},
+		Narrators: nil,
+	}
+	if book.Publisher != nil {
+		fields.Publisher = *book.Publisher
+	}
+	if book.Narrator != nil {
+		fields.Narrators = []string{*book.Narrator}
+	}
+	if snap := book.Author; snap != nil && strings.TrimSpace(snap.Name) != "" {
+		fields.Authors = append(fields.Authors, snap.Name)
+	}
+	if book.SeriesID != nil {
+		series, err := p.GetSeriesByID(*book.SeriesID)
+		if err != nil {
+			return refuse("series", err)
+		}
+		if series != nil {
+			fields.SeriesName = series.Name
+		}
+	}
+	if _, _, held := handsoff.ManualOnly(fields); held {
+		return 0, false
+	}
+	// No opt-in exists at create time, so a file under books/itunes/** is held,
+	// as the backfill holds it without allow: ["itunes"].
+	if handsoff.AnyITunesPath(fields.Paths) {
+		return 0, false
+	}
+	// A person's lock on the author field says the person owns it. A repair's
+	// bare lock does not hold (it stops machines from restoring junk).
+	if !minted {
+		locks, err := LoadFieldLocks(p, book.ID)
+		if err != nil {
+			return refuse("field locks", err)
+		}
+		if locks.Locked(FieldKeyAuthorName) && !locks.RepairLocked(FieldKeyAuthorName) {
+			return 0, false
+		}
+	}
+	return id, true
 }

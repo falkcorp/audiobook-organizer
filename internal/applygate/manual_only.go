@@ -12,6 +12,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
+	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 )
 
@@ -22,8 +23,10 @@ import (
 // 2026-10-04 census range terms); this file only decides which fields of a
 // book the bulk-apply guard reads.
 
-// matchesManualOnly reports whether one value names an owner-manual library.
-func matchesManualOnly(s string) bool { return franchise.Matches(s) }
+// matchesManualOnly reports whether one value names an owner-manual library
+// (handsoff.ManualOnlyCredit, the one definition the store's CreateBook and the
+// repairs guard share).
+func matchesManualOnly(s string) bool { return handsoff.ManualOnlyCredit(s) }
 
 // IsOwnerManualOnly reports whether a book with this path or series name
 // belongs to a manual-only library and must be left out of every bulk apply or
@@ -34,7 +37,7 @@ func matchesManualOnly(s string) bool { return franchise.Matches(s) }
 // transcribed fields, the series row, every book_file path and the book's
 // franchise tags (owner decision 2026-10-05).
 func IsOwnerManualOnly(path, seriesName string) bool {
-	return matchesManualOnly(path) || matchesManualOnly(seriesName)
+	return handsoff.ManualOnlyPath(path, seriesName)
 }
 
 // ReasonOwnerManualOnly refuses a bulk apply of a book the owner applies by

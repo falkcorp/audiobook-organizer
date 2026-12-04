@@ -7,6 +7,7 @@ package store
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -191,4 +192,90 @@ func TestCreateBook_AuthorBooksTrustFollowsTheStagedCredit(t *testing.T) {
 	_, err = s.CreateBook(&Book{Title: "Batman: Earth Two", FilePath: "/tmp/cbc-trust-bad.m4b", AuthorID: &placeholder.ID})
 	require.NoError(t, err)
 	require.False(t, s.authorBooksVerifiedThisBoot.Load(), "an uncredited AuthorID must revoke trust")
+}
+
+// The derived fill honours the owner's hands-off rules, through the same
+// functions the credits backfill's guard calls (internal/handsoff): Doctor Who
+// / Big Finish / Torchwood books by path, series, title,
+// publisher, author or narrator, and files under books/itunes/** (no opt-in
+// exists at create time). Each is created without a credit row, and a neutral
+// book beside it is credited, so the refusal is not the fill being off.
+func TestCreateBook_DerivedFillHoldsTheOwnersHandsOffBooks(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+	bf := cbcAuthor(t, s, "Big Finish Productions")
+	torch, err := s.CreateSeries("Torchwood", nil)
+	require.NoError(t, err)
+
+	cases := map[string]*Book{
+		"doctor who title":      {Title: "Doctor Who: The Dark Knight Returns", FilePath: "/tmp/ho-title.m4b", AuthorID: &bruce.ID},
+		"doctor who path":       {Title: "The Dark Knight", FilePath: "/lib/Doctor Who/The Dark Knight.m4b", AuthorID: &bruce.ID},
+		"torchwood series":      {Title: "The Dark Knight", FilePath: "/tmp/ho-series.m4b", AuthorID: &bruce.ID, SeriesID: &torch.ID},
+		"big finish publisher":  {Title: "The Dark Knight", FilePath: "/tmp/ho-pub.m4b", AuthorID: &bruce.ID, Publisher: new("Big Finish Productions")},
+		"big finish author":     {Title: "The Dark Knight", FilePath: "/tmp/ho-author.m4b", AuthorID: &bf.ID},
+		"big finish narrator":   {Title: "The Dark Knight", FilePath: "/tmp/ho-narr.m4b", AuthorID: &bruce.ID, Narrator: new("Big Finish Productions")},
+		"itunes path":           {Title: "The Dark Knight", FilePath: "/lib/Gotham/books/itunes/Dark Knight/Dark Knight.m4b", AuthorID: &bruce.ID},
+		"author snapshot named": {Title: "The Dark Knight", FilePath: "/tmp/ho-snap.m4b", AuthorID: &bf.ID, Author: &Author{ID: bf.ID, Name: bf.Name}},
+	}
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			created, err := s.CreateBook(in)
+			require.NoError(t, err)
+			rows, err := s.GetBookAuthors(created.ID)
+			require.NoError(t, err)
+			require.Empty(t, rows, "a hands-off book is left an empty join for the backfill's held classes")
+		})
+	}
+
+	// An explicit list is the caller's decision, not a derived fill: written
+	// as given even on a hands-off book.
+	explicit, err := s.CreateBook(&Book{Title: "Doctor Who: The Dark Knight Returns", FilePath: "/tmp/ho-explicit.m4b", AuthorID: &bruce.ID,
+		Authors: []BookAuthor{{AuthorID: bruce.ID, Role: "author", Position: 0}}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, explicit.ID))
+
+	neutral, err := s.CreateBook(&Book{Title: "The Dark Knight", FilePath: "/tmp/ho-neutral.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, neutral.ID))
+}
+
+// A person's lock on the author field holds the derived fill; a repair's bare
+// lock does not (the backfill's rule). Locks exist only for a caller-supplied
+// id, since a minted id has no state.
+func TestCreateBook_DerivedFillHoldsAPersonLockedAuthorField(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+
+	const locked, repairLocked = "01CBCLOCKEDAUTHORFIELD0001", "01CBCREPAIRLOCKEDFIELD00001"
+	require.NoError(t, s.UpsertMetadataFieldState(&MetadataFieldState{BookID: locked, Field: FieldKeyAuthorName, OverrideLocked: true}))
+	require.NoError(t, s.UpsertMetadataFieldState(&MetadataFieldState{BookID: repairLocked, Field: FieldKeyAuthorName, OverrideLocked: true, LockSource: RepairLockSource("op-1")}))
+
+	_, err := s.CreateBook(&Book{ID: locked, Title: "Batman: Year Three", FilePath: "/tmp/cbc-locked.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err)
+	rows, err := s.GetBookAuthors(locked)
+	require.NoError(t, err)
+	require.Empty(t, rows, "a person-locked author field is not filled")
+
+	_, err = s.CreateBook(&Book{ID: repairLocked, Title: "Batman: Year Four", FilePath: "/tmp/cbc-repair-locked.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Bruce Wayne"}, creditAuthorNames(t, s, repairLocked), "a repair's bare lock does not hold the fill")
+}
+
+// A read the fill needs that fails refuses the fill and warns; it must not fail
+// the create, which succeeded before the credit row was staged here. An
+// undecodable author row is the failing read.
+func TestCreateBook_AnUnreadableAuthorRowRefusesTheFillNotTheCreate(t *testing.T) {
+	s := newNarratorSyncTestStore(t)
+	bruce := cbcAuthor(t, s, "Bruce Wayne")
+	require.NoError(t, s.db.Set([]byte("author:"+strconv.Itoa(bruce.ID)), []byte("{not json"), pebble.Sync))
+
+	created, err := s.CreateBook(&Book{Title: "Batman: Year Five", FilePath: "/tmp/cbc-bad-author.m4b", AuthorID: &bruce.ID})
+	require.NoError(t, err, "an author the fill cannot read must not block the book")
+	require.NotNil(t, created)
+	rows, err := s.GetBookAuthors(created.ID)
+	require.NoError(t, err)
+	require.Empty(t, rows)
+	got, err := s.GetBookByID(created.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got, "the book row was written")
 }

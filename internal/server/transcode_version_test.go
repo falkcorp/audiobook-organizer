@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -102,4 +103,81 @@ func TestRecordTranscodedVersion_OutputKeepsTheOriginalsDateAdded(t *testing.T) 
 	require.NotNil(t, got.AddedAt, "the M4B record inherits a date added")
 	require.True(t, got.AddedAt.Equal(added), "AddedAt = %v, want the original's %v", got.AddedAt, added)
 	require.True(t, got.CreatedAt.After(added), "its own created_at is the transcode time")
+}
+
+// The M4B record is the same book re-encoded, so it carries the original's
+// ordered author credits, co-authors included; AuthorID alone would credit
+// only the primary. The row is re-addressed to the new book id.
+func TestRecordTranscodedVersion_OutputCarriesTheOriginalsOrderedAuthorCredits(t *testing.T) {
+	f := vptest.New(t)
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
+	bruce, err := f.S.CreateAuthor("Bruce Wayne")
+	require.NoError(t, err)
+	selina, err := f.S.CreateAuthor("Selina Kyle")
+	require.NoError(t, err)
+	_, err = f.S.ModifyBook(orig, func(b *database.Book) error { b.AuthorID = &bruce.ID; return nil })
+	require.NoError(t, err)
+	require.NoError(t, f.S.SetBookAuthors(orig, []database.BookAuthor{
+		{BookID: orig, AuthorID: selina.ID, Role: "co-author", Position: 1},
+		{BookID: orig, AuthorID: bruce.ID, Role: "author", Position: 0},
+	}))
+	b, err := f.S.GetBookByID(orig)
+	require.NoError(t, err)
+
+	nb, _, err := recordTranscodedVersion(context.Background(), f.S, b,
+		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, noLog)
+	require.NoError(t, err)
+
+	got, err := f.S.GetBookAuthors(nb.ID)
+	require.NoError(t, err)
+	require.Equal(t, []database.BookAuthor{
+		{BookID: nb.ID, AuthorID: bruce.ID, Role: "author", Position: 0},
+		{BookID: nb.ID, AuthorID: selina.ID, Role: "co-author", Position: 1},
+	}, got, "the output has the original's credits in order, addressed to itself")
+}
+
+// creditsReadFails is a store whose read of the original's author credits
+// fails, as a transient store error would.
+type creditsReadFails struct{ *database.PebbleStore }
+
+func (creditsReadFails) GetBookAuthors(string) ([]database.BookAuthor, error) {
+	return nil, errors.New("credits read failed")
+}
+
+// A failed read of the original's credits does not fail the transcode record:
+// it warns, and CreateBook credits the primary author from AuthorID, never
+// nobody.
+func TestRecordTranscodedVersion_UnreadableCreditsWarnAndCreditThePrimary(t *testing.T) {
+	f := vptest.New(t)
+	orig := f.Book(t, vptest.Spec{ID: "orig", Group: "g", Primary: "true"})
+	bruce, err := f.S.CreateAuthor("Bruce Wayne")
+	require.NoError(t, err)
+	selina, err := f.S.CreateAuthor("Selina Kyle")
+	require.NoError(t, err)
+	_, err = f.S.ModifyBook(orig, func(b *database.Book) error { b.AuthorID = &bruce.ID; return nil })
+	require.NoError(t, err)
+	require.NoError(t, f.S.SetBookAuthors(orig, []database.BookAuthor{
+		{BookID: orig, AuthorID: bruce.ID, Role: "author", Position: 0},
+		{BookID: orig, AuthorID: selina.ID, Role: "co-author", Position: 1},
+	}))
+	b, err := f.S.GetBookByID(orig)
+	require.NoError(t, err)
+
+	var warns []string
+	logf := func(level, msg string) {
+		if level == "warn" {
+			warns = append(warns, msg)
+		}
+	}
+	nb, _, err := recordTranscodedVersion(context.Background(), creditsReadFails{f.S}, b,
+		transcodeOutput(t, f.Root, "orig-out"), 128, f.Root, logf)
+	require.NoError(t, err)
+
+	require.Len(t, warns, 1)
+	require.Contains(t, warns[0], "author credits")
+	require.Contains(t, warns[0], "credits read failed")
+	got, err := f.S.GetBookAuthors(nb.ID)
+	require.NoError(t, err)
+	require.Equal(t, []database.BookAuthor{{BookID: nb.ID, AuthorID: bruce.ID, Role: "author", Position: 0}}, got,
+		"the primary author only, derived from AuthorID")
 }
