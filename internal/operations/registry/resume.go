@@ -1,5 +1,5 @@
 // file: internal/operations/registry/resume.go
-// version: 1.18.0
+// version: 1.19.0
 // guid: 3c4d5e6f-7a8b-9012-cdef-012345678901
 // last-edited: 2026-12-04
 
@@ -229,6 +229,11 @@ func (r *Registry) defDeclaresMergeQueuedParams(defID string) bool {
 func (r *Registry) resumeRestart(ctx context.Context, row database.OperationV2Row, def OperationDef) bool {
 	_ = ctx // context used only for cancel guard; dispatcher started after us
 
+	// Before anything is merged, counted or announced: a run whose stored params
+	// the server will not let an automatic resume replay is failed instead.
+	if r.refuseAutomaticResume(row, def) {
+		return false
+	}
 	if err := r.store.IncrementResumeCountV2(row.ID); err != nil {
 		r.logger.Warn("registry: resumeAfterStartup: failed to increment resume_count",
 			"op_id", row.ID, "error", err)
@@ -439,7 +444,7 @@ func (r *Registry) resumeQuiescedOp(opID string) bool {
 		// resumeRestart has already logged and recorded the failure. Name the
 		// runtime consequence here: nothing retries at runtime, so this op
 		// stays parked until the next startup sweep (or a fresh enqueue).
-		r.logger.Error("registry: resumeQuiescedOp: op could not be re-queued; it stays interrupted_quiesced until the next startup resume sweep",
+		r.logger.Error("registry: resumeQuiescedOp: op was not re-queued; unless it was refused (failed, logged above) it stays interrupted_quiesced until the next startup resume sweep",
 			"op_id", opID, "def_id", row.DefID)
 		return false
 	}
@@ -643,6 +648,13 @@ func (r *Registry) retireForRequeue(row database.OperationV2Row, successorID str
 // resumeRequeue clears state and re-inserts as a brand-new queued op.
 func (r *Registry) resumeRequeue(ctx context.Context, row database.OperationV2Row, def OperationDef) {
 	_ = ctx
+
+	// A requeue copies the stored params into a NEW row, so it is asked the same
+	// question as a restart (refuseAutomaticResume), before the original is
+	// retired and before anything is inserted.
+	if r.refuseAutomaticResume(row, def) {
+		return
+	}
 
 	// Retire the original FIRST, and only continue if that write landed. The
 	// replacement is what makes the old row redundant, so inserting it while
