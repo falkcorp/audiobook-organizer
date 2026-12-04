@@ -1125,7 +1125,7 @@ def childsrv(tmp_path, monkeypatch):
     monkeypatch.setenv("WHISPER_PATH_MAP", f"/lib/Gotham={share}")
     made = []
 
-    def fake_extract(src, seconds):
+    def fake_extract(src, seconds, offset=None):
         d = tempfile.mkdtemp(prefix="test-clip-")
         made.append(d)
         wav = pathlib.Path(d) / "clip.wav"
@@ -1950,3 +1950,33 @@ def test_the_orphaned_child_exits_when_its_parent_is_killed(tmp_path, monkeypatc
         if child_pid is not None and _alive(child_pid):
             with contextlib.suppress(ProcessLookupError):
                 os.kill(child_pid, _signal.SIGKILL)
+
+
+# ── timed path jobs (offset + segments) through the real child ──────────────
+
+
+def test_a_timed_job_returns_its_offset_and_segments_from_the_real_child(childsrv):
+    mod, client, put, _ = childsrv
+    timed = {**put("owls.m4b", b"xxTIMEDTIMEDxx"), "offset": 125.5, "segments": True}
+    untimed = put("owls-plain.m4b", b"xxTIMEDTIMEDxx")  # same clip bytes, asks for nothing
+    res = client.post("/transcribe-path-batch", json={"jobs": {"t": timed, "u": untimed}}).json()[
+        "results"
+    ]
+    assert res["t"] == {
+        "text": "heard-14",
+        "error": None,
+        "offset": 125.5,
+        "segments": [
+            {"start": 0.0, "end": 2.5, "text": "Chapter One: The Court of Owls"},
+            {"start": 2.5, "end": 6.0, "text": "Year One"},
+        ],
+    }
+    # The same audio without the new keys is answered exactly as it always was.
+    assert res["u"] == {"text": "heard-14", "error": None}
+
+
+def test_a_backend_without_segments_leaves_the_key_out_rather_than_saying_no_speech(childsrv):
+    mod, client, put, _ = childsrv
+    job = {**put("plain.m4b", b"abcd"), "offset": 3, "segments": True}
+    res = client.post("/transcribe-path-batch", json={"jobs": {"k": job}}).json()["results"]["k"]
+    assert res == {"text": "heard-4", "error": None, "offset": 3.0}

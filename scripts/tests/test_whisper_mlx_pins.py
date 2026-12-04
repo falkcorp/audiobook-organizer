@@ -95,6 +95,7 @@ EXPECTED_HEALTH_KEYS = {
     "path_pipeline",
     "path_prefixes",
     "path_roots",
+    "path_windows",
     "status",
 }
 
@@ -267,6 +268,7 @@ def test_health_has_exactly_these_keys_and_values(pin):
     assert body["extract_timeout_s"] == 120
     assert body["ffmpeg"] is True, "whether it was found, never where"
     assert body["path_pipeline"] is True
+    assert body["path_windows"] is True, "honours a job's offset and returns its segments"
     assert body["path_prefixes"] == ["/lib/Gotham"]
     assert body["path_roots"] == [{"prefix": "/lib/Gotham", "readable": True}]
 

@@ -917,6 +917,7 @@ jobs:
             scripts/tests/test_whisper_mlx_server.py \
             scripts/tests/test_whisper_mlx_pins.py \
             scripts/tests/test_whisper_path_pipeline.py \
+            scripts/tests/test_whisper_segments.py \
             scripts/tests/test_whisper_server_cpu.py \
             scripts/tests/test_whisper_decode_child.py \
             scripts/tests/test_manage_whisper_server.py
