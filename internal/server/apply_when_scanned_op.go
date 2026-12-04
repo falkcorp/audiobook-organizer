@@ -278,6 +278,10 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	kind := t7KindFor(def.ID)
 	c := t7Common(def, sched)
 	c.Effects = t7ApplyPathWrites()
+	if def.ID == applyWhenScannedOpID {
+		// Its params carry rename; the organize twin already requires library.organize.
+		c.Perms.OwnerRouteOnly = t7FileMoveOwnerRoute
+	}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {

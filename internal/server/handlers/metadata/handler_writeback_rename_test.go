@@ -25,6 +25,7 @@ var renameBody = map[string]any{"rename": true}
 // nothing moves and no tag is written (neither mock call is expected).
 func TestWriteBack_RenamePreflightRefuses409(t *testing.T) {
 	h, d := newHandler(t)
+	h.SetPermissionHolds(organizer)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	d.mfs.EXPECT().RenameOnlyPreflight("b1").
 		Return(fmt.Errorf("%w: compute target paths failed: dup", metafetch.ErrApplyFileWorkWouldFail))
@@ -42,6 +43,7 @@ func TestWriteBack_RenamePreflightRefuses409(t *testing.T) {
 // no tags are written onto the half-moved book.
 func TestWriteBack_RenameDuplicateTarget409NoTags(t *testing.T) {
 	h, d := newHandler(t)
+	h.SetPermissionHolds(organizer)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	d.mfs.EXPECT().RenameOnlyPreflight("b1").Return(nil)
 	d.mfs.EXPECT().RunApplyPipelineRenameOnly(mock.Anything, "b1", mock.Anything, metafetch.Interactive).
@@ -59,6 +61,7 @@ func TestWriteBack_RenameDuplicateTarget409NoTags(t *testing.T) {
 // Any other rename failure is a 500 with the reason, still with no tag write.
 func TestWriteBack_RenameFailure500NoTags(t *testing.T) {
 	h, d := newHandler(t)
+	h.SetPermissionHolds(organizer)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	d.mfs.EXPECT().RenameOnlyPreflight("b1").Return(nil)
 	d.mfs.EXPECT().RunApplyPipelineRenameOnly(mock.Anything, "b1", mock.Anything, metafetch.Interactive).
@@ -76,6 +79,7 @@ func TestWriteBack_RenameFailure500NoTags(t *testing.T) {
 // A clean rename still proceeds to the tag write and reports renamed.
 func TestWriteBack_RenameThenTags200(t *testing.T) {
 	h, d := newHandler(t)
+	h.SetPermissionHolds(organizer)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	d.mfs.EXPECT().RenameOnlyPreflight("b1").Return(nil)
 	d.mfs.EXPECT().RunApplyPipelineRenameOnly(mock.Anything, "b1", mock.Anything, metafetch.Interactive).Return(nil)
