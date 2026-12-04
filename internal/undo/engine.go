@@ -353,7 +353,7 @@ func preflightRow(store ConflictChecker, c *database.OperationChange, stamps Sof
 		return rowVerdict{refusal: refusal}
 	case ChangeTypeTitleRelinkCredits, ChangeTypeJunkAuthorCredits,
 		ChangeTypeAuthorMergeCredits, ChangeTypeAuthorReclassifyCredits,
-		ChangeTypeMergeCarryAuthor, ChangeTypeCreditsBackfill:
+		ChangeTypeMergeCarryAuthor, ChangeTypeMergeCarryNarrator, ChangeTypeCreditsBackfill:
 		// The preflight only proves the book is restorable: the credit
 		// compare-and-set needs the junction, which the preflight store
 		// does not read, so a row counted Safe here can still be refused
@@ -364,7 +364,9 @@ func preflightRow(store ConflictChecker, c *database.OperationChange, stamps Sof
 		// credit is absent and its target present (revertTitleRelinkCredits).
 		// author_merge_credits / author_reclassify_credits are exact like
 		// junk_author_credits, and also need their author restored first.
-		// merge_carry_author is exact on the junction and primary it wrote.
+		// merge_carry_author is exact on the junction and primary it wrote;
+		// merge_carry_narrator on the column it wrote, and it clears only the
+		// narrators that column names.
 		// credits_backfill is exact on the whole state: both lists and the
 		// four flat fields (undo.CheckCreditsBackfillCurrent).
 		_, refusal := CheckRestoreBook(store, c.BookID)
