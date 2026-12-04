@@ -33,7 +33,7 @@ when it merges.
 - Administrators and editors lose nothing: both roles hold both permissions.
   Scheduled and system runs are not affected.
 - Checked with automated tests on every route, including tests that fail when
-  any one of the new checks is removed. The tests confirm the decision reaches
+  the key checks are removed. The tests confirm the decision reaches
   the work that would rename files. They do not rename files on a real disk.
 
 ## Moving files needed a permission that saving information did not check
