@@ -628,8 +628,40 @@ func TestTranscribeByPathBatch_EmptySegmentsBesideTextAreAProblemAndNotJournalle
 	if r := res["silence"]; !r.SegmentsReported || len(r.Segments) != 0 || r.SegmentsProblem != "" {
 		t.Errorf("silence: a genuine no-speech window was refused: %+v", r)
 	}
-	if j.len() != 0 {
-		t.Errorf("journal holds %d entries: the degraded result must not be pinned, and a no-speech window has no text to journal", j.len())
+	if j.len() != 1 {
+		t.Errorf("journal holds %d entries, want 1: the no-speech window (a reported answer), not the degraded one (pinning it would serve a lost list on every later run)", j.len())
+	}
+}
+
+// A window the worker reports as silent is an answer, and a repeat run is served
+// it from the journal instead of sending the same stretch to the pool again.
+func TestTranscribeByPathBatch_ASilentWindowIsJournalledAndServedOnRepeat(t *testing.T) {
+	w := newPathWorker(t, pathHealth(map[string]any{"path_windows": true}))
+	w.respond = func(key string, job map[string]any) map[string]any {
+		a := timedAnswer(job, []any{})
+		a["text"] = ""
+		return a
+	}
+	useEndpoints(t, 0, w.srv.URL)
+	jobs := timedJobs(t, map[string]float64{"silence": 20})
+	j := newMapJournal()
+	first, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.len() != 1 || w.postCount() != 1 {
+		t.Fatalf("journal=%d POSTs=%d, want 1 and 1", j.len(), w.postCount())
+	}
+	second, err := TranscribeByPathBatch(context.Background(), jobs, BatchOptions{Journal: j})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.postCount() != 1 {
+		t.Fatalf("the repeat reached the worker (%d POSTs); the journal should have served the silent window", w.postCount())
+	}
+	r := second["silence"]
+	if r.Error != "" || r.Text != "" || !r.SegmentsReported || r.Segments == nil || len(r.Segments) != 0 || !reflect.DeepEqual(r, first["silence"]) {
+		t.Fatalf("served %+v, want the same reported no-speech result as the first run (%+v)", r, first["silence"])
 	}
 }
 
