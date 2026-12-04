@@ -11,127 +11,64 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape/folderrule"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
-
-// folderChapterMaxMedianSec is the longest median file a folder of
-// chapter-titled files may have and still be read as one book's chapters. A
-// chapter rarely runs past an hour; a folder of whole books numbered "01 -
-// <title>" … "06 - <title>" runs for hours per file.
-const folderChapterMaxMedianSec = 3600
 
 func stemOf(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
-// folderChapterBook is the whole-folder rule for chapter-titled files: every
-// audio file of the folder opens with a leading index ("07 <chapter title>")
-// or every one with a disc-track pair ("01-03 <chapter title>"), the indices
-// run contiguously from 0 or 1 (per disc, and the discs too), and the folder
-// holds 3 to maxDirectoryBookFiles files. Then, and only then, durations are
-// read: the median readable file must be chapter-sized
-// (folderChapterMaxMedianSec), and at least one must be readable.
+// folderChapterBook is the scanner's call to the whole-folder rule for
+// chapter-titled files. The rule itself (numbering, album coverage, the
+// median guard) lives in internal/chaptershape/folderrule, where the
+// fragment-consolidation repair asks the same question; this function only
+// supplies the scanner's facts and acts on the verdict.
 //
-// The caller has already refused folders whose album tags disagree and
-// folders a playlist groups. tagged is how many of files carry the folder's
-// one album tag (0 for a wholly untagged folder): when there is a tag, at
-// least half the files must carry it. Six separate 45-minute works numbered
-// "01 <title>" … "06 <title>" with one of them tagged are six works, not one
-// book; a partial download leaves the readable tags in the majority.
+// The scanner reads durations from disk, and only when the numbering has
+// passed (folderrule.Durations is lazy: a probe per file is the expensive
+// step). The caller has already refused folders a playlist groups and folders
+// whose album tags disagree; albumKinds and playlist are passed anyway so the
+// rule never depends on that. tagged is how many files carry the folder's
+// one album tag (0 for a wholly untagged folder).
 //
 // ok is false when any test fails or ctx is canceled; nothing is claimed then
 // and the ordinary grouping runs.
-func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, bool) {
-	if !groupingRuleOn(ruleFolderChapters) || len(files) < 3 || len(files) > maxDirectoryBookFiles {
+func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds int, playlist bool) (Book, bool) {
+	if !groupingRuleOn(ruleFolderChapters) {
 		return Book{}, false
 	}
-	if tagged > 0 && tagged*2 < len(files) && groupingRuleOn(ruleFolderAlbumCoverage) {
-		return Book{}, false
+	folder := folderrule.Folder{
+		Names:       make([]string, len(files)),
+		AlbumTagged: tagged,
+		AlbumKinds:  albumKinds,
+		Playlist:    playlist,
 	}
-	contiguous := func(nums []int) bool {
-		return contiguousFromStart(nums) || !groupingRuleOn(ruleFolderContiguityGuard)
-	}
-	type posFile struct {
-		path string
-		pos  metadata.ChapterPos
-	}
-	items := make([]posFile, len(files))
-	pairs := 0
 	for i, f := range files {
-		stem := stemOf(f)
-		pos, ok := metadata.ChapterPositionNested(stem)
-		if !ok || len(pos.Parts) == 0 || !metadata.HasLeadingChapterNumber(stem) {
-			return Book{}, false
-		}
-		if pos.LeadPair {
-			pairs++
-		}
-		items[i] = posFile{path: f, pos: pos}
+		folder.Names[i] = filepath.Base(f)
 	}
-	switch pairs {
-	case 0:
-		lead := make([]int, len(items))
-		for i, it := range items {
-			lead[i] = it.pos.Parts[0]
-		}
-		if !contiguous(lead) {
-			return Book{}, false
-		}
-	case len(items):
-		tracks := map[int][]int{}
-		for _, it := range items {
-			tracks[it.pos.Parts[0]] = append(tracks[it.pos.Parts[0]], it.pos.Parts[1])
-		}
-		discs := make([]int, 0, len(tracks))
-		for d, ts := range tracks {
-			if !contiguous(ts) {
-				return Book{}, false
-			}
-			discs = append(discs, d)
-		}
-		if !contiguous(discs) {
-			return Book{}, false
-		}
-	default:
-		return Book{}, false // a mix of pairs and single indices is no one numbering
+	if !groupingRuleOn(ruleFolderMedianGuard) {
+		folder.Off |= folderrule.GuardMedian
 	}
-
-	durations, err := readGroupDurations(ctx, files)
-	if err != nil {
-		return Book{}, false
+	if !groupingRuleOn(ruleFolderContiguityGuard) {
+		folder.Off |= folderrule.GuardContiguity
 	}
-	var known []int
-	for _, d := range durations {
-		if d > 0 {
-			known = append(known, d)
-		}
+	if !groupingRuleOn(ruleFolderAlbumCoverage) {
+		folder.Off |= folderrule.GuardAlbumCoverage
 	}
-	if len(known) == 0 {
-		return Book{}, false
-	}
-	slices.Sort(known)
-	median := known[len(known)/2]
-	if len(known)%2 == 0 {
-		median = (known[len(known)/2-1] + known[len(known)/2]) / 2
-	}
-	if median > folderChapterMaxMedianSec && groupingRuleOn(ruleFolderMedianGuard) {
-		return Book{}, false
-	}
-
-	slices.SortStableFunc(items, func(a, b posFile) int {
-		if c := a.pos.Compare(b.pos); c != 0 {
-			return c
-		}
-		return util.CompareNatural(a.path, b.path)
+	v, err := folderrule.FolderChapterBook(folder, func() ([]int, error) {
+		return readGroupDurations(ctx, files)
 	})
-	segs := make([]string, len(items))
-	for i, it := range items {
-		segs[i] = it.path
+	if err != nil || !v.OK {
+		return Book{}, false
+	}
+	segs := make([]string, len(v.Order))
+	for i, idx := range v.Order {
+		segs[i] = files[idx]
 	}
 	logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
-		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", median, "disc_track_pairs", pairs > 0)
+		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", v.MedianSec, "disc_track_pairs", v.DiscTrackPairs)
 	return Book{
 		FilePath:     files[0],
 		Format:       strings.ToLower(filepath.Ext(files[0])),
