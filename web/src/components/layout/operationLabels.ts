@@ -188,6 +188,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'maintenance.missing-file-repoint': 'Repoint missing book files to their real path',
   'maintenance.move-book-file-rows': 'Move book_file rows to another book',
   'maintenance.movement-atom-cleanup': 'Strip movement atoms',
+  'maintenance.name-identifiers-backfill': 'Backfill identifiers read from file and folder names',
   'maintenance.nightly-compact-activity-log': 'Nightly activity compaction (00:10 local)',
   'maintenance.normalize-primary-flags': 'Normalize is_primary_version flags',
   'maintenance.opchange-book-index-rebuild': 'Operation-journal by-book index rebuild',
