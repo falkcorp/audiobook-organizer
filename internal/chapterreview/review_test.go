@@ -28,13 +28,56 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 )
 
+// fakeLibrary is the book and file rows. Tests change it between requests (a
+// soft-delete drops a book, a retire flips a file), so reads copy under a lock and
+// the mutators are methods; the test then moves the generation, as a store write
+// would.
 type fakeLibrary struct {
+	mu    sync.Mutex
 	books []database.BookSearchRow
 	files []database.BookFileCore
 }
 
-func (f fakeLibrary) ListBookSearchRows() ([]database.BookSearchRow, error) { return f.books, nil }
-func (f fakeLibrary) GetAllBookFilesCore() ([]database.BookFileCore, error) { return f.files, nil }
+func (f *fakeLibrary) ListBookSearchRows() ([]database.BookSearchRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.books), nil
+}
+
+func (f *fakeLibrary) GetAllBookFilesCore() ([]database.BookFileCore, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.files), nil
+}
+
+// dropBook removes a book row, as a soft-delete does for ListBookSearchRows.
+func (f *fakeLibrary) dropBook(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.books = slices.DeleteFunc(f.books, func(b database.BookSearchRow) bool { return b.ID == id })
+}
+
+// retireFile marks one file row retired.
+func (f *fakeLibrary) retireFile(id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.files {
+		if f.files[i].ID == id {
+			f.files[i].Retired = true
+		}
+	}
+}
+
+// setDuration re-probes one file.
+func (f *fakeLibrary) setDuration(id string, secs int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := range f.files {
+		if f.files[i].ID == id {
+			f.files[i].Duration = &secs
+		}
+	}
+}
 
 // fakeSets is the chapter-table scanner. gen is the chapter generation, genCalls
 // counts ChapterGeneration reads (every request reads it once on arrival, every
@@ -55,11 +98,23 @@ type fakeSets struct {
 	genCalls atomic.Int64
 	scans    atomic.Int64
 	gate     chan struct{}
+	// listing is the listing generation (book, file, author and version writes);
+	// active maps a book to its active version.
+	listing atomic.Uint64
+	active  map[string]string
 }
 
 func (f *fakeSets) ChapterGeneration() uint64 {
 	f.genCalls.Add(1)
 	return f.gen.Load()
+}
+
+func (f *fakeSets) ListingGeneration() uint64 { return f.listing.Load() }
+
+func (f *fakeSets) ActiveVersionIDs() (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.active), nil
 }
 
 // put replaces one book's stored set, as a chapter write would (the caller moves
@@ -278,7 +333,7 @@ func fixture(t *testing.T) Deps {
 	}
 	slices.Sort(order)
 	return Deps{
-		Library: fakeLibrary{books: books, files: files},
+		Library: &fakeLibrary{books: books, files: files},
 		Sets:    &fakeSets{order: order, sets: sets},
 		Reviews: fakeReviews{items: []database.ReviewItem{
 			refusal(t, "b-refused", chaptersource.Detected),
@@ -319,7 +374,9 @@ func TestSelect_ClassifiesEveryShape(t *testing.T) {
 		"b-needs-titles":        {ReasonNeedsTitles},
 		"b-refused":             {ReasonSynthesized, ReasonRefused},
 		// Both books gained a file after their real chapters were written.
-		"b-legacy-gained-file":   {ReasonCoverage},
+		// (the legacy one is also unverified: no recorded source, not one chapter
+		// per file)
+		"b-legacy-gained-file":   {ReasonCoverage, ReasonLegacyUnverified},
 		"b-embedded-gained-file": {ReasonCoverage},
 	}
 	got := reasonsOf(res)
@@ -497,7 +554,7 @@ func TestSelect_ReadsEveryRefusalPage(t *testing.T) {
 		files = append(files, fileOf(id, 100))
 		reviews.items = append(reviews.items, refusal(t, id, chaptersource.Detected))
 	}
-	d.Library = fakeLibrary{books: books, files: files}
+	d.Library = &fakeLibrary{books: books, files: files}
 	d.Reviews = reviews
 	d.Sets = &fakeSets{}
 	res, err := build(context.Background(), d, Query{Reason: ReasonRefused})
@@ -554,7 +611,7 @@ func syntheticTitle(s string) bool {
 }
 
 func TestFixtureAuthorsAreBatmanCharacters(t *testing.T) {
-	lib, ok := fixture(t).Library.(fakeLibrary)
+	lib, ok := fixture(t).Library.(*fakeLibrary)
 	if !ok {
 		t.Fatal("fixture library is not a fakeLibrary")
 	}
@@ -1381,5 +1438,321 @@ func TestCoverageMismatch(t *testing.T) {
 		if got := coverageMismatch(tc.endSec, tc.bf); got != tc.want {
 			t.Errorf("%s: coverageMismatch(%v, %+v) = %v, want %v", tc.name, tc.endSec, tc.bf, got, tc.want)
 		}
+	}
+}
+
+// ---- writes the chapter generation cannot see (listing generation) ----------
+
+// Every kind of write to a book or file row after a cached build must show on the
+// next request, never be served from the cache: the stale serve is only for a
+// queue that is old and otherwise unchanged. Each case changes the library the way
+// the writer does, moves the listing generation as the store's write-through would,
+// and asks the question the change answers.
+func TestIndex_ABookOrFileWriteIsNeverServedStale(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(lib *fakeLibrary, sets *fakeSets)
+		query  Query
+		before int
+		after  int
+	}{
+		{"a soft-delete drops the book", func(lib *fakeLibrary, _ *fakeSets) { lib.dropBook("b-nostore") },
+			Query{Search: "year one"}, 1, 0},
+		{"a retire drops the only live file, so the book has nothing to put chapters on", func(lib *fakeLibrary, _ *fakeSets) { lib.retireFile("b-nostore-f") },
+			Query{Search: "year one"}, 1, 0},
+		{"a retire of one of two files changes the file count", func(lib *fakeLibrary, _ *fakeSets) { lib.retireFile("b-synth-f") },
+			Query{Files: FilesMulti, Search: "long halloween"}, 1, 0},
+		{"a duration re-probe makes a set stop short of its files", func(lib *fakeLibrary, _ *fakeSets) { lib.setDuration("b-detected-multi-Part B", 9000) },
+			Query{Reason: ReasonCoverage, Search: "death of the family"}, 0, 1},
+		{"a version swap changes which files count", func(_ *fakeLibrary, sets *fakeSets) {
+			sets.mu.Lock()
+			sets.active = map[string]string{"b-synth": "v-other"}
+			sets.mu.Unlock()
+		}, Query{Files: FilesMulti, Search: "long halloween"}, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := fixture(t)
+			lib, sets := d.Library.(*fakeLibrary), d.Sets.(*fakeSets)
+			ix := NewIndex(d, time.Minute)
+			clock := newFakeClock()
+			ix.now = clock.Now
+			if res, err := ix.Query(context.Background(), tc.query); err != nil || res.Total != tc.before {
+				t.Fatalf("before the write: %v total %d, want %d", err, res.Total, tc.before)
+			}
+			tc.change(lib, sets)
+
+			// Without the counter moving the cached queue is served: this is what the
+			// generation is for, and it shows the case really changed something.
+			if _, err := ix.Query(context.Background(), tc.query); err != nil || scansOf(d) != 1 {
+				t.Fatalf("an unmoved generation is served from the cache: %v scans %d", err, scansOf(d))
+			}
+
+			sets.listing.Add(1)
+			// Past the TTL on top of the write: still not the stale serve.
+			clock.Advance(2 * time.Minute)
+			res, err := ix.Query(context.Background(), tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Total != tc.after {
+				t.Fatalf("after the write: total %d, want %d (the cached queue was served)", res.Total, tc.after)
+			}
+			if n := scansOf(d); n != 2 {
+				t.Fatalf("the write must force exactly one rebuild: scans %d, want 2", n)
+			}
+		})
+	}
+}
+
+// The file-count change a version swap makes is visible in the rebuilt row: the
+// fixture's two-file book keeps only the files of the active version, and with the
+// active version being a different one, none of its (unversioned) files are
+// excluded, so only a book whose files carry that version ID changes.
+func TestDerive_CountsOnlyTheActiveVersionsFiles(t *testing.T) {
+	versioned := func(f database.BookFileCore, version string) database.BookFileCore {
+		f.VersionID = version
+		return f
+	}
+	lib := &fakeLibrary{
+		books: []database.BookSearchRow{
+			{ID: "b-two-versions", Title: "Year One", AuthorName: "Bruce Wayne"},
+			{ID: "b-no-active", Title: "Hush", AuthorName: "Selina Kyle"},
+			{ID: "b-plain", Title: "Knightfall", AuthorName: "Barbara Gordon"},
+		},
+		files: []database.BookFileCore{
+			// The active version: one m4b. An alternate version: two mp3 files.
+			versioned(namedFile("b-two-versions", "book", 6000), "v-active"),
+			versioned(namedFile("b-two-versions", "alt-1", 3000), "v-alt"),
+			versioned(namedFile("b-two-versions", "alt-2", 3000), "v-alt"),
+			// No active version recorded: nothing can be told apart, every file counts.
+			versioned(namedFile("b-no-active", "a", 100), "v-x"),
+			versioned(namedFile("b-no-active", "b", 200), "v-y"),
+			// Unversioned files are always the book's.
+			namedFile("b-plain", "a", 300), namedFile("b-plain", "b", 400),
+		},
+	}
+	sets := &fakeSets{
+		active: map[string]string{"b-two-versions": "v-active"},
+		order:  []string{"b-two-versions"},
+		sets: map[string][]database.Chapter{
+			// Real chapters that end where the active m4b does.
+			"b-two-versions": {
+				{ID: 0, StartSec: 0, EndSec: 2000, Title: "Opening", Source: chaptersource.Embedded},
+				{ID: 1, StartSec: 2000, EndSec: 4500, Title: "The Joke", Source: chaptersource.Embedded},
+				{ID: 2, StartSec: 4500, EndSec: 6000, Title: "Epilogue", Source: chaptersource.Embedded},
+			},
+		},
+	}
+	res, err := build(context.Background(), Deps{Library: lib, Sets: sets, Reviews: fakeReviews{}}, Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]Row{}
+	for _, r := range res.Rows {
+		rows[r.BookID] = r
+	}
+	if _, listed := rows["b-two-versions"]; listed {
+		t.Errorf("an embedded set that ends where the active version's one file does has nothing to review, but the alternate version's files were counted: %+v", rows["b-two-versions"])
+	}
+	if r := rows["b-no-active"]; r.FileCount != 2 || r.DurationSec != 300 {
+		t.Errorf("a book with no active version counts every file: %+v", r)
+	}
+	if r := rows["b-plain"]; r.FileCount != 2 || r.DurationSec != 700 {
+		t.Errorf("unversioned files all count: %+v", r)
+	}
+
+	// The same book with no stored set is listed, with the active version's numbers.
+	delete(sets.sets, "b-two-versions")
+	sets.order = nil
+	res, err = build(context.Background(), Deps{Library: lib, Sets: sets, Reviews: fakeReviews{}}, Query{Files: FilesSingle, Search: "year one"})
+	if err != nil || res.Total != 1 {
+		t.Fatalf("files=single must find the book by its active version's one file: %v total %d", err, res.Total)
+	}
+	if r := res.Rows[0]; r.FileCount != 1 || r.DurationSec != 6000 {
+		t.Errorf("file count and duration are the active version's: %+v", r)
+	}
+	if multi, _ := build(context.Background(), Deps{Library: lib, Sets: sets, Reviews: fakeReviews{}}, Query{Files: FilesMulti, Search: "year one"}); multi.Total != 0 {
+		t.Errorf("files=multi must not find a book whose alternate version has the second file: %+v", multi)
+	}
+}
+
+// A per-file set is judged against the active version's files: an alternate
+// version's files would otherwise make the count one-per-file or not at random.
+func TestIsOnePerFile_SeesOnlyTheFilesItIsGiven(t *testing.T) {
+	d := func(n int) *int { return &n }
+	files := []database.BookFileCore{
+		{ID: "a", Title: "Disc 1", Duration: d(600), VersionID: "v-active"},
+		{ID: "b", Title: "Disc 2", Duration: d(600), VersionID: "v-active"},
+		{ID: "c", Title: "Disc 1", Duration: d(500), VersionID: "v-alt"},
+	}
+	chapters := []database.Chapter{
+		{ID: 0, StartSec: 0, EndSec: 600, Title: "Disc 1"}, {ID: 1, StartSec: 600, EndSec: 1200, Title: "Disc 2"},
+	}
+	if !isOnePerFile(chapters, files, []int32{0, 1}) {
+		t.Error("two chapters, the active version's two files: one per file")
+	}
+	if isOnePerFile(chapters, files, []int32{0, 1, 2}) {
+		t.Error("two chapters, all three files: not one per file")
+	}
+}
+
+// ---- a legacy set that cannot be verified stays listed -----------------------
+
+// A source-less set on a multi-file book that is not one chapter per live file
+// must not fall out of the queue just because its markers read as real titles and
+// its durations are unknown (so no coverage claim). The retired-file case: a
+// per-file set of three, one file retired afterwards, the other two never measured.
+func TestSelect_ALegacySetThatIsNotPerFileStaysListed(t *testing.T) {
+	gone := namedFile("b-retired-file", "Gotham Central One", 0)
+	gone.Duration, gone.Retired = nil, true
+	lib := &fakeLibrary{
+		books: []database.BookSearchRow{
+			{ID: "b-retired-file", Title: "Gotham Central", AuthorName: "Alfred Pennyworth"},
+			{ID: "b-per-file", Title: "Dark Victory", AuthorName: "Selina Kyle"},
+		},
+		files: []database.BookFileCore{
+			gone, unmeasuredFile("b-retired-file", "Gotham Central Two"), unmeasuredFile("b-retired-file", "Gotham Central Three"),
+			unmeasuredFile("b-per-file", "Disc One"), unmeasuredFile("b-per-file", "Disc Two"),
+		},
+	}
+	sets := &fakeSets{
+		order: []string{"b-per-file", "b-retired-file"},
+		sets: map[string][]database.Chapter{
+			"b-retired-file": set("", "Gotham Central One", "Gotham Central Two", "Gotham Central Three"),
+			"b-per-file":     set("", "Disc One", "Disc Two"),
+		},
+	}
+	res, err := build(context.Background(), Deps{Library: lib, Sets: sets, Reviews: fakeReviews{}}, Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reasonsOf(res)
+	if want := []string{ReasonLegacyUnverified}; !slices.Equal(got["b-retired-file"], want) {
+		t.Errorf("a per-file set of three on two live files: reasons %v, want %v", got["b-retired-file"], want)
+	}
+	if want := []string{ReasonSynthesized}; !slices.Equal(got["b-per-file"], want) {
+		t.Errorf("a per-file set on its own files stays synthesized and is not unverified: %v", got["b-per-file"])
+	}
+	filtered, _ := build(context.Background(), Deps{Library: lib, Sets: sets, Reviews: fakeReviews{}}, Query{Reason: ReasonLegacyUnverified})
+	if filtered.Total != 1 || filtered.Rows[0].BookID != "b-retired-file" {
+		t.Errorf("reason=legacy_unverified: %+v", filtered.Rows)
+	}
+}
+
+// ---- background refresh backoff and the build shortcut -----------------------
+
+// A refresh that fails is not retried by every request past the TTL: background
+// refreshes stop for the backoff window, and resume after it.
+func TestIndex_AFailedRefreshBacksOffBeforeTheNext(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	ix := NewIndex(d, time.Minute)
+	clock := newFakeClock()
+	ix.now = clock.Now
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	sets.setErr(errors.New("disk read failed"))
+
+	clock.Advance(2 * time.Minute)
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatalf("inside the stale window the last queue is served: %v", err)
+	}
+	waitFor(t, "the failing refresh to run", func() bool { return scansOf(d) == 2 })
+	waitFor(t, "the failure to be recorded", func() bool { return !ix.refreshFailedAtZero() })
+
+	// Requests inside the window start no scan.
+	clock.Advance(ix.backoff - time.Second)
+	for range 20 {
+		if _, err := ix.Query(context.Background(), Query{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := scansOf(d); n != 2 {
+		t.Fatalf("20 requests inside the backoff started %d more scans", n-2)
+	}
+
+	// After the window one refresh runs again.
+	clock.Advance(2 * time.Second)
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the refresh after the backoff", func() bool { return scansOf(d) == 3 })
+
+	// A success clears the failure: the next stale request refreshes at once.
+	sets.setErr(nil)
+	waitFor(t, "the failure window to be recorded again", func() bool { return !ix.refreshFailedAtZero() })
+	clock.Advance(ix.backoff + time.Second)
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the recovering refresh", func() bool { return scansOf(d) == 4 && ix.refreshFailedAtZero() })
+}
+
+func (ix *Index) refreshFailedAtZero() bool {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.refreshFailedAt.IsZero()
+}
+
+// The shortcut inside a build ("someone else already published") compares against
+// the generations read inside the build, not the ones the caller that started it
+// read: a snapshot that covers only the caller's older generations must not be
+// returned to a joiner that arrived after a later write. Called directly with a
+// cached snapshot that is fresh but behind: the build derives again and the
+// snapshot it returns covers the current generations, in one derivation.
+func TestIndex_TheBuildShortcutComparesAgainstTheGenerationsReadInsideIt(t *testing.T) {
+	d := fixture(t)
+	sets := d.Sets.(*fakeSets)
+	ix := NewIndex(d, time.Hour)
+	if _, err := ix.Query(context.Background(), Query{}); err != nil {
+		t.Fatal(err)
+	}
+	// Writes the cached snapshot has not seen, of both kinds.
+	sets.gen.Add(1)
+	sets.listing.Add(1)
+
+	res := <-ix.build(context.Background(), false)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	snap := res.Val.(*snapshot)
+	if want := ix.generations(); !snap.gens.covers(want) {
+		t.Fatalf("the build returned a snapshot at %+v, behind the current %+v", snap.gens, want)
+	}
+	if n := scansOf(d); n != 2 {
+		t.Fatalf("scans = %d, want 2: the stale-need shortcut would have returned the old snapshot without deriving", n)
+	}
+	// And with nothing newer the shortcut does return the published snapshot.
+	res = <-ix.build(context.Background(), false)
+	if res.Err != nil || scansOf(d) != 2 || res.Val.(*snapshot) != snap {
+		t.Fatalf("a build with nothing newer must return the published snapshot without deriving: %v scans %d", res.Err, scansOf(d))
+	}
+}
+
+// Both generations are compared component by component. A listing write must not
+// be hidden by a chapter-generation count that happens to be larger.
+func TestGenerations_CoverComponentByComponent(t *testing.T) {
+	a := generations{chapter: 5, listing: 1}
+	b := generations{chapter: 3, listing: 2}
+	if a.covers(b) || b.covers(a) {
+		t.Fatal("neither covers the other: a sum comparison would call them equal")
+	}
+	if !a.covers(a) || !(generations{chapter: 5, listing: 2}).covers(a) || !(generations{chapter: 5, listing: 2}).covers(b) {
+		t.Fatal("a snapshot covers what it is at or ahead of in both components")
+	}
+}
+
+// ---- the JSON contract --------------------------------------------------------
+
+// stored_end_sec is always present: a book with no stored set reports 0, and a
+// client that reads the field must not have to tell "zero" from "absent".
+func TestRow_StoredEndSecIsAlwaysInTheJSON(t *testing.T) {
+	body, err := json.Marshal(Row{BookID: "b-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"stored_end_sec":0`) {
+		t.Fatalf("a row with no stored set must still carry stored_end_sec: %s", body)
 	}
 }

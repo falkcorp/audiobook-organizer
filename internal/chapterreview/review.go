@@ -15,13 +15,13 @@
 // which is how "visible, not silent" fails. The one thing that cannot be derived,
 // a refused set, is a chapters.refused review item (database.ReviewKindChaptersRefused).
 //
-// COST. One derivation reads the whole library, with three bulk reads and no
+// COST. One derivation reads the whole library, with four bulk reads and no
 // per-book round trip: the book rows (ListBookSearchRows), the book-file rows
-// (GetAllBookFilesCore), and a single prefix iterator over the chapter table
-// (ScanChapterSets) whose per-set work is a JSON decode and a title check. That
+// (GetAllBookFilesCore), the active-version index (ActiveVersionIDs), and a single
+// prefix iterator over the chapter table (ScanChapterSets) whose per-set work is a JSON decode and a title check. That
 // is still O(library) per derivation, and the route is reachable by every request,
-// so Index (index.go) caches the derived rows keyed on the chapter-table
-// generation, with at most one derivation in flight. A request then costs no
+// so Index (index.go) caches the derived rows keyed on the chapter-table and
+// listing generations, with at most one derivation in flight. A request then costs no
 // derivation and no sort: the cached table (table.go) keeps one pre-sorted order
 // per sort key and pre-lowered search text, so an unfiltered page is a slice of an
 // order and a filtered request is one linear pass over it. Nothing in Derive is
@@ -67,13 +67,21 @@ const (
 	// after its chapters were written, e.g. an embedded single-file m4b that later
 	// gained a second file. Only claimed when every live file has a known duration.
 	ReasonCoverage = "coverage_mismatch"
+	// ReasonLegacyUnverified: a stored set with no recorded source (a row written
+	// before provenance existed) on a multi-file book that does not have the
+	// per-file synthesis shape. Nothing says what wrote it: it may be real chapters
+	// from a file that has since been joined by others, a set a person edited, or a
+	// per-file set whose files were retired afterwards. It is listed rather than
+	// judged so it cannot drop out of the queue unseen when its markers read as real
+	// and its durations happen to cover the files.
+	ReasonLegacyUnverified = "legacy_unverified"
 	// ReasonRefused: a detected or provider set failed verification and was not
 	// stored; a chapters.refused review item holds it.
 	ReasonRefused = "refused"
 )
 
 // Reasons lists every reason, in display order.
-var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonSingleChapter, ReasonNeedsTitles, ReasonCoverage, ReasonRefused}
+var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonSingleChapter, ReasonNeedsTitles, ReasonCoverage, ReasonLegacyUnverified, ReasonRefused}
 
 // Coverage tolerance: a set covers its book when its last chapter ends within the
 // larger of CoverageToleranceFloorSec and CoverageToleranceFraction of the total
@@ -149,7 +157,7 @@ type Row struct {
 	StoredChapterCount int    `json:"stored_chapter_count"`
 	// StoredEndSec is the end of the stored set's last chapter, in seconds; compare
 	// it with DurationSec to see what ReasonCoverage saw. Zero with no stored set.
-	StoredEndSec float64 `json:"stored_end_sec,omitempty"`
+	StoredEndSec float64 `json:"stored_end_sec"`
 	// MarkersReason is the chaptersource.Reason* token behind ReasonFakeMarkers,
 	// ReasonSingleChapter or ReasonNeedsTitles.
 	MarkersReason string `json:"markers_reason,omitempty"`
@@ -189,7 +197,7 @@ type setSummary struct {
 	verdict chaptersource.Verdict
 	// onePerFile is set only for a source-less (legacy) set on a multi-file book:
 	// true when it has the shape the scanner's per-file synthesis writes (one
-	// chapter per live file, each titled as a file).
+	// chapter per live file, each titled as a file or matching its duration).
 	onePerFile bool
 }
 
@@ -206,7 +214,9 @@ func (d Deps) validate() error {
 	return nil
 }
 
-// bookFiles is what Derive keeps of one book's live (not retired) audio files.
+// bookFiles is what Derive keeps of one book's live audio files: not retired, and
+// either unversioned or of the book's active version (an alternate version's files
+// are not what the book plays).
 type bookFiles struct {
 	count       int
 	durationSec int     // sum of the known durations
@@ -227,10 +237,21 @@ func Derive(ctx context.Context, d Deps) ([]Row, error) {
 	if err != nil {
 		return nil, fmt.Errorf("chapter review: read book files: %w", err)
 	}
+	active, err := d.Sets.ActiveVersionIDs()
+	if err != nil {
+		return nil, fmt.Errorf("chapter review: read active versions: %w", err)
+	}
 	byBook := make(map[string]*bookFiles)
 	for i := range files {
 		f := &files[i]
 		if f.Retired {
+			continue
+		}
+		// A book keeps the files of every version it has (an m4b and an alternate
+		// mp3 set, say): counting them all would double its file count and duration
+		// and make a coverage claim against audio that is not one listening. A book
+		// with no active version cannot be told apart, so all its files count.
+		if want := active[f.BookID]; want != "" && f.VersionID != "" && f.VersionID != want {
 			continue
 		}
 		t := byBook[f.BookID]
@@ -444,6 +465,9 @@ func classify(b database.BookSearchRow, bf bookFiles, sets map[string]setSummary
 		}
 		if coverageMismatch(set.endSec, bf) {
 			row.Reasons = append(row.Reasons, ReasonCoverage)
+		}
+		if set.source == chaptersource.Unknown && bf.count > 1 && !set.onePerFile {
+			row.Reasons = append(row.Reasons, ReasonLegacyUnverified)
 		}
 	}
 	// A refusal only counts while the book has no accepted authoritative set
