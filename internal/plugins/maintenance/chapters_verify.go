@@ -38,7 +38,9 @@ import (
 // It WRITES NO CHAPTER. Deciding what to store is step C3, which acts on a
 // verdict; this op only produces one. The one thing it writes is the whisper
 // result journal, so that a repeat run over the same files asks the pool for
-// nothing it has already been told.
+// nothing it has already been told: a window the worker reported as silent is
+// journalled too (internal/transcribe completePath), so a silent stretch is not
+// asked again either.
 //
 // What it transcribes is a window of a file the WORKER reads itself, by path
 // (transcribe.TranscribeByPathBatch): the server decodes no audio, and with no
@@ -55,6 +57,27 @@ const chaptersVerifyID = "maintenance.chapters-verify"
 // chaptersVerifyDefaultLimit is the size of the cohort when the caller names
 // none: the plan's 20-book sample, which is what a first run is for.
 const chaptersVerifyDefaultLimit = 20
+
+// chaptersVerifyMaxLimit and chaptersVerifyMaxBookIDs cap the cohort a start may
+// name. The result is one JSON document on the op's row, and it carries a row
+// per book: a cohort of hundreds would not be a sample, and a request past the
+// cap is refused at start (an HTTP 400 through the preview's StartCheck, and
+// again in the run) rather than cut to fit.
+const (
+	chaptersVerifyMaxLimit   = 200
+	chaptersVerifyMaxBookIDs = 200
+)
+
+// chaptersVerifyMaxUnconfirmed caps the unconfirmed boundaries listed on one
+// row. A book of a few hundred chapters whose narration announces none of them
+// would otherwise put every boundary in the result; the row keeps the first ones
+// by index and counts the rest (chaptersVerifyRow.UnconfirmedTruncated).
+const chaptersVerifyMaxUnconfirmed = 25
+
+// chaptersVerifyMaxErrLogs is how many worker-unavailable errors a run logs in
+// full. Every book of an outage fails with the same error; the first few say
+// why and the rest are the count in the summary.
+const chaptersVerifyMaxErrLogs = 5
 
 // minVerifiableChapters is the fewest chapters worth checking. One chapter is
 // the whole book, which has no boundary to hear; chapters-backfill does not
@@ -78,11 +101,13 @@ const (
 type chaptersVerifyParams struct {
 	opmode.DryRunParams
 	// Limit is how many books are checked, taken in book-id order from the
-	// eligible ones (0 = the default of 20). The choice is by id so that two
-	// runs name the same cohort and a repeat run is served from the journal.
+	// eligible ones of the whole library (0 = the default of 20, at most 200).
+	// The choice is by id so that two runs name the same cohort and a repeat run
+	// is served from the journal. It does not apply to book_ids, and the two are
+	// not combined: an explicit list is checked in full, never cut to a limit.
 	Limit int `json:"limit,omitempty"`
-	// BookIDs restricts the run to an explicit set (the same eligibility rules
-	// apply to each).
+	// BookIDs is an explicit cohort (at most 200; the same eligibility rules
+	// apply to each). Every eligible book in it is checked.
 	BookIDs []string `json:"book_ids,omitempty"`
 }
 
@@ -98,8 +123,8 @@ type chaptersVerifyBoundary struct {
 type chaptersVerifyRow struct {
 	BookID   string `json:"book_id"`
 	Chapters int    `json:"chapters"`
-	// Outcome is pass, shift_suggested, fail or incomplete (the verdicts), or
-	// planned (a preview).
+	// Outcome is pass, shift_suggested, fail, unannounced or incomplete (the
+	// verdicts), or planned (a preview).
 	Outcome string `json:"outcome"`
 	// Cause and Detail say why for an incomplete, and for a fail that needed no
 	// transcript. A worker address never appears in them.
@@ -119,14 +144,23 @@ type chaptersVerifyRow struct {
 	// Unconfirmed lists the boundaries a failed set did not announce, with the
 	// reason for each: the per-boundary numbers of the refusal.
 	Unconfirmed []chaptersVerifyBoundary `json:"unconfirmed,omitempty"`
+	// UnconfirmedTruncated is how many unconfirmed boundaries beyond the first
+	// chaptersVerifyMaxUnconfirmed are not listed (the counts above are complete).
+	UnconfirmedTruncated int `json:"unconfirmed_truncated,omitempty"`
+	// UnmatchedHeadings is the recall signal: chapter headings the narrator
+	// speaks in the transcribed windows that no boundary of the set reaches. On a
+	// pass it means the set may skip chapters; on a fail, that it is offset.
+	UnmatchedHeadings int `json:"unmatched_headings,omitempty"`
 }
 
 type chaptersVerifyResult struct {
-	DryRun  bool `json:"dry_run"`
-	Limit   int  `json:"limit"`
-	Scanned int  `json:"scanned"`
-	// Eligible is every book that could be checked; Selected the first Limit of
-	// them, which is the cohort.
+	DryRun bool `json:"dry_run"`
+	// Limit is the cap applied to the library walk; 0 when explicit book_ids were
+	// named, which are checked in full.
+	Limit   int `json:"limit,omitempty"`
+	Scanned int `json:"scanned"`
+	// Eligible is every book that could be checked; Selected the cohort: the
+	// first Limit of them, or all of an explicit book_ids list.
 	Eligible int `json:"eligible"`
 	Selected int `json:"selected"`
 	// Skipped counts the books left out, by reason.
@@ -171,6 +205,9 @@ type chaptersVerifyEnv struct {
 	Transcribe chapterverify.Transcriber
 	// Journal, when non-nil, serves windows already transcribed.
 	Journal transcribe.ResultJournal
+	// Resolves reports whether path is a regular file on this server. A book whose
+	// file is not there is answered without a worker round trip. Required.
+	Resolves func(path string) bool
 	// Preflight reports why no worker can take timed path jobs (nil = it can).
 	Preflight func(ctx context.Context) error
 	// Slots is how many books may be in flight, the whisper pool's own size.
@@ -179,10 +216,46 @@ type chaptersVerifyEnv struct {
 	Reporter sdk.Reporter
 }
 
+// checkChaptersVerifyCohort refuses a cohort the result cannot carry or a pair of
+// params that disagree. It never trims: a request over a cap is the caller's to
+// shorten, because a silently shortened cohort reports on books nobody asked
+// about and leaves out books somebody did.
+func checkChaptersVerifyCohort(limit int, bookIDs []string) error {
+	switch {
+	case limit < 0:
+		return fmt.Errorf("%s: limit must not be negative (0 = the default of %d)", chaptersVerifyID, chaptersVerifyDefaultLimit)
+	case limit > chaptersVerifyMaxLimit:
+		return fmt.Errorf("%s: limit %d is over the cap of %d books per run", chaptersVerifyID, limit, chaptersVerifyMaxLimit)
+	case len(bookIDs) > chaptersVerifyMaxBookIDs:
+		return fmt.Errorf("%s: %d book_ids is over the cap of %d per run; split the list", chaptersVerifyID, len(bookIDs), chaptersVerifyMaxBookIDs)
+	case limit > 0 && len(bookIDs) > 0:
+		return fmt.Errorf("%s: name either limit or book_ids, not both: an explicit list is checked in full and is never cut to a limit", chaptersVerifyID)
+	}
+	return nil
+}
+
+// chaptersVerifyStartCheck refuses at start (an HTTP 400) the cohorts
+// checkChaptersVerifyCohort refuses in the run.
+func chaptersVerifyStartCheck(params map[string]json.RawMessage, _ bool) error {
+	var limit int
+	var ids []string
+	if raw, ok := params["limit"]; ok {
+		if err := json.Unmarshal(raw, &limit); err != nil {
+			return fmt.Errorf("limit must be a whole number")
+		}
+	}
+	if raw, ok := params["book_ids"]; ok {
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return fmt.Errorf("book_ids must be a list of book ids")
+		}
+	}
+	return checkChaptersVerifyCohort(limit, ids)
+}
+
 func (p *Plugin) chaptersVerifyDef() sdk.OperationDef {
 	return sdk.OperationDef{
 		ID:          chaptersVerifyID,
-		Preview:     sdk.PreviewSpec{Params: chaptersVerifyParams{}},
+		Preview:     sdk.PreviewSpec{Params: chaptersVerifyParams{}, StartCheck: chaptersVerifyStartCheck},
 		Liveness:    sdk.LivenessRunItems,
 		Plugin:      "maintenance",
 		DisplayName: "Check chapter boundaries against the narration",
@@ -190,14 +263,19 @@ func (p *Plugin) chaptersVerifyDef() sdk.OperationDef {
 			"a window of audio starting 5 seconds before every boundary goes to the whisper worker, which reads the " +
 			"file itself (the server decodes nothing), and the set passes when enough boundaries are announced. " +
 			"Records a verdict per book in the result: pass, shift_suggested (the set is right but consistently " +
-			"off by one amount), fail (with the per-boundary numbers) or incomplete (with the reason: the worker " +
-			"did not answer, the stored duration does not match the file, a window came back unusable). An " +
-			"incomplete book is never evidence about its chapters and is asked again by a later run. " +
-			"WRITES NO CHAPTER; it only produces a verdict. Checks the first `limit` eligible books in id order " +
-			"(default 20), or the explicit book_ids; skips multi-file books and the franchises held for manual " +
-			"handling (Doctor Who, Big Finish, Torchwood, Battlestar Galactica). dry_run defaults to true: a run that " +
-			"states no mode plans the windows and reports their cost, and calls no worker. A live run refuses to " +
-			"start while no worker can take timed path jobs.",
+			"off by one amount), fail (the narrator announces chapters and the set does not line up with them, with " +
+			"the per-boundary numbers), unannounced (the narrator does not announce chapters, so the set is neither " +
+			"confirmed nor refuted: no evidence about it) or incomplete (with the reason: the worker did not " +
+			"answer, the file is missing or its stored duration does not match, a window came back unusable, or no " +
+			"speech was recognised at most boundaries). An incomplete book is never evidence about its chapters and " +
+			"is asked again by a later run. Each row also counts the chapter headings the narrator speaks that no " +
+			"boundary of the set reaches (unmatched_headings), the signal that a set skips chapters. " +
+			"WRITES NO CHAPTER; it only produces a verdict. Checks the first `limit` eligible books of the library " +
+			"in id order (default 20, at most 200), or every eligible book of an explicit book_ids list (at most " +
+			"200, never cut to a limit; naming both is refused, as is a request over a cap); skips multi-file " +
+			"books and the franchises held for manual handling (Doctor Who, Big Finish, Torchwood, Battlestar " +
+			"Galactica). dry_run defaults to true: a run that states no mode plans the windows and reports their " +
+			"cost, and calls no worker. A live run refuses to start while no worker can take timed path jobs.",
 		// Drop, not Restart: a verdict lives only in this run's result, so a
 		// restart redoes the cohort. That is cheap: every window already
 		// transcribed is in the whisper journal, so the repeat asks the pool
@@ -232,6 +310,7 @@ func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, rep
 		Reads:      store,
 		Tags:       repairsGuardTags(p.deps),
 		Transcribe: transcribe.TranscribeByPathBatch,
+		Resolves:   chaptersBackfillResolves,
 		Preflight:  chaptersVerifyPreflight,
 		Slots:      fileIntroSlots,
 		Reporter:   reporter,
@@ -292,15 +371,18 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 		return res, err
 	}
 	res.DryRun = dryRun
-	if params.Limit < 0 {
-		return res, fmt.Errorf("%s: limit must not be negative (0 = the default of %d)", chaptersVerifyID, chaptersVerifyDefaultLimit)
+	if err := checkChaptersVerifyCohort(params.Limit, params.BookIDs); err != nil {
+		return res, err
 	}
-	res.Limit = params.Limit
-	if res.Limit == 0 {
-		res.Limit = chaptersVerifyDefaultLimit
+	explicit := len(params.BookIDs) > 0
+	if !explicit {
+		res.Limit = params.Limit
+		if res.Limit == 0 {
+			res.Limit = chaptersVerifyDefaultLimit
+		}
 	}
-	if env.Reads == nil || env.Chapters == nil {
-		return res, fmt.Errorf("%s: cannot run: the store does not persist chapters", chaptersVerifyID)
+	if env.Reads == nil || env.Chapters == nil || env.Resolves == nil {
+		return res, fmt.Errorf("%s: cannot run: the store does not persist chapters, or no file check is wired", chaptersVerifyID)
 	}
 	slots := 0
 	if !dryRun {
@@ -323,7 +405,7 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 	res.Journal = env.Journal != nil
 
 	ids := params.BookIDs
-	if len(ids) == 0 {
+	if !explicit {
 		if ids, err = env.Reads.ListBookIDs(); err != nil {
 			return res, fmt.Errorf("ListBookIDs: %w", err)
 		}
@@ -338,18 +420,23 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 	res.Skipped = sel.skipped
 	res.Eligible = len(sel.eligible)
 	// The cohort is the first Limit by id, so a repeat run names the same books.
+	// An explicit list is not cut: every eligible book in it is checked.
 	sort.Slice(sel.eligible, func(i, j int) bool { return sel.eligible[i].book.ID < sel.eligible[j].book.ID })
 	cohort := sel.eligible
-	if len(cohort) > res.Limit {
+	if !explicit && len(cohort) > res.Limit {
 		cohort = cohort[:res.Limit]
 	}
 	res.Selected = len(cohort)
-	env.log(slog.LevelInfo, fmt.Sprintf("scanned %d books: %d eligible, checking %d (limit %d); skipped %s",
-		res.Scanned, res.Eligible, res.Selected, res.Limit, formatCounts(res.Skipped)))
+	limitNote := fmt.Sprintf("limit %d", res.Limit)
+	if explicit {
+		limitNote = "explicit book_ids, no limit"
+	}
+	env.log(slog.LevelInfo, fmt.Sprintf("scanned %d books: %d eligible, checking %d (%s); skipped %s",
+		res.Scanned, res.Eligible, res.Selected, limitNote, formatCounts(res.Skipped)))
 
 	verifier := chapterverify.Verifier{Transcribe: env.Transcribe, Journal: env.Journal, Cfg: chapterverify.DefaultConfig()}
 	rows := make([]chaptersVerifyRow, len(cohort))
-	var done, windows, audio, unreachable atomic.Int64
+	var done, windows, audio, unreachable, errLogs atomic.Int64
 	workers := slots
 	if dryRun {
 		// A preview plans in memory: one worker per core, no whisper pool involved.
@@ -366,7 +453,7 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 		idx[i] = i
 	}
 	runErr := opsregistry.RunItems(ctx, env.Reporter, idx, func(ctx context.Context, i int) error {
-		row, werr := cohort[i].check(ctx, verifier, dryRun)
+		row, werr := cohort[i].check(ctx, env, verifier, dryRun, &errLogs)
 		if werr != nil {
 			return werr
 		}
@@ -420,8 +507,18 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 
 // check plans (preview) or checks (live) one book and returns its row. The
 // error is only ever a cancelled context.
-func (c cvCandidate) check(ctx context.Context, v chapterverify.Verifier, dryRun bool) (chaptersVerifyRow, error) {
+//
+// A file that is not on this server is answered here, before a window is planned
+// or anything is sent: the worker would only report it unreadable, after a round
+// trip and a place in the pool's queue.
+func (c cvCandidate) check(ctx context.Context, env chaptersVerifyEnv, v chapterverify.Verifier, dryRun bool, errLogs *atomic.Int64) (chaptersVerifyRow, error) {
 	row := chaptersVerifyRow{BookID: c.book.ID, Chapters: len(c.book.Chapters)}
+	if !env.Resolves(c.book.Path) {
+		return fillVerifyRow(row, chapterverify.Result{
+			Outcome: chapterverify.OutcomeIncomplete, Cause: chapterverify.CauseFileMissing,
+			Detail: "the book's file is not a regular file at its stored path on this server",
+		}), nil
+	}
 	if dryRun {
 		pl, early, err := v.Plan(c.book)
 		if err != nil {
@@ -433,11 +530,35 @@ func (c cvCandidate) check(ctx context.Context, v chapterverify.Verifier, dryRun
 		row.Outcome, row.Windows, row.AudioSec = chaptersVerifyPlanned, len(pl.Order), pl.AudioSec()
 		return row, nil
 	}
-	r, err := v.Verify(ctx, c.book)
+	// A book queued behind the whisper pool can wait longer than the op's
+	// ProgressTimeout with no book finishing; say the run is alive while it waits,
+	// as the transcribe ops do (tickWhileWaiting covers only this call, which the
+	// transport supervises, so the tick cannot outlive the work it vouches for).
+	var r chapterverify.Result
+	var err error
+	func() {
+		defer tickWhileWaiting(whisperWaitTickInterval, func(elapsed time.Duration) {
+			env.heartbeat(fmt.Sprintf("waiting on whisper: book %s for %s", c.book.ID, elapsed.Round(time.Second)))
+		})()
+		r, err = v.Verify(ctx, c.book)
+	}()
 	if err != nil {
 		return row, err
 	}
+	if r.Err != nil && errLogs.Add(1) <= chaptersVerifyMaxErrLogs {
+		// The stored record keeps no worker address (Result.Err is not part of
+		// it); the op's log is where the operator reads why the pool did not answer.
+		env.log(slog.LevelWarn, fmt.Sprintf("%s: book %s: the whisper pool did not answer: %v", chaptersVerifyID, c.book.ID, r.Err))
+	}
 	return fillVerifyRow(row, r), nil
+}
+
+// heartbeat tells the registry watchdog the run is alive while a request is
+// outstanding (see bookIntroHeartbeat for why a timer-driven touch is acceptable).
+func (env chaptersVerifyEnv) heartbeat(msg string) {
+	if env.Reporter != nil {
+		bookIntroHeartbeat(env.Reporter)(msg)
+	}
 }
 
 // fillVerifyRow copies a verdict onto its row: the numbers and the reason, and
@@ -445,6 +566,7 @@ func (c cvCandidate) check(ctx context.Context, v chapterverify.Verifier, dryRun
 func fillVerifyRow(row chaptersVerifyRow, r chapterverify.Result) chaptersVerifyRow {
 	row.Outcome, row.Cause, row.Detail = string(r.Outcome), string(r.Cause), r.Detail
 	row.Windows, row.AudioSec, row.Truncated = r.Windows, r.AudioSec, r.Truncated
+	row.UnmatchedHeadings = r.UnmatchedHeadings
 	if r.Verdict == nil {
 		return row
 	}
@@ -454,11 +576,16 @@ func fillVerifyRow(row chaptersVerifyRow, r chapterverify.Result) chaptersVerify
 		sh := v.Shift.ShiftSec
 		row.ShiftSec = &sh
 	}
-	if r.Outcome == chapterverify.OutcomeFail {
+	if r.Outcome == chapterverify.OutcomeFail || r.Outcome == chapterverify.OutcomeUnannounced {
 		for _, b := range v.Boundaries {
-			if !b.Confirmed {
-				row.Unconfirmed = append(row.Unconfirmed, chaptersVerifyBoundary{Index: b.Index, AtSec: b.BoundarySec, Reason: string(b.Reason)})
+			if b.Confirmed {
+				continue
 			}
+			if len(row.Unconfirmed) == chaptersVerifyMaxUnconfirmed {
+				row.UnconfirmedTruncated++
+				continue
+			}
+			row.Unconfirmed = append(row.Unconfirmed, chaptersVerifyBoundary{Index: b.Index, AtSec: b.BoundarySec, Reason: string(b.Reason)})
 		}
 	}
 	return row
@@ -558,12 +685,19 @@ func (env chaptersVerifyEnv) candidate(id string, series repairs.SeriesNamer, re
 	case kind != "":
 		return none, cvSkipOwnerManual, nil
 	}
+	// The book row's path and the file row's path can differ (the book row is the
+	// stale one, see book.file_path), and the file row's is the one a window is cut
+	// from: both are checked.
+	f := files[0]
 	core := b.Core()
-	if aaBSG(aaReader{series: series}, &core) != "" {
-		return none, cvSkipOwnerManual, nil
+	for _, path := range []string{core.FilePath, f.FilePath} {
+		held := core
+		held.FilePath = path
+		if aaBSG(aaReader{series: series}, &held) != "" {
+			return none, cvSkipOwnerManual, nil
+		}
 	}
 
-	f := files[0]
 	dur, _ := f.DurationSec() // an unmeasured duration is a stale_duration verdict, not a skip
 	out := chapterverify.Book{ID: id, Path: strings.TrimSpace(f.FilePath), DurationSec: float64(dur), Chapters: make([]chapterverify.Chapter, len(stored))}
 	for i, ch := range stored {
