@@ -24,6 +24,11 @@ func bat(first, n int) []string {
 	return out
 }
 
+// known is a Durations over durations the test already holds.
+func known(durSec []int) Durations {
+	return func() ([]int, error) { return durSec, nil }
+}
+
 func shortDurs(n int) []int {
 	d := make([]int, n)
 	for i := range d {
@@ -34,7 +39,7 @@ func shortDurs(n int) []int {
 
 func judge(t *testing.T, f Folder, durs []int) Verdict {
 	t.Helper()
-	v, err := FolderChapterBook(f, Known(durs))
+	v, err := FolderChapterBook(f, known(durs))
 	require.NoError(t, err)
 	return v
 }
@@ -175,7 +180,7 @@ func TestFolderChapterBook_durationErrorRefuses(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	require.False(t, v.OK)
 
-	v, err = FolderChapterBook(Folder{Names: bat(1, 5)}, Known(shortDurs(4)))
+	v, err = FolderChapterBook(Folder{Names: bat(1, 5)}, known(shortDurs(4)))
 	require.Error(t, err, "a duration count that does not match the files is a caller bug, not a verdict")
 	require.False(t, v.OK)
 }
