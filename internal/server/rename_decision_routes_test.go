@@ -338,3 +338,30 @@ func TestStampedQueuedApplyStart_RunDoesNotRenameForACallerWhoMayNot(t *testing.
 		}
 	}
 }
+
+// The ops v3 start decides from the server's own Holds: with auth off every
+// permission is held, so an install without auth gets rename:true stamped (the
+// setting then decides, as before) and does not silently stop renaming; with
+// auth on, a caller holding only library.edit_metadata gets rename:false.
+func TestOpsV3AuthzHoldsDecidesTheStampedRename(t *testing.T) {
+	stampFor := func(ctx context.Context) bool {
+		holds := (&Server{}).opsV3Authz().Holds(ginOf(ctx), auth.PermLibraryOrganize)
+		stamped := opaccess.StampApplyRename(opaccess.BatchApplyCachedDefID, []byte(`{"book_ids":["b1"]}`), holds)
+		var p batchApplyOpParams
+		require.NoError(t, json.Unmarshal(stamped, &p))
+		require.NotNil(t, p.Rename)
+		return *p.Rename
+	}
+
+	orig := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(orig) })
+
+	config.SetForTest(func(c *config.Config) { c.EnableAuth = false })
+	assert.True(t, stampFor(context.Background()), "auth off holds every permission")
+
+	config.SetForTest(func(c *config.Config) { c.EnableAuth = true })
+	editOnly := auth.WithPermissions(context.Background(), []auth.Permission{auth.PermLibraryEditMetadata})
+	assert.False(t, stampFor(editOnly), "an edit-only caller must not be stamped as allowed")
+	organizer := auth.WithPermissions(context.Background(), []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize})
+	assert.True(t, stampFor(organizer))
+}
