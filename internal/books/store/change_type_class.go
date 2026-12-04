@@ -72,6 +72,7 @@ var undoChangeTypeHoldsUserData = map[string]bool{
 	"author_reclassify_credits":    false, // ChangeTypeAuthorReclassifyCredits
 	"author_reclassify_delete":     false, // ChangeTypeAuthorReclassifyDelete
 	"merge_carry_author":           false, // ChangeTypeMergeCarryAuthor
+	"merge_carry_narrator":         false, // ChangeTypeMergeCarryNarrator
 	"ai_scan_result_applied":       false, // ChangeTypeAIScanResultApplied
 	"book_tag_add":                 false, // ChangeTypeBookTagAdd
 	"repair_book_create":           false, // ChangeTypeRepairBookCreate
