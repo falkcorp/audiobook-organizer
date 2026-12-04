@@ -3734,6 +3734,14 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if verdict.skip {
 			return verdict.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
+		// A part handed back to the book that owns its file
+		// (deferGroupsToOwnership) is saved onto THAT book or not at all, and
+		// this is decided before the file is hashed, so the outcome the walk
+		// predicted (handedBackPartRefused) cannot be pre-empted by the
+		// block-list skip below.
+		if skip, err := refuseHandedBackPart(ctx, getStore(), book, verdict); skip != nil || err != nil {
+			return skip, err
+		}
 
 		// Compute file hash variants for deduplication/state mapping.
 		// If ProcessFile pre-computed the hash, reuse it to avoid a second read.
@@ -3756,7 +3764,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				defaultLog.Warn("failed to check hash blocklist: %v", err)
 			} else if blocked {
 				defaultLog.Info("Skipping file %s: hash %s is blocked", book.FilePath, hash)
-				return nil, nil // Skip this file
+				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list"}, errFileHashBlocked
 			}
 
 			fileHash = stringPtrValue(hash)
@@ -3783,25 +3791,12 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// a version another book keeps out of its live files.
 			return found.retired.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
-		// A part handed back to the book that owns its file
-		// (deferGroupsToOwnership) is saved onto THAT book or not at all. The
-		// walk chose it from the file rows; the book at the path, by organizer
-		// ID or owning the files may be another one by now, or have been
-		// another all along (the path index holds one book per path), and the
-		// save would write this file's hash, tags and rows onto it. Refused
-		// here, under the scan lock and before anything is created or written.
+		// The organizer-ID half of the handed-back check
+		// (refuseHandedBackPart ran the path and owner half before the hash
+		// step): the book the file's tag names must be the part's book too.
 		if why := book.handBack.refusal(found); why != "" {
 			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
 		}
-		why, rerr := book.handBack.stillHolds(getStore(), book.FilePath)
-		if rerr != nil {
-			scanRunCountersFrom(ctx).ownershipLookupErr.Add(1)
-			return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, rerr)
-		}
-		if why != "" {
-			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
-		}
-
 		// An EXISTING row keeps its title, author, series and position
 		// whatever source the scanned value came from (a tag, the file name,
 		// the folder or the AI parse; scan_identity_hold.go), and the

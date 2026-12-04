@@ -47,6 +47,23 @@ var errAppendFrozenITunes = errors.New("the book's files are in the iTunes-manag
 // #1651) took the whole list as tainted by the time it reached hashing.
 var errFileOwnedByOtherBook = errors.New("scanned files already belong to another book")
 
+// errFileHashBlocked is what saveBookToDatabase returns, beside an
+// *ownershipSkip, when the scanned file's content hash is on the block list.
+// Until 2026-12-04 the blocked branch returned (nil, nil), which every caller
+// reads as "saved": the worker then ran its by-path follow-ups (the book_file
+// row, chapters, the scan-cache stamp and its NeedsRescan clear) against
+// whatever book the path lookups found, and a blocked file at a path another
+// book holds had that book's flag cleared and its chapters written. A blocked
+// file is not saved and nothing may run for it; callers test with isSaveSkip.
+var errFileHashBlocked = errors.New("scanned file's content hash is on the block list")
+
+// isSaveSkip reports whether err is one of saveBookToDatabase's not-saved
+// signals (errFileOwnedByOtherBook, errFileHashBlocked): the record returned
+// beside it says why, and no by-path follow-up may run for the book.
+func isSaveSkip(err error) bool {
+	return errors.Is(err, errFileOwnedByOtherBook) || errors.Is(err, errFileHashBlocked)
+}
+
 // ownershipSkip is the per-book record of an ownership skip.
 type ownershipSkip struct {
 	Path   string
@@ -644,7 +661,7 @@ func (c *OwnershipSkips) Record(scanLog logger.Logger, e *ownershipSkip) {
 	}
 	c.mu.Unlock()
 	if n <= MaxFileFailureSamples {
-		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, files belong to another book",
+		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, see reason (its files belong to another book, or its content is blocked or retired)",
 			slog.String("file_path", e.Path),
 			slog.String("owners", strings.Join(e.Owners, ",")),
 			slog.String("reason", e.Reason))
@@ -670,7 +687,7 @@ func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 		return
 	}
 	logger.LogWithAttrs(scanLog, slog.LevelWarn,
-		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book; %d listed individually", total, listed),
+		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book or their content is blocked or retired; %d listed individually", total, listed),
 		slog.Int("books_skipped_owned", total),
 		slog.Int("books_listed", listed))
 }

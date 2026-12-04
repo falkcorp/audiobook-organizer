@@ -1358,8 +1358,12 @@ func TestSaveBookToDatabaseBlockedHash(t *testing.T) {
 	require.NoError(t, os.WriteFile(fpath, []byte("data"), 0o644))
 
 	book := &Book{Title: "Blocked Book", FilePath: fpath, Format: ".m4b"}
-	_, err := saveBookToDatabase(context.Background(), book)
-	assert.NoError(t, err) // blocked = silently skip
+	skip, err := saveBookToDatabase(context.Background(), book)
+	// Blocked is an explicit skip, not a save: a nil error told the worker the
+	// book was saved and it ran its by-path follow-ups.
+	assert.ErrorIs(t, err, errFileHashBlocked)
+	require.NotNil(t, skip)
+	assert.Equal(t, fpath, skip.Path)
 }
 
 // ---------------------------------------------------------------------------
