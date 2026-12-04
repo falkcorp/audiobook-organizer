@@ -1456,6 +1456,13 @@ func (lib *fragLibrary) authorName(b fragBook) string {
 // it neither makes the folder an "author folder" nor makes two files "by
 // different authors". The shape test matters: "Jane Author/" holding files by
 // Jane Author is a real author folder, and must stay one.
+//
+// The same goes for an author that is the book's own title when that title
+// cannot be a person's name ("chap-01" by "chap-01", "BAT0001_002_C001" by
+// "BAT0001_002_C001"): the tag reader copied the file's name into both fields.
+// Three prod chapter sets were held as "two different authors" on such pairs
+// (plan 01M8ZJFFGMRBVJZ7J9GQ1AFDVX, 2026-12-03). A person-shaped name stays
+// an author even when the title repeats it: the title is the junk then.
 func (lib *fragLibrary) realAuthorID(b fragBook, dir string) *int {
 	if b.AuthorID == nil {
 		return nil
@@ -1464,7 +1471,8 @@ func (lib *fragLibrary) realAuthorID(b fragBook, dir string) *int {
 	if authorname.IsPlaceholderAuthor(name) {
 		return nil
 	}
-	if k := junkLettersKey(name); k != "" && k == junkLettersKey(filepath.Base(filepath.Clean(dir))) && !personShapedName(name) {
+	if k := junkLettersKey(name); k != "" && !personShapedName(name) &&
+		(k == junkLettersKey(filepath.Base(filepath.Clean(dir))) || k == junkLettersKey(b.Title)) {
 		return nil
 	}
 	return b.AuthorID
@@ -4335,6 +4343,9 @@ func folderNamesAuthor(folder, author string) bool {
 //     author: an author folder holds several works;
 //   - a file in a disc folder: "CD1/01 - Alpha", "CD2/01 - Beta" never
 //     collide on position, so nothing would tell three works apart;
+//   - a folder that is one of several of one name numbered apart
+//     ("01_dark_victory", "02_dark_victory"): a disc of one work, which
+//     alone would become a book of one disc (numberedDiscSiblings);
 //   - two files with one chapter number: a duplicate file, or two works
 //     that both start at 01;
 //   - members by different authors or of different series;
@@ -4346,7 +4357,8 @@ func folderNamesAuthor(folder, author string) bool {
 //     B"): works side by side. Three chapters named alike inside a long
 //     serial are not such a block and stay in the set;
 //   - a member that is a published work in its own right: it carries an
-//     ASIN, or a title that is not its file name;
+//     ASIN, or a title that is not its file name (a system placeholder such
+//     as "read by narrator" is no title at all);
 //   - fewer than fragNumberedMin files.
 func numberedSets(lib *fragLibrary, cands []*fragCandidate) []numberedSet {
 	type entry struct {
@@ -4377,6 +4389,7 @@ func numberedSets(lib *fragLibrary, cands []*fragCandidate) []numberedSet {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
+	discSiblings := numberedDiscSiblings(cands)
 	var sets []numberedSet
 	for _, dir := range dirs {
 		es := byDir[dir]
@@ -4508,6 +4521,15 @@ func numberedSets(lib *fragLibrary, cands []*fragCandidate) []numberedSet {
 			if hadCopies {
 				set.problem += "; the folder also holds renamed copies of its chapters, so it is held whole rather than split into books of the same audio"
 			}
+		case len(discSiblings[clean]) > 1:
+			// "01_dark_victory", "02_dark_victory", …: one folder per disc,
+			// named apart only by the number. Each folder alone passes every
+			// test above, so without this each disc would be assembled into a
+			// book of its own (14 prod rows of one 14-disc work, 2026-12-03).
+			// Held whole: the key groups would cut the same per-disc books.
+			sib := discSiblings[clean]
+			set.problem = fmt.Sprintf("the folder %q is one of %d folders of one name numbered apart (%q … %q): the discs of one work, and a numbered set is not formed across disc folders",
+				filepath.Base(clean), len(sib), filepath.Base(sib[0]), filepath.Base(sib[len(sib)-1]))
 		case paired && !sameMajor:
 			set.sideBySide = !hadCopies
 			set.problem = fmt.Sprintf("the files carry disc-track numbers across several discs (%q … %q): a numbered set is not formed across discs",
@@ -4581,7 +4603,12 @@ func numberedSets(lib *fragLibrary, cands []*fragCandidate) []numberedSet {
 			switch {
 			case b.ASIN != "":
 				set.problem = fmt.Sprintf("%q carries its own ASIN (%s): a published work, not a chapter", stem, b.ASIN)
-			case !metadata.IsChapterOnlyTitle(b.Title) && !chapterTitleIsStem(b.Title, stem):
+			case !metadata.IsChapterOnlyTitle(b.Title) && !chapterTitleIsStem(b.Title, stem) && !authorname.IsPlaceholderTitle(b.Title):
+				// A system placeholder ("read by narrator", "Unknown Title")
+				// names no work: it is what the old organizer pattern wrote
+				// into file names, and it came back as the title of every
+				// renamed copy. 15 prod sets were held on it alone (plan
+				// 01M8ZJFFGMRBVJZ7J9GQ1AFDVX, 2026-12-03).
 				set.problem = fmt.Sprintf("%q is titled %q, not after its file: a work with a title of its own, not a chapter", stem, b.Title)
 			}
 		}
@@ -4630,6 +4657,58 @@ func numberedSets(lib *fragLibrary, cands []*fragCandidate) []numberedSet {
 		sets = append(sets, set)
 	}
 	return sets
+}
+
+// numberedFolderRe is a folder named by a leading number and a name
+// ("01_dark_victory", "02 - Dark Victory").
+var numberedFolderRe = regexp.MustCompile(`^(\d{1,3})[\s._-]+(.*\pL.*)$`)
+
+// numberedDiscSiblings maps each candidate folder that is one of two or more
+// folders under one parent carrying the same name behind different leading
+// numbers ("01_dark_victory", "02_dark_victory") to all of them, sorted: one
+// work ripped one folder per disc. metadata.DiscFolder reads only a disc
+// marker ("CD1", "Disc 2"), so these folders were each judged as a work of
+// their own. Only folders some candidate sits in are seen; a disc whose
+// files are all elsewhere is not needed to hold the rest.
+func numberedDiscSiblings(cands []*fragCandidate) map[string][]string {
+	byName := map[string]map[string]int{} // parent + name key -> folder -> number
+	for _, c := range cands {
+		dir, _ := groupDir(c)
+		dir = filepath.Clean(dir)
+		m := numberedFolderRe.FindStringSubmatch(filepath.Base(dir))
+		if m == nil {
+			continue
+		}
+		k := junkLettersKey(m[2])
+		if k == "" {
+			continue
+		}
+		n, _ := strconv.Atoi(m[1])
+		gk := filepath.Dir(dir) + "\x00" + k
+		if byName[gk] == nil {
+			byName[gk] = map[string]int{}
+		}
+		byName[gk][dir] = n
+	}
+	out := map[string][]string{}
+	for _, folders := range byName {
+		nums := map[int]bool{}
+		for _, n := range folders {
+			nums[n] = true
+		}
+		if len(nums) < 2 {
+			continue
+		}
+		var all []string
+		for d := range folders {
+			all = append(all, d)
+		}
+		sort.Strings(all)
+		for _, d := range all {
+			out[d] = all
+		}
+	}
+	return out
 }
 
 // chapterTitleIsStem reports whether a book's title is just its file's name:
@@ -5240,6 +5319,11 @@ func fragGroupTitleKeys(plan *fragGroupPlan) []fragTitleID {
 func fragAuthorsDiffer(a, b string) bool {
 	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
 	if a == "" || b == "" || authorname.IsPlaceholderAuthor(a) || authorname.IsPlaceholderAuthor(b) {
+		return false
+	}
+	// The same letters and digits are the same name: "- Jane Author" is
+	// Jane Author with a separator the tag reader kept (prod, 2026-12-03).
+	if junkLettersKey(a) == junkLettersKey(b) {
 		return false
 	}
 	return !authorname.CreditIncludes(a, b) && !authorname.CreditIncludes(b, a)
