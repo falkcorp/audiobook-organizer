@@ -61,6 +61,7 @@ var (
 	_ func(*Writer) int                                                                                                  = (*Writer).Writes
 
 	_ func(*Writer, string, func([]database.BookAuthor) ([]database.BookAuthor, UndoEntry, error)) ([]database.BookAuthor, error) = (*Writer).ModifyCredits
+	_ func(*Writer, string, func(*database.Book, *database.BookCreditsEdit) (UndoEntry, error)) ([]string, error)                 = (*Writer).ModifyBookAndCredits
 )
 
 // TestWriterMethodSetPinned fails when a method is added to or disappears
@@ -69,7 +70,7 @@ var (
 func TestWriterMethodSetPinned(t *testing.T) {
 	want := []string{"AddBookTag", "Beat", "ClearBookFileITunesPath", "ClearBookITunesPath", "HistoryFailed",
 		"HistoryRows", "Journal", "JournalStep", "JournalSteps", "JournalsInBatches", "Journaled", "JournaledValue", "LockFields",
-		"LockWaiting", "Modify", "ModifyCredits", "MoveBookFiles", "OpID", "Provenance", "Recompute", "RecordChange",
+		"LockWaiting", "Modify", "ModifyBookAndCredits", "ModifyCredits", "MoveBookFiles", "OpID", "Provenance", "Recompute", "RecordChange",
 		"RehomeRetiredVersion", "RepointBookFile", "RetireVersion", "SetPrimaryAuthor", "SetPrimaryAuthorFrom", "SetTrackNumber", "SetUserState", "SetUserStateChecked", "Step", "SupersedeChanges", "Touch", "WithCredits",
 		"WithFieldStates", "WithJournal", "WithLiveness", "WithTags", "WithUserState", "Writes"}
 	typ := reflect.TypeFor[*Writer]()
