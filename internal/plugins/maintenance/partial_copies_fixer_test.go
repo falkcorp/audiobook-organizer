@@ -42,13 +42,21 @@ type pcFakeTorrents struct {
 	listCalls, rootsCalls, detailCalls atomic.Int32
 	// hang makes a detail read wait for its context, as a stuck Deluge does.
 	hang bool
-	mu   sync.Mutex
+	// wrapHang makes the hung read return its context's error worded with %v, so
+	// errors.Is cannot see through it (a client that does not wrap with %w).
+	wrapHang bool
+	// listFailOnce fails the first listing read only.
+	listFailOnce atomic.Bool
+	mu           sync.Mutex
 	// chunks records the hashes of each detail read.
 	chunks [][]string
 }
 
 func (r *pcFakeTorrents) ListTorrentsContext(context.Context) (map[string]deluge.TorrentStatus, error) {
 	r.listCalls.Add(1)
+	if r.listFailOnce.CompareAndSwap(true, false) {
+		return nil, errors.New("connection reset")
+	}
 	if r.listErr != nil {
 		return nil, r.listErr
 	}
@@ -74,6 +82,9 @@ func (r *pcFakeTorrents) ListTorrentDetailsContext(ctx context.Context, hashes [
 	r.mu.Unlock()
 	if r.hang {
 		<-ctx.Done()
+		if r.wrapHang {
+			return nil, fmt.Errorf("deluge: read failed: %v", ctx.Err())
+		}
 		return nil, ctx.Err()
 	}
 	if r.err != nil {
@@ -1257,6 +1268,9 @@ func TestPartialCopies_ATimedOutChunkStopsTheRest(t *testing.T) {
 			finished: true, progress: 100, fileProg: 1, completed: time.Hour})
 	}
 	l.torrent.hang = true
+	// The client words its timeout error without %w: the chunk's own deadline is
+	// what says it fired.
+	l.torrent.wrapHang = true
 	f := l.fixer(l.torrent)
 	f.delugeTimeout = 60 * time.Millisecond
 	start := time.Now()
@@ -1371,4 +1385,25 @@ func TestPartialCopies_ASourceOutsideTheGroupIsStillDiscovered(t *testing.T) {
 	r, ok := rows[id]
 	require.True(t, ok, "the journal's source holds the torrent hash, so the copy is found")
 	assert.Equal(t, pcClassRecopy, r.Class, "the source's torrent was asked for, not read as gone (%s)", r.Reason)
+}
+
+// A listing read that failed for one row of an apply run is not held against the
+// rows after it: the run keeps an index only when Deluge answered.
+func TestPartialCopies_ARunDoesNotCacheAFailedListing(t *testing.T) {
+	l := newPCLibrary(t)
+	for i := 1; i <= 2; i++ {
+		l.add(fmt.Sprintf("c%d", i), fmt.Sprintf("Batman: Issue %d", i), pcScenario{expected: 4096, copyData: pcFill(1024), srcData: pcFill(4096),
+			finished: true, progress: 100, fileProg: 1, completed: time.Hour})
+	}
+	l.torrent.listFailOnce.Store(true)
+	f := l.fixer(l.torrent)
+	ctx, end := f.BeginApply(context.Background(), false)
+	defer end()
+	first, err := f.Replan(ctx, nil, repairs.Row{RowID: l.copies["c1"]}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, pcClassUnreachable, first.Skipped, "the row whose read failed is held")
+	second, err := f.Replan(ctx, nil, repairs.Row{RowID: l.copies["c2"]}, &fakeReporter{})
+	require.NoError(t, err)
+	assert.Equal(t, pcClassRecopy, second.Class, "the next row reads Deluge again and is judged")
+	assert.Equal(t, int32(2), l.torrent.listCalls.Load())
 }
