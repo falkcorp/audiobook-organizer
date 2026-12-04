@@ -8,8 +8,8 @@
 The listing is fully fabricated (Batman authors-as-characters, Batman storyline
 titles, neutral /library/audiobooks root); it replaces an earlier raw dump of a
 real library. It reproduces the shape the consumers depend on
-(internal/organizer/realworld_test.go): 1000 unique, sorted lines; ~84% audio
-files (mostly .mp3, some .m4b); directory depth 5-11; "Author - Title" names,
+(internal/organizer/realworld_test.go): 1000 unique, sorted lines; ~88% audio
+files (mostly .mp3, some .m4b); 4 to 9 path separators; "Author - Title" names,
 "Series Book N" names, numbered chapters ("Chapter 16", "NN of MM"), bracketed
 / parenthesised decorations, ".~tmp~" dirs, non-ASCII punctuation, and a tail
 of non-audio files (.jpg .cue .epub .pdf .nfo .txt ...).
@@ -26,30 +26,86 @@ COUNT = 1000
 ROOT = "/library/audiobooks"
 
 AUTHORS = [
-    "Alfred Pennyworth", "Barbara Gordon", "Selina Kyle", "Lucius Fox",
-    "Harvey Bullock", "Renee Montoya", "Dick Grayson", "Jason Todd",
-    "Tim Drake", "Damian Wayne", "Stephanie Brown", "Cassandra Cain",
-    "Leslie Thompkins", "Vicki Vale", "Harleen Quinzel", "Oswald Cobblepot",
-    "Edward Nygma", "Pamela Isley", "Waylon Jones", "Victor Zsasz",
-    "Kate Kane", "Luke Fox", "Jim Gordon", "Talia al Ghul", "Julia Pennyworth",
+    "Alfred Pennyworth",
+    "Barbara Gordon",
+    "Selina Kyle",
+    "Lucius Fox",
+    "Harvey Bullock",
+    "Renee Montoya",
+    "Dick Grayson",
+    "Jason Todd",
+    "Tim Drake",
+    "Damian Wayne",
+    "Stephanie Brown",
+    "Cassandra Cain",
+    "Leslie Thompkins",
+    "Vicki Vale",
+    "Harleen Quinzel",
+    "Oswald Cobblepot",
+    "Edward Nygma",
+    "Pamela Isley",
+    "Waylon Jones",
+    "Victor Zsasz",
+    "Kate Kane",
+    "Luke Fox",
+    "Jim Gordon",
+    "Talia al Ghul",
+    "Julia Pennyworth",
 ]
 NARRATORS = ["Alfred Pennyworth", "Lucius Fox", "Leslie Thompkins", "Renee Montoya"]
 # Batman storylines. Series-style (multi-book) and single titles.
 SERIES = [
-    "Court of Owls", "Knightfall", "Hush", "The Long Halloween", "Year One",
-    "Zero Year", "No Mans Land", "Batman Eternal", "Death of the Family",
-    "Under the Red Hood", "Gotham Central", "Arkham Asylum",
+    "Court of Owls",
+    "Knightfall",
+    "Hush",
+    "The Long Halloween",
+    "Year One",
+    "Zero Year",
+    "No Mans Land",
+    "Batman Eternal",
+    "Death of the Family",
+    "Under the Red Hood",
+    "Gotham Central",
+    "Arkham Asylum",
 ]
 TITLES = [
-    "A Death in the Family", "The Killing Joke", "Dark Victory", "Heart of Hush",
-    "Endgame", "Night of the Owls", "City of Owls", "The Black Mirror",
-    "Batman and Son", "Face the Face", "Lonely Place of Dying", "Contagion",
-    "Cataclysm", "Terror", "Broken City", "Venom", "Haunted Knight",
-    "Gothic", "The Cult", "Strange Apparitions", "Blind Justice",
-    "Bruce Wayne Murderer", "Battle for the Cowl", "R.I.P.", "The Cat and the Bat",
-    "Absolute Power", "Knightmare", "Blackgate Breakout", "Joker's Wild",
-    "Nocturne", "Snow", "Mad Love", "Crime Alley", "The Widening Gyre",
-    "Gotham by Gaslight", "The Dark Knight Returns", "Shadow of the Bat",
+    "A Death in the Family",
+    "The Killing Joke",
+    "Dark Victory",
+    "Heart of Hush",
+    "Endgame",
+    "Night of the Owls",
+    "City of Owls",
+    "The Black Mirror",
+    "Batman and Son",
+    "Face the Face",
+    "Lonely Place of Dying",
+    "Contagion",
+    "Cataclysm",
+    "Terror",
+    "Broken City",
+    "Venom",
+    "Haunted Knight",
+    "Gothic",
+    "The Cult",
+    "Strange Apparitions",
+    "Blind Justice",
+    "Bruce Wayne Murderer",
+    "Battle for the Cowl",
+    "R.I.P.",
+    "The Cat and the Bat",
+    "Absolute Power",
+    "Knightmare",
+    "Blackgate Breakout",
+    "Joker's Wild",
+    "Nocturne",
+    "Snow",
+    "Mad Love",
+    "Crime Alley",
+    "The Widening Gyre",
+    "Gotham by Gaslight",
+    "The Dark Knight Returns",
+    "Shadow of the Bat",
 ]
 YEARS = list(range(1939, 2024))
 
@@ -91,37 +147,41 @@ class Gen:
         a, t, y = self.pick(AUTHORS), self.pick(TITLES), self.pick(YEARS)
         nar = self.pick(NARRATORS)
         self.chaptered_book(
-            f"{ROOT}/newbooks/audiobooks/{a}",
-            f"{y} - {t} (read by {nar})", t, "mp3", "chapter", 60)
+            f"{ROOT}/newbooks/audiobooks/{a}", f"{y} - {t} (read by {nar})", t, "mp3", "chapter", 60
+        )
 
     def t_series_numbered(self):
         s, t = self.pick(SERIES), self.pick(TITLES)
         n = self.r.randint(1, 9)
         self.chaptered_book(
-            f"{ROOT}/newbooks/audiobooks/{s} Series",
-            f"{pad(n)} {t}", t, "mp3", "dash", 40)
+            f"{ROOT}/newbooks/audiobooks/{s} Series", f"{pad(n)} {t}", t, "mp3", "dash", 40
+        )
 
     def t_series_book_dir(self):
         s, t = self.pick(SERIES), self.pick(TITLES)
         n = self.r.randint(1, 9)
         self.chaptered_book(
             f"{ROOT}/newbooks/audiobooks/{s}",
-            f"Book {n} {t}", f"{t} {s}, Book {n}", "mp3", "dash", 120)
+            f"Book {n} {t}",
+            f"{t} {s}, Book {n}",
+            "mp3",
+            "dash",
+            120,
+        )
 
     def t_author_series_m4b(self):
         a, s, t = self.pick(AUTHORS), self.pick(SERIES), self.pick(TITLES)
         n = self.r.randint(1, 8)
         folder = f"{a} - {t} Book {n} of {s} (Unabridged, M4B, Chapterized)"
-        self.chaptered_book(f"{ROOT}/abooks", folder,
-                            f"{t} Book {n} of {s}", "m4b", "dash", 160)
+        self.chaptered_book(f"{ROOT}/abooks", folder, f"{t} Book {n} of {s}", "m4b", "dash", 160)
 
     def t_collection_nested(self):
         a, s, t = self.pick(AUTHORS), self.pick(SERIES), self.pick(TITLES)
         n = self.r.randint(1, 6)
         stem = f"{a} - {t}"
         self.chaptered_book(
-            f"{ROOT}/abooks/Collection - {a}/{s} Series",
-            f"Book {n} - {t}", stem, "mp3", "of", 140)
+            f"{ROOT}/abooks/Collection - {a}/{s} Series", f"Book {n} - {t}", stem, "mp3", "of", 140
+        )
 
     def t_tagged_dir(self):
         a, t, y = self.pick(AUTHORS), self.pick(TITLES), self.pick(YEARS)
@@ -140,12 +200,15 @@ class Gen:
         n = self.r.randint(1, total)
         tmp = self.pick(["", "", ".~tmp~/"])
         ext = self.pick(["mp3", "mp3", "m4b"])
-        name = self.pick([f"{pad(n, 3)} {t} - {pad(n, 3)} of {total}", f"{pad(n)} {t}",
-                          f"{n} {t} - {n}"])
+        name = self.pick(
+            [f"{pad(n, 3)} {t} - {pad(n, 3)} of {total}", f"{pad(n)} {t}", f"{n} {t} - {n}"]
+        )
         self.add(f"{ROOT}/itunes/iTunes Media/Audiobooks/{a}/{tmp}{name}.{ext}")
 
     def t_unicode(self):
-        a, s, t = self.pick(AUTHORS), self.pick(SERIES), self.pick(TITLES)
+        # The author draw is unused but kept: dropping it shifts the RNG
+        # stream and changes every later line of the listing.
+        _a, s, t = self.pick(AUTHORS), self.pick(SERIES), self.pick(TITLES)
         vol = self.r.randint(1, 5)
         asin = "B0" + "".join(self.r.choice("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789") for _ in range(8))
         folder = f"{pad(self.r.randint(1, 30))}-{pad(self.r.randint(1, 12))}-{self.r.randint(100, 199)}-m4b-{t} Vol {vol}-{vol + 1}"
@@ -159,14 +222,18 @@ class Gen:
         n = self.r.randint(1, 30)
         folder = f"{pad(n)} - {t} ({s} Book {self.r.randint(1, 5)})"
         ext = self.pick(["mp3", "mp3", "m4b"])
-        self.add(f"{ROOT}/newbooks/audiobooks/Audiobooks/{a}/{era}/{folder}/{t} - Part {self.r.randint(1, 20)}.{ext}")
+        self.add(
+            f"{ROOT}/newbooks/audiobooks/Audiobooks/{a}/{era}/{folder}/{t} - Part {self.r.randint(1, 20)}.{ext}"
+        )
 
     def t_cover_extras(self):
         a, t = self.pick(AUTHORS), self.pick(TITLES)
         base = f"{ROOT}/newbooks/audiobooks/{a}/{t}"
         kind = self.r.random()
         if kind < 0.55:
-            self.add(f"{base}/{self.pick(['Cover', 'Folder', 'Back', 'Booklet ' + str(self.r.randint(1, 8))])}.jpg")
+            self.add(
+                f"{base}/{self.pick(['Cover', 'Folder', 'Back', 'Booklet ' + str(self.r.randint(1, 8))])}.jpg"
+            )
         elif kind < 0.7:
             self.add(f"{base}/{t}.cue")
         elif kind < 0.78:
@@ -185,14 +252,23 @@ class Gen:
         elif form < 0.7:
             self.add(f"{ROOT}/abooks/{a} {t}/{a} {t}.{ext}")
         else:
-            self.add(f"{ROOT}/comics/{t}/Extras/Maps/Map {self.r.randint(1, 9)}.{ext if ext in ('cbz', 'cbr') else 'jpg'}")
+            self.add(
+                f"{ROOT}/comics/{t}/Extras/Maps/Map {self.r.randint(1, 9)}.{ext if ext in ('cbz', 'cbr') else 'jpg'}"
+            )
 
 
 TEMPLATES = [
-    ("t_author_year_read_by", 10), ("t_series_numbered", 16), ("t_series_book_dir", 10),
-    ("t_author_series_m4b", 9), ("t_collection_nested", 8), ("t_tagged_dir", 9),
-    ("t_itunes", 12), ("t_unicode", 4), ("t_deep_series", 10),
-    ("t_cover_extras", 11), ("t_ebook", 9),
+    ("t_author_year_read_by", 10),
+    ("t_series_numbered", 16),
+    ("t_series_book_dir", 10),
+    ("t_author_series_m4b", 9),
+    ("t_collection_nested", 8),
+    ("t_tagged_dir", 9),
+    ("t_itunes", 12),
+    ("t_unicode", 4),
+    ("t_deep_series", 10),
+    ("t_cover_extras", 11),
+    ("t_ebook", 9),
 ]
 
 

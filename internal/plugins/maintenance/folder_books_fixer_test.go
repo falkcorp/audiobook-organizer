@@ -652,7 +652,7 @@ func TestFBStemAndGroupKey(t *testing.T) {
 		"/r/A/Book Title (3 of 12).mp3":      "Book Title",
 		"/r/A/Book Title - Part 2.m4b":       "Book Title",
 		"/r/A/The Claw - Chapter 07 - x.mp3": "The Claw",
-		"/r/A/Night Falls - A Wayne.m4b": "Night Falls - A Wayne",
+		"/r/A/Night Falls - A Wayne.m4b":     "Night Falls - A Wayne",
 	}
 	for p, want := range cases {
 		require.Equal(t, want, fbStem(p), p)
