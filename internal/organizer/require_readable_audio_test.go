@@ -475,3 +475,81 @@ func TestAudioGate_EvaluateIsAlignedAndBoundedAcrossWorkers(t *testing.T) {
 		t.Fatalf("released=%d probes=%d, want the budget of 3 exactly", released, calls.Load())
 	}
 }
+
+// A probe that cannot run (no mediainfo, no ffprobe) measures nothing and
+// records no attempt, so it must not use up the run's probe budget. The books
+// reach the gate in the same order on every run, so before this the first
+// maxAudioGateProbesPerRun unprobeable rows spent the whole budget on every
+// run and a probeable row behind them was held for ever on "budget spent".
+func TestAudioGate_ProbesThatCannotRunDoNotSpendTheBudget(t *testing.T) {
+	svc, store, root := setupInPlace(t)
+	const unprobeable = maxAudioGateProbesPerRun + 20
+	var books []database.Book
+	for i := range unprobeable {
+		books = append(books, *audioGateBook(t, store, root, fmt.Sprintf("noprobe-%03d", i), nil, 0, 0))
+	}
+	last := audioGateBook(t, store, root, "probeable", nil, 0, 0)
+	books = append(books, *last)
+
+	calls := fakeProbe(t, func(p string) (*mediainfo.MediaInfo, error) {
+		if strings.HasSuffix(p, "probeable.mp3") {
+			return realProbe(600)(p)
+		}
+		return nil, fmt.Errorf("probe: %w", exec.ErrNotFound)
+	})
+	reasons := (&audioGate{svc: svc, probesLeft: maxAudioGateProbesPerRun}).evaluate(books, &noopLogger{})
+
+	if why := reasons[len(reasons)-1]; why != "" {
+		t.Fatalf("the probeable row behind %d unprobeable ones was held (%q): unprobeable rows are starving it of the budget", unprobeable, why)
+	}
+	if _, known := rowOf(t, store, last.ID).DurationSec(); !known {
+		t.Fatal("the probeable row was released but its measured duration was not stored")
+	}
+	for i := range unprobeable {
+		why := reasons[i]
+		if why == "" {
+			t.Fatalf("unprobeable book %d was released: nothing measured it", i)
+		}
+		if strings.Contains(why, "budget") {
+			t.Fatalf("unprobeable book %d was held on the budget (%q), not on the missing duration", i, why)
+		}
+		if st := rowOf(t, store, books[i].ID).DurationState(); st != database.DurationUnprobed {
+			t.Fatalf("unprobeable book %d row is %s, want it left unprobed with no attempt recorded", i, st)
+		}
+	}
+	if got := calls.Load(); got != int32(unprobeable+1) {
+		t.Fatalf("probes = %d, want one per row (%d)", got, unprobeable+1)
+	}
+}
+
+// The same refund for a row retried after a recorded failure: when the retry
+// cannot run, the budget is given back AND the row's retry gap is left unspent,
+// so the retry happens as soon as the probe can run again, not half an hour
+// later.
+func TestAudioGate_ARetryThatCannotRunKeepsItsGapAndBudget(t *testing.T) {
+	freezeRetryClock(t)
+	svc, store, root := setupInPlace(t)
+	b := audioGateBook(t, store, root, "retry-env", nil, 0, 1)
+
+	broken := true
+	calls := fakeProbe(t, func(p string) (*mediainfo.MediaInfo, error) {
+		if broken {
+			return nil, fmt.Errorf("probe: %w", exec.ErrNotFound)
+		}
+		return realProbe(600)(p)
+	})
+	g := &audioGate{svc: svc, probesLeft: 1}
+	if why := g.heldReason(b, &noopLogger{}); why == "" {
+		t.Fatal("a row with a failure on record was released although the retry could not run")
+	}
+	if g.probesLeft != 1 {
+		t.Fatalf("probesLeft = %d after a probe that could not run, want it refunded to 1", g.probesLeft)
+	}
+	broken = false
+	if why := (&audioGate{svc: svc, probesLeft: 1}).heldReason(b, &noopLogger{}); why != "" {
+		t.Fatalf("the retry that could run was held (%q): the failed attempt spent the row's gap", why)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("probes = %d, want 2 (one that could not run, one that did)", calls.Load())
+	}
+}

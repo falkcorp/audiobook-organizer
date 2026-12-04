@@ -42,6 +42,29 @@ type libraryOrganizeParams struct {
 	// whole library. omitzero still omits nil, so today's bytes are unchanged.
 	BookIDs            []string `json:"book_ids,omitzero"`
 	FetchMetadataFirst bool     `json:"fetch_metadata_first"`
+	// RequireReadableAudio asks for the organize audio gate on a run that names
+	// its books, where it is otherwise off (see organizeEnforcesAudioGate). Set
+	// by an enqueuer acting on its own initiative for specific books, such as
+	// import's auto_organize; a user's explicit pick leaves it unset.
+	RequireReadableAudio bool `json:"require_readable_audio,omitempty"`
+}
+
+// organizeEnforcesAudioGate reports whether a library.organize run holds back
+// books whose audio shows a recorded fault (organizer.Request.RequireReadableAudio).
+//
+// The rule is about who chose the books. A run that names none (the scheduled
+// library_organize task, the "organize library" action, a folder_path scope)
+// chose them by sweep, so it is automatic and bulk and the gate is on: without
+// it the nightly run copied and version-linked, hours later, exactly the books
+// the post-scan hook had just held back. A run that names its books
+// (BookIDs) was a person picking them, or an automation acting for one, and the
+// person's pick stands: the gate is off, unless the enqueuer says otherwise by
+// setting RequireReadableAudio, which is what an automatic enqueuer such as
+// import's auto_organize does. The explicit paths that never come through this
+// op (the single-book organize handler, batch save, organize-when-scanned,
+// in-place re-organize) are user requests for one book and are not gated.
+func organizeEnforcesAudioGate(p libraryOrganizeParams) bool {
+	return len(p.BookIDs) == 0 || p.RequireReadableAudio
 }
 
 type libraryTranscodeParams struct {
@@ -613,6 +636,9 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		// Per-book scan lock: a running scan never reads a book while
 		// this organize moves it (organizer.organizeBooksOpts).
 		LockBooksAgainstScan: true,
+		// Automatic and bulk runs honour the audio gate, a user's explicit
+		// pick does not: organizeEnforcesAudioGate says which is which.
+		RequireReadableAudio: organizeEnforcesAudioGate(p),
 	}
 	err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
 	// A cancelled run is not a failed one. PerformOrganize returns an
