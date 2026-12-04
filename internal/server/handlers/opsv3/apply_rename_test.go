@@ -96,3 +96,64 @@ func TestStartApplyWithoutRenameCarriesTheCallersDecision(t *testing.T) {
 		}
 	}
 }
+
+// The 202 says when the stamp withheld a rename the setting would have done
+// (rename_skipped, the v1 routes' shape), on both start routes.
+func TestStartApplyReportsAWithheldRename(t *testing.T) {
+	orig := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(orig) })
+
+	defs := map[string]DefInfo{}
+	for _, id := range []string{"metadata.batch-apply-cached", "metadata.apply-when-scanned"} {
+		defs[id] = DefInfo{ID: id, Title: id, Kind: "batch", Permissions: []auth.Permission{auth.PermLibraryEditMetadata}}
+	}
+	tagEditor := caller{perms: auth.PermLibraryView + "," + auth.PermScanTrigger + "," + auth.PermLibraryEditMetadata, user: "u-ed", method: string(auth.MethodSession)}
+	organizer := caller{perms: tagEditor.perms + "," + auth.PermLibraryOrganize, user: "u-org", method: string(auth.MethodSession)}
+	cases := []struct{ id, unstated, withheld string }{
+		{"metadata.batch-apply-cached", `{"book_ids":["b1"]}`, `{"book_ids":["b1"],"rename":false}`},
+		{"metadata.apply-when-scanned", `{"kind":"apply-candidate","book_id":"b1"}`, `{"kind":"apply-candidate","book_id":"b1","rename":false}`},
+	}
+	for _, tc := range cases {
+		routes := map[string]func(params string) (string, string){
+			"nested": func(p string) (string, string) { return "/api/v3/ops/defs/" + tc.id + "/runs", `{"params":` + p + `}` },
+			"unnested": func(p string) (string, string) {
+				return "/api/v3/ops/runs", `{"def":"` + tc.id + `","params":` + p + `}`
+			},
+		}
+		for name, route := range routes {
+			t.Run(tc.id+"/"+name, func(t *testing.T) {
+				_, _, _, h := startHarness(defs, nil)
+				r := newRouter(h)
+				start := func(who caller, params string, policy bool) (bool, string) {
+					config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = policy })
+					path, body := route(params)
+					w := do(t, r, who, http.MethodPost, path, body)
+					if w.Code != http.StatusAccepted {
+						t.Fatalf("start = %d, want 202: %s", w.Code, w.Body.String())
+					}
+					var out struct {
+						RenameSkipped       bool   `json:"rename_skipped"`
+						RenameSkippedReason string `json:"rename_skipped_reason"`
+					}
+					if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+						t.Fatalf("body %s: %v", w.Body.String(), err)
+					}
+					return out.RenameSkipped, out.RenameSkippedReason
+				}
+
+				if skipped, reason := start(tagEditor, tc.unstated, true); !skipped || reason != "permission denied: library.organize" {
+					t.Errorf("edit-only caller, setting on: rename_skipped=%v reason=%q, want true and the organize reason", skipped, reason)
+				}
+				if skipped, _ := start(organizer, tc.unstated, true); skipped {
+					t.Errorf("an organizer must not be told its rename was skipped")
+				}
+				if skipped, _ := start(tagEditor, tc.unstated, false); skipped {
+					t.Errorf("setting off: the setting would not have renamed, nothing was skipped")
+				}
+				if skipped, _ := start(tagEditor, tc.withheld, true); skipped {
+					t.Errorf("a caller that withheld the rename itself is not told")
+				}
+			})
+		}
+	}
+}
