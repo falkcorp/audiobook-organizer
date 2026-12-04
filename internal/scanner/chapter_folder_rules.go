@@ -253,28 +253,36 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, t
 // position claim none.
 func joinersOfOneBook(tagged, joiners []string) []string {
 	extOf := func(f string) string { return strings.ToLower(filepath.Ext(f)) }
+	sameFormat := groupingRuleOn(ruleFoldSameFormat)
 	ext := extOf(tagged[0])
-	for _, f := range tagged[1:] {
-		if extOf(f) != ext {
-			return nil
+	if sameFormat {
+		for _, f := range tagged[1:] {
+			if extOf(f) != ext {
+				return nil
+			}
 		}
 	}
+	distinct := groupingRuleOn(ruleFoldDistinctPositions)
 	var taken []metadata.ChapterPos
-	for _, f := range tagged {
-		if pos, ok := metadata.ChapterPositionNested(stemOf(f)); ok {
-			taken = append(taken, pos)
+	if distinct {
+		for _, f := range tagged {
+			if pos, ok := metadata.ChapterPositionNested(stemOf(f)); ok {
+				taken = append(taken, pos)
+			}
 		}
 	}
 	var out []string
 	for _, f := range joiners {
-		if extOf(f) != ext {
+		if sameFormat && extOf(f) != ext {
 			continue
 		}
-		pos, ok := metadata.ChapterPositionNested(stemOf(f))
-		if !ok || slices.ContainsFunc(taken, func(p metadata.ChapterPos) bool { return p.Compare(pos) == 0 }) {
-			continue
+		if distinct {
+			pos, ok := metadata.ChapterPositionNested(stemOf(f))
+			if !ok || slices.ContainsFunc(taken, func(p metadata.ChapterPos) bool { return p.Compare(pos) == 0 }) {
+				continue
+			}
+			taken = append(taken, pos)
 		}
-		taken = append(taken, pos)
 		out = append(out, f)
 	}
 	return out
