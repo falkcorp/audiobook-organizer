@@ -465,3 +465,66 @@ func TestVerify_IsSafeToShareAcrossGoroutines(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// splitBook is 150 chapters 5 s apart from a non-integer start: one 765 s window
+// after merging, so it is cut into a 600 s piece and a remainder.
+func splitBook(start float64) Book {
+	chs := make([]Chapter, 150)
+	for i := range chs {
+		chs[i] = Chapter{StartSec: start + 5*float64(i), Title: "The Long Halloween"}
+	}
+	return Book{ID: "bk-batman", Path: "/library/gotham/the-long-halloween.m4b", DurationSec: 5000, Chapters: chs}
+}
+
+func TestPlan_SplitPiecesLeaveNoGapForANonIntegerStart(t *testing.T) {
+	// 429.323 + 600 is not exactly 1029.323 minus 429.323 in float: the old
+	// accumulate-and-floor asked for 599 s and left a second of the book uncovered.
+	for _, start := range []float64{429.323, 100, 99.999, 1234.5678} {
+		b := splitBook(start)
+		pl, early, err := (Verifier{Cfg: DefaultConfig()}).Plan(b)
+		if err != nil || early != nil {
+			t.Fatalf("start %v: plan: %v %v", start, err, early)
+		}
+		if len(pl.Order) < 2 {
+			t.Fatalf("start %v: a 765 s stretch must be split, got %d job(s)", start, len(pl.Order))
+		}
+		wantFirst := start - 5
+		for i, key := range pl.Order {
+			j := pl.Jobs[key]
+			if i == 0 && j.Window.Offset != wantFirst {
+				t.Fatalf("start %v: first clip starts at %v, want %v", start, j.Window.Offset, wantFirst)
+			}
+			if i < len(pl.Order)-1 {
+				if j.Seconds != maxClipSec {
+					t.Fatalf("start %v: clip %d asks for %d s, every piece but the last is exactly %d", start, i, j.Seconds, maxClipSec)
+				}
+				next := pl.Jobs[pl.Order[i+1]].Window.Offset
+				if gap := next - (j.Window.Offset + float64(j.Seconds)); math.Abs(gap) > 1e-6 {
+					t.Fatalf("start %v: clip %d ends %v s from the next one's start (a gap leaves audio unchecked, an overlap is refused)", start, i, gap)
+				}
+			}
+		}
+		last := pl.Jobs[pl.Order[len(pl.Order)-1]]
+		if end := last.Window.Offset + float64(last.Seconds); end < b.Chapters[149].StartSec+15 {
+			t.Fatalf("start %v: the clips end at %v, before the last boundary's window (%v)", start, end, b.Chapters[149].StartSec+15)
+		}
+	}
+}
+
+func TestVerify_ASplitWindowAtANonIntegerStartIsJudgedNotIncomplete(t *testing.T) {
+	b := splitBook(429.323)
+	// One chapter starts in the second the old 599 s clip left uncovered
+	// (start - 5 + 599 .. start - 5 + 600).
+	extra := Chapter{StartSec: 429.323 + 594.5, Title: "Knightfall"}
+	b.Chapters = append(b.Chapters[:119:119], append([]Chapter{extra}, b.Chapters[119:]...)...)
+	var says []announce
+	for i, c := range b.Chapters {
+		// spelled covers 1..100; the narrator starts over after chapter ninety-nine.
+		says = append(says, announce{at: c.StartSec + 1, text: numberedHeading(i % 99)}, narration(c.StartSec+4))
+	}
+	w := &fakeWorker{says: says, fileLen: 5000}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomePass {
+		t.Fatalf("got %s/%s (%s); a set whose every boundary is announced must pass, with no second of the book left uncovered", res.Outcome, res.Cause, res.Detail)
+	}
+}
