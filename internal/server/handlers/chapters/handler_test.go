@@ -321,7 +321,7 @@ func TestListReview_FiltersTheNewReasons(t *testing.T) {
 // its files is not.
 func TestListReview_FlagsChaptersThatStopShortOfTheFiles(t *testing.T) {
 	s := newStore(t)
-	real := func(end float64) []database.Chapter {
+	spanning := func(end float64) []database.Chapter {
 		return []database.Chapter{
 			{ID: 0, StartSec: 0, EndSec: end * 0.2, Title: "Opening", Source: chaptersource.Embedded},
 			{ID: 1, StartSec: end * 0.2, EndSec: end * 0.7, Title: "The Joke", Source: chaptersource.Embedded},
@@ -329,11 +329,11 @@ func TestListReview_FlagsChaptersThatStopShortOfTheFiles(t *testing.T) {
 		}
 	}
 	// Two 3000 s files, chapters through 3000 s: the second file has none.
-	if err := s.SaveChaptersForBook(addBook(t, s, "Night of the Owls", 2, 3000), real(3000)); err != nil {
+	if err := s.SaveChaptersForBook(addBook(t, s, "Night of the Owls", 2, 3000), spanning(3000)); err != nil {
 		t.Fatal(err)
 	}
 	// Two 3000 s files, chapters through the end of both.
-	if err := s.SaveChaptersForBook(addBook(t, s, "Death of the Family", 2, 3000), real(6000)); err != nil {
+	if err := s.SaveChaptersForBook(addBook(t, s, "Death of the Family", 2, 3000), spanning(6000)); err != nil {
 		t.Fatal(err)
 	}
 	h := chaptershandler.New(s)
