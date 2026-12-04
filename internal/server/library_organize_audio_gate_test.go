@@ -7,10 +7,16 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -18,6 +24,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil"
 )
 
 // organizeEnforcesAudioGate is the whole policy: a run that names no books
@@ -150,4 +157,77 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	run(libraryOrganizeParams{BookIDs: []string{pickedHeld.ID}})
 	require.True(t, touched(pickedHeld), "an explicit organize of a named book must not be blocked by the gate")
 	require.False(t, touched(nightlyHeld), "organizing one picked book must not release the others")
+}
+
+// The parameter has to survive the real enqueue path (the operations endpoint,
+// the registry's stored params, the def's decode), not just a direct call of the
+// core: import's auto_organize reaches the gate only through it. Two books are
+// at a settled audio fault; the run that asks for the gate leaves its book where
+// it is, and the same request without the parameter (a person's pick) organizes
+// the other.
+func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegistry(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the operations registry and the full organize pipeline")
+	}
+	env, cleanup := testutil.SetupIntegration(t)
+	defer cleanup()
+
+	author, err := env.Store.CreateAuthor("Some Author")
+	require.NoError(t, err)
+	mk := func(title string) *database.Book {
+		p := filepath.Join(env.ImportDir, title+".mp3")
+		require.NoError(t, os.WriteFile(p, []byte("audio-bytes-"+title), 0o644))
+		b, cerr := env.Store.CreateBook(&database.Book{Title: title, FilePath: p, Format: "mp3", AuthorID: &author.ID})
+		require.NoError(t, cerr)
+		f := &database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1, Format: "mp3"}
+		for range database.DeepScanMaxAttempts {
+			f.RecordDurationProbeFailure("probe returned 0s")
+		}
+		require.NoError(t, env.Store.CreateBookFile(f))
+		return b
+	}
+	gated := mk("Hush")
+	picked := mk("Knightfall")
+
+	server := newTestServer(t, env.Store)
+	require.NotNil(t, server.opRegistry)
+	server.opRegistry.Start(context.Background())
+	defer func() { _ = server.opRegistry.Shutdown(context.Background()) }()
+
+	enqueue := func(params string) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/operations/v2",
+			strings.NewReader(fmt.Sprintf(`{"def_id":"library.organize","params":%s}`, params)))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		server.router.ServeHTTP(w, req)
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		opID, ok := resp["id"].(string)
+		if !ok {
+			opID, ok = resp["op_id"].(string)
+		}
+		require.True(t, ok, "response should contain id or op_id, got: %v", resp)
+		testutil.WaitForOp(t, env.Store, opID, 30*time.Second)
+		row, gerr := env.Store.GetOperationV2(opID)
+		require.NoError(t, gerr)
+		require.NotNil(t, row)
+		require.Equal(t, "completed", row.Status, "organize run must finish cleanly")
+		return opID
+	}
+	moved := func(orig *database.Book) bool {
+		t.Helper()
+		got, gerr := env.Store.GetBookByID(orig.ID)
+		require.NoError(t, gerr)
+		require.NotNil(t, got)
+		return got.FilePath != orig.FilePath || got.VersionGroupID != nil ||
+			(got.LibraryState != nil && *got.LibraryState != "" && *got.LibraryState != "imported")
+	}
+
+	enqueue(fmt.Sprintf(`{"book_ids":[%q],"require_readable_audio":true}`, gated.ID))
+	require.False(t, moved(gated), "a run enqueued with require_readable_audio organized a book the audio gate holds back")
+
+	enqueue(fmt.Sprintf(`{"book_ids":[%q]}`, picked.ID))
+	require.True(t, moved(picked), "an explicit pick without the parameter must organize the book, or the check above proves nothing")
 }
