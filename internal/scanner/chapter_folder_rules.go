@@ -34,9 +34,9 @@ func stemOf(path string) string {
 //
 // ok is false when any test fails or ctx is canceled; nothing is claimed then
 // and the ordinary grouping runs. facts is the evidence the rule accepted, for
-// the caller's log line: the rule itself logs nothing, because a group it
-// claims may be handed back to its owning books before any save
-// (deferGroupsToOwnership).
+// the caller's log line (groupFilesByRules): the rule stays free of logging
+// because it decides from the files alone, a verdict a store-free caller can
+// ask for without a logger.
 func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds int, playlist bool) (Book, folderChapterFacts, bool) {
 	if !groupingRuleOn(ruleFolderChapters) {
 		return Book{}, folderChapterFacts{}, false

@@ -230,6 +230,42 @@ func handBackToOwners(store scannerStore, group *Book) ([]Book, deferredGroup, b
 	return parts, d, true
 }
 
+// refuseHandedBackPart is the save's check of a part handed back to its owner,
+// run under the scan lock before the file is hashed and before anything is
+// created or written: the book at the part's path, or owning its files, must
+// be the book it was handed back to (handBackTarget.refusal), and a rowless
+// book it is read as must still qualify (stillHolds). It returns the skip to
+// return beside errFileOwnedByOtherBook, an error when a read failed (the save
+// fails closed), or nil, nil to carry on. Only the half of the check that
+// needs no file tag is here; the organizer-ID half runs after
+// lookupScanExisting, which needs the hash.
+func refuseHandedBackPart(ctx context.Context, store scannerStore, book *Book, verdict fileOwnershipVerdict) (*ownershipSkip, error) {
+	t := book.handBack
+	if t.bookID == "" {
+		return nil, nil
+	}
+	refuse := func(why string) (*ownershipSkip, error) {
+		return &ownershipSkip{Path: book.FilePath, Owners: []string{t.bookID}, Reason: why}, errFileOwnedByOtherBook
+	}
+	e := &scanExisting{}
+	if err := e.lookupPathAndOwner(store, book.FilePath, verdict.sameBook); err != nil {
+		scanRunCountersFrom(ctx).ownershipLookupErr.Add(1)
+		return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, err)
+	}
+	if why := t.refusal(e); why != "" {
+		return refuse(why)
+	}
+	why, err := t.stillHolds(store, book.FilePath)
+	if err != nil {
+		scanRunCountersFrom(ctx).ownershipLookupErr.Add(1)
+		return nil, fmt.Errorf("skipping import of %s: file ownership undeterminable: %w", book.FilePath, err)
+	}
+	if why != "" {
+		return refuse(why)
+	}
+	return nil, nil
+}
+
 // handedBackPartRefused reports whether the save would refuse part, a book
 // splitGroupByOwner returned: its files' ownership verdict, and then the rule
 // of handBackTarget.refusal against the books at its path and owning its files,
