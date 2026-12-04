@@ -24,6 +24,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil"
 )
 
@@ -56,9 +57,9 @@ func TestLibraryOrganizeEnforcesTheAudioGateOnAutomaticAndBulkRunsOnly(t *testin
 // organize service.
 type recordingOrganizeWriter struct{ got *OrganizeRequest }
 
-func (w *recordingOrganizeWriter) PerformOrganize(_ context.Context, req *OrganizeRequest, _ logger.Logger) error {
+func (w *recordingOrganizeWriter) PerformOrganize(_ context.Context, req *OrganizeRequest, _ logger.Logger) (*organizer.Stats, error) {
 	w.got = req
-	return nil
+	return nil, nil
 }
 
 // The decision reaches the Request the service sees, on both the HEAD shell
@@ -78,7 +79,8 @@ func TestLibraryOrganizeCorePassesTheAudioGateDecisionToTheService(t *testing.T)
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := &recordingOrganizeWriter{}
-			require.NoError(t, libraryOrganizeCore(context.Background(), tc.p, env(w)))
+			_, err := libraryOrganizeCore(context.Background(), tc.p, env(w))
+			require.NoError(t, err)
 			require.NotNil(t, w.got)
 			require.Equal(t, tc.want, w.got.RequireReadableAudio)
 		})
@@ -129,9 +131,11 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 	})
 	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
 	env := libraryOrganizeEnv{t7Env: t7Env{Log: func(slog.Level, string, ...slog.Attr) {}}, Writer: headLibraryOrganize{s: srv}}
-	run := func(p libraryOrganizeParams) {
+	run := func(p libraryOrganizeParams) map[string]any {
 		t.Helper()
-		require.NoError(t, libraryOrganizeCore(context.Background(), p, env))
+		result, err := libraryOrganizeCore(context.Background(), p, env)
+		require.NoError(t, err)
+		return result
 	}
 	touched := func(orig *database.Book) bool {
 		t.Helper()
@@ -142,8 +146,14 @@ func TestLibraryOrganizeHoldsBackSettledAudioFaultsUnlessAPersonPickedTheBook(t 
 			(got.LibraryState != nil && *got.LibraryState != "" && *got.LibraryState != "imported")
 	}
 
-	// The scheduled task: no params. Only the readable book goes.
-	run(libraryOrganizeParams{})
+	// The scheduled task: no params. Only the readable book goes, and the result
+	// says the other three were held back, by reason, rather than reading as a run
+	// that had nothing to do.
+	result := run(libraryOrganizeParams{})
+	require.Equal(t, 1, result["organized"], "result: %v", result)
+	require.Equal(t, 3, result["held_total"], "result: %v", result)
+	require.Equal(t, map[string]int{organizer.OutcomeUnreadableAudio: 3}, result["held"], "result: %v", result)
+	require.Equal(t, 0, result["failed"], "result: %v", result)
 	require.True(t, touched(good), "the book with a measured duration must be organized, or this test cannot tell a held book from a run that did nothing")
 	require.False(t, touched(nightlyHeld), "the nightly library.organize organized a book the audio gate holds back")
 	require.False(t, touched(pickedHeld))
@@ -228,6 +238,103 @@ func TestLibraryOrganizeOp_RequireReadableAudioParamReachesTheGateThroughTheRegi
 	enqueue(fmt.Sprintf(`{"book_ids":[%q],"require_readable_audio":true}`, gated.ID))
 	require.False(t, moved(gated), "a run enqueued with require_readable_audio organized a book the audio gate holds back")
 
+	// A bulk run (no book ids) is gated too, and the books it holds back are on
+	// the stored result of the op, by reason: that is what tells an operator why a
+	// nightly run organized nothing.
+	bulkID := enqueue(`{}`)
+	require.False(t, moved(gated))
+	require.False(t, moved(picked))
+	bulkRow, err := env.Store.GetOperationV2(bulkID)
+	require.NoError(t, err)
+	require.NotNil(t, bulkRow.ResultData, "the organize op must store its counts as its result")
+	var bulkResult struct {
+		Organized int            `json:"organized"`
+		Failed    int            `json:"failed"`
+		HeldTotal int            `json:"held_total"`
+		Held      map[string]int `json:"held"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(*bulkRow.ResultData), &bulkResult), *bulkRow.ResultData)
+	require.Equal(t, 2, bulkResult.HeldTotal, *bulkRow.ResultData)
+	require.Equal(t, map[string]int{organizer.OutcomeUnreadableAudio: 2}, bulkResult.Held, *bulkRow.ResultData)
+	require.Zero(t, bulkResult.Organized+bulkResult.Failed, *bulkRow.ResultData)
+
 	enqueue(fmt.Sprintf(`{"book_ids":[%q]}`, picked.ID))
 	require.True(t, moved(picked), "an explicit pick without the parameter must organize the book, or the check above proves nothing")
+}
+
+// statsWriter is a libraryOrganizeWriter that returns fixed counts and error.
+type statsWriter struct {
+	stats *organizer.Stats
+	err   error
+}
+
+func (w statsWriter) PerformOrganize(context.Context, *OrganizeRequest, logger.Logger) (*organizer.Stats, error) {
+	return w.stats, w.err
+}
+
+// The op's result carries the run's counts: what was organized and failed, the
+// held books by reason (they are in neither "total" nor "failed", so without
+// this a run that held every book read as one with nothing to do), and the
+// destination outcomes that are not holds. The shell's SetResult gets the same
+// document the core returns, on a failed or cancelled run as well as a clean one.
+func TestLibraryOrganizeCoreReportsOutcomeCountsOnTheOpResult(t *testing.T) {
+	stats := &organizer.Stats{
+		Organized: 4, ReOrganized: 2, AlreadyCorrect: 7, Skipped: 1, Failed: 3, Total: 17,
+		Held: map[string]int{organizer.OutcomeUnreadableAudio: 5, organizer.OutcomePlaceholderSkipped: 2},
+		Collisions: map[string]int{
+			organizer.OutcomeUnreadableAudio:    5,
+			organizer.OutcomePlaceholderSkipped: 2,
+			"adopted":                           3,
+		},
+	}
+	want := map[string]any{
+		"organized": 4, "re_organized": 2, "already_correct": 7, "skipped": 1, "failed": 3, "total": 17,
+		"held_total": 7,
+		"held":       map[string]int{organizer.OutcomeUnreadableAudio: 5, organizer.OutcomePlaceholderSkipped: 2},
+		"conflicts":  map[string]int{"adopted": 3},
+	}
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"clean run", nil},
+		{"failed run", fmt.Errorf("organize failed for all books")},
+		{"cancelled run", organizer.ErrOrganizeCanceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stored any
+			env := libraryOrganizeEnv{
+				t7Env: t7Env{
+					Log:       func(slog.Level, string, ...slog.Attr) {},
+					SetResult: func(v any) error { stored = v; return nil },
+				},
+				Writer: statsWriter{stats: stats, err: tc.err},
+			}
+			got, err := libraryOrganizeCore(context.Background(), libraryOrganizeParams{}, env)
+			if tc.err == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tc.err)
+			}
+			require.Equal(t, want, got)
+			require.Equal(t, want, stored, "the shell's SetResult must get the same document")
+		})
+	}
+
+	t.Run("nothing held is an explicit zero, and no stats means no result", func(t *testing.T) {
+		got := organizeResult(&organizer.Stats{Organized: 1, Total: 1})
+		require.Equal(t, 0, got["held_total"])
+		require.NotContains(t, got, "held")
+		require.NotContains(t, got, "conflicts")
+
+		var stored any
+		env := libraryOrganizeEnv{
+			t7Env:  t7Env{Log: func(slog.Level, string, ...slog.Attr) {}, SetResult: func(v any) error { stored = v; return nil }},
+			Writer: statsWriter{err: fmt.Errorf("refused before organizing")},
+		}
+		result, err := libraryOrganizeCore(context.Background(), libraryOrganizeParams{}, env)
+		require.Error(t, err)
+		require.Nil(t, result)
+		require.Nil(t, stored, "a run that failed before organizing anything has no counts to store")
+	})
 }

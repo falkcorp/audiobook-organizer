@@ -576,10 +576,11 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 					return fmt.Errorf("library.organize: decode params: %w", err)
 				}
 			}
-			return libraryOrganizeCore(ctx, p, libraryOrganizeEnv{
+			_, err := libraryOrganizeCore(ctx, p, libraryOrganizeEnv{
 				t7Env:  t7HeadEnv(reporter, true),
 				Writer: headLibraryOrganize{s: s},
 			})
+			return err
 		},
 	}
 }
@@ -588,8 +589,10 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 // files into the canonical layout and updates the rows that point at them. It is
 // the server's organize service.
 type libraryOrganizeWriter interface {
-	// PerformOrganize organizes req's books (or the library).
-	PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) error
+	// PerformOrganize organizes req's books (or the library) and returns the
+	// run's counts: what was organized, failed and held back. The Stats is nil
+	// only when the run failed before organizing anything.
+	PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) (*organizer.Stats, error)
 }
 
 // libraryOrganizeEnv is what the shared organize core takes from its shell.
@@ -601,13 +604,58 @@ type libraryOrganizeEnv struct {
 // headLibraryOrganize is HEAD's organize side: the server's organize service.
 type headLibraryOrganize struct{ s *Server }
 
-func (h headLibraryOrganize) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) error {
-	return h.s.organizeService.PerformOrganize(ctx, req, log)
+func (h headLibraryOrganize) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) (*organizer.Stats, error) {
+	return h.s.organizeService.PerformOrganizeStats(ctx, req, log)
+}
+
+// organizeResult is library.organize's result document: the run's counts. The
+// held books are in it by reason because they are the part a run does not
+// otherwise show: they are not failures and not in "total" (the run never
+// attempted them), so without this a nightly run that held every book looked
+// like one that had nothing to do. "conflicts" are the destination outcomes
+// (adopted, suffixed, ...) the post-scan hook reports as organize_outcomes.
+func organizeResult(stats *organizer.Stats) map[string]any {
+	out := map[string]any{
+		"organized":       stats.Organized,
+		"re_organized":    stats.ReOrganized,
+		"already_correct": stats.AlreadyCorrect,
+		"skipped":         stats.Skipped,
+		"failed":          stats.Failed,
+		"total":           stats.Total,
+		"held_total":      0,
+	}
+	if len(stats.Held) > 0 {
+		held := make(map[string]int, len(stats.Held))
+		total := 0
+		for reason, n := range stats.Held {
+			held[reason] = n
+			total += n
+		}
+		out["held"] = held
+		out["held_total"] = total
+	}
+	conflicts := make(map[string]int)
+	for outcome, n := range stats.Collisions {
+		if stats.Held[outcome] == 0 && n > 0 {
+			conflicts[outcome] = n
+		}
+	}
+	if len(conflicts) > 0 {
+		out["conflicts"] = conflicts
+	}
+	if stats.Canceled {
+		out["canceled"] = true
+	}
+	return out
 }
 
 // libraryOrganizeCore is the body of library.organize, shared by HEAD's shell
 // and the native kind.
-func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libraryOrganizeEnv) error {
+//
+// It returns the run's result document (organizeResult), nil when the run failed
+// before organizing anything, and hands it to env.SetResult where the shell has
+// one, as the scan core does: the native shell has none and returns it instead.
+func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libraryOrganizeEnv) (map[string]any, error) {
 	opID := ulid.Make().String()
 
 	// Create operation context for structured logging
@@ -640,7 +688,19 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		// pick does not: organizeEnforcesAudioGate says which is which.
 		RequireReadableAudio: organizeEnforcesAudioGate(p),
 	}
-	err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
+	stats, err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
+	// The counts are recorded whatever the outcome: a cancelled or failed run
+	// still organized, held and failed some books, and they are the evidence.
+	var result map[string]any
+	if stats != nil {
+		result = organizeResult(stats)
+		if env.SetResult != nil {
+			if serr := env.SetResult(maps.Clone(result)); serr != nil {
+				env.Log(slog.LevelWarn, "library.organize: could not persist the organize counts",
+					slog.String("error", serr.Error()))
+			}
+		}
+	}
 	// A cancelled run is not a failed one. PerformOrganize returns an
 	// error for both now (it used to return nil unconditionally, so a
 	// total failure was recorded as success), and marking a deliberate
@@ -650,16 +710,16 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 	if errors.Is(err, organizer.ErrOrganizeCanceled) {
 		op.SetStatus("canceled")
 		logger.InfoCtx(ctx, "library organize canceled", "err", err)
-		return err
+		return result, err
 	}
 	if err != nil {
 		op.SetStatus("failed")
 		logger.ErrorCtx(ctx, "library organize failed", "err", err)
-		return err
+		return result, err
 	}
 	op.SetStatus("success")
 	logger.InfoCtx(ctx, "library organize complete", "book_count", len(p.BookIDs))
-	return nil
+	return result, nil
 }
 
 // libraryOrganizeNative is the native books.library.organize kind. HEAD has no
@@ -668,24 +728,24 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	kind := t7KindFor(libraryOrganizeOpID)
 	c := t7Common(s.libraryOrganizeDef(), sched)
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity)
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
 			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			p, err := t7DecodeNative[libraryOrganizeParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
-			return struct{}{}, libraryOrganizeCore(rc.Context(), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return libraryOrganizeCore(rc.Context(), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
 }

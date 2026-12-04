@@ -33,8 +33,8 @@ var audioRetryMinInterval = 30 * time.Minute
 // audioRetryNow is the clock the retry gap is measured with.
 var audioRetryNow = time.Now
 
-// audioRetryLedger remembers when the gate last re-measured a row that already
-// had a failure on record. It is in memory: a restart empties it, and the first
+// audioRetryLedger remembers when the gate last claimed a row that already had a
+// failure on record for re-measurement (claim). It is in memory: a restart empties it, and the first
 // run after one then retries every such row once. That costs one attempt per
 // failed row per restart, and the attempt ceiling still ends it, so persisting
 // a timestamp on the row (a scan-state schema change) was not worth it.
@@ -43,25 +43,29 @@ type audioRetryLedger struct {
 	last map[string]time.Time // book_file ID -> when it was last re-measured
 }
 
-// due reports whether the row may be re-measured now: it has not been within
-// audioRetryMinInterval.
-func (l *audioRetryLedger) due(rowID string) bool {
+// claim reserves the row's re-measurement: it reports true, and records now as
+// the row's last re-measurement, only when the row has not been re-measured
+// within audioRetryMinInterval. Check and record are one critical section.
+//
+// They have to be. The post-scan hook's organize runs under library.scan's
+// ConcurrencyKey and the scheduled library.organize under its own, so the two
+// can be inside the gate at once over the same book. With a separate check and
+// record, both read "due", both probed the row, and one failed probe was counted
+// as two attempts toward the ceiling (database.DeepScanMaxAttempts is three), the
+// very burst the gap exists to prevent. A row belongs to one book and a book to
+// one worker within a run (audioGate.evaluate), but nothing partitions rows
+// between runs, so the claim is what keeps two runs off one row.
+//
+// A claim that is not followed by a real attempt on the file (the run's probe
+// budget was spent, or the probe could not run) is given back with release, so
+// that it does not use up the row's gap.
+func (l *audioRetryLedger) claim(rowID string) bool {
 	now := audioRetryNow()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	at, ok := l.last[rowID]
-	return !ok || now.Sub(at) >= audioRetryMinInterval
-}
-
-// mark records that the row was re-measured now. It is separate from due so a
-// retry that never ran (the run's probe budget was spent) does not use up the
-// row's gap. A row belongs to one book and a book to one worker
-// (audioGate.evaluate), so due and mark for one row are never interleaved with
-// another worker's.
-func (l *audioRetryLedger) mark(rowID string) {
-	now := audioRetryNow()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	if at, ok := l.last[rowID]; ok && now.Sub(at) < audioRetryMinInterval {
+		return false
+	}
 	if l.last == nil {
 		l.last = make(map[string]time.Time)
 	}
@@ -73,6 +77,16 @@ func (l *audioRetryLedger) mark(rowID string) {
 		}
 	}
 	l.last[rowID] = now
+	return true
+}
+
+// release gives back a claim that was not followed by an attempt on the file. A
+// claim is only granted for a row that had no entry inside the gap, so removing
+// the entry restores exactly the state claim found.
+func (l *audioRetryLedger) release(rowID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.last, rowID)
 }
 
 // takeProbe spends one unit of the run's probe budget, or reports that none is
