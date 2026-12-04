@@ -38,7 +38,6 @@ reached through the ``gh`` CLI, which reads GH_TOKEN.
 from __future__ import annotations
 
 import argparse
-import datetime as _dt
 import json
 import re
 import subprocess
@@ -233,19 +232,18 @@ BUDGET_ROWS: tuple[Row, ...] = (
     Row("other:prefreeze", 40, 3, "measured: extraction-gates prefreeze download; main plus 2"),
     Row("other:apt-debs", 63, 2, "measured: fixture and repo-guards system debs, main"),
 )
-# The measured total is over BUDGET_BYTES. Until this date the check warns;
-# after it, it fails unless the rows above (re-measured) total under the
-# budget. Owner/coordinator ruling 2026-11-28.
-BUDGET_WAIVER_UNTIL = _dt.date(2026, 12, 5)
+# Over BUDGET_BYTES is a warning, never a failure (owner ruling 2026-12-03):
+# the rows are partly estimates, and the budget is a target to re-measure
+# against, not a gate.
 
 
 def budget_total_bytes(rows=BUDGET_ROWS) -> int:
     return sum(r.mib * r.count for r in rows) * 1024 * 1024
 
 
-def budget_verdict(today: _dt.date, rows=BUDGET_ROWS) -> tuple[bool, str]:
-    """(ok, message). Over budget passes with a warning until the waiver date,
-    then fails."""
+def budget_verdict(rows=BUDGET_ROWS) -> tuple[bool, str]:
+    """(within_budget, message). Callers print the message and, when over,
+    emit it as a ::warning:: annotation; nothing fails on it."""
     total = budget_total_bytes(rows)
     msg = (
         f"Actions cache budget (measured {BUDGET_MEASURED}): {total / 1e9:.2f} GB of "
@@ -253,9 +251,7 @@ def budget_verdict(today: _dt.date, rows=BUDGET_ROWS) -> tuple[bool, str]:
     )
     if total <= BUDGET_BYTES:
         return True, msg
-    if today <= BUDGET_WAIVER_UNTIL:
-        return True, f"{msg}: OVER, waived until {BUDGET_WAIVER_UNTIL}"
-    return False, f"{msg}: OVER, and the waiver expired {BUDGET_WAIVER_UNTIL}"
+    return False, f"{msg}: OVER"
 
 
 def budget_mib(family: str) -> int | None:
@@ -359,9 +355,9 @@ def cmd_main_gc(args: argparse.Namespace) -> int:
 def cmd_budget(_: argparse.Namespace) -> int:
     for r in BUDGET_ROWS:
         print(f"{r.family:28} {r.mib:6} MiB x {r.count:3} = {r.mib * r.count:7} MiB  {r.source}")
-    ok, msg = budget_verdict(_dt.date.today())
-    print(msg)
-    return 0 if ok else 1
+    within, msg = budget_verdict()
+    print(msg if within else f"::warning::{msg}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
