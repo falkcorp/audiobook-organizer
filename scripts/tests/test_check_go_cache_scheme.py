@@ -7,7 +7,8 @@ conform, and each way a Go job can leave the go-build-cache scheme fails."""
 
 from __future__ import annotations
 
-import datetime as dt
+import contextlib
+import io
 import os
 import shutil
 import sys
@@ -231,9 +232,6 @@ class Violations(unittest.TestCase):
         self.assertTrue(any("flavour 'darwin' has 2 saving jobs" in x for x in e), e)
 
 
-TODAY = dt.date(2026, 11, 29)
-
-
 class RepoCopy(unittest.TestCase):
     """cgc.check over a copy of this repo's workflows and go_cache_gc.py with
     one file changed: each change a reviewer must never see land fails."""
@@ -253,10 +251,10 @@ class RepoCopy(unittest.TestCase):
         text = p.read_text()
         self.assertIn(old, text, rel)
         p.write_text(text.replace(old, new, 1))
-        return cgc.check(self.root, TODAY)
+        return cgc.check(self.root)
 
     def test_unchanged_copy_conforms(self) -> None:
-        self.assertEqual(cgc.check(self.root, TODAY), [])
+        self.assertEqual(cgc.check(self.root), [])
 
     def test_cleanup_gaining_a_checkout_fails(self) -> None:
         e = self.edit(
@@ -325,10 +323,28 @@ class RepoCopy(unittest.TestCase):
         )
         self.assertTrue(any("mode=max" in x for x in e), e)
 
-    def test_the_budget_fails_after_its_waiver(self) -> None:
-        self.assertEqual(cgc.check(self.root, TODAY), [])
-        e = cgc.check(self.root, dt.date(2026, 12, 6))
-        self.assertTrue(any("waiver expired" in x for x in e), e)
+    def _main(self) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cgc.main(["--root", str(self.root)])
+        return rc, out.getvalue()
+
+    def test_over_budget_exits_zero_with_a_warning(self) -> None:
+        p = self.root / "scripts" / "ci" / "go_cache_gc.py"
+        text = p.read_text()
+        self.assertIn('Row("gomod", 509, 1,', text)
+        p.write_text(text.replace('Row("gomod", 509, 1,', 'Row("gomod", 90000, 1,', 1))
+        rc, out = self._main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::Actions cache budget", out)
+        self.assertIn(": OVER", out)
+
+    def test_scheme_violation_still_exits_nonzero(self) -> None:
+        p = self.root / ".github" / "workflows" / "docker-image.yml"
+        p.write_text(p.read_text().replace("mode=max", "mode=min"))
+        rc, out = self._main()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("::error::", out)
 
 
 if __name__ == "__main__":
