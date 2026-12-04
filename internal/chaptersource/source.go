@@ -152,12 +152,18 @@ func msRound(sec float64) int64 { return int64(math.Round(sec * 1000)) }
 //     a lone whole-book marker is what the synthesized fallback shows anyway);
 //   - a span is still malformed: a negative start, a start before the previous
 //     one, or a zero-length or backwards chapter anywhere but that trailing slot;
+//   - the boundaries are a regular grid AND every span carries the same title,
+//     compared trimmed and case-folded (ReasonFakeGrid), whatever that title is: a
+//     rip tool that names every track after the book ("<book> - 2019") leaves N
+//     identical chapters that navigate nowhere;
 //   - EVERY title is a placeholder AND the boundaries are a regular grid
 //     (ReasonFakeGrid).
 //
-// Every title a placeholder with irregular boundaries is Real with
-// ReasonPlaceholderTitles: the boundaries are somebody's, only the titles need
-// replacing. "Every" is deliberate: one real title among placeholders is a
+// Identical titles on irregular boundaries are Real (the boundaries are somebody's),
+// and so is a grid whose titles differ, even by one character: a 1939/1974/1986
+// list is a list of years. Every title a placeholder with irregular boundaries is
+// Real with ReasonPlaceholderTitles: the boundaries are somebody's, only the titles
+// need replacing. "Every" is deliberate: one real title among placeholders is a
 // hand-edited list and stays real with no reason. Titles such as "Chapter 7" are
 // NOT placeholders: that is what real chapter lists look like.
 func ClassifyEmbedded(in []Span) Verdict {
