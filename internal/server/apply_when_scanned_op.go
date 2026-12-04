@@ -280,7 +280,7 @@ func (s *Server) whenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c.Effects = t7ApplyPathWrites()
 	if def.ID == applyWhenScannedOpID {
 		// Its params carry rename; the organize twin already requires library.organize.
-		c.Perms.OwnerRouteOnly = t7FileMoveOwnerRoute
+		t7GuardFileMoves(&c.Perms, kind)
 	}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
@@ -445,9 +445,15 @@ func (s *Server) queueOpResultCandidate(ctx context.Context, opID, bookID string
 	if ctx.Err() != nil {
 		return opResultApplyOutcome{errMsg: fmt.Sprintf("%s: canceled: %v", bookID, ctx.Err())}
 	}
-	qid, err := s.EnqueueApplyWhenScanned(ctx, metadatahandler.QueuedApply{
+	q := metadatahandler.QueuedApply{
 		Kind: metadatahandler.QueuedOpResultCandidate, BookID: bookID, OperationID: opID,
-	})
+	}
+	// The request's decision about renaming goes with the queued apply: it runs
+	// later with no principal (runQueuedOpResultCandidate).
+	if allowed, decided := metafetch.RenameDecision(ctx); decided {
+		q.Rename = &allowed
+	}
+	qid, err := s.EnqueueApplyWhenScanned(ctx, q)
 	if err != nil {
 		return opResultApplyOutcome{errMsg: fmt.Sprintf("%s: the library scan is reading it and the change could not be queued: %v", bookID, err)}
 	}
@@ -466,6 +472,9 @@ func (s *Server) runQueuedOpResultCandidate(ctx context.Context, q metadatahandl
 	}
 	defer hold.Release()
 	defer invalidateMetadataResultsCache()
+	if q.Rename != nil {
+		ctx = metafetch.WithRename(ctx, *q.Rename)
+	}
 	byBook, claims, err := s.loadOpResultApplyInputs(ctx, q.OperationID)
 	if err != nil {
 		return err
@@ -535,7 +544,7 @@ func (s *Server) applyOpResultCandidateLocked(ctx context.Context, books bookRea
 	// preflight the cached batch apply (#3385) and the single-book apply
 	// (#3389) run. Gated exactly as the file job is: a pool means a rename
 	// follows. Reported as blocked, not as an error: nothing was written.
-	if s.fileIOPool != nil {
+	if s.fileIOPool != nil && metafetch.RenameFor(ctx) {
 		if perr := mfs.RenamePreflightWithOptions(bookID, candidate, nil, metafetch.ApplyOptions{FillOnly: true}); perr != nil {
 			batchApplyCandidatesLog.Warn("batch-apply-candidates: refused %s before any write: %s",
 				logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(perr.Error()))
@@ -594,7 +603,13 @@ func (s *Server) submitOpResultFileWork(ctx context.Context, bookID, pendingCove
 	}
 	mfs := s.metadataFetchService
 	fileCtx := tagger.WithoutBackup(ctx)
-	submitted := pool.Submit(bookID, metafetch.Unattended, func() {
+	// The entry's rename decision is persisted with the job (the replay after a
+	// restart has no request to ask) and rides on fileCtx for the job running now.
+	allowRename, decided := metafetch.RenameDecision(ctx)
+	if decided {
+		fileCtx = metafetch.WithRename(fileCtx, allowRename)
+	}
+	run := func() {
 		// Logged, not returned: this runs in the pool after the caller has
 		// already answered. The shared sequel: cover download, file I/O, and
 		// the tags exactly once.
@@ -602,7 +617,13 @@ func (s *Server) submitOpResultFileWork(ctx context.Context, bookID, pendingCove
 			batchApplyCandidatesLog.Warn("background apply file work failed for book %s: %s",
 				logger.SanitizeLogValue(bookID), logger.SanitizeLogValue(err.Error()))
 		}
-	})
+	}
+	var submitted bool
+	if decided {
+		submitted = pool.SubmitWithRename(bookID, metafetch.Unattended, allowRename, run)
+	} else {
+		submitted = pool.Submit(bookID, metafetch.Unattended, run)
+	}
 	if !submitted {
 		// The pool is stopping (shutdown): the database has the applied
 		// metadata and the files do not. Say so; the next write-back or

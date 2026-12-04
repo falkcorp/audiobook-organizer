@@ -126,6 +126,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.outcomeLedger != nil {
 		metaCacheH.SetOutcomes(s.outcomeLedger)
 	}
+	metaCacheH.SetPermissionHolds(handlers.PermissionHolds(s.permHolds()))
 	// Kept for the startup warmer (warmMetadataReviewSnapshot). Its background
 	// snapshot rebuilds run in bgWG under bgCtx, so Stop() waits for one
 	// instead of closing the store under it.

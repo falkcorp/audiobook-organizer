@@ -37,17 +37,17 @@ func holdsOnly(perms ...auth.Permission) metadatahandler.PermissionHolds {
 }
 
 // editorOfTags is a caller who may write tags (the routes' own permission) and
-// nothing else; organizer additionally holds library.organize.
+// nothing else; organizerHolder additionally holds library.organize.
 var (
-	editorOfTags = holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermScanTrigger)
-	organizer    = holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermScanTrigger, auth.PermLibraryOrganize)
+	editorOfTags    = holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermScanTrigger)
+	organizerHolder = holdsOnly(auth.PermLibraryView, auth.PermLibraryEditMetadata, auth.PermScanTrigger, auth.PermLibraryOrganize)
 )
 
 func withAutoRename(t *testing.T, on bool) {
 	t.Helper()
-	prev := config.AppConfig.AutoRenameOnApply
-	config.AppConfig.AutoRenameOnApply = on
-	t.Cleanup(func() { config.AppConfig.AutoRenameOnApply = prev })
+	orig := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(orig) })
+	config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = on })
 }
 
 // captureEnqueue records the params the handler hands EnqueueOp for defID.
@@ -63,9 +63,18 @@ func captureEnqueue(d testDeps, defID string) *any {
 
 func paramsOf(t *testing.T, p any) map[string]any {
 	t.Helper()
-	raw, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
+	// The bulk op is enqueued with its params already marshalled; the others as a struct.
+	var raw []byte
+	switch v := p.(type) {
+	case []byte:
+		raw = v
+	case json.RawMessage:
+		raw = v
+	default:
+		var err error
+		if raw, err = json.Marshal(p); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var m map[string]any
 	if err := json.Unmarshal(raw, &m); err != nil {
@@ -106,7 +115,7 @@ func TestBatchWriteBack_UnwiredHandlerNeverMovesFiles(t *testing.T) {
 func TestBatchWriteBack_OrganizerMayMoveFiles(t *testing.T) {
 	for _, key := range []string{"organize", "rename"} {
 		h, d := newHandler(t)
-		h.SetPermissionHolds(organizer)
+		h.SetPermissionHolds(organizerHolder)
 		got := captureEnqueue(d, "metadata.batch-save")
 		w := doReq(h.BatchWriteBackAudiobooks, http.MethodPost, "/audiobooks/batch-write-back",
 			map[string]any{"book_ids": []string{"b1"}, key: true}, nil)
@@ -154,7 +163,7 @@ func TestBulkWriteBack_RenameNeedsOrganize(t *testing.T) {
 
 func TestBulkWriteBack_OrganizerMayRename(t *testing.T) {
 	h, d := newHandler(t)
-	h.SetPermissionHolds(organizer)
+	h.SetPermissionHolds(organizerHolder)
 	bulkBooks(d)
 	got := captureEnqueue(d, "library.bulk-write-back")
 	w := doReq(h.HandleBulkWriteBack, http.MethodPost, "/audiobooks/bulk-write-back", map[string]any{"rename": true}, nil)
@@ -259,7 +268,7 @@ func TestWriteBack_NoRenameNoSkipNotice(t *testing.T) {
 func TestWriteBack_AutoRenameStillRunsForOrganizer(t *testing.T) {
 	withAutoRename(t, true)
 	h, d := newHandler(t)
-	h.SetPermissionHolds(organizer)
+	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Year One"}, nil)
 	d.mfs.EXPECT().RenameOnlyPreflight("b1").Return(nil)
 	d.mfs.EXPECT().RunApplyPipelineRenameOnly(mock.Anything, "b1", mock.Anything, metafetch.Interactive).Return(nil)
@@ -281,7 +290,7 @@ func TestWriteBack_ScanHeldRequestQueuesTheDecidedRename(t *testing.T) {
 		wantRename bool
 	}{
 		{"editor of tags: auto-rename dropped", editorOfTags, false},
-		{"organizer: auto-rename kept", organizer, true},
+		{"organizer: auto-rename kept", organizerHolder, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			withAutoRename(t, true)
@@ -323,5 +332,178 @@ func TestWriteBack_ScanHeldExplicitRenameIsRefusedNotQueued(t *testing.T) {
 	w := doReq(h.WriteBackAudiobookMetadata, http.MethodPost, "/audiobooks/b1/write-back", renameBody, idParam("b1"))
 	if w.Code != http.StatusForbidden || len(q.calls) != 0 {
 		t.Fatalf("want 403 and nothing queued, got %d with %d queued: %s", w.Code, len(q.calls), w.Body.String())
+	}
+}
+
+// ── POST /audiobooks/{id}/apply-metadata ─────────────────────────────────────
+
+// The apply's file work renames the files when auto_rename_on_apply says so,
+// which is the library's policy, not something a caller who can only edit
+// metadata asked for. The route decides ONCE whether this caller may rename and
+// hands that to the file job (SubmitWithRename), which records it for a replay.
+func TestApplyMetadata_RenameDecisionReachesTheFileJob(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		holds     metadatahandler.PermissionHolds
+		wantMay   bool
+		wantSkip  bool
+		preflight bool
+	}{
+		{"editor of tags: no rename", editorOfTags, false, true, false},
+		{"organizer: renames", organizerHolder, true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withAutoRename(t, true)
+			h, d := newHandler(t)
+			h.SetPermissionHolds(tc.holds)
+			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+			// A strict mock: a preflight for a rename that will not run fails the test.
+			if tc.preflight {
+				d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
+			}
+			d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+				Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
+			var gotMay *bool
+			d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).
+				RunAndReturn(func(_ string, _ metafetch.FetchIntent, may bool, _ func()) bool {
+					gotMay = &may
+					return true
+				})
+
+			w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
+				applyBody(metafetch.MetadataCandidate{Title: "Year One"}, ""), idParam("b1"))
+			if w.Code != http.StatusOK {
+				t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+			}
+			if gotMay == nil || *gotMay != tc.wantMay {
+				t.Fatalf("the file job was told may-rename = %v, want %v", gotMay, tc.wantMay)
+			}
+			var env struct {
+				Data map[string]any `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+				t.Fatal(err)
+			}
+			_, skipped := env.Data["rename_skipped"]
+			if skipped != tc.wantSkip {
+				t.Fatalf("rename_skipped present = %v, want %v: %v", skipped, tc.wantSkip, env.Data)
+			}
+			if tc.wantSkip && env.Data["rename_skipped_reason"] != "permission denied: library.organize" {
+				t.Fatalf("want the reason named: %v", env.Data)
+			}
+		})
+	}
+}
+
+// With the policy off there is no rename to withhold, so nothing is reported.
+func TestApplyMetadata_NoPolicyNoSkipNotice(t *testing.T) {
+	withAutoRename(t, false)
+	h, d := newHandler(t)
+	h.SetPermissionHolds(editorOfTags)
+	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
+		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
+	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, false, mock.Anything).Return(true)
+	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
+		applyBody(metafetch.MetadataCandidate{Title: "Year One"}, ""), idParam("b1"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var env struct {
+		Data map[string]any `json:"data"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &env)
+	if _, has := env.Data["rename_skipped"]; has {
+		t.Fatalf("no rename was due, so none was skipped: %v", env.Data)
+	}
+}
+
+// An apply handed to the queued op (the dialog's background flag, or a book the
+// scan holds) is replayed later with no principal: the decision made now is what
+// it carries, for both the handoff paths.
+func TestApplyMetadata_QueuedApplyRecordsTheDecidedRename(t *testing.T) {
+	defer metadatahandler.SetRequestBookLockWaitForTest(30 * time.Millisecond)()
+	for _, tc := range []struct {
+		name       string
+		holds      metadatahandler.PermissionHolds
+		background bool
+		wantRename bool
+	}{
+		{"background, editor of tags", editorOfTags, true, false},
+		{"background, organizer", organizerHolder, true, true},
+		{"scan-held, editor of tags", editorOfTags, false, false},
+		{"scan-held, organizer", organizerHolder, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withAutoRename(t, true)
+			h, d := newHandler(t)
+			h.SetPermissionHolds(tc.holds)
+			q := &fakeEnqueuer{}
+			h.SetQueuedApplyEnqueuer(q)
+			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil).Maybe()
+			d.mfs.EXPECT().ApplyEditMark("b1").Return(int64(7), nil).Maybe()
+			body := applyBody(metafetch.MetadataCandidate{Title: "Year One"}, "")
+			if tc.background {
+				body["background"] = true
+			} else {
+				scan, err := scanlock.Books.LockSet(context.Background(), []string{"b1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer scan.Release()
+			}
+			w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata", body, idParam("b1"))
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("want 202, got %d: %s", w.Code, w.Body.String())
+			}
+			if len(q.calls) != 1 || q.calls[0].Rename == nil || *q.calls[0].Rename != tc.wantRename {
+				t.Fatalf("queued %+v, want one apply with Rename=%v", q.calls, tc.wantRename)
+			}
+		})
+	}
+}
+
+// The queued run applies the decision it was queued with: an apply queued with
+// Rename=false takes no rename preflight and hands its file job may-rename=false
+// even though the library's policy renames; one queued with Rename=true runs the
+// preflight and hands it true; one queued with no decision (a record from before
+// the field, or a system caller) follows the policy alone, which may rename.
+func TestRunQueuedApply_CandidateHonorsTheQueuedRenameDecision(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name      string
+		rename    *bool
+		wantMay   bool
+		preflight bool
+	}{
+		{"queued without permission", &no, false, false},
+		{"queued with permission", &yes, true, true},
+		{"queued with no decision", nil, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withAutoRename(t, true)
+			h, d := newHandler(t)
+			d.mfs.EXPECT().ApplyEditsSince("b1", int64(42), "apply-queued-own").Return(metafetch.QueuedApplyEdits{}, nil)
+			d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
+			if tc.preflight {
+				d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
+			}
+			d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything,
+				metafetch.ApplyOptions{BatchID: "apply-queued-own", AllowRetired: true}).Return(&metafetch.FetchMetadataResponse{}, nil)
+			var gotMay *bool
+			d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).
+				RunAndReturn(func(_ string, _ metafetch.FetchIntent, may bool, _ func()) bool {
+					gotMay = &may
+					return true
+				})
+			q := queuedCandidate()
+			q.Rename = tc.rename
+			if err := h.RunQueuedApply(context.Background(), q, nil); err != nil {
+				t.Fatalf("RunQueuedApply: %v", err)
+			}
+			if gotMay == nil || *gotMay != tc.wantMay {
+				t.Fatalf("the file job was told may-rename = %v, want %v", gotMay, tc.wantMay)
+			}
+		})
 	}
 }

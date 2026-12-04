@@ -234,7 +234,7 @@ func (f fakeAutoFetchRecoverer) FinishAutoFetchFileWork(ctx context.Context, _, 
 func TestBackupOptOut_FileIOPoolReplays(t *testing.T) {
 	backupsOn(t)
 	apply := &fakeApplyRecoverer{}
-	recoverApplyMetadataFileOp(apply, "b1", metafetch.Unattended)
+	recoverApplyMetadataFileOp(apply, "b1", metafetch.Unattended, nil)
 	(&ctxRecorder{ctxs: apply.ctxs}).requireAllOptOut(t, 1)
 
 	auto := &ctxRecorder{}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -29,6 +30,11 @@ func TestFileMoveStartPermissions_NamesMatchTheDefs(t *testing.T) {
 	require.Equal(t, string(t7KindFor(batchSaveOpID)), opaccess.BatchSaveNativeKind)
 	require.Equal(t, string(t7KindFor(bulkWriteBackOpID)), opaccess.BulkWriteBackNativeKind)
 	require.Equal(t, string(t7KindFor(applyWhenScannedOpID)), opaccess.ApplyWhenScannedNativeKind)
+	require.Equal(t, batchApplyCachedOpID, opaccess.BatchApplyCachedDefID)
+	require.Equal(t, string(t7KindFor(batchApplyCachedOpID)), opaccess.BatchApplyCachedNativeKind)
+	// The queued apply kinds the rule reads as policy renames.
+	require.Equal(t, metadatahandler.QueuedApplyCandidate, opaccess.QueuedKindApplyCandidate)
+	require.Equal(t, metadatahandler.QueuedOpResultCandidate, opaccess.QueuedKindOpResultCandidate)
 }
 
 // The run's own param structs, marshalled the way EnqueueOp does, are read by
@@ -73,11 +79,68 @@ func TestFileMoveStartPermissions_RunsReadKeysCaseInsensitively(t *testing.T) {
 // params can ask for a move are started through the routes that judge them.
 func TestFileMoveKinds_NativeStartIsOwnerRouteOnly(t *testing.T) {
 	defs := t7ServerDefs(t, t7TestDeps(t))
-	for _, id := range []string{batchSaveOpID, bulkWriteBackOpID, applyWhenScannedOpID} {
+	for _, id := range []string{batchSaveOpID, bulkWriteBackOpID, applyWhenScannedOpID, batchApplyCachedOpID} {
 		c := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(id)))
 		require.NotEmpty(t, c.Perms.OwnerRouteOnly, "%s must not be startable through the generic task route", id)
 	}
 	// The organize twin already requires library.organize on its own.
 	c := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(organizeWhenScannedOpID)))
 	require.Empty(t, c.Perms.OwnerRouteOnly)
+}
+
+// grantedScopes is a caller holding exactly these scopes.
+type grantedScopes map[rbac.Permission]bool
+
+func (g grantedScopes) satisfies(r rbac.Requirement) bool {
+	if r.IsZero() {
+		return true
+	}
+	for _, p := range r.Permissions() {
+		if !g[p] {
+			return false
+		}
+	}
+	return true
+}
+
+// The task API's decide route (resume, finish) judges the caller against the
+// run's STORED params through Perms.ParamRequirement, so a caller holding only
+// the Start scopes (books:edit) cannot continue a run that moves files; one who
+// also holds books:organize can. Each native kind that can ask for a move
+// declares it, and the answer is the shared rule's (opaccess), through the same
+// scope table the start uses.
+func TestFileMoveKinds_NativeDecideIsJudgedAgainstStoredParams(t *testing.T) {
+	defs := t7ServerDefs(t, t7TestDeps(t))
+	editsOnly := grantedScopes{"books:edit": true, "books:view": true, "core:tasks.view": true}
+	organizes := grantedScopes{"books:edit": true, "books:view": true, "core:tasks.view": true, "books:organize": true}
+
+	for _, tc := range []struct {
+		id     string
+		moving string
+		tags   string
+	}{
+		{batchSaveOpID, `{"book_ids":["b1"],"organize":true}`, `{"book_ids":["b1"],"force":true}`},
+		{bulkWriteBackOpID, `{"book_ids":["b1"],"rename":true}`, `{"book_ids":["b1"],"rename":false}`},
+		{applyWhenScannedOpID, `{"kind":"write-back","book_id":"b1","rename":true}`, `{"kind":"write-back","book_id":"b1","rename":false}`},
+		{batchApplyCachedOpID, `{"book_ids":["b1"],"rename":true}`, `{"book_ids":["b1"],"rename":false}`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			hook := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(tc.id))).Perms.ParamRequirement
+			require.NotNil(t, hook, "%s must judge a decision against the run's params", tc.id)
+
+			moving := hook(json.RawMessage(tc.moving))
+			require.False(t, moving.IsZero(), "a run that moves files asks for something more")
+			require.False(t, editsOnly.satisfies(moving), "a caller holding only the edit scopes must not continue it")
+			require.True(t, organizes.satisfies(moving), "a caller holding library.organize must")
+
+			require.True(t, hook(json.RawMessage(tc.tags)).IsZero(), "a tags-only run asks for nothing more")
+			unreadable := hook(json.RawMessage(`{"rename":"yes","organize":"yes"`))
+			require.False(t, unreadable.IsZero(), "params the run could not read fail closed")
+			require.False(t, editsOnly.satisfies(unreadable))
+		})
+	}
+
+	// The organize twin requires library.organize on its own, and needs no hook.
+	c := tasks.CommonOf(t7ByKind(t, defs, t7KindFor(organizeWhenScannedOpID)))
+	require.Nil(t, c.Perms.ParamRequirement)
 }

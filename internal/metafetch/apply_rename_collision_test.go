@@ -85,7 +85,7 @@ func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing
 
 	rec := &captureRecorder{}
 	svc.SetOutcomes(rec)
-	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, true, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, true, true, nil)
 	require.NoError(t, err, "a two-disc book must rename cleanly")
 	if rn := rec.at(outcomes.StageRename); assert.Len(t, rn, 1, "a rename that moved files is recorded once") {
 		assert.Equal(t, outcomes.ResultOK, rn[0].Result)

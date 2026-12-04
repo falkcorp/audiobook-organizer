@@ -25,6 +25,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -756,12 +757,37 @@ func t7StartRequirement(perms []auth.Permission) rbac.Requirement {
 // t7FileMoveOwnerRoute is the Perms.OwnerRouteOnly reason of the native kinds
 // whose params can ask for files to be moved or renamed while their definition
 // asks only library.edit_metadata (books:edit-class scopes): metadata.batch-save
-// (organize), library.bulk-write-back (rename) and metadata.apply-when-scanned
-// (rename). The task API's generic start judges Perms.Start alone and has no
-// hook for the params, so it would start them without library.organize. The v1
-// metadata routes, POST /operations/v2 and /api/v3/ops start them under
-// opaccess.FileMoveStartPermissions, which judges the params.
+// (organize), library.bulk-write-back (rename), metadata.apply-when-scanned
+// (rename, and an apply kind's policy rename) and metadata.batch-apply-cached
+// (the policy rename). The task API's generic start judges Perms.Start alone, so
+// it would start them without library.organize. The v1 metadata routes, POST
+// /operations/v2 and /api/v3/ops start them under opaccess.FileMoveStartPermissions,
+// which judges the params.
 const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes, POST /api/v1/operations/v2 and /api/v3/ops check"
+
+// t7GuardFileMoves is what every native kind of t7FileMoveOwnerRoute's list
+// declares: the generic start is refused (OwnerRouteOnly), and a decision that
+// carries an existing run on (resume, finish through POST .../runs/{id}/decide)
+// is judged against the run's stored params by the same rule the start routes
+// ask (opaccess.FileMoveStartPermissions). Without the second, a caller who
+// holds the Start scope alone could resume a run that renames files, a run a
+// caller with library.organize started or one the route let through as tags only.
+func t7GuardFileMoves(p *tasks.Permissions, kind tasks.Kind) {
+	p.OwnerRouteOnly = t7FileMoveOwnerRoute
+	p.ParamRequirement = func(params json.RawMessage) rbac.Requirement {
+		need := opaccess.FileMoveStartPermissions(string(kind), params)
+		if len(need) == 0 {
+			return rbac.Requirement{}
+		}
+		req := t7StartRequirement(need)
+		if req.IsZero() {
+			// An atom the table does not map must not read as "asks nothing":
+			// fall back to the strictest requirement (the start's own default).
+			return t7StartRequirement(nil)
+		}
+		return req
+	}
+}
 
 // t7Resume is rule R5's resume mapping under the standing ruling: a HEAD
 // ResumeRestart is ResumeContinue only if the body reads its checkpoint on a
