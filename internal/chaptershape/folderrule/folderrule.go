@@ -124,12 +124,6 @@ type Verdict struct {
 // caller was canceled) refuses the folder.
 type Durations func() ([]int, error)
 
-// Known is a Durations over durations a caller already holds, such as the
-// ones stored on book_file rows.
-func Known(durSec []int) Durations {
-	return func() ([]int, error) { return durSec, nil }
-}
-
 // FolderChapterBook is the whole-folder rule for chapter-titled files. Every
 // audio file of the folder opens with a leading index ("07 <chapter title>")
 // or every one with a disc-track pair ("01-03 <chapter title>"), the indices
