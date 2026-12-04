@@ -1,5 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-04-write-back-rename-needs-organize-executive-summary.md -->
-<!-- version: 0.1.0 -->
+<!-- version: 0.2.0 -->
 <!-- guid: 8a4d6e21-5c93-4b07-b1f8-3e72d09c5a46 -->
 <!-- last-edited: 2026-12-04 -->
 
@@ -90,6 +90,21 @@ with the organize permission gets the setting's own behavior, as before. A job
 that was stored without any such decision can only be resumed by someone with
 the organize permission, and the task system's resume and finish routes now
 check the job's own stored settings.
+
+## A loophole found in review, and closed
+
+A security review found a way around the check. A request could list the same
+setting twice in different capital letters, for example "rename" turned on and
+"RENAME" turned off. The permission check read one of them and the job that
+actually ran read the other, so a limited user could be judged as only editing
+tags while the job still moved files. Requests like that are now refused
+outright with a message naming the two entries, and a saved job that already
+contains such a pair can only be continued by someone with the organize
+permission. Two smaller gaps of the same kind were closed with it: a job that
+was resumed after a restart could forget whether renaming had been allowed, and
+the newer task system's workers did not always receive that decision. The
+change that carries it is covered by new tests built from the reviewer's own
+examples.
 
 ## What is left
 
