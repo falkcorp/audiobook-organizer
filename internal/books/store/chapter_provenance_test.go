@@ -36,7 +36,7 @@ func TestSaveChaptersForBook_SourceRoundTrip(t *testing.T) {
 	s := newProvenanceStore(t)
 	for _, src := range []string{
 		chaptersource.Embedded, chaptersource.Detected, chaptersource.Synthesized,
-		chaptersource.Provider("audnexus"), "",
+		chaptersource.Provider("audnexus"), chaptersource.Unknown,
 	} {
 		if err := s.SaveChaptersForBook("bk-1", taggedBatman(src)); err != nil {
 			t.Fatalf("save source %q: %v", src, err)
@@ -58,9 +58,9 @@ func TestSaveChaptersForBook_RefusesMixedAndInvalidSources(t *testing.T) {
 	untaggedPlusTagged := taggedBatman(chaptersource.Embedded)
 	untaggedPlusTagged[1].Source = ""
 	for name, set := range map[string][]Chapter{
+		"no source at all":    taggedBatman(""),
 		"mixed tagged":        mixed,
 		"tagged plus empty":   untaggedPlusTagged,
-		"unknown on write":    taggedBatman(chaptersource.Unknown),
 		"free text":           taggedBatman("scanner"),
 		"provider no name":    taggedBatman("provider:"),
 		"provider not folded": taggedBatman("provider:Audnexus"),
@@ -74,10 +74,11 @@ func TestSaveChaptersForBook_RefusesMixedAndInvalidSources(t *testing.T) {
 	}
 }
 
-// A row stored before the field existed has no "source" key. It must decode,
-// read as Unknown, and a source-less write must stay byte-identical to the old
-// encoding so an older binary reads what a newer one wrote.
-func TestLegacyRowReadsAsUnknownAndEmptySourceKeepsOldEncoding(t *testing.T) {
+// A row stored before the field existed has no "source" key. It must decode and
+// read as Unknown. A write with no source is refused (a writer that forgot), but
+// a verbatim copy of a legacy set is writable once LegacyChapterCopy stamps it
+// Unknown, and it still reads as Unknown afterwards.
+func TestLegacyRowReadsAsUnknownAndItsCopyStaysUnknown(t *testing.T) {
 	s := newProvenanceStore(t)
 	legacy := `[{"id":0,"start_sec":0,"end_sec":600,"title":"Year One"},{"id":1,"start_sec":600,"end_sec":1500,"title":"Dark Victory"}]`
 	if err := s.db.Set(chaptersKey("bk-3"), []byte(legacy), pebble.Sync); err != nil {
@@ -91,17 +92,94 @@ func TestLegacyRowReadsAsUnknownAndEmptySourceKeepsOldEncoding(t *testing.T) {
 		t.Fatalf("legacy set reads as %q, want %q", src, chaptersource.Unknown)
 	}
 
-	if err := s.SaveChaptersForBook("bk-4", taggedBatman("")); err != nil {
-		t.Fatal(err)
+	if err := s.SaveChaptersForBook("bk-4", got); err == nil {
+		t.Fatal("writing a legacy set back verbatim, with no source, must be refused")
 	}
-	val, closer, err := s.db.Get(chaptersKey("bk-4"))
+	copied := LegacyChapterCopy(got)
+	if got[0].Source != "" {
+		t.Fatalf("LegacyChapterCopy modified its input: %+v", got)
+	}
+	if err := s.SaveChaptersForBook("bk-4", copied); err != nil {
+		t.Fatalf("a stamped legacy copy must be writable: %v", err)
+	}
+	back, err := s.GetChaptersForBook("bk-4")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closer.Close()
-	if strings.Contains(string(val), "source") {
-		t.Fatalf("a source-less set must not write a source key: %s", val)
+	if src := ChapterSetSource(back); src != chaptersource.Unknown || back[1].Title != "Dark Victory" || back[1].EndSec != 1500 {
+		t.Fatalf("the copy of a legacy set must read as unknown and keep its rows: %q %+v", src, back)
 	}
+
+	// A set that already has a source keeps it through LegacyChapterCopy.
+	kept := LegacyChapterCopy(taggedBatman(chaptersource.Detected))
+	if ChapterSetSource(kept) != chaptersource.Detected {
+		t.Fatalf("LegacyChapterCopy relabelled a tagged set: %+v", kept)
+	}
+}
+
+func TestChapterGenerationMovesOnEveryChapterAndRefusalWrite(t *testing.T) {
+	s := newProvenanceStore(t)
+	last := s.ChapterGeneration()
+	moved := func(what string) {
+		t.Helper()
+		if now := s.ChapterGeneration(); now <= last {
+			t.Fatalf("%s did not move the chapter generation (%d -> %d)", what, last, now)
+		} else {
+			last = now
+		}
+	}
+	unmoved := func(what string) {
+		t.Helper()
+		if now := s.ChapterGeneration(); now != last {
+			t.Fatalf("%s moved the chapter generation (%d -> %d)", what, last, now)
+		}
+	}
+
+	if err := s.SaveChaptersForBook("bk-g", taggedBatman(chaptersource.Detected)); err != nil {
+		t.Fatal(err)
+	}
+	moved("SaveChaptersForBook")
+	if err := s.SaveChaptersForBook("bk-g", []Chapter{{ID: 0, StartSec: 0, EndSec: 1, Title: "x"}}); err == nil {
+		t.Fatal("a source-less save must fail")
+	}
+	unmoved("a refused SaveChaptersForBook")
+	if _, err := s.GetChaptersForBook("bk-g"); err != nil {
+		t.Fatal(err)
+	}
+	unmoved("a read")
+
+	item, err := s.RaiseChapterRefusal(ChapterRefusalPayload{BookID: "bk-g", AttemptedSource: chaptersource.Detected, Reason: "boundary_match_below_threshold"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved("RaiseChapterRefusal")
+	if _, err := s.DecideReviewItem(item.ID, ReviewStatusRejected, "", time.Time{}); err != nil {
+		t.Fatalf("DecideReviewItem: %v", err)
+	}
+	moved("deciding a chapters.refused item through the generic review path")
+
+	other, err := s.UpsertReviewItem(ReviewItem{Kind: "some.other.kind", DedupKey: "k-other", Summary: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unmoved("an unrelated review item upsert")
+	if _, err := s.DeleteReviewItemIfPending(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	unmoved("deleting an unrelated review item")
+
+	if _, err := s.RaiseChapterRefusal(ChapterRefusalPayload{BookID: "bk-h", AttemptedSource: chaptersource.Detected, Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	moved("RaiseChapterRefusal for a second book")
+	if ok, err := s.ClearChapterRefusal("bk-h"); err != nil || !ok {
+		t.Fatalf("ClearChapterRefusal: %v %v", ok, err)
+	}
+	moved("ClearChapterRefusal")
+	if err := s.DeleteChaptersForBook("bk-g"); err != nil {
+		t.Fatal(err)
+	}
+	moved("DeleteChaptersForBook")
 }
 
 func TestChapterSetSource(t *testing.T) {

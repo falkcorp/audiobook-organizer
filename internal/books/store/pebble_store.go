@@ -253,9 +253,14 @@ type PebbleStore struct {
 	// dropped outright and stayed invisible to every memdb-backed read for the
 	// life of the process. See memdb_pending.go for the invariant and the
 	// ordering argument.
-	memPending               memPendingBuffer
-	counterMu                sync.Mutex           // protects nextID read-modify-write
-	opsMu                    sync.Mutex           // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	memPending memPendingBuffer
+	counterMu  sync.Mutex // protects nextID read-modify-write
+	opsMu      sync.Mutex // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	// chapterGen counts writes that change what the chapter review queue derives:
+	// every SaveChaptersForBook and DeleteChaptersForBook, and every write of a
+	// chapters.refused review item. A cache of the queue keys on it
+	// (ChapterSetScanner.ChapterGeneration); pebble_store_chapters.go.
+	chapterGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
 	nameIdx                  nameIndexLocks       // per-family writer locks for the name indexes; lock order in pebble_store_name_index.go

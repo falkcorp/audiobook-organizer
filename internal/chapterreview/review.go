@@ -15,14 +15,15 @@
 // which is how "visible, not silent" fails. The one thing that cannot be derived,
 // a refused set, is a chapters.refused review item (database.ReviewKindChaptersRefused).
 //
-// COST. One call reads the whole library, but with three bulk reads and no
+// COST. One derivation reads the whole library, with three bulk reads and no
 // per-book round trip: the book rows (ListBookSearchRows), the book-file rows
 // (GetAllBookFilesCore), and a single prefix iterator over the chapter table
-// (ScanChapterSets) whose per-set work is a JSON decode and a title check. A
-// per-book point read is deliberately avoided; at library scale that is the
-// shape the concurrency rule in CLAUDE.md warns about, and the bulk readers
-// are what make a worker pool unnecessary here. Nothing in this package is
-// per-item blocking work, so there is no pool to size.
+// (ScanChapterSets) whose per-set work is a JSON decode and a title check. That
+// is still O(library) per derivation, and the route is reachable by every request,
+// so Index (index.go) caches the derived rows keyed on the chapter-table
+// generation, behind singleflight: a page or filter request is then a slice of the
+// cached list. Nothing in Derive is per-item blocking work, so there is no worker
+// pool to size; the bulk readers are what make one unnecessary.
 package chapterreview
 
 import (
@@ -43,16 +44,25 @@ const (
 	// ReasonSynthesized: the book's chapters are the per-file fallback, either
 	// stored as such or not stored at all (the mapper synthesizes them on read).
 	ReasonSynthesized = "synthesized"
-	// ReasonFakeMarkers: a stored embedded (or legacy) set that
-	// chaptersource.ClassifyEmbedded rejects, for example "Track 1..N" markers.
+	// ReasonFakeMarkers: a stored embedded (or legacy) set whose markers are not
+	// chapters: a regular "Track N" grid, malformed spans, or an empty set
+	// (chaptersource.ReasonFakeGrid, ReasonMalformedSpans, ReasonEmpty).
 	ReasonFakeMarkers = "fake_markers"
+	// ReasonSingleChapter: a stored embedded (or legacy) set that is one chapter
+	// (usually the whole book), which cannot be navigated. Its own reason because
+	// the fix differs from a fake grid: nothing to retitle, boundaries to find.
+	ReasonSingleChapter = "single_chapter"
+	// ReasonNeedsTitles: a stored embedded (or legacy) set with real boundaries
+	// and placeholder titles ("Track 03"). The boundaries are kept; only the
+	// titles need replacing. The set is NOT replaced on the ladder.
+	ReasonNeedsTitles = "needs_titles"
 	// ReasonRefused: a detected or provider set failed verification and was not
 	// stored; a chapters.refused review item holds it.
 	ReasonRefused = "refused"
 )
 
 // Reasons lists every reason, in display order.
-var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonRefused}
+var Reasons = []string{ReasonSynthesized, ReasonFakeMarkers, ReasonSingleChapter, ReasonNeedsTitles, ReasonRefused}
 
 // File-count filters.
 const (
@@ -81,8 +91,8 @@ type Reviews interface {
 	ListReviewItems(filter database.ReviewFilter) ([]database.ReviewItem, int, error)
 }
 
-// Deps are the readers Build needs. Sets is a capability that a non-Pebble
-// store may not have; Build refuses rather than report an empty queue.
+// Deps are the readers Derive needs. Sets is a capability that a non-Pebble
+// store may not have; Derive refuses rather than report an empty queue.
 type Deps struct {
 	Library Library
 	Sets    database.ChapterSetScanner
@@ -117,9 +127,9 @@ type Row struct {
 	// no stored set at all.
 	EffectiveSource    string `json:"effective_source"`
 	StoredChapterCount int    `json:"stored_chapter_count"`
-	// MarkersRejectedBecause is the chaptersource.Reason* token behind
-	// ReasonFakeMarkers.
-	MarkersRejectedBecause string `json:"markers_rejected_because,omitempty"`
+	// MarkersReason is the chaptersource.Reason* token behind ReasonFakeMarkers,
+	// ReasonSingleChapter or ReasonNeedsTitles.
+	MarkersReason string `json:"markers_reason,omitempty"`
 
 	FileCount   int `json:"file_count"`
 	DurationSec int `json:"duration_sec"`
@@ -155,17 +165,26 @@ type setSummary struct {
 	verdict chaptersource.Verdict
 }
 
-// Build derives the queue.
-func Build(ctx context.Context, d Deps, q Query) (Result, error) {
+// validate reports a Deps that cannot derive the queue.
+func (d Deps) validate() error {
 	if d.Library == nil || d.Reviews == nil {
-		return Result{}, fmt.Errorf("chapter review: library and review readers are required")
+		return fmt.Errorf("chapter review: library and review readers are required")
 	}
 	if d.Sets == nil {
 		// Not a zero result: an empty queue from a store that cannot be read
 		// is indistinguishable from a library with nothing to review.
-		return Result{}, fmt.Errorf("chapter review: the store cannot scan chapter sets")
+		return fmt.Errorf("chapter review: the store cannot scan chapter sets")
 	}
+	return nil
+}
 
+// Derive builds every row of the queue, unfiltered and unsorted: each book with
+// at least one reason. It is the expensive half of a request: Index caches it,
+// and Select cuts a page out of it.
+func Derive(ctx context.Context, d Deps) ([]Row, error) {
+	if err := d.validate(); err != nil {
+		return nil, err
+	}
 	sets := make(map[string]setSummary)
 	if err := d.Sets.ScanChapterSets(func(bookID string, chapters []database.Chapter) error {
 		if err := ctx.Err(); err != nil {
@@ -178,17 +197,17 @@ func Build(ctx context.Context, d Deps, q Query) (Result, error) {
 		sets[bookID] = setSummary{source: database.ChapterSetSource(chapters), count: len(chapters), verdict: chaptersource.ClassifyEmbedded(spans)}
 		return nil
 	}); err != nil {
-		return Result{}, fmt.Errorf("chapter review: scan chapter sets: %w", err)
+		return nil, fmt.Errorf("chapter review: scan chapter sets: %w", err)
 	}
 
 	refusals, err := pendingRefusals(d.Reviews)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
 
 	files, err := d.Library.GetAllBookFilesCore()
 	if err != nil {
-		return Result{}, fmt.Errorf("chapter review: read book files: %w", err)
+		return nil, fmt.Errorf("chapter review: read book files: %w", err)
 	}
 	type fileTotals struct{ count, durationSec int }
 	byBook := make(map[string]fileTotals)
@@ -207,29 +226,42 @@ func Build(ctx context.Context, d Deps, q Query) (Result, error) {
 
 	books, err := d.Library.ListBookSearchRows()
 	if err != nil {
-		return Result{}, fmt.Errorf("chapter review: read books: %w", err)
+		return nil, fmt.Errorf("chapter review: read books: %w", err)
 	}
 
-	needle := strings.ToLower(strings.TrimSpace(q.Search))
-	counts := map[string]int{}
 	var rows []Row
 	for _, b := range books {
 		if err := ctx.Err(); err != nil {
-			return Result{}, err
+			return nil, err
 		}
 		ft, ok := byBook[b.ID]
 		if !ok || ft.count == 0 {
 			continue // no audio files: there is nothing to put chapters on
 		}
-		if q.Files == FilesSingle && ft.count != 1 || q.Files == FilesMulti && ft.count < 2 {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(b.Title), needle) &&
-			!strings.Contains(strings.ToLower(b.AuthorName), needle) {
-			continue
-		}
 		row := classify(b, ft.count, ft.durationSec, sets, refusals)
 		if len(row.Reasons) == 0 {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// Select filters, counts, sorts and pages derived rows. It does not modify rows
+// (an Index shares one slice between concurrent requests) and the Rows it returns
+// are copies of the structs; the slices and Refusal inside them are shared and
+// must be treated as read-only.
+func Select(rows []Row, q Query) Result {
+	needle := strings.ToLower(strings.TrimSpace(q.Search))
+	counts := map[string]int{}
+	var picked []Row
+	for i := range rows {
+		row := &rows[i]
+		if q.Files == FilesSingle && row.FileCount != 1 || q.Files == FilesMulti && row.FileCount < 2 {
+			continue
+		}
+		if needle != "" && !strings.Contains(strings.ToLower(row.Title), needle) &&
+			!strings.Contains(strings.ToLower(row.Author), needle) {
 			continue
 		}
 		for _, r := range row.Reasons {
@@ -238,17 +270,17 @@ func Build(ctx context.Context, d Deps, q Query) (Result, error) {
 		if q.Reason != "" && !slices.Contains(row.Reasons, q.Reason) {
 			continue
 		}
-		rows = append(rows, row)
+		picked = append(picked, *row)
 	}
 
-	sortRows(rows, q.Sort, q.Desc)
-	total := len(rows)
+	sortRows(picked, q.Sort, q.Desc)
+	total := len(picked)
 	start := min(max(q.Offset, 0), total)
 	end := total
 	if q.Limit > 0 {
 		end = min(start+q.Limit, total)
 	}
-	return Result{Rows: rows[start:end], Total: total, Counts: counts}, nil
+	return Result{Rows: picked[start:end], Total: total, Counts: counts}
 }
 
 // classify decides which reasons apply to one book. fileCount is at least 1.
@@ -274,14 +306,21 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 		switch {
 		case row.StoredSource == chaptersource.Synthesized:
 			row.Reasons = append(row.Reasons, ReasonSynthesized)
-		case row.StoredSource == chaptersource.Unknown && fileCount > 1 && set.count == fileCount:
-			// Written before provenance existed, one chapter per file: this is
-			// the scanner's multi-file synthesis, inferred rather than recorded.
+		case row.StoredSource == chaptersource.Unknown && fileCount > 1:
+			// A set with no recorded source on a MULTI-file book is the scanner's
+			// per-file synthesis. No writer has ever stored anything else on a
+			// multi-file book: the embedded probe (scan and chapters backfill) runs
+			// on single-file books only, and the detector and provider fetch that
+			// would write the other sources did not exist before provenance did. So
+			// the set's chapter count is not needed to tell (it drifts when files
+			// are added or retired after the set was written).
 			row.EffectiveSource = chaptersource.Synthesized
 			row.Reasons = append(row.Reasons, ReasonSynthesized)
-		case (row.StoredSource == chaptersource.Embedded || row.StoredSource == chaptersource.Unknown) && !set.verdict.Real:
-			row.MarkersRejectedBecause = set.verdict.Reason
-			row.Reasons = append(row.Reasons, ReasonFakeMarkers)
+		case row.StoredSource == chaptersource.Embedded || row.StoredSource == chaptersource.Unknown:
+			if reason := markersReason(set.verdict); reason != "" {
+				row.MarkersReason = set.verdict.Reason
+				row.Reasons = append(row.Reasons, reason)
+			}
 		}
 	}
 	// A refusal only counts while the book has no accepted authoritative set
@@ -292,6 +331,22 @@ func classify(b database.BookSearchRow, fileCount, durationSec int, sets map[str
 		row.Reasons = append(row.Reasons, ReasonRefused)
 	}
 	return row
+}
+
+// markersReason maps a chaptersource verdict on a stored embedded (or legacy)
+// set to the queue reason it earns, or "" for a set that needs nothing. A single
+// chapter and a fake grid are different problems, and a set with real boundaries
+// and placeholder titles is a third (the boundaries stay).
+func markersReason(v chaptersource.Verdict) string {
+	switch {
+	case !v.Real && v.Reason == chaptersource.ReasonSingleChapter:
+		return ReasonSingleChapter
+	case !v.Real:
+		return ReasonFakeMarkers
+	case v.Reason == chaptersource.ReasonPlaceholderTitles:
+		return ReasonNeedsTitles
+	}
+	return ""
 }
 
 // acceptedSet reports whether the book has a stored set the pipeline would

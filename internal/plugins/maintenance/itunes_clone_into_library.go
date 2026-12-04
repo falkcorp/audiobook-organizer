@@ -1250,7 +1250,7 @@ func (r *icRunner) applyVersion(ctx context.Context, g icGroupReport, p *icPlan)
 	if chs, err := r.chapters.GetChaptersForBook(p.source.ID); err != nil {
 		g.Error = "read source chapters: " + err.Error()
 	} else if len(chs) > 0 {
-		if err := r.chapters.SaveChaptersForBook(newID, chs); err != nil {
+		if err := r.chapters.SaveChaptersForBook(newID, database.LegacyChapterCopy(chs)); err != nil {
 			g.Error = "copy chapters: " + err.Error()
 		}
 	}
@@ -1390,7 +1390,7 @@ func (r *icRunner) repair(ctx context.Context, gid string) icGroupReport {
 				return g
 			}
 			if len(chs) > 0 {
-				if err := r.chapters.SaveChaptersForBook(rec.CloneBookID, chs); err != nil {
+				if err := r.chapters.SaveChaptersForBook(rec.CloneBookID, database.LegacyChapterCopy(chs)); err != nil {
 					g.Outcome, g.Error = icOutcomeFailed, "copy chapters: "+err.Error()
 					return g
 				}

@@ -229,7 +229,7 @@ func TestPersistChaptersForBook_Idempotent_SkipsReExtraction(t *testing.T) {
 		t.Fatalf("CreateBook: %v", err)
 	}
 
-	sentinel := []database.Chapter{{ID: 0, StartSec: 1, EndSec: 2, Title: "sentinel"}}
+	sentinel := []database.Chapter{{ID: 0, StartSec: 1, EndSec: 2, Title: "sentinel", Source: chaptersource.Unknown}}
 	if err := store.SaveChaptersForBook(book.ID, sentinel); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
 	}

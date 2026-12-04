@@ -27,6 +27,7 @@
 package chaptersource
 
 import (
+	"math"
 	"regexp"
 	"strings"
 )
@@ -105,61 +106,123 @@ type Span struct {
 	Title    string
 }
 
-// Reasons ClassifyEmbedded gives for a set that is not a real chapter list.
+// Reasons ClassifyEmbedded gives. All but ReasonPlaceholderTitles mean the set
+// is not a real chapter list; ReasonPlaceholderTitles is advisory on a real one.
 const (
-	ReasonEmpty             = "empty"
-	ReasonSingleChapter     = "single_chapter"
-	ReasonMalformedSpans    = "malformed_spans"
+	ReasonEmpty         = "empty"
+	ReasonSingleChapter = "single_chapter"
+	// ReasonMalformedSpans: a negative or decreasing start, or a zero-length or
+	// backwards chapter that is not the one trailing span ClassifyEmbedded
+	// tolerates. The "junk rows" shape the chapters backfill documents.
+	ReasonMalformedSpans = "malformed_spans"
+	// ReasonFakeGrid: every title is a placeholder AND the boundaries sit on a
+	// regular grid (every span the same length but the last), the signature of a
+	// rip that drops a "Track N" marker every N minutes. The markers exist but
+	// are not chapters, so the set falls through the ladder.
+	ReasonFakeGrid = "fake_grid"
+	// ReasonPlaceholderTitles: every title is a placeholder but the boundaries
+	// are NOT a grid (a rip with one marker per source file, say). The boundaries
+	// are kept and the set is Real; it only needs retitling.
 	ReasonPlaceholderTitles = "placeholder_titles"
 )
 
-// Verdict is ClassifyEmbedded's answer. Reason is "" when Real.
+// Verdict is ClassifyEmbedded's answer. Real is whether the markers count as a
+// chapter list. Reason is "" for a real set with nothing to say; it is also set
+// on a Real set for ReasonPlaceholderTitles (boundaries kept, needs retitle) and
+// is the cause otherwise.
 type Verdict struct {
 	Real   bool
 	Reason string
 }
 
+// msRound is the resolution chapter starts are compared at: container chapter
+// atoms are millisecond-based, and two starts that differ by float noise are the
+// same start.
+func msRound(sec float64) int64 { return int64(math.Round(sec * 1000)) }
+
 // ClassifyEmbedded decides whether markers read from a file count as a real
-// embedded chapter source. A set is NOT real when:
+// embedded chapter source. The spans are first cleaned of two harmless defects
+// that real files carry: spans that share a start (after ms rounding) are
+// collapsed to the longer one, and ONE degenerate (zero-length or backwards) span
+// at the very end is dropped. Then a set is NOT real when:
 //
 //   - it is empty;
-//   - it has a single chapter (one marker cannot be navigated, and a lone
-//     whole-book marker is what the synthesized fallback would show anyway);
-//   - its spans are malformed: a negative or non-increasing start, or a
-//     zero-length or backwards chapter (the "junk rows" shape the chapters
-//     backfill documents);
-//   - EVERY title is a placeholder, such as "Track 03" or "CD 2 - Track 11":
-//     a rip that marks each file or each ten minutes. Those markers exist but
-//     are not chapters, so the set must fall through the ladder rather than
-//     be treated as the book's chapters.
+//   - it has a single chapter after cleaning (one marker cannot be navigated, and
+//     a lone whole-book marker is what the synthesized fallback shows anyway);
+//   - a span is still malformed: a negative start, a start before the previous
+//     one, or a zero-length or backwards chapter anywhere but that trailing slot;
+//   - EVERY title is a placeholder AND the boundaries are a regular grid
+//     (ReasonFakeGrid).
 //
-// "Every" is deliberate. A set with even one real title among placeholders is
-// somebody's hand-edited chapter list and stays real; the cost of the opposite
-// error is a book whose good chapters get replaced. Titles such as "Chapter 7"
-// are NOT placeholders: that is what real chapter lists look like.
-func ClassifyEmbedded(spans []Span) Verdict {
+// Every title a placeholder with irregular boundaries is Real with
+// ReasonPlaceholderTitles: the boundaries are somebody's, only the titles need
+// replacing. "Every" is deliberate: one real title among placeholders is a
+// hand-edited list and stays real with no reason. Titles such as "Chapter 7" are
+// NOT placeholders: that is what real chapter lists look like.
+func ClassifyEmbedded(in []Span) Verdict {
+	spans := cleanSpans(in)
 	switch {
 	case len(spans) == 0:
 		return Verdict{Reason: ReasonEmpty}
 	case len(spans) == 1:
+		if spans[0].StartSec < 0 || spans[0].EndSec <= spans[0].StartSec {
+			return Verdict{Reason: ReasonMalformedSpans}
+		}
 		return Verdict{Reason: ReasonSingleChapter}
 	}
 	for i, s := range spans {
-		if s.StartSec < 0 || s.EndSec <= s.StartSec || (i > 0 && s.StartSec <= spans[i-1].StartSec) {
+		if s.StartSec < 0 || s.EndSec <= s.StartSec || (i > 0 && msRound(s.StartSec) <= msRound(spans[i-1].StartSec)) {
 			return Verdict{Reason: ReasonMalformedSpans}
 		}
 	}
-	allPlaceholder := true
 	for _, s := range spans {
 		if !IsPlaceholderTitle(s.Title) {
-			allPlaceholder = false
-			break
+			return Verdict{Real: true}
 		}
 	}
-	if allPlaceholder {
-		return Verdict{Reason: ReasonPlaceholderTitles}
+	if isGrid(spans) {
+		return Verdict{Reason: ReasonFakeGrid}
 	}
-	return Verdict{Real: true}
+	return Verdict{Real: true, Reason: ReasonPlaceholderTitles}
+}
+
+// cleanSpans collapses spans that share a start after ms rounding (keeping the
+// longer one) and drops one degenerate span at the end. It copies; the input is
+// not modified. A start that goes BACKWARDS is left for ClassifyEmbedded to
+// reject.
+func cleanSpans(in []Span) []Span {
+	out := make([]Span, 0, len(in))
+	for _, s := range in {
+		if n := len(out); n > 0 && msRound(s.StartSec) == msRound(out[n-1].StartSec) {
+			if s.EndSec > out[n-1].EndSec {
+				out[n-1] = s
+			}
+			continue
+		}
+		out = append(out, s)
+	}
+	if n := len(out); n > 1 && out[n-1].EndSec <= out[n-1].StartSec {
+		out = out[:n-1]
+	}
+	return out
+}
+
+// isGrid reports whether at least three spans are the same length, the last one
+// allowed to be shorter (the remainder of the book). The tolerance is one second
+// or one percent, whichever is larger.
+func isGrid(spans []Span) bool {
+	if len(spans) < 3 {
+		return false
+	}
+	first := spans[0].EndSec - spans[0].StartSec
+	tol := math.Max(1, 0.01*first)
+	for _, s := range spans[1 : len(spans)-1] {
+		if math.Abs((s.EndSec-s.StartSec)-first) > tol {
+			return false
+		}
+	}
+	last := spans[len(spans)-1]
+	return last.EndSec-last.StartSec <= first+tol
 }
 
 var (
@@ -167,14 +230,33 @@ var (
 	trackTitle = regexp.MustCompile(`^(?:audio[\s._-]*)?track[\s._-]*\d+(?:\s*(?:of|/)\s*\d+)?$`)
 	// "CD 2", "Disc 1 - Track 4", "Disk 3 04", "CD1-Track09".
 	discTitle = regexp.MustCompile(`^(?:cd|disc|disk)[\s._-]*\d+(?:[\s._:-]*(?:track[\s._-]*)?\d+)?$`)
+	// A bare counter: "1", "01", "001".
+	bareNumber = regexp.MustCompile(`^\d{1,4}$`)
+	// A counter leading a track label: "01. Track 1", "02 - Audio Track 2".
+	numberedTrack = regexp.MustCompile(`^\d{1,4}[\s._-]+(?:audio[\s._-]*)?track[\s._-]*\d+$`)
+	// A file-name stem with a counter: "<title> - 01", "<title> 01 - 07". The
+	// separator before the counter must be spaced so "Batman-2" style titles
+	// are not swept in.
+	titleDashNumber = regexp.MustCompile(`^.+\s-\s\d{1,4}$`)
+	// "Part 3", "part03": a digit part marker. Spelled-out parts ("Part One") are
+	// real titles of real books and are NOT placeholders.
+	partNumber = regexp.MustCompile(`^part[\s._-]*\d{1,3}$`)
 )
 
 // IsPlaceholderTitle reports whether a chapter title carries no information
-// about the chapter: empty, or a track or disc counter. See ClassifyEmbedded.
+// about the chapter: empty, a bare counter, a track, disc or part counter, or a
+// file-name-like "<title> - 01". See ClassifyEmbedded.
 func IsPlaceholderTitle(title string) bool {
 	t := strings.ToLower(strings.TrimSpace(title))
 	if t == "" {
 		return true
 	}
-	return trackTitle.MatchString(t) || discTitle.MatchString(t)
+	for _, re := range placeholderPatterns {
+		if re.MatchString(t) {
+			return true
+		}
+	}
+	return false
 }
+
+var placeholderPatterns = []*regexp.Regexp{trackTitle, discTitle, bareNumber, numberedTrack, titleDashNumber, partNumber}
