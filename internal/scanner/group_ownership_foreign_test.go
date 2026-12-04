@@ -295,6 +295,22 @@ func TestHandBackTarget_StillHoldsRereadsTheRowlessBook(t *testing.T) {
 		require.Equal(t, w.ID, rows[0].BookID)
 	})
 
+	t.Run("the book holds only the row its own scan of the file minted", func(t *testing.T) {
+		f, p, z := setup(t)
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: z, FilePath: p, TrackNumber: 1}))
+		why, err := handBackTarget{bookID: z, rowless: true}.stillHolds(f.store, p)
+		require.NoError(t, err)
+		require.Empty(t, why, "the part's own row is not a reason to refuse its second save")
+
+		// With a row of another file beside it the book is no longer that book.
+		elsewhere := filepath.Join(t.TempDir(), "Alfred.mp3")
+		require.NoError(t, os.WriteFile(elsewhere, []byte("elsewhere"), 0o644))
+		require.NoError(t, f.store.CreateBookFile(&database.BookFile{BookID: z, FilePath: elsewhere, TrackNumber: 2}))
+		why, err = handBackTarget{bookID: z, rowless: true}.stillHolds(f.store, p)
+		require.NoError(t, err)
+		require.NotEmpty(t, why)
+	})
+
 	t.Run("the book left the path", func(t *testing.T) {
 		f, p, z := setup(t)
 		moved := filepath.Join(t.TempDir(), "Alfred.mp3")
@@ -340,4 +356,44 @@ func TestSave_HandedBackRefusalPrecedesTheBlockedHashSkip(t *testing.T) {
 	require.NotNil(t, skip)
 	require.Equal(t, []string{x}, skip.Owners)
 	require.Contains(t, skip.Reason, "handed back to book "+x)
+}
+
+// TestSaveBookAndReportPath_SecondSaveOfARowlessBoundPart is the inline AI
+// phase's second save (saveBookAndReportPath) of a part handed back to a
+// ROWLESS book. The worker's first save and createSingleFileBookFile have given
+// that book the row of the part's own file by then; the second save must not
+// read that row as the book having stopped being rowless, or the AI phase
+// reports nothing saved and its scan-cache stamp is never written.
+//
+// A row of the book for another file, or another book's claim on the file,
+// still refuses the second save (TestHandBackTarget_StillHoldsRereadsTheRowlessBook).
+func TestSaveBookAndReportPath_SecondSaveOfARowlessBoundPart(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	p := f.write(t, "01 The Joker.mp3", "", "Gotham Press", time.Now().Add(-48*time.Hour))
+	z, err := f.store.CreateBook(&database.Book{Title: "Alfred", FilePath: p})
+	require.NoError(t, err)
+	book := &Book{FilePath: p, Title: "The Joker", Author: "Gotham Press", Format: ".mp3",
+		handBack: handBackTarget{bookID: z.ID, rowless: true}}
+	ctx := context.Background()
+
+	// The worker's first save, then its by-path follow-up that mints the row.
+	saved, err := saveBookUnderScanLock(ctx, book, saveBook)
+	require.NoError(t, err)
+	require.True(t, saved, "precondition: the first save is not refused")
+	createSingleFileBookFile(book, logger.New("test"))
+	rows, err := f.store.GetBookFiles(z.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "precondition: the part's own row is minted")
+	require.Equal(t, p, rows[0].FilePath)
+
+	reported, err := saveBookAndReportPath(ctx, book)
+
+	require.NoError(t, err)
+	require.Equal(t, p, reported, "the second save was refused: the AI phase has nothing to stamp")
+	rows, err = f.store.GetBookFiles(z.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the second save left the book with one row")
+	all, err := database.BookFileRowsAtPath(f.store, p)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
 }

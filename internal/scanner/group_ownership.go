@@ -164,18 +164,21 @@ func (t handBackTarget) refusal(e *scanExisting) string {
 
 // stillHolds re-reads, under the scan lock, what made an ownerless file
 // readable as the rowless book t.bookID: the walk decided it, and a book that
-// gained a row, or a claim on the file, since is no longer rowless. "" when it
-// holds or t is not a rowless binding.
+// gained a row of another file, or a claim on the file, since is no longer
+// rowless. The row of this very file, which the part's own first save gave it
+// (createSingleFileBookFile), does not count against it: the inline AI phase
+// saves the part again after that. "" when it holds or t is not a rowless
+// binding.
 func (t handBackTarget) stillHolds(store scannerStore, path string) (string, error) {
 	if !t.rowless {
 		return "", nil
 	}
-	at, err := rowlessLiveBookAt(store, path)
+	at, err := liveBookAtWithRowsOnly(store, path, true)
 	if err != nil {
 		return "", err
 	}
 	if at == nil || at.ID != t.bookID {
-		return fmt.Sprintf("handed back as the rowless book %s, which no longer qualifies (it gained a row, a claim on the file was made, or it left the path)", t.bookID), nil
+		return fmt.Sprintf("handed back as the rowless book %s, which no longer qualifies (it gained a row of another file, another claim on the file was made, or it left the path)", t.bookID), nil
 	}
 	return "", nil
 }
@@ -295,17 +298,40 @@ func handedBackPartRefused(store scannerStore, part *Book) bool {
 // (handBackTarget.stillHolds), so a book that gained a row in between is not
 // read as itself.
 func rowlessLiveBookAt(store scannerStore, path string) (*database.Book, error) {
+	return liveBookAtWithRowsOnly(store, path, false)
+}
+
+// liveBookAtWithRowsOnly is rowlessLiveBookAt's test, with one allowance when
+// ownRow is set: the book may hold the row its own scan of this file minted
+// (a live row of that book at path, and nothing else of its own) and no other
+// row or claim of any book. The save runs it that way (handBackTarget.stillHolds):
+// the inline AI phase saves the same part a second time after the worker gave
+// it the book_file row of its file, and the second save must not read that row
+// as the book having stopped being the rowless book the part was handed back
+// to. A row of the book elsewhere, any other book's claim on the file, or a
+// retired claim still fails it.
+func liveBookAtWithRowsOnly(store scannerStore, path string, ownRow bool) (*database.Book, error) {
 	at, err := store.GetBookByFilePath(path)
 	if err != nil || at == nil || at.IsSoftDeleted() {
 		return nil, err
 	}
 	rows, err := store.GetBookFiles(at.ID)
-	if err != nil || len(rows) > 0 {
+	if err != nil {
 		return nil, err
 	}
+	for _, r := range rows {
+		if !ownRow || r.FilePath != path {
+			return nil, nil
+		}
+	}
 	claims, err := database.BookFileRowsAtPath(store, path)
-	if err != nil || len(claims) > 0 {
+	if err != nil {
 		return nil, err
+	}
+	for _, c := range claims {
+		if !ownRow || c.BookID != at.ID || c.Retired {
+			return nil, nil
+		}
 	}
 	shell, err := isRetiredShell(store, at.ID)
 	if err != nil || shell {
