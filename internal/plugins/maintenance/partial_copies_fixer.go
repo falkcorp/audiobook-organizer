@@ -52,6 +52,10 @@ const partialCopiesDelugeTimeout = 2 * time.Minute
 // is attributed to exactly the torrents that were in it.
 const pcDetailChunk = 50
 
+// pcMinDurationGapSec is the least gap, in seconds, between a source file's
+// measured length and its copy's that counts as the copy being short.
+const pcMinDurationGapSec = 5
+
 // pcZeroRunMin is the longest run of 0x00 bytes that audio is never taken to
 // contain: the hole threshold, lowered to one torrent piece when the piece is
 // shorter (see pcMinRun). A preallocated, unfinished download file has holes;
@@ -185,8 +189,11 @@ func pcDefaultTorrents() pcTorrentReader {
 //     run of zero bytes as long as min(1 MiB, the torrent's piece length) (read
 //     whenever the time leg holds, whatever the size), or its recorded original
 //     hash equals its source's and the source's file hashes differently now (the
-//     source changed after the copy), or the copy is missing files of the book
-//     that the torrent wants (the row-level coverage test below).
+//     source changed after the copy), or the copy's recorded length is shorter
+//     than its source's by more than max(5 s, 2%) (both measured: the store
+//     holds a duration only when a probe measured one, so a missing duration is
+//     "not measured" and proves nothing), or the copy is missing files of the
+//     book that the torrent wants (the row-level coverage test below).
 //
 // One leg alone is partial_unproven and held. In particular a copy that is
 // merely short, of a torrent Deluge says is complete and which was made after
@@ -979,7 +986,22 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 			lineageLeg = now != cf.OriginalFileHash
 		}
 	}
-	res.byteLeg = sizeLeg || zeroLeg || lineageLeg
+	// The recorded-duration leg. The store keeps a duration only when a probe
+	// measured one (always > 0; nil is "not measured"), so "stored duration <= 0"
+	// cannot be told from a copy nobody probed and is not a leg. What can be
+	// told is a copy whose measured length is clearly SHORTER than its
+	// source's measured length: two database reads, no file I/O. Both must be
+	// measured, and the gap must exceed max(minDurationGapSec, 2% of the source).
+	durationLeg := false
+	var copySec, srcSec int
+	if timeLeg && sf != nil {
+		c, cok := cf.DurationSec()
+		s, sok := sf.DurationSec()
+		if cok && sok && s-c > max(pcMinDurationGapSec, s/50) {
+			durationLeg, copySec, srcSec = true, c, s
+		}
+	}
+	res.byteLeg = sizeLeg || zeroLeg || lineageLeg || durationLeg
 	res.unverifiable = append(res.unverifiable, scanFail...)
 
 	// Evidence, in words.
@@ -1013,12 +1035,15 @@ func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCo
 	if lineageLeg {
 		res.add("the source file has changed since the copy was made (its hash differs from the recorded original)")
 	}
+	if durationLeg {
+		res.add("the copy's recorded length is %d s, the source's is %d s", copySec, srcSec)
+	}
 	if res.neverFinishes {
 		res.add("Deluge is not downloading this file (priority 0), so it will not finish")
 	}
 	res.fp = append(res.fp, id, fmt.Sprint(tf.Index), fmt.Sprint(tf.Size), fmt.Sprint(prog), fmt.Sprint(haveProg),
 		fmt.Sprint(st.Size), fmt.Sprint(sizeKnown), fmt.Sprint(d.Progress), fmt.Sprint(d.IsFinished), fmt.Sprint(d.CompletedTime),
-		fmt.Sprint(timeLeg), fmt.Sprint(sizeLeg), fmt.Sprint(zeroLeg), fmt.Sprint(lineageLeg), strings.Join(res.unverifiable, ";"),
+		fmt.Sprint(timeLeg), fmt.Sprint(sizeLeg), fmt.Sprint(zeroLeg), fmt.Sprint(lineageLeg), fmt.Sprint(durationLeg), strings.Join(res.unverifiable, ";"),
 		fmt.Sprint(pri), fmt.Sprint(havePri), basis, strings.ToLower(d.State), fmt.Sprint(minRun))
 	return res
 }
