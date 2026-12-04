@@ -4836,7 +4836,7 @@ into one of the curated sections below, is a normal direct edit.
       Prod holds eight book rows at one iTunes shelf path, minted in two bursts
       within one run each (3 rows in 2m07s on 2026-08-16, 5 rows in 2m56s on
       2026-08-17). The check-then-create gap in `saveBookToDatabase` is closed
-      (FilePath-keyed stripe, `internal/scanner/version_link.go` `lockBookPath`),
+      (FilePath-keyed stripe, `internal/scanner/version_link.go` `LockBookPath`),
       which is what turned two deciders into two rows — but what produced two
       deciders is NOT confirmed in source. Ruled out by reading: the
       per-directory scan pool in `scanner.go` dispatches over a `dirs` slice
