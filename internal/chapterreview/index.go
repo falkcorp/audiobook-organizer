@@ -70,7 +70,7 @@ type Index struct {
 type snapshot struct {
 	table   *table
 	gen     uint64
-	builtAt time.Time // when the scan began: the data is no newer than this
+	builtAt time.Time // when it was published; the TTL runs from here
 }
 
 // NewIndex returns an Index over d. A ttl of zero or less means DefaultTTL.
@@ -165,11 +165,10 @@ func (ix *Index) build(ctx context.Context, need uint64, background bool) <-chan
 		if s, st := ix.lookup(need); st == fresh {
 			return s, nil
 		}
-		// The generation and the clock are read BEFORE the scan, so the snapshot
-		// is current as of gen or newer, never older: at worst the next request
-		// rebuilds once more than needed.
+		// The generation is read BEFORE the scan, so the snapshot is current as of
+		// gen or newer, never older: at worst the next request rebuilds once more
+		// than needed.
 		gen := ix.deps.Sets.ChapterGeneration()
-		started := ix.now()
 		rows, err := Derive(buildCtx, ix.deps)
 		if err != nil {
 			if background {
@@ -177,7 +176,10 @@ func (ix *Index) build(ctx context.Context, need uint64, background bool) <-chan
 			}
 			return nil, err
 		}
-		s := &snapshot{table: newTable(rows), gen: gen, builtAt: started}
+		// The TTL runs from publication, not from the scan's start: a derivation
+		// that takes longer than the TTL would otherwise publish an already-stale
+		// snapshot and every request would start the next one.
+		s := &snapshot{table: newTable(rows), gen: gen, builtAt: ix.now()}
 		ix.mu.Lock()
 		// Builds never overlap (one singleflight key), so gen only moves forward
 		// from one published snapshot to the next.
