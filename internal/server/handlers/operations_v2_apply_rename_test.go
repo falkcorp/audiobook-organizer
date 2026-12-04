@@ -231,3 +231,22 @@ func TestRetryAndFinishOperationV2_ResumeInPlaceAsksTheStoredDecision(t *testing
 	assert.Equal(t, http.StatusAccepted, resume(t, "interrupted_ask", unstated, organizerPerms, false, true))
 	assert.Equal(t, http.StatusAccepted, resume(t, "interrupted_ask", withheld, tagEditorPerms, false, true), "retry in place, stored withhold")
 }
+
+// With permission enforcement off (auth disabled) every permission is held, so
+// the stamp says the caller may rename and the setting decides, as before.
+func TestTriggerOperationV2_ApplyStampUnderAuthOffAllowsTheRename(t *testing.T) {
+	policyRenames(t)
+	var enqueued any
+	registry := handlersmocks.NewMockOperationsRegistry(t)
+	registry.EXPECT().Def("metadata.batch-apply-cached").Return(writeBackDef("metadata.batch-apply-cached"), true).Maybe()
+	registry.EXPECT().EnqueueOp(mock.Anything, "metadata.batch-apply-cached", mock.Anything).
+		Run(func(_ context.Context, _ string, p any, _ ...opsregistry.EnqueueOption) { enqueued = p }).
+		Return("op-1", nil)
+	h := handlers.NewOperationsV2Handler(nil, registry, nil, false)
+	c, w := newOpsV2Ctx(http.MethodPost, "/operations/v2", `{"def_id":"metadata.batch-apply-cached","params":{"book_ids":["b1"]}}`, nil)
+	h.TriggerOperationV2(c)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	r := renameOf(t, enqueued)
+	require.NotNil(t, r)
+	assert.True(t, *r)
+}
