@@ -156,6 +156,9 @@ var ErrFetchSkippedRetired = errors.New("organize: metadata fetch skipped, book 
 type Service struct {
 	db            Store
 	organizeHooks OrganizeHooks
+	// audioRetries remembers when the audio gate last re-measured each failed
+	// row (audio_gate_retry.go). Zero value ready.
+	audioRetries audioRetryLedger
 	// ScanEnqueuer enqueues a background library scan. Wired by the server
 	// package after construction to avoid a circular import.
 	ScanEnqueuer func(ctx context.Context) error
@@ -297,17 +300,26 @@ type Request struct {
 	// file gives) is not a duration. Each held book is counted as
 	// OutcomeUnreadableAudio.
 	//
-	// A held book is NOT released by anything that runs on its own. It is offered
-	// to this filter again by every later scan, and it passes once its rows have a
-	// measured duration, which happens when a scan re-reads the file after it
-	// changed (a finished download), or when someone runs the duration backfill
-	// (maintenance.duration-backfill, manual only). Set by the post-scan
-	// auto-organize hook, which copies whatever the scan just created into the
-	// library: a file of a torrent still downloading, or one whose audio does not
-	// read, would otherwise be copied (and version-linked) as if it were a whole
-	// book. Manual organize (library.organize) leaves it false: its caller chose
-	// the book. Other callers that go through the post-scan hook, such as
-	// library.import, are gated like a scan.
+	// A held book is re-evaluated by every later scan that walks its folder (the
+	// scan hands the hook every book it walked, unchanged ones included, and the
+	// scheduled library scan walks every enabled import path), and by the next
+	// organize run that includes it. It passes when its rows have a measured
+	// duration, which happens three ways without anyone acting: a scan re-reads
+	// the file after it changed (a finished download); the gate measures a row
+	// again, which it does for a row with a recorded probe failure that has
+	// attempts left and for one whose ceiling was reached through timeouts, at
+	// most once per audioRetryMinInterval per row and within the run's probe
+	// budget; or the duration backfill (maintenance.duration-backfill, manual)
+	// measures it. A row at the attempt ceiling for a reason other than a
+	// timeout stays held until an explicit ResetDuration.
+	//
+	// Set by the post-scan auto-organize hook, which copies whatever the scan
+	// just created into the library: a file of a torrent still downloading, or
+	// one whose audio does not read, would otherwise be copied (and
+	// version-linked) as if it were a whole book. Manual organize
+	// (library.organize) leaves it false: its caller chose the book. Other
+	// callers that go through the post-scan hook, such as library.import, are
+	// gated like a scan.
 	RequireReadableAudio bool
 }
 
@@ -828,7 +840,6 @@ type filterOptions struct {
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
 // counts of books held back that PerformOrganizeStats reports as outcomes.
 func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger, opts filterOptions) ([]database.Book, []database.Book, filterHeldBack) {
-	booksToOrganize := make([]database.Book, 0)
 	alreadyCorrect := make([]database.Book, 0)
 	skippedMissingFiles := 0
 	skippedDeleted := 0
@@ -836,7 +847,12 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedPlaceholderTitle := 0
 	skippedVersionGroupUnreadable := 0
 	skippedUnreadableAudio := 0
-	gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+	// candidates are the books that cleared every gate but the audio gate, in
+	// order. The audio gate runs over them afterwards on a bounded pool
+	// (audioGate.evaluate), because it reads the store for every one and
+	// measures some of them; the order they were found in is the order they are
+	// organized in.
+	candidates := make([]database.Book, 0)
 	for i, book := range allBooks {
 		// Update progress during filtering so the UI doesn't show 0/0
 		if i%500 == 0 || i == len(allBooks)-1 {
@@ -945,17 +961,29 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		// fault, or no duration at all, is not copied into the library. It is
 		// looked at again on every later run (see Request.RequireReadableAudio for
 		// what releases it).
-		if opts.requireReadableAudio {
-			if why := gate.heldReason(&book, log); why != "" {
-				skippedUnreadableAudio++
-				log.Debug("Organize: holding back %s: %s", book.ID, why)
+		candidates = append(candidates, book)
+	}
+	var heldSample []string
+	booksToOrganize := candidates
+	if opts.requireReadableAudio {
+		gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+		reasons := gate.evaluate(candidates, log)
+		booksToOrganize = make([]database.Book, 0, len(candidates))
+		for i := range candidates {
+			if reasons[i] == "" {
+				booksToOrganize = append(booksToOrganize, candidates[i])
 				continue
 			}
+			skippedUnreadableAudio++
+			log.Debug("Organize: holding back %s: %s", candidates[i].ID, reasons[i])
+			if len(heldSample) < heldSampleSize {
+				heldSample = append(heldSample, candidates[i].ID+": "+reasons[i])
+			}
 		}
-		booksToOrganize = append(booksToOrganize, book)
 	}
 	if skippedUnreadableAudio > 0 {
-		log.Warn("Organize: Held back %d book(s) with a recorded audio fault (a file whose duration probe failed, or no duration at all); every later run considers them again, and they pass once a scan re-reads a changed file or the duration backfill measures them", skippedUnreadableAudio)
+		log.Warn("Organize: Held back %d book(s) with a recorded audio fault (a file whose duration probe failed, or no duration at all); every later run considers them again, re-measuring a failed row at most once per %s up to the attempt ceiling, and they pass once a measurement succeeds or a scan re-reads a changed file (sample: %s)",
+			skippedUnreadableAudio, audioRetryMinInterval, logger.SanitizeLogValue(strings.Join(heldSample, "; ")))
 	}
 	if skippedUnresolvedAuthor > 0 {
 		log.Info("Organize: Deferred %d book(s) with unresolved author — run metadata fetch, then organize renames them properly", skippedUnresolvedAuthor)
@@ -987,10 +1015,15 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 // it, so only rows whose probe could not run are ever left unprobed.
 const maxAudioGateProbesPerRun = 100
 
+// heldSampleSize bounds how many held books the filter's warn line names.
+const heldSampleSize = 5
+
 // audioGate decides Request.RequireReadableAudio for one organize run; it holds
-// the run's probe budget.
+// the run's probe budget. The budget is spent from several workers
+// (audioGate.evaluate), so it is behind mu.
 type audioGate struct {
 	svc        *Service
+	mu         sync.Mutex
 	probesLeft int
 }
 
@@ -1000,8 +1033,17 @@ type audioGate struct {
 // alone, which is nil for books a scan wrote before the rows were measured and
 // could carry a fileSize / bitrate estimate:
 //
-//   - a row with a recorded probe failure (ProbeFailed, Unreadable) holds the
-//     book: a file fault is on record;
+//   - a row at the attempt ceiling for a reason other than a timeout
+//     (Unreadable) holds the book: a settled file fault is on record;
+//   - a row with a recorded probe failure that has attempts left (ProbeFailed),
+//     or whose ceiling was reached through timeouts, is measured again, at most
+//     once per audioRetryMinInterval per row and within the run's probe budget:
+//     a failure on record is evidence, not a verdict, and nothing else retries
+//     it (the scan skips an unchanged file and the backfill is manual), so a
+//     single transient fault held a book until its bytes changed. A measurement
+//     that fails again is one more attempt toward the ceiling; one that
+//     succeeds releases the row. While the retry is not due, or the budget is
+//     spent, the failure on record holds the book;
 //   - a row never probed (Unprobed) is probed once through
 //     bookfileaudio.EnsureDuration, bounded, and the row is stored; the new
 //     state then decides. A probe that could not run (no ffprobe, a dead mount)
@@ -1027,11 +1069,22 @@ func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
 			continue
 		}
 		state := f.DurationState()
-		if state == database.DurationUnprobed {
-			if g.probesLeft <= 0 {
-				return "the audio gate's probe budget for this run is spent; the file is probed on the next run"
+		retry := needsRetry(state, f.Scan.DurationOK.LastError)
+		// A failure on record is re-measured only when the gap since this
+		// process last did so has passed.
+		if retry && !g.svc.audioRetries.due(f.ID) {
+			retry = false
+		}
+		if state == database.DurationUnprobed || retry {
+			if !g.takeProbe() {
+				if state == database.DurationUnprobed {
+					return "the audio gate's probe budget for this run is spent; the file is probed on the next run"
+				}
+				return "a book file's audio failed to probe (" + state.String() + "); the gate's probe budget for this run is spent, so the retry waits for the next run"
 			}
-			g.probesLeft--
+			if retry {
+				g.svc.audioRetries.mark(f.ID)
+			}
 			src := bookfileaudio.EnsureDuration(f, bookfileaudio.Known{}, log)
 			if src == bookfileaudio.SourceProbe || src == bookfileaudio.SourceProbeFailed {
 				if uerr := g.svc.db.UpdateBookFile(f.ID, f); uerr != nil {
