@@ -8,15 +8,18 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
+	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/stretchr/testify/require"
 )
 
@@ -170,4 +173,67 @@ func TestGroupFolderFiles_SplitFolderIsReportedAndKeepsItsOrder(t *testing.T) {
 	got, books := GroupFolderFiles(context.Background(), files)
 	require.Equal(t, 3, books)
 	require.Equal(t, files, got)
+}
+
+// ReadFolderFiles is bounded and honours ctx: with every worker slot busy on a
+// read that does not finish, a cancel returns the error at once, and the files
+// still waiting for a slot are never started (a read begun after the cancel
+// would run ProcessFile for a request nobody is waiting on).
+func TestReadFolderFiles_CancelStopsStartingReads(t *testing.T) {
+	names := make([]string, 4*folderReadWorkers)
+	for i := range names {
+		names[i] = fmt.Sprintf("%02d.mp3", i+1)
+	}
+	files := writeFolder(t, filepath.Join(evalBase(t), "Zero Year"), names...)
+
+	prevWork := processFileWork
+	t.Cleanup(func() { processFileWork = prevWork })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	var started, inFlight, maxInFlight atomic.Int32
+	slotsFull := make(chan struct{})
+	processFileWork = func(string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
+		n := inFlight.Add(1)
+		for {
+			m := maxInFlight.Load()
+			if n <= m || maxInFlight.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		if started.Add(1) == folderReadWorkers {
+			close(slotsFull)
+		}
+		<-release
+		inFlight.Add(-1)
+		return nil, nil, "", nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	type result struct {
+		hashes map[string]string
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		h, _, err := ReadFolderFiles(ctx, files, logger.New("test"))
+		done <- result{h, err}
+	}()
+
+	select {
+	case <-slotsFull:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the workers never filled")
+	}
+	cancel()
+	select {
+	case r := <-done:
+		require.ErrorIs(t, r.err, context.Canceled)
+		require.Nil(t, r.hashes)
+	case <-time.After(10 * time.Second):
+		t.Fatal("ReadFolderFiles did not return after the cancel")
+	}
+	require.EqualValues(t, folderReadWorkers, started.Load(),
+		"only the reads already running were started; none began after the cancel")
+	require.EqualValues(t, folderReadWorkers, maxInFlight.Load(), "reads are bounded to folderReadWorkers")
 }

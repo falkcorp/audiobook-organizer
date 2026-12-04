@@ -155,7 +155,11 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		libraryRoot,
 		autoOrganize,
 	)
-	importFolderH := handlers.NewImportFolderHandler(s.importService, s.eventBus, s.opRegistry, libraryRoot, autoOrganize)
+	// The route requires scan.trigger; an explicit organize:true also needs
+	// library.organize, asked of the caller through the server's own
+	// permission semantics (auth disabled, first-run bypass).
+	importFolderH := handlers.NewImportFolderHandler(s.importService, s.eventBus, s.opRegistry, libraryRoot, autoOrganize,
+		handlers.PermissionHolds(s.permHolds()))
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()

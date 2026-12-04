@@ -4086,8 +4086,8 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// it is keyed on folder+title and is a no-op for an ineligible row.
 			// Take the path's own stripe and re-read inside it: whoever gets
 			// here second now sees the first one's row and takes the rescan
-			// merge path instead of minting a twin. See lockBookPath.
-			unlockPath := lockBookPath(book.FilePath)
+			// merge path instead of minting a twin. See LockBookPath.
+			unlockPath := LockBookPath(book.FilePath)
 			raced, racedErr := getStore().GetBookByFilePath(book.FilePath)
 			if racedErr != nil {
 				unlockPath()

@@ -14,10 +14,12 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
@@ -72,13 +74,28 @@ func (e *orgEnqueuer) EnqueueOp(_ context.Context, defID string, params any, _ .
 // out. enq is a typed-nil-safe parameter: pass nil for "no registry".
 func doImportFolderOrganizing(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	return doImportFolderAs(t, imp, pub, enq, rootDir, autoOrganize, holdsAll, body)
+}
+
+// holdsAll is a caller who holds every permission.
+func holdsAll(*gin.Context, auth.Permission) bool { return true }
+
+// holdsOnly is a caller who holds exactly the permissions given.
+func holdsOnly(held ...auth.Permission) handlers.PermissionHolds {
+	return func(_ *gin.Context, p auth.Permission) bool { return slices.Contains(held, p) }
+}
+
+// doImportFolderAs is doImportFolderOrganizing for a caller whose permissions
+// are decided by holds.
+func doImportFolderAs(t *testing.T, imp *fakeFolderImporter, pub handlers.EventPublisher, enq *orgEnqueuer, rootDir string, autoOrganize func() bool, holds handlers.PermissionHolds, body string) *httptest.ResponseRecorder {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	var opEnqueuer handlers.SplitBookOpEnqueuer
 	if enq != nil {
 		opEnqueuer = enq
 	}
-	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub, opEnqueuer, rootDir, autoOrganize).ImportFolder)
+	r.POST("/import/folder", handlers.NewImportFolderHandler(imp, pub, opEnqueuer, rootDir, autoOrganize, holds).ImportFolder)
 	req := httptest.NewRequest(http.MethodPost, "/import/folder", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -315,6 +332,62 @@ func TestImportFolderHandler_OrganizeSkippedIsReported(t *testing.T) {
 		_ = json.Unmarshal(w.Body.Bytes(), &got)
 		if w.Code != http.StatusCreated || got.Data.Skipped != "enqueue failed" || got.Data.OperationID != "" {
 			t.Errorf("status %d, body %s", w.Code, w.Body)
+		}
+	})
+}
+
+// The route requires scan.trigger. An explicit organize:true also needs
+// library.organize: a caller without it still gets the import (201), nothing is
+// queued, and organize_skipped says why.
+func TestImportFolderHandler_ExplicitOrganizeNeedsTheOrganizePermission(t *testing.T) {
+	const denied = "permission denied: library.organize"
+	run := func(t *testing.T, holds handlers.PermissionHolds, auto bool, body string) (*orgEnqueuer, organizeBody, int) {
+		t.Helper()
+		enq := &orgEnqueuer{opID: "op-1"}
+		w := doImportFolderAs(t, &fakeFolderImporter{resp: organizeResp()}, nil, enq, "/library",
+			func() bool { return auto }, holds, body)
+		var got organizeBody
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("body: %v: %s", err, w.Body)
+		}
+		return enq, got, w.Code
+	}
+
+	t.Run("without the permission, explicit true is skipped", func(t *testing.T) {
+		for _, auto := range []bool{false, true} {
+			enq, got, code := run(t, holdsOnly(auth.PermScanTrigger), auto, `{"folder_path":"/d","organize":true}`)
+			if code != http.StatusCreated {
+				t.Fatalf("auto=%v: status = %d, want 201: the import stands", auto, code)
+			}
+			if len(enq.defs) != 0 || got.Data.OperationID != "" || got.Data.Skipped != denied {
+				t.Errorf("auto=%v: enqueued %v, op %q, skipped %q; want nothing queued and %q",
+					auto, enq.defs, got.Data.OperationID, got.Data.Skipped, denied)
+			}
+		}
+	})
+	t.Run("with the permission, explicit true organizes", func(t *testing.T) {
+		enq, got, code := run(t, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), false, `{"folder_path":"/d","organize":true}`)
+		if code != http.StatusCreated || len(enq.defs) != 1 || enq.defs[0] != "library.organize" ||
+			got.Data.OperationID != "op-1" || got.Data.Skipped != "" {
+			t.Errorf("status %d, enqueued %v, body %+v", code, enq.defs, got.Data)
+		}
+	})
+	t.Run("a handler wired with no permission check never organizes on request", func(t *testing.T) {
+		enq, got, _ := run(t, nil, false, `{"folder_path":"/d","organize":true}`)
+		if len(enq.defs) != 0 || got.Data.Skipped != denied {
+			t.Errorf("enqueued %v, skipped %q", enq.defs, got.Data.Skipped)
+		}
+	})
+	t.Run("an explicit false needs nothing and reports nothing", func(t *testing.T) {
+		enq, got, _ := run(t, holdsOnly(auth.PermScanTrigger), true, `{"folder_path":"/d","organize":false}`)
+		if len(enq.defs) != 0 || got.Data.Skipped != "" || got.Data.OperationID != "" {
+			t.Errorf("enqueued %v, body %+v", enq.defs, got.Data)
+		}
+	})
+	t.Run("omitted flag follows auto_organize, which is the library's policy", func(t *testing.T) {
+		enq, got, _ := run(t, holdsOnly(auth.PermScanTrigger), true, `{"folder_path":"/d"}`)
+		if len(enq.defs) != 1 || got.Data.OperationID != "op-1" || got.Data.Skipped != "" {
+			t.Errorf("enqueued %v, body %+v", enq.defs, got.Data)
 		}
 	})
 }
