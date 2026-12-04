@@ -110,6 +110,13 @@ func (w *Writer) ModifyCredits(bookID string, fn func(cur []database.BookAuthor)
 // which undo-last-apply refuses too. Returns ErrChangedSincePlan when the
 // primary no longer names from.
 func (w *Writer) SetPrimaryAuthor(bookID string, from int, to *database.Author) error {
+	return w.SetPrimaryAuthorFrom(bookID, &from, to)
+}
+
+// SetPrimaryAuthorFrom is SetPrimaryAuthor for a primary that may be unset:
+// from nil means the book has no primary author now (a survivor given an
+// author it lacked), and the write lands only while that is still true.
+func (w *Writer) SetPrimaryAuthorFrom(bookID string, from *int, to *database.Author) error {
 	if err := w.denyTagsOnly("SetPrimaryAuthor"); err != nil {
 		return err
 	}
@@ -118,11 +125,13 @@ func (w *Writer) SetPrimaryAuthor(bookID string, from int, to *database.Author) 
 	}
 	var before, after *int
 	written, err := w.store.ModifyBook(bookID, func(b *database.Book) error {
-		if b.AuthorID == nil || *b.AuthorID != from {
-			return fmt.Errorf("%w: book %s primary author is no longer %d", ErrChangedSincePlan, bookID, from)
+		if (b.AuthorID == nil) != (from == nil) || (from != nil && *b.AuthorID != *from) {
+			return fmt.Errorf("%w: book %s primary author is no longer %s", ErrChangedSincePlan, bookID, intStringOrNone(from))
 		}
-		was := from
-		before = &was
+		if from != nil {
+			was := *from
+			before = &was
+		}
 		b.AuthorID, b.Author = nil, nil
 		after = nil
 		if to != nil {
@@ -153,6 +162,13 @@ func (w *Writer) SetPrimaryAuthor(bookID string, from int, to *database.Author) 
 			w.source, logger.SanitizeLogValue(bookID), batchID, logger.SanitizeLogValue(merr.Error()))
 	}
 	return nil
+}
+
+func intStringOrNone(p *int) string {
+	if p == nil {
+		return "unset"
+	}
+	return strconv.Itoa(*p)
 }
 
 func intString(p *int) string {

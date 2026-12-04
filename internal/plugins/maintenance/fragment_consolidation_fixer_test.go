@@ -295,7 +295,7 @@ func (f *fragFixture) applyOp(opID, fixerID string) {
 func (f *fragFixture) fragWriter(t *testing.T, opID string) *repairs.Writer {
 	t.Helper()
 	f.applyOp(opID, fragFixerID)
-	return repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID)
+	return repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID).WithCredits(f.s)
 }
 
 func findRow(t *testing.T, res *repairs.PlanResult, id string) repairs.Row {

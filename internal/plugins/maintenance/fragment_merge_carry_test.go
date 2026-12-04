@@ -180,7 +180,7 @@ func TestFragmentMergeCarry_DisagreeingNarratorsAreNotGuessed(t *testing.T) {
 	// A disagreement that appears after planning stops the carry before its
 	// first write, as a changed-since-plan error.
 	w := f.fragWriter(t, "op-carry")
-	steps, err := carryOntoSurvivor(f.s, w, f.root, survivor, others)
+	steps, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
 	require.ErrorIs(t, err, repairs.ErrChangedSincePlan)
 	require.Zero(t, steps)
 	require.Nil(t, carryBook(t, f, survivor).AddedAt, "not even the date was carried")
@@ -202,7 +202,7 @@ func TestFragmentMergeCarry_IdempotentAndHonoursLocks(t *testing.T) {
 		Field: database.FieldKeyNarrator, OverrideLocked: true, UpdatedAt: time.Now()}))
 
 	w := f.fragWriter(t, "op-carry")
-	steps, err := carryOntoSurvivor(f.s, w, f.root, survivor, others)
+	steps, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
 	require.NoError(t, err)
 	require.Equal(t, 3, steps, "added_at, asin and cover_url; the locked narrator is skipped")
 	sb := carryBook(t, f, survivor)
@@ -212,7 +212,7 @@ func TestFragmentMergeCarry_IdempotentAndHonoursLocks(t *testing.T) {
 	require.Nil(t, sb.Narrator, "a locked field is never carried")
 	journaled := w.Journaled()
 
-	steps, err = carryOntoSurvivor(f.s, w, f.root, survivor, others)
+	steps, err = carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
 	require.NoError(t, err)
 	require.Zero(t, steps, "a second pass finds nothing to carry")
 	require.Equal(t, journaled, w.Journaled(), "and journals nothing")
@@ -232,7 +232,7 @@ func TestFragmentMergeCarry_SeriesAndRevert(t *testing.T) {
 	}
 	const opID = "op-carry-series"
 	w := f.fragWriter(t, opID)
-	steps, err := carryOntoSurvivor(f.s, w, f.root, survivor, others)
+	steps, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
 	require.NoError(t, err)
 	require.Equal(t, 1, steps)
 	sb := carryBook(t, f, survivor)
@@ -269,12 +269,12 @@ func TestFragmentMergeCarry_PlanFromAnySources(t *testing.T) {
 	require.NotNil(t, plan.AddedAt)
 	require.True(t, plan.AddedAt.Equal(carryEarly))
 	require.Equal(t, "/api/v1/covers/local/yr1.jpg", *plan.CoverURL, "trimmed; the survivor itself is not its own source")
-	require.False(t, plan.empty())
+	require.NotEmpty(t, plan.summary())
 	require.Contains(t, plan.summary(), "date added 2023-03-01")
 
 	empty, err := planMergeCarry(keep, []*database.Book{nil, keep}, env)
 	require.NoError(t, err)
-	require.True(t, empty.empty())
+	require.Empty(t, empty.summary())
 
 	// A series the sources name that has no row is not written (the book
 	// write would refuse it).
@@ -284,15 +284,42 @@ func TestFragmentMergeCarry_PlanFromAnySources(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, p2.SeriesID)
 
-	// The author is never carried, and never a conflict: two sources by
-	// different authors say nothing about the survivor's.
-	a1, a2 := 1, 2
-	byOne := mk("byOne", func(b *database.Book) { b.AuthorID = &a1 })
-	byTwo := mk("byTwo", func(b *database.Book) { b.AuthorID = &a2 })
-	p3, err := planMergeCarry(keep, []*database.Book{byOne, byTwo}, env)
+	// The author: members by two different real authors are a conflict
+	// (whoever the survivor is), a placeholder author is missing, and a
+	// survivor with none takes the one real author its sources agree on.
+	names := map[int]string{1: "Dick Grayson", 2: "Barbara Gordon", 3: "Unknown"}
+	byID := func(id string, aid int) *database.Book {
+		return mk(id, func(b *database.Book) { b.AuthorID = &aid })
+	}
+	authors := carryEnv{seriesExists: env.seriesExists, realAuthor: func(b *database.Book) (*carryAuthor, error) {
+		if b.AuthorID == nil || realAuthorOf(names[*b.AuthorID], b.AuthorID, "lib/Gotham") == nil {
+			return nil, nil
+		}
+		return &carryAuthor{ID: *b.AuthorID, Name: names[*b.AuthorID]}, nil
+	}}
+	byOne, byTwo, byPlaceholder := byID("byOne", 1), byID("byTwo", 2), byID("byPlaceholder", 3)
+	p3, err := planMergeCarry(keep, []*database.Book{byOne, byTwo}, authors)
 	require.NoError(t, err)
-	require.Empty(t, p3.Conflicts)
-	require.True(t, p3.empty())
+	require.Len(t, p3.Conflicts, 1)
+	require.Contains(t, p3.Conflicts[0], "author")
+	require.Nil(t, p3.Author, "no guess")
+
+	p3b, err := planMergeCarry(byID("survivor", 2), []*database.Book{byOne}, authors)
+	require.NoError(t, err)
+	require.Len(t, p3b.Conflicts, 1, "a survivor's own real author is a member's too")
+
+	p3c, err := planMergeCarry(byID("survivor", 3), []*database.Book{byPlaceholder, byOne, byOne}, authors)
+	require.NoError(t, err)
+	require.Empty(t, p3c.Conflicts, "a placeholder author is missing")
+	require.NotNil(t, p3c.Author)
+	require.Equal(t, 1, p3c.Author.ID)
+	require.Equal(t, "byOne", p3c.Author.From, "the first source with the author")
+	require.Contains(t, p3c.summary(), `author "Dick Grayson"`)
+
+	p3d, err := planMergeCarry(byID("survivor", 1), []*database.Book{byOne, byPlaceholder, mk("none", nil)}, authors)
+	require.NoError(t, err)
+	require.Empty(t, p3d.Conflicts)
+	require.Nil(t, p3d.Author, "a survivor with a real author keeps it")
 
 	// A survivor with a cover file named for its id has a cover: a sibling's
 	// cover_url is not written over the one the cover routes serve.
@@ -322,7 +349,7 @@ func TestFragmentMergeCarry_PreviewHoldAndFingerprint(t *testing.T) {
 	// A run cut off right after the carry (the first writes of a row): the
 	// survivor already carries it, and the row re-plans to the same
 	// fingerprint, still applicable, with nothing left to show.
-	steps, err := carryOntoSurvivor(f.s, f.fragWriter(t, "op-cut"), f.root, survivor, planSourceIDs(r.Detail.(*fragGroupPlan)))
+	steps, err := carryOntoSurvivor(f.s, f.fragWriter(t, "op-cut"), f.root, f.path(carryDir), survivor, planSourceIDs(r.Detail.(*fragGroupPlan)))
 	require.NoError(t, err)
 	require.Equal(t, 2, steps)
 	again, err := newFragmentFixer(f.p).Replan(context.Background(), nil, r, nil)
@@ -346,6 +373,296 @@ func TestFragmentMergeCarry_PreviewHoldAndFingerprint(t *testing.T) {
 	require.False(t, held.Applicable())
 	require.Equal(t, fragSkipFillConflict, held.Skipped)
 	require.Contains(t, held.SkipReason, "narrator")
+}
+
+// A row that turns into a JOIN (the fragments duplicate a live book) carries
+// nothing onto it, so a disagreement among the fragments is not a hold: the
+// join row stays applicable and shows no carry.
+func TestFragmentMergeCarry_JoinRowIsNotHeldByDisagreeingFragments(t *testing.T) {
+	f := newFragFixture(t)
+	const fragDir = "lib/Frank Miller/Knightfall"
+	existing := f.existingBook(t, "knightfall", "Knightfall", "lib/Other Author/Knightfall", 4, 900)
+	frags := f.chapterFrags(t, fragDir, "Knightfall", 6, 600)
+	carryModify(t, f, frags[0], func(b *database.Book) { b.Narrator = carryStr("Alfred Pennyworth") })
+	carryModify(t, f, frags[1], func(b *database.Book) { b.Narrator = carryStr("Lucius Fox") })
+	carryModify(t, f, frags[2], func(b *database.Book) { b.AddedAt = &carryEarly })
+
+	res := f.plan(t, "op-plan")
+	noRow(t, res, noParentRowID(f.path(fragDir), "knightfall"), "never assembled")
+	r := findRow(t, res, existingRowID(f.path(fragDir), "knightfall"))
+	require.Equal(t, fragClassExistingBook, r.Class)
+	require.True(t, r.Applicable(), "a join carries nothing, so the fragments' narrators are no conflict: %s: %s", r.Skipped, r.SkipReason)
+	require.Empty(t, r.Proposed["carry"])
+	require.Equal(t, existing, r.Proposed["join"])
+	out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
+	f.requireRetiredInto(t, frags, existing)
+	require.Nil(t, carryBook(t, f, existing).AddedAt, "nothing was carried onto the existing book")
+}
+
+// Values are compared trimmed: "Alfred" and "Alfred " are one narrator, a
+// whitespace-only narrator is empty, and the value written is the trimmed one.
+func TestFragmentMergeCarry_StringsAreTrimmed(t *testing.T) {
+	mk := func(id string, fn func(b *database.Book)) *database.Book {
+		b := &database.Book{ID: id, Title: "Batman: The Long Halloween (" + id + ")"}
+		fn(b)
+		return b
+	}
+	env := carryEnv{seriesExists: func(int) (bool, error) { return true, nil }}
+	keep := mk("keep", func(b *database.Book) { b.Narrator = carryStr("   "); b.ASIN = carryStr(" ") })
+	a := mk("a", func(b *database.Book) { b.Narrator = carryStr("Alfred Pennyworth"); b.ASIN = carryStr("B0BATMAN02") })
+	b := mk("b", func(b *database.Book) {
+		b.Narrator = carryStr(" Alfred Pennyworth ")
+		b.ASIN = carryStr("B0BATMAN02\t")
+	})
+	before := *b.Narrator
+	plan, err := planMergeCarry(keep, []*database.Book{a, b}, env)
+	require.NoError(t, err)
+	require.Empty(t, plan.Conflicts, "the same value with stray whitespace is no disagreement")
+	require.NotNil(t, plan.Narrator)
+	require.Equal(t, "Alfred Pennyworth", *plan.Narrator)
+	require.NotNil(t, plan.ASIN)
+	require.Equal(t, "B0BATMAN02", *plan.ASIN)
+	require.Equal(t, before, *b.Narrator, "the rows handed in are never rewritten")
+
+	c := mk("c", func(b *database.Book) { b.Narrator = carryStr("Lucius Fox") })
+	p2, err := planMergeCarry(keep, []*database.Book{a, c}, env)
+	require.NoError(t, err)
+	require.NotEmpty(t, p2.Conflicts)
+}
+
+// A conflict on a field the survivor's user locked is no conflict at plan time
+// or at apply: nothing is ever written to that field, so a guess is not at
+// stake. The row stays applicable and the locked field stays untouched; the
+// fields that are not locked are still carried.
+func TestFragmentMergeCarry_LockedFieldConflictDoesNotHold(t *testing.T) {
+	f := newFragFixture(t)
+	rowID, survivor, others := carrySet(t, f)
+	carryModify(t, f, others[0], func(b *database.Book) { b.Narrator = carryStr("Alfred Pennyworth") })
+	carryModify(t, f, others[1], func(b *database.Book) { b.Narrator = carryStr("Lucius Fox") })
+	carryModify(t, f, others[2], func(b *database.Book) { b.AddedAt = &carryEarly })
+	require.NoError(t, f.s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: survivor,
+		Field: database.FieldKeyNarrator, OverrideLocked: true, UpdatedAt: time.Now()}))
+
+	r := findRow(t, f.plan(t, "op-plan"), rowID)
+	require.True(t, r.Applicable(), "narrator is locked, so its disagreement holds nothing: %s: %s", r.Skipped, r.SkipReason)
+	require.Contains(t, r.Proposed["carry"], "date added 2023-03-01")
+	require.NotContains(t, r.Proposed["carry"], "narrator")
+
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
+	sb := carryBook(t, f, survivor)
+	require.True(t, sb.AddedAt.Equal(carryEarly))
+	require.True(t, sb.Narrator == nil || *sb.Narrator == "", "the locked narrator is never written")
+}
+
+// authorCarrySeed gives the survivor's siblings authors. Returns the author
+// ids by name, and sets a junction on the sibling that has one.
+type carryAuthors struct{ dick, barbara, placeholder int }
+
+func seedCarryAuthors(t *testing.T, f *fragFixture) carryAuthors {
+	t.Helper()
+	return carryAuthors{dick: f.authorID(t, "Dick Grayson"), barbara: f.authorID(t, "Barbara Gordon"), placeholder: f.authorID(t, "Unknown")}
+}
+
+// setCredits gives book id a primary author and its credit rows, as the
+// metadata writers do.
+func setCredits(t *testing.T, f *fragFixture, id string, primary int, credits ...database.BookAuthor) {
+	t.Helper()
+	carryModify(t, f, id, func(b *database.Book) { b.AuthorID = &primary })
+	for i := range credits {
+		credits[i].BookID = id
+	}
+	require.NoError(t, f.s.SetBookAuthors(id, credits))
+}
+
+func junction(t *testing.T, f *fragFixture, id string) []database.BookAuthor {
+	t.Helper()
+	got, err := f.s.GetBookAuthors(id)
+	require.NoError(t, err)
+	return got
+}
+
+// A survivor with no author takes the one real author its siblings agree on,
+// as ordered credit rows and a primary; the operation revert takes both back.
+func TestFragmentMergeCarry_AuthorFillAndRevert(t *testing.T) {
+	f := newFragFixture(t)
+	rowID, survivor, others := carrySet(t, f)
+	a := seedCarryAuthors(t, f)
+	// The sibling's credits are an ordered list: the co-author first in
+	// position, so the survivor must keep the order, not sort by id.
+	setCredits(t, f, others[1], a.dick,
+		database.BookAuthor{AuthorID: a.dick, Role: "author", Position: 0},
+		database.BookAuthor{AuthorID: a.barbara, Role: "co-author", Position: 1})
+	setCredits(t, f, others[3], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author", Position: 0})
+	setCredits(t, f, others[4], a.placeholder, database.BookAuthor{AuthorID: a.placeholder, Role: "author", Position: 0})
+	require.Nil(t, carryBook(t, f, survivor).AuthorID)
+
+	r := findRow(t, f.plan(t, "op-plan"), rowID)
+	require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
+	require.Contains(t, r.Proposed["carry"], `author "Dick Grayson"`)
+
+	out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
+	sb := carryBook(t, f, survivor)
+	require.NotNil(t, sb.AuthorID)
+	require.Equal(t, a.dick, *sb.AuthorID)
+	require.NotNil(t, sb.Author)
+	require.Equal(t, "Dick Grayson", sb.Author.Name)
+	got := junction(t, f, survivor)
+	require.Len(t, got, 2)
+	require.Equal(t, []int{a.dick, a.barbara}, []int{got[0].AuthorID, got[1].AuthorID})
+	require.Equal(t, []string{"author", "co-author"}, []string{got[0].Role, got[1].Role})
+	require.Equal(t, a.dick, *carryBook(t, f, others[1]).AuthorID, "the retired rows keep their own")
+	require.Len(t, junction(t, f, others[1]), 2)
+
+	changes, err := f.s.GetOperationChanges("op-apply")
+	require.NoError(t, err)
+	var carried []*database.OperationChange
+	for _, c := range changes {
+		if c.BookID == survivor && c.ChangeType == undo.ChangeTypeMergeCarryAuthor {
+			carried = append(carried, c)
+		}
+	}
+	require.Len(t, carried, 1)
+	require.True(t, undo.IsRestorable(carried[0]))
+	report, err := preflightUndoConflicts(f.s, "op-apply")
+	require.NoError(t, err)
+	require.Empty(t, report.CheckFailed, "%+v", report.CheckFailed)
+	require.Zero(t, report.NotRestorable, "%v", report.NotRestorableTypes)
+
+	rr, err := audiobooks.NewRevertService(f.s).RevertOperation("op-apply")
+	require.NoError(t, err)
+	require.Zero(t, rr.Failed, "%+v", rr)
+	rb := carryBook(t, f, survivor)
+	require.Nil(t, rb.AuthorID, "the primary goes back to none")
+	require.Nil(t, rb.Author)
+	require.Empty(t, junction(t, f, survivor), "and so do the credit rows")
+	require.Len(t, junction(t, f, others[1]), 2, "the siblings were never touched")
+}
+
+// A survivor whose only author is a placeholder has none: the carry replaces
+// its credit, and the revert puts the placeholder back exactly.
+func TestFragmentMergeCarry_AuthorReplacesPlaceholderAndRevertRestoresIt(t *testing.T) {
+	f := newFragFixture(t)
+	_, survivor, others := carrySet(t, f)
+	a := seedCarryAuthors(t, f)
+	setCredits(t, f, survivor, a.placeholder, database.BookAuthor{AuthorID: a.placeholder, Role: "author", Position: 0})
+	setCredits(t, f, others[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author", Position: 0})
+
+	const opID = "op-carry-author"
+	w := f.fragWriter(t, opID)
+	steps, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
+	require.NoError(t, err)
+	require.Equal(t, 1, steps)
+	sb := carryBook(t, f, survivor)
+	require.Equal(t, a.dick, *sb.AuthorID)
+	got := junction(t, f, survivor)
+	require.Len(t, got, 1)
+	require.Equal(t, a.dick, got[0].AuthorID, "the placeholder credit is replaced, not kept beside it")
+
+	rr, err := audiobooks.NewRevertService(f.s).RevertOperation(opID)
+	require.NoError(t, err)
+	require.Zero(t, rr.Failed, "%+v", rr)
+	rb := carryBook(t, f, survivor)
+	require.NotNil(t, rb.AuthorID)
+	require.Equal(t, a.placeholder, *rb.AuthorID)
+	got = junction(t, f, survivor)
+	require.Len(t, got, 1)
+	require.Equal(t, a.placeholder, got[0].AuthorID)
+
+	// A hand edit after the carry is a later change: the revert refuses it
+	// and writes nothing.
+	g := newFragFixture(t)
+	_, gs, gothers := carrySet(t, g)
+	ga := seedCarryAuthors(t, g)
+	setCredits(t, g, gothers[0], ga.dick, database.BookAuthor{AuthorID: ga.dick, Role: "author"})
+	_, err = carryOntoSurvivor(g.s, g.fragWriter(t, "op-edit"), g.root, g.path(carryDir), gs, gothers)
+	require.NoError(t, err)
+	require.NoError(t, g.s.SetBookAuthors(gs, []database.BookAuthor{{BookID: gs, AuthorID: ga.dick, Role: "author"},
+		{BookID: gs, AuthorID: ga.barbara, Role: "co-author", Position: 1}}))
+	rr, err = audiobooks.NewRevertService(g.s).RevertOperation("op-edit")
+	require.NoError(t, err)
+	require.NotZero(t, rr.Failed, "the junction was edited since: refused")
+	require.Equal(t, ga.dick, *carryBook(t, g, gs).AuthorID, "nothing was reverted")
+}
+
+// Members by different real authors are never guessed between: the row is held
+// on the numbered-set path and on the same-key path, whoever the survivor is,
+// and a placeholder author is missing rather than a disagreement.
+func TestFragmentMergeCarry_DisagreeingAuthorsHoldOnEveryPath(t *testing.T) {
+	t.Run("numbered set", func(t *testing.T) {
+		f := newFragFixture(t)
+		rowID, _, others := carrySet(t, f)
+		a := seedCarryAuthors(t, f)
+		setCredits(t, f, others[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author"})
+		setCredits(t, f, others[1], a.barbara, database.BookAuthor{AuthorID: a.barbara, Role: "author"})
+		r := findRow(t, f.plan(t, "op-plan"), rowID)
+		require.False(t, r.Applicable())
+		require.NotEmpty(t, r.Skipped)
+	})
+	t.Run("same-key group", func(t *testing.T) {
+		f := newFragFixture(t)
+		const dir = "lib/Frank Miller/Year One"
+		frags := f.chapterFrags(t, dir, "Year One", 6, 600)
+		a := seedCarryAuthors(t, f)
+		setCredits(t, f, frags[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author"})
+		setCredits(t, f, frags[1], a.barbara, database.BookAuthor{AuthorID: a.barbara, Role: "author"})
+		r := findRow(t, f.plan(t, "op-plan"), noParentRowID(f.path(dir), "year one"))
+		require.False(t, r.Applicable(), "the members are by different authors")
+		require.Equal(t, fragSkipFillConflict, r.Skipped)
+		require.Contains(t, r.SkipReason, "author")
+		require.Contains(t, r.SkipReason, "Dick Grayson")
+		out := f.apply(t, "op-plan", "op-apply", []string{r.RowID}, nil)
+		require.Zero(t, out.Applied, "%+v", out.Rows)
+	})
+	t.Run("a placeholder is missing, not a disagreement", func(t *testing.T) {
+		f := newFragFixture(t)
+		rowID, survivor, others := carrySet(t, f)
+		a := seedCarryAuthors(t, f)
+		setCredits(t, f, others[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author"})
+		setCredits(t, f, others[1], a.placeholder, database.BookAuthor{AuthorID: a.placeholder, Role: "author"})
+		r := findRow(t, f.plan(t, "op-plan"), rowID)
+		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
+		out := f.apply(t, "op-plan", "op-apply", []string{rowID}, nil)
+		require.Equal(t, 1, out.Applied, "%+v", out.Rows)
+		require.Equal(t, a.dick, *carryBook(t, f, survivor).AuthorID)
+	})
+}
+
+// A locked author is never written, and the carry stays idempotent: a second
+// pass finds the survivor's author carried and writes nothing, and a run cut
+// off between the credit rows and the primary finishes the primary.
+func TestFragmentMergeCarry_AuthorLockAndResume(t *testing.T) {
+	f := newFragFixture(t)
+	_, survivor, others := carrySet(t, f)
+	a := seedCarryAuthors(t, f)
+	setCredits(t, f, others[0], a.dick, database.BookAuthor{AuthorID: a.dick, Role: "author"})
+	require.NoError(t, f.s.UpsertMetadataFieldState(&database.MetadataFieldState{BookID: survivor,
+		Field: database.FieldKeyAuthorName, OverrideLocked: true, UpdatedAt: time.Now()}))
+	w := f.fragWriter(t, "op-locked")
+	steps, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
+	require.NoError(t, err)
+	require.Zero(t, steps)
+	require.Nil(t, carryBook(t, f, survivor).AuthorID, "a locked author is never carried")
+	require.Empty(t, junction(t, f, survivor))
+
+	g := newFragFixture(t)
+	_, gs, gothers := carrySet(t, g)
+	ga := seedCarryAuthors(t, g)
+	setCredits(t, g, gothers[0], ga.dick, database.BookAuthor{AuthorID: ga.dick, Role: "author"})
+	gw := g.fragWriter(t, "op-cut")
+	// The credit rows landed, the primary did not (the run was cut off).
+	require.NoError(t, g.s.SetBookAuthors(gs, []database.BookAuthor{{BookID: gs, AuthorID: ga.dick, Role: "author"}}))
+	steps, err = carryOntoSurvivor(g.s, gw, g.root, g.path(carryDir), gs, gothers)
+	require.NoError(t, err)
+	require.Equal(t, 1, steps, "the primary is what was left")
+	require.Equal(t, ga.dick, *carryBook(t, g, gs).AuthorID)
+	journaled := gw.Journaled()
+	steps, err = carryOntoSurvivor(g.s, gw, g.root, g.path(carryDir), gs, gothers)
+	require.NoError(t, err)
+	require.Zero(t, steps, "a second pass carries nothing")
+	require.Equal(t, journaled, gw.Journaled())
 }
 
 func mapKeys(m map[string]string) []string {
