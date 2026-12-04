@@ -22,6 +22,8 @@ github.com/falkcorp/audiobook-organizer/internal/chaptershape
 github.com/falkcorp/audiobook-organizer/internal/chaptersource
 github.com/falkcorp/audiobook-organizer/internal/dedup/unified
 github.com/falkcorp/audiobook-organizer/internal/fingerprint
+github.com/falkcorp/audiobook-organizer/internal/franchise
+github.com/falkcorp/audiobook-organizer/internal/handsoff
 github.com/falkcorp/audiobook-organizer/internal/logger
 github.com/falkcorp/audiobook-organizer/internal/matcher
 github.com/falkcorp/audiobook-organizer/internal/metastate
