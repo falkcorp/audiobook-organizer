@@ -59,9 +59,14 @@ func ChapterSetSource(chapters []Chapter) string {
 }
 
 // validateChapterSources enforces the write-side rule for Source: every chapter
-// of the set carries the same value, and that value is either empty (a writer
-// that records no provenance, the legacy shape) or a chaptersource.Valid
-// source. chaptersource.Unknown is a read-time value and is refused on write.
+// of the set carries the same value, and that value is a chaptersource.Valid
+// source or chaptersource.Unknown. The empty string is refused: every writer
+// names where its chapters came from, so an empty Source is a writer that forgot.
+//
+// Unknown is writable for exactly one reason: a verbatim copy of a set whose
+// origin was never recorded (the iTunes clone copies a source book's chapter
+// table to the clone). Such a copy must stay "unknown", not be refused and not be
+// relabelled with a guess. Use LegacyChapterCopy to turn a read-back set into one.
 func validateChapterSources(bookID string, chapters []Chapter) error {
 	first := chapters[0].Source
 	for i, c := range chapters {
@@ -70,10 +75,28 @@ func validateChapterSources(bookID string, chapters []Chapter) error {
 				bookID, i, c.Source, first)
 		}
 	}
-	if first != "" && !chaptersource.Valid(first) {
+	if first == "" {
+		return fmt.Errorf("chapters:%s: a chapter set must name its source (chaptersource.Embedded, Provider(name), Detected, Synthesized, or Unknown for a verbatim copy of a legacy set)", bookID)
+	}
+	if first != chaptersource.Unknown && !chaptersource.Valid(first) {
 		return fmt.Errorf("chapters:%s: %q is not a valid chapter source", bookID, first)
 	}
 	return nil
+}
+
+// LegacyChapterCopy returns chapters ready to be written to another book as a
+// verbatim copy: a set that was stored before provenance existed (empty Source)
+// is stamped chaptersource.Unknown, which SaveChaptersForBook accepts; a set that
+// already has a source keeps it. The input is not modified.
+func LegacyChapterCopy(chapters []Chapter) []Chapter {
+	out := make([]Chapter, len(chapters))
+	copy(out, chapters)
+	for i := range out {
+		if out[i].Source == "" {
+			out[i].Source = chaptersource.Unknown
+		}
+	}
+	return out
 }
 
 // chaptersKeyPrefix is the prefix every per-book chapters key shares.
@@ -122,6 +145,7 @@ func (p *PebbleStore) SaveChaptersForBook(bookID string, chapters []Chapter) err
 	if err := p.db.Set(chaptersKey(bookID), data, pebble.Sync); err != nil {
 		return fmt.Errorf("pebble set chapters:%s: %w", bookID, err)
 	}
+	p.chapterGen.Add(1)
 	return nil
 }
 
@@ -136,9 +160,19 @@ type ChapterSetScanner interface {
 	// decode is an error naming its key, not a skipped row: a queue built over a
 	// table it could not fully read would under-report.
 	ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error
+	// ChapterGeneration is a counter that moves on every chapter write
+	// (SaveChaptersForBook, DeleteChaptersForBook) and every write of a
+	// chapters.refused review item. Read it BEFORE a scan: a result built from a
+	// scan is then current as of that generation or newer, never older, so a cache
+	// keyed on it can only be too eager to rebuild, not stale. It counts this
+	// process's writes; it does not see the engine's other writers.
+	ChapterGeneration() uint64
 }
 
 var _ ChapterSetScanner = (*PebbleStore)(nil)
+
+// ChapterGeneration implements ChapterSetScanner.
+func (p *PebbleStore) ChapterGeneration() uint64 { return p.chapterGen.Load() }
 
 // ScanChapterSets implements ChapterSetScanner with one prefix iterator.
 func (p *PebbleStore) ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error {
@@ -167,5 +201,6 @@ func (p *PebbleStore) DeleteChaptersForBook(bookID string) error {
 	if err := p.db.Delete(chaptersKey(bookID), pebble.Sync); err != nil {
 		return fmt.Errorf("pebble delete chapters:%s: %w", bookID, err)
 	}
+	p.chapterGen.Add(1)
 	return nil
 }

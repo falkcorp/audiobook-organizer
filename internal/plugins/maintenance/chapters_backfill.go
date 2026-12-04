@@ -323,6 +323,9 @@ type chaptersBackfillCounters struct {
 	examined      atomic.Int64
 	skipMultiFile atomic.Int64
 	skipHasStored atomic.Int64
+	// skipProtected counts books Overwrite left alone because their stored set
+	// is detected or provider-sourced.
+	skipProtected atomic.Int64
 	// replaced counts books whose EXISTING chapters were overwritten. Kept
 	// apart from persisted so a repair run's summary distinguishes a fill from
 	// a rewrite — the two have very different blast radii.
@@ -358,10 +361,10 @@ func (c *chaptersBackfillCounters) summary(apply bool) string {
 		cleared = c.cleared.Load()
 	}
 	return fmt.Sprintf(
-		"examined=%d %s=%d (%d chapters, %d replacing existing) | %s=%d degenerate | skipped: multi-file=%d already-had=%d no-path=%d | "+
+		"examined=%d %s=%d (%d chapters, %d replacing existing) | %s=%d degenerate | skipped: multi-file=%d already-had=%d protected=%d no-path=%d | "+
 			"no-markers=%d probe-failed=%d persist-failed=%d | recovered-via-book-path=%d",
 		c.examined.Load(), verb, n, c.chaptersWorked.Load(), c.replaced.Load(), clearVerb, cleared,
-		c.skipMultiFile.Load(), c.skipHasStored.Load(), c.skipNoPath.Load(),
+		c.skipMultiFile.Load(), c.skipHasStored.Load(), c.skipProtected.Load(), c.skipNoPath.Load(),
 		c.noChapters.Load(), c.probeFailed.Load(), c.persistFailed.Load(),
 		c.recoveredViaBook.Load(),
 	)
@@ -545,6 +548,15 @@ func runChaptersBackfillCore(ctx context.Context, params chaptersBackfillParams,
 		if stored, err := store.GetChaptersForBook(id); err == nil && len(stored) > 0 {
 			if !params.Overwrite {
 				c.skipHasStored.Add(1)
+				return nil
+			}
+			// Overwrite repairs a WRONG embedded or legacy timeline. A set the
+			// detector or a provider wrote is better than the container's own
+			// markers by construction (it ranks above them on the ladder,
+			// chaptersource), so replacing it with embedded markers is a
+			// downgrade, not a repair. Checked before the file is read.
+			if src := database.ChapterSetSource(stored); src == chaptersource.Detected || chaptersource.IsProvider(src) {
+				c.skipProtected.Add(1)
 				return nil
 			}
 			replacing = true

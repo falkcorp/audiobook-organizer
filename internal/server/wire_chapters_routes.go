@@ -11,8 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// wireChaptersRoutes registers the chapter review queue (GET only, library.view,
-// the same guard as the universal review list). It writes nothing.
+// wireChaptersRoutes registers the chapter review queue (GET only). It writes
+// nothing, but it requires library.edit_metadata and not library.view: a miss
+// derives the queue from the whole library, and the list is the curator's
+// worklist, so it is not offered to every viewer.
 func (s *Server) wireChaptersRoutes(protected *gin.RouterGroup, h *chaptershandler.Handler) {
-	protected.GET("/chapters/review", s.perm(auth.PermLibraryView), h.ListReview)
+	protected.GET("/chapters/review", s.perm(auth.PermLibraryEditMetadata), h.ListReview)
 }

@@ -220,3 +220,98 @@ func TestListReview_UnscannableStoreIs503NotAnEmptyQueue(t *testing.T) {
 		t.Fatalf("nil store: status %d, want 503", status)
 	}
 }
+
+// The queue is cached, so a write through the real store must still show on the
+// very next request: every path that changes what the queue derives moves the
+// store's chapter generation.
+func TestListReview_SeesChapterAndRefusalWritesImmediately(t *testing.T) {
+	s := seed(t)
+	h := chaptershandler.New(s)
+	reasonsOf := func() map[string][]string {
+		t.Helper()
+		code, p, body := get(t, h, "?limit=1000")
+		if code != http.StatusOK {
+			t.Fatalf("status %d: %s", code, body)
+		}
+		by := map[string][]string{}
+		for _, it := range p.Items {
+			by[it.Title] = it.Reasons
+		}
+		return by
+	}
+	idOf := func(title string) string {
+		t.Helper()
+		rows, err := s.ListBookSearchRows()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range rows {
+			if b.Title == title {
+				return b.ID
+			}
+		}
+		t.Fatalf("no book %q", title)
+		return ""
+	}
+
+	if got := reasonsOf(); len(got["Year One"]) != 1 {
+		t.Fatalf("before: %v", got)
+	}
+	// A save replaces the missing set with an accepted one.
+	if err := s.SaveChaptersForBook(idOf("Year One"), chapterSet(chaptersource.Detected, "Chapter One", "Chapter Two")); err != nil {
+		t.Fatal(err)
+	}
+	if got := reasonsOf(); len(got["Year One"]) != 0 {
+		t.Fatalf("after SaveChaptersForBook the book must leave the queue: %v", got)
+	}
+	// A delete puts it back (no stored set is the synthesized fallback again).
+	if err := s.DeleteChaptersForBook(idOf("Year One")); err != nil {
+		t.Fatal(err)
+	}
+	if got := reasonsOf(); len(got["Year One"]) != 1 {
+		t.Fatalf("after DeleteChaptersForBook the book must be back: %v", got)
+	}
+	// A refusal raised and then cleared.
+	id := idOf("Hush")
+	if _, err := s.RaiseChapterRefusal(database.ChapterRefusalPayload{BookID: id, AttemptedSource: chaptersource.Detected, Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reasonsOf(); len(got["Hush"]) != 0 {
+		// Hush has an accepted detected set, so the refusal is superseded and does not list it.
+		t.Fatalf("a refusal on a book with an accepted set must not list it: %v", got)
+	}
+	zero := idOf("Zero Year")
+	if ok, err := s.ClearChapterRefusal(zero); err != nil || !ok {
+		t.Fatalf("ClearChapterRefusal: %v %v", ok, err)
+	}
+	got := reasonsOf()
+	if len(got["Zero Year"]) != 1 || got["Zero Year"][0] != "synthesized" {
+		t.Fatalf("after ClearChapterRefusal the refused reason must be gone: %v", got)
+	}
+}
+
+func TestListReview_FiltersTheNewReasons(t *testing.T) {
+	s := newStore(t)
+	irregular := []database.Chapter{
+		{ID: 0, StartSec: 0, EndSec: 410, Title: "Track 01", Source: chaptersource.Embedded},
+		{ID: 1, StartSec: 410, EndSec: 1230, Title: "Track 02", Source: chaptersource.Embedded},
+		{ID: 2, StartSec: 1230, EndSec: 1900, Title: "Track 03", Source: chaptersource.Embedded},
+		{ID: 3, StartSec: 1900, EndSec: 3300, Title: "Track 04", Source: chaptersource.Embedded},
+	}
+	if err := s.SaveChaptersForBook(addBook(t, s, "Arkham Asylum", 1, 3300), irregular); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveChaptersForBook(addBook(t, s, "Hush", 1, 6000), []database.Chapter{{ID: 0, StartSec: 0, EndSec: 6000, Title: "Hush", Source: chaptersource.Embedded}}); err != nil {
+		t.Fatal(err)
+	}
+	h := chaptershandler.New(s)
+	for reason, title := range map[string]string{"needs_titles": "Arkham Asylum", "single_chapter": "Hush"} {
+		code, p, body := get(t, h, "?reason="+reason)
+		if code != http.StatusOK || p.Total != 1 || p.Items[0].Title != title {
+			t.Fatalf("reason=%s: %d %s", reason, code, body)
+		}
+		if p.Counts["needs_titles"] != 1 || p.Counts["single_chapter"] != 1 || p.Counts["fake_markers"] != 0 {
+			t.Errorf("reason=%s counts: %v", reason, p.Counts)
+		}
+	}
+}

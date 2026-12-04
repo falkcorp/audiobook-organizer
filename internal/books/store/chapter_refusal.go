@@ -79,7 +79,7 @@ func (p *PebbleStore) RaiseChapterRefusal(payload ChapterRefusalPayload) (Review
 	if err != nil {
 		return ReviewItem{}, fmt.Errorf("chapter refusal for %s: encode payload: %w", payload.BookID, err)
 	}
-	return p.UpsertReviewItem(ReviewItem{
+	item, err := p.UpsertReviewItem(ReviewItem{
 		Kind:     ReviewKindChaptersRefused,
 		DedupKey: ChapterRefusalDedupKey(payload.BookID),
 		// FolderRef is the producer-scoped subject; for this kind it is the book ID.
@@ -87,6 +87,19 @@ func (p *PebbleStore) RaiseChapterRefusal(payload ChapterRefusalPayload) (Review
 		Summary:   fmt.Sprintf("%s chapters refused: %s", payload.AttemptedSource, payload.Reason),
 		Payload:   string(body),
 	})
+	if err == nil {
+		p.noteChapterRefusalWrite(ReviewKindChaptersRefused)
+	}
+	return item, err
+}
+
+// noteChapterRefusalWrite bumps the chapter generation when a review item of the
+// refusal kind was written, so the chapter review queue's cache sees it. Every
+// path that can change a refusal item (upsert, decide, claim, delete) reaches it.
+func (p *PebbleStore) noteChapterRefusalWrite(kind string) {
+	if kind == ReviewKindChaptersRefused {
+		p.chapterGen.Add(1)
+	}
 }
 
 func (p *PebbleStore) ClearChapterRefusal(bookID string) (bool, error) {

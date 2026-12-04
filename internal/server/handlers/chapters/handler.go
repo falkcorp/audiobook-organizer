@@ -37,7 +37,8 @@ const (
 
 // Handler serves GET /api/v1/chapters/review.
 type Handler struct {
-	deps chapterreview.Deps
+	// index is nil when the store cannot scan chapter sets; ListReview answers 503.
+	index *chapterreview.Index
 }
 
 // Store is what the handler reads: the bulk library readers and the review item
@@ -58,7 +59,10 @@ func New(store Store) *Handler {
 		return h
 	}
 	sets, _ := database.AsCapability[database.ChapterSetScanner](store)
-	h.deps = chapterreview.Deps{Library: store, Reviews: store, Sets: sets}
+	if sets == nil {
+		return h
+	}
+	h.index = chapterreview.NewIndex(chapterreview.Deps{Library: store, Reviews: store, Sets: sets}, chapterreview.DefaultTTL)
 	return h
 }
 
@@ -74,7 +78,7 @@ type reviewPage struct {
 //
 // Query parameters, every one of them reflected in a pasteable URL:
 //
-//	reason  synthesized | fake_markers | refused   (absent = any)
+//	reason  synthesized | fake_markers | single_chapter | needs_titles | refused   (absent = any)
 //	files   single | multi                         (absent = any)
 //	q       case-insensitive substring of title or author
 //	sort    title (default) | duration | files
@@ -86,7 +90,7 @@ type reviewPage struct {
 // mistyped reason that quietly meant "any" would show the whole queue under the
 // wrong heading.
 func (h *Handler) ListReview(c *gin.Context) {
-	if h.deps.Library == nil || h.deps.Sets == nil {
+	if h.index == nil {
 		httputil.RespondWithServiceUnavailable(c, "chapter review is not available on this store")
 		return
 	}
@@ -94,7 +98,7 @@ func (h *Handler) ListReview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	res, err := chapterreview.Build(c.Request.Context(), h.deps, q)
+	res, err := h.index.Query(c.Request.Context(), q)
 	if err != nil {
 		httputil.InternalError(c, "failed to build the chapter review queue", err)
 		return
