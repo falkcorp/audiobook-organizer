@@ -50,9 +50,11 @@ type audioRetryLedger struct {
 // They have to be. The post-scan hook's organize runs under library.scan's
 // ConcurrencyKey and the scheduled library.organize under its own, so the two
 // can be inside the gate at once over the same book. With a separate check and
-// record, both read "due", both probed the row, and one failed probe was counted
-// as two attempts toward the ceiling (database.DeepScanMaxAttempts is three), the
-// very burst the gap exists to prevent. A row belongs to one book and a book to
+// record, both read "due" and both probed the row: duplicate probes of one file, and
+// two stores of the same row of which the last one won, so a result was lost. The
+// attempt count is not what goes wrong (both runs started from the same stored
+// count), and the gap exists to keep a burst of scans from walking a row to the
+// ceiling (database.DeepScanMaxAttempts is three). A row belongs to one book and a book to
 // one worker within a run (audioGate.evaluate), but nothing partitions rows
 // between runs, so the claim is what keeps two runs off one row.
 //

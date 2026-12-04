@@ -67,7 +67,7 @@ var appConfigRatchet = map[string]int{
 	"internal/metabatch":                  3,
 	"internal/metadata":                   6,
 	"internal/metafetch":                  64,
-	"internal/organizer":                  27,
+	"internal/organizer":                  24,
 	"internal/plugins/acoustid":           13,
 	"internal/plugins/dedup":              10,
 	"internal/plugins/deluge":             4,

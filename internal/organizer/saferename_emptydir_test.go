@@ -148,7 +148,7 @@ func TestOrganize_DirectoryBookOntoEmptyTargetDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stats := svc.organizeBooksHeld(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil, nil)
+	stats := svc.organizeBooksHeld(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil, nil, nil)
 	if stats.Failed != 0 || stats.Skipped != 0 {
 		t.Fatalf("directory book onto an empty target must organize, got %+v", stats)
 	}

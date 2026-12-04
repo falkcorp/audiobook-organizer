@@ -173,7 +173,7 @@ func TestOrganizeBooks_LogsCollisionWhenTwoBooksShareATargetPath(t *testing.T) {
 	testLog := &warnCapturingLogger{}
 
 	stats := svc.organizeBooksHeld(context.Background(),
-		[]database.Book{*bookA, *bookB, *bookC}, nil, testLog, "", false, nil, nil)
+		[]database.Book{*bookA, *bookB, *bookC}, nil, testLog, "", false, nil, nil, nil)
 
 	// (a) No behavior change: all three books still organize successfully.
 	if stats.Failed != 0 {
