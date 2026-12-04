@@ -555,12 +555,19 @@ func (p *RevertPlan) PredictedPrimary(bookID string) (*int, bool) {
 
 // primaryRestoredBy is the primary AuthorID reverting c writes back, for the
 // rows that change a book's primary: an author merge/reclassify credits move
-// that repointed it, and an author_id_repoint.
+// that repointed it, a merge carry that gave a survivor its author, and an
+// author_id_repoint.
 func primaryRestoredBy(c *database.OperationChange) (*int, bool) {
 	switch c.ChangeType {
 	case ChangeTypeAuthorMergeCredits, ChangeTypeAuthorReclassifyCredits:
 		snap, move, err := decodeCreditsMove(c)
 		if err != nil || !move.PrimaryChanged {
+			return nil, false
+		}
+		return snap.AuthorID, true
+	case ChangeTypeMergeCarryAuthor:
+		snap, _, err := DecodeMergeCarryAuthor(c)
+		if err != nil {
 			return nil, false
 		}
 		return snap.AuthorID, true

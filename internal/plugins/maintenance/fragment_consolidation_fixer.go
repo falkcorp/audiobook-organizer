@@ -1290,6 +1290,23 @@ type fragLibrary struct {
 	// survivorOf; flagFollowsLoaded says it was read.
 	flagFollows       map[string]merge.FlagFollow
 	flagFollowsLoaded bool
+	// survivorLocks reads a book's user field locks (database.LoadFieldLocks,
+	// which fails closed). The merge carry asks it only for a survivor whose
+	// carry shows a conflict, so a conflict on a field the user locked (never
+	// written) does not hold the row. nil (a library built without a store)
+	// locks nothing, which holds a conflicting row: the safe side.
+	survivorLocks func(bookID string) (*database.FieldLocks, error)
+}
+
+// readLocksFrom sets lib.survivorLocks to read from store.
+func (lib *fragLibrary) readLocksFrom(store OpsStore) {
+	lib.survivorLocks = func(id string) (*database.FieldLocks, error) {
+		l, err := database.LoadFieldLocks(store, id)
+		if err != nil {
+			return nil, err
+		}
+		return &l, nil
+	}
 }
 
 // mergeFlagFollows is lib.flagFollows, read from the sibling-move journals
@@ -1359,6 +1376,7 @@ func (f *fragmentFixer) loadLibrary(store OpsStore) (*fragLibrary, error) {
 func (f *fragmentFixer) loadLibraryFrom(store OpsStore, list func(limit, offset int) ([]database.BookCore, error),
 	listFiles func() ([]database.BookFileCore, error)) (*fragLibrary, error) {
 	lib := newFragLibrary()
+	lib.readLocksFrom(store)
 	books, err := list(0, 0)
 	if err != nil {
 		return nil, fmt.Errorf("list books: %w", err)
@@ -1470,14 +1488,24 @@ func (lib *fragLibrary) realAuthorID(b fragBook, dir string) *int {
 	if b.AuthorID == nil {
 		return nil
 	}
-	name := lib.authors[*b.AuthorID]
+	return realAuthorOf(lib.authors[*b.AuthorID], b.AuthorID, dir)
+}
+
+// realAuthorOf is the test realAuthorID applies, on a name instead of a
+// library: id when name (the author row id names) can be a person's, nil when
+// it is junk copied from a path. The merge carry (fragment_merge_carry.go)
+// applies it at apply time too, where there is no library snapshot.
+func realAuthorOf(name string, id *int, dir string) *int {
+	if id == nil {
+		return nil
+	}
 	if authorname.IsPlaceholderAuthor(name) {
 		return nil
 	}
 	if k := junkLettersKey(name); k != "" && k == junkLettersKey(filepath.Base(filepath.Clean(dir))) && !personShapedName(name) {
 		return nil
 	}
-	return b.AuthorID
+	return id
 }
 
 // realSeriesID is b's series for the numbered-set checks, or nil when the
@@ -4020,6 +4048,14 @@ type fragGroupPlan struct {
 	// own numbering, "27 1" at 27); nil for a key group, whose positions
 	// are chapterPos's. Read through memberPos.
 	Pos map[string]metadata.ChapterPos
+
+	// carryHold is the skip kind noParentRow set because of the merge carry
+	// (fragment_merge_carry.go): fragSkipFillConflict, or fragSkipUnreadable
+	// when the carry could not be planned. "" when the carry did not hold the
+	// row. joinExisting clears exactly that hold when the row becomes a join,
+	// which carries nothing (Apply's join branch never calls
+	// carryOntoSurvivor). Not serialized.
+	carryHold string
 }
 
 // memberPos is c's chapter position in plan: the set's numbering when the
@@ -5667,9 +5703,15 @@ func (f *fragmentFixer) joinExisting(lib *fragLibrary, r *repairs.Row, plan *fra
 	r.RowID = existingRowID(plan.Dir, plan.Key)
 	r.Class = fragClassExistingBook
 	r.Risk = repairs.RiskReview
-	if r.Skipped == fragSkipNoSurvivor {
+	// The holds that only a survivor can have: no survivor to elect, and the
+	// merge carry's (a conflict, or a carry that could not be planned). A join
+	// has no survivor and carries nothing onto the existing book, so neither
+	// applies. plan.carryHold names the carry's hold, so an unreadable-row
+	// hold for any other cause is kept.
+	if r.Skipped == fragSkipNoSurvivor || (plan.carryHold != "" && r.Skipped == plan.carryHold) {
 		r.Skipped, r.SkipReason = "", ""
 	}
+	plan.carryHold = ""
 	r.BookIDs = append(r.BookIDs, e.id)
 	sort.Strings(r.BookIDs)
 	for i := range r.Members {
@@ -6240,8 +6282,10 @@ func (f *fragmentFixer) noParentRow(lib *fragLibrary, dir, key string, cs []*fra
 		r.Skipped, r.SkipReason = fragSkipNoSurvivor, "no member can take the others' files: none is organized and primary, and none is a primary unorganized book either (an organized member that is not primary blocks the fallback)"
 	case carryErr != nil:
 		r.Skipped, r.SkipReason = fragSkipUnreadable, "the date, cover and narrator the merged book would carry could not be planned: "+carryErr.Error()
+		plan.carryHold = fragSkipUnreadable
 	case len(carry.Conflicts) > 0:
 		r.Skipped, r.SkipReason = fragSkipFillConflict, "the members disagree on what the merged book would take, so one would be a guess: "+strings.Join(carry.Conflicts, "; ")
+		plan.carryHold = fragSkipFillConflict
 	}
 	if k, why := f.guard(lib, books, extra); k != "" {
 		r.Class, r.Skipped, r.SkipReason = fragClassManual, k, why
@@ -6280,6 +6324,7 @@ func (f *fragmentFixer) replanWith(ctx context.Context, planned repairs.Row, bea
 		return repairs.Row{}, err
 	}
 	lib := newFragLibrary()
+	lib.readLocksFrom(store)
 	lib.window = windowIndexVia(st)
 	all, err := store.GetAllSeries()
 	if err != nil {
@@ -8146,7 +8191,7 @@ func (f *fragmentFixer) Apply(ctx context.Context, w *repairs.Writer, fresh repa
 		// date added, a cover, a narrator, ...) goes onto it before anything
 		// moves, so a row can never count as finished without it. The
 		// writes are idempotent and journaled (fragment_merge_carry.go).
-		carried, err := carryOntoSurvivor(store, w, f.p.deps.RootDir(), plan.SurvivorID, planSourceIDs(plan))
+		carried, err := carryOntoSurvivor(store, w, f.p.deps.RootDir(), plan.Dir, plan.SurvivorID, planSourceIDs(plan))
 		steps += carried
 		if err != nil {
 			return partial(err)
