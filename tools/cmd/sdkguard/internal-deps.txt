@@ -15,6 +15,7 @@
 
 github.com/falkcorp/audiobook-organizer/internal/audioutil
 github.com/falkcorp/audiobook-organizer/internal/auth
+github.com/falkcorp/audiobook-organizer/internal/authorname
 github.com/falkcorp/audiobook-organizer/internal/books/store
 github.com/falkcorp/audiobook-organizer/internal/cache
 github.com/falkcorp/audiobook-organizer/internal/chaptershape
