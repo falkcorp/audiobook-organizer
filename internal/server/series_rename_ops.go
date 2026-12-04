@@ -203,7 +203,8 @@ func restoredAuthorRows(res *audiobookspkg.RevertResult) bool {
 		return true
 	}
 	for _, t := range []string{undo.ChangeTypeAuthorMergeCredits, undo.ChangeTypeAuthorMergeDelete, undo.ChangeTypeAuthorRename,
-		undo.ChangeTypeAuthorIDRepoint, undo.ChangeTypeAuthorReclassifyCredits, undo.ChangeTypeAuthorReclassifyDelete} {
+		undo.ChangeTypeAuthorIDRepoint, undo.ChangeTypeAuthorReclassifyCredits, undo.ChangeTypeAuthorReclassifyDelete,
+		undo.ChangeTypeMergeCarryAuthor} {
 		if res.RestoredTypes[t] > 0 {
 			return true
 		}

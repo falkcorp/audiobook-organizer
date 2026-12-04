@@ -1222,6 +1222,8 @@ func (rs *RevertService) revertChangeIn(c *database.OperationChange, plan *undo.
 		return rs.revertAuthorRename(c)
 	case undo.ChangeTypeAuthorIDRepoint:
 		return rs.revertAuthorIDRepoint(c)
+	case undo.ChangeTypeMergeCarryAuthor:
+		return rs.revertMergeCarryAuthor(c)
 	case undo.ChangeTypeAuthorMergeCredits:
 		return rs.revertAuthorMergeCredits(c)
 	case undo.ChangeTypeAuthorMergeDelete:
@@ -3191,6 +3193,17 @@ func (rs *RevertService) revertJunkAuthorCredits(c *database.OperationChange) er
 		return err
 	}
 	return rs.revertCreditsMove(c, snap, move.CreditsAfter, move.PrimaryChanged, move.PrimaryAfter, "junk-author repair")
+}
+
+// revertMergeCarryAuthor takes back the author a merge gave its survivor: the
+// junction and primary go back to what the carry replaced, only while the book
+// still holds exactly what the carry wrote (revertCreditsMove).
+func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) error {
+	snap, move, err := undo.DecodeMergeCarryAuthor(c)
+	if err != nil {
+		return err
+	}
+	return rs.revertCreditsMove(c, snap, move.CreditsAfter, true, move.PrimaryAfter, "merge author carry")
 }
 
 // revertCreditsBackfill puts back the credit lists and the four flat

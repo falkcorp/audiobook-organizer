@@ -6,7 +6,11 @@
 package maintenance
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
 // What a merge carries onto its survivor.
@@ -46,20 +51,39 @@ import (
 //     source (in the order given: chapter order) that has one. A survivor
 //     that has a cover FILE named for its id (metadata.CoverPathForBook,
 //     which the cover routes serve before cover_url) has a cover too.
+//   - author: a REAL author is one that names a person: realAuthorOf, which
+//     counts a placeholder ("Unknown", "read by narrator") or the folder's own
+//     name as missing. The members (survivor and sources) must agree on it: two
+//     different real authors among them are a conflict, whoever the survivor
+//     is, and the row is HELD (skipped_fill_conflict), because a set by
+//     different authors is not one work. The rule is the numbered-set check's
+//     (numberedSets: sameOrMissing over realAuthorID), applied on every path
+//     that reaches the merge, the same-key groups included. It compares the
+//     PRIMARY author only, which is all a plan from the library listing can
+//     read; the credit list is not part of the agreement. When the survivor
+//     has no real author and the sources agree on one, the survivor takes the
+//     first agreeing source's credit list (its ordered credit rows, which is
+//     how an author is always stored) and its primary. Placeholder credits the
+//     survivor holds are replaced; a survivor holding a real credit anywhere
+//     in its list is left alone.
 //
-// A field the user locked (database.LoadFieldLocks) is never written; locks
-// are read at apply time only (the plan has no store). The author is not
-// carried: a fill-empty author is a credit-junction write with no revertable
-// metadata_update row, and the fragment planner already holds a set whose
-// members disagree on the author. A source whose cover is only an id-named
-// file (no cover_url) is not carried either; the metadata writers always set
-// both.
+// A field the user locked (database.LoadFieldLocks) is never written, and
+// holds nothing: a conflict on a locked field is no conflict, because nothing
+// is guessed. Apply reads the locks of the survivor; the plan reads them too,
+// but only when there is something to carry (fragCarryPlan), so a library
+// listing of thousands of rows asks the store for the few that matter. A
+// source whose cover is only an id-named file (no cover_url) is not carried;
+// the metadata writers always set both.
 //
-// UNDO. Every write is journaled first as a metadata_update row (the
+// UNDO. Every scalar write is journaled first as a metadata_update row (the
 // revertable fields of undo.revertableBookFields), compare-and-set against
 // the value the write replaced, so the operation revert puts the survivor's
-// original fields back. The writes are idempotent: a resumed row finds the
-// survivor already carrying the target and writes nothing.
+// original fields back. The author is journaled as one merge_carry_author row
+// (undo.ChangeTypeMergeCarryAuthor): the survivor's credit list and primary
+// before, the list and primary written, reversed as a unit by the same
+// compare-and-set the other credit moves use. The writes are idempotent: a
+// resumed row finds the survivor already carrying the target and writes
+// nothing.
 
 // carryFacts are the fields of one book the carry reads, held by value (a
 // library listing keeps one per book, and must not pin its source rows).
@@ -68,6 +92,9 @@ type carryFacts struct {
 	AddedAt                  time.Time
 	Narrator, ASIN, CoverURL string
 	SeriesID, SeriesSequence *int
+	// AuthorID is the primary author as stored (nil none). Whether it is a
+	// REAL author is the environment's to say (carryEnv.realAuthor).
+	AuthorID *int
 }
 
 func intCopy(p *int) *int {
@@ -87,7 +114,7 @@ func strOf(p *string) string {
 
 func carryFactsOf(b *database.Book) carryFacts {
 	c := carryFacts{Narrator: strOf(b.Narrator), ASIN: strOf(b.ASIN), CoverURL: strOf(b.CoverURL),
-		SeriesID: intCopy(b.SeriesID), SeriesSequence: intCopy(b.SeriesSequence)}
+		SeriesID: intCopy(b.SeriesID), SeriesSequence: intCopy(b.SeriesSequence), AuthorID: intCopy(b.AuthorID)}
 	if t := b.EffectiveAddedAt(); t != nil {
 		c.AddedAt = *t
 	}
@@ -96,7 +123,7 @@ func carryFactsOf(b *database.Book) carryFacts {
 
 func carryFactsOfCore(b *database.BookCore) carryFacts {
 	c := carryFacts{Narrator: strOf(b.Narrator), ASIN: strOf(b.ASIN), CoverURL: strOf(b.CoverURL),
-		SeriesID: intCopy(b.SeriesID), SeriesSequence: intCopy(b.SeriesSequence)}
+		SeriesID: intCopy(b.SeriesID), SeriesSequence: intCopy(b.SeriesSequence), AuthorID: intCopy(b.AuthorID)}
 	if t := b.EffectiveAddedAt(); t != nil {
 		c.AddedAt = *t
 	}
@@ -105,7 +132,7 @@ func carryFactsOfCore(b *database.BookCore) carryFacts {
 
 // book is a stand-in row carrying just these facts, for the shared planner.
 func (c carryFacts) book(id string) *database.Book {
-	b := &database.Book{ID: id, SeriesID: c.SeriesID, SeriesSequence: c.SeriesSequence}
+	b := &database.Book{ID: id, SeriesID: c.SeriesID, SeriesSequence: c.SeriesSequence, AuthorID: c.AuthorID}
 	set := func(dst **string, v string) {
 		if v != "" {
 			*dst = &v
@@ -129,13 +156,21 @@ type mergeCarryPlan struct {
 	CoverURL       *string
 	SeriesID       *int
 	SeriesSequence *int
-	// Conflicts names fields the survivor lacks and the sources disagree on.
+	// Author is the real author the survivor is given (nil: none). From names
+	// the source whose credit list it takes.
+	Author *carryAuthor
+	// Conflicts names the fields the members disagree on: a field the survivor
+	// lacks and the sources differ on, or an author the members differ on.
 	Conflicts []string
 }
 
-// empty reports whether the plan writes nothing.
-func (p mergeCarryPlan) empty() bool {
-	return p.AddedAt == nil && p.Narrator == nil && p.ASIN == nil && p.CoverURL == nil && p.SeriesID == nil
+// carryAuthor is a real author (realAuthorOf) of a book.
+type carryAuthor struct {
+	ID   int
+	Name string
+	// From is the source book whose credit list the survivor takes (set on a
+	// plan's Author; empty on what carryEnv.realAuthor returns).
+	From string
 }
 
 // summary is the plan as the row's preview shows it ("" when it writes
@@ -158,6 +193,9 @@ func (p mergeCarryPlan) summary() string {
 		}
 		parts = append(parts, s)
 	}
+	if p.Author != nil {
+		parts = append(parts, "author "+strconv.Quote(p.Author.Name))
+	}
 	if p.CoverURL != nil {
 		parts = append(parts, "cover "+*p.CoverURL)
 	}
@@ -172,14 +210,19 @@ type carryEnv struct {
 	// ownCover reports whether the survivor has a cover file named for its id.
 	// Asked only when the survivor has no cover_url and a source has one.
 	ownCover func() bool
-	// locks is the survivor's lock set; nil (plan time) locks nothing.
+	// realAuthor is b's primary author when it names a person (realAuthorOf),
+	// nil when b has none or only a placeholder. A book the environment cannot
+	// see answers nil. nil (the function) skips the author entirely.
+	realAuthor func(b *database.Book) (*carryAuthor, error)
+	// locks is the survivor's lock set; nil locks nothing.
 	locks *database.FieldLocks
 }
 
 func (e carryEnv) locked(key string) bool { return e.locks != nil && e.locks.Locked(key) }
 
 // noCarryAuthors is the author store PlanFillEmpty is given: the author is
-// never filled (see above), so it is never asked.
+// carried by planAuthorCarry, not by PlanFillEmpty (the survivor copy handed to
+// it already has one, so its author branch never runs), so it is never asked.
 type noCarryAuthors struct{}
 
 func (noCarryAuthors) GetBookAuthors(string) ([]database.BookAuthor, error) { return nil, nil }
@@ -206,23 +249,42 @@ func planMergeCarry(survivor *database.Book, sources []*database.Book, env carry
 		}
 	}
 
-	// PlanFillEmpty also fills the author; it is never carried, so the keep
-	// handed to it already has one and its author branch does not run.
-	keep := *survivor
-	placeholder := 0
-	keep.AuthorID = &placeholder
-	fills, err := dedup.PlanFillEmpty(noCarryAuthors{}, &keep, live)
+	// PlanFillEmpty compares and tests emptiness on the raw strings, so it is
+	// handed trimmed copies (never the rows themselves: a store may hand out
+	// shared pointers): "Alfred" and "Alfred " agree, and a whitespace-only
+	// narrator is empty.
+	//
+	// A field the user locked is never written, so it must not hold the row
+	// either: the survivor copy handed to PlanFillEmpty carries a stand-in
+	// value for each locked field, which PlanFillEmpty treats as "survivor
+	// already has one" and neither fills nor reports a conflict on.
+	// The author is filled by the carry itself, not by PlanFillEmpty (see
+	// planAuthorCarry); the same stand-in keeps its author branch from running.
+	keep := trimmedCarryCopy(survivor)
+	stand := "locked"
+	standID := 0
+	keep.AuthorID = &standID
+	if env.locked(database.FieldKeyNarrator) {
+		keep.Narrator = &stand
+	}
+	if env.locked(database.FieldKeyASIN) {
+		keep.ASIN = &stand
+	}
+	if env.locked(database.FieldKeySeriesName) {
+		keep.SeriesID = &standID
+	}
+	trimmedLive := make([]*database.Book, len(live))
+	for i, s := range live {
+		trimmedLive[i] = trimmedCarryCopy(s)
+	}
+	fills, err := dedup.PlanFillEmpty(noCarryAuthors{}, keep, trimmedLive)
 	if err != nil {
 		return plan, fmt.Errorf("fill-empty plan for %s: %w", survivor.ID, err)
 	}
 	plan.Conflicts = fills.Conflicts
-	if !env.locked(database.FieldKeyNarrator) {
-		plan.Narrator = fills.Values.Narrator
-	}
-	if !env.locked(database.FieldKeyASIN) {
-		plan.ASIN = fills.Values.ASIN
-	}
-	if id := fills.Values.SeriesID; id != nil && !env.locked(database.FieldKeySeriesName) {
+	plan.Narrator = fills.Values.Narrator
+	plan.ASIN = fills.Values.ASIN
+	if id := fills.Values.SeriesID; id != nil {
 		ok, err := env.seriesExists(*id)
 		if err != nil {
 			return plan, fmt.Errorf("read series %d: %w", *id, err)
@@ -233,6 +295,10 @@ func planMergeCarry(survivor *database.Book, sources []*database.Book, env carry
 				plan.SeriesSequence = fills.Values.SeriesSequence
 			}
 		}
+	}
+
+	if err := planAuthorCarry(survivor, live, env, &plan); err != nil {
+		return plan, err
 	}
 
 	if !hasCoverURL(survivor) && !env.locked(database.FieldKeyCoverURL) {
@@ -250,13 +316,77 @@ func planMergeCarry(survivor *database.Book, sources []*database.Book, env carry
 	return plan, nil
 }
 
+// planAuthorCarry decides the author: a conflict when the members' real
+// authors differ (whoever the survivor is: a set by different authors is not
+// one work), else a fill when the survivor has no real author and a source has
+// one. See the file's header for the rule and why only the primary is compared.
+func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEnv, plan *mergeCarryPlan) error {
+	if env.realAuthor == nil {
+		return nil
+	}
+	have, err := env.realAuthor(survivor)
+	if err != nil {
+		return fmt.Errorf("author of %s: %w", survivor.ID, err)
+	}
+	survivorHas := have != nil
+	var fill *carryAuthor
+	for _, s := range live {
+		a, err := env.realAuthor(s)
+		if err != nil {
+			return fmt.Errorf("author of %s: %w", s.ID, err)
+		}
+		if a == nil {
+			continue
+		}
+		if have != nil && a.ID != have.ID {
+			plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("author: the members are by different authors (%q, %q)", have.Name, a.Name))
+			return nil
+		}
+		if have == nil {
+			have = a
+		}
+		if fill == nil {
+			c := *a
+			c.From = s.ID
+			fill = &c
+		}
+	}
+	if !survivorHas && fill != nil && !env.locked(database.FieldKeyAuthorName) {
+		plan.Author = fill
+	}
+	return nil
+}
+
+// trimmedCarryCopy is a shallow copy of b whose narrator and ASIN are trimmed
+// (nil when nothing is left). The pointers it keeps are shared, never written.
+func trimmedCarryCopy(b *database.Book) *database.Book {
+	c := *b
+	c.Narrator = trimmedStrPtr(b.Narrator)
+	c.ASIN = trimmedStrPtr(b.ASIN)
+	return &c
+}
+
+func trimmedStrPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*p)
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
 func hasCoverURL(b *database.Book) bool {
 	return b.CoverURL != nil && strings.TrimSpace(*b.CoverURL) != ""
 }
 
 // fragCarryPlan is the carry of a no-parent row, planned from the library
-// listing alone (no store read): what the preview shows, and where a conflict
-// holds the row. The survivor is plan.SurvivorID.
+// listing: what the preview shows, and where a conflict holds the row. The
+// survivor is plan.SurvivorID. The listing holds no credit rows, so the author
+// is judged by the primary alone (see the file header); the survivor's field
+// locks are read only when there is something to carry or to hold, which is
+// few rows of the library.
 func fragCarryPlan(lib *fragLibrary, plan *fragGroupPlan, rootDir string) (mergeCarryPlan, error) {
 	sb, ok := lib.books[plan.SurvivorID]
 	if !ok {
@@ -268,10 +398,34 @@ func fragCarryPlan(lib *fragLibrary, plan *fragGroupPlan, rootDir string) (merge
 			sources = append(sources, b.carry.book(id))
 		}
 	}
-	return planMergeCarry(sb.carry.book(plan.SurvivorID), sources, carryEnv{
+	survivor := sb.carry.book(plan.SurvivorID)
+	env := carryEnv{
 		seriesExists: func(id int) (bool, error) { _, ok := lib.series[id]; return ok, nil },
 		ownCover:     func() bool { return rootDir != "" && metadata.CoverPathForBook(rootDir, plan.SurvivorID) != "" },
-	})
+		realAuthor: func(b *database.Book) (*carryAuthor, error) {
+			fb, ok := lib.books[b.ID]
+			if !ok {
+				return nil, nil
+			}
+			id := lib.realAuthorID(fb, plan.Dir)
+			if id == nil {
+				return nil, nil
+			}
+			return &carryAuthor{ID: *id, Name: lib.authors[*id]}, nil
+		},
+	}
+	carry, err := planMergeCarry(survivor, sources, env)
+	if err != nil || lib.survivorLocks == nil || (len(carry.Conflicts) == 0 && carry.summary() == "") {
+		return carry, err
+	}
+	// A locked field is never written and a conflict on it guesses nothing:
+	// read the survivor's locks and plan again with them.
+	locks, err := lib.survivorLocks(plan.SurvivorID)
+	if err != nil {
+		return mergeCarryPlan{}, fmt.Errorf("field locks of %s unreadable: %w", plan.SurvivorID, err)
+	}
+	env.locks = locks
+	return planMergeCarry(survivor, sources, env)
 }
 
 // planSourceIDs are the books a no-parent row folds into its survivor, in
@@ -291,10 +445,12 @@ func planSourceIDs(plan *fragGroupPlan) []string {
 
 // carryOntoSurvivor writes onto survivorID what planMergeCarry decides from
 // the books sourceIDs (in chapter order), and returns the number of journaled
-// steps made. A source that no longer exists is skipped; a survivor that does
-// not is an error. A field the sources disagree on stops it before the first
-// write, as a repairs.ErrChangedSincePlan (the plan holds such a row).
-func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, survivorID string, sourceIDs []string) (int, error) {
+// steps made. dir is the folder the books were imported from ("" when there is
+// none): the author test needs it (realAuthorOf). A source that no longer
+// exists is skipped; a survivor that does not is an error. A field the members
+// disagree on stops it before the first write, as a repairs.ErrChangedSincePlan
+// (the plan holds such a row).
+func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, dir, survivorID string, sourceIDs []string) (int, error) {
 	survivor, err := store.GetBookByID(survivorID)
 	if err != nil || survivor == nil {
 		return 0, fmt.Errorf("read survivor %s: %v", survivorID, err)
@@ -317,7 +473,10 @@ func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, survivorID st
 			return s != nil, err
 		},
 		ownCover: func() bool { return rootDir != "" && metadata.CoverPathForBook(rootDir, survivorID) != "" },
-		locks:    &locks,
+		realAuthor: func(b *database.Book) (*carryAuthor, error) {
+			return storeRealAuthor(store, b, dir)
+		},
+		locks: &locks,
 	})
 	if err != nil {
 		return 0, err
@@ -356,6 +515,13 @@ func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, survivorID st
 			steps++
 		}
 	}
+	if err == nil && plan.Author != nil {
+		var did bool
+		did, err = carryAuthorOnto(store, w, dir, survivorID, plan.Author)
+		if did {
+			steps++
+		}
+	}
 	if err == nil && plan.CoverURL != nil {
 		v := plan.CoverURL
 		err = step("cover_url", func(cur *database.Book) bool { return !hasCoverURL(cur) }, func(b *database.Book) { b.CoverURL = v })
@@ -363,7 +529,7 @@ func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, survivorID st
 	return steps, err
 }
 
-func emptyStr(p *string) bool { return p == nil || *p == "" }
+func emptyStr(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
 
 // carryField journals and makes one field write. The journal row records the
 // value read NOW (not the one planning saw), and the write re-checks, inside
@@ -430,4 +596,132 @@ func carrySeries(store OpsStore, w *repairs.Writer, id string, plan mergeCarryPl
 		})
 		return err
 	})
+}
+
+// storeRealAuthor is b's primary author when it names a person, read from the
+// store (a merged-away author answers as the author it was merged into): the
+// apply-time twin of the library snapshot's lib.realAuthorID. A dangling id
+// counts as no author.
+func storeRealAuthor(store OpsStore, b *database.Book, dir string) (*carryAuthor, error) {
+	if b == nil || b.AuthorID == nil {
+		return nil, nil
+	}
+	a, err := store.GetAuthorByID(*b.AuthorID)
+	if err != nil {
+		return nil, fmt.Errorf("read author %d: %w", *b.AuthorID, err)
+	}
+	if a == nil {
+		return nil, nil
+	}
+	id := a.ID
+	if realAuthorOf(a.Name, &id, dir) == nil {
+		return nil, nil
+	}
+	return &carryAuthor{ID: id, Name: a.Name}, nil
+}
+
+// carryAuthorCredits is the ordered credit list the survivor takes from the
+// source book from: its junction in position order, renumbered 0..n-1 (the
+// store breaks position ties by author id, which would change the filing
+// author), rebound to survivorID, and the author the plan names put first when
+// the source's junction does not hold it (a legacy book whose credit rows were
+// never written).
+func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor) ([]database.BookAuthor, error) {
+	src, err := store.GetBookAuthors(a.From)
+	if err != nil {
+		return nil, fmt.Errorf("read credits of %s: %w", a.From, err)
+	}
+	list := append([]database.BookAuthor(nil), src...)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Position < list[j].Position })
+	if !slices.ContainsFunc(list, func(c database.BookAuthor) bool { return c.AuthorID == a.ID }) {
+		list = append([]database.BookAuthor{{AuthorID: a.ID, Role: "author"}}, list...)
+	}
+	for i := range list {
+		list[i].BookID = survivorID
+		list[i].Position = i
+		if list[i].Role == "" {
+			list[i].Role = "author"
+		}
+	}
+	return list, nil
+}
+
+// carryAuthorOnto gives survivorID the author a: the credit list of the source
+// and the primary, journaled as one merge_carry_author row inside the author
+// lock (repairs.Writer.ModifyCredits), then the primary under the book's write
+// lock, compare-and-set against the primary the credits were read with. It
+// reports whether it wrote anything.
+//
+// Idempotent and resumable. A survivor that already has a real author or a real
+// credit is left alone (a finished or hand-fixed row). A run cut off between
+// the credits and the primary finds the credits already the target: it writes
+// the primary only, the journal row of the first half standing. A survivor's
+// placeholder credits are replaced, never merged: the snapshot in the journal
+// row is what the revert puts back.
+func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, a *carryAuthor) (bool, error) {
+	book, err := store.GetBookByID(survivorID)
+	if err != nil || book == nil {
+		return false, fmt.Errorf("read survivor %s: %v", survivorID, err)
+	}
+	if real, rerr := storeRealAuthor(store, book, dir); rerr != nil || real != nil {
+		return false, rerr
+	}
+	want, err := carryAuthorCredits(store, survivorID, a)
+	if err != nil {
+		return false, err
+	}
+	target, err := store.GetAuthorByID(a.ID)
+	if err != nil || target == nil {
+		return false, fmt.Errorf("%w: author %d no longer exists", repairs.ErrChangedSincePlan, a.ID)
+	}
+	primaryBefore := intCopy(book.AuthorID)
+	wroteCredits, leave := false, false
+	_, err = w.ModifyCredits(survivorID, func(cur []database.BookAuthor) ([]database.BookAuthor, repairs.UndoEntry, error) {
+		if undo.SameJunction(cur, want) {
+			// Cut off after the credits: the primary is what is left.
+			return nil, repairs.UndoEntry{}, database.ErrSkipBookAuthorsWrite
+		}
+		for _, c := range cur {
+			ca, aerr := store.GetAuthorByID(c.AuthorID)
+			if aerr != nil {
+				return nil, repairs.UndoEntry{}, fmt.Errorf("read author %d: %w", c.AuthorID, aerr)
+			}
+			if ca != nil {
+				id := ca.ID
+				if realAuthorOf(ca.Name, &id, dir) != nil {
+					// A real credit behind a placeholder primary: the survivor
+					// is not as bare as the plan (which sees the primary only)
+					// judged. Left alone; replacing the list would drop it.
+					leave = true
+					return nil, repairs.UndoEntry{}, database.ErrSkipBookAuthorsWrite
+				}
+			}
+		}
+		after := append([]database.BookAuthor(nil), want...)
+		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, cur...)})
+		if merr != nil {
+			return nil, repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", survivorID, merr)
+		}
+		id := a.ID
+		move, merr := json.Marshal(undo.MergeCarryAuthorMove{IntoAuthorID: a.ID, CreditsAfter: &after, PrimaryAfter: &id})
+		if merr != nil {
+			return nil, repairs.UndoEntry{}, fmt.Errorf("encode author carry of %s: %w", survivorID, merr)
+		}
+		wroteCredits = true
+		return want, repairs.UndoEntry{ChangeType: undo.ChangeTypeMergeCarryAuthor, Field: "book_authors",
+			Old: string(snap), New: string(move)}, nil
+	})
+	if err != nil && !errors.Is(err, database.ErrSkipBookAuthorsWrite) {
+		return false, err
+	}
+	if leave {
+		return false, nil
+	}
+	if perr := w.SetPrimaryAuthorFrom(survivorID, primaryBefore, target); perr != nil {
+		if wroteCredits {
+			return true, fmt.Errorf("%w: survivor %s credits written but the primary was not: %w", repairs.ErrPartiallyApplied, survivorID, perr)
+		}
+		return false, perr
+	}
+	return true, nil
 }
