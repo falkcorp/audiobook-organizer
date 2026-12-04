@@ -130,6 +130,9 @@ type pcScenario struct {
 	noCopyFile bool
 	// copyMissing: the copy's file row is marked missing.
 	copyMissing bool
+	// copySec and srcSec are the measured lengths recorded on the copy's and the
+	// source's file rows (0 = not measured).
+	copySec, srcSec int
 	// area: no row names a torrent and no torrent exists, but the source's file
 	// and import folder are under Deluge's download folder.
 	area bool
@@ -279,6 +282,12 @@ func (l *pcLibrary) add(key, title string, s pcScenario) string {
 		Missing: s.copyMissing}
 	if s.onSourceOnly {
 		cpRow.DelugeHash, cpRow.DelugeOriginalPath = "", ""
+	}
+	if s.srcSec > 0 {
+		require.NoError(t, srcRow.SetMeasuredDuration(s.srcSec))
+	}
+	if s.copySec > 0 {
+		require.NoError(t, cpRow.SetMeasuredDuration(s.copySec))
 	}
 	require.NoError(t, l.st.CreateBookFile(srcRow))
 	require.NoError(t, l.st.CreateBookFile(cpRow))
@@ -601,6 +610,10 @@ func TestPartialCopies_FingerprintStableAndReplanAgrees(t *testing.T) {
 	}
 	for key, id := range l.copies {
 		planned, ok := first[id]
+		if !ok {
+			// A clean copy has no planned row; the engine would hold only its id.
+			planned = repairs.Row{RowID: id}
+		}
 		re, err := f.Replan(context.Background(), nil, planned, &fakeReporter{})
 		require.NoError(t, err, key)
 		if !ok {
@@ -743,6 +756,15 @@ func pcHardeningSink(t *testing.T) *pcLibrary {
 	l.add("coverageDeselected", "Batman: Dark Victory", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: -hour, track2: "deselected"})
 	// The copy is short on files but was made after the torrent finished: held.
 	l.add("coverageLate", "Batman: The Killing Joke", pcScenario{expected: full, copyData: whole, srcData: whole, finished: true, progress: 100, fileProg: 1, completed: -hour, track2: "both"})
+	// The duration leg: the copy was made before the torrent finished, is the
+	// full size and has no holes, but its measured length is far below the
+	// source's: proven, through the recorded lengths alone.
+	l.add("durationShort", "Batman: Hush Returns", with(func(s *pcScenario) { s.copyData = whole; s.copySec, s.srcSec = 2, 8; s.completed = hour }))
+	// Lengths that agree, or one side not measured, prove nothing: one leg only.
+	l.add("durationEqual", "Batman: Contagion", with(func(s *pcScenario) { s.copyData = whole; s.copySec, s.srcSec = 8, 8 }))
+	l.add("durationUnmeasured", "Batman: Legacy", with(func(s *pcScenario) { s.copyData = whole; s.srcSec = 8 }))
+	// A gap inside max(5 s, 2%) is rounding, not truncation. (The lengths are small because the store reads a duration implausible for a 4 KiB file as milliseconds.)
+	l.add("durationWithinTolerance", "Batman: Cataclysm", with(func(s *pcScenario) { s.copyData = whole; s.copySec, s.srcSec = 4, 8 }))
 	// A hole shorter than 1 MiB but as long as a piece, in a file longer than
 	// the size Deluge expects.
 	holey := pcFill(8192)
@@ -762,25 +784,29 @@ func TestPartialCopies_HardeningVerdicts(t *testing.T) {
 	_, rows := l.plan(context.Background(), f)
 	type want struct{ class, skipped string }
 	cases := map[string]want{
-		"absentCopy":       {pcClassUnverifiable, pcClassUnverifiable},
-		"missingRow":       {pcClassUnverifiable, pcClassUnverifiable},
-		"completedZero":    {pcClassUnverifiable, pcClassUnverifiable},
-		"stateError":       {pcClassUnverifiable, pcClassUnverifiable},
-		"stateChecking":    {pcClassUnverifiable, pcClassUnverifiable},
-		"stateMoving":      {pcClassUnverifiable, pcClassUnverifiable},
-		"stateAllocating":  {pcClassUnverifiable, pcClassUnverifiable},
-		"areaImport":       {pcClassUnlinked, pcClassUnlinked},
-		"areaPath":         {pcClassUnlinked, pcClassUnlinked},
-		"pathOnly":         {pcClassRecopy, ""},
-		"pack":             {pcClassRecopy, ""},
-		"packWaiting":      {pcClassHold, ""},
-		"foldMissing":      {pcClassSuperseded, pcClassSuperseded},
-		"foldTwoDownloads": {pcClassSuperseded, pcClassSuperseded},
-		"coverageShort":    {pcClassRecopy, ""},
-		"coverageTorrent":  {pcClassRecopy, ""},
-		"coverageLate":     {pcClassUnproven, pcClassUnproven},
-		"pieceHole":        {pcClassRecopy, ""},
-		"noPieceLength":    {pcClassUnproven, pcClassUnproven},
+		"absentCopy":              {pcClassUnverifiable, pcClassUnverifiable},
+		"missingRow":              {pcClassUnverifiable, pcClassUnverifiable},
+		"completedZero":           {pcClassUnverifiable, pcClassUnverifiable},
+		"stateError":              {pcClassUnverifiable, pcClassUnverifiable},
+		"stateChecking":           {pcClassUnverifiable, pcClassUnverifiable},
+		"stateMoving":             {pcClassUnverifiable, pcClassUnverifiable},
+		"stateAllocating":         {pcClassUnverifiable, pcClassUnverifiable},
+		"areaImport":              {pcClassUnlinked, pcClassUnlinked},
+		"areaPath":                {pcClassUnlinked, pcClassUnlinked},
+		"pathOnly":                {pcClassRecopy, ""},
+		"pack":                    {pcClassRecopy, ""},
+		"packWaiting":             {pcClassHold, ""},
+		"foldMissing":             {pcClassSuperseded, pcClassSuperseded},
+		"foldTwoDownloads":        {pcClassSuperseded, pcClassSuperseded},
+		"coverageShort":           {pcClassRecopy, ""},
+		"coverageTorrent":         {pcClassRecopy, ""},
+		"coverageLate":            {pcClassUnproven, pcClassUnproven},
+		"durationShort":           {pcClassRecopy, ""},
+		"durationEqual":           {pcClassUnproven, pcClassUnproven},
+		"durationUnmeasured":      {pcClassUnproven, pcClassUnproven},
+		"durationWithinTolerance": {pcClassUnproven, pcClassUnproven},
+		"pieceHole":               {pcClassRecopy, ""},
+		"noPieceLength":           {pcClassUnproven, pcClassUnproven},
 	}
 	for key, w := range cases {
 		r, ok := rows[l.copies[key]]
@@ -797,6 +823,7 @@ func TestPartialCopies_HardeningVerdicts(t *testing.T) {
 
 	// What the owner reads names the reason.
 	assert.Contains(t, strings.Join(rows[l.copies["coverageShort"]].Evidence, "\n"), "holds 1 of the 2 file(s)")
+	assert.Contains(t, strings.Join(rows[l.copies["durationShort"]].Evidence, "\n"), "recorded length is 2 s")
 	assert.Contains(t, strings.Join(rows[l.copies["absentCopy"]].Evidence, "\n"), "cannot be read")
 	assert.Contains(t, strings.Join(rows[l.copies["stateError"]].Evidence, "\n"), "state Error")
 	assert.Contains(t, strings.Join(rows[l.copies["completedZero"]].Evidence, "\n"), "no completion time")
@@ -813,6 +840,9 @@ func TestPartialCopies_HardeningReplanAgrees(t *testing.T) {
 	_, rows := l.plan(context.Background(), f)
 	for key, id := range l.copies {
 		planned, ok := rows[id]
+		if !ok {
+			planned = repairs.Row{RowID: id}
+		}
 		re, err := f.Replan(context.Background(), nil, planned, &fakeReporter{})
 		require.NoError(t, err, key)
 		if !ok {
