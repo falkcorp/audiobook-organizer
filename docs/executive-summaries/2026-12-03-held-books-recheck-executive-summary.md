@@ -30,6 +30,13 @@
   now apply the same hold-back rule as the scan. Before, the scan held a book
   back and the nightly run copied it into the library anyway. Organizing a
   book you picked yourself is unchanged and is never held back.
+- The hold-back rule now applies only to books that are still outside the
+  library, which is where a half-finished file could be copied in. A book that
+  is already in the library and only needs renaming is no longer held back
+  because of a measuring fault.
+- The nightly organize run now reports how many books it held back and why,
+  next to how many it organized and how many failed. Before, a run that held
+  every book looked like a run with nothing to do.
 - The rule's per-run limit on measurements could be used up by files whose
   measurement could not run at all (for example when the measuring tool is
   missing), which left every file behind them unmeasured on every run. Those
