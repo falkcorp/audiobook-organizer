@@ -1,3 +1,3 @@
 ### Removed
 
-- `OrganizeHandler` no longer carries the `autoOrganize` flag or the matching `NewOrganizeHandler` parameter. Nothing read it since the importer state and auto-organize fix (#5170); the scan's auto-organize hook reads the live setting itself.
+- `OrganizeHandler` no longer carries the `autoOrganize` flag or the matching `NewOrganizeHandler` parameter. It was never read: the field was write-only from its creation (6090c4629b); the scan's auto-organize hook reads the live setting itself.
