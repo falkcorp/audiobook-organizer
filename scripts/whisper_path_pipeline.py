@@ -749,20 +749,27 @@ def _segment_field(seg: Any, name: str) -> Any:
     return seg.get(name) if isinstance(seg, dict) else getattr(seg, name, None)
 
 
-def shape_segments(raw: Any) -> list[dict]:
+def shape_segments(raw: Any) -> list[dict] | None:
     """A backend's segments as the wire list [{"start","end","text"}], in seconds from
-    the start of the clip.
+    the start of the clip, or None when the list cannot be trusted.
 
     Accepts dicts (mlx_whisper) and objects with .start/.end/.text (faster-whisper) and
     keeps ONLY those three fields, so tokens, logprobs and word timings never reach a
-    pipe or a body. Times are rounded to milliseconds. A segment whose times are not
-    finite, are negative, or run backwards is DROPPED (and counted in one log line): the
-    Go client discards a whole list that holds one, and a NaN would make Starlette fail
-    the whole response (it serialises with allow_nan=False). A valid empty list is a
-    clip with no speech."""
+    pipe or a body. Times are rounded to milliseconds. A valid empty list is a clip
+    with no speech.
+
+    ANY segment whose times are not finite, are negative or run backwards, or whose
+    text is not a string, makes the whole answer None, with one log line: "not
+    reported", which leaves the "segments" key out of the response. It is never
+    thinned. The Go client holds the same rule (decodeSegments) because a boundary
+    check that silently lost the segment holding the announcement would read it as "no
+    announcement here", and a list reduced to [] by dropping every segment would say
+    "no speech" about a clip that has text. None in, None out: a backend that gave no
+    segments at all is not one that heard nothing."""
+    if raw is None:
+        return None
     out: list[dict] = []
-    dropped = 0
-    for seg in raw or ():
+    for i, seg in enumerate(raw):
         start, end, text = (_segment_field(seg, k) for k in ("start", "end", "text"))
         usable = (
             all(isinstance(t, (int, float)) and not isinstance(t, bool) for t in (start, end))
@@ -772,13 +779,33 @@ def shape_segments(raw: Any) -> list[dict]:
             and isinstance(text, str)
         )
         if not usable:
-            dropped += 1
-            continue
+            log.warning("segment %d is unusable; reporting no segments for this clip", i)
+            return None
         out.append(
             {"start": round(float(start), 3), "end": round(float(end), 3), "text": text.strip()}
         )
-    if dropped:
-        log.warning("dropped %d unusable segment(s) of %d", dropped, dropped + len(out))
+    return out
+
+
+def clamp_segments(segs: list[dict], clip_s: float) -> list[dict]:
+    """`segs` restricted to the clip: ends are cut to the clip's length and a segment
+    that starts at or after its end is dropped.
+
+    Whisper decodes in 30 s windows and can place timestamps into the padding of the
+    last partial one, past the audio that exists (mlx_whisper does not clamp). A
+    segment wholly in the padding was recognised from silence; one that starts inside
+    the audio and ends past it is clamped, so the client's check that every segment
+    lies inside the clip it asked for cannot fail a whole run on one of them."""
+    limit = round(clip_s, 3)
+    out = []
+    dropped = 0
+    for seg in segs:
+        if seg["start"] >= limit:
+            dropped += 1
+            continue
+        out.append({**seg, "end": min(seg["end"], limit)})
+    if dropped or any(a["end"] != b["end"] for a, b in zip(out, segs)):
+        log.warning("clamped segments to the %.3f s clip (%d dropped)", limit, dropped)
     return out
 
 
@@ -1273,21 +1300,33 @@ class PathPipeline:
     # ── batch handling ───────────────────────────────────────────────────────
 
     @staticmethod
-    def success_result(text: str, offset: float | None, want_segments: bool) -> dict:
+    def success_result(
+        text: str, offset: float | None, want_segments: bool, clip_seconds: float | None = None
+    ) -> dict:
         """The answer for a job that transcribed. `text` may be a Transcript.
 
         An untimed job gets {"text","error"} and nothing else, byte for byte what it
         always got. A job with an offset also gets "offset", the one this worker
-        applied: the client treats a timed job whose answer does not echo its offset as
-        cut from the wrong place (an older worker), so the echo is what makes a
-        mismatched deploy visible. A job that asked for segments gets "segments" when the
-        backend gave them; a backend that gave none leaves the key out (not reported),
+        applied (the client treats a timed job whose answer does not echo its offset as
+        cut from the wrong place, an older worker, so the echo is what makes a
+        mismatched deploy visible) and "clip_seconds", the measured length of the clip
+        it cut: a window near the end of a file comes back shorter than asked, and
+        without this the client could not tell that from a clip that ends in silence.
+        A job that asked for segments gets "segments" when the backend gave a usable
+        list, cut to the clip (clamp_segments); a backend that gave none, or a list
+        that could not be trusted (shape_segments), leaves the key out (not reported),
         never [] (no speech)."""
+        # A clip length of 0 is a clip that could not be measured (audio_seconds says 0.0
+        # for a file it cannot stat), not a clip with no audio: nothing is clamped to it
+        # and none is reported, rather than every segment being dropped.
+        measured = clip_seconds if clip_seconds and clip_seconds > 0 else None
         out: dict = {"text": text, "error": None}
         if offset is not None:
             out["offset"] = offset
+            if measured is not None:
+                out["clip_seconds"] = round(measured, 3)
         if want_segments and (segs := segments_of(text)) is not None:
-            out["segments"] = segs
+            out["segments"] = segs if measured is None else clamp_segments(segs, measured)
         return out
 
     def run_path_jobs(
@@ -1298,8 +1337,9 @@ class PathPipeline:
     ) -> dict[str, dict]:
         """Run every job; never raises. One result per key, errors isolated.
 
-        `transcribe(wav_path)` is the server's model: it returns the text (a plain
-        str, or a Transcript that also carries timestamped segments), or
+        `transcribe(wav_path)` is the server's model (`transcribe(wav_path,
+        want_segments=True)` for a job that asked for segments): it returns the text (a
+        plain str, or a Transcript that also carries timestamped segments), or
         raises PathJobError (a coded verdict), ChildFaultError (it could not
         start), or any other exception (a whisper_error).
 
@@ -1357,9 +1397,13 @@ class PathPipeline:
                         # Extraction itself took past the deadline.
                         results[key] = abandoned_result()
                         continue
-                    text = transcribe(wav)
+                    _offset, want_segments = windows[key]
+                    # An untimed job is transcribed exactly as it always was
+                    # (one argument); only a job that wants segments says so, which
+                    # lets a backend pay for timestamps only when they are used.
+                    text = transcribe(wav, want_segments=True) if want_segments else transcribe(wav)
                     log.info(f"transcribed path job {key}: {len(text)} chars")
-                    results[key] = self.success_result(text, *windows[key])
+                    results[key] = self.success_result(text, *windows[key], audio_seconds(wav))
                 except PathJobError as e:
                     results[key] = error_result(e, f"path job {key} failed")
                 except ChildFaultError as e:

@@ -718,10 +718,19 @@ def transcribe_batch(files: Annotated[List[UploadFile], File()], request: Reques
 pipeline = PathPipeline()
 
 
+def _transcribe_path_clip(wav_path: str, want_segments: bool = False) -> str:
+    """The pipeline's transcribe callable. MLX Whisper decodes segment timestamps as
+    part of every decode (there is no cheaper mode to opt out of), so `want_segments`
+    changes nothing here: the answer is the same Transcript either way and the pipeline
+    leaves the segments out of an untimed job's response. _transcribe_file is looked
+    up per call, so it stays replaceable with a one-argument fake."""
+    return _transcribe_file(wav_path)
+
+
 def _run_path_jobs(jobs: dict, deadline: float | None = None) -> dict[str, dict]:
     """Run every path job through the shared pipeline with this worker's model.
     _transcribe_file is looked up per call, so it stays replaceable."""
-    return pipeline.run_path_jobs(jobs, deadline, _transcribe_file)
+    return pipeline.run_path_jobs(jobs, deadline, _transcribe_path_clip)
 
 
 transcribe_path, transcribe_path_batch = install_path_routes(app, _run_path_jobs)
