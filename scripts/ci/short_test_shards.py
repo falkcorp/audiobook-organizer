@@ -58,8 +58,23 @@ for the verdict sweep's partition (CUTOVER-FIXTURE-TIME). The old sweep booted
 the harness twice (auth on, auth off); the six partition tests boot once each
 and the cover test once more, so the package pays five more boots, about 210
 of its 5811 u0 seconds at the cover test's 42 s per boot (2026-11-28):
-2480 x 5811 / 5601 = 2573, rounded up. `_SPLIT_CAP` is in
-the same unit. The drift guard in run_shard (`_DRIFT_FACTOR`) now fails a shard
+2480 x 5811 / 5601 = 2573, rounded up. `cmd` is the second entry that is not a
+plain `ok` time (2026-12-03). It was 159; about 30 test commits later (the CLI
+state-directory and restore cells) it takes 410-1018 s, so every pull request
+whose shard 1/4 held it failed the drift guard below (#5162, #5164, #5168), at
+2.7-3.3x its weight once contention is divided out. The weights are in the unit
+of contention 1, but a shard's `ok` times carry that shard's contention, so
+`cmd`'s entry is its measured time divided by the contention of the same run,
+over the nine shard-1 runs of main's pushes 46892316108, 46990346325,
+47015313533, 47142562480, 47194328260 and 47222766187 and the three failed
+pull_request jobs 143762595904, 143951823251 and 143939606653: 304, 309, 322,
+337, 383, 430, 435, 437, 530, median 383 (the failed jobs are 430, 530 and
+435). It is 435, the 7th of the nine, not the largest (530), which is one run
+at the quietest contention. Nothing here picks it to stay under `_SPLIT_CAP`:
+435 is below it because the data is. `cmd`'s tests have never been split by
+name, which needs per-test seconds from a `go test -json` run, as for the
+packages in go_test_timings.json; if `cmd` is measured above 450 again, split
+it with those timings. `_SPLIT_CAP` is in the same unit. The drift guard in run_shard (`_DRIFT_FACTOR`) now fails a shard
 when a root package's measured time leaves its weight far behind, measured
 against the shard's own contention (`contention`), so a stale weight is caught
 on the run that goes stale, not when a shard times out.
