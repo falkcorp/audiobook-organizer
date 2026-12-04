@@ -140,7 +140,8 @@ func newCVEnv(s *cvStore, w *cvWorker, rep *resultReporter) chaptersVerifyEnv {
 	return chaptersVerifyEnv{
 		Reads: s, Chapters: s.chaptersOf, Tags: s,
 		Transcribe: w.fn, Preflight: func(context.Context) error { return nil },
-		Slots: func() int { return 4 }, Reporter: rep,
+		Resolves: func(string) bool { return true },
+		Slots:    func() int { return 4 }, Reporter: rep,
 	}
 }
 
@@ -205,13 +206,14 @@ func TestChaptersVerify_LiveVerdicts(t *testing.T) {
 	require.Equal(t, 5, pass.Confirmed)
 	require.Equal(t, 5, pass.Windows)
 
-	fail := cvRowOf(t, res, "bk-fail")
-	require.Equal(t, "fail", fail.Outcome)
-	require.Equal(t, 0, fail.Confirmed)
-	require.Len(t, fail.Unconfirmed, 5, "a refusal keeps every boundary's reason")
-	require.Equal(t, "no_announcement", fail.Unconfirmed[0].Reason)
+	// A narrator who announces nothing neither confirms nor refutes the set.
+	un := cvRowOf(t, res, "bk-fail")
+	require.Equal(t, "unannounced", un.Outcome)
+	require.Equal(t, 0, un.Confirmed)
+	require.Len(t, un.Unconfirmed, 5, "every boundary's reason is kept")
+	require.Equal(t, "no_announcement", un.Unconfirmed[0].Reason)
 
-	require.Equal(t, map[string]int{"pass": 1, "fail": 1}, res.Outcomes)
+	require.Equal(t, map[string]int{"pass": 1, "unannounced": 1}, res.Outcomes)
 	require.Equal(t, 10, res.Windows)
 }
 
@@ -372,6 +374,177 @@ type cvJournal struct{}
 func (*cvJournal) Lookup(string) (json.RawMessage, bool, error) { return nil, false, nil }
 func (*cvJournal) Complete(_, _, _ string, _ any) error         { return nil }
 func (*cvJournal) Invalidate([]string) error                    { return nil }
+
+// ---- fix round for #5218 ---------------------------------------------------
+
+// A book waiting in the whisper pool must keep the op's liveness clock moving:
+// the 30-minute ProgressTimeout reads only that clock, and no book finishing
+// during a long queue wait is not a stuck op.
+func TestChaptersVerify_ABookWaitingOnTheWorkerKeepsTheRunAlive(t *testing.T) {
+	orig := whisperWaitTickInterval
+	whisperWaitTickInterval = 5 * time.Millisecond
+	t.Cleanup(func() { whisperWaitTickInterval = orig })
+	s := newCVStore()
+	s.add("bk-a", "The Long Halloween", 3)
+	w := &cvWorker{hold: func() { time.Sleep(120 * time.Millisecond) }}
+	rep := &liveRep{} // the registry's reporter stamps liveness; the test fakes do not
+	env := newCVEnv(s, w, &resultReporter{})
+	env.Reporter = rep
+	_, err := runCV(t, env, `{"dry_run":false}`)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, rep.touches.Load(), int64(3), "a 120ms wait with a 5ms interval stamped liveness only %d time(s)", rep.touches.Load())
+}
+
+// A file that is not on this server is answered without a worker round trip,
+// in a preview and in a live run.
+func TestChaptersVerify_AMissingFileIsIncompleteWithoutAWorkerCall(t *testing.T) {
+	s := newCVStore()
+	s.add("bk-here", "The Long Halloween", 3)
+	s.add("bk-gone", "The Killing Joke", 3)
+	w := &cvWorker{}
+	for _, params := range []string{`{"dry_run":false}`, `{}`} {
+		w.calls.Store(0)
+		env := newCVEnv(s, w, &resultReporter{})
+		var statted []string
+		var mu sync.Mutex
+		env.Resolves = func(path string) bool {
+			mu.Lock()
+			statted = append(statted, path)
+			mu.Unlock()
+			return !strings.Contains(path, "bk-gone")
+		}
+		res, err := runCV(t, env, params)
+		require.NoError(t, err, params)
+		gone := cvRowOf(t, res, "bk-gone")
+		require.Equal(t, "incomplete", gone.Outcome, params)
+		require.Equal(t, "file_missing", gone.Cause, params)
+		require.Zero(t, gone.Windows, "no window is planned or sent for a file that is not there")
+		require.NotEqual(t, "incomplete", cvRowOf(t, res, "bk-here").Outcome, params)
+		require.Contains(t, statted, "/library/gotham/bk-gone.m4b", "the FILE row's path is the one checked")
+		if params != `{}` {
+			require.Equal(t, int32(1), w.calls.Load(), "only the book whose file exists reaches the worker")
+		}
+	}
+}
+
+func TestChaptersVerify_TheCohortCapsAreRefusedNotTrimmed(t *testing.T) {
+	s := newCVStore()
+	s.add("bk-a", "The Long Halloween", 3)
+	w := &cvWorker{}
+	ids := func(n int) string {
+		q := make([]string, n)
+		for i := range q {
+			q[i] = fmt.Sprintf("%q", fmt.Sprintf("bk-%03d", i))
+		}
+		return strings.Join(q, ",")
+	}
+	for name, params := range map[string]string{
+		"limit over the cap":     `{"limit":201}`,
+		"book_ids over the cap":  `{"book_ids":[` + ids(201) + `]}`,
+		"limit with book_ids":    `{"limit":5,"book_ids":["bk-a"]}`,
+		"live, limit over a cap": `{"dry_run":false,"limit":100000}`,
+	} {
+		_, err := runCV(t, newCVEnv(s, w, &resultReporter{}), params)
+		require.Error(t, err, name)
+		require.Zero(t, s.listed.Load(), name+": the library is not read for a refused request")
+		require.Zero(t, w.calls.Load(), name)
+	}
+	// At the caps is fine.
+	_, err := runCV(t, newCVEnv(s, w, &resultReporter{}), `{"limit":200}`)
+	require.NoError(t, err)
+	_, err = runCV(t, newCVEnv(s, w, &resultReporter{}), `{"book_ids":[`+ids(200)+`]}`)
+	require.NoError(t, err)
+
+	// The same rules refuse at start, before a run exists (an HTTP 400).
+	check := (&Plugin{}).chaptersVerifyDef().Preview.StartCheck
+	require.NotNil(t, check)
+	raw := func(js string) map[string]json.RawMessage {
+		var m map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal([]byte(js), &m))
+		return m
+	}
+	require.Error(t, check(raw(`{"limit":201}`), false))
+	require.Error(t, check(raw(`{"book_ids":[`+ids(201)+`]}`), true))
+	require.Error(t, check(raw(`{"limit":3,"book_ids":["bk-a"]}`), false))
+	require.NoError(t, check(raw(`{"limit":200}`), true))
+}
+
+// book_ids is checked in full: the default limit of 20 must not cut it.
+func TestChaptersVerify_AnExplicitListIsNeverCutToTheLimit(t *testing.T) {
+	s := newCVStore()
+	ids := make([]string, 25)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("bk-%02d", i)
+		s.add(ids[i], "The Long Halloween", 3)
+	}
+	raw, err := json.Marshal(map[string]any{"book_ids": ids})
+	require.NoError(t, err)
+	res, err := runCV(t, newCVEnv(s, &cvWorker{}, &resultReporter{}), string(raw))
+	require.NoError(t, err)
+	require.Equal(t, 25, res.Selected, "an explicit list is checked in full")
+	require.Len(t, res.Rows, 25)
+	require.Zero(t, res.Limit, "no limit applied to an explicit list")
+}
+
+// One book that announces nothing must not put hundreds of boundaries on the
+// op's result row: the first ones are listed and the rest counted.
+func TestChaptersVerify_UnconfirmedBoundariesAreCappedWithATruncatedCount(t *testing.T) {
+	s := newCVStore()
+	s.add("bk-long", "The Long Halloween", 40)
+	long := 20000
+	s.files["bk-long"][0].Duration = &long
+	w := &cvWorker{announced: func(string) bool { return false }}
+	res, err := runCV(t, newCVEnv(s, w, &resultReporter{}), `{"dry_run":false}`)
+	require.NoError(t, err)
+	row := cvRowOf(t, res, "bk-long")
+	require.Equal(t, "unannounced", row.Outcome)
+	require.Len(t, row.Unconfirmed, chaptersVerifyMaxUnconfirmed)
+	require.Equal(t, 40-chaptersVerifyMaxUnconfirmed, row.UnconfirmedTruncated)
+	require.Equal(t, 0, row.Unconfirmed[0].Index, "the first boundaries by index are the ones kept")
+	require.Equal(t, 40, row.Total, "the counts stay complete")
+}
+
+func TestChaptersVerify_TheRecallSignalReachesTheRow(t *testing.T) {
+	row := fillVerifyRow(chaptersVerifyRow{BookID: "bk-a"}, chapterverify.Result{
+		Outcome: chapterverify.OutcomePass, UnmatchedHeadings: 3,
+	})
+	require.Equal(t, 3, row.UnmatchedHeadings)
+}
+
+// A worker outage is logged (the stored record keeps no worker address, so the
+// op's log is the only place the operator can read why), but only a handful of
+// times: every book of an outage fails with the same error.
+func TestChaptersVerify_WorkerUnavailableIsLoggedTheFirstFewTimes(t *testing.T) {
+	s := newCVStore()
+	for i := 0; i < 12; i++ {
+		s.add(fmt.Sprintf("bk-%02d", i), "The Long Halloween", 3)
+	}
+	w := &cvWorker{err: &transcribe.TransportError{Endpoints: []string{"http://192.0.2.7:8000"}, Err: errors.New("connection refused")}}
+	rep := &resultReporter{}
+	_, _ = runCV(t, newCVEnv(s, w, rep), `{"dry_run":false}`)
+	n := 0
+	for _, l := range rep.logs {
+		if strings.Contains(l, "the whisper pool did not answer") && strings.Contains(l, "connection refused") {
+			n++
+		}
+	}
+	require.GreaterOrEqual(t, n, 1, "the cause of a worker outage is logged")
+	require.LessOrEqual(t, n, chaptersVerifyMaxErrLogs, "and only the first few")
+}
+
+// The Battlestar Galactica hold names the FILE row's path as well as the book
+// row's: the file row is the one a window is cut from, and the book row's path
+// is the stale one.
+func TestChaptersVerify_TheBattlestarHoldReadsTheFileRowsPath(t *testing.T) {
+	s := newCVStore()
+	s.add("bk-ok", "The Long Halloween", 3)
+	s.add("bk-file", "Dark Victory", 3)
+	s.files["bk-file"][0].FilePath = "/library/gotham/Battlestar Galactica/bk-file.m4b"
+	res, err := runCV(t, newCVEnv(s, &cvWorker{}, &resultReporter{}), `{}`)
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Skipped[cvSkipOwnerManual], "a book whose file path says Battlestar is held")
+	require.Equal(t, 1, res.Selected)
+}
 
 func TestChaptersVerify_BadParamsAreRefused(t *testing.T) {
 	s := newCVStore()
