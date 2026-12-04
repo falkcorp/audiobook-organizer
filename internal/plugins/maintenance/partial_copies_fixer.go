@@ -1701,11 +1701,19 @@ func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
 			libRoot = filepath.Clean(r)
 		}
 	}
+	// The mapper is built once: deluge.LocalPath takes a config snapshot and
+	// sorts the mapping rows on every call, and the listing can be thousands of
+	// torrents.
+	mapper := deluge.ConfiguredPathMapper()
+	local := func(remote string) string {
+		p, _ := mapper.ToLocal(remote)
+		return p
+	}
 	// addRoot takes a path as Deluge spells it. A folder that is, or holds, the
 	// library root is refused: the organizer's own library is not a download
 	// area, and with it in the area every copy would read as lying in one.
 	addRoot := func(remote string) {
-		p := filepath.Clean(deluge.LocalPath(remote))
+		p := filepath.Clean(local(remote))
 		if remote == "" || p == "." || p == string(filepath.Separator) || !filepath.IsAbs(p) {
 			return
 		}
@@ -1723,7 +1731,7 @@ func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
 		if h == "" {
 			h = strings.ToLower(key)
 		}
-		if cp, ok := deluge.TorrentContentPath(deluge.LocalPath(t.SavePath), t.Name); ok {
+		if cp, ok := deluge.TorrentContentPath(local(t.SavePath), t.Name); ok {
 			if prev, dup := ix.content[cp]; dup && prev != h {
 				ix.content[cp] = pcAmbiguous
 			} else {
@@ -1790,7 +1798,9 @@ func (f *partialCopiesFixer) pcLoadDetails(ctx context.Context, dl *pcDeluge, ha
 			for _, id := range chunk {
 				dl.chunkDown[id] = why
 			}
-			if errors.Is(err, context.DeadlineExceeded) {
+			// The chunk's own context says whether ITS deadline fired, however the
+			// client worded the error it returned.
+			if errors.Is(cctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 				for _, id := range ids[start+len(chunk):] {
 					dl.chunkDown[id] = why + "; Deluge had already timed out on an earlier read of this plan, so this one was not tried"
 				}
@@ -1873,9 +1883,10 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		// be read, below, is a different case: its own copies are listed held.)
 		return nil, fmt.Errorf("partial-download copies: Deluge cannot be read, so the copies tied to a torrent path or the download folder cannot be found and the plan did not run: %s", env.dl.down)
 	}
-	for _, p := range env.dl.ix.refused {
+	if n := len(env.dl.ix.refused); n > 0 {
+		// A count, not the folders: this fixer keeps paths out of the lane.
 		_ = rep.Log(slog.LevelWarn, "partial-download copies: a Deluge download folder holds the library root, so it is not treated as a download area",
-			slog.String("folder", logger.SanitizeLogValue(p)))
+			slog.Int("folders", n))
 	}
 
 	// The journal is read for every candidate (the source an organize recorded
@@ -1970,8 +1981,12 @@ type pcRunKey struct{}
 // torrent listing and Deluge's settings, read once for the run instead of once
 // per row (a listing of the whole library each time).
 type pcRunSession struct {
-	once sync.Once
-	dl   pcDeluge
+	mu sync.Mutex
+	// dl is the index of the run, kept only when Deluge answered: a read that
+	// failed (this row's context ran out, a hiccup) is retried by the next row,
+	// not held against every later one.
+	dl pcDeluge
+	ok bool
 }
 
 // BeginApply implements repairs.ApplyScoped.
@@ -1989,9 +2004,16 @@ func (f *partialCopiesFixer) pcIndexFor(ctx context.Context) pcDeluge {
 	if sess == nil {
 		return f.pcLoadIndex(ctx)
 	}
-	sess.once.Do(func() { sess.dl = f.pcLoadIndex(ctx) })
-	return pcDeluge{ix: sess.dl.ix, down: sess.dl.down,
-		byHash: map[string]*deluge.TorrentDetail{}, chunkDown: map[string]string{}}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if !sess.ok {
+		dl := f.pcLoadIndex(ctx)
+		if dl.down != "" {
+			return dl
+		}
+		sess.dl, sess.ok = dl, true
+	}
+	return pcDeluge{ix: sess.dl.ix, byHash: map[string]*deluge.TorrentDetail{}, chunkDown: map[string]string{}}
 }
 
 // Replan reads the copy, its source and Deluge again for the one row, with the
