@@ -1,7 +1,7 @@
 # file: internal/server/testdata/op_ids.golden
-# version: 1.21.2
+# version: 1.21.3
 # guid: 6d1f8a42-9c3e-4b75-a2d6-0e7b4c9f3a18
-# last-edited: 2026-11-17
+# last-edited: 2026-12-04
 #
 # Ledger of every operation def ID this server has registered, canonical IDs
 # and FormerIDs (aliases) alike. APPEND-ONLY. Read by
@@ -124,6 +124,7 @@ maintenance.bulk-deluge-import
 maintenance.bulk-fetch-metadata
 maintenance.bulk-write-back
 maintenance.chapters-backfill
+maintenance.chapters-verify
 maintenance.cleanup-activity-log
 maintenance.cleanup-backups
 maintenance.cleanup-empty-folders
