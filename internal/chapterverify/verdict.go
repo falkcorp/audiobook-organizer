@@ -36,11 +36,24 @@ type VerdictConfig struct {
 	// shift, for the pause a narrator leaves between the true boundary and the
 	// announcement. Zero (the default) suggests exactly the median.
 	NominalLagSec float64
+	// MaxNoSpeechFraction is the share of the transitions that may come back
+	// with no speech within tolerance before the set is not judged at all, in
+	// (0, 1]. The share must EXCEED it: at the default of 0.5, exactly half silent
+	// is still judged. A recogniser that heard nothing at most of the boundaries
+	// (a silent stretch, a failed or empty recognition) says nothing about the
+	// chapters, so Judge answers with an *IncompleteError, not a refusal.
+	MaxNoSpeechFraction float64
+	// MinUnannouncedFraction is the share of the transitions that must have
+	// speech and no announcement for a refused set to be called unannounced (see
+	// Verdict.MostlyUnannounced), in (0, 1]. The share must EXCEED it.
+	MinUnannouncedFraction float64
 }
 
 // DefaultVerdictConfig is a 70 % pass line and, on a passing set, a shift
 // suggested when at least three boundaries were confirmed, at least 80 % of
-// them are within 1.5 s of their median, and that median is 2 s or more.
+// them are within 1.5 s of their median, and that median is 2 s or more. More
+// than half the boundaries silent is not judged, and more than half with speech
+// but no announcement makes a refused set unannounced.
 func DefaultVerdictConfig() VerdictConfig {
 	return VerdictConfig{
 		MinConfirmedFraction: 0.7,
@@ -49,6 +62,9 @@ func DefaultVerdictConfig() VerdictConfig {
 		MinShiftAgreement:    0.8,
 		MinShiftSec:          2,
 		NominalLagSec:        0,
+
+		MaxNoSpeechFraction:    0.5,
+		MinUnannouncedFraction: 0.5,
 	}
 }
 
@@ -61,6 +77,10 @@ func (c VerdictConfig) Validate() error {
 		return fmt.Errorf("chapterverify: MinShiftSamples must be at least 1, got %d", c.MinShiftSamples)
 	case !finite(c.MinShiftAgreement) || c.MinShiftAgreement <= 0 || c.MinShiftAgreement > 1:
 		return fmt.Errorf("chapterverify: MinShiftAgreement must be in (0, 1], got %v", c.MinShiftAgreement)
+	case !finite(c.MaxNoSpeechFraction) || c.MaxNoSpeechFraction <= 0 || c.MaxNoSpeechFraction > 1:
+		return fmt.Errorf("chapterverify: MaxNoSpeechFraction must be in (0, 1], got %v", c.MaxNoSpeechFraction)
+	case !finite(c.MinUnannouncedFraction) || c.MinUnannouncedFraction <= 0 || c.MinUnannouncedFraction > 1:
+		return fmt.Errorf("chapterverify: MinUnannouncedFraction must be in (0, 1], got %v", c.MinUnannouncedFraction)
 	case !finite(c.MaxShiftSpreadSec, c.MinShiftSec, c.NominalLagSec) || c.MaxShiftSpreadSec < 0 || c.MinShiftSec < 0:
 		return fmt.Errorf("chapterverify: shift thresholds must be finite and non-negative")
 	}
@@ -138,7 +158,10 @@ type Verdict struct {
 	// first word), so they stay in Boundaries but are not in the denominator, the
 	// offsets or the mismatch count.
 	AtStart int
-	Offsets OffsetStats
+	// NoSpeech and NoAnnouncement count the transitions that came back with
+	// those reasons (ReasonNoSpeech, ReasonNoAnnouncement).
+	NoSpeech, NoAnnouncement int
+	Offsets                  OffsetStats
 	// NumberMismatches counts confirmed boundaries where the narrator announced a
 	// different number than the provider's title carries. It does not affect Pass.
 	NumberMismatches int
@@ -150,16 +173,23 @@ type Verdict struct {
 // ErrIncomplete is matched by errors.Is for an *IncompleteError.
 var ErrIncomplete = errors.New("chapterverify: transcripts are missing for some boundaries")
 
-// IncompleteError is Judge's answer when some boundary has no transcript at
-// all: the job did not run (or failed) for it, so the set has not been checked
-// and neither a pass nor a refusal would be true. The caller re-runs the
-// missing windows. Missing holds BoundaryResult.Index for each.
+// IncompleteError is Judge's answer when the set cannot be judged. Two
+// shapes, never both: some boundary has no transcript at all (Missing: the job
+// did not run, or failed, for it), or most boundaries have a transcript with no
+// speech in it (Silent: a stretch of silence or a failed recognition). A
+// refusal says "the narration does not announce these chapters", which is not
+// known until every boundary has been listened to and heard. The caller re-runs
+// the missing windows. Missing and Silent hold BoundaryResult.Index for each.
 type IncompleteError struct {
 	Missing []int
+	Silent  []int
 	Total   int
 }
 
 func (e *IncompleteError) Error() string {
+	if len(e.Missing) == 0 {
+		return fmt.Sprintf("chapterverify: %d of %d boundaries have no speech within reach of them (boundaries %v); the set has not been checked", len(e.Silent), e.Total, e.Silent)
+	}
 	return fmt.Sprintf("chapterverify: %d of %d boundaries have no transcript (boundaries %v); the set has not been checked", len(e.Missing), e.Total, e.Missing)
 }
 
@@ -168,25 +198,33 @@ func (e *IncompleteError) Is(target error) bool { return target == ErrIncomplete
 
 // Judge turns per-boundary results into a verdict. It returns an
 // *IncompleteError, and no verdict, when any boundary (other than one at 0 s)
-// has no transcript: a refusal says "the narration does not announce these
-// chapters", which is not known until every boundary has been listened to.
+// has no transcript, or when more than MaxNoSpeechFraction of them have a
+// transcript with no speech near the boundary: a refusal says "the narration
+// does not announce these chapters", which is not known until every boundary
+// has been listened to and the recogniser heard something.
 func Judge(results []BoundaryResult, cfg VerdictConfig) (Verdict, error) {
 	if err := cfg.Validate(); err != nil {
 		return Verdict{}, err
 	}
-	var missing []int
+	var missing, silent []int
 	transitions := 0
 	for _, r := range results {
 		if r.BoundarySec == 0 {
 			continue
 		}
 		transitions++
-		if r.Reason == ReasonNoTranscript {
+		switch r.Reason {
+		case ReasonNoTranscript:
 			missing = append(missing, r.Index)
+		case ReasonNoSpeech:
+			silent = append(silent, r.Index)
 		}
 	}
 	if len(missing) > 0 {
 		return Verdict{}, &IncompleteError{Missing: missing, Total: transitions}
+	}
+	if exceedsShare(len(silent), transitions, cfg.MaxNoSpeechFraction) {
+		return Verdict{}, &IncompleteError{Silent: silent, Total: transitions}
 	}
 
 	v := Verdict{Total: transitions, Threshold: cfg.MinConfirmedFraction, Boundaries: results}
@@ -195,6 +233,12 @@ func Judge(results []BoundaryResult, cfg VerdictConfig) (Verdict, error) {
 		if r.BoundarySec == 0 {
 			v.AtStart++
 			continue
+		}
+		switch r.Reason {
+		case ReasonNoSpeech:
+			v.NoSpeech++
+		case ReasonNoAnnouncement:
+			v.NoAnnouncement++
 		}
 		if r.Confirmed {
 			v.Confirmed++
@@ -234,6 +278,23 @@ func Judge(results []BoundaryResult, cfg VerdictConfig) (Verdict, error) {
 		v.Shift = suggestShift(offsets, v.Offsets, cfg)
 	}
 	return v, nil
+}
+
+// MostlyUnannounced reports a refused set whose unconfirmed boundaries are
+// mostly stretches of speech with no announcement in them (more than
+// MinUnannouncedFraction of the transitions). That is a narrator who does not
+// announce chapters, which a refusal of the set would misread as evidence
+// about the set. A passing set is never unannounced. The caller still has to
+// rule out announcements that sit away from the boundaries (see
+// UnmatchedHeadings): those are evidence about the set.
+func (v Verdict) MostlyUnannounced(cfg VerdictConfig) bool {
+	return !v.Pass && exceedsShare(v.NoAnnouncement, v.Total, cfg.MinUnannouncedFraction)
+}
+
+// exceedsShare reports count > frac of n, without letting float error move it:
+// 5 of 10 does not exceed 0.5.
+func exceedsShare(count, n int, frac float64) bool {
+	return n > 0 && float64(count) > frac*float64(n)+1e-9
 }
 
 // ceilShare is the smallest count that is at least frac of n, compared
