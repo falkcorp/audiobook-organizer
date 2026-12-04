@@ -375,7 +375,7 @@ func (s recordingStores) BookTagReader() BookTagReader {
 }
 
 // Invariant 7, with working stores: the shell's FixerStores on the context are
-// the only stores any of the 26 fixers' Plan, Replan, Apply, BeginApply and
+// the only stores any of the 27 fixers' Plan, Replan, Apply, BeginApply and
 // AfterApply reach, including through the bodies they share with the v2
 // operations. The plugin's own deps report every accessor reached (tripDeps);
 // the shell's stores are the real in-memory ones, so each fixer reads a library
@@ -393,7 +393,7 @@ func TestFixers_PlanReplanAndApplyReadOnlyTheShellStores(t *testing.T) {
 	real := fakeDeps{store: st, root: root, labels: &fakeLabels{}}
 	reg := New(tripDeps{ServerDeps: real, t: t}).Repairs()
 	fixers := reg.List()
-	require.Len(t, fixers, 26)
+	require.Len(t, fixers, 27)
 	for _, f := range fixers {
 		t.Run(f.ID(), func(t *testing.T) {
 			rec := recordingStores{FixerStores: pluginFixerStores{real}, mu: &sync.Mutex{}, hits: map[string]int{}}

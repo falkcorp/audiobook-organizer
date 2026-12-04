@@ -714,3 +714,42 @@ func TestTorrentStatus_FetchingMetadata(t *testing.T) {
 		}
 	}
 }
+
+// ListTorrentDetailsContext is bound to its context the same way: a server
+// that never answers must end the call at the caller's deadline, not at the
+// transport's 5-minute timeout, and the error must wrap the context's.
+func TestListTorrentDetailsContext_HangingServerHonoursDeadline(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	c, err := New(srv.URL, "deluge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.ListTorrentDetailsContext(ctx, []string{hashA})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("want an error from a server that never answers")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error does not wrap context.DeadlineExceeded: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("ListTorrentDetailsContext ignored its context deadline")
+	}
+}

@@ -475,6 +475,14 @@ const detailChunkSize = 50
 // request, sorted by hash. Hashes Deluge does not know are silently omitted
 // from the result, so callers must compare input against output.
 func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
+	return c.ListTorrentDetailsContext(context.Background(), hashes)
+}
+
+// ListTorrentDetailsContext is ListTorrentDetails bound to ctx: the login and
+// every chunk's request abort when ctx is done, and the returned error then
+// wraps ctx's error, so a caller can bound the whole read far below the
+// client's 5-minute transport timeout.
+func (c *Client) ListTorrentDetailsContext(ctx context.Context, hashes []string) ([]TorrentDetail, error) {
 	ids := make([]string, 0, len(hashes))
 	for _, h := range hashes {
 		id, err := NormalizeTorrentID(h)
@@ -487,12 +495,12 @@ func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
 	if len(ids) == 0 {
 		return out, nil
 	}
-	if err := c.Login(); err != nil {
+	if err := c.LoginContext(ctx); err != nil {
 		return nil, err
 	}
 	for start := 0; start < len(ids); start += detailChunkSize {
 		end := min(start+detailChunkSize, len(ids))
-		result, err := c.callAuthed("core.get_torrents_status",
+		result, err := c.callAuthedCtx(ctx, "core.get_torrents_status",
 			map[string]any{"id": ids[start:end]}, torrentDetailFields)
 		if err != nil {
 			return nil, err
