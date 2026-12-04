@@ -52,7 +52,18 @@ type PathWindow struct {
 	// Offset is where the clip starts, in seconds from the start of the file. It
 	// must be finite and >= 0; 0 is a valid, explicit value (a window at the
 	// start of the file that still wants segments). An offset past the end of
-	// the file is answered bad_request: offset_past_end by the worker.
+	// the file is answered bad_request: offset_past_end by the worker. TranscribeByPathBatch
+	// answers a non-finite or negative offset bad_request: offset_invalid for that
+	// job alone, without sending it.
+	//
+	// A caller that derives offsets from stored chapter or file durations must
+	// handle offset_past_end as "the window is wrong" (the stored duration is
+	// stale or the file changed), NOT as a verdict on the file: it is a
+	// bad_request, which IsNoAnswer treats as a file verdict, but it comes from
+	// the caller's own arithmetic, so the caller re-measures the file rather than
+	// recording a failure against it. A window that starts inside the file but
+	// runs past its end is not an error: the clip is just shorter, and the answer
+	// says by how much in BatchResult.ClipSeconds.
 	Offset float64
 }
 
@@ -249,6 +260,13 @@ func TranscribeByPathBatch(ctx context.Context, jobs map[string]PathJob, opts Ba
 	if len(jobs) == 0 {
 		return nil, nil
 	}
+	// A window offset that cannot be sent (NaN and Inf fail json.Marshal, which
+	// would fail the whole chunk, untimed jobs in it included) or that names no
+	// point of a file is answered for that job alone and never sent.
+	jobs, rejected := rejectInvalidWindows(jobs)
+	if len(jobs) == 0 {
+		return rejected, nil
+	}
 	snap := config.Snapshot()
 	endpoints := poolEndpoints(snap.WhisperEndpoints, snap.WhisperRemoteURL)
 	if len(endpoints) == 0 {
@@ -268,11 +286,56 @@ func TranscribeByPathBatch(ctx context.Context, jobs map[string]PathJob, opts Ba
 			break
 		}
 	}
-	return dispatchPool(ctx, endpoints, snap.WhisperRequires, jobs,
+	results, err := dispatchPool(ctx, endpoints, snap.WhisperRequires, jobs,
 		poolOptions{onProgress: opts.OnProgress, extraRefusal: refusal, avoid: opts.AvoidWorkers},
 		func(ctx context.Context, g gatedEndpoint, sub map[string]PathJob, progress ProgressFunc) (map[string]BatchResult, error) {
 			return transcribePathRemote(ctx, g, sub, progress, journal)
 		})
+	if len(rejected) == 0 {
+		return results, err
+	}
+	// The rejected jobs settled too: hand them up with the rest, error or not.
+	if results == nil {
+		results = make(map[string]BatchResult, len(rejected))
+	}
+	maps.Copy(results, rejected)
+	return results, err
+}
+
+// errWindowOffsetInvalid is the per-job error for a Window.Offset that is not a
+// finite number >= 0, answered by the client before anything is sent. It is the
+// worker's own code and category for the same fault (scripts/whisper_path_pipeline.py
+// check_offset), so a caller sees one error whichever side caught it.
+const errWindowOffsetInvalid = PathErrBadRequest + pathErrSeparator + "offset_invalid"
+
+// rejectInvalidWindows splits jobs into those that can be sent and the
+// bad_request answers for timed jobs whose Window.Offset is NaN, infinite or
+// negative. jobs is returned as is when nothing is rejected.
+func rejectInvalidWindows(jobs map[string]PathJob) (ok map[string]PathJob, rejected map[string]BatchResult) {
+	for id, j := range jobs {
+		if j.Window == nil || validWindowOffset(j.Window.Offset) {
+			continue
+		}
+		if rejected == nil {
+			rejected = make(map[string]BatchResult)
+		}
+		rejected[id] = BatchResult{Error: errWindowOffsetInvalid}
+	}
+	if len(rejected) == 0 {
+		return jobs, nil
+	}
+	ok = make(map[string]PathJob, len(jobs)-len(rejected))
+	for id, j := range jobs {
+		if _, bad := rejected[id]; !bad {
+			ok[id] = j
+		}
+	}
+	return ok, rejected
+}
+
+// validWindowOffset: finite and >= 0, the worker's check_offset without its upper bound.
+func validWindowOffset(off float64) bool {
+	return !math.IsNaN(off) && !math.IsInf(off, 0) && off >= 0
 }
 
 // pathSignature identifies the INPUT of a path job without reading it: a hash of
@@ -294,10 +357,10 @@ func pathSignature(j PathJob) string {
 		// Only a timed job adds to the key, so every untimed job keeps the key it
 		// always had and no journalled intro transcript is orphaned. Without the
 		// offset two windows of one file with the same length would share a key
-		// and the second would be served the first's transcript; the "window"
+		// and the second would be served the first's transcript; the "window/v1"
 		// marker keeps a timed job at offset 0 apart from the untimed job for the
 		// same clip, which was journalled without segments.
-		parts = append(parts, "window", strconv.FormatFloat(j.Window.Offset, 'g', -1, 64))
+		parts = append(parts, "window/v1", strconv.FormatFloat(j.Window.Offset, 'g', -1, 64))
 	}
 	for _, part := range parts {
 		h.Write([]byte(strconv.Itoa(len(part))))
@@ -356,15 +419,26 @@ func (ej *endpointJournal) planPath(jobs map[string]PathJob) (served map[string]
 }
 
 // completePath journals results under the keys planPath computed.
-func (ej *endpointJournal) completePath(results map[string]BatchResult, sigs map[string]string) {
+//
+// A timed job is journalled only with its segments: a result whose list the
+// worker did not send, or the client discarded as malformed, has the text of the
+// window and nothing to check a boundary with, and journalling it would serve
+// "segments unknown" on every later run until the file changed. Not journalling
+// re-asks the worker, which is what a retry is for.
+func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[string]BatchResult, sigs map[string]string) {
 	if ej.journalOff() {
 		return
 	}
 	ident := ej.ident()
 	for id, r := range results {
-		if sig := sigs[id]; sig != "" {
-			ej.put(id, ident.pathKey(sig), ident.label(), r)
+		sig := sigs[id]
+		if sig == "" {
+			continue
 		}
+		if jobs[id].Window != nil && !r.SegmentsReported {
+			continue
+		}
+		ej.put(id, ident.pathKey(sig), ident.label(), r)
 	}
 }
 
@@ -463,7 +537,7 @@ func transcribePathChunks(ctx context.Context, remoteURL string, h remoteHealth,
 		kept, fault := splitWorkerFault(remoteURL, batchResults)
 		// Filed under who ANSWERED, not under the probe that preceded the request.
 		if ej.observePath(answeredAs) {
-			ej.completePath(kept, sigs)
+			ej.completePath(jobs, kept, sigs)
 		}
 		for id, r := range kept {
 			results[id] = r
@@ -546,6 +620,10 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 			// worker applied, echoed for a timed job.
 			Segments json.RawMessage `json:"segments"`
 			Offset   *float64        `json:"offset"`
+			// ClipSeconds is the measured length of the clip the worker cut. Raw,
+			// like Segments: a value of the wrong type costs a result this one
+			// field (see clipSecondsOf), never the whole response's decode.
+			ClipSeconds json.RawMessage `json:"clip_seconds"`
 		} `json:"results"`
 		Identity *responseIdentity `json:"identity"`
 	}
@@ -571,6 +649,8 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 		}
 		if v.Error == nil {
 			r.Segments, r.SegmentsReported, r.SegmentsProblem = decodeSegments(v.Segments)
+			reconcileSegments(&r)
+			r.ClipSeconds = clipSecondsOf(v.ClipSeconds)
 			if r.SegmentsProblem != "" {
 				pathLog.Warn("worker segments discarded, keeping the transcript: job=%s reason=%s", id, r.SegmentsProblem)
 			}
@@ -578,6 +658,18 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 		ret[id] = r
 	}
 	return ret, out.Identity, nil
+}
+
+// clipSecondsOf reads a worker's "clip_seconds": the number when it is a finite
+// number above 0, else 0, which means "not reported". Any other value (absent,
+// null, a string, an object, zero, a negative, NaN or Inf) is ignored rather than
+// failing the response: the clip length is advice for the caller, not the result.
+func clipSecondsOf(raw json.RawMessage) float64 {
+	var c float64
+	if err := json.Unmarshal(raw, &c); err != nil || math.IsNaN(c) || math.IsInf(c, 0) || c <= 0 {
+		return 0
+	}
+	return c
 }
 
 // errWindowNotApplied is the per-job error for a timed job whose answer did not

@@ -412,7 +412,7 @@ class Transcriber(Protocol):
     batched: bool
     device_source: str  # "model" if read back off the loaded model, else "requested"
 
-    def transcribe(self, audio: str) -> str: ...
+    def transcribe(self, audio: str, want_segments: bool = False) -> str: ...
 
 
 class FasterWhisperTranscriber:
@@ -452,8 +452,16 @@ class FasterWhisperTranscriber:
             return value.strip().lower(), "model"
         return requested, "requested"
 
-    def transcribe(self, audio: str) -> str:
+    def transcribe(self, audio: str, want_segments: bool = False) -> str:
         if self._batched is not None:
+            # BatchedInferencePipeline defaults to without_timestamps=True: no
+            # timestamp tokens are decoded, so each VAD-merged chunk of up to 30 s of
+            # speech comes back as ONE segment spanning the chunk, silence before a
+            # spoken heading included. That is right for text and far too coarse to
+            # place a chapter announcement. A job that wants segments pays for the
+            # timestamp tokens; every other job is decoded with the arguments it always
+            # had, so its text and the decode_fingerprint are unchanged.
+            extra = {"without_timestamps": False} if want_segments else {}
             segments, _info = self._batched.transcribe(
                 audio,
                 language=LANGUAGE,
@@ -461,6 +469,7 @@ class FasterWhisperTranscriber:
                 batch_size=self._batch_size,
                 vad_filter=True,
                 vad_parameters=VAD_PARAMS,
+                **extra,
             )
         else:
             segments, _info = self._model.transcribe(
@@ -590,7 +599,11 @@ class ChildBackend:
             "fallback": loaded.fallback,
         }
 
-    def transcribe(self, wav_path: str) -> str:
+    def transcribe(self, wav_path: str, want_segments: bool = False) -> str:
+        # The transcriber is called with one argument unless segments were asked for,
+        # so a transcriber that predates the flag still serves every untimed job.
+        if want_segments:
+            return self._transcriber.transcribe(wav_path, want_segments=True)
         return self._transcriber.transcribe(wav_path)
 
 
@@ -624,10 +637,12 @@ class InProcessRunner:
         self._since: Optional[float] = None
         self._limit: Optional[float] = None
 
-    def run(self, wav_path: str, timeout_s: float) -> str:
+    def run(self, wav_path: str, timeout_s: float, want_segments: bool = False) -> str:
         with self._mu:
             self._since, self._limit = time.monotonic(), timeout_s
         try:
+            if want_segments:
+                return self._t.transcribe(wav_path, want_segments=True)
             return self._t.transcribe(wav_path)
         finally:
             with self._mu:
@@ -679,10 +694,12 @@ class Engine:
             CLIP_TIMEOUT_FLOOR_S, min(CLIP_TIMEOUT_CAP_S, CLIP_TIMEOUT_FACTOR * (audio_s or 0.0))
         )
 
-    def run(self, wav_path: str, audio_s: Optional[float]) -> str:
+    def run(self, wav_path: str, audio_s: Optional[float], want_segments: bool = False) -> str:
         limit = self.clip_limit_s(audio_s)
         runner = self._free.get()
         try:
+            if want_segments:
+                return runner.run(wav_path, limit, want_segments=True)
             return runner.run(wav_path, limit)
         finally:
             self._free.put(runner)
@@ -815,7 +832,9 @@ def create_app(
     def response_identity() -> dict:
         return identity_of(engine.meta())
 
-    def transcribe_clip(wav_path: str) -> str:
+    def transcribe_clip(wav_path: str, want_segments: bool = False) -> str:
+        if want_segments:
+            return engine.run(wav_path, audio_seconds(wav_path), want_segments=True)
         return engine.run(wav_path, audio_seconds(wav_path))
 
     def run_path_jobs(jobs: dict, deadline: Optional[float] = None) -> dict:

@@ -42,6 +42,12 @@ type BatchResult struct {
 	// SegmentsProblem is why a segments list the worker sent was discarded; empty
 	// when there was none or it was fine. For logs and diagnostics only.
 	SegmentsProblem string
+	// ClipSeconds is the length of the clip the worker actually transcribed, as
+	// it measured the WAV it cut, for a timed path job; 0 when not reported. A
+	// window that starts inside a file but runs past its end is cut short, and
+	// this is how a caller sees that (ClipSeconds < the Seconds it asked for)
+	// rather than reading the end of the file as silence.
+	ClipSeconds float64
 	// Condemned marks a result the DISPATCHER made, not a worker: this file was
 	// the only job in its request on distinct workers and each of them failed on
 	// it. It is the strongest evidence the pool can give about a file, so the
@@ -286,6 +292,7 @@ func parseLocalBatchOutput(out []byte) (map[string]BatchResult, error) {
 	for k, v := range raw {
 		r := BatchResult{Text: v.Text}
 		r.Segments, r.SegmentsReported, r.SegmentsProblem = decodeSegments(v.Segments)
+		reconcileSegments(&r)
 		if v.Error != nil {
 			r.Error = *v.Error
 		}
