@@ -19,6 +19,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -144,7 +145,7 @@ func g2WriterCalls(bookID string) map[string]func(w t6g2Writer) error {
 			return err
 		},
 		"SaveChaptersForBook": func(w t6g2Writer) error {
-			return w.SaveChaptersForBook(bookID, []database.Chapter{{Title: "Chapter One"}})
+			return w.SaveChaptersForBook(bookID, []database.Chapter{{Title: "Chapter One", Source: chaptersource.Synthesized}})
 		},
 		"BatchCreateBookFiles": func(w t6g2Writer) error {
 			return w.BatchCreateBookFiles([]*database.BookFile{{BookID: bookID, FilePath: "/lib/The Long Halloween/part1.m4b"}})

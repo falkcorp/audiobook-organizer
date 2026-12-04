@@ -22,6 +22,7 @@ import (
 	admindebug "github.com/falkcorp/audiobook-organizer/internal/server/handlers/admindebug"
 	aibackendshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/aibackends"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
+	chaptershandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/chapters"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	duplicates "github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
 	entities "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
@@ -769,6 +770,7 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	s.wireSystemRoutes(protected, systemH)
 	s.wireDedupRoutes(protected, dedupH, duplicatesH)
 	s.wireReviewRoutes(protected, reviewH)
+	s.wireChaptersRoutes(protected, chaptershandler.New(s.storeForWiring()))
 	s.wireRepairsRoutes(protected)
 	s.wireMasterListRoutes(protected)
 	s.wireCatalogRoutes(protected)

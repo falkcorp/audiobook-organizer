@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/require"
@@ -489,9 +490,9 @@ func TestProcessBooksParallel_StagedArrivalAppendsToTheOwner(t *testing.T) {
 	// PersistChaptersForBook never touches a book that has chapters, so the
 	// append itself must rebuild them over every file.
 	require.NoError(t, f.store.SaveChaptersForBook(f.parent.ID, []database.Chapter{
-		{ID: 1, StartSec: 0, EndSec: 600, Title: "97"},
-		{ID: 2, StartSec: 600, EndSec: 1200, Title: "98"},
-		{ID: 3, StartSec: 1200, EndSec: 1800, Title: "99"},
+		{ID: 1, StartSec: 0, EndSec: 600, Title: "97", Source: chaptersource.Unknown},
+		{ID: 2, StartSec: 600, EndSec: 1200, Title: "98", Source: chaptersource.Unknown},
+		{ID: 3, StartSec: 1200, EndSec: 1800, Title: "99", Source: chaptersource.Unknown},
 	}))
 
 	all := append(slices.Clone(f.chapters), f.loose...)
