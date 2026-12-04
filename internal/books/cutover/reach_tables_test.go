@@ -224,6 +224,7 @@ var (
 	// so the routes R0 lacks are the flip's own and the outcome ledger's read.
 	reachWantR2Only = []string{
 		"GET /api/v1/audiobooks/:id/outcomes", // the per-book outcome ledger: library.view, newer than R0's commit
+		"GET /api/v1/chapters/review",         // the chapter review queue (chapters C1): library.view, newer than R0's commit
 		"POST /api/v1/auth/phone-key/claim",   // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
 	}
 )
@@ -246,6 +247,10 @@ var reachWantR2OnlyVerdicts = map[string]string{
 	// those routes' recorded letters. The handler only narrows what it returns (the
 	// failure text goes to settings.manage holders), it never refuses.
 	"GET /api/v1/audiobooks/:id/outcomes": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
+	// library.view and the rate class, the same guard (and so the same letters) as
+	// the outcome ledger above. A read-only list derived from the library; it
+	// refuses nothing beyond its requirement.
+	"GET /api/v1/chapters/review": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
 	"POST /api/v1/auth/phone-key/claim":   "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
 }
 
