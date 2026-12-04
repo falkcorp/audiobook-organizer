@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -426,7 +427,7 @@ func TestTranscribeByPathBatch_JournalServesRerunWithoutSending(t *testing.T) {
 		t.Errorf("rerun reached the worker (%d POSTs); the journal should have served it", w.postCount())
 	}
 	for id, r := range first {
-		if second[id] != r {
+		if !reflect.DeepEqual(second[id], r) {
 			t.Errorf("%s: rerun %+v != first %+v", id, second[id], r)
 		}
 	}
