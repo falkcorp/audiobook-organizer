@@ -35,6 +35,10 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 	if len(book.Authors) > 0 {
 		return true
 	}
+	if book.NoDerivedCredit {
+		// Nothing is written and the stored row is not read: no stripe.
+		return false
+	}
 	return !minted || (book.AuthorID != nil && *book.AuthorID > 0)
 }
 
@@ -65,6 +69,22 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 //     warns): a create is never failed for a credit it only derives.
 //  3. Otherwise nothing.
 //
+// Book.NoDerivedCredit switches step 2 off: a book DERIVED from another (a
+// split version, a segment split, a transcoded copy) is credited exactly as its
+// source is, so its creator passes the source's ordered list as Book.Authors,
+// or, when the source has none, sets NoDerivedCredit. Without it, step 2 would
+// credit AuthorID to a derived book whose source the guards above hold (the
+// owner's hands-off books, a person-locked author field) or whose source has an
+// empty credit row on purpose, and the book would carry a credit its source
+// does not.
+//
+// The stored row. When a caller-supplied id already has a credit row and the
+// caller gave an explicit list, the old row's author ids are needed to retire
+// its index keys, so a read of it that fails fails the create (writing the new
+// list without them would leave stale author -> books keys). When the credit is
+// only derived the read is not worth failing for: it warns and refuses the
+// fill, like every other read the derivation makes.
+//
 // A caller-supplied ID can already have a credit row (a restore, a seed): when
 // the caller gave no Book.Authors that row is left alone, so a derived
 // one-author list never replaces co-authors.
@@ -73,14 +93,24 @@ func needsBookAuthorsStripe(book *Book, minted bool) bool {
 // book_authors stripe (needsBookAuthorsStripe says when). minted says no other
 // writer can know the id yet, so no stored row can exist and the read is
 // skipped.
-func (p *PebbleStore) createBookAuthorCredits(book *Book, minted bool) (createCredits, error) {
+//
+// r reads the stored credit row (p.db; a parameter so a test can fail the read).
+func (p *PebbleStore) createBookAuthorCredits(r gatedReader, book *Book, minted bool) (createCredits, error) {
 	var out createCredits
 	explicit := len(book.Authors) > 0
 
-	if !minted {
-		ids, found, ok, err := readCreditAuthorIDs(p.db, book.ID)
+	// A create that writes nothing (NoDerivedCredit, no list) has no use for
+	// the stored row.
+	if !minted && (explicit || !book.NoDerivedCredit) {
+		ids, found, ok, err := readCreditAuthorIDs(r, book.ID)
 		if err != nil {
-			return out, fmt.Errorf("read book_authors of %s: %w", book.ID, err)
+			if explicit {
+				return out, fmt.Errorf("read book_authors of %s: %w", book.ID, err)
+			}
+			slog.Warn("create book: author credit not derived, the book is created without it",
+				"book_id", logger.SanitizeLogValue(book.ID), "read", "credit row",
+				"error", logger.SanitizeLogValue(err.Error()))
+			return out, nil
 		}
 		out.oldIDs, out.oldFound, out.oldKnown = ids, found, ok
 		if found && !explicit {
@@ -92,6 +122,8 @@ func (p *PebbleStore) createBookAuthorCredits(book *Book, minted bool) (createCr
 	switch {
 	case explicit:
 		rows = append([]BookAuthor(nil), book.Authors...)
+	case book.NoDerivedCredit:
+		return out, nil
 	default:
 		id, ok := p.creditableAuthorID(book, minted)
 		if !ok {

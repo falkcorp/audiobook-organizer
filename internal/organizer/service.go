@@ -81,10 +81,10 @@ type OrganizerBookFileStore interface {
 }
 
 // OrganizerContributorStore reads the author/narrator/tag associations that the
-// path templates interpolate, and re-links authors after a merge.
+// path templates interpolate. It has no author write: the organized copy's
+// credits go to CreateBook with the book row (Book.InheritCredits).
 type OrganizerContributorStore interface {
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
-	SetBookAuthors(bookID string, authors []database.BookAuthor) error
 	GetBookNarrators(bookID string) ([]database.BookNarrator, error)
 	GetNarratorByID(id int) (*database.Narrator, error)
 	GetBookTags(bookID string) ([]string, error)
@@ -2663,6 +2663,23 @@ func (orgSvc *Service) CreateOrganizedVersion(book *database.Book, landing *Land
 		}
 	}
 
+	// The copy is credited exactly as the source is: its ordered credits
+	// (positions kept: leaving them out put every credit of the copy at
+	// position 0, and a later add-only metadata apply then appended at
+	// max+1 = 1 -- the "A @0, B @0, A+B @1" shape found on production on
+	// 2026-10-04), or none when it has none. A source the credits backfill's
+	// guards hold (the owner's hands-off books, a person-locked author) is
+	// credited nobody on purpose, and CreateBook crediting AuthorID would give
+	// the copy a credit its source lacks. They are written with the book row,
+	// so there is no second write to fail. A read that fails is not "none": the
+	// copy is created uncredited, with a warning, and the backfill lists it.
+	if authors, err := orgSvc.db.GetBookAuthors(book.ID); err != nil {
+		log.Warn("organize: cannot read the author credits of %s (%s), the organized copy is created without any: %v", book.Title, book.ID, err)
+		newBook.NoDerivedCredit = true
+	} else {
+		newBook.InheritCredits(authors)
+	}
+
 	createdBook, err := orgSvc.db.CreateBook(&newBook)
 	if err != nil {
 		log.Error("Failed to create organized book record for %s: %v — removing the %d file(s) this organize wrote", book.Title, err, len(landing.Created))
@@ -2691,24 +2708,6 @@ func (orgSvc *Service) CreateOrganizedVersion(book *database.Book, landing *Land
 	// Mark both the organized copy and the original for rescan
 	_ = orgSvc.db.MarkNeedsRescan(createdBook.ID)
 	_ = orgSvc.db.MarkNeedsRescan(book.ID)
-
-	// Copy book_authors relationships to the new book
-	if authors, err := orgSvc.db.GetBookAuthors(book.ID); err == nil && len(authors) > 0 {
-		var newAuthors []database.BookAuthor
-		for _, ba := range authors {
-			// Position is copied too: leaving it out put every credit of
-			// the copy at position 0, and a later add-only metadata apply
-			// then appended at max+1 = 1 -- the "A @0, B @0, A+B @1" shape
-			// found on production on 2026-10-04.
-			newAuthors = append(newAuthors, database.BookAuthor{
-				BookID:   newBookID,
-				AuthorID: ba.AuthorID,
-				Role:     ba.Role,
-				Position: ba.Position,
-			})
-		}
-		_ = orgSvc.db.SetBookAuthors(newBookID, newAuthors)
-	}
 
 	if len(newFiles) > 0 {
 		// BatchCreateBookFiles rather than a CreateBookFile loop, for two reasons

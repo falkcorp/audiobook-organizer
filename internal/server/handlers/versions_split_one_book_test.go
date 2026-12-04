@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -54,14 +55,11 @@ func TestSplitSegmentsToBooks_AsOneBook(t *testing.T) {
 		out.ID = "new"
 		return &out, nil
 	})
-	// Two credits: the copy keeps their positions (dropping them put every
-	// credit at position 0).
+	// Two credits: the new book is created with them in order, positions kept
+	// (dropping them put every credit at position 0). They travel in
+	// CreateBook, with the book row; there is no second write.
 	store.EXPECT().GetBookAuthors("src").Return([]database.BookAuthor{{BookID: "src", AuthorID: 7, Role: "author"},
 		{BookID: "src", AuthorID: 8, Role: "author", Position: 1}}, nil)
-	store.EXPECT().SetBookAuthors("new", mock.MatchedBy(func(a []database.BookAuthor) bool {
-		return len(a) == 2 && a[0].BookID == "new" && a[0].AuthorID == 7 && a[0].Position == 0 &&
-			a[1].AuthorID == 8 && a[1].Position == 1
-	})).Return(nil)
 	store.EXPECT().MoveBookFilesToBook([]string{"f1", "f2"}, "src", "new").Return(nil).Once()
 	store.EXPECT().GetExternalIDsForBook("src").Return(nil, nil).Maybe()
 	store.EXPECT().GetBookFiles("src").Return(splitFiles()[2:], nil).Once()
@@ -97,6 +95,10 @@ func TestSplitSegmentsToBooks_AsOneBook(t *testing.T) {
 	}
 	if written == nil || written.FilePath != "/lib/Omnibus/Book 2" || written.Duration == nil || *written.Duration != 300 {
 		t.Fatalf("the path write must land on the post-move row, got %+v", written)
+	}
+	wantCredits := []database.BookAuthor{{AuthorID: 7, Role: "author", Position: 0}, {AuthorID: 8, Role: "author", Position: 1}}
+	if !reflect.DeepEqual(createdBook.Authors, wantCredits) || createdBook.NoDerivedCredit {
+		t.Fatalf("the new book must be created with the source's ordered credits: %+v (NoDerivedCredit=%v)", createdBook.Authors, createdBook.NoDerivedCredit)
 	}
 	if createdBook.Title != "Book One" || createdBook.VersionGroupID != nil || createdBook.IsPrimaryVersion != nil {
 		t.Fatalf("new book must be standalone with the given title: %+v", createdBook)
@@ -258,13 +260,14 @@ func TestSplitSegmentsToBooks_AsOneBookRejectsEveryFile(t *testing.T) {
 }
 
 // A failed move deletes the book the split just created, so a retry never
-// accumulates empty books; no author, path or aggregate write follows (the
-// mock fails on any call not expected here).
+// accumulates empty books; no path or aggregate write follows (the mock fails
+// on any call not expected here). The credits went in with the book row.
 func TestSplitSegmentsToBooks_AsOneBookMoveFailure(t *testing.T) {
 	store := handlersmocks.NewMockVersionsStore(t)
 	store.EXPECT().GetBookByID("src").Return(splitSource(), nil)
 	store.EXPECT().GetBookFiles("src").Return(splitFiles(), nil)
 	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2/01.mp3").Return(nil, nil)
+	store.EXPECT().GetBookAuthors("src").Return(nil, nil)
 	store.EXPECT().CreateBook(mock.Anything).Return(&database.Book{ID: "new"}, nil)
 	store.EXPECT().MoveBookFilesToBook([]string{"f3"}, "src", "new").Return(errors.New("file not found: f3"))
 	store.EXPECT().DeleteBook("new").Return(nil).Once()
@@ -286,6 +289,7 @@ func TestSplitSegmentsToBooks_AsOneBookMoveAndCleanupFailure(t *testing.T) {
 	store.EXPECT().GetBookByID("src").Return(splitSource(), nil)
 	store.EXPECT().GetBookFiles("src").Return(splitFiles(), nil)
 	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2/01.mp3").Return(nil, nil)
+	store.EXPECT().GetBookAuthors("src").Return(nil, nil)
 	store.EXPECT().CreateBook(mock.Anything).Return(&database.Book{ID: "new"}, nil)
 	store.EXPECT().MoveBookFilesToBook([]string{"f3"}, "src", "new").Return(errors.New("file not found: f3"))
 	store.EXPECT().DeleteBook("new").Return(errors.New("disk full"))
@@ -309,5 +313,23 @@ func TestSplitSegmentsToBooks_AsOneBookPathLookupError(t *testing.T) {
 	handlers.NewVersionsHandler(store).SplitSegmentsToBooks(c)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("want 500, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// The source's credits are read before the new book exists: a read that fails
+// stops the split with nothing written (no CreateBook, move or delete: the
+// strict mock fails on any of them), not a book created uncredited or credited
+// from AuthorID without knowing what the source holds.
+func TestSplitSegmentsToBooks_AsOneBookCreditReadFailureWritesNothing(t *testing.T) {
+	store := handlersmocks.NewMockVersionsStore(t)
+	store.EXPECT().GetBookByID("src").Return(splitSource(), nil)
+	store.EXPECT().GetBookFiles("src").Return(splitFiles(), nil)
+	store.EXPECT().LiveBookIDsAtPath("/lib/Omnibus/Book 2/01.mp3").Return(nil, nil)
+	store.EXPECT().GetBookAuthors("src").Return(nil, errors.New("read refused"))
+
+	c, w := splitReq(`{"segment_ids":["f3"],"as_one_book":true}`)
+	handlers.NewVersionsHandler(store).SplitSegmentsToBooks(c)
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "nothing was written") {
+		t.Fatalf("want 500 saying nothing was written, got %d: %s", w.Code, w.Body.String())
 	}
 }
