@@ -224,7 +224,7 @@ func TestReOrganizeInPlace_MultiFileRollbackFailureIsAFailureNotASkip(t *testing
 		return prev(src, dst)
 	}
 
-	stats := svc.organizeBooksOpts(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil)
+	stats := svc.organizeBooksHeld(context.Background(), []database.Book{*b}, nil, &noopLogger{}, "", false, nil, nil)
 	if stats.Failed != 1 || stats.Skipped != 0 || len(stats.Collisions) != 0 {
 		t.Fatalf("stats = %+v, want one failure and no skip/collision", stats)
 	}
