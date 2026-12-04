@@ -84,6 +84,30 @@ without test files weighs _NO_TESTS_WEIGHT (it still runs, because `go test`
 reports its statements as uncovered and the coverage total depends on that).
 A stale weight costs balance, never coverage.
 
+Memory (short_test_memory.json, package -> MiB; added 2026-12-04, #5187).
+Seconds were the planner's only measure until a plan that was balanced on
+paper (3708 s per shard) lost its runner: with `cmd` re-based to 435 s, LPT put
+cmd, internal/maintenance/jobs and internal/plugins on shard 3/4 beside a
+plugins/maintenance group and a books group, and that shard's runner received
+"a shutdown signal" 14-18 minutes into its tests in five runs out of six
+(run 47235633990 attempts 1-3; scratch runs 47341386858 and the branch
+diag/shard3-memory's last run). It was not a timeout: the step had 10-20 minutes
+of its 37 left. A sampler of /proc/meminfo and each test binary's VmRSS every 5
+s showed the runner's 16 GB and 3 GB of swap full; the shard that survived
+peaked at 18.8 GB of the 19 GB. The table is each package's largest VmRSS seen
+in eight sampled shard runs on 2026-12-04 (the four shards of #5187's plan and
+the four of main's), rounded up to 10 MiB; a split package's entry is its
+largest group's. The largest: internal/maintenance/jobs 8989,
+internal/plugins/maintenance 6907, internal/books 5995,
+internal/server/handlers 3226, cmd 3002, internal/books/cutover 2606.
+memory_score models a shard as every split group (each its own binary, all
+running at once) plus the _WHOLE_CALL_PARALLEL largest whole packages, which
+the whole-package call runs -p at a time. assign() keeps each shard within
+_MEMORY_BUDGET_MIB, and the plan fails, naming the shard and its heaviest
+units, when it cannot. A memory entry that names no package fails the plan,
+as a stale weight does. Re-measure the table with the same sampler when a
+package's tests grow, and say where the numbers came from here.
+
 Usage:
   short_test_shards.py --shard K/N --out FILE [--jobs J] [--weights FILE]
       [--timings FILE] -- -short -race -covermode=atomic -timeout 25m
@@ -130,6 +154,20 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 # group took 1132 s in that run, which is why the timeout is 25m, not 20m
 # (Makefile SHARD_TIMEOUT). Partitioning those tests is F4-08 PR B.
 _SPLIT_CAP = 450.0
+# Memory, in MiB of peak RSS under -short -race on a GitHub runner (4 vCPU,
+# 16 GB RAM, 3 GB swap). A shard's memory_score must stay within the budget;
+# the module docstring's short_test_memory.json paragraph has the
+# measurements. Calibration (2026-12-04): the eight shards measured scored
+# 15.1-31.4k. The four that peaked at 8.8-12.2 GB scored 15.1-25.7k. Main's
+# shard 4/4 scored 28.2k and peaked at 18.0 GB, inside 0.9 GB of the runner's
+# total, and #5187's shard 3/4 scored 31.4k and lost its runner. 24k sits
+# under every composition that stayed clear of the edge.
+_MEMORY_BUDGET_MIB = 24000.0
+# A package not in the table: about the measured 75th percentile (176 MiB) of
+# the 126 packages measured, rounded up; the median was 105.
+_DEFAULT_MEMORY_MIB = 200.0
+# go test's -p for the whole-package call: GOMAXPROCS, the runner's 4 vCPUs.
+_WHOLE_CALL_PARALLEL = 4
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
 _DEFAULT_SHARDS = 4
@@ -280,24 +318,78 @@ def build_units(
     return units, listed
 
 
-def assign(units: list[Unit], count: int) -> list[list[Unit]]:
+def unit_memory(u: Unit, memory: dict[str, float]) -> float:
+    """A unit's peak RSS in MiB (short_test_memory.json, or _DEFAULT_MEMORY_MIB)."""
+    return float(memory.get(u.pkg.key, _DEFAULT_MEMORY_MIB))
+
+
+def memory_score(units: list[Unit], memory: dict[str, float]) -> float:
+    """What a root shard can hold in memory at once, in MiB.
+
+    Every split group is its own `go test` call and all of a shard's calls run
+    at once, so each split group counts. The whole-package call runs at most
+    _WHOLE_CALL_PARALLEL test binaries at a time (go test's -p), so only its
+    largest _WHOLE_CALL_PARALLEL packages count. Core units never share a
+    runner with root units and are not scored.
+    """
+    root = [u for u in units if u.pkg.module == "."]
+    split = sum(unit_memory(u, memory) for u in root if u.group)
+    whole = sorted((unit_memory(u, memory) for u in root if not u.group), reverse=True)
+    return split + sum(whole[:_WHOLE_CALL_PARALLEL])
+
+
+def assign(
+    units: list[Unit], count: int, memory: dict[str, float] | None = None
+) -> list[list[Unit]]:
     """Longest-processing-time-first into `count` bins; deterministic.
 
     Root units fill the `count` numbered bins. Core units are not balanced: they
     all go to one extra bin after them (the core shard), present only when the
     plan has core units. A root-only plan is exactly `count` bins.
+
+    With `memory` (short_test_memory.json), a unit goes to the least-loaded bin
+    whose memory_score stays within _MEMORY_BUDGET_MIB with it; only when no bin
+    can take it does it go to the least-loaded bin regardless, and verify()
+    then fails the plan. Seconds alone placed internal/maintenance/jobs (7.4 GB
+    under -race), cmd, a plugins/maintenance group and a books group on one
+    4-vCPU, 16 GB runner, and the runner was lost three times out of three
+    (#5187, see _MEMORY_BUDGET_MIB).
     """
     bins: list[list[Unit]] = [[] for _ in range(count)]
     loads = [0.0] * count
     root = [u for u in units if u.pkg.module == "."]
     for u in sorted(root, key=lambda u: (-u.weight, u.label)):
-        b = min(range(count), key=lambda k: (loads[k], k))
+        fits = range(count)
+        if memory is not None:
+            fits = [
+                k for k in range(count) if memory_score(bins[k] + [u], memory) <= _MEMORY_BUDGET_MIB
+            ] or range(count)
+        b = min(fits, key=lambda k: (loads[k], k))
         bins[b].append(u)
         loads[b] += u.weight
     core = [u for u in units if u.pkg.module != "."]
     if core:
         bins.append(sorted(core, key=lambda u: (-u.weight, u.label)))
     return bins
+
+
+def memory_errors(bins: list[list[Unit]], memory: dict[str, float]) -> list[str]:
+    """Root shards whose memory_score is over _MEMORY_BUDGET_MIB."""
+    errors = []
+    has_core = any(u.pkg.module != "." for b in bins for u in b)
+    root = bins[:-1] if has_core else bins
+    for i, b in enumerate(root, start=1):
+        score = memory_score(b, memory)
+        if score > _MEMORY_BUDGET_MIB:
+            top = sorted(b, key=lambda u: -unit_memory(u, memory))[:4]
+            errors.append(
+                f"shard {i}/{len(root)}: peak-memory score {score:.0f} MiB is over the "
+                f"{_MEMORY_BUDGET_MIB:.0f} MiB budget ("
+                + ", ".join(f"{u.label} {unit_memory(u, memory):.0f}" for u in top)
+                + "); a runner was lost to this on #5187: re-measure short_test_memory.json, "
+                "split the heaviest package, or add a shard"
+            )
+    return errors
 
 
 def verify(bins: list[list[Unit]], pkgs: list[Package], listed: dict[str, list[str]]) -> list[str]:
@@ -392,12 +484,17 @@ def _load_json(path: str, required: bool) -> dict:
         return {}
 
 
-def _print_plan(bins: list[list[Unit]], index: int) -> None:
+def _print_plan(bins: list[list[Unit]], index: int, memory: dict[str, float] | None = None) -> None:
     root_count = len(bins) - 1 if any(u.pkg.module != "." for b in bins for u in b) else len(bins)
     for i, b in enumerate(bins, start=1):
         mark = " <- this shard" if i == index else ""
         name = f"shard {i}/{root_count}" if i <= root_count else f"core shard (of {root_count})"
-        print(f"{name}: est. {sum(u.weight for u in b):.0f}s, {len(b)} units{mark}")
+        mem = (
+            f", memory score {memory_score(b, memory):.0f} MiB"
+            if memory is not None and i <= root_count
+            else ""
+        )
+        print(f"{name}: est. {sum(u.weight for u in b):.0f}s, {len(b)} units{mem}{mark}")
         for u in sorted(b, key=lambda u: (-u.weight, u.label)):
             what = f"{len(u.names)} tests" if u.group else "whole package"
             if u.weight > _DEFAULT_WEIGHT:
@@ -757,6 +854,7 @@ def main(
     )
     ap.add_argument("--weights", default=os.path.join(_HERE, "short_test_weights.json"))
     ap.add_argument("--timings", default=os.path.join(_HERE, "go_test_timings.json"))
+    ap.add_argument("--memory", default=os.path.join(_HERE, "short_test_memory.json"))
     ap.add_argument(
         "--plan", action="store_true", help="print the units and per-shard estimates; run nothing"
     )
@@ -791,6 +889,7 @@ def main(
 
     weights = _load_json(a.weights, required=True)
     timings = _load_json(a.timings, required=False)
+    memory = _load_json(a.memory, required=True)
     pkgs = loader()
     lister = module_lister(lister, pkgs)
     # A weight for a package no module lists is never read; say so, because the
@@ -800,16 +899,21 @@ def main(
         f"{k}: weight entry in {os.path.basename(a.weights)} but not in go list ./... of any module"
         for k in stale_weights(weights, pkgs)
     ]
+    errors += [
+        f"{k}: memory entry in {os.path.basename(a.memory)} but not in go list ./... of any module"
+        for k in stale_weights(memory, pkgs)
+    ]
     units, listed = build_units(pkgs, weights, timings, go_args, lister)
-    bins = assign(units, count)
+    bins = assign(units, count, memory)
     errors += verify(bins, pkgs, listed)
+    errors += memory_errors(bins, memory)
     for e in errors:
         print(f"::error::{e}", flush=True)
     if errors:
         return 1
 
     if a.plan:
-        _print_plan(bins, index)
+        _print_plan(bins, index, memory)
     if a.check:
         total, dup, missing = full_check(bins, pkgs, listed, go_args, lister)
         print(
@@ -826,7 +930,8 @@ def main(
         raise SystemExit(f"::error::--shard {a.shard}: the plan has no core shard (no core module)")
     mine = bins[index - 1]
     name = f"shard {index}/{count}" if index <= count else f"core shard (of {count})"
-    print(f"{name}: {len(mine)} units, est. {sum(u.weight for u in mine):.0f}s", flush=True)
+    mem = f", memory score {memory_score(mine, memory):.0f} MiB" if index <= count else ""
+    print(f"{name}: {len(mine)} units, est. {sum(u.weight for u in mine):.0f}s{mem}", flush=True)
     return run_shard(mine, go_args, a.out, a.jobs)
 
 
