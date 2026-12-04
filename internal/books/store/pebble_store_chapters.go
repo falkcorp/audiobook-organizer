@@ -160,12 +160,16 @@ type ChapterSetScanner interface {
 	// decode is an error naming its key, not a skipped row: a queue built over a
 	// table it could not fully read would under-report.
 	ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error
-	// ChapterGeneration is a counter that moves on every chapter write
-	// (SaveChaptersForBook, DeleteChaptersForBook) and every write of a
-	// chapters.refused review item. Read it BEFORE a scan: a result built from a
-	// scan is then current as of that generation or newer, never older, so a cache
-	// keyed on it can only be too eager to rebuild, not stale. It counts this
-	// process's writes; it does not see the engine's other writers.
+	// ChapterGeneration is a counter that moves on every write to the two stores
+	// the chapter review queue reads: the chapter table (SaveChaptersForBook,
+	// DeleteChaptersForBook, and a DeleteBook that removed a set) and the
+	// chapters.refused review items (every upsert that wrote, decision, claim and
+	// delete, and a RebuildReviewStatusIndex that wrote). Read it BEFORE a scan: a
+	// result built from a scan is then current as of that generation or newer,
+	// never older, so a cache keyed on it can only be too eager to rebuild, not
+	// stale. It counts this process's writes only: another process on the same
+	// engine, and a change to a book or book-file row (which also moves what the
+	// queue lists), are invisible to it, so a cache must also expire by time.
 	ChapterGeneration() uint64
 }
 

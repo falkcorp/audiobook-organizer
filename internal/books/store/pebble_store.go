@@ -256,10 +256,14 @@ type PebbleStore struct {
 	memPending memPendingBuffer
 	counterMu  sync.Mutex // protects nextID read-modify-write
 	opsMu      sync.Mutex // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
-	// chapterGen counts writes that change what the chapter review queue derives:
-	// every SaveChaptersForBook and DeleteChaptersForBook, and every write of a
-	// chapters.refused review item. A cache of the queue keys on it
-	// (ChapterSetScanner.ChapterGeneration); pebble_store_chapters.go.
+	// chapterGen counts this process's writes to the two stores the chapter
+	// review queue reads, so a cache of the queue (ChapterSetScanner.ChapterGeneration,
+	// pebble_store_chapters.go) can tell it is stale: every SaveChaptersForBook and
+	// DeleteChaptersForBook, a DeleteBook that removed a chapter set, every write of
+	// a chapters.refused review item (upsert, decide, claim, delete: each goes
+	// through noteChapterRefusalWrite) and a RebuildReviewStatusIndex that wrote.
+	// It does not see a book or book-file row change, and it does not see another
+	// process's writes.
 	chapterGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
@@ -4121,8 +4125,12 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	}
 
 	// Delete this book's persisted chapter list (abs-sync TASK-06), only when
-	// one exists (stageDeleteIfPresent: no tombstone for an absent key).
-	if _, err := p.stageDeleteIfPresent(batch, []byte("chapters:"+id)); err != nil {
+	// one exists (stageDeleteIfPresent: no tombstone for an absent key). Whether
+	// it was staged is remembered: the chapter generation moves after the commit
+	// (below), because a chapter-review cache that was built from a scan holding
+	// the deleted set must not keep serving it.
+	chaptersDeleted, err := p.stageDeleteIfPresent(batch, chaptersKey(id))
+	if err != nil {
 		batch.Close()
 		return err
 	}
@@ -4266,6 +4274,11 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	identBookLocked = false
 	if cacheRowDeleted {
 		p.bumpMetadataCacheGeneration(id)
+	}
+	if chaptersDeleted {
+		// After the commit, never before: a scan that began between a bump and the
+		// commit would still read the set and be filed under the new generation.
+		p.chapterGen.Add(1)
 	}
 	unlockNarrators()
 	unlockAuthors()

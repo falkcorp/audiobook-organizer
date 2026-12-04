@@ -274,6 +274,7 @@ func (p *PebbleStore) UpsertReviewItem(item ReviewItem) (ReviewItem, error) {
 		if err := b.Commit(pebble.Sync); err != nil {
 			return ReviewItem{}, err
 		}
+		p.noteChapterRefusalWrite(rec.Kind)
 		return rec, nil
 	}
 
@@ -313,6 +314,7 @@ func (p *PebbleStore) UpsertReviewItem(item ReviewItem) (ReviewItem, error) {
 		if err := b.Commit(pebble.Sync); err != nil {
 			return ReviewItem{}, err
 		}
+		p.noteChapterRefusalWrite(rec.Kind)
 		return rec, nil
 	}
 
@@ -339,6 +341,11 @@ func (p *PebbleStore) UpsertReviewItem(item ReviewItem) (ReviewItem, error) {
 	if err := p.db.Set(reviewItemRecKey(existing.ID), data, pebble.Sync); err != nil {
 		return ReviewItem{}, err
 	}
+	// The refresh rewrote a pending refusal's summary and payload (a new attempted
+	// source or reason), which the chapter review queue shows. A refresh that
+	// changed nothing returned above without writing, so it does not move the
+	// generation.
+	p.noteChapterRefusalWrite(existing.Kind)
 	return *existing, nil
 }
 
@@ -776,5 +783,10 @@ func (p *PebbleStore) RebuildReviewStatusIndex(apply bool) (ReviewStatusIndexRep
 		return res, fmt.Errorf("rebuild review status index: commit: %w", err)
 	}
 	res.Applied = true
+	// The repair can add or remove the status-index row the chapter review queue
+	// lists pending refusals by (ListReviewItems with a Status reads that index),
+	// and it does not say which items it touched, so it moves the generation for
+	// every kind. Only when it wrote: a dry run and a clean index change nothing.
+	p.chapterGen.Add(1)
 	return res, nil
 }
