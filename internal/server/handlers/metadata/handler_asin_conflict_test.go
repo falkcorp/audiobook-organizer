@@ -140,13 +140,15 @@ func TestApplyAudiobookMetadata_RefusesASINConflictWithoutOverride(t *testing.T)
 // the override as owner-reviewed over asin_conflict.
 func TestApplyAudiobookMetadata_OverrideAppliesAndRecordsIt(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	cand := metafetch.MetadataCandidate{Title: "Other Record", ASIN: "B00OTHERAS"}
 	d.store.EXPECT().GetBookByID("b1").Return(asinBook("B00NEWASIN"), nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, []string{"title"}).Return(nil)
 	d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, []string{"title"},
 		metafetch.ApplyOptions{OwnerReviewed: true, GateOverride: applygate.ReasonASINConflict, AllowRetired: true}).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Source: "audible", Book: &database.Book{ID: "b1"}}, nil)
-	d.pool.EXPECT().Submit("b1", metafetch.Interactive, mock.Anything).Return(true)
+	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata", applyBody(cand, " b00newasin "), idParam("b1"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d: %s", w.Code, w.Body.String())
@@ -157,11 +159,13 @@ func TestApplyAudiobookMetadata_OverrideAppliesAndRecordsIt(t *testing.T) {
 // hand-picked apply, override or not.
 func TestApplyAudiobookMetadata_NoConflictIsTheOrdinaryApply(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(asinBook("B00NEWASIN"), nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).Return(nil)
 	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
-	d.pool.EXPECT().Submit("b1", metafetch.Interactive, mock.Anything).Return(true)
+	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
 		applyBody(metafetch.MetadataCandidate{Title: "No ASIN"}, "B00NEWASIN"), idParam("b1"))
 	if w.Code != http.StatusOK {
@@ -197,7 +201,7 @@ func TestRunQueuedApply_ChecksASINConflictWhenItRuns(t *testing.T) {
 		d.mfs.EXPECT().ApplyMetadataCandidateWithOptions("b1", mock.Anything, mock.Anything,
 			metafetch.ApplyOptions{BatchID: "apply-queued-own", OwnerReviewed: true, GateOverride: applygate.ReasonASINConflict, AllowRetired: true}).
 			Return(&metafetch.FetchMetadataResponse{}, nil)
-		d.pool.EXPECT().Submit("b1", metafetch.Interactive, mock.Anything).Return(true)
+		d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 		if err := h.RunQueuedApply(context.Background(), qo, nil); err != nil {
 			t.Fatalf("RunQueuedApply: %v", err)
 		}
