@@ -113,6 +113,10 @@ func TestSplitSegmentsToBooks_AsOneBook(t *testing.T) {
 	if createdBook.Duration != nil || createdBook.FileSize != nil {
 		t.Fatalf("aggregates must come from the move's recompute, not a hand sum: %+v", createdBook)
 	}
+	// The response carries the id the store minted, never the input's "".
+	if !strings.Contains(w.Body.String(), `"id":"new"`) || strings.Contains(w.Body.String(), `"book_id":""`) {
+		t.Fatalf("created_books must carry the new book's id and no empty book_id: %s", w.Body.String())
+	}
 	if !strings.Contains(w.Body.String(), `"segments_moved":2`) {
 		t.Fatalf("want segments_moved 2: %s", w.Body.String())
 	}

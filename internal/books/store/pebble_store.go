@@ -2967,6 +2967,17 @@ func (p *PebbleStore) createBook(book *Book, legacyUncredited bool) (*Book, erro
 	p.InvalidateLibraryStats()
 	p.MarkAllQuickQueriesDirty("create_book")
 
+	// The caller's credit list and the NoDerivedCredit directive were inputs to
+	// this create. Now committed, the book carries what was written: the
+	// normalised rows stamped with the new id (nil when none were written), and
+	// no directive, so the memdb row and the returned book match what a read of
+	// the stored credits would give.
+	book.Authors = nil
+	if len(credits.rows) > 0 {
+		book.Authors = credits.rows
+	}
+	book.NoDerivedCredit = false
+
 	// memdb write-through (always on when initialized)
 	p.writeThroughThenBump(book.ID, func() { p.UpsertBookToMemDB(context.Background(), book) })
 	// After the memdb write, so a client reacting to the event reads the row.
