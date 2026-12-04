@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
@@ -130,8 +129,6 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 	for i, it := range items {
 		segs[i] = it.path
 	}
-	logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
-		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", median, "disc_track_pairs", pairs > 0)
 	return Book{
 		FilePath:     files[0],
 		Format:       strings.ToLower(filepath.Ext(files[0])),

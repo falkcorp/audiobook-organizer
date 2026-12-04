@@ -1120,6 +1120,11 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				"neither a proven single book (every file short) nor a proven shelf (every file long); see the per-group warnings",
 				d, walkCounts.oversizedFiles.Load())
 		}
+		if d := walkCounts.groupsDeferred.Load(); d > 0 {
+			scanLog.Info("scan walk summary: %d grouped book(s) (%d files) were not applied because their files already belong to separate books; "+
+				"each of those books was scanned on its own, and the folders are candidates for the fragment-consolidation repair (up to %d listed above)",
+				d, walkCounts.groupsDeferredFiles.Load(), MaxFileFailureSamples)
+		}
 	}()
 
 	// Collect all directories first
@@ -3333,7 +3338,22 @@ func quickReadMultiFileInfo(filePath string) MultiFileInfo {
 // cannot see it -- there is only ever one directory -- and the stuck-op
 // watchdog kills the scan while it is working. Variadic so the existing
 // callers and tests need no change.
+//
+// The rules (groupFilesByRules) decide from the files alone. A group they
+// form over files that already belong to separate books is then handed back
+// to those books (deferGroupsToOwnership): the save would refuse it, and a
+// refused group is never read, stamped or cleared of its rescan flag.
 func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...func()) []Book {
+	books := groupFilesByRules(ctx, files, onFileScanned...)
+	if books == nil || ctx.Err() != nil {
+		return books
+	}
+	return deferGroupsToOwnership(ctx, books)
+}
+
+// groupFilesByRules is groupFilesIntoBooks' grouping by the files alone:
+// tags, names, playlists and durations, never who owns the files.
+func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...func()) []Book {
 	noteFile := func() {
 		for _, fn := range onFileScanned {
 			if fn != nil {
@@ -3553,6 +3573,8 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// evidence and wins; disagreeing album tags mean separate books.
 	if !playlistGrouped && tagAlbums <= 1 {
 		if book, ok := folderChapterBook(ctx, files, tagged); ok {
+			logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
+				"dir", filepath.Dir(files[0]), "count", len(files))
 			return []Book{book}
 		}
 		if ctx.Err() != nil {
