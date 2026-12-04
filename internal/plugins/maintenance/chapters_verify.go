@@ -534,6 +534,14 @@ func (c cvCandidate) check(ctx context.Context, env chaptersVerifyEnv, v chapter
 	// ProgressTimeout with no book finishing; say the run is alive while it waits,
 	// as the transcribe ops do (tickWhileWaiting covers only this call, which the
 	// transport supervises, so the tick cannot outlive the work it vouches for).
+	//
+	// The journal is wrapped per book so the silent windows this book was served
+	// or journalled can be forgotten again if the verdict is no_speech (below).
+	var silent *cvSilentJournal
+	if v.Journal != nil {
+		silent = &cvSilentJournal{ResultJournal: v.Journal}
+		v.Journal = silent
+	}
 	var r chapterverify.Result
 	var err error
 	func() {
@@ -545,12 +553,84 @@ func (c cvCandidate) check(ctx context.Context, env chaptersVerifyEnv, v chapter
 	if err != nil {
 		return row, err
 	}
+	if r.Cause == chapterverify.CauseNoSpeech && silent != nil {
+		// no_speech is incomplete: the contract is that a later run asks again. A
+		// silent window is journalled like any other (a stretch with nothing in it
+		// is a fact about the audio, and asking the pool again would only repeat it
+		// -- internal/transcribe completePath), so left alone the next run would be
+		// served these same windows and land on no_speech for good. A book whose
+		// verdict was reached WITHOUT being mostly silent keeps its cached silence.
+		if ierr := silent.forget(); ierr != nil {
+			env.log(slog.LevelWarn, fmt.Sprintf("%s: book %s: its silent windows could not be removed from the journal, so a later run will be served them again: %v", chaptersVerifyID, c.book.ID, ierr))
+		}
+	}
 	if r.Err != nil && errLogs.Add(1) <= chaptersVerifyMaxErrLogs {
 		// The stored record keeps no worker address (Result.Err is not part of
 		// it); the op's log is where the operator reads why the pool did not answer.
 		env.log(slog.LevelWarn, fmt.Sprintf("%s: book %s: the whisper pool did not answer: %v", chaptersVerifyID, c.book.ID, r.Err))
 	}
 	return fillVerifyRow(row, r), nil
+}
+
+// cvSilentJournal is a transcribe.ResultJournal that remembers which entries of
+// one book's call were "no speech" answers (an empty transcript): the ones it
+// served from the journal and the ones it was asked to journal. forget removes
+// them. One per book, so the keys are the book's own.
+type cvSilentJournal struct {
+	transcribe.ResultJournal
+	mu   sync.Mutex
+	keys map[string]struct{}
+}
+
+// cvSilentPayload reports whether a journalled result is an empty transcript. An
+// entry that does not decode is not treated as silent.
+func cvSilentPayload(raw []byte) bool {
+	var p struct {
+		Text string `json:"text"`
+	}
+	return json.Unmarshal(raw, &p) == nil && p.Text == ""
+}
+
+func (j *cvSilentJournal) note(key string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.keys == nil {
+		j.keys = map[string]struct{}{}
+	}
+	j.keys[key] = struct{}{}
+}
+
+func (j *cvSilentJournal) Lookup(key string) (json.RawMessage, bool, error) {
+	raw, ok, err := j.ResultJournal.Lookup(key)
+	if ok && err == nil && cvSilentPayload(raw) {
+		j.note(key)
+	}
+	return raw, ok, err
+}
+
+func (j *cvSilentJournal) Complete(key, endpoint, model string, result any) error {
+	err := j.ResultJournal.Complete(key, endpoint, model, result)
+	if err == nil {
+		if raw, merr := json.Marshal(result); merr == nil && cvSilentPayload(raw) {
+			j.note(key)
+		}
+	}
+	return err
+}
+
+// forget removes every silent entry the book touched from the journal.
+func (j *cvSilentJournal) forget() error {
+	j.mu.Lock()
+	keys := make([]string, 0, len(j.keys))
+	for k := range j.keys {
+		keys = append(keys, k)
+	}
+	j.keys = nil
+	j.mu.Unlock()
+	if len(keys) == 0 {
+		return nil
+	}
+	return j.ResultJournal.Invalidate(keys)
 }
 
 // heartbeat tells the registry watchdog the run is alive while a request is
