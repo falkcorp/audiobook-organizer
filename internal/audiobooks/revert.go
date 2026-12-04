@@ -3199,29 +3199,123 @@ func (rs *RevertService) revertJunkAuthorCredits(c *database.OperationChange) er
 }
 
 // revertMergeCarryAuthor takes back the author a merge gave its survivor: the
-// junction and the primary go back to what the carry replaced.
+// junction and the primary go back to what the carry replaced, as a
+// compare-and-set against exactly what the carry wrote.
 //
-// The carry writes two things, the junction (journaled with the row, inside the
-// author lock) and then the primary, so a run cut off or refused between them
-// leaves the book HALF-APPLIED: junction as the carry wrote it, primary still
-// as it was. The generic credit-move revert (revertCreditsMove) refuses that
-// state as a hand edit; this one finishes it, because each half is judged on
-// its own. Each of the junction and the primary must be at EITHER the
-// snapshot's value (nothing of the carry left there) OR exactly what the carry
-// wrote (to be put back); anything else is a later change and the row is
-// refused with nothing written, both halves checked before the first write.
-// Each write then re-checks under its own lock. A book with both halves back at
-// the snapshot counts as restored.
+// A row written by the current carry (move.OneCommit) was one commit of the
+// junction and the primary together, so it is reverted the same way, in ONE
+// ModifyBookCredits write: the book is at the carry's state (both halves), or at
+// the snapshot (nothing to do), and any mix is a later change, refused with
+// nothing written. There is no half-applied state to finish.
+//
+// A row written by the older two-step carry (credits, then the primary) can be
+// HALF-APPLIED: junction as the carry wrote it, primary still as it was.
+// revertMergeCarryAuthorTwoStep still finishes those, judging each half on its
+// own.
 //
 // A restore that would name an author row that no longer exists (a per-book
-// junk author purged since, say) is refused with that reason instead of
-// writing a dangling credit: every author in the snapshot, primary and
-// credits, must still be live (undo.CheckAuthorLive).
+// junk author purged since, say) is refused with that reason instead of writing
+// a dangling credit: every author the snapshot names that was live when the
+// carry wrote must still be live (undo.CheckAuthorLive). One that was already
+// dangling at the time is restored as the dangling id it was.
 func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) error {
 	snap, move, err := undo.DecodeMergeCarryAuthor(c)
 	if err != nil {
 		return err
 	}
+	if !move.OneCommit() {
+		return rs.revertMergeCarryAuthorTwoStep(c, snap, move)
+	}
+	const what = "merge author carry"
+	if _, err := rs.loadBook(c.BookID); err != nil {
+		return err
+	}
+	if err := rs.checkSnapshotAuthorsLive(snap, move, what); err != nil {
+		return err
+	}
+	var primary *database.Author
+	if snap.AuthorID != nil {
+		if primary, err = rs.db.GetAuthorByID(*snap.AuthorID); err != nil {
+			return fmt.Errorf("load journaled primary author %d: %w", *snap.AuthorID, err)
+		}
+	}
+	m, ok := database.AsCapability[database.BookCreditsModifier](rs.db)
+	if !ok {
+		return fmt.Errorf("this store cannot write a book's credits and row together (ModifyBookCredits); merge author carry of %s not reverted", c.BookID)
+	}
+	book, _, err := m.ModifyBookCredits(c.BookID, func(b *database.Book, credits *database.BookCreditsEdit) error {
+		junctionDone := undo.SameJunction(credits.Authors, snap.Credits)
+		primaryDone := false
+		if perr := undo.CheckPrimaryAfterWrite(c.BookID, b.AuthorID, snap.AuthorID, move.PrimaryAfter, true, what); perr != nil {
+			if !errors.Is(perr, undo.ErrAlreadyRestored) {
+				return perr
+			}
+			primaryDone = true
+		}
+		switch {
+		case junctionDone && primaryDone:
+			return database.ErrSkipBookWrite
+		case junctionDone != primaryDone:
+			// The carry wrote both in one commit: one half back and the other
+			// not is somebody's later edit, not a state of the carry's.
+			return driftRefusal("book %s credits and primary author no longer match the %s", c.BookID, what)
+		}
+		if err := undo.CheckJunctionIs(c.BookID, credits.Authors, move.CreditsAfter, what); err != nil {
+			return err
+		}
+		credits.Authors = append([]database.BookAuthor(nil), snap.Credits...)
+		b.AuthorID, b.Author = nil, nil
+		if snap.AuthorID != nil {
+			id := *snap.AuthorID
+			b.AuthorID, b.Author = &id, primary
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if book == nil {
+		return &undo.ReferentError{Reason: undo.ReasonBookMissing, Detail: fmt.Sprintf("book %s no longer exists", c.BookID)}
+	}
+	return nil
+}
+
+// checkSnapshotAuthorsLive refuses unless every author of the snapshot (primary
+// and credits) that move says must be live (SnapshotAuthorMustBeLive) is.
+func (rs *RevertService) checkSnapshotAuthorsLive(snap undo.TitleRelinkCreditsSnapshot, move undo.MergeCarryAuthorMove, what string) error {
+	checked := map[int]bool{}
+	live := func(id int) error {
+		if checked[id] || !move.SnapshotAuthorMustBeLive(id) {
+			return nil
+		}
+		checked[id] = true
+		return undo.CheckAuthorLive(rs.db.GetAuthorByID, id, what)
+	}
+	if snap.AuthorID != nil {
+		if err := live(*snap.AuthorID); err != nil {
+			return err
+		}
+	}
+	for _, cr := range snap.Credits {
+		if err := live(cr.AuthorID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// revertMergeCarryAuthorTwoStep reverts a merge_carry_author row written by the
+// older two-step carry: the junction (journaled with the row, inside the author
+// lock) and then the primary, so a run cut off or refused between them left the
+// book HALF-APPLIED. The generic credit-move revert (revertCreditsMove) refuses
+// that state as a hand edit; this one finishes it, because each half is judged
+// on its own. Each of the junction and the primary must be at EITHER the
+// snapshot's value (nothing of the carry left there) OR exactly what the carry
+// wrote (to be put back); anything else is a later change and the row is
+// refused with nothing written, both halves checked before the first write.
+// Each write then re-checks under its own lock. A book with both halves back at
+// the snapshot counts as restored.
+func (rs *RevertService) revertMergeCarryAuthorTwoStep(c *database.OperationChange, snap undo.TitleRelinkCreditsSnapshot, move undo.MergeCarryAuthorMove) error {
 	const what = "merge author carry"
 	book, err := rs.loadBook(c.BookID)
 	if err != nil {
@@ -3253,23 +3347,8 @@ func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) err
 	if junctionDone && primaryDone {
 		return nil
 	}
-	checked := map[int]bool{}
-	live := func(id int) error {
-		if checked[id] {
-			return nil
-		}
-		checked[id] = true
-		return undo.CheckAuthorLive(rs.db.GetAuthorByID, id, what)
-	}
-	if snap.AuthorID != nil {
-		if err := live(*snap.AuthorID); err != nil {
-			return err
-		}
-	}
-	for _, cr := range snap.Credits {
-		if err := live(cr.AuthorID); err != nil {
-			return err
-		}
+	if err := rs.checkSnapshotAuthorsLive(snap, move, what); err != nil {
+		return err
 	}
 	if !junctionDone {
 		if _, err := rs.db.ModifyBookAuthors(c.BookID, func(cur []database.BookAuthor) ([]database.BookAuthor, error) {
@@ -3312,29 +3391,38 @@ func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) err
 }
 
 // revertNarratorStore is what the revert of a merge's narrator carry needs
-// beyond the book row: the book_narrators junction, and the name of each
-// narrator in it.
+// beyond the book row: the book_narrators junction (changed only through
+// ModifyBookNarrators, so a check and the write are one step under the book's
+// book_narrators lock), and the name of each narrator in it.
 type revertNarratorStore interface {
-	GetBookNarrators(bookID string) ([]database.BookNarrator, error)
-	SetBookNarrators(bookID string, narrators []database.BookNarrator) error
+	ModifyBookNarrators(bookID string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error)
 	GetNarratorByID(id int) (*database.Narrator, error)
 }
 
 // revertMergeCarryNarrator takes back the narrator a merge gave its survivor:
-// the narrator column and the book_narrators junction the store derived from it.
-// Putting the column back alone (what a metadata_update row does) leaves the
-// carried cast in the junction, which ABS prefers over the column.
+// the narrator column and the book_narrators junction. Putting the column back
+// alone (what a metadata_update row does) leaves the carried cast in the
+// junction, which ABS prefers over the column.
 //
-// The column is compare-and-set: it must still hold the value the carry wrote
-// (a column already back at the snapshot has nothing of the carry left to take
-// back, so the row counts as restored; any other value is a later change and
-// is refused). The junction goes back to the snapshot's, but only while it holds
-// nothing except the snapshot's own rows and the people the carried credit names
-// (compared by util.FoldKey, as the store's sync resolves them): a narrator
-// added by anyone else since is a later change, refused with nothing written.
-// The junction is restored BEFORE the column, so a revert cut off between them
-// is finished by running it again (column still the carry's, junction already
-// the snapshot's).
+// Both halves are compare-and-set, each under its own lock. The column must be
+// at the snapshot's value (nothing of the carry left there) or still the value
+// the carry wrote; any other value is a later change, refused with nothing
+// written. The junction goes back to the snapshot's inside ModifyBookNarrators,
+// so the check and the write are one step: a narrator credited since the check
+// is never wiped. It must hold the snapshot's rows already (nothing to do), or
+// the rows the carry wrote. A row journaled with the junction it wrote
+// (move.NarratorsAfter) is compared row for row; a row written by the older
+// carry, which let the store derive the junction after the column write, accepts
+// the snapshot's own rows plus the people the carried credit names (compared by
+// util.FoldKey, as the store's sync resolves them). Anything else is a later
+// change and refused.
+//
+// The junction is judged and restored even when the column is already back at
+// the snapshot (a revert of the column alone, by hand or by a metadata_update
+// row): the carried cast still in the junction is exactly what is left to take
+// back. The junction is restored BEFORE the column, so a revert cut off between
+// them is finished by running it again (column still the carry's, junction
+// already the snapshot's). A book with both halves back counts as restored.
 func (rs *RevertService) revertMergeCarryNarrator(c *database.OperationChange) error {
 	before, move, err := undo.DecodeMergeCarryNarrator(c)
 	if err != nil {
@@ -3350,50 +3438,28 @@ func (rs *RevertService) revertMergeCarryNarrator(c *database.OperationChange) e
 		curCol = strings.TrimSpace(*book.Narrator)
 	}
 	beforeCol, carried := strings.TrimSpace(before.Narrator), strings.TrimSpace(move.Narrator)
-	switch {
-	case curCol == beforeCol:
-		return nil
-	case curCol != carried:
+	if curCol != beforeCol && curCol != carried {
 		return driftRefusal("book %s narrator changed since the %s", c.BookID, what)
 	}
 	ns, ok := database.AsCapability[revertNarratorStore](rs.db)
 	if !ok {
 		return fmt.Errorf("this store cannot edit a book's narrators (book %s)", c.BookID)
 	}
-	cur, err := ns.GetBookNarrators(c.BookID)
-	if err != nil {
-		return fmt.Errorf("read narrators of book %s: %w", c.BookID, err)
-	}
-	if !sameNarratorRows(cur, *before.Narrators) {
-		named := map[string]bool{}
-		people, _ := util.CleanNarratorCredit(carried, nil)
-		for _, p := range people {
-			named[util.FoldKey(p)] = true
+	if _, err := ns.ModifyBookNarrators(c.BookID, func(cur []database.BookNarrator) ([]database.BookNarrator, error) {
+		if sameNarratorRows(cur, *before.Narrators) {
+			return nil, database.ErrSkipBookNarratorsWrite
 		}
-		kept := map[int]bool{}
-		for _, bn := range *before.Narrators {
-			kept[bn.NarratorID] = true
-		}
-		for _, bn := range cur {
-			if kept[bn.NarratorID] {
-				continue
-			}
-			n, err := ns.GetNarratorByID(bn.NarratorID)
-			if err != nil {
-				return fmt.Errorf("read narrator %d: %w", bn.NarratorID, err)
-			}
-			if n == nil || !named[util.FoldKey(n.Name)] {
-				return driftRefusal("book %s narrators changed since the %s", c.BookID, what)
-			}
+		if err := checkCarriedNarrators(ns, c.BookID, cur, before, move, what); err != nil {
+			return nil, err
 		}
 		rows := make([]database.BookNarrator, len(*before.Narrators))
 		copy(rows, *before.Narrators)
 		for i := range rows {
 			rows[i].BookID = c.BookID
 		}
-		if err := ns.SetBookNarrators(c.BookID, rows); err != nil {
-			return fmt.Errorf("restore narrators of book %s: %w", c.BookID, err)
-		}
+		return rows, nil
+	}); err != nil {
+		return err
 	}
 	return rs.modifyBook(c.OperationID, c.BookID, func(book *database.Book) error {
 		now := ""
@@ -3413,6 +3479,42 @@ func (rs *RevertService) revertMergeCarryNarrator(c *database.OperationChange) e
 		}
 		return nil
 	})
+}
+
+// checkCarriedNarrators refuses (a drift refusal) unless cur, a junction that is
+// not the snapshot's, is what the narrator carry left: exactly the rows it wrote
+// when the row journals them, else the snapshot's own rows plus the people the
+// carried credit names.
+func checkCarriedNarrators(ns revertNarratorStore, bookID string, cur []database.BookNarrator,
+	before undo.MergeCarryNarratorBefore, move undo.MergeCarryNarratorMove, what string) error {
+	if move.NarratorsAfter != nil {
+		if !sameNarratorRows(cur, *move.NarratorsAfter) {
+			return driftRefusal("book %s narrators changed since the %s", bookID, what)
+		}
+		return nil
+	}
+	named := map[string]bool{}
+	people, _ := util.CleanNarratorCredit(strings.TrimSpace(move.Narrator), nil)
+	for _, p := range people {
+		named[util.FoldKey(p)] = true
+	}
+	kept := map[int]bool{}
+	for _, bn := range *before.Narrators {
+		kept[bn.NarratorID] = true
+	}
+	for _, bn := range cur {
+		if kept[bn.NarratorID] {
+			continue
+		}
+		n, err := ns.GetNarratorByID(bn.NarratorID)
+		if err != nil {
+			return fmt.Errorf("read narrator %d: %w", bn.NarratorID, err)
+		}
+		if n == nil || !named[util.FoldKey(n.Name)] {
+			return driftRefusal("book %s narrators changed since the %s", bookID, what)
+		}
+	}
+	return nil
 }
 
 // sameNarratorRows reports whether two junctions credit the same narrators in
