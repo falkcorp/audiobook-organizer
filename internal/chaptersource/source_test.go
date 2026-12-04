@@ -52,6 +52,8 @@ func TestClassifyEmbedded(t *testing.T) {
 		{"numbered chapters are real", spans("Chapter 1", "Chapter 2", "Chapter 3"), true, ""},
 		{"track word inside a real title", spans("Tracking the Bat", "Track Record of a Hero"), true, ""},
 		{"track without a number is a title", spans("Track", "Trackless"), true, ""},
+		{"year titles are real titles", spans("1939", "1974", "Gotham - 1986"), true, ""},
+		{"zero padded counters are still placeholders", irregular("0001", "0002", "0003"), true, ReasonPlaceholderTitles},
 		// Defects real files carry: tolerated, not rejected.
 		{"one degenerate trailing span", []Span{{0, 100, "Gotham"}, {100, 200, "Arkham"}, {200, 200, "Blackgate"}}, true, ""},
 		{"backwards trailing span", []Span{{0, 100, "Gotham"}, {100, 200, "Arkham"}, {200, 190, "Blackgate"}}, true, ""},
@@ -115,6 +117,21 @@ func TestIsPlaceholderTitle(t *testing.T) {
 		"Batman-2":               false, // the spaced dash is what makes a file-name stem
 		"Year One - Hush":        false,
 		"Year One - 01 Gotham":   false,
+		// A year is a real title, not a counter.
+		"1974":            false,
+		"1900":            false,
+		"2099":            false,
+		"Gotham - 1939":   false,
+		" Gotham - 1939 ": false,
+		"Year One - 2019": false,
+		// Counters that merely look close to a year stay placeholders.
+		"1899":            true,
+		"2100":            true,
+		"0007":            true,
+		"0199":            true,
+		"Year One - 1899": true,
+		"Year One - 0042": true,
+		"Year One - 07":   true,
 	} {
 		if got := IsPlaceholderTitle(title); got != want {
 			t.Errorf("IsPlaceholderTitle(%q) = %v, want %v", title, got, want)
