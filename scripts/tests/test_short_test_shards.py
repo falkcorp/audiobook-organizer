@@ -62,6 +62,15 @@ def stub_lister(paths: list[str], go_args: list[str]) -> dict[str, list[str]]:
     return {p: sorted(NAMES.get(p, [])) for p in paths}
 
 
+def _memory_file(d: str, data: dict | None = None) -> str:
+    """A short_test_memory.json for main(): the repo's real one names real
+    packages, which these stub plans do not have (a stale entry fails the plan)."""
+    path = os.path.join(d, "memory.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data or {}, fh)
+    return path
+
+
 def plan(count: int = 4) -> tuple[list[list[sts.Unit]], dict[str, list[str]]]:
     units, listed = sts.build_units(PKGS, WEIGHTS, TIMINGS, ["-short", "-race"], stub_lister)
     return sts.assign(units, count), listed
@@ -194,6 +203,8 @@ class CompletenessTest(unittest.TestCase):
                         w,
                         "--timings",
                         os.path.join(d, "none.json"),
+                        "--memory",
+                        _memory_file(d),
                         "--",
                         "-short",
                     ],
@@ -220,7 +231,7 @@ class CompletenessTest(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = sts.main(
-                    ["--check", "--weights", w, "--", "-short"],
+                    ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
                     loader=lambda: PKGS,
                 )
@@ -433,7 +444,7 @@ class StaleWeightsTest(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = sts.main(
-                    ["--check", "--weights", w, "--", "-short"],
+                    ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
                     loader=lambda: PKGS,
                 )
@@ -449,12 +460,88 @@ class StaleWeightsTest(unittest.TestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 rc = sts.main(
-                    ["--check", "--weights", w, "--", "-short"],
+                    ["--check", "--weights", w, "--memory", _memory_file(d), "--", "-short"],
                     lister=stub_lister,
                     loader=lambda: BOTH,
                 )
             self.assertEqual(rc, 0)
             self.assertIn("across 4 shards and the core shard", buf.getvalue())
+
+
+def _unit(key: str, weight: float, group: int = 0) -> sts.Unit:
+    names = (f"Test{key.title()}{group}",) if group else ()
+    return sts.Unit(_pkg(key), group, names, weight)
+
+
+class MemoryPlanTest(unittest.TestCase):
+    """The memory budget (#5187): seconds alone put four multi-GB race binaries
+    on one 16 GB runner, and the runner was lost three times out of three."""
+
+    def test_score_counts_every_split_group_and_the_largest_whole_packages(self) -> None:
+        mem = {"a": 1000, "b": 900, "c": 800, "d": 700, "e": 600, "s": 2000}
+        units = [_unit(k, 10) for k in "abcde"] + [_unit("s", 100, 1), _unit("s", 100, 2)]
+        # Both split groups (2 x 2000) plus the -p largest whole packages
+        # (1000 + 900 + 800 + 700); the fifth whole package waits its turn.
+        self.assertEqual(sts.memory_score(units, mem), 4000 + 3400)
+
+    def test_unmeasured_packages_weigh_the_default(self) -> None:
+        self.assertEqual(sts.unit_memory(_unit("new/pkg", 10), {}), sts._DEFAULT_MEMORY_MIB)
+
+    def test_core_units_are_not_scored(self) -> None:
+        core = sts.Unit(sts.Package("example.com/core/x", "core/x", True, "core"), 0, (), 10)
+        self.assertEqual(sts.memory_score([core], {"core/x": 99999}), 0)
+
+    def test_heavy_units_are_kept_apart_even_against_the_seconds(self) -> None:
+        # Seconds alone put both hogs on bin 2: long goes to bin 1, hog1 to
+        # the empty bin 2, and hog2 to bin 2 again, the lighter one in seconds.
+        big = sts._MEMORY_BUDGET_MIB * 0.6
+        mem = {"hog1": big, "hog2": big}
+        units = [_unit("long", 1000), _unit("hog1", 600), _unit("hog2", 400)]
+        plain = sts.assign(units, 2)
+        self.assertTrue(
+            any({"hog1", "hog2"} <= {u.label for u in b} for b in plain),
+            "precondition: seconds alone co-locate the two hogs",
+        )
+        bins = sts.assign(units, 2, mem)
+        for b in bins:
+            self.assertFalse({"hog1", "hog2"} <= {u.label for u in b}, [u.label for u in b])
+        self.assertEqual(sts.memory_errors(bins, mem), [])
+
+    def test_a_shard_over_the_budget_fails_the_plan_naming_its_units(self) -> None:
+        big = sts._MEMORY_BUDGET_MIB * 0.6
+        mem = {"hog1": big, "hog2": big, "hog3": big}
+        units = [_unit("hog1", 10), _unit("hog2", 10), _unit("hog3", 10)]
+        bins = sts.assign(units, 2, mem)  # three hogs, two bins: one bin must take two
+        errors = sts.memory_errors(bins, mem)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("over the", errors[0])
+        self.assertIn("hog", errors[0])
+
+    def test_main_fails_on_a_stale_memory_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            w = os.path.join(d, "w.json")
+            with open(w, "w", encoding="utf-8") as fh:
+                json.dump(WEIGHTS, fh)
+            m = _memory_file(d, {"internal/moved/away": 3000})
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = sts.main(
+                    ["--check", "--weights", w, "--memory", m, "--", "-short"],
+                    lister=stub_lister,
+                    loader=lambda: PKGS,
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("internal/moved/away: memory entry", buf.getvalue())
+
+    def test_the_memory_table_is_well_formed(self) -> None:
+        # Every entry is a positive MiB figure, and no single package needs a
+        # runner to itself (no plan could place it). Whether the real plan fits
+        # is checked on every shard run, where `go list` is available.
+        ci = os.path.join(os.path.dirname(__file__), "..", "ci")
+        with open(os.path.join(ci, "short_test_memory.json"), encoding="utf-8") as fh:
+            mem = json.load(fh)
+        self.assertTrue(all(isinstance(v, (int, float)) and v > 0 for v in mem.values()))
+        self.assertLess(max(mem.values()), sts._MEMORY_BUDGET_MIB)
 
 
 class RunShardTest(unittest.TestCase):
