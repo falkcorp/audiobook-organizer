@@ -6,6 +6,7 @@
 package deluge
 
 import (
+	"log/slog"
 	"sync"
 	"testing"
 
@@ -22,6 +23,11 @@ import (
 // against each other for a few hundred iterations so it does not depend on
 // scheduler luck the way the original did.
 func TestGetClientReadsConfigSynchronisedWithPublishes(t *testing.T) {
+	// NotifyDelugeMoveStorageToDir logs once per call; 300 calls are noise.
+	prevLog := slog.Default()
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { slog.SetDefault(prevLog) })
+
 	ResetGlobalClientForTest()
 	t.Cleanup(ResetGlobalClientForTest)
 	orig := config.Snapshot()
