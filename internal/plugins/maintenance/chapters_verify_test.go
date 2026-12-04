@@ -86,7 +86,8 @@ var headings = []string{"Chapter one.", "Chapter two.", "Chapter three.", "Chapt
 // whether the narrator announces each chapter; every other line is narration.
 type cvWorker struct {
 	announced func(bookID string) bool
-	err       error // a batch-level failure
+	silent    func(bookID string) bool // the worker hears nothing: no text, no segments
+	err       error                    // a batch-level failure
 
 	calls atomic.Int32
 	// concurrency
@@ -131,9 +132,93 @@ func (w *cvWorker) fn(ctx context.Context, jobs map[string]transcribe.PathJob, o
 		r.Segments = append(r.Segments,
 			transcribe.Segment{Start: at - off, End: at - off + 2.5, Text: text},
 			transcribe.Segment{Start: at - off + 3, End: at - off + 7, Text: "Bruce Wayne watched the city from the rooftop."})
+		if w.silent != nil && w.silent(bookID) {
+			r.Segments = []transcribe.Segment{}
+		}
 		out[key] = r
 	}
 	return out, nil
+}
+
+// memJournal is an in-memory transcribe.ResultJournal.
+type memJournal struct {
+	mu sync.Mutex
+	m  map[string]json.RawMessage
+}
+
+func (j *memJournal) Lookup(k string) (json.RawMessage, bool, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	raw, ok := j.m[k]
+	return raw, ok, nil
+}
+func (j *memJournal) Complete(k, _, _ string, result any) error {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.m == nil {
+		j.m = map[string]json.RawMessage{}
+	}
+	j.m[k] = raw
+	return nil
+}
+func (j *memJournal) Invalidate(keys []string) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, k := range keys {
+		delete(j.m, k)
+	}
+	return nil
+}
+func (j *memJournal) len() int { j.mu.Lock(); defer j.mu.Unlock(); return len(j.m) }
+
+// journalling makes the worker behave like the transport: a window already in
+// the journal is served and not sent, every other is sent and its result
+// journalled (silent ones too, as completePath does for a timed window).
+func (w *cvWorker) journalling() func(context.Context, map[string]transcribe.PathJob, transcribe.BatchOptions) (map[string]transcribe.BatchResult, error) {
+	return func(ctx context.Context, jobs map[string]transcribe.PathJob, opts transcribe.BatchOptions) (map[string]transcribe.BatchResult, error) {
+		type entry struct {
+			Text             string               `json:"text"`
+			Segments         []transcribe.Segment `json:"segments,omitempty"`
+			SegmentsReported bool                 `json:"segments_reported,omitempty"`
+			ClipSeconds      float64              `json:"clip_seconds,omitempty"`
+		}
+		out := map[string]transcribe.BatchResult{}
+		send := map[string]transcribe.PathJob{}
+		for key, j := range jobs {
+			if raw, ok, _ := opts.Journal.Lookup("w:" + key); ok {
+				var e entry
+				if err := json.Unmarshal(raw, &e); err != nil {
+					return nil, err
+				}
+				out[key] = transcribe.BatchResult{Text: e.Text, Segments: e.Segments, SegmentsReported: e.SegmentsReported, ClipSeconds: e.ClipSeconds}
+				continue
+			}
+			send[key] = j
+		}
+		if len(send) == 0 {
+			return out, nil
+		}
+		sent, err := w.fn(ctx, send, opts)
+		if err != nil {
+			return nil, err
+		}
+		for key, r := range sent {
+			texts := make([]string, 0, len(r.Segments))
+			for _, sg := range r.Segments {
+				texts = append(texts, sg.Text)
+			}
+			r.Text = strings.Join(texts, " ")
+			out[key] = r
+			if err := opts.Journal.Complete("w:"+key, "ep", "m", entry{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported, ClipSeconds: r.ClipSeconds}); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
 }
 
 func newCVEnv(s *cvStore, w *cvWorker, rep *resultReporter) chaptersVerifyEnv {
@@ -366,7 +451,11 @@ func TestChaptersVerify_TheJournalReachesThePool(t *testing.T) {
 	require.True(t, res.Journal)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	require.Equal(t, transcribe.ResultJournal(j), w.lastJournal, "windows already transcribed must be served from the journal")
+	// The pool gets the book's own wrapper (which can forget a silent book's
+	// windows), over the run's journal.
+	wrapped, ok := w.lastJournal.(*cvSilentJournal)
+	require.True(t, ok, "the pool must be handed the per-book journal wrapper, got %T", w.lastJournal)
+	require.Equal(t, transcribe.ResultJournal(j), wrapped.ResultJournal, "windows already transcribed must be served from the journal")
 }
 
 type cvJournal struct{}
@@ -544,6 +633,40 @@ func TestChaptersVerify_TheBattlestarHoldReadsTheFileRowsPath(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, res.Skipped[cvSkipOwnerManual], "a book whose file path says Battlestar is held")
 	require.Equal(t, 1, res.Selected)
+}
+
+// no_speech is incomplete, and incomplete means "a later run asks again". A
+// silent window is journalled like any other, so without forgetting it the repeat
+// run would be served the same silence and be no_speech for good.
+func TestChaptersVerify_ANoSpeechBookIsAskedAgainByTheNextRun(t *testing.T) {
+	s := newCVStore()
+	s.add("bk-quiet", "The Long Halloween", 5)
+	s.add("bk-talks", "The Killing Joke", 5)
+	w := &cvWorker{silent: func(id string) bool { return id == "bk-quiet" }}
+	j := &memJournal{}
+	run := func() chaptersVerifyResult {
+		env := newCVEnv(s, w, &resultReporter{})
+		env.Transcribe = w.journalling()
+		env.Journal = j
+		res, err := runCV(t, env, `{"dry_run":false}`)
+		require.NoError(t, err)
+		return res
+	}
+	res := run()
+	require.Equal(t, "incomplete", cvRowOf(t, res, "bk-quiet").Outcome)
+	require.Equal(t, "no_speech", cvRowOf(t, res, "bk-quiet").Cause)
+	require.Equal(t, "pass", cvRowOf(t, res, "bk-talks").Outcome)
+	require.Equal(t, 5, j.len(), "the book that was heard keeps its journalled windows; the silent book's are forgotten")
+	require.Equal(t, int32(2), w.calls.Load())
+
+	res = run()
+	require.Equal(t, "no_speech", cvRowOf(t, res, "bk-quiet").Cause)
+	require.Equal(t, int32(3), w.calls.Load(), "only the silent book is sent again; the other is served from the journal")
+
+	// The worker hears the narration this time: the book is checked for real.
+	w.silent = nil
+	res = run()
+	require.Equal(t, "pass", cvRowOf(t, res, "bk-quiet").Outcome, "a later run reaches a verdict once the audio is heard")
 }
 
 func TestChaptersVerify_BadParamsAreRefused(t *testing.T) {
