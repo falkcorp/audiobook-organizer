@@ -54,7 +54,15 @@ func TestBookWrites_TouchNoAuthorsFamilyKey(t *testing.T) {
 	}
 
 	var book *Book
-	step("CreateBook with an AuthorID", func() { book = abMakeBook(t, p, "The Dark Knight Returns", bruce) })
+	// CreateBook credits its AuthorID: the credit row and its author_books: key
+	// are the only authors-family keys it may stage, so the step is checked
+	// against exactly those. Every later step is a book-row write and stages none.
+	before := abAuthorFamilyKeys(t, p)
+	book = abMakeBook(t, p, "The Dark Knight Returns", bruce)
+	want := append(append([]string(nil), before...), string(authorBooksKey(bruce, book.ID)), "book_authors:"+book.ID)
+	sort.Strings(want)
+	require.Equal(t, want, abAuthorFamilyKeys(t, p),
+		"CreateBook with an AuthorID stages its credit row and that credit's index key, and no other authors-family key")
 	step("CreateBook without an AuthorID", func() { abMakeBook(t, p, "Arkham Asylum", 0) })
 
 	step("UpdateBook changes the AuthorID", func() {
@@ -201,10 +209,10 @@ func TestRetireAuthorBooksLegacy_RefusesWhileAnAuthorIDIsUncredited(t *testing.T
 	yes := true
 	dick := abMakeAuthor(t, p, "Dick Grayson")
 
-	noCredit := abMakeBook(t, p, "Batman: The Killing Joke", fx.bruce)
+	noCredit := abMakeLegacyBook(t, p, "Batman: The Killing Joke", fx.bruce)
 	notIn := abMakeBook(t, p, "Batman: The Long Halloween", fx.selina)
 	require.NoError(t, p.SetBookAuthors(notIn.ID, abCredits(notIn.ID, fx.bruce)))
-	trashedNoCredit := abMakeBook(t, p, "Batman: A Death in the Family", dick)
+	trashedNoCredit := abMakeLegacyBook(t, p, "Batman: A Death in the Family", dick)
 	trashedNoCredit.MarkedForDeletion = &yes
 	_, err := p.UpdateBook(trashedNoCredit.ID, trashedNoCredit)
 	require.NoError(t, err)
@@ -273,7 +281,7 @@ func TestRetireAuthorBooksLegacy_RefusesWhileAnAuthorIDIsUncredited(t *testing.T
 func TestRetireAuthorBooksLegacy_OneUncreditedBookRefuses(t *testing.T) {
 	p := newAuthorBooksPebble(t)
 	fx := buildABRetireFixture(t, p)
-	lone := abMakeBook(t, p, "Batman: The Man Who Laughs", fx.bruce)
+	lone := abMakeLegacyBook(t, p, "Batman: The Man Who Laughs", fx.bruce)
 	abSeedLegacy(t, p, abLegacyKey(fx.bruce, lone.ID))
 	legacyBefore := abLegacyKeys(t, p)
 
