@@ -757,12 +757,12 @@ func TestFolderChapterBook_ReportsItsEvidence(t *testing.T) {
 	for _, n := range []string{"01 The Joker.mp3", "02 The Riddler.mp3", "03 Two-Face.mp3", "04 The Penguin.mp3"} {
 		f.write(t, n, "", "Gotham Press", base)
 	}
-	book, facts, ok := folderChapterBook(context.Background(), f.paths(t), 0)
+	book, facts, ok := folderChapterBook(context.Background(), f.paths(t), 0, 0, false)
 	require.True(t, ok, "precondition: the folder rule accepts the folder")
 	require.Len(t, book.SegmentFiles, 4)
 	require.Equal(t, folderChapterFacts{MedianSec: 600, DiscTrackPairs: false}, facts)
 
-	_, facts, ok = folderChapterBook(context.Background(), f.paths(t)[:2], 0)
+	_, facts, ok = folderChapterBook(context.Background(), f.paths(t)[:2], 0, 0, false)
 	require.False(t, ok, "a folder under three files is not claimed")
 	require.Zero(t, facts, "nothing is reported for a folder the rule did not accept")
 }
