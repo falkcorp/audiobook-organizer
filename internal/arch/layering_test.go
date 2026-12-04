@@ -116,6 +116,7 @@ var layerOf = map[string]int{
 	"internal/fingerprint/workerapi":   0, // computed: imports no module package
 	"internal/flight":                  0, // computed: imports no module package
 	"internal/franchise":               0, // computed: imports no module package
+	"internal/handsoff":                0, // override: imports only the layer-0 leaves internal/franchise and internal/pathutil (see layerOverride)
 	"internal/httputil":                0, // table: leaf
 	"internal/keyedmutex":              0, // computed: imports no module package
 	"internal/linkintegrity":           0, // computed: imports no module package
@@ -545,7 +546,12 @@ var layerOverride = map[string]int{
 	// each at 3 for importing one leaf of its own.
 	// M4 imports kindrename and internal/operations/state, both layer 0 with no
 	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
-	"internal/books/cutover/m4":                 0,
+	"internal/books/cutover/m4": 0,
+	// handsoff imports internal/franchise and internal/pathutil, both layer 0
+	// with no module imports (go list -f '{{.Imports}}' on each): the
+	// ImportFloor would put it at 3 for importing two leaves, and internal/books/store
+	// (layer 2) calls it, so it must sit at 0.
+	"internal/handsoff":                         0,
 	"internal/books/cutover/kindrename/gen":     0,
 	"internal/books/cutover/kindrename/gen/cmd": 0,
 }

@@ -18,14 +18,18 @@ merges.
   created never took that second step. The main one is the library scan, which
   recorded the extra authors of a book with two or more authors, and nothing
   at all for a book with one.
-- Now the author goes in at the same moment as the book, in one save, so a
-  book can no longer exist with its author missing. Books with several authors
-  keep them in order. The M4B copy made when a book is converted carries the
-  original's authors too.
-- The program stays careful about guesses. If a book's author is a placeholder
-  such as "Unknown Author", points at an author that no longer exists, or
-  disagrees with the author the book is filed under, nothing is written; those
-  books stay in the repair's review lists.
+- Now, when the program knows who the author is, the author goes in at the same
+  moment as the book, in one save, so a new book is no longer created with a
+  known author left out. Books with several authors keep them in order. The
+  M4B copy made when a book is converted carries the original's authors too.
+- The program stays careful about guesses, and in these cases a new book is
+  still created without an author, left for the repair's review lists: the
+  author is a placeholder such as "Unknown Author", points at an author that no
+  longer exists, or disagrees with the author the book is filed under; the book
+  is one of the Doctor Who, Big Finish or Torchwood books the owner fills in by
+  hand, or sits in the live iTunes library; a person locked the book's author;
+  or the program could not read the author's record. A failed read never stops
+  the book from being created.
 - This does not repair the 15,435 books that already exist. That is the job of
   the existing **credits backfill** repair, which has not been run yet. It
   shows a preview first and changes nothing until the owner applies it, and
