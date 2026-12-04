@@ -6,8 +6,10 @@
 package chapterverify
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -140,7 +142,7 @@ func TestJudgeShiftNeedsLowSpreadAndSamples(t *testing.T) {
 	// Two confirmed boundaries are too few to call a consistent shift.
 	few := batmanChapters(3)
 	v = verifyBook(t, few, saysAtOffset(few, 4, 2), VerdictConfig{
-		MinConfirmedFraction: 0.5, MinShiftSamples: 3, MaxShiftSpreadSec: 1.5, MinShiftSec: 2,
+		MinConfirmedFraction: 0.5, MinShiftSamples: 3, MaxShiftSpreadSec: 1.5, MinShiftAgreement: 0.8, MinShiftSec: 2,
 	})
 	if !v.Pass || v.Shift != nil {
 		t.Fatalf("two samples: pass=%v shift=%+v", v.Pass, v.Shift)
@@ -193,19 +195,60 @@ func TestJudgeUnannouncedSetIsRefusedWithNumbers(t *testing.T) {
 	}
 }
 
-func TestJudgeMissingTranscriptsAreNamedNotCountedAsNarration(t *testing.T) {
+// A boundary nobody listened to is not evidence about the set. Judge answers
+// with a typed error naming the boundaries to re-run, never with a refusal.
+func TestJudgeMissingTranscriptsAreIncompleteNotRefused(t *testing.T) {
 	chapters := batmanChapters(4)
-	results, err := MatchChapters(chapters, nil, DefaultMatchConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	v, err := Judge(results, DefaultVerdictConfig())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Pass || !strings.Contains(v.Refusal.Error(), "no_transcript=4") {
-		t.Fatalf("refusal = %v", v.Refusal)
-	}
+
+	t.Run("none transcribed", func(t *testing.T) {
+		results, err := MatchChapters(chapters, nil, DefaultMatchConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Judge(results, DefaultVerdictConfig())
+		var inc *IncompleteError
+		if !errors.As(err, &inc) || !errors.Is(err, ErrIncomplete) {
+			t.Fatalf("err = %v, want an *IncompleteError", err)
+		}
+		if !reflect.DeepEqual(inc.Missing, []int{0, 1, 2, 3}) || inc.Total != 4 {
+			t.Fatalf("incomplete = %+v", inc)
+		}
+	})
+
+	// The reviewer's case: 2 of 4 windows transcribed. It used to come back as
+	// "refused ... no_transcript=2".
+	t.Run("two of four windows", func(t *testing.T) {
+		wins, err := PlanWindows(chapters, 5000, DefaultPlanConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		trs := render(wins, saysAtOffset(chapters, 0.5, 4))
+		results, err := MatchChapters(chapters, trs[:2], DefaultMatchConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := Judge(results, DefaultVerdictConfig())
+		var inc *IncompleteError
+		if !errors.As(err, &inc) {
+			t.Fatalf("err = %v, verdict %+v; want an *IncompleteError", err, v)
+		}
+		if !reflect.DeepEqual(inc.Missing, []int{2, 3}) {
+			t.Fatalf("missing = %v, want [2 3]", inc.Missing)
+		}
+		if v.Refusal != nil || v.Pass {
+			t.Fatalf("an incomplete set has no verdict: %+v", v)
+		}
+	})
+
+	t.Run("a boundary at 0 s with no transcript does not make a set incomplete", func(t *testing.T) {
+		results := []BoundaryResult{
+			{Index: 0, BoundarySec: 0, Reason: ReasonNoTranscript},
+			confirmedAt(1, 0.4), confirmedAt(2, 0.6),
+		}
+		if _, err := Judge(results, DefaultVerdictConfig()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestJudgeEdgeCases(t *testing.T) {
@@ -222,7 +265,10 @@ func TestJudgeEdgeCases(t *testing.T) {
 		{MinConfirmedFraction: 1.5, MinShiftSamples: 1},
 		{MinConfirmedFraction: math.NaN(), MinShiftSamples: 1},
 		{MinConfirmedFraction: 0.7, MinShiftSamples: 0},
-		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MaxShiftSpreadSec: -1},
+		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MaxShiftSpreadSec: -1, MinShiftAgreement: 0.8},
+		{MinConfirmedFraction: 0.7, MinShiftSamples: 1},
+		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MinShiftAgreement: 1.1},
+		{MinConfirmedFraction: 0.7, MinShiftSamples: 1, MinShiftAgreement: math.NaN()},
 	} {
 		if _, err := Judge(nil, bad); err == nil {
 			t.Errorf("config %+v should be refused", bad)
@@ -238,6 +284,8 @@ func TestJudgeFloatThresholdIsExact(t *testing.T) {
 			for confirmed := 0; confirmed <= total; confirmed++ {
 				results := make([]BoundaryResult, total)
 				for i := range results {
+					// A boundary at 0 s is not a transition, so give each its own time.
+					results[i].BoundarySec = float64(100 * (i + 1))
 					results[i].Confirmed = i < confirmed
 				}
 				cfg := DefaultVerdictConfig()
@@ -290,4 +338,134 @@ func TestJudgeNumberMismatchesAreCountedNotRefused(t *testing.T) {
 	if ev := v.Boundaries[0].Evidence; ev.ExpectedNumber != 2 || ev.Number != 1 || !ev.NumberMismatch {
 		t.Fatalf("evidence = %+v", ev)
 	}
+}
+
+// confirmedAt is a confirmed boundary with the given offset, on the batmanChapters grid.
+func confirmedAt(i int, offset float64) BoundaryResult {
+	b := 100 + 300*float64(i)
+	return BoundaryResult{
+		Index: i, BoundarySec: b, Confirmed: true, Reason: ReasonConfirmed,
+		Evidence: &Evidence{Kind: EvidenceMarker, AtSec: b + offset, OffsetSec: offset},
+	}
+}
+
+func unconfirmedAt(i int, reason Reason) BoundaryResult {
+	return BoundaryResult{Index: i, BoundarySec: 100 + 300*float64(i), Reason: reason}
+}
+
+// A shift moves every chapter, so it needs nearly every offset on the median,
+// not just half of them. These are the reviewer's inputs.
+func TestJudgeShiftNeedsAgreementNotJustAMedian(t *testing.T) {
+	build := func(offsets []float64, unconfirmed int) []BoundaryResult {
+		var rs []BoundaryResult
+		for i, o := range offsets {
+			rs = append(rs, confirmedAt(i, o))
+		}
+		for j := 0; j < unconfirmed; j++ {
+			rs = append(rs, unconfirmedAt(len(offsets)+j, ReasonNoAnnouncement))
+		}
+		return rs
+	}
+	repeat := func(v float64, n int) []float64 {
+		out := make([]float64, n)
+		for i := range out {
+			out[i] = v
+		}
+		return out
+	}
+
+	tests := []struct {
+		name        string
+		offsets     []float64
+		unconfirmed int
+		wantPass    bool
+		wantShift   bool
+	}{
+		{name: "15 at +3.0 beside 13 at +0.5: median is 3.0 but barely half agree",
+			offsets: append(repeat(3.0, 15), repeat(0.5, 13)...), wantPass: true},
+		{name: "[2.0, 2.2, 9.5]: the median is 2.2 and one in three is a stray",
+			offsets: []float64{2.0, 2.2, 9.5}, wantPass: true},
+		{name: "a failing set (3 of 20 at +4.1, +4.3, +4.6) suggests nothing",
+			offsets: []float64{4.1, 4.3, 4.6}, unconfirmed: 17, wantPass: false},
+		{name: "14 at +3.0 and one stray still agree (14 of 15)",
+			offsets: append(repeat(3.0, 14), 9.0), wantPass: true, wantShift: true},
+		{name: "exactly 80% agreeing is enough",
+			offsets: append(repeat(3.0, 8), 9.0, 9.5), wantPass: true, wantShift: true},
+		{name: "79% is not",
+			offsets: append(repeat(3.0, 11), 9.0, 9.5, 8.7), wantPass: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := Judge(build(tc.offsets, tc.unconfirmed), DefaultVerdictConfig())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Pass != tc.wantPass {
+				t.Fatalf("Pass = %v, want %v (confirmed %d of %d)", v.Pass, tc.wantPass, v.Confirmed, v.Total)
+			}
+			if (v.Shift != nil) != tc.wantShift {
+				t.Fatalf("Shift = %+v, want one: %v (offsets %+v)", v.Shift, tc.wantShift, v.Offsets)
+			}
+			if v.Shift != nil && (v.Shift.Agreeing == 0 || v.Shift.Agreeing > v.Shift.Samples) {
+				t.Fatalf("shift = %+v", v.Shift)
+			}
+		})
+	}
+}
+
+func TestJudgeShiftAgreementIsConfigurable(t *testing.T) {
+	offsets := []float64{3, 3, 3, 3, 9}
+	var rs []BoundaryResult
+	for i, o := range offsets {
+		rs = append(rs, confirmedAt(i, o))
+	}
+	cfg := DefaultVerdictConfig()
+	cfg.MinShiftAgreement = 0.8
+	if v, _ := Judge(rs, cfg); v.Shift == nil {
+		t.Fatal("4 of 5 agree: want a shift at 0.8")
+	}
+	cfg.MinShiftAgreement = 0.9
+	if v, _ := Judge(rs, cfg); v.Shift != nil {
+		t.Fatalf("4 of 5 agree: no shift at 0.9, got %+v", v.Shift)
+	}
+}
+
+// The first boundary of a book is where the book starts, not a transition.
+func TestJudgeBoundaryAtZeroIsReportedNotCounted(t *testing.T) {
+	t.Run("excluded from the denominator", func(t *testing.T) {
+		// Chapter one at 0 s plus three transitions of which two are announced.
+		results := []BoundaryResult{
+			{Index: 0, BoundarySec: 0, Reason: ReasonNoAnnouncement},
+			confirmedAt(1, 0.5), confirmedAt(2, 0.4), unconfirmedAt(3, ReasonNoAnnouncement),
+		}
+		cfg := DefaultVerdictConfig()
+		cfg.MinConfirmedFraction = 0.6
+		v, err := Judge(results, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Total != 3 || v.Confirmed != 2 || v.AtStart != 1 || !v.Pass {
+			t.Fatalf("total %d confirmed %d atStart %d pass %v; want 3, 2, 1, true", v.Total, v.Confirmed, v.AtStart, v.Pass)
+		}
+		if len(v.Boundaries) != 4 {
+			t.Fatalf("Boundaries must still list every boundary, got %d", len(v.Boundaries))
+		}
+	})
+	t.Run("a confirmed boundary at 0 s adds nothing", func(t *testing.T) {
+		results := []BoundaryResult{confirmedAt(0, 0.2), unconfirmedAt(1, ReasonNoAnnouncement), unconfirmedAt(2, ReasonNoAnnouncement)}
+		results[0].BoundarySec = 0
+		v, _ := Judge(results, DefaultVerdictConfig())
+		if v.Pass || v.Confirmed != 0 || v.Total != 2 || v.Offsets.N != 0 {
+			t.Fatalf("verdict = %+v", v)
+		}
+	})
+	t.Run("nothing but the start", func(t *testing.T) {
+		v, err := Judge([]BoundaryResult{{Index: 0, BoundarySec: 0, Reason: ReasonNoAnnouncement}}, DefaultVerdictConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Pass || v.Refusal == nil || v.Total != 0 || v.AtStart != 1 || !strings.Contains(v.Refusal.Reason, "start of the book") {
+			t.Fatalf("verdict = %+v", v)
+		}
+	})
 }
