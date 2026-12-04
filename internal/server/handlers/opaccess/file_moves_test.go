@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 func TestFileMoveStartPermissions(t *testing.T) {
@@ -57,6 +58,56 @@ func TestFileMoveStartPermissions(t *testing.T) {
 			got := FileMoveStartPermissions(tc.defID, []byte(tc.params))
 			if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
 				t.Fatalf("FileMoveStartPermissions(%q, %s) = %v, want %v", tc.defID, tc.params, got, tc.want)
+			}
+		})
+	}
+}
+
+// An apply's rename is the library's policy (auto_rename_on_apply), so a start
+// whose run is a metadata apply asks library.organize while the policy renames,
+// unless the params withhold it (rename:false, "tags only"). rename:true asks
+// for it whatever the policy says, because the policy can change before the run
+// does.
+func TestFileMoveStartPermissions_ApplyRenameFollowsThePolicy(t *testing.T) {
+	organize := []auth.Permission{auth.PermLibraryOrganize}
+	cases := []struct {
+		name   string
+		defID  string
+		params string
+		policy bool
+		want   []auth.Permission
+	}{
+		// the cached bulk apply
+		{"batch apply, policy renames, rename unset", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, true, organize},
+		{"batch apply native kind, policy renames, rename unset", BatchApplyCachedNativeKind, `{"book_ids":["b1"]}`, true, organize},
+		{"batch apply, policy renames, rename withheld", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false}`, true, nil},
+		{"batch apply, policy renames, rename allowed", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true}`, true, organize},
+		{"batch apply, policy off, rename unset", BatchApplyCachedDefID, `{"book_ids":["b1"]}`, false, nil},
+		{"batch apply, policy off, rename allowed", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":true}`, false, organize},
+		{"batch apply, policy off, rename withheld", BatchApplyCachedDefID, `{"book_ids":["b1"],"rename":false}`, false, nil},
+		{"batch apply Rename spelling", BatchApplyCachedDefID, `{"Rename":true}`, false, organize},
+		{"batch apply unreadable params", BatchApplyCachedDefID, `{"rename":"yes"}`, false, organize},
+		// a queued apply kind
+		{"queued apply, policy renames, rename unset", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, true, organize},
+		{"queued apply native kind, policy renames, rename unset", ApplyWhenScannedNativeKind, `{"kind":"apply-candidate","book_id":"b1"}`, true, organize},
+		{"queued apply, policy renames, rename withheld", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":false}`, true, nil},
+		{"queued apply, policy off, rename unset", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1"}`, false, nil},
+		{"queued apply, policy off, rename allowed", ApplyWhenScannedDefID, `{"kind":"apply-candidate","book_id":"b1","rename":true}`, false, organize},
+		{"queued op-result apply, policy renames, rename unset", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","operation_id":"op1"}`, true, organize},
+		{"queued op-result apply, policy renames, rename withheld", ApplyWhenScannedDefID, `{"kind":"op-result-candidate","book_id":"b1","rename":false}`, true, nil},
+		{"queued Kind spelling", ApplyWhenScannedDefID, `{"KIND":"apply-candidate","book_id":"b1"}`, true, organize},
+		// the kinds that do not reach the apply pipeline are not policy renames
+		{"queued write-back follows its own flag, policy renames", ApplyWhenScannedDefID, `{"kind":"write-back","book_id":"b1"}`, true, nil},
+		{"queued fetch, policy renames", ApplyWhenScannedDefID, `{"kind":"fetch","book_id":"b1"}`, true, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			orig := config.Snapshot()
+			t.Cleanup(func() { config.ReplaceForTest(orig) })
+			config.SetForTest(func(c *config.Config) { c.AutoRenameOnApply = tc.policy })
+			got := FileMoveStartPermissions(tc.defID, []byte(tc.params))
+			if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+				t.Fatalf("FileMoveStartPermissions(%q, %s) with policy %v = %v, want %v", tc.defID, tc.params, tc.policy, got, tc.want)
 			}
 		})
 	}

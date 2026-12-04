@@ -75,6 +75,15 @@ type batchApplyOpParams struct {
 	// run never merges with a request of a different mode, so a fill request
 	// is never silently upgraded to replace.
 	Mode string `json:"mode,omitempty"`
+	// Rename is the entry's decision on whether this run's file work MAY rename
+	// the files (metafetch.WithRename), made while the caller was known: whether
+	// the caller holds library.organize. Whether the library wants the rename
+	// (auto_rename_on_apply) is read where the file work runs. The v1 route sets
+	// it; a start through a generic route either sends it or is judged by
+	// opaccess.FileMoveStartPermissions (library.organize when the policy
+	// renames and it is unset or true). nil is a system run and may rename as
+	// the policy says.
+	Rename *bool `json:"rename,omitempty"`
 }
 
 // pinsFor keeps the pins of the books in ids, nil when none remain.
@@ -224,6 +233,12 @@ func mergeBatchApplyQueuedParams(existing, incoming json.RawMessage) (json.RawMe
 	if current.WriteBack != next.WriteBack {
 		return nil, false, nil
 	}
+	// A request that may rename and one that may not are different requests:
+	// merging would rename the second caller's books under the first's
+	// permission (or withhold the first's). Each queues and runs on its own.
+	if !sameRenameDecision(current.Rename, next.Rename) {
+		return nil, false, nil
+	}
 	// A row-origin pin is one reviewer's approval of one book, and it lifts
 	// gates (a folder-found candidate's identity_stale) that a run of several
 	// books must not. Merging would put it beside other books -- Run refuses
@@ -247,7 +262,7 @@ func mergeBatchApplyQueuedParams(existing, incoming json.RawMessage) (json.RawMe
 		return nil, false, nil
 	}
 	seen := make(map[string]struct{}, len(current.BookIDs)+len(next.BookIDs))
-	merged := batchApplyOpParams{WriteBack: current.WriteBack, Mode: curMode}
+	merged := batchApplyOpParams{WriteBack: current.WriteBack, Mode: curMode, Rename: current.Rename}
 	// Pins union too, the newer request deciding for every book it names: its
 	// pin (the candidate the owner looked at most recently) replaces the older
 	// one, and a book it names WITHOUT a pin loses the older pin. Every
@@ -430,6 +445,12 @@ func batchApplyCore(ctx context.Context, p batchApplyOpParams, env batchApplyEnv
 		return fmt.Errorf("batch-apply-cached: unknown mode %q (want %q or %q)", p.Mode, metafetch.BulkApplyModeFill, metafetch.BulkApplyModeReplace)
 	}
 	p.Mode = mode
+	// The entry's rename decision rides on the context to the file work
+	// (applyMetadataFileIO); the pipeline does not read the library setting
+	// itself. A run with no decision is a system run and follows the setting.
+	if p.Rename != nil {
+		ctx = metafetch.WithRename(ctx, *p.Rename)
+	}
 	// A row-origin pin is one reviewer's look at one book. The HTTP
 	// route refuses it beside other books; this op can also be
 	// dispatched directly (/operations/v2), so Run holds the same
@@ -984,6 +1005,15 @@ func (r *headBatchApplyRun) Apply(ctx context.Context, id string, a batchApplyAr
 	return out
 }
 
+// sameRenameDecision reports whether two params carry the same rename decision
+// (both unset, or both set to the same value).
+func sameRenameDecision(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
 // batchApplyOverlay is what HEAD's registry does with a checkpoint: the keys the
 // checkpoint carries replace the params'. batchApplyCheckpointState always
 // writes the remaining books and write_back; the total, pins and mode only when
@@ -1017,6 +1047,7 @@ func t7ApplyPathWrites() tasks.Effects {
 func (s *Server) batchApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchApplyCachedOpID)
 	c := t7Common(s.batchApplyDef(), sched)
+	t7GuardFileMoves(&c.Perms, kind)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7ApplyPathWrites()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{

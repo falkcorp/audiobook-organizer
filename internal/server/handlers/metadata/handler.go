@@ -688,9 +688,16 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 		respondOwnerRejected(c, rerr)
 		return
 	}
+	// Whether this apply's file work MAY rename the files is decided here, once,
+	// while the caller is known: library.edit_metadata does not grant the right to
+	// rename, library.organize does. The answer rides on the context for the apply
+	// running now and in the QueuedApply for one that runs later, with no
+	// principal. Whether the library WANTS the rename (auto_rename_on_apply) is
+	// read where the file work runs (metafetch.RenameFor).
+	rename := h.mayOrganize(c)
 	q := QueuedApply{Kind: QueuedApplyCandidate, BookID: id,
 		Candidate: &body.Candidate, Fields: body.Fields, WriteBack: body.WriteBack,
-		OverrideASINConflict: body.OverrideASINConflict}
+		OverrideASINConflict: body.OverrideASINConflict, Rename: &rename}
 	if body.Background && h.queuedApply != nil {
 		// No op to hand it to (h.queuedApply nil) falls through to the
 		// synchronous apply: slower for the caller, never lost.
@@ -707,7 +714,7 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	}
 	defer hold.Release()
 
-	resp, err := h.applyCandidateCore(c.Request.Context(), id, body.Candidate, body.Fields, body.WriteBack, "", body.OverrideASINConflict)
+	resp, err := h.applyCandidateCore(metafetch.WithRename(c.Request.Context(), rename), id, body.Candidate, body.Fields, body.WriteBack, "", body.OverrideASINConflict)
 	if err != nil {
 		if conflict, ok := errors.AsType[*errASINConflict](err); ok {
 			respondASINConflict(c, conflict)
@@ -731,11 +738,18 @@ func (h *Handler) applyAudiobookMetadataImpl(c *gin.Context) {
 	if fresh, err := store.GetBookByID(id); err == nil && fresh != nil {
 		enrichedBook = fresh
 	}
-	httputil.RespondWithOK(c, gin.H{
+	out := gin.H{
 		"message": resp.Message,
 		"book":    h.enrichBook(enrichedBook),
 		"source":  resp.Source,
-	})
+	}
+	if metafetch.AutoRenamePolicy() && !rename {
+		// The library renames applied files, and this caller may not: the
+		// metadata and tags are written, the files keep their names.
+		out["rename_skipped"] = true
+		out["rename_skipped_reason"] = organizeDeniedMessage
+	}
+	httputil.RespondWithOK(c, out)
 }
 
 // respondASINConflict answers 409 for a refused conflicting apply, with the
@@ -970,7 +984,7 @@ func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 	// scan holds is queued with doRename as it stands now (QueuedApply.Rename)
 	// and replayed later with no principal.
 	explicitRename := body.Rename != nil && *body.Rename
-	wantsRename := explicitRename || config.AppConfig.AutoRenameOnApply
+	wantsRename := explicitRename || metafetch.AutoRenamePolicy()
 	mayRename := !wantsRename || h.mayOrganize(c)
 	if explicitRename && !mayRename {
 		httputil.RespondWithForbidden(c, organizeDeniedMessage)

@@ -40,12 +40,12 @@ func (f *fakeApplyRecoverer) FinishApplyFileWork(ctx context.Context, id, cover 
 // tagging every file twice under auto_write_tags_on_apply.
 func TestRecoverApplyMetadataFileOp_WritesTagsOnce(t *testing.T) {
 	f := &fakeApplyRecoverer{}
-	recoverApplyMetadataFileOp(f, "b1", metafetch.Unattended)
+	recoverApplyMetadataFileOp(f, "b1", metafetch.Unattended, nil)
 
 	assert.Equal(t, []string{"b1||true|true"}, f.calls, "one pass through the shared sequel")
 	assert.Equal(t, 1, f.tagWrites)
 
-	recoverApplyMetadataFileOp(f, "b2", metafetch.Unattended)
+	recoverApplyMetadataFileOp(f, "b2", metafetch.Unattended, nil)
 	assert.Equal(t, 2, f.tagWrites)
 }
 
