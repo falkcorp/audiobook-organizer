@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.2
+# version: 3.48.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-02
+# last-edited: 2026-12-04
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -924,7 +924,7 @@ jobs:
         env:
           WHISPER_TESTS_REQUIRE_FFMPEG: "1"
         run: |
-          python3 -m pip install --quiet fastapi httpx pytest python-multipart
+          python3 -m pip install --quiet -c scripts/ci/whisper-test-constraints.txt fastapi httpx pytest python-multipart
           python3 -m pytest -v -rs \
             scripts/tests/test_whisper_mlx_server.py \
             scripts/tests/test_whisper_mlx_pins.py \
