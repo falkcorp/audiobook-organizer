@@ -65,6 +65,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/gin-gonic/gin"
 	ulid "github.com/oklog/ulid/v2"
 )
@@ -120,6 +121,11 @@ type Handler struct {
 	// (Candidates view "Search again") uses. New sets the production
 	// default (defaultBrowseSources); tests replace it.
 	browseSources func() metafetch.BrowseSources
+
+	// permHolds answers whether the caller holds a permission the route does
+	// not require (library.organize on the write-back routes); nil holds
+	// nothing. See file_move_permission.go.
+	permHolds PermissionHolds
 
 	// outcomes is the per-book outcome ledger (internal/outcomes); nil records nothing.
 	outcomes outcomes.Recorder
@@ -956,11 +962,27 @@ func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 		return
 	}
 
+	// This route requires library.edit_metadata, which does not grant the right
+	// to rename files. A request that asks for the rename is refused; a rename
+	// only the auto_rename_on_apply setting turned on is the library's policy,
+	// not this caller's request, so the caller gets its tag write and is told the
+	// rename was skipped. Decided here, before the scan lock below: a request the
+	// scan holds is queued with doRename as it stands now (QueuedApply.Rename)
+	// and replayed later with no principal.
+	explicitRename := body.Rename != nil && *body.Rename
+	wantsRename := explicitRename || config.AppConfig.AutoRenameOnApply
+	mayRename := !wantsRename || h.mayOrganize(c)
+	if explicitRename && !mayRename {
+		httputil.RespondWithForbidden(c, organizeDeniedMessage)
+		return
+	}
+
 	if b, err := h.store.GetBookByID(id); err != nil || b == nil {
 		httputil.RespondWithNotFound(c, "audiobook", "")
 		return
 	}
-	doRename := (body.Rename != nil && *body.Rename) || config.AppConfig.AutoRenameOnApply
+	doRename := wantsRename && mayRename
+	renameSkipped := wantsRename && !mayRename
 
 	// Per-book scan lock (book_scan_lock.go), held for the whole synchronous
 	// rename + tag write: the scanner must not read these files mid-write.
@@ -998,11 +1020,17 @@ func (h *Handler) writeBackAudiobookMetadataImpl(c *gin.Context) {
 		msg += ", files renamed"
 	}
 
-	httputil.RespondWithOK(c, gin.H{
+	resp := gin.H{
 		"message":       msg,
 		"written_count": writtenCount,
 		"renamed":       renamed > 0,
-	})
+	}
+	if renameSkipped {
+		resp["rename_skipped"] = true
+		resp["rename_skipped_reason"] = organizeDeniedMessage
+		resp["message"] = msg + "; files not renamed (" + organizeDeniedMessage + ")"
+	}
+	httputil.RespondWithOK(c, resp)
 }
 
 // handleBulkWriteBack handles POST /api/v1/audiobooks/bulk-write-back.
@@ -1122,7 +1150,13 @@ func (h *Handler) handleBulkWriteBackImpl(c *gin.Context) {
 		bookIDs[i] = b.ID
 	}
 
-	rawParams, _ := json.Marshal(bulkWriteBackOpParams{BookIDs: bookIDs, Rename: doRename})
+	// library.edit_metadata writes tags; renaming the files takes
+	// library.organize. Asked of the params the run will carry.
+	bulkParams := bulkWriteBackOpParams{BookIDs: bookIDs, Rename: doRename}
+	if !h.requireFileMoveStart(c, opaccess.BulkWriteBackDefID, bulkParams) {
+		return
+	}
+	rawParams, _ := json.Marshal(bulkParams)
 	opID, err := h.opRegistry.EnqueueOp(c.Request.Context(), "library.bulk-write-back", rawParams)
 	if err != nil {
 		httputil.InternalError(c, "enqueue failed", err)
@@ -1166,6 +1200,11 @@ func (h *Handler) batchWriteBackAudiobooksImpl(c *gin.Context) {
 		BookIDs:  bookIDs,
 		Organize: doOrganize,
 		Force:    req.Force,
+	}
+	// library.edit_metadata writes tags; organizing or renaming the files takes
+	// library.organize. Nothing is queued for a caller who lacks it.
+	if !h.requireFileMoveStart(c, opaccess.BatchSaveDefID, params) {
+		return
 	}
 	opID, enqErr := h.opRegistry.EnqueueOp(c.Request.Context(), "metadata.batch-save", params)
 	if enqErr != nil {

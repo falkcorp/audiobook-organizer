@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -720,15 +721,15 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 		return
 	}
 
-	if !h.defPermissionsHeld(c, body.DefID) {
+	raw, merr := json.Marshal(body.Params)
+	if merr != nil {
+		httputil.RespondWithBadRequest(c, "params must be JSON")
+		return
+	}
+	if !h.defPermissionsHeld(c, body.DefID, raw) {
 		return
 	}
 	if opaccess.IsRepairsOp(body.DefID) {
-		raw, merr := json.Marshal(body.Params)
-		if merr != nil {
-			httputil.RespondWithBadRequest(c, "params must be JSON")
-			return
-		}
 		if !h.repairsStartAllowed(c, body.DefID, raw) {
 			return
 		}
@@ -779,9 +780,16 @@ func (h *OperationsV2Handler) repairsStartAllowed(c *gin.Context, defID string, 
 // Semantics are AND: every permission the def declares must be held, so the
 // first two-permission def is not a coin flip.
 //
+// params is the JSON the run will carry (the trigger's params, or the old run's
+// for a retry or finish). It adds what the params themselves ask for beyond the
+// def's permissions: opaccess.FileMoveStartPermissions, library.organize for a
+// batch save with organize or a bulk write-back with rename, both of which
+// declare only library.edit_metadata and so would otherwise let an editor move
+// files.
+//
 // An unknown def_id deliberately skips the check and falls through to
 // EnqueueOp, preserving today's error response. Nothing runs either way.
-func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) bool {
+func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, params []byte) bool {
 	// Under core identity (F4-08 B7) auth off is the auth-disabled principal,
 	// not the wiring flag, and each permission is judged through the principal
 	// stage 12 bound; enforcePerms (books' EnableAuth at wiring) is not read.
@@ -797,6 +805,7 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) b
 	if len(required) == 0 {
 		required = []auth.Permission{auth.PermSettingsManage}
 	}
+	required = slices.Concat(required, opaccess.FileMoveStartPermissions(defID, params))
 	for _, p := range required {
 		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
 		if !bridged {
@@ -880,11 +889,12 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 			id, row.Status))
 		return
 	}
-	if !h.defPermissionsHeld(c, row.DefID) {
+	// A retry starts a run with the old run's params, so what those params ask
+	// for (a Repairs fixer, a file move) is asked of the retrying caller.
+	if !h.defPermissionsHeld(c, row.DefID, []byte(row.Params)) {
 		return
 	}
-	// A retry starts a run with the old run's params, so a Repairs run is
-	// retried only by a caller who may start its fixer.
+	// A Repairs run is retried only by a caller who may start its fixer.
 	if !h.repairsStartAllowed(c, row.DefID, []byte(row.Params)) {
 		return
 	}
@@ -1007,7 +1017,7 @@ func (h *OperationsV2Handler) FinishOperationV2(c *gin.Context) {
 			id, row.Status))
 		return
 	}
-	if !h.defPermissionsHeld(c, row.DefID) {
+	if !h.defPermissionsHeld(c, row.DefID, []byte(row.Params)) {
 		return
 	}
 	if !h.repairsStartAllowed(c, row.DefID, []byte(row.Params)) {

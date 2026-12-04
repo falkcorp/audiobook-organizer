@@ -753,6 +753,16 @@ func t7StartRequirement(perms []auth.Permission) rbac.Requirement {
 	return rbac.AllOf(scopes...)
 }
 
+// t7FileMoveOwnerRoute is the Perms.OwnerRouteOnly reason of the native kinds
+// whose params can ask for files to be moved or renamed while their definition
+// asks only library.edit_metadata (books:edit-class scopes): metadata.batch-save
+// (organize), library.bulk-write-back (rename) and metadata.apply-when-scanned
+// (rename). The task API's generic start judges Perms.Start alone and has no
+// hook for the params, so it would start them without library.organize. The v1
+// metadata routes, POST /operations/v2 and /api/v3/ops start them under
+// opaccess.FileMoveStartPermissions, which judges the params.
+const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes, POST /api/v1/operations/v2 and /api/v3/ops check"
+
 // t7Resume is rule R5's resume mapping under the standing ruling: a HEAD
 // ResumeRestart is ResumeContinue only if the body reads its checkpoint on a
 // restart (checkpoints), else ResumeFromZero; ResumeRequeue is ResumeFromZero.

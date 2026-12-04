@@ -180,6 +180,12 @@ func (h *Handler) StartRun(c *gin.Context) {
 		ref.Respond(c)
 		return
 	}
+	// What the params ask for beyond the definition's own permissions: the
+	// batch save and bulk write-back declare library.edit_metadata and move
+	// files only when their params say so, which takes library.organize.
+	if !h.requireAll(c, opaccess.FileMoveStartPermissions(defID, params)) {
+		return
+	}
 	if len(def.ParamsSchema) > 0 {
 		violations, err := ValidateParams(def.ParamsSchema, params)
 		if err != nil {
