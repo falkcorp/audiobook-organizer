@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -755,7 +756,7 @@ func resynthesizeChaptersAfterAppend(ctx context.Context, bookID string, appende
 	chapters := synthesizeMultiFileChapters(ctx, files, scanLog)
 	dbChapters := make([]database.Chapter, len(chapters))
 	for i, c := range chapters {
-		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title}
+		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title, Source: chaptersource.Synthesized}
 	}
 	if err := ps.SaveChaptersForBook(bookID, dbChapters); err != nil {
 		scanLog.Warn("scan: could not rebuild chapters of book %s after appending files: %v", bookID, err)
