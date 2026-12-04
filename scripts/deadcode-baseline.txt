@@ -2540,6 +2540,7 @@ internal/transcribe.IntroClassification.IsLikelyMisfiled
 internal/transcribe.IntroClassification.IsVerifiable
 internal/transcribe.IntroClassification.ShouldEnqueueTranscription
 internal/transcribe.IntroClassification.TitleAgreement
+internal/transcribe.PathWindowsAvailable
 internal/transcribe.TranscribeBatch
 internal/transcribe.inFlightPoolExists
 internal/transcribe.resetInFlightState

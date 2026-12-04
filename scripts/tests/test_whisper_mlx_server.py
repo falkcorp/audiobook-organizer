@@ -1955,28 +1955,45 @@ def test_the_orphaned_child_exits_when_its_parent_is_killed(tmp_path, monkeypatc
 # ── timed path jobs (offset + segments) through the real child ──────────────
 
 
+# The fake extraction hands the backend the source's bytes as the clip, and the pipeline
+# measures its length from the byte count (16 kHz mono 16-bit: 32000 bytes a second), so a
+# clip with segments inside it must be long enough to hold them: 10 s here.
+TEN_SECONDS = 320_000
+
+
+def _ten_second_clip(head: bytes) -> bytes:
+    return head + b"\0" * (TEN_SECONDS - len(head))
+
+
 def test_a_timed_job_returns_its_offset_and_segments_from_the_real_child(childsrv):
     mod, client, put, _ = childsrv
-    timed = {**put("owls.m4b", b"xxTIMEDTIMEDxx"), "offset": 125.5, "segments": True}
-    untimed = put("owls-plain.m4b", b"xxTIMEDTIMEDxx")  # same clip bytes, asks for nothing
+    clip = _ten_second_clip(b"xxTIMEDTIMEDxx")
+    timed = {**put("owls.m4b", clip), "offset": 125.5, "segments": True}
+    untimed = put("owls-plain.m4b", clip)  # same clip bytes, asks for nothing
     res = client.post("/transcribe-path-batch", json={"jobs": {"t": timed, "u": untimed}}).json()[
         "results"
     ]
     assert res["t"] == {
-        "text": "heard-14",
+        "text": f"heard-{TEN_SECONDS}",
         "error": None,
         "offset": 125.5,
+        "clip_seconds": 10.0,
         "segments": [
             {"start": 0.0, "end": 2.5, "text": "Chapter One: The Court of Owls"},
             {"start": 2.5, "end": 6.0, "text": "Year One"},
         ],
     }
     # The same audio without the new keys is answered exactly as it always was.
-    assert res["u"] == {"text": "heard-14", "error": None}
+    assert res["u"] == {"text": f"heard-{TEN_SECONDS}", "error": None}
 
 
 def test_a_backend_without_segments_leaves_the_key_out_rather_than_saying_no_speech(childsrv):
     mod, client, put, _ = childsrv
-    job = {**put("plain.m4b", b"abcd"), "offset": 3, "segments": True}
+    job = {**put("plain.m4b", _ten_second_clip(b"abcd")), "offset": 3, "segments": True}
     res = client.post("/transcribe-path-batch", json={"jobs": {"k": job}}).json()["results"]["k"]
-    assert res == {"text": "heard-4", "error": None, "offset": 3.0}
+    assert res == {
+        "text": f"heard-{TEN_SECONDS}",
+        "error": None,
+        "offset": 3.0,
+        "clip_seconds": 10.0,
+    }
