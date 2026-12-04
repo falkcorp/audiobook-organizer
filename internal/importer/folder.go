@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -366,19 +367,17 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 	// its target) share one lock, one duplicate check and one set of stored paths.
 	defer folderImportLocks.Lock(realDir)()
 
-	listed, nested, err := listFolderAudio(realDir, config.SupportedExtensionSet(), allowed, appdirs.Current())
-	if err != nil {
-		return nil, fmt.Errorf("could not list the folder: %w", err)
-	}
+	listed, nested, err := listFolderAudio(ctx, realDir, config.SupportedExtensionSet(), allowed, appdirs.Current(), scanner.MaxFolderBookFiles)
 	switch {
+	case errors.Is(err, ErrFolderTooManyFiles):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("could not list the folder: %w", err)
 	case nested != "":
 		return nil, fmt.Errorf("%w: %s; import the folder that directly holds one book's files",
 			ErrFolderNestedAudio, nested)
 	case len(listed) == 0:
 		return nil, ErrFolderNoAudio
-	case len(listed) > scanner.MaxFolderBookFiles:
-		return nil, fmt.Errorf("%w: %d files, the limit is %d (a folder this large is a shelf of books, not one book)",
-			ErrFolderTooManyFiles, len(listed), scanner.MaxFolderBookFiles)
 	}
 	files := listed
 	importLog := logger.New("importer")
@@ -422,6 +421,11 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 	if err != nil {
 		return nil, fmt.Errorf("failed to assemble metadata: %w", err)
 	}
+	// The tag read is the slow step and takes no context; a request cancelled
+	// during it must not go on to the store.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	if err := is.checkFolderUnclaimed(absDir, realDir, files, hashes); err != nil {
 		return nil, err
@@ -434,7 +438,7 @@ func (is *ImportService) ImportFolder(ctx context.Context, req *ImportFolderRequ
 		return nil, err
 	}
 
-	created, err := is.createFolderBook(realDir, book)
+	created, err := is.createFolderBook(ctx, realDir, book)
 	if err != nil {
 		return nil, err
 	}
@@ -508,49 +512,73 @@ func folderBookTitle(bm *metadata.AssembledMetadata, fileCount int, dir string) 
 // allow-list (allowed takes a resolved path) or the listing fails naming the
 // entry. A link that is neither audio-named nor a folder is ignored like any
 // other non-audio file, and hidden links are skipped like hidden files.
-func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string) bool, app pathutil.AppDirs) (files []string, nested string, err error) {
+//
+// ctx is honoured throughout: before each batch of directory entries and at
+// every entry of a sub-folder walk. The listing also stops at the first audio
+// file past limit and returns ErrFolderTooManyFiles, so a huge folder is never
+// read to the end just to be refused (and sub-folders are then not searched).
+func listFolderAudio(ctx context.Context, dir string, exts audioext.Set, allowed func(realPath string) bool, app pathutil.AppDirs, limit int) (files []string, nested string, err error) {
 	isAudio := func(name string) bool {
 		return !strings.HasPrefix(name, ".") && exts.MatchPath(name)
 	}
 
-	entries, err := os.ReadDir(dir)
+	d, err := os.Open(dir)
 	if err != nil {
 		return nil, "", err
 	}
+	defer d.Close()
+
 	type subdir struct{ root, label string }
 	var subdirs []subdir
-	for _, e := range entries {
-		name := e.Name()
-		full := filepath.Join(dir, name)
-		switch {
-		case e.Type()&fs.ModeSymlink != 0:
-			if strings.HasPrefix(name, ".") {
-				continue
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err
+		}
+		// Entries are read in batches so a huge folder is neither read whole
+		// before the first check nor read on after the cap is passed.
+		entries, rerr := d.ReadDir(256)
+		for _, e := range entries {
+			name := e.Name()
+			full := filepath.Join(dir, name)
+			switch {
+			case e.Type()&fs.ModeSymlink != 0:
+				if strings.HasPrefix(name, ".") {
+					continue
+				}
+				if isAudio(name) {
+					return nil, "", fmt.Errorf("%w: %s; link entries are not imported, point the request at the real files",
+						ErrFolderBadLink, name)
+				}
+				target, rerr := filepath.EvalSymlinks(full)
+				if rerr != nil {
+					continue
+				}
+				tinfo, rerr := os.Stat(target)
+				if rerr != nil || !tinfo.IsDir() {
+					continue
+				}
+				if !allowed(target) {
+					return nil, "", fmt.Errorf("%w: %s is a link that resolves outside the allowed directories",
+						fileops.ErrPathNotAllowed, name)
+				}
+				subdirs = append(subdirs, subdir{root: target, label: name})
+			case e.IsDir():
+				if pathutil.ShouldSkipDir(dir, full, app) {
+					continue
+				}
+				subdirs = append(subdirs, subdir{root: full, label: name})
+			case isAudio(name):
+				files = append(files, full)
+				if len(files) > limit {
+					return nil, "", errTooManyFiles(limit)
+				}
 			}
-			if isAudio(name) {
-				return nil, "", fmt.Errorf("%w: %s; link entries are not imported, point the request at the real files",
-					ErrFolderBadLink, name)
-			}
-			target, rerr := filepath.EvalSymlinks(full)
-			if rerr != nil {
-				continue
-			}
-			tinfo, rerr := os.Stat(target)
-			if rerr != nil || !tinfo.IsDir() {
-				continue
-			}
-			if !allowed(target) {
-				return nil, "", fmt.Errorf("%w: %s is a link that resolves outside the allowed directories",
-					fileops.ErrPathNotAllowed, name)
-			}
-			subdirs = append(subdirs, subdir{root: target, label: name})
-		case e.IsDir():
-			if pathutil.ShouldSkipDir(dir, full, app) {
-				continue
-			}
-			subdirs = append(subdirs, subdir{root: full, label: name})
-		case isAudio(name):
-			files = append(files, full)
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return nil, "", rerr
 		}
 	}
 	slices.SortFunc(files, util.CompareNatural)
@@ -558,6 +586,9 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 	for _, sub := range subdirs {
 		walkErr := filepath.WalkDir(sub.root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
 				return err
 			}
 			if d.IsDir() {
@@ -586,6 +617,14 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 	return files, nested, nil
 }
 
+// errTooManyFiles is the refusal for a folder holding more audio files than one
+// book may. The listing stops at the first file past the limit, so no count of
+// the folder is known or claimed.
+func errTooManyFiles(limit int) error {
+	return fmt.Errorf("%w: more than %d files (a folder this large is a shelf of books, not one book)",
+		ErrFolderTooManyFiles, limit)
+}
+
 // createFolderBook creates the folder's book row, create-if-absent under the
 // scanner's own path stripe (scanner.LockBookPath), the one every creator of a
 // book row at a path takes.
@@ -604,9 +643,17 @@ func listFolderAudio(dir string, exts audioext.Set, allowed func(realPath string
 // The stripe is keyed on realDir because that is the FilePath the row is
 // created with (newBookFromMetadata(meta, realDir)), so every spelling of the
 // folder meets at one lock. It is held for a store read and a store write only.
-func (is *ImportService) createFolderBook(realDir string, book *database.Book) (*database.Book, error) {
+//
+// ctx is checked inside the stripe, right before the write: the metadata
+// assembly and the duplicate check before it take no context, and a request
+// cancelled while they ran (or while this call waited for the stripe) must not
+// leave a book behind.
+func (is *ImportService) createFolderBook(ctx context.Context, realDir string, book *database.Book) (*database.Book, error) {
 	unlock := scanner.LockBookPath(realDir)
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	raced, err := is.db.GetBookByFilePath(realDir)
 	if err != nil {
 		return nil, fmt.Errorf("book lookup for the folder failed: %w", err)
