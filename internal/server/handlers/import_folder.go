@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -24,6 +25,16 @@ type FolderImporter interface {
 	ImportFolder(ctx context.Context, req *importer.ImportFolderRequest) (*importer.ImportFolderResponse, error)
 }
 
+// PermissionHolds reports whether the request's caller holds p, writing no
+// response: the question a route's permission middleware asks, for a decision
+// that is not a refusal of the whole request. The server passes the same
+// semantics as its route middleware (auth disabled, first-run bypass).
+type PermissionHolds func(c *gin.Context, p auth.Permission) bool
+
+// organizeDeniedReason is the organize_skipped answer for an explicit
+// organize:true from a caller who may import (scan.trigger) but not organize.
+const organizeDeniedReason = "permission denied: " + string(auth.PermLibraryOrganize)
+
 // ImportFolderHandler serves POST /api/v1/import/folder.
 type ImportFolderHandler struct {
 	importer  FolderImporter
@@ -32,24 +43,31 @@ type ImportFolderHandler struct {
 	// autoOrganize reads the library's auto_organize setting NOW, per request,
 	// for the same reason FilesystemHandler.autoOrganize does. May be nil (off).
 	autoOrganize func() bool
+	// holds answers whether the caller holds a permission. nil holds nothing:
+	// a handler the server did not wire never organizes on a caller's say-so.
+	holds PermissionHolds
 }
 
 // NewImportFolderHandler constructs an ImportFolderHandler. opEnqueuer, rootDir
 // and autoOrganize are what POST /api/v1/import/file's handler is built with
 // (NewFilesystemHandler): they decide whether and how the created book is
 // organized. opEnqueuer may be nil; autoOrganize may be nil (read as off).
+// holds is how the handler asks whether the caller may organize (the route
+// itself only requires scan.trigger); nil means the caller may not.
 func NewImportFolderHandler(
 	folderImporter FolderImporter,
 	publisher EventPublisher,
 	opEnqueuer SplitBookOpEnqueuer,
 	rootDir string,
 	autoOrganize func() bool,
+	holds PermissionHolds,
 ) *ImportFolderHandler {
 	return &ImportFolderHandler{
 		importer:     folderImporter,
 		publisher:    publisher,
 		organizer:    importOrganizer{opEnqueuer: opEnqueuer, rootDir: rootDir},
 		autoOrganize: autoOrganize,
+		holds:        holds,
 	}
 }
 
@@ -61,7 +79,9 @@ func NewImportFolderHandler(
 // omitted follows the auto_organize setting, an explicit true or false wins. When
 // it resolves to true the handler queues library.organize for the book and the
 // response carries organize_operation_id, or organize_skipped with the reason
-// none was queued. Refusals, all before anything is created: 400 (not a
+// none was queued. An explicit "organize" also needs library.organize (the route
+// itself needs only scan.trigger): without it the book is imported and
+// organize_skipped says "permission denied: library.organize". Refusals, all before anything is created: 400 (not a
 // directory, no audio, audio in sub-folders, a symlinked audio file in the
 // folder, more files than one book may have, audio that cannot be read), 403
 // (the folder, or a linked sub-folder, resolves outside the allowed
@@ -99,13 +119,25 @@ func (h *ImportFolderHandler) ImportFolder(c *gin.Context) {
 	if req.ShouldOrganize(h.autoOrganize != nil && h.autoOrganize()) {
 		// See FilesystemHandler.ImportFile: an explicit organize:true is never
 		// ANDed with auto_organize and an explicit false is never ORed with it.
-		if opID, skipped := h.organizer.enqueue(c.Request.Context(), result.ID, result.AuthorResolved); skipped != "" {
+		if req.Organize != nil && !h.mayOrganize(c) {
+			// The route requires scan.trigger, not library.organize: a caller
+			// who may import must not be able to move files by asking for it.
+			// The import itself stands; the skip is reported like any other.
+			// An omitted flag that auto_organize turned on is the library's own
+			// policy, not this caller's request, and is not judged here.
+			result.OrganizeSkipped = organizeDeniedReason
+		} else if opID, skipped := h.organizer.enqueue(c.Request.Context(), result.ID, result.AuthorResolved); skipped != "" {
 			result.OrganizeSkipped = skipped
 		} else {
 			result.OrganizeOperationID = opID
 		}
 	}
 	httputil.RespondWithCreated(c, result)
+}
+
+// mayOrganize reports whether the caller holds library.organize.
+func (h *ImportFolderHandler) mayOrganize(c *gin.Context) bool {
+	return h.holds != nil && h.holds(c, auth.PermLibraryOrganize)
 }
 
 func respondImportFolderError(c *gin.Context, err error) {

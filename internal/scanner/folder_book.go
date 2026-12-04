@@ -7,15 +7,13 @@ package scanner
 
 import (
 	"context"
-	"fmt"
 	"io/fs"
 	"os"
 	"slices"
-	"strings"
-	"sync"
 
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"golang.org/x/sync/errgroup"
 )
 
 // MaxFolderBookFiles is the most audio files one folder may give a single book.
@@ -74,10 +72,6 @@ type FolderHold struct {
 	Paths []string
 	// Count is how many paths were held, which can exceed len(Paths).
 	Count int
-}
-
-func (h *FolderHold) String() string {
-	return fmt.Sprintf("%s: %d path(s) (%s)", h.Reason, h.Count, strings.Join(h.Paths, "; "))
 }
 
 // HoldFolderBook asks the scan's own partial-download gate (partial_downloads.go)
@@ -172,21 +166,31 @@ const folderReadWorkers = 4
 func ReadFolderFiles(ctx context.Context, files []string, log logger.Logger) (hashes map[string]string, unreadable []string, err error) {
 	sums := make([]string, len(files))
 	bad := make([]bool, len(files))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, folderReadWorkers)
+	// Bounded: g.Go blocks while folderReadWorkers reads are in flight. The
+	// workers never return an error (a file that cannot be read is a verdict,
+	// recorded in bad), so this is a plain Group, not WithContext.
+	var g errgroup.Group
+	g.SetLimit(folderReadWorkers)
 	for i, f := range files {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer func() { <-sem; wg.Done() }()
+		// A cancelled request starts no further read. Checked here for the
+		// files not yet started and again inside the worker for the one that
+		// was waiting on a slot while the cancel arrived: a file started after
+		// the cancel would run ProcessFile on a request nobody waits for.
+		if ctx.Err() != nil {
+			break
+		}
+		g.Go(func() error {
+			if ctx.Err() != nil {
+				return nil
+			}
 			_, mi, hash, pfErr := ProcessFileWithTimeout(ctx, f)
 			sums[i] = hash
 			if mi != nil {
-				return
+				return nil
 			}
 			if processFileStalled(ctx, pfErr) {
 				bad[i] = ctx.Err() == nil
-				return
+				return nil
 			}
 			unreadableAudio, why := bookfileaudio.AudioUnreadable(f)
 			if unreadableAudio {
@@ -194,9 +198,10 @@ func ReadFolderFiles(ctx context.Context, files []string, log logger.Logger) (ha
 					logger.SanitizeLogValue(f), logger.SanitizeLogValue(why))
 				bad[i] = true
 			}
-		}()
+			return nil
+		})
 	}
-	wg.Wait()
+	_ = g.Wait()
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
