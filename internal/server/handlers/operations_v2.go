@@ -1,5 +1,5 @@
 // file: internal/server/handlers/operations_v2.go
-// version: 1.24.0
+// version: 1.25.0
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
 // last-edited: 2026-12-04
 
@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -34,6 +35,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 // opsV2Log routes the log lines of the finish decision through internal/logger,
@@ -717,8 +719,16 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 		DefID  string `json:"def_id"`
 		Params any    `json:"params"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || body.DefID == "" {
+	// The body is read once as bytes so the params can be checked as the caller
+	// sent them: decoding into body.Params below keeps one value per key, which
+	// is what hides two keys that differ only in case.
+	rawBody, rerr := io.ReadAll(c.Request.Body)
+	if rerr != nil || binding.JSON.BindBody(rawBody, &body) != nil || body.DefID == "" {
 		httputil.RespondWithBadRequest(c, "body must include def_id")
+		return
+	}
+	if err := opsregistry.CheckKeyCollisions(rawBody); err != nil {
+		httputil.RespondWithBadRequest(c, "invalid body: "+err.Error())
 		return
 	}
 
@@ -802,8 +812,7 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, p
 	// Under core identity (F4-08 B7) auth off is the auth-disabled principal,
 	// not the wiring flag, and each permission is judged through the principal
 	// stage 12 bound; enforcePerms (books' EnableAuth at wiring) is not read.
-	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
-	if !bridged && !h.enforcePerms {
+	if !h.permissionsEnforced(c) {
 		return true
 	}
 	def, ok := h.registry.Def(defID)
@@ -814,7 +823,12 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, p
 	if len(required) == 0 {
 		required = []auth.Permission{auth.PermSettingsManage}
 	}
-	required = slices.Concat(required, opaccess.FileMoveStartPermissions(defID, params))
+	// def.ID, not defID: defID may be a former id the registry resolved.
+	ruleID := def.ID
+	if ruleID == "" {
+		ruleID = defID
+	}
+	required = slices.Concat(required, opaccess.FileMoveStartPermissions(ruleID, params))
 	for _, p := range required {
 		if !h.callerHolds(c, p) {
 			httputil.RespondWithForbidden(c, "permission denied: "+string(p))
@@ -822,6 +836,14 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, p
 		}
 	}
 	return true
+}
+
+// permissionsEnforced reports whether a start is judged against the caller's
+// permissions at all: under core identity (a bridged principal) always, and
+// otherwise only when the legacy wiring enforces them.
+func (h *OperationsV2Handler) permissionsEnforced(c *gin.Context) bool {
+	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	return bridged || h.enforcePerms
 }
 
 // callerHolds reports whether the caller holds p, judged as defPermissionsHeld
@@ -848,7 +870,16 @@ func (h *OperationsV2Handler) callerHolds(c *gin.Context, p auth.Permission) boo
 // would have done, which the 202 then says (rename_skipped).
 func (h *OperationsV2Handler) stampApplyRename(c *gin.Context, defID string, params []byte) ([]byte, bool) {
 	may := h.callerHolds(c, auth.PermLibraryOrganize)
-	stamped := opaccess.StampApplyRename(defID, params, may)
+	ruleID := defID
+	if h.permissionsEnforced(c) {
+		// A former id the registry still resolves (FormerIDs) must not walk
+		// past the rule, which names the def by its canonical id. When nothing
+		// is enforced every caller holds library.organize, the stamp is
+		// rename:true, and that means the same as no decision (the library's
+		// setting decides), so there is nothing for an unresolved id to skip.
+		ruleID = h.canonicalDefID(defID)
+	}
+	stamped := opaccess.StampApplyRename(ruleID, params, may)
 	return stamped, opaccess.RenameWithheld(params, stamped, may)
 }
 
@@ -941,6 +972,15 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	retryParams := []byte(row.Params)
 	renameSkipped := false
 	if !opsregistry.IsInterruptedStatus(row.Status) {
+		// A new run is started from these params, so they get the refusal a
+		// trigger's do: two keys that differ only in case read one way as
+		// stored and another once the run's map round trips sort them. (A run
+		// resumed in place keeps its row; the permission rule treats such
+		// params as asking for the move instead, below.)
+		if err := opsregistry.CheckKeyCollisions(retryParams); err != nil {
+			httputil.RespondWithBadRequest(c, "operation "+id+" cannot be retried: its stored "+err.Error())
+			return
+		}
 		retryParams, renameSkipped = h.stampApplyRename(c, row.DefID, retryParams)
 	}
 	if !h.defPermissionsHeld(c, row.DefID, retryParams) {
@@ -1322,12 +1362,14 @@ var _ deprecatedDefIDNoter = (*opsregistry.Registry)(nil)
 
 // canonicalDefID maps a former (renamed) def ID to its canonical ID via the
 // registry's alias table; any other ID, including an unregistered one, is
-// returned unchanged.
+// returned unchanged. The file move rules (opaccess.FileMoveStartPermissions,
+// StampApplyRename) name a def by its canonical id, so a start asks them with
+// this, and a former id cannot walk past them.
 func (h *OperationsV2Handler) canonicalDefID(defID string) string {
 	if h.registry == nil || defID == "" {
 		return defID
 	}
-	if d, ok := h.registry.Def(defID); ok {
+	if d, ok := h.registry.Def(defID); ok && d.ID != "" {
 		return d.ID
 	}
 	return defID

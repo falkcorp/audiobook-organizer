@@ -1,5 +1,5 @@
 // file: internal/server/handlers/opsv3/runs.go
-// version: 1.12.0
+// version: 1.13.0
 // guid: 736a68db-9f7b-4593-a1b0-155e22d7ca66
 // last-edited: 2026-12-04
 
@@ -173,6 +173,15 @@ func (h *Handler) StartRun(c *gin.Context) {
 		httputil.RespondWithValidationError(c, "params", perr)
 		return
 	}
+	// Two params keys that differ only in case are one field to encoding/json
+	// (the later wins) and two to the map every mode resolution and resume
+	// re-serializes through (sorted, so another one wins). The permission
+	// check below and the run would read different decisions out of them, so
+	// they are refused for every definition, before either reads anything.
+	if err := opsregistry.CheckKeyCollisions(params); err != nil {
+		httputil.RespondWithValidationError(c, "params", err.Error())
+		return
+	}
 	// A Repairs definition carries no permission of its own beyond the generic
 	// one, so the fixer its params name decides who may start it, as on the
 	// Repairs routes (users.manage for the Audible read-status fixer).
@@ -186,11 +195,18 @@ func (h *Handler) StartRun(c *gin.Context) {
 	// An apply carries the caller's rename decision from here on, so the run
 	// cannot rename for a caller who may not, whatever the library's
 	// auto_rename_on_apply says when it gets to the files.
+	// The rules below name a definition by its canonical id: defID may be a
+	// former id the registry still resolves (FormerIDs), and def carries the
+	// id it resolved to.
+	ruleID := def.ID
+	if ruleID == "" {
+		ruleID = defID
+	}
 	mayOrganize := h.d.Authz.Holds(c, auth.PermLibraryOrganize)
 	unstamped := params
-	params = opaccess.StampApplyRename(defID, params, mayOrganize)
+	params = opaccess.StampApplyRename(ruleID, params, mayOrganize)
 	renameSkipped := opaccess.RenameWithheld(unstamped, params, mayOrganize)
-	if !h.requireAll(c, opaccess.FileMoveStartPermissions(defID, params)) {
+	if !h.requireAll(c, opaccess.FileMoveStartPermissions(ruleID, params)) {
 		return
 	}
 	if len(def.ParamsSchema) > 0 {

@@ -1,5 +1,5 @@
 // file: internal/server/handlers/opaccess/file_moves.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 3b7d51c8-9e24-4a60-8f1d-c25a6e0b94f7
 // last-edited: 2026-12-04
 
@@ -13,6 +13,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // The write-back definitions that move or rename files when their params say
@@ -78,11 +79,24 @@ const (
 // principal and is not asked (see OperationsV2Handler.defPermissionsHeld for why
 // the check is not in EnqueueOp).
 //
-// Params are decoded into a struct, as the run itself decodes them, so the
-// same key spellings (encoding/json matches field names case-insensitively)
-// reach both. Params that cannot be read are treated as asking for the move:
-// the run would not read them either, but a start that cannot say what it will
-// do does not get the benefit of the doubt.
+// defID is the definition's canonical ID, the one the registry registered it
+// under, and never a former ID (registry FormerIDs) a caller may still send:
+// the switch below does not resolve aliases, so a route resolves the id it was
+// given (the definition it looked up carries it) before asking. The native task
+// API asks with a native kind name, which has no aliases.
+//
+// Params are decoded into a struct, as the run itself decodes them, so the same
+// key spellings (encoding/json matches field names case-insensitively) reach
+// both. That is true only of the bytes as stored: a reader that first
+// re-serializes the object through a map (ops v3's mode resolution, the
+// registry's checkpoint merge on resume) sorts its keys, and then two keys that
+// differ only in case, which a struct decode resolves by taking the later one,
+// resolve the other way. So params with any two such keys, at any depth, are
+// treated as asking for the move (opsregistry.CheckKeyCollisions), and the
+// routes that take params from a caller refuse them with a 400 before they get
+// here. Params that cannot be read are treated the same way: the run would not
+// read them either, but a start that cannot say what it will do does not get
+// the benefit of the doubt.
 func FileMoveStartPermissions(defID string, params []byte) []auth.Permission {
 	var moves bool
 	switch defID {
@@ -121,6 +135,9 @@ func FileMoveStartPermissions(defID string, params []byte) []auth.Permission {
 	default:
 		return nil
 	}
+	if !moves && opsregistry.CheckKeyCollisions(params) != nil {
+		moves = true
+	}
 	if !moves {
 		return nil
 	}
@@ -146,8 +163,10 @@ func applyRenames(rename *bool) bool {
 // metadata.batch-apply-cached, and metadata.apply-when-scanned of an apply kind.
 // A decision already in the params is left alone, so a retry keeps the first
 // caller's, and FileMoveStartPermissions asks the retrying caller for it.
-// Params that cannot be read, or are not an object, are returned as they came:
-// the rule then treats them as asking for the move.
+// Params that cannot be read, are not an object, or hold two keys that differ
+// only in case (opsregistry.CheckKeyCollisions: no spelling of the decision can
+// be trusted to be the one the run reads) are returned as they came: the rule
+// then treats them as asking for the move.
 //
 // Every route that enqueues a run for a caller from params it was handed (the
 // generic v2 trigger and retry, ops v3 start) calls this before it asks
@@ -168,6 +187,9 @@ func StampApplyRename(defID string, params []byte, mayOrganize bool) []byte {
 		return params
 	}
 
+	if opsregistry.CheckKeyCollisions(params) != nil {
+		return params
+	}
 	fields := map[string]json.RawMessage{}
 	if t := bytes.TrimSpace(params); len(t) != 0 && !bytes.Equal(t, []byte("null")) {
 		if json.Unmarshal(t, &fields) != nil {
