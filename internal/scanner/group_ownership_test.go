@@ -284,26 +284,105 @@ func TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze(t *testing.T) {
 	}
 }
 
-// TestSplitGroupByOwner pins the shape each existing owner gets back.
+// TestSplitGroupByOwner pins the shape each existing owner gets back, and
+// that an ownerless file is a book of its own only when a book sits at it.
 func TestSplitGroupByOwner(t *testing.T) {
 	dir := "/library/Hush"
 	p := func(n string) string { return filepath.Join(dir, n) }
 	group := &Book{
-		FilePath:        p("Hush 10.mp3"),
-		SegmentFiles:    []string{p("Hush 2.mp3"), p("Hush 3.mp3"), p("Hush 10.mp3"), p("Hush 4.mp3"), p("Hush 5.mp3"), p("Hush 6.mp3")},
+		FilePath: p("Hush 10.mp3"),
+		SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 3.mp3"), p("Hush 10.mp3"), p("Hush 4.mp3"),
+			p("Hush 5.mp3"), p("Hush 6.mp3"), p("Hush 7.mp3")},
 		sharesDirectory: true,
 	}
 	owner := map[string]string{
 		p("Hush 2.mp3"): "A", p("Hush 10.mp3"): "A", p("Hush 3.mp3"): "B",
-		p("Hush 4.mp3"): "", p("Hush 5.mp3"): "C", p("Hush 6.mp3"): "C",
+		p("Hush 4.mp3"): "", p("Hush 5.mp3"): "C", p("Hush 6.mp3"): "C", p("Hush 7.mp3"): "",
 	}
-	parts := splitGroupByOwner(group, owner)
+	bookAt := func(f string) (bool, error) { return f == p("Hush 4.mp3"), nil }
+	parts, unimported, err := splitGroupByOwner(group, owner, bookAt)
+	require.NoError(t, err)
+	require.Equal(t, 1, unimported, "Hush 7 has no row and no book: it must be left out")
 	require.Equal(t, []Book{
 		{FilePath: p("Hush 10.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 2.mp3"), p("Hush 10.mp3")}, sharesDirectory: true},
 		{FilePath: p("Hush 3.mp3"), Format: ".mp3"},
 		{FilePath: p("Hush 4.mp3"), Format: ".mp3"},
 		{FilePath: p("Hush 5.mp3"), Format: ".mp3", SegmentFiles: []string{p("Hush 5.mp3"), p("Hush 6.mp3")}, sharesDirectory: true},
 	}, parts)
+
+	_, _, err = splitGroupByOwner(group, owner, func(string) (bool, error) { return false, os.ErrPermission })
+	require.ErrorIs(t, err, os.ErrPermission, "a lookup error must reach the caller, which keeps the group")
+}
+
+// TestRescanOfSplitFolderWithANewFile_MintsNothing: five books own five
+// files of an untagged numbered folder and a sixth file has just arrived.
+// While the group was refused that file was not imported; handing the group
+// back to its owners must not import it either, as one more single-file book
+// for the repair to merge. It waits for the folder to have one owner.
+func TestRescanOfSplitFolderWithANewFile_MintsNothing(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	names := []string{"01 The Joker.mp3", "02 The Riddler.mp3", "03 Two-Face.mp3", "04 The Penguin.mp3", "05 Poison Ivy.mp3"}
+	base := time.Now().Add(-48 * time.Hour)
+	ids := make([]string, len(names))
+	for i, n := range names {
+		p := f.write(t, n, "", "Gotham Press", base)
+		ids[i] = f.book(t, n, p, p)
+	}
+	arrived := f.write(t, "06 Mr. Freeze.mp3", "", "Gotham Press", base)
+	require.Len(t, groupFilesByRules(context.Background(), f.paths(t)), 1, "precondition: the folder must group as one book")
+	require.NoError(t, f.store.MarkNeedsRescan(ids[0]))
+	before, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+
+	require.Zero(t, f.scan(t), "the scan refused a book for its files' ownership")
+	require.False(t, f.needsRescan(t, ids[0]), "the flagged book was not re-read")
+	after, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, after, len(before), "the new file was imported as a book of its own")
+	rows, err := database.BookFileRowsAtPath(f.store, arrived)
+	require.NoError(t, err)
+	require.Empty(t, rows, "the new file got a row")
+}
+
+// TestRescanOfGroupOverARowlessBook: a book sits at the first file of an
+// untagged numbered folder but has no book_file row (imported before rows
+// existed), and no book owns the other files. The group is refused as an
+// overlay of that book. The first scan reads that book as itself (it gets its
+// row) and imports nothing else; the second finds one owner and the rest of
+// the folder as its staged arrival, appended to it.
+func TestRescanOfGroupOverARowlessBook(t *testing.T) {
+	f := newSplitFolderFixture(t)
+	names := []string{"01 The Joker.mp3", "02 The Riddler.mp3", "03 Two-Face.mp3", "04 The Penguin.mp3"}
+	base := time.Now().Add(-48 * time.Hour)
+	var paths []string
+	for _, n := range names {
+		paths = append(paths, f.write(t, n, "", "Gotham Press", base))
+	}
+	b, err := f.store.CreateBook(&database.Book{Title: "The Joker", FilePath: paths[0]})
+	require.NoError(t, err)
+	require.NoError(t, f.store.MarkNeedsRescan(b.ID))
+	require.Len(t, groupFilesByRules(context.Background(), f.paths(t)), 1, "precondition: the folder must group as one book")
+
+	require.Zero(t, f.scan(t), "the scan refused a book for its files' ownership")
+	all, err := f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1, "the first scan imported the other files as books of their own")
+	require.False(t, f.needsRescan(t, b.ID), "the book at the first file was not re-read")
+	rows, err := f.store.GetBookFiles(b.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "the book at the first file did not get its row")
+
+	require.Zero(t, f.scan(t), "the second scan refused a book for its files' ownership")
+	all, err = f.store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, all, 1, "the second scan created a book")
+	rows, err = f.store.GetBookFiles(b.ID)
+	require.NoError(t, err)
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.FilePath)
+	}
+	require.ElementsMatch(t, paths, got, "the rest of the folder did not join the book at its first file")
 }
 
 // TestCheckFileOwnership_Regroup pins which refusals carry the owner of each

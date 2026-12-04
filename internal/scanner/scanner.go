@@ -1122,8 +1122,9 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 		}
 		if d := walkCounts.groupsDeferred.Load(); d > 0 {
 			scanLog.Info("scan walk summary: %d grouped book(s) (%d files) were not applied because their files already belong to separate books; "+
-				"each of those books was scanned on its own, and the folders are candidates for the fragment-consolidation repair (up to %d listed above)",
-				d, walkCounts.groupsDeferredFiles.Load(), MaxFileFailureSamples)
+				"each of those books was scanned on its own, %d file(s) no one book owns were left unimported until the folder has one owner, "+
+				"and the folders are candidates for the fragment-consolidation repair (up to %d listed above)",
+				d, walkCounts.groupsDeferredFiles.Load(), walkCounts.groupsDeferredUnimported.Load(), MaxFileFailureSamples)
 		}
 	}()
 
