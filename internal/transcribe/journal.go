@@ -435,15 +435,17 @@ func (ej *endpointJournal) completeOne(id, uploadedHash string, r BatchResult) {
 		return
 	}
 	ident := ej.ident()
-	ej.put(id, ident.clipKey(uploadedHash), ident.label(), r)
+	ej.put(id, ident.clipKey(uploadedHash), ident.label(), r, false)
 }
 
 // put journals one result under key and label (built from one journalIdent),
 // applying the same rules for every kind of job: only a non-empty transcript with
 // no per-file error is journalled (see complete for why), and a failed write is
-// logged, not returned.
-func (ej *endpointJournal) put(id, key, label string, r BatchResult) {
-	if ej.journalOff() || r.Error != "" || r.Text == "" {
+// logged, not returned. keepSilent lifts the empty-transcript rule for a result
+// that is a reported "no speech" (a timed path job whose worker sent an empty
+// segment list): there the empty text is the answer, not a lost one.
+func (ej *endpointJournal) put(id, key, label string, r BatchResult, keepSilent bool) {
+	if ej.journalOff() || r.Error != "" || (r.Text == "" && !keepSilent) {
 		return
 	}
 	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported, ClipSeconds: r.ClipSeconds}); err != nil {

@@ -425,6 +425,12 @@ func (ej *endpointJournal) planPath(jobs map[string]PathJob) (served map[string]
 // window and nothing to check a boundary with, and journalling it would serve
 // "segments unknown" on every later run until the file changed. Not journalling
 // re-asks the worker, which is what a retry is for.
+//
+// A timed job whose worker DID report segments, an empty list beside no text, is
+// the answer "no speech in this window": it is journalled like any other (put's
+// keepSilent), so a repeat run does not send the same silent stretch to the pool
+// again. That is a fact about the audio, not a failure; a degraded answer (text
+// with no usable list) is the one that is retried.
 func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[string]BatchResult, sigs map[string]string) {
 	if ej.journalOff() {
 		return
@@ -438,7 +444,7 @@ func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[str
 		if jobs[id].Window != nil && !r.SegmentsReported {
 			continue
 		}
-		ej.put(id, ident.pathKey(sig), ident.label(), r)
+		ej.put(id, ident.pathKey(sig), ident.label(), r, jobs[id].Window != nil)
 	}
 }
 
