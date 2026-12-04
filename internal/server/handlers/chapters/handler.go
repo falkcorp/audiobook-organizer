@@ -78,7 +78,7 @@ type reviewPage struct {
 //
 // Query parameters, every one of them reflected in a pasteable URL:
 //
-//	reason  synthesized | fake_markers | single_chapter | needs_titles | coverage_mismatch | refused   (absent = any)
+//	reason  synthesized | fake_markers | single_chapter | needs_titles | coverage_mismatch | legacy_unverified | refused   (absent = any)
 //	files   single | multi                         (absent = any)
 //	q       case-insensitive substring of title or author
 //	sort    title (default) | duration | files
