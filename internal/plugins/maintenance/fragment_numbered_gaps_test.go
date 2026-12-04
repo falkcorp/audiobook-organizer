@@ -136,6 +136,18 @@ func TestNumberedDiscSiblings(t *testing.T) {
 	require.Len(t, got, 3)
 }
 
+// legacyAuthorID gives an author row named name even when CreateAuthor's
+// creation gate refuses it ("- Bruce Wayne": leading_punctuation). Prod holds
+// such rows, minted before the gate existed, and the planner must read them;
+// the rename path is not gated, so the row is created under a plausible name
+// and renamed.
+func (f *fragFixture) legacyAuthorID(t *testing.T, name string) int {
+	t.Helper()
+	id := f.authorID(t, "Legacy Author "+fmt.Sprint(len(name)))
+	require.NoError(t, f.s.UpdateAuthorName(id, name))
+	return id
+}
+
 // hushPartStem is a one-file-per-folder chapter of a parent set.
 func hushPartStem(i int) string { return fmt.Sprintf("Batman Hush %03d of 006", i) }
 
@@ -154,7 +166,7 @@ func TestFragmentFixer_ParentSetJunkAuthors(t *testing.T) {
 	t.Run("one author written with a stray separator is one author", func(t *testing.T) {
 		f, ids := seed(t)
 		f.setAuthor(t, ids[0], f.authorID(t, "Bruce Wayne"))
-		f.setAuthor(t, ids[1], f.authorID(t, "- Bruce Wayne"))
+		f.setAuthor(t, ids[1], f.legacyAuthorID(t, "- Bruce Wayne"))
 		r := row(t, f)
 		require.True(t, r.Applicable(), "%s: %s", r.Skipped, r.SkipReason)
 	})
