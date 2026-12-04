@@ -44,6 +44,22 @@ var journalLog = logger.New("transcribe-journal")
 // journalResult is the journalled form of a successful transcript.
 type journalResult struct {
 	Text string `json:"text"`
+	// Segments and SegmentsReported carry a window job's timestamped segments
+	// (BatchResult.Segments). Both are omitted when empty, so a journalled intro
+	// transcript is byte-for-byte what it was before segments existed, and an
+	// entry written by an older build decodes with none.
+	Segments         []Segment `json:"segments,omitempty"`
+	SegmentsReported bool      `json:"segments_reported,omitempty"`
+}
+
+// journalledResult is the BatchResult a journal hit serves.
+func (jr journalResult) batchResult() BatchResult {
+	r := BatchResult{Text: jr.Text, Segments: jr.Segments, SegmentsReported: jr.SegmentsReported}
+	if r.SegmentsReported && r.Segments == nil {
+		// omitempty dropped an empty list: restore "reported, no speech".
+		r.Segments = []Segment{}
+	}
+	return r
 }
 
 // endpointJournal is one endpoint call's view of the result journal: the
@@ -375,7 +391,7 @@ func (ej *endpointJournal) plan(jobs map[string]string) (served map[string]Batch
 			var jr journalResult
 			uerr := json.Unmarshal(raw, &jr)
 			if uerr == nil {
-				served[id] = BatchResult{Text: jr.Text}
+				served[id] = jr.batchResult()
 				continue
 			}
 			journalLog.Warn("journalled result undecodable, re-transcribing: job=%s err=%v", id, uerr)
@@ -429,7 +445,7 @@ func (ej *endpointJournal) put(id, key, label string, r BatchResult) {
 	if ej.journalOff() || r.Error != "" || r.Text == "" {
 		return
 	}
-	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text}); err != nil {
+	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported}); err != nil {
 		journalLog.Warn("journal write failed, result not restart-protected: job=%s err=%v", id, err)
 		return
 	}

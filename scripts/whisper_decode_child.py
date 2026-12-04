@@ -93,6 +93,9 @@ from whisper_path_pipeline import (  # noqa: E402
     ERR_WORKER_MISCONFIGURED,
     ChildFaultError,
     PathJobError,
+    Transcript,
+    segments_of,
+    shape_segments,
     wire_error,
 )
 
@@ -144,7 +147,13 @@ def _child_main(conn, factory_spec: str, factory_arg: dict) -> None:
         except (EOFError, OSError):
             return
         try:
-            conn.send({"id": msg.get("id"), "text": backend.transcribe(msg["path"])})
+            answer = backend.transcribe(msg["path"])
+            # Plain data across the pipe, never a Transcript object: the text as a
+            # str, and the segments, when the backend gave any, as a list of dicts.
+            reply = {"id": msg.get("id"), "text": str(answer)}
+            if (segs := segments_of(answer)) is not None:
+                reply["segments"] = segs
+            conn.send(reply)
         except Exception as e:  # noqa: BLE001 - becomes this clip's error
             conn.send({"id": msg.get("id"), "error": f"{type(e).__name__}: {e}"})
 
@@ -590,6 +599,10 @@ class DecodeChild:
                 )
             if msg.get("error"):
                 raise RuntimeError(str(msg["error"]))
-            return (msg.get("text") or "").strip()
+            text = (msg.get("text") or "").strip()
+            segs = msg.get("segments")
+            # Reshaped here too: what the child sent is validated, not trusted, before
+            # it can reach a response body. No list is a plain str, as before.
+            return Transcript(text, shape_segments(segs)) if isinstance(segs, list) else text
         finally:
             self._set_busy(None)
