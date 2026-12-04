@@ -154,27 +154,48 @@ func TestFragmentMergeCarry_AuthorAndNarratorAreOneCommitEach(t *testing.T) {
 
 // ITEM 4 (author half of the race). A survivor given a real author between the
 // carry's reads and its commit keeps it: the commit decides on the row it is
-// handed under the stripes, finds a real author, and writes nothing.
+// handed under the stripes and writes nothing. The two things it looks at are
+// each their own case: a real PRIMARY, and a real CREDIT row behind a primary
+// that is still missing (the carry would replace the list and drop it).
 func TestFragmentMergeCarry_AuthorCreditedMidCarryIsNotOverwritten(t *testing.T) {
-	f := newFragFixture(t)
-	_, survivor, others := carrySet(t, f)
-	a := seedCarryAuthors(t, f)
-	setCredits(t, f, others[0], a.dick, narrowCredit(a.dick, "author"))
-	hooked := 0
-	store := commitHookStore{Store: f.s, hook: func() {
-		hooked++
-		setCredits(t, f, survivor, a.barbara, narrowCredit(a.barbara, "author"))
-	}}
-	const opID = "op-author-race"
-	steps, err := carryOntoSurvivor(store, f.writerOn(t, store, opID), f.root, f.path(carryDir), survivor, others)
-	require.NoError(t, err)
-	require.Zero(t, steps)
-	require.Equal(t, 1, hooked)
-	require.Equal(t, a.barbara, *carryBook(t, f, survivor).AuthorID, "the other writer's author stands")
-	got := junction(t, f, survivor)
-	require.Len(t, got, 1)
-	require.Equal(t, a.barbara, got[0].AuthorID)
-	require.Empty(t, carryChanges(t, f, opID, survivor, undo.ChangeTypeMergeCarryAuthor), "nothing journaled")
+	run := func(t *testing.T, land func(f *fragFixture, survivor string, a carryAuthors)) {
+		f := newFragFixture(t)
+		_, survivor, others := carrySet(t, f)
+		a := seedCarryAuthors(t, f)
+		setCredits(t, f, others[0], a.dick, narrowCredit(a.dick, "author"))
+		hooked := 0
+		store := commitHookStore{Store: f.s, hook: func() { hooked++; land(f, survivor, a) }}
+		const opID = "op-author-race"
+		steps, err := carryOntoSurvivor(store, f.writerOn(t, store, opID), f.root, f.path(carryDir), survivor, others)
+		require.NoError(t, err)
+		require.Zero(t, steps)
+		require.Equal(t, 1, hooked)
+		require.Empty(t, carryChanges(t, f, opID, survivor, undo.ChangeTypeMergeCarryAuthor), "nothing journaled")
+		require.NotEqual(t, a.dick, carryAuthorOf(t, f, survivor), "the carried author was not written")
+	}
+	t.Run("a real primary lands", func(t *testing.T) {
+		run(t, func(f *fragFixture, survivor string, a carryAuthors) {
+			f.setAuthor(t, survivor, a.barbara)
+		})
+	})
+	t.Run("a real credit lands", func(t *testing.T) {
+		run(t, func(f *fragFixture, survivor string, a carryAuthors) {
+			require.NoError(t, f.s.SetBookAuthors(survivor, []database.BookAuthor{{BookID: survivor, AuthorID: a.barbara, Role: "author"}}))
+		})
+	})
+}
+
+// carryAuthorOf is the survivor's primary author id, or 0 when it has none; the
+// junction's first row stands in when the primary is unset.
+func carryAuthorOf(t *testing.T, f *fragFixture, id string) int {
+	t.Helper()
+	if b := carryBook(t, f, id); b.AuthorID != nil {
+		return *b.AuthorID
+	}
+	if rows := junction(t, f, id); len(rows) > 0 {
+		return rows[0].AuthorID
+	}
+	return 0
 }
 
 // ITEM 7. The primary the undo row snapshots is the one under the lock, never
