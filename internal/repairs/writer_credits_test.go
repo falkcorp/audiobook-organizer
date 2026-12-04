@@ -205,3 +205,29 @@ func TestWriter_SetPrimaryAuthor(t *testing.T) {
 	require.Nil(t, b.AuthorID, "clearing (nil) is allowed")
 	require.Equal(t, ChangeTypeApplyIncomplete, marker(s2))
 }
+
+// SetPrimaryAuthorFrom takes a primary that may be unset: from nil lands only
+// while the book still has no primary author, and from a value only while it
+// still names that value; a stale from is ErrChangedSincePlan, never a write.
+func TestWriter_SetPrimaryAuthorFrom(t *testing.T) {
+	s := newMemStore()
+	s.add("b1", "Batman: Year One", "/lib/yr1.m4b", nil)
+	w := NewWriter(s, s, "carry", "bulk_update", "rp-")
+	real := &database.Author{ID: 9, Name: "Dick Grayson"}
+	seven := 7
+
+	require.ErrorIs(t, w.SetPrimaryAuthorFrom("b1", &seven, real), ErrChangedSincePlan, "a book with no primary is not at 7")
+	b, _ := s.GetBookByID("b1")
+	require.Nil(t, b.AuthorID, "refused, nothing written")
+
+	require.NoError(t, w.SetPrimaryAuthorFrom("b1", nil, real))
+	b, _ = s.GetBookByID("b1")
+	require.NotNil(t, b.AuthorID)
+	require.Equal(t, 9, *b.AuthorID)
+	require.Equal(t, "Dick Grayson", b.Author.Name)
+
+	require.ErrorIs(t, w.SetPrimaryAuthorFrom("b1", nil, &database.Author{ID: 4, Name: "Barbara Gordon"}), ErrChangedSincePlan,
+		"nil no longer holds: the book has a primary now")
+	b, _ = s.GetBookByID("b1")
+	require.Equal(t, 9, *b.AuthorID)
+}
