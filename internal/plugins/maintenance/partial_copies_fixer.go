@@ -15,8 +15,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -40,26 +40,37 @@ const partialCopiesFixerID = "maintenance.partial-download-copies"
 // only its own rows[i].
 const partialCopiesWorkers = 4
 
-// partialCopiesDelugeTimeout is the default bound of the one Deluge read of a plan or re-plan,
-// far below the client's own 5-minute transport timeout: a Deluge that hangs
-// must end as "unreachable" rows, not as a plan that never finishes.
+// partialCopiesDelugeTimeout is the default bound of EACH Deluge read of a plan
+// or re-plan (the torrent listing, the settings read and every chunk of detail
+// reads), far below the client's own 5-minute transport timeout: a Deluge that
+// hangs must end as "unreachable" rows, not as a plan that never finishes. The
+// bound is per read, so one stuck chunk costs only its own torrents.
 const partialCopiesDelugeTimeout = 2 * time.Minute
 
-// pcZeroRunMin is the shortest run of 0x00 bytes that counts as a hole. A
-// preallocated, unfinished download file has them; audio does not.
+// pcDetailChunk is how many torrents one detail read asks for. It matches the
+// client's own chunk size, so a chunk here is one request there and a failure
+// is attributed to exactly the torrents that were in it.
+const pcDetailChunk = 50
+
+// pcZeroRunMin is the longest run of 0x00 bytes that audio is never taken to
+// contain: the hole threshold, lowered to one torrent piece when the piece is
+// shorter (see pcMinRun). A preallocated, unfinished download file has holes;
+// audio does not.
 const pcZeroRunMin = 1 << 20
 
 // Classes of a row. The first two are the ones a later apply would act on
-// (Skipped is empty on them); every other class is held, and is its own
-// skip kind.
+// (Skipped is empty on them unless another file of the row holds it); every
+// other class is held, and is its own skip kind.
 const (
 	// pcClassRecopy: proven partial; the torrent has finished, the source file
 	// is complete and checked on disk. The fix is a re-copy of the complete
 	// file (a later PR, behind the owner's sign-off on the disk step).
 	pcClassRecopy = "recopy"
-	// pcClassHold: proven or suspected partial, and the source file is still
-	// incomplete. The fix is database only: hand the version group's primary
-	// back to the source until the torrent finishes (a later PR).
+	// pcClassHold: proven partial, and the source file is still incomplete. The
+	// fix is database only: hand the version group's primary back to the source
+	// until the torrent finishes (a later PR). Never suspected-only: a copy that
+	// merely came from an unfinished file, with no byte evidence, is
+	// partial_unproven.
 	pcClassHold = "hold_incomplete"
 	// pcClassGone: Deluge no longer knows the torrent, so nothing says whether
 	// the file the copy was made from was complete.
@@ -67,14 +78,32 @@ const (
 	// pcClassUnproven: evidence for one leg of the proof only.
 	pcClassUnproven = "partial_unproven"
 	// pcClassUnreachable: Deluge could not be read (not configured, refused,
-	// timed out), so no row is judged.
+	// timed out), or the chunk that held this torrent could not, so it is not
+	// judged.
 	pcClassUnreachable = "deluge_unreachable"
 	// pcClassSourceUnverified: the copy is proven partial and the torrent is
-	// finished, but the complete file cannot be confirmed on disk (missing,
-	// the wrong size, or holes), so a re-copy would not be safe.
+	// finished (or the file will never be downloaded), but the complete file
+	// cannot be confirmed on disk, so a re-copy would not be safe.
 	pcClassSourceUnverified = "source_unverified"
 	// pcClassBadHash: a book file carries a torrent hash that is not a hash.
 	pcClassBadHash = "bad_torrent_hash"
+	// pcClassUnverifiable: something the verdict needs is not known, so the copy
+	// is neither partial nor clean: the copy file cannot be read, a scan or hash
+	// of it failed, Deluge has no completion time or its state cannot be
+	// trusted (Error, Checking, Moving, Allocating), the copy has no recorded
+	// time, or its file record is marked missing. Unknown is never clean.
+	pcClassUnverifiable = "unverifiable"
+	// pcClassUnlinked: the copy (or its source) lies under the download folder
+	// but no torrent in Deluge claims it and no file record names one, so there
+	// is nothing to judge it against. The folder is where unfinished torrents are
+	// written, so the copy may well be partial; it is listed, held.
+	pcClassUnlinked = "torrent_unlinked"
+	// pcClassSuperseded: the book holds file records of two downloads for one
+	// track, or a missing record with a live twin: a fold-in of one download into
+	// another's book. A re-copy over such a book would put a file over a row that
+	// another download's file already replaced, so it is never offered; the fix
+	// is to detach the superseded rows (a later PR).
+	pcClassSuperseded = "superseded_detach"
 )
 
 // Skip kinds that are not classes.
@@ -93,10 +122,16 @@ const (
 // group (the weakest link of the added-at backfill's three).
 const pcFlagGroupFallback = "group_fallback"
 
-// pcTorrentReader is the one Deluge read the fixer makes. *deluge.Client
-// satisfies it. It is a field of the fixer, not a FixerStores accessor: the
-// plan reads Deluge once and does not need the stores' width pins to move.
+// pcTorrentReader is what the fixer reads from Deluge. *deluge.Client satisfies
+// it. It is a field of the fixer, not a FixerStores accessor: the plan reads
+// Deluge on its own and does not need the stores' width pins to move.
 type pcTorrentReader interface {
+	// ListTorrentsContext is the light listing of every torrent: where each one
+	// lives, for discovery by path.
+	ListTorrentsContext(ctx context.Context) (map[string]deluge.TorrentStatus, error)
+	// DownloadLocationsContext is Deluge's own download folder setting.
+	DownloadLocationsContext(ctx context.Context) (deluge.DownloadLocations, error)
+	// ListTorrentDetailsContext is the per-file detail of the given torrents.
 	ListTorrentDetailsContext(ctx context.Context, hashes []string) ([]deluge.TorrentDetail, error)
 }
 
@@ -121,43 +156,91 @@ func pcDefaultTorrents() pcTorrentReader {
 // WHY. Organizing copies a book's files into the library. A torrent that was
 // still downloading had files on disk that were short or preallocated with
 // zero bytes, and a copy of such a file is a partial book that plays as one
-// (about 226 library copies, 2026-12-02). The scanner now skips the content
+// (about 226 library copies, 2026-12-02; a further ~420 sit in the download
+// folder with no torrent hash on any row). The scanner now skips the content
 // of unfinished torrents (internal/deluge UnfinishedContentPaths); this finds
 // the copies made before.
 //
-// WHICH COPIES. A live organized book in a version group, at least one of
-// whose live book_file rows names a torrent (DelugeHash), or whose version
-// group holds a source row (organized_source) with such a row. An organize
-// copies the source's book_file rows, so the copy normally names the torrent
-// itself; the source's row is the fallback for a copy whose own row does not.
-// A copy none of whose rows names a torrent is not found: nothing ties it to
-// a torrent without guessing. The source row is found as the added-at
-// backfill finds it (its organize record, then its organize path; the version
-// group alone is flagged and held).
+// WHICH COPIES. A live organized book in a version group, found through ANY of
+// three legs, taken over the book and the organized_source members of its group:
+//   - a live book_file row that names a torrent (DelugeHash), the copy's own or a
+//     source's (an organize copies the source's rows, so the copy normally names
+//     the torrent itself);
+//   - a file path (or recorded Deluge original path) that lies under a torrent's
+//     content path in Deluge's own listing: the hash is learned from the path;
+//   - a SourceImportPath or file path under the download area: Deluge's
+//     download_location and the save path of every unfinished torrent. The
+//     torrent that was there has usually finished and moved, and the deluge
+//     link backfill never links a copy hashed while partial, so no torrent is
+//     found; such a copy is torrent_unlinked, listed and held.
+//
+// The source row is found as the added-at backfill finds it (its organize
+// record, then its organize path; the version group alone is flagged and held).
 //
 // THE PROOF, per file, fail closed. A copy file is proven partial when BOTH
 // hold:
 //   - the time leg: the copy was made before Deluge finished the torrent, or
 //     the file the copy was made from is still incomplete; and
-//   - a byte leg: the copy is smaller than the size Deluge expects, or (when
-//     the sizes match) holds a run of 1 MiB of zero bytes, or its recorded
-//     original hash equals its source's and the source's file hashes
-//     differently now (the source changed after the copy).
+//   - a byte leg: the copy is smaller than the size Deluge expects, or holds a
+//     run of zero bytes as long as min(1 MiB, the torrent's piece length) (read
+//     whenever the time leg holds, whatever the size), or its recorded original
+//     hash equals its source's and the source's file hashes differently now (the
+//     source changed after the copy), or the copy is missing files of the book
+//     that the torrent wants (the row-level coverage test below).
 //
 // One leg alone is partial_unproven and held. In particular a copy that is
 // merely short, of a torrent Deluge says is complete and which was made after
 // that completion, is never called partial on its size: tag writes change a
-// file's size.
+// file's size. A copy made from an unfinished file, with nothing in its bytes
+// to show it short, is the time leg alone: partial_unproven, held, never offered
+// to an apply.
 //
-// Whether a file is complete comes from Deluge's per-file progress when it
-// has it (file_progress, a 0 to 1 fraction, one entry per file), else from the
-// torrent's own state (progress is a percentage, 0 to 100, with is_finished).
+// UNKNOWN IS NEVER CLEAN. A file whose verdict needs something that is not known
+// is unverifiable (held), not clean: the copy file cannot be stat'ed, or a scan
+// or hash of it failed; Deluge has no completion time (so the copy cannot be
+// dated against it); the copy has no recorded time; Deluge's state for the
+// torrent is Error, Checking, Moving or Allocating (its progress is not
+// meaningful then); or the file record is marked missing. Any held file keeps
+// the whole row from being applicable.
 //
-// FAILS CLOSED on Deluge. The plan reads Deluge once, bounded in time. When it
-// is not configured, or the read fails, every torrent-linked copy is listed
-// held as deluge_unreachable and none is judged; a torrent Deluge does not
-// return is torrent_gone, never assumed complete; a malformed torrent hash
-// holds only its own copy.
+// THE COPY'S TIME. An organize copies the source's book_file row, so a copy
+// file's created_at normally EQUALS its source file's: it is the time the source
+// row was made, not the copy. A file time that equals the source's is therefore
+// not used; the earlier of the remaining file time and the book's created_at is,
+// and the evidence says which.
+//
+// COVERAGE. A copy that lacks files of its book is partial however each file it
+// has looks. The book's files in a torrent are the source's files that match it,
+// plus the torrent's wanted (priority above 0) audio files under the folder those
+// share; a copy that holds fewer of them than that is short. It is a byte leg
+// like any other, so it still needs the time leg to be proven.
+//
+// WHICH FILES THE REPAIR WAITS FOR. Whether a source file is still incomplete is
+// judged for the files of THIS book, not the whole torrent: a pack of several
+// books in which the owner deselected the others (priority 0) does not hold this
+// book's re-copy back. A file of the book that is deselected and incomplete will
+// never finish, so it is source_unverified, not a wait.
+//
+// FOLD-INS. A book that holds file records of two different downloads for one
+// track, or a missing record with a live twin, is superseded_detach: held,
+// before any other class, never offered a re-copy.
+//
+// Whether a file is complete comes from Deluge's per-file progress when it has
+// it (file_progress, a 0 to 1 fraction, one entry per file, indexed by the
+// file's index), else from the torrent's own state (progress is a percentage,
+// 0 to 100, with is_finished).
+//
+// FAILS CLOSED on Deluge. The plan reads Deluge with bounded reads: the torrent
+// listing and the download-folder setting (a failure of either holds every
+// torrent-linked copy as deluge_unreachable and lists the discovery as not
+// run), then the detail of the torrents found, in chunks of 50 each under its
+// own deadline (a failed chunk holds only the copies of its torrents). A torrent
+// Deluge does not return from a chunk that answered is torrent_gone, never
+// assumed complete; a malformed torrent hash holds only its own copy.
+//
+// PATHS. Deluge's paths are taken to be the app's paths, as the scanner's
+// unfinished-download check does: there is no Deluge path-mapping setting on
+// this branch to translate with.
 //
 // Nothing is written: no row, no file, no journal. Rows read the framework's
 // guards over the copy and its source (iTunes, Doctor Who, Big Finish,
@@ -166,21 +249,26 @@ func pcDefaultTorrents() pcTorrentReader {
 // CONCURRENCY. The per-copy evidence (stat, a zero-run scan of the copy and of
 // the finished source, a head-and-tail hash) runs on a registry.RunItems pool
 // of partialCopiesWorkers; each worker reads shared maps that nothing writes
-// during the run and writes only its own slot.
+// during the run and writes only its own slot. A re-plan does not repeat a scan
+// or hash whose file's size and modification time are what the plan saw (the
+// plan's Row.State carries them).
 type partialCopiesFixer struct {
 	p *Plugin
 	// torrents is the Deluge reader; nil result means Deluge is not configured.
 	torrents func() pcTorrentReader
-	// delugeTimeout bounds the Deluge read; zero means partialCopiesDelugeTimeout.
+	// delugeTimeout bounds each Deluge read; zero means partialCopiesDelugeTimeout.
 	delugeTimeout time.Duration
-	// stat answers a file's size; tests count and gate its callers.
-	stat func(path string) (int64, error)
+	// stat answers a file's size and modification time; tests count and gate
+	// its callers.
+	stat func(path string) (pcStatInfo, error)
+	// zeroRun scans a file for a run of zero bytes; replaceable by tests.
+	zeroRun func(ctx context.Context, path string, minRun int64) (bool, error)
 	// hash is filehash.BookFileHash; replaceable by tests.
 	hash func(path string) (string, error)
 }
 
 func newPartialCopiesFixer(p *Plugin) *partialCopiesFixer {
-	return &partialCopiesFixer{p: p, torrents: pcDefaultTorrents, stat: pcStatSize, hash: filehash.BookFileHash}
+	return &partialCopiesFixer{p: p, torrents: pcDefaultTorrents, stat: pcStat, zeroRun: pcHasZeroRun, hash: filehash.BookFileHash}
 }
 
 var (
@@ -196,14 +284,19 @@ func (f *partialCopiesFixer) Description() string {
 		"that was still downloading, the copy can be cut short or hold stretches of empty bytes, and it plays as a " +
 		"broken book. This lists those copies. A copy is called partial only when two things agree: it was made " +
 		"before the torrent finished (or the file it came from is still unfinished), and its bytes show it " +
-		"(smaller than the size the torrent expects, a stretch of a million empty bytes, or a source file that has " +
-		"changed since). One of the two alone is listed as not proven. A copy of a still-unfinished file is listed " +
-		"as waiting: the fix will hand the book back to its source until the torrent finishes. A partial copy of a " +
-		"finished torrent whose complete file checks out on disk is listed as re-copyable: the fix will re-copy the " +
-		"complete file and keep the broken one aside. Torrents Deluge no longer knows are listed, never assumed " +
-		"complete. If Deluge cannot be reached every linked copy is listed as not judged, and nothing is guessed. " +
-		"Only copies whose file records name a torrent are found. Nothing is written; this fixer has no Apply " +
-		"control yet. Doctor Who, Big Finish, Torchwood and Battlestar Galactica books are left for the owner."
+		"(smaller than the size the torrent expects, a stretch of empty bytes, a source file that has changed " +
+		"since, or files of the book missing from the copy). One of the two alone is listed as not proven, and held. " +
+		"A proven partial copy of a still-unfinished file is listed as waiting: the fix will hand the book back to its " +
+		"source until the torrent finishes. A proven partial copy of a finished torrent whose complete file checks " +
+		"out on disk is listed as re-copyable: the fix will re-copy the complete file and keep the broken one aside. " +
+		"Copies are found through their file records' torrent, through a path inside a torrent's folder, and through " +
+		"the download folder itself; one the download folder holds that no torrent claims is listed as unlinked. " +
+		"Anything that cannot be checked (a file that cannot be read, a torrent with no completion time or in an " +
+		"unreliable state, a record marked missing) is listed as unverifiable, never as fine. A book holding the files " +
+		"of two downloads for one track is listed as a fold-in to detach, and never offered a re-copy. Torrents Deluge " +
+		"no longer knows are listed, never assumed complete. If Deluge cannot be reached every linked copy is listed as " +
+		"not judged, and nothing is guessed. Nothing is written; this fixer has no Apply control yet. Doctor Who, Big " +
+		"Finish, Torchwood and Battlestar Galactica books are left for the owner."
 }
 
 // Meta implements repairs.Fixer.
@@ -227,20 +320,111 @@ func (f *partialCopiesFixer) Apply(_ context.Context, _ *repairs.Writer, fresh r
 	return fmt.Errorf("%s: plan-only; row %s was not applied", partialCopiesFixerID, fresh.RowID)
 }
 
-func pcStatSize(path string) (int64, error) {
+// pcStatInfo is what one stat of a file answers: its size, and its modification
+// time (a re-plan skips a scan of a file whose pair is unchanged).
+type pcStatInfo struct {
+	Size    int64
+	ModTime time.Time
+}
+
+func pcStat(path string) (pcStatInfo, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return 0, err
+		return pcStatInfo{}, err
 	}
-	return info.Size(), nil
+	return pcStatInfo{Size: info.Size(), ModTime: info.ModTime()}, nil
+}
+
+// pcMinRun is the shortest run of zero bytes that counts as a hole in a file of
+// this torrent: 1 MiB, or one piece when pieces are shorter (Deluge verifies by
+// piece, so a span shorter than a piece cannot be unwritten data of its own).
+func pcMinRun(d *deluge.TorrentDetail) int64 {
+	if d != nil && d.PieceLength > 0 && d.PieceLength < pcZeroRunMin {
+		return d.PieceLength
+	}
+	return pcZeroRunMin
+}
+
+// pcAmbiguous marks a content path that two torrents claim.
+const pcAmbiguous = "!"
+
+// pcIndex is what the torrent listing and Deluge's settings say about where
+// data lives: the content path of every placeable torrent, and the download
+// area. It is read once per plan and shared, read only, by every worker. A nil
+// index finds nothing.
+type pcIndex struct {
+	// content maps a torrent's cleaned content path to its lower-case hash
+	// (pcAmbiguous when two torrents claim the same path).
+	content map[string]string
+	// roots are the cleaned folders of the download area.
+	roots map[string]bool
+}
+
+// pcWalk calls fn on p and then each parent of p, stopping when fn answers true.
+// A relative path is never matched: it names nothing certain.
+func pcWalk(p string, fn func(string) bool) {
+	p = filepath.Clean(p)
+	if p == "" || !filepath.IsAbs(p) {
+		return
+	}
+	for {
+		if fn(p) {
+			return
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return
+		}
+		p = parent
+	}
+}
+
+// hashUnder returns the hash of the torrent whose content path is p or holds p
+// (the deepest one), or "".
+func (ix *pcIndex) hashUnder(p string) string {
+	if ix == nil || p == "" {
+		return ""
+	}
+	out := ""
+	pcWalk(p, func(q string) bool {
+		if h, ok := ix.content[q]; ok {
+			if h != pcAmbiguous {
+				out = h
+			}
+			return true
+		}
+		return false
+	})
+	return out
+}
+
+// inArea reports whether p is a download folder or lies under one. A path equal
+// to a root counts: a SourceImportPath is the import folder itself.
+func (ix *pcIndex) inArea(p string) bool {
+	if ix == nil || p == "" {
+		return false
+	}
+	found := false
+	pcWalk(p, func(q string) bool {
+		if ix.roots[q] {
+			found = true
+		}
+		return found
+	})
+	return found
 }
 
 // pcDeluge is what one plan (or re-plan) learned from Deluge.
 type pcDeluge struct {
+	ix *pcIndex
 	// byHash holds the torrents Deluge returned, by lower-case hash.
 	byHash map[string]*deluge.TorrentDetail
-	// down says why Deluge could not be read; "" means it answered.
+	// down says why Deluge could not be read at all (listing or settings);
+	// "" means it answered.
 	down string
+	// chunkDown says, per lower-case hash, why the chunk that held it could not
+	// be read; only that chunk's torrents are here.
+	chunkDown map[string]string
 }
 
 // pcEnv is everything one row's decision reads. Plan and Replan build it over
@@ -252,6 +436,36 @@ type pcEnv struct {
 	// files returns a book's book_file rows, retired ones included.
 	files func(bookID string) ([]database.BookFileCore, error)
 	dl    pcDeluge
+	// memo is the planned row's scan results (read only), reused by a re-plan
+	// for a file whose size and modification time are unchanged.
+	memo map[string]pcMemo
+}
+
+// pcMemo is one remembered scan or hash of one file, valid while the file's
+// size and modification time are what they were.
+type pcMemo struct {
+	Size   int64  `json:"size"`
+	Mtime  int64  `json:"mtime"`
+	MinRun int64  `json:"min_run,omitempty"`
+	Zero   bool   `json:"zero,omitempty"`
+	Hash   string `json:"hash,omitempty"`
+}
+
+// pcRowState is a row's fixer-private State: the scans it made, keyed by a hash
+// of the kind and path (no path is stored).
+type pcRowState struct {
+	Scans map[string]pcMemo `json:"scans,omitempty"`
+}
+
+func pcMemoKey(kind, p string) string {
+	sum := sha256.Sum256([]byte(kind + "\x00" + p))
+	return kind + ":" + hex.EncodeToString(sum[:8])
+}
+
+// pcRowCtx collects what one decide call scanned, for its row's State. It is
+// used by one goroutine.
+type pcRowCtx struct {
+	fresh map[string]pcMemo
 }
 
 // pcCandidate reports whether a book is a possible partial copy: a live
@@ -262,7 +476,9 @@ func pcCandidate(b *database.BookCore) bool {
 }
 
 // pcLive keeps a book's live (not retired) file rows, in path order so a row
-// reads the same on every run.
+// reads the same on every run. A row marked missing is KEPT: it is a fact about
+// the book that the decision has to see (a missing record is unknown, never
+// clean, and a missing record beside a live twin is a fold-in).
 func pcLive(rows []database.BookFileCore) []database.BookFileCore {
 	out := make([]database.BookFileCore, 0, len(rows))
 	for i := range rows {
@@ -277,15 +493,6 @@ func pcLive(rows []database.BookFileCore) []database.BookFileCore {
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-func pcHasHash(rows []database.BookFileCore) bool {
-	for i := range rows {
-		if !rows[i].Retired && rows[i].DelugeHash != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // pcSourceOf finds the row the copy was organized from: the added-at
@@ -318,13 +525,6 @@ func pcSourceOf(r aaReader, c *database.BookCore) (string, string, error) {
 		return cands[0], aaBasisGroup, nil
 	}
 	return "", "", nil
-}
-
-// pcTorrentRef is how one copy file names its torrent: through its own row,
-// else through the paired source row.
-type pcTorrentRef struct {
-	hash     string // as stored
-	origPath string // DelugeOriginalPath
 }
 
 // pcPairSource pairs each live copy file with its source file: by equal,
@@ -365,25 +565,46 @@ type pcFileVerdict int
 const (
 	pcFileClean pcFileVerdict = iota
 	pcFileProven
-	pcFileSuspected
 	pcFileUnproven
 	pcFileGone
 	pcFileBadHash
+	pcFileUnverifiable
+	pcFileUnlinked
+	pcFileDown
 )
 
-// pcFileResult is one copy file's verdict and what it was decided from.
+// pcFileResult is one copy file's evidence and verdict.
 type pcFileResult struct {
 	verdict pcFileVerdict
-	// sourceIncomplete: the file the copy was made from is not complete now
-	// (or Deluge's state cannot say it is), so the repair has to wait.
-	sourceIncomplete bool
-	// sourceUnverified: proven partial, the torrent finished, but the complete
-	// file could not be confirmed on disk.
-	sourceUnverified bool
+	// final: the verdict was reached without the legs (no torrent, a bad hash, a
+	// missing record, ...), so settle leaves it alone.
+	final bool
 	// torrent is the (lower-case) hash, "" when the file names none.
-	torrent  string
-	evidence []string
-	fp       []string
+	torrent string
+	d       *deluge.TorrentDetail
+	// tf is the torrent file the copy file is; nil when none could be told.
+	tf *deluge.TorrentFile
+	// timeLeg: the copy was made before the torrent completed, or the file it
+	// came from is not complete. byteLeg: the copy's own bytes are wrong.
+	timeLeg, byteLeg bool
+	// unverifiable lists what could not be known (in words); non-empty means the
+	// file cannot be called clean.
+	unverifiable []string
+	// neverFinishes: the file the copy came from is incomplete and Deluge is not
+	// downloading it (priority 0).
+	neverFinishes bool
+	// sourceIncomplete: a wanted file of the copy's book is not complete, so the
+	// repair has to wait. sourceUnverified: proven partial, but the complete file
+	// could not be confirmed on disk (or never arrives).
+	sourceIncomplete bool
+	sourceUnverified bool
+	evidence         []string
+	fp               []string
+	name             string
+}
+
+func (r *pcFileResult) add(format string, args ...any) {
+	r.evidence = append(r.evidence, r.name+": "+fmt.Sprintf(format, args...))
 }
 
 // pcUnixTime turns Deluge's Unix-seconds float (0 = unknown) into a time.
@@ -405,6 +626,40 @@ func pcFileProgress(d *deluge.TorrentDetail, tf deluge.TorrentFile) (float64, bo
 		return 0, false
 	}
 	return p, true
+}
+
+// pcFilePriority is Deluge's priority of one torrent file (0 = do not
+// download), indexed by the file's own index exactly as pcFileProgress is, and
+// whether it can be trusted: one entry per file, the index inside it.
+func pcFilePriority(d *deluge.TorrentDetail, tf deluge.TorrentFile) (int, bool) {
+	if len(d.FilePriorities) != len(d.Files) || tf.Index < 0 || tf.Index >= len(d.FilePriorities) {
+		return 0, false
+	}
+	return d.FilePriorities[tf.Index], true
+}
+
+// pcTorrentDone is the torrent-level answer to "is every file complete".
+func pcTorrentDone(d *deluge.TorrentDetail) bool { return d.IsFinished && d.Progress >= 100 }
+
+// pcFileComplete says whether a torrent file is complete: its own progress when
+// Deluge has it, else the torrent's.
+func pcFileComplete(d *deluge.TorrentDetail, tf deluge.TorrentFile) bool {
+	if p, ok := pcFileProgress(d, tf); ok {
+		return p >= 1
+	}
+	return pcTorrentDone(d)
+}
+
+// pcStateCannotJudge reports a Deluge torrent state in which the progress
+// figures are not meaningful: a recheck in progress, a move, an allocation, an
+// error.
+func pcStateCannotJudge(state string) bool {
+	for _, s := range []string{"Error", "Checking", "Moving", "Allocating"} {
+		if strings.EqualFold(state, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // pcMatchTorrentFile finds which file of the torrent a book file is: by the
@@ -473,34 +728,185 @@ func pcHasZeroRun(ctx context.Context, path string, minRun int64) (bool, error) 
 	}
 }
 
-// pcFile decides one copy file. cf is the copy's row, sf its paired source row
-// (nil when none), created the copy book's created_at.
-func (e *pcEnv) pcFile(ctx context.Context, cf database.BookFileCore, sf *database.BookFileCore, created *time.Time) pcFileResult {
-	ref := pcTorrentRef{hash: cf.DelugeHash, origPath: cf.DelugeOriginalPath}
-	if ref.hash == "" && sf != nil {
-		ref = pcTorrentRef{hash: sf.DelugeHash, origPath: sf.DelugeOriginalPath}
+// pcCopyTime says when a copy file was made, as far as the records tell. An
+// organize copies the source's row, so a file record whose created_at equals
+// its source's carries the SOURCE's time and is not used; the earliest of what
+// is left (the file's own, the book's) is the answer, because an earlier time
+// can only make the time leg hold, never hide it. basis says which was used.
+func pcCopyTime(cf database.BookFileCore, sf *database.BookFileCore, book *time.Time) (t time.Time, basis string, ok bool) {
+	var fileT *time.Time
+	carried := false
+	if !cf.CreatedAt.IsZero() {
+		if sf != nil && cf.CreatedAt.Equal(sf.CreatedAt) {
+			carried = true
+		} else {
+			v := cf.CreatedAt
+			fileT = &v
+		}
 	}
-	name := filepath.Base(cf.FilePath)
-	res := pcFileResult{fp: []string{cf.ID, cf.FilePath}}
-	add := func(format string, args ...any) {
-		res.evidence = append(res.evidence, name+": "+fmt.Sprintf(format, args...))
+	switch {
+	case fileT != nil && book != nil:
+		if fileT.Before(*book) {
+			return *fileT, "the file record", true
+		}
+		return *book, "the book record", true
+	case fileT != nil:
+		return *fileT, "the file record", true
+	case book != nil && carried:
+		return *book, "the book record (the file record's time is its source's)", true
+	case book != nil:
+		return *book, "the book record", true
+	}
+	return time.Time{}, "", false
+}
+
+// pcRef is how one copy file names its torrent.
+type pcRef struct {
+	hash     string // as stored, or the lower-case hash of the torrent whose content path holds the file
+	origPath string // DelugeOriginalPath
+	via      string // in words
+	// area: the file is in the download area and no torrent claims it (hash is "").
+	area bool
+}
+
+func (r pcRef) none() bool { return r.hash == "" && !r.area }
+
+// refOf says how a copy file names its torrent: its own row, the source's row,
+// a torrent content path that holds one of its paths, or (with no torrent) the
+// download area. bookArea is true when the copy's or its source's
+// SourceImportPath is in the area.
+func (e *pcEnv) refOf(cf database.BookFileCore, sf *database.BookFileCore, bookArea bool) pcRef {
+	if cf.DelugeHash != "" {
+		return pcRef{hash: cf.DelugeHash, origPath: cf.DelugeOriginalPath, via: "its own file record"}
+	}
+	if sf != nil && sf.DelugeHash != "" {
+		return pcRef{hash: sf.DelugeHash, origPath: sf.DelugeOriginalPath, via: "the source's file record"}
+	}
+	paths := []string{cf.FilePath, cf.DelugeOriginalPath}
+	if sf != nil {
+		paths = append(paths, sf.FilePath, sf.DelugeOriginalPath)
+	}
+	for _, p := range paths {
+		if h := e.dl.ix.hashUnder(p); h != "" {
+			return pcRef{hash: h, origPath: cf.DelugeOriginalPath, via: "a torrent's content path"}
+		}
+	}
+	area := bookArea
+	for _, p := range paths {
+		area = area || e.dl.ix.inArea(p)
+	}
+	return pcRef{area: area}
+}
+
+// bookInArea reports whether the book's recorded import folder is in the
+// download area.
+func (e *pcEnv) bookInArea(b *database.BookCore) bool {
+	return b != nil && b.SourceImportPath != nil && e.dl.ix.inArea(*b.SourceImportPath)
+}
+
+// pcLinks is what ties a book to Deluge, read from rows and paths alone.
+type pcLinks struct {
+	hashes []string
+	// rowHash, pathHash and area say which legs found it.
+	rowHash, pathHash, area bool
+}
+
+func (l pcLinks) found() bool { return len(l.hashes) > 0 || l.area }
+
+// linksOf reads what ties a candidate to Deluge, over the book and every live
+// organized_source member of its version group: the hashes on live rows, the
+// hashes of the torrents whose content path holds one of their files, and
+// whether any of their import folders or files is in the download area. It is
+// the discovery leg; decide re-reads the same facts per file.
+func (e *pcEnv) linksOf(c *database.BookCore) (pcLinks, error) {
+	var out pcLinks
+	books := []*database.BookCore{c}
+	members, err := e.reader.members(*c.VersionGroupID)
+	if err != nil {
+		return out, fmt.Errorf("read version group %s: %w", *c.VersionGroupID, err)
+	}
+	for i := range members {
+		m := &members[i]
+		if m.ID != c.ID && !m.IsRetired() && m.LibraryState != nil && *m.LibraryState == "organized_source" {
+			books = append(books, m)
+		}
+	}
+	for _, b := range books {
+		if e.bookInArea(b) {
+			out.area = true
+		}
+		rows, ferr := e.files(b.ID)
+		if ferr != nil {
+			return out, fmt.Errorf("read the files of %s: %w", b.ID, ferr)
+		}
+		for i := range rows {
+			r := &rows[i]
+			if r.Retired {
+				continue
+			}
+			if r.DelugeHash != "" {
+				out.hashes = append(out.hashes, r.DelugeHash)
+				out.rowHash = true
+			}
+			for _, p := range []string{r.FilePath, r.DelugeOriginalPath} {
+				if h := e.dl.ix.hashUnder(p); h != "" {
+					out.hashes = append(out.hashes, h)
+					out.pathHash = true
+				}
+				if e.dl.ix.inArea(p) {
+					out.area = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// pcFile gathers the evidence for one copy file and decides every verdict that
+// does not need the whole row; the rest is settle's, once the row's coverage and
+// the wait are known. cf is the copy's row, sf its paired source row (nil when
+// none), ref how it names its torrent, book the copy book's created_at.
+func (e *pcEnv) pcFile(ctx context.Context, rc *pcRowCtx, cf database.BookFileCore, sf *database.BookFileCore, ref pcRef, book *time.Time) pcFileResult {
+	res := pcFileResult{fp: []string{cf.ID, cf.FilePath}, name: filepath.Base(cf.FilePath)}
+	finish := func(v pcFileVerdict) pcFileResult {
+		res.verdict, res.final = v, true
+		return res
 	}
 
+	if cf.Missing {
+		res.add("the file record is marked missing, so the copy cannot be checked")
+		res.fp = append(res.fp, "missing")
+		return finish(pcFileUnverifiable)
+	}
+	if ref.hash == "" {
+		res.add("this file lies under the download folder, but no torrent in Deluge claims it and no file record names one")
+		res.fp = append(res.fp, "unlinked")
+		return finish(pcFileUnlinked)
+	}
 	id, err := deluge.NormalizeTorrentID(ref.hash)
 	if err != nil {
-		res.verdict = pcFileBadHash
-		add("the torrent hash %q is not a hash", logger.SanitizeLogValue(ref.hash))
+		res.add("the torrent hash %q is not a hash", logger.SanitizeLogValue(ref.hash))
 		res.fp = append(res.fp, "badhash:"+ref.hash)
-		return res
+		return finish(pcFileBadHash)
 	}
 	res.torrent = id
 	short := id[:8]
+	if why := e.dl.chunkDown[id]; why != "" {
+		res.add("Deluge could not be read for torrent %s (%s)", short, why)
+		res.fp = append(res.fp, "down:"+id)
+		return finish(pcFileDown)
+	}
 	d := e.dl.byHash[id]
 	if d == nil {
-		res.verdict = pcFileGone
-		add("Deluge does not know torrent %s, so nothing says whether the file it was copied from was complete", short)
+		res.add("Deluge does not know torrent %s, so nothing says whether the file it was copied from was complete", short)
 		res.fp = append(res.fp, "gone:"+id)
-		return res
+		return finish(pcFileGone)
+	}
+	res.d = d
+	if pcStateCannotJudge(d.State) {
+		res.add("Deluge reports torrent %s in state %s, so its progress cannot be trusted", short, logger.SanitizeLogValue(d.State))
+		res.fp = append(res.fp, "state:"+id+":"+strings.ToLower(d.State))
+		return finish(pcFileUnverifiable)
 	}
 	srcPath := ""
 	if sf != nil {
@@ -508,63 +914,73 @@ func (e *pcEnv) pcFile(ctx context.Context, cf database.BookFileCore, sf *databa
 	}
 	tf, via := pcMatchTorrentFile(d, ref.origPath, srcPath, cf.OriginalFilename)
 	if tf == nil {
-		res.verdict = pcFileUnproven
-		add("no file of torrent %s can be told to be this one", short)
+		res.add("no file of torrent %s can be told to be this one", short)
 		res.fp = append(res.fp, "nomatch:"+id)
-		return res
+		return finish(pcFileUnproven)
 	}
+	res.tf = tf
 
-	torrentDone := d.IsFinished && d.Progress >= 100
 	prog, haveProg := pcFileProgress(d, *tf)
-	var srcComplete bool
-	if haveProg {
-		srcComplete = prog >= 1
-	} else {
-		srcComplete = torrentDone
-	}
-	srcIncomplete := !srcComplete
-	res.sourceIncomplete = srcIncomplete || !torrentDone
+	srcIncomplete := !pcFileComplete(d, *tf)
+	pri, havePri := pcFilePriority(d, *tf)
+	res.neverFinishes = srcIncomplete && havePri && pri == 0
 
-	// The time leg.
+	// The time leg. The copy's own time is needed to date it against the
+	// torrent's completion; without either the leg cannot be judged on a date,
+	// and a file that is not itself incomplete is then unknown, not clean.
 	timeLeg := srcIncomplete
+	copyAt, basis, haveCopyAt := pcCopyTime(cf, sf, book)
 	var completed time.Time
-	if d.CompletedTime > 0 {
+	switch {
+	case d.CompletedTime <= 0:
+		res.unverifiable = append(res.unverifiable, "Deluge has no completion time for the torrent")
+	case !haveCopyAt:
+		res.unverifiable = append(res.unverifiable, "no creation time is recorded for the copy")
+	default:
 		completed = pcUnixTime(d.CompletedTime)
-		if created != nil && created.Before(completed) {
+		if copyAt.Before(completed) {
 			timeLeg = true
 		}
 	}
-
-	// The byte legs. The size is one stat; the reads (zero-run, hash) are only
-	// made when the time leg holds, which is when their answer can decide.
-	size, serr := e.f.stat(cf.FilePath)
-	sizeKnown := serr == nil
-	sizeLeg := sizeKnown && tf.Size > 0 && size < tf.Size
-	var zeroLeg, lineageLeg, unverifiable bool
-	if !sizeKnown {
-		unverifiable = true
+	if timeLeg {
+		// A leg that holds needs no date: the unknown above no longer matters.
+		res.unverifiable = nil
 	}
-	if timeLeg && sizeKnown && !sizeLeg && tf.Size > 0 && size == tf.Size {
-		z, zerr := pcHasZeroRun(ctx, cf.FilePath, pcZeroRunMin)
-		switch {
-		case zerr != nil:
-			unverifiable = true
-		default:
+	res.timeLeg = timeLeg
+
+	// The byte legs. The size is one stat; the reads (zero-run, hash) are made
+	// whenever the time leg holds, which is when their answer can decide, and
+	// whatever the size (a file longer than expected, or of an unknown expected
+	// size, can still hold a hole).
+	st, serr := e.f.stat(cf.FilePath)
+	sizeKnown := serr == nil
+	sizeLeg := sizeKnown && tf.Size > 0 && st.Size < tf.Size
+	var zeroLeg, lineageLeg bool
+	var scanFail []string
+	if !sizeKnown {
+		scanFail = append(scanFail, "the copy cannot be read ("+pcErrKind(serr)+")")
+	}
+	minRun := pcMinRun(d)
+	if timeLeg && sizeKnown && !sizeLeg {
+		z, zerr := e.zeroScan(ctx, rc, cf.FilePath, st, minRun)
+		if zerr != nil {
+			scanFail = append(scanFail, "the copy could not be scanned for empty stretches ("+pcErrKind(zerr)+")")
+		} else {
 			zeroLeg = z
 		}
 	}
-	if timeLeg && !sizeLeg && !zeroLeg && sf != nil && cf.OriginalFileHash != "" &&
+	if timeLeg && sizeKnown && !sizeLeg && !zeroLeg && sf != nil && cf.OriginalFileHash != "" &&
 		cf.OriginalFileHash == sf.OriginalFileHash &&
 		cf.OriginalFileHashKind == database.FileHashKindSampled && sf.OriginalFileHashKind == database.FileHashKindSampled {
-		now, herr := e.f.hash(sf.FilePath)
-		switch {
-		case herr != nil:
-			unverifiable = true
-		default:
+		now, herr := e.hashNow(rc, sf.FilePath)
+		if herr != nil {
+			scanFail = append(scanFail, "the source file could not be hashed ("+pcErrKind(herr)+")")
+		} else {
 			lineageLeg = now != cf.OriginalFileHash
 		}
 	}
-	byteLeg := sizeLeg || zeroLeg || lineageLeg
+	res.byteLeg = sizeLeg || zeroLeg || lineageLeg
+	res.unverifiable = append(res.unverifiable, scanFail...)
 
 	// Evidence, in words.
 	progText := fmt.Sprintf("torrent %.0f%%", d.Progress)
@@ -573,81 +989,249 @@ func (e *pcEnv) pcFile(ctx context.Context, cf database.BookFileCore, sf *databa
 	} else {
 		progText += ", no per-file progress"
 	}
-	add("matched to a file of torrent %s by %s; expected %d bytes; %s", short, via, tf.Size, progText)
+	res.add("matched to a file of torrent %s by %s (found through %s); expected %d bytes; %s", short, via, ref.via, tf.Size, progText)
 	if sizeKnown {
-		add("the copy is %d bytes", size)
+		res.add("the copy is %d bytes", st.Size)
 	} else {
-		add("the copy cannot be read (%s)", pcErrKind(serr))
+		res.add("the copy cannot be read (%s)", pcErrKind(serr))
 	}
-	if completed.IsZero() {
-		add("Deluge has no completion time for the torrent")
-	} else if created != nil {
-		add("the copy was made %s; the torrent finished %s", created.UTC().Format(time.RFC3339), completed.UTC().Format(time.RFC3339))
+	switch {
+	case d.CompletedTime <= 0:
+		res.add("Deluge has no completion time for the torrent")
+	case !haveCopyAt:
+		res.add("the copy has no recorded creation time")
+	default:
+		res.add("the copy was made %s (from %s); the torrent finished %s",
+			copyAt.UTC().Format(time.RFC3339), basis, completed.UTC().Format(time.RFC3339))
 	}
 	if sizeLeg {
-		add("the copy is smaller than the torrent's file")
+		res.add("the copy is smaller than the torrent's file")
 	}
 	if zeroLeg {
-		add("the copy holds a run of at least %d zero bytes", pcZeroRunMin)
+		res.add("the copy holds a run of at least %d zero bytes", minRun)
 	}
 	if lineageLeg {
-		add("the source file has changed since the copy was made (its hash differs from the recorded original)")
+		res.add("the source file has changed since the copy was made (its hash differs from the recorded original)")
 	}
-	if i := slices.IndexFunc(d.Files, func(x deluge.TorrentFile) bool { return x.Index == tf.Index }); i >= 0 &&
-		i < len(d.FilePriorities) && d.FilePriorities[i] == 0 && srcIncomplete {
-		add("Deluge is not downloading this file (priority 0)")
+	if res.neverFinishes {
+		res.add("Deluge is not downloading this file (priority 0), so it will not finish")
 	}
 	res.fp = append(res.fp, id, fmt.Sprint(tf.Index), fmt.Sprint(tf.Size), fmt.Sprint(prog), fmt.Sprint(haveProg),
-		fmt.Sprint(size), fmt.Sprint(sizeKnown), fmt.Sprint(d.Progress), fmt.Sprint(d.IsFinished), fmt.Sprint(d.CompletedTime),
-		fmt.Sprint(timeLeg), fmt.Sprint(sizeLeg), fmt.Sprint(zeroLeg), fmt.Sprint(lineageLeg), fmt.Sprint(unverifiable))
-
-	switch {
-	case timeLeg && byteLeg:
-		res.verdict = pcFileProven
-		if !res.sourceIncomplete {
-			res.sourceUnverified = !e.sourceOK(ctx, d.AbsPath(*tf), tf.Size, &res)
-			res.fp = append(res.fp, "srcok:"+fmt.Sprint(!res.sourceUnverified))
-		}
-	case srcIncomplete:
-		// The file the copy came from is not finished and nothing proves the
-		// copy short: still suspect, because it was copied from unfinished data.
-		res.verdict = pcFileSuspected
-	case byteLeg, timeLeg:
-		// One leg alone: either the bytes look wrong but the copy was made after
-		// the file was complete, or the copy predates the torrent's completion
-		// and its bytes show nothing wrong (or could not be checked). Held, not
-		// judged.
-		res.verdict = pcFileUnproven
-	default:
-		res.verdict = pcFileClean
-	}
+		fmt.Sprint(st.Size), fmt.Sprint(sizeKnown), fmt.Sprint(d.Progress), fmt.Sprint(d.IsFinished), fmt.Sprint(d.CompletedTime),
+		fmt.Sprint(timeLeg), fmt.Sprint(sizeLeg), fmt.Sprint(zeroLeg), fmt.Sprint(lineageLeg), strings.Join(res.unverifiable, ";"),
+		fmt.Sprint(pri), fmt.Sprint(havePri), basis, strings.ToLower(d.State), fmt.Sprint(minRun))
 	return res
+}
+
+// zeroScan is the zero-run scan of one file, reusing the plan's answer when the
+// file's size, modification time and threshold are what it saw.
+func (e *pcEnv) zeroScan(ctx context.Context, rc *pcRowCtx, p string, st pcStatInfo, minRun int64) (bool, error) {
+	key := pcMemoKey("zero", p)
+	if m, ok := e.memo[key]; ok && m.Size == st.Size && m.Mtime == st.ModTime.UnixNano() && m.MinRun == minRun {
+		rc.fresh[key] = m
+		return m.Zero, nil
+	}
+	z, err := e.f.zeroRun(ctx, p, minRun)
+	if err != nil {
+		return false, err
+	}
+	rc.fresh[key] = pcMemo{Size: st.Size, Mtime: st.ModTime.UnixNano(), MinRun: minRun, Zero: z}
+	return z, nil
+}
+
+// hashNow is the hash of one file now, reusing the plan's answer when the file's
+// size and modification time are what it saw.
+func (e *pcEnv) hashNow(rc *pcRowCtx, p string) (string, error) {
+	st, err := e.f.stat(p)
+	if err != nil {
+		return "", err
+	}
+	key := pcMemoKey("hash", p)
+	if m, ok := e.memo[key]; ok && m.Hash != "" && m.Size == st.Size && m.Mtime == st.ModTime.UnixNano() {
+		rc.fresh[key] = m
+		return m.Hash, nil
+	}
+	h, err := e.f.hash(p)
+	if err != nil {
+		return "", err
+	}
+	rc.fresh[key] = pcMemo{Size: st.Size, Mtime: st.ModTime.UnixNano(), Hash: h}
+	return h, nil
+}
+
+// pcScope is what one torrent says about the files of ONE book.
+type pcScope struct {
+	d *deluge.TorrentDetail
+	// covered are the torrent file indexes the copy's live files are; want are
+	// the indexes the book should have: the copy's, the source's matched ones,
+	// and the torrent's wanted audio files under the folder those share.
+	covered, want map[int]bool
+	// coverageShort: the copy lacks a file the book wants.
+	coverageShort bool
+	// wantedIncomplete: a wanted file of the book is not complete.
+	wantedIncomplete bool
+}
+
+// pcCommonDir is the deepest folder that holds every given torrent-relative
+// path ("." when they share none).
+func pcCommonDir(paths []string) string {
+	var common []string
+	for i, p := range paths {
+		parts := strings.Split(path.Dir(p), "/")
+		if path.Dir(p) == "." {
+			parts = nil
+		}
+		if i == 0 {
+			common = parts
+			continue
+		}
+		n := 0
+		for n < len(common) && n < len(parts) && common[n] == parts[n] {
+			n++
+		}
+		common = common[:n]
+	}
+	if len(common) == 0 {
+		return "."
+	}
+	return strings.Join(common, "/")
+}
+
+// scopes works out, per torrent the copy's files name, which files the book
+// should have and whether the copy has them all, and whether any wanted file is
+// still incomplete.
+func (e *pcEnv) scopes(rs []pcFileResult, srcFiles []database.BookFileCore) map[string]*pcScope {
+	out := map[string]*pcScope{}
+	for i := range rs {
+		r := &rs[i]
+		if r.d == nil || r.tf == nil {
+			continue
+		}
+		s := out[r.torrent]
+		if s == nil {
+			s = &pcScope{d: r.d, covered: map[int]bool{}, want: map[int]bool{}}
+			out[r.torrent] = s
+		}
+		s.covered[r.tf.Index] = true
+		s.want[r.tf.Index] = true
+	}
+	audio := deluge.AudioExtensions()
+	for id, s := range out {
+		for j := range srcFiles {
+			sf := &srcFiles[j]
+			if sf.Retired || sf.Missing {
+				continue
+			}
+			if sf.DelugeHash != "" && strings.ToLower(sf.DelugeHash) != id {
+				continue
+			}
+			if tf, _ := pcMatchTorrentFile(s.d, sf.DelugeOriginalPath, sf.FilePath, sf.OriginalFilename); tf != nil {
+				s.want[tf.Index] = true
+			}
+		}
+		var anchors []string
+		for i := range s.d.Files {
+			if s.want[s.d.Files[i].Index] {
+				anchors = append(anchors, s.d.Files[i].Path)
+			}
+		}
+		// The folder the book's files share names its other files. A book whose
+		// files sit at the torrent's top level has no folder to name them by, so
+		// only its own files are counted: a flat pack of several books cannot be
+		// told apart.
+		if scope := pcCommonDir(anchors); scope != "." {
+			for i := range s.d.Files {
+				f := s.d.Files[i]
+				if !strings.HasPrefix(f.Path, scope+"/") || !audio.MatchPath(f.Path) {
+					continue
+				}
+				if pri, ok := pcFilePriority(s.d, f); ok && pri == 0 {
+					continue
+				}
+				s.want[f.Index] = true
+			}
+		}
+		for idx := range s.want {
+			if !s.covered[idx] {
+				s.coverageShort = true
+			}
+		}
+		for i := range s.d.Files {
+			f := s.d.Files[i]
+			if !s.want[f.Index] {
+				continue
+			}
+			if pri, ok := pcFilePriority(s.d, f); ok && pri == 0 {
+				continue
+			}
+			if !pcFileComplete(s.d, f) {
+				s.wantedIncomplete = true
+			}
+		}
+	}
+	return out
+}
+
+// settle turns a file's evidence into its verdict, once the row's coverage and
+// wait are known. rowByte is the coverage leg of the file's torrent.
+func (e *pcEnv) settle(ctx context.Context, rc *pcRowCtx, r *pcFileResult, s *pcScope) {
+	if r.final {
+		return
+	}
+	rowByte := s != nil && s.coverageShort
+	if s != nil {
+		r.sourceIncomplete = s.wantedIncomplete
+	}
+	byteLeg := r.byteLeg || rowByte
+	switch {
+	case r.timeLeg && byteLeg:
+		r.verdict = pcFileProven
+		switch {
+		case r.neverFinishes:
+			r.sourceUnverified = true
+		case !r.sourceIncomplete:
+			r.sourceUnverified = !e.sourceOK(ctx, rc, r)
+		}
+	case len(r.unverifiable) > 0:
+		r.verdict = pcFileUnverifiable
+	case byteLeg || r.timeLeg:
+		// One leg alone: either the bytes look wrong but the copy was made after
+		// the file was complete, or the copy predates the torrent's completion (or
+		// came from an unfinished file) and its bytes show nothing wrong. Held, not
+		// judged.
+		r.verdict = pcFileUnproven
+	default:
+		r.verdict = pcFileClean
+	}
+	r.fp = append(r.fp, fmt.Sprint(rowByte), fmt.Sprint(r.sourceIncomplete), fmt.Sprint(r.sourceUnverified), fmt.Sprint(r.neverFinishes))
 }
 
 // sourceOK confirms the complete file on disk: it exists, has the size the
 // torrent expects, and holds no run of zero bytes. The answer is recorded in
 // the evidence.
-func (e *pcEnv) sourceOK(ctx context.Context, path string, want int64, res *pcFileResult) bool {
-	name := filepath.Base(path)
-	size, err := e.f.stat(path)
+func (e *pcEnv) sourceOK(ctx context.Context, rc *pcRowCtx, r *pcFileResult) bool {
+	p := r.d.AbsPath(*r.tf)
+	want := r.tf.Size
+	name := filepath.Base(p)
+	st, err := e.f.stat(p)
 	switch {
 	case err != nil:
-		res.evidence = append(res.evidence, fmt.Sprintf("%s: the finished file cannot be read at the torrent's path (%s)", name, pcErrKind(err)))
+		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file cannot be read at the torrent's path (%s)", name, pcErrKind(err)))
 		return false
-	case size != want:
-		res.evidence = append(res.evidence, fmt.Sprintf("%s: the finished file is %d bytes, not the %d the torrent expects", name, size, want))
+	case st.Size != want:
+		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file is %d bytes, not the %d the torrent expects", name, st.Size, want))
 		return false
 	}
-	z, zerr := pcHasZeroRun(ctx, path, pcZeroRunMin)
+	z, zerr := e.zeroScan(ctx, rc, p, st, pcMinRun(r.d))
 	switch {
 	case zerr != nil:
-		res.evidence = append(res.evidence, fmt.Sprintf("%s: the finished file could not be scanned (%s)", name, pcErrKind(zerr)))
+		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file could not be scanned (%s)", name, pcErrKind(zerr)))
 		return false
 	case z:
-		res.evidence = append(res.evidence, fmt.Sprintf("%s: the finished file holds a run of zero bytes", name))
+		r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file holds a run of zero bytes", name))
 		return false
 	}
-	res.evidence = append(res.evidence, fmt.Sprintf("%s: the finished file is complete on disk (%d bytes, no empty stretch)", name, size))
+	r.evidence = append(r.evidence, fmt.Sprintf("%s: the finished file is complete on disk (%d bytes, no empty stretch)", name, st.Size))
 	return true
 }
 
@@ -671,10 +1255,140 @@ func pcFingerprint(r repairs.Row, parts []string) string {
 	return hex.EncodeToString(sum[:])[:32]
 }
 
+// pcSameTrack reports whether two file rows are one track of the book: the same
+// original file name, the same recorded torrent path, or the same disc and
+// track number.
+func pcSameTrack(a, b *database.BookFileCore) bool {
+	switch {
+	case a.OriginalFilename != "" && a.OriginalFilename == b.OriginalFilename:
+		return true
+	case a.DelugeOriginalPath != "" && a.DelugeOriginalPath == b.DelugeOriginalPath:
+		return true
+	case a.TrackNumber > 0 && a.TrackNumber == b.TrackNumber && a.DiscNumber == b.DiscNumber:
+		return true
+	}
+	return false
+}
+
+// pcDownloadOf names the download a file row came from: its torrent hash, else
+// the folder of its recorded torrent path; "" when it records neither.
+func pcDownloadOf(f *database.BookFileCore) string {
+	if f.DelugeHash != "" {
+		return "h:" + strings.ToLower(f.DelugeHash)
+	}
+	if f.DelugeOriginalPath != "" {
+		return "d:" + path.Dir(filepath.ToSlash(f.DelugeOriginalPath))
+	}
+	return ""
+}
+
+// pcFoldIn says whether a book's live file rows show another download folded
+// into it, and why in words: a missing record that has a live twin (the track is
+// there, under another record), or two live records of one track that come from
+// different downloads. "" when neither.
+func pcFoldIn(rows []database.BookFileCore) []string {
+	var out []string
+	for i := range rows {
+		a := &rows[i]
+		for j := range rows {
+			b := &rows[j]
+			if i == j || !pcSameTrack(a, b) {
+				continue
+			}
+			switch {
+			case a.Missing && !b.Missing:
+				out = append(out, "a file record marked missing has a live twin for the same track")
+			case !a.Missing && !b.Missing && i < j:
+				da, db := pcDownloadOf(a), pcDownloadOf(b)
+				if da != "" && db != "" && da != db {
+					out = append(out, "two live file records of one track come from different downloads")
+				}
+			}
+		}
+	}
+	if len(out) > 1 {
+		// One sentence per kind is enough: the rows are the evidence's subject, not
+		// its count.
+		seen := map[string]bool{}
+		uniq := out[:0]
+		for _, s := range out {
+			if !seen[s] {
+				seen[s] = true
+				uniq = append(uniq, s)
+			}
+		}
+		out = uniq
+	}
+	return out
+}
+
+// pcHeldOrder is the order in which a row's held verdicts name it: what a
+// reader should look at first.
+var pcHeldOrder = []struct {
+	v     pcFileVerdict
+	class string
+	what  string
+}{
+	{pcFileDown, pcClassUnreachable, "could not be read from Deluge"},
+	{pcFileUnverifiable, pcClassUnverifiable, "cannot be checked (a file that cannot be read, no completion or creation time, an unreliable torrent state, or a record marked missing)"},
+	{pcFileGone, pcClassGone, "belong to a torrent Deluge no longer knows"},
+	{pcFileUnproven, pcClassUnproven, "show one sign of a partial copy but not both (made before the torrent finished or from an unfinished file, and bytes that are wrong)"},
+	{pcFileUnlinked, pcClassUnlinked, "lie under the download folder with no torrent claiming them"},
+	{pcFileBadHash, pcClassBadHash, "name a torrent hash that is not a hash"},
+}
+
+// pcAggregate folds a copy's file verdicts into one class and a sentence ("" =
+// not a row), and names the first held verdict among files that are not proven,
+// which keeps a proven row from being applicable while any file of it is not
+// known. The order is the order of what the owner has to act on first: a proven
+// partial file decides the row.
+func pcAggregate(rs []pcFileResult) (class, why, heldClass, heldWhy string) {
+	count := func(v pcFileVerdict) int {
+		n := 0
+		for i := range rs {
+			if rs[i].verdict == v {
+				n++
+			}
+		}
+		return n
+	}
+	for _, h := range pcHeldOrder {
+		if n := count(h.v); n > 0 {
+			heldClass = h.class
+			heldWhy = fmt.Sprintf("%d of %d file(s) %s", n, len(rs), h.what)
+			break
+		}
+	}
+	proven := count(pcFileProven)
+	waiting, unverified := 0, 0
+	for i := range rs {
+		if rs[i].verdict == pcFileProven {
+			if rs[i].sourceIncomplete {
+				waiting++
+			} else if rs[i].sourceUnverified {
+				unverified++
+			}
+		}
+	}
+	switch {
+	case proven > 0 && waiting > 0:
+		return pcClassHold, fmt.Sprintf("%d of %d torrent file(s) were copied before they were complete and the torrent has not finished; the copy should wait", proven, len(rs)), heldClass, heldWhy
+	case proven > 0 && unverified > 0:
+		return pcClassSourceUnverified, fmt.Sprintf("%d of %d torrent file(s) were copied partial, but the complete file cannot be confirmed on disk or will not arrive", proven, len(rs)), heldClass, heldWhy
+	case proven > 0:
+		return pcClassRecopy, fmt.Sprintf("%d of %d torrent file(s) were copied partial; the torrent has finished and the complete file checks out on disk", proven, len(rs)), heldClass, heldWhy
+	case heldClass != "":
+		return heldClass, heldWhy, "", ""
+	}
+	return "", "", "", ""
+}
+
 // decide judges one copy. The bool is false when the copy is not a row: none
-// of its files names a torrent, or every one reads as a complete copy.
+// of its files is tied to a torrent or the download folder, or every one reads
+// as a clean copy.
 func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, bool) {
 	row := repairs.Row{RowID: c.ID, BookIDs: []string{c.ID}, Title: c.Title, Risk: repairs.RiskReview}
+	rc := &pcRowCtx{fresh: map[string]pcMemo{}}
 	fail := func(err error) (repairs.Row, bool) {
 		row.Skipped, row.SkipReason, row.Reason = pcSkipError, err.Error(), err.Error()
 		row.Fingerprint = pcFingerprint(row, nil)
@@ -710,12 +1424,17 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 		}
 	}
 	pairs := pcPairSource(copyFiles, srcFiles)
+	bookArea := e.bookInArea(c) || e.bookInArea(src)
 
-	var linked []database.BookFileCore
+	type linkedFile struct {
+		cf  database.BookFileCore
+		ref pcRef
+	}
+	var linked []linkedFile
 	for i := range copyFiles {
 		cf := copyFiles[i]
-		if cf.DelugeHash != "" || (pairs[cf.ID] != nil && pairs[cf.ID].DelugeHash != "") {
-			linked = append(linked, cf)
+		if ref := e.refOf(cf, pairs[cf.ID], bookArea); !ref.none() {
+			linked = append(linked, linkedFile{cf, ref})
 		}
 	}
 	if len(linked) == 0 {
@@ -729,33 +1448,64 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 	if src != nil {
 		fp = append(fp, src.ID, basis)
 	}
-
-	if e.dl.down != "" {
-		row.Class = pcClassUnreachable
-		row.Skipped = pcClassUnreachable
-		row.SkipReason = "Deluge cannot be read (" + e.dl.down + "), so this copy is not judged"
-		row.Reason = row.SkipReason
-		for i := range linked {
-			fp = append(fp, linked[i].ID)
-		}
+	for i := range linked {
+		fp = append(fp, linked[i].cf.ID, linked[i].ref.hash, fmt.Sprint(linked[i].ref.area))
+	}
+	finishHeld := func(class, why string) (repairs.Row, bool) {
+		row.Class, row.Skipped, row.SkipReason, row.Reason = class, class, why, why
 		row.Fingerprint = pcFingerprint(row, fp)
 		return row, true
 	}
 
+	// A fold-in decides first, from the rows alone: nothing about Deluge or the
+	// bytes makes a re-copy over it right.
+	if why := pcFoldIn(copyFiles); len(why) > 0 {
+		row.Evidence = append(row.Evidence, why...)
+		fp = append(fp, why...)
+		return finishHeld(pcClassSuperseded, "this book holds the files of more than one download for the same track, so a re-copy is never offered; the superseded records are to be detached")
+	}
+
+	if e.dl.down != "" {
+		return finishHeld(pcClassUnreachable, "Deluge cannot be read ("+e.dl.down+"), so this copy is not judged")
+	}
+
 	torrents := map[string]bool{}
-	var results []pcFileResult
+	results := make([]pcFileResult, 0, len(linked))
 	for i := range linked {
-		r := e.pcFile(ctx, linked[i], pairs[linked[i].ID], c.CreatedAt)
+		r := e.pcFile(ctx, rc, linked[i].cf, pairs[linked[i].cf.ID], linked[i].ref, c.CreatedAt)
 		results = append(results, r)
 		if r.torrent != "" {
 			torrents[r.torrent] = true
 		}
-		row.Evidence = append(row.Evidence, r.evidence...)
-		fp = append(fp, r.fp...)
 	}
 	row.Current["torrents"] = fmt.Sprint(len(torrents))
 
-	class, why := pcAggregate(results)
+	scopes := e.scopes(results, srcFiles)
+	ids := make([]string, 0, len(scopes))
+	for id := range scopes {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		s := scopes[id]
+		if s.coverageShort {
+			held := 0
+			for idx := range s.want {
+				if s.covered[idx] {
+					held++
+				}
+			}
+			row.Evidence = append(row.Evidence, fmt.Sprintf("torrent %s: the copy holds %d of the %d file(s) the book should have", id[:8], held, len(s.want)))
+		}
+		fp = append(fp, "scope:"+id, fmt.Sprint(len(s.want)), fmt.Sprint(len(s.covered)), fmt.Sprint(s.coverageShort), fmt.Sprint(s.wantedIncomplete))
+	}
+	for i := range results {
+		e.settle(ctx, rc, &results[i], scopes[results[i].torrent])
+		row.Evidence = append(row.Evidence, results[i].evidence...)
+		fp = append(fp, results[i].fp...)
+	}
+
+	class, why, heldClass, heldWhy := pcAggregate(results)
 	if class == "" {
 		return repairs.Row{}, false
 	}
@@ -770,6 +1520,11 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 		}
 	default:
 		row.Skipped, row.SkipReason = class, why
+	}
+	if heldClass != "" && row.Applicable() {
+		// A file of the row that could not be judged keeps the row from an apply,
+		// whatever its other files showed.
+		row.Skipped, row.SkipReason = heldClass, heldWhy
 	}
 	if row.Applicable() {
 		// A later apply hands things back to the source row, so it must be
@@ -791,68 +1546,31 @@ func (e *pcEnv) decide(ctx context.Context, c *database.BookCore) (repairs.Row, 
 		}
 	}
 	row.Fingerprint = pcFingerprint(row, fp)
+	if len(rc.fresh) > 0 {
+		if raw, merr := json.Marshal(pcRowState{Scans: rc.fresh}); merr == nil {
+			row.State = raw
+		}
+	}
 	return row, true
 }
 
-// pcAggregate folds a copy's file verdicts into one class and a sentence.
-// "" means the copy is not a row. The order is the order of what the owner has
-// to act on first: a proven partial file decides the row.
-func pcAggregate(rs []pcFileResult) (string, string) {
-	count := func(v pcFileVerdict) int {
-		n := 0
-		for i := range rs {
-			if rs[i].verdict == v {
-				n++
-			}
-		}
-		return n
-	}
-	proven, suspected, gone, unproven, bad := count(pcFileProven), count(pcFileSuspected), count(pcFileGone), count(pcFileUnproven), count(pcFileBadHash)
-	waiting, unverified := 0, 0
-	for i := range rs {
-		if rs[i].verdict == pcFileProven {
-			if rs[i].sourceIncomplete {
-				waiting++
-			} else if rs[i].sourceUnverified {
-				unverified++
-			}
-		}
-	}
+// pcDownReason words a failed Deluge read without its text.
+func pcDownReason(err error) string {
 	switch {
-	case proven > 0 && waiting > 0:
-		return pcClassHold, fmt.Sprintf("%d of %d torrent file(s) were copied before they were complete and the torrent has not finished; the copy should wait", proven, len(rs))
-	case proven > 0 && unverified > 0:
-		return pcClassSourceUnverified, fmt.Sprintf("%d of %d torrent file(s) were copied partial and the torrent has finished, but the complete file cannot be confirmed on disk", proven, len(rs))
-	case proven > 0:
-		return pcClassRecopy, fmt.Sprintf("%d of %d torrent file(s) were copied partial; the torrent has finished and the complete file checks out on disk", proven, len(rs))
-	case suspected > 0:
-		return pcClassHold, fmt.Sprintf("%d of %d torrent file(s) were copied from unfinished files; nothing proves the copy short, but the torrent has not finished", suspected, len(rs))
-	case gone > 0:
-		return pcClassGone, fmt.Sprintf("Deluge no longer knows the torrent of %d of %d file(s); nothing says the file was complete when copied", gone, len(rs))
-	case unproven > 0:
-		return pcClassUnproven, fmt.Sprintf("%d of %d file(s) show one sign of a partial copy but not both (made before the torrent finished, and bytes that are wrong)", unproven, len(rs))
-	case bad > 0:
-		return pcClassBadHash, fmt.Sprintf("%d of %d file(s) name a torrent hash that is not a hash", bad, len(rs))
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the read timed out"
+	case errors.Is(err, context.Canceled):
+		return "the read was canceled"
 	}
-	return "", ""
+	return "the read failed: " + logger.SanitizeLogValue(err.Error())
 }
 
-// pcLoadTorrents reads Deluge once for the given hashes. Every failure is a
-// "down" answer (never an empty one that would read as "no torrents"). A hash
-// that is not a hash is left out of the request, so it holds only its own row;
-// a valid hash Deluge omits is simply absent from byHash, which the rows read
-// as torrent_gone.
-func (f *partialCopiesFixer) pcLoadTorrents(ctx context.Context, hashes []string) pcDeluge {
-	valid := map[string]bool{}
-	for _, h := range hashes {
-		if id, err := deluge.NormalizeTorrentID(h); err == nil {
-			valid[id] = true
-		}
-	}
-	out := pcDeluge{byHash: map[string]*deluge.TorrentDetail{}}
-	if len(valid) == 0 {
-		return out
-	}
+// pcLoadIndex reads what discovery needs from Deluge: the torrent listing (every
+// torrent's content path) and the download-folder setting, each under its own
+// deadline. Either failing is a "down" answer for the whole plan, never a
+// smaller discovery that would read as "no such copies".
+func (f *partialCopiesFixer) pcLoadIndex(ctx context.Context) pcDeluge {
+	out := pcDeluge{byHash: map[string]*deluge.TorrentDetail{}, chunkDown: map[string]string{}}
 	var rd pcTorrentReader
 	if f.torrents != nil {
 		rd = f.torrents()
@@ -860,6 +1578,76 @@ func (f *partialCopiesFixer) pcLoadTorrents(ctx context.Context, hashes []string
 	if rd == nil {
 		out.down = "Deluge is not configured"
 		return out
+	}
+	limit := f.delugeTimeout
+	if limit <= 0 {
+		limit = partialCopiesDelugeTimeout
+	}
+	lctx, cancel := context.WithTimeout(ctx, limit)
+	torrents, err := rd.ListTorrentsContext(lctx)
+	cancel()
+	if err != nil {
+		out.down = "the torrent listing could not be read: " + pcDownReason(err)
+		return out
+	}
+	sctx, cancel := context.WithTimeout(ctx, limit)
+	locs, err := rd.DownloadLocationsContext(sctx)
+	cancel()
+	if err != nil {
+		out.down = "the download folder setting could not be read: " + pcDownReason(err)
+		return out
+	}
+	ix := &pcIndex{content: map[string]string{}, roots: map[string]bool{}}
+	addRoot := func(p string) {
+		if p = filepath.Clean(p); p != "" && p != "." && p != string(filepath.Separator) && filepath.IsAbs(p) {
+			ix.roots[p] = true
+		}
+	}
+	addRoot(locs.Incomplete)
+	for key, t := range torrents {
+		h := strings.ToLower(t.Hash)
+		if h == "" {
+			h = strings.ToLower(key)
+		}
+		if cp, ok := deluge.TorrentContentPath(t.SavePath, t.Name); ok {
+			if prev, dup := ix.content[cp]; dup && prev != h {
+				ix.content[cp] = pcAmbiguous
+			} else {
+				ix.content[cp] = h
+			}
+		}
+		// The save path of a torrent that is still downloading is where its
+		// unfinished data sits; a finished torrent's is not part of the area.
+		if t.SavePath != "" && t.Progress < 100 {
+			addRoot(t.SavePath)
+		}
+	}
+	out.ix = ix
+	return out
+}
+
+// pcLoadDetails reads the detail of the given torrents in chunks, each under its
+// own deadline. A chunk that fails marks only its own torrents unreachable; a
+// torrent missing from a chunk that answered is absent from byHash, which the
+// rows read as torrent_gone. A hash that is not a hash is left out of the
+// request, so it holds only its own row.
+func (f *partialCopiesFixer) pcLoadDetails(ctx context.Context, dl *pcDeluge, hashes []string) {
+	valid := map[string]bool{}
+	for _, h := range hashes {
+		if id, err := deluge.NormalizeTorrentID(h); err == nil {
+			valid[id] = true
+		}
+	}
+	if len(valid) == 0 {
+		return
+	}
+	var rd pcTorrentReader
+	if f.torrents != nil {
+		rd = f.torrents()
+	}
+	if rd == nil {
+		dl.down = "Deluge is not configured"
+		return
 	}
 	ids := make([]string, 0, len(valid))
 	for id := range valid {
@@ -870,29 +1658,30 @@ func (f *partialCopiesFixer) pcLoadTorrents(ctx context.Context, hashes []string
 	if limit <= 0 {
 		limit = partialCopiesDelugeTimeout
 	}
-	rctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	details, err := rd.ListTorrentDetailsContext(rctx, ids)
-	if err != nil {
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			out.down = "the read timed out"
-		case errors.Is(err, context.Canceled):
-			out.down = "the read was canceled"
-		default:
-			out.down = "the read failed: " + logger.SanitizeLogValue(err.Error())
+	for start := 0; start < len(ids); start += pcDetailChunk {
+		chunk := ids[start:min(start+pcDetailChunk, len(ids))]
+		cctx, cancel := context.WithTimeout(ctx, limit)
+		details, err := rd.ListTorrentDetailsContext(cctx, chunk)
+		cancel()
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			why := pcDownReason(err)
+			for _, id := range chunk {
+				dl.chunkDown[id] = why
+			}
+			continue
 		}
-		return out
+		for i := range details {
+			d := details[i]
+			dl.byHash[strings.ToLower(d.Hash)] = &d
+		}
 	}
-	for i := range details {
-		d := details[i]
-		out.byHash[strings.ToLower(d.Hash)] = &d
-	}
-	return out
 }
 
-// Plan lists every torrent-linked organized copy that is not a clean copy. It
-// is the whole preview: nothing is written.
+// Plan lists every organized copy tied to a torrent or the download folder that
+// is not a clean copy. It is the whole preview: nothing is written.
 func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
@@ -933,43 +1722,6 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		}
 	}
 
-	// Candidates: organized copies that name a torrent themselves, or whose
-	// group holds a source that does. Hashes of both go to the one Deluge read.
-	var cands []*database.BookCore
-	var hashes []string
-	collect := func(rows []database.BookFileCore) {
-		for i := range rows {
-			if !rows[i].Retired && rows[i].DelugeHash != "" {
-				hashes = append(hashes, rows[i].DelugeHash)
-			}
-		}
-	}
-	for i := range all {
-		b := &all[i]
-		if !pcCandidate(b) {
-			continue
-		}
-		linked := pcHasHash(filesBy[b.ID])
-		var srcLinked [][]database.BookFileCore
-		for _, m := range groups[*b.VersionGroupID] {
-			if m.ID != b.ID && !m.IsRetired() && m.LibraryState != nil && *m.LibraryState == "organized_source" && pcHasHash(filesBy[m.ID]) {
-				srcLinked = append(srcLinked, filesBy[m.ID])
-			}
-		}
-		if !linked && len(srcLinked) == 0 {
-			continue
-		}
-		cands = append(cands, b)
-		collect(filesBy[b.ID])
-		for _, rows := range srcLinked {
-			collect(rows)
-		}
-	}
-	sort.Slice(cands, func(i, j int) bool { return cands[i].ID < cands[j].ID })
-	if len(cands) == 0 {
-		return []repairs.Row{}, nil
-	}
-
 	env := &pcEnv{
 		f: f,
 		reader: aaReader{
@@ -981,16 +1733,68 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		},
 		files: func(id string) ([]database.BookFileCore, error) { return filesBy[id], nil },
 	}
+	// Deluge's own view of where data lives comes first: two of the three
+	// discovery legs read it.
+	env.dl = f.pcLoadIndex(ctx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if env.dl.down != "" {
+		_ = rep.Log(slog.LevelWarn, "partial-download copies: Deluge cannot be read, so discovery by torrent path and download folder did not run and every copy found by its file records is listed as not judged",
+			slog.String("why", env.dl.down))
+	}
+
+	// Candidates: the union of the three legs, over the book and its sources.
+	var cands []*database.BookCore
+	var hashes []string
+	var byRow, byPath, byArea int
+	for i := range all {
+		b := &all[i]
+		if !pcCandidate(b) {
+			continue
+		}
+		links, lerr := env.linksOf(b)
+		if lerr != nil {
+			return nil, lerr
+		}
+		if !links.found() {
+			continue
+		}
+		cands = append(cands, b)
+		hashes = append(hashes, links.hashes...)
+		if links.rowHash {
+			byRow++
+		}
+		if links.pathHash {
+			byPath++
+		}
+		if links.area {
+			byArea++
+		}
+	}
+	sort.Slice(cands, func(i, j int) bool { return cands[i].ID < cands[j].ID })
+	if len(cands) == 0 {
+		_ = rep.Log(slog.LevelInfo, "partial-download copies: no copy is tied to a torrent or the download folder")
+		return []repairs.Row{}, nil
+	}
 	if err := env.reader.journal.prime(); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, err
 	}
-	env.dl = f.pcLoadTorrents(ctx, hashes)
-	if env.dl.down != "" {
-		_ = rep.Log(slog.LevelWarn, "partial-download copies: Deluge cannot be read, so every linked copy is listed as not judged",
-			slog.String("why", env.dl.down), slog.Int("copies", len(cands)))
+	if env.dl.down == "" {
+		f.pcLoadDetails(ctx, &env.dl, hashes)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if env.dl.down != "" {
+			_ = rep.Log(slog.LevelWarn, "partial-download copies: Deluge cannot be read", slog.String("why", env.dl.down))
+		}
+		if n := len(env.dl.chunkDown); n > 0 {
+			_ = rep.Log(slog.LevelWarn, "partial-download copies: some torrent details could not be read, so their copies are listed as not judged",
+				slog.Int("torrents", n))
+		}
 	}
 
 	rows := make([]repairs.Row, len(cands))
@@ -1016,11 +1820,13 @@ func (f *partialCopiesFixer) Plan(ctx context.Context, _ json.RawMessage, rep re
 		}
 	}
 	_ = rep.Log(slog.LevelInfo, "partial-download copies: plan finished",
-		slog.Int("torrent_linked_copies", len(cands)), slog.Int("listed", len(out)), slog.Int("clean", len(cands)-len(out)))
+		slog.Int("candidates", len(cands)), slog.Int("by_file_record_hash", byRow), slog.Int("by_torrent_path", byPath),
+		slog.Int("by_download_folder", byArea), slog.Int("listed", len(out)), slog.Int("clean", len(cands)-len(out)))
 	return out, nil
 }
 
-// Replan reads the copy, its source and Deluge again for the one row.
+// Replan reads the copy, its source and Deluge again for the one row, with the
+// same discovery as the plan.
 func (f *partialCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil {
@@ -1090,27 +1896,29 @@ func (f *partialCopiesFixer) Replan(ctx context.Context, _ json.RawMessage, plan
 			return m[id], nil
 		},
 	}
-	// The hashes this one decision can need: the copy's rows and its source's.
-	var hashes []string
-	ids := []string{core.ID}
-	if src, _, serr := pcSourceOf(env.reader, &core); serr == nil && src != "" {
-		ids = append(ids, src)
-	}
-	for _, id := range ids {
-		rows, ferr := env.files(id)
-		if ferr != nil {
-			return repairs.Row{}, fmt.Errorf("read the files of %s: %w", id, ferr)
-		}
-		for i := range rows {
-			if !rows[i].Retired && rows[i].DelugeHash != "" {
-				hashes = append(hashes, rows[i].DelugeHash)
-			}
+	if len(planned.State) > 0 {
+		var ps pcRowState
+		if json.Unmarshal(planned.State, &ps) == nil {
+			env.memo = ps.Scans
 		}
 	}
-	env.dl = f.pcLoadTorrents(ctx, hashes)
+	env.dl = f.pcLoadIndex(ctx)
+	if ctx.Err() != nil {
+		return repairs.Row{}, ctx.Err()
+	}
+	links, err := env.linksOf(&core)
+	if err != nil {
+		return repairs.Row{}, err
+	}
+	if env.dl.down == "" {
+		f.pcLoadDetails(ctx, &env.dl, links.hashes)
+		if ctx.Err() != nil {
+			return repairs.Row{}, ctx.Err()
+		}
+	}
 	row, ok := env.decide(ctx, &core)
 	if !ok {
-		return held(pcSkipNotPartial, "no file of the copy is linked to a torrent, or every one reads as a complete copy", b.Title), nil
+		return held(pcSkipNotPartial, "no file of the copy is tied to a torrent or the download folder, or every one reads as a clean copy", b.Title), nil
 	}
 	return row, nil
 }
