@@ -50,11 +50,12 @@ type journalResult struct {
 	// entry written by an older build decodes with none.
 	Segments         []Segment `json:"segments,omitempty"`
 	SegmentsReported bool      `json:"segments_reported,omitempty"`
+	ClipSeconds      float64   `json:"clip_seconds,omitempty"`
 }
 
 // journalledResult is the BatchResult a journal hit serves.
 func (jr journalResult) batchResult() BatchResult {
-	r := BatchResult{Text: jr.Text, Segments: jr.Segments, SegmentsReported: jr.SegmentsReported}
+	r := BatchResult{Text: jr.Text, Segments: jr.Segments, SegmentsReported: jr.SegmentsReported, ClipSeconds: jr.ClipSeconds}
 	if r.SegmentsReported && r.Segments == nil {
 		// omitempty dropped an empty list: restore "reported, no speech".
 		r.Segments = []Segment{}
@@ -445,7 +446,7 @@ func (ej *endpointJournal) put(id, key, label string, r BatchResult) {
 	if ej.journalOff() || r.Error != "" || r.Text == "" {
 		return
 	}
-	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported}); err != nil {
+	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported, ClipSeconds: r.ClipSeconds}); err != nil {
 		journalLog.Warn("journal write failed, result not restart-protected: job=%s err=%v", id, err)
 		return
 	}

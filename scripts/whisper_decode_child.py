@@ -147,7 +147,14 @@ def _child_main(conn, factory_spec: str, factory_arg: dict) -> None:
         except (EOFError, OSError):
             return
         try:
-            answer = backend.transcribe(msg["path"])
+            # A backend is called with one argument unless the request asked for
+            # segments (only a timed path job does), so one that predates the flag
+            # keeps serving every other request.
+            answer = (
+                backend.transcribe(msg["path"], want_segments=True)
+                if msg.get("want_segments") is True
+                else backend.transcribe(msg["path"])
+            )
             # Plain data across the pipe, never a Transcript object: the text as a
             # str, and the segments, when the backend gave any, as a list of dicts.
             reply = {"id": msg.get("id"), "text": str(answer)}
@@ -523,8 +530,10 @@ class DecodeChild:
             return
         self.start()
 
-    def run(self, wav_path: str, timeout_s: float) -> str:
-        """Transcribe the WAV at `wav_path` under `timeout_s`.
+    def run(self, wav_path: str, timeout_s: float, want_segments: bool = False) -> str:
+        """Transcribe the WAV at `wav_path` under `timeout_s`. `want_segments` asks the
+        backend for timestamped segments (see Transcript); the request carries the
+        flag only when it is true, so an ordinary request is the message it always was.
 
         Raises PathJobError(transcribe_timeout) when the child does not answer in
         time (it is killed; the next call starts a fresh one),
@@ -547,7 +556,10 @@ class DecodeChild:
         self._set_busy(timeout_s)
         try:
             try:
-                conn.send({"id": req_id, "path": wav_path})
+                request: dict = {"id": req_id, "path": wav_path}
+                if want_segments:
+                    request["want_segments"] = True
+                conn.send(request)
                 if not conn.poll(timeout_s):
                     self._kill()
                     log.error(
