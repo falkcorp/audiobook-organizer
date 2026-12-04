@@ -1,0 +1,467 @@
+// file: internal/chapterverify/verify_test.go
+// version: 1.0.0
+// guid: 8b2d6f40-17c3-4a95-b6e8-f0a3d5c7e194
+// last-edited: 2026-12-04
+
+package chapterverify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
+)
+
+// fakeWorker is the whisper pool: it answers every window job from a synthetic
+// book (says, on the book's timeline) the way the real worker does, with
+// clip-relative segments and the clip length it cut. It records what it was
+// asked.
+type fakeWorker struct {
+	mu   sync.Mutex
+	says []announce
+	// fileLen, when > 0, is the real length of the file: a window starting past
+	// it is answered bad_request: offset_past_end, and one running past it is cut.
+	fileLen float64
+	// batchErr is returned as the batch-level error.
+	batchErr error
+	// mutate edits the answer for one key before it is returned.
+	mutate func(key string, r *transcribe.BatchResult)
+	// drop removes the answer for a key.
+	drop func(key string) bool
+
+	calls    int
+	jobs     map[string]transcribe.PathJob
+	lastOpts transcribe.BatchOptions
+}
+
+func (f *fakeWorker) transcribe(_ context.Context, jobs map[string]transcribe.PathJob, opts transcribe.BatchOptions) (map[string]transcribe.BatchResult, error) {
+	f.mu.Lock()
+	f.calls++
+	f.jobs, f.lastOpts = jobs, opts
+	f.mu.Unlock()
+	if f.batchErr != nil {
+		return nil, f.batchErr
+	}
+	out := make(map[string]transcribe.BatchResult, len(jobs))
+	for key, j := range jobs {
+		if f.drop != nil && f.drop(key) {
+			continue
+		}
+		start := j.Window.Offset
+		length := float64(j.Seconds)
+		var r transcribe.BatchResult
+		switch {
+		case f.fileLen > 0 && start >= f.fileLen:
+			r = transcribe.BatchResult{Error: transcribe.PathErrBadRequest + ": offset_past_end: window starts past the end of the file"}
+		default:
+			if f.fileLen > 0 && start+length > f.fileLen {
+				length = f.fileLen - start
+			}
+			r = transcribe.BatchResult{SegmentsReported: true, ClipSeconds: length, Segments: []transcribe.Segment{}}
+			for _, s := range f.says {
+				d := s.dur
+				if d == 0 {
+					d = 2.5
+				}
+				if s.at < start || s.at+d > start+length {
+					continue
+				}
+				r.Segments = append(r.Segments, transcribe.Segment{Start: s.at - start, End: s.at - start + d, Text: s.text})
+				r.Text += s.text + " "
+			}
+		}
+		if f.mutate != nil {
+			f.mutate(key, &r)
+		}
+		out[key] = r
+	}
+	return out, nil
+}
+
+// announcedSet is a narrator who says each chapter's heading lag seconds after
+// its proposed boundary, followed by a line of narration.
+func announcedSet(chs []Chapter, lag float64) []announce {
+	var says []announce
+	for i, c := range chs {
+		says = append(says, announce{at: c.StartSec + lag, text: numberedHeading(i)}, narration(c.StartSec+lag+3))
+	}
+	return says
+}
+
+func testBook(n int) Book {
+	return Book{ID: "bk-batman", Path: "/library/gotham/the-long-halloween.m4b", DurationSec: 3000, Chapters: batmanChapters(n)}
+}
+
+func newVerifier(w *fakeWorker) Verifier {
+	return Verifier{Transcribe: w.transcribe, Cfg: DefaultConfig()}
+}
+
+func mustVerify(t *testing.T, v Verifier, b Book) Result {
+	t.Helper()
+	res, err := v.Verify(context.Background(), b)
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	return res
+}
+
+func TestVerify_Pass(t *testing.T) {
+	b := testBook(5)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1)}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomePass || res.Verdict == nil || res.Verdict.Confirmed != 5 || res.Verdict.Shift != nil {
+		t.Fatalf("want pass with 5 confirmed and no shift, got %+v verdict=%+v", res, res.Verdict)
+	}
+	// 300 s between chapters: five 20 s windows, nothing merged, nothing past
+	// the planner's length.
+	if res.Windows != 5 || res.AudioSec != 100 {
+		t.Fatalf("windows=%d audio=%ds, want 5 windows and 100 s", res.Windows, res.AudioSec)
+	}
+	for key, j := range w.jobs {
+		if j.Path != b.Path || j.Window == nil || j.Seconds != 20 || !strings.HasPrefix(key, b.ID+"#w") {
+			t.Fatalf("job %s = %+v, want a 20 s window of the book's file keyed by its id", key, j)
+		}
+	}
+}
+
+func TestVerify_PassesTheJournalToThePool(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1)}
+	j := &stubJournal{}
+	v := newVerifier(w)
+	v.Journal = j
+	mustVerify(t, v, b)
+	if w.lastOpts.Journal != transcribe.ResultJournal(j) {
+		t.Fatal("the journal was not handed to the pool: a repeat run would send every window again")
+	}
+}
+
+type stubJournal struct{}
+
+func (*stubJournal) Lookup(string) (json.RawMessage, bool, error) { return nil, false, nil }
+func (*stubJournal) Complete(_, _, _ string, _ any) error         { return nil }
+func (*stubJournal) Invalidate([]string) error                    { return nil }
+
+func TestVerify_ShiftSuggested(t *testing.T) {
+	b := testBook(6)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 4)}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeShift || res.Verdict == nil || res.Verdict.Shift == nil {
+		t.Fatalf("want shift_suggested, got %s (%+v)", res.Outcome, res.Verdict)
+	}
+	if got := res.Verdict.Shift.ShiftSec; math.Abs(got-4) > 0.6 {
+		t.Fatalf("suggested shift = %.2f s, want about 4", got)
+	}
+}
+
+func TestVerify_FailWhenNothingIsAnnounced(t *testing.T) {
+	b := testBook(5)
+	var says []announce
+	for _, c := range b.Chapters {
+		says = append(says, narration(c.StartSec+1))
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeFail || res.Verdict == nil || res.Verdict.Refusal == nil {
+		t.Fatalf("want a fail carrying its refusal, got %s", res.Outcome)
+	}
+	if len(res.Verdict.Refusal.Boundaries) != 5 || res.Verdict.Confirmed != 0 {
+		t.Fatalf("the refusal must carry every boundary's numbers: %+v", res.Verdict.Refusal)
+	}
+}
+
+func TestVerify_FailWhenOnlyAFewAreAnnounced(t *testing.T) {
+	b := testBook(10)
+	var says []announce
+	for i, c := range b.Chapters {
+		if i < 3 {
+			says = append(says, announce{at: c.StartSec + 1, text: numberedHeading(i)})
+		}
+		says = append(says, narration(c.StartSec+4))
+	}
+	res := mustVerify(t, newVerifier(&fakeWorker{says: says}), b)
+	if res.Outcome != OutcomeFail || res.Verdict.Confirmed != 3 || res.Verdict.Total != 10 {
+		t.Fatalf("3 of 10 announced must fail the 70%% line, got %s %d/%d", res.Outcome, res.Verdict.Confirmed, res.Verdict.Total)
+	}
+}
+
+func TestVerify_WorkerUnavailableIsIncompleteAndKeepsNoAddress(t *testing.T) {
+	b := testBook(4)
+	terr := &transcribe.TransportError{Endpoints: []string{"http://192.0.2.7:8000"}, Err: errors.New("connection refused")}
+	res := mustVerify(t, newVerifier(&fakeWorker{batchErr: terr}), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseWorkerUnavailable {
+		t.Fatalf("got %s/%s, want incomplete/worker_unavailable", res.Outcome, res.Cause)
+	}
+	if strings.Contains(res.Detail, "192.0.2.7") {
+		t.Fatalf("the stored detail names a worker address: %q", res.Detail)
+	}
+	if !errors.Is(res.Err, terr) {
+		t.Fatalf("the full error must stay available to the caller's log, got %v", res.Err)
+	}
+	if res.Verdict != nil {
+		t.Fatal("an unanswered batch must not carry a verdict")
+	}
+}
+
+func TestVerify_NoAnswerWindowsAreWorkerUnavailable(t *testing.T) {
+	for _, code := range []string{transcribe.PathErrWorkerFault, transcribe.PathErrRequestAbandoned, transcribe.PathErrWorkerMisconfigured} {
+		b := testBook(3)
+		w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(_ string, r *transcribe.BatchResult) {
+			*r = transcribe.BatchResult{Error: code + ": every worker failed"}
+		}}
+		res := mustVerify(t, newVerifier(w), b)
+		if res.Outcome != OutcomeIncomplete || res.Cause != CauseWorkerUnavailable {
+			t.Fatalf("%s: got %s/%s, want incomplete/worker_unavailable", code, res.Outcome, res.Cause)
+		}
+	}
+}
+
+func TestVerify_OffsetPastEndIsAStaleDurationNotAFailure(t *testing.T) {
+	b := testBook(5) // chapters at 100, 400, 700, 1000, 1300; the file is really 1000 s
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), fileLen: 1000}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseStaleDuration {
+		t.Fatalf("got %s/%s, want incomplete/stale_duration: the window is wrong, not the file or the set", res.Outcome, res.Cause)
+	}
+	if !strings.Contains(res.Detail, "offset_past_end") || res.Verdict != nil {
+		t.Fatalf("detail=%q verdict=%v", res.Detail, res.Verdict)
+	}
+}
+
+func TestVerify_ClipShorterThanStoredDurationIsIncomplete(t *testing.T) {
+	b := testBook(4) // last chapter at 1000, window [995, ...]
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), fileLen: 998.5}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseClipShort {
+		t.Fatalf("got %s/%s (%s), want incomplete/clip_short: the unheard boundary is not silence", res.Outcome, res.Cause, res.Detail)
+	}
+	if res.Truncated != 1 {
+		t.Fatalf("truncated = %d, want the one clip the file ended inside", res.Truncated)
+	}
+}
+
+func TestVerify_ATruncatedClipThatStillCoversItsBoundaryIsJudged(t *testing.T) {
+	b := testBook(4)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), fileLen: 1010}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomePass || res.Truncated != 1 {
+		t.Fatalf("got %s truncated=%d, want a pass over a 15 s final clip", res.Outcome, res.Truncated)
+	}
+}
+
+func TestVerify_SegmentsProblem(t *testing.T) {
+	b := testBook(3)
+	for _, tc := range []struct{ name, problem, want string }{
+		{"malformed", "segment 2: start -1 is negative", "start -1 is negative"},
+		{"not reported", "", "did not report segments"},
+	} {
+		w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(key string, r *transcribe.BatchResult) {
+			if strings.HasSuffix(key, "#w1") {
+				r.Segments, r.SegmentsReported, r.SegmentsProblem = nil, false, tc.problem
+			}
+		}}
+		res := mustVerify(t, newVerifier(w), b)
+		if res.Outcome != OutcomeIncomplete || res.Cause != CauseSegmentsUnusable || !strings.Contains(res.Detail, tc.want) {
+			t.Fatalf("%s: got %s/%s %q", tc.name, res.Outcome, res.Cause, res.Detail)
+		}
+	}
+}
+
+func TestVerify_SegmentsOutsideTheClipAreIncompleteNotAVerdict(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(_ string, r *transcribe.BatchResult) {
+		// Book-absolute times from a worker that ignored the offset.
+		r.Segments = []transcribe.Segment{{Start: 900, End: 902, Text: "Chapter one."}}
+	}}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseSegmentsUnusable {
+		t.Fatalf("got %s/%s", res.Outcome, res.Cause)
+	}
+}
+
+func TestVerify_WindowFailureKeepsTheCodeAndNotTheText(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(key string, r *transcribe.BatchResult) {
+		if strings.HasSuffix(key, "#w0") {
+			*r = transcribe.BatchResult{Error: transcribe.PathErrFFmpeg + ": cannot open /mnt/library/secret/path.m4b"}
+		}
+	}}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseWindowFailed || !strings.Contains(res.Detail, "ffmpeg_error") {
+		t.Fatalf("got %s/%s %q", res.Outcome, res.Cause, res.Detail)
+	}
+	if strings.Contains(res.Detail, "/mnt/") {
+		t.Fatalf("the worker's text, which can name a path, was kept: %q", res.Detail)
+	}
+}
+
+func TestVerify_RejectedWindow(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(_ string, r *transcribe.BatchResult) {
+		*r = transcribe.BatchResult{Error: transcribe.PathErrBadRequest + ": offset_invalid"}
+	}}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseWindowRejected {
+		t.Fatalf("got %s/%s, want incomplete/window_rejected", res.Outcome, res.Cause)
+	}
+}
+
+func TestVerify_MissingAnswer(t *testing.T) {
+	b := testBook(3)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), drop: func(key string) bool { return strings.HasSuffix(key, "#w2") }}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Outcome != OutcomeIncomplete || res.Cause != CauseMissingResult {
+		t.Fatalf("got %s/%s, want incomplete/missing_result", res.Outcome, res.Cause)
+	}
+}
+
+func TestVerify_TheMostActionableCauseIsReported(t *testing.T) {
+	b := testBook(4)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1), mutate: func(key string, r *transcribe.BatchResult) {
+		switch {
+		case strings.HasSuffix(key, "#w0"):
+			*r = transcribe.BatchResult{Error: transcribe.PathErrFFmpeg + ": x"}
+		case strings.HasSuffix(key, "#w1"):
+			*r = transcribe.BatchResult{Error: transcribe.PathErrWorkerFault + ": x"}
+		}
+	}}
+	res := mustVerify(t, newVerifier(w), b)
+	if res.Cause != CauseWorkerUnavailable {
+		t.Fatalf("cause = %s: an unreachable worker explains the other symptoms and must lead", res.Cause)
+	}
+}
+
+func TestVerify_NeedsNoWorkerForABookThatCannotBeJudged(t *testing.T) {
+	cases := []struct {
+		name  string
+		edit  func(*Book)
+		out   Outcome
+		cause Cause
+	}{
+		{"no chapters", func(b *Book) { b.Chapters = nil }, OutcomeFail, CauseInvalidSet},
+		{"not increasing", func(b *Book) { b.Chapters[2].StartSec = b.Chapters[1].StartSec }, OutcomeFail, CauseInvalidSet},
+		{"negative start", func(b *Book) { b.Chapters[0].StartSec = -1 }, OutcomeFail, CauseInvalidSet},
+		{"nan start", func(b *Book) { b.Chapters[0].StartSec = math.NaN() }, OutcomeFail, CauseInvalidSet},
+		{"no path", func(b *Book) { b.Path = "  " }, OutcomeIncomplete, CauseNoFile},
+		{"no duration", func(b *Book) { b.DurationSec = 0 }, OutcomeIncomplete, CauseStaleDuration},
+		{"chapter past duration", func(b *Book) { b.DurationSec = b.Chapters[3].StartSec }, OutcomeIncomplete, CauseStaleDuration},
+	}
+	for _, tc := range cases {
+		b := testBook(5)
+		tc.edit(&b)
+		w := &fakeWorker{}
+		res := mustVerify(t, newVerifier(w), b)
+		if res.Outcome != tc.out || res.Cause != tc.cause {
+			t.Errorf("%s: got %s/%s, want %s/%s", tc.name, res.Outcome, res.Cause, tc.out, tc.cause)
+		}
+		if w.calls != 0 {
+			t.Errorf("%s: the worker was called %d times for a book that needed no transcript", tc.name, w.calls)
+		}
+	}
+}
+
+func TestVerify_ACancelledContextIsAnErrorNotAVerdict(t *testing.T) {
+	b := testBook(3)
+	ctx, cancel := context.WithCancel(context.Background())
+	v := Verifier{Cfg: DefaultConfig(), Transcribe: func(c context.Context, jobs map[string]transcribe.PathJob, o transcribe.BatchOptions) (map[string]transcribe.BatchResult, error) {
+		cancel()
+		return nil, &transcribe.TransportError{Err: c.Err()}
+	}}
+	if _, err := v.Verify(ctx, b); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled: a stopped run must not record the book as unreachable", err)
+	}
+}
+
+func TestVerify_RejectsABadConfigAndAMissingTranscriber(t *testing.T) {
+	b := testBook(3)
+	bad := Verifier{Transcribe: (&fakeWorker{}).transcribe, Cfg: DefaultConfig()}
+	bad.Cfg.Plan.LengthSec = 0
+	if _, err := bad.Verify(context.Background(), b); err == nil {
+		t.Fatal("a plan config with no window length must be an error")
+	}
+	if _, err := (Verifier{Cfg: DefaultConfig()}).Verify(context.Background(), b); err == nil {
+		t.Fatal("a Verifier with no transcriber must be an error")
+	}
+}
+
+func TestPlan_NeverAsksForMoreThanAWorkerTakes(t *testing.T) {
+	// 150 chapters 5 s apart merge into one 765 s window.
+	chs := make([]Chapter, 150)
+	for i := range chs {
+		chs[i] = Chapter{StartSec: 100 + 5*float64(i), Title: "The Long Halloween"}
+	}
+	b := Book{ID: "bk", Path: "/library/x.m4b", DurationSec: 5000, Chapters: chs}
+	pl, early, err := (Verifier{Cfg: DefaultConfig()}).Plan(b)
+	if err != nil || early != nil {
+		t.Fatalf("plan: %v %v", err, early)
+	}
+	if len(pl.Order) < 2 {
+		t.Fatalf("a 765 s stretch must be split, got %d job(s)", len(pl.Order))
+	}
+	prevEnd := -1.0
+	for _, key := range pl.Order {
+		j := pl.Jobs[key]
+		if j.Seconds < 1 || j.Seconds > maxClipSec {
+			t.Fatalf("%s asks for %d s, the worker takes 1..%d", key, j.Seconds, maxClipSec)
+		}
+		if j.Window.Offset < prevEnd {
+			t.Fatalf("%s starts at %v, before the previous clip ends (%v)", key, j.Window.Offset, prevEnd)
+		}
+		prevEnd = j.Window.Offset + float64(j.Seconds)
+	}
+}
+
+func TestPlan_RoundingUpNeverMakesTwoClipsOverlap(t *testing.T) {
+	// Windows [95, 134.9] and [134.95, ...]: the first is 39.9 s long, which
+	// rounds up to 40 s and would end at 135, 50 ms into the second.
+	b := Book{ID: "bk", Path: "/library/x.m4b", DurationSec: 1000, Chapters: []Chapter{
+		{StartSec: 100, Title: "Year One"}, {StartSec: 119.9, Title: "Hush"}, {StartSec: 139.95, Title: "Knightfall"},
+	}}
+	pl, early, err := (Verifier{Cfg: DefaultConfig()}).Plan(b)
+	if err != nil || early != nil {
+		t.Fatalf("plan: %v %v", err, early)
+	}
+	if len(pl.Order) != 2 {
+		t.Fatalf("want two clips, got %d", len(pl.Order))
+	}
+	first, second := pl.Jobs[pl.Order[0]], pl.Jobs[pl.Order[1]]
+	if end := first.Window.Offset + float64(first.Seconds); end > second.Window.Offset {
+		t.Fatalf("first clip ends at %v, past the second's start %v: one heading would get two identities", end, second.Window.Offset)
+	}
+	// And the whole job still runs: the pool accepts what the planner produced.
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1)}
+	if res := mustVerify(t, newVerifier(w), b); res.Cause == CauseSegmentsUnusable {
+		t.Fatalf("the matcher refused the clips: %s", res.Detail)
+	}
+}
+
+func TestPlan_ReportsTheCostOfALiveRun(t *testing.T) {
+	pl, early, err := (Verifier{Cfg: DefaultConfig()}).Plan(testBook(5))
+	if err != nil || early != nil {
+		t.Fatalf("plan: %v %v", err, early)
+	}
+	if len(pl.Order) != 5 || pl.AudioSec() != 100 {
+		t.Fatalf("plan = %d clips, %d s; want 5 clips and 100 s", len(pl.Order), pl.AudioSec())
+	}
+}
+
+func TestVerify_IsSafeToShareAcrossGoroutines(t *testing.T) {
+	b := testBook(5)
+	w := &fakeWorker{says: announcedSet(b.Chapters, 1)}
+	v := newVerifier(w)
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if res, err := v.Verify(context.Background(), b); err != nil || res.Outcome != OutcomePass {
+				t.Errorf("concurrent verify: %v %s", err, res.Outcome)
+			}
+		}()
+	}
+	wg.Wait()
+}

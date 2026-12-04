@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/plugin.go
-// version: 1.94.1
+// version: 1.94.2
 // guid: b2c3d4e5-f6a7-8901-bcde-123456789012
-// last-edited: 2026-11-19
+// last-edited: 2026-12-04
 
 package maintenance
 
@@ -336,6 +336,10 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		// their folder, without the classifier gate probe-directory-books applies.
 		p.buildFolderBookFilesDef(),
 		p.chaptersBackfillDef(),
+		// chapters-verify is chapters-backfill's CHECK: it hears the narration at each
+		// stored boundary and records a verdict. It writes no chapter (step C2 of the
+		// chapters plan; C3 acts on a verdict).
+		p.chaptersVerifyDef(),
 		p.itunesHealDef(),
 		p.introTranscribeDef(),
 		p.fileIntroTranscribeDef(),
