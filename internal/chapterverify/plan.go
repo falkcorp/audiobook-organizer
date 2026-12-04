@@ -49,12 +49,13 @@ func PlanWindows(chapters []Chapter, totalSec float64, cfg PlanConfig) ([]Window
 	for i, c := range chapters {
 		starts[i] = c.StartSec
 	}
-	return planAround(starts, totalSec, cfg)
+	return planAround(starts, nil, totalSec, cfg)
 }
 
-// planAround is PlanWindows for bare boundary times; DetectChapters plans its
-// gap windows with it.
-func planAround(boundaries []float64, totalSec float64, cfg PlanConfig) ([]Window, error) {
+// planAround is PlanWindows for bare boundary times; PlanGapWindows plans its
+// windows with it. ids names each boundary in Window.Boundaries; nil means its
+// position in boundaries.
+func planAround(boundaries []float64, ids []int, totalSec float64, cfg PlanConfig) ([]Window, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -63,12 +64,16 @@ func planAround(boundaries []float64, totalSec float64, cfg PlanConfig) ([]Windo
 	}
 	wins := make([]Window, 0, len(boundaries))
 	for i, b := range boundaries {
+		id := i
+		if ids != nil {
+			id = ids[i]
+		}
 		if !finite(b) || b < 0 || b >= totalSec {
-			return nil, fmt.Errorf("chapterverify: boundary %d at %v s is outside the book [0, %v)", i, b, totalSec)
+			return nil, fmt.Errorf("chapterverify: boundary %d at %v s is outside the book [0, %v)", id, b, totalSec)
 		}
 		start := math.Max(0, b-cfg.LeadSec)
 		end := math.Min(totalSec, b-cfg.LeadSec+cfg.LengthSec)
-		wins = append(wins, Window{StartSec: start, EndSec: end, Boundaries: []int{i}})
+		wins = append(wins, Window{StartSec: start, EndSec: end, Boundaries: []int{id}})
 	}
 	sort.SliceStable(wins, func(i, j int) bool {
 		if wins[i].StartSec != wins[j].StartSec {

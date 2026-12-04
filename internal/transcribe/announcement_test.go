@@ -43,3 +43,24 @@ func TestParseAnnouncement(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSpokenNumber(t *testing.T) {
+	tests := []struct {
+		in     string
+		want   int
+		wantOK bool
+	}{
+		{"7", 7, true}, {"07", 7, true}, {"007", 7, true}, {"Seven.", 7, true}, {"seven", 7, true},
+		{"twenty-one", 21, true}, {"Twenty one.", 21, true}, {"one hundred and five", 105, true},
+		{" 12! ", 12, true}, {"100", 100, true},
+		{"", 0, false}, {"I.", 0, false}, {"IV", 0, false}, {"seven eleven", 0, false},
+		{"1939", 0, false}, {"12th", 0, false}, {"first", 0, false}, {"Bruce", 0, false},
+		{"7 The Cowl", 0, false}, {"seven of nine", 0, false},
+	}
+	for _, tc := range tests {
+		got, ok := ParseSpokenNumber(tc.in)
+		if ok != tc.wantOK || (ok && got != tc.want) {
+			t.Errorf("ParseSpokenNumber(%q) = %d, %v; want %d, %v", tc.in, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}
