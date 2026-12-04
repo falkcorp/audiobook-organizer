@@ -80,6 +80,14 @@ type fileOwnershipVerdict struct {
 	// saveBookToDatabase holds the folder parse against this row
 	// (lookupScanExisting).
 	sameBook string
+	// regroup is set on a skip whose scanned group spans more than one
+	// existing unit: files owned by several books, a group with files only
+	// retired rows claim, or a group laid over a book at its first file that
+	// owns none of its files. It maps every scanned file to the one book
+	// that owns it (the counting rule of step 3) or to "" when no book or
+	// more than one does. groupFilesIntoBooks hands such a group back to the
+	// existing books, one book per owner (deferGroupsToOwnership).
+	regroup map[string]string
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -183,7 +191,11 @@ const (
 //     retired file (appendTo).
 //  5. Everything else is a fragment and is skipped: files owned by a
 //     different book, owned files mixed with unowned ones in any other shape,
-//     files owned by several books.
+//     files owned by several books. When the skipped group spans more than one
+//     existing unit (several owners, a retired-only file, a book at the first
+//     file owning none of the files), the verdict also carries regroup, the
+//     owner of each file, so the grouping can be handed back to those books
+//     before any save (deferGroupsToOwnership).
 //
 // A store error is returned, never read as "unowned": the caller fails closed.
 func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
@@ -275,6 +287,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 
 	if v, ok := retiredOnlyVerdict(scanned, fileOwners, retired); ok {
+		v.regroup = ownerOfEachFile(scanned, fileOwners, state, anyLive)
 		return v, nil
 	}
 
@@ -306,7 +319,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	if len(owned) == 0 {
 		if overlays("") {
 			return fileOwnershipVerdict{skip: true, owners: []string{atPath.ID},
-				reason: "another book already sits at this group's first file; the group would overwrite it"}, nil
+				reason:  "another book already sits at this group's first file; the group would overwrite it",
+				regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive)}, nil
 		}
 		return fileOwnershipVerdict{}, nil
 	}
@@ -317,7 +331,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	slices.Sort(owners)
 
 	if len(owners) > 1 {
-		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books"}, nil
+		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books",
+			regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive)}, nil
 	}
 
 	// One owner. It is this same book only when every one of its PRESENT rows
@@ -361,6 +376,29 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 	return fileOwnershipVerdict{skip: true, owners: owners,
 		reason: "some files are owned by another book and some are not"}, nil
+}
+
+// ownerOfEachFile maps every scanned file to the one book that owns it under
+// checkFileOwnership's counting rule (a soft-deleted owner does not count when
+// any scanned file has a live owner), or to "" when no book does or more than
+// one does. A file only retired rows claim has no owner here.
+func ownerOfEachFile(scanned map[string]struct{}, fileOwners map[string][]string, state map[string]ownerState, anyLive bool) map[string]string {
+	out := make(map[string]string, len(scanned))
+	for f := range scanned {
+		owner, n := "", 0
+		for _, id := range fileOwners[f] {
+			if anyLive && state[id] == ownerSoftDeleted {
+				continue
+			}
+			owner = id
+			n++
+		}
+		if n != 1 {
+			owner = ""
+		}
+		out[f] = owner
+	}
+	return out
 }
 
 // isRetiredShell reports whether bookID is a book some retired version was
