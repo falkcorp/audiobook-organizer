@@ -1,7 +1,7 @@
 <!-- file: docs/plans/platform-core/STATE.md -->
-<!-- version: 1.61.1 -->
+<!-- version: 1.62.0 -->
 <!-- guid: 621bd548-9bb0-45e1-8e7b-31d3f7ef650e -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-12-05 -->
 
 # Platform-core planning operation — state
 
@@ -70,6 +70,30 @@ scheduler `TaskDefinition` fires keep that cadence; `deluge.protected-paths-sync
 S2 adopted (no flip-upgrade test; M8 registered once as `books.rewrite`, kept last). Advisor S3 + S5 adopted (the
 freeze is the repository variable `RELEASE_FREEZE`, toggled by the owner in OWNER-02, OWNER-03, before F3-08 and in
 OWNER-05; R2-02 removed). Recorded in spec 02 §2.6 and OWNER-01.
+
+## Status (2026-12-05)
+
+This section supersedes the F4-08 lines of the 2026-11-27 status below. The rest of that section stands.
+
+- **F4-08, the sign-in flip, is live in production since 2026-12-02.** The owner confirmed the deploy on 2026-12-05.
+  - The first prod-copy rehearsal failed at cell 6: a real per-user merge measured 127.65 MB, over the provisional
+    64 MiB identity merge batch cap. The owner raised the cap to 256 MiB (#5066). The rest of the fix-forward landed as
+    one integration PR, #5067, merged 2026-11-28.
+  - Rehearsal 3 ran on the deploy SHA `6185c78faa6c3c7db0c051b1825388ac38a273c1`, the merge of #5144. Its verdict was
+    READY at 2026-12-02 07:25 EST, after the restore-twice re-run (3c). Every line passed or was accepted by name by
+    the owner: `boot_refuses_78` (Pebble housekeeping plus the refused boot's own log lines), the M3 "verified" log
+    line (printed only by #5070), cut-states R7 on a read-only snapshot, and the no-network asin-backfill failure
+    after a rollback-restore.
+  - The Step 0 helper install script (#5147) merged 2026-12-02. Books level 2 (M3) is pinned in `ShippedLevels` by
+    #5154.
+  - Pre-release `v0.232.1-rc.93` (cut from the unfixed #5061 commit) stays marked "do not install".
+- **Flips live in production: 2 of 8** (F3-07 since 2026-11-22, F4-08 since 2026-12-02).
+- **Remaining plan tasks: 17.** F5-18, F6-03, F7-09, F8-04a, F8-04b, R2-01, OWNER-05, F9-02, F9-03, F9-04, F9-05, R3-01,
+  R3-02, R3-03, R3-04, R3-05, OWNER-06.
+- **Order from here:** F5-18; then F6-03 with F8-04a, and F7-09 with F8-04b, each pair rehearsed together and deployed
+  once; R2-01 and OWNER-05; then R3 and the web shell.
+- **Rollback after the identity flip** is `make rollback-restore`, never a plain `make rollback`: the pre-flip binary
+  refuses the flipped store with exit 78 (rehearsal 3, pass 3 `older`).
 
 ## Status (2026-11-27)
 
