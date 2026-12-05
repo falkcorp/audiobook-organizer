@@ -434,20 +434,26 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 		if err != nil {
 			return fmt.Errorf("credits of %s: %w", survivor.ID, err)
 		}
+		targets := make([][]carryCredit, len(cands))
 		lists := make([][]string, len(cands))
 		for i, c := range cands {
-			if lists[i], err = env.creditedNames(c.src, c.a); err != nil {
+			if targets[i], err = env.targetCredits(c.src, c.a, survivor.ID); err != nil {
 				return err
 			}
+			lists[i] = carryCreditNames(targets[i])
 		}
 		best, ok := mostCompleteCredit(lists)
-		if slices.ContainsFunc(own, func(c carryCredit) bool { return c.Name != "" && realAuthorOf(c.Name, &c.AuthorID, env.dir) != nil }) {
+		if slices.ContainsFunc(own, func(c carryCredit) bool { return creditIsAuthor(c.Name, c.AuthorID, env.dir) }) {
 			// A real credit behind a placeholder primary: the survivor is not
 			// as bare as its primary says, and replacing the list would drop
 			// it. Left alone, with one exception: the list IS the carry's
 			// target already (a run cut off after the credits and before the
-			// primary), where the primary is what is left to write.
-			if !ok || !sameCreditNames(carryCreditNames(own, env.dir), lists[best]) {
+			// primary), where the primary is what is left to write. "Is the
+			// target" is the judgement carryAuthorOnto makes under the lock
+			// (undo.SameJunction: the same people, roles and positions), not a
+			// comparison of names, so the preview never promises an author the
+			// apply then skips.
+			if !ok || !undo.SameJunction(carryBookAuthors(own), carryBookAuthors(targets[best])) {
 				return nil
 			}
 		}
@@ -467,60 +473,72 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 // creditIsAuthor reports whether a credit row names a person the carry counts
 // as credited: its author row exists (name != "") and the name is not a
 // placeholder ("Unknown", "read by narrator") nor the folder's own name
-// (realAuthorOf). One predicate for the list a source is judged by
-// (creditedNames), the list the survivor is given (carryAuthorCredits) and the
-// survivor's own list (carryCreditNames), so they stay the same list.
+// (realAuthorOf). One predicate for the list a source is judged by and the list
+// the survivor is given (both carryTarget) and for the survivor's own credits
+// (planAuthorCarry), so they stay the same list.
 func creditIsAuthor(name string, authorID int, dir string) bool {
 	return name != "" && realAuthorOf(name, &authorID, dir) != nil
 }
 
-// carryCreditNames are the names of credits that count as authors
-// (creditIsAuthor), in order: a dangling or placeholder credit has none.
-func carryCreditNames(cs []carryCredit, dir string) []string {
-	out := make([]string, 0, len(cs))
-	for _, c := range cs {
+// carryTarget is the ordered credit list a survivor takes from a source whose
+// credits are src (a book's credits with each author's name): the source's
+// junction in position order without the credits that name no one
+// (creditIsAuthor: a dangling author, a placeholder), the author the plan names
+// (primary) put first when the source's junction does not hold it (a legacy book
+// whose credit rows were never written), renumbered 0..n-1 (the store breaks
+// position ties by author id, which would change the filing author) and rebound
+// to survivorID. It is the one definition of that list: the names a source is
+// judged by (carryCreditNames), what the plan compares the survivor's own list
+// with, and what carryAuthorOnto writes are all this list, so they cannot drift.
+func carryTarget(src []carryCredit, primary carryAuthor, survivorID, dir string) []carryCredit {
+	sorted := append([]carryCredit(nil), src...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
+	list := make([]carryCredit, 0, len(sorted)+1)
+	for _, c := range sorted {
 		if creditIsAuthor(c.Name, c.AuthorID, dir) {
-			out = append(out, c.Name)
+			list = append(list, c)
 		}
+	}
+	if !slices.ContainsFunc(list, func(c carryCredit) bool { return c.AuthorID == primary.ID }) {
+		first := carryCredit{BookAuthor: database.BookAuthor{AuthorID: primary.ID, Role: "author"}, Name: primary.Name}
+		list = append([]carryCredit{first}, list...)
+	}
+	for i := range list {
+		list[i].BookID = survivorID
+		list[i].Position = i
+		if list[i].Role == "" {
+			list[i].Role = "author"
+		}
+	}
+	return list
+}
+
+// carryCreditNames are the names of a credit list, in order.
+func carryCreditNames(cs []carryCredit) []string {
+	out := make([]string, len(cs))
+	for i, c := range cs {
+		out[i] = c.Name
 	}
 	return out
 }
 
-// sameCreditNames reports whether two credit lists name the same people in the
-// same order (case and spacing aside, as authorname.CreditIncludes compares).
-func sameCreditNames(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
+// carryBookAuthors are the credit rows of a credit list, in order.
+func carryBookAuthors(cs []carryCredit) []database.BookAuthor {
+	out := make([]database.BookAuthor, len(cs))
+	for i, c := range cs {
+		out[i] = c.BookAuthor
 	}
-	for i := range a {
-		if !authorname.CreditIncludes(a[i], b[i]) || !authorname.CreditIncludes(b[i], a[i]) {
-			return false
-		}
-	}
-	return true
+	return out
 }
 
-// creditedNames are the names a source credits, in order: its junction without
-// the credits that name no one (a dangling author, a placeholder), with its
-// primary first when the junction does not hold it (a legacy book whose credit
-// rows were never written), exactly the list carryAuthorCredits copies.
-func (e carryEnv) creditedNames(src string, primary carryAuthor) ([]string, error) {
+// targetCredits is the list survivorID takes from source src (carryTarget), read
+// through the environment's credits.
+func (e carryEnv) targetCredits(src string, primary carryAuthor, survivorID string) ([]carryCredit, error) {
 	cr, err := e.credits(src)
 	if err != nil {
 		return nil, fmt.Errorf("credits of %s: %w", src, err)
 	}
-	var names []string
-	hasPrimary := false
-	for _, c := range cr {
-		hasPrimary = hasPrimary || c.AuthorID == primary.ID
-		if creditIsAuthor(c.Name, c.AuthorID, e.dir) {
-			names = append(names, c.Name)
-		}
-	}
-	if !hasPrimary {
-		names = append([]string{primary.Name}, names...)
-	}
-	return names, nil
+	return carryTarget(cr, primary, survivorID, e.dir), nil
 }
 
 func creditStrings(lists [][]string) []string {
@@ -731,13 +749,6 @@ func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, dir, survivor
 			},
 			func(b *database.Book) { b.AddedAt = t })
 	}
-	if err == nil && plan.Narrator != nil {
-		var did bool
-		did, err = carryNarratorOnto(store, w, survivorID, *plan.Narrator)
-		if did {
-			steps++
-		}
-	}
 	if err == nil && plan.ASIN != nil {
 		v := plan.ASIN
 		err = step("asin", func(cur *database.Book) bool { return emptyStr(cur.ASIN) }, func(b *database.Book) { b.ASIN = v })
@@ -749,9 +760,21 @@ func carryOntoSurvivor(store OpsStore, w *repairs.Writer, rootDir, dir, survivor
 			steps++
 		}
 	}
+	// The author goes before the narrator: the narrator credit is resolved
+	// against the survivor's authors as they stand (carryNarratorOnto), so an
+	// author the carry has just given the survivor is dropped from the narrator
+	// junction as the store's own sync would drop it, instead of being left in it
+	// beside the column.
 	if err == nil && plan.Author != nil {
 		var did bool
 		did, err = carryAuthorOnto(store, w, dir, survivorID, plan.Author)
+		if did {
+			steps++
+		}
+	}
+	if err == nil && plan.Narrator != nil {
+		var did bool
+		did, err = carryNarratorOnto(store, w, survivorID, *plan.Narrator)
 		if did {
 			steps++
 		}
@@ -963,40 +986,13 @@ func storeRealAuthor(store OpsStore, b *database.Book, dir string) (*carryAuthor
 }
 
 // carryAuthorCredits is the ordered credit list the survivor takes from the
-// source book from: its junction in position order, without the credits that
-// name no one (creditIsAuthor: a dangling author, a placeholder), renumbered
-// 0..n-1 (the store breaks position ties by author id, which would change the
-// filing author), rebound to survivorID, and the author the plan names put first
-// when the source's junction does not hold it (a legacy book whose credit rows
-// were never written).
+// source book a.From (carryTarget over the source's stored credits).
 func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor, dir string) ([]database.BookAuthor, error) {
-	src, err := store.GetBookAuthors(a.From)
+	src, err := storeCredits(store, a.From)
 	if err != nil {
 		return nil, fmt.Errorf("read credits of %s: %w", a.From, err)
 	}
-	sorted := append([]database.BookAuthor(nil), src...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
-	list := make([]database.BookAuthor, 0, len(sorted))
-	for _, c := range sorted {
-		ca, err := store.GetAuthorByID(c.AuthorID)
-		if err != nil {
-			return nil, fmt.Errorf("read author %d: %w", c.AuthorID, err)
-		}
-		if ca != nil && creditIsAuthor(ca.Name, ca.ID, dir) {
-			list = append(list, c)
-		}
-	}
-	if !slices.ContainsFunc(list, func(c database.BookAuthor) bool { return c.AuthorID == a.ID }) {
-		list = append([]database.BookAuthor{{AuthorID: a.ID, Role: "author"}}, list...)
-	}
-	for i := range list {
-		list[i].BookID = survivorID
-		list[i].Position = i
-		if list[i].Role == "" {
-			list[i].Role = "author"
-		}
-	}
-	return list, nil
+	return carryBookAuthors(carryTarget(src, *a, survivorID, dir)), nil
 }
 
 // carryAuthorOnto gives survivorID the author a: the credit list of the source
@@ -1033,7 +1029,10 @@ func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, 
 			return repairs.UndoEntry{}, database.ErrSkipBookWrite
 		}
 		// A list that is the target already (the older carry cut off after the
-		// credits) has the primary left to write; any other list must hold no
+		// credits, or a survivor that already credits exactly that cast) has the
+		// primary left to write; "the target" is undo.SameJunction (the same
+		// people, roles and positions), the judgement planAuthorCarry makes too.
+		// Any other list must hold no
 		// real credit: a real credit behind a placeholder primary means the
 		// survivor is not as bare as the plan judged, and replacing the list
 		// would drop it.

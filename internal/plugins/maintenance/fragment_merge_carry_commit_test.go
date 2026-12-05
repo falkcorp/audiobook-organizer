@@ -81,27 +81,6 @@ func (s *countStore) ModifyBookCredits(id string, fn func(*database.Book, *datab
 	return m.ModifyBookCredits(id, fn)
 }
 
-// revertHookStore runs hook just before the revert's junction write
-// (ModifyBookNarrators), the window where a narrator can be credited between the
-// revert's reads and its write.
-type revertHookStore struct {
-	database.Store
-	hook func()
-}
-
-func (s revertHookStore) Unwrap() database.Store { return s.Store }
-
-func (s revertHookStore) ModifyBookNarrators(id string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error) {
-	if s.hook != nil {
-		s.hook()
-	}
-	m, ok := database.AsCapability[database.BookCreditsModifier](s.Store)
-	if !ok {
-		return nil, database.ErrBookCreditsUnsupported
-	}
-	return m.ModifyBookNarrators(id, fn)
-}
-
 // narrowCredit builds a credit row.
 func narrowCredit(id int, role string) database.BookAuthor {
 	return database.BookAuthor{AuthorID: id, Role: role}
@@ -309,9 +288,9 @@ func carryAlfred(t *testing.T, f *fragFixture, opID string) (survivor string) {
 }
 
 // ITEM 2. The narrator revert's junction check and write are one step under the
-// book_narrators stripe (ModifyBookNarrators): a narrator credited AFTER the
-// revert read the junction and BEFORE it wrote is judged by the write itself,
-// refused as a later change, never wiped.
+// book's stripes (ModifyBookCredits): a narrator credited AFTER the revert
+// started and BEFORE its commit is judged by the commit itself, refused as a
+// later change, never wiped.
 func TestFragmentMergeCarry_NarratorRevertChecksInsideTheLock(t *testing.T) {
 	f := newFragFixture(t)
 	const opID = "op-narr-revert-race"
@@ -319,7 +298,7 @@ func TestFragmentMergeCarry_NarratorRevertChecksInsideTheLock(t *testing.T) {
 	lucius, err := f.s.CreateNarrator("Lucius Fox")
 	require.NoError(t, err)
 	hooked := 0
-	store := revertHookStore{Store: f.s, hook: func() {
+	store := commitHookStore{Store: f.s, hook: func() {
 		hooked++
 		rows := append(narratorRows(t, f, survivor), database.BookNarrator{BookID: survivor, NarratorID: lucius.ID, Role: "co-narrator", Position: 1})
 		require.NoError(t, f.s.SetBookNarrators(survivor, rows))
