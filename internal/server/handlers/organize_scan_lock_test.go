@@ -108,7 +108,7 @@ func inPlaceSvc() *countingOrganizeSvc {
 func TestOrganizeBook_WaitsForTheScannerThenOrganizes(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	scan := lockBook(t, "b1")
 
 	done := make(chan *httptest.ResponseRecorder, 1)
@@ -140,7 +140,7 @@ func TestOrganizeBook_WaitsForTheScannerThenOrganizes(t *testing.T) {
 func TestOrganizeBook_LocksTheLibraryCopyItActsOn(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(func(b *database.Book) (*database.Book, bool, *database.Book) {
 		cp := *b
 		cp.ID = "s1"
@@ -173,7 +173,7 @@ func TestOrganizeBook_OtherBookHeldDoesNotWait(t *testing.T) {
 	defer handlers.SetOrganizeBookLockWaitForTest(5 * time.Second)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	lockBook(t, "other")
 
 	start := time.Now()
@@ -191,7 +191,7 @@ func TestOrganizeBook_HeldPastTheBoundIsQueuedNot409(t *testing.T) {
 	defer handlers.SetOrganizeBookLockWaitForTest(30 * time.Millisecond)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	q := &fakeOrganizeQueuer{}
 	h.SetOrganizeQueuer(q)
 	lockBook(t, "b1")
@@ -213,7 +213,7 @@ func TestOrganizeBook_HeldPastTheBoundIsQueuedNot409(t *testing.T) {
 func TestRunQueuedOrganize_WaitsThenRunsAndReportsFailure(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	scan := lockBook(t, "b1")
 
 	done := make(chan error, 1)
@@ -231,7 +231,7 @@ func TestRunQueuedOrganize_WaitsThenRunsAndReportsFailure(t *testing.T) {
 	}
 
 	failing := &countingOrganizeSvc{err: errors.New("disk on fire")}
-	h2 := handlers.NewOrganizeHandler(store, nil, failing, nil, false)
+	h2 := handlers.NewOrganizeHandler(store, nil, failing, nil)
 	err := h2.RunQueuedOrganize(context.Background(), "b1", nil)
 	if err == nil || !strings.Contains(err.Error(), "disk on fire") {
 		t.Fatalf("want the organize failure reported, got %v", err)
@@ -255,7 +255,7 @@ func unsettledResolver() func(*database.Book) (*database.Book, bool, *database.B
 func TestOrganizeBook_UnsettledLockSetQueuesAndTouchesNothing(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(unsettledResolver())
 	q := &fakeOrganizeQueuer{}
 	h.SetOrganizeQueuer(q)
@@ -281,7 +281,7 @@ func TestRunQueuedOrganize_UnsettledLockSetFailsWithoutOrganizing(t *testing.T) 
 	defer handlers.SetOrganizeUnsettledRetryForTest(2, time.Millisecond)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(unsettledResolver())
 
 	err := h.RunQueuedOrganize(context.Background(), "b1", nil)
@@ -304,7 +304,7 @@ func TestRunQueuedOrganize_UnsettledLockSetFailsWithoutOrganizing(t *testing.T) 
 func TestOrganizeBook_CopyAppearingAfterTheLockSetSettledRetriesAndOrganizesTheCopy(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(false))
 
 	w := organizeRequest(h, "b1")
@@ -325,7 +325,7 @@ func TestOrganizeBook_CopyAppearingAfterTheLockSetSettledRetriesAndOrganizesTheC
 func TestOrganizeBook_CoreUnsettledOnEveryAttemptAnswers409(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(true))
 
 	w := organizeRequest(h, "b1")
@@ -348,7 +348,7 @@ func TestOrganizeBook_CoreUnsettledOnEveryAttemptAnswers409(t *testing.T) {
 func TestOrganizeBook_CoreUnsettledOnEveryAttemptIsQueued(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(true))
 	q := &fakeOrganizeQueuer{}
 	h.SetOrganizeQueuer(q)
@@ -375,7 +375,7 @@ func TestOrganizeBook_CoreUnsettledOnEveryAttemptIsQueued(t *testing.T) {
 func TestOrganizeBook_HeldLibraryCopyIsTheSubjectWithoutAnotherResolution(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	var calls atomic.Int32
 	h.SetLibraryCopyResolver(func(b *database.Book) (*database.Book, bool, *database.Book) {
 		if calls.Add(1) > 2 {
@@ -405,7 +405,7 @@ func TestRunQueuedOrganize_CopyAppearingAfterTheLockSetSettledRetriesThenOrganiz
 	defer handlers.SetOrganizeUnsettledRetryForTest(5, time.Millisecond)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(false))
 
 	if err := h.RunQueuedOrganize(context.Background(), "b1", nil); err != nil {
@@ -426,7 +426,7 @@ func TestRunQueuedOrganize_CoreUnsettledOnEveryAttemptFailsTheOp(t *testing.T) {
 	defer handlers.SetOrganizeUnsettledRetryForTest(3, time.Millisecond)()
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(copyAppearsAtCoreCheck(true))
 
 	err := h.RunQueuedOrganize(context.Background(), "b1", nil)
@@ -448,7 +448,7 @@ func TestRunQueuedOrganize_CoreUnsettledOnEveryAttemptFailsTheOp(t *testing.T) {
 func TestOrganizeBook_CoreRecheckFindingARetiredCopyRefuses(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	var calls atomic.Int32
 	h.SetLibraryCopyResolver(func(b *database.Book) (*database.Book, bool, *database.Book) {
 		if calls.Add(1) <= 2 {
@@ -486,7 +486,7 @@ func TestOrganizeBook_CoreRecheckFindingARetiredCopyRefuses(t *testing.T) {
 func TestOrganizeBook_RetiredCopyAnsweredUnderTheHoldStands(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	var calls atomic.Int32
 	h.SetLibraryCopyResolver(func(b *database.Book) (*database.Book, bool, *database.Book) {
 		if calls.Add(1) <= 2 {
@@ -517,7 +517,7 @@ func TestOrganizeBook_RetiredCopyAnsweredUnderTheHoldStands(t *testing.T) {
 func TestRunQueuedOrganize_RetiredCopyFailureNamesTheCopy(t *testing.T) {
 	store := &organizeStoreFake{book: &database.Book{ID: "b1", FilePath: "/lib/Old/Old.m4b"}}
 	svc := inPlaceSvc()
-	h := handlers.NewOrganizeHandler(store, nil, svc, nil, false)
+	h := handlers.NewOrganizeHandler(store, nil, svc, nil)
 	h.SetLibraryCopyResolver(func(b *database.Book) (*database.Book, bool, *database.Book) {
 		return nil, false, &database.Book{ID: "s1-the-copy", FilePath: "/lib/Merged/Merged.m4b"}
 	})

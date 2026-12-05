@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.68 -->
+<!-- version: 10.78.69 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-12-04 -->
+<!-- last-edited: 2026-12-05 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,19 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **F7-09 #5087 follow-up: depth-2 parents contribute their floor only (option (ii))** —
+      the task-start co-requirement design (v1.4.0, section 4.4, ruling D4(i)) credits a
+      parent that is itself a child with its Start plus floor when judging its own
+      children, which equals HEAD (no per-child check at any depth). Option (ii) would
+      credit such a parent with its floor only, since its Start was judged against the
+      enqueuing module's system grants, not the person. Needs the parent run's own
+      parentage at the child's start; about 0.1 day. Not an owner question today; revisit
+      after the #5087 build lands (cell C27 pins the current semantics).
+
+- [ ] **FILE-MOVING-OPS-BELOW-ORGANIZE-PERMISSION** Found while making `library.organize` require `library.organize` (the organize op itself is fixed). `auth/permissions.go` says `library.edit_metadata` "does NOT grant file-mutation rights", but several callers move or rename files with only that permission, or only `scan.trigger`. The sweep listed every registered op that declares `CapFilesWrite` with its permission, then followed each caller-chosen organize or rename flag. Four gaps remain. (1) `POST /api/v1/import/file` with `organize: true` (route floor `scan.trigger`) calls `enqueueImportOrganize`, which enqueues `library.organize` for the imported book with `EnqueueOp` and so skips the def permission check that only the HTTP start handlers make; a scan-only caller can organize the one book it just imported. Fix: in `ImportFile`, require `library.organize` (through the handler's permission check, as `audiobookshandler.permitted` does) before honoring an explicit `organize: true`, and report `organize_skipped` otherwise. The omitted-value case follows the `auto_organize` setting, which is a system policy and stays as is. (2) Organize or rename as a flag on an edit-metadata call: `metadata.batch-save` (def `library.edit_metadata`) takes an `organize` param and runs `OrganizeAfterWriteBack`, which moves the files; `POST /api/v1/audiobooks/batch-write-back` (route `library.edit_metadata`, `legacy_manifest.go:524`) computes `doOrganize := req.Organize || req.Rename` (`handlers/metadata/handler.go:1156`) over a caller-chosen, unbounded `book_ids`. A def's permission list is static, so the fix is a start-time check on the flag (as `repairsStartAllowed` does for Repairs defs) that requires `library.organize` when `organize` or `rename` is true, in the handler and in the op's v1, v3 and native start paths. (3) Rename without organize: `library.bulk-write-back` with `rename` (`RunApplyPipelineRenameOnly`, `metadata_ops.go:1418`) and the single-book `POST /api/v1/audiobooks/:id/write-back` with `rename` or the `AutoRenameOnApply` setting (`doRename`, `handlers/metadata/handler.go:963`) rename files on disk; their routes require only `library.edit_metadata` (`legacy_manifest.go:520` and `:525`). The same start-time check applies; the single-book route needs the permission only when the rename actually happens, so a request that sets `rename` is judged and one that relies on the setting is judged after the setting is read. (4) `library.import` (`scan.trigger`) and `library.folder-auto-scan` (`scan.trigger`) can organize, but only when the admin's `auto_organize` setting is on and never at the caller's choice, so they are the same policy as the post-scan hook and not a gap; `library.folder-auto-scan` also declares no `CapFilesWrite` although it runs the auto-organize hook, a capability under-declaration worth correcting separately. Every other `CapFilesWrite` op declares `settings.manage` (or none, which defaults to it), `library.delete` or `library.organize`; the `library.edit_metadata` ones are exactly the callers in (2) and (3), which move files only through those flags. None of (1), (2) or (3) is applied.
+
+- [ ] **NATIVE-START-PARAMS-PERMISSION-HOOK** The native task API refuses to start the four file-moving kinds (`metadata.batch-save`, `library.bulk-write-back`, `metadata.apply-when-scanned`, `metadata.batch-apply-cached`) at all (`Permissions.OwnerRouteOnly`), because `taskhttp.startRun` judges `Permissions.Start` alone. The decide route now judges the stored params through `Permissions.ParamRequirement` (`core/tasks/perms.go`, `taskhttp/control.go`); applying the same hook to the start route, over the request's params, would let these kinds start through it again for callers who hold the organize scope and drop `OwnerRouteOnly` from them. Applying the hook to the start route would also let it stamp the caller's rename decision into an apply kind's params, as the v2 trigger and the ops v3 start now do (`opaccess.StampApplyRename`); until then those kinds stay refused there.
 
 - [ ] **W6-B3A-COREQ** B3-a: fill ABO's `app.Options.RouteCoRequirements` with
       `AllOf(books:integrations.manage)` (a list of `httpapi.CoRequirement`

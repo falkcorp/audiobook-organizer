@@ -15,6 +15,12 @@ export interface AuthUser {
   username: string;
   display_name?: string;
   email?: string;
+  /**
+   * GET /me's has_password: false for an account with no password to change
+   * (one that signs in only through a provider). Absent when the source does
+   * not say; only an explicit false hides the shell's default password change.
+   */
+  has_password?: boolean;
   [extra: string]: unknown;
 }
 

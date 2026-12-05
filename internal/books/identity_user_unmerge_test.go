@@ -1,7 +1,7 @@
 // file: internal/books/identity_user_unmerge_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 4b7d2e91-8c35-4a60-b1f4-6e9a0d3c5f87
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package books
 
@@ -114,8 +114,11 @@ func (e *unmergeEnv) merge(t *testing.T) (preview string, jid string) {
 	require.Equal(t, http.StatusAccepted, ap.Code, ap.Body.String())
 	require.Eventually(t, func() bool {
 		js, err := e.um.ListJournals()
-		return err == nil && len(js) == 1 && js[0].Status == "applied"
-	}, 60*time.Second, 100*time.Millisecond, "the merge never applied")
+		// Applied is committed before the straggler sweep runs, and the sweep
+		// saves the journal again when it ends. Wait for that save too, or a
+		// test that rewrites the journal next can have its write overwritten.
+		return err == nil && len(js) == 1 && js[0].Status == "applied" && !js[0].SweepPending
+	}, 60*time.Second, 100*time.Millisecond, "the merge never applied, or its sweep never finished")
 	js, err := e.um.ListJournals()
 	require.NoError(t, err)
 	return pv.Body.String(), js[0].ID

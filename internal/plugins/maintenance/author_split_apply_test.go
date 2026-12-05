@@ -546,6 +546,8 @@ func TestAuthorSplitScan_ApplyOnAStoreWithoutTheCreditsCommitIsRefusedBeforeAnyW
 
 	require.ErrorIs(t, err, database.ErrBookCreditsUnsupported)
 	require.ErrorContains(t, err, "author-split-scan")
+	// the refusal names the store the server built, not the adapter around it
+	require.ErrorContains(t, err, "store is maintenance.noCreditsStore", "HEAD's %T text")
 	after, gerr := st.GetAllAuthors()
 	require.NoError(t, gerr)
 	require.Len(t, after, len(before), "an author row was created before the refusal")

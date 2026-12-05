@@ -4,8 +4,8 @@
 // last-edited: 2026-11-22
 
 // The user menu shows what core said when a profile save or a password change is refused (F4-08
-// B10sq, G2): a 422's field message, with no "ApiError:" prefix. The shell frame prints
-// String(e); UserMenu hands it an error whose String() is the text alone.
+// B10sq, G2): a 422's field message, with no "ApiError:" prefix. The shell frame shows the
+// error's message, and UserMenu hands it an error whose message is the text alone.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';

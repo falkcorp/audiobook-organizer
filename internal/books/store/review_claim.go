@@ -482,5 +482,9 @@ func (p *PebbleStore) commitReviewItemLocked(item *ReviewItem, oldStatus string)
 	if err := b.Set(reviewItemStatusKey(item.Status, item.ID), nil, nil); err != nil {
 		return err
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	p.noteChapterRefusalWrite(item.Kind)
+	return nil
 }

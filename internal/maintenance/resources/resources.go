@@ -83,11 +83,14 @@ func Union(rows ...[]ops.Resource) []ops.Resource {
 //     identity, the ASIN or the book-side identification inputs (review status,
 //     primary flag, trash, quarantine) change. BOOKW below is that row. It holds
 //     no authors: the store wrote an author_books_legacy:<author>:<book> row on
-//     every call where AuthorID was set until F5-18j, and since then no book
-//     write touches an author_, author: or book_authors: key (the credit list is
-//     written by its own methods: SetBookAuthors, ModifyBookAuthors,
+//     every call where AuthorID was set until F5-18j, and since then no UPDATE
+//     of a book touches an author_, author: or book_authors: key (the credit
+//     list is written by its own methods: SetBookAuthors, ModifyBookAuthors,
 //     ModifyBookCredits; TestBookWrites_TouchNoAuthorsFamilyKey in
-//     internal/books/store pins it per method).
+//     internal/books/store pins it per method). CREATE is the one book write
+//     that does: CreateBook stages the book_authors:<id> row and its
+//     author_books: keys in its own batch, so its row declares authors
+//     (see the CreateBook row below).
 //   - ident: is `indexes`. The ident: family is the identification driver's derived
 //     state (ident_state.go), the same set RebuildIdentIndex rebuilds, so every
 //     method that stages it declares `indexes`: CreateBook, ModifyBook, UpdateBook,
@@ -139,9 +142,12 @@ func Table() map[string][]ops.Resource {
 	fileRow := Union([]ops.Resource{ops.ResBookFiles}, bookW)
 	rows := map[string][]ops.Resource{
 		// --- book rows and their derived state -----------------------------
-		// CreateBook stages the ident: rows; a new book has no cache row to stamp
-		// and, since F5-18j, no author_books_legacy: row.
-		"CreateBook":              {ops.ResBooks, ops.ResIndexes},
+		// CreateBook stages the ident: rows and the author credit row it derives
+		// from Book.Authors or AuthorID (book_authors:<id> and the author_books:
+		// keys, the authors resource, the same batch SetBookAuthors writes); a new
+		// book has no cache row to stamp and, since F5-18j, no author_books_legacy:
+		// row.
+		"CreateBook":              {ops.ResBooks, ops.ResIndexes, ops.ResAuthors},
 		"ModifyBook":              bookW,
 		"UpdateBook":              bookW,
 		"RecomputeBookAggregates": bookW,

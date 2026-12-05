@@ -54,7 +54,9 @@ func legacyRetireFixture(t *testing.T, uncredited bool) (p *Plugin, inner *datab
 		if err != nil {
 			t.Fatal(err)
 		}
-		killingJoke, err := inner.CreateBook(&database.Book{Title: "Batman: The Killing Joke", FilePath: "/lib/batman/killing-joke", AuthorID: &joker.ID, IsPrimaryVersion: &yes})
+		// CreateBook credits its own AuthorID now; the book the refusal is about is
+		// one an older build left uncredited.
+		killingJoke, err := inner.SeedLegacyUncreditedBookForTest(&database.Book{Title: "Batman: The Killing Joke", FilePath: "/lib/batman/killing-joke", AuthorID: &joker.ID, IsPrimaryVersion: &yes})
 		if err != nil {
 			t.Fatal(err)
 		}

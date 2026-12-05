@@ -87,8 +87,33 @@ func NewPebbleStore(path string) (*PebbleStore, error) {
 // re-opens the database by path — must use NewPebbleStore instead. Each call
 // gets its own isolated filesystem, so two stores opened at the same path do
 // not share state.
+//
+// It returns only once the memdb is SERVING, and fails the open when the
+// warmup ends without publishing. OpenStandalone starts the warmup in a
+// goroutine, and until it publishes every fail-closed lookup (BookFilesAtPath,
+// the retire and combine ownership checks, BookFilesWithHash) refuses with
+// "memdb is not serving". In production that window is the ~2 minutes after
+// boot and the callers retry; in a test it is a flake, because a loaded CI
+// agent can run the test body before a goroutine started microseconds earlier
+// has been scheduled. Waiting was each caller's job until 2026-12-04, and
+// callers kept forgetting: newApplyTestStore and newRetireStore (fixed on
+// 2026-10-31), then the junk-title fixer's newJunkLib (merge-group run
+// 47318600052), with dozens more opens in the same shape. The store is fresh
+// and empty, so the wait is a few milliseconds.
+//
+// A test that needs the not-serving window itself (the warmup hook's control
+// cases) opens with OpenStandalone and StandaloneOptions{FS: storage.MemFS()},
+// which does not wait.
 func NewPebbleStoreInMemory(path string) (*PebbleStore, error) {
-	return OpenStandalone(path, StandaloneOptions{FS: storage.MemFS()})
+	store, err := OpenStandalone(path, StandaloneOptions{FS: storage.MemFS()})
+	if err != nil {
+		return nil, err
+	}
+	store.WaitForWarmup()
+	if !store.IsMemReady() {
+		return nil, errors.Join(errors.New("in-memory pebble store: the memdb warmup finished without publishing, so every fail-closed lookup would refuse"), store.Close())
+	}
+	return store, nil
 }
 
 // StandaloneOptions are a standalone open's inputs beyond the path.

@@ -612,6 +612,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/cache/stats/keys", pNeed("books:admin.view"), fRated},
 		{http.MethodGet, "/api/v1/catalog/entries", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/catalog/entries/:id", pAtom("library.view"), fRated},
+		{http.MethodGet, "/api/v1/chapters/review", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/collections", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/collections", pAtom("collections.manage"), fRated},
 		{http.MethodDelete, "/api/v1/collections/:id", pAtom("collections.manage"), fRated},

@@ -1,5 +1,5 @@
 // file: core/internal/integrationhttp/routes_test.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: c8a14f73-2d6b-4e90-b5a7-91f0e3d2864b
 // last-edited: 2026-12-05
 
@@ -124,15 +124,15 @@ var wantRoutes = []struct {
 	expensive                bool
 }{
 	{http.MethodGet, "/api/core/v1/integrations/adapters", "listIntegrationAdapters", "core:integrations.read", false},
-	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances", "listIntegrationInstances", "core:integrations.read", false},
-	{http.MethodPost, "/api/core/v1/integrations/{kind}/instances", "createIntegrationInstance", "core:integrations.manage", false},
-	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances/{id}", "getIntegrationInstance", "core:integrations.read", false},
-	{http.MethodPut, "/api/core/v1/integrations/{kind}/instances/{id}", "updateIntegrationInstance", "core:integrations.manage", false},
-	{http.MethodDelete, "/api/core/v1/integrations/{kind}/instances/{id}", "deleteIntegrationInstance", "core:integrations.manage", false},
+	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances", "listIntegrationInstances", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
+	{http.MethodPost, "/api/core/v1/integrations/{kind}/instances", "createIntegrationInstance", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
+	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances/{id}", "getIntegrationInstance", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
+	{http.MethodPut, "/api/core/v1/integrations/{kind}/instances/{id}", "updateIntegrationInstance", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
+	{http.MethodDelete, "/api/core/v1/integrations/{kind}/instances/{id}", "deleteIntegrationInstance", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
 	{http.MethodPost, "/api/core/v1/integrations/{kind}/test", "testIntegration", "core:integrations.manage", true},
 	{http.MethodPost, "/api/core/v1/integrations/{kind}/instances/{id}/test", "testIntegrationInstance", "core:integrations.manage", true},
-	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances/{id}/health", "getIntegrationInstanceHealth", "core:integrations.read", true},
-	{http.MethodDelete, "/api/core/v1/integrations/{kind}/instances/{id}/hold", "releaseIntegrationInstanceHold", "core:integrations.manage", false},
+	{http.MethodGet, "/api/core/v1/integrations/{kind}/instances/{id}/health", "getIntegrationInstanceHealth", "core:integrations.manage", true},
+	{http.MethodDelete, "/api/core/v1/integrations/{kind}/instances/{id}/hold", "releaseIntegrationInstanceHold", "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)", false},
 }
 
 func registered(t *testing.T) *httpapi.Router {
@@ -508,17 +508,23 @@ func TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin(t *testing.T) {
 func TestIntegrationHTTP_InstanceTestChangedOriginSendsNoStoredSecret(t *testing.T) {
 	e := newEnv(t)
 	ctx := adminCtx()
-	e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 	const stored, moved = "http://192.0.2.20/", "http://192.0.2.99/"
+	const storedHost, movedHost = "192.0.2.20", "192.0.2.99"
 
-	// A body that moves the origin and omits the secret sends none.
-	res, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", moved, ""))
-	if err != nil || res.OK {
+	// A body that moves the origin and omits the secret sends none. (hello.oracle's
+	// credential is optional, so the request goes out bare and succeeds: what is
+	// pinned is the credential it carries.)
+	res, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", movedHost, ""))
+	if err != nil || !res.OK {
 		t.Errorf("a test at a new origin without a secret = %+v, %v", res, err)
 	}
 	// An echoed mask is not a secret either.
-	if res, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", moved, "********")); err != nil || res.OK {
+	if res, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", movedHost, "********")); err != nil || !res.OK {
 		t.Errorf("a mask counted as a secret: %+v, %v", res, err)
+	}
+	if got := e.credentialsSentTo(moved); !slices.Equal(got, []string{"", ""}) {
+		t.Errorf("credentials sent to the new origin by the two bare tests = %q, want none", got)
 	}
 	for _, s := range e.out.Sent() {
 		if s.Credential == "alfred-1" {
@@ -526,20 +532,20 @@ func TestIntegrationHTTP_InstanceTestChangedOriginSendsNoStoredSecret(t *testing
 		}
 	}
 	// The same body with the origin unchanged uses the stored secret.
-	if res, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", stored, "")); err != nil || !res.OK {
+	if res, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", storedHost, "")); err != nil || !res.OK {
 		t.Errorf("a test at the stored origin = %+v, %v", res, err)
 	}
 	if got := e.credentialsSentTo(stored); !slices.Equal(got, []string{"alfred-1"}) {
 		t.Errorf("credentials sent to the stored origin = %v", got)
 	}
 	// A secret the body re-supplies is the only one sent to the new origin.
-	if res, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", moved, "alfred-2")); err != nil || !res.OK {
+	if res, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", movedHost, "alfred-2")); err != nil || !res.OK {
 		t.Errorf("a test at a new origin with a secret = %+v, %v", res, err)
 	}
-	if got := e.credentialsSentTo(moved); !slices.Equal(got, []string{"alfred-2"}) {
-		t.Errorf("credentials sent to the new origin = %v", got)
+	if got := e.credentialsSentTo(moved); !slices.Equal(got, []string{"", "", "alfred-2"}) {
+		t.Errorf("credentials sent to the new origin = %q, want the two bare tests and then only alfred-2", got)
 	}
-	if e.secretValue(t, kindNotify, roofID, "password") != "alfred-1" || e.get(t, ctx, kindNotify, roofID).Version != 1 {
+	if e.secretValue(t, kindMetadata, computerID, "password") != "alfred-1" || e.get(t, ctx, kindMetadata, computerID).Version != 1 {
 		t.Error("a test changed the stored instance")
 	}
 }
@@ -547,11 +553,11 @@ func TestIntegrationHTTP_InstanceTestChangedOriginSendsNoStoredSecret(t *testing
 func TestIntegrationHTTP_UnscopedTestUsesOnlyBody(t *testing.T) {
 	e := newEnv(t)
 	ctx := adminCtx()
-	e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 
 	// Naming the stored instance in the body does not scope the test.
-	res, err := e.testUnscoped(ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", ""))
-	if err != nil || res.OK {
+	res, err := e.testUnscoped(ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", ""))
+	if err != nil || !res.OK {
 		t.Errorf("an unscoped test with no secret = %+v, %v", res, err)
 	}
 	for _, s := range e.out.Sent() {
@@ -559,13 +565,13 @@ func TestIntegrationHTTP_UnscopedTestUsesOnlyBody(t *testing.T) {
 			t.Fatalf("an unscoped test sent %+v", s)
 		}
 	}
-	if res, err := e.testUnscoped(ctx, kindNotify, signalBody("", "http://192.0.2.98/", "alfred-3")); err != nil || !res.OK {
+	if res, err := e.testUnscoped(ctx, kindMetadata, oracleAt("", "192.0.2.98", "alfred-3")); err != nil || !res.OK {
 		t.Errorf("an unscoped test with a secret = %+v, %v", res, err)
 	}
 	if got := e.credentialsSentTo("http://192.0.2.98/"); !slices.Equal(got, []string{"alfred-3"}) {
 		t.Errorf("credentials sent = %v", got)
 	}
-	if e.get(t, ctx, kindNotify, roofID).Version != 1 {
+	if e.get(t, ctx, kindMetadata, computerID).Version != 1 {
 		t.Error("an unscoped test persisted something")
 	}
 }
@@ -583,7 +589,8 @@ func TestIntegrationHTTP_NoSecretInResponses(t *testing.T) {
 	e.reg = e.registry(t)
 	e.api.reg = e.reg
 	ctx := adminCtx()
-	leaks := []string{"alfred-secret-1", "alfred-secret-2", "integrations.notify." + roofID + ".password", `"secret"`, "Joker"}
+	leaks := []string{"alfred-secret-1", "alfred-secret-2", "integrations.notify." + roofID + ".password",
+		"integrations.metadata." + computerID + ".password", `"secret"`, "Joker"}
 
 	created := e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-secret-1"))
 	assertNoLeak(t, "create", mustJSON(t, created), leaks...)
@@ -611,7 +618,10 @@ func TestIntegrationHTTP_NoSecretInResponses(t *testing.T) {
 	}
 	assertNoLeak(t, "update", mustJSON(t, updated), leaks...)
 
-	res, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", "http://192.0.2.20/", ""))
+	// The test routes serve metadata only (kindreach.go), so the test runs against
+	// a metadata instance holding a secret of its own.
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-secret-1"))
+	res, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", "192.0.2.20", ""))
 	if err != nil || res.OK || res.Class != "auth" || res.Status != http.StatusUnauthorized {
 		t.Fatalf("test = %+v, %v", res, err)
 	}
@@ -684,6 +694,9 @@ func TestIntegrationHTTP_StatusesFollowM1_5(t *testing.T) {
 	})
 
 	created := e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	// The test routes serve metadata only (kindreach.go): the cells that run a test
+	// through a handler use this instance.
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", ""))
 
 	t.Run("409 version conflict", func(t *testing.T) {
 		body := signalBody("", "http://192.0.2.20/", "")
@@ -723,7 +736,9 @@ func TestIntegrationHTTP_StatusesFollowM1_5(t *testing.T) {
 			if he, ok := errors.AsType[*httpapi.Error](err); !ok || he.Status != http.StatusForbidden {
 				t.Errorf("%s: update with Local = %v, want 403", name, err)
 			}
-			_, err = e.testScoped(c, kindNotify, roofID, body)
+			localTest := oracleAt("", "192.0.2.20", "")
+			localTest.Local = true
+			_, err = e.testScoped(c, kindMetadata, computerID, localTest)
 			if he, ok := errors.AsType[*httpapi.Error](err); !ok || he.Status != http.StatusForbidden {
 				t.Errorf("%s: test with Local = %v, want 403", name, err)
 			}
@@ -770,7 +785,7 @@ func TestIntegrationHTTP_StatusesFollowM1_5(t *testing.T) {
 		wantStatus(t, err, http.StatusNotFound, "not_found")
 		_, err = e.api.deleteInstance(ctx, in(ctx, instanceReq{Kind: kindNotify, ID: none}))
 		wantStatus(t, err, http.StatusNotFound, "not_found")
-		_, err = e.testScoped(ctx, kindNotify, none, signalBody("", "", ""))
+		_, err = e.testScoped(ctx, kindMetadata, none, oracleAt("", "", ""))
 		wantStatus(t, err, http.StatusNotFound, "not_found")
 		_, err = e.api.getHealth(ctx, in(ctx, instanceReq{Kind: kindNotify, ID: none}))
 		wantStatus(t, err, http.StatusNotFound, "not_found")
@@ -794,13 +809,19 @@ func TestIntegrationHTTP_PathsAreChecked(t *testing.T) {
 		ir := instanceReq{Kind: p.kind, ID: p.id}
 		body := signalBody("", "", "")
 		body.Version = 1
+		// The test routes answer 404 for every kind but metadata (kindreach.go), so
+		// the test of a bad ID runs as metadata: its 404 is the ID's.
+		testKind := p.kind
+		if testKind == kindNotify {
+			testKind = kindMetadata
+		}
 		calls := map[string]func() error{
 			"get":    func() error { _, err := e.api.getInstance(ctx, in(ctx, ir)); return err },
 			"delete": func() error { _, err := e.api.deleteInstance(ctx, in(ctx, ir)); return err },
 			"health": func() error { _, err := e.api.getHealth(ctx, in(ctx, ir)); return err },
 			"hold":   func() error { _, err := e.api.releaseHold(ctx, in(ctx, ir)); return err },
 			"update": func() error { _, err := e.update(ctx, p.kind, p.id, body); return err },
-			"test":   func() error { _, err := e.testScoped(ctx, p.kind, p.id, signalBody("", "", "")); return err },
+			"test":   func() error { _, err := e.testScoped(ctx, testKind, p.id, oracleAt("", "", "")); return err },
 		}
 		for name, call := range calls {
 			err := call()
@@ -821,7 +842,7 @@ func TestIntegrationHTTP_PathsAreChecked(t *testing.T) {
 			_, err := e.api.createInstance(ctx, in(ctx, createReq{Kind: "gadgets", Body: signalBody("x", "", "")}))
 			return err
 		},
-		func() error { _, err := e.testUnscoped(ctx, "gadgets", signalBody("", "", "")); return err },
+		func() error { _, err := e.testUnscoped(ctx, "gadgets", oracleAt("", "", "")); return err },
 	} {
 		wantStatus(t, call(), http.StatusNotFound, "not_found")
 	}
@@ -1051,9 +1072,10 @@ func TestIntegrationHTTP_HoldOfUnprobableInstanceIsReleased(t *testing.T) {
 }
 
 // TestIntegrationHTTP_HoldRouteChecksManage: the hold route turns away a
-// principal without core:integrations.manage itself, in addition to the
-// router, before it looks at the instance or the holds. The permission it
-// checks is the one the Registry's writes check.
+// principal that does not satisfy the route's requirement (instancePerm: both
+// core:integrations.manage and core:settings.manage) itself, in addition to the
+// router, before it looks at the instance or the holds. A holder of
+// core:integrations.manage alone is among those turned away.
 func TestIntegrationHTTP_HoldRouteChecksManage(t *testing.T) {
 	e := newEnv(t)
 	ctx := adminCtx()
@@ -1063,13 +1085,21 @@ func TestIntegrationHTTP_HoldRouteChecksManage(t *testing.T) {
 
 	reader := integrationstest.As(context.Background(), auth.MethodSession, "core:integrations.read")
 	noPerms := &auth.Principal{Method: auth.MethodSession}
-	cases := map[string]*httpapi.In[instanceReq]{
-		"read only":              in(reader, instanceReq{Kind: kindNotify, ID: roofID}),
-		"no checker":             {Req: instanceReq{Kind: kindNotify, ID: roofID}, Principal: noPerms},
-		"no instance, read only": in(reader, instanceReq{Kind: kindNotify, ID: "no-such-instance"}),
+	manageOnly := integrationstest.As(context.Background(), auth.MethodSession, integrations.ManagePerm)
+	// The handler's backstop asks the checker bound into the call's ctx, which is
+	// the caller's own (stage 12 binds it), so each case calls with its own ctx;
+	// the no-checker caller is a ctx with none bound.
+	cases := map[string]struct {
+		ctx context.Context
+		req *httpapi.In[instanceReq]
+	}{
+		"read only":               {reader, in(reader, instanceReq{Kind: kindNotify, ID: roofID})},
+		"manage without settings": {manageOnly, in(manageOnly, instanceReq{Kind: kindNotify, ID: roofID})},
+		"no checker":              {context.Background(), &httpapi.In[instanceReq]{Req: instanceReq{Kind: kindNotify, ID: roofID}, Principal: noPerms}},
+		"no instance, read only":  {reader, in(reader, instanceReq{Kind: kindNotify, ID: "no-such-instance"})},
 	}
-	for name, req := range cases {
-		_, err := e.api.releaseHold(ctx, req)
+	for name, c := range cases {
+		_, err := e.api.releaseHold(c.ctx, c.req)
 		if err == nil {
 			t.Errorf("%s: released", name)
 			continue
@@ -1083,19 +1113,19 @@ func TestIntegrationHTTP_HoldRouteChecksManage(t *testing.T) {
 		t.Error("the holds were read for a caller without manage")
 	}
 
-	// The route's permission is the Registry's constant (integrations.ManagePerm,
-	// also pinned as text by the route table): a principal holding exactly it
-	// can write through the Registry and release a hold.
-	only := integrationstest.As(context.Background(), auth.MethodSession, integrations.ManagePerm)
+	// The route's requirement is instancePerm (also pinned as text by the route
+	// table): a principal holding exactly its seven scopes can write through the
+	// Registry and release a hold.
+	only := integrationstest.As(context.Background(), auth.MethodSession, operatorScopes()...)
 	if _, err := e.update(only, kindNotify, roofID, func() IntegrationInstanceBody {
 		b := signalBody("", "http://192.0.2.20/", "")
 		b.Version = 1
 		return b
 	}()); err != nil {
-		t.Errorf("a principal holding integrations.ManagePerm cannot write: %v", err)
+		t.Errorf("a principal holding exactly instancePerm's scopes cannot write: %v", err)
 	}
 	if _, err := e.api.releaseHold(only, in(only, instanceReq{Kind: kindNotify, ID: roofID})); err != nil {
-		t.Errorf("a principal holding integrations.ManagePerm cannot release: %v", err)
+		t.Errorf("a principal holding exactly instancePerm's scopes cannot release: %v", err)
 	}
 }
 
@@ -1117,6 +1147,10 @@ func TestIntegrationHTTP_AuditOncePerAction(t *testing.T) {
 
 	e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
 	step("create", "core.integration.create", "core.integration.write_secret")
+	// The test routes serve metadata only (kindreach.go): the instance the tests
+	// below run against.
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.77", ""))
+	step("create of the metadata instance", "core.integration.create")
 
 	body := signalBody("", "http://192.0.2.20/", "")
 	body.Name = "GCPD roof, night shift"
@@ -1134,11 +1168,11 @@ func TestIntegrationHTTP_AuditOncePerAction(t *testing.T) {
 	step("update that moves the URL", "core.integration.change_url secrets_dropped")
 
 	before := e.log.recordCalls()
-	if _, err := e.testScoped(ctx, kindNotify, roofID, signalBody("", "http://192.0.2.77/", "alfred-2")); err != nil {
+	if _, err := e.testScoped(ctx, kindMetadata, computerID, oracleAt("", "192.0.2.77", "alfred-2")); err != nil {
 		t.Fatal(err)
 	}
 	step("instance test", "core.integration.test")
-	if _, err := e.testUnscoped(ctx, kindNotify, signalBody("", "http://192.0.2.78/", "alfred-3")); err != nil {
+	if _, err := e.testUnscoped(ctx, kindMetadata, oracleAt("", "192.0.2.78", "alfred-3")); err != nil {
 		t.Fatal(err)
 	}
 	step("unscoped test", "core.integration.test")
@@ -1154,13 +1188,13 @@ func TestIntegrationHTTP_AuditOncePerAction(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.get(t, ctx, kindNotify, roofID)
-	bad := signalBody("", "http://192.0.2.77/", "")
+	bad := oracleAt("", "192.0.2.77", "")
 	bad.Local = true
-	if _, err := e.testScoped(managerCtx(), kindNotify, roofID, bad); err == nil {
+	if _, err := e.testScoped(managerCtx(), kindMetadata, computerID, bad); err == nil {
 		t.Fatal("a manager's Local test was allowed")
 	}
-	bad.Settings["channel"] = 5
-	if _, err := e.testScoped(ctx, kindNotify, roofID, bad); err == nil {
+	bad.Settings["port"] = "eighty"
+	if _, err := e.testScoped(ctx, kindMetadata, computerID, bad); err == nil {
 		t.Fatal("an invalid test was allowed")
 	}
 	step("reads and refused calls")
@@ -1190,7 +1224,7 @@ func TestIntegrationHTTP_TestAuditFailureWithholdsResult(t *testing.T) {
 	e := newEnv(t)
 	ctx := adminCtx()
 	e.log.failWith(errors.New("audit store full"))
-	res, err := e.testUnscoped(ctx, kindNotify, signalBody("", "http://192.0.2.20/", "alfred-1"))
+	res, err := e.testUnscoped(ctx, kindMetadata, oracleAt("", "192.0.2.20", "alfred-1"))
 	wantStatus(t, err, http.StatusServiceUnavailable, "unavailable")
 	if res != (IntegrationTestResult{}) {
 		t.Errorf("a result leaked: %+v", res)
@@ -1199,7 +1233,7 @@ func TestIntegrationHTTP_TestAuditFailureWithholdsResult(t *testing.T) {
 
 	e.api.audit = nil
 	sent := len(e.out.Sent())
-	_, err = e.testUnscoped(ctx, kindNotify, signalBody("", "http://192.0.2.20/", "alfred-1"))
+	_, err = e.testUnscoped(ctx, kindMetadata, oracleAt("", "192.0.2.20", "alfred-1"))
 	wantStatus(t, err, http.StatusServiceUnavailable, "unavailable")
 	if len(e.out.Sent()) != sent {
 		t.Error("a test with no audit logger sent a request")
@@ -2149,22 +2183,36 @@ func TestCarriesUserinfo(t *testing.T) {
 
 // TestIntegrationHTTP_PermissionBeforeExistence: PUT and the instance test
 // turn away a caller without core:integrations.manage with 403 whether or not
-// the instance exists, so a 404 says nothing to such a caller.
+// the instance exists, so a 404 says nothing to such a caller. The test runs as
+// metadata, the one kind whose test core serves (kindreach.go).
 func TestIntegrationHTTP_PermissionBeforeExistence(t *testing.T) {
 	e := newEnv(t)
 	e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	e.create(t, adminCtx(), kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 	reader := integrationstest.As(context.Background(), auth.MethodSession, "core:integrations.read")
+	// The backstop asks the checker bound into ctx (rbac.RequireRequirement), so
+	// the no-checker caller is a ctx with none bound, not the reader's.
 	noPerms := &auth.Principal{Method: auth.MethodSession}
 	body := signalBody("", "http://192.0.2.20/", "")
 	body.Version = 1
-	for _, id := range []string{roofID, "no-such-instance"} {
-		for who, p := range map[string]*auth.Principal{"reader": mustPrincipal(reader), "no checker": noPerms} {
-			_, err := e.api.updateInstance(reader, &httpapi.In[updateReq]{Req: updateReq{Kind: kindNotify, ID: id, Body: replaceOf(body)}, Principal: p})
+	testBody := oracleAt("", "192.0.2.20", "")
+	for who, c := range map[string]struct {
+		ctx context.Context
+		p   *auth.Principal
+	}{
+		"reader":     {reader, mustPrincipal(reader)},
+		"no checker": {context.Background(), noPerms},
+	} {
+		ctx, p := c.ctx, c.p
+		for _, id := range []string{roofID, "no-such-instance"} {
+			_, err := e.api.updateInstance(ctx, &httpapi.In[updateReq]{Req: updateReq{Kind: kindNotify, ID: id, Body: replaceOf(body)}, Principal: p})
 			if err == nil {
 				t.Fatalf("%s updated %s", who, id)
 			}
 			wantStatus(t, err, http.StatusForbidden, "permission_denied")
-			_, err = e.api.testInstance(reader, &httpapi.In[testInstanceReq]{Req: testInstanceReq{Kind: kindNotify, ID: id, Body: body}, Principal: p})
+		}
+		for _, id := range []string{computerID, "no-such-instance"} {
+			_, err := e.api.testInstance(ctx, &httpapi.In[testInstanceReq]{Req: testInstanceReq{Kind: kindMetadata, ID: id, Body: testBody}, Principal: p})
 			if err == nil {
 				t.Fatalf("%s tested %s", who, id)
 			}
@@ -2209,13 +2257,13 @@ func TestListAdapters_KindMessageNamesEveryKind(t *testing.T) {
 func TestIntegrationHTTP_ScopedTestAuditNamesStoredAdapter(t *testing.T) {
 	e := newEnv(t)
 	ctx := adminCtx()
-	e.create(t, ctx, kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
-	scoped := signalBody("", "http://192.0.2.20/", "")
+	e.create(t, ctx, kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
+	scoped := oracleAt("", "192.0.2.20", "")
 	scoped.Adapter = ""
-	if _, err := e.testScoped(ctx, kindNotify, roofID, scoped); err != nil {
+	if _, err := e.testScoped(ctx, kindMetadata, computerID, scoped); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.testUnscoped(ctx, kindNotify, signalBody("", "http://192.0.2.78/", "alfred-3")); err != nil {
+	if _, err := e.testUnscoped(ctx, kindMetadata, oracleAt("", "192.0.2.78", "alfred-3")); err != nil {
 		t.Fatal(err)
 	}
 	var got []string
@@ -2226,7 +2274,7 @@ func TestIntegrationHTTP_ScopedTestAuditNamesStoredAdapter(t *testing.T) {
 		got = append(got, fmt.Sprint(rec.Details["scoped"], " ", rec.Details["adapter"]))
 	}
 	slices.Sort(got)
-	if want := []string{"false " + string(batsignal), "true " + string(batsignal)}; !slices.Equal(got, want) {
+	if want := []string{"false " + string(oracle), "true " + string(oracle)}; !slices.Equal(got, want) {
 		t.Errorf("recorded (scoped adapter) = %q, want %q", got, want)
 	}
 }
