@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,51 +75,174 @@ func preUpgradeOpened(t *testing.T, e *env) *Opened {
 	return o
 }
 
-// TestCutoverStartedPredicate (§5S.4 step 5a): the cutover has started when
-// an owner's committed level reached M7's target for it or when any cutover
-// step has a record under c/storage/dm/; a store with neither has not, and
-// an unreadable record is an error rather than a guess.
-func TestCutoverStartedPredicate(t *testing.T) {
+// setRecord writes data migration id's record in state, as the runner's
+// plan (running) or last state commit (done, failed) does.
+func setRecord(ctx context.Context, db *DB, id, state string) error {
+	raw, err := DataMigrationCodec().Encode(DataMigrationRecord{State: state, Build: "batcomputer-1"})
+	if err != nil {
+		return err
+	}
+	return db.storageKS().Set(ctx, DataMigrationKey(id), raw)
+}
+
+// statesOf is CutoverStepStates as "<id>=<state>" strings, failing on error.
+func statesOf(t *testing.T, o *Opened, steps []CutoverStep) []string {
+	t.Helper()
+	got := rawStates(t, o, steps)
+	out := make([]string, len(got))
+	for i, s := range got {
+		out[i] = s.ID + "=" + s.State
+	}
+	return out
+}
+
+func wantStepStates(t *testing.T, name string, o *Opened, steps []CutoverStep, want ...string) {
+	t.Helper()
+	if got := statesOf(t, o, steps); !slices.Equal(got, want) {
+		t.Errorf("%s: states %q, want %q", name, got, want)
+	}
+}
+
+// The staged cutover of the tests below, in prod's shape: wayne's
+// batcave-import (A) raises wayne to 1 and arkham-import (B) to 2, each a hook
+// step (05-storage §5S.3.13 "When").
+var (
+	stepA = CutoverStep{Owner: "wayne", ID: "wayne.batcave-import", RaisesLevel: 1, HasPreflight: true}
+	stepB = CutoverStep{Owner: "wayne", ID: "wayne.arkham-import", RaisesLevel: 2, HasPreflight: true}
+)
+
+// TestCutoverStepStates (§5S.3.13 "When", §5S.4 step 5a): each cutover step
+// has its own state, three-valued and decided per step: done by a done record,
+// in progress by any other record or by its own level owner's stamp reaching
+// its own RaisesLevel with no record, pending otherwise. Done wins over a
+// reached level; an unreadable record is an error rather than a guess.
+func TestCutoverStepStates(t *testing.T) {
 	ctx := context.Background()
-	steps := []CutoverStep{{Owner: "wayne", ID: "wayne.import", RaisesLevel: 2}}
+	steps := []CutoverStep{stepA, stepB}
 	e := headStore(t, vfs.NewMem(), cpOwners()...)
 	o := preUpgradeOpened(t, e)
-	if started, err := o.CutoverStarted(ctx, steps); err != nil || started {
-		t.Fatalf("a store whose cutover never began: started %t, %v", started, err)
-	}
-	if started, err := o.CutoverStarted(ctx, nil); err != nil || started {
-		t.Fatalf("no cutover steps: started %t, %v", started, err)
+
+	// d1: before any cutover, both pending.
+	wantStepStates(t, "d1 a store whose cutover never began", o, steps, "wayne.batcave-import=pending", "wayne.arkham-import=pending")
+	if got, err := o.CutoverStepStates(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no cutover steps: %v, %v", got, err)
 	}
 
-	// The committed level reaching M7's target for the owner starts it; a
-	// level below the target, or a step that raises none, does not.
+	// a1 / s2: prod's shape. Stamp 1, A done, B without a record: A done, B
+	// pending. The owner's highest RaisesLevel (2) is not B's guard at 1
+	// (the owner-max mutant reads B in progress), and A's record being done
+	// is not "a record exists" (the existence mutant reads A in progress).
 	o.db.boot.stamps = Levels{"wayne": 1}
-	if started, err := o.CutoverStarted(ctx, steps); err != nil || started {
-		t.Errorf("level 1 under target 2: started %t, %v", started, err)
-	}
-	if started, err := o.CutoverStarted(ctx, []CutoverStep{{Owner: "wayne", ID: "wayne.import"}}); err != nil || started {
-		t.Errorf("a step raising no level at level 1: started %t, %v", started, err)
-	}
-	o.db.boot.stamps = Levels{"wayne": 2}
-	if started, err := o.CutoverStarted(ctx, steps); err != nil || !started {
-		t.Errorf("level 2 at target 2: started %t, %v; want true", started, err)
-	}
-	o.db.boot.stamps = Levels{}
-
-	// A record of any cutover step, whatever its state, starts it.
-	if err := markDone(ctx, o.db, "wayne.import"); err != nil {
+	if err := setRecord(ctx, o.db, stepA.ID, DataMigrationDone); err != nil {
 		t.Fatal(err)
 	}
-	if started, err := o.CutoverStarted(ctx, steps); err != nil || !started {
-		t.Errorf("a step with a dm record: started %t, %v; want true", started, err)
+	wantStepStates(t, "a1 prod shape", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+	pending, inProgress, done := SplitHookStates(steps, rawStates(t, o, steps))
+	if len(pending) != 1 || pending[0].ID != stepB.ID || len(inProgress) != 0 || len(done) != 1 || done[0].ID != stepA.ID {
+		t.Errorf("a1 split: pending %v, in progress %v, done %v", pending, inProgress, done)
 	}
 
-	// A read error on the record is surfaced.
+	// s2's kill window: books.level-2's stamp committed, B's plan not yet,
+	// and no upgrade attempt key (it is written only in step 9's batch). B
+	// reads in progress and nothing refuses: the resumed boot must skip, not
+	// stop.
+	o.db.boot.stamps = Levels{"wayne": 2}
+	if o.db.boot.attempt != "" {
+		t.Fatalf("the fixture holds an upgrade attempt %q", o.db.boot.attempt)
+	}
+	got, err := o.CutoverStepStates(ctx, steps)
+	if err != nil {
+		t.Fatalf("s2 kill window: %v, want no refusal", err)
+	}
+	if got[1].State != CutoverStepInProgress || got[1].By != "level 2" || got[0].State != CutoverStepDone {
+		t.Errorf("s2 kill window: %+v, want A done and B in progress by level 2", got)
+	}
+
+	// b1: B's record not done (the plan's running, a failed run): in
+	// progress, whatever the level. A record literally "pending" is a
+	// record, so in progress too.
+	o.db.boot.stamps = Levels{"wayne": 1}
+	for _, state := range []string{"running", "failed", "verifying", "pending"} {
+		if err := setRecord(ctx, o.db, stepB.ID, state); err != nil {
+			t.Fatal(err)
+		}
+		got, err := o.CutoverStepStates(ctx, steps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[1].State != CutoverStepInProgress || got[1].Record != state || got[1].By != "record "+state {
+			t.Errorf("b1 record %q: %+v, want in progress by its record", state, got[1])
+		}
+	}
+
+	// s3: both done at stamp 2. Done wins over the reached level.
+	o.db.boot.stamps = Levels{"wayne": 2}
+	if err := setRecord(ctx, o.db, stepB.ID, DataMigrationDone); err != nil {
+		t.Fatal(err)
+	}
+	wantStepStates(t, "s3 flipped", o, steps, "wayne.batcave-import=done", "wayne.arkham-import=done")
+
+	// A step raising no level is never in progress by level.
+	wantStepStates(t, "RaisesLevel 0", o, []CutoverStep{{Owner: "wayne", ID: "wayne.alley-import", HasPreflight: true}}, "wayne.alley-import=pending")
+
+	// An undecodable record, and a read error, are errors naming the step.
+	if err := o.db.storageKS().Set(ctx, DataMigrationKey(stepB.ID), []byte{0xff, 0x01}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.CutoverStepStates(ctx, steps); !errors.Is(err, ErrBookkeepingUnreadable) || !errors.Is(err, ErrCutoverStepUnreadable) ||
+		!strings.Contains(err.Error(), stepB.ID) || !strings.Contains(err.Error(), "do not restart") {
+		t.Errorf("an undecodable record = %v, want ErrCutoverStepUnreadable and ErrBookkeepingUnreadable naming %s and saying do not restart", err, stepB.ID)
+	}
 	if err := o.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.CutoverStarted(ctx, steps); err == nil || !strings.Contains(err.Error(), "wayne.import") {
-		t.Errorf("a record read on a closed store = %v, want an error naming wayne.import", err)
+	if _, err := o.CutoverStepStates(ctx, steps); err == nil || !strings.Contains(err.Error(), stepA.ID) {
+		t.Errorf("a record read on a closed store = %v, want an error naming %s", err, stepA.ID)
+	}
+}
+
+// rawStates is CutoverStepStates, failing on error.
+func rawStates(t *testing.T, o *Opened, steps []CutoverStep) []CutoverStepState {
+	t.Helper()
+	got, err := o.CutoverStepStates(context.Background(), steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+// TestCutoverStepStates_CoreOwnerNeverInTheTarget (e1): a step reads only its
+// own level owner's stamp. Prod holds books=1 and core=1: a books step at
+// RaisesLevel 2 is pending, and stays pending when core alone reaches 2 (the
+// mutants that read another owner's stamp or the highest stamp across owners
+// read it in progress). The other direction: a core subsystem's step reads
+// "core", never its own owner name: core stamp 1 leaves it pending, core
+// stamp 2 puts it in progress, and its keyspace owner's name holding a stamp
+// changes nothing (the mutant that ignores levelOwner() for core).
+func TestCutoverStepStates_CoreOwnerNeverInTheTarget(t *testing.T) {
+	ctx := context.Background()
+	owners := append(cpOwners(), OwnerSpec{Owner: "core/oracle", Enabled: true, Spec: Spec{Keyspace: true}})
+	e := headStore(t, vfs.NewMem(), owners...)
+	o := preUpgradeOpened(t, e)
+	if err := setRecord(ctx, o.db, stepA.ID, DataMigrationDone); err != nil {
+		t.Fatal(err)
+	}
+	books := []CutoverStep{stepA, stepB}
+	o.db.boot.stamps = Levels{"wayne": 1, "core": 1}
+	wantStepStates(t, "e1 prod (wayne 1, core 1)", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+	o.db.boot.stamps = Levels{"wayne": 1, "core": 2}
+	wantStepStates(t, "e1 core 2, wayne 1", o, books, "wayne.batcave-import=done", "wayne.arkham-import=pending")
+
+	oracle := []CutoverStep{{Owner: "core/oracle", ID: "core/oracle.signal-import", RaisesLevel: 2, HasPreflight: true}}
+	o.db.boot.stamps = Levels{"wayne": 2, "core": 1, "core/oracle": 2}
+	wantStepStates(t, "e1 core-owned step, core 1", o, oracle, "core/oracle.signal-import=pending")
+	o.db.boot.stamps = Levels{"wayne": 1, "core": 2}
+	got, err := o.CutoverStepStates(ctx, oracle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].State != CutoverStepInProgress || got[0].LevelOwner != "core" {
+		t.Errorf("e1 core-owned step, core 2: %+v, want in progress by core's level", got[0])
 	}
 }
 

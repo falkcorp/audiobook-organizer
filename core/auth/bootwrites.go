@@ -40,8 +40,12 @@ const (
 // around each (06 §6.5.1 P4d step 4). A region is a no-op in production (no
 // boot carries a Labeler). The token and key files keep their own state
 // filesystem labels (BootstrapTokenLabel, ReadOnlyKeyLabel): the regions wrap
-// the commits only. No boot calls BootWrites until F4-08 wires P4d step 4; the
-// row in core/coretest/crashmatrix is Unbound until then.
+// the commits only. The identity boot calls BootWrites at P4d step 4:
+// core/kernel/boot.go (phase P4d) -> runP4dSteps (core/kernel/p4d_steps.go)
+// -> the BootWrites step that core/kernel/identity_p4d.go wires. Its rows in
+// core/coretest/crashmatrix are bound (no Unbound reason); the labels no
+// fixture's fault-free boot reaches are listed with their reasons in
+// IdentityUnreachedLabels.
 const (
 	// LabelBootSystemUser is the _system user's seed.
 	LabelBootSystemUser = "auth.boot.system_user"
@@ -119,12 +123,26 @@ func BootWrites(ctx context.Context, d RestoreDeps) error {
 	return nil
 }
 
-// stageSystemUser stages the _system user when it is absent.
+// stageSystemUser stages the _system user when it is absent, and repairs it
+// when it is stored with any status but system or with a password (a restored
+// archive can hold either): the status goes back to system and the hash is
+// cleared, as first creation writes it (repairSystemRow, shared with the
+// restore hook). A row that is already right is not rewritten.
 func stageSystemUser(ctx context.Context, d RestoreDeps, b *storage.Batch) error {
-	_, err := d.Store.GetUser(ctx, SystemUserID)
+	u, err := d.Store.GetUser(ctx, SystemUserID)
 	switch {
 	case err == nil:
-		return nil
+		hash, err := d.Store.PasswordHash(ctx, SystemUserID)
+		if err != nil {
+			return err
+		}
+		up := *u
+		if !repairSystemRow(&up, hash) {
+			return nil
+		}
+		up.Version, up.UpdatedAt = u.Version+1, d.now()
+		d.log().Warn("auth: boot writes: the system user's row was not status system with no password; repaired", "user", SystemUserID)
+		return d.Store.SetPassword(b, &up, "")
 	case !errors.Is(err, ErrNotFound):
 		return err
 	}

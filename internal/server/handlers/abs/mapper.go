@@ -979,7 +979,10 @@ func mimeTypeForPath(path string) string {
 func (h *Handler) minifiedItem(v *itemView) libraryItemDTO {
 	dir := itemDir(v)
 	return libraryItemDTO{
-		AddedAt:     msEpochPtr(v.Book.CreatedAt),
+		// When the user added the book, not when this row was made (an
+		// organize copy's row is made at organize time). The addedAt sort and
+		// the Recently Added shelf order by the same value (added_at).
+		AddedAt:     msEpochPtr(v.Book.EffectiveAddedAt()),
 		BirthtimeMs: msEpochPtr(v.Book.CreatedAt),
 		CtimeMs:     msEpochPtr(v.Book.UpdatedAt),
 		FolderID:    h.folderID(),

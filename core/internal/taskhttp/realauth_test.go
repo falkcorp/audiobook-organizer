@@ -141,7 +141,7 @@ func newRealAuth(t testing.TB) *realAuth {
 		t.Fatalf("CommitSeeds: %v", err)
 	}
 	r.svc, err = auth.New(ctx, auth.Options{}, auth.Deps{
-		Store: r.st, NewBatch: r.st.NewBatch, RBAC: r.rb, Audit: &sinkAudit{}, Revocations: &sinkJournal{},
+		Store: r.st, Rehasher: r.st, NewBatch: r.st.NewBatch, RBAC: r.rb, Audit: &sinkAudit{}, Revocations: &sinkJournal{},
 		Clock:  func() time.Time { return r.now },
 		Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}),
 		Extensions: []auth.Extension{

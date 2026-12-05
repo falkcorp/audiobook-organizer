@@ -52,7 +52,7 @@ func acSeedHead(t *testing.T, s *database.PebbleStore, ids map[string]string, se
 func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *gpEnv {
 	t.Helper()
 	cf := newGPCF()
-	gpInstallCF(t, cf)
+	cfWrap := gpCFWrap(t, cf)
 	ids := map[string]string{}
 	fx := newFlipFixture(t, func(s *database.PebbleStore) { acSeedHead(t, s, ids, seed) }, "")
 	tap := &gpTap{}
@@ -71,7 +71,7 @@ func acBoot(t *testing.T, seed func(*database.PebbleStore, map[string]string)) *
 			"ABO_BOOKS_IDENTITY_OWNER_EMAIL=" + gpAdminMail,
 		}
 		require.NoError(t, os.WriteFile(database.EncryptionKeyPath(fx.stateDir), fx.key, 0o600))
-	}, nil, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
+	}, nil, cfWrap, func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 	require.Eventually(t, func() bool {
 		ready, err := shapedReady(r.composed)
 		require.NoError(t, err)

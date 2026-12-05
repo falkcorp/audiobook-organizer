@@ -295,7 +295,7 @@ func TestGetTorrentDetail_RequestsDetailFields(t *testing.T) {
 "progress":100,"label":"books","total_size":300,"ratio":1.75,"seeding_time":7200,"time_added":1700000000,
 "completed_time":1700000100.5,"is_finished":true,"total_done":300,
 "files":[{"index":0,"path":"Example Book/a.mp3","size":100,"offset":0},{"index":1,"path":"Example Book/b.mp3","size":200,"offset":100}],
-"file_progress":[1,0.5],"file_priorities":[1,0]}`, ""
+"file_progress":[1,0.5],"file_priorities":[1,0],"piece_length":262144}`, ""
 	}}
 	c := rec.serve(t)
 	d, err := c.GetTorrentDetail(strings.ToUpper(hashA))
@@ -313,7 +313,7 @@ func TestGetTorrentDetail_RequestsDetailFields(t *testing.T) {
 		t.Errorf("second param = %v, want torrentDetailFields", req.Params[1])
 	}
 	if d.Ratio != 1.75 || d.SeedingTime != 7200 || d.TimeAdded != 1700000000 || d.CompletedTime != 1700000100.5 ||
-		!d.IsFinished || d.TotalDone != 300 || d.Name != "Example Book" {
+		!d.IsFinished || d.TotalDone != 300 || d.Name != "Example Book" || d.PieceLength != 262144 {
 		t.Errorf("bad decode: %+v", d)
 	}
 	if len(d.Files) != 2 || d.Files[1].Size != 200 || d.Files[1].Offset != 100 ||
@@ -537,7 +537,7 @@ func TestExistingListPathUnchanged(t *testing.T) {
 	if _, err := c.ListTorrents(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"hash", "name", "save_path", "state", "progress", "label", "total_size"}
+	want := []string{"hash", "name", "save_path", "state", "progress", "label", "total_size", "time_added"}
 	if got := asStrings(t, rec.calls[0].Params[1]); !reflect.DeepEqual(got, want) {
 		t.Errorf("fields = %v", got)
 	}
@@ -688,5 +688,68 @@ func TestGetTorrentDetailContext_HangingServerHonoursDeadline(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("GetTorrentDetailContext ignored its context deadline")
+	}
+}
+
+// A torrent with no size is a magnet still fetching its metadata only while it
+// is fresh; an old one lost its metadata, and an unknown add time proves nothing.
+func TestTorrentStatus_FetchingMetadata(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	at := func(age time.Duration) float64 { return float64(now.Add(-age).Unix()) }
+	cases := []struct {
+		name string
+		t    TorrentStatus
+		want bool
+	}{
+		{"fresh and no size", TorrentStatus{TimeAdded: at(time.Minute)}, true},
+		{"just inside the grace", TorrentStatus{TimeAdded: at(MetadataFetchGrace - time.Second)}, true},
+		{"just past the grace", TorrentStatus{TimeAdded: at(MetadataFetchGrace + time.Second)}, false},
+		{"old and no size", TorrentStatus{TimeAdded: at(90 * 24 * time.Hour)}, false},
+		{"fresh but sized", TorrentStatus{TimeAdded: at(time.Minute), TotalSize: 9}, false},
+		{"add time unknown", TorrentStatus{}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.t.FetchingMetadata(now); got != tc.want {
+			t.Errorf("%s: FetchingMetadata = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// ListTorrentDetailsContext is bound to its context the same way: a server
+// that never answers must end the call at the caller's deadline, not at the
+// transport's 5-minute timeout, and the error must wrap the context's.
+func TestListTorrentDetailsContext_HangingServerHonoursDeadline(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	c, err := New(srv.URL, "deluge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.ListTorrentDetailsContext(ctx, []string{hashA})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("want an error from a server that never answers")
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error does not wrap context.DeadlineExceeded: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("ListTorrentDetailsContext ignored its context deadline")
 	}
 }

@@ -15,6 +15,12 @@ package cutover
 // none of these types has a MarshalJSON, UnmarshalJSON or text-marshaller
 // method at HEAD, so encoding/json treats them as plain data.
 
+// headDelugePathMap is HEAD's config.DelugePathMap.
+type headDelugePathMap struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
 // headITunesPathMap is HEAD's config.ITunesPathMap.
 type headITunesPathMap struct {
 	From string `json:"from"`
@@ -361,6 +367,8 @@ type headConfig struct {
 	EnableRateLimit                      bool                        `json:"enable_rate_limit"`
 	ReviewApplyEnabled                   bool                        `json:"review_apply_enabled"`
 	BulkApplyMaxItems                    int                         `json:"bulk_apply_max_items"`
+	OutcomeRecentDays                    int                         `json:"outcome_recent_days"`
+	OutcomeRecentPerStage                int                         `json:"outcome_recent_per_stage"`
 	BasicAuthEnabled                     bool                        `json:"basic_auth_enabled"`
 	BasicAuthUsername                    string                      `json:"basic_auth_username"`
 	BasicAuthPassword                    string                      `json:"basic_auth_password"`
@@ -415,6 +423,7 @@ type headConfig struct {
 	DelugeDiscoveryLabel                 string                      `json:"deluge_discovery_label"`
 	DelugeDiscoveryEnabled               bool                        `json:"deluge_discovery_enabled"`
 	DelugeMoveEnabled                    bool                        `json:"deluge_move_enabled"`
+	DelugePathMappings                   []headDelugePathMap         `json:"deluge_path_mappings"`
 	ProtectedPaths                       []string                    `json:"protected_paths"`
 	AutoUpdate                           headAutoUpdateConfig        `json:"auto_update" mapstructure:"auto_update"`
 	Maintenance                          headMaintenanceConfig       `json:"maintenance" mapstructure:"maintenance"`

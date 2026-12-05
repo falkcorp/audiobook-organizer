@@ -1,7 +1,7 @@
 // file: internal/metafetch/service_wiring.go
-// version: 1.16.0
+// version: 1.16.1
 // guid: 571bfbf4-238b-49cb-a6d8-b302921dd1c4
-// last-edited: 2026-11-18
+// last-edited: 2026-11-29
 
 package metafetch
 
@@ -11,9 +11,12 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/activity"
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -53,6 +56,40 @@ func SetClockForTesting(fn func() time.Time) (restore func()) {
 	}
 	prev := nowClock.Swap(p)
 	return func() { nowClock.Store(prev) }
+}
+
+// SetOutcomes installs the per-book outcome ledger. Without one (tests, a
+// non-Pebble store) outcomes are discarded.
+func (mfs *Service) SetOutcomes(r outcomes.Recorder) {
+	mfs.outcomes = r
+}
+
+// SetProvenance installs the append-only file ledger that tag writes record
+// to (tags_written on success, tag_write_failed on failure).
+func (mfs *Service) SetProvenance(r database.FileProvenanceRecorder) {
+	mfs.provenance = r
+}
+
+// recorder is the outcome recorder, never nil.
+func (mfs *Service) recorder() outcomes.Recorder {
+	if mfs.outcomes == nil {
+		return outcomes.Noop{}
+	}
+	return mfs.outcomes
+}
+
+// recordOutcome records one outcome and logs, never returns, a recording
+// failure: the ledger describes a stage and must not fail it.
+var outcomeLog = logger.New("metafetch.outcomes")
+
+func (mfs *Service) recordOutcome(ctx context.Context, e outcomes.Entry) {
+	if e.OpID == "" {
+		e.OpID = outcomes.OpIDFrom(ctx)
+	}
+	if err := mfs.recorder().Record(ctx, e); err != nil {
+		outcomeLog.Warn("outcome ledger: record failed for book %s stage %s: %s",
+			logger.SanitizeLogValue(e.BookID), logger.SanitizeLogValue(string(e.Stage)), logger.SanitizeLogValue(err.Error()))
+	}
 }
 
 // SetActivityService sets the activity service for dual-writing to the unified activity log.

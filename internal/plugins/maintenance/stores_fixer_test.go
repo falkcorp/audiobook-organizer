@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/stores_fixer_test.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 6d2a9f41-8c53-4b17-a0e6-3f7b1d94c285
-// last-edited: 2026-11-18
+// last-edited: 2026-12-03
 
 package maintenance
 
@@ -347,6 +347,33 @@ func shellLibrary(t *testing.T, st *database.PebbleStore) {
 	}
 }
 
+// shellDelugeCopy adds an organized copy in a version group beside its source,
+// both with a file record that names a torrent. With no Deluge configured (the
+// test process has none) the partial-download-copies fixer finds it through that
+// hash alone, so its Plan reaches the decision body instead of returning an empty
+// plan. Returns the copy's id.
+func shellDelugeCopy(t *testing.T, st *database.PebbleStore) string {
+	t.Helper()
+	group, hash := "g-shell-deluge", fmt.Sprintf("%040x", 77)
+	mk := func(state, path string) *database.Book {
+		b, err := st.CreateBook(&database.Book{Title: "Batman: Year One", FilePath: path, Format: "mp3"})
+		require.NoError(t, err)
+		_, err = st.ModifyBook(b.ID, func(x *database.Book) error {
+			x.LibraryState, x.VersionGroupID = &state, &group
+			return nil
+		})
+		require.NoError(t, err)
+		return b
+	}
+	src := mk("organized_source", "/dl/gotham/01.mp3")
+	cp := mk("organized", "/lib/gotham/01.mp3")
+	for _, b := range []*database.Book{src, cp} {
+		require.NoError(t, st.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: b.FilePath, OriginalFilename: "01.mp3", Format: "mp3",
+			FileSize: 4096, DelugeHash: hash}))
+	}
+	return cp.ID
+}
+
 // recordingStores is the shell's FixerStores over the real stores, counting the
 // accessors a fixer reads.
 type recordingStores struct {
@@ -375,7 +402,7 @@ func (s recordingStores) BookTagReader() BookTagReader {
 }
 
 // Invariant 7, with working stores: the shell's FixerStores on the context are
-// the only stores any of the 23 fixers' Plan, Replan, Apply, BeginApply and
+// the only stores any of the 27 fixers' Plan, Replan, Apply, BeginApply and
 // AfterApply reach, including through the bodies they share with the v2
 // operations. The plugin's own deps report every accessor reached (tripDeps);
 // the shell's stores are the real in-memory ones, so each fixer reads a library
@@ -387,13 +414,14 @@ func TestFixers_PlanReplanAndApplyReadOnlyTheShellStores(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	st.WaitForWarmup()
 	shellLibrary(t, st)
+	delugeCopy := shellDelugeCopy(t, st)
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	real := fakeDeps{store: st, root: root, labels: &fakeLabels{}}
 	reg := New(tripDeps{ServerDeps: real, t: t}).Repairs()
 	fixers := reg.List()
-	require.Len(t, fixers, 23)
+	require.Len(t, fixers, 27)
 	for _, f := range fixers {
 		t.Run(f.ID(), func(t *testing.T) {
 			rec := recordingStores{FixerStores: pluginFixerStores{real}, mu: &sync.Mutex{}, hits: map[string]int{}}
@@ -415,6 +443,20 @@ func TestFixers_PlanReplanAndApplyReadOnlyTheShellStores(t *testing.T) {
 					t.Logf("Plan: %v", err)
 				}
 			})
+			if f.ID() == partialCopiesFixerID {
+				// No Deluge is configured here: the copy whose file records name a
+				// torrent is held as unreachable, and that row is only made by the
+				// decision body. An empty plan would leave this fixer's decide, Replan
+				// and store reads unexercised without a word.
+				var held *repairs.Row
+				for i := range rows {
+					if rows[i].RowID == delugeCopy {
+						held = &rows[i]
+					}
+				}
+				require.NotNil(t, held, "the partial-download-copies plan must reach its decision body on a no-Deluge fake")
+				require.Equal(t, pcClassUnreachable, held.Class)
+			}
 			if len(rows) > 8 {
 				rows = rows[:8]
 			}

@@ -15,6 +15,8 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -27,8 +29,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// handleDelugeDiscover returns Deluge torrents not yet in the library.
-// GET /api/v1/deluge/discover?label=audiobooks
+// handleDelugeDiscover returns Deluge torrents not yet in the library. It is
+// read-only: it lists and classifies, and never imports, moves or removes.
+// GET /api/v1/deluge/discover?label=audiobooks[&stranded=true]
+//
+// stranded=true keeps only stranded downloads (every status but
+// "downloading"): finished or metadata-lost torrents whose content is in no
+// book, and ones whose content path does not exist on this host. It is the
+// review list for the stranded-download problem; importing stays a separate,
+// per-torrent POST /discover/import.
 func (s *Server) handleDelugeDiscover(c *gin.Context) {
 	if !config.AppConfig.DelugeDiscoveryEnabled {
 		httputil.RespondWithForbidden(c, "deluge discovery is disabled (set deluge_discovery_enabled=true to enable)")
@@ -45,10 +54,19 @@ func (s *Server) handleDelugeDiscover(c *gin.Context) {
 		label = config.AppConfig.DelugeDiscoveryLabel
 	}
 
+	strandedOnly, perr := strconv.ParseBool(c.DefaultQuery("stranded", "false"))
+	if perr != nil {
+		httputil.RespondWithBadRequest(c, "stranded must be true or false")
+		return
+	}
+
 	unimported, err := delugeclient.DiscoverUnimported(s.storeForWiring(), client, label)
 	if err != nil {
 		httputil.RespondWithError(c, http.StatusBadGateway, err.Error(), "BAD_GATEWAY")
 		return
+	}
+	if strandedOnly {
+		unimported = delugeclient.StrandedOnly(unimported)
 	}
 
 	httputil.RespondWithOK(c, struct {
@@ -110,7 +128,7 @@ func (s *Server) handleDelugeDiscoverImport(c *gin.Context) {
 
 	resp, err := s.importService.ImportFile(&importer.ImportFileRequest{
 		FilePath:    req.ContentPath,
-		Organize:    false,
+		Organize:    new(false),
 		TorrentHash: verifiedHash,
 	})
 	if err != nil {
@@ -246,8 +264,32 @@ func (s *Server) verifyDiscoveryTorrentHash(c *gin.Context, contentPath, rawHash
 			return hash, "", true
 		}
 	}
+	if len(detail.Files) == 0 && underMetadataLessContent(detail.TorrentStatus, want) {
+		return hash, "", true
+	}
 	httputil.RespondWithBadRequest(c, "content_path is not a file of that torrent")
 	return "", "", false
+}
+
+// underMetadataLessContent is the link check for a torrent whose metadata
+// Deluge lost: with no file list, the only fact left is where its content
+// lives, so want must BE the torrent's content path on this host (a
+// single-file torrent) or lie under it (a folder torrent). Without this such a
+// torrent could never be linked: every import of its content went unlinked,
+// and discovery offered the torrent again forever.
+//
+// The name must be one plain path segment: Deluge never reports a separator
+// in a torrent name, and "", "." or ".." would make the content path the save
+// folder itself, which every other torrent in it shares.
+func underMetadataLessContent(t delugeclient.TorrentStatus, want string) bool {
+	if t.Name == "" || t.Name == "." || t.Name == ".." || strings.ContainsAny(t.Name, `/\`) {
+		return false
+	}
+	root, err := filepath.Abs(t.LocalContentPath())
+	if err != nil {
+		return false
+	}
+	return want == root || strings.HasPrefix(want, root+string(filepath.Separator))
 }
 
 // handleDiscoveryImport runs deluge.ImportToLibrary (internal/deluge/import.go)

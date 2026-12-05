@@ -532,7 +532,7 @@ func checkTitle(book *database.Book, c *metafetch.MetadataCandidate) CheckResult
 
 // storedTitleCarriesEvidence reports whether a stored title says what the book
 // is: it is not blank and not a placeholder, chapter or part heading that the
-// batch fetch searches by a transcription instead (metabatch.ResolveCandidateSearchQuery
+// batch fetch searches by a transcription instead (metabatch.ResolveCandidateSearchQueryMemo
 // takes its transcribed source only for such a title). A block against a title
 // that carries evidence is a disagreement no transcription may lift.
 func storedTitleCarriesEvidence(title string) bool {

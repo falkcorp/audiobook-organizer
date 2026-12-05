@@ -1,7 +1,7 @@
 // file: core/kernel/boot.go
-// version: 1.0.18
+// version: 1.0.19
 // guid: 0c2d259d-1f0d-46d8-a42f-e27deea9ec56
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package kernel
 
@@ -323,8 +323,9 @@ func (k *Kernel) services(ctx context.Context, describe bool) error {
 		return fmt.Errorf("kernel: http metrics scope: %w", err)
 	}
 	k.router = httpapi.NewRouter(httpapi.Options{
-		ServerName: serviceName,
-		OpenAPI:    httpapi.OpenAPIOptions{Version: version.Version, CookieName: k.openAPICookieName()},
+		ServerName:     serviceName,
+		OpenAPI:        httpapi.OpenAPIOptions{Version: version.Version, CookieName: k.openAPICookieName()},
+		CoRequirements: k.cfg.RouteCoRequirements,
 	}, httpapi.Deps{Log: k.coreLog("http"), Metrics: httpScope, MeterProvider: p.MeterProvider(),
 		TracerProvider: p.TracerProvider(), Propagator: p.Propagator(), Redactor: k.redactor})
 	// Core's group claims /api/core/ now, before any module registers, so a

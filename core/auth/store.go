@@ -35,7 +35,10 @@ import (
 // interface declaring more than 8 entries (interface-width), so Store embeds
 // one interface per record family. The method set is the spec's, plus the
 // members F4-02 coins (seams.d/F4-02.md): DeleteUser, GuardUser,
-// ScanIdentities, ScanOneTime and DeleteOneTime.
+// ScanIdentities, ScanOneTime and DeleteOneTime. Two writers' needs are not in
+// it, each on a narrow interface its one consumer holds: PasswordRehasher (the
+// sign-in's rehash) and RestoreLineage (the restore hook's password lineage).
+// authstore.Store implements them next to Store.
 //
 // A lookup of an absent record returns an error wrapping ErrNotFound.
 type Store interface {
@@ -65,6 +68,64 @@ type MergeStore interface {
 	// record changed since MergeRows read it fails the commit with
 	// storage.ErrConflict.
 	StageMerge(b *storage.Batch, source, target UserID, rows []MergeRow) error
+}
+
+// Lineage is what LineageReader.PasswordLineage reads of one user's password,
+// two opaque strings that are compared for equality and nothing else.
+//
+// For a record this store wrote, Effective is moved by SetPassword (every real
+// set, reset or clear), carried unchanged by PasswordRehasher.RehashPassword
+// and PutUser, and "" when there is no password. A record with no stored
+// lineage (one written before lineages existed, or imported) has Effective ==
+// FromHash. Effective is whatever the row stores, so a row copied in from
+// elsewhere (a restore) can name any lineage next to any hash; nothing about it
+// proves the hash was ever set under that lineage. FromHash does not depend on
+// the stored field: it is the lineage a password set to the stored hash would
+// start, so it equals another record's Effective only when that record's
+// password is, or was carried forward from, this very hash.
+type Lineage struct {
+	Effective string
+	FromHash  string
+}
+
+// PasswordRehasher is the sign-in's write of a rehash (Service.rehashPassword,
+// §4.5's transparent rehash). It is not part of UserStore: only the sign-in
+// path rehashes, and it is injected as Deps.Rehasher (authstore.Store).
+type PasswordRehasher interface {
+	// RehashPassword stages u with hash, the same password under a stronger
+	// derivation, with the same version rule as UserStore.PutUser. Unlike
+	// UserStore.SetPassword it is not a change of password: the user's password
+	// lineage is kept as it is. The stored user must have a password; hash must
+	// be a non-empty argon2id or bcrypt PHC hash (ErrBadInput otherwise).
+	RehashPassword(b *storage.Batch, u *User, hash string) error
+}
+
+// LineageReader reads the password lineage of a user (see Lineage). It is the
+// restore hook's read of a store, the live one (RestoreDeps.Lineage) and the
+// pre-swap one (RestoreDeps.PreviousLineage).
+type LineageReader interface {
+	// PasswordLineage reads the opaque lineage of id's password, from one
+	// decoded row (see Lineage). Compare its values for equality only. An
+	// absent user is ErrNotFound.
+	PasswordLineage(ctx context.Context, id UserID) (Lineage, error)
+}
+
+// RestoreLineage is the restore hook's view of the live store's password
+// lineage: the read, and the one write that replaces a lineage. It is not part
+// of UserStore: nothing outside the restore hook reads another store's lineage
+// or sets one, so only RestoreDeps carries it (authstore.Store).
+type RestoreLineage interface {
+	LineageReader
+	// AdoptPasswordLineage stages u with its stored password hash kept and its
+	// password lineage set to lineage. The restored row's stored lineage came
+	// from an archive and may name anything, so a restore that keeps the
+	// password replaces it with the one the pre-swap store reads for that
+	// password (LineageReader.PasswordLineage, Lineage.Effective); the restore
+	// hook is the one caller that does, and the store cannot check that the
+	// value came from that read, only that it is not "". The stored user must
+	// have a password and lineage must not be "" (ErrBadInput); the version
+	// rule is PutUser's.
+	AdoptPasswordLineage(b *storage.Batch, u *User, lineage string) error
 }
 
 // UserStore is the user family of Store.
