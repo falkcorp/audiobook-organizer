@@ -19,11 +19,12 @@ import (
 // MergeCarryNarratorMove (the column value the carry wrote).
 //
 // A metadata_update row cannot carry this. The narrator column is only half of
-// a narrator credit: the store derives the book_narrators junction from the
-// column after the write (syncNarratorJunctionAfterWrite), and that sync is
-// one-way. Putting the column back to "" leaves the junction on the carried
-// cast, which ABS prefers over the column. This row journals both halves, so
-// the revert takes both back (revertMergeCarryNarrator).
+// a narrator credit: the book_narrators junction is the other half, and putting
+// the column back to "" leaves the junction on the carried cast, which ABS
+// prefers over the column. This row journals both halves, so the revert takes
+// both back (revertMergeCarryNarrator). The carry writes the column and the
+// junction in one commit (repairs.Writer.ModifyBookAndCredits), and the row
+// names the junction it wrote (MergeCarryNarratorMove.NarratorsAfter).
 //
 // The carry only runs on a survivor whose column AND junction are empty, so the
 // junction before is empty by construction. It is journaled anyway: the revert
@@ -43,6 +44,13 @@ type MergeCarryNarratorBefore struct {
 type MergeCarryNarratorMove struct {
 	// Narrator is the column value the carry wrote (never empty).
 	Narrator string `json:"narrator"`
+	// NarratorsAfter is the junction exactly as the carry wrote it, in the same
+	// commit as the column. A pointer: a row without the field (an empty list
+	// excepted) was written by the older carry, which wrote only the column and
+	// let the store derive the junction afterwards, so its revert can only
+	// recognise the derived rows by the people the credit names
+	// (revertMergeCarryNarrator); a row with it is compared row for row.
+	NarratorsAfter *[]database.BookNarrator `json:"narrators_after,omitempty"`
 }
 
 // DecodeMergeCarryNarrator parses a ChangeTypeMergeCarryNarrator row. A row
