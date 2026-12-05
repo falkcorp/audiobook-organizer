@@ -169,6 +169,9 @@ func (f fakeBooks) GetRaw(string) ([]byte, error) { return nil, nil }
 // ScanPrefix: no owner rejections (rejectingBooks adds some).
 func (f fakeBooks) ScanPrefix(string) ([]database.KVPair, error) { return nil, nil }
 
+// GetSetting: no setting stored, so every runtime switch reads its default.
+func (f fakeBooks) GetSetting(string) (*database.Setting, error) { return nil, nil }
+
 func (f fakeBooks) GetBookByID(id string) (*database.Book, error) {
 	if b, ok := f[id]; ok {
 		return b, nil

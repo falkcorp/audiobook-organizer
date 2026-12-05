@@ -96,7 +96,7 @@ func (k *retiredSkips) log(ctx context.Context, label string) {
 // a title that identifies nothing, and the query actually searched.
 type bulkFetchBook struct {
 	id, title, author, path string
-	// query is what was searched (metabatch.ResolveCandidateSearchQuery);
+	// query is what was searched (metabatch.ResolveCandidateSearchQueryMemo);
 	// its Source is SearchQuerySourceTitle for a book searched by its title.
 	query metabatch.CandidateSearchQuery
 }

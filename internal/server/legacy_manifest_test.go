@@ -157,7 +157,7 @@ func TestLegacyManifest_MatchesGinRoutes(t *testing.T) {
 				assert.Equal(t, limited[key], lr.RateClass == httpapi.RateDefault,
 					"%s: RateDefault iff the /api rate limiter is in the chain", key)
 			}
-			assert.Equal(t, 425, atoms, "s.perm routes: the 420 s.perm call sites plus the five worker routes of its one shared s.perm")
+			assert.Equal(t, 426, atoms, "s.perm routes: the 421 s.perm call sites plus the five worker routes of its one shared s.perm")
 		})
 	}
 }
@@ -342,6 +342,7 @@ func mountBooksWith(t *testing.T, srv *Server, deps httpapi.Deps) (*httpapi.Rout
 	manifest, err := srv.LegacyManifest()
 	require.NoError(t, err)
 	r := httpapi.NewRouter(httpapi.Options{}, deps)
+	wireSignedIn(t, r)
 	r.CoreGroup()
 	for _, c := range LegacyPrefixes(config.AppConfig.ABSAPIEnabled) {
 		require.NoError(t, r.Claim("books", c))
@@ -402,11 +403,11 @@ func TestLegacyManifest_RegistersAsMuxPatterns(t *testing.T) {
 				_, ok := served[gr.Method+" "+gr.Path]
 				assert.True(t, ok, "gin route %s %s is not served by a mux pattern", gr.Method, gr.Path)
 			}
-			want := 495
+			want := 496
 			if abs {
-				want = 574
+				want = 575
 			}
-			assert.Equal(t, want, n, "gin routes besides GET / (496 and 575 with it)")
+			assert.Equal(t, want, n, "gin routes besides GET / (497 and 576 with it)")
 			assert.Len(t, served, n)
 
 			gen, kept := generalised(abs)

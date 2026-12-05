@@ -391,9 +391,9 @@ func TestFolderBooksFixer_Negatives(t *testing.T) {
 	// One work titled with its author's name, directly in the author folder.
 	var one []string
 	for i := 1; i <= 6; i++ {
-		one = append(one, f.file(t, fmt.Sprintf("Brandon Smith/Brandon Smith - 0%d.mp3", i), 10))
+		one = append(one, f.file(t, fmt.Sprintf("Dick Grayson/Dick Grayson - 0%d.mp3", i), 10))
 	}
-	f.fbBook(t, "single", "Brandon Smith", f.path("Brandon Smith"), 6000, one...)
+	f.fbBook(t, "single", "Dick Grayson", f.path("Dick Grayson"), 6000, one...)
 
 	// One real book whose files organize scattered, with fragment books
 	// holding subsets (P>=2 alone would flag it).
@@ -460,43 +460,43 @@ func fbUnitLib(shelves, authors []string, title string, paths []string, dur int)
 // cases: real books (one folder, discs, chapter-named files, a box set, a
 // long book) must never reach an applicable tier.
 func TestFolderBooksFixer_DetectionFalsePositives(t *testing.T) {
-	authors := []string{"Robert Jordan", "Victor Hugo", "Frank Herbert"}
+	authors := []string{"Lucius Fox", "Barbara Gordon", "Selina Kyle"}
 	cases := []struct {
 		name, title string
 		shelves     []string
 		paths       []string
 		dur         int
 	}{
-		{"import flat chapter-titled", "The Hobbit", []string{"/imp"}, []string{
-			"/imp/The Hobbit/01 - An Unexpected Party.mp3", "/imp/The Hobbit/02 - Roast Mutton.mp3",
-			"/imp/The Hobbit/03 - A Short Rest.mp3", "/imp/The Hobbit/04 - Over Hill and Under Hill.mp3",
-			"/imp/The Hobbit/05 - Riddles in the Dark.mp3"}, 2400},
-		{"import multi-disc Disc N of M", "Dune", []string{"/imp"}, []string{
-			"/imp/Dune/Disc 1 of 3/01.mp3", "/imp/Dune/Disc 1 of 3/02.mp3", "/imp/Dune/Disc 2 of 3/01.mp3",
-			"/imp/Dune/Disc 2 of 3/02.mp3", "/imp/Dune/Disc 3 of 3/01.mp3"}, 3600},
-		{"import multi-disc numeric", "Dune", []string{"/imp"}, []string{
-			"/imp/Dune/1/01.mp3", "/imp/Dune/1/02.mp3", "/imp/Dune/2/01.mp3", "/imp/Dune/2/02.mp3", "/imp/Dune/3/01.mp3"}, 3600},
-		{"import multi-disc Title CD1", "Dune", []string{"/imp"}, []string{
-			"/imp/Dune/Dune CD1/01.mp3", "/imp/Dune/Dune CD1/02.mp3", "/imp/Dune/Dune CD2/01.mp3",
-			"/imp/Dune/Dune CD2/02.mp3", "/imp/Dune/Dune CD3/01.mp3"}, 3600},
-		{"multi-disc in an author folder", "Dune", []string{"/lib"}, []string{
-			"/lib/Frank Herbert/Dune/CD1/01.mp3", "/lib/Frank Herbert/Dune/CD1/02.mp3", "/lib/Frank Herbert/Dune/CD2/01.mp3",
-			"/lib/Frank Herbert/Dune/CD2/02.mp3", "/lib/Frank Herbert/Dune/CD3/01.mp3"}, 3600},
-		{"root flat no-author layout", "Project Hail Mary", []string{"/lib"}, []string{
-			"/lib/Project Hail Mary/Chapter 1 - Petrova.mp3", "/lib/Project Hail Mary/Chapter 2 - Astrophage.mp3",
-			"/lib/Project Hail Mary/Ch3 Hail Mary.mp3", "/lib/Project Hail Mary/Ch4 Rocky.mp3",
-			"/lib/Project Hail Mary/Ch5 Erid.mp3"}, 2400},
-		{"box set import", "The Expanse Box Set", []string{"/imp"}, []string{
-			"/imp/The Expanse Box Set/Leviathan Wakes/01.mp3", "/imp/The Expanse Box Set/Leviathan Wakes/02.mp3",
-			"/imp/The Expanse Box Set/Calibans War/01.mp3", "/imp/The Expanse Box Set/Calibans War/02.mp3",
-			"/imp/The Expanse Box Set/Abaddons Gate/01.mp3"}, 7200},
-		{"long single book >80h in its own folder", "Wheel of Time Companion", []string{"/lib"}, []string{
-			"/lib/Robert Jordan/Wheel of Time Companion/01.mp3", "/lib/Robert Jordan/Wheel of Time Companion/02.mp3",
-			"/lib/Robert Jordan/Wheel of Time Companion/03.mp3", "/lib/Robert Jordan/Wheel of Time Companion/04.mp3",
-			"/lib/Robert Jordan/Wheel of Time Companion/05.mp3"}, 60000},
-		{"long single book flat in an author folder", "Les Miserables", []string{"/lib"}, []string{
-			"/lib/Victor Hugo/Les Mis 01.mp3", "/lib/Victor Hugo/Les Mis 02.mp3", "/lib/Victor Hugo/Les Mis 03.mp3",
-			"/lib/Victor Hugo/Les Mis 04.mp3", "/lib/Victor Hugo/Les Mis 05.mp3"}, 60000},
+		{"import flat chapter-titled", "The Long Halloween", []string{"/imp"}, []string{
+			"/imp/The Long Halloween/01 - A Dark Knight Rises.mp3", "/imp/The Long Halloween/02 - Crime Alley Nights.mp3",
+			"/imp/The Long Halloween/03 - A Short Respite.mp3", "/imp/The Long Halloween/04 - Over Gotham and Under Gotham.mp3",
+			"/imp/The Long Halloween/05 - Riddles in the Dark Knight.mp3"}, 2400},
+		{"import multi-disc Disc N of M", "Knightfall", []string{"/imp"}, []string{
+			"/imp/Knightfall/Disc 1 of 3/01.mp3", "/imp/Knightfall/Disc 1 of 3/02.mp3", "/imp/Knightfall/Disc 2 of 3/01.mp3",
+			"/imp/Knightfall/Disc 2 of 3/02.mp3", "/imp/Knightfall/Disc 3 of 3/01.mp3"}, 3600},
+		{"import multi-disc numeric", "Knightfall", []string{"/imp"}, []string{
+			"/imp/Knightfall/1/01.mp3", "/imp/Knightfall/1/02.mp3", "/imp/Knightfall/2/01.mp3", "/imp/Knightfall/2/02.mp3", "/imp/Knightfall/3/01.mp3"}, 3600},
+		{"import multi-disc Title CD1", "Knightfall", []string{"/imp"}, []string{
+			"/imp/Knightfall/Knightfall CD1/01.mp3", "/imp/Knightfall/Knightfall CD1/02.mp3", "/imp/Knightfall/Knightfall CD2/01.mp3",
+			"/imp/Knightfall/Knightfall CD2/02.mp3", "/imp/Knightfall/Knightfall CD3/01.mp3"}, 3600},
+		{"multi-disc in an author folder", "Knightfall", []string{"/lib"}, []string{
+			"/lib/Selina Kyle/Knightfall/CD1/01.mp3", "/lib/Selina Kyle/Knightfall/CD1/02.mp3", "/lib/Selina Kyle/Knightfall/CD2/01.mp3",
+			"/lib/Selina Kyle/Knightfall/CD2/02.mp3", "/lib/Selina Kyle/Knightfall/CD3/01.mp3"}, 3600},
+		{"root flat no-author layout", "Year One", []string{"/lib"}, []string{
+			"/lib/Year One/Chapter 1 - Gordon.mp3", "/lib/Year One/Chapter 2 - Arkham.mp3",
+			"/lib/Year One/Ch3 Crime Alley.mp3", "/lib/Year One/Ch4 Penguin.mp3",
+			"/lib/Year One/Ch5 Blackgate.mp3"}, 2400},
+		{"box set import", "Batman Eternal Box Set", []string{"/imp"}, []string{
+			"/imp/Batman Eternal Box Set/Dark Victory/01.mp3", "/imp/Batman Eternal Box Set/Dark Victory/02.mp3",
+			"/imp/Batman Eternal Box Set/Heart of Hush/01.mp3", "/imp/Batman Eternal Box Set/Heart of Hush/02.mp3",
+			"/imp/Batman Eternal Box Set/Haunted Knight/01.mp3"}, 7200},
+		{"long single book >80h in its own folder", "Court of Owls Companion", []string{"/lib"}, []string{
+			"/lib/Lucius Fox/Court of Owls Companion/01.mp3", "/lib/Lucius Fox/Court of Owls Companion/02.mp3",
+			"/lib/Lucius Fox/Court of Owls Companion/03.mp3", "/lib/Lucius Fox/Court of Owls Companion/04.mp3",
+			"/lib/Lucius Fox/Court of Owls Companion/05.mp3"}, 60000},
+		{"long single book flat in an author folder", "Gotham Central", []string{"/lib"}, []string{
+			"/lib/Barbara Gordon/Gotham 01.mp3", "/lib/Barbara Gordon/Gotham 02.mp3", "/lib/Barbara Gordon/Gotham 03.mp3",
+			"/lib/Barbara Gordon/Gotham 04.mp3", "/lib/Barbara Gordon/Gotham 05.mp3"}, 60000},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -511,12 +511,12 @@ func TestFolderBooksFixer_DetectionFalsePositives(t *testing.T) {
 // not (it could be a box set).
 func TestFolderBooksFixer_DetectionPositives(t *testing.T) {
 	paths := func(dir string) []string {
-		return []string{dir + "/Leviathan Wakes/01.mp3", dir + "/Leviathan Wakes/02.mp3",
-			dir + "/Calibans War/01.mp3", dir + "/Calibans War/02.mp3", dir + "/Abaddons Gate/01.mp3"}
+		return []string{dir + "/Dark Victory/01.mp3", dir + "/Dark Victory/02.mp3",
+			dir + "/Heart of Hush/01.mp3", dir + "/Heart of Hush/02.mp3", dir + "/Haunted Knight/01.mp3"}
 	}
-	ev := fbUnitLib([]string{"/lib"}, []string{"James S. A. Corey"}, "James S. A. Corey", paths("/lib/James S. A. Corey"), 7200).evaluate("b")
+	ev := fbUnitLib([]string{"/lib"}, []string{"Jason P. Todd"}, "Jason P. Todd", paths("/lib/Jason P. Todd"), 7200).evaluate("b")
 	require.Equal(t, fbTierShelf, ev.Tier, "%v", ev.Evidence)
-	ev = fbUnitLib([]string{"/lib"}, nil, "James S. A. Corey", paths("/lib/James S. A. Corey"), 7200).evaluate("b")
+	ev = fbUnitLib([]string{"/lib"}, nil, "Jason P. Todd", paths("/lib/Jason P. Todd"), 7200).evaluate("b")
 	require.False(t, fbApplicableTier(ev.Tier), "a folder naming no known author is not an author shelf")
 	ev = fbUnitLib([]string{"/lib"}, nil, "Audiobooks", paths("/lib"), 7200).evaluate("b")
 	require.Equal(t, fbTierShelf, ev.Tier, "the library root itself")
@@ -652,7 +652,7 @@ func TestFBStemAndGroupKey(t *testing.T) {
 		"/r/A/Book Title (3 of 12).mp3":      "Book Title",
 		"/r/A/Book Title - Part 2.m4b":       "Book Title",
 		"/r/A/The Claw - Chapter 07 - x.mp3": "The Claw",
-		"/r/A/Falling Fast - A Reynolds.m4b": "Falling Fast - A Reynolds",
+		"/r/A/Night Falls - A Wayne.m4b":     "Night Falls - A Wayne",
 	}
 	for p, want := range cases {
 		require.Equal(t, want, fbStem(p), p)
@@ -720,31 +720,31 @@ func TestFolderBooksFixer_ChapterBooksAreNotProperBooks(t *testing.T) {
 // author folder are one work, not a shelf of "01"/"02" stems; "Vol N"
 // folders there stay separate works; a number-titled group is unclear.
 func TestFolderBooksFixer_DiscFoldersUnderTheRoot(t *testing.T) {
-	root := "/lib/Frank Herbert"
-	for _, disc := range []string{"Dune CD1", "Dune (Disc 1)", "Dune [CD 1]", "Dune, Disc 1"} {
+	root := "/lib/Selina Kyle"
+	for _, disc := range []string{"Knightfall CD1", "Knightfall (Disc 1)", "Knightfall [CD 1]", "Knightfall, Disc 1"} {
 		k, label, dir := fbGroupKey(root+"/"+disc+"/01.mp3", root)
-		require.Equal(t, "Dune", label, disc)
+		require.Equal(t, "Knightfall", label, disc)
 		require.Empty(t, dir, disc)
 		k2, _, _ := fbGroupKey(root+"/"+strings.ReplaceAll(disc, "1", "2")+"/01.mp3", root)
 		require.Equal(t, k, k2, "sibling discs are one work: %s", disc)
 	}
-	kv2, _, _ := fbGroupKey(root+"/Wheel Vol 2/01.mp3", root)
-	kv3, _, _ := fbGroupKey(root+"/Wheel Vol 3/01.mp3", root)
+	kv2, _, _ := fbGroupKey(root+"/Owls Vol 2/01.mp3", root)
+	kv3, _, _ := fbGroupKey(root+"/Owls Vol 3/01.mp3", root)
 	require.NotEqual(t, kv2, kv3, "volumes are separate works")
 	k1984, l1984, _ := fbGroupKey(root+"/1984/01.mp3", root)
 	require.Equal(t, "1984", l1984)
 	require.True(t, strings.HasPrefix(k1984, "dir:"), "a year-titled folder is a work")
 
 	var paths []string
-	for _, d := range []string{"Dune CD1", "Dune CD2", "Dune CD3"} {
+	for _, d := range []string{"Knightfall CD1", "Knightfall CD2", "Knightfall CD3"} {
 		paths = append(paths, root+"/"+d+"/01.mp3", root+"/"+d+"/02.mp3")
 	}
-	ev := fbUnitLib([]string{"/lib"}, []string{"Frank Herbert"}, "Frank Herbert", paths, 3600).evaluate("b")
+	ev := fbUnitLib([]string{"/lib"}, []string{"Selina Kyle"}, "Selina Kyle", paths, 3600).evaluate("b")
 	require.False(t, fbApplicableTier(ev.Tier), "one multi-disc book: tier %q evidence %v", ev.Tier, ev.Evidence)
 	for _, title := range []string{"01", "", "CD2", "Prologue"} {
 		require.True(t, fbUnclearTitle(title), title)
 	}
-	require.False(t, fbUnclearTitle("Dune"))
+	require.False(t, fbUnclearTitle("Knightfall"))
 }
 
 // TestFolderBooksFixer_ResumeAfterCrash: an apply cut off after CreateBook,
@@ -1007,7 +1007,7 @@ func TestFolderBooksFixer_SubsetRowNeverStrandsAPresentFile(t *testing.T) {
 // never get the root as file_path (every such group of a row would share
 // it); a folder group gets its folder, one disc folder its folder.
 func TestFBCreatedPath(t *testing.T) {
-	root := "/lib/Frank Herbert"
+	root := "/lib/Selina Kyle"
 	group := func(rels ...string) fbGroup {
 		var g fbGroup
 		for i, r := range rels {
@@ -1025,11 +1025,11 @@ func TestFBCreatedPath(t *testing.T) {
 		g    fbGroup
 		want string
 	}{
-		{"discs under root", group("Dune CD1/01.mp3", "Dune CD2/01.mp3"), root + "/Dune CD1/01.mp3"},
-		{"one disc under root", group("Dune CD1/01.mp3", "Dune CD1/02.mp3"), root + "/Dune CD1"},
-		{"stem", group("Children of Dune - Part 1.mp3", "Children of Dune - Part 2.mp3"),
-			root + "/Children of Dune - Part 1.mp3"},
-		{"single-file stem", group("God Emperor of Dune.m4b"), root + "/God Emperor of Dune.m4b"},
+		{"discs under root", group("Knightfall CD1/01.mp3", "Knightfall CD2/01.mp3"), root + "/Knightfall CD1/01.mp3"},
+		{"one disc under root", group("Knightfall CD1/01.mp3", "Knightfall CD1/02.mp3"), root + "/Knightfall CD1"},
+		{"stem", group("Children of Knightfall - Part 1.mp3", "Children of Knightfall - Part 2.mp3"),
+			root + "/Children of Knightfall - Part 1.mp3"},
+		{"single-file stem", group("God Emperor of Knightfall.m4b"), root + "/God Emperor of Knightfall.m4b"},
 		{"folder", group("Heretics/01.mp3", "Heretics/Disc 2/01.mp3"), root + "/Heretics"},
 	}
 	seen := map[string]string{}
@@ -1145,7 +1145,7 @@ func TestFolderBooksFixer_DupNowFindsTheDuplicateAmongManySameTitleBooks(t *test
 	f := newGlobalRootFragFixture(t)
 	other, err := f.s.CreateAuthor("Someone Else")
 	require.NoError(t, err)
-	mine, err := f.s.CreateAuthor("Stephen King")
+	mine, err := f.s.CreateAuthor("Oswald Cobblepot")
 	require.NoError(t, err)
 	for i := range 250 {
 		id := f.fbBook(t, fmt.Sprintf("it-%d", i), "It", f.path(fmt.Sprintf("Other/It %d.m4b", i)), 3600)

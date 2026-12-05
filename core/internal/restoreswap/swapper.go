@@ -547,7 +547,7 @@ func (s *Swapper) RestoreApplied(ctx context.Context, id string) error {
 		return err
 	}
 	if last != StepMarkerWritten && last != StepApplied {
-		if err := s.appendRec(ctx, id, restorejournal.Record{Step: StepMarkerWritten, HooksOwed: true}); err != nil {
+		if err := s.appendRec(ctx, id, restorejournal.Record{Step: StepMarkerWritten, HooksOwed: true, Evidence: s.intentEvidence(id)}); err != nil {
 			return err
 		}
 		last = StepMarkerWritten
@@ -558,6 +558,19 @@ func (s *Swapper) RestoreApplied(ctx context.Context, id string) error {
 		}
 	}
 	return s.removeInflight(ctx, id)
+}
+
+// intentEvidence is the Evidence the in-flight intent of restore id carries,
+// for the marker_written{HooksOwed} record to copy. An online stager gathers
+// none, and an intent that cannot be read gives none as well (logged): both
+// leave the record without Evidence, which the next boot reads as owed.
+func (s *Swapper) intentEvidence(id string) *restorejournal.Evidence {
+	in, err := readIntent(s.fs, s.inflightPath(id))
+	if err != nil {
+		s.o.Logger.Warn("restoreswap: the in-flight intent could not be read for its evidence; the restore's record carries none", "id", id, "err", err)
+		return nil
+	}
+	return in.Evidence
 }
 
 // CheckpointFailed is the KindCheckpoint exception of step x (DATA7-12,

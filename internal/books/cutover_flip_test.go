@@ -107,9 +107,17 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 		!slices.Contains(data[0].After, cutover.BooksLevelStepRef(booksLevelStepVersion)) {
 		t.Errorf("Manifest.Cutover[0] = %+v, want M2 behind %s", data[0], cutover.BooksCutoverLevelStepID)
 	}
+	// M3-RETIREMENT-GUARD (todo.d/2026-11-28-m3-retirement-guard.md): if you
+	// are editing this to retire M3, stop. Removing books.identity-cutover from
+	// the manifest needs, first, the kernel's identity boot (P4d/P5) refusing,
+	// before any write, a store not yet at the identity level, pinned by a
+	// killed-before-M3 cell. Today the P2 DAG check is the only guard, and a
+	// manifest without M3 seeds core's _system over HEAD's, blocking the next
+	// correct boot (TestMidM3_HalfStoreIsNeverServed, lost-m3-attach-refused).
 	if data[1].ID != cutover.IdentityCutoverID || data[1].Owner != cutover.BooksOwner ||
 		!slices.Contains(data[1].After, cutover.BooksLevelStepRef(booksLevelStepVersion+1)) || !slices.Contains(data[1].After, m2Ref) {
-		t.Errorf("Manifest.Cutover[1] = %+v, want M3 behind %s and M2", data[1], cutover.BooksIdentityLevelStepID)
+		t.Errorf("Manifest.Cutover[1] = %+v, want M3 behind %s and M2. M3-RETIREMENT-GUARD: retiring M3 first needs P4d/P5 to refuse, "+
+			"before any write, a store not yet at the identity level, pinned by a killed-before-M3 cell", data[1], cutover.BooksIdentityLevelStepID)
 	}
 	if man.Rewrite == nil || man.Rewrite.ID != cutover.RewriteID || man.Rewrite.Owner != cutover.BooksOwner ||
 		!slices.Contains(man.Rewrite.After, m2Ref) ||
@@ -152,6 +160,33 @@ func TestManifest_FlipDeclaresM2M7M8(t *testing.T) {
 		man.Storage.Migrations[n-1].Name != cutover.BooksIdentityLevelStepID {
 		t.Errorf("migrations = %d, last %q; want the R1 steps then %s and %s", n, man.Storage.Migrations[n-1].Name,
 			cutover.BooksCutoverLevelStepID, cutover.BooksIdentityLevelStepID)
+	}
+}
+
+// TestManifest_EveryRegisteredCutoverStepHasAPreflight: a cutover step with no
+// Preflight is a step whose blocker rows nothing looks for before the upgrade
+// writes (P4a skips it), and the blocker tooling cannot list or fix them
+// (storage.CutoverStep.HasPreflight). The steps this build registers, M2 and
+// M3, each carry one. M4 to M6 and M8 are not registered and are not asked for
+// one here: this pins the registered list, not the registration rules.
+func TestManifest_EveryRegisteredCutoverStepHasAPreflight(t *testing.T) {
+	man := flipOn().Manifest()
+	if man.Cutover == nil {
+		t.Fatal("no Manifest.Cutover")
+	}
+	byID := map[string]bool{}
+	for _, d := range man.Cutover(shapeImporters()) {
+		byID[d.ID] = d.Preflight != nil
+	}
+	for _, id := range []string{cutover.ConfigCutoverID, cutover.IdentityCutoverID} {
+		has, registered := byID[id]
+		if !registered {
+			t.Errorf("%s is not in Manifest.Cutover (%v)", id, slices.Sorted(maps.Keys(byID)))
+			continue
+		}
+		if !has {
+			t.Errorf("%s is registered with no Preflight: the upgrade would not look for its blocker rows before writing", id)
+		}
 	}
 }
 
@@ -288,7 +323,7 @@ func TestFlipConfigNames_Lists(t *testing.T) {
 	gotham := filepath.Join(t.TempDir(), "gotham.pebble")
 	withConfig(t, config.Config{DatabasePath: gotham})
 	t.Setenv(storagePathEnv, gotham)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +355,7 @@ func TestOfflineModule_PlansTheFlipOnlyOverADatabase(t *testing.T) {
 	gotham := filepath.Join(t.TempDir(), "gotham.pebble")
 	withConfig(t, config.Config{DatabasePath: gotham})
 	t.Setenv(storagePathEnv, gotham)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
