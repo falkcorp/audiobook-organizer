@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/executor_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 0308922c-6326-415d-9f39-f9e663e1f391
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package taskhttp
 
@@ -352,6 +352,22 @@ func TestExecutor_ARepeatCancelThatSkippedAgainIsAudited(t *testing.T) {
 	lucius := session("lucius", scopeRun, scopeSee, scopeViewAll)
 	if rec := g.do(cancelOf(patrolID, lucius)); rec.Code != http.StatusOK {
 		t.Fatalf("first cancel = %d\n%s", rec.Code, rec.Body.String())
+	}
+	// The patrol is running and its cancel is cooperative, so the first cancel
+	// only asks it to stop: the run is canceled once its body returns. The repeat
+	// must meet a canceled run, or it is a second stop request of a run still
+	// stopping and answers 200 (the -race ordering seen on core/4).
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var pv runDTO
+		decode(t, g.do(req{method: "GET", path: "/runs/" + patrolID, as: lucius}), &pv)
+		if pv.State == string(tasks.StateCanceled) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the patrol is %q 10s after the first cancel, want canceled", pv.State)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	rec := g.do(cancelOf(patrolID, lucius))
 	if rec.Code != http.StatusNotFound {
