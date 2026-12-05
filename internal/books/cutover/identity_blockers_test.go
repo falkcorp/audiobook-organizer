@@ -22,8 +22,11 @@ import (
 	"github.com/cockroachdb/pebble/v2/vfs"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m3"
+	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/coretest/crashmatrix"
 	"github.com/falkcorp/mediacore/kernel"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
@@ -166,10 +169,16 @@ func (r *idRig) beginBlockers(t testing.TB, fsys vfs.FS) *blockerSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := o.BeginCutoverBlockers(ctx, []storage.CutoverStep{{Owner: dm.Owner, ID: dm.ID, RaisesLevel: dm.RaisesLevel}})
+	db, _, err := o.BeginCutoverBlockers(ctx, []storage.CutoverStep{{Owner: dm.Owner, ID: dm.ID, RaisesLevel: dm.RaisesLevel, HasPreflight: dm.Preflight != nil}})
 	if err != nil {
 		t.Fatal(errors.Join(err, o.Close()))
 	}
+	// The rig opens storage directly, with no kernel, so it binds M3's legacy
+	// reader itself. That is what hid the real open never binding it: the real
+	// path is pinned by TestCutoverBlockers_TheOpenBindsTheStepsLegacyReader
+	// (core/kernel, any Cutover step with blocker hooks) and by
+	// TestCutoverBlockers_OnAPreFlipServedStore_DeleteThroughTheRealOpen (cmd,
+	// M3 itself through the cobra wrapper).
 	lr, _ := db.Legacy(BooksOwner)
 	r.h.mu.Lock()
 	r.h.legacy = lr
@@ -524,8 +533,9 @@ func TestCutoverBlockers_RefusedFixWritesNothing(t *testing.T) {
 
 // TestCutoverRefusedWhileMergeInProgress (09 §9.2.3, 05-storage §5S.3.13): a
 // user-merge journal at applying or undoing refuses the boot with nothing
-// written and a fix that says to finish or undo the merge on the pre-freeze
-// release, one that storage cutover-blockers does not offer; a terminal
+// written and a fix that names the merge in progress, offers neither
+// storage cutover-blockers fix nor delete, and names no release to finish or
+// undo it on (no tested release does); a terminal
 // journal does not block, its merge is imported, and M3 rewrites the journal
 // once with its invite tokens hashed. The merge-undo 409 merge_permanent cell
 // lands with F4-08.
@@ -545,8 +555,13 @@ func TestCutoverRefusedWhileMergeInProgress(t *testing.T) {
 			if !strings.Contains(b.Reason, c.name) {
 				t.Errorf("reason %q does not name the journal's status %s", b.Reason, c.name)
 			}
-			if !strings.Contains(b.Fix, "finish or undo") || strings.Contains(b.Fix, "cutover-blockers") || offers(b.Fix, "fix") || offers(b.Fix, "delete") {
-				t.Errorf("fix %q must tell the operator to finish or undo the merge and offer neither fix nor delete", b.Fix)
+			if b.Fix != m3.MergeFix || !strings.Contains(b.Fix, "user merge in progress") || strings.Contains(b.Fix, "cutover-blockers") || offers(b.Fix, "fix") || offers(b.Fix, "delete") {
+				t.Errorf("fix %q must name the merge in progress and offer neither fix nor delete", b.Fix)
+			}
+			for _, untested := range []string{"pre-freeze", "finish", "undo", "older", "earlier release", "rollback"} {
+				if strings.Contains(b.Fix, untested) {
+					t.Errorf("fix %q names an untested way out (%q)", b.Fix, untested)
+				}
 			}
 			s := r.beginBlockers(t, mem)
 			for _, action := range []string{storage.CutoverBlockerFix, storage.CutoverBlockerDelete} {
@@ -613,4 +628,76 @@ func TestCutoverRefusedWhileMergeInProgress(t *testing.T) {
 			}
 		}
 	})
+}
+
+// unboundImporters stands in for every handle M3 reaches once the kernel binds
+// it between Prepare and Migrate: core's auth and rbac importers, the native
+// read-back, the audit logger and books' legacy reader. At P4a none is bound,
+// so each call fails the test and returns an error.
+type unboundImporters struct{ t testing.TB }
+
+func (u unboundImporters) refuse(what string) error {
+	u.t.Errorf("the cutover preflight reached %s, which the kernel binds only after Prepare", what)
+	return errors.New("unbound at P4a: " + what)
+}
+
+func (u unboundImporters) ImportUser(*storage.Batch, *auth.User, string) error {
+	return u.refuse("auth.Importer.ImportUser")
+}
+
+func (u unboundImporters) ImportAPIKey(*storage.Batch, *auth.APIKey, [32]byte) error {
+	return u.refuse("auth.Importer.ImportAPIKey")
+}
+
+func (u unboundImporters) ImportIdentity(*storage.Batch, *auth.ExternalIdentity) error {
+	return u.refuse("auth.Importer.ImportIdentity")
+}
+
+func (u unboundImporters) ImportInviteAllow(*storage.Batch, string) error {
+	return u.refuse("auth.Importer.ImportInviteAllow")
+}
+
+func (u unboundImporters) ImportRole(*storage.Batch, *rbac.Role) error {
+	return u.refuse("rbac.Importer.ImportRole")
+}
+
+func (u unboundImporters) GetUser(context.Context, auth.UserID) (*auth.User, error) {
+	return nil, u.refuse("the native user read")
+}
+
+func (u unboundImporters) GetRole(context.Context, rbac.RoleName) (*rbac.Role, error) {
+	return nil, u.refuse("the native role read")
+}
+
+func (u unboundImporters) RecordIn(context.Context, *storage.Batch, audit.Event) error {
+	return u.refuse("audit.Logger.RecordIn")
+}
+
+func (u unboundImporters) Record(context.Context, audit.Event) error {
+	return u.refuse("audit.Logger.Record")
+}
+
+func (u unboundImporters) Emit(context.Context, audit.Event) { _ = u.refuse("audit.Logger.Emit") }
+
+// TestCutoverPreflight_RunsWithTheImportersUnbound (f1; design §5): the cutover
+// preflight runs at P4a, before Prepare, when the kernel has bound none of the
+// handles M3's Step uses. Built with every one of them refusing, M3's Preflight
+// still returns each blocker cell's report, the same row as with the rig's
+// handles, so no Preflight reaches a late-bound importer.
+func TestCutoverPreflight_RunsWithTheImportersUnbound(t *testing.T) {
+	for _, c := range blockerCells() {
+		t.Run(c.name, func(t *testing.T) {
+			u := unboundImporters{t}
+			r := newIDRig(t, c.store, func(r *idRig) {
+				r.config = func(cfg *m3.Config) {
+					cfg.Auth, cfg.Roles, cfg.Native, cfg.Audit = u, u, u, u
+					cfg.Legacy = func() storage.Reader { _ = u.refuse("books' legacy reader (Config.Legacy)"); return nil }
+				}
+			})
+			blockers := r.refusal(t, r.newMem(t))
+			if len(blockers) != 1 || string(blockers[0].Key) != c.key || blockers[0].Step != IdentityCutoverID {
+				t.Fatalf("blockers %+v, want exactly the row %s from %s", blockers, c.key, IdentityCutoverID)
+			}
+		})
+	}
 }

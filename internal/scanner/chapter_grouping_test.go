@@ -8,6 +8,7 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -203,13 +204,38 @@ func TestConsolidateOversized_NeverShattersASameTitleGroup(t *testing.T) {
 		require.Len(t, untagged[0].SegmentFiles, len(files))
 	})
 	t.Run("one long chapter among short ones is refused, not shattered", func(t *testing.T) {
+		// Restored as it stood before #5171 rewrote it. The oversized path
+		// makes a proven group ONE book with no file ceiling, so it keeps
+		// "every file short"; a three-hour member is book-length and stands
+		// the untagged path per file too (chapterEvidence).
 		stubChapterDurations(t, 300, map[string]int{files[7]: 3 * 3600})
 		ctx, rc := withScanRunCounters(context.Background())
 		books := consolidateChapterGroupsMode(ctx, files, consolidateOversized)
 		require.Empty(t, books)
 		require.Equal(t, int64(1), rc.oversizedGroups.Load())
 		require.Equal(t, int64(len(files)), rc.oversizedFiles.Load())
-		// The untagged path still stands such a group per file, as before.
+		require.Len(t, consolidateChapterGroups(context.Background(), files), len(files))
+	})
+	t.Run("one fifteen-minute chapter: refused oversized, held strict over the ceiling", func(t *testing.T) {
+		stubChapterDurations(t, 300, map[string]int{files[7]: 15 * 60})
+		ctx, rc := withScanRunCounters(context.Background())
+		require.Empty(t, consolidateChapterGroupsMode(ctx, files, consolidateOversized))
+		require.Equal(t, int64(1), rc.oversizedGroups.Load())
+		// Untagged, but above the ceiling: it would be one ceiling-free book,
+		// so the oversized standard applies and it stands per file, as before.
+		require.Len(t, consolidateChapterGroups(context.Background(), files), len(files))
+	})
+	t.Run("mostly long but not all is refused, not shattered", func(t *testing.T) {
+		long := map[string]int{}
+		for _, f := range files[:len(files)/2+1] {
+			long[f] = 3 * 3600
+		}
+		stubChapterDurations(t, 300, long)
+		ctx, rc := withScanRunCounters(context.Background())
+		require.Empty(t, consolidateChapterGroupsMode(ctx, files, consolidateOversized))
+		require.Equal(t, int64(1), rc.oversizedGroups.Load())
+		require.Equal(t, int64(len(files)), rc.oversizedFiles.Load())
+		// The untagged path stands such a group per file, as before.
 		require.Len(t, consolidateChapterGroups(context.Background(), files), len(files))
 	})
 	t.Run("unreadable durations are refused, not shattered", func(t *testing.T) {
@@ -238,12 +264,17 @@ func TestGroupFileDurationSec_UsesTheStoredRowDuration(t *testing.T) {
 
 	rows, err := f.store.GetBookFiles(f.parent.ID)
 	require.NoError(t, err)
+	// A realistic size (sparse): 777 s in 5 MB is ~51 kbps. A one-byte file
+	// cannot hold 777 s of audio, and since 2026-12-02 such a stored
+	// duration is not trusted (database.DurationTooLongForFile).
+	const size = 5_000_000
 	var known, stale string
 	for i, r := range rows {
+		require.NoError(t, os.Truncate(r.FilePath, size))
 		r.Duration = database.Secs(777)
-		r.FileSize = 1 // every fixture file is one byte
+		r.FileSize = size
 		if i == 1 {
-			r.FileSize = 99 // the file changed since the row was written
+			r.FileSize = size + 1 // the file changed since the row was written
 			stale = r.FilePath
 		} else {
 			known = r.FilePath

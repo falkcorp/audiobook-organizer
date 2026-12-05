@@ -70,6 +70,7 @@ var rowsPinned = map[string]string{
 	"MigrateBookSigToSidecar":             "books",
 	"MintOrGetSyncID":                     "sync_identity",
 	"ModifyBook":                          "books metadata_cache indexes",
+	"ModifyBookPreservingUpdatedAt":       "books metadata_cache indexes",
 	"ModifyBookAuthors":                   "authors",
 	"ModifyBookCredits":                   "books authors metadata_cache indexes",
 	"ModifyBookFile":                      "book_files books indexes metadata_cache",

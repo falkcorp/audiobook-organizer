@@ -225,11 +225,11 @@ type VerifyReport struct {
 // Blocker is one source row that stops the upgrade (D13). Values are never
 // carried: the report names the row, never its bytes.
 type Blocker struct {
-	Step   string // the data migration ID
+	Step   string // the data migration ID: empty or the ID of the step whose Preflight found it (the kernel refuses any other)
 	Key    []byte // the source key, absolute
 	Family string // its §5S.9.1 family
 	Reason string // decode error, the importer's refusal, or "merge in progress"
-	Fix    string // the operator's way out, e.g. "finish or undo the merge on the pre-freeze release" or "storage cutover-blockers fix|delete"
+	Fix    string // the operator's way out, e.g. "storage cutover-blockers fix|delete", or for a row this release cannot change, that the store is left as it was (M3's MergeFix)
 }
 
 // The states of a data migration's record c/storage/dm/<id> (§5S.3.6

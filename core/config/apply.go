@@ -320,26 +320,38 @@ func (s *Store) afterCommit(ctx context.Context, notes []commitNote, res *Result
 	}
 }
 
-// meets reports whether a satisfies protection need (05-config §1.3.7).
-func (s *Store) meets(a Actor, need Protection) bool {
+// verdict reports whether a satisfies protection need (05-config §1.3.7), and
+// whether a refusal is the operator-only rule: a ProtectOwner key, no owner
+// set, and Options.OwnerKeysOperatorOnlyUntilOwnerSet.
+// OwnerSet is read once, so the answer and the reason cannot disagree.
+func (s *Store) verdict(a Actor, need Protection) (met, operatorOnly bool) {
 	admin := a.Interactive && a.Can != nil && a.Can(adminPerm)
 	switch need {
 	case ProtectNone:
-		return true
+		return true, false
 	case ProtectInteractive:
-		return a.Interactive
+		return a.Interactive, false
 	case ProtectAdmin:
-		return admin
+		return admin, false
 	case ProtectOwner:
-		if !admin {
-			return false
-		}
 		if s.o.OwnerSet != nil && s.o.OwnerSet() {
-			return a.Owner
+			return admin && a.Owner, false
 		}
-		return true
+		if s.o.OwnerKeysOperatorOnlyUntilOwnerSet {
+			return false, true
+		}
+		return admin, false
 	}
-	return false // ProtectOperator: never through Apply
+	return false, false // ProtectOperator: never through Apply
+}
+
+// protectedRefusal is nil when a satisfies need for path, else the refusal.
+func (s *Store) protectedRefusal(a Actor, path Path, need Protection) *ProtectedError {
+	met, operatorOnly := s.verdict(a, need)
+	if met {
+		return nil
+	}
+	return &ProtectedError{Path: path, Need: need, OperatorOnly: operatorOnly}
 }
 
 // plan authorizes and decodes p. The refusals come in a fixed order, each
@@ -391,8 +403,8 @@ func (s *Store) plan(p Patch, a Actor) (changes []change, applied []Path, err er
 	}
 	var refused []error
 	for _, pth := range applied {
-		if need := keys[pth].k.protect; !s.meets(a, need) {
-			refused = append(refused, &ProtectedError{Path: pth, Need: need})
+		if pe := s.protectedRefusal(a, pth, keys[pth].k.protect); pe != nil {
+			refused = append(refused, pe)
 		}
 	}
 	if len(refused) > 0 {
@@ -488,8 +500,8 @@ func (s *Store) entryClears(changes []change, set map[Path]json.RawMessage, unse
 					bad = append(bad, &FieldError{Path: pth, Err: errors.New("set in the patch that adds, removes, renames or rebinds its list entry: set it in a later patch")})
 					continue
 				}
-				if !s.meets(a, d.protect) {
-					protected = append(protected, &ProtectedError{Path: pth, Need: d.protect})
+				if pe := s.protectedRefusal(a, pth, d.protect); pe != nil {
+					protected = append(protected, pe)
 					continue
 				}
 				if op, ok := s.op[pth]; ok {

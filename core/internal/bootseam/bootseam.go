@@ -89,6 +89,13 @@ type Seams struct {
 	// has no Seams); journalfs.From refuses a Seams with an in-memory FS and no
 	// Shared, so a test that builds one by hand sets it (&bootseam.Shared{}).
 	Shared *Shared
+	// OfflineResolve is called by each of core's offline commands (core/app)
+	// as it resolves the store path and state directory, with the owner it
+	// passes kernel.ResolveStorage: "" for a read-only open, the command's
+	// name for one that writes the store or the state directory. A test
+	// tabulates every command's open mode through it (app.Command.ReadOnly's
+	// pin). nil, and so never called, in every production run.
+	OfflineResolve func(owner string)
 }
 
 // Shared is a boot's store of per-boot state its adapters share, keyed by a
@@ -121,6 +128,14 @@ func Euid(ctx context.Context) int {
 		return s.Euid()
 	}
 	return os.Geteuid()
+}
+
+// OfflineResolved reports owner to Seams.OfflineResolve, when ctx carries
+// one; production does nothing.
+func OfflineResolved(ctx context.Context, owner string) {
+	if s := From(ctx); s != nil && s.OfflineResolve != nil {
+		s.OfflineResolve(owner)
+	}
 }
 
 // Labeler is the crash-matrix kit's view of a boot: Enter opens a region

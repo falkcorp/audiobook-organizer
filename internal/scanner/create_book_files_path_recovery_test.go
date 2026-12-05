@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -48,6 +49,28 @@ func writeSegments(t *testing.T, dir string, names ...string) []string {
 	for _, n := range names {
 		p := filepath.Join(dir, n)
 		require.NoError(t, os.WriteFile(p, []byte("audio-"+n), 0o644))
+		out = append(out, p)
+	}
+	return out
+}
+
+// writeReadableSegments is writeSegments with real audio: each file is a copy of
+// the tiny MP3 (or M4B, by extension) fixture, so its tags read. A single-file
+// book whose tags AND audio fail to read is deferred by the scan (no book is
+// created), so a test that sends such a book through ProcessBooksParallel needs
+// files that read, not placeholder bytes.
+func writeReadableSegments(t *testing.T, dir string, names ...string) []string {
+	t.Helper()
+	var out []string
+	for _, n := range names {
+		fixture := "test_sample.mp3"
+		if strings.EqualFold(filepath.Ext(n), ".m4b") {
+			fixture = "test_sample.m4b"
+		}
+		data, err := os.ReadFile(filepath.Join(testdataDir(t), fixture))
+		require.NoError(t, err)
+		p := filepath.Join(dir, n)
+		require.NoError(t, os.WriteFile(p, data, 0o644))
 		out = append(out, p)
 	}
 	return out

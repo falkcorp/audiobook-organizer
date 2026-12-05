@@ -25,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -36,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/auth"
@@ -172,6 +174,11 @@ type booksModule struct {
 	// beforeSettings, when set (tests), runs on the store Register built,
 	// before the settings boot: a stored settings blob, the seeded roles.
 	beforeSettings func(*database.PebbleStore)
+	// cloudflareHTTP, when set (tests), is the HTTP client the server's
+	// Cloudflare API clients send through (server.WithCloudflareHTTPClient):
+	// the Cloudflare fake rides in its transport, so no test swaps
+	// http.DefaultTransport. nil is production's default clients.
+	cloudflareHTTP *http.Client
 
 	// idw is the identity boot's late handles, built by Options when the
 	// identity predicate is on and finished by Register; nil otherwise.
@@ -381,6 +388,19 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if err != nil {
 		return fmt.Errorf("books: %w", err)
 	}
+	// Under core identity the accounts are core's and M3 drained u:, so the
+	// store's account list must never answer from that family. The store
+	// marks itself in its constructor when its spec retires u: (the identity
+	// flip's), and refuses (ErrNoUserDirectory) until the directory over
+	// core's Identities is installed below. Every per-user fan-out (a merge
+	// carrying progress, a "keep the book if anyone has state" gate before a
+	// hard delete) lists users through it, and an empty list there deletes
+	// progress (store/user_directory.go). A flip that is on over a store that
+	// did not mark itself would read the drained family as "no users", so the
+	// boot stops instead.
+	if err := refuseUnmarkedStore(identityOn(), store); err != nil {
+		return errors.Join(err, store.Close())
+	}
 	// The HNSW clean-stop marker beside the store, before anything writes
 	// through it; the server's snapshot import asks the store for it. Here,
 	// not in Options: the kernel has opened the store and holds its lock, so
@@ -454,11 +474,18 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// would capture slog.Default(), the process logger the Activity tap feeds.
 	deps := r.Deps()
 	srvOpts := []server.ServerOption{server.WithLogger(deps.Log), server.WithStartExtender(extendStart)}
+	if m.cloudflareHTTP != nil {
+		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
+	}
 	identity, err := m.identityFor(deps)
 	if err != nil {
 		return err
 	}
 	if identity != nil {
+		// The account list of every holder of this store, from core's directory
+		// (store/user_directory.go). newLegacyIdentity has already refused a
+		// boot without deps.Auth.
+		store.SetUserDirectory(legacyauth.UserDirectory(deps.Auth))
 		srvOpts = append(srvOpts, server.WithIdentity(identity), server.WithAccessVerifier(m.idw.verifier),
 			// The guest policy's keep rule reads the same key the admission policy
 			// does, with the same semantics (identityPolicyFrom).
