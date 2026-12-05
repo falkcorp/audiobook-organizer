@@ -19,6 +19,7 @@ import (
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/backup/journal"
 	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -27,9 +28,9 @@ import (
 
 // restoreDeps is f's RestoreDeps: previous is the pre-swap store of a staged
 // restore, nil for none.
-func (f *fx) restoreDeps(files auth.StateFiles, previous auth.Store) auth.RestoreDeps {
-	return auth.RestoreDeps{
-		Store: f.st, Previous: previous, Revocations: f.jrnl, StateFiles: files, Clock: f.clock,
+func (f *fx) restoreDeps(files auth.StateFiles, previous *authstore.Store) auth.RestoreDeps {
+	d := auth.RestoreDeps{
+		Store: f.st, Revocations: f.jrnl, StateFiles: files, Clock: f.clock,
 		NewBatch: f.st.NewBatch, Settings: f.liveSettings,
 		RoleGrantsAdmin: func(ctx context.Context, name rbac.RoleName) (bool, error) {
 			r, err := f.rb.Role(ctx, name)
@@ -42,6 +43,10 @@ func (f *fx) restoreDeps(files auth.StateFiles, previous auth.Store) auth.Restor
 			return rbac.GrantsAdmin(r.Permissions()), nil
 		},
 	}
+	if previous != nil { // not a nil *Store inside a non-nil interface
+		d.Previous, d.Lineage, d.PreviousLineage = previous, f.st, previous
+	}
+	return d
 }
 
 // covered is a RestoreContext whose journal covers the interval with lines.
@@ -78,7 +83,7 @@ func importKey(t *testing.T, f *fx, id string, owner auth.UserID, st auth.KeySta
 
 func (f *fx) status(id string) auth.KeyStatus { return f.key(id).Status }
 
-func (f *fx) mustPostRestore(rc journal.RestoreContext, previous auth.Store) auth.RestoreCounts {
+func (f *fx) mustPostRestore(rc journal.RestoreContext, previous *authstore.Store) auth.RestoreCounts {
 	f.t.Helper()
 	counts, err := auth.PostRestore(context.Background(), f.restoreDeps(nil, previous), rc)
 	if err != nil {
@@ -653,15 +658,18 @@ func TestRestrictLastAdmins_ListsAreDedupedAndEmptyListsAreNoOps(t *testing.T) {
 }
 
 // TestRestrictLastAdmins_TheSystemUserFailsTheWholeBatch: only a missing user is
-// skipped. The system user cannot be restricted, and that is an error that commits
-// nothing, not even for the admins listed before it.
+// skipped. The system user (SystemUserID, whatever status its row holds) cannot be
+// restricted, and that is an error that commits nothing, not even for the admins
+// listed before it. Another row in the system status is not the system user and
+// is restricted like any other (TestRestoreClamp_SystemStatusIsNoExemption).
 func TestRestrictLastAdmins_TheSystemUserFailsTheWholeBatch(t *testing.T) {
 	f := newFx(t)
 	bruce := f.withPassword(f.user("bruce-wayne", rbac.RoleAdmin), "i-am-the-night-1")
-	robin := f.edit(f.user("robin"), func(u *auth.User) { u.Status = auth.StatusSystem })
+	f.mustBootWrites(nil)
+	f.edit(f.reload(auth.SystemUserID), func(u *auth.User) { u.Status = auth.StatusActive })
 	f.jrnl.lines = nil
 
-	_, err := auth.RestrictLastAdmins(context.Background(), f.restoreDeps(nil, nil), []auth.UserID{bruce.ID, robin.ID})
+	_, err := auth.RestrictLastAdmins(context.Background(), f.restoreDeps(nil, nil), []auth.UserID{bruce.ID, auth.SystemUserID})
 	wantErr(t, "the system user in the list", err, auth.ErrBadInput)
 	if f.reload(bruce.ID).SignInRestricted || len(f.jrnl.lines) != 0 {
 		t.Errorf("bruce restricted %v, %d lines journaled, want a batch that committed nothing", f.reload(bruce.ID).SignInRestricted, len(f.jrnl.lines))
@@ -793,5 +801,24 @@ func TestPostRestore_PreSwapNeverLowersAKey(t *testing.T) {
 		if got := live.status(id); got != want {
 			t.Errorf("%s is %q, want %q", id, got, want)
 		}
+	}
+}
+
+// A restore over a pre-swap store cannot compare password lineages without the
+// two lineage readers, and a restore that skipped the comparison would keep or
+// blank passwords by the hash alone: PostRestore refuses, and writes nothing.
+func TestPostRestore_PreviousNeedsTheLineageReaders(t *testing.T) {
+	live, prev := newFx(t), newFx(t)
+	for name, strip := range map[string]func(*auth.RestoreDeps){
+		"no Lineage":         func(d *auth.RestoreDeps) { d.Lineage = nil },
+		"no PreviousLineage": func(d *auth.RestoreDeps) { d.PreviousLineage = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := live.restoreDeps(nil, prev.st)
+			strip(&d)
+			if _, err := auth.PostRestore(context.Background(), d, covered()); err == nil || !strings.Contains(err.Error(), "Lineage") {
+				t.Fatalf("PostRestore = %v, want a missing-deps refusal naming the lineage reader", err)
+			}
+		})
 	}
 }

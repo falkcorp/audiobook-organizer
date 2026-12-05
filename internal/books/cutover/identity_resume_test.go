@@ -158,7 +158,8 @@ func TestIdentityCutover_Resumable(t *testing.T) {
 // first chunk commits every role and user and deletes their HEAD rows, so a
 // kill before the key chunk leaves keys whose owner is no longer a u: row. A
 // preflight run on that store would name every one of them; the next boot
-// skips it (the cutover has started) and reports no key, and the keys are
+// skips it (M3 is in progress: it has a record that is not done) and reports
+// no key, and the keys are
 // imported against the owners the first chunk committed.
 func TestIdentityCutover_Resumable_SkipsPreflightAfterTheUserChunk(t *testing.T) {
 	r := newIDRig(t, "overlay")

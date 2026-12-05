@@ -528,7 +528,8 @@ const (
 		"(core keyReader.may, core/auth/admin_keys.go:116-129; mayManage, core/auth/service.go:546-564; SEC-4): custom-all holds " +
 		"every atom but not core:admin, so it does not outrank lucius.fox's admin role, and core answers 403 access denied. " +
 		"HEAD checked users.manage only (isAdminUser, internal/server/handlers/apikeys.go:220-222, used at :384, :414 and :475 at origin/main)"
-	rhrWhyKeyInteractive = "; a key is also refused another user's key for want of an interactive sign-in (core/auth/service.go:558)"
+	rhrWhyRestoreOperatorOnly = "F4-08 S1 (restore before an owner exists): the API restore is refused to every caller while no owner is set, from the handler, past the route's guards (403 operator_only_until_owner_set); HEAD admitted a session holding settings.manage to the handler (05-backup §5B.3.8, 05-authn §4.8). The operator restores on the server. Once an owner is set the owner-only rule is unchanged"
+	rhrWhyKeyInteractive      = "; a key is also refused another user's key for want of an interactive sign-in (core/auth/service.go:558)"
 )
 
 // rhrKnownNarrowing are the (route, principal) cells where the flip refuses and HEAD
@@ -563,6 +564,8 @@ var rhrKnownNarrowing = []rhrNarrow{
 		why: "core refuses the fingerprint-worker scope on the key listing (permission_denied); HEAD's route is AnyAuthenticated. The same cell as GET /api/v1/auth/me, already ruled"},
 	{route: "PUT /api/v1/config", who: "key:admin:empty", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
+	{route: "POST /api/v1/backup/restore", who: "session:admin", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
+	{route: "POST /api/v1/backup/restore", who: "session:custom-all", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
 	{route: "PUT /api/v1/config", who: "key:admin:every", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
 }

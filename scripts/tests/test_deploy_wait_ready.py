@@ -125,6 +125,19 @@ class WaitReadyTest(unittest.TestCase):
         self.assertIn("install the release the log names first", proc.stderr)
         self.assertNotIn("crash", proc.stderr.lower())
 
+    def test_exit_78_names_the_unreadable_step_record_cause(self) -> None:
+        """Exit 78 is also the refusal for a cutover step whose record does
+        not decode (storage.ErrCutoverStepUnreadable). Its log line says do not
+        restart, so the hint must not send the operator to install a release
+        for it: it names that cause and what to do."""
+        proc, _, _ = self.run_wait(
+            [fake_ssh.show("failed", "failed", status=78)], [WARMING], timeout="30"
+        )
+        self.assertEqual(proc.returncode, 78, proc.stderr)
+        self.assertIn("does not decode", proc.stderr)
+        self.assertIn("do not restart", proc.stderr)
+        self.assertIn("report the record", proc.stderr)
+
     def test_exit_78_under_a_unit_that_still_restarts_it(self) -> None:
         """A host still on the old unit (no RestartPreventExitStatus=78)
         restarts the refused binary; the rising NRestarts with status 78 is

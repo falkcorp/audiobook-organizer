@@ -184,8 +184,8 @@ func (h *Handler) undoBookFieldChange(c *gin.Context, id, field string) {
 	}
 	if len(res.Reverted) > 0 {
 		// The cached candidates are NOT deleted here. UndoFieldChange writes
-		// through ModifyBook, and the store drops them in that same write when
-		// the undo changes the title or the author's name
+		// through ModifyBook, and the store marks them Stale in that same write
+		// when the undo changes the title or the author's name
 		// (database candidateSearchIdentityChanged) and stamps them when it
 		// replaces or clears the ASIN. Deleting them here on every undo --
 		// an ASIN, ISBN or series undo included -- destroyed candidates that

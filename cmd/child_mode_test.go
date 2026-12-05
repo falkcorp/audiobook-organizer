@@ -59,7 +59,7 @@ func runChildModeHelper(t *testing.T, mode string) (int, string) {
 	t.Helper()
 	// The child reads the swap slot under the state directory before it
 	// opens the store: keep it off the host's.
-	return runChildModeHelperIn(t, mode, t.TempDir(), filepath.Join(t.TempDir(), "audiobooks.pebble"))
+	return runChildModeHelperIn(t, mode, privateTempDir(t), filepath.Join(t.TempDir(), "audiobooks.pebble"))
 }
 
 // runChildModeHelperIn runs the helper child over the store at dbPath, with
@@ -116,7 +116,7 @@ func TestRunOperationRunner_LeavesTheCleanStopMarker(t *testing.T) {
 	if err := os.WriteFile(marker, []byte(`{"version":1,"model":"bge-m3"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, out := runChildModeHelperIn(t, "empty", t.TempDir(), dbPath)
+	code, out := runChildModeHelperIn(t, "empty", privateTempDir(t), dbPath)
 	if code != reachedServerExitCode {
 		t.Fatalf("child mode exit code = %d, want %d (reached server construction); output:\n%s",
 			code, reachedServerExitCode, out)
@@ -133,7 +133,7 @@ func TestRunOperationRunner_LeavesTheCleanStopMarker(t *testing.T) {
 // slot and the child would run its op on the store the swap is about to
 // replace.
 func TestRunOperationRunner_StagedSwapRefusesTheOpen(t *testing.T) {
-	stateDir := t.TempDir()
+	stateDir := privateTempDir(t)
 	dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
 	// The seeding boot opens core.log.file under the state directory it
 	// resolves; with the variable unset that is the default (or the working
@@ -187,7 +187,7 @@ func TestRunOperationRunner_ResolvesTheStateDirectory(t *testing.T) {
 // it reaches the server. TestRunOperationRunner_EmptySettingsProceeds is the
 // other half: a store the cutover has not run on still proceeds.
 func TestRunOperationRunner_RefusesAStoreWhoseIdentityCutoverIsDone(t *testing.T) {
-	stateDir := t.TempDir()
+	stateDir := privateTempDir(t)
 	dbPath := filepath.Join(t.TempDir(), "audiobooks.pebble")
 	t.Setenv(config.SecureStateDirEnv, stateDir)
 	seedStarted(t, dbPath)

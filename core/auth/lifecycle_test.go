@@ -456,7 +456,7 @@ func TestLifecycle_CallbackContextOutlivesTheRequest(t *testing.T) {
 func (f *fx) rebuildLogging(log *slog.Logger) {
 	f.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_"}}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings, OnInvalidated: f.inval.callback(), Log: log,
 	})
 	if err != nil {

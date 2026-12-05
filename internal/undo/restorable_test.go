@@ -1,7 +1,7 @@
 // file: internal/undo/restorable_test.go
-// version: 1.8.4
+// version: 1.9.0
 // guid: b83d2f5e-1a64-4c09-8e7d-5f0a9c2b6e14
-// last-edited: 2026-11-09
+// last-edited: 2026-12-03
 
 package undo
 
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -101,8 +102,14 @@ func TestRevertableBookFields_NameRestorableFieldsOfBook(t *testing.T) {
 		case ft.Kind() == reflect.String:
 		case ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.String:
 		case ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.Int:
+		case ft == timePtrType:
+			// Rendered by database.RenderBookField, which finds the field by
+			// its JSON name: the map key must be that name.
+			if got := strings.Split(f.Tag.Get("json"), ",")[0]; got != field {
+				t.Errorf("%s -> %s: a *time.Time field must be keyed by its JSON name %q", field, name, got)
+			}
 		default:
-			t.Errorf("%s -> %s: type %s, want string, *string or *int", field, name, ft)
+			t.Errorf("%s -> %s: type %s, want string, *string, *int or *time.Time", field, name, ft)
 		}
 	}
 }
@@ -116,6 +123,22 @@ func TestRestoreBookField_RoundTripsEveryMappedField(t *testing.T) {
 		old := "Old value"
 		if f.Kind() == reflect.Pointer && f.Type().Elem().Kind() == reflect.Int {
 			old = "42"
+		}
+		if f.Type() == timePtrType {
+			// The quoted JSON time database.RenderBookField writes, checked
+			// below through the same renderer.
+			old = `"2023-05-01T08:00:00-05:00"`
+			if err := RestoreBookField(book, field, old); err != nil {
+				t.Errorf("%s: RestoreBookField(%q): %v", field, old, err)
+				continue
+			}
+			if cur, err := CurrentBookField(book, field); err != nil || cur != old {
+				t.Errorf("%s: restored then rendered %q (err %v), want %q", field, cur, err, old)
+			}
+			if err := RestoreBookField(book, field, ""); err != nil || !f.IsNil() {
+				t.Errorf("%s: RestoreBookField(\"\"): err %v, nil %v", field, err, f.IsNil())
+			}
+			continue
 		}
 		if err := RestoreBookField(book, field, old); err != nil {
 			t.Errorf("%s: RestoreBookField(%q): %v", field, old, err)

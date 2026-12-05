@@ -326,7 +326,9 @@ func identityHasUsers(ctx context.Context, id *legacyauth.Identity) (bool, error
 			return true, nil
 		case err != nil:
 			return false, err
-		case u != nil && u.Status != coreauth.StatusSystem:
+		case u != nil && u.ID != coreauth.SystemUserID:
+			// Keyed on the ID, as core's own rule is: a row in the system
+			// status under any other ID is an account.
 			return true, nil
 		}
 	}

@@ -132,11 +132,14 @@ func TestAuthSwitch_MoreRestrictiveWins(t *testing.T) {
 		{"stored mixed (auth on, gate off), operator the reverse", true, false, []string{authDisabled, gateOn}, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			env := []string{}
+			// The first boot has an owner, as a deployment's does: the auth switch is
+			// owner-only, and while no owner is configured nothing can write it
+			// through the API or as the server's own change.
+			env := []string{"ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test"}
 			h := flippedOfflineABO(t, &env)
 			h.bootStoring(func(f config.Facade) {
-				// A weaker value is written as the server's own change (Mutate): the
-				// API refuses to touch the auth switch while no owner is configured. A
+				// A weaker value is written as the server's own change (Mutate), as the
+				// owner. A
 				// value that equals the default is stored the way an admin's save
 				// stores it, through Update: core keeps a fail-closed key's row even at
 				// its default (C4's exception), which is what the operator value is
@@ -170,7 +173,8 @@ func TestAuthSwitch_MoreRestrictiveWins(t *testing.T) {
 		{"BASIC_AUTH_ENABLED", "ABO_CORE_HTTP_BASIC_GATE_ENABLED", "core.http.basic_gate.enabled"},
 	} {
 		t.Run("a set retired "+r.name+" refuses boot naming "+r.canonicalEnv, func(t *testing.T) {
-			env := []string{}
+			// The first boot has an owner (the auth switches are owner-only).
+			env := []string{"ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test"}
 			h := flippedOfflineABO(t, &env)
 			// A store with a stored switch in it, so a boot that ignored the name
 			// would have something to read and rewrite.

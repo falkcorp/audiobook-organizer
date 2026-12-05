@@ -42,6 +42,12 @@ func (f *fakeFileImporter) ImportFile(req *importer.ImportFileRequest) (*importe
 	return f.resp, nil
 }
 
+// autoOff and autoOn are the auto_organize setting as a handler reads it.
+var (
+	autoOff = func() bool { return false }
+	autoOn  = func() bool { return true }
+)
+
 // importedBookID is deliberately NOT a substring of importedFilePath, and vice
 // versa. If the handler ever enqueues the path where the id belongs, a
 // Contains-style assertion must not accidentally pass.
@@ -74,7 +80,7 @@ func doImportFileAs(t *testing.T, organize bool, rootDir string, enq handlers.Sp
 		AuthorResolved: authorResolved,
 	}}
 	h := handlers.NewFilesystemHandler(
-		nil, nil, nil, imp, enq, nil, rootDir, false,
+		nil, nil, nil, imp, enq, nil, rootDir, autoOff,
 	)
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": organize})
 	w := httptest.NewRecorder()
@@ -101,7 +107,7 @@ func TestImportFile_OrganizeTrueEnqueuesLibraryOrganize(t *testing.T) {
 	if imp.calls != 1 {
 		t.Fatalf("expected exactly 1 import, got %d", imp.calls)
 	}
-	if !imp.gotReq.Organize {
+	if imp.gotReq.Organize == nil || !*imp.gotReq.Organize {
 		t.Fatalf("the decoded request lost Organize=true before reaching the handler logic")
 	}
 	if enq.calls != 1 {
@@ -278,7 +284,7 @@ func TestImportFile_FailedImportEnqueuesNothing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	enq := &autoscanEnqueuer{returnID: "op-1"}
 	imp := &fakeFileImporter{err: context.DeadlineExceeded}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", false)
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", autoOff)
 
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": true})
 	w := httptest.NewRecorder()
@@ -360,7 +366,7 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, nil, nil, "/library", false)
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, nil, nil, "/library", autoOff)
 	body, _ := json.Marshal(map[string]any{
 		"file_path":    importedFilePath,
 		"torrent_hash": "0123456789abcdef0123456789abcdef01234567",
@@ -387,5 +393,94 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "torrent_link") {
 		t.Errorf("the import/file response must not carry torrent link fields: %s", w.Body.String())
+	}
+}
+
+// doImportFileBody drives POST /import/file with a raw JSON body, so a case
+// can OMIT the organize key (doImportFileAs always sends it) and can set the
+// auto_organize setting the handler reads.
+func doImportFileBody(t *testing.T, body string, auto func() bool, enq handlers.SplitBookOpEnqueuer) (*httptest.ResponseRecorder, *fakeFileImporter) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
+		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
+	}}
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/import/file", strings.NewReader(body))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.ImportFile(c)
+	return w, imp
+}
+
+// THE TRI-STATE. An omitted `organize` follows auto_organize; an explicit
+// value wins in either direction. Each row kills one mutant of the resolution:
+//
+//	omitted + auto on            nil read as false
+//	omitted + auto off           nil read as true
+//	explicit true  + auto off    true ANDed with auto_organize
+//	explicit false + auto on     false ORed with auto_organize
+//
+// null is the same as omitted (encoding/json leaves a *bool nil for it).
+func TestImportFile_OrganizeTriState(t *testing.T) {
+	const path = `"file_path": "/downloads/incoming/some-audiobook.m4b"`
+	cases := []struct {
+		name         string
+		body         string
+		auto         func() bool
+		wantOrganize bool
+	}{
+		{"omitted, auto_organize on", `{` + path + `}`, autoOn, true},
+		{"omitted, auto_organize off", `{` + path + `}`, autoOff, false},
+		{"null, auto_organize on", `{` + path + `, "organize": null}`, autoOn, true},
+		{"null, auto_organize off", `{` + path + `, "organize": null}`, autoOff, false},
+		{"explicit true, auto_organize on", `{` + path + `, "organize": true}`, autoOn, true},
+		{"explicit true, auto_organize off", `{` + path + `, "organize": true}`, autoOff, true},
+		{"explicit false, auto_organize on", `{` + path + `, "organize": false}`, autoOn, false},
+		{"explicit false, auto_organize off", `{` + path + `, "organize": false}`, autoOff, false},
+		{"omitted, no auto_organize source at all", `{` + path + `}`, nil, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			enq := &autoscanEnqueuer{returnID: "op-1"}
+			w, imp := doImportFileBody(t, tc.body, tc.auto, enq)
+			if w.Code != http.StatusCreated {
+				t.Fatalf("want 201, got %d: %s", w.Code, w.Body.String())
+			}
+			if imp.calls != 1 {
+				t.Fatalf("the import itself must always happen, got %d calls", imp.calls)
+			}
+			wantEnqueues := 0
+			if tc.wantOrganize {
+				wantEnqueues = 1
+			}
+			if enq.calls != wantEnqueues {
+				t.Fatalf("want %d library.organize enqueues, got %d (%q): %s", wantEnqueues, enq.calls, enq.gotDefID, w.Body.String())
+			}
+			if tc.wantOrganize && enq.gotDefID != "library.organize" {
+				t.Fatalf("enqueued %q, want library.organize", enq.gotDefID)
+			}
+		})
+	}
+}
+
+// The setting is read per request. A handler built while auto_organize was off
+// must organize an omitted-organize import once it is turned on, with no
+// rewiring: this is why the constructor takes a func and not a bool.
+func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
+	on := false
+	auto := func() bool { return on }
+	body := `{"file_path": "/downloads/incoming/some-audiobook.m4b"}`
+
+	enq := &autoscanEnqueuer{returnID: "op-1"}
+	doImportFileBody(t, body, auto, enq)
+	if enq.calls != 0 {
+		t.Fatalf("auto_organize off: want no enqueue, got %d", enq.calls)
+	}
+	on = true
+	doImportFileBody(t, body, auto, enq)
+	if enq.calls != 1 {
+		t.Fatalf("auto_organize turned on: want 1 enqueue, got %d", enq.calls)
 	}
 }
