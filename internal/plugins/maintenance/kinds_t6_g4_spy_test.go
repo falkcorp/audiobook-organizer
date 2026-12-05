@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_spy_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 0976ab2f-77df-47d7-b719-f47dbda178bb
-// last-edited: 2026-11-15
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -28,6 +28,11 @@ type spyT6G4Writer struct {
 func (w spyT6G4Writer) AppendFileEvent(a0 database.FileEvent) error {
 	w.rec.add("AppendFileEvent")
 	return w.inner.AppendFileEvent(a0)
+}
+
+func (w spyT6G4Writer) RepointSyncFile(a0, a1, a2 string) error {
+	w.rec.add("RepointSyncFile")
+	return w.inner.RepointSyncFile(a0, a1, a2)
 }
 
 func (w spyT6G4Writer) CarryOverFingerprintWindows(a0 []database.FingerprintWindowRef, a1 database.FingerprintWindowRef) (int, error) {
