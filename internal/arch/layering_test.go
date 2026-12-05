@@ -202,6 +202,7 @@ var layerOf = map[string]int{
 	"internal/diagnostics":              3, // computed: max of imports=3, floored at 3
 	"internal/fileops":                  3, // computed: max of imports=2, floored at 3
 	"internal/fingerprint/workerclient": 3, // computed: max of imports=0, floored at 3
+	"internal/chaptershape/folderrule":  3, // computed: max of imports=3 (internal/metadata), floored at 3; the scanner's and the repair's shared folder-of-chapters rule. Not in internal/chaptershape (layer 0): internal/metadata reaches that package through books/store, so importing metadata from it is a cycle
 	"internal/foldercover":              3, // computed: max of imports=3, floored at 3
 	"internal/foldernames":              3, // computed: max of imports=3, floored at 3
 	"internal/identification":           3, // computed: max of imports=2 (database), floored at 3

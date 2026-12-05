@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_owner_review_test.go
-// version: 1.10.1
+// version: 1.10.2
 // guid: 1a8c5e37-6f02-4d94-b7e3-9c4d2a0f5b81
-// last-edited: 2026-11-17
+// last-edited: 2026-12-04
 //
 // An owner-reviewed apply: the review lane pins the candidate it showed, and
 // a matching pin lifts the certainty legs of the gate. A stale pin, no pin,
@@ -368,7 +368,7 @@ func TestOwnerReview_QueuedMergeUnpinnedDropsPin(t *testing.T) {
 // is still owner-reviewed.
 func TestOwnerReview_CheckpointCarriesPins(t *testing.T) {
 	pins := map[string]metafetch.CandidatePin{"a": {Title: "A"}, "c": {Title: "C"}}
-	st := batchApplyCheckpointState([]string{"a", "b", "c"}, true, 3, 1, nil, pins, "")
+	st := batchApplyCheckpointState([]string{"a", "b", "c"}, true, 3, 1, nil, pins, "", nil)
 	raw, _ := json.Marshal(st)
 	var back batchApplyOpParams
 	if err := json.Unmarshal(raw, &back); err != nil {
