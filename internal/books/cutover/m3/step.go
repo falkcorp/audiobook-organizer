@@ -56,7 +56,7 @@ const (
 // share a chunk. "Users first" is by construction: the first chunk commits
 // every role and user with whatever items fit beside them, a kill after it
 // leaves natives under c/auth/ and the rest of the keys in HEAD's rows, and
-// the boot that resumes skips the preflight (the cutover has started) and
+// the boot that resumes skips the preflight (M3 is in progress) and
 // imports each remaining key against its committed owner.
 //
 // Parallelism is sequential: tens to hundreds of identity rows, and the order
@@ -170,12 +170,19 @@ func (m *Migration) quarantine(w *datamigrate.StepWriter, key, raw []byte, reaso
 
 // scan reads every row under prefix from HEAD's legacy range, cloned.
 func (m *Migration) scan(ctx context.Context, prefix string) ([]storage.KV, error) {
-	return scanRows(ctx, m.legacy(), prefix)
+	r, err := m.legacyReader()
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(ctx, r, prefix)
 }
 
 // scanRows reads every row under prefix through r, cloned: the identity
 // families are tens to hundreds of rows.
 func scanRows(ctx context.Context, r storage.Reader, prefix string) ([]storage.KV, error) {
+	if r == nil {
+		return nil, ErrLegacyUnbound
+	}
 	var out []storage.KV
 	for kv, err := range r.Scan(ctx, storage.ScanOptions{Start: []byte(prefix), End: prefixEnd(prefix)}) {
 		if err != nil {
@@ -616,7 +623,11 @@ func (m *Migration) rewriteOutside(ctx context.Context, w *datamigrate.StepWrite
 		w.Count(OutcomeRewritten)
 		m.log.Info(LogJournalRewritten, "step", m.cfg.StepID, "journal", strings.TrimPrefix(string(kv.Key), JournalPrefix))
 	}
-	switch _, err := m.legacy().Get(ctx, []byte(expiryDoneKey)); {
+	lr, err := m.legacyReader()
+	if err != nil {
+		return err
+	}
+	switch _, err := lr.Get(ctx, []byte(expiryDoneKey)); {
 	case errors.Is(err, storage.ErrNotFound):
 		return nil
 	case err != nil:

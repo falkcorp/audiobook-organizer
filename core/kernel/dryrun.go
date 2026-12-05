@@ -285,9 +285,12 @@ func (k *Kernel) dryRunMigrate(ctx context.Context, opts storage.OpenOptions, sc
 			cutover = append(cutover, m)
 		}
 	}
-	blockers, _, err := cutoverBlockers(ctx, o, cutover)
+	blockers, plan, err := cutoverBlockers(ctx, o, cutover)
 	if err != nil {
 		return errors.Join(err, o.Close())
+	}
+	if len(plan.inProgress) > 0 {
+		rep.PreflightSkipped = inProgressPhrase(plan.inProgress)
 	}
 	if len(blockers) > 0 {
 		rep.Blockers = blockers
@@ -332,9 +335,12 @@ func (k *Kernel) estimate(ctx context.Context, opts storage.OpenOptions, migs []
 			cutover = append(cutover, m)
 		}
 	}
-	blockers, _, err := cutoverBlockers(ctx, o, cutover)
+	blockers, plan, err := cutoverBlockers(ctx, o, cutover)
 	if err != nil {
 		return err
+	}
+	if len(plan.inProgress) > 0 {
+		rep.PreflightSkipped = inProgressPhrase(plan.inProgress)
 	}
 	rep.Blockers = blockers
 	for _, m := range migs {

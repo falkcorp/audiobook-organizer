@@ -411,7 +411,7 @@ func TestApplyScannerFields_RescanDoesNotRevertOrganizedState(t *testing.T) {
 			dst.LibraryState = &state
 
 			scanned := scannedTags()
-			def := libraryStateImported // what a scan with no derived state carries
+			def := LibraryStateImported // what a scan with no derived state carries
 			scanned.LibraryState = &def
 
 			applyScannerFields(dst, scanned, map[string]bool{})
@@ -453,12 +453,12 @@ func TestApplyScannerFields_EmptyStateStillGetsDefault(t *testing.T) {
 	dst.LibraryState = nil
 
 	scanned := scannedTags()
-	def := libraryStateImported
+	def := LibraryStateImported
 	scanned.LibraryState = &def
 
 	applyScannerFields(dst, scanned, map[string]bool{})
 
-	if dst.LibraryState == nil || *dst.LibraryState != libraryStateImported {
+	if dst.LibraryState == nil || *dst.LibraryState != LibraryStateImported {
 		t.Errorf("a stateless row did not receive the default: got %v", dst.LibraryState)
 	}
 }

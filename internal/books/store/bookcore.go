@@ -46,6 +46,12 @@ type BookCore struct {
 	ISBN10               *string `json:"isbn10,omitempty"`
 	ISBN13               *string `json:"isbn13,omitempty"`
 	ASIN                 *string `json:"asin,omitempty"`
+	// NameIdentifiers are an ASIN and an ISBN the scanner read out of the
+	// book's file and folder names (internal/nameident). They are evidence, not
+	// the book's identity: they never fill ASIN/ISBN10/ISBN13, never feed the
+	// exact-dedup index or the fetch-cache identity, and a search that looks one
+	// up scores the answer like any title answer (metafetch identifier stage).
+	NameIdentifiers *NameIdentifiers `json:"name_identifiers,omitempty"`
 	// Content-matcher SIGNAL fields — mirrored verbatim from Book (light fields,
 	// so part of the core partition). See the Book declaration for semantics.
 	Abridged                *bool   `json:"abridged,omitempty"`
@@ -99,6 +105,9 @@ type BookCore struct {
 	QuarantineReason *string    `json:"quarantine_reason,omitempty"`
 	QuarantinedAt    *time.Time `json:"quarantined_at,omitempty"`
 	CreatedAt        *time.Time `json:"created_at,omitempty"`
+	// AddedAt is when the user added the book, for a row derived from an
+	// earlier row of it (see Book.AddedAt); read it through EffectiveAddedAt.
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// UpdatedAt is set on every DB write (system-level).
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	// MetadataUpdatedAt is set only when user-visible metadata fields change.
@@ -109,7 +118,7 @@ type BookCore struct {
 	LastOrganizeOperationID *string `json:"last_organize_operation_id,omitempty"`
 	// LastOrganizedAt is when this book was last stamped by an organize run (organized, re-organized, or confirmed correct).
 	LastOrganizedAt *time.Time `json:"last_organized_at,omitempty"`
-	// MetadataReviewStatus tracks manual metadata matching: null, "no_match", "matched".
+	// MetadataReviewStatus tracks metadata matching: null, "no_match", "matched", "audio_confirmed", or "auto_filled" (a plain fetch filled fields, nobody verified the match).
 	MetadataReviewStatus *string `json:"metadata_review_status,omitempty"`
 	// MetadataSource records which provider supplied the last applied metadata.
 	MetadataSource *string `json:"metadata_source,omitempty"`
@@ -207,6 +216,7 @@ func (b *Book) Core() BookCore {
 		ISBN10:                   b.ISBN10,
 		ISBN13:                   b.ISBN13,
 		ASIN:                     b.ASIN,
+		NameIdentifiers:          b.NameIdentifiers,
 		Abridged:                 b.Abridged,
 		Subtitle:                 b.Subtitle,
 		PageCount:                b.PageCount,
@@ -246,6 +256,7 @@ func (b *Book) Core() BookCore {
 		QuarantineReason:         b.QuarantineReason,
 		QuarantinedAt:            b.QuarantinedAt,
 		CreatedAt:                b.CreatedAt,
+		AddedAt:                  b.AddedAt,
 		UpdatedAt:                b.UpdatedAt,
 		MetadataUpdatedAt:        b.MetadataUpdatedAt,
 		LastWrittenAt:            b.LastWrittenAt,
@@ -329,6 +340,7 @@ func (c *BookCore) ToBook() Book {
 		ISBN10:                   c.ISBN10,
 		ISBN13:                   c.ISBN13,
 		ASIN:                     c.ASIN,
+		NameIdentifiers:          c.NameIdentifiers,
 		Abridged:                 c.Abridged,
 		Subtitle:                 c.Subtitle,
 		PageCount:                c.PageCount,
@@ -368,6 +380,7 @@ func (c *BookCore) ToBook() Book {
 		QuarantineReason:         c.QuarantineReason,
 		QuarantinedAt:            c.QuarantinedAt,
 		CreatedAt:                c.CreatedAt,
+		AddedAt:                  c.AddedAt,
 		UpdatedAt:                c.UpdatedAt,
 		MetadataUpdatedAt:        c.MetadataUpdatedAt,
 		LastWrittenAt:            c.LastWrittenAt,
@@ -416,4 +429,16 @@ func (c *BookCore) ToBook() Book {
 		MetadataProvenance:       c.MetadataProvenance,
 		MetadataProvenanceAt:     c.MetadataProvenanceAt,
 	}
+}
+
+// NameIdentifiers is what the scanner read out of a book's file and folder
+// names (Book.NameIdentifiers). Each kind is set only when every name that
+// carried one agreed; Source says where it was read ("file_name" or
+// "folder_name", internal/nameident).
+type NameIdentifiers struct {
+	ASIN       string `json:"asin,omitempty"`
+	ASINSource string `json:"asin_source,omitempty"`
+	// ISBN13 is the ISBN in its 13-digit form (an ISBN-10 is converted).
+	ISBN13     string `json:"isbn13,omitempty"`
+	ISBNSource string `json:"isbn_source,omitempty"`
 }

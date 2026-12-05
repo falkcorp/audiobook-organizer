@@ -14,7 +14,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -86,7 +85,7 @@ func pruneCheckpoints(ctx context.Context, opts Options, mods []module.Module, i
 	if err != nil {
 		return err
 	}
-	dbPath, stateDir, err := kernel.ResolveStorage(ctx, c, "storage prune-checkpoints")
+	dbPath, stateDir, err := resolveOffline(ctx, c, "storage prune-checkpoints", false)
 	if err != nil {
 		return err
 	}

@@ -74,10 +74,22 @@ func (e *LockedError) Unwrap() error { return ErrLocked }
 type ProtectedError struct {
 	Path Path
 	Need Protection
+	// OperatorOnly is set when no credential could have met Need: the key is a
+	// ProtectOwner key, no owner is set, and the store was built with
+	// Options.OwnerKeysOperatorOnlyUntilOwnerSet. The key can then be set only on
+	// the operator layers, so a stronger credential is the wrong thing to ask for.
+	OperatorOnly bool
 }
+
+// OperatorOnlyUntilOwnerSetMessage is the sentence for an OperatorOnly refusal,
+// shared by the error text and the HTTP problem's detail.
+const OperatorOnlyUntilOwnerSetMessage = "no owner is set, so the key can be set only on the server's operator layers (environment, file or flag)"
 
 // Error names the key and the protection it needs.
 func (e *ProtectedError) Error() string {
+	if e.OperatorOnly {
+		return fmt.Sprintf("config: %s: %s", e.Path, OperatorOnlyUntilOwnerSetMessage)
+	}
 	return fmt.Sprintf("config: %s needs %s", e.Path, e.Need)
 }
 

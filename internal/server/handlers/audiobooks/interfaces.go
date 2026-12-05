@@ -56,10 +56,13 @@ type AudiobookBookStore interface {
 	// directly, so "rescan this one book" would re-read all 1,458.
 	//
 	// It is precise because the scan already honours the flag end-to-end:
-	// GetDirtyBookFolders adds the book's immediate parent directory to the scan
-	// list (even outside the configured import paths), and classifySkipFile returns
-	// false for a book with NeedsRescan set while still skipping every unchanged
-	// sibling in that directory. Cost is one directory walk plus one book.
+	// GetDirtyBookFolders adds the parent directory of the book's recorded path
+	// and of each of its book_file rows to the scan list, but only when it is under an enabled import path, the library root or
+	// the iTunes media root (scanner dirtyFolderScope; ForceRescanAudiobook
+	// refuses a book outside them rather than flag it for nothing), and
+	// classifySkipFile returns false for a book with NeedsRescan set while still
+	// skipping every unchanged sibling in that directory. Cost is one directory
+	// walk plus one book.
 	MarkNeedsRescan(bookID string) error
 }
 
@@ -234,8 +237,8 @@ type MetadataStateService interface {
 
 // MetadataFetchService is the narrow *metafetch.Service subset used by
 // undoMetadataChange / undoLastApply. It has no cache-invalidation method: the
-// undos write through ModifyBook, and the store drops a book's cached
-// candidates in that write when the title or author changes
+// undos write through ModifyBook, and the store marks a book's cached
+// candidates Stale in that write when the title or author changes
 // (database candidateSearchIdentityChanged).
 type MetadataFetchService interface {
 	// UndoLastApply reverts the book's most recent metadata apply, field by

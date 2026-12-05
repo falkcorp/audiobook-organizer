@@ -1572,13 +1572,19 @@ func sourcePolicyFor(providerID string) sourcePolicy {
 // MaxSearchCallsPerBook is the most requests one book's search sends the
 // provider with this config id, ASIN lookups included (cache hits and early
 // stop send fewer): Audible maxQueryVariants title searches + 1 lookup of the
-// book's own ASIN; Open Library maxOpenLibraryAsks; Google Books, Hardcover
-// and the rest 1; Audnexus one ASIN lookup of at most maxAudnexusRequests
-// region requests. The candidate op sizes its workers and reports its
-// binding source from this.
+// book's own ASIN; Open Library maxOpenLibraryAsks; Hardcover 1 + 1 ISBN
+// lookup of the identifier stage (identifier_stage.go); Google Books and the
+// rest 1; Audnexus one ASIN lookup of at most maxAudnexusRequests region
+// requests. The identifier stage's ASIN lookup on Audible/Audnexus replaces
+// the own-ASIN lookup (it runs only for a book with no ASIN of its own), so
+// it adds nothing to theirs; its Open Library lookup is the local dump. The
+// candidate op sizes its workers and reports its binding source from this.
 func MaxSearchCallsPerBook(providerID string) int {
 	if providerID == metadata.SourceIDAudible {
 		return maxQueryVariants + 1
+	}
+	if providerID == metadata.SourceIDHardcover {
+		return 2
 	}
 	switch sourcePolicyFor(providerID) {
 	case policyFanOut:

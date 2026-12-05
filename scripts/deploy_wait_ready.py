@@ -217,9 +217,11 @@ def wait(url: str, timeout: float, host: str, unit: str, previous: str | None = 
                 if state in ("failed", "inactive") or rose:
                     if status == EX_CONFIG:
                         print(
-                            f"ERROR: {unit} on {host} exited with status 78: the binary refused this store; "
-                            "install the release the log names first "
-                            f"(`journalctl -u {unit} -n 20` ends with `install <release> first`). ({desc})",
+                            f"ERROR: {unit} on {host} exited with status 78: the binary refused this store, and a "
+                            f"restart repeats the refusal. Read the end of the log (`journalctl -u {unit} -n 20`): "
+                            "if it ends with `install <release> first`, install the release the log names first; "
+                            "if it says a cutover step's record does not decode, do not restart: report the "
+                            f"record and keep the store as it is. ({desc})",
                             file=sys.stderr,
                         )
                         return EX_CONFIG

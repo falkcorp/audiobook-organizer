@@ -41,15 +41,87 @@ import (
 
 // DiscoveredTorrent is a Deluge torrent not yet tracked in the library.
 type DiscoveredTorrent struct {
-	Hash        string  `json:"hash"`
-	Name        string  `json:"name"`
-	SavePath    string  `json:"save_path"`
-	ContentPath string  `json:"content_path"` // filepath.Join(save_path, name) — import this
-	Label       string  `json:"label"`
-	State       string  `json:"state"`
-	Progress    float64 `json:"progress"`
-	TotalSize   int64   `json:"total_size"`
-	MatchTier   string  `json:"match_tier,omitempty"` // debug: which tier matched (empty = new)
+	Hash     string `json:"hash"`
+	Name     string `json:"name"`
+	SavePath string `json:"save_path"` // as Deluge reports it
+	// ContentPath is the torrent's content on THIS host (save_path mapped
+	// through deluge_path_mappings, joined with the name) — import this.
+	ContentPath string `json:"content_path"`
+	// RemoteContentPath is the same content as Deluge spells it; it differs
+	// from ContentPath only when a mapping applied.
+	RemoteContentPath string  `json:"remote_content_path"`
+	Label             string  `json:"label"`
+	State             string  `json:"state"`
+	Progress          float64 `json:"progress"`
+	TotalSize         int64   `json:"total_size"`
+	MatchTier         string  `json:"match_tier,omitempty"` // debug: which tier matched (empty = new)
+	// Status classifies the candidate (DiscoveryStatus*). It is computed from
+	// what is on this host's disk and what Deluge still knows, never from the
+	// torrent state alone: a torrent whose metadata Deluge lost stays
+	// "Downloading" forever whatever is on disk.
+	Status string `json:"status"`
+	// Reason is one sentence saying why Status is what it is.
+	Reason string `json:"reason"`
+}
+
+// Discovery statuses. Every status but DiscoveryStatusDownloading is a
+// stranded download: Deluge is done with it (or can no longer say), and it is
+// in no book. None of them is imported by discovery; it only reports.
+const (
+	// DiscoveryStatusFinished: Deluge reports it complete, its content is on
+	// this host, and no book holds it. The ordinary stranded download (the
+	// completion move never ran, or ran to a folder nothing imports from).
+	DiscoveryStatusFinished = "finished"
+	// DiscoveryStatusMetadataLost: Deluge lost the .torrent metadata (no size,
+	// no file list), its content is on this host, and no book holds it.
+	// Completeness cannot be verified from Deluge; review before importing.
+	DiscoveryStatusMetadataLost = "metadata_lost"
+	// DiscoveryStatusNotOnDisk: the content path does not exist on this host.
+	// Usually a save path in Deluge's container namespace with no
+	// deluge_path_mappings row for it.
+	DiscoveryStatusNotOnDisk = "not_on_disk"
+	// DiscoveryStatusDownloading: Deluge still has it below 100%, or is still
+	// fetching a freshly added magnet's metadata. Not stranded.
+	DiscoveryStatusDownloading = "downloading"
+)
+
+// Stranded reports whether the candidate is a stranded download rather than
+// one still in progress.
+func (d DiscoveredTorrent) Stranded() bool { return d.Status != DiscoveryStatusDownloading }
+
+// classifyDiscovered sets Status and Reason. exists is whether ContentPath is
+// on this host's disk; mapped is whether a deluge_path_mappings row applied.
+// A metadata-lost torrent's progress is not trusted (Deluge reports anything
+// from 0 to 100 for one), so only its disk state classifies it.
+//
+// fetching is a torrent with no size that was added moments ago (a magnet whose
+// metadata the swarm has not supplied yet): it is in progress, so it is neither
+// metadata-lost nor, because its content cannot exist yet, "not on disk" for a
+// reason that would send the owner to fix a mapping.
+func classifyDiscovered(d *DiscoveredTorrent, metadataLost, fetching, exists, mapped bool) {
+	switch {
+	case fetching:
+		d.Status = DiscoveryStatusDownloading
+		d.Reason = "Deluge is still fetching the torrent's metadata (added within the last hour)"
+	case !metadataLost && d.Progress < torrentCompletePct:
+		// Deluge still has the metadata, so its progress is trustworthy, and
+		// a partial download's files need not exist yet. First, so an
+		// in-progress torrent is never reported as stranded.
+		d.Status = DiscoveryStatusDownloading
+		d.Reason = "Deluge is still downloading it"
+	case !exists && !mapped:
+		d.Status = DiscoveryStatusNotOnDisk
+		d.Reason = "the content path does not exist on this host and no deluge_path_mappings row covers its save path"
+	case !exists:
+		d.Status = DiscoveryStatusNotOnDisk
+		d.Reason = "the mapped content path does not exist on this host"
+	case metadataLost:
+		d.Status = DiscoveryStatusMetadataLost
+		d.Reason = "Deluge lost the torrent's metadata (no size, no file list), so it never completes or moves it; the content is on disk but its completeness is unverified"
+	default:
+		d.Status = DiscoveryStatusFinished
+		d.Reason = "Deluge reports it complete and no book holds its content"
+	}
 }
 
 // LibraryIndex is a pre-built lookup structure used by all match tiers.
@@ -149,6 +221,8 @@ func DiscoverUnimported(store DiscoveryStore, client *Client, label string) ([]D
 	}
 
 	idx := BuildLibraryIndex(store)
+	mapper := ConfiguredPathMapper()
+	now := time.Now()
 
 	var unimported []DiscoveredTorrent
 	for _, t := range torrents {
@@ -159,9 +233,14 @@ func DiscoverUnimported(store DiscoveryStore, client *Client, label string) ([]D
 			}
 		}
 
-		// Tier 2: content path prefix against current file paths.
-		contentPath := filepath.Join(t.SavePath, t.Name)
-		if IsPathTracked(contentPath, idx.Paths) {
+		// Tier 2: content path prefix against current file paths. The
+		// path is mapped to this host first (deluge_path_mappings): book
+		// rows hold host paths, so a container-spelled save path never
+		// matched one. The spelled form is still tried, so a missing
+		// mapping never hides a tracked torrent that matched before.
+		remotePath := filepath.Join(t.SavePath, t.Name)
+		contentPath, mapped := mapper.ToLocal(remotePath)
+		if IsPathTracked(contentPath, idx.Paths) || (mapped && IsPathTracked(remotePath, idx.Paths)) {
 			continue
 		}
 
@@ -174,18 +253,34 @@ func DiscoverUnimported(store DiscoveryStore, client *Client, label string) ([]D
 			// Title matched but audio differs → different edition, surface it.
 		}
 
-		unimported = append(unimported, DiscoveredTorrent{
-			Hash:        t.Hash,
-			Name:        t.Name,
-			SavePath:    t.SavePath,
-			ContentPath: contentPath,
-			Label:       t.Label,
-			State:       t.State,
-			Progress:    t.Progress,
-			TotalSize:   t.TotalSize,
-		})
+		d := DiscoveredTorrent{
+			Hash:              t.Hash,
+			Name:              t.Name,
+			SavePath:          t.SavePath,
+			ContentPath:       contentPath,
+			RemoteContentPath: remotePath,
+			Label:             t.Label,
+			State:             t.State,
+			Progress:          t.Progress,
+			TotalSize:         t.TotalSize,
+		}
+		_, statErr := os.Stat(contentPath)
+		classifyDiscovered(&d, t.MetadataLost(), t.FetchingMetadata(now), statErr == nil, mapped)
+		unimported = append(unimported, d)
 	}
 	return unimported, nil
+}
+
+// StrandedOnly keeps the candidates that are stranded downloads (every status
+// but DiscoveryStatusDownloading), in order.
+func StrandedOnly(in []DiscoveredTorrent) []DiscoveredTorrent {
+	out := make([]DiscoveredTorrent, 0, len(in))
+	for _, d := range in {
+		if d.Stranded() {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // IsContentFingerprintTracked walks contentPath for the first audio file,

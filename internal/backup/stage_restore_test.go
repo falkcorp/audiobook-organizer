@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,9 @@ func TestStageRestore(t *testing.T) {
 		got, err := StageRestore(ctx, f.opts())
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{32}$`).MatchString(got.ID) {
+			t.Errorf("intent ID %q, want the time prefix and 128 random bits (32 hex digits)", got.ID)
 		}
 		if !restorejournal.ValidID(got.ID) || got.ArchiveID != f.info.Checksum || !got.Verified {
 			t.Fatalf("staged %+v, want a valid id, archive ID %s and verified (the archive has a sidecar)", got, f.info.Checksum)

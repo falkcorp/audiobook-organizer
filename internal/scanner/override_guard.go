@@ -9,11 +9,15 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
 
-// libraryStateImported is the Book.LibraryState value the scanner assigns when a
+// LibraryStateImported is the Book.LibraryState value the scanner assigns when a
 // scan derived NO state of its own for a row. It is a default, not an
 // observation — which is precisely why applyScannerFields must not overlay it
 // onto a row that already carries a state (see the LibraryState note below).
-const libraryStateImported = "imported"
+//
+// It is exported because the importer creates books too (POST /import/file)
+// and must give them the same state a scan would: a book created with no
+// state at all is invisible to every state test, and nothing re-derives one.
+const LibraryStateImported = "imported"
 
 // A rescan overlays freshly-read tag values onto the existing row
 // (applyScannerFields). Until this guard existed the overlay was unconditional

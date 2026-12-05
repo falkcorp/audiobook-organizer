@@ -110,7 +110,11 @@ func adoptIdentity(t testing.TB, atoms []string, owner legacyauth.OwnerRequired,
 		Bridge: b,
 		Compat: compat,
 		Admin:  adoptAdmin{},
-		Client: func(*http.Request) coreauth.ClientInfo { return coreauth.ClientInfo{UserAgent: "batarang"} },
+		// An owner is set, as in a deployment past its first sign-in, so the
+		// API restore's refusal until an owner exists is not in these fixtures'
+		// way (identity_restore_operator_only_test.go drives it).
+		OwnerSet: func() bool { return true },
+		Client:   func(*http.Request) coreauth.ClientInfo { return coreauth.ClientInfo{UserAgent: "batarang"} },
 		// Refresh stands for core's Service.Refresh: the principal unchanged.
 		Refresh: func(_ context.Context, p *coreauth.Principal) (*coreauth.Principal, error) { return p, nil },
 		// Access stands for core's account resolver under the Access policy: no

@@ -101,7 +101,7 @@ type OperationsRegistry interface {
 type Scheduler interface {
 	ListTasks() []scheduler.TaskInfo
 	RunTaskManual(name string) (*database.Operation, error)
-	RunMaintenanceWindow(ctx context.Context) error
+	RunMaintenanceWindow(ctx context.Context) (scheduler.MaintenanceRunResult, error)
 	IsMaintenanceRunning() bool
 	GetLastMaintenanceRunDate() string
 }
