@@ -75,7 +75,12 @@ OWNER-05; R2-02 removed). Recorded in spec 02 §2.6 and OWNER-01.
 
 This section supersedes the F4-08 lines of the 2026-11-27 status below. The rest of that section stands.
 
-- **F4-08, the sign-in flip, is live in production since 2026-12-02** (per #5154; being checked on the server).
+- **F4-08, the sign-in flip, is live in production since 2026-12-02.** Checked read-only on the server on 2026-12-05.
+  `make deploy-debug` installed a build of `05c4121ddee1` (`v0.232.1-rc.124-6-g05c4121dde`) at 09:59 EST. Its first
+  boot logged "kernel: cutover preflight passed", applied `books.level-2` and then ran M3 (`books.identity-cutover`)
+  from 09:59:58 to 10:00:01 EST. `05c4121ddee1` is 8 commits after the rehearsed SHA below and changes 0 build-input
+  paths. Every boot since has skipped both cutover steps as done, and core's `/api/core/v1` sign-in routes answer.
+  As of 2026-12-05 production runs `v0.232.1-rc.132` (`9f084a9d152a`, installed 2026-12-03), still on core identity.
   - The first prod-copy rehearsal failed at cell 6: a real per-user merge measured 127.65 MB, over the provisional
     64 MiB identity merge batch cap. The owner raised the cap to 256 MiB (#5066). The rest of the fix-forward landed as
     one integration PR, #5067, merged 2026-11-28.
