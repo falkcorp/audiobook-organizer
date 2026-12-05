@@ -1,7 +1,7 @@
 // file: core/coretest/harness_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 2d3cedf2-afcc-4dd3-818a-7d6ca97695ab
-// last-edited: 2026-11-08
+// last-edited: 2026-12-02
 
 package coretest
 
@@ -652,5 +652,38 @@ func TestBoot_UncomparableModuleValues(t *testing.T) {
 				AssertModuleInert(t, h, "gordon")
 			}
 		})
+	}
+}
+
+// TestWithAuthDisabled_ServesAuthOff: WithAuthDisabled boots core.auth.mode
+// "disabled" through the operator environment layer, so the real status route
+// reports it, and a request with no credential reaches stage 13 as the
+// auth-disabled principal: an AuthRequired route answers it 403
+// interactive_required (AuthOffRefusal), where the same request of an auth-on
+// boot is a 401 authentication_required.
+func TestWithAuthDisabled_ServesAuthOff(t *testing.T) {
+	type answer struct {
+		status int
+		code   string
+	}
+	serve := func(h *Harness) (st struct {
+		AuthDisabled bool `json:"auth_disabled"`
+	}, audit answer) {
+		t.Helper()
+		if got := h.Anonymous().GetJSON(t, "/api/core/v1/auth/status", &st); got != http.StatusOK {
+			t.Fatalf("GET auth/status = %d, want 200", got)
+		}
+		var p httpapi.Problem
+		audit.status = h.Anonymous().GetJSON(t, "/api/core/v1/audit", &p)
+		audit.code = p.Code
+		return st, audit
+	}
+	on, onAudit := serve(New(t))
+	if on.AuthDisabled || onAudit.status != http.StatusUnauthorized || onAudit.code != "authentication_required" {
+		t.Errorf("default boot: auth_disabled %v, GET audit = %d %q, want false and 401 authentication_required", on.AuthDisabled, onAudit.status, onAudit.code)
+	}
+	off, offAudit := serve(New(t, WithAuthDisabled()))
+	if !off.AuthDisabled || offAudit.status != http.StatusForbidden || offAudit.code != "interactive_required" {
+		t.Errorf("WithAuthDisabled: auth_disabled %v, GET audit = %d %q, want true and 403 interactive_required", off.AuthDisabled, offAudit.status, offAudit.code)
 	}
 }

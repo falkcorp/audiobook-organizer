@@ -11,127 +11,64 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape/folderrule"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
-
-// folderChapterMaxMedianSec is the longest median file a folder of
-// chapter-titled files may have and still be read as one book's chapters. A
-// chapter rarely runs past an hour; a folder of whole books numbered "01 -
-// <title>" … "06 - <title>" runs for hours per file.
-const folderChapterMaxMedianSec = 3600
 
 func stemOf(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
-// folderChapterBook is the whole-folder rule for chapter-titled files: every
-// audio file of the folder opens with a leading index ("07 <chapter title>")
-// or every one with a disc-track pair ("01-03 <chapter title>"), the indices
-// run contiguously from 0 or 1 (per disc, and the discs too), and the folder
-// holds 3 to maxDirectoryBookFiles files. Then, and only then, durations are
-// read: the median readable file must be chapter-sized
-// (folderChapterMaxMedianSec), and at least one must be readable.
+// folderChapterBook is the scanner's call to the whole-folder rule for
+// chapter-titled files. The rule itself (numbering, album coverage, the
+// median guard) lives in internal/chaptershape/folderrule, where the
+// fragment-consolidation repair asks the same question; this function only
+// supplies the scanner's facts and acts on the verdict.
 //
-// The caller has already refused folders whose album tags disagree and
-// folders a playlist groups. tagged is how many of files carry the folder's
-// one album tag (0 for a wholly untagged folder): when there is a tag, at
-// least half the files must carry it. Six separate 45-minute works numbered
-// "01 <title>" … "06 <title>" with one of them tagged are six works, not one
-// book; a partial download leaves the readable tags in the majority.
+// The scanner reads durations from disk, and only when the numbering has
+// passed (folderrule.Durations is lazy: a probe per file is the expensive
+// step). The caller has already refused folders a playlist groups and folders
+// whose album tags disagree; albumKinds and playlist are passed anyway so the
+// rule never depends on that. tagged is how many files carry the folder's
+// one album tag (0 for a wholly untagged folder).
 //
 // ok is false when any test fails or ctx is canceled; nothing is claimed then
 // and the ordinary grouping runs.
-func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, bool) {
-	if !groupingRuleOn(ruleFolderChapters) || len(files) < 3 || len(files) > maxDirectoryBookFiles {
+func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds int, playlist bool) (Book, bool) {
+	if !groupingRuleOn(ruleFolderChapters) {
 		return Book{}, false
 	}
-	if tagged > 0 && tagged*2 < len(files) && groupingRuleOn(ruleFolderAlbumCoverage) {
-		return Book{}, false
+	folder := folderrule.Folder{
+		Names:       make([]string, len(files)),
+		AlbumTagged: tagged,
+		AlbumKinds:  albumKinds,
+		Playlist:    playlist,
 	}
-	contiguous := func(nums []int) bool {
-		return contiguousFromStart(nums) || !groupingRuleOn(ruleFolderContiguityGuard)
-	}
-	type posFile struct {
-		path string
-		pos  metadata.ChapterPos
-	}
-	items := make([]posFile, len(files))
-	pairs := 0
 	for i, f := range files {
-		stem := stemOf(f)
-		pos, ok := metadata.ChapterPositionNested(stem)
-		if !ok || len(pos.Parts) == 0 || !metadata.HasLeadingChapterNumber(stem) {
-			return Book{}, false
-		}
-		if pos.LeadPair {
-			pairs++
-		}
-		items[i] = posFile{path: f, pos: pos}
+		folder.Names[i] = filepath.Base(f)
 	}
-	switch pairs {
-	case 0:
-		lead := make([]int, len(items))
-		for i, it := range items {
-			lead[i] = it.pos.Parts[0]
-		}
-		if !contiguous(lead) {
-			return Book{}, false
-		}
-	case len(items):
-		tracks := map[int][]int{}
-		for _, it := range items {
-			tracks[it.pos.Parts[0]] = append(tracks[it.pos.Parts[0]], it.pos.Parts[1])
-		}
-		discs := make([]int, 0, len(tracks))
-		for d, ts := range tracks {
-			if !contiguous(ts) {
-				return Book{}, false
-			}
-			discs = append(discs, d)
-		}
-		if !contiguous(discs) {
-			return Book{}, false
-		}
-	default:
-		return Book{}, false // a mix of pairs and single indices is no one numbering
+	if !groupingRuleOn(ruleFolderMedianGuard) {
+		folder.Off |= folderrule.GuardMedian
 	}
-
-	durations, err := readGroupDurations(ctx, files)
-	if err != nil {
-		return Book{}, false
+	if !groupingRuleOn(ruleFolderContiguityGuard) {
+		folder.Off |= folderrule.GuardContiguity
 	}
-	var known []int
-	for _, d := range durations {
-		if d > 0 {
-			known = append(known, d)
-		}
+	if !groupingRuleOn(ruleFolderAlbumCoverage) {
+		folder.Off |= folderrule.GuardAlbumCoverage
 	}
-	if len(known) == 0 {
-		return Book{}, false
-	}
-	slices.Sort(known)
-	median := known[len(known)/2]
-	if len(known)%2 == 0 {
-		median = (known[len(known)/2-1] + known[len(known)/2]) / 2
-	}
-	if median > folderChapterMaxMedianSec && groupingRuleOn(ruleFolderMedianGuard) {
-		return Book{}, false
-	}
-
-	slices.SortStableFunc(items, func(a, b posFile) int {
-		if c := a.pos.Compare(b.pos); c != 0 {
-			return c
-		}
-		return util.CompareNatural(a.path, b.path)
+	v, err := folderrule.FolderChapterBook(folder, func() ([]int, error) {
+		return readGroupDurations(ctx, files)
 	})
-	segs := make([]string, len(items))
-	for i, it := range items {
-		segs[i] = it.path
+	if err != nil || !v.OK {
+		return Book{}, false
+	}
+	segs := make([]string, len(v.Order))
+	for i, idx := range v.Order {
+		segs[i] = files[idx]
 	}
 	logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
-		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", median, "disc_track_pairs", pairs > 0)
+		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", v.MedianSec, "disc_track_pairs", v.DiscTrackPairs)
 	return Book{
 		FilePath:     files[0],
 		Format:       strings.ToLower(filepath.Ext(files[0])),
@@ -153,7 +90,9 @@ func folderChapterBook(ctx context.Context, files []string, tagged int) (Book, b
 // books, one of them tagged, shares a key and is still whole books. The
 // empty key never folds: "01" and "Chapter 1" both reduce to it, and two
 // numbered runs in one folder are not thereby one book. Nothing folds past
-// maxDirectoryBookFiles. thresholdSec is chapterThresholdMin in seconds,
+// maxDirectoryBookFiles. Only files of the tagged members' one format, at
+// chapter positions the group does not already hold, join (joinersOfOneBook):
+// a second copy of the book in another format is its own book. thresholdSec is chapterThresholdMin in seconds,
 // passed in so the scanner reads the setting in one place.
 //
 // A folded file that is new on disk joins the album book's row on the next
@@ -191,8 +130,13 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, t
 	joins := map[string]bool{}
 	size := len(albumFiles)
 	for _, key := range keys {
-		joined := append(slices.Clone(taggedByKey[key]), joiners[key]...)
-		if size+len(joiners[key]) > maxDirectoryBookFiles {
+		tagged := taggedByKey[key]
+		joining := joinersOfOneBook(tagged, joiners[key])
+		if len(joining) == 0 {
+			continue
+		}
+		joined := append(slices.Clone(tagged), joining...)
+		if size+len(joining) > maxDirectoryBookFiles {
 			continue
 		}
 		if groupingRuleOn(ruleFoldEvidence) {
@@ -209,8 +153,8 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, t
 				}
 			}
 		}
-		size += len(joiners[key])
-		for _, f := range joiners[key] {
+		size += len(joining)
+		for _, f := range joining {
 			joins[f] = true
 		}
 	}
@@ -223,6 +167,62 @@ func foldUntaggedIntoAlbum(ctx context.Context, albumFiles, untagged []string, t
 		}
 	}
 	return grown, rest, nil
+}
+
+// joinersOfOneBook is the part of joiners that can be the SAME book as tagged:
+// the files whose container format is the tagged files' one, and whose chapter
+// position is not already taken.
+//
+// Same format, because one book is one format. A folder holding "Batman Hush
+// 01..12.mp3" (album-tagged) beside "Batman Hush 01..12.m4a" (untagged) is two
+// copies of the book, and folding the second into the first made one
+// 24-segment mixed-format book with its chapters interleaved at double
+// duration; before 2026-12-02 the copies were two books linked as versions.
+// The tagged files fix the format; when they are themselves mixed there is no
+// one format to fold into and nothing folds.
+//
+// Distinct positions, because two files at one position are two copies of one
+// chapter, not a chapter and the rest of its book: the part/disc route already refuses duplicates
+// (folderrule.ContiguousFromStart) but the duration route did not. A joiner whose
+// position (metadata.ChapterPositionNested) equals one the tagged files or an
+// earlier joiner hold stays out, in arrival order. A joiner with no readable
+// position cannot be shown distinct and stays out too; tagged members with no
+// position claim none.
+func joinersOfOneBook(tagged, joiners []string) []string {
+	extOf := func(f string) string { return strings.ToLower(filepath.Ext(f)) }
+	sameFormat := groupingRuleOn(ruleFoldSameFormat)
+	ext := extOf(tagged[0])
+	if sameFormat {
+		for _, f := range tagged[1:] {
+			if extOf(f) != ext {
+				return nil
+			}
+		}
+	}
+	distinct := groupingRuleOn(ruleFoldDistinctPositions)
+	var taken []metadata.ChapterPos
+	if distinct {
+		for _, f := range tagged {
+			if pos, ok := metadata.ChapterPositionNested(stemOf(f)); ok {
+				taken = append(taken, pos)
+			}
+		}
+	}
+	var out []string
+	for _, f := range joiners {
+		if sameFormat && extOf(f) != ext {
+			continue
+		}
+		if distinct {
+			pos, ok := metadata.ChapterPositionNested(stemOf(f))
+			if !ok || slices.ContainsFunc(taken, func(p metadata.ChapterPos) bool { return p.Compare(pos) == 0 }) {
+				continue
+			}
+			taken = append(taken, pos)
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // orderByChapterPosition re-sorts segs by the position each stem carries

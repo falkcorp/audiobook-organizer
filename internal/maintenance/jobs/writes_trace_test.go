@@ -530,7 +530,7 @@ func TestJobWrites_NamedBookWriters(t *testing.T) {
 // key since F5-18j, which retired the author_books_legacy: rows ModifyBook staged
 // (TestBookWrites_TouchNoAuthorsFamilyKey in internal/books/store pins it).
 var bookWriteFamily = []string{
-	"ModifyBook", "UpdateBook", "RecomputeBookAggregates", "SetLibraryStateOrganized",
+	"ModifyBook", "ModifyBookPreservingUpdatedAt", "UpdateBook", "RecomputeBookAggregates", "SetLibraryStateOrganized",
 	"CreateBookFile", "UpdateBookFile", "UpdateBookFiles", "ModifyBookFile",
 	"ModifyBookFileReportingRecompute", "SetBookFileHash", "MoveBookFilesToBook",
 	"MoveBookFilesToBookBulk", "DeleteBookFilesByIDs", "BatchCreateBookFiles", "UpdateBookFileHashes",

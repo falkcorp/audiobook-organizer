@@ -52,7 +52,7 @@ func TestRecoveryDispatch_RegisterAndLookup(t *testing.T) {
 	}()
 
 	var called atomic.Int32
-	RegisterFileOpRecovery(opType, func(string, metafetch.FetchIntent) {
+	RegisterFileOpRecovery(opType, func(string, metafetch.FetchIntent, *bool) {
 		called.Add(1)
 	})
 
@@ -60,7 +60,7 @@ func TestRecoveryDispatch_RegisterAndLookup(t *testing.T) {
 	if !ok {
 		t.Fatal("lookupFileOpRecovery returned !ok for registered op type")
 	}
-	fn("book123", metafetch.Unattended)
+	fn("book123", metafetch.Unattended, nil)
 	if called.Load() != 1 {
 		t.Fatalf("recovery handler not invoked, called = %d", called.Load())
 	}
@@ -111,7 +111,7 @@ func TestRecoverInterruptedFileOps_EndsAtAStop(t *testing.T) {
 		recoveryDispatchMu.Unlock()
 	})
 	var ran atomic.Int32
-	RegisterFileOpRecovery(opType, func(string, metafetch.FetchIntent) { ran.Add(1) })
+	RegisterFileOpRecovery(opType, func(string, metafetch.FetchIntent, *bool) { ran.Add(1) })
 
 	rows := []database.KVPair{
 		{Key: pendingFileOpPrefix + "batman:" + opType, Value: []byte(`{"book_id":"batman","op_type":"` + opType + `"}`)},

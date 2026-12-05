@@ -6,6 +6,7 @@
 package taskhttp
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -433,5 +434,99 @@ func TestTimelineLogDiscard(t *testing.T) {
 		g.client.add(view("run-2", kindSweep, tasks.StateRunning, "bruce"))
 		g.client.failWith("Discard", tasks.ErrRunActive)
 		wantProblem(t, g.do(req{method: "DELETE", path: "/runs/run-2", as: session("lucius", scopeManage)}), 409, "tasks.run_active")
+	})
+}
+
+// TestDecide_ParamRequirement: a definition whose params can ask for more than
+// its Start scope covers states it as Perms.ParamRequirement, and the decide
+// route asks it of the caller against the run's STORED params before resume or
+// finish reach the executor. The fixture is a vault sweep whose "seal" param
+// needs batcave:seal: Start alone (batcave:run) starts and drops it, but
+// continuing a sealing run needs the seal scope too.
+func TestDecide_ParamRequirement(t *testing.T) {
+	const (
+		kindVault = tasks.Kind("batcave.vault")
+		scopeSeal = rbac.Permission("batcave:seal")
+	)
+	noop := func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }
+	vault := tasks.Task(kindVault, tasks.TaskSpec[struct{}, struct{}]{
+		Title: "Sweep the vault", Effects: tasks.Writes(tasks.Res("batcave", "vault")),
+		Perms: tasks.Permissions{
+			Start: rbac.Need(scopeRun),
+			// Fails closed: params it cannot read still need the scope.
+			ParamRequirement: func(params json.RawMessage) rbac.Requirement {
+				var p struct {
+					Seal bool `json:"seal"`
+				}
+				if len(params) > 0 && json.Unmarshal(params, &p) != nil || p.Seal {
+					return rbac.Need(scopeSeal)
+				}
+				return rbac.Requirement{}
+			},
+		},
+		Resume: tasks.ResumeAsk, Run: noop})
+	setup := func(params string) *rig {
+		g := newRig(t, func(d *Deps) { d.Definitions = append(defs(), vault) })
+		g.client.add(view("run-vault", kindVault, tasks.StateAwaitingDecision, "bruce"))
+		g.runs.records = map[tasks.RunID]tasks.RunRecord{"run-vault": {Params: json.RawMessage(params)}}
+		return g
+	}
+
+	t.Run("a caller short of the params' scope cannot resume or finish", func(t *testing.T) {
+		for _, word := range []string{"resume", "finish"} {
+			g := setup(`{"seal":true}`)
+			wantProblem(t, g.do(decideReq("run-vault", word, session("lucius", scopeRun))), 403, "permission_denied")
+			if len(g.client.decides) != 0 {
+				t.Fatalf("%s: a refused decision reached the executor: %+v", word, g.client.decides)
+			}
+			if len(g.aud.recorded) != 0 {
+				t.Fatalf("%s: a refused decision was recorded as a success", word)
+			}
+		}
+	})
+	t.Run("a caller holding it can", func(t *testing.T) {
+		for _, word := range []string{"resume", "finish"} {
+			g := setup(`{"seal":true}`)
+			if rec := g.do(decideReq("run-vault", word, session("lucius", scopeRun, scopeSeal))); rec.Code != 200 {
+				t.Fatalf("%s = %d\n%s", word, rec.Code, rec.Body.String())
+			}
+			if len(g.client.decides) != 1 {
+				t.Fatalf("%s: decides = %+v, want one", word, g.client.decides)
+			}
+		}
+	})
+	t.Run("params that ask for nothing more need nothing more", func(t *testing.T) {
+		g := setup(`{"seal":false}`)
+		if rec := g.do(decideReq("run-vault", "resume", session("lucius", scopeRun))); rec.Code != 200 {
+			t.Fatalf("resume = %d\n%s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("drop is never asked", func(t *testing.T) {
+		g := setup(`{"seal":true}`)
+		if rec := g.do(decideReq("run-vault", "drop", session("lucius", scopeRun))); rec.Code != 200 {
+			t.Fatalf("drop = %d\n%s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("unreadable params fail closed", func(t *testing.T) {
+		g := setup(`{"seal":"yes please"}`)
+		wantProblem(t, g.do(decideReq("run-vault", "resume", session("lucius", scopeRun))), 403, "permission_denied")
+		if len(g.client.decides) != 0 {
+			t.Fatalf("a decision on unreadable params reached the executor: %+v", g.client.decides)
+		}
+	})
+	t.Run("a run with no stored record is not decided", func(t *testing.T) {
+		g := setup(`{"seal":false}`)
+		g.runs.records = nil
+		wantProblem(t, g.do(decideReq("run-vault", "resume", session("lucius", scopeRun, scopeSeal))), 404, "tasks.run_not_found")
+		if len(g.client.decides) != 0 {
+			t.Fatalf("a decision on a run with no record reached the executor: %+v", g.client.decides)
+		}
+	})
+	t.Run("a definition without the hook asks nothing", func(t *testing.T) {
+		g := newRig(t)
+		g.client.add(view("run-sweep", kindSweep, tasks.StateAwaitingDecision, "bruce"))
+		if rec := g.do(decideReq("run-sweep", "resume", session("lucius", scopeRun))); rec.Code != 200 {
+			t.Fatalf("resume = %d\n%s", rec.Code, rec.Body.String())
+		}
 	})
 }
