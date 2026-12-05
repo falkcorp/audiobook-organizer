@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_consolidation_fixer.go
-// version: 1.56.0
+// version: 1.56.1
 // guid: 5c9e1a47-2b8d-4f63-a0e7-8d3b6f1c4e92
-// last-edited: 2026-11-12
+// last-edited: 2026-12-05
 
 // Repairs-lane fixer "fragment-consolidation": fold chapter and disc files
 // that an old scan imported as their own books ("fragments") back into the
@@ -4727,7 +4727,12 @@ func numberedFolderName(base string) (key string, n int, ok bool) {
 	if key = fragNameKey(name); key == "" {
 		return "", 0, false
 	}
-	n, _ = strconv.Atoi(num)
+	// The regexps admit only digits, but a run too long for an int still fails
+	// to parse: refuse it rather than read it as 0.
+	n, err := strconv.Atoi(num)
+	if err != nil {
+		return "", 0, false
+	}
 	return key, n, true
 }
 
