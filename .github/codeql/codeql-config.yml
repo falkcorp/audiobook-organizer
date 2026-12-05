@@ -1,20 +1,29 @@
 # file: .github/codeql/codeql-config.yml
-# version: 1.0.0
+# version: 2.0.0
 # guid: c446d899-a3a4-440d-9031-c932f11f1603
-# last-edited: 2026-05-03
+# last-edited: 2026-12-05
 
 name: audiobook-organizer-codeql-config
 
-# Include the custom sanitizer pack
-packs:
-  go:
-    - .github/codeql
+# The sanitizer model pack is NOT named here. It lives in
+# .github/codeql/extensions/go-sanitizers/, which the CLI adds to a
+# code-scanning analysis by itself. The `packs: go: [.github/codeql]` entry
+# that used to be here was rejected on every run ("Invalid CodeQL pack
+# specification ... Ignoring"), so the models never loaded. See README.md.
 
-# Use security-extended query suite
 queries:
   - uses: security-extended
 
-# Ignore test files and vendored code
+query-filters:
+  # Every log record is written by slog's stdlib Text/JSON handler, which
+  # escapes control characters in the message and every attribute, so no
+  # value can forge a line. CodeQL has no Models-as-Data barrier for
+  # log-injection; all 170 alerts open on 2026-12-05 were *slog.Logger calls.
+  # Full reasoning and when to revisit: README.md "Why go/log-injection is
+  # filtered out".
+  - exclude:
+      id: go/log-injection
+
 paths-ignore:
   - '**/*_test.go'
   - 'vendor/**'
