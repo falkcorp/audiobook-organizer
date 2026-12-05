@@ -649,6 +649,16 @@ func rescanFreshCutoff(now time.Time, minAgeHours int) int64 {
 	return now.Add(-time.Duration(minAgeHours) * time.Hour).Unix()
 }
 
+// rescanGateNow is the rescan-age gate as configured at now: its cutoff
+// (rescanFreshCutoff) and the MinRescanAgeHours behind it, for the callers that
+// log the setting. It is the one place the scanner reads that setting, so the
+// walk's ownership check (deferGroupsToOwnership), the run's worker skip check
+// and the scan-cache write-back cannot disagree on what "fresh" is.
+func rescanGateNow(now time.Time) (cutoff int64, minAgeHours int) {
+	minAgeHours = config.AppConfig.MinRescanAgeHours
+	return rescanFreshCutoff(now, minAgeHours), minAgeHours
+}
+
 // classifySkipFile decides whether a file can be skipped, and says why. The
 // order of the checks matters for attribution: a dirty entry whose mtime also
 // changed is reported as dirty, because the forced rescan is the reason a
@@ -889,6 +899,11 @@ type Book struct {
 	// maxDirectoryBookFiles backstop does not apply to it.
 	chapterSequence bool
 
+	// handBack is set on a book deferGroupsToOwnership handed back to the
+	// existing book that owns its files: the book the save must resolve, or
+	// refuse the part (handBackTarget). Zero on every other book.
+	handBack handBackTarget
+
 	// rowSnaps is the scanner's snapshot of each book row it holds the scan
 	// lock for (scan_book_lock.go), keyed by row ID: taken under the lock
 	// before the tag read and refreshed after every write the scanner makes,
@@ -1078,7 +1093,7 @@ func writeBackScanCache(filePath string, fi os.FileInfo, scanLog logger.Logger) 
 	// covers both halves -- the row just created for a fresh file, and a
 	// re-read of a file that is STILL moving -- because every processed file
 	// reaches this same write-back.
-	if fi.ModTime().Unix() > rescanFreshCutoff(time.Now(), config.AppConfig.MinRescanAgeHours) {
+	if cutoff, _ := rescanGateNow(time.Now()); fi.ModTime().Unix() > cutoff {
 		if merr := store.MarkNeedsRescan(dbBook.ID); merr != nil {
 			// Not silent: losing this leaves a still-changing file gated for a
 			// full period on half-written metadata, which is the precise
@@ -1132,6 +1147,12 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			scanLog.Warn("scan walk summary: %d same-title group(s) in oversized directories were not imported (%d files): "+
 				"neither a proven single book (every file short) nor a proven shelf (every file long); see the per-group warnings",
 				d, walkCounts.oversizedFiles.Load())
+		}
+		if d := walkCounts.groupsDeferred.Load(); d > 0 {
+			scanLog.Info("scan walk summary: %d grouped book(s) (%d files) were not applied because their files already belong to separate books; "+
+				"the books owning their files were scanned on their own, %d file(s) no one book owns were left unimported until the folder has one owner, "+
+				"and the folders are candidates for the fragment-consolidation repair (up to %d listed above)",
+				d, walkCounts.groupsDeferredFiles.Load(), walkCounts.groupsDeferredUnimported.Load(), MaxFileFailureSamples)
 		}
 	}()
 
@@ -1574,13 +1595,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	// Computed ONCE for the run, not per file: a cutoff that drifts while the
 	// scan walks 40k files would make the gate's verdict depend on where in the
 	// run a file happened to land.
-	freshCutoff := rescanFreshCutoff(time.Now(), config.AppConfig.MinRescanAgeHours)
-	if config.AppConfig.MinRescanAgeHours > 0 {
+	freshCutoff, minRescanAgeHours := rescanGateNow(time.Now())
+	if minRescanAgeHours > 0 {
 		scanLog.Info("rescan-age gate active: a changed file is re-read only once its mtime is older than %dh",
-			config.AppConfig.MinRescanAgeHours)
+			minRescanAgeHours)
 	} else {
 		scanLog.Info("rescan-age gate disabled (min_rescan_age_hours=%d): every changed file is re-read",
-			config.AppConfig.MinRescanAgeHours)
+			minRescanAgeHours)
 	}
 
 	// progressCh serializes progress updates so callbacks and progress output
@@ -3363,7 +3384,22 @@ func quickReadMultiFileInfo(filePath string) MultiFileInfo {
 // cannot see it -- there is only ever one directory -- and the stuck-op
 // watchdog kills the scan while it is working. Variadic so the existing
 // callers and tests need no change.
+//
+// The rules (groupFilesByRules) decide from the files alone. A group they
+// form over files that already belong to separate books is then handed back
+// to those books (deferGroupsToOwnership): the save would refuse it, and a
+// refused group is never read, stamped or cleared of its rescan flag.
 func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...func()) []Book {
+	books := groupFilesByRules(ctx, files, onFileScanned...)
+	if books == nil || ctx.Err() != nil {
+		return books
+	}
+	return deferGroupsToOwnership(ctx, books)
+}
+
+// groupFilesByRules is groupFilesIntoBooks' grouping by the files alone:
+// tags, names, playlists and durations, never who owns the files.
+func groupFilesByRules(ctx context.Context, files []string, onFileScanned ...func()) []Book {
 	noteFile := func() {
 		for _, fn := range onFileScanned {
 			if fn != nil {
@@ -3574,7 +3610,9 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// unreadable tags no album claims them all. A playlist is explicit
 	// evidence and wins; disagreeing album tags mean separate books.
 	if !playlistGrouped && tagAlbums <= 1 {
-		if book, ok := folderChapterBook(ctx, files, tagged, tagAlbums, playlistGrouped); ok {
+		if book, facts, ok := folderChapterBook(ctx, files, tagged, tagAlbums, playlistGrouped); ok {
+			logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
+				"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", facts.MedianSec, "disc_track_pairs", facts.DiscTrackPairs)
 			return []Book{book}
 		}
 		if ctx.Err() != nil {
@@ -3696,6 +3734,14 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 		if verdict.skip {
 			return verdict.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
+		// A part handed back to the book that owns its file
+		// (deferGroupsToOwnership) is saved onto THAT book or not at all, and
+		// this is decided before the file is hashed, so the outcome the walk
+		// predicted (handedBackPartRefused) cannot be pre-empted by the
+		// block-list skip below.
+		if skip, err := refuseHandedBackPart(ctx, getStore(), book, verdict); skip != nil || err != nil {
+			return skip, err
+		}
 
 		// Compute file hash variants for deduplication/state mapping.
 		// If ProcessFile pre-computed the hash, reuse it to avoid a second read.
@@ -3718,7 +3764,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 				defaultLog.Warn("failed to check hash blocklist: %v", err)
 			} else if blocked {
 				defaultLog.Info("Skipping file %s: hash %s is blocked", book.FilePath, hash)
-				return nil, nil // Skip this file
+				return &ownershipSkip{Path: book.FilePath, Reason: "its content hash is on the block list"}, errFileHashBlocked
 			}
 
 			fileHash = stringPtrValue(hash)
@@ -3745,7 +3791,12 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			// a version another book keeps out of its live files.
 			return found.retired.asSkip(book.FilePath), errFileOwnedByOtherBook
 		}
-
+		// The organizer-ID half of the handed-back check
+		// (refuseHandedBackPart ran the path and owner half before the hash
+		// step): the book the file's tag names must be the part's book too.
+		if why := book.handBack.refusal(found); why != "" {
+			return &ownershipSkip{Path: book.FilePath, Owners: []string{book.handBack.bookID}, Reason: why}, errFileOwnedByOtherBook
+		}
 		// An EXISTING row keeps its title, author, series and position
 		// whatever source the scanned value came from (a tag, the file name,
 		// the folder or the AI parse; scan_identity_hold.go), and the
