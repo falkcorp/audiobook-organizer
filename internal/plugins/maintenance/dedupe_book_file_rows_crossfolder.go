@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows_crossfolder.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 65b43ad1-649a-4077-856f-593cb93f5cbd
-// last-edited: 2026-11-18
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -207,6 +207,7 @@ type t6g4DedupeRowsStore interface {
 	GetBookFiles(bookID string) ([]database.BookFile, error)
 	UpdateBookFile(id string, file *database.BookFile) error
 	CarryOverFingerprintWindows(from []database.FingerprintWindowRef, to database.FingerprintWindowRef) (int, error)
+	RepointSyncFile(bookID, oldFileID, newFileID string) error
 	RecomputeBookAggregates(bookID string) error
 }
 
@@ -603,6 +604,14 @@ func removeNamedBookFileRows(store t6g4DedupeRowsStore, params DedupeBookFileRow
 					database.FileWindowRef(a.twin.ID)); cerr != nil {
 					res.failed++
 					a.d.Action, a.d.Reason = decisionFailed, "could not carry fingerprint windows to the hash twin: "+cerr.Error()
+					res.decisions = append(res.decisions, a.d)
+					continue
+				}
+				// The same reason as the windows: a phone app that downloaded or
+				// streams this row's ino must find the twin after the delete.
+				if rerr := store.RepointSyncFile(bookID, a.row.ID, a.twin.ID); rerr != nil {
+					res.failed++
+					a.d.Action, a.d.Reason = decisionFailed, "could not repoint the sync file to the hash twin: "+rerr.Error()
 					res.decisions = append(res.decisions, a.d)
 					continue
 				}

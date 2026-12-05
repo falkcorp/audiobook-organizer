@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_parity_test.go
-// version: 1.0.9
+// version: 1.0.10
 // guid: 1f3e20f0-c667-44b8-9f41-3e7208c9958c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -427,7 +427,7 @@ func init() {
 		kind: dedupeBookFileRowsKind, headParams: `{"apply":true}`, params: `{}`,
 		widths: func() []int { return []int{tasks.CPU().Workers()} },
 		// the writer methods the run records; the table owns what each writes
-		want: t6RowsOf("CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs"),
+		want: t6RowsOf("CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RepointSyncFile"),
 		// the decisions TSVs under the library root
 		unrecorded: []ops.Resource{ops.ResFiles},
 		seed: func(t *testing.T) *t6g4LiveEnv {
