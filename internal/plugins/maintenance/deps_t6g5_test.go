@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g5_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 6d2f0a83-91b7-4c5e-a4d3-18e7b5c9f260
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -42,7 +42,8 @@ type g5TestHost struct {
 	cache database.MetadataCacheStore
 }
 
-func (h *g5TestHost) RootDir() string { return h.root }
+func (h *g5TestHost) RootDir() string         { return h.root }
+func (h *g5TestHost) LibraryReadPath() string { return h.root + "/iTunes Library.xml" }
 func (h *g5TestHost) RunMetadataRefreshScan(context.Context, operations.ProgressReporter) error {
 	h.scans.Add(1)
 	return nil
@@ -317,6 +318,7 @@ func TestBooksT6G5Store_HostAccessorsAndNilStores(t *testing.T) {
 	st := g5Deps(t, s, h).Store
 
 	require.Equal(t, h.root, st.RootDir())
+	require.Equal(t, h.root+"/iTunes Library.xml", st.LibraryReadPath(), "the host's setting, not a config snapshot of the builder's")
 	require.NoError(t, st.RunMetadataRefreshScan(context.Background(), nil))
 	require.EqualValues(t, 1, h.scans.Load())
 	require.Equal(t, "/x", st.LibraryITunesPath("/x"))

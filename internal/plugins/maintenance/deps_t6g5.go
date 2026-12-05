@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g5.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3e9a6c17-84d2-4f5b-b1a0-d57c2e8f9143
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -14,7 +14,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 	itunesservice "github.com/falkcorp/audiobook-organizer/internal/itunes/service"
@@ -26,10 +25,15 @@ import (
 
 // G5ReadHost is what the host serves group 5's reads that is not an ops-store
 // row: the library root, the metadata refresh scan, the operation queue, the
-// clone plan, the iTunes path mapping, and the stores whose accessors the host
-// holds (tags, chapters, playlists).
+// clone plan, the iTunes path mapping and library file path, and the stores
+// whose accessors the host holds (tags, chapters, playlists).
+//
+// RootDir and LibraryReadPath are settings: the host reads them from its own
+// config source, so the builder holds no config.Snapshot of its own
+// (internal/arch TestAppConfigRatchet).
 type G5ReadHost interface {
 	RootDir() string
+	LibraryReadPath() string
 	RunMetadataRefreshScan(ctx context.Context, progress operations.ProgressReporter) error
 	OperationQueueStore() OpQueueReader
 	PlanLibraryClone(book *database.Book, files []database.BookFile) ([]string, error)
@@ -257,7 +261,7 @@ func (s *booksT6G5Store) LibraryITunesPath(path string) string {
 }
 
 func (s *booksT6G5Store) LibraryReadPath() string {
-	return config.Snapshot().ITunes.LibraryReadPath
+	return s.host.LibraryReadPath()
 }
 
 func (s *booksT6G5Store) ListMetadataCacheKeys() ([]database.MetadataCacheSummary, error) {

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/deps_books.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7a3c9e15-d2b8-4f61-8e04-5c1b6a9d7f32
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package dedup
 
@@ -109,7 +109,7 @@ func newBooksKindDeps(in BooksTaskInputs) (KindDeps, error) {
 	reads := booksReads{src: in.Source, idx: in.Indexes, emb: in.Embeddings}
 	newWriter := func(w tasks.Writer) *booksWriter {
 		return &booksWriter{src: in.Source, idx: in.Indexes, emb: in.Embeddings, eng: in.Engine,
-			gate: newBooksGate(w, rows)}
+			cfg: in.Config, gate: newBooksGate(w, rows)}
 	}
 	// The run's engine over its gated writer. A factory that hands back nothing, or
 	// a typed nil (a nil *dedup.Engine in a non-nil WriteEngine), is nil here, so
@@ -272,6 +272,7 @@ type booksWriter struct {
 	idx  IndexSource
 	emb  *database.EmbeddingStore
 	eng  LiveEngine
+	cfg  config.Source // read once per call, never held
 	gate *writer.Gate
 }
 
@@ -298,7 +299,7 @@ func (w *booksWriter) ModifyBook(id string, fn func(*database.Book) error) (*dat
 func (w *booksWriter) EnsureSinglePrimary(ctx context.Context, groupID string) error {
 	return w.gate.Err(ctx, "EnsureSinglePrimary", writer.Ref(string(ops.ResBooks), groupID), func() error {
 		_, err := versionprimary.EnsureSinglePrimary(ctx, w.src, groupID,
-			versionprimary.Env{RootDir: config.AppConfig.RootDir})
+			versionprimary.Env{RootDir: w.cfg().RootDir})
 		return err
 	})
 }
@@ -416,7 +417,7 @@ func (w *booksWriter) PersistedScoreConfig() (unified.ScoreConfig, error) {
 	var cfg unified.ScoreConfig
 	err := w.gate.Err(context.Background(), "PersistedScoreConfig", writer.Ref(string(ops.ResSettings), ""), func() error {
 		var e error
-		cfg, e = config.Snapshot().Dedup.Signals.ScoreConfig()
+		cfg, e = w.cfg().Dedup.Signals.ScoreConfig()
 		return e
 	})
 	return cfg, err
