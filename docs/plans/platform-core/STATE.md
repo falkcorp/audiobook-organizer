@@ -75,7 +75,7 @@ OWNER-05; R2-02 removed). Recorded in spec 02 §2.6 and OWNER-01.
 
 This section supersedes the F4-08 lines of the 2026-11-27 status below. The rest of that section stands.
 
-- **F4-08, the sign-in flip, is live in production since 2026-12-02.** The owner confirmed the deploy on 2026-12-05.
+- **F4-08, the sign-in flip, is live in production since 2026-12-02** (per #5154; being checked on the server).
   - The first prod-copy rehearsal failed at cell 6: a real per-user merge measured 127.65 MB, over the provisional
     64 MiB identity merge batch cap. The owner raised the cap to 256 MiB (#5066). The rest of the fix-forward landed as
     one integration PR, #5067, merged 2026-11-28.
