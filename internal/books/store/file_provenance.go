@@ -32,6 +32,11 @@ const (
 	FileEventImported FileEventKind = "imported"
 	// FileEventTagsWritten records a completed tag write.
 	FileEventTagsWritten FileEventKind = "tags_written"
+	// FileEventTagWriteFailed records a tag write that failed (or whose read-back
+	// disagreed). Detail carries the error. It is the failure counterpart of
+	// FileEventTagsWritten and is hash-free: the file was not changed, or not as
+	// asked, so there is no new digest to record.
+	FileEventTagWriteFailed FileEventKind = "tag_write_failed"
 	// FileEventMoved records a path change with byte-identical content.
 	FileEventMoved FileEventKind = "moved"
 	// FileEventCopied records a duplication of the bytes to a new path.

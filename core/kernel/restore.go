@@ -19,6 +19,8 @@ import (
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 
+	"github.com/falkcorp/mediacore/backup/journal"
+	"github.com/falkcorp/mediacore/internal/authstore"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/storage"
@@ -259,12 +261,22 @@ func latestCheckpoint(cps *storage.Checkpoints, name, escaped string) (storage.C
 func (k *Kernel) restoreInPlace(ctx context.Context, fs vfs.FS, sw *restoreswap.Swapper, cps *storage.Checkpoints, cp storage.Checkpoint,
 	req RestoreOfflineRequest, res RestoreOfflineResult) (RestoreOfflineResult, error) {
 	dbPath := k.cfg.StoragePath
+	// What this restore records for the next identity boot, as facts: W1 the
+	// location file, W2 the store being replaced (read below), W3 the store
+	// being placed (read by stageSource).
+	ev := &restorejournal.Evidence{DBPath: filepath.Clean(dbPath), LocationFile: k.locationWitness(fs)}
 	// The live store's install ID, read before the lock (the open takes it).
 	var installID string
 	if o, err := k.liveStore(ctx); err != nil {
 		k.log.Warn("kernel: the live store does not open read-only; restoring without its install ID", "path", dbPath, "err", err)
+		// No store at the path is absent; a store that would not open is not.
+		ev.OutgoingStore = restorejournal.WitnessUnreadable
+		if errors.Is(err, storage.ErrNoStore) {
+			ev.OutgoingStore = restorejournal.WitnessAbsent
+		}
 	} else {
 		installID = o.InstallID()
+		ev.OutgoingInstallID, ev.OutgoingStore = installID, servingWitness(ctx, o)
 		// Read-only, so nothing is lost; the lock it held is released
 		// either way before refuseHeldStore takes it.
 		if cerr := o.Close(); cerr != nil {
@@ -277,7 +289,7 @@ func (k *Kernel) restoreInPlace(ctx context.Context, fs vfs.FS, sw *restoreswap.
 	if err := refuseHeldStore(fs, dbPath); err != nil {
 		return res, err
 	}
-	id := restoreswap.NewID(bootClock(ctx)())
+	id := restorejournal.NewID(bootClock(ctx)())
 	// Every private directory this restore stages into, one per filesystem
 	// its targets lie on (restorejournal.StagingDest): the id is fresh, so
 	// until Stage links the intent each holds only what this restore staged.
@@ -289,10 +301,11 @@ func (k *Kernel) restoreInPlace(ctx context.Context, fs vfs.FS, sw *restoreswap.
 		}
 		return errors.Join(errs...)
 	}
-	src, warns, err := k.stageSource(ctx, fs, cp, req, id)
+	src, warns, err := k.stageSource(ctx, fs, cp, req, id, ev)
 	if err != nil {
 		return res, errors.Join(err, removeStaging())
 	}
+	src.Evidence = ev
 	res.Warnings = append(res.Warnings, warns...)
 	if src.InstallID == "" {
 		src.InstallID = installID
@@ -392,7 +405,7 @@ func holdsNoFile(fs vfs.FS, dir string) (bool, error) {
 // state file staged at its restorejournal.StagingDest, on its target's own
 // filesystem (a checkpoint's checked against its SHA-256).
 func (k *Kernel) stageSource(ctx context.Context, fs vfs.FS, cp storage.Checkpoint, req RestoreOfflineRequest,
-	id string) (src restoreswap.OfflineSource, warnings []string, err error) {
+	id string, ev *restorejournal.Evidence) (src restoreswap.OfflineSource, warnings []string, err error) {
 	src = restoreswap.OfflineSource{ID: id}
 	dbPath := k.cfg.StoragePath
 	if cp.Name != "" {
@@ -400,10 +413,19 @@ func (k *Kernel) stageSource(ctx context.Context, fs vfs.FS, cp storage.Checkpoi
 		// extracted archive does, unless it is gone: an interrupted escape
 		// already placed it (the rerun finishes that escape), and otherwise
 		// the swap refuses a missing source.
+		// A checkpoint's record states its journal seq, so the seq is recorded
+		// (0 is a reading: a store whose journal was new).
+		ev.SourceJournalSeq = &cp.JournalSeq
+		// The store copy is read when it is there; when it is gone, a rerun of
+		// an interrupted escape has placed it and does not read it again, so the
+		// incoming store is unreadable.
+		ev.IncomingStore = restorejournal.WitnessUnreadable
 		if _, err := fs.Stat(cp.Store()); err == nil {
-			if err := k.verifyStore(ctx, cp.Store()); err != nil {
+			read, err := k.verifyStore(ctx, cp.Store())
+			if err != nil {
 				return src, nil, err
 			}
+			read.record(ev)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return src, nil, fmt.Errorf("kernel: checkpoint %s: %w", cp.Name, err)
 		}
@@ -428,9 +450,15 @@ func (k *Kernel) stageSource(ctx context.Context, fs vfs.FS, cp storage.Checkpoi
 	if err != nil {
 		return src, nil, fmt.Errorf("kernel: extract %s: %w", req.Archive, err)
 	}
-	if err := k.verifyStore(ctx, store); err != nil {
+	read, err := k.verifyStore(ctx, store)
+	if err != nil {
 		return src, nil, err
 	}
+	read.record(ev)
+	// An archive restored offline states no journal seq and no audit
+	// high-water: the R1 extractor returns only the archive's ID, so they stay
+	// not recorded (nil).
+	ev.ArchiveID = archiveID
 	src.Kind, src.Store, src.ArchiveID = restorejournal.KindArchive, store, archiveID
 	files, warnings := k.archiveStateFiles(archiveID, req)
 	for _, f := range files {
@@ -450,17 +478,72 @@ func (k *Kernel) stageSource(ctx context.Context, fs vfs.FS, cp storage.Checkpoi
 // store copy) read-only with this build's guard and claims, and closes it
 // (05-backup's VerifyOpen, R1's form): a store this build cannot open is
 // never swapped in.
-func (k *Kernel) verifyStore(ctx context.Context, path string) error {
+func (k *Kernel) verifyStore(ctx context.Context, path string) (incomingRead, error) {
+	var read incomingRead
 	opts, err := k.storageOptions(ctx)
 	if err != nil {
-		return err
+		return read, err
 	}
 	opts.Path, opts.ReadOnly, opts.MustExist, opts.StateFiles = path, true, true, nil
 	o, err := storage.Open(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("kernel: the source store %s does not open: %w", path, err)
+		return read, fmt.Errorf("kernel: the source store %s does not open: %w", path, err)
 	}
-	return o.Close()
+	// W3, read before the Close: the store the restore places.
+	read.witness, read.installID = servingWitness(ctx, o), o.InstallID()
+	if g, st := o.WitnessGeneration(ctx); st == storage.WitnessSeen {
+		read.generation = &g
+	}
+	return read, o.Close()
+}
+
+// incomingRead is what verifyStore read of the store a restore places: W3 and
+// the facts read beside it.
+type incomingRead struct {
+	witness    restorejournal.Witness
+	installID  string
+	generation *uint64
+}
+
+// record puts the read into ev.
+func (r incomingRead) record(ev *restorejournal.Evidence) {
+	ev.IncomingStore, ev.IncomingInstallID, ev.PlacedGeneration = r.witness, r.installID, r.generation
+}
+
+// servingWitness is the presence of what a serving boot of the identity build
+// leaves in a store, read on o (opened read-only, before Prepare): seen if
+// c/backup/served_boot, c/backup/journal_head or any row of c/auth/ is there;
+// else unreadable if any of the three could not be read (a build that does not
+// declare those owners reads all three so); else absent. The reads are
+// presence only: no value of either keyspace is returned.
+func servingWitness(ctx context.Context, o *storage.Opened) restorejournal.Witness {
+	servedBoot, head := journal.RestoreWitnessKeys()
+	unreadable := false
+	for _, st := range o.ReadWitnesses(ctx, servedBoot, head, authstore.AccountsWitnessKey()) {
+		switch st {
+		case storage.WitnessSeen:
+			return restorejournal.WitnessSeen
+		case storage.WitnessAbsent:
+		default:
+			unreadable = true
+		}
+	}
+	if unreadable {
+		return restorejournal.WitnessUnreadable
+	}
+	return restorejournal.WitnessAbsent
+}
+
+// locationWitness is W1: whether <state_dir>/backup.location.json exists. A
+// stat error other than not-exist is unreadable.
+func (k *Kernel) locationWitness(fs vfs.FS) restorejournal.Witness {
+	switch _, err := fs.Stat(filepath.Join(k.cfg.StateDir, journal.LocationFile)); {
+	case err == nil:
+		return restorejournal.WitnessSeen
+	case errors.Is(err, os.ErrNotExist):
+		return restorejournal.WitnessAbsent
+	}
+	return restorejournal.WitnessUnreadable
 }
 
 // settleCheckpoint writes the checkpoint record's edge (05-storage
@@ -715,4 +798,35 @@ func removeIfExists(fs vfs.FS, path string) error {
 		return nil
 	}
 	return fs.RemoveAll(path)
+}
+
+// generationBeforeOpen is the generation (c/storage/epoch) the store at the
+// kernel's path holds BEFORE this boot opens it, read as verifyStore reads a
+// source: read-only and unprepared, so the boot's own bump of the generation
+// (a store that moved to a new directory runs one above its record) has not
+// happened. It is how the identity boot tells the store an offline restore
+// placed (its journal recorded that generation: restorejournal.Evidence.
+// PlacedGeneration) from any other store, and the boot that first runs its hooks
+// from the ones after. The boolean is false when the generation could not be
+// read (no store, an open error, no record), which proves nothing.
+//
+// It runs only when a restore journal is open (restoreswap.RestoreSummary.Open),
+// so a boot with none opens the store once.
+func (k *Kernel) generationBeforeOpen(ctx context.Context) (uint64, bool) {
+	opts, err := k.storageOptions(ctx)
+	if err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store's generation before this boot could not be prepared to read", "err", err)
+		return 0, false
+	}
+	opts.ReadOnly, opts.MustExist, opts.StateFiles = true, true, nil
+	o, err := storage.Open(ctx, opts)
+	if err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store's generation before this boot could not be read", "err", err)
+		return 0, false
+	}
+	g, st := o.WitnessGeneration(ctx)
+	if err := o.Close(); err != nil {
+		k.coreLog("restoreswap").Warn("kernel: the store read for its generation did not close cleanly", "err", err)
+	}
+	return g, st == storage.WitnessSeen
 }

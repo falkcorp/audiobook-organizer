@@ -1,7 +1,7 @@
 <!-- file: docs/ci/woodpecker.md -->
-<!-- version: 2.1.1 -->
+<!-- version: 2.1.2 -->
 <!-- guid: 2c8e5a14-9b3d-4f07-8e61-a4d0c7b2f913 -->
-<!-- last-edited: 2026-11-17 -->
+<!-- last-edited: 2026-11-29 -->
 
 # Woodpecker CI: install runbook
 
@@ -48,7 +48,7 @@ twins:
 |---|---|
 | `test-rest`, `test-database`, `test-server-scanner` (the `make ci` short race suite split three ways) | ci.yml `go-test-short-shards`, which covers every package from `go list ./...` |
 | `test-fixtures-1`, `-2`, `-3` (`make test-fixtures FIXTURE_SHARD=N/3`) | ci.yml `Fixture Tests (no -short, race)` 1/3 to 3/3, the same make target and the same `scripts/ci/fixture_weights.json` |
-| `checks-build`: vet, vet-integration | ci.yml `Go Vet & Build` and `vet-integration` |
+| `checks-build`: vet, vet-integration | ci.yml `go-vet-build` (`Go Vet & Build`) and `vet-integration` |
 | `checks-build`: fmt-check, sdkguard, ops-check, types-check, bench-check | ci.yml `Repo Guards` |
 | `checks-build`: pprof-check | ci.yml `Repo Guards` (the step was added on 2026-11-07, because nothing on GitHub ran it); core's `pprof-check` runs in `core-ci.yml`'s `make -C core ci` |
 | `checks-build`: web tests | `frontend-ci.yml` |

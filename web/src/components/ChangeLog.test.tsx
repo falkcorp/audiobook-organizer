@@ -13,6 +13,13 @@ import { loginPageResponse } from '../test/loginRedirect';
 import { fetchActivity } from '../services/activityApi';
 import type { ActivityEntry } from '../services/activityApi';
 
+// The write-back after a revert renames files only for a caller who holds
+// library.organize; each test sets what the hook answers.
+const organize = vi.hoisted(() => ({ allowed: true }));
+vi.mock('../hooks/useCanOrganizeLibrary', () => ({
+  useCanOrganizeLibrary: () => organize.allowed,
+}));
+
 vi.mock('../services/activityApi', async () => {
   const actual =
     await vi.importActual<typeof import('../services/activityApi')>('../services/activityApi');
@@ -139,14 +146,48 @@ describe('ChangeLog', () => {
   describe('revert write-back failure', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
+      organize.allowed = true;
     });
+
+    it.each([
+      [true, true],
+      [false, false],
+    ])(
+      'asks the write-back to rename files only when the caller may organize (may organize: %s)',
+      async (allowed, wantRename) => {
+        organize.allowed = allowed;
+        vi.mocked(fetchActivity).mockResolvedValue({
+          entries: [importEntry, tagWriteEntry],
+          total: 2,
+        });
+        const fetchMock = vi.fn(
+          async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 })
+        );
+        vi.stubGlobal('fetch', fetchMock);
+        const user = userEvent.setup();
+
+        renderWithProviders(
+          <ToastProvider>
+            <ChangeLog bookId="book1" onRevert={vi.fn()} />
+          </ToastProvider>
+        );
+
+        await user.click(await screen.findByRole('button', { name: /revert/i }));
+
+        const writeBack = () =>
+          fetchMock.mock.calls.find(([u]) => String(u).endsWith('/write-back'));
+        await waitFor(() => expect(writeBack()).toBeDefined());
+        expect(JSON.parse(String(writeBack()?.[1]?.body))).toEqual({ rename: wantRename });
+      }
+    );
 
     it("shows the server's reason when the write-back (rename:true) is refused", async () => {
       vi.mocked(fetchActivity).mockResolvedValue({
         entries: [importEntry, tagWriteEntry],
         total: 2,
       });
-      const reason = 'rename refused before any move: two files would be renamed to the same target';
+      const reason =
+        'rename refused before any move: two files would be renamed to the same target';
       const fetchMock = vi.fn(async (url: string) => {
         if (url.endsWith('/revert-metadata')) {
           return new Response('{}', { status: 200 });

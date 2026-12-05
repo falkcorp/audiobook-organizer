@@ -80,7 +80,7 @@ func resetPasswordCommand(opts Options, mods []module.Module) Command {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("%s: the account's username is required (usage: %s)", resetPasswordName, resetPasswordUsage)
 			}
-			c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false))
+			c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false), false)
 			if err != nil {
 				return err
 			}

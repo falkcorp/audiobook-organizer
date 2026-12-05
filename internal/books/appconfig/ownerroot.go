@@ -23,6 +23,32 @@ import (
 // that is not the owner, once an owner is set.
 const ownerOnlyMessage = "Only the owner may change who the owner is or how the owner signs in"
 
+// ownerEmailHead is the HEAD name of the owner setting.
+const ownerEmailHead = "owner_email"
+
+// ownerClearAloneMessage is the refusal for a save that clears the owner setting
+// together with a write the save commits after core's keys.
+const ownerClearAloneMessage = "clear the owner setting in a save of its own"
+
+// clearsOwner reports whether u empties or unsets the owner setting. A JSON null
+// counts: it is not a name, and the write path would read it as the empty value.
+// A value that does not decode is not a clear: the field check refuses it on its
+// own.
+func clearsOwner(u config.Update) bool {
+	if slices.Contains(u.Unset, ownerEmailHead) {
+		return true
+	}
+	raw, ok := u.Set[ownerEmailHead]
+	if !ok {
+		return false
+	}
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return true
+	}
+	var s string
+	return json.Unmarshal(raw, &s) == nil && strings.TrimSpace(s) == ""
+}
+
 // ownerRootRefusal is HEAD's owner trust-root rule (UpdateService.checkProtected,
 // first of every check): the five settings that decide who the owner is or how
 // the owner signs in (owner_email, cf_access_team_domain, cf_access_aud,

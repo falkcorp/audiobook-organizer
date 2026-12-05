@@ -245,6 +245,35 @@ func (s *Server) approveRun(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	s.respondRun(w, r, p, v.ID)
 }
 
+// paramsAllow applies the definition's Permissions.ParamRequirement to the run's
+// stored params for a decision that carries the run on (resume, finish): a run
+// whose params ask for more than its Start requirement covers is continued only
+// by a caller who holds that too. A definition without the hook, or not loaded
+// here, asks nothing (the executor answers a held kind itself). It answers
+// false, having written the refusal and queued its denial record.
+func (s *Server) paramsAllow(w http.ResponseWriter, r *http.Request, p *auth.Principal, action string, v tasks.RunView) bool {
+	def := s.defs[v.Kind]
+	if def == nil {
+		return true
+	}
+	hook := tasks.CommonOf(def).Perms.ParamRequirement
+	if hook == nil {
+		return true
+	}
+	rec, err := s.d.Runs.Get(r.Context(), v.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return false
+	}
+	need := hook(rec.Params)
+	if need.IsZero() || p.Perms.Satisfies(need) {
+		return true
+	}
+	s.deny(r, p, action, v.ID, need, "permission_denied")
+	s.write(w, r, forbidden(need))
+	return false
+}
+
 // decideBody is POST /runs/{id}/decide.
 type decideBody struct {
 	Decision string `json:"decision"`
@@ -292,6 +321,9 @@ func (s *Server) decideRun(w http.ResponseWriter, r *http.Request, p *auth.Princ
 		}
 	}
 	if !s.verifiedGate(w, r, p, action, v.ID, need, manage) {
+		return
+	}
+	if d != tasks.DecideDrop && !s.paramsAllow(w, r, p, action, v) {
 		return
 	}
 	if err := s.d.Client.Decide(r.Context(), v.ID, d); err != nil {

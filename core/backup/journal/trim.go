@@ -232,7 +232,17 @@ func (j *File) trimTarget(ctx context.Context, c *Chain, want uint64) (uint64, T
 			if aborted[l.Seq] {
 				continue
 			}
-			hooked, err := Hooked(ctx, j.ks, l.Seq)
+			// Presence, not the run's key, on purpose (todo.d: TRIM-RESTORE-HOOKED-PRESENCE).
+			// What this guards is a restore line whose hooks are still owed. Trim has no
+			// run of its own to compare a key with, and a record from before the key
+			// existed would otherwise hold back the trim of every past restore line for
+			// good. The hooks of a line are owed only while P4d is failing: a boot whose
+			// hooks fail refuses to serve (identity_p4d.go, the error returned before
+			// comp.Start), so no served process holds an unhooked line of its own boot.
+			// Trim has no production caller today (checked 2026-11-28: only
+			// Component.Trim, and tests): the one that is added must run after that
+			// point, and must keep to "must not ask while a restore is pending".
+			hooked, err := HookRecorded(ctx, j.ks, l.Seq)
 			if err != nil {
 				return 0, "", fmt.Errorf("journal: read %s%d: %w", hookedPrefix, l.Seq, err)
 			}

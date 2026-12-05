@@ -95,6 +95,34 @@ func TestPostRestoreReappliesRevocations(t *testing.T) {
 		}
 	})
 
+	t.Run("a key the archive holds and the pre-swap store lacks asks to confirm", func(t *testing.T) {
+		// key-redrobin is deleted after the archive was taken (no revocation, so no
+		// journal line): the archive has it and the store being replaced does not.
+		// The journal covers the restore, and coverage re-applies revocations, not
+		// deletions, so it is the pre-swap store that tells the hook this key is
+		// not one the restore replaced. key-batmobile is in both and stays active.
+		s := newRestoreScene(t, func(g *batcave) {
+			k, err := g.auth.APIKeyByID(g.ctx, "key-redrobin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.commit(func(b *storage.Batch) error { return g.auth.DeleteAPIKey(b, k) })
+		})
+		res, hres := s.boot(archiveBoot("restore-1", "arch-1", s.previous, &rxSteps{}), nil)
+		if !hres.Ran || res.RestoreLine == 0 {
+			t.Fatalf("hooks ran %v, restore line %d", hres.Ran, res.RestoreLine)
+		}
+		if got := s.keyStatus("key-redrobin"); got != auth.KeyNeedsConfirmation {
+			t.Errorf("key-redrobin = %q, want needs_confirmation: the pre-swap store does not hold it", got)
+		}
+		if got := s.keyStatus("key-batmobile"); got != auth.KeyActive {
+			t.Errorf("key-batmobile = %q, want active: both stores hold it and the journal covers the restore", got)
+		}
+		if got := s.keyStatus("key-spoiler"); got != auth.KeyRevoked {
+			t.Errorf("key-spoiler = %q, want revoked", got)
+		}
+	})
+
 	t.Run("the boundary is the smaller of the source's seq and the store's head", func(t *testing.T) {
 		for _, c := range []struct{ source, want uint64 }{{0, 0}, {1, 0}, {5, 0}} {
 			s := newRestoreScene(t, uncommitted)

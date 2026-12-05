@@ -49,7 +49,7 @@ func TestFolderParseVariant_TitleEqualsAuthorFolderIsTheQuestion(t *testing.T) {
 	files := liveAuthorFiles([]database.BookFile{{FilePath: path, Duration: database.Secs(9 * 3600)}}, nil)
 	for _, title := range []string{"Mara Quill", "mara quill", "Quill, Mara", "Mara  Quill."} {
 		book := database.Book{ID: "b1", Title: title, FilePath: path, Duration: new(9 * 3600)}
-		q := ResolveCandidateSearchQuery(files, &book)
+		q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 		require.True(t, q.Usable, title)
 		assert.Equal(t, "The Paper Garden", q.Title, title)
 		assert.Equal(t, SearchQuerySourceFolderPersonTitle, q.Source, title)
@@ -57,7 +57,7 @@ func TestFolderParseVariant_TitleEqualsAuthorFolderIsTheQuestion(t *testing.T) {
 
 	// A title that merely resembles nothing about the author is untouched.
 	book := database.Book{ID: "b1", Title: "The Paper Garden", FilePath: path, Duration: new(9 * 3600)}
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	assert.Equal(t, "The Paper Garden", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
 }
@@ -70,7 +70,7 @@ func TestFolderParseVariant_TitleIsADifferentPersonsName(t *testing.T) {
 	path := "/library/Gene Holt/The Paper Garden/The Paper Garden.m4b"
 	files := fakeBookFiles{files: []database.BookFile{{FilePath: path}}, raw: knownPeople(t, "Ada Penn")}
 	book := database.Book{ID: "b1", Title: "Ada Penn", FilePath: path, Author: &database.Author{Name: "Gene Holt"}}
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	require.True(t, q.Usable)
 	assert.Equal(t, "The Paper Garden", q.Title)
 	assert.Equal(t, SearchQuerySourceFolderPersonTitle, q.Source)
@@ -79,7 +79,7 @@ func TestFolderParseVariant_TitleIsADifferentPersonsName(t *testing.T) {
 	// by its stored title (the existing biography rule).
 	bioPath := "/library/Gene Holt/Ada Penn/Ada Penn.m4b"
 	bio := database.Book{ID: "b2", Title: "Ada Penn", FilePath: bioPath, Author: &database.Author{Name: "Gene Holt"}}
-	q = ResolveCandidateSearchQuery(fakeBookFiles{files: []database.BookFile{{FilePath: bioPath}}, raw: files.raw}, &bio)
+	q = ResolveCandidateSearchQueryMemo(fakeBookFiles{files: []database.BookFile{{FilePath: bioPath}}, raw: files.raw}, &bio, nil)
 	assert.Equal(t, "Ada Penn", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
 }
@@ -97,7 +97,7 @@ func TestFolderParseVariant_FolderThatIsAPersonKeepsTheTitle(t *testing.T) {
 	} {
 		files := liveAuthorFiles([]database.BookFile{{FilePath: path}}, knownPeople(t, "Ivor Penn"))
 		book := database.Book{ID: "b1", Title: "Mara Quill", FilePath: path}
-		q := ResolveCandidateSearchQuery(files, &book)
+		q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 		require.True(t, q.Usable, path)
 		assert.Equal(t, "Mara Quill", q.Title, path)
 		assert.Equal(t, SearchQuerySourceTitle, q.Source, path)
@@ -107,7 +107,7 @@ func TestFolderParseVariant_FolderThatIsAPersonKeepsTheTitle(t *testing.T) {
 	// "Hammer Fall Rising" rule (junk author, real title) is untouched.
 	hf := "/library/Hammer Fall Rising/Quiet Shore/Quiet Shore.m4b"
 	book := database.Book{ID: "b1", Title: "Hammer Fall Rising", FilePath: hf, Author: &database.Author{Name: "Hammer Fall Rising"}}
-	q := ResolveCandidateSearchQuery(fakeBookFiles{files: []database.BookFile{{FilePath: hf}}}, &book)
+	q := ResolveCandidateSearchQueryMemo(fakeBookFiles{files: []database.BookFile{{FilePath: hf}}}, &book, nil)
 	assert.Equal(t, "Hammer Fall Rising", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
 }
@@ -122,7 +122,7 @@ func TestFolderParseVariant_PartRowStillRefused(t *testing.T) {
 	book := database.Book{ID: "self", Title: "The Paper Garden - 02", FilePath: path, Duration: new(20 * 60)}
 	files := liveAuthorFiles([]database.BookFile{{FilePath: path, Duration: database.Secs(20 * 60), FileSize: 20 * 60 * 8000}}, nil)
 	files.dir = siblingRows(dir, self, "The Paper Garden - 01.mp3", "The Paper Garden - 03.mp3")
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	assert.False(t, q.Usable, "%+v", q)
 	assert.Equal(t, SkipKindSiblingPart, q.SkipKind)
 
@@ -132,7 +132,7 @@ func TestFolderParseVariant_PartRowStillRefused(t *testing.T) {
 	title := database.Book{ID: "self", Title: "Mara Quill - 02", FilePath: path, Duration: new(20 * 60)}
 	files = liveAuthorFiles([]database.BookFile{{FilePath: path, Duration: database.Secs(20 * 60), FileSize: 20 * 60 * 8000}}, nil)
 	files.dir = siblingRows(dir, self, "Mara Quill - 01.mp3", "Mara Quill - 03.mp3")
-	q = ResolveCandidateSearchQuery(files, &title)
+	q = ResolveCandidateSearchQueryMemo(files, &title, nil)
 	assert.False(t, q.Usable, "%+v", q)
 	assert.Equal(t, SkipKindSiblingPart, q.SkipKind)
 }
@@ -161,7 +161,7 @@ func TestFolderParseVariant_ReadsAuthorsOnlyWhenAFolderTitleDiffers(t *testing.T
 	resolve := func(title, path string) CandidateSearchQuery {
 		files := countingAuthors{fakeBookFilesAuthors: liveAuthorFiles([]database.BookFile{{FilePath: path}}, nil), reads: reads}
 		book := database.Book{ID: "b1", Title: title, FilePath: path}
-		return ResolveCandidateSearchQuery(files, &book)
+		return ResolveCandidateSearchQueryMemo(files, &book, nil)
 	}
 
 	q := resolve("The Paper Garden", "/library/Mara Quill/The Paper Garden/The Paper Garden.m4b")
@@ -181,14 +181,14 @@ func TestFolderParseVariant_SwitchOffAsksTheStoredTitle(t *testing.T) {
 	path := "/library/Mara Quill/The Paper Garden/The Paper Garden.m4b"
 	files := liveAuthorFiles([]database.BookFile{{FilePath: path, Duration: database.Secs(9 * 3600)}}, nil)
 	book := database.Book{ID: "b1", Title: "Mara Quill", FilePath: path, Duration: new(9 * 3600)}
-	q := ResolveCandidateSearchQuery(files, &book)
+	q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 	require.True(t, q.Usable)
 	assert.Equal(t, "Mara Quill", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
 
 	bio := fakeBookFiles{files: []database.BookFile{{FilePath: path}}, raw: knownPeople(t, "Ada Penn")}
 	b2 := database.Book{ID: "b2", Title: "Ada Penn", FilePath: path, Author: &database.Author{Name: "Gene Holt"}}
-	q = ResolveCandidateSearchQuery(bio, &b2)
+	q = ResolveCandidateSearchQueryMemo(bio, &b2, nil)
 	assert.Equal(t, "Ada Penn", q.Title)
 	assert.Equal(t, SearchQuerySourceTitle, q.Source)
 }

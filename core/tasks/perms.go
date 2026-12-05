@@ -6,6 +6,7 @@
 package tasks
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/falkcorp/mediacore/rbac"
@@ -47,6 +48,20 @@ type Permissions struct {
 	// would enqueue the kind without them. Empty = startable through both. The
 	// definitions listing reports can_start false for such a kind.
 	OwnerRouteOnly string
+
+	// ParamRequirement is what the params of an EXISTING run add to what acting
+	// on it needs: a definition whose params can ask for more than its Start
+	// requirement covers (a write-back that renames files when its params say
+	// so, under a start that only needs to edit metadata) states that here, and
+	// the task API's decide route (resume, finish) asks it of the caller against
+	// the run's stored params before it hands the decision to the executor. Drop
+	// is not asked: it undoes nothing and moves nothing. The zero Requirement
+	// asks nothing more.
+	//
+	// It must fail closed: params it cannot read return a requirement, not the
+	// zero value, because the decision would go ahead on a run whose params the
+	// run itself would not read either. Nil asks nothing.
+	ParamRequirement func(params json.RawMessage) rbac.Requirement
 }
 
 // Approval says a Live run needs a person's recorded decision first.

@@ -7,8 +7,6 @@ package restoreswap
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	iofs "io/fs"
@@ -32,19 +30,11 @@ const intentTTL = 24 * time.Hour
 // reset target: settings start at core's defaults after the reset.
 const configBootRecord = "config.boot.json"
 
-// NewID is a fresh intent ID: the UTC time and 8 random hex digits, one
-// path segment.
-func NewID(now time.Time) string {
-	var b [4]byte
-	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails (Go 1.24)
-	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:])
-}
-
 // ResetSpec is what StageReset stages (05-storage §5S.3.15 "Stage"): the
 // kernel fills it once the request passed Validate, the hook's Plan and the
 // confirmation check.
 type ResetSpec struct {
-	ID                 string // "" = NewID
+	ID                 string // "" = restorejournal.NewID
 	DBPath             string // core.storage.path, absolute
 	Reset              restorejournal.ResetKind
 	DeleteLibraryFiles bool
@@ -120,7 +110,7 @@ func (s *Swapper) StageReset(ctx context.Context, r ResetSpec) (restorejournal.I
 	now := s.now()
 	id := r.ID
 	if id == "" {
-		id = NewID(now)
+		id = restorejournal.NewID(now)
 	}
 	var aux []string
 	if r.Reset == restorejournal.ResetFactory {

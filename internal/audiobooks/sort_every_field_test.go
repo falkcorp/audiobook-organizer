@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,12 @@ var sortmxSetters = map[string]func(b *database.Book, rank int){
 	"format":           func(b *database.Book, r int) { b.Format = fmt.Sprintf("%d-fmt", r) },
 	"sample_rate":      func(b *database.Book, r int) { b.SampleRate = new(8000 * (r + 1)) },
 	"sample_rate_hz":   func(b *database.Book, r int) { b.SampleRate = new(8000 * (r + 1)) },
+	// added_at, unlike created_at, is the caller's to set (an organize copy
+	// inherits it), so it gets a real ordering fixture.
+	"added_at": func(b *database.Book, r int) {
+		v := time.Date(2024, 1, 1+r, 0, 0, 0, 0, time.UTC)
+		b.AddedAt = &v
+	},
 	// author and series are seeded as real rows, not as a pre-filled pointer:
 	// stripBookForMemdb nils Book.Author/Book.Series, so the order comes from
 	// resolving AuthorID/SeriesID against the authors/series tables. Seeding
