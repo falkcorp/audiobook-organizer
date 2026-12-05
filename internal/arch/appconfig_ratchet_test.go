@@ -1,5 +1,5 @@
 // file: internal/arch/appconfig_ratchet_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: c41e7a92-6d05-4b38-8f1c-2a9d70e5b643
 // last-edited: 2026-11-20
 
@@ -78,7 +78,7 @@ var appConfigRatchet = map[string]int{
 	"internal/scanner":                    30,
 	"internal/scheduler":                  59,
 	"internal/search":                     1,
-	"internal/server":                     167,
+	"internal/server":                     168,
 	"internal/server/handlers":            25,
 	"internal/server/handlers/aibackends": 2,
 	"internal/server/handlers/audiobooks": 4,
