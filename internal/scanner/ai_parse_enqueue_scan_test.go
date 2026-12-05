@@ -58,7 +58,7 @@ func TestProcessBooksParallelQueuesAICandidatesInsteadOfParsingInline(t *testing
 	})
 
 	dir := t.TempDir()
-	segs := writeSegments(t, dir, "part01.mp3", "already-known.mp3")
+	segs := writeReadableSegments(t, dir, "part01.mp3", "already-known.mp3")
 
 	oldSaver := saveBook
 	t.Cleanup(func() { saveBook = oldSaver })
@@ -202,7 +202,7 @@ func TestProcessBooksParallelReportsFailedInlineAIPhase(t *testing.T) {
 	withEnqueueHook(t, nil)
 
 	dir := t.TempDir()
-	segs := writeSegments(t, dir, "part01.mp3")
+	segs := writeReadableSegments(t, dir, "part01.mp3")
 
 	oldSaver := saveBook
 	t.Cleanup(func() { saveBook = oldSaver })

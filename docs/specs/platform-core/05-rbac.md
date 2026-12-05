@@ -859,8 +859,12 @@ would rewrite every user row that names it and the worker setup docs.
 7. `audit` starts its async writer goroutine; the kernel registers `core.audit.prune` on
    `tasks.ScheduleFromConfig("core.audit.schedules.prune")`, a declared `tasks.ScheduleConfig` key in
    audit's own namespace (resolution R2-7, SIMP2-1); until R2's tasks flip is on `main` nothing prunes,
-   which retention tolerates (COR4-13). On shutdown the async queue is drained (bounded 5 s), remaining
-   events counted as dropped.
+   which retention tolerates (COR4-13). On shutdown the async queue is drained, bounded by the deadline of the
+   `Stop` context the kernel passes (05-health §5H.4's audit row: the allotment `clamp(remaining - reserve, min(3 s, remaining),
+   remaining)` less the writer's 750 ms exit wait, `audit.StopExitWait`), and by 5 s only when that context carries no deadline or the writer's start context ended; remaining
+   events are counted as dropped, logged once at ERROR with the count, and recorded as one `core.audit.records_lost`
+   (§7.1) written inside a slice kept from the end of the drain's bound (the record is best effort: when the store
+   is the reason the batches failed it often fails too, and the ERROR line is then the only trace).
 
 ## 6. Migration from ABO (atoms, roles, stored data)
 
@@ -1126,7 +1130,7 @@ is normative; other files use these names.
 | `core.integration.*` | sync (in batch) | `create`, `update`, `change_url` (secrets cleared, SEC-15), `write_secret`, `delete`, `test`, `local_migrated` (M6 only: instance, stored origin; staged in M6's chunk batch; 05-metadata M1.10) |
 | `core.secret.*` | sync | `rotate` |
 | `core.backup.*`, `core.restore.*`, `core.system.*`, `core.update.*`, `core.diagnostics.*` | sync | `backup.create`, `backup.download`, `backup.import`, `restore.stage`, `restore.apply`, `restore.revoke` (05-authn §4.14 counts), `system.factory_reset`, `update.apply`, `update.rollback`, `diagnostics.download` |
-| `core.audit.*` | sync | `export`, `prune` |
+| `core.audit.*` | sync; `records_lost` async-written (the writer's last act) | `export`, `prune`; `records_lost` (a shutdown that dropped events leaves one record, counts only, in events (a fold of n denials is n): one field per cause, `dropped_at_stop`, `dropped_queue_full`, `dropped_build_refused`, `dropped_batch_failed`, and `dropped_total`, the sum of those four and nothing else; emits after the writer stopped are in none of them, §5 item 7) |
 | `core.outbox.*` | sync | `dead_retry`, `dead_discard` (consumer, seq, topic), `backlog_purge` (consumer, messages advanced past) (05-events §5E.11) |
 | `<module>.*` | module-defined, via `audit.Logger` | ABO: `books.user.merge`, `books.guest_token.mint`, `books.guest_token.revoke`, `books.admin_debug.edit`, `books.admin_debug.undo` |
 

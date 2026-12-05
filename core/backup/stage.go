@@ -8,8 +8,6 @@ package backup
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,12 +34,6 @@ var ErrNoUndoPoint = errors.New("backup: there is no restore to undo")
 const WarnGapFill = "this archive predates the config cutover: every setting HEAD filled from the config.yaml beside the database migrates empty unless that file is installed beside the restored database before the next start"
 
 const intentTTLDefault = 24 * time.Hour
-
-func newRestoreID(now time.Time) string {
-	var b [4]byte
-	_, _ = rand.Read(b[:])
-	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:])
-}
 
 func (s *Svc) actor(ctx context.Context) string {
 	if s.o.Actor != nil {
@@ -189,7 +181,7 @@ func (s *Svc) StageRestore(ctx context.Context, id ArchiveID, o RestoreOptions) 
 	}
 	// 6/7. Extract into staging on the database's filesystem.
 	now := s.o.now().UTC()
-	rid := newRestoreID(now)
+	rid := restorejournal.NewID(now)
 	staging := restorejournal.StagingDir(s.o.DBPath, rid)
 	cleanup := func() {
 		_ = os.RemoveAll(filepath.Dir(staging))
@@ -773,7 +765,7 @@ func (s *Svc) RevertLastRestore(ctx context.Context, o RestoreOptions) (PendingR
 		return PendingRestore{}, err
 	}
 	now := s.o.now().UTC()
-	rid := newRestoreID(now)
+	rid := restorejournal.NewID(now)
 	targets := []restorejournal.Target{{From: prevDB, To: s.o.DBPath}}
 	var warnings []string
 	if o.ReplaceConfig {

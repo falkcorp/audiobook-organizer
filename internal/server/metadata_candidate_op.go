@@ -219,6 +219,13 @@ func candidateFetchSelect(ctx context.Context, env candidateFetchEnv) (unfetched
 		sel.ChainCapped, sel.Scanned, sel.Retired, sel.Unsearchable, sel.OwedDue, sel.OwedWaiting, sel.OwedExhausted, database.OwedMaxAsks)
 	env.Log(slog.LevelInfo, msg)
 	candidateFetchLog.Info("%s", msg)
+	if sel.ReaskPrimaryChanged+sel.LadderPending+sel.ReaskDeferred+sel.GoogleLadderPending > 0 {
+		lmsg := fmt.Sprintf("transcript-first search: %d books re-asked because their primary query changed, %d because their later search stand-ins are unasked, "+
+			"%d left for a later tick by the per-tick cap, %d selected with their Google Books step put off until the ladder is fully asked",
+			sel.ReaskPrimaryChanged, sel.LadderPending, sel.ReaskDeferred, sel.GoogleLadderPending)
+		env.Log(slog.LevelInfo, lmsg)
+		candidateFetchLog.Info("%s", lmsg)
+	}
 	return sel, nil
 }
 

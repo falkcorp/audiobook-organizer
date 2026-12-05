@@ -25,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -173,6 +174,11 @@ type booksModule struct {
 	// beforeSettings, when set (tests), runs on the store Register built,
 	// before the settings boot: a stored settings blob, the seeded roles.
 	beforeSettings func(*database.PebbleStore)
+	// cloudflareHTTP, when set (tests), is the HTTP client the server's
+	// Cloudflare API clients send through (server.WithCloudflareHTTPClient):
+	// the Cloudflare fake rides in its transport, so no test swaps
+	// http.DefaultTransport. nil is production's default clients.
+	cloudflareHTTP *http.Client
 
 	// idw is the identity boot's late handles, built by Options when the
 	// identity predicate is on and finished by Register; nil otherwise.
@@ -468,6 +474,9 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// would capture slog.Default(), the process logger the Activity tap feeds.
 	deps := r.Deps()
 	srvOpts := []server.ServerOption{server.WithLogger(deps.Log), server.WithStartExtender(extendStart)}
+	if m.cloudflareHTTP != nil {
+		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
+	}
 	identity, err := m.identityFor(deps)
 	if err != nil {
 		return err

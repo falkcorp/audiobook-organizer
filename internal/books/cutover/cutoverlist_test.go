@@ -245,6 +245,42 @@ func flipList(f Flip, target int) CutoverList {
 		Target:       storage.Levels{BooksOwner: target, "core": 1},
 		FirstVersion: storage.Levels{BooksOwner: booksLevelVersion},
 		Entries:      f.Entries(LevelEntry("core/storage", storage.CoreLevelStep(1, 1))),
+		Shipped:      ShippedLevels,
+	}
+}
+
+// TestCutoverList_RefusesAStepJoiningAShippedLevel (c4): with books level 1
+// shipped with M2 alone, a data step books.arkham-import at RaisesLevel 1 is
+// refused, naming the level; the same list without Shipped passes, and a
+// step at the next, unshipped level passes with it.
+func TestCutoverList_RefusesAStepJoiningAShippedLevel(t *testing.T) {
+	l := validList()
+	l.Shipped = map[storage.Owner]map[int][]string{BooksOwner: {BooksCutoverLevel: {ConfigCutoverID}}}
+	if ps := problems(t, l); len(ps) != 0 {
+		t.Fatalf("the list that shipped level 1 has problems: %q", ps)
+	}
+	late := dataStep("books.arkham-import", BooksOwner, BooksCutoverLevel, BooksLevelStepRef(booksLevelVersion))
+	joined := l
+	joined.Entries = slices.Insert(slices.Clone(l.Entries), 3, DataEntry(late))
+	wantProblem(t, joined, "data step books.arkham-import raises books to 1, but level 1 shipped without it; a step joining after its level shipped must raise a new level")
+	if ps := problems(t, joined); len(ps) != 1 {
+		t.Errorf("problems = %q, want the shipped-level one alone", ps)
+	}
+	unpinned := joined
+	unpinned.Shipped = nil
+	if ps := problems(t, unpinned); len(ps) != 0 {
+		t.Fatalf("without Shipped the late step is refused for another reason: %q", ps)
+	}
+	next := l
+	next.Target = storage.Levels{BooksOwner: secondLevel, "core": 1}
+	next.Entries = []ListEntry{
+		l.Entries[0], l.Entries[1], l.Entries[2],
+		LevelEntry(BooksOwner, BooksLevelStep(booksLevelVersion+1, secondLevel, BooksLevelStepRef(booksLevelVersion))),
+		DataEntry(dataStep("books.arkham-import", BooksOwner, secondLevel, BooksLevelStepRef(booksLevelVersion+1))),
+		l.Entries[3],
+	}
+	if ps := problems(t, next); len(ps) != 0 {
+		t.Fatalf("a step raising the next, unshipped level was refused: %q", ps)
 	}
 }
 

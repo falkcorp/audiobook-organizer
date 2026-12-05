@@ -89,7 +89,7 @@ func registerReplayProbe(t *testing.T, opType string) *replayProbe {
 		delete(recoveryDispatch, opType)
 		recoveryDispatchMu.Unlock()
 	})
-	RegisterFileOpRecovery(opType, func(bookID string, intent metafetch.FetchIntent) {
+	RegisterFileOpRecovery(opType, func(bookID string, intent metafetch.FetchIntent, _ *bool) {
 		p.mu.Lock()
 		p.intents[bookID] = intent
 		p.mu.Unlock()
@@ -300,7 +300,7 @@ func TestRegisteredFileOpRecoveries_HandTheReplayedIntentToTheFileWork(t *testin
 		fn, ok := lookupFileOpRecovery(tc.op)
 		require.True(t, ok, tc.op)
 		book := strings.Split(tc.want, ":")[1]
-		fn(book, tc.intent)
+		fn(book, tc.intent, nil)
 		svc.mu.Lock()
 		got := svc.calls[len(svc.calls)-1]
 		svc.mu.Unlock()
@@ -314,7 +314,7 @@ func TestRegisteredFileOpRecoveries_HandTheReplayedIntentToTheFileWork(t *testin
 	svc.mu.Lock()
 	before := len(svc.calls)
 	svc.mu.Unlock()
-	fn("b5", metafetch.Interactive)
+	fn("b5", metafetch.Interactive, nil)
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	assert.Len(t, svc.calls, before)

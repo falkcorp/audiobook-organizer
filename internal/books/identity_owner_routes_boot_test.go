@@ -33,6 +33,12 @@ import (
 // passed. The manifest rows carry Guards.Owner with LegacyRoute.OwnerWhenSet;
 // core's own owner routes keep 05-authn §4.8 (core:admin while no owner is
 // required).
+//
+// One deliberate difference from HEAD: while no owner is set, restoring a backup
+// through the API is refused to every caller (403 operator_only_until_owner_set,
+// from the handler, past the route's guards): the operator restores on the
+// server, so restore is not open to every admin before an owner exists. Once an
+// owner is set the owner-only rule above applies unchanged.
 
 // ownerAddr hands every request its own address: the auth routes' per-source
 // buckets answer 429 to a run of requests from one address.
@@ -114,6 +120,9 @@ func runOwnerCells(t *testing.T, r *runningApp, state string, cells []ownerCell)
 }
 
 const (
+	// operatorOnly is the code of the refusal a restore gets while no owner is set.
+	operatorOnly = "operator_only_until_owner_set"
+
 	ownerRestore  = "/api/v1/backup/restore"
 	ownerMerge    = "/api/v1/users/u-joker/merge-into/u-harley/preview"
 	ownerGuestKey = "/api/v1/admin/guest-service-tokens/plan"
@@ -122,12 +131,23 @@ const (
 	mergeNeedsAdmin = "merging accounts needs the admin role"
 )
 
-// TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner
-// is the whole owner-route table in one boot: owner_email unset, then set.
-func TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner(t *testing.T) {
-	prev := config.Snapshot().OwnerEmail
-	t.Cleanup(func() { config.Mutate(func(c *config.Config) { c.OwnerEmail = prev }) })
-	r := bootAccess(t, nil, func(c *config.Config) { c.OwnerEmail = "" })
+// ownerRoutesWorld is one boot of the owner-route table: the callers every cell
+// uses, with owner_email unset or set from the start.
+type ownerRoutesWorld struct {
+	r                       *runningApp
+	admin                   *coreAdmin
+	gordon, gordonDelegated *http.Cookie
+	luciusDelegated         *http.Cookie
+	key                     string
+}
+
+// bootOwnerRoutes boots with owner_email unset (owner == "") or set to owner from
+// the operator layer: the way a deployment has an owner. A request cannot make
+// one, and the owner cannot be changed under a running boot.
+func bootOwnerRoutes(t *testing.T, owner string) *ownerRoutesWorld {
+	t.Helper()
+	t.Setenv("ABO_BOOKS_IDENTITY_OWNER_EMAIL", owner)
+	r := bootAccess(t, nil, nil)
 	admin := newCoreAdmin(t, r)
 
 	// custom.gcpd: every scope of HEAD's settings.manage and users.manage
@@ -143,44 +163,63 @@ func TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner
 	gordonDelegated, gordon := ownerInvitee(t, r, admin, "jim-gordon", "custom.gcpd")
 	luciusDelegated, _ := ownerInvitee(t, r, admin, "lucius-fox", "admin")
 	key, _ := admin.mintKey("batman-utility-belt", []string{"core:admin"})
+	return &ownerRoutesWorld{
+		r: r, admin: admin, gordon: gordon, gordonDelegated: gordonDelegated, luciusDelegated: luciusDelegated, key: key,
+	}
+}
 
+// TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner
+// is the whole owner-route table in two boots: owner_email unset, then set.
+func TestOwnerRoutesBoot_OwnerUnsetKeepsTheOrdinaryGuardsOwnerSetDemandsTheOwner(t *testing.T) {
 	headOwnerRule := func() bool { return strings.TrimSpace(config.Snapshot().OwnerEmail) != "" }
-	require.False(t, headOwnerRule())
-	require.False(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
 
-	runOwnerCells(t, r, "owner unset", []ownerCell{
-		// HEAD's verdict on restore with an empty body is the handler's own 400.
-		{"session:custom on restore", http.MethodPost, ownerRestore, gordon, "", http.StatusBadRequest, ""},
-		// Merging takes the admin role in the handler at HEAD as here
-		// (handlers/user_merge.go mergeActor): its own 403 means the route's
-		// guards admitted the caller.
-		{"session:custom on merge preview", http.MethodPost, ownerMerge, gordon, "", http.StatusForbidden, mergeNeedsAdmin},
-		{"delegated:custom on restore", http.MethodPost, ownerRestore, gordonDelegated, "", http.StatusBadRequest, ""},
-		{"delegated:custom on merge preview", http.MethodPost, ownerMerge, gordonDelegated, "", http.StatusForbidden, mergeNeedsAdmin},
-		{"delegated:admin on merge preview", http.MethodPost, ownerMerge, luciusDelegated, "", 0, ""},
-		{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, luciusDelegated, "", 0, ""},
-		{"key:admin on restore", http.MethodPost, ownerRestore, nil, key, http.StatusForbidden, "interactive_required"},
-		{"key:admin on merge preview", http.MethodPost, ownerMerge, nil, key, http.StatusForbidden, "interactive_required"},
-		{"key:admin on guest-key plan", http.MethodGet, ownerGuestKey, nil, key, http.StatusForbidden, "interactive_required"},
-		// Core's own owner route keeps §4.8's not-required branch: core:admin.
-		{"session:custom on core factory reset", http.MethodPost, ownerCoreKill, gordon, "", http.StatusForbidden, "permission_denied"},
-		// The equivalence cell: core.auth.owner.required is false, so the
-		// admin without owner assurance reaches the handler's 422 (no confirm;
-		// nothing is staged).
-		{"session:admin on core factory reset", http.MethodPost, ownerCoreKill, admin.cookie, "", http.StatusUnprocessableEntity, ""},
+	t.Run("owner unset", func(t *testing.T) {
+		w := bootOwnerRoutes(t, "")
+		require.False(t, headOwnerRule())
+		require.False(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
+
+		runOwnerCells(t, w.r, "owner unset", []ownerCell{
+			// HEAD admitted these to the handler (its own 400 on an empty body);
+			// here the handler refuses the restore while no owner is set, whoever
+			// asks and whatever the body.
+			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusForbidden, operatorOnly},
+			{"session:admin on restore", http.MethodPost, ownerRestore, w.admin.cookie, "", http.StatusForbidden, operatorOnly},
+			// Merging takes the admin role in the handler at HEAD as here
+			// (handlers/user_merge.go mergeActor): its own 403 means the route's
+			// guards admitted the caller.
+			{"session:custom on merge preview", http.MethodPost, ownerMerge, w.gordon, "", http.StatusForbidden, mergeNeedsAdmin},
+			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusForbidden, operatorOnly},
+			{"delegated:admin on restore", http.MethodPost, ownerRestore, w.luciusDelegated, "", http.StatusForbidden, operatorOnly},
+			{"delegated:custom on merge preview", http.MethodPost, ownerMerge, w.gordonDelegated, "", http.StatusForbidden, mergeNeedsAdmin},
+			{"delegated:admin on merge preview", http.MethodPost, ownerMerge, w.luciusDelegated, "", 0, ""},
+			{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, w.luciusDelegated, "", 0, ""},
+			// Not evidence of the gate: the interactive guard refuses a key before
+			// the handler runs, with or without it.
+			{"key:admin on restore", http.MethodPost, ownerRestore, nil, w.key, http.StatusForbidden, "interactive_required"},
+			{"key:admin on merge preview", http.MethodPost, ownerMerge, nil, w.key, http.StatusForbidden, "interactive_required"},
+			{"key:admin on guest-key plan", http.MethodGet, ownerGuestKey, nil, w.key, http.StatusForbidden, "interactive_required"},
+			// Core's own owner route keeps §4.8's not-required branch: core:admin.
+			{"session:custom on core factory reset", http.MethodPost, ownerCoreKill, w.gordon, "", http.StatusForbidden, "permission_denied"},
+			// The equivalence cell: core.auth.owner.required is false, so the
+			// admin without owner assurance reaches the handler's 422 (no confirm;
+			// nothing is staged).
+			{"session:admin on core factory reset", http.MethodPost, ownerCoreKill, w.admin.cookie, "", http.StatusUnprocessableEntity, ""},
+		})
 	})
 
-	config.Mutate(func(c *config.Config) { c.OwnerEmail = "bruce@example.test" })
-	require.True(t, headOwnerRule())
-	require.True(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
-	runOwnerCells(t, r, "owner set", []ownerCell{
-		{"session:custom on restore", http.MethodPost, ownerRestore, gordon, "", http.StatusForbidden, "owner_required"},
-		{"delegated:custom on restore", http.MethodPost, ownerRestore, gordonDelegated, "", http.StatusForbidden, "owner_required"},
-		{"delegated:admin on merge preview", http.MethodPost, ownerMerge, luciusDelegated, "", http.StatusForbidden, "owner_required"},
-		{"session:admin on restore", http.MethodPost, ownerRestore, admin.cookie, "", http.StatusForbidden, "owner_required"},
-		{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, luciusDelegated, "", http.StatusForbidden, "owner_required"},
-		// The equivalence cell: core.auth.owner.required is now true.
-		{"session:admin on core factory reset", http.MethodPost, ownerCoreKill, admin.cookie, "", http.StatusForbidden, "owner_required"},
+	t.Run("owner set", func(t *testing.T) {
+		w := bootOwnerRoutes(t, "bruce@example.test")
+		require.True(t, headOwnerRule())
+		require.True(t, ownerRequiredNow(), "books' owner-required reader disagrees with HEAD's owner_email rule")
+		runOwnerCells(t, w.r, "owner set", []ownerCell{
+			{"session:custom on restore", http.MethodPost, ownerRestore, w.gordon, "", http.StatusForbidden, "owner_required"},
+			{"delegated:custom on restore", http.MethodPost, ownerRestore, w.gordonDelegated, "", http.StatusForbidden, "owner_required"},
+			{"delegated:admin on merge preview", http.MethodPost, ownerMerge, w.luciusDelegated, "", http.StatusForbidden, "owner_required"},
+			{"session:admin on restore", http.MethodPost, ownerRestore, w.admin.cookie, "", http.StatusForbidden, "owner_required"},
+			{"delegated:admin on guest-key plan", http.MethodGet, ownerGuestKey, w.luciusDelegated, "", http.StatusForbidden, "owner_required"},
+			// The equivalence cell: core.auth.owner.required is now true.
+			{"session:admin on core factory reset", http.MethodPost, ownerCoreKill, w.admin.cookie, "", http.StatusForbidden, "owner_required"},
+		})
 	})
 }
 

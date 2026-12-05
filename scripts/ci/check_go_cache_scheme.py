@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/ci/check_go_cache_scheme.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: 594e1525-38ec-4482-8348-8b1d5922cff3
-# last-edited: 2026-11-28
+# last-edited: 2026-11-29
 """Fail when a Go job in the main workflows leaves the go-build-cache scheme.
 
 The scheme and its flavour table are in .github/workflows/ci.yml's header. The
@@ -51,7 +51,16 @@ WORKFLOWS = (
 RESTORE = "./.github/actions/go-build-cache/restore"
 SAVE = "./.github/actions/go-build-cache/save"
 FLAVOURS = frozenset(
-    {"plain", "darwin", "integration", "race-short", "race-short-core", "race-fixture", "core-ci"}
+    {
+        "plain",
+        "darwin",
+        "linux-vet-build",
+        "integration",
+        "race-short",
+        "race-short-core",
+        "race-fixture",
+        "core-ci",
+    }
 )
 SAVE_VALUES = frozenset({"main", "main-and-pr", "never"})
 OLD_SHARED_KEY = re.compile(r"-go-1\.27-\$\{\{\s*hashFiles")
@@ -64,7 +73,7 @@ REUSABLE_ALLOWED = {
     (
         ".github/workflows/ci.yml",
         "ci",
-    ): "Minimal CI (github-common reusable-ci-minimal.yml): GO-CACHE-OUTSIDE-CI",
+    ): "Minimal CI (github-common reusable-ci-minimal.yml; only its Go Lint job is on): GO-CACHE-OUTSIDE-CI",
     (
         ".github/workflows/nightly.yml",
         "full-ci",
