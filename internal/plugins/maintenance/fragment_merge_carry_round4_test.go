@@ -163,6 +163,109 @@ func TestFragmentMergeCarry_ResumedTwoStepCarryRevertsInOneRun(t *testing.T) {
 	require.Empty(t, junction(t, f, survivor))
 }
 
+// resumedAcrossOperations sets up the real shape of a resumed carry: an older
+// run's two-step row (the list written, the primary not) under one operation, and
+// the resume, a SEPARATE apply run with its own operation, writing the primary
+// alone as a one-commit row whose snapshot list is already the carry's list.
+func resumedAcrossOperations(t *testing.T, f *fragFixture, opOld, opResume string) (survivor string, a carryAuthors) {
+	t.Helper()
+	_, survivor, others := carrySet(t, f)
+	a = seedCarryAuthors(t, f)
+	setCredits(t, f, others[0], a.dick, narrowCredit(a.dick, "author"))
+	after := []database.BookAuthor{{BookID: survivor, AuthorID: a.dick, Role: "author", Position: 0}}
+	oldTwoStepAuthorRow(t, f.fragWriter(t, opOld), survivor, after, a.dick)
+	require.NoError(t, f.s.SetBookAuthors(survivor, after))
+	require.Nil(t, carryBook(t, f, survivor).AuthorID, "the older run was cut off before the primary")
+
+	steps, err := carryOntoSurvivor(f.carryStore(), f.fragWriter(t, opResume), f.root, f.path(carryDir), survivor, others)
+	require.NoError(t, err)
+	require.Equal(t, 1, steps, "the resume writes the primary")
+	require.Equal(t, a.dick, *carryBook(t, f, survivor).AuthorID)
+
+	oldRows := carryChanges(t, f, opOld, survivor, undo.ChangeTypeMergeCarryAuthor)
+	require.Len(t, oldRows, 1, "the older run's row stays under its own operation")
+	_, om, err := undo.DecodeMergeCarryAuthor(oldRows[0])
+	require.NoError(t, err)
+	require.False(t, om.OneCommit(), "premise: the older row is the two-step shape")
+	newRows := carryChanges(t, f, opResume, survivor, undo.ChangeTypeMergeCarryAuthor)
+	require.Len(t, newRows, 1, "the resume journals its own row under its own operation")
+	_, nm, err := undo.DecodeMergeCarryAuthor(newRows[0])
+	require.NoError(t, err)
+	require.True(t, nm.OneCommit(), "premise: the resume's row is the one-commit shape")
+	return survivor, a
+}
+
+// A resume is its own apply run, so its row sits under a different operation id
+// from the older two-step row it finished, and nothing orders reverts across
+// operations. Oldest first (the older two-step revert takes the list AND the
+// primary back, then the resume's row finds the primary already at its snapshot)
+// must not leave the resume's operation failing on every later run with "credits
+// changed since the merge author carry" for a book that is already correct.
+// Newest first stays clean too. Repeating either revert changes nothing.
+func TestFragmentMergeCarry_ResumeAcrossOperationsRevertsInEitherOrder(t *testing.T) {
+	const opOld, opResume = "op-old-run", "op-resume-run"
+	for _, tc := range []struct {
+		name  string
+		order []string
+	}{
+		{"oldest first", []string{opOld, opResume}},
+		{"newest first", []string{opResume, opOld}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFragFixture(t)
+			survivor, _ := resumedAcrossOperations(t, f, opOld, opResume)
+
+			for _, op := range tc.order {
+				rr, err := audiobooks.NewRevertService(f.s).RevertOperation(op)
+				require.NoError(t, err, op)
+				require.Zero(t, rr.Failed, "%s: %+v", op, rr)
+				require.Equal(t, 1, rr.Restored, "%s: %+v", op, rr)
+			}
+			require.Nil(t, carryBook(t, f, survivor).AuthorID, "the primary is back to none")
+			require.Empty(t, junction(t, f, survivor), "and the list is back to what the survivor had before any carry")
+
+			// A repeat is idempotent: every row is already marked reverted.
+			for _, op := range tc.order {
+				_, err := audiobooks.NewRevertService(f.s).RevertOperation(op)
+				require.ErrorContains(t, err, "already been reverted", op)
+			}
+			require.Nil(t, carryBook(t, f, survivor).AuthorID)
+			require.Empty(t, junction(t, f, survivor))
+		})
+	}
+}
+
+// The accepted side effect of reading a restored primary as "nothing to take
+// back": a survivor whose list already was the carry's list, whose primary a user
+// then set back by hand and whose list they then edited, is classed as restored
+// instead of refused. Nothing is written (the primary and the edited list stand),
+// and the row is marked reverted, so a second run reports it done. A primary
+// that is neither the carry's nor the snapshot's is still refused (see
+// TestFragmentMergeCarry_PrimaryOnlyCarryReverts).
+func TestFragmentMergeCarry_PrimarySetBackByHandThenListEditedIsSkipped(t *testing.T) {
+	f := newFragFixture(t)
+	const opID = "op-hand-then-list"
+	survivor, a, _, _ := primaryOnlyCarry(t, f, opID, func(a carryAuthors) *int { p := a.placeholder; return &p })
+	f.setAuthor(t, survivor, a.placeholder)
+	edited := []database.BookAuthor{
+		{BookID: survivor, AuthorID: a.dick, Role: "author", Position: 0},
+		{BookID: survivor, AuthorID: a.barbara, Role: "co-author", Position: 1}}
+	require.NoError(t, f.s.SetBookAuthors(survivor, edited))
+	before := carryBook(t, f, survivor)
+
+	rr, err := audiobooks.NewRevertService(f.s).RevertOperation(opID)
+	require.NoError(t, err)
+	require.Zero(t, rr.Failed, "%+v", rr)
+	require.Equal(t, 1, rr.Restored, "%+v", rr)
+	after := carryBook(t, f, survivor)
+	require.Equal(t, a.placeholder, *after.AuthorID, "the primary stands")
+	require.Equal(t, before.UpdatedAt, after.UpdatedAt, "the book row was not written")
+	require.True(t, undo.SameJunction(edited, junction(t, f, survivor)), "the edited list stands")
+
+	_, err = audiobooks.NewRevertService(f.s).RevertOperation(opID)
+	require.ErrorContains(t, err, "already been reverted")
+}
+
 // NIT 1. The plan and the apply judge "the survivor's list already is the
 // carry's list" the same way: the same people, in the same roles and positions
 // (undo.SameJunction), not the same names. A survivor that credits the carried
