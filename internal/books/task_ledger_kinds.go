@@ -1,7 +1,7 @@
 // file: internal/books/task_ledger_kinds.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 2f8b6d41-9c07-4a53-b1e6-7d3a5c9e0f14
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package books
 
@@ -126,9 +126,13 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.repairs.duplicate-copies",
 	"books.repairs.folder-books",
 	"books.repairs.fragment-consolidation",
+	"books.repairs.maintenance.added-at-from-source",
 	"books.repairs.maintenance.audible-read-status",
 	"books.repairs.maintenance.author-named-series",
+	"books.repairs.maintenance.auto-filled-status",
+	"books.repairs.maintenance.import-library-state",
 	"books.repairs.maintenance.merge-cleanup",
+	"books.repairs.maintenance.partial-download-copies",
 	"books.repairs.maintenance.refetch-lost-candidates",
 	"books.repairs.maintenance.relink-pre-fix-imports",
 	"books.repairs.maintenance.repair-combined-author-credits",
