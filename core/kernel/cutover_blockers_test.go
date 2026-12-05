@@ -37,6 +37,7 @@ const blockerStepID = "gcpd.case-files"
 // recheck must catch.
 func blockerFixtureStep(leaveIdx bool) datamigrate.DataMigration {
 	m := cutoverMigration(&cutoverHandles{})
+	m.RaisesLevel = 1 // a hook step raises a level its owner registers (gcpdLevel1)
 	m.Preflight = func(ctx context.Context, r storage.Reader) ([]datamigrate.Blocker, error) {
 		var out []datamigrate.Blocker
 		files := map[string]bool{}
@@ -104,12 +105,22 @@ func blockerRows() map[string]string {
 	}
 }
 
+// gcpdLevel1 is the cutover build's gcpd level: level 1, raised by its level
+// step gcpd.level-1, which a hook step at RaisesLevel 1 needs registered
+// (storagemigrate's hook check). The pre-cutover build that seeds the rows
+// has neither, so the store it leaves is at level 0.
+func gcpdLevel1(m *module.Manifest) {
+	m.Storage.Level = 1
+	m.Storage.Migrations = append(m.Storage.Migrations, storage.LevelStep("gcpd", 1, 1))
+}
+
 // blockersHost seeds rows under the pre-cutover build and returns the
-// cutover build's Config (claim retired, the fixture step in its manifest).
+// cutover build's Config (claim retired, gcpd at level 1, the fixture step in
+// its manifest).
 func blockersHost(t *testing.T, rows map[string]string, leaveIdx bool) (*swapHost, Config) {
 	t.Helper()
 	h, _ := dryRunHost(t, rows)
-	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(func(m *module.Manifest) {
+	c := testConfig(t, gcpdMod(storage.ClaimRetired).with(gcpdLevel1).with(func(m *module.Manifest) {
 		m.DataMigrations = []datamigrate.DataMigration{blockerFixtureStep(leaveIdx)}
 	}))
 	c.StoragePath, c.StateDir = h.db, h.state
@@ -474,22 +485,85 @@ func TestCutoverBlockers_RefusesWhileTheStoreIsHeld(t *testing.T) {
 	}
 }
 
-// TestCutoverBlockers_RefusesAStartedCutover: a store whose cutover step has
-// its c/storage/dm/ record is refused naming make rollback-restore, for list
-// as for fix and delete. (The level-at-target cell is storage's own test.)
+// failedCutover runs the cutover over c's store as P4b does, with the
+// fixture step failing on case:file/002: the run leaves the step's record in
+// a state that is not done, the store of a boot cut off mid-step.
+func failedCutover(t *testing.T, ctx context.Context, c Config) {
+	t.Helper()
+	k, err := offlineKernel(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = k.closeOffline(context.Background()) }()
+	opts, err := k.storageOptions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, sf := &cutoverHandles{}, &fakeSealer{}
+	m := cutoverMigration(h)
+	inner := m.Step
+	m.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+		if string(kv.Key) == "case:file/002" {
+			return errors.New("scarecrow's toxin: the importer fails")
+		}
+		return inner(ctx, kv, w)
+	}
+	dms, err := NewDataMigrations(DataMigrationsConfig{Build: opts.Build, ChunkItems: 7, LevelStep: LevelStep,
+		Quarantine: storage.QuarantineWriter(sf)}, opts.Owners, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.DataSteps = dms.Steps()
+	o, err := storage.Open(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := o.Prepare(ctx)
+	if err != nil {
+		t.Fatal(errors.Join(err, o.Close()))
+	}
+	defer func() { _ = db.Close() }()
+	h.ks, _ = db.Keyspace("gcpd")
+	sf.db = db
+	if err := db.Migrate(ctx); err == nil {
+		t.Fatal("the failing cutover ran to done; the case proves nothing")
+	}
+}
+
+// TestCutoverBlockers_RefusesAStartedCutover: the open refuses, for list as
+// for fix and delete, a store on which the hook step is in progress (its
+// record not done: the text names the step, says to start the service so it
+// resumes, and names make rollback-restore only as the way back if that boot
+// refuses) and one on which it is done (the finished text, with no rollback
+// advice). (The level-reached cell is storage's own test.)
 func TestCutoverBlockers_RefusesAStartedCutover(t *testing.T) {
-	t.Run("dm record", func(t *testing.T) {
-		rows := cutoverRows(10, 2)
-		h, c := blockersHost(t, rows, false)
+	t.Run("in progress", func(t *testing.T) {
+		h, c := blockersHost(t, cutoverRows(10, 2), false)
+		failedCutover(t, h.ctx, c)
+		for _, ro := range []bool{true, false} {
+			cb, err := OpenCutoverBlockers(h.ctx, c, ro, CutoverBlockersOptions{})
+			if err == nil {
+				_ = cb.Close()
+				t.Fatalf("readOnly=%t: opened a store whose hook step is in progress", ro)
+			}
+			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "cutover step "+blockerStepID+" has started") ||
+				!strings.Contains(err.Error(), "Start the service so the step resumes") || !strings.Contains(err.Error(), "make rollback-restore") {
+				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted naming the step, the restart and make rollback-restore", ro, err)
+			}
+		}
+	})
+	t.Run("done", func(t *testing.T) {
+		h, c := blockersHost(t, cutoverRows(10, 2), false)
 		liveCutover(t, h.ctx, c)
 		for _, ro := range []bool{true, false} {
 			cb, err := OpenCutoverBlockers(h.ctx, c, ro, CutoverBlockersOptions{})
 			if err == nil {
 				_ = cb.Close()
-				t.Fatalf("readOnly=%t: opened a store whose cutover started", ro)
+				t.Fatalf("readOnly=%t: opened a store whose hook step is done", ro)
 			}
-			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "make rollback-restore") {
-				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted naming make rollback-restore", ro, err)
+			if !errors.Is(err, storage.ErrCutoverStarted) || !strings.Contains(err.Error(), "every cutover step with a preflight has finished") ||
+				strings.Contains(err.Error(), "rollback") {
+				t.Errorf("readOnly=%t: %v, want ErrCutoverStarted with the finished text and no rollback advice", ro, err)
 			}
 		}
 	})

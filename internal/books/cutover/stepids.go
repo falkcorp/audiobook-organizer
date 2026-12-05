@@ -1,7 +1,7 @@
 // file: internal/books/cutover/stepids.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 359f1b3d-0f5d-41f1-b089-851054b4b811
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package cutover
 
@@ -39,6 +39,38 @@ const BooksCutoverLevel = 1
 // F3-07 knows.
 const BooksCutoverLevelStepID = "books.level-1"
 
+// BooksIdentityLevel is the books reader level of the identity flip (F4-08):
+// the level M3's RaisesLevel names, the one books.level-2 raises books to, and
+// the Spec.Level the flip declares once it is on. It is the next level after
+// BooksCutoverLevel and leaves that constant, and its step, as they were.
+const BooksIdentityLevel = 2
+
+// BooksIdentityLevelStepID is the ID of books' level step for the identity
+// flip: storage.LevelStepName(BooksOwner, BooksIdentityLevel). Its version is
+// books.level-1's plus one (Flip's contiguous-version rule), so M3 names it
+// through BooksLevelStepRef like M2 names books.level-1.
+const BooksIdentityLevelStepID = "books.level-2"
+
+// ShippedLevels is, per level owner, every level a release has shipped and
+// the cutover data steps it shipped with it: CutoverList.Shipped. It is a
+// manual pin, because what shipped is outside the code: the release that
+// ships a flip appends its level's row here, in the same change that turns
+// the flip on for a release, and never edits an earlier row. A store at a
+// shipped level reads a hook step at that level as in progress
+// (storage.CutoverStepStates), so ValidateCutoverList refuses a data step
+// that would join a shipped level instead of raising a new one.
+// TestShippedLevels_NameRegisteredStepsAtTheirLevel holds each row to a
+// registered step at its own RaisesLevel.
+//
+// Shipped: F3's flip (books level 1, M2), in prod since the F3 release; and
+// F4-08's identity flip (books level 2, M3), applied in prod on 2026-12-02.
+var ShippedLevels = map[storage.Owner]map[int][]string{
+	BooksOwner: {
+		BooksCutoverLevel:  {ConfigCutoverID},
+		BooksIdentityLevel: {IdentityCutoverID},
+	},
+}
+
 // IDs of the cutover data steps.
 const (
 	// ConfigCutoverID is M2, config and secrets (03 §3.8 row M2; 05-config
@@ -72,11 +104,13 @@ const (
 const RewriteID = "books.rewrite"
 
 // StepIDs is every ID this file reserves, in 03 §3.8's order: M7's books
-// level step for F3's level, M2, M3, M4, M5, M6 and M8.
+// level step for F3's level, M2, M7's books level step for the identity
+// flip's level, M3, M4, M5, M6 and M8.
 func StepIDs() []string {
 	return []string{
 		BooksCutoverLevelStepID,
 		ConfigCutoverID,
+		BooksIdentityLevelStepID,
 		IdentityCutoverID,
 		TasksCutoverID,
 		LogCutoverID,

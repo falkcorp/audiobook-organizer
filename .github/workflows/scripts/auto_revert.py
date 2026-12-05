@@ -36,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -151,24 +152,182 @@ class Decision:
         return [c.sha for c in self.span]
 
 
+def _run_order(run: dict) -> tuple[int, str]:
+    """Sort key putting a SHA's runs oldest first.
+
+    ``gh run list --json`` emits ``number`` (the REST API ``run_number``) and
+    ``createdAt`` (``created_at``); either orders runs of one workflow. A run with
+    neither sorts first, so it never wins over a run that has them.
+    """
+    number = run.get("number") or run.get("run_number") or 0
+    created = run.get("createdAt") or run.get("created_at") or ""
+    return (int(number), str(created))
+
+
 def latest_conclusion_by_sha(runs: list[dict]) -> dict[str, str]:
     """Collapse a run list to one conclusion per head SHA, newest run winning.
 
     A re-run bumps ``run_attempt`` on the same run rather than creating a new one,
     but a SHA can still carry several runs (a ``workflow_dispatch`` alongside the
-    ``push``, for instance). Ordering is by ``run_number`` when present so callers
-    need not pre-sort, falling back to input order for ties.
+    ``push``, for instance). Runs are ordered by run number, then creation time
+    (:func:`_run_order`), never by input order: ``gh run list`` is newest-first,
+    so input order would make the OLDEST run win. The workflow must request
+    ``number`` and ``createdAt`` in its ``--json`` list for this to hold.
     """
-    ordered = sorted(
-        enumerate(runs),
-        key=lambda pair: (pair[1].get("run_number") or 0, pair[0]),
-    )
     latest: dict[str, str] = {}
-    for _, run in ordered:
+    for run in sorted(runs, key=_run_order):
         sha = run.get("headSha") or run.get("head_sha") or ""
         if sha:
             latest[sha] = run.get("conclusion") or ""
     return latest
+
+
+@dataclass(frozen=True)
+class Triage:
+    """What one auto-revert job does about main, whatever triggered it.
+
+    action: "none" (nothing to do yet), "rerun" (re-run the failed jobs of
+    ``run_id`` once: attempt 1 red), or "act" (attempt 2 or later red: decide
+    and, if safe, revert, with ``failing_sha`` as the failure).
+    """
+
+    action: str
+    reason: str
+    run_id: int | None = None
+    failing_sha: str = ""
+
+
+_FULL_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+@dataclass(frozen=True)
+class JobPlan:
+    """What auto-revert.yml's steps do with a triage, as its step outputs.
+
+    Every output the workflow branches on is produced here, by tested code: the
+    YAML only executes it. ``act`` gates every step after triage (decide, mint,
+    revert, issue); ``rerun`` gates the one re-run step.
+    """
+
+    act: bool
+    rerun: bool
+    run_id: str
+    failing: str
+    notice: str
+
+
+def plan_job(event_name: str, tip_sha: str, triage: Triage) -> JobPlan:
+    """Turn a triage into the job's outputs.
+
+    - A workflow_dispatch acts on main's tip (decides, a dry run by default,
+      as it always has) and never re-runs: it prints the triage so a person can read the
+      decision on main's real state without anything being touched.
+    - Otherwise "act" acts, "rerun" re-runs and nothing else does either.
+    Malformed values never reach the shell: a run id that is not digits or a
+    SHA that is not 40 lowercase hex raises.
+    """
+    if not _FULL_SHA.fullmatch(tip_sha):
+        raise ValueError(f"tip is not a full SHA: {tip_sha!r}")
+    if triage.failing_sha and not _FULL_SHA.fullmatch(triage.failing_sha):
+        raise ValueError(f"failing is not a full SHA: {triage.failing_sha!r}")
+    run_id = "" if triage.run_id is None else str(triage.run_id)
+    if run_id and not run_id.isdigit():
+        raise ValueError(f"run id is not a number: {run_id!r}")
+    if triage.action not in ("none", "rerun", "act"):
+        raise ValueError(f"unknown triage action {triage.action!r}")
+    if event_name == "workflow_dispatch":
+        # The failing_sha input's description promises main's tip when it is
+        # empty, so a dispatch decides on the tip even when triage fell back to
+        # the newest run on main.
+        return JobPlan(
+            True,
+            False,
+            run_id,
+            tip_sha,
+            f"::notice::Manual dispatch: tip-driven triage says '{triage.action}' ({triage.reason}); "
+            "deciding as dispatched (dry_run defaults to true), re-running nothing.",
+        )
+    if triage.action == "act":
+        return JobPlan(
+            True,
+            False,
+            run_id,
+            triage.failing_sha,
+            f"::warning::Gate red on main at {triage.failing_sha[:8]} on a second attempt: this is not a flake.",
+        )
+    if triage.action == "rerun":
+        return JobPlan(
+            False,
+            True,
+            run_id,
+            triage.failing_sha,
+            f"::notice::Gate red on attempt 1 at {triage.failing_sha[:8]}: re-running the failed jobs of run {run_id} once.",
+        )
+    return JobPlan(False, False, run_id, triage.failing_sha, f"Nothing to do: {triage.reason}")
+
+
+def triage_tip(tip_sha: str, runs: list[dict]) -> Triage:
+    """Decide from main's tip, not from the run that triggered this job.
+
+    auto-revert.yml runs in one concurrency group that keeps a single pending
+    job, and a newer trigger replaces an older pending one. So any trigger can be
+    dropped, including the attempt-1 red of the tip's own run, which is the one
+    that asks for the flake re-run. Deciding from the trigger would then leave a
+    red tip with no re-run and no revert. Deciding from the tip means the last
+    surviving trigger of any burst sees the final state and handles it.
+
+    ``runs`` is ci.yml's push runs on main (``gh run list --event push``), with
+    databaseId, headSha, status, conclusion, attempt, number and createdAt. The
+    target is the tip's newest run; if the tip has none (a ``[skip ci]`` commit,
+    or GitHub has not created it yet), the newest run on main stands in, which is
+    what a trigger from that run decided before. The apply step's tip re-check
+    then refuses to revert anything that is not the tip, and the issue is filed.
+
+    Invariants, each pinned by a test:
+    - a run in progress or queued (including a re-run attempt) gets "none", so a
+      second job evaluating the same red tip right after the first one asked for
+      the re-run does nothing;
+    - attempt 1 red gets "rerun", never "act";
+    - only a completed red run on attempt 2 or later gets "act".
+    """
+    pushed = [r for r in runs if (r.get("headSha") or r.get("head_sha"))]
+    if not pushed:
+        return Triage("none", "no ci.yml push run on main in the list")
+    on_tip = [r for r in pushed if (r.get("headSha") or r.get("head_sha")) == tip_sha]
+    target = max(on_tip or pushed, key=_run_order)
+    sha = target.get("headSha") or target.get("head_sha") or ""
+    where = (
+        "main's tip"
+        if on_tip
+        else f"the newest run on main ({sha[:8]}; the tip {tip_sha[:8]} has none)"
+    )
+    status = target.get("status") or ""
+    conclusion = target.get("conclusion") or ""
+    attempt = int(target.get("attempt") or target.get("run_attempt") or 1)
+    run_id = target.get("databaseId") or target.get("id")
+    if status != "completed":
+        return Triage(
+            "none",
+            f"{where}: run {run_id} is {status or 'not completed'} (attempt {attempt}); its completion triggers this job again",
+        )
+    if conclusion not in RED:
+        return Triage(
+            "none",
+            f"{where}: run {run_id} concluded {conclusion or 'nothing'} on attempt {attempt}",
+        )
+    if attempt == 1:
+        return Triage(
+            "rerun",
+            f"{where}: run {run_id} red on attempt 1; re-running its failed jobs before blaming anyone",
+            run_id=run_id,
+            failing_sha=sha,
+        )
+    return Triage(
+        "act",
+        f"{where}: run {run_id} red on attempt {attempt}; this is not a flake",
+        run_id=run_id,
+        failing_sha=sha,
+    )
 
 
 def select_span(
@@ -380,7 +539,32 @@ def main(argv: list[str] | None = None) -> int:
     msg.add_argument("--span", required=True, help="space-separated SHAs")
     msg.add_argument("--run-url", default="")
 
+    tri = sub.add_parser("triage", help="decide from main's tip what this job does")
+    tri.add_argument("--tip", required=True, help="main's tip SHA")
+    tri.add_argument("--runs", type=Path, required=True, help="JSON ci.yml push runs on main")
+    tri.add_argument("--event", required=True, help="github.event_name of this job")
+
     args = parser.parse_args(argv)
+
+    if args.mode == "triage":
+        t = triage_tip(args.tip, json.loads(args.runs.read_text(encoding="utf-8")))
+        plan = plan_job(args.event, args.tip, t)
+        _write_output("tip", args.tip)
+        _write_output("action", t.action)
+        _write_output("act", "true" if plan.act else "false")
+        _write_output("rerun", "true" if plan.rerun else "false")
+        _write_output("run_id", plan.run_id)
+        _write_output("failing", plan.failing)
+        server, repo = (
+            os.environ.get("GITHUB_SERVER_URL", ""),
+            os.environ.get("GITHUB_REPOSITORY", ""),
+        )
+        if plan.run_id and server and repo:
+            _write_output("run_url", f"{server}/{repo}/actions/runs/{plan.run_id}")
+        print(f"triage={t.action}")
+        print(f"reason={t.reason}")
+        print(plan.notice)
+        return 0
 
     if args.mode == "commit-message":
         sys.stdout.write(

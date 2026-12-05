@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -43,7 +44,7 @@ import (
 type Scheduler interface {
 	ListTasks() []scheduler.TaskInfo
 	RunTaskManual(name string) (*database.Operation, error)
-	RunMaintenanceWindow(ctx context.Context) error
+	RunMaintenanceWindow(ctx context.Context) (scheduler.MaintenanceRunResult, error)
 	IsMaintenanceRunning() bool
 	GetLastMaintenanceRunDate() string
 }
@@ -482,6 +483,18 @@ func (h *SchedulerHandler) UpdateTaskConfig(c *gin.Context) {
 
 // RunMaintenanceWindowNow triggers the full maintenance window sequence
 // immediately. Implements POST /maintenance-window/run.
+//
+// Both outcomes answer 202, so a client that only checks the status keeps
+// working, and both carry the same machine-readable fields:
+//
+//	folded   false when this call started a run, true when a maintenance run was
+//	         already queued or running and nothing new was started
+//	run_id   the new run's id, or the active run's id when folded
+//
+// A fold also says when the active run began: "message" names the time, "since"
+// is it as RFC 3339, and since_field says whether that is its start time
+// ("started_at") or, while it has not started, its queue time ("queued_at").
+// Clients read folded, not the message text.
 func (h *SchedulerHandler) RunMaintenanceWindowNow(c *gin.Context) {
 	sched := h.resolveScheduler()
 	if sched == nil {
@@ -489,11 +502,31 @@ func (h *SchedulerHandler) RunMaintenanceWindowNow(c *gin.Context) {
 		return
 	}
 	ctx := context.WithValue(c.Request.Context(), scheduler.IgnoreWindowKey, true)
-	if err := sched.RunMaintenanceWindow(ctx); err != nil {
+	res, err := sched.RunMaintenanceWindow(ctx)
+	if err != nil {
 		httputil.InternalError(c, "failed to run maintenance", err)
 		return
 	}
-	httputil.RespondWithSuccess(c, 202, gin.H{"message": "maintenance window triggered"})
+	if res.Folded {
+		verb := "started"
+		if res.SinceField == "queued_at" {
+			verb = "queued"
+		}
+		httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
+			"message":     fmt.Sprintf("maintenance is already running; %s at %s", verb, res.Since.Format(time.RFC3339)),
+			"folded":      true,
+			"run_id":      res.OpID,
+			"status":      res.Status,
+			"since":       res.Since.Format(time.RFC3339),
+			"since_field": res.SinceField,
+		})
+		return
+	}
+	httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
+		"message": "maintenance window triggered",
+		"folded":  false,
+		"run_id":  res.OpID,
+	})
 }
 
 // GetMaintenanceWindowStatus returns current schedule config and live running

@@ -32,13 +32,18 @@ import (
 // key and the reason by a fixed class, never by a value; a duplicate names
 // the row that holds the value by its ID.
 
-// JournalFamily is the family name of a merge-journal blocker. A merge in
-// progress is finished or undone on the pre-freeze release, so
-// `storage cutover-blockers` neither fixes nor deletes it.
+// JournalFamily is the family name of a merge-journal blocker. M3 does not
+// import a merge in progress and `storage cutover-blockers` neither fixes nor
+// deletes it. F4 removes HEAD's merge finish and undo with its identity code
+// (05-storage §5S.3.13), and whether the release that served the store still
+// carries them is untested, so MergeFix names no way to resolve it.
 const JournalFamily = JournalPrefix
 
-// MergeFix is the operator's way out of a merge in progress.
-const MergeFix = "finish or undo the merge on the pre-freeze release, then install this release again"
+// MergeFix is the report's line for a merge in progress. It offers neither
+// `storage cutover-blockers fix` nor `delete`, and names no release to resolve
+// the merge on: whether any release that can open this store still finishes or
+// undoes one is untested.
+const MergeFix = "this release neither imports nor changes a user merge in progress, so the upgrade stops at this row and the store is left as it was"
 
 // Preflight lists every blocking row of r, in family order (users, keys,
 // identities, merge journals), each family in key order. It writes nothing.
@@ -80,15 +85,32 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 	}
 	users := map[string][]rbac.RoleName{}
 	holders := map[string]string{} // folded username -> the user ID that holds it
-	for _, kv := range userRows {
+	parsed := make([]parsedUser, len(userRows))
+	var entries []userEntry
+	for i, kv := range userRows {
 		key := string(kv.Key)
-		h, derr := decodeUser(key, kv.Value)
-		if derr != nil {
-			add(key, prefixUser, "the row does not decode: "+derr.Error(), fixHint)
+		parsed[i].key = key
+		parsed[i].h, parsed[i].derr = decodeUser(key, kv.Value)
+		if parsed[i].derr == nil {
+			entries = append(entries, userEntry{key: key, h: parsed[i].h})
+		}
+	}
+	// The system user is imported under core's ID for it, and every reference to
+	// the HEAD row's ID follows (systemuser.go); the rows that make it ambiguous
+	// stop the upgrade instead.
+	sys := classifySystem(entries)
+	for _, p := range parsed {
+		key, h := p.key, p.h
+		if p.derr != nil {
+			add(key, prefixUser, "the row does not decode: "+p.derr.Error(), fixHint)
+			continue
+		}
+		if reason, bad := sys.refusals[key]; bad {
+			add(key, prefixUser, reason, fixHint)
 			continue
 		}
 		roles, _ := roleList(h.Roles, outcomes, m.seeds)
-		u, hash, _ := mapUser(h, roles)
+		u, hash, _ := sys.mapUser(h, roles)
 		if err := auth.CheckImportUser(&u, hash); err != nil {
 			add(key, prefixUser, "the importer rejects the row: "+redact(err), fixHint)
 			continue
@@ -99,7 +121,7 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 			continue
 		}
 		holders[fold] = h.ID
-		users[h.ID] = roles
+		users[string(u.ID)] = roles
 	}
 
 	keyRows, err := scanRows(ctx, r, prefixKey)
@@ -114,7 +136,7 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 			add(key, prefixKey, "the row does not decode: "+derr.Error(), fixHint)
 			continue
 		}
-		roles, ok := users[h.UserID]
+		roles, ok := users[string(sys.ref(h.UserID))]
 		if !ok {
 			add(key, prefixKey, "the key's owner is not stored", fixHint)
 			continue
@@ -123,7 +145,7 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 		if err != nil {
 			return nil, err
 		}
-		scopes, _, err := m.keyScopes(h.Scopes, owner)
+		scopes, _, err := m.scoper.Scopes(h.Scopes, owner)
 		if err != nil {
 			add(key, prefixKey, "the key's scopes are refused by the catalog", fixHint)
 			continue
@@ -163,7 +185,7 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 			add(key, prefixIdentity, "the importer rejects the row: "+redact(err), fixHint)
 			continue
 		}
-		if _, ok := users[h.UserID]; !ok {
+		if _, ok := users[string(sys.ref(h.UserID))]; !ok {
 			add(key, prefixIdentity, "the identity's user is not stored", fixHint)
 			continue
 		}
@@ -192,6 +214,13 @@ func (m *Migration) Preflight(ctx context.Context, r storage.Reader) ([]datamigr
 		}
 	}
 	return out, nil
+}
+
+// parsedUser is a user row as the preflight decoded it.
+type parsedUser struct {
+	key  string
+	h    *headUser
+	derr error
 }
 
 // primaryFamily is the identity family a blocker's key belongs to, "" for a
@@ -237,6 +266,11 @@ func (m *Migration) DeleteBlocker(ctx context.Context, b *storage.Batch, key []b
 	fam := primaryFamily(key)
 	if fam == "" {
 		return nil, errors.New("m3: only a user, an API key or an OAuth identity row can be deleted")
+	}
+	// Every delete reads the legacy rows that go with the one it names; with no
+	// reader it is refused before anything is staged.
+	if _, err := m.legacyReader(); err != nil {
+		return nil, err
 	}
 	id := strings.TrimPrefix(string(key), fam)
 	var ids []string

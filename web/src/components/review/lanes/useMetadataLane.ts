@@ -598,6 +598,17 @@ export interface MetadataLaneSummary {
   resolved_no_candidates?: number;
   /** Rows whose last fallback lookup was deferred (server `deferred`). */
   deferred?: number;
+  /**
+   * Rows whose book is outside the Library's default view (trashed, quarantined
+   * or not the primary version): counted on their own chip, never in the counts
+   * beside it. Absent from an older server.
+   */
+  outside_view?: number;
+  /**
+   * In-scope books whose latest outcome in a stage group failed (the per-book
+   * outcome ledger). Each count is the size of its chip's list.
+   */
+  failed?: Partial<Record<FailedGroup, number>>;
   /** Identification state counts (server `ident_counts`), absent from an older server. */
   ident_counts?: api.IdentCounts;
 }
@@ -626,8 +637,39 @@ export type ChipFilter =
   | 'resolved_no_candidates'
   | 'identity_stale'
   | 'stale'
-  | 'deferred';
+  | 'deferred'
+  | 'outside_view'
+  | 'failed_search'
+  | 'failed_apply'
+  | 'failed_files';
 
+/** Every chip value, in the rail's order; the `?chip=` deep link is validated against it. */
+export const CHIP_FILTERS: readonly ChipFilter[] = [
+  'matched',
+  'no_match',
+  'total',
+  'errors',
+  'no_candidates',
+  'resolved_no_candidates',
+  'identity_stale',
+  'stale',
+  'deferred',
+  'outside_view',
+  'failed_search',
+  'failed_apply',
+  'failed_files',
+];
+
+/** The chip a `?chip=` value names, or null for anything else (a stale or hand-typed link). */
+export function parseChipFilter(raw: string | null | undefined): ChipFilter | null {
+  return (CHIP_FILTERS as readonly string[]).includes(raw ?? '') ? (raw as ChipFilter) : null;
+}
+
+/** The outcome-ledger stage groups behind the failed_* chips. */
+export type FailedGroup = 'search' | 'apply' | 'files';
+
+// The failed_* chips list rows from both buckets (a failed book may or may
+// not have a candidate), and outside_view rows live in the unreviewable one.
 const CHIPS_NEEDING_UNREVIEWABLE: ReadonlySet<ChipFilter> = new Set<ChipFilter>([
   'errors',
   'no_candidates',
@@ -635,6 +677,10 @@ const CHIPS_NEEDING_UNREVIEWABLE: ReadonlySet<ChipFilter> = new Set<ChipFilter>(
   'identity_stale',
   'stale',
   'deferred',
+  'outside_view',
+  'failed_search',
+  'failed_apply',
+  'failed_files',
 ]);
 
 /** Whether a row came from the unreviewable bucket (it has no candidate). */
@@ -643,7 +689,8 @@ export function isUnreviewableRow(r: CandidateResult): boolean {
     r.status === 'no_candidates' ||
     r.status === 'resolved_no_candidates' ||
     r.status === 'decode_error' ||
-    r.status === 'identity_stale'
+    r.status === 'identity_stale' ||
+    r.status === 'outside_view'
   );
 }
 
@@ -790,6 +837,8 @@ function summaryFromFacets(f: api.ReviewFacets): MetadataLaneSummary {
     unreviewable_by_cause: f.unreviewable_by_cause,
     resolved_no_candidates: f.resolved_no_candidates,
     deferred: f.deferred,
+    outside_view: f.outside_view,
+    failed: f.failed,
     ident_counts: f.ident_counts,
   };
 }
@@ -910,6 +959,8 @@ export interface MetadataLane {
   /** Show exactly the books a chip counts; the same chip again clears it. */
   toggleChipFilter: (chip: ChipFilter) => void;
   clearChipFilter: () => void;
+  /** Set the chip from outside (the `?chip=` deep link); null clears it. */
+  selectChipFilter: (chip: ChipFilter | null) => void;
 
   /**
    * The selection minus the books known to have no candidate (unreviewable
@@ -1049,7 +1100,11 @@ function detailMatches(
  * @param active  Whether to fetch. The workspace passes `lane === 'metadata'`
  *                so switching lanes does not keep three fetches in flight.
  */
-export function useMetadataLane(toast: Toast, active = true): MetadataLane {
+export function useMetadataLane(
+  toast: Toast,
+  active = true,
+  initialChip: ChipFilter | null = null
+): MetadataLane {
   // The list state: the rows of the CURRENT page only, the size of the
   // filtered list, the server's facet counts and the snapshot generation.
   const [pageRows, setPageRows] = useState<CandidateResult[]>([]);
@@ -1073,7 +1128,7 @@ export function useMetadataLane(toast: Toast, active = true): MetadataLane {
   const [initialLevel] = useState(loadReviewLevel);
   const [filters, setFiltersState] = useState<MetadataFilters>(() => initialFilters(initialLevel));
   const [reviewLevel, setReviewLevelState] = useState<ReviewLevel>(initialLevel);
-  const [chipFilter, setChipFilter] = useState<ChipFilter | null>(null);
+  const [chipFilter, setChipFilter] = useState<ChipFilter | null>(initialChip);
   // Full rows (with candidate descriptions) for books the page has shown,
   // keyed by book id. The page's rows come without candidate descriptions; the
   // lane fetches the full rows for what it shows and swaps their candidates in.
@@ -1308,6 +1363,13 @@ export function useMetadataLane(toast: Toast, active = true): MetadataLane {
   }, []);
   const clearChipFilter = useCallback(() => {
     setChipFilter(null);
+    setPage(1);
+  }, []);
+  // Set the chip to a value (the address bar changed). The caller compares
+  // first and calls only for a real difference, so a URL that agrees with the
+  // screen never resets the page.
+  const selectChipFilter = useCallback((chip: ChipFilter | null) => {
+    setChipFilter(chip);
     setPage(1);
   }, []);
 
@@ -3361,6 +3423,7 @@ export function useMetadataLane(toast: Toast, active = true): MetadataLane {
     chipFilter,
     toggleChipFilter,
     clearChipFilter,
+    selectChipFilter,
     applicableSelectedIds,
     setSelection,
     selectAllMatching,

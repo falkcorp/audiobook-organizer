@@ -98,6 +98,8 @@ func TestSearchAudiobookMetadata_DisplayOrderIsRankScore_StoredRowUntouched(t *t
 // the apply, never an index into the stored order (which is the other row).
 func TestApplyAudiobookMetadata_AppliesTheClickedRowOfTheReorderedList(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	x, y := rankPair()
 	entry := &metafetch.MetadataCandidateCache{BookID: "b1", FetchedAt: time.Now(),
 		Candidates: rawCandidates(t, x, y)}
@@ -122,7 +124,7 @@ func TestApplyAudiobookMetadata_AppliesTheClickedRowOfTheReorderedList(t *testin
 	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
 		Run(func(_ string, c metafetch.MetadataCandidate, _ []string) { applied = c }).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Book: &database.Book{ID: "b1"}}, nil)
-	d.pool.EXPECT().Submit("b1", metafetch.Interactive, mock.Anything).Return(true)
+	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	w = doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
 		map[string]any{"candidate": json.RawMessage(res[1]), "fields": []string{"title"}}, idParam("b1"))
 	if w.Code != http.StatusOK {

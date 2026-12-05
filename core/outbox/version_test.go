@@ -17,6 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/outbox"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/codec"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // A record of a version this build does not know (written by a newer build) is
@@ -166,17 +167,23 @@ func TestOutbox_UnknownVersionMessageRowStopsPair(t *testing.T) {
 	r1.stage(ka, Dispatch{Villain: "Riddler", Block: 3})
 	r1.stage(kb, Dispatch{Villain: "Bane", Block: 4})
 	eventually(t, "four sequenced messages", func() bool { return r1.messages(noticeName) == 4 })
-	// End boot 1's relay run before closing. Shutdown would leave it
-	// interrupted, and the relay resumes from zero, so boot 2's executor would
-	// re-queue it on its own (noRelay only stops the rig starting one) and it
-	// could deliver all four messages before the bad row below is planted. On
-	// a loaded runner that happened, and the wait for exactly two timed out.
+	// End boot 1's relay run for good before the store is handed over. A run
+	// still live when the rig closes is persisted queued, and boot 2's executor
+	// dispatches it on its own tick. noRelay now parks such an inherited run
+	// until startRelay, so this is a second barrier rather than the only one:
+	// boot 2 inherits nothing that could deliver (and retire) the very message
+	// about to be overwritten, whether or not the rig's hold is in place.
 	r1.stopRelay()
 	r1.close()
 
 	rn := &recorder{}
 	r2 := newRig(t, rigOpts{fs: cp.fs, now: clk.now, cfg: futureCfg, noRelay: true,
 		register: consumeInto(rn, consumerN, outbox.FromBeginning())})
+	for _, run := range r2.runsOf(outbox.RelayKind) {
+		if run.State != tasks.StateCanceled {
+			t.Fatalf("boot 2 inherited a relay run in state %v: boot 1's relay was not ended before the store was handed over", run.State)
+		}
+	}
 	pp := outboxstore.Partition(ka, 2)
 	key := outboxstore.MsgKey(noticeName, pp, 2)
 	good := bytes.Clone(r2.rawOf(key))

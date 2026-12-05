@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 
 	"github.com/falkcorp/mediacore/backup"
+	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 )
@@ -27,7 +28,7 @@ import (
 // store a serve boot refuses. readOnly opens Pebble read-only and writes
 // nothing. Logs go to standard error: standard output is the command's.
 func OpenOffline(ctx context.Context, opts Options, readOnly bool, mods ...module.Module) (*Offline, error) {
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly), readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -53,17 +54,19 @@ func (o *Offline) Close() error { return o.o.Close() }
 // on standard error instead of the service's stream or file. owner is
 // kernel.ResolveStorage's: the command's name, as the kernel's own
 // storage.RefuseNotStateDirOwner check reports it, for a command that writes
-// the store or the state directory, "" for a read-only one.
-func offlineConfig(ctx context.Context, opts Options, mods []module.Module, owner string) (kernel.Config, error) {
+// the store or the state directory, "" for a read-only one or a dry run.
+// readOnly is the command's Command.ReadOnly for its arguments: such an open
+// creates no state directory (resolveOffline).
+func offlineConfig(ctx context.Context, opts Options, mods []module.Module, owner string, readOnly bool) (kernel.Config, error) {
 	c, err := kernelConfig(opts, mods)
 	if err != nil {
 		return kernel.Config{}, err
 	}
 	c.StorageFS = opts.StorageFS
-	if c.StoragePath, c.StateDir, err = kernel.ResolveStorage(ctx, c, owner); err != nil {
+	if c.StoragePath, c.StateDir, err = resolveOffline(ctx, c, owner, readOnly); err != nil {
 		return kernel.Config{}, err
 	}
-	if declaresStorage(mods) {
+	if c.WantsStore() {
 		if c.StorageClaimsShadow, err = claimsShadow(opts); err != nil {
 			return kernel.Config{}, err
 		}
@@ -128,6 +131,47 @@ func ResolveStorage(ctx context.Context, opts Options, mods []module.Module, own
 	c, err := kernelConfig(opts, mods)
 	if err != nil {
 		return "", "", err
+	}
+	return kernel.ResolveStorage(ctx, c, owner)
+}
+
+// ResolveStorageReadOnly is ResolveStorage for an app whose command only
+// reads the store (kernel.ResolveStorageReadOnly): it creates no state
+// directory and refuses where none exists, so an app that names the store
+// before a read-only command's open creates nothing the open would not.
+func ResolveStorageReadOnly(ctx context.Context, opts Options, mods []module.Module) (dbPath, stateDir string, err error) {
+	c, err := kernelConfig(opts, mods)
+	if err != nil {
+		return "", "", err
+	}
+	return kernel.ResolveStorageReadOnly(ctx, c)
+}
+
+// LookupStorage is the store path and the state directory ResolveStorage
+// names, creating nothing and refusing nothing of its own
+// (kernel.LookupStorage): for an app that only needs the path, after its
+// command has resolved the storage the way its open will.
+func LookupStorage(ctx context.Context, opts Options, mods []module.Module) (dbPath, stateDir string, err error) {
+	c, err := kernelConfig(opts, mods)
+	if err != nil {
+		return "", "", err
+	}
+	return kernel.LookupStorage(ctx, c)
+}
+
+// resolveOffline is kernel.ResolveStorage for an offline command, the one
+// place each command's open mode passes through: owner is "" for a read-only
+// open and the command's name for one that writes (see offlineConfig). It
+// reports owner to the context's test seam (bootseam.OfflineResolved), which
+// is how a test pins that Command.ReadOnly declares the mode each command
+// already opens with.
+//
+// A read-only open (readOnly) resolves through kernel.ResolveStorageReadOnly:
+// it creates no state directory, and refuses where none exists.
+func resolveOffline(ctx context.Context, c kernel.Config, owner string, readOnly bool) (dbPath, stateDir string, err error) {
+	bootseam.OfflineResolved(ctx, owner)
+	if readOnly {
+		return kernel.ResolveStorageReadOnly(ctx, c)
 	}
 	return kernel.ResolveStorage(ctx, c, owner)
 }

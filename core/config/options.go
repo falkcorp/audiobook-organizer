@@ -39,7 +39,9 @@ const (
 	// ProtectAdmin also needs core:admin (SEC-6): sign-in, proxy, updater, path, URL keys.
 	ProtectAdmin
 	// ProtectOwner also needs the owner proof (05-authn) while an owner identity
-	// is set and an owner verifier is configured; until then it is checked as ProtectAdmin.
+	// is set and an owner verifier is configured. Until then it is checked as
+	// ProtectAdmin, or, when the app sets
+	// Options.OwnerKeysOperatorOnlyUntilOwnerSet, refused to every actor.
 	ProtectOwner
 	// ProtectOperator is never writable via Apply: file, env or flag only.
 	ProtectOperator

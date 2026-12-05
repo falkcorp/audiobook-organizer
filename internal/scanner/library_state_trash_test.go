@@ -135,7 +135,7 @@ func TestApplyScannerFields_LibraryStateHonoursTheTrash(t *testing.T) {
 	t.Run("nothing derived, nothing withheld", func(t *testing.T) {
 		dst := &database.Book{LibraryState: new("deleted")}
 		require.False(t, libraryStateHeldForTrash(dst, &database.Book{}))
-		def := libraryStateImported
+		def := LibraryStateImported
 		require.False(t, libraryStateHeldForTrash(dst, &database.Book{LibraryState: &def}),
 			"the bare creation default is never an overlay, so nothing was held back")
 	})

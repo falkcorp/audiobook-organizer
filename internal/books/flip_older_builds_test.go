@@ -113,6 +113,8 @@ func bootAt(t *testing.T, work string, opt func(*app.Options), wrap ...func(modu
 	// These boots read the store, they do not need the globals.
 	opts.ProcessDefaults = false
 	opt(&opts)
+	// No listen port: this boot never Runs, so nothing binds (proven with
+	// 127.0.0.1:8484 held). withLoopbackListen belongs to boots that Run.
 	var m module.Module = mod
 	for _, w := range wrap {
 		m = w(m)
@@ -175,7 +177,8 @@ func dirImage(t *testing.T, dir string) map[string]string {
 // *storage.LevelTooNewError; and R0's own storage-format check, which compares the
 // legacy stamp books projects (legacyMaxFormat + 1) with the format it supports.
 // Both owners' stamps (books and core) are asserted raised to this build's levels.
-// The mid-M3 cell is F4-08's.
+// The mid-M3 cell is F4-08's: TestMidM3_OlderBuildRefusesBeforeAnyWrite (midm3_test.go),
+// over a HEAD store killed inside M3, which this test's corpus boots never stop inside.
 func TestCutoverRefusedByOlderBuilds(t *testing.T) {
 	flipLevel := flipOn().Manifest().Storage.Level
 	require.Positive(t, flipLevel, "the flipped manifest declares no raised books level: the test would check nothing")

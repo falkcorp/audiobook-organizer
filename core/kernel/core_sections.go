@@ -554,8 +554,10 @@ type authOIDC struct {
 //
 // ClientSecret is not part of the list's value: it is the secret key
 // core.auth.oidc.<id>.client_secret of its own, one per entry, named by the
-// entry's ID (05-authn §8, 05-config §1.12.3), live and ProtectAdmin by its
-// own tag (05-config §1.3.7's FieldSignIn row), not the list's owner class.
+// entry's ID (05-authn §8, 05-config §1.12.3), live and ProtectOwner by its
+// own tag (05-config §1.3.7's owner trust-root row): setting or clearing it
+// changes which identity provider a sign-in trusts, so it is owner-only as the
+// list it belongs to is, and a secret is never weaker than its entry.
 // config binds it from the ID (core/config/keys.go, "Entry secrets"); the
 // list carries only its reference. Kind, Issuer and ClientID are tagged
 // secret:"bind": the secret belongs to that identity provider and client, so
@@ -572,7 +574,7 @@ type authOIDCProvider struct {
 	AllowedDomains      []string    `json:"allowed_domains" protect:"owner"`
 	DefaultRole         string      `json:"default_role"`
 	LinkExistingByEmail bool        `json:"link_existing_by_email"`
-	ClientSecret        secrets.Ref `json:"client_secret" protect:"admin"`
+	ClientSecret        secrets.Ref `json:"client_secret" protect:"owner"`
 }
 
 type authOwner struct {
@@ -635,6 +637,9 @@ type secretsSettings struct {
 
 // ---- core.download (05-download §7) ----
 
+// downloadSettings is core.download. caps_ttl is live (05-download §7):
+// download.PoolOptions.CapsTTL is a reader the Pool calls at every cache
+// lookup, so a reload takes effect on the next use.
 type downloadSettings struct {
 	CapsTTL config.Duration `json:"caps_ttl"`
 }

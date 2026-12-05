@@ -129,6 +129,40 @@ func (e *Engine) expandHolders(before config.Config, set map[string]json.RawMess
 	return out
 }
 
+// dropUnchangedOwnerKeys takes out of the patch every write of an owner-only key
+// whose value is the one already in force. HEAD refused a change of the owner
+// trust root, never a save that sent its current value back, and a whole-form
+// save sends every field: core would commit nothing for such a write, but it
+// asks for the owner before it looks, so an admin's save of an unrelated field
+// would be refused. A key an operator layer locks, one waiting on a restart, a
+// quarantined one, a secret, a fail-closed key (its stored row is what the rule
+// weighs) and the OIDC provider list (foldInto decides that one, since a client
+// secret's write claims it) are left to core.
+//
+// Known refusal: enable_auth is core.auth.mode, which is fail-closed, so it is
+// never dropped. A caller who is not the owner is refused for it even when the
+// value sent is the one in force (the owner's resend commits its row, which is
+// the point of a fail-closed key), so a client that sends a whole form leaves it
+// out unless the caller may change it. Pinned by TestOwnerProtectBoot_UnchangedEnableAuthIsRefused
+// ToACallerWhoIsNotTheOwner; do not "fix" it by dropping fail-closed keys, which
+// stops the owner's own resend from storing the row
+// (TestOwnerProtectBoot_OwnersUnchangedEnableAuthStoresItsRow).
+func (e *Engine) dropUnchangedOwnerKeys(patch *coreconfig.Patch) {
+	for path, raw := range patch.Set {
+		if path == oidcProvidersKey {
+			continue
+		}
+		st, ok := e.acc.Lookup(path)
+		if !ok || st.Protection != coreconfig.ProtectOwner || st.Secret != nil || st.FailClosed ||
+			st.LockedBy != "" || st.Pending || st.Quarantined != nil {
+			continue
+		}
+		if sameJSON(st.Effective, raw) {
+			delete(patch.Set, path)
+		}
+	}
+}
+
 // sameJSON reports whether a and b decode to the same value.
 func sameJSON(a, b json.RawMessage) bool {
 	var x, y any
@@ -324,12 +358,13 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		add(head, nil, true)
 	}
 	also := map[coreconfig.Path][]string{}
-	if err := e.foldInto(ctx, &patch, byPath, also, foldVals, secretSets); err != nil {
+	if err := e.foldInto(ctx, &patch, byPath, also, foldVals, secretSets, secretClears); err != nil {
 		invalid = append(invalid, err)
 	}
 	if err := e.memberInto(&patch, byPath, also, memberVals); err != nil {
 		invalid = append(invalid, err)
 	}
+	e.dropUnchangedOwnerKeys(&patch)
 	// The ai_backend.* fields are one write of the ai_endpoints list.
 	checked := u
 	if len(aiVals) > 0 {
@@ -345,6 +380,16 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 			checked.Set["ai_endpoints"] = out
 			aiHeads = slices.Sorted(maps.Keys(aiVals))
 		}
+	}
+	// Clearing the owner commits in one core batch and leaves no owner set, so a
+	// later step of the same save that failed could not undo it: core refuses an
+	// owner-only key to every caller while no owner is set. A save that clears
+	// the owner therefore carries nothing the save commits after core's keys (a
+	// secret put or clear, a residual write), and is refused before any write.
+	// Only a clear of an owner that is set: with none set, an empty owner_email
+	// resent by a whole-form save changes nothing.
+	if hooks && strings.TrimSpace(before.OwnerEmail) != "" && clearsOwner(u) && len(secretSets)+len(secretClears)+len(resSet)+len(resUnset) > 0 {
+		invalid = append(invalid, &coreconfig.FieldError{Path: ownerEmailHead, Err: errors.New(ownerClearAloneMessage)})
 	}
 	// Credentials follow their URL (egress.go): beyond HEAD parity. It sees the
 	// list the write ends with, so a model or URL folded in is checked too.
@@ -429,6 +474,10 @@ func (e *Engine) write(ctx context.Context, a config.Actor, u config.Update, hoo
 		if res.Generation != genBefore {
 			done = append(done, undo.keysStep(e, applyAs))
 		}
+	} else {
+		// Nothing was left for core to write (a fold whose list is already in
+		// force): no Apply ran, and the generation is the one in force.
+		res.Generation = genBefore
 	}
 	for _, op := range secretSets {
 		if _, err := e.acc.PutSecret(ctx, op.name, secrets.NewValue(op.value), a.Subject); err != nil {

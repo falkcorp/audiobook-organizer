@@ -84,7 +84,19 @@ type FilesystemHandler struct {
 	opEnqueuer   SplitBookOpEnqueuer // may be nil
 	publisher    EventPublisher
 	rootDir      string
-	autoOrganize bool
+	// autoOrganize reads the library's auto_organize setting NOW. It is a func
+	// and not the bool the constructor used to take because the setting changes
+	// at runtime (config.Mutate) while a handler is built once: a bool captured
+	// at wiring time kept answering with the value from startup, so a request
+	// that omitted `organize` would have followed a setting the owner had since
+	// turned off (or on). The scan hook reads the live value, and so must this.
+	// May be nil (read as off).
+	autoOrganize func() bool
+}
+
+// autoOrganizeOn reports the auto_organize setting as it is now.
+func (h *FilesystemHandler) autoOrganizeOn() bool {
+	return h.autoOrganize != nil && h.autoOrganize()
 }
 
 // NewFilesystemHandler constructs a FilesystemHandler.
@@ -97,7 +109,7 @@ func NewFilesystemHandler(
 	opEnqueuer SplitBookOpEnqueuer,
 	publisher EventPublisher,
 	rootDir string,
-	autoOrganize bool,
+	autoOrganize func() bool,
 ) *FilesystemHandler {
 	return &FilesystemHandler{
 		store:        store,
@@ -308,7 +320,7 @@ func (h *FilesystemHandler) AddImportPath(c *gin.Context) {
 					// needs the operation registry this branch exists to do
 					// without. Decline loudly, the way enqueueImportOrganize
 					// below already does, rather than move audio with no rows.
-					if h.autoOrganize {
+					if h.autoOrganizeOn() {
 						slog.Warn("folder auto-organize skipped: the operation registry is unavailable and the synchronous fallback does not organize; run library.organize once the registry is up",
 							"folder_id", folder.ID, "path", logger.SanitizeLogValue(folder.Path), "books", len(books))
 					}
@@ -368,7 +380,14 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 	// handler and not by importer.ImportFile — while the UI checkbox at
 	// web/src/pages/Library.tsx defaulted to ON. Every user who left the box
 	// ticked got a 201, no warning, and no organize.
-	if !req.Organize {
+	//
+	// It is now a tri-state (importer.ImportFileRequest.Organize): an explicit
+	// true or false wins in either direction, and an omitted value follows the
+	// auto_organize setting. The omitted case matters because the book is
+	// created in the "imported" state and only an organize ever moves it to
+	// "organized", which is what the ABS surface lists; a client that says
+	// nothing used to leave a book that nothing would ever organize.
+	if !req.ShouldOrganize(h.autoOrganizeOn()) {
 		httputil.RespondWithCreated(c, result)
 		return
 	}
@@ -380,12 +399,13 @@ func (h *FilesystemHandler) ImportFile(c *gin.Context) {
 	// already renders. An inline organizer call from this handler would have
 	// none of those, and would push an organizer dependency into the importer.
 	//
-	// req.Organize is deliberately NOT ANDed with h.autoOrganize. That snapshot
-	// governs AUTOMATIC organize — the post-scan hook, where no user is in the
-	// loop. Ticking this box is explicit per-request intent, the same class as
-	// pressing "Organize Library", which is likewise not gated on it. ANDing
-	// them would make an explicitly-ticked checkbox silently do nothing: this
-	// same bug wearing a different condition.
+	// An EXPLICIT organize:true is never ANDed with auto_organize. That setting
+	// governs AUTOMATIC organize, where no user is in the loop; ticking the box
+	// is per-request intent, the same class as pressing "Organize Library",
+	// which is likewise not gated on it. ANDing them would make an
+	// explicitly-ticked checkbox silently do nothing: this same bug wearing a
+	// different condition. Symmetrically, an explicit false is never ORed with
+	// it: a caller that said no is not organized because the setting is on.
 	resp := gin.H{"id": result.ID, "title": result.Title, "file_path": result.FilePath}
 	if opID, skipped := h.enqueueImportOrganize(c, result.ID, result.AuthorResolved); skipped != "" {
 		resp["organize_skipped"] = skipped

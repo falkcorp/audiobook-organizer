@@ -77,6 +77,16 @@ type OpenOptions struct {
 	Clock           func() time.Time // nil = time.Now
 	FS              FS               // the filesystem the store opens on; zero = the OS's (tests: MemFS)
 
+	// JournalHead reads the revocation journal's committed head seq from the
+	// "backup" owner's keyspace (c/backup/journal_head): the seq the
+	// pre-migration checkpoint records as journal_seq, the boundary a restore of
+	// that checkpoint re-applies the journal after (05-backup §5B.3.6 "Coverage
+	// at restore"; F4-08 B10k). The kernel binds it over journal.ReadHead, which
+	// storage cannot import. Nil, or a build with no "backup" keyspace, records
+	// 0: no boundary, so such a restore re-applies the whole journal (the safe
+	// side).
+	JournalHead func(ctx context.Context, backup Keyspace) (uint64, error)
+
 	// DataSteps are the build's BootBlocking data migrations as DAG nodes
 	// (DataStep; 05-storage §5S.3.6): ordered among the versioned steps,
 	// counted in the checkpoint decision, recorded done by a fresh install,
@@ -123,6 +133,11 @@ type OpenOptions struct {
 	// second.
 	rewriteCompactBytes int64
 	compactRange        func(ctx context.Context, db *cpebble.DB, start, end []byte) error
+	// engineNoAutoCompact opens the engine with Pebble's automatic
+	// compactions off (ipebble.Options.DisableAutomaticCompactions), so a
+	// test that counts tables sees the ones it wrote, not what a background
+	// compaction left. The manual compaction of RewriteCompact is unaffected.
+	engineNoAutoCompact bool
 
 	// cpDir is the checkpoint directory itself:
 	// <CheckpointDir or the DB's parent>/.mediacore-checkpoints.
@@ -353,8 +368,9 @@ func Open(ctx context.Context, opts OpenOptions) (*Opened, error) {
 	opts.ExtendStart("storage.open")
 	eng, err := ipebble.Open(opts.Path, ipebble.Options{
 		FS: opts.fs, CacheBytes: opts.CacheBytes, MemtableBytes: opts.MemtableBytes, Logger: opts.Logger,
-		TargetFileBytes: opts.engineTargetFile,
-		ReadOnly:        opts.ReadOnly, ErrorIfNotExists: opts.MustExist || opts.ReadOnly,
+		TargetFileBytes:             opts.engineTargetFile,
+		DisableAutomaticCompactions: opts.engineNoAutoCompact,
+		ReadOnly:                    opts.ReadOnly, ErrorIfNotExists: opts.MustExist || opts.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storage: %w", err)

@@ -18,6 +18,10 @@ It puts in place, from the checkout it runs in, everything `make deploy`,
                          table the recipes run), validated with `visudo -c`
                          on a temporary file and only then moved into place
 
+It first runs the helper's own check of the bin path (every directory down to
+bin a real directory owned by root and closed to group and others), dry run and
+--apply alike, and installs nothing when it refuses.
+
 It prints what it WOULD do and changes nothing unless run with --apply. It is
 idempotent: a file already as it should be is reported `unchanged` and is not
 written, so running it again after a `git pull` replaces exactly what changed
@@ -301,6 +305,22 @@ def check_parents(base: str, target: str, include_target: bool) -> None:
                 "inside it could swap what this installs for a path of their own. Nothing was "
                 "changed; fix its owner and mode first"
             )
+
+
+def check_bin_path(a: argparse.Namespace, rh: ModuleType) -> None:
+    """Refuse, before anything is installed, a bin path the helper would
+    refuse: rollback_helper._check_bin_dir, the helper's own check (one rule,
+    one implementation), judged as root would, since the helper runs as root
+    under sudo. It only reads, so the dry run needs no sudo. Not under --root:
+    a staged run installs nowhere near the path bin names."""
+    if a.root:
+        return
+    try:
+        rh._check_bin_dir({"bin": a.bin}, euid=0)
+    except rh.RefusedError as e:
+        raise SystemExit(
+            f"install_helpers: {str(e).removesuffix('; nothing changed')}. Nothing was installed."
+        ) from e
 
 
 def untrusted_source(st: os.stat_result, ancestor: bool) -> bool:
@@ -803,6 +823,7 @@ def main(argv: list[str] | None = None) -> int:
     rh = load("rollback_helper", HERE / "rollback_helper.py")
     guard = load("storage_format_guard", REPO / "scripts" / "storage_format_guard.py")
     steps, sudoers = plan(a, rh, guard)
+    check_bin_path(a, rh)
     root = a.root.rstrip("/")
     sudoers_dir = f"{root}/etc/sudoers.d"
     sudoers_path = f"{sudoers_dir}/{SUDOERS_NAME}"

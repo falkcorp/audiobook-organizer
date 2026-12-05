@@ -1,7 +1,7 @@
 // file: core/httpapi/stage13.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 12d9b9cf-31b9-4a72-b686-1b854c0bd6fc
-// last-edited: 2026-11-20
+// last-edited: 2026-12-02
 
 package httpapi
 
@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/rbac"
 )
@@ -49,6 +50,18 @@ type AuthzRequest struct {
 	// Perm and Guards are the route's (Route.Perm/Guards, LegacyRoute.Perm/Guards).
 	Perm   rbac.Requirement
 	Guards Guards
+	// CoPerms are the app's co-requirements that apply to this request
+	// (Options.CoRequirements: the route-wide one, and each per-value one
+	// whose wildcard value the request carries); nil when none does. Each is
+	// judged SEPARATELY from Perm and from the others, in order, after Perm
+	// admits, and the request is admitted only when all hold: they can only
+	// narrow. They are never merged into Perm, because the auth-disabled
+	// checker drops the AuthRequired members of a requirement before it
+	// judges it (05-rbac 4.11), and a merged AllOf would let a co-scope that
+	// is not AuthRequired keep an AuthRequired-only route satisfiable. A
+	// non-zero CoPerms on a Public Perm makes the route non-Public: it is
+	// never read as Public.
+	CoPerms []rbac.Requirement
 	// Failure is what stage 12 recorded (auth.FailureFrom), nil when none.
 	Failure *auth.Failure
 	// Principal is what stage 12 bound (auth.PrincipalFrom), nil when none.
@@ -80,9 +93,11 @@ func (d AuthzDecision) Admitted() bool { return d.Refusal == nil }
 //     invalid Bearer or API key is 401 on Public routes too (05-authn §4.3).
 //  2. Public (with no Guards): admitted.
 //  3. No principal: 401 authentication_required.
-//  4. Guards: Interactive needs Method.MayChangeCredentials (403
-//     interactive_required). Session needs Method.Interactive, the user's own
-//     sign-in and not a delegated session (403 interactive_required). Owner
+//  4. Guards: Interactive needs Principal.MayChangeCredentials (403
+//     interactive_required). Session needs Principal.Interactive, the user's
+//     own sign-in and not a delegated session (403 interactive_required).
+//     Both are the principal's, which carry the registered MethodSpec of an
+//     identity extension (Cloudflare Access), never Method's core-only list. Owner
 //     needs AssuranceOwner (403 owner_required) while OwnerRequired, else
 //     Interactive plus core:admin (05-authn §4.8).
 //  5. Perm through the principal's checker (confinement and Sensitive are the
@@ -90,9 +105,11 @@ func (d AuthzDecision) Admitted() bool { return d.Refusal == nil }
 //     opts.ResolveAtom first: 403 permission_denied naming the missing scope,
 //     403 interactive_required when that scope is Sensitive and the method is
 //     not interactive (05-rbac §8). The auth-disabled principal is answered
-//     401 authentication_required instead (05-rbac §4.11, 05-authn §4.11),
-//     and is refused every LegacyCheck requirement (HEAD's in-handler
-//     auth.Can denies it, 05-rbac §4.11).
+//     403 interactive_required (AuthOffRefusal) instead, not the 401
+//     05-rbac §4.11 and 05-authn §4.11 name: a 401 authentication_required
+//     ends the SPA's session, and a no-auth install has none to end (F4-08
+//     ruling G5(a), 2026-11-22). It is refused every LegacyCheck requirement
+//     (HEAD's in-handler auth.Can denies it, 05-rbac §4.11).
 //
 // Every input it cannot prove admits is refused: a nil checker, a zero,
 // Delegated or unresolvable requirement, an unknown atom, a resolver that
@@ -100,7 +117,7 @@ func (d AuthzDecision) Admitted() bool { return d.Refusal == nil }
 // carries Guards is judged as a non-Public one (the guards need a principal).
 // Authorize audits nothing and writes nothing.
 func Authorize(req AuthzRequest, opts AuthzOptions) AuthzDecision {
-	public := req.Perm.Kind() == rbac.KindPublic && req.Guards == (Guards{})
+	public := req.Perm.Kind() == rbac.KindPublic && len(req.CoPerms) == 0 && req.Guards == (Guards{})
 	if f := req.Failure; f != nil {
 		if public && f.Cookie {
 			return AuthzDecision{ClearCookie: true}
@@ -114,10 +131,10 @@ func Authorize(req AuthzRequest, opts AuthzOptions) AuthzDecision {
 	if p == nil {
 		return refuse(errAuthRequired())
 	}
-	if req.Guards.Interactive && !p.Method.MayChangeCredentials() {
+	if req.Guards.Interactive && !p.MayChangeCredentials() {
 		return refuse(errInteractiveRequired())
 	}
-	if req.Guards.Session && !p.Method.Interactive() {
+	if req.Guards.Session && !p.Interactive() {
 		return refuse(errSessionRequired())
 	}
 	if req.Guards.Owner {
@@ -125,7 +142,15 @@ func Authorize(req AuthzRequest, opts AuthzOptions) AuthzDecision {
 			return refuse(e)
 		}
 	}
-	return refuse(permRefusal(p, req.Perm, opts))
+	if e := permRefusal(p, req.Perm, opts); e != nil {
+		return refuse(e)
+	}
+	for _, co := range req.CoPerms {
+		if e := coPermRefusal(p, co, opts); e != nil {
+			return refuse(e)
+		}
+	}
+	return AuthzDecision{}
 }
 
 func refuse(e *Error) AuthzDecision { return AuthzDecision{Refusal: e} }
@@ -139,13 +164,37 @@ func ownerRefusal(p *auth.Principal, required bool) *Error {
 		}
 		return nil
 	}
-	if !p.Method.MayChangeCredentials() {
+	if !p.MayChangeCredentials() {
 		return errInteractiveRequired()
 	}
 	if p.Perms == nil || !p.Perms.Has(rbac.CoreAdmin) || !p.Perms.Satisfies(rbac.Need(rbac.CoreAdmin)) {
 		return Forbidden(rbac.CoreAdmin)
 	}
 	return nil
+}
+
+// coPermRefusal is one CoPerms step, run only after Perm admitted: nil when
+// there is no co-requirement or p's checker satisfies it on its own. It is
+// the same judgement as permRefusal's, so an auth-disabled principal is
+// refused (AuthOffRefusal) unless it satisfies the co-requirement by itself
+// (an AllOf made only of AuthRequired scopes is never satisfied, 05-rbac
+// 4.11), and a 403 names a scope of the co-requirement, not of Perm.
+//
+// A co-requirement is an AllOf (Need) and nothing else, which Build
+// guarantees. It is never an atom (ResolveAtom is not consulted), and one of
+// any other kind is refused here rather than judged: only an AllOf provably
+// narrows.
+func coPermRefusal(p *auth.Principal, co rbac.Requirement, opts AuthzOptions) *Error {
+	if co.IsZero() {
+		return nil
+	}
+	if co.Kind() != rbac.KindAllOf {
+		if p.Method == auth.MethodAuthDisabled {
+			return AuthOffRefusal()
+		}
+		return &Error{Status: http.StatusForbidden, Code: "permission_denied", Detail: "the route's co-requirement is not AllOf and cannot be judged"}
+	}
+	return permRefusal(p, co, AuthzOptions{OwnerRequired: opts.OwnerRequired, Catalog: opts.Catalog})
 }
 
 // permRefusal is the Perm step: nil when p's checker satisfies the route's
@@ -160,7 +209,7 @@ func permRefusal(p *auth.Principal, perm rbac.Requirement, opts AuthzOptions) *E
 		return nil
 	}
 	if authOff {
-		return errAuthRequired()
+		return AuthOffRefusal()
 	}
 	if !ok {
 		return &Error{Status: http.StatusForbidden, Code: "permission_denied", Detail: "the route's permission cannot be resolved"}
@@ -169,7 +218,7 @@ func permRefusal(p *auth.Principal, perm rbac.Requirement, opts AuthzOptions) *E
 	if !named {
 		return &Error{Status: http.StatusForbidden, Code: "permission_denied"}
 	}
-	if opts.Catalog != nil && !p.Method.Interactive() {
+	if opts.Catalog != nil && !p.Interactive() {
 		if spec, found := opts.Catalog.Lookup(missing); found && spec.Sensitive {
 			return errInteractiveRequired()
 		}
@@ -282,6 +331,22 @@ type Stage13Options struct {
 	ClearCookie func(r *http.Request) *http.Cookie
 	// Log receives a refusal's write failure; nil is allowed.
 	Log *slog.Logger
+	// Audit records each 403 this stage writes as core.permission.deny
+	// (05-rbac §8: recorded where the 403 is written; the store coalesces
+	// identical denials). nil records nothing. A 401 is no denial of a
+	// credential's reach and is not recorded here.
+	Audit audit.Logger
+	// Route is "METHOD /pattern", the route the denial names.
+	Route string
+	// ownerWhenSet is the route's LegacyRoute.OwnerWhenSet, set by authWrap
+	// only; unexported so no caller of Stage13 can drop a native route's
+	// owner leg.
+	ownerWhenSet bool
+	// coRules are the route's co-requirements (routeEntry.coRules), set by
+	// authWrap only and judged beside the perm Stage13 is given, never merged
+	// into it (AuthzRequest.CoPerms). Unexported: only the router attaches
+	// them.
+	coRules []coRule
 }
 
 // ErrStage13Options is Stage13's refusal of options it cannot run with.
@@ -292,14 +357,14 @@ var ErrStage13Options = errors.New("httpapi: stage 13 options incomplete")
 // Authorize with the route's perm and guards, clears the session cookie when
 // the decision asks, and answers a refusal as a problem without calling next.
 //
-// Not wired yet. B4 (F4-08's flip) must: add it after stage 12 on every route
-// stage 12 runs on (native, Infra routes whose perm is not Public, legacy
-// manifest routes of a LegacyAuthCore mount) and never on an OwnAuth legacy
-// route, whose Delegated requirement Authorize refuses; pass books' atom table
-// as ResolveAtom, the catalog, auth's owner-required derivation and a
-// ClearCookie over auth.Service.SessionCookie; audit each refusal
-// (core.permission.deny, coalesced, 05-rbac §7.1) where it is written; and
-// relax checkMount/ErrNoAuthService only when auth exists.
+// Router.SetAuth wires it (auth.go): after stage 12 on every route stage 12
+// runs on (native, Infra routes whose perm is not Public, legacy manifest
+// routes of a LegacyAuthCore mount) and never on an OwnAuth legacy route,
+// whose Delegated requirement Authorize refuses, with books' atom table as
+// ResolveAtom, the catalog, auth's owner-required derivation, a ClearCookie
+// over auth.Service.SessionCookie, and each 403 audited as
+// core.permission.deny (the store coalesces, 05-rbac §7.1). The same
+// predicate relaxes checkMount/ErrNoAuthService.
 func Stage13(perm rbac.Requirement, guards Guards, o Stage13Options) (func(http.Handler) http.Handler, error) {
 	return stage13(perm, guards, o, stage12Outcome)
 }
@@ -323,9 +388,33 @@ func stage13(perm rbac.Requirement, guards Guards, o Stage13Options, outcome fun
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			req := AuthzRequest{Perm: perm, Guards: guards}
-			req.Failure, req.Principal = outcome(r)
 			ownerRequired := o.OwnerRequired == nil || o.OwnerRequired()
+			g := guards
+			if o.ownerWhenSet && !ownerRequired {
+				// Deliberate HEAD parity, not a missing check (F4-08 ruling
+				// (ii), 2026-11-22): on a legacy owner route with owner_email
+				// unset, HEAD's ownerGateWhenOwnerSet passed through and the
+				// route's own perm applied (settings.manage on backup restore,
+				// users.manage on the merges), so no core:admin is asked here
+				// (origin/main internal/server/owner_routes.go:18-33). The
+				// credential guard (Guards.Interactive) and Perm still run.
+				// Only LegacyRoute.OwnerWhenSet sets this; a core-native
+				// owner route cannot, and keeps §4.8's core:admin. Proof:
+				// core TestOwnerWhenSet_* (ownerwhenset_test.go) and books
+				// TestOwnerRoutesBoot_* (identity_owner_routes_boot_test.go):
+				// owner unset, a custom-all/settings.manage session is
+				// admitted, a key is 403 interactive_required, auth-off is
+				// refused; owner set, only the owner (403 owner_required for
+				// everyone else, admin included).
+				g.Owner = false
+			}
+			req := AuthzRequest{Perm: perm, Guards: g}
+			for _, c := range o.coRules {
+				if c.applies(r) {
+					req.CoPerms = append(req.CoPerms, c.need)
+				}
+			}
+			req.Failure, req.Principal = outcome(r)
 			d := Authorize(req, AuthzOptions{OwnerRequired: ownerRequired, ResolveAtom: o.ResolveAtom, Catalog: o.Catalog})
 			if d.ClearCookie {
 				if ck := o.ClearCookie(r); ck != nil {
@@ -333,6 +422,12 @@ func stage13(perm rbac.Requirement, guards Guards, o Stage13Options, outcome fun
 				}
 			}
 			if d.Refusal != nil {
+				if o.Audit != nil && d.Refusal.Status == http.StatusForbidden {
+					o.Audit.Emit(r.Context(), audit.Event{
+						Action: "core.permission.deny", Outcome: audit.Denied, Permission: string(d.Refusal.required),
+						Route: o.Route, Reason: d.Refusal.Code,
+					})
+				}
 				WriteError(w, r, d.Refusal, o.Log)
 				return
 			}

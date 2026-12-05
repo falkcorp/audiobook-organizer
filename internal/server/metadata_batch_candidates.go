@@ -16,12 +16,14 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/time/rate"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -365,7 +367,15 @@ func (s *Server) fetchCandidateForBook(
 	// This replaced a separate chapter-fragment skip here: every fragment is
 	// unsearchable, and the resolver never returns one as a stand-in, so a
 	// fragment with no fallback is now this skip, named by kind.
-	query := metabatch.ResolveCandidateSearchQueryMemo(store, book, folderMemo)
+	//
+	// With the transcript-first ladder on (the default,
+	// metabatch.SettingTranscriptFirstSearch), the query is the PRIMARY rung
+	// of metabatch.ResolveBatchSearchLadder: a trusted transcribed title ahead
+	// of the book's own. The later rungs (own title, folder, file stem) are
+	// asked below, into the same cache row (candidate_ladder.go).
+	transcriptFirst := metabatch.TranscriptFirstSearchEnabled(s.settingReaderFor(store))
+	ladder := metabatch.ResolveBatchSearchLadder(store, book, folderMemo, transcriptFirst)
+	query := ladder.Primary()
 	if !query.Usable {
 		kind, _ := unsearchableQueryKind(query, book.Title)
 		return CandidateResult{
@@ -468,12 +478,47 @@ func (s *Server) fetchCandidateForBook(
 	// empty chain answer -- every scheduled tick, library-wide, for each
 	// book whose candidates were all unusable, and on every forced refetch.
 	var carryFrom *metafetch.MetadataCandidateCache
+	// ladderOn: the ladder has stand-ins after the primary to ask.
+	// A ladder needs a chain source to ask (ladderChainOnly): with none
+	// active it does not run, and holds nothing back.
+	ladderChain := ladderChainOnly(chainNames, plan)
+	ladderOn := transcriptFirst && len(ladder.Rungs) > 1 && len(ladderChain) > 0
+	// googleHeld: a book whose ladder is not fully answered never spends the
+	// shared Google Books budget (owner ruling 2026-11-29). The fallback stage
+	// is reached only after the ladder ran to its end or stopped on a usable
+	// candidate, so this is the hard guard behind that ordering, not the
+	// ordering itself: a ladder cut short (cancel, a rung that failed) leaves
+	// unanswered rungs, and the Google step is then put off unasked and
+	// unrecorded, like a budget deferral.
 	fallback := func(entry *metafetch.MetadataCandidateCache, why, cached string) CandidateResult {
+		held := ladderOn && !ladderRungsDone(entry, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+			return ladderSatisfied(store, book, entry, asked)
+		}, time.Now().UTC())
 		return s.runCandidateFallback(ctx, mfs, candidateFallbackInput{
 			store: store, limiter: limiter, book: book, bookInfo: bookInfo, query: query.Title, author: authorForHash,
 			force: force, pending: fallbackOwed(entry, active), entry: entry, why: why, cached: cached, withQuery: withQuery,
-			googleCapped: googleCapped, carryFrom: carryFrom,
+			googleCapped: googleCapped || held, carryFrom: carryFrom,
 		})
+	}
+	// runLadder asks the ladder's later rungs of the chain into the book's one
+	// row (candidate_ladder.go) and returns the row as it then stands. A
+	// non-nil result is the book's outcome when the ladder could not finish:
+	// the rungs answered so far are stamped on the row, so the next run
+	// resumes after them.
+	runLadder := func(entry *metafetch.MetadataCandidateCache) (*metafetch.MetadataCandidateCache, *CandidateResult) {
+		if !ladderOn {
+			return entry, nil
+		}
+		next, lerr := s.runLadderRest(ctx, mfs, ladderRestInput{
+			store: store, limiter: limiter, book: book, rungs: ladder.Rungs, primaryTitle: query.Title,
+			tagAuthor: authorForHash, chainOnly: ladderChain, force: force, entry: entry,
+			disagrees: standInDisagrees(store, book, query, folderMemo),
+		})
+		if lerr != nil {
+			r := withQuery(CandidateResult{Book: bookInfo, Status: "error", Error: "search failed: " + lerr.Error()})
+			return next, &r
+		}
+		return next, nil
 	}
 
 	// askOnly: providers without a valid answer for these inputs. When the
@@ -499,6 +544,22 @@ func (s *Server) fetchCandidateForBook(
 			// by the ASIN checks, or below the apply floor) are not an answer:
 			// a fallback provider that still owes one is asked. A row like this
 			// was stuck before -- served from the cache forever, never selected.
+			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+				return ladderSatisfied(store, book, cached, asked)
+			}, time.Now().UTC()) {
+				// The row holds no usable candidate that answers a rung
+				// already asked (the ladder's own stop rule, which the
+				// selection reads too: a review-only find of a misfiled
+				// transcript is "usable" but answers nothing), and later
+				// rungs are unasked: they get their turn before any fallback
+				// provider does.
+				carryFrom = cached // the verdict vouched for it
+				next, failed := runLadder(cached)
+				if failed != nil {
+					return *failed
+				}
+				cached = next
+			}
 			if len(active) > 0 {
 				v := metabatch.NoUsableCandidate(store, store, book, cached)
 				if !v.Usable && len(fallbackOwed(cached, active)) > 0 {
@@ -516,6 +577,22 @@ func (s *Server) fetchCandidateForBook(
 			result.Cached = candidateCachedCandidates
 			return withQuery(result)
 		case metafetch.BatchVerdictKnownEmpty:
+			if ladderOn && !ladderRungsDone(cached, ladder.Rungs, func(asked []metabatch.SearchRung) bool {
+				return ladderSatisfied(store, book, cached, asked)
+			}, time.Now().UTC()) {
+				// The primary question is known empty; the later rungs have
+				// not been asked yet.
+				carryFrom = cached
+				next, failed := runLadder(cached)
+				if failed != nil {
+					return *failed
+				}
+				if next != nil && len(next.Candidates) > 0 {
+					res := candidateResultFromEntry(store, bookInfo, bookID, query.Title, next)
+					res.Cached = candidateCachedCandidates
+					return withQuery(res)
+				}
+			}
 			checked := "earlier"
 			if cached.LastEmptyFetchAt != nil {
 				checked = cached.LastEmptyFetchAt.UTC().Format("2006-01-02")
@@ -580,8 +657,20 @@ func (s *Server) fetchCandidateForBook(
 			// A refetch that keeps the fallback providers' candidates
 			// ranks the union like the fallback's merge does.
 			MergeRank: metabatch.MergeRanker(store, store, book)}
+		primaryAsk := authorForHash
+		if transcriptFirst {
+			// The primary rung asks with the author it heard (query.Author,
+			// set only for a transcript), the tag author when it heard none;
+			// the row stays identified by the tag author (RowAuthor).
+			chainOpts.StandInSource, chainOpts.StandInQuery = query.Source, query.Title
+			chainOpts.StandInDisagrees = standInDisagrees(store, book, query, folderMemo)
+			if a := strings.TrimSpace(query.Author); a != "" && a != authorForHash {
+				primaryAsk = a
+				chainOpts.RowQuery, chainOpts.RowAuthor = query.Title, authorForHash
+			}
+		}
 		chainOpts.CarryFrom(carryFrom)
-		fetched, resp, ferr := mfs.FetchAndCacheWithResponse(ctx, limiter, bookID, query.Title, authorForHash, "", "", chainOpts)
+		fetched, resp, ferr := mfs.FetchAndCacheWithResponse(ctx, limiter, bookID, query.Title, primaryAsk, "", "", chainOpts)
 		if ferr != nil {
 			chainFailed, chainCause = chainFailure(resp, ferr)
 			var r CandidateResult
@@ -635,6 +724,12 @@ func (s *Server) fetchCandidateForBook(
 		// fallback, whose own write carries the owed map across.
 		recordOwed(resp)
 		entry = fetched
+		carryFrom = entry
+		if next, failed := runLadder(entry); failed != nil {
+			return *failed
+		} else {
+			entry = next
+		}
 		if len(active) == 0 {
 			return withQuery(candidateResultFromEntry(store, bookInfo, bookID, query.Title, entry))
 		}
@@ -658,6 +753,11 @@ func (s *Server) fetchCandidateForBook(
 			return withQuery(r)
 		}
 		return fallback(entry, v.Why, "")
+	}
+	if next, failed := runLadder(entry); failed != nil {
+		return *failed
+	} else {
+		entry = next
 	}
 	if len(active) == 0 {
 		return withQuery(candidateResultFromEntry(store, bookInfo, bookID, query.Title, entry))
@@ -990,13 +1090,21 @@ func (s *Server) handleBatchApplyCandidates(c *gin.Context) {
 	// candidate the user just acted on.
 	defer invalidateMetadataResultsCache()
 
-	resultsByBook, claims, loadErr := s.loadOpResultApplyInputs(c.Request.Context(), req.OperationID)
+	// Whether these applies' file work MAY rename the files is decided here,
+	// once, while the caller is known: library.edit_metadata does not grant
+	// renaming, library.organize does. The decision rides on the context to the
+	// applies running now and, recorded in each QueuedApply and file-I/O job, to
+	// the ones that run after the scan or a restart.
+	allowRename := s.mayOrganizeRequest(c)
+	reqCtx := metafetch.WithRename(c.Request.Context(), allowRename)
+
+	resultsByBook, claims, loadErr := s.loadOpResultApplyInputs(reqCtx, req.OperationID)
 	if loadErr != nil {
 		httputil.InternalError(c, "failed to load the operation's candidates", loadErr)
 		return
 	}
 
-	outcomes := s.applyOpResultBooks(c.Request.Context(), req.OperationID, req.BookIDs, resultsByBook, claims)
+	outcomes := s.applyOpResultBooks(reqCtx, req.OperationID, req.BookIDs, resultsByBook, claims)
 
 	applied := 0
 	skipped := 0
@@ -1039,19 +1147,43 @@ func (s *Server) handleBatchApplyCandidates(c *gin.Context) {
 		QueuedBookIDs      []string `json:"queued_book_ids"`
 		QueuedCount        int      `json:"queued_count"`
 		QueuedOperationIDs []string `json:"queued_operation_ids"`
+		// RenameSkipped is true when the library renames applied files
+		// (auto_rename_on_apply) and the caller may not (no library.organize):
+		// the metadata and tags are written, the files keep their names.
+		RenameSkipped       bool   `json:"rename_skipped,omitempty"`
+		RenameSkippedReason string `json:"rename_skipped_reason,omitempty"`
 	}{
-		Applied:            applied,
-		Skipped:            skipped,
-		Blocked:            blocked,
-		BlockedCount:       len(blocked),
-		Errors:             errors,
-		ErrorCount:         len(errors),
-		OperationID:        req.OperationID,
-		UnreadableBooks:    claims.Unreadable(),
-		QueuedBookIDs:      queued,
-		QueuedCount:        len(queued),
-		QueuedOperationIDs: queuedOps,
+		Applied:             applied,
+		Skipped:             skipped,
+		Blocked:             blocked,
+		BlockedCount:        len(blocked),
+		Errors:              errors,
+		ErrorCount:          len(errors),
+		OperationID:         req.OperationID,
+		UnreadableBooks:     claims.Unreadable(),
+		QueuedBookIDs:       queued,
+		QueuedCount:         len(queued),
+		QueuedOperationIDs:  queuedOps,
+		RenameSkipped:       metafetch.AutoRenamePolicy() && !allowRename,
+		RenameSkippedReason: renameSkippedReason(allowRename),
 	})
+}
+
+// mayOrganizeRequest reports whether the request's caller holds
+// library.organize, the permission the file-moving side of an apply needs and
+// the metadata routes (library.edit_metadata) do not grant. It asks what the
+// route middleware would.
+func (s *Server) mayOrganizeRequest(c *gin.Context) bool {
+	return s.permHolds()(c, auth.PermLibraryOrganize)
+}
+
+// renameSkippedReason is the reason an apply's rename was skipped for a caller
+// who may not organize, "" when it was not skipped.
+func renameSkippedReason(allowRename bool) string {
+	if allowRename || !metafetch.AutoRenamePolicy() {
+		return ""
+	}
+	return "permission denied: " + string(auth.PermLibraryOrganize)
 }
 
 // handleRejectCandidates stores rejected candidates so future fetches exclude them.

@@ -15,9 +15,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
+	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/bootseam"
@@ -56,20 +58,26 @@ const disabledByConfig = "config"
 //   - core.modules.<id>.enabled from the boot view decides which modules are
 //     enabled, so P3 registers the sections of the modules that run.
 //
-// An app that declares no storage and compiles in no path keeps
+// An app with no store (Config.WantsStore) that compiles in no path keeps
 // Config.StoragePath and StateDir as they are: with no store there is nothing
 // to swap and no keyring to keep, and the config store is the operator layers
 // and the boot record.
 func (k *Kernel) bootCoreConfig(ctx context.Context) error {
-	cb, err := bootConfig(ctx, k.configInput(ctx))
+	return k.bootCoreConfigOver(ctx, k.configInput(ctx))
+}
+
+// bootCoreConfigOver is bootCoreConfig over an input the caller adjusted
+// (offline_users.go sets SkipBootRecord).
+func (k *Kernel) bootCoreConfigOver(ctx context.Context, in configInput) error {
+	cb, err := bootConfig(ctx, in)
 	if err != nil {
 		return err
 	}
 	k.cfgBoot = cb
-	// A store is opened when a module declares storage or the app compiled in
+	// A store is opened when the app wants one (Config.WantsStore) or compiled in
 	// a path (Config.StoragePath); either way it keeps its state, the keyring
 	// first, in the directory step 0 chose.
-	if k.declaresStorage() || k.cfg.StoragePath != "" {
+	if k.cfg.WantsStore() || k.cfg.StoragePath != "" {
 		path, stateDir, err := k.storagePaths(cb.dbPath, cb.stateDir)
 		if err != nil {
 			return err
@@ -86,8 +94,10 @@ func (k *Kernel) configInput(ctx context.Context) configInput {
 	return configInput{
 		AppID: k.cfg.AppID, EnvPrefix: o.EnvPrefix, Environ: o.Environ, FilePath: o.FilePath, Flags: o.Flags,
 		StateDirDefault: k.cfg.StateDirDefault, Defaults: k.cfg.CoreDefaults, Modules: k.cfg.Modules, Passthrough: o.Passthrough,
-		EnvBindings: o.EnvBindings, Retired: o.Retired, OwnerSet: o.OwnerSet,
-		Logger: k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
+		EnvBindings: o.EnvBindings, Retired: o.Retired, OwnerSet: ownerSetOf(k.cfg.Authenticators),
+		OwnerVerifier:                      hasOwnerVerifier(k.cfg.Authenticators),
+		OwnerKeysOperatorOnlyUntilOwnerSet: o.OwnerKeysOperatorOnlyUntilOwnerSet,
+		Logger:                             k.coreLog("config"), Now: bootClock(ctx), SectionCache: k.sectionCache,
 		StoreSeen: k.configStoreSeen,
 	}
 }
@@ -118,7 +128,9 @@ func (k *Kernel) storagePaths(layer, stateDir string) (dbPath, dir string, err e
 // It reads no boot record (so it never sets one aside as .bad) and creates
 // nothing before owner, when set, has been checked: owner names the command
 // (the string storage.RefuseNotStateDirOwner reports) for every command that
-// writes the store or the state directory, "" for a read-only one. Each
+// writes the store or the state directory, "" for one that checks no owner
+// (a dry run); a read-only command resolves through ResolveStorageReadOnly,
+// which creates nothing. Each
 // state directory candidate step 0 would create is refused, before it is
 // created, when it exists and this process is not its owner, and that
 // refusal is returned whatever step 0 then resolves, so a refused default
@@ -129,6 +141,65 @@ func (k *Kernel) storagePaths(layer, stateDir string) (dbPath, dir string, err e
 // Its warnings (the fallback beside the store) go to Config.Logger, else to
 // a text logger on Config.LogOutput, else on standard error.
 func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, owner, resolveCreate)
+}
+
+// ResolveStorageReadOnly is ResolveStorage for a command that only reads the
+// store (an app.Command whose ReadOnly is true): it creates nothing. Each
+// state directory candidate step 0 would create is only looked at, so the
+// state directory must already exist: the one a service run left. A missing
+// one refuses, naming the candidates and the way out, instead of creating it.
+// The fallback beside the store (the store's parent, a dataset root on a
+// host) is taken only where it already holds the swap lock, the proof that a
+// service kept its state there: otherwise the open's swap lock would create a
+// file beside the store. The open that follows still creates the swap lock's
+// file, mode 0600, in a state directory that exists without one, since a
+// read-only open takes the lock too, to keep out a concurrent offline swap.
+func ResolveStorageReadOnly(ctx context.Context, c Config) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, "", resolveReadOnly)
+}
+
+// LookupStorage is the store path and the state directory step 0 resolves
+// over c's layers, creating nothing and adding no refusal of its own: each
+// candidate is only looked at, and one that does not exist is read as one
+// that cannot be created (an absent default falls back beside the store, an
+// absent explicit directory is an error). It is for a caller that only names
+// the store, such as an app building its module's Manifest, after the
+// command's own ResolveStorage or ResolveStorageReadOnly has run, which
+// created or required the directory, so both see the same directory.
+func LookupStorage(ctx context.Context, c Config) (dbPath, stateDir string, err error) {
+	return resolveStorage(ctx, c, "", resolveLookup)
+}
+
+// resolveMode is how resolveStorage treats a state directory candidate.
+type resolveMode int
+
+const (
+	resolveCreate   resolveMode = iota // create it (ResolveStorage)
+	resolveReadOnly                    // look only, refuse an absent one (ResolveStorageReadOnly)
+	resolveLookup                      // look only, no refusal of its own (LookupStorage)
+)
+
+// noStateDirError is a read-only resolve's refusal for want of a state
+// directory: its own text, and storage.ErrNoStateDir for errors.Is, so the
+// offline commands that report a class tell it from a damaged store.
+// cause, when set, is the lookup error the refusal rests on (the swap lock's
+// Stat), which errors.Is still reaches.
+type noStateDirError struct {
+	msg   string
+	cause error
+}
+
+func (e *noStateDirError) Error() string        { return e.msg }
+func (e *noStateDirError) Unwrap() error        { return e.cause }
+func (e *noStateDirError) Is(target error) bool { return target == storage.ErrNoStateDir }
+
+// errStateDirAbsent is a read-only resolve's "mkdir": the candidate does not
+// exist and is not created.
+var errStateDirAbsent = errors.New("does not exist")
+
+func resolveStorage(ctx context.Context, c Config, owner string, mode resolveMode) (dbPath, stateDir string, err error) {
+	readOnly := mode == resolveReadOnly
 	if c.Logger == nil {
 		w := c.LogOutput
 		if w == nil {
@@ -140,12 +211,32 @@ func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateD
 	if err := k.catalog(false); err != nil {
 		return "", "", err
 	}
-	if !k.declaresStorage() {
+	if !k.cfg.WantsStore() {
 		return c.StoragePath, c.StateDir, nil
 	}
 	in := k.configInput(ctx)
+	in.NoCreate = mode != resolveCreate
 	var refused error
 	create := in.mkdir(ctx)
+	var absent, unreadable []string
+	if mode != resolveCreate {
+		create = func(d string) error {
+			fi, err := bootseam.FS(ctx).Stat(d)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				absent = append(absent, d)
+				return errStateDirAbsent
+			case err != nil:
+				// Not absent: a file above it (ENOTDIR) or a directory it
+				// cannot search (EACCES). The refusal below names it.
+				unreadable = append(unreadable, fmt.Sprintf("%s: %v", d, err))
+				return err
+			case !fi.IsDir():
+				return fmt.Errorf("%s is not a directory", d)
+			}
+			return nil
+		}
+	}
 	in.Mkdir = func(d string) error {
 		if refused != nil {
 			// The refused candidate's fallback is not created either: the
@@ -173,8 +264,27 @@ func ResolveStorage(ctx context.Context, c Config, owner string) (dbPath, stateD
 	if refused != nil {
 		return "", "", refused
 	}
+	stateVar := in.prefix() + "_CORE_PATHS_STATE_DIR"
+	if readOnly && err != nil && len(absent) != 0 {
+		// A candidate that exists but cannot be read (the default under a file,
+		// or in a directory this user cannot search) is not "absent", and the
+		// fallback's absence must not hide it: it is why the default was not
+		// used, and starting the service does not fix it.
+		var cannotRead string
+		if len(unreadable) != 0 {
+			cannotRead = fmt.Sprintf("; the candidate that is not merely absent could not be looked at (%s)", strings.Join(unreadable, "; "))
+		}
+		return "", "", &noStateDirError{msg: fmt.Sprintf("kernel: config: no state directory exists (%s %s)%s; this command only reads the store and creates nothing, so it needs the state directory a service run left: start the service once, or set %s to the state directory the service uses",
+			strings.Join(absent, ", "), errStateDirAbsent, cannotRead, stateVar)}
+	}
 	if err != nil {
 		return "", "", err
+	}
+	if readOnly && s0.fellBack {
+		if _, serr := bootseam.FS(ctx).Stat(storage.SwapLockPath(s0.stateDir)); serr != nil {
+			return "", "", &noStateDirError{msg: fmt.Sprintf("kernel: config: the default state directory %q does not exist, and %s beside the store holds no swap lock (%v), so no service has kept its state there; this command only reads the store and creates nothing beside it: start the service once, or set %s to the state directory the service uses",
+				in.StateDirDefault, s0.stateDir, serr, stateVar), cause: serr}
+		}
 	}
 	return k.storagePaths(s0.dbPath, s0.stateDir)
 }
@@ -210,17 +320,6 @@ func refuseNonOwner(ctx context.Context, dir, what string) error {
 		return fmt.Errorf("kernel: %s: the state directory %s does not exist yet and would be created under %s: %w", what, dir, probe, err)
 	}
 	return err
-}
-
-// declaresStorage reports whether any module of the app declares storage,
-// enabled or not (the rule app.storagePath and storageWanted apply).
-func (k *Kernel) declaresStorage() bool {
-	for _, e := range k.entries {
-		if DeclaresStorage(e.man) {
-			return true
-		}
-	}
-	return false
 }
 
 // gatedStoragePath is the store's path under the config boot: core.storage.path
@@ -545,4 +644,34 @@ func (k *Kernel) closeSecrets() error {
 		return fmt.Errorf("kernel: secrets close: %w", err)
 	}
 	return nil
+}
+
+// hasOwnerVerifier is whether any of the app's identity extensions may assert
+// owner assurance (Spec.OwnerVerifier). bootConfig refuses an app that has one
+// and no config.Options.OwnerSet, so ProtectOwner keys can never silently be
+// checked as admin keys.
+func hasOwnerVerifier(exts []auth.Extension) bool {
+	return slices.ContainsFunc(exts, func(e auth.Extension) bool { return e.Spec.OwnerVerifier })
+}
+
+// ownerSetOf is config.Options.OwnerSet derived from the app's identity
+// extensions: true while any owner-verifier extension reports an owner set. It
+// is the owner half of core.auth.owner.required's rule (auth merge.go,
+// Service.ownerRequired), so config's ProtectOwner check and the owner gate
+// read one fact. It is nil when no extension is an owner verifier carrying an
+// OwnerSet, which bootConfig then refuses where one was needed. The extensions'
+// functions are read at write time, so an owner set after boot is seen.
+func ownerSetOf(exts []auth.Extension) func() bool {
+	var fns []func() bool
+	for _, e := range exts {
+		if e.Spec.OwnerVerifier && e.OwnerSet != nil {
+			fns = append(fns, e.OwnerSet)
+		}
+	}
+	if len(fns) == 0 {
+		return nil
+	}
+	return func() bool {
+		return slices.ContainsFunc(fns, func(f func() bool) bool { return f() })
+	}
 }

@@ -58,6 +58,9 @@ type kernelSwap struct {
 	// (restoreAppliedBeforeRewrite), so the restore is complete and a failure
 	// after it is M8's, never the restore's (swapFailed).
 	appliedBeforeRewrite atomic.Bool
+	// liveGen is the generation the store held before this boot opened it, read
+	// at the end of P0a when a restore journal is open (restore_owed.go).
+	liveGen *uint64
 }
 
 // swapWanted gates P0a: a state directory, and not Describe, which performs
@@ -82,6 +85,10 @@ func (k *Kernel) storageOwners() []storage.OwnerSpec {
 	// Core's half of M7 (core_level.go): registered when a manifest declares a
 	// cutover, so a build with none raises no level.
 	owners = append(owners, k.coreOwners()...)
+	// The identity flip's three (F4-08 B3), only for an app that declared it.
+	if k.identityBootDeclared() {
+		owners = append(owners, identityOwners()...)
+	}
 	for _, e := range k.entries {
 		if DeclaresStorage(e.man) {
 			owners = append(owners, storage.OwnerSpec{Owner: storage.Owner(e.man.ID), Spec: e.man.Storage, Enabled: e.enabled})
@@ -217,7 +224,7 @@ func (k *Kernel) runP0a(ctx context.Context) error {
 	if err := lock.Downgrade(); err != nil {
 		return fmt.Errorf("kernel: pre-boot swap (P0a): %w", err)
 	}
-	return nil
+	return k.noteLiveGeneration(ctx)
 }
 
 // swapBeforeOpen is the restore boot's hand-over to P2: storage must open at
@@ -277,6 +284,12 @@ func (k *Kernel) swapAfter(ctx context.Context, phase string) error {
 	case out.Boot == restoreswap.BootRestore && phase == phaseP2:
 		err = s.Opened(ctx, out.ID)
 	case out.Boot == restoreswap.BootRestore && phase == phaseP4b:
+		if k.restoreWalks() {
+			// An identity boot walks the edges from P4d (steps 2 and 3 journal
+			// restore_line, hooks_done, marker_written and applied), so none is
+			// taken here.
+			break
+		}
 		// M8's hook may have journaled it already; the call is idempotent, and a
 		// build with no M8 does it here.
 		err = s.RestoreApplied(ctx, out.ID)
@@ -334,6 +347,20 @@ func (k *Kernel) swapFailed(ctx context.Context, phase string, cause error) erro
 		return fmt.Errorf("%w (journal %s): %w", ErrCheckpointRestoreFailedHere, out.ID, cause)
 	}
 	return k.swap.s.SwapBack(ctx, out.ID, fmt.Errorf("%s: %w", phase, cause))
+}
+
+// restoreWalks reports whether this restore boot's journal reaches applied by
+// P4d's steps 2 and 3 (restore_line, hooks_done, marker_written, applied: the
+// spec's edges, 05-backup 5B.3.4 steps g and h) and not by swapAfter's Owed edge
+// at P4b (marker_written{HooksOwed}, applied, before any hook ran). An identity
+// boot walks. The two others take the Owed edge: a boot that did not declare the
+// identity flip (nothing walks for it, and its journal ends at P4b exactly as it
+// always did), and an identity boot whose pending store rewrite (M8) had the
+// restore journaled applied before it (restoreAppliedBeforeRewrite: M8's own swap
+// refuses while the restore holds the intent slot), whose hooks then run owed.
+func (k *Kernel) restoreWalks() bool {
+	return k.swap != nil && k.swap.out.Boot == restoreswap.BootRestore &&
+		k.identityBootDeclared() && !k.swap.appliedBeforeRewrite.Load()
 }
 
 // restoreAppliedBeforeRewrite is DataMigrationsConfig.BeforeRewrite: on a

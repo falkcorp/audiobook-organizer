@@ -1,7 +1,7 @@
 # file: Makefile
-# version: 2.56.0
+# version: 2.56.1
 # guid: c1d2e3f4-g5h6-7890-ijkl-m1234567890n
-# last-edited: 2026-11-18
+# last-edited: 2026-11-29
 
 BINARY := audiobook-organizer
 ROOT_DIR := $(shell git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -376,7 +376,7 @@ test-short: vet
 	@echo "✅ Short backend tests passed, coverage profile generated"
 
 ## test-short-shard: Run shard SHARD=k/N of the same short suite as test-short
-## (same -short -race -covermode=atomic -timeout 25m), writing coverage-k.out.
+## (same -short -race -covermode=atomic), writing coverage-k.out.
 ## ci.yml's go-test-short-shards matrix runs this with N=4 and its coverage job
 ## merges the four profiles (`short_test_shards.py --merge`) into coverage.out
 ## for coverage-check-short. scripts/ci/short_test_shards.py splits the heavy
@@ -384,7 +384,7 @@ test-short: vet
 ## assigned exactly once before running anything, and fails on an empty shard.
 ## `--plan` / `--check` on that script print the split without running tests.
 ##
-## No `vet` prerequisite: Minimal CI's Go Vet & Build job gates it, and each
+## No `vet` prerequisite: ci.yml's go-vet-build job (Go Vet & Build) gates it, and each
 ## matrix shard would pay for it again. test-short is unchanged.
 ##
 ## SHARD_RACE is the race flag, `-race` unless overridden. ci.yml passes
@@ -393,12 +393,32 @@ test-short: vet
 ## Woodpecker run (.woodpecker/race-nightly.yaml), not on the queued commit.
 ## The coverage profile is the same shape either way (-covermode=atomic), so
 ## the coverage job and its floor do not change.
+##
+## SHARD_TIMEOUT is go test's -timeout: 25m for every shard. It must stay
+## inside ci.yml's 37-minute step limit together with the prelude before go
+## test starts (compiling the split packages for `go test -list`), measured at
+## up to 9m49s cold on a root shard and 10m57s cold on core/4 on 2026-11-28:
+## 11 + 25 + the profile merge fits in 37 with about a minute to spare (core/4
+## has a 50-minute step, see ci.yml), so a slow or hung split group (one
+## package, one test binary) prints Go's goroutine dump instead of dying on the
+## step limit. Root shards ran at 20m until #5095's first run (2026-11-28, run
+## 46203471723): every call of a shard runs at once on four vCPUs, and in
+## shard 2/4 internal/books/cutover's group 1 (TestRegisteredReach_Oracle,
+## estimate 512 s) took 1132 s at that shard's contention of about 2.2x, 68 s
+## short of 20m. The -timeout bounds each binary from its own start, not the
+## shard's one `go test` over its whole packages, which go queues behind -p:
+## that call is bounded only by the step limit (see the INVARIANT in ci.yml;
+## a shard deadline that dumps first is F4-08 PR B). Cold, the core shard
+## did not fit 37 minutes: run 46203471723's core/4 took 10m57s of prelude
+## and its call was still running 26m16s later. ci.yml gives core/4 a
+## 50-minute step until PR B removes it.
 SHARD ?=
 SHARD_RACE ?= -race
+SHARD_TIMEOUT ?= 25m
 test-short-shard:
 	@if [ -z "$(SHARD)" ]; then echo "❌ usage: make test-short-shard SHARD=k/N"; exit 1; fi
 	@echo "🧪 Running short backend tests, shard $(SHARD) (with coverage$(if $(SHARD_RACE),,; no race detector))..."
-	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out coverage-$(firstword $(subst /, ,$(SHARD))).out -- -short $(SHARD_RACE) -covermode=atomic -timeout 25m
+	@python3 scripts/ci/short_test_shards.py --shard $(SHARD) --out coverage-$(firstword $(subst /, ,$(SHARD))).out -- -short $(SHARD_RACE) -covermode=atomic -timeout $(SHARD_TIMEOUT)
 	@echo "✅ Short backend tests passed for shard $(SHARD): coverage-$(firstword $(subst /, ,$(SHARD))).out"
 
 ## test-fixtures: Run, WITHOUT -short and with -race, every package whose
@@ -648,6 +668,15 @@ generate-ops:
 ## ops-check: Fail if web/src/generated/ops.ts is stale (run make generate-ops)
 ops-check:
 	@go run ./tools/cmd/opsgen -check
+
+## generate-permissions: Regenerate web/src/generated/permissions.ts from internal/books/atoms.go
+.PHONY: generate-permissions permissions-check
+generate-permissions:
+	@go run ./cmd/permsgen
+
+## permissions-check: Fail if web/src/generated/permissions.ts is stale (run make generate-permissions)
+permissions-check:
+	@go run ./cmd/permsgen -check
 
 ## tygo-install: Build the pinned tygo into GOBIN from tools/tygo/go.mod (a nested
 ## module, like staticcheck/mockery/deadcode: a dev-time generator that must not
@@ -920,7 +949,7 @@ coverage-check-short:
 	echo "✅ Coverage $$coverage% meets floor $$floor%"
 
 ## ci: Fast CI check (short tests — prop tests skipped; use test-nightly for full suite)
-ci: mocks-check staticcheck tasklint sdkguard ops-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
+ci: mocks-check staticcheck tasklint sdkguard ops-check permissions-check types-check bench-check pprof-check fmt-check tidy-check vet-darwin vet-integration genproto-exclude-root module-skew embed-check test-all-short coverage-check-short lint-errcheck-ratchet lint-deadcode-ratchet
 	@echo "✅ All CI checks passed!"
 
 ## ci-remote: Same gates as `make ci`, sharded across the CI_NODES runner pool
@@ -1201,6 +1230,83 @@ export-install-secrets:
 	@[ -n "$$AORG_OH_BIN" ] || (echo "ERROR: DEPLOY_BIN is not set. Add it to Makefile.local or export it."; exit 1)
 	@[ -n "$$AORG_OH_DB" ] || (echo "ERROR: DEPLOY_DB is not set. Set it to the main Pebble store path on DEPLOY_HOST (the --db / DATABASE_PATH value) in Makefile.local or export it."; exit 1)
 	@python3 scripts/export_offhost.py
+
+## service-stop: Stop ONLY the service on DEPLOY_HOST and wait until it is inactive (no raw sudo; R2 runbook Step 0; requires DEPLOY_HOST; DRY_RUN=1 looks and changes nothing)
+## service-start: Start ONLY the service on DEPLOY_HOST and wait until it is active (same sudoers lines, no new one; DRY_RUN=1 looks and changes nothing)
+#
+# The deploy user's sudoers drop-in already grants `systemctl stop|start <unit>`
+# for exactly DEPLOY_UNIT. scripts/service_control_offhost.py checks the state
+# first (already there: nothing to do), runs that one command, then waits until
+# the unit is `inactive` (stop) or `active` (start; `failed` ends the wait). The
+# owner's equivalents on the server are deploy/owner/service-stop.sh and
+# service-start.sh.
+DRY_RUN ?=
+service-stop service-start: export AORG_OH_HOST = $(DEPLOY_HOST)
+service-stop service-start: export AORG_OH_UNIT = $(DEPLOY_UNIT)
+service-stop service-start: export AORG_OH_GUARD = $(ROLLBACK_GUARD)
+service-stop service-start: export AORG_OH_DRY = $(DRY_RUN)
+service-stop: export AORG_OH_WHAT = stop
+service-start: export AORG_OH_WHAT = start
+.PHONY: service-stop service-start
+service-stop service-start:
+	@[ -n "$$AORG_OH_HOST" ] || (echo "ERROR: DEPLOY_HOST is not set. Add it to Makefile.local or export it."; exit 1)
+	@python3 scripts/service_control_offhost.py
+
+## cutover-blockers-list: List the rows that block the cutover on DEPLOY_HOST (a root-owned rollback helper, no raw sudo; the service must already be stopped) and copy the list and the rows file into OFFHOST_DIR on this machine (R2 runbook Step 0, Path B; requires DEPLOY_HOST, DEPLOY_BIN, DEPLOY_DB)
+#
+# The helper refuses unless the service unit is inactive; it never stops or
+# starts it. It runs `storage cutover-blockers list --out <scratch>` as the
+# service user and leaves two files in export_dir (mode 0600, the deploy user's):
+# aorg-cutover-blockers-<stamp>.txt (keys, steps, reasons: no values) and, when
+# something blocks, .json (the rows WITH their values, which can be credential
+# hashes). scripts/cutover_blockers_offhost.py copies them into $(OFFHOST_DIR)
+# (default ~/aorg-offhost/<UTC stamp>, mode 0700), checks size and sha256,
+# deletes the remote copies and prints the list. The owner's equivalent on the
+# server is deploy/owner/cutover-blockers-list.sh.
+cutover-blockers-list: export AORG_OH_WHAT = list
+cutover-blockers-list: export AORG_OH_HOST = $(DEPLOY_HOST)
+cutover-blockers-list: export AORG_OH_BIN = $(DEPLOY_BIN)
+cutover-blockers-list: export AORG_OH_DB = $(DEPLOY_DB)
+cutover-blockers-list: export AORG_OH_UNIT = $(DEPLOY_UNIT)
+cutover-blockers-list: export AORG_OH_GUARD = $(ROLLBACK_GUARD)
+cutover-blockers-list: export AORG_OH_DIR = $(OFFHOST_DIR)
+.PHONY: cutover-blockers-list
+cutover-blockers-list:
+	@[ -n "$$AORG_OH_HOST" ] || (echo "ERROR: DEPLOY_HOST is not set. Add it to Makefile.local or export it."; exit 1)
+	@[ -n "$$AORG_OH_BIN" ] || (echo "ERROR: DEPLOY_BIN is not set. Add it to Makefile.local or export it."; exit 1)
+	@[ -n "$$AORG_OH_DB" ] || (echo "ERROR: DEPLOY_DB is not set. Set it to the main Pebble store path on DEPLOY_HOST (the --db / DATABASE_PATH value) in Makefile.local or export it."; exit 1)
+	@python3 scripts/cutover_blockers_offhost.py
+
+## cutover-blockers-apply: Apply ONE fix or delete from a local request file (REQUEST=<file>) to the store on DEPLOY_HOST through a root-owned rollback helper (no raw sudo; the service must already be stopped; R2 runbook Step 0, Path B; requires DEPLOY_HOST, DEPLOY_BIN, DEPLOY_DB, REQUEST)
+#
+# REQUEST is a JSON file of yours (mode 0600): {"action":"fix","key":"<lowercase
+# hex>","value":"<base64>"} or {"action":"delete","key":"<lowercase hex>"}.
+# scripts/cutover_blockers_offhost.py checks it with the helper's own parser,
+# refuses if the host already holds a request, copies it to export_dir under the
+# fixed name, sets mode 0600 and checks size and sha256 there, runs the helper
+# (no arguments), copies the result file back and prints it. The helper deletes
+# the request after a success. A `delete` has no tracked undo before the R2
+# cutover: the restore point is a web-app backup taken before Step 0 and copied
+# off the host (`make rollback-restore ROLLBACK_ARCHIVE=<it>` restores the data
+# but also installs .prev). A refusal before the helper started anything prints
+# NOT-RUN and exits 4; this recipe then removes the request it sent. The owner's
+# equivalent on the server is deploy/owner/cutover-blockers-apply.sh.
+REQUEST ?=
+cutover-blockers-apply: export AORG_OH_WHAT = apply
+cutover-blockers-apply: export AORG_OH_HOST = $(DEPLOY_HOST)
+cutover-blockers-apply: export AORG_OH_BIN = $(DEPLOY_BIN)
+cutover-blockers-apply: export AORG_OH_DB = $(DEPLOY_DB)
+cutover-blockers-apply: export AORG_OH_UNIT = $(DEPLOY_UNIT)
+cutover-blockers-apply: export AORG_OH_GUARD = $(ROLLBACK_GUARD)
+cutover-blockers-apply: export AORG_OH_DIR = $(OFFHOST_DIR)
+cutover-blockers-apply: export AORG_OH_REQUEST = $(REQUEST)
+.PHONY: cutover-blockers-apply
+cutover-blockers-apply:
+	@[ -n "$$AORG_OH_HOST" ] || (echo "ERROR: DEPLOY_HOST is not set. Add it to Makefile.local or export it."; exit 1)
+	@[ -n "$$AORG_OH_BIN" ] || (echo "ERROR: DEPLOY_BIN is not set. Add it to Makefile.local or export it."; exit 1)
+	@[ -n "$$AORG_OH_DB" ] || (echo "ERROR: DEPLOY_DB is not set. Set it to the main Pebble store path on DEPLOY_HOST (the --db / DATABASE_PATH value) in Makefile.local or export it."; exit 1)
+	@[ -n "$$AORG_OH_REQUEST" ] || (echo "ERROR: REQUEST is not set. Pass REQUEST=<your request file> (see the comment above this target)."; exit 1)
+	@python3 scripts/cutover_blockers_offhost.py
 
 ## install-rollback-helpers: The owner's one-time install of the rollback helper bundle ON THE DEPLOY HOST: dry run by default, APPLY=1 installs (needs DEPLOY_BIN, DEPLOY_DB; see ROLLBACK_INSTALL_ARGS)
 #

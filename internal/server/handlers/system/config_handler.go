@@ -16,11 +16,14 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
+	coreauth "github.com/falkcorp/mediacore/auth"
 	coreconfig "github.com/falkcorp/mediacore/config"
 	"github.com/gin-gonic/gin"
 )
@@ -264,11 +267,27 @@ func (h *Handler) configActor(c *gin.Context, f config.Facade) config.Actor {
 	if u, ok := servermiddleware.CurrentUser(c); ok {
 		a.Subject = u.ID
 	}
-	// The owner proof is the one every owner action uses: a verified
-	// Cloudflare Access sign-in as the configured owner. No owner set means
-	// no proof (OwnerProofWhyNot fails closed on an empty address).
-	a.Owner = auth.OwnerProofWhyNot(c.Request.Context(), f.Snapshot().OwnerEmail, "") == ""
+	a.Owner = h.ownerProofWhyNot(c, f.Snapshot().OwnerEmail) == ""
 	return a
+}
+
+// ownerProofWhyNot is the owner proof every owner action uses, as "" when this
+// request is the owner and otherwise why not: a verified Cloudflare Access
+// sign-in as the configured owner. No owner set means no proof (both forms
+// fail closed on an empty address). Under core identity the sign-in is the
+// Access extension's principal carrying AssuranceOwner
+// (cfaccess.OwnerProofWhyNotCore), the same decision the owner gate and the
+// Repairs routes make; the legacy request context the HEAD form reads is never
+// filled there, so it would refuse the owner and name the wrong reason for
+// everyone else. configActor decides Actor.Owner with it and respondProtected
+// words the refusal with it, so the two cannot disagree.
+func (h *Handler) ownerProofWhyNot(c *gin.Context, ownerEmail string) string {
+	ctx := c.Request.Context()
+	if _, bridged := legacyauth.IdentityFrom(ctx); bridged {
+		p, _ := coreauth.PrincipalFrom(ctx)
+		return cfaccess.OwnerProofWhyNotCore(p, ownerEmail, "")
+	}
+	return auth.OwnerProofWhyNot(ctx, ownerEmail, "")
 }
 
 // configCan is Actor.Can for this request. core:admin is HEAD's admin role,
@@ -277,6 +296,15 @@ func (h *Handler) configActor(c *gin.Context, f config.Facade) config.Actor {
 // held when the principal holds an atom whose native scopes include it.
 func (h *Handler) configCan(c *gin.Context) func(string) bool {
 	return func(perm string) bool {
+		// Under core identity (F4-08 B7) every answer is the principal stage 12
+		// bound: core:admin is the permission itself (key scoping applied),
+		// any other is held when the principal holds an atom whose native
+		// scopes include it, and there is no first-run grant: it read books'
+		// own user count, which is not the account record once core owns
+		// identity.
+		if id, bridged := legacyauth.IdentityFrom(c.Request.Context()); bridged {
+			return h.configCanBridged(c, id.Bridge, perm)
+		}
 		if perm == config.FirstRunPerm {
 			return h.configFirstRun != nil && h.configFirstRun()
 		}
@@ -295,6 +323,34 @@ func (h *Handler) configCan(c *gin.Context) func(string) bool {
 		}
 		return false
 	}
+}
+
+// configCanBridged is configCan under core identity. core:admin keeps the
+// legacy branch's whole test, HEAD's admin-role test as every other admin
+// site writes it (handlers/user.go inviteMarkerMayBind): the active caller
+// holds the admin role by name and its credential may act as admin
+// (APIKeyMayActAsAdmin, through the bridge), and under core identity the
+// principal must also hold core:admin (AdminHeld). Holding core:admin alone,
+// as through a custom role granted it after the cutover, is not HEAD's admin
+// (F4-08 B10y, item 5).
+func (h *Handler) configCanBridged(c *gin.Context, b *legacyauth.Bridge, perm string) bool {
+	ctx := c.Request.Context()
+	switch {
+	case perm == config.FirstRunPerm:
+		return false
+	case perm == "core:admin":
+		u, ok := servermiddleware.CurrentUser(c)
+		return ok && u != nil && u.Status == "active" && slices.Contains(u.Roles, "admin") &&
+			servermiddleware.APIKeyMayActAsAdmin(c) && b.AdminHeld(ctx)
+	case h.configAtoms == nil:
+		return false
+	}
+	for _, atom := range h.configAtoms(perm) {
+		if b.Can(ctx, string(atom)) {
+			return true
+		}
+	}
+	return false
 }
 
 // respondConfigUpdateError maps the Facade's error to a status and the JSON
@@ -349,7 +405,7 @@ func (h *Handler) respondProtected(c *gin.Context, err error, first *coreconfig.
 	case first.Need == coreconfig.ProtectOwner:
 		msg = "the owner's sign-in is required to change " + string(first.Path)
 		if f := h.facade(); f != nil {
-			if why := auth.OwnerProofWhyNot(c.Request.Context(), f.Snapshot().OwnerEmail, ""); why != "" {
+			if why := h.ownerProofWhyNot(c, f.Snapshot().OwnerEmail); why != "" {
 				msg = why + " (" + string(first.Path) + ")"
 			}
 		}

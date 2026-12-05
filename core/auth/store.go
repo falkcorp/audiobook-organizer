@@ -1,7 +1,7 @@
 // file: core/auth/store.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: c69ddd70-3f1b-4605-9604-d1be29ba81d9
-// last-edited: 2026-11-11
+// last-edited: 2026-11-21
 
 package auth
 
@@ -35,7 +35,10 @@ import (
 // interface declaring more than 8 entries (interface-width), so Store embeds
 // one interface per record family. The method set is the spec's, plus the
 // members F4-02 coins (seams.d/F4-02.md): DeleteUser, GuardUser,
-// ScanIdentities, ScanOneTime and DeleteOneTime.
+// ScanIdentities, ScanOneTime and DeleteOneTime. Two writers' needs are not in
+// it, each on a narrow interface its one consumer holds: PasswordRehasher (the
+// sign-in's rehash) and RestoreLineage (the restore hook's password lineage).
+// authstore.Store implements them next to Store.
 //
 // A lookup of an absent record returns an error wrapping ErrNotFound.
 type Store interface {
@@ -44,8 +47,85 @@ type Store interface {
 	APIKeyStore
 	OneTimeStore
 	IdentityStore
-	// StageMerge rewrites the owner of every record of plan (Admin.StageUserMerge).
-	StageMerge(b *storage.Batch, plan UserMergePlan) error
+	RestoreEpochStore
+	MergeStore
+}
+
+// MergeStore is the merge family of Store (Admin.PlanUserMerge and
+// Admin.StageUserMerge; the records a merge moves are the ones the store
+// holds, so reading and re-owning them is the store's, never core's or a
+// module's).
+type MergeStore interface {
+	// MergeRows reads every record a merge of source moves to another user, as
+	// the stored bytes (the Expect value StageMerge checks): each of source's
+	// API keys and linked sign-ins, and the allow-list row of source's e-mail
+	// address when one exists. The rows come back in a stable order, so two
+	// reads of unchanged records are equal. A record it cannot decode is an
+	// error (ErrUndecodableRecord): a merge must not leave it behind.
+	MergeRows(ctx context.Context, source UserID) ([]MergeRow, error)
+	// StageMerge rewrites the owner of every row from source to target. Each
+	// row's write is derived from the bytes in row.Seen and expects them, so a
+	// record changed since MergeRows read it fails the commit with
+	// storage.ErrConflict.
+	StageMerge(b *storage.Batch, source, target UserID, rows []MergeRow) error
+}
+
+// Lineage is what LineageReader.PasswordLineage reads of one user's password,
+// two opaque strings that are compared for equality and nothing else.
+//
+// For a record this store wrote, Effective is moved by SetPassword (every real
+// set, reset or clear), carried unchanged by PasswordRehasher.RehashPassword
+// and PutUser, and "" when there is no password. A record with no stored
+// lineage (one written before lineages existed, or imported) has Effective ==
+// FromHash. Effective is whatever the row stores, so a row copied in from
+// elsewhere (a restore) can name any lineage next to any hash; nothing about it
+// proves the hash was ever set under that lineage. FromHash does not depend on
+// the stored field: it is the lineage a password set to the stored hash would
+// start, so it equals another record's Effective only when that record's
+// password is, or was carried forward from, this very hash.
+type Lineage struct {
+	Effective string
+	FromHash  string
+}
+
+// PasswordRehasher is the sign-in's write of a rehash (Service.rehashPassword,
+// §4.5's transparent rehash). It is not part of UserStore: only the sign-in
+// path rehashes, and it is injected as Deps.Rehasher (authstore.Store).
+type PasswordRehasher interface {
+	// RehashPassword stages u with hash, the same password under a stronger
+	// derivation, with the same version rule as UserStore.PutUser. Unlike
+	// UserStore.SetPassword it is not a change of password: the user's password
+	// lineage is kept as it is. The stored user must have a password; hash must
+	// be a non-empty argon2id or bcrypt PHC hash (ErrBadInput otherwise).
+	RehashPassword(b *storage.Batch, u *User, hash string) error
+}
+
+// LineageReader reads the password lineage of a user (see Lineage). It is the
+// restore hook's read of a store, the live one (RestoreDeps.Lineage) and the
+// pre-swap one (RestoreDeps.PreviousLineage).
+type LineageReader interface {
+	// PasswordLineage reads the opaque lineage of id's password, from one
+	// decoded row (see Lineage). Compare its values for equality only. An
+	// absent user is ErrNotFound.
+	PasswordLineage(ctx context.Context, id UserID) (Lineage, error)
+}
+
+// RestoreLineage is the restore hook's view of the live store's password
+// lineage: the read, and the one write that replaces a lineage. It is not part
+// of UserStore: nothing outside the restore hook reads another store's lineage
+// or sets one, so only RestoreDeps carries it (authstore.Store).
+type RestoreLineage interface {
+	LineageReader
+	// AdoptPasswordLineage stages u with its stored password hash kept and its
+	// password lineage set to lineage. The restored row's stored lineage came
+	// from an archive and may name anything, so a restore that keeps the
+	// password replaces it with the one the pre-swap store reads for that
+	// password (LineageReader.PasswordLineage, Lineage.Effective); the restore
+	// hook is the one caller that does, and the store cannot check that the
+	// value came from that read, only that it is not "". The stored user must
+	// have a password and lineage must not be "" (ErrBadInput); the version
+	// rule is PutUser's.
+	AdoptPasswordLineage(b *storage.Batch, u *User, lineage string) error
 }
 
 // UserStore is the user family of Store.
@@ -120,6 +200,12 @@ type OneTimeStore interface {
 	// DeleteOneTime stages the deletion of the token of kind whose public ID
 	// is id, with an Expect on its stored bytes.
 	DeleteOneTime(b *storage.Batch, kind OneTimeKind, id string) error
+	// PutOneTime stages t over the stored token of kind t.Kind whose public ID
+	// is t.ID, keeping the token's stored secret hash, with an Expect on the
+	// bytes it read: a take or another rewrite that lands first fails the
+	// commit (storage.ErrConflict), so a rewrite can never bring back a token
+	// a racing accept spent. auth.ErrNotFound when there is no such token.
+	PutOneTime(b *storage.Batch, t *OneTimeToken) error
 }
 
 // IdentityStore is the external-identity and invite allow-list family of
@@ -130,6 +216,31 @@ type IdentityStore interface {
 	IdentityBySubject(ctx context.Context, provider, subject string) (*ExternalIdentity, error)
 	ScanIdentities(ctx context.Context, user UserID) iter.Seq2[*ExternalIdentity, error] // user "" = every identity
 	InviteAllowed(ctx context.Context, email string) (bool, error)
+}
+
+// RestoreEpochRun is the one record of RestoreEpochStore: what PostRestore's
+// step 3 did for one restore run, staged in the same batch as the sign-in
+// deletion and the credential-epoch bump it describes.
+type RestoreEpochRun struct {
+	// RunKey names the restore run (RestoreDeps.RunKey).
+	RunKey string
+	// Bumped and SignInsDeleted are the counts the run reported, so a re-run
+	// that finds its own key reports them again instead of 0.
+	Bumped, SignInsDeleted int
+}
+
+// RestoreEpochStore is the restore-run family of Store: the marker that makes
+// PostRestore's credential-epoch bump idempotent across a crash. A bump is a
+// read-modify-write (epoch+1), so a re-run cannot tell its own committed bump
+// from a stale one by looking at the users; the marker, committed with the
+// bump, can.
+type RestoreEpochStore interface {
+	// RestoreEpochRun is the marker of the last run that bumped the epochs;
+	// ok is false when no run has.
+	RestoreEpochRun(ctx context.Context) (run RestoreEpochRun, ok bool, err error)
+	// StageRestoreEpochRun stages r as the marker, replacing any earlier run's.
+	// A batch that stages it twice fails with an error.
+	StageRestoreEpochRun(b *storage.Batch, r RestoreEpochRun) error
 }
 
 // Importer is how an app's cutover step brings the identities it held before

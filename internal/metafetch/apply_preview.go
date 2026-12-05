@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
@@ -350,7 +349,7 @@ func (mfs *Service) previewRename(book *database.Book, after previewAfter, write
 	switch {
 	case !writeBack:
 		return RenamePreview{Reason: "write_back is off: no file work"}
-	case !config.AppConfig.AutoRenameOnApply:
+	case !AutoRenamePolicy():
 		return RenamePreview{Reason: "auto_rename_on_apply is off"}
 	}
 	target, ok := mfs.existingLibraryCopy(book)

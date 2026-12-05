@@ -11,7 +11,7 @@ package logger
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
 	slogRatchetFileCeiling = 263
-	slogRatchetCallCeiling = 1442
+	slogRatchetCallCeiling = 1440
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -195,7 +195,7 @@ var slogRatchet = map[string]int{
 	"internal/remux/transcode.go":                                7,
 	"internal/scheduler/full_sweep.go":                           2,
 	"internal/scheduler/interval_clock.go":                       3,
-	"internal/scheduler/scheduler.go":                            12,
+	"internal/scheduler/scheduler.go":                            10,
 	"internal/scheduler/tasks.go":                                12,
 	"internal/search/bleve_index.go":                             3,
 	"internal/search/register.go":                                5,

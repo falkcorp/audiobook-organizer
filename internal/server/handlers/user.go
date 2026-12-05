@@ -9,6 +9,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	coreauth "github.com/falkcorp/mediacore/auth"
@@ -75,6 +77,19 @@ type UserHandler struct {
 	// emailSetter sets another user's email as verified (SetUserEmail). nil
 	// when the store lacks the capability; SetUserEmail then refuses.
 	emailSetter database.AdminEmailSetter
+	// mailStore is books' delivery record of core invites' e-mail, used only
+	// under core identity (invite_identity.go). nil when the store lacks the
+	// capability; the record is UI and resend data and is then not kept.
+	mailStore database.InviteMailStore
+	// accepts is books' record of each accepted invite, which the accepted list
+	// is read from under core identity (acceptedInvitesUnderIdentity). nil when
+	// the store lacks the capability, and the list is then empty.
+	accepts database.InviteAcceptStore
+	// outcomes is books' record of the Cloudflare guest-policy sync's outcome per
+	// accepted core invite, joined to each accept by invite id for the list's
+	// guest_policy_* members (acceptedInvitesUnderIdentity). nil when the store
+	// lacks the capability.
+	outcomes database.GuestPolicyStore
 	// acceptChecker runs accept's own checks for the public lookup, so it
 	// answers 404 whenever accept would refuse. nil when the store lacks the
 	// capability; the lookup then checks only missing, used and expired.
@@ -103,6 +118,15 @@ func NewUserHandler(store UserStore) *UserHandler {
 	if es, ok := database.AsCapability[database.AdminEmailSetter](store); ok {
 		h.emailSetter = es
 	}
+	if ms, ok := database.AsCapability[database.InviteMailStore](store); ok {
+		h.mailStore = ms
+	}
+	if gp, ok := database.AsCapability[database.GuestPolicyStore](store); ok {
+		h.outcomes = gp
+	}
+	if ia, ok := database.AsCapability[database.InviteAcceptStore](store); ok {
+		h.accepts = ia
+	}
 	if ac, ok := database.AsCapability[database.InviteAcceptChecker](store); ok {
 		h.acceptChecker = ac
 	}
@@ -125,11 +149,30 @@ func generateToken() string {
 }
 
 // ListUsers handles GET /api/v1/users — returns all users (admin only).
+//
+// Under core identity the accounts are core's (after M3 books' store holds no
+// user row and this list would be empty): the list is core's every account,
+// _system included as HEAD's list included its system user, read through
+// Identity.Users as core's own GET /api/core/v1/users reads it. The route's
+// permission is already judged at stage 13 (users.manage), so an API key that
+// holds it is answered, as at HEAD. With no Users handle the route refuses; it
+// never falls back to books' store.
 func (h *UserHandler) ListUsers(c *gin.Context) {
-	users, err := h.store.ListUsers()
-	if err != nil {
-		httputil.InternalError(c, "failed to list users", err)
-		return
+	var users []database.User
+	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		got, err := listUsersUnderIdentity(c.Request.Context(), id)
+		if err != nil {
+			httputil.InternalError(c, "failed to list users", err)
+			return
+		}
+		users = got
+	} else {
+		got, err := h.store.ListUsers()
+		if err != nil {
+			httputil.InternalError(c, "failed to list users", err)
+			return
+		}
+		users = got
 	}
 	safe := make([]gin.H, 0, len(users))
 	for _, u := range users {
@@ -145,6 +188,27 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 	httputil.RespondWithOK(c, gin.H{"users": safe, "count": len(safe)})
 }
 
+// listUsersUnderIdentity is every account core holds, in core's order, as
+// HEAD's user record (legacyauth.LegacyUserFromCore, the mapping the store's
+// account list uses too, so the page and the store agree on every word). Any
+// read error fails the list: a list that silently left an account out would
+// read as that account being gone.
+func listUsersUnderIdentity(ctx context.Context, id *legacyauth.Identity) ([]database.User, error) {
+	if id.Users == nil {
+		return nil, errNoIdentityUsers
+	}
+	var out []database.User
+	for u, err := range id.Users.Users(ctx, coreauth.UserFilter{}) {
+		if err != nil {
+			return nil, err
+		}
+		if u != nil {
+			out = append(out, legacyauth.LegacyUserFromCore(u))
+		}
+	}
+	return out, nil
+}
+
 // CreateInvite handles POST /api/v1/users/invite — generates an invite token.
 //
 // With an email the invite is addressed to that person: on accept the email
@@ -153,6 +217,10 @@ func (h *UserHandler) ListUsers(c *gin.Context) {
 // the request: the response still carries the token and invite_url, so the
 // admin can hand the link over by hand, plus email_sent=false and email_error.
 func (h *UserHandler) CreateInvite(c *gin.Context) {
+	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		h.createInviteUnderIdentity(c, id)
+		return
+	}
 	var req struct {
 		Username  string `json:"username" binding:"required"`
 		RoleID    string `json:"role_id" binding:"required"`
@@ -275,7 +343,13 @@ func newPendingInviteView(inv *database.Invite, withToken bool) *pendingInviteVi
 // With auth disabled there is no caller to tell apart and the credential
 // guard is off as well, so every token is shown, as before.
 func (h *UserHandler) inviteTokenVisible(c *gin.Context, inv *database.Invite) bool {
-	if !h.authEnabled {
+	// "Auth off" is HEAD's wiring flag, or, under core identity (F4-08 B7), the
+	// auth-disabled principal: the flag is books' own and is not read there.
+	if b, bridged := legacyauth.BridgeFrom(c.Request.Context()); bridged {
+		if b.AuthOff(c.Request.Context()) {
+			return true
+		}
+	} else if !h.authEnabled {
 		return true
 	}
 	if !servermiddleware.CredentialChangeAllowed(c) {
@@ -285,7 +359,8 @@ func (h *UserHandler) inviteTokenVisible(c *gin.Context, inv *database.Invite) b
 		return true
 	}
 	actor, ok := servermiddleware.CurrentUser(c)
-	return ok && actor != nil && actor.Status == "active" && slices.Contains(actor.Roles, adminRole) && servermiddleware.APIKeyMayActAsAdmin(c)
+	return ok && actor != nil && actor.Status == "active" && slices.Contains(actor.Roles, adminRole) && servermiddleware.APIKeyMayActAsAdmin(c) &&
+		!legacyauth.AdminRefused(c.Request.Context())
 }
 
 // findInvite resolves an admin route's invite ID to the invite, or nil.
@@ -308,6 +383,10 @@ func (h *UserHandler) findInvite(id string) (*database.Invite, error) {
 // ListInvites handles GET /api/v1/users/invites — returns active invites,
 // each with its ID and, only where inviteTokenVisible allows, its token.
 func (h *UserHandler) ListInvites(c *gin.Context) {
+	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		h.listInvitesUnderIdentity(c, id)
+		return
+	}
 	invites, err := h.store.ListActiveInvites()
 	if err != nil {
 		httputil.InternalError(c, "failed to list invites", err)
@@ -333,6 +412,10 @@ func (h *UserHandler) ListInvites(c *gin.Context) {
 // DeleteInvite handles DELETE /api/v1/users/invites/:id — revokes an invite
 // by its ID (database.InviteID), never its token.
 func (h *UserHandler) DeleteInvite(c *gin.Context) {
+	if idn, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		h.deleteInviteUnderIdentity(c, idn)
+		return
+	}
 	id := c.Param("id")
 	inv, err := h.findInvite(id)
 	if err != nil {
@@ -463,6 +546,14 @@ func (h *UserHandler) SetUserEmail(c *gin.Context) {
 		httputil.RespondWithInternalError(c, "setting emails is not supported by this store")
 		return
 	}
+	// Under core identity (F4-08 B7) the actor must also hold core:admin; the
+	// role test above stays as HEAD's, and this is a further refusal. It follows
+	// the store-capability check only because the pin test's anchor text runs
+	// through that check; nothing is read or written between the two.
+	if legacyauth.AdminRefused(c.Request.Context()) {
+		httputil.RespondWithForbidden(c, "setting another user's email needs the admin role")
+		return
+	}
 	var req struct {
 		Email *string `json:"email"`
 	}
@@ -476,6 +567,12 @@ func (h *UserHandler) SetUserEmail(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
+	// Under core identity the account record is core's: the write below goes to
+	// core's SetUserEmail (invite_identity.go), after every gate above.
+	if idn, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		h.setUserEmailUnderIdentity(c, idn, id, email)
+		return
+	}
 	previous, err := h.emailSetter.SetUserEmailAsAdmin(id, email)
 	switch {
 	case errors.Is(err, database.ErrUserNotFound):

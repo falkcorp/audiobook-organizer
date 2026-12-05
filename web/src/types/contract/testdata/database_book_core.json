@@ -18,6 +18,12 @@
   "isbn10": "synthetic-ISBN10",
   "isbn13": "synthetic-ISBN13",
   "asin": "synthetic-ASIN",
+  "name_identifiers": {
+    "asin": "synthetic-ASIN",
+    "asin_source": "synthetic-ASINSource",
+    "isbn13": "synthetic-ISBN13",
+    "isbn_source": "synthetic-ISBNSource"
+  },
   "abridged": true,
   "subtitle": "synthetic-Subtitle",
   "page_count": 7,
@@ -57,6 +63,7 @@
   "quarantine_reason": "synthetic-QuarantineReason",
   "quarantined_at": "2026-01-02T03:04:05Z",
   "created_at": "2026-01-02T03:04:05Z",
+  "added_at": "2026-01-02T03:04:05Z",
   "updated_at": "2026-01-02T03:04:05Z",
   "metadata_updated_at": "2026-01-02T03:04:05Z",
   "last_written_at": "2026-01-02T03:04:05Z",

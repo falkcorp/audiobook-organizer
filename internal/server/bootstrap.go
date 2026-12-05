@@ -61,8 +61,14 @@ const (
 // dataDir must be the already-cleaned application data directory (caller is
 // responsible for sanitising the value — mirrors ConsumeBootstrapToken).
 func InitStartupReadOnlyKey(store startupKeyStore, dataDir string) error {
-	// Revoke any previously emitted startup read-only key so old tokens don't
-	// accumulate in the database.
+	// Forget the previous start's key id: this deletes the two settings rows
+	// (startup_readonly_key_id and its expiry) and nothing else. The previous
+	// key's apikey: row is NOT revoked or deleted; it stays "active" until its
+	// 24 h expiry, so every start adds one more such row. Under core identity
+	// this writer does not run (server_lifecycle.go gates it on
+	// s.identity == nil): core's auth.BootWrites revokes every non-revoked
+	// "Startup read-only key" by name (core/auth/bootwrites.go), which also
+	// clears the leftovers M3 imports.
 	if prev, err := store.GetSetting(readonlyKeyNameSetting); err == nil && prev != nil && prev.Value != "" {
 		_ = store.DeleteSetting(readonlyKeyNameSetting)
 		_ = store.DeleteSetting(readonlyKeyExpiresSetting)
@@ -303,6 +309,18 @@ type bootstrapRequest struct {
 // handleBootstrap exchanges a one-time bootstrap token for a full-privilege API key.
 // Wired to a public (unauthenticated) route.
 func (s *Server) handleBootstrap(c *gin.Context) {
+	// Under core identity the bootstrap token is core's (POST
+	// /api/core/v1/auth/bootstrap redeems it). This route refuses first, before
+	// the limiter, the body, the settings or any account is touched: books'
+	// own hash and expiry settings can outlive a HEAD boot, and honouring a
+	// stale one would spend a token, find or create an admin and fail at
+	// CreateAPIKey, or (for an expired one) remove core's token file, which
+	// carries the same name. The body is the one an unmatched token has always
+	// had.
+	if s.identity != nil {
+		httputil.RespondWithUnauthorized(c, "invalid bootstrap token")
+		return
+	}
 	// Behind the Cloudflare tunnel c.ClientIP() is a connector's address (the
 	// connectors are LAN hosts shared by every visitor), which would put every
 	// caller in one bucket and let one attacker lock the owner out of

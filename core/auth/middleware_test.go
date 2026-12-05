@@ -33,7 +33,7 @@ type seen struct {
 	actor   audit.Actor
 }
 
-func serve(t *testing.T, svc *auth.Service, r *http.Request) (*httptest.ResponseRecorder, seen) {
+func serve(t testing.TB, svc *auth.Service, r *http.Request) (*httptest.ResponseRecorder, seen) {
 	t.Helper()
 	var got seen
 	h := svc.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +95,7 @@ func forwardedProto(r *http.Request, proto string) *http.Request {
 func (f *fx) withSettings(t *testing.T, st auth.Settings) *auth.Service {
 	t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_"}}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Settings: func() auth.Settings { return st },
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func (f *fx) withSettings(t *testing.T, st auth.Settings) *auth.Service {
 func (f *fx) withExtensions(t *testing.T, exts ...auth.Extension) (*auth.Service, error) {
 	t.Helper()
 	return auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_"}}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Settings: f.liveSettings, Extensions: exts,
 	})
 }
@@ -388,7 +388,7 @@ func TestStage12_StoreErrorIs503(t *testing.T) {
 	dick := f.user("dick", "gotham.detective")
 	is := f.issue(t, dick)
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: failingStore{f.st}, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: failingStore{f.st}, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -61,9 +61,9 @@ type cachedApplyService interface {
 	// used to delete the book's cached candidates after every write, the
 	// candidate it had just applied included, so an auto-apply that did not
 	// mark the book applied left it with neither a status nor a candidate.
-	// The store drops the row itself when the apply changes the book's title
-	// or author (database candidateSearchIdentityChanged); otherwise the row
-	// still answers for the book and stays.
+	// When the apply changes the book's title or author the store marks the
+	// row Stale (database candidateSearchIdentityChanged); the row is not
+	// deleted. Otherwise it still answers for the book and stays.
 	// FinishApplyFileWork is the shared file-side sequel to an apply: cover
 	// download, file I/O, and a tag write that happens exactly once.
 	// checkpoint, when non-nil, is the caller's scan stand-down check, re-run
@@ -78,7 +78,7 @@ type cachedApplyService interface {
 	RenamePreflightWithOptions(id string, candidate metafetch.MetadataCandidate, fields []string, opts metafetch.ApplyOptions) error
 }
 
-// searchQueryResolverReader is what metabatch.ResolveCandidateSearchQuery
+// searchQueryResolverReader is what metabatch.ResolveCandidateSearchQueryMemo
 // reads besides the book itself.
 type searchQueryResolverReader interface {
 	// BookDirLister: the resolver reads the other rows in a book's folder
@@ -110,6 +110,10 @@ type bookReader interface {
 	// RejectedCandidateReader feeds the gate's owner-rejected leg
 	// (applygate.LoadRejections): the same store the reject handler writes.
 	metafetch.RejectedCandidateReader
+	// SettingReader serves the transcript-first ladder's rollback flag
+	// (batchPrimaryQuery): the apply paths must resolve the same primary
+	// query the fetch did, flag off included.
+	metabatch.SettingReader
 }
 
 // bulkManualOnlyGuard builds the certainty gate's owner-manual-only input
@@ -547,7 +551,7 @@ func planCachedApply(svc cachedApplyReader, books bookReader, id string, claims 
 	// (applygate.OwnerReviewOverridable) -- the lane sends a pin for whatever
 	// it showed, so a pin is no proof the owner meant to undo a rejection.
 	rowReview := pin != nil && pin.IsRowReview()
-	guard := bulkManualOnlyGuard(books, book, rowReview, metabatch.ResolveCandidateSearchQuery(books, book).Title)
+	guard := bulkManualOnlyGuard(books, book, rowReview, batchPrimaryQuery(books, book).Title)
 	rejections := applygate.LoadRejections(books, book.ID)
 	// The book's files are read ONCE and serve both the gate (its canonical
 	// runtime) and the refusal fingerprint, so a refusal is remembered against
@@ -681,7 +685,7 @@ func planOpResultApply(books bookReader, id string, cr CandidateResult, claims *
 //
 // The proof is two facts, both about the book as it is NOW:
 //   - the batch fetch would search it by a transcribed title today
-//     (metabatch.ResolveCandidateSearchQuery: its stored title is still
+//     (metabatch.ResolveCandidateSearchQueryMemo: its stored title is still
 //     unsearchable and that transcription is still the first usable one);
 //   - the cache row was written for exactly that query and a current author
 //     (metafetch.Service.CachedQueryMatchesIdentity).
@@ -696,7 +700,7 @@ func cachedTranscribedSearch(svc cachedApplyReader, books bookReader, entry *met
 	if idErr == nil || !errors.Is(idErr, metafetch.ErrStaleMetadataCache) {
 		return applygate.TranscribedSearch{}
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || !metabatch.IsTranscribedSource(cur.Source) {
 		return applygate.TranscribedSearch{}
 	}
@@ -704,12 +708,12 @@ func cachedTranscribedSearch(svc cachedApplyReader, books bookReader, entry *met
 		return applygate.TranscribedSearch{}
 	}
 	return applygate.TranscribedSearch{Query: cur.Title, Author: cur.Author, Source: cur.Source, ExplainsStaleIdentity: true,
-		FirstFilePath: transcribedFirstFile(books, book)}
+		FirstFilePath: transcribedFirstFile(books, book), OwnTitleSearchable: metabatch.OwnTitleSearchable(books, book, nil)}
 }
 
 // cachedFolderSearchExplains reports whether a cached row's stale identity is
 // explained by the folder-parse variant: the book still resolves to a
-// folder_person_title query (metabatch.ResolveCandidateSearchQuery: its stored
+// folder_person_title query (metabatch.ResolveCandidateSearchQueryMemo: its stored
 // title is a person's name or its own author, and
 // metadata_fetch.folder_parse_person_title is on) and the row was fetched for
 // exactly that query and the book's current author
@@ -722,7 +726,7 @@ func cachedFolderSearchExplains(svc cachedApplyReader, books bookReader, entry *
 	if idErr == nil || !errors.Is(idErr, metafetch.ErrStaleMetadataCache) || !config.Snapshot().MetadataFetch.FolderParsePersonTitle {
 		return false
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || cur.Source != metabatch.SearchQuerySourceFolderPersonTitle {
 		return false
 	}
@@ -744,7 +748,7 @@ func transcribedFirstFile(books bookReader, book *database.Book) string {
 
 // searchedByStandIn reports whether an op-result candidate's fetch searched a
 // stand-in for the book's title (a transcription or the folder name,
-// metabatch.ResolveCandidateSearchQuery) rather than the title itself.
+// metabatch.ResolveCandidateSearchQueryMemo) rather than the title itself.
 func searchedByStandIn(cr CandidateResult) bool {
 	return cr.SearchQuerySource != "" && cr.SearchQuerySource != metabatch.SearchQuerySourceTitle
 }
@@ -759,12 +763,12 @@ func opResultTranscribedSearch(books bookReader, book *database.Book, cr Candida
 	if cr.SearchQuery == "" || !metabatch.IsTranscribedSource(cr.SearchQuerySource) {
 		return applygate.TranscribedSearch{}
 	}
-	cur := metabatch.ResolveCandidateSearchQuery(books, book)
+	cur := batchPrimaryQuery(books, book)
 	if !cur.Usable || cur.Title != cr.SearchQuery || !metabatch.IsTranscribedSource(cur.Source) {
 		return applygate.TranscribedSearch{}
 	}
 	return applygate.TranscribedSearch{Query: cur.Title, Author: cur.Author, Source: cur.Source,
-		FirstFilePath: transcribedFirstFile(books, book)}
+		FirstFilePath: transcribedFirstFile(books, book), OwnTitleSearchable: metabatch.OwnTitleSearchable(books, book, nil)}
 }
 
 // excludedFromPreview reports whether the bulk-apply preview leaves this book

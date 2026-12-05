@@ -1,7 +1,7 @@
 // file: core/auth/authtest/storesuite.go
-// version: 1.1.1
+// version: 1.2.0
 // guid: 8cf164e8-2a54-46de-8eed-b0912673891b
-// last-edited: 2026-11-12
+// last-edited: 2026-11-21
 
 // Package authtest is the conformance kit of auth.Store and auth.Importer
 // (05-authn §3.4, §10 TestNativeStore_RoundTrip): StoreSuite runs every case
@@ -30,6 +30,10 @@ import (
 type Fixture struct {
 	// Store is the identity store.
 	Store auth.Store
+	// Rehasher and Lineage are the narrow interfaces the sign-in rehash and the
+	// restore hook hold (they are not part of auth.Store): the same store.
+	Rehasher auth.PasswordRehasher
+	Lineage  auth.RestoreLineage
 	// Importer imports into the same keyspace.
 	Importer auth.Importer
 	// NewBatch opens a batch every write of Store and Importer can join.
@@ -62,6 +66,10 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"UsernameUnique", usernameUnique},
 		{"UsernameRenameMovesIndex", usernameRename},
 		{"PasswordHashKeptByPutUser", passwordKept},
+		{"PasswordLineageFollowsSetsNotRehashes", passwordLineage},
+		{"PasswordLineageOfRecordsWithoutOne", passwordLineageDefault},
+		{"RehashPasswordRefusals", rehashRefusals},
+		{"AdoptPasswordLineage", adoptLineage},
 		{"DeleteUser", deleteUser},
 		{"GuardUserConflictsOnChange", guardUser},
 		{"UndecodableUserIsPerRecord", undecodableUser},
@@ -72,6 +80,7 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"TouchSessionLosesToDelete", touchSessionRace},
 		{"RestampSession", restampSession},
 		{"RevokeSignInsBefore", revokeSignIns},
+		{"RestoreEpochRunRoundTrip", restoreEpochRun},
 		{"APIKeyRoundTrip", apiKeyRoundTrip},
 		{"APIKeyRefusesEmptyOrWildcardScopes", apiKeyScopes},
 		{"APIKeyNeedsStoredOwner", apiKeyOwner},
@@ -83,8 +92,10 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"OneTimeConcurrentTakesOneWins", oneTimeConcurrent},
 		{"OneTimeLookupDoesNotSpend", oneTimeLookup},
 		{"OneTimeDeleteByID", oneTimeDelete},
+		{"OneTimePutKeepsTokenAndConflictsATake", oneTimePut},
 		{"IdentityRoundTrip", identityRoundTrip},
 		{"IdentityRelinkMovesIndex", identityRelink},
+		{"MergeRowsReadsWhatAMergeMoves", mergeRows},
 		{"StageMergeMovesRecords", stageMerge},
 		{"StageMergeStaleRowConflicts", stageMergeStale},
 		{"ImportUserKeepsHashAndEpoch", importUser},
@@ -95,7 +106,13 @@ func StoreSuite(t *testing.T, h Harness) {
 		{"ImportIdentityAndInviteAllow", importIdentityAllow},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) { c.run(t, h.New(t)) })
+		t.Run(c.name, func(t *testing.T) {
+			fx := h.New(t)
+			if fx.Rehasher == nil || fx.Lineage == nil {
+				t.Fatal("authtest: Fixture.Rehasher and Fixture.Lineage are required")
+			}
+			c.run(t, fx)
+		})
 	}
 }
 
@@ -231,12 +248,22 @@ func userRoundTrip(t *testing.T, fx Fixture) {
 	_, err = fx.Store.UserByUsername(bg(), "joker")
 	errIs(t, "UserByUsername(absent)", err, auth.ErrNotFound)
 	putUser(t, fx, user("01JALFRED", "alfred", 1))
+	// The merged-into marker survives a write and a read.
+	marked := user("01JJASON", "jason", 1)
+	marked.Status, marked.MergedInto, marked.MergedAt = auth.StatusDisabled, "01JBRUCE", stamp()
+	putUser(t, fx, marked)
+	if got := getUser(t, fx, marked.ID); !reflect.DeepEqual(got, marked) {
+		t.Fatalf("GetUser(merged-away) = %+v, want %+v", got, marked)
+	}
+	if got := getUser(t, fx, "01JALFRED"); got.MergedInto != "" || !got.MergedAt.IsZero() {
+		t.Fatalf("an unmerged user reads back a marker: %+v", got)
+	}
 	var ids []auth.UserID
 	for u, err := range fx.Store.ScanUsers(bg()) {
 		must(t, "ScanUsers", err)
 		ids = append(ids, u.ID)
 	}
-	if want := []auth.UserID{"01JALFRED", "01JBRUCE"}; !slices.Equal(ids, want) {
+	if want := []auth.UserID{"01JALFRED", "01JBRUCE", "01JJASON"}; !slices.Equal(ids, want) {
 		t.Fatalf("ScanUsers = %v, want %v in ID order (the username index is not a user)", ids, want)
 	}
 }
@@ -313,6 +340,211 @@ func passwordKept(t *testing.T, fx Fixture) {
 		return fx.Store.SetPassword(b, user("01JSELINA", "catwoman", 4), "plaintext-whip")
 	})
 	errIs(t, "SetPassword(not a PHC hash)", err, auth.ErrBadInput)
+}
+
+func lineageRead(t *testing.T, fx Fixture, id auth.UserID) auth.Lineage {
+	t.Helper()
+	l, err := fx.Lineage.PasswordLineage(bg(), id)
+	must(t, "PasswordLineage "+string(id), err)
+	return l
+}
+
+// lineageOfUser is the effective lineage of id's password.
+func lineageOfUser(t *testing.T, fx Fixture, id auth.UserID) string {
+	t.Helper()
+	return lineageRead(t, fx, id).Effective
+}
+
+// passwordLineage: SetPassword starts a new lineage even for the hash it
+// already held, RehashPassword and PutUser keep the lineage whatever the hash
+// became, and clearing the password leaves none.
+func passwordLineage(t *testing.T, fx Fixture) {
+	u := user("01JTALIA", "talia", 1)
+	if _, err := fx.Lineage.PasswordLineage(bg(), "01JTALIA"); !errors.Is(err, auth.ErrNotFound) {
+		t.Fatalf("PasswordLineage(absent user) = %v, want ErrNotFound", err)
+	}
+	h1, h2 := hashOf(t, "lazarus pit"), hashOf(t, "lazarus pit")
+	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error { return fx.Store.SetPassword(b, u, h1) }))
+	l1 := lineageOfUser(t, fx, u.ID)
+	if l1 == "" {
+		t.Fatal("a password has no lineage")
+	}
+	must(t, "RehashPassword", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Rehasher.RehashPassword(b, user("01JTALIA", "talia", 2), h2)
+	}))
+	if got, err := fx.Store.PasswordHash(bg(), u.ID); err != nil || got != h2 {
+		t.Fatalf("PasswordHash after the rehash = %q, %v; want the new hash", got, err)
+	}
+	if got := lineageOfUser(t, fx, u.ID); got != l1 {
+		t.Fatal("RehashPassword moved the lineage")
+	}
+	// FromHash follows the stored hash, not the lineage: it is what a set to
+	// the new hash would start, and so differs from the carried lineage.
+	if r := lineageRead(t, fx, u.ID); r.FromHash == "" || r.FromHash == r.Effective {
+		t.Fatalf("after a rehash FromHash = %q, Effective = %q; FromHash must be the new hash's own", r.FromHash, r.Effective)
+	}
+	if !getUser(t, fx, u.ID).HasPassword {
+		t.Fatal("HasPassword is false after a rehash")
+	}
+	putUser(t, fx, user("01JTALIA", "talia-al-ghul", 3))
+	if got := lineageOfUser(t, fx, u.ID); got != l1 {
+		t.Fatal("PutUser moved the lineage")
+	}
+	// A rehash after another write still keeps it.
+	h3 := hashOf(t, "lazarus pit")
+	must(t, "RehashPassword(2)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Rehasher.RehashPassword(b, user("01JTALIA", "talia-al-ghul", 4), h3)
+	}))
+	if got := lineageOfUser(t, fx, u.ID); got != l1 {
+		t.Fatal("a second RehashPassword moved the lineage")
+	}
+	// A set is a change, even to the hash already stored.
+	must(t, "SetPassword(same hash)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JTALIA", "talia-al-ghul", 5), h3)
+	}))
+	l2 := lineageOfUser(t, fx, u.ID)
+	if l2 == "" || l2 == l1 {
+		t.Fatalf("SetPassword left the lineage %q (was %q)", l2, l1)
+	}
+	must(t, "SetPassword(clear)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JTALIA", "talia-al-ghul", 6), "")
+	}))
+	if r := lineageRead(t, fx, u.ID); r != (auth.Lineage{}) {
+		t.Fatalf("lineage after the password was cleared = %+v", r)
+	}
+}
+
+// passwordLineageDefault: an imported record (written without a lineage)
+// reads as a function of its hash alone: equal hashes agree, whether the
+// record was imported or set, different hashes differ, and a rehash of an
+// imported record keeps what the import read as.
+func passwordLineageDefault(t *testing.T, fx Fixture) {
+	hA, hB := hashOf(t, "batarang"), hashOf(t, "grapnel")
+	imp := func(id, name, hash string) {
+		t.Helper()
+		must(t, "ImportUser "+name, importOne(t, fx, func(b *storage.Batch) error {
+			return fx.Importer.ImportUser(b, user(id, name, 1), hash)
+		}))
+	}
+	imp("01JIMPA1", "kate-kane", hA)
+	imp("01JIMPA2", "kate-kane-two", hA)
+	imp("01JIMPB", "luke-fox", hB)
+	imp("01JIMPNONE", "harper-row", "")
+	set := user("01JSETA", "renee-montoya", 1)
+	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error { return fx.Store.SetPassword(b, set, hA) }))
+
+	lA1, lA2, lB := lineageOfUser(t, fx, "01JIMPA1"), lineageOfUser(t, fx, "01JIMPA2"), lineageOfUser(t, fx, "01JIMPB")
+	if lA1 == "" || lA1 != lA2 {
+		t.Fatalf("records importing one hash: lineages %q and %q", lA1, lA2)
+	}
+	if lB == "" || lB == lA1 {
+		t.Fatalf("records importing different hashes: lineages %q and %q", lA1, lB)
+	}
+	if got := lineageOfUser(t, fx, "01JSETA"); got != lA1 {
+		t.Fatal("a record set to a hash and a record importing it disagree")
+	}
+	if got := lineageOfUser(t, fx, "01JIMPNONE"); got != "" {
+		t.Fatalf("lineage of an import without a password = %q", got)
+	}
+	// The import, then a rehash: the lineage the import read as is kept, so
+	// it still agrees with a record holding the old hash.
+	hA2 := hashOf(t, "batarang")
+	must(t, "RehashPassword(imported)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Rehasher.RehashPassword(b, user("01JIMPA1", "kate-kane", 2), hA2)
+	}))
+	if got := lineageOfUser(t, fx, "01JIMPA1"); got != lA2 {
+		t.Fatal("a rehash of an imported record moved its lineage off the import's")
+	}
+	// FromHash is independent of the stored field. A record with no field
+	// reads Effective == FromHash; the rehashed one's FromHash is its new
+	// hash's, and a set to that same hash starts exactly that lineage.
+	if r := lineageRead(t, fx, "01JIMPA2"); r.Effective != r.FromHash || r.FromHash != lA2 {
+		t.Fatalf("a record with no lineage field reads %+v, want both = %q", r, lA2)
+	}
+	set2 := user("01JSETA2", "montoya-two", 1)
+	must(t, "SetPassword(rehashed hash)", commit(t, fx, func(b *storage.Batch) error { return fx.Store.SetPassword(b, set2, hA2) }))
+	if got, want := lineageRead(t, fx, "01JIMPA1").FromHash, lineageOfUser(t, fx, "01JSETA2"); got != want || got == lA2 {
+		t.Fatalf("FromHash of the rehashed record = %q, lineage of a set to its hash = %q", got, want)
+	}
+}
+
+// rehashRefusals: a rehash needs a stored password and a usable hash, and
+// follows the version rule of every user write.
+func rehashRefusals(t *testing.T, fx Fixture) {
+	h := hashOf(t, "scarecrow")
+	err := commit(t, fx, func(b *storage.Batch) error { return fx.Rehasher.RehashPassword(b, user("01JABSENT", "absent", 1), h) })
+	if err == nil {
+		t.Fatal("RehashPassword created a user")
+	}
+	putUser(t, fx, user("01JJONATHAN", "jonathan-crane", 1))
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 2), h)
+	})
+	errIs(t, "RehashPassword(user without a password)", err, auth.ErrBadInput)
+	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JJONATHAN", "jonathan-crane", 2), h)
+	}))
+	for name, hash := range map[string]string{"empty": "", "not a PHC hash": "plaintext-gas"} {
+		err = commit(t, fx, func(b *storage.Batch) error {
+			return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 3), hash)
+		})
+		errIs(t, "RehashPassword("+name+")", err, auth.ErrBadInput)
+	}
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Rehasher.RehashPassword(b, user("01JJONATHAN", "jonathan-crane", 7), hashOf(t, "scarecrow"))
+	})
+	errIs(t, "RehashPassword(stale version)", err, storage.ErrConflict)
+	if got, err := fx.Store.PasswordHash(bg(), "01JJONATHAN"); err != nil || got != h {
+		t.Fatalf("a refused rehash changed the hash: %v", err)
+	}
+}
+
+// adoptLineage: the restore hook's write replaces the stored lineage and keeps
+// the hash, the version rule is PutUser's, and it refuses a user without a
+// password and an empty lineage. A user with no password reads no lineage.
+func adoptLineage(t *testing.T, fx Fixture) {
+	h1, h2 := hashOf(t, "venom"), hashOf(t, "antidote")
+	must(t, "SetPassword(donor)", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JDONOR", "donor", 1), h2)
+	}))
+	donor := lineageOfUser(t, fx, "01JDONOR")
+	must(t, "SetPassword", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.SetPassword(b, user("01JBANE", "bane", 1), h1)
+	}))
+	before := lineageRead(t, fx, "01JBANE")
+	if donor == before.Effective {
+		t.Fatal("two sets share a lineage")
+	}
+	must(t, "AdoptPasswordLineage", commit(t, fx, func(b *storage.Batch) error {
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane", 2), donor)
+	}))
+	got := lineageRead(t, fx, "01JBANE")
+	if got.Effective != donor || got.FromHash != before.FromHash {
+		t.Fatalf("after adopting: %+v; want Effective %q and FromHash %q kept", got, donor, before.FromHash)
+	}
+	if h, err := fx.Store.PasswordHash(bg(), "01JBANE"); err != nil || h != h1 {
+		t.Fatalf("adopting a lineage changed the hash: %v", err)
+	}
+	putUser(t, fx, user("01JBANE", "bane-two", 3))
+	if got := lineageOfUser(t, fx, "01JBANE"); got != donor {
+		t.Fatal("PutUser moved an adopted lineage")
+	}
+	err := commit(t, fx, func(b *storage.Batch) error {
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 4), "")
+	})
+	errIs(t, "AdoptPasswordLineage(empty)", err, auth.ErrBadInput)
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JBANE", "bane-two", 9), donor)
+	})
+	errIs(t, "AdoptPasswordLineage(stale version)", err, storage.ErrConflict)
+	putUser(t, fx, user("01JNOPW", "no-password", 1))
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Lineage.AdoptPasswordLineage(b, user("01JNOPW", "no-password", 2), donor)
+	})
+	errIs(t, "AdoptPasswordLineage(user without a password)", err, auth.ErrBadInput)
+	if r := lineageRead(t, fx, "01JNOPW"); r != (auth.Lineage{}) {
+		t.Fatalf("a user with no password reads %+v", r)
+	}
 }
 
 func deleteUser(t *testing.T, fx Fixture) {
@@ -565,6 +797,40 @@ func revokeSignIns(t *testing.T, fx Fixture) {
 	}))
 	_, err = fx.Store.SessionByToken(bg(), freshTok)
 	errIs(t, "every session after a zero t", err, auth.ErrNotFound)
+}
+
+// restoreEpochRun: the marker is absent until a run stages it, reads back what
+// was staged, is replaced by the next run's, refuses an empty key, and is not
+// swept by the sign-in deletion that commits beside it (PostRestore step 3).
+func restoreEpochRun(t *testing.T, fx Fixture) {
+	_, ok, err := fx.Store.RestoreEpochRun(bg())
+	must(t, "RestoreEpochRun on an empty store", err)
+	if ok {
+		t.Fatal("RestoreEpochRun reports a marker on an empty store")
+	}
+	first := auth.RestoreEpochRun{RunKey: "seq:11", Bumped: 3, SignInsDeleted: 2}
+	must(t, "StageRestoreEpochRun", commit(t, fx, func(b *storage.Batch) error { return fx.Store.StageRestoreEpochRun(b, first) }))
+	got, ok, err := fx.Store.RestoreEpochRun(bg())
+	must(t, "RestoreEpochRun", err)
+	if !ok || got != first {
+		t.Fatalf("RestoreEpochRun = %+v ok=%v, want %+v", got, ok, first)
+	}
+	must(t, "RevokeSignInsBefore beside the marker", commit(t, fx, func(b *storage.Batch) error {
+		_, err := fx.Store.RevokeSignInsBefore(b, time.Time{})
+		return err
+	}))
+	if _, ok, err := fx.Store.RestoreEpochRun(bg()); err != nil || !ok {
+		t.Fatalf("the sign-in deletion removed the marker: ok=%v err=%v", ok, err)
+	}
+	second := auth.RestoreEpochRun{RunKey: "run:r-bane", Bumped: 1}
+	must(t, "StageRestoreEpochRun again", commit(t, fx, func(b *storage.Batch) error { return fx.Store.StageRestoreEpochRun(b, second) }))
+	if got, ok, err := fx.Store.RestoreEpochRun(bg()); err != nil || !ok || got != second {
+		t.Fatalf("RestoreEpochRun = %+v ok=%v err=%v, want the later run's %+v", got, ok, err, second)
+	}
+	err = commit(t, fx, func(b *storage.Batch) error {
+		return fx.Store.StageRestoreEpochRun(b, auth.RestoreEpochRun{Bumped: 1})
+	})
+	errIs(t, "StageRestoreEpochRun with no key", err, auth.ErrBadInput)
 }
 
 // ---------------------------------------------------------------------------
@@ -865,6 +1131,39 @@ func oneTimeDelete(t *testing.T, fx Fixture) {
 	errIs(t, "DeleteOneTime(absent)", err, auth.ErrNotFound)
 }
 
+// oneTimePut: a rewrite by public ID keeps the token usable under its own
+// secret and carries the new fields; a rewrite staged before a take conflicts
+// the take's commit and one staged after it conflicts its own, so a rewrite
+// can never bring back a spent token; an absent ID is ErrNotFound.
+func oneTimePut(t *testing.T, fx Fixture) {
+	tok := oneTime(auth.OneTimeInvite)
+	raw := issueOneTime(t, fx, tok)
+	up := *tok
+	up.BindEmailOnAccept = true
+	must(t, "PutOneTime", commit(t, fx, func(b *storage.Batch) error { return fx.Store.PutOneTime(b, &up) }))
+	got, err := fx.Store.LookupOneTime(bg(), auth.OneTimeInvite, raw)
+	must(t, "LookupOneTime after the rewrite", err)
+	if !got.BindEmailOnAccept || got.ID != tok.ID || got.Email != tok.Email {
+		t.Fatalf("after PutOneTime: %+v", got)
+	}
+	absent := up
+	absent.ID = "no-such-invite"
+	errIs(t, "PutOneTime(absent)", commit(t, fx, func(b *storage.Batch) error { return fx.Store.PutOneTime(b, &absent) }), auth.ErrNotFound)
+
+	bPut, bTake := fx.NewBatch(), fx.NewBatch()
+	defer closeBatch(t, bPut)
+	defer closeBatch(t, bTake)
+	again := up
+	again.Username = "robin-again"
+	must(t, "stage rewrite", fx.Store.PutOneTime(bPut, &again))
+	_, err = fx.Store.TakeOneTime(bTake, auth.OneTimeInvite, raw)
+	must(t, "stage take", err)
+	must(t, "commit take", bTake.Commit(bg(), storage.Sync))
+	errIs(t, "commit of a rewrite staged before a take", bPut.Commit(bg(), storage.Sync), storage.ErrConflict)
+	_, err = fx.Store.LookupOneTime(bg(), auth.OneTimeInvite, raw)
+	errIs(t, "the spent token stays spent", err, auth.ErrNotFound)
+}
+
 // ---------------------------------------------------------------------------
 // Identities.
 
@@ -933,13 +1232,45 @@ func mergeFixture(t *testing.T, fx Fixture) (keyID string) {
 	return k.ID
 }
 
-func stageMerge(t *testing.T, fx Fixture) {
+// mergeRows: MergeRows returns the source's API keys, linked sign-ins and the
+// allow-list row of its address, each with the stored bytes, and nothing of
+// another user's; a user with none gets none.
+func mergeRows(t *testing.T, fx Fixture) {
 	keyID := mergeFixture(t, fx)
-	plan := auth.UserMergePlan{Source: "01JDICK", Target: "01JNIGHTWING", Rows: []auth.MergeRow{
+	must(t, "ImportInviteAllow", importOne(t, fx, func(b *storage.Batch) error {
+		return fx.Importer.ImportInviteAllow(b, "dick@gotham.example")
+	}))
+	other := key("01JNIGHTWING", "gotham:patrol")
+	issueKey(t, fx, other)
+	rows, err := fx.Store.MergeRows(bg(), "01JDICK")
+	must(t, "MergeRows", err)
+	want := []auth.MergeRow{
 		{Kind: auth.MergeAPIKey, ID: keyID, Seen: fx.Raw(t, auth.MergeAPIKey, keyID)},
 		{Kind: auth.MergeIdentity, ID: "wayne-sso/sub-1939", Seen: fx.Raw(t, auth.MergeIdentity, "wayne-sso/sub-1939")},
-	}}
-	must(t, "StageMerge", commit(t, fx, func(b *storage.Batch) error { return fx.Store.StageMerge(b, plan) }))
+		{Kind: auth.MergeInviteAllow, ID: "dick@gotham.example", Seen: fx.Raw(t, auth.MergeInviteAllow, "dick@gotham.example")},
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("MergeRows = %+v, want %+v", rows, want)
+	}
+	again, err := fx.Store.MergeRows(bg(), "01JDICK")
+	must(t, "MergeRows(again)", err)
+	if !reflect.DeepEqual(again, rows) {
+		t.Fatalf("two reads of unchanged records differ: %+v then %+v", rows, again)
+	}
+	none, err := fx.Store.MergeRows(bg(), "01JNIGHTWING")
+	must(t, "MergeRows(no records)", err)
+	if len(none) != 1 || none[0].Kind != auth.MergeAPIKey || none[0].ID != other.ID {
+		t.Fatalf("MergeRows of the target = %+v, want only its own key", none)
+	}
+	_, err = fx.Store.MergeRows(bg(), "01JJOKER")
+	errIs(t, "MergeRows(absent user)", err, auth.ErrNotFound)
+}
+
+func stageMerge(t *testing.T, fx Fixture) {
+	keyID := mergeFixture(t, fx)
+	rows, err := fx.Store.MergeRows(bg(), "01JDICK")
+	must(t, "MergeRows", err)
+	must(t, "StageMerge", commit(t, fx, func(b *storage.Batch) error { return fx.Store.StageMerge(b, "01JDICK", "01JNIGHTWING", rows) }))
 	k, err := fx.Store.APIKeyByID(bg(), keyID)
 	must(t, "APIKeyByID", err)
 	if k.Owner != "01JNIGHTWING" {
@@ -954,18 +1285,18 @@ func stageMerge(t *testing.T, fx Fixture) {
 		t.Fatalf("merged identity user = %s", id.UserID)
 	}
 	err = commit(t, fx, func(b *storage.Batch) error {
-		return fx.Store.StageMerge(b, auth.UserMergePlan{Source: "01JDICK", Target: "01JDICK"})
+		return fx.Store.StageMerge(b, "01JDICK", "01JDICK", nil)
 	})
 	errIs(t, "StageMerge(source = target)", err, auth.ErrBadInput)
 }
 
 func stageMergeStale(t *testing.T, fx Fixture) {
 	keyID := mergeFixture(t, fx)
-	seen := fx.Raw(t, auth.MergeAPIKey, keyID)
-	plan := auth.UserMergePlan{Source: "01JDICK", Target: "01JNIGHTWING", Rows: []auth.MergeRow{{Kind: auth.MergeAPIKey, ID: keyID, Seen: seen}}}
+	rows, err := fx.Store.MergeRows(bg(), "01JDICK")
+	must(t, "MergeRows", err)
 	b := fx.NewBatch()
 	defer closeBatch(t, b)
-	must(t, "StageMerge", fx.Store.StageMerge(b, plan))
+	must(t, "StageMerge", fx.Store.StageMerge(b, "01JDICK", "01JNIGHTWING", rows))
 	revoke(t, fx, keyID) // the key changes after the preview read it
 	errIs(t, "merge of a changed key", b.Commit(bg(), storage.Sync), storage.ErrConflict)
 	k, err := fx.Store.APIKeyByID(bg(), keyID)
@@ -1040,7 +1371,8 @@ func importKey(t *testing.T, fx Fixture) {
 	putUser(t, fx, user("01JLUCIUS", "lucius", 1))
 	const raw = "abk_wayne-enterprises-applied-sciences-0001"
 	k := &auth.APIKey{ID: "01JKEY1", Owner: "01JLUCIUS", Name: "cowl", Scopes: []rbac.Permission{"gotham:patrol"},
-		Status: auth.KeyActive, CreatedAt: stamp(), ExpiresAt: stamp().Add(time.Hour), UseCount: 41}
+		Status: auth.KeyActive, CreatedAt: stamp(), ExpiresAt: stamp().Add(time.Hour), UseCount: 41,
+		Description: "grappling hook, spare"}
 	must(t, "ImportAPIKey", importOne(t, fx, func(b *storage.Batch) error {
 		return fx.Importer.ImportAPIKey(b, k, auth.HashCredential(raw))
 	}))
@@ -1048,6 +1380,9 @@ func importKey(t *testing.T, fx Fixture) {
 	must(t, "APIKeyByToken(imported abk_)", err)
 	if got.ID != "01JKEY1" || !got.Imported || got.UseCount != 41 || got.HashPrefix != auth.HashHex(raw)[:8] {
 		t.Fatalf("imported key = %+v", got)
+	}
+	if got.Description != "grappling hook, spare" {
+		t.Fatalf("imported key's description = %q, want the one the record carried", got.Description)
 	}
 }
 
@@ -1079,6 +1414,10 @@ func importKeyRejects(t *testing.T, fx Fixture) {
 		"unknown status": func(k *auth.APIKey) { k.Status = "lost" },
 		"no expiry":      func(k *auth.APIKey) { k.ExpiresAt = time.Time{} },
 		"no owner":       func(k *auth.APIKey) { k.Owner = "01JGHOST" },
+		"long description": func(k *auth.APIKey) {
+			k.Description = strings.Repeat("a", auth.MaxKeyDescriptionRunes+1)
+		},
+		"description with a line break": func(k *auth.APIKey) { k.Description = "grapnel\nspare" },
 	}
 	for name, mutate := range cases {
 		k := base()

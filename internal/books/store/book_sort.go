@@ -23,7 +23,7 @@
 //
 // So the ordering rule lives here once, expressed the way the indexes express
 // it, and every path calls it. A comment cannot keep two implementations
-// honest; having one implementation can.
+// in agreement; having one implementation can.
 
 package store
 
@@ -152,6 +152,7 @@ var bookSortComparators = map[string]func(a, b *Book) int{
 	"series":           stringSortComparator(bookSeriesSortValue),
 	"year":             intSortComparator(bookYearSortValue),
 	"created_at":       intSortComparator(bookCreatedAtSortValue),
+	"added_at":         intSortComparator(bookAddedAtSortValue),
 	"updated_at":       intSortComparator(bookUpdatedAtSortValue),
 	"duration":         intSortComparator(bookDurationSortValue),
 	"duration_seconds": intSortComparator(bookDurationSortValue),

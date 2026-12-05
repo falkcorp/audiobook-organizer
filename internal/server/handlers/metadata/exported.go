@@ -43,6 +43,9 @@ func (h *Handler) MarkAudiobookNoMatch(c *gin.Context) { h.markAudiobookNoMatchI
 // HandleGetMetadataRejections handles GET /api/v1/audiobooks/:id/metadata-rejections.
 func (h *Handler) HandleGetMetadataRejections(c *gin.Context) { h.handleGetMetadataRejectionsImpl(c) }
 
+// GetBookOutcomes handles GET /api/v1/audiobooks/:id/outcomes.
+func (h *Handler) GetBookOutcomes(c *gin.Context) { h.handleGetBookOutcomes(c) }
+
 // RevertAudiobookMetadata handles POST /api/v1/audiobooks/:id/revert-metadata.
 func (h *Handler) RevertAudiobookMetadata(c *gin.Context) { h.revertAudiobookMetadataImpl(c) }
 
