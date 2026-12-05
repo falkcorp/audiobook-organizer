@@ -1,7 +1,7 @@
 // file: internal/server/handlers/import_organize.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6c1f0e52-8a4b-4d7e-9b35-2f7d1a90c4e8
-// last-edited: 2026-12-03
+// last-edited: 2026-12-05
 
 package handlers
 
@@ -11,12 +11,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
-
-// PermissionHolds reports whether the request's caller holds p, writing no
-// response: the question a route's permission middleware asks, for a decision
-// that is not a refusal of the whole request. The server passes the same
-// semantics as its route middleware (auth disabled, first-run bypass).
-type PermissionHolds func(c *gin.Context, p auth.Permission) bool
 
 // organizeDeniedReason is the organize_skipped answer for an explicit
 // organize:true from a caller who may import (scan.trigger) but not organize.
