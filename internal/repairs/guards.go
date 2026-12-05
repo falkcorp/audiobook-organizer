@@ -22,6 +22,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
+	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
 	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
@@ -106,7 +107,7 @@ func guardBookPaths(res *PathResolver, bookID string, paths []string, seriesName
 		if allowITunes {
 			break
 		}
-		if p != "" && pathutil.UnderFrozenITunesTree(p) {
+		if handsoff.ITunesPath(p) {
 			return SkipITunes, fmt.Sprintf("member %s has a file under books/itunes/** (hands-off): %s", bookID, p)
 		}
 	}
@@ -596,7 +597,7 @@ func (r *PathResolver) withResolved(paths []string) (out []string, doubt error) 
 func GuardBookTitle(bookID, title string) (kind, reason string) {
 	// The rule lives in internal/franchise (MatchTitle), with the census
 	// range terms ("Genesis of the Cybermen", "Short Trips - ...").
-	if _, ok := franchise.MatchTitle(title); ok {
+	if handsoff.ManualOnlyTitle(title) {
 		return SkipOwnerManual, fmt.Sprintf("member %s is Doctor Who / Big Finish / Torchwood (title %q); owner applies these by hand", bookID, title)
 	}
 	return "", ""
@@ -610,7 +611,7 @@ func GuardBookTitle(bookID, title string) (kind, reason string) {
 // publisher "Big Finish Productions") names the studio only there.
 func GuardBookCredits(bookID, publisher string, narrators, authors []string) (kind, reason string) {
 	check := func(field, v string) (string, string) {
-		if v != "" && applygate.IsOwnerManualOnly(v, "") {
+		if handsoff.ManualOnlyCredit(v) {
 			return SkipOwnerManual, fmt.Sprintf("member %s is Doctor Who / Big Finish / Torchwood (%s %q); owner applies these by hand", bookID, field, v)
 		}
 		return "", ""

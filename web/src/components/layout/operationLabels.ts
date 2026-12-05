@@ -1,7 +1,7 @@
 // file: web/src/components/layout/operationLabels.ts
-// version: 1.0.1
+// version: 1.0.2
 // guid: e41b7c08-5a2d-4f93-8c16-0d9e3a72b5f4
-// last-edited: 2026-11-21
+// last-edited: 2026-12-05
 
 // The label the bell and the Activity page fall back to for an operation whose
 // server display_name is missing or just echoes the def id. KEYED ON THE FULL DEF
@@ -188,6 +188,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'maintenance.missing-file-repoint': 'Repoint missing book files to their real path',
   'maintenance.move-book-file-rows': 'Move book_file rows to another book',
   'maintenance.movement-atom-cleanup': 'Strip movement atoms',
+  'maintenance.name-identifiers-backfill': 'Backfill identifiers read from file and folder names',
   'maintenance.nightly-compact-activity-log': 'Nightly activity compaction (00:10 local)',
   'maintenance.normalize-primary-flags': 'Normalize is_primary_version flags',
   'maintenance.opchange-book-index-rebuild': 'Operation-journal by-book index rebuild',

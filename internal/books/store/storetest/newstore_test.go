@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/mediacore/storage"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -102,8 +103,10 @@ func TestNewStore_ServesEvenWhenWarmupStartsLate(t *testing.T) {
 	restore := database.SetWarmupStartHookForTest(func() { time.Sleep(300 * time.Millisecond) })
 	defer restore()
 
-	// The control: the raw constructor really is in the not-serving window.
-	raw, err := database.NewPebbleStoreInMemory(t.TempDir())
+	// The control: a raw open really is in the not-serving window.
+	// NewPebbleStoreInMemory waits for the memdb now, so the control opens
+	// through OpenStandalone, which does not.
+	raw, err := database.OpenStandalone(t.TempDir(), database.StandaloneOptions{FS: storage.MemFS()})
 	if err != nil {
 		t.Fatalf("open raw store: %v", err)
 	}

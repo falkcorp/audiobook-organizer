@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.2
+# version: 3.48.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-02
+# last-edited: 2026-12-04
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -182,6 +182,14 @@ jobs:
             go=false; web=false
             while IFS= read -r f; do
               case "$f" in web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|.github/workflows/*) web=true ;; esac
+              # Files OUTSIDE web/ that the vitest suite reads as inputs (it parses Go
+              # sources and goldens). A change to one can fail Frontend Unit Tests, so it
+              # is a web input. Missing this let #5163 add a def id (Go-only diff) that
+              # left main red. scripts/tests/test_ci_classifier.py scans the web tests
+              # for every such path and fails when one has no case here.
+              case "$f" in
+                internal/books/cutover/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
+              esac
               case "$f" in
                 # Generated from Go (tools/cmd/opsgen); the Go job's ops-check
                 # must run when only the generated file changed.
@@ -924,7 +932,7 @@ jobs:
         env:
           WHISPER_TESTS_REQUIRE_FFMPEG: "1"
         run: |
-          python3 -m pip install --quiet fastapi httpx pytest python-multipart
+          python3 -m pip install --quiet -c scripts/ci/whisper-test-constraints.txt fastapi httpx pytest python-multipart
           python3 -m pytest -v -rs \
             scripts/tests/test_whisper_mlx_server.py \
             scripts/tests/test_whisper_mlx_pins.py \
@@ -1504,6 +1512,20 @@ jobs:
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
         run: |
           echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+          # Memory sampler, same mechanism as the fixture shards' step. About
+          # a third of pull-request runs lose shard 4/4's hosted runner ("The
+          # runner has received a shutdown signal", exit 143) roughly 17
+          # minutes in, with no test failure printed. run_shard defaults to
+          # jobs=0 (every go test call at once) and the Makefile passes no
+          # --jobs, so memory exhaustion is the suspect, unconfirmed. This
+          # prints available memory, swap use and load every 30 s so the next
+          # lost runner shows the last reading before it died. No --jobs cap
+          # yet: that needs the measurement this provides.
+          ( while sleep 30; do
+              echo "shard-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
           make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
 
       # The action saves only when the restore's save input allows it, so a

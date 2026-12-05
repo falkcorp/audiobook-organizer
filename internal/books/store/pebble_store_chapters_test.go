@@ -6,6 +6,7 @@
 package store
 
 import (
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"reflect"
 	"testing"
 )
@@ -19,18 +20,18 @@ import (
 // coercion or rounding.
 func odysseyChapters() []Chapter {
 	return []Chapter{
-		{ID: 0, StartSec: 0.000000, EndSec: 1386.002063, Title: "The Odyssey: Book 01"},
-		{ID: 1, StartSec: 1386.002063, EndSec: 2788.017279, Title: "The Odyssey: Book 02"},
-		{ID: 2, StartSec: 2788.017279, EndSec: 4309.006735, Title: "The Odyssey: Book 03"},
-		{ID: 3, StartSec: 4309.006735, EndSec: 6929.004104, Title: "The Odyssey: Book 04"},
-		{ID: 4, StartSec: 6929.004104, EndSec: 8602.009841, Title: "The Odyssey: Book 05"},
-		{ID: 5, StartSec: 8602.009841, EndSec: 9975.017642, Title: "The Odyssey: Book 06"},
-		{ID: 6, StartSec: 9975.017642, EndSec: 11125.007959, Title: "The Odyssey: Book 07"},
-		{ID: 7, StartSec: 11125.007959, EndSec: 12938.005624, Title: "The Odyssey: Book 08"},
-		{ID: 8, StartSec: 12938.005624, EndSec: 15242.004036, Title: "The Odyssey: Book 09"},
-		{ID: 9, StartSec: 15242.004036, EndSec: 17466.005760, Title: "The Odyssey: Book 10"},
-		{ID: 10, StartSec: 17466.005760, EndSec: 19940.007710, Title: "The Odyssey: Book 11"},
-		{ID: 11, StartSec: 19940.007710, EndSec: 21744.489070, Title: "The Odyssey: Book 12"},
+		{ID: 0, StartSec: 0.000000, EndSec: 1386.002063, Title: "The Odyssey: Book 01", Source: chaptersource.Embedded},
+		{ID: 1, StartSec: 1386.002063, EndSec: 2788.017279, Title: "The Odyssey: Book 02", Source: chaptersource.Embedded},
+		{ID: 2, StartSec: 2788.017279, EndSec: 4309.006735, Title: "The Odyssey: Book 03", Source: chaptersource.Embedded},
+		{ID: 3, StartSec: 4309.006735, EndSec: 6929.004104, Title: "The Odyssey: Book 04", Source: chaptersource.Embedded},
+		{ID: 4, StartSec: 6929.004104, EndSec: 8602.009841, Title: "The Odyssey: Book 05", Source: chaptersource.Embedded},
+		{ID: 5, StartSec: 8602.009841, EndSec: 9975.017642, Title: "The Odyssey: Book 06", Source: chaptersource.Embedded},
+		{ID: 6, StartSec: 9975.017642, EndSec: 11125.007959, Title: "The Odyssey: Book 07", Source: chaptersource.Embedded},
+		{ID: 7, StartSec: 11125.007959, EndSec: 12938.005624, Title: "The Odyssey: Book 08", Source: chaptersource.Embedded},
+		{ID: 8, StartSec: 12938.005624, EndSec: 15242.004036, Title: "The Odyssey: Book 09", Source: chaptersource.Embedded},
+		{ID: 9, StartSec: 15242.004036, EndSec: 17466.005760, Title: "The Odyssey: Book 10", Source: chaptersource.Embedded},
+		{ID: 10, StartSec: 17466.005760, EndSec: 19940.007710, Title: "The Odyssey: Book 11", Source: chaptersource.Embedded},
+		{ID: 11, StartSec: 19940.007710, EndSec: 21744.489070, Title: "The Odyssey: Book 12", Source: chaptersource.Embedded},
 	}
 }
 

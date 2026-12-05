@@ -638,7 +638,11 @@ func (p *PebbleStore) deleteReviewItemLocked(item *ReviewItem) error {
 			return err
 		}
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	p.noteChapterRefusalWrite(item.Kind)
+	return nil
 }
 
 // ReviewStatusIndexRepair is the outcome of RebuildReviewStatusIndex.

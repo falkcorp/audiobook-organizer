@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -92,11 +93,11 @@ func TestAuthorBooksTrust_BookWriteThatUncoversRevokes(t *testing.T) {
 			require.NoError(t, err)
 			return yearOne.ID
 		}},
-		{"CreateBook with an uncredited AuthorID", func(t *testing.T, p *PebbleStore, selina int, _ *Book) string {
-			return abMakeBook(t, p, "Batman: The Long Halloween", selina).ID
+		{"CreateBook that leaves its AuthorID uncredited", func(t *testing.T, p *PebbleStore, selina int, _ *Book) string {
+			return abMakeLegacyBook(t, p, "Batman: The Long Halloween", selina).ID
 		}},
 		{"a trashed uncredited book restored", func(t *testing.T, p *PebbleStore, selina int, _ *Book) string {
-			b := abMakeBook(t, p, "Batman: Dark Victory", selina)
+			b := abMakeLegacyBook(t, p, "Batman: Dark Victory", selina)
 			b.MarkedForDeletion = &yes
 			_, err := p.UpdateBook(b.ID, b)
 			require.NoError(t, err)
@@ -107,7 +108,7 @@ func TestAuthorBooksTrust_BookWriteThatUncoversRevokes(t *testing.T) {
 			return b.ID
 		}},
 		{"a non-primary uncredited book made primary", func(t *testing.T, p *PebbleStore, selina int, _ *Book) string {
-			b := abMakeBook(t, p, "Batman: Haunted Knight", selina)
+			b := abMakeLegacyBook(t, p, "Batman: Haunted Knight", selina)
 			b.IsPrimaryVersion = &no
 			_, err := p.UpdateBook(b.ID, b)
 			require.NoError(t, err)
@@ -233,7 +234,9 @@ func TestAuthorBooksTrust_UnpublishedWarmupWithdrawsTrustForGood(t *testing.T) {
 	hold := make(chan struct{})
 	restore := SetWarmupStartHookForTest(func() { <-hold })
 	defer restore()
-	p, err := NewPebbleStoreInMemory("test_pebble_" + ulid.Make().String())
+	// OpenStandalone, not NewPebbleStoreInMemory: that one waits for the
+	// warmup to publish, which the held hook never lets it do.
+	p, err := OpenStandalone("test_pebble_"+ulid.Make().String(), StandaloneOptions{FS: storage.MemFS()})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = p.Close() })
 

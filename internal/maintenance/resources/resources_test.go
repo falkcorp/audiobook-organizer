@@ -40,7 +40,7 @@ var rowsPinned = map[string]string{
 	"CompactActivityEntries":              "activity",
 	"CopyBookmarkIfAbsent":                "user_state",
 	"CreateAuthor":                        "authors",
-	"CreateBook":                          "books indexes",
+	"CreateBook":                          "books indexes authors",
 	"CreateBookFile":                      "book_files books indexes metadata_cache",
 	"CreateNarrator":                      "books",
 	"CreateOperationChange":               "operations",
