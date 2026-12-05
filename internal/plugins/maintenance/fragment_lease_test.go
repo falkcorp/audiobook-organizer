@@ -356,7 +356,7 @@ func TestJunkAuthorFixer_LeaseLostBeforeMintCreatesNothing(t *testing.T) {
 	t.Parallel()
 	f := newJunkFixture(t)
 	bk := f.book(junkBookSpec{title: "Assassin's Apprentice", path: "/lib/bk-create", author: "GraphicAudio",
-		tags: map[string]string{"artist": "Robin Hobb"}})
+		tags: map[string]string{"artist": "Edward Nygma"}})
 	plan := f.plan()
 	id := junkAuthorRowID(f.authors["GraphicAudio"], bk)
 	require.Equal(t, junkAuthorDecCreate, rowByID(plan, id).Proposed["decision"])
@@ -371,7 +371,7 @@ func TestJunkAuthorFixer_LeaseLostBeforeMintCreatesNothing(t *testing.T) {
 	require.Len(t, res.Rows, 1)
 	require.Equal(t, repairs.OutcomeAborted, res.Rows[0].Outcome, "%+v", res.Rows[0])
 	require.NotContains(t, res.Rows[0].Error, "journal created author", "refused before the mint, not after")
-	got, err := f.s.GetAuthorByName("Robin Hobb")
+	got, err := f.s.GetAuthorByName("Edward Nygma")
 	require.NoError(t, err)
 	require.Nil(t, got)
 	require.Equal(t, []int{f.authors["GraphicAudio"]}, f.credits(bk))
