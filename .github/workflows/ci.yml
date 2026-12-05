@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.2
+# version: 3.47.3
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-02
+# last-edited: 2026-12-05
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -23,13 +23,13 @@
 # can never become the entry. Keys carry the exact `go env GOVERSION`.
 #
 #   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
-#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
-#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.3 (setup-go)
-#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
-#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.3 (setup-go)
-#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.3 (setup-go)
+#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.4 (setup-go)
+#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.4 (setup-go)
+#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.4 (setup-go)
+#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.4 (setup-go)
+#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.4 (setup-go)
 #   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
-#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.3 (setup-go)
+#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.4 (setup-go)
 #   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
 #
 #   flavour          saver (events that save)                       readers, save: never (column they differ on)
@@ -284,7 +284,7 @@ jobs:
     # v7.0.0, cache v6.1.0, super-linter v8.7.0).
     uses: falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
-      go-version: '1.27.3'
+      go-version: '1.27.4'
       system-packages: 'libtag1-dev'
       run-frontend: false
       # go-test-short-shards below runs the same suite in four shards and replaces the built-in Go Tests (short, race) job.
@@ -371,7 +371,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -438,7 +438,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -495,7 +495,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -540,7 +540,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -736,7 +736,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -963,7 +963,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1024,7 +1024,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1099,7 +1099,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1209,7 +1209,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -1433,7 +1433,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # 07-C3's race cache, now flavours of the go-build-cache scheme (the
@@ -1575,7 +1575,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -1699,7 +1699,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:

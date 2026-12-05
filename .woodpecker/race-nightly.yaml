@@ -1,7 +1,7 @@
 # file: .woodpecker/race-nightly.yaml
-# version: 0.1.0
+# version: 0.1.1
 # guid: fe40deb1-7645-4373-a236-715cd15b8293
-# last-edited: 2026-11-20
+# last-edited: 2026-12-05
 #
 # The whole race-detector suite, every night, on main (owner decision
 # 2026-11-20). The merge queue no longer runs -race: ci.yml's short shards run
@@ -101,7 +101,7 @@ steps:
     # container image; the step runs on the host with the agent's PATH.
     image: bash
     environment:
-      GOTOOLCHAIN: go1.27.3
+      GOTOOLCHAIN: go1.27.4
       # -trimpath keeps the shared GOCACHE reusable across clones (each
       # pipeline clones into a new random workdir).
       GOFLAGS: -trimpath

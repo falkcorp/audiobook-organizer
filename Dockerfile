@@ -1,7 +1,7 @@
 # file: Dockerfile
-# version: 2.7.9
+# version: 2.7.10
 # guid: audiobook-organizer-dockerfile-production
-# last-edited: 2026-11-10
+# last-edited: 2026-12-05
 
 # Multi-stage production Dockerfile for audiobook-organizer
 # Builds React frontend, embeds it into a statically-linked Go binary with
@@ -39,9 +39,9 @@ RUN npm run build
 
 # Stage 2: Build Go application with embedded frontend
 # Uses native platform (no cross-compile) so CGO works without cross-toolchain.
-# SHA pinned 2026-11-05 (golang:1.27.3-alpine manifest-list). Keep in step with
+# SHA pinned 2026-12-05 (golang:1.27.4-alpine manifest-list). Keep in step with
 # the Makefile's GOTOOLCHAIN pin.
-FROM golang:1.27.3-alpine@sha256:dbaa054703263d06c8b49576667418473b6231f8c0fa69dee103207fdb8e3654 AS go-builder
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS go-builder
 
 WORKDIR /build
 
