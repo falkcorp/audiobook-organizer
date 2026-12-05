@@ -3250,7 +3250,9 @@ func (rs *RevertService) revertJunkAuthorCredits(c *database.OperationChange) er
 // or to fill a missing or placeholder primary). Its snapshot list and the
 // carry's list are the same, so the list cannot say whether the carry stands: the
 // primary decides, and the list must still be that list (an edit to it is a later
-// change and refuses).
+// change and refuses) while the primary still stands as the carry wrote it. Once
+// the primary is back at the snapshot's value the row is restored whatever the
+// list holds (nothing is written: this row never wrote the list).
 //
 // A row written by the older two-step carry (credits, then the primary) can be
 // HALF-APPLIED: junction as the carry wrote it, primary still as it was.
@@ -3294,6 +3296,22 @@ func (rs *RevertService) revertMergeCarryAuthor(c *database.OperationChange) err
 				return perr
 			}
 			primaryDone = true
+		}
+		if primaryDone && undo.SameJunction(snap.Credits, *move.CreditsAfter) {
+			// The survivor's list already was the carry's list, so this row
+			// never wrote the list, only the primary, and the primary is
+			// already back at the snapshot's value: there is nothing of the
+			// carry left to take back and nothing to write, whatever the list
+			// holds now. This is what an older two-step row of the same
+			// survivor, reverted first in a separate operation (a resumed
+			// carry is its own apply run), leaves behind: it took the list
+			// back and the primary was never written. Judging the list here
+			// would refuse this row on every later run ("credits changed since
+			// the merge author carry") although the book is already correct.
+			// Accepted side effect: a primary put back by hand followed by an
+			// edit to the list also classes as restored, with nothing written
+			// and the list edit left alone. A third primary was refused above.
+			return database.ErrSkipBookWrite
 		}
 		// Each half is judged against both states it can be in: the carry's
 		// (to be put back) and the snapshot's (nothing of the carry left). A
