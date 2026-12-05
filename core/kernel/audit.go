@@ -1,7 +1,7 @@
 // file: core/kernel/audit.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: e2c47a96-3b18-4f5d-a07e-8d1b6c9f3a24
-// last-edited: 2026-11-12
+// last-edited: 2026-12-02
 
 package kernel
 
@@ -102,7 +102,10 @@ func auditMetrics(p *metrics.Provider, s *audit.Store) (*metrics.Scope, error) {
 // passes one that Run's cancellation does not reach (startCoreServices), so
 // the writer outlives the listener's and the executor's drain.
 func startAudit(ctx context.Context, s *audit.Store) error {
-	if err := s.Start(ctx); err != nil {
+	// A writer that is already running is the state this step asks for, as
+	// startTasks answers nil for tasks that already started. A stopped writer
+	// (ErrStopped) is still an error.
+	if err := s.Start(ctx); err != nil && !errors.Is(err, audit.ErrStarted) {
 		return fmt.Errorf("kernel: audit writer: %w", err)
 	}
 	return nil

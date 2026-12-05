@@ -506,9 +506,11 @@ func (mfs *Service) writeMovedBookFile(ctx context.Context, bookID string, bf *d
 }
 
 // runApplyPipeline runs the file rename pipeline after metadata is applied.
+// rename is the entry's decision (rename_decision.go), handed in: the pipeline
+// does not read auto_rename_on_apply itself.
 // For protected books (iTunes/import paths), it operates on the library copy
 // instead of the original to avoid moving source files.
-func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, writeTags bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, writeTags, rename bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
 	// If the book is in a protected path, run the pipeline on the library copy
 	// instead: targetID, the one its job locked (lockLibraryCopy). A book that
 	// now resolves to anything else is an error, not a switch to a copy the job
@@ -565,7 +567,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 	// its book path is under the library. Never move such a file.
 	entries = mfs.dropProtectedRenameEntries(id, entries)
 
-	if len(entries) > 0 && config.AppConfig.AutoRenameOnApply && !hasCheckpoint(mfs.db, id, phaseRename) &&
+	if len(entries) > 0 && rename && !hasCheckpoint(mfs.db, id, phaseRename) &&
 		!organizer.ApplyRenameBlocked(mfs.db, id, targetPathsOf(entries)) {
 		renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 		// Even when RenameFiles returns an error, entries in

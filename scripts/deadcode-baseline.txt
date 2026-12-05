@@ -1382,8 +1382,10 @@ internal/books/roots.newReader
 internal/books/roots.scanKey
 internal/books/roots.snapshot
 internal/books/roots.statName
+internal/books/searchindex.Analyzers
 internal/books/searchindex.Catalog
 internal/books/searchindex.DerivedIndexes
+internal/books/searchindex.Dispose
 internal/books/searchindex.Document
 internal/books/searchindex.Fields
 internal/books/searchindex.HNSWHooks
@@ -1398,6 +1400,7 @@ internal/books/searchindex.convert
 internal/books/searchindex.convertAll
 internal/books/searchindex.convertBoolean
 internal/books/searchindex.convertLeaf
+internal/books/searchindex.convertLeafUnweighted
 internal/books/searchindex.dateRange
 internal/books/searchindex.docFromBookDocument
 internal/books/searchindex.document
@@ -1407,12 +1410,14 @@ internal/books/searchindex.escapeWildcard
 internal/books/searchindex.escapeWith
 internal/books/searchindex.fieldClause
 internal/books/searchindex.indexChunk
+internal/books/searchindex.isBareStar
 internal/books/searchindex.nonEmpty
 internal/books/searchindex.notExpressible
 internal/books/searchindex.numericRange
 internal/books/searchindex.or
 internal/books/searchindex.rebuild
 internal/books/searchindex.termsString
+internal/books/searchindex.weighted
 internal/books/searchindex/searchindextest.FakeSource.GetAllBooksFullFrom
 internal/books/searchindex/searchindextest.FakeSource.GetAuthorsByIDs
 internal/books/searchindex/searchindextest.FakeSource.GetBookByID
@@ -2490,6 +2495,8 @@ internal/server.runIdentificationAdvance
 internal/server.t7ApplyPathWrites
 internal/server.t7Common
 internal/server.t7DecodeNative
+internal/server.t7GuardFileMoves
+internal/server.t7ItemCtx.Value
 internal/server.t7KindFor
 internal/server.t7KindList
 internal/server.t7LiveOnly

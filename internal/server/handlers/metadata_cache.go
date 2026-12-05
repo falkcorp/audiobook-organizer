@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -215,6 +216,9 @@ type MetadataCacheHandler struct {
 	// then omitted. Injected at wiring time as a closure over the real store so
 	// MetadataCacheBookStore does not grow a method only a log line reads.
 	scanActive func() bool
+	// permHolds answers whether the caller holds a permission the route does not
+	// require (library.organize, for the apply's rename). nil holds nothing.
+	permHolds PermissionHolds
 	// reviewSnap holds the expensive part of the review listing between
 	// requests (metadata_cache_snapshot.go). nil on a handler built as a
 	// struct literal; GetCacheReviewResults then loads the rows per request.
@@ -279,6 +283,23 @@ func (h *MetadataCacheHandler) batchLedger() *applycap.BatchLedger {
 		}
 	})
 	return h.batches
+}
+
+// PermissionHolds reports whether the request's caller holds p, writing no
+// response. The server passes its route middleware's semantics (auth disabled,
+// first-run bypass, core identity).
+type PermissionHolds func(c *gin.Context, p auth.Permission) bool
+
+// SetPermissionHolds wires how the handler asks whether the caller holds a
+// permission the route does not require. nil holds nothing: a handler the
+// server did not wire never renames files on a caller's say-so.
+func (h *MetadataCacheHandler) SetPermissionHolds(holds PermissionHolds) { h.permHolds = holds }
+
+// mayOrganize reports whether the caller holds library.organize.
+// BatchApplyFromCache requires only library.edit_metadata, which does not grant
+// the right to rename files.
+func (h *MetadataCacheHandler) mayOrganize(c *gin.Context) bool {
+	return h.permHolds != nil && h.permHolds(c, auth.PermLibraryOrganize)
 }
 
 // NewMetadataCacheHandler constructs a MetadataCacheHandler.
@@ -1552,9 +1573,16 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 		return
 	}
 
+	// Whether the apply's file work MAY rename the files is decided here, once,
+	// while the caller is known: library.edit_metadata does not grant renaming,
+	// library.organize does. The op runs later with no principal and takes the
+	// answer from its params; whether the library wants the rename
+	// (auto_rename_on_apply) is read where the file work runs.
+	rename := h.mayOrganize(c)
 	params := map[string]any{
 		"book_ids":   body.BookIDs,
 		"write_back": shouldWriteBack,
+		"rename":     rename,
 	}
 	if len(body.Pins) > 0 {
 		params["pins"] = body.Pins
@@ -1583,13 +1611,18 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	// the op and then re-reads the review list, which is the only description of
 	// what actually happened that cannot go stale.
 	h.InvalidateReviewSnapshot()
-	c.JSON(http.StatusAccepted, gin.H{
-		"data": gin.H{
-			"op_id":      opID,
-			"requested":  len(body.BookIDs),
-			"write_back": shouldWriteBack,
-		},
-	})
+	data := gin.H{
+		"op_id":      opID,
+		"requested":  len(body.BookIDs),
+		"write_back": shouldWriteBack,
+	}
+	if metafetch.AutoRenamePolicy() && !rename {
+		// The library renames applied files, and this caller may not: the
+		// metadata and tags are written, the files keep their names.
+		data["rename_skipped"] = true
+		data["rename_skipped_reason"] = "permission denied: " + string(auth.PermLibraryOrganize)
+	}
+	c.JSON(http.StatusAccepted, gin.H{"data": data})
 }
 
 // ClearMetadataNoMatch handles POST /api/v1/audiobooks/:id/clear-no-match.
