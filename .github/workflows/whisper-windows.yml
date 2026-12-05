@@ -1,7 +1,7 @@
 # file: .github/workflows/whisper-windows.yml
-# version: 1.4.0
+# version: 1.5.0
 # guid: c4d81f27-3a95-4b60-8e1d-7f2a95b3c610
-# last-edited: 2026-11-18
+# last-edited: 2026-12-04
 
 # TRIAL, NOT REQUIRED. Runs the non-Mac Whisper worker's Python tests on a real
 # Windows runner (windows-latest) with a fake backend: the path-pipeline Windows
@@ -78,7 +78,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install test dependencies
-        run: python -m pip install --quiet fastapi httpx pytest pytest-timeout python-multipart
+        run: python -m pip install --quiet -c scripts/ci/whisper-test-constraints.txt fastapi httpx pytest pytest-timeout python-multipart
 
       - name: Install ffmpeg
         # Hard cap on the whole step. The script bounds each choco attempt

@@ -45,37 +45,38 @@ func (_m *MockFileIOPool) EXPECT() *MockFileIOPool_Expecter {
 	return &MockFileIOPool_Expecter{mock: &_m.Mock}
 }
 
-// Submit provides a mock function for the type MockFileIOPool
-func (_mock *MockFileIOPool) Submit(bookID string, intent metafetch.FetchIntent, fn func()) bool {
-	ret := _mock.Called(bookID, intent, fn)
+// SubmitWithRename provides a mock function for the type MockFileIOPool
+func (_mock *MockFileIOPool) SubmitWithRename(bookID string, intent metafetch.FetchIntent, rename bool, fn func()) bool {
+	ret := _mock.Called(bookID, intent, rename, fn)
 
 	if len(ret) == 0 {
-		panic("no return value specified for Submit")
+		panic("no return value specified for SubmitWithRename")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(string, metafetch.FetchIntent, func()) bool); ok {
-		r0 = returnFunc(bookID, intent, fn)
+	if returnFunc, ok := ret.Get(0).(func(string, metafetch.FetchIntent, bool, func()) bool); ok {
+		r0 = returnFunc(bookID, intent, rename, fn)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
 	return r0
 }
 
-// MockFileIOPool_Submit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Submit'
-type MockFileIOPool_Submit_Call struct {
+// MockFileIOPool_SubmitWithRename_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SubmitWithRename'
+type MockFileIOPool_SubmitWithRename_Call struct {
 	*mock.Call
 }
 
-// Submit is a helper method to define mock.On call
+// SubmitWithRename is a helper method to define mock.On call
 //   - bookID string
 //   - intent metafetch.FetchIntent
+//   - rename bool
 //   - fn func()
-func (_e *MockFileIOPool_Expecter) Submit(bookID any, intent any, fn any) *MockFileIOPool_Submit_Call {
-	return &MockFileIOPool_Submit_Call{Call: _e.mock.On("Submit", bookID, intent, fn)}
+func (_e *MockFileIOPool_Expecter) SubmitWithRename(bookID any, intent any, rename any, fn any) *MockFileIOPool_SubmitWithRename_Call {
+	return &MockFileIOPool_SubmitWithRename_Call{Call: _e.mock.On("SubmitWithRename", bookID, intent, rename, fn)}
 }
 
-func (_c *MockFileIOPool_Submit_Call) Run(run func(bookID string, intent metafetch.FetchIntent, fn func())) *MockFileIOPool_Submit_Call {
+func (_c *MockFileIOPool_SubmitWithRename_Call) Run(run func(bookID string, intent metafetch.FetchIntent, rename bool, fn func())) *MockFileIOPool_SubmitWithRename_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -85,25 +86,30 @@ func (_c *MockFileIOPool_Submit_Call) Run(run func(bookID string, intent metafet
 		if args[1] != nil {
 			arg1 = args[1].(metafetch.FetchIntent)
 		}
-		var arg2 func()
+		var arg2 bool
 		if args[2] != nil {
-			arg2 = args[2].(func())
+			arg2 = args[2].(bool)
+		}
+		var arg3 func()
+		if args[3] != nil {
+			arg3 = args[3].(func())
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
 }
 
-func (_c *MockFileIOPool_Submit_Call) Return(b bool) *MockFileIOPool_Submit_Call {
+func (_c *MockFileIOPool_SubmitWithRename_Call) Return(b bool) *MockFileIOPool_SubmitWithRename_Call {
 	_c.Call.Return(b)
 	return _c
 }
 
-func (_c *MockFileIOPool_Submit_Call) RunAndReturn(run func(bookID string, intent metafetch.FetchIntent, fn func()) bool) *MockFileIOPool_Submit_Call {
+func (_c *MockFileIOPool_SubmitWithRename_Call) RunAndReturn(run func(bookID string, intent metafetch.FetchIntent, rename bool, fn func()) bool) *MockFileIOPool_SubmitWithRename_Call {
 	_c.Call.Return(run)
 	return _c
 }

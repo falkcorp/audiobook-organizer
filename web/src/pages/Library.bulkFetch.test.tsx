@@ -11,6 +11,14 @@ import { Library } from './Library';
 import { OperationTrackerProvider } from '../components/operations/OperationTrackerProvider';
 import * as api from '../services/api';
 
+// Renaming files after a write needs library.organize, and the save-to-files
+// dialog only offers "Organize files after write" to a caller who holds it, so a
+// test that ticks it states who the caller is.
+const organize = vi.hoisted(() => ({ allowed: true }));
+vi.mock('../hooks/useCanOrganizeLibrary', () => ({
+  useCanOrganizeLibrary: () => organize.allowed,
+}));
+
 vi.mock('../services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../services/api')>();
   class ApiError extends Error {
@@ -208,5 +216,53 @@ describe('Library bulk metadata fetch', () => {
     await waitFor(() => {
       expect(writeBackMock).toHaveBeenCalledWith(['id-1'], true, false);
     });
+  });
+
+  it('saves to files without renaming for a caller who may not organize', async () => {
+    organize.allowed = false;
+    try {
+      const user = userEvent.setup();
+      render(
+        <MemoryRouter>
+          <OperationTrackerProvider>
+            <Library />
+          </OperationTrackerProvider>
+        </MemoryRouter>
+      );
+
+      const selectBox = await screen.findByRole('checkbox', {
+        name: /select test book$/i,
+      });
+      await user.click(selectBox);
+      await waitFor(() => {
+        expect(selectBox).toBeChecked();
+      });
+
+      const openButton = await screen.findByRole('button', {
+        name: /save to files/i,
+      });
+      await waitFor(() => {
+        expect(openButton).toBeEnabled();
+      });
+      await user.click(openButton);
+
+      const dialog = await screen.findByRole('dialog', {
+        name: /save selected to files/i,
+      });
+      expect(
+        within(dialog).getByRole('checkbox', {
+          name: /organize files after write \(requires the organize permission\)/i,
+        })
+      ).toBeDisabled();
+
+      await user.click(within(dialog).getByRole('button', { name: /^save to files$/i }));
+
+      const writeBackMock = vi.mocked(api.batchWriteBackMetadata);
+      await waitFor(() => {
+        expect(writeBackMock).toHaveBeenCalledWith(['id-1'], false, false);
+      });
+    } finally {
+      organize.allowed = true;
+    }
   });
 });
