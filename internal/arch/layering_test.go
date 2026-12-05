@@ -106,6 +106,7 @@ var layerOf = map[string]int{
 	"internal/cfaccesspolicy":          0, // computed: imports no module package
 	"internal/cfservicetoken":          0, // computed: imports no module package
 	"internal/chaptershape":            0, // computed: imports no module package
+	"internal/chaptersource":           0, // computed: imports no module package
 	"internal/covertext":               0, // computed: imports no module package
 	"internal/books/store/aggtest":     0, // computed: imports no module package
 	"internal/dedup/unified":           0, // computed: imports no module package (the score types and provenance helpers formerly in internal/models)
@@ -116,6 +117,7 @@ var layerOf = map[string]int{
 	"internal/fingerprint/workerapi":   0, // computed: imports no module package
 	"internal/flight":                  0, // computed: imports no module package
 	"internal/franchise":               0, // computed: imports no module package
+	"internal/handsoff":                0, // override: imports only the layer-0 leaves internal/franchise and internal/pathutil (see layerOverride)
 	"internal/httputil":                0, // table: leaf
 	"internal/keyedmutex":              0, // computed: imports no module package
 	"internal/linkintegrity":           0, // computed: imports no module package
@@ -195,6 +197,7 @@ var layerOf = map[string]int{
 	"internal/covers":                   0, // computed: imports no module package (its safehttp guard moved to core/integrations/providerhttp, F7-02)
 	"internal/books/store/storetest":    3, // computed: max of imports=2, floored at 3
 	"internal/books/store/mocks":        3, // computed: max of imports=2, floored at 3
+	"internal/chapterreview":            3, // computed: max of imports=2, floored at 3
 	"internal/decisions":                3, // computed: max of imports=2, floored at 3
 	"internal/dedup":                    3, // table: domain
 	"internal/dedup/dataset":            3, // computed: max of imports=3, floored at 3
@@ -287,6 +290,7 @@ var layerOf = map[string]int{
 	"internal/server/handlers/aibackends":       5, // family: internal/server/** is transport
 	"internal/server/handlers/audiobooks":       5, // family: internal/server/** is transport
 	"internal/server/handlers/audiobooks/mocks": 5, // family: internal/server/** is transport
+	"internal/server/handlers/chapters":         5, // family: internal/server/** is transport
 	"internal/server/handlers/dedup":            5, // family: internal/server/** is transport
 	"internal/server/handlers/dedup/mocks":      5, // family: internal/server/** is transport
 	"internal/server/handlers/duplicates":       5, // family: internal/server/** is transport
@@ -546,7 +550,12 @@ var layerOverride = map[string]int{
 	// each at 3 for importing one leaf of its own.
 	// M4 imports kindrename and internal/operations/state, both layer 0 with no
 	// module imports (go list -f '{{.Imports}}' on each): same floor, same case.
-	"internal/books/cutover/m4":                 0,
+	"internal/books/cutover/m4": 0,
+	// handsoff imports internal/franchise and internal/pathutil, both layer 0
+	// with no module imports (go list -f '{{.Imports}}' on each): the
+	// ImportFloor would put it at 3 for importing two leaves, and internal/books/store
+	// (layer 2) calls it, so it must sit at 0.
+	"internal/handsoff":                         0,
 	"internal/books/cutover/kindrename/gen":     0,
 	"internal/books/cutover/kindrename/gen/cmd": 0,
 }

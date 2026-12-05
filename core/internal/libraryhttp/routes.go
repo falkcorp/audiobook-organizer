@@ -9,9 +9,16 @@
 // (Route) and the package is dark until the kernel's start rule mounts it:
 // nothing imports it yet.
 //
-// Every handler checks its route's permission itself (core:library.browse
-// against the caller's Principal.Perms), so a Route mounted bare enforces what
-// the table says.
+// Every handler checks its route's permission itself (rbac.OperatorRequirement,
+// the seven core scopes of HEAD's settings.manage atom, which include
+// core:library.browse, against the caller's Principal.Perms), so a Route
+// mounted bare enforces what the table says. HEAD's picker
+// (GET /api/v1/filesystem/browse) is behind that atom, so core:library.browse
+// alone would be wider than HEAD's reach; the row is table 4 of
+// docs/plans/platform-core/f7-09-integrations-per-kind-reach.md. A refusal here
+// is the second of three 403 shapes the integration and library routes produce
+// (see integrationhttp/kindreach.go): permission_denied with required_permission
+// the first scope the caller lacks and Detail "this needs <requirement>".
 //
 // The route lists directories only, never files, and every filesystem access
 // goes through the library's confined RootFS, never a host path. Dot-prefixed
@@ -36,9 +43,6 @@ import (
 
 // BasePath is where the routes mount.
 const BasePath = "/api/core/v1/library"
-
-// scopeBrowse is the route's permission (05-rbac's fixed core:* catalog).
-const scopeBrowse rbac.Permission = "core:library.browse"
 
 // Route is one native route. Path is relative to BasePath ("/browse"). Perm is
 // the route floor; Handler checks it too.
@@ -85,7 +89,7 @@ func New(d Deps) (*Server, error) {
 	r := Route{
 		Method: "GET", Path: "/browse", Name: "browseLibrary",
 		Summary: "List the library roots, or the directories under one root path",
-		Perm:    rbac.Need(scopeBrowse),
+		Perm:    rbac.OperatorRequirement(),
 	}
 	r.Handler = s.guard(r, s.browse)
 	s.routes = []Route{r}
@@ -97,7 +101,9 @@ func (s *Server) Routes() []Route { return append([]Route(nil), s.routes...) }
 
 // Handler serves every route under BasePath on its own ServeMux, for tests and
 // for a bare mount. A request must already carry the caller's principal
-// (auth.WithPrincipal); without one every route answers 401.
+// (auth.WithPrincipal) and its checker (rbac.WithChecker, or the service's Bind,
+// as auth's middleware binds both); without a principal every route answers 401,
+// and without a checker every route answers 403.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	for _, r := range s.routes {
@@ -111,13 +117,16 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) guard(rt Route, h func(http.ResponseWriter, *http.Request)) http.Handler {
 	perm := rt.Perm
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, ok := auth.PrincipalFrom(r.Context())
-		if !ok {
+		if _, ok := auth.PrincipalFrom(r.Context()); !ok {
 			s.write(w, r, problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Detail: "sign in to use the library API"})
 			return
 		}
-		if p.Perms == nil || !p.Perms.Satisfies(perm) {
-			s.write(w, r, forbidden(perm))
+		// The check is rbac.RequireRequirement over the checker bound into the
+		// request's context (auth's middleware binds the principal's own), so a
+		// refusal is audited as core.permission.deny and counted as stage 13's
+		// is, and it names the first scope the caller lacks.
+		if err := rbac.RequireRequirement(r.Context(), perm); err != nil {
+			s.write(w, r, forbidden(perm, err))
 			return
 		}
 		h(w, r)

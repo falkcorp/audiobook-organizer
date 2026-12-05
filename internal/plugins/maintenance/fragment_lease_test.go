@@ -406,7 +406,7 @@ func TestFragmentFixer_LeaseLostBeforeTheUserStateFollow(t *testing.T) {
 // rather than at some later Writer write.
 func TestFolderBooksFixer_LeaseLostAtThePathKeyClaim(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	row := f.fbSingleRow(t, "op-plan")
 	scan := f.scan()
 	fbCrashHook = func(stage string, n int) error {
@@ -509,7 +509,7 @@ func TestRetireInto_RetiredLoserHandedOffByCrownOwesNothing(t *testing.T) {
 // the credit, before it is written, not at the next book_file journal row.
 func TestFolderBooksFixer_LeaseLostBeforeTheAuthorCredit(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	row := f.fbSingleRow(t, "op-plan")
 	scan := f.scan()
 	fbCrashHook = func(stage string, n int) error {

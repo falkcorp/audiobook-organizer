@@ -48,3 +48,24 @@ func (p *PebbleStore) SeedLegacyBookRowForTest(id string, fn func(*Book) error) 
 	}
 	return updated, err
 }
+
+// SeedLegacyUncreditedBookForTest creates a book the way builds before the
+// author credit row was staged in CreateBook did: the row as given, with
+// AuthorID set and book_authors left empty (the shape the credits backfill's
+// author_fill_from_author_id class and the author -> books trust check exist
+// for). CreateBook now credits its own AuthorID, so a test that needs that
+// state seeds it here. Everything else is CreateBook: indexes, memdb
+// write-through, notifications and the narrator junction sync.
+//
+// Outside a test binary it writes nothing and returns ErrLegacySeedOutsideTest:
+// no production path may create a book the store invariant forbids.
+func (p *PebbleStore) SeedLegacyUncreditedBookForTest(book *Book) (*Book, error) {
+	if !testing.Testing() {
+		return nil, ErrLegacySeedOutsideTest
+	}
+	created, err := p.createBook(book, true)
+	if err == nil && created != nil {
+		p.syncNarratorJunctionAfterWrite(created.ID, "", created)
+	}
+	return created, err
+}

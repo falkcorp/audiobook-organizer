@@ -889,13 +889,18 @@ var ErrSkipBookAuthorsWrite = errors.New("skip book_authors write")
 // already hold a book stripe, and sync.Mutex does not re-enter. Nothing slow
 // runs under it, and no path holds two of these stripes at once.
 //
-// Holders: SetBookAuthors and ModifyBookAuthors (read through commit), and
+// Holders: SetBookAuthors and ModifyBookAuthors (read through commit);
 // DeleteBook, which takes it AFTER its book and owner stripes and holds it
-// from its book_authors:<id> probe through its commit. Lock order is
-// book -> owner -> book_authors. It stays acyclic only while nothing that
-// holds this stripe takes a book or owner stripe: the ModifyBookAuthors
-// callbacks must stay pure, and the memdb write-through and change
-// notification under it take only leaf locks.
+// from its book_authors:<id> probe through its commit; createBook, which takes
+// it AFTER the book stripe (create_book_credits.go: needsBookAuthorsStripe) and
+// holds it through the commit that writes the book_authors:<id> row, before the
+// metadata-cache stripe it takes later; and ModifyBookCredits, which takes it
+// after the book stripe and before the book_narrators stripe (credits_store.go).
+// Lock order is book -> owner -> book_authors (and book -> book_authors ->
+// metadata-cache, book -> book_authors -> book_narrators). It stays acyclic
+// only while nothing that holds this stripe takes a book or owner stripe: the
+// ModifyBookAuthors callbacks must stay pure, and the memdb write-through and
+// change notification under it take only leaf locks.
 func (p *PebbleStore) lockBookAuthors(bookID string) func() {
 	mu := &p.bookAuthorLocks[stripeFor(bookID)]
 	mu.Lock()
