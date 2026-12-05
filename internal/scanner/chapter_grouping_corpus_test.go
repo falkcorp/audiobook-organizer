@@ -217,6 +217,8 @@ const (
 	rowShelfOneTagged    = "an author shelf of whole books, one tagged"
 	rowBookLengthExtras  = "one book-length file beside short extras of its name"
 	rowEmptyKeys         = "a tagged numbered run beside an untagged Chapter run"
+	rowOtherFormatRest   = "a tagged mp3 run beside the rest of its numbers in another format"
+	rowRepeatedPositions = "a tagged run beside an untagged run numbered the same"
 	rowDiscTrackNovels   = "disc-track numbered whole books"
 	rowYearNumbered      = "year-numbered works, half tagged"
 	rowSixWorksOneTagged = "six 45-minute works with a leading index, one tagged"
@@ -315,7 +317,30 @@ func corpusRows() []corpusRow {
 		{name: "Hush Interview.mp3", sec: 900}, {name: "Hush Trailer.mp3", sec: 120},
 	}
 
-	emptyKeys := append(chapterSeq("%02d.mp3", 13, 400, album("Batman")), chapterSeq("Chapter %d.mp3", 13, 400, nil)...)
+	// The second run continues the first's numbering (14..26): only the empty
+	// key keeps it apart. Numbered 1..13 as well, the distinct-position guard
+	// would hold it too and no single mutant would isolate either guard.
+	emptyKeys := chapterSeq("%02d.mp3", 13, 400, album("Batman"))
+	for ch := 14; ch <= 26; ch++ {
+		emptyKeys = append(emptyKeys, corpusFile{name: fmt.Sprintf("Chapter %d.mp3", ch), sec: 400})
+	}
+
+	// Chapters 5-12 tagged mp3, 1-4 the same book's opening as untagged m4a:
+	// distinct positions, so only the same-format rule keeps the m4a files
+	// apart. (The m4a files sort first, so the directory's three-file album
+	// sample is not unanimous and the album pass decides.)
+	var otherFormat []corpusFile
+	for ch := 1; ch <= 4; ch++ {
+		otherFormat = append(otherFormat, corpusFile{name: fmt.Sprintf("Batman Hush %02d.m4a", ch), sec: 400})
+	}
+	for ch := 5; ch <= 12; ch++ {
+		otherFormat = append(otherFormat, corpusFile{name: fmt.Sprintf("Batman Hush %02d.mp3", ch), album: "Batman Hush", sec: 400})
+	}
+
+	// The same key and format, numbered the same way: only the distinct-
+	// position rule keeps the second run from folding into the first.
+	repeated := chapterSeq("Batman Hush %02d.mp3", 8, 400, album("Batman Hush"))
+	repeated = append(repeated, chapterSeq("Batman Hush - %02d.mp3", 8, 400, nil)...)
 
 	novelTitles := []string{"Year One", "Hush", "Zero Year", "Endgame", "Knightfall", "Cataclysm", "Contagion", "Legacy", "Fugitive"}
 	var discNovels []corpusFile
@@ -358,6 +383,8 @@ func corpusRows() []corpusRow {
 		{name: rowBookLengthExtras, files: bookLengthExtras, check: wantShapes(1, 1, 1, 1, 1)},
 		// Two runs, each its own book: the empty key proves nothing shared.
 		{name: rowEmptyKeys, files: emptyKeys, check: wantShapes(13, 13)},
+		{name: rowOtherFormatRest, files: otherFormat, check: wantShapes(8, 4)},
+		{name: rowRepeatedPositions, files: repeated, check: wantShapes(8, 8)},
 		{name: rowDiscTrackNovels, files: discNovels, check: wantShapes(1, 1, 1, 1, 1, 1, 1, 1, 1)},
 		// The two tagged files share an album and are one album book.
 		{name: rowYearNumbered, files: years, check: wantShapes(2, 1, 1)},
@@ -403,6 +430,10 @@ func TestChapterGroupingCorpus_Mutants(t *testing.T) {
 			[]string{rowShelfOneTagged}},
 		{"fold non-empty key guard", func(t *testing.T) { disableGroupingRule(t, ruleFoldNonEmptyKey) },
 			[]string{rowEmptyKeys}},
+		{"fold same format", func(t *testing.T) { disableGroupingRule(t, ruleFoldSameFormat) },
+			[]string{rowOtherFormatRest}},
+		{"fold distinct positions", func(t *testing.T) { disableGroupingRule(t, ruleFoldDistinctPositions) },
+			[]string{rowRepeatedPositions}},
 		{"folder median guard", func(t *testing.T) { disableGroupingRule(t, ruleFolderMedianGuard) },
 			[]string{rowDiscTrackNovels}},
 		{"folder contiguity guard", func(t *testing.T) { disableGroupingRule(t, ruleFolderContiguityGuard) },

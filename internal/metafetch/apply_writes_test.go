@@ -598,7 +598,7 @@ func TestRunApplyPipeline_NeverMovesAProtectedFileRow(t *testing.T) {
 			return append([]database.BookFile(nil), files...), nil
 		},
 	})
-	_, err := svc.runApplyPipeline(context.Background(), "lib1", book, "lib1", Unattended, true, nil)
+	_, err := svc.runApplyPipeline(context.Background(), "lib1", book, "lib1", Unattended, true, true, nil)
 
 	_, itErr := os.Stat(itFile)
 	require.NoError(t, itErr, "the iTunes file must stay where it is (pipeline err: %v)", err)

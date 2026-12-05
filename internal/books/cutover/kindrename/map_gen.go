@@ -187,6 +187,7 @@ var defTargets = map[string]Target{
 	"maintenance.missing-file-repoint":               {Kind: "books.maintenance.missing-file-repoint", Rule: RuleBooks},
 	"maintenance.move-book-file-rows":                {Kind: "books.maintenance.move-book-file-rows", Rule: RuleBooks},
 	"maintenance.movement-atom-cleanup":              {Kind: "books.maintenance.movement-atom-cleanup", Rule: RuleBooks},
+	"maintenance.name-identifiers-backfill":          {Kind: "books.maintenance.name-identifiers-backfill", Rule: RuleBooks},
 	"maintenance.nightly-compact-activity-log":       {Kind: "books.maintenance.nightly-compact-activity-log", Rule: RuleBooks},
 	"maintenance.normalize-primary-flags":            {Kind: "books.maintenance.normalize-primary-flags", Rule: RuleBooks},
 	"maintenance.opchange-book-index-rebuild":        {Kind: "books.maintenance.opchange-book-index-rebuild", Rule: RuleBooks},

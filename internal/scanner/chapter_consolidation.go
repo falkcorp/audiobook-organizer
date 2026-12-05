@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptershape/folderrule"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
@@ -108,6 +109,12 @@ const (
 	// ruleFolderAlbumCoverage: when the folder has an album tag, the folder
 	// rule needs at least half its files to carry it.
 	ruleFolderAlbumCoverage
+	// ruleFoldSameFormat: an untagged file joins a tagged group only in the
+	// tagged files' container format; another format is another copy.
+	ruleFoldSameFormat
+	// ruleFoldDistinctPositions: an untagged file joins a tagged group only at
+	// a chapter position the group does not already hold.
+	ruleFoldDistinctPositions
 )
 
 // bookLengthSec is how long a file may be and still be a chapter of a
@@ -232,26 +239,6 @@ func readGroupDurations(ctx context.Context, paths []string) ([]int, error) {
 	return durations, nil
 }
 
-// contiguousFromStart reports whether nums, taken as a set, are distinct and
-// run from 0 or 1 with no gap. Starting at 0 or 1 is what keeps a shelf of
-// years ("1997 - …", "1998 - …") from reading as a numbered set.
-func contiguousFromStart(nums []int) bool {
-	if len(nums) == 0 {
-		return false
-	}
-	s := slices.Clone(nums)
-	slices.Sort(s)
-	if s[0] != 0 && s[0] != 1 {
-		return false
-	}
-	for i := 1; i < len(s); i++ {
-		if s[i] != s[i-1]+1 {
-			return false
-		}
-	}
-	return true
-}
-
 // partOrDiscSet reports whether every path in the group is numbered by a
 // part or disc marker (metadata.ChapterPartOrDiscNumber) and the numbers run
 // contiguously from 0 or 1. Such a group is the volumes of one book: "Title
@@ -266,7 +253,7 @@ func partOrDiscSet(paths []string) bool {
 		}
 		nums = append(nums, n)
 	}
-	return contiguousFromStart(nums)
+	return folderrule.ContiguousFromStart(nums)
 }
 
 // consolidateMode selects how consolidateChapterGroups treats a same-key group
