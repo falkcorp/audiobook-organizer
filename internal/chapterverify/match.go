@@ -343,8 +343,11 @@ type expectation struct {
 func expectOf(title string) expectation {
 	title = strings.TrimSpace(title)
 	if digits := strings.Trim(title, " .,:;"); digits != "" && len(digits) <= 3 && strings.Trim(digits, "0123456789") == "" {
-		n, _ := strconv.Atoi(digits)
-		return expectation{keyword: "chapter", number: n, hasNumber: true}
+		// digits is 1-3 ASCII digits, so Atoi cannot fail; if it ever does, fall
+		// through to the announcement/bare-title reading rather than invent a 0.
+		if n, err := strconv.Atoi(digits); err == nil {
+			return expectation{keyword: "chapter", number: n, hasNumber: true}
+		}
 	}
 	a, ok := transcribe.ParseAnnouncement(title)
 	if !ok || a.FromBareNumber {
