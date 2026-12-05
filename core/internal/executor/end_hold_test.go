@@ -1,5 +1,5 @@
 // file: core/internal/executor/end_hold_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 4c8e0b25-71d9-4a36-b5f2-9e1a6d3c7084
 // last-edited: 2026-11-28
 
@@ -135,7 +135,7 @@ func TestHeldEnd_IsNotFoldedIntoAndIsVisible(t *testing.T) {
 		if rec := r.get(first); rec.State != tasks.StateRunning {
 			t.Fatalf("stored row is %s, want running (the end was refused)", rec.State)
 		}
-		ref, err := r.x.Start(context.Background(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+		ref, err := r.x.Start(asAll(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
 			t.Fatal(err)
 		}
