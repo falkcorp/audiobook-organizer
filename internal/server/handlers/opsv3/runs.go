@@ -1,7 +1,7 @@
 // file: internal/server/handlers/opsv3/runs.go
-// version: 1.11.1
+// version: 1.13.0
 // guid: 736a68db-9f7b-4593-a1b0-155e22d7ca66
-// last-edited: 2026-11-09
+// last-edited: 2026-12-04
 
 package opsv3
 
@@ -173,11 +173,40 @@ func (h *Handler) StartRun(c *gin.Context) {
 		httputil.RespondWithValidationError(c, "params", perr)
 		return
 	}
+	// Two params keys that differ only in case are one field to encoding/json
+	// (the later wins) and two to the map every mode resolution and resume
+	// re-serializes through (sorted, so another one wins). The permission
+	// check below and the run would read different decisions out of them, so
+	// they are refused for every definition, before either reads anything.
+	if err := opsregistry.CheckKeyCollisions(params); err != nil {
+		httputil.RespondWithValidationError(c, "params", err.Error())
+		return
+	}
 	// A Repairs definition carries no permission of its own beyond the generic
 	// one, so the fixer its params name decides who may start it, as on the
 	// Repairs routes (users.manage for the Audible read-status fixer).
 	if ref := h.d.RepairsAccess.For(c).CheckStart(defID, params); ref != nil {
 		ref.Respond(c)
+		return
+	}
+	// What the params ask for beyond the definition's own permissions: the
+	// batch save and bulk write-back declare library.edit_metadata and move
+	// files only when their params say so, which takes library.organize.
+	// An apply carries the caller's rename decision from here on, so the run
+	// cannot rename for a caller who may not, whatever the library's
+	// auto_rename_on_apply says when it gets to the files.
+	// The rules below name a definition by its canonical id: defID may be a
+	// former id the registry still resolves (FormerIDs), and def carries the
+	// id it resolved to.
+	ruleID := def.ID
+	if ruleID == "" {
+		ruleID = defID
+	}
+	mayOrganize := h.d.Authz.Holds(c, auth.PermLibraryOrganize)
+	unstamped := params
+	params = opaccess.StampApplyRename(ruleID, params, mayOrganize)
+	renameSkipped := opaccess.RenameWithheld(unstamped, params, mayOrganize)
+	if !h.requireAll(c, opaccess.FileMoveStartPermissions(ruleID, params)) {
 		return
 	}
 	if len(def.ParamsSchema) > 0 {
@@ -216,10 +245,10 @@ func (h *Handler) StartRun(c *gin.Context) {
 	if runID == "" {
 		// EnqueueOp's contract for a batchable def: ("", nil) means the
 		// request joined a pending batch and no run exists yet.
-		accepted(c, gin.H{"batched": true})
+		accepted(c, withRenameSkipped(gin.H{"batched": true}, renameSkipped))
 		return
 	}
-	accepted(c, gin.H{"run_id": runID})
+	accepted(c, withRenameSkipped(gin.H{"run_id": runID}, renameSkipped))
 }
 
 // isEmptyBody: a POST with no body at all (an empty params, a plain approve)
@@ -482,4 +511,15 @@ func verifiedForApproval(m auth.Method) bool {
 		return true
 	}
 	return false
+}
+
+// withRenameSkipped adds the v1 routes' rename_skipped fields to a 202 body: the
+// caller may not organize, so the stamped decision withholds a rename the
+// library's setting would have done.
+func withRenameSkipped(body gin.H, skipped bool) gin.H {
+	if skipped {
+		body["rename_skipped"] = true
+		body["rename_skipped_reason"] = opaccess.RenameSkippedReason
+	}
+	return body
 }

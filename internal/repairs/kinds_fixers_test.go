@@ -21,7 +21,7 @@ import (
 )
 
 // These tests build the real maintenance plugin's registry, as that package's
-// own tests do, and ask what the 26 fixers it registers at this base become.
+// own tests do, and ask what the 27 fixers it registers at this base become.
 
 // atomScopes is books' atom table, the resolver the kernel hands KindDeps.
 func atomScopes(atom auth.Permission) ([]rbac.Permission, bool) {
@@ -50,7 +50,7 @@ func registryAt(t *testing.T) *repairs.Registry {
 
 func TestRepairsKinds_Count(t *testing.T) {
 	fixers := registryAt(t).List()
-	require.Len(t, fixers, 26, "the maintenance plugin registers 26 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup, maintenance.auto-filled-status, maintenance.import-library-state and maintenance.added-at-from-source)")
+	require.Len(t, fixers, 27, "the maintenance plugin registers 27 fixers at this base (25 at ac4368bdb less the 3 retired since, plus maintenance.merge-cleanup, maintenance.auto-filled-status, maintenance.import-library-state, maintenance.added-at-from-source and maintenance.partial-download-copies)")
 	defs := repairs.Kinds(fixers, repairs.KindDeps{Scopes: atomScopes})
 	require.Len(t, defs, len(fixers))
 

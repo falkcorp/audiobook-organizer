@@ -23,6 +23,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -1089,13 +1090,21 @@ func (s *Server) handleBatchApplyCandidates(c *gin.Context) {
 	// candidate the user just acted on.
 	defer invalidateMetadataResultsCache()
 
-	resultsByBook, claims, loadErr := s.loadOpResultApplyInputs(c.Request.Context(), req.OperationID)
+	// Whether these applies' file work MAY rename the files is decided here,
+	// once, while the caller is known: library.edit_metadata does not grant
+	// renaming, library.organize does. The decision rides on the context to the
+	// applies running now and, recorded in each QueuedApply and file-I/O job, to
+	// the ones that run after the scan or a restart.
+	allowRename := s.mayOrganizeRequest(c)
+	reqCtx := metafetch.WithRename(c.Request.Context(), allowRename)
+
+	resultsByBook, claims, loadErr := s.loadOpResultApplyInputs(reqCtx, req.OperationID)
 	if loadErr != nil {
 		httputil.InternalError(c, "failed to load the operation's candidates", loadErr)
 		return
 	}
 
-	outcomes := s.applyOpResultBooks(c.Request.Context(), req.OperationID, req.BookIDs, resultsByBook, claims)
+	outcomes := s.applyOpResultBooks(reqCtx, req.OperationID, req.BookIDs, resultsByBook, claims)
 
 	applied := 0
 	skipped := 0
@@ -1138,19 +1147,43 @@ func (s *Server) handleBatchApplyCandidates(c *gin.Context) {
 		QueuedBookIDs      []string `json:"queued_book_ids"`
 		QueuedCount        int      `json:"queued_count"`
 		QueuedOperationIDs []string `json:"queued_operation_ids"`
+		// RenameSkipped is true when the library renames applied files
+		// (auto_rename_on_apply) and the caller may not (no library.organize):
+		// the metadata and tags are written, the files keep their names.
+		RenameSkipped       bool   `json:"rename_skipped,omitempty"`
+		RenameSkippedReason string `json:"rename_skipped_reason,omitempty"`
 	}{
-		Applied:            applied,
-		Skipped:            skipped,
-		Blocked:            blocked,
-		BlockedCount:       len(blocked),
-		Errors:             errors,
-		ErrorCount:         len(errors),
-		OperationID:        req.OperationID,
-		UnreadableBooks:    claims.Unreadable(),
-		QueuedBookIDs:      queued,
-		QueuedCount:        len(queued),
-		QueuedOperationIDs: queuedOps,
+		Applied:             applied,
+		Skipped:             skipped,
+		Blocked:             blocked,
+		BlockedCount:        len(blocked),
+		Errors:              errors,
+		ErrorCount:          len(errors),
+		OperationID:         req.OperationID,
+		UnreadableBooks:     claims.Unreadable(),
+		QueuedBookIDs:       queued,
+		QueuedCount:         len(queued),
+		QueuedOperationIDs:  queuedOps,
+		RenameSkipped:       metafetch.AutoRenamePolicy() && !allowRename,
+		RenameSkippedReason: renameSkippedReason(allowRename),
 	})
+}
+
+// mayOrganizeRequest reports whether the request's caller holds
+// library.organize, the permission the file-moving side of an apply needs and
+// the metadata routes (library.edit_metadata) do not grant. It asks what the
+// route middleware would.
+func (s *Server) mayOrganizeRequest(c *gin.Context) bool {
+	return s.permHolds()(c, auth.PermLibraryOrganize)
+}
+
+// renameSkippedReason is the reason an apply's rename was skipped for a caller
+// who may not organize, "" when it was not skipped.
+func renameSkippedReason(allowRename bool) string {
+	if allowRename || !metafetch.AutoRenamePolicy() {
+		return ""
+	}
+	return "permission denied: " + string(auth.PermLibraryOrganize)
 }
 
 // handleRejectCandidates stores rejected candidates so future fetches exclude them.
