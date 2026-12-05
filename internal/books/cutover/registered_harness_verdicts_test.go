@@ -26,7 +26,9 @@ import (
 //	             TestRegisteredHarness_R0DriftIsInTheRouteTable. None since F4-08
 //	             re-recorded R0 at main f6698f9bf: the reconcile row (ed8d80f4b) and
 //	             the reset pair's rows (623da76d3) are R0's own answers now.
-//	classKnown   an accepted narrowing, with the ruling that accepted it.
+//	classKnown   an accepted narrowing, with the ruling that accepted it; and the one
+//	             accepted R0-D, flip-A row, the retired rotate stub's 410 (the oracle's
+//	             registeredRetiredRotate), which reaches nothing.
 //	classB10y    refused by the flipped build where R0 and HEAD admit; not accepted. The
 //	             parity assertion for these is in the last commits of the stack (red
 //	             until slice B10y lands).
@@ -36,12 +38,18 @@ import (
 //	             not, deliberately (SEC5-8). Not a verdictRows entry: its own table, held
 //	             to the exact refusal code.
 //
-// TestRegisteredHarness_EveryVerdictIsR0sOrNamed fails on a mismatch no row names and
+// The TestRegisteredHarness_EveryVerdictIsR0sOrNamed_* tests (one per verdictPartitions
+// entry, plus _AuthOff) fail on a mismatch no row names and
 // on a row that no longer mismatches, so the tables cannot go stale in either
 // direction: a fix that makes a cell match R0 again must delete its row.
 //
 // A core-native key (corekey:...) is held to its abk_ twin's verdict: it mismatches
 // exactly where its twin does, and the row lists the twin only.
+//
+// The routes the flip deletes (registeredDeletedAtFlip) are not swept: no pattern
+// matches them, so a 404 would read as the letter A and compare nothing. They are
+// held to "not registered, 404 to every principal" by
+// TestRegisteredHarness_DeletedRoutesAreNotRegistered.
 
 type verdictClass int
 
@@ -62,6 +70,8 @@ type verdictRow struct {
 }
 
 var verdictRows = []verdictRow{
+	{Method: "POST", Route: "/api/v1/backup/restore", Class: classKnown, Principals: []string{"session:admin", "session:custom-all"},
+		Why: "F4-08 S1: the API restore is refused to every caller while no owner is set (403 operator_only_until_owner_set, from the handler); HEAD admitted a session holding settings.manage to the handler"},
 	{Method: "DELETE", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
 		Why: "accepted 11-22 (coordinator): a role-Confined fp-worker key gets no ambient scopes (core:self, core:metrics.read, books:reading) and the route needs one"},
 	{Method: "DELETE", Route: "/api/v1/auth/api-keys/:id", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},
@@ -134,6 +144,15 @@ var verdictRows = []verdictRow{
 		Why: "ruled (05-rbac 6.2, 4.4 rule 1; 09-abo-on-core 9.2.6; F4-07 golden): books:admin.debug is Sensitive, so an admin's API key, the bootstrap key included, is refused 403 interactive_required on the three debug edit routes; the oracle's registeredRuledNarrowings holds the same cells"},
 	{Method: "POST", Route: "/api/v1/admin/debug/edits/:edit_id/undo", Class: classKnown, Principals: []string{"key:admin:empty", "key:admin:every"},
 		Why: "ruled (05-rbac 6.2, 4.4 rule 1; 09-abo-on-core 9.2.6; F4-07 golden): books:admin.debug is Sensitive, so an admin's API key, the bootstrap key included, is refused 403 interactive_required on the three debug edit routes; the oracle's registeredRuledNarrowings holds the same cells"},
+	{Method: "GET", Route: "/api/v1/auth/invite/:token", Class: classKnown, Principals: append(slices.Clone(recordedPrincipals), Authoff), Why: goneUnderIdentityWhy + " (R0: 404)"},
+	{Method: "POST", Route: "/api/v1/auth/accept-invite", Class: classKnown, Principals: append(slices.Clone(recordedPrincipals), Authoff), Why: goneUnderIdentityWhy + " (R0: 400)"},
+	{Method: "POST", Route: "/api/v1/auth/setup", Class: classKnown, Principals: append(slices.Clone(recordedPrincipals), Authoff), Why: goneUnderIdentityWhy + " (R0: 400)"},
+	{Method: "POST", Route: "/api/v1/auth/logout", Class: classKnown, Principals: append(slices.Clone(logoutAnswers200), Authoff), Why: goneUnderIdentityWhy + " (R0: 200)"},
+	{Method: "GET", Route: "/api/v1/auth/sessions", Class: classKnown, Principals: slices.Clone(logoutAnswers200), Why: goneUnderIdentityWhy + " (R0: 200; the auth-disabled principal is refused as at R0)"},
+	{Method: "POST", Route: "/api/v1/auth/api-keys/:id/rotate", Class: classKnown, Principals: registeredRetiredRotate.rows[0].who,
+		Why: "retired stub: 410 to every caller once the credential guard is gone (approved reach contract 11-22; R0's 403 was HEAD's credential guard in front of the 410; nothing is minted); the oracle's registeredRetiredRotate holds the same 35 cells"},
+	{Method: "POST", Route: "/api/v1/update/apply", Class: classKnown, Principals: []string{"session:admin"}, Why: updateApplyStateWhy},
+	{Method: "POST", Route: "/api/v1/diagnostics/export", Class: classKnown, Principals: []string{Authoff}, Why: authOffExportRefusedWhy},
 }
 
 // authOffTightening is a route that R0 recorded as open to the auth-off principal and
@@ -151,7 +170,7 @@ type authOffTightening struct {
 }
 
 // authOffTightenings flattens the oracle's registeredAuthOffTightening table
-// (registered_reach_eval_test.go: the one source of the 12 cells, each row with its
+// (registered_reach_eval_test.go: the one source of the 10 cells, each row with its
 // citation) into the route-and-code pairs the sweep and the exact-refusal test read.
 func authOffTightenings() []authOffTightening {
 	var out []authOffTightening
@@ -170,6 +189,15 @@ type recordedRoute struct {
 	Path      string `json:"path"`
 	ProbePath string `json:"probe_path"`
 	Verdict   string `json:"verdict"`
+	Status    []int  `json:"status"`
+}
+
+// differsFromR0 reports whether an answer is not R0's for principal i of r: its
+// letter is not the recorded one, or its status is in another class (StatusClass)
+// than the recorded status. The class is what sees a route that moved from 200 to
+// 410 with the letter A twice.
+func (r recordedRoute) differsFromR0(i int, res Result) bool {
+	return res.Verdict() != r.Verdict[i] || StatusClass(r.Status[i]) != res.Class()
 }
 
 // recordedVerdicts reads R0's recorded routes and the principal order of their
@@ -202,19 +230,20 @@ func recordedRequest(r recordedRoute, p *Principal) (path string, body any) {
 }
 
 // bootAsRecorded boots the registered path over the corpus as R0 recorded it: the
-// stored settings blob has deluge_discovery_enabled on, as the oracle's boots do
-// (seedDelugeDiscovery). With it off, GET /deluge/discover and its import answer 403
+// stored settings blob has deluge_discovery_enabled and fingerprint_remote_workers_enabled
+// on, as the oracle's boots do (seedRecordedFlags). With discovery off, GET /deluge/discover and its import answer 403
 // "deluge discovery is disabled" to every principal from inside the handler, so a
 // cell would compare a setting, not reach.
 func bootAsRecorded(t *testing.T, authOff bool) *Registered {
 	t.Helper()
-	return bootRegistered(t, registeredConfig{AuthOff: authOff, Seed: seedDelugeDiscovery})
+	recordedEnvironment(t)
+	return bootRegistered(t, registeredConfig{AuthOff: authOff, Seed: seedRecordedFlags})
 }
 
 // sweepCells runs every recorded route as every principal of the boot that has a
-// recorded name (a core key under its twin's) and calls cell with the answer and R0's
-// letter. The session-ending routes go last: logging out is what they do.
-func sweepCells(t *testing.T, h *Registered, only func(*Principal) bool, cell func(r recordedRoute, p *Principal, res Result, r0 byte)) {
+// recorded name (a core key under its twin's) and calls cell with the answer and
+// whether it differs from R0's (differsFromR0). The session-ending routes go last: logging out is what they do.
+func sweepCells(t *testing.T, h *Registered, only func(*Principal) bool, cell func(r recordedRoute, p *Principal, res Result, differs bool)) {
 	t.Helper()
 	principals, routes := recordedVerdicts(t)
 	ends := func(path string) bool {
@@ -222,7 +251,7 @@ func sweepCells(t *testing.T, h *Registered, only func(*Principal) bool, cell fu
 	}
 	for pass := 0; pass < 2; pass++ {
 		for _, r := range routes {
-			if ends(r.Path) != (pass == 1) {
+			if ends(r.Path) != (pass == 1) || deletedAtFlip(r.Method, r.Path) {
 				continue
 			}
 			for _, p := range h.Principals {
@@ -240,19 +269,19 @@ func sweepCells(t *testing.T, h *Registered, only func(*Principal) bool, cell fu
 					}
 					t.Fatalf("%s %s as %s: %v", r.Method, r.Path, p.Name, err)
 				}
-				cell(r, p, res, r.Verdict[i])
+				cell(r, p, res, r.differsFromR0(i, res))
 			}
 		}
 	}
 }
 
-// sweepMismatches lists the cells of a boot whose verdict is not R0's, keyed
+// sweepMismatches lists the cells of a boot whose verdict or status class is not R0's, keyed
 // "METHOD route|principal" with a core key under its own name.
 func sweepMismatches(t *testing.T, h *Registered, only func(*Principal) bool) map[string]Result {
 	t.Helper()
 	got := map[string]Result{}
-	sweepCells(t, h, only, func(r recordedRoute, p *Principal, res Result, r0 byte) {
-		if res.Verdict() != r0 {
+	sweepCells(t, h, only, func(r recordedRoute, p *Principal, res Result, differs bool) {
+		if differs {
 			got[r.Method+" "+r.Path+"|"+p.Name] = res
 		}
 	})
@@ -284,37 +313,225 @@ func expected(h *Registered, classes ...verdictClass) map[string]*verdictRow {
 	return out
 }
 
-// TestRegisteredHarness_EveryVerdictIsR0sOrNamed is the sweep: on the auth-on and the
-// auth-off boot, every cell's verdict is R0's, or verdictRows names it, and every cell
-// verdictRows names does mismatch. The route table is the registered one, so a route
-// added or re-permissioned after R0 shows here as an unexplained cell.
-func TestRegisteredHarness_EveryVerdictIsR0sOrNamed(t *testing.T) {
-	all := []verdictClass{classDrift, classKnown, classB10y, classRuling, classTightening}
-	check := func(t *testing.T, h *Registered, only func(*Principal) bool) {
-		want := expected(h, all...)
-		got := sweepMismatches(t, h, only)
-		for cell, res := range got {
-			if want[cell] == nil {
-				t.Errorf("%s: answers differently from R0 and no verdictRows entry names it (%d %s)", cell, res.Status, res.Code)
+// verdictPartition is one slice of the auth-on sweep: the principals whose recorded
+// name Owns. The sweep was one top-level test of about 805 s under -race, and the CI
+// fixture planner hash-slices whole top-level tests, so it could not be balanced;
+// each partition is its own top-level test over the one shared table (verdictRows,
+// expected, sweepMismatches), with its own boot. Owns is read by the sweep tests and
+// by TestRegisteredHarness_VerdictPartitionsCoverEveryPrincipal, so the cover check
+// and the sweep cannot disagree about who is in which partition.
+//
+// Owns takes the recorded name (Principal.Recorded), never the principal's own, so a
+// core-native key (corekey:...) is judged in the partition of its abk_ twin, with its
+// twin's verdictRows row.
+type verdictPartition struct {
+	Test string
+	Owns func(recorded string) bool
+}
+
+var verdictPartitions = []verdictPartition{
+	{"TestRegisteredHarness_EveryVerdictIsR0sOrNamed_Sessions", func(n string) bool { return strings.HasPrefix(n, "session:") }},
+	{"TestRegisteredHarness_EveryVerdictIsR0sOrNamed_AdminKeys", func(n string) bool { return strings.HasPrefix(n, "key:admin:") }},
+	{"TestRegisteredHarness_EveryVerdictIsR0sOrNamed_EditorKeys", func(n string) bool { return strings.HasPrefix(n, "key:editor:") }},
+	{"TestRegisteredHarness_EveryVerdictIsR0sOrNamed_ViewerAndCustomKeys", func(n string) bool {
+		return strings.HasPrefix(n, "key:viewer:") || strings.HasPrefix(n, "key:custom-")
+	}},
+	{"TestRegisteredHarness_EveryVerdictIsR0sOrNamed_FpWorkerKeysAndAnonymous", func(n string) bool {
+		return strings.HasPrefix(n, "key:fp-worker:") || n == Anonymous
+	}},
+}
+
+// inPartition is the sweep's principal filter for one auth-on partition.
+func inPartition(part verdictPartition) func(*Principal) bool {
+	return func(p *Principal) bool { return p != nil && p.Kind != "authoff" && part.Owns(p.Recorded()) }
+}
+
+// partitionProblems lists what is wrong with how parts divide the recorded names of
+// the auth-on boot: a name no partition owns (its cells would be judged nowhere), a
+// name two partitions own (judged twice), and a partition that owns none.
+func partitionProblems(names []string, parts []verdictPartition) []string {
+	var out []string
+	owned := make([]int, len(parts))
+	for _, n := range names {
+		var owners []string
+		for i, part := range parts {
+			if part.Owns(n) {
+				owners = append(owners, part.Test)
+				owned[i]++
 			}
 		}
-		for cell, row := range want {
-			if !only(h.byName[cell[strings.LastIndex(cell, "|")+1:]]) {
-				continue
-			}
-			if _, ok := got[cell]; !ok {
-				t.Errorf("%s: verdictRows names it (%s) but it answers as R0 did: delete it from the row", cell, row.Why)
-			}
+		switch len(owners) {
+		case 0:
+			out = append(out, n+": no verdict partition owns this principal, so its cells are swept by no test: add it to a partition in verdictPartitions")
+		case 1:
+		default:
+			out = append(out, n+": owned by "+strings.Join(owners, " and ")+": its cells would be judged twice")
 		}
 	}
-	t.Run("auth on", func(t *testing.T) {
-		h := bootAsRecorded(t, false)
-		check(t, h, func(p *Principal) bool { return p != nil && p.Kind != "authoff" })
+	for i, part := range parts {
+		if owned[i] == 0 {
+			out = append(out, part.Test+": owns no principal of the auth-on boot")
+		}
+	}
+	return out
+}
+
+// checkVerdicts is the sweep of one boot over the principals only selects: every
+// cell's verdict is R0's, or verdictRows names it, and every cell verdictRows names
+// for a selected principal does mismatch. The route table is the registered one, so a
+// route added or re-permissioned after R0 shows as an unexplained cell. A verdictRows
+// cell is judged in the partition that owns its principal and in no other (the second
+// loop skips the cells of principals outside only), so the union of the partitions is
+// the whole auth-on sweep.
+func checkVerdicts(t *testing.T, h *Registered, only func(*Principal) bool) {
+	t.Helper()
+	all := []verdictClass{classDrift, classKnown, classB10y, classRuling, classTightening}
+	want := expected(h, all...)
+	got := sweepMismatches(t, h, only)
+	for cell, res := range got {
+		if want[cell] == nil {
+			t.Errorf("%s: answers differently from R0 and no verdictRows entry names it (%d %s)", cell, res.Status, res.Code)
+		}
+	}
+	for cell, row := range want {
+		if !only(h.byName[cell[strings.LastIndex(cell, "|")+1:]]) {
+			continue
+		}
+		if _, ok := got[cell]; !ok {
+			t.Errorf("%s: verdictRows names it (%s) but it answers as R0 did: delete it from the row", cell, row.Why)
+		}
+	}
+}
+
+// sweepPartition boots the auth-on harness as R0 recorded it and sweeps one partition.
+func sweepPartition(t *testing.T, test string) {
+	t.Helper()
+	i := slices.IndexFunc(verdictPartitions, func(p verdictPartition) bool { return p.Test == test })
+	if i < 0 {
+		t.Fatalf("%s is not in verdictPartitions", test)
+	}
+	checkVerdicts(t, bootAsRecorded(t, false), inPartition(verdictPartitions[i]))
+}
+
+// The auth-on sweep, one top-level test per partition of verdictPartitions (the
+// planner places whole top-level tests; each is under 600 s projected on a GitHub
+// runner). Their union is the auth-on half of the old
+// TestRegisteredHarness_EveryVerdictIsR0sOrNamed, which
+// TestRegisteredHarness_VerdictPartitionsCoverEveryPrincipal keeps true.
+
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_Sessions(t *testing.T) {
+	sweepPartition(t, "TestRegisteredHarness_EveryVerdictIsR0sOrNamed_Sessions")
+}
+
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_AdminKeys(t *testing.T) {
+	sweepPartition(t, "TestRegisteredHarness_EveryVerdictIsR0sOrNamed_AdminKeys")
+}
+
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_EditorKeys(t *testing.T) {
+	sweepPartition(t, "TestRegisteredHarness_EveryVerdictIsR0sOrNamed_EditorKeys")
+}
+
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_ViewerAndCustomKeys(t *testing.T) {
+	sweepPartition(t, "TestRegisteredHarness_EveryVerdictIsR0sOrNamed_ViewerAndCustomKeys")
+}
+
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_FpWorkerKeysAndAnonymous(t *testing.T) {
+	sweepPartition(t, "TestRegisteredHarness_EveryVerdictIsR0sOrNamed_FpWorkerKeysAndAnonymous")
+}
+
+// TestRegisteredHarness_EveryVerdictIsR0sOrNamed_AuthOff is the auth-off sweep: the one
+// principal of that boot, held to the same rule (about 65 s under -race on u0, so not
+// split).
+func TestRegisteredHarness_EveryVerdictIsR0sOrNamed_AuthOff(t *testing.T) {
+	checkVerdicts(t, bootAsRecorded(t, true), func(p *Principal) bool { return p != nil && p.Kind == "authoff" })
+}
+
+// TestRegisteredHarness_VerdictPartitionsCoverEveryPrincipal holds the partitions to
+// the sweep they replace: every principal of the auth-on boot that has a recorded name
+// is owned by exactly one partition, and no partition is empty. A principal class a
+// future recording adds, which no partition's Owns matches, fails here by name instead
+// of being swept by nothing. It boots the auth-on harness once and sweeps nothing (a
+// boot, not a sweep, is cheap), so the set it checks is the one sweepCells iterates:
+// h.Principals filtered by a recorded name in verdicts.json and by Kind != authoff,
+// the filter inPartition applies. The recorded list is read too, so a recorded name the
+// boot does not make a principal for is caught as well.
+func TestRegisteredHarness_VerdictPartitionsCoverEveryPrincipal(t *testing.T) {
+	h := bootAsRecorded(t, false)
+	recorded, _ := recordedVerdicts(t)
+	var names []string
+	for _, p := range h.Principals {
+		if p == nil || p.Kind == "authoff" || !slices.Contains(recorded, p.Recorded()) {
+			continue
+		}
+		if !slices.Contains(names, p.Recorded()) { // a core key shares its twin's name
+			names = append(names, p.Recorded())
+		}
+	}
+	for _, n := range recorded {
+		if n != Authoff && !slices.Contains(names, n) {
+			t.Errorf("%s is in verdicts.json but the auth-on boot has no principal for it", n)
+		}
+	}
+	for _, problem := range partitionProblems(names, verdictPartitions) {
+		t.Error(problem)
+	}
+}
+
+// deletedAtFlip reports whether R0's route is one the flip deletes
+// (registeredDeletedAtFlip).
+func deletedAtFlip(method, route string) bool {
+	return slices.ContainsFunc(registeredDeletedAtFlip, func(d unregisteredRoute) bool {
+		return d.route == method+" "+route
 	})
-	t.Run("auth off", func(t *testing.T) {
-		h := bootAsRecorded(t, true)
-		check(t, h, func(p *Principal) bool { return p != nil && p.Kind == "authoff" })
-	})
+}
+
+// TestRegisteredHarness_DeletedRoutesAreNotRegistered holds the routes the sweep
+// skips (registeredDeletedAtFlip) to what the flip does with them: no registered
+// pattern matches them on either boot, and every principal of the boot is answered
+// 404 with no session cookie. A route re-mounted under identity fails here by name,
+// without the oracle's full sweep.
+func TestRegisteredHarness_DeletedRoutesAreNotRegistered(t *testing.T) {
+	if len(registeredDeletedAtFlip) != 2 {
+		t.Fatalf("%d deleted routes listed, want the 2 of spec step 3", len(registeredDeletedAtFlip))
+	}
+	for _, boot := range []struct {
+		name    string
+		authOff bool
+	}{{"auth on", false}, {"auth off", true}} {
+		t.Run(boot.name, func(t *testing.T) {
+			h := bootRegistered(t, registeredConfig{AuthOff: boot.authOff})
+			for _, d := range registeredDeletedAtFlip {
+				method, route, _ := strings.Cut(d.route, " ")
+				path := probePathFor(t, method, route)
+				if ri := h.match(method, strings.SplitN(path, "?", 2)[0]); ri != nil {
+					t.Errorf("%s is registered under identity as %s %s (%s)", d.route, ri.Method, ri.Pattern, d.why)
+					continue
+				}
+				asked := 0
+				for _, p := range h.Principals {
+					if p == nil || (p.Kind == "authoff") != boot.authOff {
+						continue
+					}
+					_, body := recordedRequest(recordedRoute{Method: method, Path: route, ProbePath: path}, p)
+					res, err := h.Do(p, method, path, body)
+					if err != nil {
+						t.Errorf("%s as %s: %v", d.route, p.Name, err)
+						continue
+					}
+					asked++
+					if res.Status != d.status {
+						t.Errorf("%s as %s: %d %s, want %d (%s)", d.route, p.Name, res.Status, res.excerpt(), d.status, d.why)
+					}
+					if ck := res.Header.Values("Set-Cookie"); len(ck) > 0 {
+						t.Errorf("%s as %s: the deleted route set a cookie %v", d.route, p.Name, ck)
+					}
+				}
+				if asked == 0 {
+					t.Errorf("%s: no principal was asked", d.route)
+				}
+			}
+		})
+	}
 }
 
 // TestRegisteredHarness_R0DriftIsInTheRouteTable ties the classDrift rows to the

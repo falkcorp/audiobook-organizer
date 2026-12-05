@@ -31,7 +31,8 @@ import (
 // owner_email is unset (owner_routes.go ownerGateWhenOwnerSet), as it is in
 // this boot. So an Access-verified person holding the admin role clears every
 // authorization step on every credential route: HEAD's verdict is admit on
-// each. Under core identity the routes carry Guards.Interactive (and gin keeps
+// each (restore is the one route that then refuses in its handler while no owner
+// is set, by design: operator_only_until_owner_set). Under core identity the routes carry Guards.Interactive (and gin keeps
 // the credential guard behind it), both answered by the principal's registered
 // classification: the Access extension must declare MayChangeCredentials or
 // every one of these cells is 403 interactive_required.
@@ -68,10 +69,12 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 	// Books' credential routes, from legacy_manifest.go's fInteractive rows
 	// (as the router reports them, "{param}"):
 	// the cell set must cover them, or a route lost its guard flag and this
-	// test would pass by not asking.
+	// test would pass by not asking. HEAD's POST /api/v1/auth/temp-tokens is
+	// deleted at the flip (spec step 3); core's temp-login mint replaces it
+	// and is held here in its place.
 	for _, want := range []string{
 		"PUT /api/v1/auth/me/password", "PATCH /api/v1/auth/me", "PATCH /api/v1/auth/api-keys/{id}",
-		"POST /api/v1/auth/phone-key/claim", "POST /api/v1/auth/temp-tokens", "POST /api/v1/users/invite",
+		"POST /api/v1/auth/phone-key/claim", "POST /api/core/v1/users/{id}/temp-login", "POST /api/v1/users/invite",
 		"POST /api/v1/users/{id}/reset-password", "PUT /api/v1/users/{id}/email", "POST /api/v1/users/{id}/deactivate",
 		"POST /api/v1/users/{id}/reactivate", "POST /api/v1/users/invites/{id}/resend", "POST /api/v1/import-paths",
 		"PUT /api/v1/plugins/{id}/settings", "POST /api/v1/tools/{name}/install", "POST /api/v1/update/apply",
@@ -99,6 +102,16 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 			continue
 		}
 		t.Logf("cell %s %s: %d %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec))
+		// The one deliberate difference from HEAD: while no owner is set the API
+		// restore is refused to every caller by its handler, past every
+		// authorization step (credAuthzRefusal does not name that code, so the cell
+		// is pinned here rather than passing by omission).
+		if rt.method == http.MethodPost && rt.pattern == "/api/v1/backup/restore" {
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), operatorOnly) {
+				t.Errorf("%s %s as the Access-verified admin with no owner: %d %s; want 403 %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec), operatorOnly)
+			}
+			continue
+		}
 		if why := credAuthzRefusal(rec); why != "" {
 			t.Errorf("%s %s as the Access-verified admin: %d %s (%s); HEAD's credGuard admitted cf_access", rt.method, rt.pattern, rec.Code, why, credExcerpt(rec))
 		}

@@ -361,3 +361,26 @@ func TestLostCandidatesFixer_RefetchOfABookRetiredAfterTheReplanIsChangedSincePl
 	require.Contains(t, got.Error, "retired book", "the fetch's own reason is the detail")
 	require.NotContains(t, got.Error, errRefetchFoundNothing.Error())
 }
+
+// A book a plain fetch filled (auto_filled) is already done for the repair, like
+// an applied book: it is skipped as applied, in the row and in the scope test
+// the planner and the changed-since-plan re-check share. A book with no status
+// is a row.
+func TestLostCandidatesRow_AutoFilledIsSkippedAsApplied(t *testing.T) {
+	outcome := CandidateFetchOutcome{Status: "matched", At: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	for _, c := range []struct {
+		status  *string
+		skipped string
+	}{
+		{new("matched"), lostSkipApplied},
+		{new("audio_confirmed"), lostSkipApplied},
+		{new(database.MetadataReviewAutoFilled), lostSkipApplied},
+		{new("no_match"), lostSkipNoMatch},
+		{nil, ""},
+	} {
+		b := database.BookCore{ID: "b", Title: "Batman: Hush", MetadataReviewStatus: c.status}
+		r := lostCandidatesRow(lostCandidateInput{book: b, outcome: outcome, known: true})
+		require.Equal(t, c.skipped, r.Skipped, "status %v", c.status)
+		require.Equal(t, c.skipped != "", reviewRuled(&b), "reviewRuled for status %v", c.status)
+	}
+}

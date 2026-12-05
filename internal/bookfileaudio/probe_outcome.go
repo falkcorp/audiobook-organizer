@@ -186,3 +186,27 @@ func warnUnavailableOnce(kind FailureKind, log logger.LevelLogger, path, msg str
 	log.Warn("book file %s: duration probe could not run (%s): %s; the row stays unprobed and no attempt is counted (logged once per cause, later ones at debug)",
 		logger.SanitizeLogValue(path), kind, logger.SanitizeLogValue(msg))
 }
+
+// AudioUnreadable probes path once, bounded, and reports whether the FILE
+// itself cannot be read as audio, with the probe's own words for why. It is the
+// scan's "tags unreadable, is the audio too?" check.
+//
+// Only a failure that is the file's fault answers true: FailureFile (non-zero
+// exit, unparseable output, 0 s, only an estimate) and FailureTimeout. An
+// environment failure (ffprobe not installed, cancelled, permission, a dead
+// mount), an absent file and an unsupported extension say nothing about the
+// file, so they answer false: a missing ffprobe must not make every file with
+// unreadable tags look broken. The classification is ClassifyProbeError, the
+// same one every other probe writer uses.
+func AudioUnreadable(path string) (unreadable bool, why string) {
+	info, err := boundedProbe(path)
+	perr := ProbeError(info, err)
+	if perr == nil {
+		return false, ""
+	}
+	kind, msg := ClassifyProbeError(perr)
+	if !kind.CountsAsAttempt() {
+		return false, ""
+	}
+	return true, msg
+}

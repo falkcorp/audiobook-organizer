@@ -1,18 +1,20 @@
 // file: internal/metafetch/apply_timings.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 8d4c2a61-9f3e-4b07-a5d8-1e6b7c0f29a3
-// last-edited: 2026-10-11
+// last-edited: 2026-11-29
 
 package metafetch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -205,7 +207,16 @@ func (mfs *Service) runFileWrites(n int, fn func(i int)) {
 // ctx decides the create_backups sibling (tagger.BackupWanted): this write is
 // shared by the single-book write-back, the apply pipeline and the bulk
 // write-back ops, and only the bulk ops wrap ctx with tagger.WithoutBackup.
-func (mfs *Service) writeFileTagsSafe(ctx context.Context, path string, tagMap map[string]any, opts fileops.WriteTagsSafeOptions, opConfig fileops.OperationConfig) error {
+func (mfs *Service) writeFileTagsSafe(ctx context.Context, path string, tagMap map[string]any, opts fileops.WriteTagsSafeOptions, opConfig fileops.OperationConfig) (err error) {
+	opts = mfs.withProvenance(opts)
+	// A failed write goes in the file ledger (the success is recorded by
+	// WriteTagsSafe itself through opts.Provenance). A protected-path refusal
+	// is a deliberate skip, not a failure.
+	defer func() {
+		if err != nil && !errors.Is(err, tagger.ErrProtectedPathWrite) {
+			mfs.appendTagWriteFailed(path, opts, err)
+		}
+	}()
 	deps := mfs.safeWriteDeps
 	deps.Importer = nil
 	if _, err := tagger.ResolvePathForWrite(ctx, path, deps); err != nil {
@@ -230,5 +241,37 @@ func (mfs *Service) writeFileTagsSafe(ctx context.Context, path string, tagMap m
 // logged at Warn (it was dropped silently) and the write goes ahead without
 // recording.
 func (mfs *Service) bookFileWriteOpts(f string) fileops.WriteTagsSafeOptions {
-	return fileops.HashOptionsForPath(mfs.db, f)
+	return mfs.withProvenance(fileops.HashOptionsForPath(mfs.db, f))
+}
+
+// tagWriteActor names metafetch's tag writes on the file ledger.
+const tagWriteActor = "metafetch.write-back"
+
+// withProvenance adds the file ledger to a tag write's options. Until this
+// existed no metafetch write set Provenance, so FileEventTagsWritten was never
+// emitted in production.
+func (mfs *Service) withProvenance(opts fileops.WriteTagsSafeOptions) fileops.WriteTagsSafeOptions {
+	if mfs.provenance != nil && opts.Provenance == nil {
+		opts.Provenance = mfs.provenance
+		if opts.Actor == "" {
+			opts.Actor = tagWriteActor
+		}
+	}
+	return opts
+}
+
+// appendTagWriteFailed records a failed write on the file ledger. The ledger
+// refuses an event with neither a book_file id nor a hash, and a failed write
+// has no hash, so a file with no book_file row is left to the outcome ledger.
+func (mfs *Service) appendTagWriteFailed(path string, opts fileops.WriteTagsSafeOptions, err error) {
+	if mfs.provenance == nil || opts.BookFileID == "" {
+		return
+	}
+	if aerr := mfs.provenance.AppendFileEvent(database.FileEvent{
+		BookFileID: opts.BookFileID, Path: path, Kind: database.FileEventTagWriteFailed,
+		Detail: err.Error(), Actor: tagWriteActor,
+	}); aerr != nil {
+		applyTimingLog.Warn("file ledger: tag_write_failed event not recorded for book file %s: %s",
+			logger.SanitizeLogValue(opts.BookFileID), logger.SanitizeLogValue(aerr.Error()))
+	}
 }

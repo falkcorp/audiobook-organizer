@@ -458,12 +458,14 @@ func resolutionSites(t *testing.T) map[string][]string {
 var nonStoreAssertions = map[string]string{
 	"assert ctx.Value(catalogStageStatsKey{}).(*CatalogStageStats)": "a context value",
 	"assert ctx.Value(noBackupKey{}).(bool)":                        "a context value",
+	"assert ctx.Value(renameAllowedKey{}).(bool)":                   "a context value (metafetch.RenameDecision: whether the apply's entry let the file work rename), not the store",
 	"assert src.(metadata.ContextualSearch)":                        "a metadata source (not the store)",
 	"assert src.(interface{SupportsContextSearch() bool})":          "a metadata source (not the store)",
 	"assert c.(LoadReporter)":                                       "a cache, not the store",
 	"assert ts.(TitleCacheKeyer)":                                   "the title source naming its cache key (authorcredit.titleCacheKey)",
 	"assert providerSource().(AuthorityWaiter)":                     "the process-wide authority provider, not the store",
 	"assert l.(*authority.Snapshot)":                                "an authority listing, not the store",
+	"assert last.(time.Time)":                                       "a sync.Map value (when an allow-list fault was last logged), not the store (fileops.warnEntryFault)",
 }
 
 // TestEveryCapabilityTheConsumersResolveIsClassified (round 3, M1; round 4, m2):

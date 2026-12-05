@@ -1,7 +1,7 @@
 // file: internal/scanner/op_params.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: b46c14ae-5979-4407-8149-e85b7a04dc2b
-// last-edited: 2026-08-24
+// last-edited: 2026-12-03
 
 package scanner
 
@@ -46,6 +46,12 @@ type LibraryScanParams struct {
 	// caller may set them, but normally they arrive only from a checkpoint.
 	ResumeFolderIdx  int `json:"resume_folder_idx,omitempty"`
 	ResumeItemOffset int `json:"resume_item_offset,omitempty"`
+
+	// ResumeFoldersFingerprint identifies the folder list ResumeFolderIdx was
+	// counted against; the scan discards a position whose fingerprint does not
+	// match the list it builds (scan_resume.go). Empty on a checkpoint written
+	// before it existed, which is discarded for the same reason.
+	ResumeFoldersFingerprint string `json:"resume_folders_fingerprint,omitempty"`
 }
 
 // LibraryScanCheckpoint is the state blob persisted mid-scan. Its JSON field
@@ -54,4 +60,6 @@ type LibraryScanParams struct {
 type LibraryScanCheckpoint struct {
 	ResumeFolderIdx  int `json:"resume_folder_idx"`
 	ResumeItemOffset int `json:"resume_item_offset"`
+
+	ResumeFoldersFingerprint string `json:"resume_folders_fingerprint"`
 }

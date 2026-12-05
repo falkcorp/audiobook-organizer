@@ -57,7 +57,9 @@ func (d *dateFilter) matchesBook(book *database.Book, field string) bool {
 	var t *time.Time
 	switch field {
 	case "date_added", "added":
-		t = book.CreatedAt
+		// When the user added the book, not when its row was made (an
+		// organize copy's row is made at organize time).
+		t = book.EffectiveAddedAt()
 	case "date_modified", "modified":
 		t = book.UpdatedAt
 	}

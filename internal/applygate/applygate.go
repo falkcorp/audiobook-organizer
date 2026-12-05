@@ -116,8 +116,15 @@ const (
 // auto-apply, which applies without this gate, checks it too. Only an owner
 // review of the shown candidate (OwnerReviewOverridable; never the hashless
 // marker, UnseenOwnerReviewOverridable) applies one.
+//
+// A candidate marked TranscriptDisagrees is review-only too (owner ruling
+// 2026-11-29): the batch fetch found it by a transcript naming a different work
+// than the book's own title, so either the file is misfiled or the title is
+// wrong, and only the owner can say which. The stored title's own check
+// already refuses most of them; this is the explicit, owner-overridable
+// refusal that does not depend on it.
 func ReviewOnlySource(c *metafetch.MetadataCandidate) bool {
-	return c != nil && metafetch.IsReviewOnlyCandidateSource(c.Source)
+	return c != nil && (metafetch.IsReviewOnlyCandidateSource(c.Source) || c.TranscriptDisagrees)
 }
 
 // SourceNumber is one number found in one place.
@@ -404,12 +411,20 @@ func EvaluateTranscribed(book *database.Book, authors Authors, rt database.BookR
 	}
 	match := confirms && refusal == ""
 	used := false
-	if confirms {
+	if confirms && !ts.OwnTitleSearchable {
 		used = applyTranscribedTitle(&v.Evidence, ts.Query, refusal, audio)
 	}
-	identityLifted := identityErr != nil && TranscribedIdentityLifts(book, authors, c, ts)
-	if identityLifted {
-		used = true
+	var identityLifted bool
+	if ts.OwnTitleSearchable {
+		identityLifted = identityErr != nil && ownTitleIdentityLifts(book, authors, c, ts, &v.Evidence)
+		if identityLifted && match {
+			used = true
+		}
+	} else {
+		identityLifted = identityErr != nil && TranscribedIdentityLifts(book, authors, c, ts)
+		if identityLifted {
+			used = true
+		}
 	}
 	seqUnconfirmed, collUnconfirmed := "", ""
 	seqUnconfirmed = v.Sequence.WeakSetAside
@@ -443,7 +458,11 @@ func EvaluateTranscribed(book *database.Book, authors Authors, rt database.BookR
 		// reason (OwnerReviewOverridable), and must not lift a stale
 		// identity hidden behind it.
 		v.Reason = ReasonReviewOnlySource
-		v.Detail = c.Source + " candidates are review-only: applied by hand from the review page, never unattended"
+		if c.TranscriptDisagrees && !metafetch.IsReviewOnlyCandidateSource(c.Source) {
+			v.Detail = "the transcription names a different work than the book's title (a misfiled file or a wrong title): applied by hand from the review page, never unattended"
+		} else {
+			v.Detail = c.Source + " candidates are review-only: applied by hand from the review page, never unattended"
+		}
 	case !scoreOK:
 		v.Reason = scoreReason
 		switch scoreReason {
@@ -975,4 +994,33 @@ func describe(src []SourceNumber) string {
 		parts = append(parts, p)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// ownTitleIdentityLifts is the identity_stale lift for a book with its own
+// searchable title whose cache row is hashed under the transcript query (the
+// batch fetch's primary, ts): the proof the caller holds (ts.
+// ExplainsStaleIdentity: the row asked (Query, the current author)) plus one
+// of two facts about the candidate. Either the stored title agrees with it
+// (ownTitleAgrees, or the evidence leg's title check, the one that gates every
+// apply) -- the own-title stand-in's find on the same row; or it confirms the
+// transcription, nothing on the book contradicts it and the title check does
+// not block it, in which case the unlifted title check still decides. Neither lifts anything an own-title row
+// would not have passed before the transcript became the primary query.
+func ownTitleIdentityLifts(book *database.Book, authors Authors, c *metafetch.MetadataCandidate, ts TranscribedSearch, ev *EvidenceVerdict) bool {
+	if !ts.ExplainsStaleIdentity || strings.TrimSpace(ts.Query) == "" {
+		return false
+	}
+	if ownTitleAgrees(book, c) {
+		return true
+	}
+	titleOutcome := ""
+	for i := range ev.Checks {
+		if ev.Checks[i].Name == "title" {
+			titleOutcome = ev.Checks[i].Outcome
+		}
+	}
+	if titleOutcome == OutcomeAgree {
+		return true
+	}
+	return titleOutcome != OutcomeBlock && TranscribedSearchConfirms(ts, c) && transcribedLiftRefusal(book, authors, c, ts) == ""
 }

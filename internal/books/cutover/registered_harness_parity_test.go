@@ -14,7 +14,7 @@ import (
 
 // The parity assertions for the narrowings the sweep names but does not accept.
 //
-// EveryVerdictIsR0sOrNamed keeps the tables in step with R0: it fails on an unnamed difference
+// The EveryVerdictIsR0sOrNamed_* sweeps keep the tables in step with R0: it fails on an unnamed difference
 // and on a named one that no longer differs. It cannot say that a named difference is
 // wrong, because naming it is what makes the sweep pass. The tests here say it: each
 // holds the cells of one class of verdictRows to R0's verdict, so they are red while the
@@ -23,8 +23,8 @@ import (
 // first.
 
 // parityMisses runs the cells rows name on h, each as the request R0's recorder sent
-// (recordedRequest), and returns, one line each, those whose verdict is not the one
-// R0 recorded for the principal. A principal not on h (the
+// (recordedRequest), and returns, one line each, those whose verdict or status class is not
+// the one R0 recorded for the principal. A principal not on h (the
 // auth-off one on the auth-on boot, and the reverse) is skipped by only. A core key is
 // held to its abk_ twin's verdict, as the sweep does.
 func parityMisses(t *testing.T, h *Registered, rows []verdictRow, only func(*Principal) bool) []string {
@@ -55,8 +55,8 @@ func parityMisses(t *testing.T, h *Registered, rows []verdictRow, only func(*Pri
 				if err != nil {
 					t.Fatalf("%s %s as %s: %v", rec.Method, rec.Path, p.Name, err)
 				}
-				if got, want := res.Verdict(), rec.Verdict[pi]; got != want {
-					out = append(out, fmt.Sprintf("%s %s as %s: R0 %c, now %d %s", rec.Method, rec.Path, p.Name, want, res.Status, res.Code))
+				if rec.differsFromR0(pi, res) {
+					out = append(out, fmt.Sprintf("%s %s as %s: R0 %c (%d), now %d %s", rec.Method, rec.Path, p.Name, rec.Verdict[pi], rec.Status[pi], res.Status, res.Code))
 				}
 			}
 		}

@@ -26,11 +26,13 @@ import (
 
 // This file is 06 P4d step 2: the journal move, the install check, the
 // classifier, the tail re-apply and the bookkeeping lines (05-backup §5B.3.6
-// row "Boot re-apply" (0)-(5)). It is dark, like the other F4-11 kernel files:
-// nothing in boot.go, kernel.go or main.go calls it, so a boot is exactly what
-// it was. F4-08 wires it after secrets.Open (the keyring is open) and the DB
-// overrides (P4d step 1), before auth.BootWrites and any listener; the function
-// refuses to run without both, which is what TestPostDAGReconcilerOrder reads.
+// row "Boot re-apply" (0)-(5)). It is live: reapplyRevocations is called by
+// runP4dSteps (p4d_steps.go:58), which the identity boot runs (runIdentityP4d,
+// identity_p4d.go:238, reached from identity_boot.go:182) after secrets.Open (the
+// keyring is open) and the DB overrides (P4d step 1), before auth.BootWrites and
+// any listener; the function refuses to run without both, which is what
+// TestPostDAGReconcilerOrder reads. The identity boot is every boot of this build
+// (identityOn returns true, internal/books/identity_flip.go:35).
 // Its inputs are explicit, so the tests drive it over a store and a state
 // directory built in the test, with no booted Kernel.
 //
@@ -127,6 +129,20 @@ type restoreBoot struct {
 	Owed    bool
 	Records []restorejournal.Record
 	Steps   restoreJournal // nil when Owed
+
+	// Adopted is a restore boot the identity boot made of an open owed restore
+	// journal that no P0a swap is running (restore_owed.go): an offline restore's,
+	// or one whose hooks a crash cut short. It is Owed, runs fail-closed
+	// (PreSwapDir "") and walks no journal edge. A Done record of the hooks is
+	// honoured only when TrustDone says the journal is the sole open one and its
+	// store is provably live; otherwise the hooks run, whatever the store carries.
+	Adopted   bool
+	TrustDone bool
+	// CloseAfter are the restore journals this run closes (their hooks.done mark),
+	// each after the run's journal edges: R's `applied` for a P0a restore, or the
+	// hooks' completion for an adopted one. Close writes one mark.
+	CloseAfter []string
+	Close      func(ctx context.Context, id string) error
 }
 
 // reapplyApply is how the re-apply reaches auth's and rbac's stores: closures
@@ -268,7 +284,15 @@ type reapplyResult struct {
 	// Owed are the external restore lines whose hooks have not completed: the
 	// one this boot appended for a replaced store, or one an earlier boot
 	// appended and crashed before its hooks finished (never duplicated).
-	Owed         []journal.Line
+	Owed []journal.Line
+	// KeylessOwed are the seqs among Owed whose completion record carries no key
+	// (an earlier build's, or one an archive carried): the run that covers them
+	// says so once it has finished (warnKeylessRerun).
+	KeylessOwed []uint64
+	// OwedRead is true when Owed are lines an earlier boot appended, whose
+	// completion records unhookedExternal has already read (and, for a record of
+	// another run, logged): the hooks run reads nothing of them again.
+	OwedRead     bool
 	FailedClosed bool
 	Broken       error // why the journal is unusable, nil when it is usable
 	// Reset is true when another install's journal was set aside and a new one
@@ -1281,11 +1305,11 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 	if in.Restore != nil {
 		return pend, nil
 	}
-	owed, err := in.unhookedExternal(ctx, chain, aborted)
+	owed, keyless, err := in.unhookedExternal(ctx, chain, aborted)
 	if err != nil {
 		return nil, err
 	}
-	res.Owed = owed
+	res.Owed, res.KeylessOwed = owed, keyless
 	switch {
 	case res.Class == classReplaced && len(owed) == 0:
 		res.RestoreBoundary = res.HeadBefore.Seq
@@ -1300,6 +1324,7 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 		res.Owed = []journal.Line{{Revocation: line, MAC: p.Head().MAC}}
 		pend = &p
 	case len(owed) > 0:
+		res.OwedRead = true
 		res.RestoreLine = owed[0].Seq
 		if info, ok := owed[0].RestoreInfo(); ok {
 			res.RestoreBoundary = info.Boundary
@@ -1310,23 +1335,29 @@ func (in reapplyInput) writeBookkeeping(ctx context.Context, chain *journal.Chai
 
 // unhookedExternal lists the external restore lines whose hooks have not
 // completed and that were not aborted: a crash after the line and before the
-// hooks leaves one, and the next boot resumes it (§5B.3.6 (5)).
-func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chain, aborted map[uint64]bool) ([]journal.Line, error) {
-	var out []journal.Line
+// hooks leaves one, and the next boot resumes it (§5B.3.6 (5)). keyless are the
+// seqs among them whose completion record carries no key.
+func (in reapplyInput) unhookedExternal(ctx context.Context, chain *journal.Chain, aborted map[uint64]bool) (out []journal.Line, keyless []uint64, err error) {
 	for _, l := range chain.Lines {
 		info, ok := l.RestoreInfo()
 		if !ok || info.Kind != journal.RestoreExternal || aborted[l.Seq] {
 			continue
 		}
-		done, err := journal.Hooked(ctx, in.KS, l.Seq)
+		// By the line's own key (completionKeyOfLine), not by its seq: the store may
+		// carry a record at that seq that no run of this host wrote.
+		st, err := readHooked(ctx, in.KS, in.log(), l.Seq, completionKeyOfLine(l))
 		if err != nil {
-			return nil, fmt.Errorf("kernel: read restore_hooked: %w", err)
+			return nil, nil, fmt.Errorf("kernel: read restore_hooked: %w", err)
 		}
-		if !done {
-			out = append(out, l)
+		if st == journal.HookedDone {
+			continue
+		}
+		out = append(out, l)
+		if st == journal.HookedKeyless {
+			keyless = append(keyless, l.Seq)
 		}
 	}
-	return out, nil
+	return out, keyless, nil
 }
 
 // settleBoundary decides this restore's boundary, min(the source's seq, the

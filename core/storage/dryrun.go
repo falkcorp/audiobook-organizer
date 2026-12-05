@@ -204,10 +204,15 @@ type DryRunReport struct {
 	Estimate bool
 	Source   string // the live store's path, or the archive
 	Blockers []CutoverBlocker
-	Steps    []DryRunStep
-	Rewrite  *RewriteCopyStats
-	Took     time.Duration
-	Err      string // the error that stopped the run, "" when it completed
+	// PreflightSkipped names the in-progress hook steps ("cutover step X is
+	// in progress") when the preflight ran no Preflight because the store is
+	// resuming a started stage, so Blockers is empty without any check; ""
+	// when the preflight ran.
+	PreflightSkipped string
+	Steps            []DryRunStep
+	Rewrite          *RewriteCopyStats
+	Took             time.Duration
+	Err              string // the error that stopped the run, "" when it completed
 }
 
 // DryRunStep is one data migration's part of a dry run.
@@ -238,6 +243,9 @@ func (r *DryRunReport) Lines() []string {
 		kind = "ESTIMATE (in-batch discard over the live store; no step wrote anything, importer writes not run)"
 	}
 	out = append(out, fmt.Sprintf("storage migrate --dry-run: %s of %s", kind, r.Source))
+	if r.PreflightSkipped != "" {
+		out = append(out, fmt.Sprintf("cutover preflight skipped: %s on this store, so no step's Preflight ran and no blocker is listed: the upgrade resumes that stage", r.PreflightSkipped))
+	}
 	out = append(out, CutoverBlockerReport(r.Blockers)...)
 	for _, s := range r.Steps {
 		out = append(out, fmt.Sprintf("step %s: state=%s bytes_written=%d took=%s", s.ID, s.State, s.Bytes, s.Took.Round(time.Millisecond)))

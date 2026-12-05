@@ -225,7 +225,7 @@ func newAuth(t testing.TB) *env {
 		t.Fatalf("CommitSeeds: %v", err)
 	}
 	if e.svc, err = auth.New(ctx, auth.Options{}, auth.Deps{
-		Store: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: sink{}, Revocations: revJournal{},
+		Store: e.st, Rehasher: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: sink{}, Revocations: revJournal{},
 		Clock:  func() time.Time { return e.now },
 		Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}),
 	}); err != nil {

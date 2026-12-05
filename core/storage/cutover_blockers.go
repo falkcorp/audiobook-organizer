@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/falkcorp/mediacore/storage/keys"
@@ -20,9 +21,10 @@ import (
 
 // `storage cutover-blockers fix` and `delete` (05-storage §5S.3.13 "Cutover
 // blockers", F4-06): the operator's way out of a blocked cutover. They edit
-// one legacy row of a store whose cutover has not started, with no migration
-// step run and the store never prepared, and commit the edit, a record of it
-// and its audit event in ONE batch.
+// one legacy row of a pending hook step's source, on a store on which no hook
+// step is in progress, with no migration step run and the store never
+// prepared, and commit the edit, a record of it and its audit event in ONE
+// batch.
 //
 // The retired-claim seam. A cutover build declares its legacy families
 // ClaimRetired, which admits Delete and refuses Set (claims.go), and a fix
@@ -45,12 +47,46 @@ import (
 // refill is a durable write outside the batch), and the audit event is staged
 // last, after the check, because audit's own sequence lease is such a write.
 
-// ErrCutoverStarted: `storage cutover-blockers` was asked to open a store
-// whose cutover has started (an owner's level at M7's target, or a cutover
-// step with a record in c/storage/dm/): its source rows are partly imported,
-// so listing, fixing or deleting them is meaningless and unsafe. The way back
-// is the pre-upgrade archive.
-var ErrCutoverStarted = errors.New("storage: the cutover has started on this store, so storage cutover-blockers does not open it; restore the pre-upgrade archive with make rollback-restore")
+// ErrCutoverStarted: `storage cutover-blockers` was asked to open a store on
+// which a hook step (a cutover step that declares a Preflight) is in
+// progress, whose source rows may be partly imported so that listing, fixing
+// or deleting them is meaningless and unsafe, or on which no hook step is
+// pending, so that there is nothing to list. It is returned as a
+// *CutoverStartedError naming the steps; match it with errors.Is.
+var ErrCutoverStarted = errors.New("storage: storage cutover-blockers does not open this store")
+
+// CutoverStartedError is ErrCutoverStarted with the hook steps that caused
+// it: InProgress when a hook step is in progress (refusal 1), else Done, the
+// hook steps that finished, when no hook step is pending (refusal 2). Its
+// text tells the operator what to do: start the service so an in-progress
+// step resumes, the pre-upgrade archive only if that boot refuses; nothing
+// for a store whose hook steps all finished, which needs no way back.
+type CutoverStartedError struct {
+	InProgress []CutoverStepState
+	Done       []CutoverStepState
+}
+
+func (e *CutoverStartedError) Error() string {
+	if len(e.InProgress) > 0 {
+		parts := make([]string, 0, len(e.InProgress))
+		for _, s := range e.InProgress {
+			parts = append(parts, fmt.Sprintf("cutover step %s has started on this store (%s)", s.ID, s.reason()))
+		}
+		return "storage: " + strings.Join(parts, "; ") + ", so storage cutover-blockers does not open it: the step may have imported part of its rows. " +
+			"Start the service so the step resumes; only if that boot refuses is the way back the pre-upgrade archive (make rollback-restore)"
+	}
+	if len(e.Done) == 0 {
+		return "storage: this build has no cutover step with a preflight, so there are no cutover blockers to list, fix or delete"
+	}
+	ids := make([]string, 0, len(e.Done))
+	for _, s := range e.Done {
+		ids = append(ids, s.ID)
+	}
+	return fmt.Sprintf("storage: every cutover step with a preflight has finished on this store (%s), so there are no cutover blockers to list, fix or delete", strings.Join(ids, ", "))
+}
+
+// Is matches ErrCutoverStarted.
+func (e *CutoverStartedError) Is(target error) bool { return target == ErrCutoverStarted }
 
 // The actions of a CutoverBlockerEdit and of its record.
 const (
@@ -91,43 +127,50 @@ func (r blockerRange) scope() handleOf {
 // It returns o's store with no migration step run and nothing written, and
 // leaves it unprepared, so PreflightSource keeps working and Prepare,
 // Offline, Migrate and the level step stay refused. steps are the build's
-// cutover steps. It refuses (nothing written) when:
+// cutover steps; it returns the pending hook steps (CutoverStepStates,
+// SplitHookStates), the only ones the command may list, fix or delete. It
+// refuses (nothing written) when:
 //
 //   - the store was prepared, or was already opened this way;
 //   - the store is empty (a fresh install has no source rows);
-//   - the cutover has started (CutoverStarted): ErrCutoverStarted;
+//   - a hook step is in progress, or no hook step is pending: a
+//     *CutoverStartedError (errors.Is ErrCutoverStarted);
 //   - the open is read-write and the store has no install marker, or a killed
-//     boot left an upgrade attempt: neither is the pristine store the
-//     pre-freeze release serves, and a write here would join serve's own
+//     boot left an upgrade attempt: neither is a store a release served
+//     with nothing outstanding, and a write here would join serve's own
 //     first writes uncovered. A read-only open (the listing) passes both.
 //
 // A store whose Pebble format serve would ratchet is not refused: the edit
 // writes at the format it has.
-func (o *Opened) BeginCutoverBlockers(ctx context.Context, steps []CutoverStep) (*DB, error) {
+func (o *Opened) BeginCutoverBlockers(ctx context.Context, steps []CutoverStep) (*DB, []CutoverStepState, error) {
 	db := o.db
 	st := db.boot
 	switch {
 	case st.prepared:
-		return nil, errors.New("storage: BeginCutoverBlockers after Prepare: the cutover-blockers open runs before the boot's P4a")
+		return nil, nil, errors.New("storage: BeginCutoverBlockers after Prepare: the cutover-blockers open runs before the boot's P4a")
 	case st.blockersOnly:
-		return nil, errors.New("storage: BeginCutoverBlockers called twice")
+		return nil, nil, errors.New("storage: BeginCutoverBlockers called twice")
 	case st.fresh:
-		return nil, errors.New("storage: the store is empty: there are no cutover blockers to list, fix or delete")
+		return nil, nil, errors.New("storage: the store is empty: there are no cutover blockers to list, fix or delete")
 	}
-	started, err := o.CutoverStarted(ctx, steps)
+	states, err := o.CutoverStepStates(ctx, steps)
+	if err != nil {
+		return nil, nil, err
+	}
+	pending, inProgress, done := SplitHookStates(steps, states)
 	switch {
-	case err != nil:
-		return nil, err
-	case started:
-		return nil, ErrCutoverStarted
+	case len(inProgress) > 0:
+		return nil, nil, &CutoverStartedError{InProgress: inProgress}
+	case len(pending) == 0:
+		return nil, nil, &CutoverStartedError{Done: done}
 	case db.readOnly:
 	case !st.marker:
-		return nil, errors.New("storage: the store has no install marker: it is not the pre-cutover store a release served; start the pre-freeze release once first")
+		return nil, nil, errors.New("storage: the store has no install marker, so it is not a store a release has served; storage cutover-blockers does not write to it")
 	case st.attempt != "":
-		return nil, fmt.Errorf("storage: upgrade attempt %s was left uncompleted by a killed boot: serve completes it, so a cutover-blockers edit would join its writes", st.attempt)
+		return nil, nil, fmt.Errorf("storage: upgrade attempt %s was left uncompleted by a killed boot: serve completes it, so a cutover-blockers edit would join its writes", st.attempt)
 	}
 	st.blockersOnly = true
-	return db, nil
+	return db, pending, nil
 }
 
 // blockersOpen reports whether the store is in the state the seam works in.

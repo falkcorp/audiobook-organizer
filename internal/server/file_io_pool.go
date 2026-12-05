@@ -49,6 +49,24 @@ type FileIOJob struct {
 	// together the last submit's intent is the one a restart replays. The two
 	// jobs would write the same files either way.
 	Intent metafetch.FetchIntent `json:"intent,omitempty"`
+	// Rename is the entry's decision on whether this job's apply MAY rename
+	// files (metafetch.WithRename: the caller held library.organize), persisted
+	// because the replay re-runs the job from this record alone and has no
+	// caller to ask. nil is a system job (a record written before the field
+	// existed, or a submit that made no decision) and renames as
+	// auto_rename_on_apply says. As with Intent, the last
+	// submit for a "{bookID}:{opType}" is the one a restart replays.
+	Rename *bool `json:"rename,omitempty"`
+}
+
+// fileIOJobOption adjusts the record a submit persists.
+type fileIOJobOption func(*FileIOJob)
+
+// withRenameDecision records the entry's rename decision on the job, for the
+// restart replay (FileIOJob.Rename). A submit that does not pass it is a system
+// job.
+func withRenameDecision(rename bool) fileIOJobOption {
+	return func(j *FileIOJob) { j.Rename = &rename }
 }
 
 // FileIOPool manages a bounded pool of workers for slow file operations.
@@ -99,7 +117,7 @@ var (
 // FileOpRecoveryFunc re-runs a specific file-op type for one book.
 // intent is the persisted FileIOJob.Intent, normalised by the replay to
 // Interactive or Unattended.
-type FileOpRecoveryFunc func(bookID string, intent metafetch.FetchIntent)
+type FileOpRecoveryFunc func(bookID string, intent metafetch.FetchIntent, rename *bool)
 
 // RegisterFileOpRecovery registers a recovery handler for a given op type.
 // Overwrites any previous registration for the same type.
@@ -159,6 +177,14 @@ func (p *FileIOPool) Submit(bookID string, intent metafetch.FetchIntent, fn func
 	return p.SubmitTyped(bookID, "apply_metadata", intent, fn)
 }
 
+// SubmitWithRename is Submit for an apply whose entry decided whether its file
+// work may rename the files (metafetch.WithRename): allowRename is persisted
+// with the recovery record, so a restart replays the job with the same decision
+// rather than assuming one for a caller who is long gone.
+func (p *FileIOPool) SubmitWithRename(bookID string, intent metafetch.FetchIntent, allowRename bool, fn func()) bool {
+	return p.submitTyped(nil, bookID, "apply_metadata", intent, fn, withRenameDecision(allowRename))
+}
+
 // SubmitTyped queues a file I/O job with a specific operation type. Its result
 // is Submit's: false when the job was dropped without running.
 func (p *FileIOPool) SubmitTyped(bookID, opType string, intent metafetch.FetchIntent, fn func()) bool {
@@ -170,7 +196,7 @@ func (p *FileIOPool) SubmitTyped(bookID, opType string, intent metafetch.FetchIn
 // job is dropped and false returned. The pending_file_op row tryQueue
 // persisted stays, so the next start replays it, as for a job dropped by a
 // stopped pool.
-func (p *FileIOPool) submitTyped(stop <-chan struct{}, bookID, opType string, intent metafetch.FetchIntent, fn func()) bool {
+func (p *FileIOPool) submitTyped(stop <-chan struct{}, bookID, opType string, intent metafetch.FetchIntent, fn func(), opts ...fileIOJobOption) bool {
 	// The book has file work queued: a library scan treats it as busy until
 	// the job has run (scanlock.MarkPending), so it cannot read the book's old
 	// tags between the caller's database write and this job's tag write. The
@@ -183,7 +209,7 @@ func (p *FileIOPool) submitTyped(stop <-chan struct{}, bookID, opType string, in
 		defer clearPending()
 		inner()
 	}
-	if done, accepted := p.tryQueue(bookID, opType, intent, fn); done {
+	if done, accepted := p.tryQueue(bookID, opType, intent, fn, opts); done {
 		if !accepted {
 			clearPending()
 		}
@@ -245,7 +271,7 @@ func (p *FileIOPool) dropPending(bookID, opType string) {
 // the send. done reports whether the caller is finished: true when the job was
 // queued (accepted) or the pool is stopped and the job was dropped (!accepted).
 // done=false means the buffer was full and the caller must take the overflow path.
-func (p *FileIOPool) tryQueue(bookID, opType string, intent metafetch.FetchIntent, fn func()) (done, accepted bool) {
+func (p *FileIOPool) tryQueue(bookID, opType string, intent metafetch.FetchIntent, fn func(), opts []fileIOJobOption) (done, accepted bool) {
 	p.submitMu.RLock()
 	defer p.submitMu.RUnlock()
 	if p.stopped {
@@ -253,6 +279,9 @@ func (p *FileIOPool) tryQueue(bookID, opType string, intent metafetch.FetchInten
 		return true, false
 	}
 	job := FileIOJob{BookID: bookID, OpType: opType, CreatedAt: time.Now(), Intent: intent}
+	for _, o := range opts {
+		o(&job)
+	}
 	p.pending.Store(pendingKey(bookID, opType), job)
 	p.storePendingFileOp(job)
 
@@ -457,7 +486,11 @@ func recoverInterruptedFileOps(pool *FileIOPool, stop <-chan struct{}) {
 		}
 		slog.Info("re-queuing file I/O for book (type, started)", "bookID", bookID, "opType", opType, "intent", intent.String(), "value2", job.CreatedAt.Format(time.RFC3339))
 		if pool != nil {
-			pool.submitTyped(stop, bookID, opType, intent, func() { fn(bookID, intent) })
+			var opts []fileIOJobOption
+			if job.Rename != nil {
+				opts = append(opts, withRenameDecision(*job.Rename))
+			}
+			pool.submitTyped(stop, bookID, opType, intent, func() { fn(bookID, intent, job.Rename) }, opts...)
 		}
 	}
 }
@@ -484,10 +517,19 @@ type applyMetadataRecoverer interface {
 // intent is the replayed job's: the persisted FileIOJob.Intent, so a dialog
 // apply interrupted by a restart still writes its (retired) book's files and a
 // batch job's replay still refuses them.
-func recoverApplyMetadataFileOp(svc applyMetadataRecoverer, bookID string, intent metafetch.FetchIntent) {
+//
+// rename is the persisted FileIOJob.Rename: the decision the entry that queued
+// the job made about whether it may rename (metafetch.WithRename), so a caller
+// who could not organize does not get its files renamed by the replay. nil is a
+// system job and renames as auto_rename_on_apply says.
+func recoverApplyMetadataFileOp(svc applyMetadataRecoverer, bookID string, intent metafetch.FetchIntent, rename *bool) {
 	// The restart replay re-runs every interrupted job at once: a bulk write,
 	// so no .bak-* sibling per file (owner decision D69).
-	if err := svc.FinishApplyFileWork(tagger.WithoutBackup(context.Background()), bookID, "", true, true, intent, nil); err != nil {
+	ctx := tagger.WithoutBackup(context.Background())
+	if rename != nil {
+		ctx = metafetch.WithRename(ctx, *rename)
+	}
+	if err := svc.FinishApplyFileWork(ctx, bookID, "", true, true, intent, nil); err != nil {
 		slog.Warn("recovery apply file work failed", "bookID", bookID, "err", err)
 	}
 }
@@ -509,15 +551,15 @@ type fileWorkRecoverer interface {
 // attended dialog apply that lost its retired book's files to a restart, or an
 // unattended batch job's replay writing a retired book's files.
 func registerFileOpRecoveries(svc func() fileWorkRecoverer) {
-	RegisterFileOpRecovery("apply_metadata", func(bookID string, intent metafetch.FetchIntent) {
+	RegisterFileOpRecovery("apply_metadata", func(bookID string, intent metafetch.FetchIntent, rename *bool) {
 		s := svc()
 		if s == nil {
 			lifecycleLog.Warn("no server instance for apply_metadata recovery of book %s", logger.SanitizeLogValue(bookID))
 			return
 		}
-		recoverApplyMetadataFileOp(s, bookID, intent)
+		recoverApplyMetadataFileOp(s, bookID, intent, rename)
 	})
-	RegisterFileOpRecovery(autoFetchFileOpType, func(bookID string, intent metafetch.FetchIntent) {
+	RegisterFileOpRecovery(autoFetchFileOpType, func(bookID string, intent metafetch.FetchIntent, _ *bool) {
 		s := svc()
 		if s == nil {
 			lifecycleLog.Warn("no server instance for auto-fetch file work recovery of book %s", logger.SanitizeLogValue(bookID))

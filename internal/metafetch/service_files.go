@@ -727,7 +727,7 @@ func (mfs *Service) finishFileWork(ctx context.Context, id, targetID string, fil
 		if err := standDown(checkpoint, id, "the file I/O"); err != nil {
 			return err
 		}
-		tags, fileErr = mfs.applyMetadataFileIO(ctx, id, targetID, intent, pt)
+		tags, fileErr = mfs.applyMetadataFileIO(ctx, id, targetID, intent, writeTags, pt)
 	}
 	if writeTags && !tags.handled {
 		if err := standDown(checkpoint, id, "the tag write"); err != nil {
@@ -825,14 +825,20 @@ func (mfs *Service) ApplyMetadataFileIO(ctx context.Context, id string, intent F
 		return err
 	}
 	defer releaseCopy()
-	_, err = mfs.applyMetadataFileIO(valuesOnly(ctx), id, targetID, intent, nil)
+	_, err = mfs.applyMetadataFileIO(valuesOnly(ctx), id, targetID, intent, true, nil)
 	return err
 }
 
 // applyMetadataFileIO is ApplyMetadataFileIO that also reports what the
 // pipeline did about tags, for FinishApplyFileWork's write-once guard. Its
 // callers have run lockLibraryCopy, and it writes the target that locked.
-func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string, intent FetchIntent, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+// writeTags gates the tag write: false (a single apply with write_back=false)
+// still renames and embeds the cover but writes no tags, whatever
+// auto_write_tags_on_apply says. ApplyMetadataFileIO passes true.
+func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string, intent FetchIntent, writeTags bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+	// The one place the entry's rename decision is read for this apply
+	// (rename_decision.go); runApplyPipeline is handed it.
+	rename := RenameFor(ctx)
 	book, err := mfs.db.GetBookByID(id)
 	if err != nil {
 		return tagWriteResult{}, fmt.Errorf("apply file I/O: load book %s: %w", id, err)
@@ -850,8 +856,8 @@ func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string
 	pt.Since(PhaseEmbed, embedStart)
 
 	// Run file rename + tag write pipeline
-	if config.AppConfig.AutoRenameOnApply || config.AppConfig.AutoWriteTagsOnApply {
-		tags, err := mfs.runApplyPipeline(ctx, id, book, targetID, intent, pt)
+	if rename || config.AppConfig.AutoWriteTagsOnApply {
+		tags, err := mfs.runApplyPipeline(ctx, id, book, targetID, intent, writeTags, rename, pt)
 		if err != nil {
 			return tags, fmt.Errorf("apply file I/O: pipeline for book %s: %w", id, err)
 		}

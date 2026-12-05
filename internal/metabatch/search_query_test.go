@@ -177,7 +177,7 @@ func TestResolveCandidateSearchQuery_Fallbacks(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := tc.book.Title
-			q := ResolveCandidateSearchQuery(tc.files, &tc.book)
+			q := ResolveCandidateSearchQueryMemo(tc.files, &tc.book, nil)
 			if tc.book.Title != before {
 				t.Fatalf("resolver wrote the book's title: %q -> %q", before, tc.book.Title)
 			}
@@ -277,7 +277,7 @@ func TestResolveCandidateSearchQuery_AuthorFolderIsNoHeadingEvidence(t *testing.
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			q := ResolveCandidateSearchQuery(tc.reader, &tc.book)
+			q := ResolveCandidateSearchQueryMemo(tc.reader, &tc.book, nil)
 			if !q.Usable || q.Title != tc.want || q.Source != tc.wantSrc {
 				t.Fatalf("got %+v, want %q from %s", q, tc.want, tc.wantSrc)
 			}
@@ -402,7 +402,7 @@ func TestResolveCandidateSearchQuery_UnknownDurationNeedsABigSet(t *testing.T) {
 			book := database.Book{ID: "self", Title: "The Sunrise Lands 1", FilePath: path}
 			files := fakeBookFiles{files: []database.BookFile{{FilePath: path, Duration: database.Secs(tc.dur), FileSize: tc.size}},
 				dir: siblingRows(dir, "001 The Sunrise Lands 1.mp3", tc.sibs...)}
-			if q := ResolveCandidateSearchQuery(files, &book); q.Usable != tc.usable {
+			if q := ResolveCandidateSearchQueryMemo(files, &book, nil); q.Usable != tc.usable {
 				t.Fatalf("got %+v, want usable=%v", q, tc.usable)
 			}
 		})
@@ -560,7 +560,7 @@ func TestFolderMemo_ListsEachFolderOnce(t *testing.T) {
 }
 
 // The fetch paths pass a FolderMemo; the apply and gate paths
-// (batch_apply_one.go) call ResolveCandidateSearchQuery with none. Both must
+// (batch_apply_one.go) call ResolveCandidateSearchQueryMemo with none. Both must
 // reach the same verdict for the same row -- including a row directly under
 // an import root, which neither may list.
 func TestResolveCandidateSearchQuery_FetchAndApplyAgree(t *testing.T) {
@@ -582,7 +582,7 @@ func TestResolveCandidateSearchQuery_FetchAndApplyAgree(t *testing.T) {
 	for _, r := range rows {
 		calls := 0
 		f := fakeBookFiles{dir: r.dir, dirCalls: &calls, importRoots: []string{"/imports/Zahn Rips"}}
-		apply := ResolveCandidateSearchQuery(f, &r.book)
+		apply := ResolveCandidateSearchQueryMemo(f, &r.book, nil)
 		fetch := ResolveCandidateSearchQueryMemo(f, &r.book, NewFolderMemo(f))
 		if apply != fetch {
 			t.Errorf("%s: apply %+v, fetch %+v", r.book.FilePath, apply, fetch)
@@ -680,7 +680,7 @@ func TestResolveCandidateSearchQuery_PartRowEvidence(t *testing.T) {
 			book := database.Book{ID: "self", Title: tc.title, FilePath: path, Duration: tc.bookDur, FileSize: tc.bookSize}
 			files := fakeBookFiles{files: []database.BookFile{{FilePath: path, Duration: database.Secs(tc.fileDur), FileSize: tc.fileSize}},
 				dir: siblingRows(tc.dir, tc.self, tc.sibs...)}
-			q := ResolveCandidateSearchQuery(files, &book)
+			q := ResolveCandidateSearchQueryMemo(files, &book, nil)
 			if got := q.SkipKind == SkipKindSiblingPart; got != tc.skip {
 				t.Fatalf("got %+v, want skipped as a sibling part = %v", q, tc.skip)
 			}
@@ -704,8 +704,8 @@ func TestImportRoots_ComeFromTheStoreHandedIn(t *testing.T) {
 			ResolveCandidateSearchQueryMemo(root, &book, NewFolderMemo(root))
 			ResolveCandidateSearchQueryMemo(other, &book, NewFolderMemo(other))
 		} else {
-			ResolveCandidateSearchQuery(root, &book)
-			ResolveCandidateSearchQuery(other, &book)
+			ResolveCandidateSearchQueryMemo(root, &book, nil)
+			ResolveCandidateSearchQueryMemo(other, &book, nil)
 		}
 		if rootCalls != 0 {
 			t.Errorf("memo=%v: the store whose import root holds the row listed it %d times", withMemo, rootCalls)

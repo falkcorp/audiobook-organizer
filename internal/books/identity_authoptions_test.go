@@ -77,7 +77,7 @@ func TestArchivePrefix_IsWhatHEADsWriterNames(t *testing.T) {
 	books := filepath.Join(tempDir(t), "books.pebble")
 	withConfig(t, config.Config{DatabaseType: "pebble", DatabasePath: books})
 	t.Setenv(storagePathEnv, books)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	require.NoError(t, err)
 	require.Equal(t, archivePrefix, opts.ArchivePrefix, "an offline command would name a different journal than serve")
 	_, o, _ := composedOptions(t, false, "", nil, nil)
