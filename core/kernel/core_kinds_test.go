@@ -80,7 +80,7 @@ func TestTasksBoot_Off_RegistersNothing(t *testing.T) {
 	if k.tasks == nil || k.tasks.exec != nil || k.tasks.sched != nil {
 		t.Fatalf("an executor or scheduler was built with the switch off: %+v", k.tasks)
 	}
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 }
@@ -102,7 +102,7 @@ func TestTasksBoot_On_RegistersCoreKinds(t *testing.T) {
 	if got := k.core.man.ID; got != coreModuleID {
 		t.Fatalf("core entry ID = %q", got)
 	}
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	// The scheduler discovered the nightly window and its members: the three
@@ -178,7 +178,7 @@ func TestTasksBoot_CoreKindsRun(t *testing.T) {
 	c, _ := taskConfig(t)
 	c.TasksBoot = true
 	k := mustNew(t, c)
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	cl := k.TaskClient()

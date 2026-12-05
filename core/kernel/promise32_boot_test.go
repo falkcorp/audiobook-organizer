@@ -260,7 +260,7 @@ func p32WantEnded(t *testing.T, k *Kernel, id tasks.RunID, reason string) {
 // dispatch pass would long since have taken anything it was going to.
 func startAndSettle(t *testing.T, k *Kernel) {
 	t.Helper()
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -299,7 +299,7 @@ func TestPromise32_NothingDispatchesBeforeTheSweep(t *testing.T) {
 		t.Fatalf("%d bodies ran before the executor started", got)
 	}
 
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	// Wait for the schedule's own fire to reach its terminal row (the body counts

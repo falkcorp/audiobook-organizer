@@ -238,7 +238,7 @@ func TestPromise32_ForgedQueueEntriesInAnArchiveDoNotStarveARealRun(t *testing.T
 	if got := rk.ident.p4d.Hooks.Counts[executor.CountIndexRemoved]; got != forged {
 		t.Errorf("restore result %s = %d, want %d", executor.CountIndexRemoved, got, forged)
 	}
-	if err := rk.StartTasks(ctx); err != nil {
+	if err := rk.startTasks(ctx); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	ref, err := rk.TaskClient().Start(asHolding(ctx, p32Start), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
