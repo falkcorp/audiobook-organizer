@@ -78,7 +78,10 @@ var reachHiddenSites = []reachHiddenSite{
 		"GET /api/v1/audiobooks/soft-deleted", "POST /api/v1/audiobooks/:id/discard-progress-and-purge"}},
 	{file: reachHandlersDir + "/audiobooks/handler_permission.go", name: "StrictPermissionHolds", routes: []string{
 		"POST /api/v1/audiobooks/batch", "POST /api/v1/audiobooks/batch-operations"}},
-	{file: reachHandlersDir + "/operations_v2.go", recv: "OperationsV2Handler", name: "defPermissionsHeld", routes: []string{
+	// callerHolds is the one place the v2 start routes ask the caller's permission:
+	// defPermissionsHeld (trigger, retry, finish) and stampApplyRename (trigger,
+	// retry) both judge through it.
+	{file: reachHandlersDir + "/operations_v2.go", recv: "OperationsV2Handler", name: "callerHolds", routes: []string{
 		"POST /api/v1/operations/v2", "POST /api/v1/operations/v2/:id/retry", "POST /api/v1/operations/v2/:id/finish"}},
 	{file: reachSrvDir + "/wire_repairs_routes.go", recv: "Server", name: "permHoldsLive", routes: []string{
 		"GET /api/v1/operations/events", "GET /api/v3/ops/events"}},

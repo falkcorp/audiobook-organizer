@@ -861,6 +861,19 @@ type Book struct {
 	// several books is one the organizer would move wholesale.
 	sharesDirectory bool
 
+	// directoryFiles is, for a directory-shaped book (FilePath is the folder,
+	// no SegmentFiles), the audio files of that folder this scan decided to
+	// claim, in the order the walk handed them over. It is the filtered list:
+	// the walk leaves out files of an unfinished torrent and, when Deluge
+	// could not be asked, files written moments ago (partial_downloads.go),
+	// and a book that re-listed its folder with os.ReadDir would mint
+	// book_file rows for exactly the files that guard held out. Everything
+	// that enumerates a directory book's files -- scannedFilesOf, the row
+	// minting, the first-file metadata read -- reads this instead. nil on any
+	// other book, and on a directory book built outside groupFilesIntoBooks,
+	// where the folder is listed as it always was.
+	directoryFiles []string
+
 	// folderParse holds the identity values this scan took from the folder
 	// parse (metadata.ExtractMetadataFromFolderWith via AssembleBookMetadataWith), so
 	// a rescan of an EXISTING row never takes them (folderDerivedLocks).
@@ -1766,11 +1779,23 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Handle directory-based books (multi-file books grouped by album tag)
 		if info, statErr := os.Stat(filePath); statErr == nil && info.IsDir() {
 			dirPath := filePath
-			firstFile := metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+			// The book's files are the ones the grouping claimed, not whatever
+			// the folder holds now: a file the partial-download guard held out
+			// is neither this book's first file (it would be hashed and tag-read
+			// while still downloading) nor part of its count.
+			var firstFile string
+			var fileCount int
+			if held := books[idx].directoryFiles; len(held) > 0 {
+				// slices.Min is the byte-order first path, which is what
+				// FindFirstAudioFile (sort.Strings) picks from the same folder.
+				firstFile, fileCount = slices.Min(held), len(held)
+			} else {
+				firstFile = metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+				fileCount = countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+			}
 			if firstFile == "" {
 				return // No audio files found in directory
 			}
-			fileCount := countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
 			bm, bmErr := metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
 			if bmErr == nil {
 				books[idx].folderParse = folderParsedFrom(bm)
@@ -1824,7 +1849,12 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				// call is ever changed to pass a FILE the discard becomes a
 				// silent bug. TestProcessBooksParallelDirectoryBookKeepsItsPath
 				// pins the current behaviour.
-				_ = createBookFilesForBookLimited(dirPath, nil, scanLog, normalizeToDirectory, nil, maxDirectoryBookFiles, runCounts)
+				// The claimed files, as the row minting's positional fallback
+				// wants them: natural order, the order its own directory
+				// listing would have sorted them into.
+				claimed := slices.Clone(books[idx].directoryFiles)
+				slices.SortFunc(claimed, util.CompareNatural)
+				_ = createBookFilesForBookLimited(dirPath, claimed, scanLog, normalizeToDirectory, nil, maxDirectoryBookFiles, runCounts)
 				// Chapters must be persisted AFTER the book files exist —
 				// the multi-file synthesis path reads BookFile durations to
 				// build the cumulative timeline. Never fatal to the scan.
@@ -3440,11 +3470,7 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 			}
 		}
 		if allSame && firstAlbum != "" && len(files) > 1 {
-			dirPath := filepath.Dir(files[0])
-			return []Book{{
-				FilePath: dirPath,
-				Format:   strings.ToLower(filepath.Ext(files[0])),
-			}}
+			return []Book{directoryBook(files)}
 		}
 	}
 
@@ -3505,11 +3531,7 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 				)
 				break
 			}
-			dirPath := filepath.Dir(files[0])
-			return []Book{{
-				FilePath: dirPath,
-				Format:   strings.ToLower(filepath.Ext(files[0])),
-			}}
+			return []Book{directoryBook(files)}
 		}
 	}
 
@@ -3552,7 +3574,7 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// unreadable tags no album claims them all. A playlist is explicit
 	// evidence and wins; disagreeing album tags mean separate books.
 	if !playlistGrouped && tagAlbums <= 1 {
-		if book, ok := folderChapterBook(ctx, files, tagged); ok {
+		if book, ok := folderChapterBook(ctx, files, tagged, tagAlbums, playlistGrouped); ok {
 			return []Book{book}
 		}
 		if ctx.Err() != nil {
@@ -3626,6 +3648,18 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// individually short are merged into one multi-file book.
 	books = append(books, consolidateChapterGroups(ctx, noAlbum)...)
 	return books
+}
+
+// directoryBook is the directory-book verdict for files, the audio files of ONE
+// folder that groupFilesIntoBooks was handed (already filtered by the walk's
+// partial-download guard): a book at the folder's path that owns exactly those
+// files. See Book.directoryFiles.
+func directoryBook(files []string) Book {
+	return Book{
+		FilePath:       filepath.Dir(files[0]),
+		Format:         strings.ToLower(filepath.Ext(files[0])),
+		directoryFiles: slices.Clone(files),
+	}
 }
 
 // saveBookToDatabase saves the book information to the database.

@@ -1,7 +1,7 @@
 <!-- file: docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md -->
-<!-- version: 1.4.0 -->
+<!-- version: 1.5.0 -->
 <!-- guid: 6c1f0b52-7d3a-4e8b-9a14-3f5e2b8d7c60 -->
-<!-- last-edited: 2026-12-01 -->
+<!-- last-edited: 2026-12-03 -->
 
 # Real chapters, one clean m4b per book, and opt-in disk reclaim
 
@@ -449,6 +449,70 @@ Still open:
 
 8. (before phase 3) Soft-delete state: new `superseded` status refused by every
    lifecycle transition (recommended), or `alt` plus a supersede record?
+
+Owner direction (2026-12-03 21:35 EST), binding:
+
+11. **Chapters for every single book, eventually.** Priority is single-file books that
+    carry no chapter markers (today `loadChapters` synthesizes ONE chapter for the whole
+    file, so the player shows a 10-hour "chapter"). See 8a.
+12. **Transcript check at the boundaries.** Before a chapter set is accepted, transcribe a
+    short window around each proposed boundary and confirm the narration lines up
+    (a "Chapter N" / chapter-title announcement, or a clear section break) close to the
+    proposed time. This replaces the silence-probe idea in 3.3 as the boundary check.
+
+## 8a. Chapters for every book (owner 2026-12-03)
+
+Goal: every book the ABS API serves has real chapters. The ABS clients (AudioBooth on
+iOS, Lissen on Android) do not read markers from the file themselves; they show
+`media.chapters` from our ABS item response, which `mapper.go` `loadChapters` fills from
+`chapters:<bookID>` or synthesizes. So "ABS gets it right" means: get the right rows into
+the chapter store (and, for files we write, into the m4b's chapter atoms too).
+VERIFY in phase 0 that the item, play-session and `/api/items/:id/play` responses all
+carry the stored set, not only the item response.
+
+Source ladder (first one that passes validation wins; provenance recorded per 3.2):
+
+1. `embedded`: markers already in the file (`chapters-backfill`). Still verified by the
+   transcript check on a sample: rips with "Track 1..N" markers every 10 minutes are
+   embedded but not chapters, and should fall through.
+2. `provider:<name>`: Audnexus/Audible chapters by applied ASIN (3.1), aligned per 3.3,
+   then transcript-checked.
+3. `detected`: books with no ASIN or a refused provider set. Candidate boundaries from
+   silence gaps (ffmpeg `silencedetect`), then a transcript window at each candidate;
+   keep those where the narration announces a chapter/part/prologue/epilogue. Titles come
+   from the announcement text ("Chapter Seven", or the spoken title).
+4. `synthesized`: one per file (multi-file) — the current fallback, kept only when 1-3
+   all fail, and listed in a review queue so it is visible, not silent.
+
+Transcript check (rule 12):
+
+- Window: about 20 s starting 5 s before each proposed boundary (tunable from the phase-0
+  sample). Only the windows are decoded, never the whole book, so cost is roughly
+  chapters × 20 s of audio per book.
+- Pass: a chapter-announcement match (number words or digits, "part", "prologue",
+  "epilogue", or a fuzzy match on the provider's chapter title) within ±N s of the
+  boundary. Record per-boundary offset; if the provider set is consistently shifted by
+  the same amount (intro stripped), apply that shift and record it, per 3.3.
+- A set passes when ≥ X% of boundaries match (X from phase 0; books whose chapters are
+  not announced, e.g. some non-fiction, need the silence evidence instead — record which).
+- Failure is a refusal recorded with the per-boundary numbers, then the next rung.
+- Where it runs: transcription is a DECODE, so never on the production server. Use the
+  Mac Metal Whisper worker (`docs/plans/2026-08-28-metal-whisper-worker.md`,
+  `internal/transcribe/remote.go` protocol) or the niced whisper worker allowed on u0
+  since 2026-11-16. Jobs queue durably and simply wait when no worker is up.
+
+Order of work (each a PR, preview → 20-book sample → apply, per the prod apply rule):
+
+- C0: measure. Count books by state: single-file/no-markers, single-file/with-markers,
+  multi-file, with applied ASIN. Spot-check that AudioBooth shows a stored set.
+- C1: chapter provenance field + `detected` source + review queue for `synthesized`.
+- C2: transcript-window job on the whisper worker (window extract via ffmpeg on the
+  worker, not prod) + boundary matcher with tests on Batman-titled synthetic audio.
+- C3: provider fetch (3.1) feeding the same matcher.
+- C4: backfill op over the library, single-file/no-markers first, `registry.RunItems`
+  with an explicit `Concurrency` sized to the worker pool.
+- C5: write accepted chapters into the m4b atoms when a file is next rewritten (3.4);
+  never rewrite a file only to add chapters unless the owner opts in.
 
 ## 9. Sequencing
 
