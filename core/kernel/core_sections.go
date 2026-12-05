@@ -636,6 +636,9 @@ type secretsSettings struct {
 
 // ---- core.download (05-download §7) ----
 
+// downloadSettings is core.download. caps_ttl is live (05-download §7):
+// download.PoolOptions.CapsTTL is a reader the Pool calls at every cache
+// lookup, so a reload takes effect on the next use.
 type downloadSettings struct {
 	CapsTTL config.Duration `json:"caps_ttl"`
 }

@@ -836,6 +836,9 @@ func (mfs *Service) ApplyMetadataFileIO(ctx context.Context, id string, intent F
 // still renames and embeds the cover but writes no tags, whatever
 // auto_write_tags_on_apply says. ApplyMetadataFileIO passes true.
 func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string, intent FetchIntent, writeTags bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+	// The one place the entry's rename decision is read for this apply
+	// (rename_decision.go); runApplyPipeline is handed it.
+	rename := RenameFor(ctx)
 	book, err := mfs.db.GetBookByID(id)
 	if err != nil {
 		return tagWriteResult{}, fmt.Errorf("apply file I/O: load book %s: %w", id, err)
@@ -853,8 +856,8 @@ func (mfs *Service) applyMetadataFileIO(ctx context.Context, id, targetID string
 	pt.Since(PhaseEmbed, embedStart)
 
 	// Run file rename + tag write pipeline
-	if config.AppConfig.AutoRenameOnApply || config.AppConfig.AutoWriteTagsOnApply {
-		tags, err := mfs.runApplyPipeline(ctx, id, book, targetID, intent, writeTags, pt)
+	if rename || config.AppConfig.AutoWriteTagsOnApply {
+		tags, err := mfs.runApplyPipeline(ctx, id, book, targetID, intent, writeTags, rename, pt)
 		if err != nil {
 			return tags, fmt.Errorf("apply file I/O: pipeline for book %s: %w", id, err)
 		}

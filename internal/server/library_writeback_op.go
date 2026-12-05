@@ -219,6 +219,7 @@ func (s *Server) runBulkWriteBackOp(ctx context.Context, rawParams json.RawMessa
 func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(bulkWriteBackOpID)
 	c := t7Common(s.bulkWriteBackDef(), sched)
+	t7GuardFileMoves(&c.Perms, kind)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{

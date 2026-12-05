@@ -133,6 +133,11 @@ export interface BookCore {
   quarantined_at?: string;
   created_at?: string;
   /**
+   * AddedAt is when the user added the book, for a row derived from an
+   * earlier row of it (see Book.AddedAt); read it through EffectiveAddedAt.
+   */
+  added_at?: string;
+  /**
    * UpdatedAt is set on every DB write (system-level).
    */
   updated_at?: string;

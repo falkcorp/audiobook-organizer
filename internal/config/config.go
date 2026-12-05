@@ -34,6 +34,17 @@ type ITunesPathMap struct {
 	To   string `json:"to"`   // Local path prefix
 }
 
+// DelugePathMap maps a path prefix as Deluge reports it to the directory this
+// host sees the same bytes under. It exists because Deluge commonly runs in a
+// container: its save_path is spelled in the container's namespace ("/container/..."),
+// and the organizer cannot open, protect or import a path spelled that way.
+// From is Deluge's prefix, To this host's; both must be absolute. Matching is
+// longest-From-first on a separator boundary (internal/deluge.PathMapper).
+type DelugePathMap struct {
+	From string `json:"from"` // prefix as Deluge reports it
+	To   string `json:"to"`   // the same directory on this host
+}
+
 // PathAlias renders a server-side filesystem path in a form a remote client can
 // act on: the Windows drive form, the UNC form, and an smb:// URL. Aliases are
 // matched most-specific-first, the same ordering contract pathutil.PathVars
@@ -1668,6 +1679,9 @@ type Config struct {
 	DelugeDiscoveryLabel   string `json:"deluge_discovery_label"`   // label to filter for discovery (e.g. "audiobooks")
 	DelugeDiscoveryEnabled bool   `json:"deluge_discovery_enabled"` // enable /discover endpoint (identify unimported torrents)
 	DelugeMoveEnabled      bool   `json:"deluge_move_enabled"`      // enable MoveStorage calls when books are reorganized
+	// DelugePathMappings translates Deluge's save paths to this host's paths
+	// (see DelugePathMap). Empty means Deluge's paths are this host's paths.
+	DelugePathMappings []DelugePathMap `json:"deluge_path_mappings"`
 	// ProtectedPaths is an explicit list of filesystem path prefixes that must
 	// never be edited in-place (tag writes, renames, deletes). These are merged
 	// with the Deluge save_path set at runtime. iTunes media paths belong here.
@@ -1731,8 +1745,8 @@ type Config struct {
 	// sorted secondary index, turning "sort by X" from a
 	// materialise-the-whole-filtered-set-and-sort into a streaming walk.
 	//
-	// Recognised: narrator, year, created_at, updated_at, duration, file_size,
-	// bitrate. ("title" is always indexed and is not configurable.) Unknown
+	// Recognised: narrator, year, created_at, added_at, updated_at, duration,
+	// file_size, bitrate. ("title" is always indexed and is not configurable.) Unknown
 	// names are ignored with a warning.
 	//
 	// author and series are NOT recognised and cannot be. Their indexes are
@@ -1765,11 +1779,21 @@ type Config struct {
 	// Enable the fields that are actually
 	// sorted by, and measure warmup afterwards.
 	//
-	// Defaults to {"year", "created_at"}. created_at was added 2026-10-11 (owner
-	// decision): ABS "Recently Added" and the Library tab's sort-by-date-added
-	// otherwise materialise and sort the whole ~16.5k visible set per request
-	// (~30-39 ms, ~78 MB allocated); measured ~7 µs with the index, for ~19 MB of
-	// memdb and slightly slower inserts. Before any default existed this was empty, and the
+	// Defaults to {"year", "created_at", "added_at"}. created_at was added
+	// 2026-10-11 (owner decision): ABS "Recently Added" and the Library tab's
+	// sort-by-date-added otherwise materialise and sort the whole ~16.5k visible
+	// set per request (~30-39 ms, ~78 MB allocated); measured ~7 µs with the
+	// index, for ~19 MB of memdb and slightly slower inserts. On 2026-12-02 both
+	// of those sorts moved to added_at (Book.EffectiveAddedAt: an organize copy
+	// keeps its source's added time), so added_at joined the default; created_at
+	// stayed, because ABS birthtimeMs and the Library's Created column still
+	// sort by it. Scaled from the ~19-22 MB per key measured at ~48.9k books,
+	// each key is an estimated ~27-31 MB of memdb at ~70k rows. A config
+	// that names its own list (a stored override, or the env form
+	// ABO_BOOKS_SEARCH_ENABLED_SORT_INDEXES) replaces this default whole: one
+	// without added_at leaves Recently Added on materialise-and-sort.
+	// scripts/added_at_backfill.py check-config reports which applies before a
+	// deploy. Before any default existed this was empty, and the
 	// ABS handler's sort keys resolved to indexes that were never registered,
 	// so every non-title sort returned unordered rows behind a 200 OK. Kept
 	// deliberately narrow because each index taxes scan insert throughput; see
@@ -2166,6 +2190,7 @@ func (c *Config) problemsNormalized() []string {
 	// fail-closed library assertions (inert unless itunes.libraries is
 	// populated). See itunes_libraries.go / spec §2.
 	errs = append(errs, c.ITunes.ValidateLibraries(c.ProtectedPaths)...)
+	errs = append(errs, validateDelugePathMappings(c.DelugePathMappings)...)
 
 	switch c.DatabaseType {
 	case "pebble", "sqlite":
@@ -2450,4 +2475,17 @@ func (c *Config) ResolveFragmentWindowContainmentMin() float64 {
 		return v
 	}
 	return DefaultFragmentWindowContainmentMin
+}
+
+// validateDelugePathMappings reports a deluge_path_mappings row that cannot be
+// applied: a prefix that is empty or relative maps nothing predictable, so it
+// is refused rather than skipped.
+func validateDelugePathMappings(rows []DelugePathMap) []string {
+	var errs []string
+	for i, m := range rows {
+		if !filepath.IsAbs(m.From) || !filepath.IsAbs(m.To) {
+			errs = append(errs, fmt.Sprintf("deluge_path_mappings[%d]: from and to must both be absolute paths", i))
+		}
+	}
+	return errs
 }

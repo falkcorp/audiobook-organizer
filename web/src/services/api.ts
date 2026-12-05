@@ -2162,7 +2162,11 @@ export async function rescanBookFiles(bookId: string): Promise<RescanBookResult>
 
 // Flags ONE book for a full re-read by the next scan. Precise: unchanged
 // siblings in the same directory are still skipped, unlike a folder scan with
-// force_update, which re-reads everything in scope.
+// force_update, which re-reads everything in scope. Rejects with 409
+// (OUTSIDE_SCAN_SCOPE) when the book's folder is outside every import path, the
+// library root and the iTunes media root: a scan would not walk it, so nothing
+// is flagged. Add the folder as an import path and retry, or scan it with
+// force_update.
 export async function forceRescanBook(
   bookId: string
 ): Promise<{ book_id: string; needs_rescan: boolean }> {

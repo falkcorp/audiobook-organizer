@@ -284,7 +284,19 @@ type Book struct {
 	// QuarantineReason is set when a file is moved to .failed/. Non-nil means quarantined.
 	QuarantineReason *string    `json:"quarantine_reason,omitempty"`
 	QuarantinedAt    *time.Time `json:"quarantined_at,omitempty"`
-	CreatedAt        *time.Time `json:"created_at,omitempty"`
+	// CreatedAt is when this ROW was created. The store owns it: CreateBook
+	// stamps it and every update keeps the stored value. It is not when the
+	// user added the book -- see AddedAt and EffectiveAddedAt.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	// AddedAt is when the user added the book to the library, for a row that
+	// was derived from an earlier row of the same book: an organize copy
+	// (organizer.CreateOrganizedVersion) carries its source row's added time
+	// here, because its own CreatedAt is the organize time. Nil on a row that
+	// is itself the first row of the book, whose CreatedAt is the added time.
+	// Read it through EffectiveAddedAt, never directly: every "added" surface
+	// (ABS addedAt and Recently Added, the date_added filter, the "Date added"
+	// sort) falls back to CreatedAt when it is nil.
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// UpdatedAt is set on every DB write (system-level).
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	// MetadataUpdatedAt is set only when user-visible metadata fields change.
@@ -463,6 +475,7 @@ type BookSummary struct {
 	// vast majority of books; nil unless the intro parsed into a title.
 	TranscribedTitle     *string    `json:"transcribed_title,omitempty"`
 	CreatedAt            *time.Time `json:"created_at,omitempty"`
+	AddedAt              *time.Time `json:"added_at,omitempty"` // see Book.AddedAt
 	UpdatedAt            *time.Time `json:"updated_at,omitempty"`
 	MetadataUpdatedAt    *time.Time `json:"metadata_updated_at,omitempty"`
 	IsPrimaryVersion     *bool      `json:"is_primary_version,omitempty"`

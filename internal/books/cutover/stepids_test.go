@@ -1,11 +1,12 @@
 // file: internal/books/cutover/stepids_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5f6a3c0e-2c0d-4b64-9a0a-0f6b1b8e7a11
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package cutover
 
 import (
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -112,4 +113,37 @@ func TestShippedLevels_NameRegisteredStepsAtTheirLevel(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestShippedLevels_PinsEveryShippedFlip: the pin is exactly what prod has
+// shipped, row for row. Level 1 is M2 (F3, never edited) and level 2 is M3
+// (F4-08, applied 2026-12-02). A row dropped, edited or added without a
+// release behind it fails here, which the registered-step check above cannot
+// see (it only holds the rows that exist).
+func TestShippedLevels_PinsEveryShippedFlip(t *testing.T) {
+	want := map[storage.Owner]map[int][]string{
+		BooksOwner: {
+			BooksCutoverLevel:  {ConfigCutoverID},
+			BooksIdentityLevel: {IdentityCutoverID},
+		},
+	}
+	if !reflect.DeepEqual(ShippedLevels, want) {
+		t.Errorf("ShippedLevels = %v, want %v", ShippedLevels, want)
+	}
+}
+
+// TestShippedLevels_RefuseAStepJoiningBooksLevel2: with the identity flip
+// shipped, the real registered list plus a late data step raising books to
+// level 2 is refused naming level 2, while the list as registered passes.
+func TestShippedLevels_RefuseAStepJoiningBooksLevel2(t *testing.T) {
+	f := mustFlip(t, true)
+	l := flipList(f, BooksIdentityLevel)
+	if err := ValidateCutoverList(l); err != nil {
+		t.Fatalf("the registered identity flip list is invalid against ShippedLevels: %v", err)
+	}
+	late := dataStep("books.arkham-import", BooksOwner, BooksIdentityLevel, BooksLevelStepRef(booksLevelVersion+1))
+	joined := l
+	n := len(l.Entries)
+	joined.Entries = slices.Insert(slices.Clone(l.Entries), n-1, DataEntry(late))
+	wantProblem(t, joined, "data step books.arkham-import raises books to 2, but level 2 shipped without it; a step joining after its level shipped must raise a new level")
 }
