@@ -143,6 +143,7 @@ export const OPERATION_DEF_LABELS: Readonly<Record<string, string>> = {
   'maintenance.bulk-deluge-import': 'Bulk Deluge Import',
   'maintenance.bulk-write-back': 'Bulk write-back',
   'maintenance.chapters-backfill': 'Backfill embedded chapters (single-file books)',
+  'maintenance.chapters-verify': 'Verify chapter boundaries against transcripts',
   'maintenance.cleanup-activity-log': 'Clean activity log',
   'maintenance.cleanup-empty-folders': 'Cleanup Empty Folders',
   'maintenance.cleanup-old-backups': 'Clean old backup files',
