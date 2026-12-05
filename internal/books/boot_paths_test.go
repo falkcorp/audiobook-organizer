@@ -10,6 +10,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	coreconfig "github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/kernel"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -129,6 +131,78 @@ func TestResolveBootPaths_HEADHomeSettingsFileIsRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The boot refuses the HEAD home file once, with the text it has always had
+// (F7-09 D6 r3 item 1): ResolveBootPaths and OperatorAppConfig reach the refusal
+// through the one function config check also runs, so the wording is pinned here
+// byte for byte (the golden is the text at 4475396e9, with the file's path).
+func TestBoot_RefusesTheHEADHomeFileOnceWithTheSameText(t *testing.T) {
+	for name, boot := range map[string]func(t *testing.T) error{
+		"ResolveBootPaths": func(t *testing.T) error {
+			_, _, err := resolveBoot(t, BootInputs{})
+			return err
+		},
+		"OperatorAppConfig": func(t *testing.T) error {
+			_, err := OperatorAppConfig(t.Context(), Module(), BootInputs{})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, home := bootPathsSandbox(t)
+			p := filepath.Join(home, ".audiobook-organizer.yaml")
+			require.NoError(t, os.WriteFile(p, []byte("root_dir: /x\n"), 0o600))
+			err := boot(t)
+			require.Error(t, err)
+			want := "books: " + p + " is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: " +
+				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file> or ABO_CONFIG), " +
+				"then delete it"
+			assert.Equal(t, want, err.Error())
+			assert.Equal(t, 1, strings.Count(err.Error(), p), "the file is named once")
+		})
+	}
+}
+
+// The HEAD home file refusal is a config refusal: the boot exits 78, as it does
+// for a retired name, so a supervisor that does not restart on 78 does not loop
+// on a file the operator must move (F7-09 D6 r4 m1). Before, only the retired
+// name carried config.ErrRetiredName, so the home file alone exited 1 and joined
+// with a retired name exited 78. Cells: the home file alone, a retired name
+// alone, both joined, and neither (not a config refusal). Mutant: return the
+// home-file refusal as a plain fmt.Errorf and the first cell fails.
+func TestRefuseOperatorLayers_ExitCodeClass(t *testing.T) {
+	setup := func(t *testing.T, homeFile, retiredEnv bool) error {
+		t.Helper()
+		_, _, home := bootPathsSandbox(t)
+		if homeFile {
+			require.NoError(t, os.WriteFile(filepath.Join(home, ".audiobook-organizer.yaml"), []byte("root_dir: /x\n"), 0o600))
+		}
+		if retiredEnv {
+			t.Setenv(oldOpenAIEnv, "https://gotham.invalid")
+		}
+		return RefuseOperatorLayers("", os.Environ())
+	}
+	for _, c := range []struct {
+		name              string
+		homeFile, retired bool
+		want              int
+	}{
+		{"the home file alone", true, false, kernel.ExitConfig},
+		{"a retired name alone", false, true, kernel.ExitConfig},
+		{"both, joined", true, true, kernel.ExitConfig},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := setup(t, c.homeFile, c.retired)
+			require.Error(t, err)
+			assert.Equal(t, c.want, kernel.ExitCode(err), "%v", err)
+		})
+	}
+	t.Run("neither is no refusal", func(t *testing.T) {
+		assert.NoError(t, setup(t, false, false))
+	})
+	t.Run("a plain error stays exit 1", func(t *testing.T) {
+		assert.Equal(t, 1, kernel.ExitCode(os.ErrNotExist))
+	})
 }
 
 // The key is looked for where the checkpoint's state-file table says it is,

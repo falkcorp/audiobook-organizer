@@ -406,10 +406,11 @@ therefore changes the signature to `deploy-wait-ready.sh BASE_URL TIMEOUT [SSH_H
 `activating` is progress (a startup that keeps sending `EXTEND_TIMEOUT_USEC` is not failing),
 `failed`/`inactive` or a rising `NRestarts` fails at once (a crash loop is reported in seconds), and
 `active` (`READY=1`) starts `DEPLOY_READY_TIMEOUT`, which bounds only the wait for `"ready":true`. A
-failure whose `ExecMainStatus` is 78 is reported by name: the release refused the store, either because a
-later release already migrated it (an R0 or R1 binary over an R2 store) or because it is below the release's
-upgrade floor (R3 over a pre-R2 store, naming R2 as the release to install first; 05-storage owns both refusals),
-so the operator does not chase a crash; with `RestartPreventExitStatus=78` the unit only reads `failed`, so
+failure whose `ExecMainStatus` is 78 is reported by name: the release refused to start, either over the store
+(a later release already migrated it, an R0 or R1 binary over an R2 store, or it is below the release's
+upgrade floor, R3 over a pre-R2 store, naming R2 as the release to install first; 05-storage owns both refusals)
+or over a configuration source (a retired setting name, HEAD's flat keys in the `--config` file, or HEAD's old
+home settings file, which the journal names), so the operator does not chase a crash; with `RestartPreventExitStatus=78` the unit only reads `failed`, so
 without the status the script could not tell the two apart (OPS6-5). `scripts/tests/test_deploy_wait_ready.py`
 covers it. Without `SSH_HOST` (Docker, launchd) it keeps URL-only polling with a documented larger
 timeout; launchd relaunches a 78 exit like any unsuccessful exit (throttled), so there the refusal shows

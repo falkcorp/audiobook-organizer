@@ -59,7 +59,7 @@ that finish or undo the rollback. Host text is printed with control
 characters removed.
 
 Exit status: 0 done; 1 refused or failed; 2 bad arguments; 78 the binary
-refused the store (from the wait). Standard library only. Tests:
+refused the store or its configuration (from the wait). Standard library only. Tests:
 scripts/tests/test_make_rollback.py.
 """
 
