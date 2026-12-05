@@ -458,17 +458,18 @@ u0-local) carry, because the `#cgo LDFLAGS` in
   secret in the root-only `/etc/woodpecker-agent.env` (mode 600). Logs:
   `journalctl -u woodpecker-agent`.
 
-**Nightly power-off (owner, 2026-12-05).** U1 is now shut down every night,
-from about 22:00-midnight until 08:30-09:00 local time, because it is loud. A
-power-off with a workflow running kills it, and the server only gives up on
-the dead agent after its ping timeout, so the PR's `test-native-taglib` status
-reads as a dropped job. Whatever performs the shutdown must first do what the
-slot switch above does: pause U1 (`no_schedule`), wait until the API shows no
-running task on it (bounded at about 45 minutes, past the workflow's 30-minute
-test timeout), and
-only then power off; resume it on wake. `scripts/ci/update_woodpecker_agents.py`
-has the pause, `wait_idle` and restore logic to copy. While U1 is off,
-u0-local takes every `test-native-taglib` run, so nothing waits on U1.
+**Planned nightly power-off (owner, 2026-12-05; not applied yet).** The owner
+wants U1 off every night, from about 22:00-midnight until 08:30-09:00 local
+time, because it is loud. When that schedule is applied, a power-off with a
+workflow running would kill it, and the server only gives up on the dead agent
+after its ping timeout, so the PR's `test-native-taglib` status would read as a
+dropped job. Whatever performs the shutdown must first do what the slot switch
+above does: pause U1 (`no_schedule`), wait until the API shows no running task
+on it (bounded at about 45 minutes, past the workflow's 30-minute test
+timeout), and only then power off; resume it on wake.
+`scripts/ci/update_woodpecker_agents.py` has the pause, `wait_idle` and restore
+logic to copy. While U1 is off, u0-local takes every `test-native-taglib` run,
+so nothing waits on U1.
 
 ### Upgrading the U1 and llm1 agents
 
