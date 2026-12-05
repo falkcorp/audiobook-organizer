@@ -94,11 +94,10 @@ type OrganizeStore interface {
 // constructed via their concrete types in wireHandlers; tests may inject
 // fakes through the interface.
 type OrganizeHandler struct {
-	store        OrganizeStore
-	previewSvc   OrganizePreviewServicer
-	organizeSvc  OrganizeServicer
-	publisher    EventPublisher
-	autoOrganize bool
+	store       OrganizeStore
+	previewSvc  OrganizePreviewServicer
+	organizeSvc OrganizeServicer
+	publisher   EventPublisher
 
 	// resolveLibraryCopy maps a protected original to its existing library
 	// copy, so OrganizeBook organizes the row the preview showed (the
@@ -127,14 +126,12 @@ func NewOrganizeHandler(
 	previewSvc OrganizePreviewServicer,
 	organizeSvc OrganizeServicer,
 	publisher EventPublisher,
-	autoOrganize bool,
 ) *OrganizeHandler {
 	return &OrganizeHandler{
-		store:        store,
-		previewSvc:   previewSvc,
-		organizeSvc:  organizeSvc,
-		publisher:    publisher,
-		autoOrganize: autoOrganize,
+		store:       store,
+		previewSvc:  previewSvc,
+		organizeSvc: organizeSvc,
+		publisher:   publisher,
 	}
 }
 

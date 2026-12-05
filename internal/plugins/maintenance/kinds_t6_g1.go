@@ -374,10 +374,7 @@ func t6g1NativeEnv(rc *tasks.RC) t6g1Env {
 			if total > 0 {
 				t = tasks.Known(int64(total))
 			}
-			rc.Progress().Set(int64(current), t)
-			if msg != "" {
-				rc.Progress().Note(msg)
-			}
+			rc.Progress().Update(int64(current), t, msg)
 		},
 		Canceled: rc.Canceled,
 		Logger:   rc.Log(),
@@ -699,6 +696,13 @@ func (s t6g1HeadStore) AuthorRefBucketCounts() (map[int]database.AuthorRefBucket
 // CanMergeDelete is whether the plugin's store merge-deletes authors.
 func (s t6g1HeadStore) CanMergeDelete() bool {
 	_, ok := database.AsCapability[database.AuthorMergeDeleter](s.OpsStore)
+	return ok
+}
+
+// CanModifyBookCredits is whether the plugin's store commits a book's credits and
+// row together.
+func (s t6g1HeadStore) CanModifyBookCredits() bool {
+	_, ok := database.AsCapability[database.BookCreditsModifier](s.OpsStore)
 	return ok
 }
 

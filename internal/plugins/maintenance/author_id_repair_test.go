@@ -37,9 +37,20 @@ func repairAuthor(t *testing.T, s database.Store, name string) *database.Author 
 	return a
 }
 
+// repairBook creates a book the way builds before CreateBook staged the author
+// credit row did: Book.AuthorID is scalar and book_authors is exactly joins
+// (empty when none are given). The repair, census and backfill tests that use
+// it need that shape, a scalar the join does not agree with, which CreateBook
+// no longer produces, so a PebbleStore is seeded through
+// SeedLegacyUncreditedBookForTest and any other store through CreateBook.
 func repairBook(t *testing.T, s database.Store, id string, scalar *int, joins ...int) {
 	t.Helper()
-	if _, err := s.CreateBook(&database.Book{ID: id, Title: "T " + id, FilePath: "/lib/" + id + ".m4b", AuthorID: scalar}); err != nil {
+	book := &database.Book{ID: id, Title: "T " + id, FilePath: "/lib/" + id + ".m4b", AuthorID: scalar}
+	if ps, ok := s.(*database.PebbleStore); ok {
+		if _, err := ps.SeedLegacyUncreditedBookForTest(book); err != nil {
+			t.Fatalf("SeedLegacyUncreditedBookForTest(%s): %v", id, err)
+		}
+	} else if _, err := s.CreateBook(book); err != nil {
 		t.Fatalf("CreateBook(%s): %v", id, err)
 	}
 	if len(joins) == 0 {

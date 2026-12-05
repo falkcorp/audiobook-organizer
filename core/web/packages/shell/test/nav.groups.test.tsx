@@ -157,9 +157,10 @@ describe('ShellLayout is MainLayoutFrame over SidebarFrame', () => {
     const logout = vi.fn(async () => {});
     const { router } = renderInShell(<ShellLayout />, { modules: [gotham()], permissions: ['gotham:read'], auth: { logout } });
     fireEvent.click(await screen.findByText('bruce'));
-    // Core's client has no profile or password route yet, so those entries are absent.
-    expect(screen.queryByText('Edit profile')).not.toBeInTheDocument();
-    expect(screen.queryByText('Change password')).not.toBeInTheDocument();
+    // Core's client has the profile and password routes (PATCH /me, PUT /me/password),
+    // so the shared user menu offers both by default.
+    expect(screen.getByText('Edit profile')).toBeInTheDocument();
+    expect(screen.getByText('Change password')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Logout'));
     await vi.waitFor(() => expect(logout).toHaveBeenCalled());
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));

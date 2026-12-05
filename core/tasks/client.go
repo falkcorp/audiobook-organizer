@@ -1,7 +1,7 @@
 // file: core/tasks/client.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
-// last-edited: 2026-11-10
+// last-edited: 2026-12-05
 
 package tasks
 
@@ -26,7 +26,11 @@ type Client interface { //nolint:interfacebloat // spec-mandated SDK interface (
 	// ctx, as Start does (below), and apply the native route's permission rule to
 	// that actor (the table below: Cancel = Perms.Manage AND Perms.Cancel, with no
 	// run's-own-actor arm; Decide = Perms.Manage AND Approve/Start + verified
-	// method; Pause/Unpause = core:tasks.manage; owner ruling 2026-11-22).
+	// method; Pause/Unpause = core:tasks.manage; owner ruling 2026-11-22). A
+	// cancel also cancels every unfinished run the run enqueued (RC.Enqueue), and
+	// theirs in turn, limited to the kinds whose Manage and Cancel the caller
+	// holds: the permission is checked on the run named and, by kind, on each
+	// descendant. A run's cancel never reaches a run that is not under it.
 	Cancel(ctx context.Context, id RunID) error
 	Decide(ctx context.Context, id RunID, d Decision) error // Resume | Finish | Drop
 	Pause(ctx context.Context, reason string) error

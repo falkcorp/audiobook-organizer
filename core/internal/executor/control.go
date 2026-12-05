@@ -1,7 +1,7 @@
 // file: core/internal/executor/control.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package executor
 
@@ -183,7 +183,7 @@ func (e *executor) Cancel(ctx context.Context, id tasks.RunID) error {
 			return fmt.Errorf("%w: cancel %s", ErrNotPermitted, id)
 		}
 	}
-	return e.CancelAs(ctx, id, actor)
+	return e.cancel(ctx, id, actor, who)
 }
 
 // mayControl is the one gate of cancel, discard, decide and approve for a
@@ -218,13 +218,23 @@ func decideRequirement(p tasks.Permissions) rbac.Requirement {
 	return p.Approve
 }
 
-// mayCancel is mayControl for cancel and discard of rec.
-func (e *executor) mayCancel(rec tasks.RunRecord, who rbac.Checker) bool {
-	d := e.defs[rec.Kind]
+// mayCancelKind is mayControl for cancel and discard of a run of kind: the
+// kind's Perms.Manage AND its Perms.Cancel (omitted: Perms.Start). A kind with no
+// definition here (its module is disabled) is out. It is the whole rule now that
+// the kind-independent arms (the run's own actor, core:tasks.manage alone) are
+// retired (owner ruling 2026-11-22), so reachOf's per-kind verdict and a direct
+// cancel cannot disagree about who is admitted.
+func (e *executor) mayCancelKind(kind tasks.Kind, who rbac.Checker) bool {
+	d := e.defs[kind]
 	if d == nil {
 		return false
 	}
 	return mayControl(who, d, cancelRequirement(d.c.Perms))
+}
+
+// mayCancel is mayCancelKind for cancel and discard of rec.
+func (e *executor) mayCancel(rec tasks.RunRecord, who rbac.Checker) bool {
+	return e.mayCancelKind(rec.Kind, who)
 }
 
 // CancelAs cancels a run (5T.3.6). A run that is not executing in this
@@ -236,6 +246,14 @@ func (e *executor) mayCancel(rec tasks.RunRecord, who rbac.Checker) bool {
 // nil; a terminal one is not found (HEAD's repeat-cancel rule,
 // cancel_persisted_test.go). A held run is refused (ErrHeld).
 func (e *executor) CancelAs(ctx context.Context, id tasks.RunID, by tasks.Actor) error {
+	return e.cancel(ctx, id, by, nil)
+}
+
+// cancel is CancelAs and Cancel's body. who is the caller's checker, nil for a
+// kernel-internal CancelAs: it decides which descendants the cancel may take
+// down with the run (cancelDescendants). The permission to cancel the named run
+// itself was checked by the caller of cancel.
+func (e *executor) cancel(ctx context.Context, id tasks.RunID, by tasks.Actor, who rbac.Checker) error {
 	rec, err := e.runs.Get(ctx, id)
 	if err != nil {
 		return err
@@ -243,14 +261,123 @@ func (e *executor) CancelAs(ctx context.Context, id tasks.RunID, by tasks.Actor)
 	if e.held(rec.Kind) {
 		return fmt.Errorf("%w: %s", ErrHeld, id)
 	}
-	return e.stop(ctx, id, by, reasonCancel, tasks.ErrCanceled)
+	return e.stop(ctx, id, by, e.reachOf(rec, who), reasonCancel, tasks.ErrCanceled)
 }
 
-// stop is cancel's core, shared with the watchdog (reason watchdog). The
-// in-process attempt is looked up inside the move, from the same fresh read
-// the CAS is staged against, so a run that goes live between Cancel's call
-// and its write is still stopped (attemptFor).
-func (e *executor) stop(ctx context.Context, id tasks.RunID, by tasks.Actor, reason string, cause error) error {
+// reachOf is the verdict a cancel records on the run it cancels, and the limit of
+// that cancel's own cascade: which kinds of descendant its caller may cancel, by
+// the rule a direct cancel of such a run applies (mayCancelKind: the kind's
+// Perms.Manage AND its Perms.Cancel). A kernel-internal cancel (who nil) is
+// limited by no checker and records All. Otherwise the per-kind rule is evaluated
+// once per registered kind; there is no kind-independent arm that gives All to a
+// caller with a checker (the run's own actor and core:tasks.manage alone were
+// retired by the owner ruling of 2026-11-22, F5-18 M1). A kind of a disabled
+// module has no definition to read its Perms from, so a caller never covers it
+// (fail closed): the dispatch guard and the boot pass leave such a child alone
+// when the module comes back.
+//
+// The verdict is stored with the cancel, not recomputed later, because the
+// dispatch guard and the boot pass have no caller to ask. A live repeat of the
+// cancel does not inherit it: its cascade is the stored verdict narrowed by the
+// repeat caller's own (narrowReach).
+func (e *executor) reachOf(rec tasks.RunRecord, who rbac.Checker) *tasks.CancelReach {
+	r := &tasks.CancelReach{Actor: rec.Actor}
+	if who == nil {
+		r.All = true
+		return r
+	}
+	for k := range e.defs {
+		if e.mayCancelKind(k, who) {
+			r.Kinds = append(r.Kinds, k)
+		}
+	}
+	slices.Sort(r.Kinds)
+	return r
+}
+
+// stop is cancel's core, shared with the watchdog (reason watchdog) and the
+// dispatch guard. reach is the verdict of the caller of this stop: stopOne stores
+// it on the run when the stop is the run's first cancel, and it narrows a repeat
+// cancel's cascade (below). A cancel also reaches the run's descendants
+// (cancelDescendants, F5-18 C6): a run that is canceled takes the runs it enqueued
+// with it, as HEAD's cancel stopped the work the run had started. It does so after
+// the run's own stop, never before: a parent whose child is canceled first could
+// see the child's canceled outcome from rc.Await and enqueue the next one before
+// its own context ends.
+//
+// Only a cancel cascades, and only a cancel stores a verdict (the watchdog and the
+// timeout pass none), so the stored verdict is the record that a run was stopped
+// by a cancel: a cancel call that finds the run already stopping for the watchdog
+// or its timeout answers nil and ends nothing beneath it, as the watchdog's own
+// stop would not.
+//
+// The cascade is limited to the stored verdict narrowed by this caller's (narrowReach),
+// never to the stored verdict alone: a repeat of the cancel (a second request while
+// the first is still stopping the run, or one that finishes a cascade that failed)
+// may end only what both the original canceler and this caller could cancel. It
+// must not lend the first caller's authority to the second.
+//
+// The cascade runs on a context detached from the caller's (WithoutCancel): the
+// run's own stop has committed by then, so a caller that gave up (a request that
+// was abandoned) must not leave the children running with nothing left to stop
+// them. A cascade that still fails (a store error) is reported, and a repeat
+// cancel finishes it: of a run still stopping (stopOne answers nil) and of one a
+// cancel already ended (stopOne answers "not found", which is still the answer
+// when the cascade has nothing to report, HEAD's repeat-cancel rule). A run that
+// ended any other way (the watchdog, its timeout) is not cascaded from.
+func (e *executor) stop(ctx context.Context, id tasks.RunID, by tasks.Actor, reach *tasks.CancelReach, reason string, cause error) error {
+	err := e.stopOne(ctx, id, by, reach, reason, cause)
+	if reason != reasonCancel {
+		return err
+	}
+	if err != nil && !errors.Is(err, tasks.ErrRunNotFound) {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx) // the stop committed: a caller that gave up must not lose the cascade
+	rec, gerr := e.runs.Get(ctx, id)
+	if gerr != nil {
+		if err != nil {
+			return err // the run is gone: HEAD's answer
+		}
+		return gerr
+	}
+	if rec.CancelReach == nil {
+		return err // never stopped by a cancel (the watchdog, a timeout), or a record from before the verdict: nothing to cascade
+	}
+	if err != nil && !canceledByCancel(rec) {
+		return err
+	}
+	if cerr := e.cancelDescendants(ctx, id, by, narrowReach(rec.CancelReach, reach), rec.CancelReach); cerr != nil {
+		return cerr
+	}
+	return err
+}
+
+// narrowReach is the verdict both a and b give: the kinds in both, for the actor
+// they share. All narrows to the other; a missing verdict, or two for different
+// actors, gives none (fail closed).
+func narrowReach(a, b *tasks.CancelReach) *tasks.CancelReach {
+	switch {
+	case a == nil || b == nil || a.Actor != b.Actor:
+		return nil
+	case a.All:
+		return b
+	case b.All:
+		return a
+	}
+	out := &tasks.CancelReach{Actor: a.Actor}
+	for _, k := range a.Kinds {
+		if _, ok := slices.BinarySearch(b.Kinds, k); ok {
+			out.Kinds = append(out.Kinds, k)
+		}
+	}
+	return out
+}
+
+// stopOne is stop for one run: the in-process attempt is looked up inside the
+// move, from the same fresh read the CAS is staged against, so a run that goes
+// live between Cancel's call and its write is still stopped (attemptFor).
+func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, reach *tasks.CancelReach, reason string, cause error) error {
 	actor := &by
 	if by == (tasks.Actor{}) {
 		actor = nil
@@ -262,6 +389,9 @@ func (e *executor) stop(ctx context.Context, id tasks.RunID, by tasks.Actor, rea
 			return cur, tasks.RunEvent{}, fmt.Errorf("%w: %s is %s", tasks.ErrRunNotFound, id, cur.State)
 		}
 		next := cur
+		if reach != nil {
+			next.CancelReach = reach
+		}
 		ev := tasks.RunEvent{Event: "cancel", Reason: reason, Actor: actor}
 		if cur.State == tasks.StateStopping {
 			// A cancel is final: it overrides a stop that would resume the
@@ -282,6 +412,9 @@ func (e *executor) stop(ctx context.Context, id tasks.RunID, by tasks.Actor, rea
 	}, nil)
 	if errors.Is(err, errAlreadyStopping) {
 		return nil
+	}
+	if err == nil {
+		reportActed(ctx)
 	}
 	if err != nil || target == nil {
 		return err

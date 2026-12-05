@@ -112,7 +112,8 @@ func TestCreditScannedAuthors(t *testing.T) {
 	creditScannedAuthors(st, b2.ID, b2.AuthorID, ids)
 	cs2, err := st.GetBookAuthors(b2.ID)
 	require.NoError(t, err)
-	require.Empty(t, cs2)
+	// CreateBook credited the primary it was given; the scan added nobody.
+	require.Equal(t, []database.BookAuthor{{BookID: b2.ID, AuthorID: other.ID, Role: "author", Position: 0}}, cs2)
 }
 
 // A rescan never puts back a co-author on a book whose author the user locked,

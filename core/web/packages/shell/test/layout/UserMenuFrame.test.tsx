@@ -87,7 +87,7 @@ describe('UserMenuFrame', () => {
     fireEvent.click(screen.getByRole('button', { name: /robin/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Error: Bat-mail bounced')).toBeInTheDocument();
+    expect(await screen.findByText('Bat-mail bounced')).toBeInTheDocument();
     expect(p.auth.refresh).not.toHaveBeenCalled();
   });
 
@@ -99,5 +99,122 @@ describe('UserMenuFrame', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Logout' }));
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledExactlyOnceWith('/login'));
     expect(p.auth.logout).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UserMenuFrame password values', () => {
+  function openPassword(p: UserMenuFrameProps) {
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    const fields = ['Current password', 'New password', 'Confirm new password'].map((l) => within(dialog).getByLabelText(l));
+    fireEvent.change(fields[0], { target: { value: 'old-signal' } });
+    fireEvent.change(fields[1], { target: { value: 'new-signal-1' } });
+    fireEvent.change(fields[2], { target: { value: 'new-signal-1' } });
+    return { dialog, fields };
+  }
+
+  // The fields are read through the elements held before the dialog closes: the
+  // values they last rendered are the values the frame still held in state.
+  it('drops all three when the dialog is cancelled', async () => {
+    const { dialog, fields } = openPassword(props());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    for (const f of fields) await waitFor(() => expect(f).toHaveValue(''));
+  });
+
+  it('drops all three after a successful change', async () => {
+    const p = props();
+    const { dialog, fields } = openPassword(p);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(p.onChangePassword).toHaveBeenCalledTimes(1));
+    for (const f of fields) await waitFor(() => expect(f).toHaveValue(''));
+  });
+
+  it('keeps them after a refused change, so the user can correct one', async () => {
+    const p = props();
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('the current password is wrong'));
+    const { dialog, fields } = openPassword(p);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('the current password is wrong')).toBeInTheDocument();
+    expect(fields.map((f) => (f as HTMLInputElement).value)).toEqual(['old-signal', 'new-signal-1', 'new-signal-1']);
+  });
+});
+
+describe('UserMenuFrame password submit', () => {
+  it('sends one change for two Enters while the first is in flight', async () => {
+    const p = props();
+    let finish: () => void = () => {};
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old-signal' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'new-signal-1' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'new-signal-1' } });
+    const confirm = within(dialog).getByLabelText('Confirm new password');
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    fireEvent.keyDown(confirm, { key: 'Enter' });
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(p.onChangePassword).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UserMenuFrame password minimum', () => {
+  function submitShort(p: UserMenuFrameProps) {
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old-signal' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'short' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm new password'), { target: { value: 'short' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    return dialog;
+  }
+
+  // The minimum is core's (core.auth.password.min_length, operator-set): without
+  // a host-given minimum the frame sends the password and shows core's refusal.
+  it('leaves the minimum to the server when the host gives none', async () => {
+    const p = props();
+    (p.onChangePassword as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('both passwords are required and the new one must meet the minimum length'),
+    );
+    const dialog = submitShort(p);
+    await waitFor(() => expect(p.onChangePassword).toHaveBeenCalledExactlyOnceWith('old-signal', 'short'));
+    expect(await within(dialog).findByText('both passwords are required and the new one must meet the minimum length')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/must be at least/)).not.toBeInTheDocument();
+  });
+
+  it('refuses a password under a host-given minimum before calling the host', async () => {
+    const p = { ...props(), minPasswordLength: 8 };
+    const dialog = submitShort(p);
+    expect(await within(dialog).findByText('New password must be at least 8 characters')).toBeInTheDocument();
+    expect(p.onChangePassword).not.toHaveBeenCalled();
+  });
+});
+
+describe('UserMenuFrame profile submit', () => {
+  it('sends one save for two Enters while the first is in flight', async () => {
+    const p = props();
+    let finish: () => void = () => {};
+    (p.onSaveProfile as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((r) => (finish = r)));
+    renderWithProviders(<UserMenuFrame {...p} />);
+    fireEvent.click(screen.getByRole('button', { name: /robin/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit profile' }));
+    const dialog = screen.getByRole('dialog');
+    const email = within(dialog).getByLabelText('Email');
+    fireEvent.change(email, { target: { value: 'tim@wayne.example' } });
+    fireEvent.keyDown(email, { key: 'Enter' });
+    fireEvent.keyDown(email, { key: 'Enter' });
+    expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    fireEvent.keyDown(email, { key: 'Enter' });
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(p.onSaveProfile).toHaveBeenCalledTimes(1);
   });
 });

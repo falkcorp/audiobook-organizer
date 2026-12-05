@@ -6,7 +6,7 @@
 import { useContext, useMemo } from 'react';
 import type { AuthState } from '../contracts';
 import type { Permission } from '../types';
-import type { ShellClient } from '../api/interim';
+import type { ShellClient } from '../api/client';
 import { AuthClientContext, AuthContext, ModulesHintsContext } from './context';
 
 export function useAuth(): AuthState {
@@ -29,6 +29,11 @@ export function covers(held: string, wanted: string): boolean {
   if (h.rest === '*') return h.ns === w.ns;
   if (h.rest.endsWith('.*')) return h.ns === w.ns && h.rest.slice(0, -2) === w.rest.split('.')[0];
   return held === wanted;
+}
+
+/** Whether `p` has the "<ns>:<rest>" shape covers() reads; anything else grants nothing. */
+export function isPermission(p: string): p is Permission {
+  return split(p) !== null;
 }
 
 function split(p: string): { ns: string; rest: string } | null {
