@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/stretchr/testify/require"
@@ -159,9 +160,9 @@ func TestProcessBooksParallel_StagedArrivalKeepsProviderChapters(t *testing.T) {
 	})
 
 	provider := []database.Chapter{
-		{ID: 1, StartSec: 0, EndSec: 900, Title: "Prologue"},
-		{ID: 2, StartSec: 900, EndSec: 2000, Title: "The Twins"},
-		{ID: 3, StartSec: 2000, EndSec: 3100, Title: "The Hunt"},
+		{ID: 1, StartSec: 0, EndSec: 900, Title: "Prologue", Source: chaptersource.Unknown},
+		{ID: 2, StartSec: 900, EndSec: 2000, Title: "The Twins", Source: chaptersource.Unknown},
+		{ID: 3, StartSec: 2000, EndSec: 3100, Title: "The Hunt", Source: chaptersource.Unknown},
 	}
 	require.NoError(t, f.store.SaveChaptersForBook(f.parent.ID, provider))
 

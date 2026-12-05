@@ -253,9 +253,30 @@ type PebbleStore struct {
 	// dropped outright and stayed invisible to every memdb-backed read for the
 	// life of the process. See memdb_pending.go for the invariant and the
 	// ordering argument.
-	memPending               memPendingBuffer
-	counterMu                sync.Mutex           // protects nextID read-modify-write
-	opsMu                    sync.Mutex           // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	memPending memPendingBuffer
+	counterMu  sync.Mutex // protects nextID read-modify-write
+	opsMu      sync.Mutex // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	// chapterGen counts this process's writes to the two stores the chapter
+	// review queue reads, so a cache of the queue (ChapterSetScanner.ChapterGeneration,
+	// pebble_store_chapters.go) can tell it is stale: every SaveChaptersForBook and
+	// DeleteChaptersForBook, every write of a chapters.refused review item (upsert,
+	// decide, claim, delete: each goes through noteChapterRefusalWrite) and a
+	// RebuildReviewStatusIndex that wrote. It is not moved by DeleteBook (a book
+	// delete moves listingGen, even when it removes a chapter set), by any book or
+	// book-file row change (listingGen), or by another process's writes.
+	chapterGen atomic.Uint64
+	// listingGen counts this process's writes that change a field the chapter
+	// review queue lists from besides the chapter table. Exactly these move it:
+	// a book row written with a different title, author_id or soft-delete flag
+	// (or a book row that did not exist), a book delete; a book-file row written
+	// with a different book_id, version_id, retired flag, duration, title, file
+	// path or original filename (or a file row that did not exist), a file delete;
+	// an author written with a different name (or new), an author delete; a
+	// version write that changes which version is active; and any of those
+	// write-throughs that cannot be compared (buffered for the warmup replay, memdb
+	// off, failed). Scan-cache stamps, fingerprints, hashes, credits, series,
+	// narrators and every other column do not. The list lives in listing_fields.go.
+	listingGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
 	nameIdx                  nameIndexLocks       // per-family writer locks for the name indexes; lock order in pebble_store_name_index.go
@@ -4116,8 +4137,10 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	}
 
 	// Delete this book's persisted chapter list (abs-sync TASK-06), only when
-	// one exists (stageDeleteIfPresent: no tombstone for an absent key).
-	if _, err := p.stageDeleteIfPresent(batch, []byte("chapters:"+id)); err != nil {
+	// one exists (stageDeleteIfPresent: no tombstone for an absent key). A cache
+	// of the chapter review queue that held the set learns of the delete from the
+	// listing generation, which the memdb write-through below moves.
+	if _, err := p.stageDeleteIfPresent(batch, chaptersKey(id)); err != nil {
 		batch.Close()
 		return err
 	}
@@ -4262,6 +4285,11 @@ func (p *PebbleStore) deleteBook(id string, opts deleteBookOpts) error {
 	if cacheRowDeleted {
 		p.bumpMetadataCacheGeneration(id)
 	}
+	// No chapter-generation bump here: the memdb write-through below moves
+	// listingGen on every book delete (DeleteBookFromMemDB), after the commit, and
+	// the queue's cache is compared with both counters. That one path covers a
+	// delete that removed a chapter set and one that removed none (a book with no
+	// stored set is listed as synthesized, so its delete changes the listing too).
 	unlockNarrators()
 	unlockAuthors()
 	authorsLocked = false
@@ -5084,6 +5112,11 @@ func (p *PebbleStore) CreateBookVersion(v *BookVersion) (*BookVersion, error) {
 	if err := b.Commit(pebble.Sync); err != nil {
 		return nil, err
 	}
+	// After the commit: only an active version moves the active-version index
+	// (see UpdateBookVersion).
+	if v.Status == BookVersionStatusActive {
+		p.listingGen.Add(1)
+	}
 	return v, nil
 }
 
@@ -5216,7 +5249,18 @@ func (p *PebbleStore) UpdateBookVersion(v *BookVersion) error {
 			}
 		}
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	// After the commit: the active-version index decides which files the chapter
+	// review queue counts, so the counter moves when this write set or cleared it
+	// (listing_fields.go). A rewrite of a version that was and stays the book's
+	// active one leaves the index as it was.
+	if (prev.Status == BookVersionStatusActive) != (v.Status == BookVersionStatusActive) ||
+		(v.Status == BookVersionStatusActive && prev.BookID != v.BookID) {
+		p.listingGen.Add(1)
+	}
+	return nil
 }
 
 // refusePurgeTransition enforces the purging claim, under the version's stripe
@@ -5372,7 +5416,15 @@ func (p *PebbleStore) DeleteBookVersionIf(id string, guard func(cur *BookVersion
 			return err
 		}
 	}
-	return b.Commit(pebble.Sync)
+	if err := b.Commit(pebble.Sync); err != nil {
+		return err
+	}
+	// After the commit: only deleting the active version changes the index the
+	// chapter review queue counts files by (listing_fields.go).
+	if v.Status == BookVersionStatusActive {
+		p.listingGen.Add(1)
+	}
+	return nil
 }
 
 func (p *PebbleStore) GetBookVersionByTorrentHash(hash string) (*BookVersion, error) {

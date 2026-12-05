@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -471,7 +472,7 @@ func TestITunesClone_CrownsCloneOverDeadPrimary(t *testing.T) {
 	require.NoError(t, err)
 	// The source has a chapter table, as the prod sources did: without the
 	// copy the clone ranks below it and the election holds the group.
-	chs := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 60, Title: "One"}, {ID: 1, StartSec: 60, EndSec: 120, Title: "Two"}}
+	chs := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 60, Title: "One", Source: chaptersource.Unknown}, {ID: 1, StartSec: 60, EndSec: 120, Title: "Two", Source: chaptersource.Unknown}}
 	require.NoError(t, f.s.SaveChaptersForBook("S", chs))
 
 	rep := f.run(t, icParams{Apply: true, GroupIDs: []string{"vg-p"}})
@@ -525,7 +526,7 @@ func TestITunesClone_RepairFinishesAnOldClone(t *testing.T) {
 		require.NoError(t, err)
 	}
 	setPrimary("S", false)
-	chs := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 60, Title: "One"}}
+	chs := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 60, Title: "One", Source: chaptersource.Unknown}}
 	require.NoError(t, f.s.SaveChaptersForBook("S", chs))
 
 	g := icGroup(t, f.run(t, icParams{Apply: true, GroupIDs: []string{"vg-p"}}), "vg-p")
