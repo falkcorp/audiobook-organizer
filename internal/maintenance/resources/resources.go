@@ -1,7 +1,7 @@
 // file: internal/maintenance/resources/resources.go
-// version: 1.1.8
+// version: 1.1.9
 // guid: 511262bb-c287-4138-a7ee-7566c9543e3b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-05
 
 // Package resources is the ONE method-to-resource table of the native
 // maintenance kinds: for a store (or writer) method name, everything that method
@@ -269,6 +269,7 @@ func Table() map[string][]ops.Resource {
 		// The sync-file rows (sync_file:<id>, sync_file:lookup:, sync_file:book:).
 		"MintOrGetSyncFileID":   {ops.ResSyncIdentity},
 		"RepointSyncFileToBook": {ops.ResSyncIdentity},
+		"RepointSyncFile":       {ops.ResSyncIdentity},
 		// --- undo journal, review items, journals, stores of one resource ----------
 		"RecordOperationChange": {ops.ResOperations},
 		// RecordMetadataChange writes one metadata_change:<book>:<field>:<ns> row

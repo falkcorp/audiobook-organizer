@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_effects_pinned_test.go
-// version: 1.1.13
+// version: 1.1.14
 // guid: bbc0869b-3caf-4c34-96f7-b5383fa30423
-// last-edited: 2026-11-21
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -78,7 +78,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.credit-census":                      {writes: "", reads: "", deletes: ""},
 	"books.maintenance.credits-backfill":                   {writes: "authors books indexes metadata_cache operations", reads: "authors books series", deletes: ""},
 	"books.maintenance.dedup-exact-triage":                 {writes: "embeddings", reads: "", deletes: ""},
-	"books.maintenance.dedupe-book-file-rows":              {writes: "book_files books files fingerprint_index indexes metadata_cache operations", reads: "", deletes: ""},
+	"books.maintenance.dedupe-book-file-rows":              {writes: "book_files books files fingerprint_index indexes metadata_cache operations sync_identity", reads: "", deletes: ""},
 	"books.maintenance.duration-backfill":                  {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.external-id-backfill":               {writes: "external_ids settings", reads: "", deletes: ""},
 	"books.maintenance.extract-wav-clips":                  {writes: "book_files books files indexes metadata_cache", reads: "", deletes: ""}, // F5-18h: a parent; HEAD's declaration, it HOLDS nothing (Subjects), see batchParentHolds
