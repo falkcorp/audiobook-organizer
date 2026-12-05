@@ -1,7 +1,7 @@
 # file: core/Makefile
-# version: 1.6.1
+# version: 1.6.2
 # guid: 9ab46d35-36d2-4a7e-8b04-cddc8030d483
-# last-edited: 2026-12-02
+# last-edited: 2026-12-05
 
 # core's own Makefile (12 §12.3.11). It must run from an export of core/ alone
 # (12 SC4) and, after the split, the core repo has nothing else, so every
@@ -13,7 +13,7 @@
 # 13 §13.2.2 item 2), and core's own toolchain-check reads it as the copy
 # core/scripts/ci/check_core_toolchain.py compares the rest against. Commands
 # and scripts never repeat the literal: they ask `make -s -C core print-toolchain`.
-export GOTOOLCHAIN := go1.27.3
+export GOTOOLCHAIN := go1.27.4
 
 PYTHON ?= python3
 

@@ -1,7 +1,7 @@
 # file: .github/workflows/lint-trial.yml
-# version: 1.1.0
+# version: 1.1.1
 # guid: 6b0e4f9a-2c71-4d85-b3a6-9e1f7c5d0a42
-# last-edited: 2026-11-17
+# last-edited: 2026-12-05
 
 # TRIAL, NOT REQUIRED. A GitHub-hosted twin of Woodpecker's `checks-lint`
 # (staticcheck over `.` and `core`), run beside it so the two verdicts can be
@@ -53,7 +53,7 @@ jobs:
       contents: read
     env:
       # What checks-lint.yaml's go_env sets, minus the host cache paths.
-      GOTOOLCHAIN: go1.27.3
+      GOTOOLCHAIN: go1.27.4
       GOFLAGS: -buildvcs=false
     steps:
       # checks-lint's clone is depth 50 with lfs off and builds nothing that
@@ -66,7 +66,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
