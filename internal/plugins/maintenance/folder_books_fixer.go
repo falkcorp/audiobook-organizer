@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/folder_books_fixer.go
-// version: 2.29.0
+// version: 2.30.0
 // guid: 3b8e5d17-9c2a-4f60-8e41-6a7d2c9f0b35
-// last-edited: 2026-11-12
+// last-edited: 2026-12-03
 
 // Repairs-lane fixer "folder-books": retire book rows that are really whole
 // author, series or library folders, and give each file only such a row held a
@@ -3596,6 +3596,21 @@ func (f *folderBooksFixer) joinTarget(store OpsStore, w *repairs.Writer, g fbGro
 	}
 }
 
+// fbMembersAddedAt is the date added a book built from members' files
+// inherits: the earliest of the members' (database.EarliestInheritedAddedAt).
+// A member that no longer exists is skipped.
+func fbMembersAddedAt(store OpsStore, members []string) (*time.Time, error) {
+	books := make([]*database.Book, 0, len(members))
+	for _, id := range members {
+		b, err := store.GetBookByID(id)
+		if err != nil {
+			return nil, fmt.Errorf("read folder-book %s: %w", id, err)
+		}
+		books = append(books, b)
+	}
+	return database.EarliestInheritedAddedAt(books...), nil
+}
+
 // applyGroup creates (or, on a resumed apply, finishes) one orphan group's
 // book. The id is fbCreatedID's, so a cut-off run's book is found again: it
 // is extended only when THIS operation journaled creating it; a book with
@@ -3674,6 +3689,14 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 			}
 		}
 	} else {
+		// The work's files came in with the row's folder-books: the new book
+		// lists as added when the first of them was, not as new on
+		// AudioBooth's Recently Added. Read before the journal row, so a
+		// failed read leaves nothing half-written.
+		added, err := fbMembersAddedAt(store, plan.Members)
+		if err != nil {
+			return steps, err
+		}
 		if err := w.Journal(target, undo.ChangeTypeRepairBookCreate, "book", "", val); err != nil {
 			return steps, err
 		}
@@ -3685,7 +3708,7 @@ func (f *folderBooksFixer) applyGroup(store OpsStore, w *repairs.Writer, plan *f
 		hidden := true
 		at := f.now().UTC()
 		nb := &database.Book{ID: target, Title: g.Title, AuthorID: g.AuthorID, FilePath: path, LibraryState: &state,
-			MarkedForDeletion: &hidden, MarkedForDeletionAt: &at}
+			MarkedForDeletion: &hidden, MarkedForDeletionAt: &at, AddedAt: added}
 		if lk != nil {
 			// A non-primary version of the link target's group, explicit.
 			vg, notPrimary := gid, false

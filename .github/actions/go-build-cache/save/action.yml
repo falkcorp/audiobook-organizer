@@ -1,0 +1,109 @@
+# file: .github/actions/go-build-cache/save/action.yml
+# version: 1.1.0
+# guid: 5f666af7-5548-4cc9-b8e1-8ba1793c3447
+# last-edited: 2026-11-29
+
+# Saves the Go build and module cache under the key ../restore computed, from
+# the job's own step right after its build, not from a post step: a post step
+# never runs for a run that is cancelled or fails later, and pushes to main
+# cancel each other. Call it with `if: ${{ !cancelled() }}`: a red run's
+# compiled objects are as reusable as a green run's.
+#
+# It saves nothing when the restore matched its key exactly (the entry exists
+# and is immutable), when the event or ref may not save, or when the build
+# cache is below a size floor. The floor is the fix for the 2026-11 poisoning:
+# the old shared key was first saved by a job that compiled almost nothing
+# (about 7 KB), and every later job hit that key exactly and never saved, so
+# every job compiled cold. An entry below the floor can never hold a key.
+#
+# A job whose build step did not finish (timed out, failed) passes
+# `complete: false`. Its cache is worth saving, since the next run resumes from
+# it, but not under the exact key: that entry is immutable, so the next run
+# would hit it exactly, skip its own save, and every later run of the same key
+# (a PR's `-pr<N>` key is saved once per PR) would stay at the partial set. A
+# partial cache is saved under `<key>-partial-<run id>-<attempt>` instead. The
+# restore action's restore-keys are prefixes of the exact key, so they find it;
+# the exact key stays free for the first run that completes.
+name: Save Go build cache (flavour)
+description: Save ~/.cache/go-build and ~/go/pkg/mod under ../restore's key, above a size floor.
+
+inputs:
+  key:
+    description: steps.<restore>.outputs.key
+    required: true
+  cache-hit:
+    description: steps.<restore>.outputs.cache-hit
+    required: true
+  save-allowed:
+    description: steps.<restore>.outputs.save-allowed
+    required: true
+  complete:
+    description: >-
+      'true' (default) when the job's build finished; 'false' saves under a
+      per-run `-partial-` key so the exact key stays free for a complete cache.
+    required: false
+    default: "true"
+  floor-mb:
+    description: Minimum size of ~/.cache/go-build, in MiB, worth saving.
+    required: false
+    default: "200"
+
+runs:
+  using: composite
+  steps:
+    - name: Go build cache size floor
+      id: floor
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+        HIT: ${{ inputs.cache-hit }}
+        ALLOWED: ${{ inputs.save-allowed }}
+        FLOOR: ${{ inputs.floor-mb }}
+        COMPLETE: ${{ inputs.complete }}
+      run: |
+        set -euo pipefail
+        save=false
+        case "$COMPLETE" in true) ;; false) KEY="${KEY}-partial-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" ;; *)
+          echo "::error::go-build-cache/save: complete must be true or false, got '$COMPLETE'"; exit 1 ;;
+        esac
+        if [ "$ALLOWED" != true ]; then
+          echo "go build cache: this event/ref/job does not save ($KEY)"
+        elif [ "$HIT" = true ]; then
+          echo "go build cache: $KEY already exists"
+        else
+          mb="$(du -sm "$HOME/.cache/go-build" 2>/dev/null | cut -f1 || true)"
+          mb="${mb:-0}"
+          if [ "$mb" -lt "$FLOOR" ]; then
+            echo "::warning::go build cache: ${mb} MiB is below the ${FLOOR} MiB floor, not saving $KEY"
+          else
+            echo "go build cache: saving ${mb} MiB of build cache as $KEY"
+            save=true
+          fi
+        fi
+        {
+          echo "save=$save"
+          echo "key=$KEY"
+        } >> "$GITHUB_OUTPUT"
+
+    # A matrix flavour's shards race for one key: the first to finish saves,
+    # and actions/cache/save would still tar a gigabyte or more in every later
+    # shard before finding the key taken. Look first, without downloading.
+    - name: Look up the Go build cache key
+      id: lookup
+      if: steps.floor.outputs.save == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.floor.outputs.key }}
+        lookup-only: true
+
+    - name: Save Go build cache
+      if: steps.floor.outputs.save == 'true' && steps.lookup.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.floor.outputs.key }}

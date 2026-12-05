@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -149,34 +150,32 @@ func (f *gpCF) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// gpInstallCF serves cf over TLS on a loopback port and makes http.DefaultTransport
-// dial that port for Cloudflare's API host (and only that host). The guest-policy
-// client is built from the environment-only settings with no transport of its own,
-// so DefaultTransport is what it goes through; the replacement stays an
-// *http.Transport because other packages clone DefaultTransport by that type. The
-// restore is registered before any boot, so it runs after the app's own cleanups.
-func gpInstallCF(t *testing.T, cf *gpCF) {
+// gpCFWrap serves cf over TLS on a loopback port and returns the boot's first module
+// wrapper (withCloudflareHTTP) handing the server an http.Client that dials that port
+// for Cloudflare's API host (and only that host). The guest-policy client is built
+// from the environment-only settings, and the server gives it this client instead of
+// its default, so http.DefaultTransport is never written: the client's transport is a
+// clone of the default one with its own dialer, and the server's background work
+// (the accept-time sync, a revoke) reads only that clone. A test passes the result
+// as the first wrapper of its boot.
+func gpCFWrap(t *testing.T, cf *gpCF) func(module.Module) module.Module {
 	t.Helper()
 	srv := httptest.NewTLSServer(cf)
 	t.Cleanup(srv.Close)
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
-	orig := http.DefaultTransport
-	tr := orig.(*http.Transport).Clone()
+	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if host, _, _ := net.SplitHostPort(addr); host == "api.cloudflare.com" {
 			// The test server's certificate names example.com.
 			d := tls.Dialer{Config: &tls.Config{RootCAs: pool, ServerName: "example.com"}}
 			return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
 		}
-		d := tls.Dialer{}
-		return d.DialContext(ctx, network, addr)
+		// Nothing but Cloudflare's API host is reachable from this client.
+		return nil, fmt.Errorf("gpCFWrap: refused a dial to %q", addr)
 	}
-	http.DefaultTransport = tr
-	t.Cleanup(func() {
-		tr.CloseIdleConnections()
-		http.DefaultTransport = orig
-	})
+	t.Cleanup(tr.CloseIdleConnections)
+	return withCloudflareHTTP(&http.Client{Transport: tr})
 }
 
 // gpAllowAll is the permission set of a test-built administrator principal. Core's

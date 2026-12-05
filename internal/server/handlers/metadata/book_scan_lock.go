@@ -71,7 +71,12 @@ type QueuedApply struct {
 	Fields     []string                     `json:"fields,omitempty"`
 	WriteBack  *bool                        `json:"write_back,omitempty"`
 	SegmentIDs []string                     `json:"segment_ids,omitempty"`
-	Rename     *bool                        `json:"rename,omitempty"`
+	// Rename is the entry's decision about renaming, made while the caller was
+	// known and replayed with no principal: for QueuedWriteBack whether the
+	// rename-only step runs, for QueuedApplyCandidate and QueuedOpResultCandidate
+	// whether the apply's file work MAY rename (the caller held library.organize;
+	// metafetch.WithRename). nil is a system queue and renames as the policy says.
+	Rename *bool `json:"rename,omitempty"`
 	// OperationID is the candidate-fetch operation (QueuedOpResultCandidate).
 	OperationID string `json:"operation_id,omitempty"`
 	// EditMark and ApplyBatchID (QueuedApplyCandidate) are fixed when the
@@ -162,6 +167,18 @@ func (h *Handler) checkQueuedCandidate(q QueuedApply) error {
 			ErrQueuedApplyStale, strings.Join(edits.Others, "; "))
 	}
 	return nil
+}
+
+// QueuedRenameContext puts the rename decision the request made (the apply
+// kinds' QueuedApply.Rename) on ctx, so the queued run renames for exactly the
+// caller who queued it: one without library.organize cannot rename by waiting
+// for the scan. A queued apply with no decision (written before the field
+// existed, or queued by a system caller) follows auto_rename_on_apply.
+func QueuedRenameContext(ctx context.Context, q QueuedApply) context.Context {
+	if q.Rename == nil {
+		return ctx
+	}
+	return metafetch.WithRename(ctx, *q.Rename)
 }
 
 // QueuedApplyEnqueuer enqueues a QueuedApply as a durable operation.
@@ -261,6 +278,12 @@ func (e *errRenameWouldFail) Unwrap() error { return e.err }
 // apply runs. An overridden apply is recorded as owner-reviewed over
 // asin_conflict in the change history.
 func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
+	resp, err := h.applyCandidateCoreInner(ctx, id, cand, fields, writeBack, batchID, overrideASIN)
+	h.recordCandidateApply(ctx, id, err)
+	return resp, err
+}
+
+func (h *Handler) applyCandidateCoreInner(ctx context.Context, id string, cand metafetch.MetadataCandidate, fields []string, writeBack *bool, batchID, overrideASIN string) (*metafetch.FetchMetadataResponse, error) {
 	overridden := false
 	if h.store != nil {
 		book, berr := h.store.GetBookByID(id)
@@ -282,7 +305,17 @@ func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafe
 	// before any write, so the book cannot end up with new metadata and its
 	// old file names (three books did on 2026-09-13). Gated on the pool: the
 	// job always runs the file I/O and write_back only decides the tag write.
-	if h.fileIOPool != nil {
+	//
+	// mayRename is the entry's decision (metafetch.WithRename on ctx; a system
+	// caller made none and may rename as the policy says). An apply the entry
+	// withheld the rename from has no rename to be known to fail, and the preview
+	// predicts one from the policy alone, so it would refuse for a rename that
+	// will not run.
+	mayRename, decided := metafetch.RenameDecision(ctx)
+	if !decided {
+		mayRename = true
+	}
+	if h.fileIOPool != nil && mayRename {
 		if perr := h.metadataFetchService.RenamePreflight(id, cand, fields); perr != nil {
 			return nil, &errRenameWouldFail{perr}
 		}
@@ -318,10 +351,11 @@ func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafe
 		return nil, err
 	}
 	// The cached candidates are NOT dropped here. They were, after every
-	// apply, which deleted the very candidate just applied; the store now
-	// drops the row itself when the apply changes the title or author
-	// (database candidateSearchIdentityChanged), and otherwise it still
-	// answers for the book.
+	// apply, which deleted the very candidate just applied. When the apply
+	// changes the title or author the store marks the row Stale
+	// (database candidateSearchIdentityChanged); it is not deleted, and the
+	// next candidate fetch rewrites it. Otherwise the row still answers for
+	// the book.
 
 	shouldWriteBack := writeBack == nil || *writeBack
 	if pool := h.fileIOPool; pool != nil {
@@ -330,7 +364,10 @@ func (h *Handler) applyCandidateCore(ctx context.Context, id string, cand metafe
 		// Interactive: the owner's own action on this one book, so a
 		// retired book (the dialog's AllowRetired path) still has its files
 		// written, and a restart replays the job the same way.
-		accepted := pool.Submit(id, metafetch.Interactive, func() {
+		// The job records the entry's decision (may rename), not the policy: a job
+		// replayed after a restart reads the policy again, as one that never
+		// restarted does.
+		accepted := pool.SubmitWithRename(id, metafetch.Interactive, mayRename, func() {
 			// Cover download FIRST, then the file I/O, then the tags exactly
 			// once (FinishApplyFileWork). It takes metafetch's own book and
 			// path locks; this job holds none of that table. The response is
@@ -473,6 +510,7 @@ func (h *Handler) RunQueuedApply(ctx context.Context, q QueuedApply, beat func(m
 			bookLockLog.Info("queued apply for book %s not run: %s", logger.SanitizeLogValue(q.BookID), logger.SanitizeLogValue(err.Error()))
 			return err
 		}
+		ctx = QueuedRenameContext(ctx, q)
 		_, err := h.applyCandidateCore(ctx, q.BookID, *q.Candidate, q.Fields, q.WriteBack, q.ApplyBatchID, q.OverrideASINConflict)
 		return err
 	case QueuedWriteBack:

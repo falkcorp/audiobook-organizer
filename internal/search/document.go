@@ -58,7 +58,8 @@ type BookDocument struct {
 
 	// Dates (for relative-date queries: date_added:>-7d, date_modified:>-1y).
 	// Pointers so a book with no timestamp indexes no date at all rather than
-	// year 1. DateAdded is Book.CreatedAt, DateModified is Book.UpdatedAt (every
+	// year 1. DateAdded is Book.EffectiveAddedAt (when the user added the
+	// book), DateModified is Book.UpdatedAt (every
 	// database write). Both are UTC. Added with mapping version 4.
 	DateAdded    *time.Time `json:"date_added,omitempty"`
 	DateModified *time.Time `json:"date_modified,omitempty"`

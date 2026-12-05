@@ -30,6 +30,14 @@ import (
 // Run the command as the owner: the error names the sudo -u line.
 var ErrNotStateDirOwner = errors.New("storage: this process is not the state directory's owner")
 
+// ErrNoStateDir: a command that only reads the store (and so creates no
+// state directory) found none to read: the state directory a service run
+// leaves does not exist, or the default is absent and the fallback beside the
+// store holds no swap lock. It is a missing precondition, not damage to a
+// store, so a caller that reports a class can tell the two apart. Compared
+// with errors.Is; the kernel's refusal carries it and keeps its own text.
+var ErrNoStateDir = errors.New("storage: no state directory exists")
+
 // RefuseNotStateDirOwner refuses a command (what names it) that writes the
 // store, the state directory or the checkpoint directory when its effective
 // uid (bootseam.Euid: os.Geteuid in production) is not the uid that owns

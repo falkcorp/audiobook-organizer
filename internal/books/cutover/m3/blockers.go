@@ -32,13 +32,18 @@ import (
 // key and the reason by a fixed class, never by a value; a duplicate names
 // the row that holds the value by its ID.
 
-// JournalFamily is the family name of a merge-journal blocker. A merge in
-// progress is finished or undone on the pre-freeze release, so
-// `storage cutover-blockers` neither fixes nor deletes it.
+// JournalFamily is the family name of a merge-journal blocker. M3 does not
+// import a merge in progress and `storage cutover-blockers` neither fixes nor
+// deletes it. F4 removes HEAD's merge finish and undo with its identity code
+// (05-storage §5S.3.13), and whether the release that served the store still
+// carries them is untested, so MergeFix names no way to resolve it.
 const JournalFamily = JournalPrefix
 
-// MergeFix is the operator's way out of a merge in progress.
-const MergeFix = "finish or undo the merge on the pre-freeze release, then install this release again"
+// MergeFix is the report's line for a merge in progress. It offers neither
+// `storage cutover-blockers fix` nor `delete`, and names no release to resolve
+// the merge on: whether any release that can open this store still finishes or
+// undoes one is untested.
+const MergeFix = "this release neither imports nor changes a user merge in progress, so the upgrade stops at this row and the store is left as it was"
 
 // Preflight lists every blocking row of r, in family order (users, keys,
 // identities, merge journals), each family in key order. It writes nothing.
@@ -261,6 +266,11 @@ func (m *Migration) DeleteBlocker(ctx context.Context, b *storage.Batch, key []b
 	fam := primaryFamily(key)
 	if fam == "" {
 		return nil, errors.New("m3: only a user, an API key or an OAuth identity row can be deleted")
+	}
+	// Every delete reads the legacy rows that go with the one it names; with no
+	// reader it is refused before anything is staged.
+	if _, err := m.legacyReader(); err != nil {
+		return nil, err
 	}
 	id := strings.TrimPrefix(string(key), fam)
 	var ids []string

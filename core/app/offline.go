@@ -23,6 +23,16 @@ type Command struct {
 	// Run runs the command with its arguments after the path (flags
 	// included: the wrapper parses none) and writes its report to stdout.
 	Run func(ctx context.Context, args []string, stdout io.Writer) error
+	// ReadOnly reports whether Run with args writes nothing in or beside the
+	// store and nothing in the state directory: it opens the store read-only,
+	// or opens nothing. nil means the command writes. It takes the arguments
+	// because one command's verb can pick the mode (storage cutover-blockers
+	// list reads, fix and delete write). It declares the mode the command
+	// opens with and changes nothing: each such command's open takes its
+	// read-only flag from the same function. A wrapper may use it to skip
+	// work that creates state (ABO's CLI does not create a missing database
+	// directory for a read-only command).
+	ReadOnly func(args []string) bool
 }
 
 // OfflineCommands returns core's offline commands for the app's own CLI,

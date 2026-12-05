@@ -82,7 +82,7 @@ func IsChapterOnlyTitle(title string) bool {
 // of front or back matter ("Prologue", "Introduction") are NOT matched here:
 // each is also some real book's title ("Act One", "Epilogue", "Interlude").
 // IsSectionHeadingTitle names those, and a caller holding the book's files
-// decides with their corroboration (metabatch.ResolveCandidateSearchQuery).
+// decides with their corroboration (metabatch.ResolveCandidateSearchQueryMemo).
 //
 // It is the one unconditional predicate the metadata search paths share (the
 // batch candidate fetch's query resolver, the bulk metadata fetch, and the
@@ -95,7 +95,7 @@ func IsUnsearchableTitle(title string) bool {
 
 // MayBeUnsearchableTitle is IsUnsearchableTitle or IsSectionHeadingTitle: a
 // title a caller without the book's files hands to one that has them
-// (metabatch.ResolveCandidateSearchQuery) rather than searching it as-is.
+// (metabatch.ResolveCandidateSearchQueryMemo) rather than searching it as-is.
 //
 // The folder-evidence shapes (NeedsFolderEvidence) are deliberately NOT
 // here: "Apollo 13" and "Henry V" are almost always searched by their own
@@ -109,7 +109,7 @@ func MayBeUnsearchableTitle(title string) bool {
 // depends on the book's folder and duration: a counted part
 // (IsCountedPartTitle), a bare trailing part token (SiblingPartStem) or rip
 // details (StripRipJunk). A caller that would search the title as-is hands
-// such a title to metabatch.ResolveCandidateSearchQuery first.
+// such a title to metabatch.ResolveCandidateSearchQueryMemo first.
 func NeedsFolderEvidence(title string) bool {
 	if IsCountedPartTitle(title) {
 		return true

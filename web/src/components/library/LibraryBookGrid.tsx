@@ -51,7 +51,9 @@ const LIBRARY_SORT_OPTIONS = [
   { value: 'series', label: 'Series' },
   { value: 'series_position', label: 'Series position' },
   { value: 'year', label: 'Year' },
-  { value: 'created_at', label: 'Date added' },
+  // added_at, not created_at: an organize copy's row is created at organize
+  // time, and "Date added" means when the book was added.
+  { value: 'added_at', label: 'Date added' },
   { value: 'duration_seconds', label: 'Duration' },
 ];
 

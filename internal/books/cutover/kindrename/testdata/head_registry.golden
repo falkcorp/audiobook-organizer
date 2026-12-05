@@ -185,6 +185,7 @@ id maintenance.missing-file-repair
 id maintenance.missing-file-repoint
 id maintenance.move-book-file-rows
 id maintenance.movement-atom-cleanup
+id maintenance.name-identifiers-backfill
 id maintenance.nightly-compact-activity-log
 id maintenance.normalize-primary-flags
 id maintenance.opchange-book-index-rebuild
