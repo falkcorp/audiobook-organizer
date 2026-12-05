@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_test.go
-// version: 1.2.15
+// version: 1.2.16
 // guid: 952f6abf-08d2-41bd-aec8-95b8a3f39bd9
-// last-edited: 2026-11-17
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -301,6 +301,11 @@ func (zeroT6G4Store) VerifyIdentIndex(a0 context.Context) (database.IdentIndexRe
 
 func (w recT6G4Writer) AppendFileEvent(a0 database.FileEvent) error {
 	w.rec.add("AppendFileEvent")
+	return nil
+}
+
+func (w recT6G4Writer) RepointSyncFile(a0, a1, a2 string) error {
+	w.rec.add("RepointSyncFile")
 	return nil
 }
 
@@ -834,7 +839,7 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 	{kind: dedupExactTriageKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupExactTriageDef() },
 		resume: tasks.ResumeDrop, calls: []string{"DedupTriageApply"}, helpReworded: true},
 	{kind: dedupeBookFileRowsKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupeBookFileRowsDef() },
-		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "UpdateBookFile"}, outside: []ops.Resource{ops.ResFiles}, hasDependsOn: true, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "RepointSyncFile", "UpdateBookFile"}, outside: []ops.Resource{ops.ResFiles}, hasDependsOn: true, helpReworded: true},
 	{kind: durationBackfillKind, head: func(p *Plugin) sdk.OperationDef { return p.durationBackfillDef() },
 		resume: tasks.ResumeDrop, calls: []string{"ModifyBook", "ModifyBookFileDeferAggregates", "ModifyBookFileReportingRecompute", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: extractWAVClipsKind, head: func(p *Plugin) sdk.OperationDef { return p.extractWAVClipsDef() },
