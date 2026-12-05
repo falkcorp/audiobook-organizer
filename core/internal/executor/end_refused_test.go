@@ -1,5 +1,5 @@
 // file: core/internal/executor/end_refused_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 3b7d1e52-8c64-4f0a-9d21-6a5e0c4b7f18
 // last-edited: 2026-11-28
 
@@ -162,7 +162,7 @@ func TestRefusedEnd_OversizedResultEndsFailedAndFreesTheKind(t *testing.T) {
 			t.Fatalf("Error %q does not contain %q", r.Error, want)
 		}
 	}
-	ref, err := h.x.Start(context.Background(), "gotham.dossier", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := h.x.Start(asAll(), "gotham.dossier", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		t.Fatal(err)
 	}
