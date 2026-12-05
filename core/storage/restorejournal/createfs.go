@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 )
@@ -192,6 +193,28 @@ func MkdirAllSynced(fs vfs.FS, root, dir string) error {
 		}
 	}
 	return nil
+}
+
+// IDRandomBytes is the random part of an intent ID, in bytes: 128 bits from
+// crypto/rand. The ID names the restore that owns a hook completion record
+// (kernel hookRunKey) and the run a crash resumes, so no two restores, on one
+// host or two, share one.
+const IDRandomBytes = 16
+
+// IDTimeLayout is the readable prefix of an intent ID. Nothing parses it, but
+// two things read the IDs in name order (the newest applied restore, the order
+// of a rewrite's journals), so it stays the first segment.
+const IDTimeLayout = "20060102T150405Z"
+
+// NewID is a fresh intent ID: the UTC time, a dash, and IDRandomBytes random
+// bytes as lower-case hex, one path segment. Every stager of an intent
+// (kernel restore-offline, a reset, backup's staged restore, HEAD's) mints it
+// here, so there is one length to keep. IDs staged before this form had 8 hex
+// digits; ValidID and every reader still take them.
+func NewID(now time.Time) string {
+	var b [IDRandomBytes]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never returns an error (Go 1.24: it crashes the process instead)
+	return now.UTC().Format(IDTimeLayout) + "-" + hex.EncodeToString(b[:])
 }
 
 // ValidID reports an intent id that names a directory of its own under

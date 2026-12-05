@@ -1,12 +1,71 @@
 # file: .github/workflows/ci.yml
-# version: 3.46.0
+# version: 3.47.2
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-11-18
+# last-edited: 2026-12-02
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
-# in parallel — all with manual actions/cache (no setup-go built-in cache).
+# in parallel. Go jobs cache through .github/actions/go-build-cache (no
+# setup-go built-in cache); the flavour table below.
 # Full suite (property tests, coverage, E2E) runs via nightly.yml.
+#
+# Go build cache flavours (2026-11-28). Every Go job written in ci.yml,
+# core-ci.yml, extraction-gates.yml and nightly.yml restores ONE flavour
+# through .github/actions/go-build-cache/restore; scripts/ci/check_go_cache_scheme.py
+# fails the build on a Go job that does not, on setup-go's own cache, and on
+# a direct actions/cache step over the Go build cache. The two jobs that call
+# github-common reusable workflows (ci.yml `ci`, Minimal CI, whose Go Lint job
+# is its only Go job now; nightly.yml `full-ci`) are outside it, listed in the check's REUSABLE_ALLOWED and
+# tracked in todo.d GO-CACHE-OUTSIDE-CI. A flavour is one set of
+# build inputs. Exactly one job (or one matrix) saves each flavour, and its
+# inputs are the row's; every other job of the flavour is `save: never` and
+# only reads it, so a reader that differs on a column reuses what overlaps but
+# can never become the entry. Keys carry the exact `go env GOVERSION`.
+#
+#   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
+#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
+#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.3 (setup-go)
+#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
+#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.3 (setup-go)
+#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.3 (setup-go)
+#   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
+#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.3 (setup-go)
+#   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
+#
+#   flavour          saver (events that save)                       readers, save: never (column they differ on)
+#   plain            nightly.yml production-shaped-store (main)     full-size-parsers, coverage, extraction-gates'
+#                                                                   check-commits-build, boot-crash-matrix-abo,
+#                                                                   production-shaped-store, r2-cutover-suite
+#                                                                   (none); interface-width, errcheck-ratchet,
+#                                                                   deadcode-ratchet, mocks-check (also build a
+#                                                                   tool binary: golangci-lint, deadcode,
+#                                                                   mockery); repo-guards (adds -tags bench and
+#                                                                   -tags pprof steps); dashboard-reference (also
+#                                                                   builds promtool's module, GOFLAGS=-mod=mod);
+#                                                                   root short shards in the merge queue (cover);
+#                                                                   core/4 in the merge queue (module, cover).
+#   darwin           vet-darwin (main, PR)                          none
+#   linux-vet-build  go-vet-build (main, PR)                        none
+#   integration      vet-integration (main, PR)                     none
+#   race-short       short shards 1/4-4/4 (main, PR; race runs)     none; the four shards differ only in which
+#                                                                   packages are under test (cover-instrumented)
+#   race-short-core  short shard core/4 (main, PR; race runs)       none
+#   race-fixture     fixture shards 1/6-6/6 (main, PR)              none; shards differ only in packages under test
+#   core-ci          core-ci.yml core-ci (main, PR; race runs)      nightly.yml core-nightly (cover); core-ci in
+#                                                                   the merge queue (race). The saver also runs
+#                                                                   plain go build and go vet, -tags pprof vet
+#                                                                   and test, a golangci-lint install and, when
+#                                                                   core/go.mod changed, a root go build: extra
+#                                                                   objects in the entry, none displacing these.
+#
+# Main saves under <flavour>-<go>-<go.sum>-main-<6-hour slot>; a pull request
+# saves once under <...>-pr<N> and restores its own entry, then main's newest.
+# A matrix flavour's first shard to finish saves; the rest find the key taken.
+# The repo cache is capped at 10 GB and shared with buildkit and setup-go
+# caches from other workflows, so main's entries can be evicted until that
+# crowding is moved off it: post-green follow-up PR 2, branch
+# agent/platform-core-f4-08-cache-crowding (todo.d BUILDKIT-GHA-CACHE-CROWDING
+# and GO-CACHE-OUTSIDE-CI).
 name: Continuous Integration
 
 # No `paths-ignore` here, on purpose (07-C2, 2026-10-09). The `changes` job
@@ -49,10 +108,28 @@ on:
 # since a higher priority waiting request ... exists"). A cancelled required
 # check reads as failed, and the queue dropped the PR (#4394, 2026-11-06).
 # merge_group runs therefore get a group of their own (run_id) and are never
-# cancelled in progress; PR and push runs keep the per-ref cancel.
+# cancelled in progress.
+#
+# A push to main is never cancelled either, and never waits: each push gets a
+# group of its own (its SHA). Until 2026-11-28 pushes shared the ref's group
+# with cancel-in-progress, so two merges close together cancelled the first
+# run (about half of main's runs ended cancelled, 2026-08-20). A cancelled
+# run verifies nothing, so auto-revert cannot anchor on it, and it saves no
+# build cache. Dropping only cancel-in-progress is not enough: a group keeps
+# at most one pending run and cancels the older pending one when a third
+# arrives (GitHub docs, "Control the concurrency of workflows and jobs",
+# queue: single is the default). The cost: a burst of N merges runs N full CI
+# runs at once, competing with PR runs for runners. Auto-revert is unaffected
+# in what it reads (a run still in progress has no conclusion, so it is
+# skipped as an anchor and kept as a suspect, the same as a cancelled one);
+# when an older run fails after main has moved, auto-revert reports and leaves
+# the revert to the newest failing run (auto-revert.yml, "main moved").
+# Pull request runs keep the per-ref cancel; workflow_dispatch keeps the ref's
+# group without cancelling.
+# scripts/tests/test_ci_concurrency.py pins all of this.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -79,6 +156,8 @@ jobs:
       go: ${{ steps.classify.outputs.go }}
       web: ${{ steps.classify.outputs.web }}
       race: ${{ steps.race.outputs.race }}
+      short_shards: ${{ steps.shards.outputs.short }}
+      fixture_shards: ${{ steps.shards.outputs.fixture }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -162,13 +241,24 @@ jobs:
           echo "race=$race (event $EVENT)"
           echo "race=$race" >> "$GITHUB_OUTPUT"
 
+      # The shard matrices of go-test-short-shards and fixture-tests below, from
+      # the one definition nightly.yml's shard jobs read too: the counts in
+      # short_test_shards.py (SHORT_SHARDS) and fixture_test_packages.py
+      # (SHARDS). A matrix written out in this file would be a second copy for
+      # the nightly to drift from; scripts/tests/test_go_shard_matrix.py fails
+      # on one. Job names are unchanged, they only take the shard value.
+      - name: Go test shard matrices
+        id: shards
+        run: python3 scripts/ci/go_shard_matrix.py --github-output "$GITHUB_OUTPUT"
+
   # Parallel fast jobs via reusable minimal workflow
   ci:
     name: Minimal CI
     needs: changes
-    # Its Go Tests job is off for good (run-go-tests below); its Go Vet & Build
-    # and Go Lint jobs have no skip input, so a web-only change still runs
-    # them. Its frontend half is off (run-frontend below): its install is an
+    # Its Go Tests job is off for good (run-go-tests below), and so is its
+    # Go Vet & Build (run-go-vet-build below): the go-vet-build job in this
+    # file replaces it. Its Go Lint job has no skip input, so a web-only
+    # change still runs it. Its frontend half is off (run-frontend below): its install is an
     # `npm ci` in web/ that cannot call scripts/ci/build_web.sh, so once web/
     # depends on core/web it would fail. The frontend-lint-build and
     # frontend-test jobs below run those checks after the one entry point.
@@ -199,6 +289,13 @@ jobs:
       run-frontend: false
       # go-test-short-shards below runs the same suite in four shards and replaces the built-in Go Tests (short, race) job.
       run-go-tests: false
+      # go-vet-build below replaces the built-in Go Vet & Build job. The input
+      # exists at this pin (reusable-ci-minimal.yml line 45, bd20b40). That job
+      # restored one exact key, Linux-go-<ver>-<go.sum hash>, with a plain
+      # actions/cache step that saves in a post step: a cold run was cancelled
+      # before the post step, so the key was never written and the next run
+      # was cold too. Its cold run took 10-12 minutes.
+      run-go-vet-build: false
       go-lint: true
       # --enable-only OVERRIDES .golangci.yml's enable list, and it is load-bearing,
       # not a tidiness flag. That config also enables errcheck, which currently has
@@ -282,16 +379,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -353,16 +446,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -414,20 +503,14 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      # Restore only, never save: this job builds two packages' worth of
-      # objects, and actions/cache's post step would save that small set under
-      # the shared go.sum key if it finished first on a key miss, leaving every
-      # later job a thinner cache. The shards save theirs on main.
-      - name: Restore Go cache (restore only)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore only: this job builds two packages' worth of objects, a thin
+      # set that must never become the plain flavour's entry.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       # No -short and no -race: that is the point. -count=1 so a cached result
       # from an earlier run of the same sources is not reported as this one.
@@ -465,16 +548,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install deadcode (pinned, tools/deadcode/go.mod)
         run: |
@@ -541,7 +620,11 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15, as a stopgap (2026-11-28): the vitest suite took 8-15 minutes on
+    # hosted runners that day and was cancelled at 15 with every file passing. The
+    # fix is todo FRONTEND-VITEST-SHARDS (2 shards plus an aggregator under this
+    # name); that change puts this back to 15.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -661,16 +744,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       # libtag1-dev (cgo) for the Go guards and ffmpeg for the Whisper worker
       # tests below, in ONE cached install. No live mirror on a warm cache: the
@@ -802,6 +881,13 @@ jobs:
           python3 -m unittest discover -s .github/workflows/scripts -p 'test_*.py' -v
           python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
+      # Every Go job in ci.yml, core-ci.yml, extraction-gates.yml and
+      # nightly.yml restores one flavour through .github/actions/go-build-cache
+      # (the table in this file's header); no setup-go cache, no direct
+      # actions/cache over the Go build cache, no old shared key.
+      - name: Go build cache scheme
+        run: python3 scripts/ci/check_go_cache_scheme.py
+
       # The Metal Whisper worker's contract tests need fastapi+httpx to drive a
       # real HTTP surface, so the stdlib unittest discovery above SKIPS them.
       # Run them for real here: they are the only thing standing between a
@@ -847,6 +933,74 @@ jobs:
             scripts/tests/test_whisper_decode_child.py \
             scripts/tests/test_manage_whisper_server.py
 
+  # Replaces Minimal CI's built-in `Go Vet & Build` (2026-11-29). Same two
+  # commands from the repo root (go vet ./..., go build ./...), cgo on, no
+  # build tags: what a developer's plain `go build ./...` compiles. It
+  # restores and saves flavour linux-vet-build through the go-build-cache
+  # action instead of the reusable job's exact-key actions/cache step.
+  #
+  # Limits, from the last 36 successful runs of the reusable job (2026-11-29,
+  # whole job incl. checkout and apt): 481 s min, 692 s p50, 740 s p90, 782 s
+  # max, so its two commands together took under 700 s. Each step has its own
+  # limit inside the job's, and the save runs after both with
+  # `if: !cancelled()`:
+  #   vet 13 m   above all of vet and build together (about 11.7 m)
+  #   build 6 m  runs only when vet passed, so vet 13 + build 6 = 19
+  #   job 24 m   19 + checkout/Go/disk/apt (about 2.5) + save (about 1.5) + 1
+  # A step that times out fails and the save still runs, with complete=false:
+  # the partial cache goes under a per-run key and the exact key stays free.
+  # None of this helps when the runner itself is lost (see vet-darwin).
+  go-vet-build:
+    name: Go Vet & Build
+    needs: changes
+    if: ${{ needs.changes.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      - name: Restore Go build cache (linux-vet-build)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: linux-vet-build
+          save: main-and-pr
+
+      - name: Install system packages
+        timeout-minutes: 4
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: go vet
+        id: vet
+        timeout-minutes: 13
+        run: go vet ./...
+
+      - name: go build
+        id: build
+        timeout-minutes: 6
+        run: go build ./...
+
+      # complete is true only when both steps passed; a skipped build (vet
+      # failed or timed out) is not complete either.
+      - name: Save Go build cache (linux-vet-build)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          complete: ${{ steps.vet.outcome == 'success' && steps.build.outcome == 'success' }}
+
   # Required checks of 09 §9.2.1 (R1-02): go vet over BOTH modules (root and
   # core/; ./... from the root never reaches the nested core/ module) for every
   # (GOOS, tag set) a PR could break that no other job compiles. The job `name:`
@@ -862,7 +1016,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -876,19 +1030,59 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (darwin)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: darwin
+          save: main-and-pr
 
+      # The step's own limit sits inside the job's (20 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
+      # 17 m, measured 2026-11-28 over the last 52 vet-darwin jobs: no exact
+      # cache hit at all, 39 cold restores and 11 restore-key fallbacks; the
+      # successful cold steps took 629 s at p50, 766 s at p90 and 778 s at
+      # most, the fallbacks 754 s at p50 and 819 s at most, against the old
+      # 780 s limit (one timeout at 793 s). 17 m is that maximum plus about a
+      # quarter. A fuller cache, not a longer limit, is the real fix (#5100).
+      #
+      # Why the 17 m step limit did not fire on run 46298097063 (job
+      # 141456668055, 2026-11-29, 25 minutes, cancelled): it was never
+      # reached. The step ended at 6 m 48 s with exit code 143, "The runner
+      # has received a shutdown signal", and the runner then hung in
+      # `Complete job` until the 20 m job limit plus the runner's 5 m cancel
+      # grace (20 + 5 = 1500 s). The Minimal CI Go Vet & Build runs cancelled
+      # at 1200 s are the same event under its 15 m limit (15 + 5), and the
+      # job annotation says "exceeded the maximum execution time of 15m0s".
+      # A lost runner runs no later step, so no timeout or save in this file
+      # can recover that run; it costs the job limit plus 5 minutes. Over
+      # the 99 vet-darwin jobs of 2026-11-29 (01:57-19:22 UTC): 75 successes (p50 700 s,
+      # p90 813 s, max 853 s), against a 17 m (1020 s) step limit, so the
+      # limits stay as they are.
+      #
+      # What the save below does for a step that DOES end by timeout or
+      # failure: complete=false saves it under a per-run -partial- key (see
+      # go-build-cache/save). Without that, a PR's first, timed-out run
+      # saved its half-built cache under the exact -pr<N> key, every later
+      # push to the PR hit that key exactly, skipped its save, and stayed on
+      # the half-built cache for the life of the PR.
       - name: go vet (darwin, no cgo, no embed_frontend)
+        id: vet
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}
         run: make vet-darwin
+
+      - name: Save Go build cache (darwin)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          complete: ${{ steps.vet.outcome == 'success' }}
 
   # -tags integration compiles the integration tests no other gate builds. It
   # keeps cgo on (the Linux default), so the TagLib headers must be installed.
@@ -897,7 +1091,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 27
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -911,22 +1105,86 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (integration)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: integration
+          save: main-and-pr
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
 
+      # The step's own limit sits inside the job's (27 m) with room for the
+      # cache save after it. A job that hits its job limit is cancelled and
+      # runs no later step, so a cold build that ran out of time used to save
+      # nothing and the next run was just as cold; a step timeout is a failure,
+      # so the save below still runs and the next run resumes warm.
+      #
+      # One step limit for every event, strictly below the job limit. The
+      # merge queue used to give the step 20 m inside a 20 m job, a limit that
+      # could never fire: checkout, Go and apt use about a minute of the job
+      # first. Merge-group run 46956832209 (2026-12-02, PR #5081) went that
+      # way: the step started at 20:54:56, the job limit hit at 21:14:03
+      # ("exceeded the maximum execution time of 20m0s"), and the runner took
+      # until 21:19:03 to cancel, 25 minutes with no log kept. A step that
+      # times out instead fails 22 m after it starts, about 2 minutes sooner,
+      # at a known point and with its log. The cost: a lost runner (see
+      # vet-darwin's exit-143 case) runs no step limit, so that event now
+      # takes 27 + 5 = 32 m instead of 25. And this changes how a slow vet
+      # fails, not whether it can: nobody knows whether run 46956832209 would
+      # have finished, since the other jobs of that run finished cold in
+      # 11-13 m.
+      #
+      # 22 m, from the 104 vet-integration jobs whose vet step passed in the
+      # 150 ci.yml runs of 2026-11-29 to 2026-12-02: 88 restored nothing (the
+      # restore step took under 5 s and logged "Cache not found"; 28 of the
+      # 29 merge-queue jobs) and took 491-842 s (645 s p50, 798 s p90, 842 s
+      # max); the 16 that restored an entry spent about 50 s restoring it and
+      # took 4-592 s. 22 m is 1.57x that maximum and covers the cancelled
+      # run's lower bound of 1147 s (the step ran from 20:54:56 to the job
+      # limit). The job limit is the step plus the rest of the job at its
+      # slowest: about 1 m of setup, up to 1 m to restore, up to 1.4 m to save
+      # (28-80 s over the 30 saving runs sampled) and 1.5 m of slack. It is
+      # still shorter than the merge queue's short Go test shards, which allow
+      # 43-56 m.
+      #
+      # Where the time goes (cold, local, 2026-12-02): one `make
+      # vet-integration` took 199 s wall and 1,285 CPU-seconds, so a 4-vCPU
+      # runner needs at least 5.4 m and measures 8-14. By summed tool time
+      # about 72 percent is compiling this repo's own packages, 13 percent
+      # third-party packages, 13 percent vet itself, and core/ is 17 percent
+      # of the whole. Running core/ concurrently was measured and does not
+      # help: with both modules at -p=4 the wall time went from 192 s to 197 s
+      # and the CPU time from 1,218 s to 1,357 s, because the runner has no
+      # spare cores. So the make target stays serial. The test variant of
+      # internal/plugins/maintenance (288k lines, 577 files) is the critical
+      # path: one compile of 69 s on a loaded machine, peaking near 10 GiB of
+      # resident memory (internal/audiobooks 5 GiB and internal/server 4.4
+      # GiB follow; measured on darwin/arm64 with go1.27.4 at a load average
+      # of 30-70, not on this runner). GOMEMLIMIT=4GiB did not shrink it: that compile was still
+      # running after 180 s against 76 s unrestricted. Splitting that package
+      # would cut both the time and the memory risk on this 16 GiB runner.
+      #
+      # The cold start itself is the cache loss: main's entries are evicted
+      # before the next run (on 2026-12-02 the repo cache held 12.3 GB against
+      # its 10 GB cap, with no entry older than ten minutes and none from
+      # main). A fuller cache, not a longer limit, is the real fix: #5150,
+      # which replaces #5100.
       - name: go vet -tags integration
+        id: vet
+        timeout-minutes: 22
         run: make vet-integration
+
+      - name: Save Go build cache (integration)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
+          # A timed-out or failed vet saves under a per-run -partial- key (see vet-darwin).
+          complete: ${{ steps.vet.outcome == 'success' }}
 
   # Project-specific: verify mockery mocks are not stale
   mocks-check:
@@ -959,16 +1217,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
@@ -1051,7 +1305,7 @@ jobs:
   #
   # How the split works: scripts/ci/short_test_shards.py (via
   # `make test-short-shard SHARD=k/4`) takes every package `go list ./...`
-  # reports. A package heavier than 150 s (scripts/ci/short_test_weights.json)
+  # reports. A package heavier than 450 s (scripts/ci/short_test_weights.json)
   # is split into groups of top-level test names, balanced by the per-test
   # seconds in scripts/ci/go_test_timings.json, each run as its own
   # `go test -run '^(...)$'`; every other package runs whole. Units are dealt
@@ -1061,7 +1315,9 @@ jobs:
   # a compile error in a split package fails `go test -list` and the shard.
   # `short_test_shards.py --check` runs the same check over every test name.
   # Each shard uploads its merged profile as coverage-k.out; the `coverage`
-  # job below merges the four and applies the floor.
+  # job below merges every root shard's (the list comes from
+  # go_shard_matrix.py --coverage-profiles, not a literal here) and applies the
+  # floor. The core shard writes none.
   #
   # The fifth leg, `core/4`, is the one core shard (09 §9.4 R1's CI
   # classification): every package of the nested core module, which `./...`
@@ -1086,15 +1342,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4', 'core/4']
-    # 35, not 20. `make test-short-shard` runs go test with `-timeout 25m`, so
-    # a cap of 20 would let the runner kill this job BEFORE Go's own timeout
-    # could fire — and Go's timeout is the only thing that prints a goroutine
-    # dump naming the stuck test.
+        shard: ${{ fromJSON(needs.changes.outputs.short_shards) }}
+    # 35, not 20. `make test-short-shard` runs go test with `-timeout 25m`
+    # (every shard; Makefile SHARD_TIMEOUT says why not 20m), and Go's timeout is the
+    # only thing that prints a goroutine dump naming the stuck test, so the
+    # runner must never kill the shard first.
     #
-    # INVARIANT: the job cap must stay strictly greater than the longest
-    # `-timeout` passed to any go test invocation in the steps below, plus
-    # setup. If you raise the test timeout, raise this too.
+    # INVARIANT: the shard step's limit (37, below) must stay strictly greater
+    # than the go test `-timeout` PLUS the prelude before go test starts
+    # (compiling the split packages for `go test -list`) PLUS the profile
+    # merge. The prelude was measured on 2026-11-28 at 17-23 s from this PR's
+    # own cache key, 4.5-6.5 min from a main key at another commit, 9m49s cold
+    # on a root shard and 10m57s cold on core/4, so budget 11 minutes for
+    # the root shards: 11 + 25 + merge < 37, about one minute spare. core/4
+    # has its own limits (below).
+    # The comment here used to say "32 is above 25 m plus a warm compile";
+    # a cold run broke it (main push run 46191351878, shard 4/4 killed with no
+    # If you raise any test timeout, raise these limits too.
+    #
+    # What the invariant does NOT cover: `-timeout` bounds each test binary
+    # from its own start, so it protects a split group (one package, one
+    # binary). Each shard also runs one `go test` over its ~50 whole packages,
+    # and go queues those behind -p: that call's wall time is bounded by
+    # nothing but this step. Measured over 14 shard runs (2026-11-28) it is
+    # 0.39-0.54x the sum of its packages' seconds; the planner keeps that sum
+    # at 1252-1682 s per root shard, about 680-910 s of wall, so a cold shard
+    # needs about 10 + 15 + merge minutes. A whole-package call that grows
+    # past ~26 minutes cold is still killed here with no goroutine dump; a
+    # shard deadline in short_test_shards.py that SIGQUITs its calls first is
+    # the fix (F4-08 PR B).
     #
     # CORRECTION (2026-08-12): an earlier version of this comment credited the
     # #2311/#2315 `conclusion=cancelled` failures to this job's predecessor
@@ -1108,7 +1384,12 @@ jobs:
     # 13m21s on the run where Go Tests was killed at 20m16s. Fixed upstream in
     # falkcorp/github-common#346; that workflow exposes no timeout input, so it
     # could not have been fixed from this repo.
-    timeout-minutes: 35
+    # 43 = the shard step's 37 below + about 2 minutes of checkout, cache
+    # restore and apt before it + the cache save (about a minute cold) and the
+    # profile upload after it, so a step that times out still saves.
+    # core/4: 56 = its step's 50 below + the same 6. This limit goes with
+    # core/4 itself, which F4-08 PR B removes.
+    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1155,67 +1436,33 @@ jobs:
           go-version: '1.27.3'
           cache: false
 
-      # Not the shared `Restore Go cache (manual)` step the other jobs use.
-      # That cache is keyed on go.sum alone, so once any job has saved it for
-      # a go.sum, every later job hits the exact key and actions/cache never
-      # saves again: it holds only the first saver's build objects, which were
-      # not built with -race -covermode=atomic, so each shard recompiled the
-      # whole module graph race-instrumented from scratch. On PR #3882
-      # (2026-10-09) the split-package `go test -list` alone took 9 min 18 s per
-      # shard before the first test ran, against ~6 min of tests.
+      # 07-C3's race cache, now flavours of the go-build-cache scheme (the
+      # flavour table is in this file's header). The four root shards share
+      # race-short: they compile the same race-instrumented dependency graph,
+      # and on PR #3882 that shared entry took a shard from 9 min 18 s of
+      # compile before the first test to about 4.5 min for the whole shard.
+      # The first root shard to finish saves the slot's entry; the others find
+      # the key reserved and skip. core/4 runs `go -C core test`, a separate
+      # module, so none of its packages are in a root shard's entry: it is its
+      # own flavour, race-short-core, saved by core/4 alone. Before 2026-11-28
+      # it shared the root key, a root shard always won the save, and core/4
+      # compiled its own packages cold on every run.
       #
-      # So the shards keep their own race-flavoured cache, keyed by a six-hour
-      # slot so it refreshes: a shard restores the current slot's entry, else
-      # the newest earlier one (then the shared cache, for the module download
-      # at least), and a shard on main saves it after its run when the slot's
-      # key is new. The four shards race for that one save; the first to
-      # finish wins and the others find the key reserved and skip, so it is at
-      # most four saves a day of one shard's objects plus the shared dependency
-      # graph. PR runs read main's entries (a PR can read its base branch's
-      # caches) and never save, so PR branches add no cache churn against the
-      # 10 GB repo cap. Why not a day: main merges ten-plus PRs a day, and a
-      # refactor that touches a package most of the tree imports (three of
-      # them landed within three hours of the first save on 2026-10-09) makes
-      # a day-old entry mostly cold; measured, a shard went from 4.5 to 8.5
-      # minutes against the same entry.
+      # Without -race (the merge queue) the race-instrumented objects are
+      # useless: restore the plain flavour instead, whose dependency objects a
+      # -covermode=atomic build reuses (it instruments only the packages under
+      # test). Restore only: the merge queue's ref is never read again.
       # Before the cache restore: scripts/ci/free_runner_disk.sh says why.
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Slot stamp for the race build cache
-        id: stamp
-        run: echo "slot=$(date -u +%F)-$(( $(date -u +%-H) / 6 ))" >> "$GITHUB_OUTPUT"
-
-      - name: Restore Go race build cache
-        id: race-cache
-        if: ${{ needs.changes.outputs.race == 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (short shard flavour)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-race-short-${{ hashFiles('**/go.sum') }}-${{ steps.stamp.outputs.slot }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-race-short-${{ hashFiles('**/go.sum') }}-
-            ${{ runner.os }}-go-1.27-race-short-
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
-
-      # Without -race (the merge queue) the race-instrumented objects above are
-      # useless: restore the shared go.sum cache instead, whose dependency
-      # objects a plain -covermode=atomic build reuses. Restore only; the race
-      # flavour is the one that saves, on main.
-      - name: Restore Go build cache (no race)
-        if: ${{ needs.changes.outputs.race != 'true' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: ${{ needs.changes.outputs.race != 'true' && 'plain' || startsWith(matrix.shard, 'core/') && 'race-short-core' || 'race-short' }}
+          save: ${{ needs.changes.outputs.race == 'true' && 'main-and-pr' || 'never' }}
+          module-dir: ${{ needs.changes.outputs.race == 'true' && startsWith(matrix.shard, 'core/') && 'core' || '.' }}
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1223,8 +1470,35 @@ jobs:
       # SHARD_RACE empty = no race detector (the merge queue). `'-race' || ''`
       # and not `'' || '-race'`: an empty string is falsy in an expression, so
       # the second form would always yield -race.
+      # The step's own limit sits inside the job's (43 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
+      # 37 minutes for the root shards, from three numbers (2026-11-28): a cold
+      # prelude of up to 11 minutes (9m49s on a root shard, 10m57s on
+      # core/4); the worst projected root shard after it, about 16.2 minutes
+      # (shard 4/4's whole-package call, ~910 s, plus the merge), or 20.7
+      # minutes if every package runs 1.3x slow cold; so the worst cold shard
+      # needs ~31.7 minutes and 37 leaves 5.3 minutes. It is
+      # also above go test's 25m -timeout plus that prelude plus the merge, so
+      # a split group's goroutine dump fires first even cold. The whole-package
+      # call is bounded only by this limit (see the INVARIANT above).
+      #
+      # core/4 gets 50 (56 in the merge queue, its job's limit), from three
+      # numbers (2026-11-28): its cold prelude took 10m57s (run 46203471723,
+      # no race-short-core entry left to restore); its one go test call
+      # then ran 26m16s without finishing before 37 killed it; and core-ci's
+      # `make -C core ci`, the same core tests plus lint and vet, took
+      # 1699-2413 s (28-40 minutes) in six runs that day. 50 covers the
+      # worst of those with 10 minutes to spare, and covers 11 + 25 + merge.
+      # Main's entry for this flavour is evicted within hours of each save, so
+      # cold is the common case, not the rare one. PR B removes core/4 (core-ci
+      # runs the same tests) and this limit with it.
       - name: Run short tests, one shard, with coverage profile (race=${{ needs.changes.outputs.race }})
         id: shard
+        timeout-minutes: ${{ github.event_name == 'merge_group' && (startsWith(matrix.shard, 'core/') && 56 || 43) || (startsWith(matrix.shard, 'core/') && 50 || 37) }}
         env:
           SHARD: ${{ matrix.shard }}
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
@@ -1232,21 +1506,18 @@ jobs:
           echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
           make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
 
-      # !cancelled(), not the default success(): a red run's compiled objects
-      # are as reusable as a green run's, and the next run is what pays.
-      # Race flavour only: a no-race run (workflow_dispatch race=false on main)
-      # must not save plain objects under the race key.
-      - name: Save Go race build cache (main, first run of the slot)
-        if: ${{ !cancelled() && needs.changes.outputs.race == 'true' && github.ref == 'refs/heads/main' && steps.race-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The action saves only when the restore's save input allows it, so a
+      # no-race run never saves plain objects under a race key.
+      - name: Save Go build cache (short shard flavour)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.race-cache.outputs.cache-primary-key }}
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload shard coverage profile
-        if: ${{ matrix.shard != 'core/4' }}
+        if: ${{ !startsWith(matrix.shard, 'core/') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-${{ steps.shard.outputs.n }}
@@ -1259,7 +1530,7 @@ jobs:
   # .ci/coverage-floor.txt) only ran nightly via reusable-ci.yml's separate
   # go-test-coverage/.testcoverage.yml mechanism — never on PRs. It still
   # applies `make ci`'s local gate exactly (coverage-check-short, unchanged),
-  # but to the four shard profiles merged block by block
+  # but to the root shard profiles merged block by block
   # (`short_test_shards.py --merge`, which fails if any shard's profile is
   # missing) instead of a profile from a run of its own. The display name is
   # the one the `coverage-gate` job had, so the check name stays the same.
@@ -1312,16 +1583,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev bc
@@ -1334,10 +1601,10 @@ jobs:
           merge-multiple: true
 
       - name: Merge shard profiles into coverage.out
-        run: >-
-          python3 scripts/ci/short_test_shards.py --merge coverage.out
-          shard-coverage/coverage-1.out shard-coverage/coverage-2.out
-          shard-coverage/coverage-3.out shard-coverage/coverage-4.out
+        run: |
+          profiles=$(python3 scripts/ci/go_shard_matrix.py --coverage-profiles shard-coverage)
+          read -ra files <<< "$profiles"
+          python3 scripts/ci/short_test_shards.py --merge coverage.out "${files[@]}"
 
       - name: Check coverage floor (.ci/coverage-floor.txt)
         run: make coverage-check-short
@@ -1382,11 +1649,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        shard: ${{ fromJSON(needs.changes.outputs.fixture_shards) }}
     # INVARIANT (same as go-test-short-shards): the job cap must stay strictly greater
     # than the 25m `-timeout` (FIXTURE_TIMEOUT's default) that `make test-fixtures` passes to go test, plus
     # setup, or the runner kills the job before Go prints the goroutine dump.
-    timeout-minutes: 35
+    # 45, not 35: the run step below caps the shard at one slice at a time
+    # (FIXTURE_JOBS: 3), which serializes the heavy slices; see that step.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1438,16 +1707,12 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Go build cache (race-fixture)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: race-fixture
+          save: main-and-pr
 
       # ffmpeg (ffmpeg + ffprobe) and libchromaprint-tools (fpcalc): the
       # selected packages include internal/audiobooks, internal/organizer,
@@ -1500,7 +1765,7 @@ jobs:
           path: ~/apt-debs-fixture-system-deps
           key: apt-debs-fixture-system-deps-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-${{ steps.aptkey.outputs.image }}
 
-      # internal/books' TestR0OpensR1Store runs the R0 release binary. Restore
+      # internal/books' TestR0RefusesPostFlipStore runs the R0 release binary. Restore
       # its archive from cache and fetch it here (gh, retrying, checksum
       # pinned) so the test never downloads in CI: a runner proxy 504 failed it
       # on every in-test retry. Keep the key in step with r0store_test.go.
@@ -1530,10 +1795,46 @@ jobs:
       # the artifact below feeds scripts/ci/fixture_shard_weights.py, which
       # recalibrates scripts/ci/fixture_weights.json (shard weights). Woodpecker
       # prints the same numbers as `::timing::` lines in its step log instead.
+      # The step's own limit sits inside the job's (45 m) with room for
+      # the cache save after it. A job that hits its job limit is cancelled
+      # and runs no later step, so a cold build that ran out of time used to
+      # save nothing and the next run was just as cold; a step timeout is a
+      # failure, so the save below still runs and the next run resumes warm.
+      # In the merge queue, which never saves, the step keeps the job's limit.
+      #
+      # FIXTURE_JOBS: 3 caps the test binaries alive at once at three: one
+      # slice at a time plus the whole-package run at -p 2
+      # (fixture_test_packages.py plan_concurrency). The default is the CPU
+      # count, 4 on ubuntu-latest: two -race slices of the heaviest packages
+      # (internal/books, internal/books/cutover, internal/undo) side by side
+      # with two whole packages. On 2026-11-29 five shard runs (2/6 and 4/6,
+      # pull requests and a main push) died with "The runner has received a
+      # shutdown signal" six to thirteen minutes after those four started,
+      # with no test failure printed; suspected memory exhaustion on the
+      # hosted runner, not confirmed. The sampler prints the runner's
+      # available memory every 30 s so the next death, or the headroom at
+      # this budget, shows in the log. Serial slices cost wall time, which is
+      # why the job limit is 45 m rather than 35 m.
       - name: Run fixture tests without -short (shard ${{ matrix.shard }})
+        timeout-minutes: ${{ github.event_name == 'merge_group' && 45 || 42 }}
         env:
           FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
-        run: make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+          FIXTURE_JOBS: '3'
+        run: |
+          ( while sleep 30; do
+              echo "fixture-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+
+      - name: Save Go build cache (race-fixture)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/go-build-cache/save
+        with:
+          key: ${{ steps.gocache.outputs.key }}
+          cache-hit: ${{ steps.gocache.outputs.cache-hit }}
+          save-allowed: ${{ steps.gocache.outputs.save-allowed }}
 
       - name: Upload fixture timings (shard ${{ matrix.shard }})
         if: ${{ !cancelled() }}

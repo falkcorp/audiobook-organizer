@@ -20,6 +20,7 @@ import (
 	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/internal/statefs"
 	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
 // This file is the identity boot's P4d (06 §6.5.1 P4d steps 2-4): it builds the
@@ -179,7 +180,16 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 	if k.swap != nil && k.swap.out.Boot == restoreswap.BootRestore {
 		rb, err := k.deriveRestoreBoot(ctx)
 		if err != nil {
-			if k.restoreWalks() {
+			// An ID that is not valid cannot reach here in practice: out.ID comes
+			// from restorejournal.InFlightIDs, which lists directory names under
+			// restore/, and a directory name is one path segment. If it ever does
+			// (the ID is empty, "." or ".."), no journal is touched, because a
+			// journal entry for a name that is not a directory of its own would
+			// point outside restore/. The refusal above is then the whole answer:
+			// the boot refuses on every start (fail closed) with errRestoreNoIntentID
+			// naming the ID, and the operator looks at restore/ under the state
+			// directory. Do not "fix" that loop by journaling an invalid ID.
+			if k.restoreWalks() && restorejournal.ValidID(k.swap.out.ID) {
 				// The refused restore stays swapped in and journaled applied, as it
 				// is when swapAfter takes the Owed edge: left at opened, the next
 				// boot would resume it and refuse again without end, and its
@@ -194,6 +204,13 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 		restore = rb
 	}
 	db := k.store.db
+	// The restore journals an earlier boot left owing their hooks (restore_owed.go):
+	// a P0a restore boot takes the older ones along; a plain boot adopts the open
+	// ones as its restore boot.
+	restore, err := k.planOwedRestores(ctx, restore)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errP4dRefuse, err)
+	}
 	jfs, err := journalfs.From(ctx)
 	if err != nil {
 		return fmt.Errorf("kernel: identity: the journal filesystem: %w", err)

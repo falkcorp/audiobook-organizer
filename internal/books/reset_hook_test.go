@@ -253,7 +253,7 @@ func (h *offlineABO) boot() {
 func (h *offlineABO) offline() {
 	h.t.Helper()
 	withConfig(h.t, func() config.Config { c := config.Snapshot(); h.edit(&c); return c }())
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	require.NoError(h.t, err)
 	h.disk(&opts)
 	// The module an offline command plans over names the database, as

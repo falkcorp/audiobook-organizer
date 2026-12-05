@@ -88,7 +88,7 @@ func TestAuthSeries_Golden(t *testing.T) {
 	admin := f.user("bruce-wayne", rbac.RoleAdmin)
 	dick := f.user("dick-grayson", "gotham.detective")
 	svc, err := auth.New(ctx, auth.Options{ImportedKeyPrefixes: []string{"abk_"}}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings, Metrics: sc,
 	})
 	if err != nil {

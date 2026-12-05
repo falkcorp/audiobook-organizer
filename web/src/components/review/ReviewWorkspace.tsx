@@ -193,7 +193,7 @@ export function ReviewWorkspace() {
   const [dupesSubView, setDupesSubView] = useState<DupesSubView>(urlAtMount.dupesView);
   const [viewMode, setViewMode] = useState<SpineViewMode>(urlAtMount.mode);
 
-  const metadata = useMetadataLane(toast, lane === 'metadata');
+  const metadata = useMetadataLane(toast, lane === 'metadata', urlAtMount.chip);
   // Every lane fetches only while it is the visible one, so switching lanes
   // does not leave three requests in flight or a stray window key listener.
   // Read here, not in DupesPanel, so the hook has the URL-owned filters on its
@@ -314,6 +314,9 @@ export function ReviewWorkspace() {
       fixer: repairsOn ? repairs.urlFixerId : null,
       filter: repairsOn ? repairs.filter : null,
       class: repairsOn ? repairs.rowClass : null,
+      // The metadata lane's summary chip (docs/reference/ui-deep-links.md): a
+      // link to the failed_files list lands on that list.
+      chip: lane === 'metadata' ? metadata.chipFilter : null,
     },
     {
       defaults: {
@@ -329,6 +332,11 @@ export function ReviewWorkspace() {
       // agrees would reset its offset, filter or focus for nothing.
       onExternalChange: (params) => {
         const next = readReviewUrl(params);
+        // The chip belongs to the metadata lane, which is also where a URL
+        // naming no lane leaves us: adopt it before that early return.
+        if ((next.lane === null && lane === 'metadata') || next.lane === 'metadata') {
+          if (next.chip !== metadata.chipFilter) metadata.selectChipFilter(next.chip);
+        }
         // A URL naming no lane (a bare /review, or `Clear` on the book banner
         // when the lane was only implied) is no instruction: stay exactly where
         // we are.

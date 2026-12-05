@@ -79,7 +79,7 @@ export interface Audiobook {
   quarantine_reason?: string;
   quarantined_at?: string;
   organize_error?: string;
-  metadata_review_status?: string; // null, "matched", "no_match"
+  metadata_review_status?: string; // null, "pending", "matched", "no_match", "audio_confirmed", "auto_filled"
   metadata_updated_at?: string;
   last_written_at?: string;
 
@@ -161,6 +161,9 @@ export enum SortField {
   Year = 'year',
   Series = 'series',
   CreatedAt = 'created_at',
+  // When the user added the book (server: Book.EffectiveAddedAt). Differs from
+  // created_at, the row's creation time, on an organize copy.
+  AddedAt = 'added_at',
   Narrator = 'narrator',
   Genre = 'genre',
   Language = 'language',

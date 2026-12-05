@@ -148,7 +148,9 @@ cut-over that did not finish: restore the checkpoint named in the marker, or
 re-run the cut-over mode). A refused open writes nothing, and it does not
 raise the Pebble on-disk format either. `diagnostics query --raw`,
 `diagnostics reserved-prefs` and `cmd/pebble-inject-skip` are exempt by design
-and still work on a refused store.
+and still work on a refused store. The two `diagnostics` commands, when they only read, create
+nothing: on a host where no service run has left a state directory they refuse and say so (the
+`--set` and `--delete` forms of `reserved-prefs` still create it).
 
 **Reserved preference rows.** `storage_format`, `storage_migration`,
 `db_version` and `migration_<n>` are app bookkeeping. `PUT`/`DELETE

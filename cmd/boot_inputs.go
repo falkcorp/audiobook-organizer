@@ -118,10 +118,16 @@ func rootBootInputs() (books.BootInputs, error) {
 // resolveCLIPaths is the store path and the state directory the root flags and
 // the environment name, resolved the way serve resolves them (books.ResolveBootPaths),
 // for the CLI paths that open the store or read the swap slot themselves.
-func resolveCLIPaths() (dbPath, stateDir string, err error) {
+// readOnly (a path that only reads the store) resolves through
+// books.ResolveBootPathsReadOnly: it creates no state directory and refuses
+// where none exists.
+func resolveCLIPaths(readOnly bool) (dbPath, stateDir string, err error) {
 	boot, err := rootBootInputs()
 	if err != nil {
 		return "", "", err
+	}
+	if readOnly {
+		return books.ResolveBootPathsReadOnly(context.Background(), books.Module(), boot)
 	}
 	return books.ResolveBootPaths(context.Background(), books.Module(), boot)
 }

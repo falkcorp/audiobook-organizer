@@ -1,7 +1,7 @@
 // file: internal/server/transcode_version.go
-// version: 1.4.2
+// version: 1.5.0
 // guid: 9e2b7c41-3d58-4a16-8f0e-6c1d4a7b2e93
-// last-edited: 2026-11-18
+// last-edited: 2026-12-03
 
 package server
 
@@ -152,6 +152,10 @@ func recordTranscodedVersion(ctx context.Context, store transcodeVersionStore, o
 		IsPrimaryVersion:     &notPrimary,
 		VersionGroupID:       nonEmpty(groupID),
 		VersionNotes:         &m4bNotes,
+		// The M4B is the same book the user added, re-encoded: it lists as
+		// added when the original was, not as a new book on AudioBooth's
+		// Recently Added shelf (database.InheritedAddedAt).
+		AddedAt: database.InheritedAddedAt(original),
 	}
 	if groupID == "" {
 		// Ungrouped: no group to be a non-primary member of.

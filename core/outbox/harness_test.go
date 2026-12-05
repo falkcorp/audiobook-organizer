@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,11 +86,19 @@ type rigOpts struct {
 	now        func() time.Time
 	rand       func() float64
 	hooks      *outbox.TestHooks
-	noRelay    bool
-	noExec     bool // no executor: staging and operator operations only
-	noFreeze   bool // leave registration open (registration tests)
-	inst       *outbox.Instruments
-	sweep      time.Duration
+	// noRelay means no relay delivers until the test calls startRelay, including a
+	// relay run the store carries over from an earlier boot or a crash clone (the
+	// executor requeues and dispatches it as soon as the rig is up): such a run
+	// is parked at the top of its body, not cancelled, so recovery is the real
+	// one and startRelay releases it. A relay a test starts itself on a fresh
+	// store, with x.Start or RunNudger, is not held; on a store that carries a
+	// relay run, such a start folds into the parked run and waits with it until
+	// startRelay.
+	noRelay  bool
+	noExec   bool // no executor: staging and operator operations only
+	noFreeze bool // leave registration open (registration tests)
+	inst     *outbox.Instruments
+	sweep    time.Duration
 	// statusEvery, when set, is how often the relay refreshes status and health
 	// (15 seconds by default); a test that must see a report come from the event
 	// that caused it sets it past the test, so the periodic refresh cannot do it.
@@ -119,6 +128,15 @@ type rig struct {
 
 	cfgMu sync.Mutex
 	cfg   outbox.Config
+
+	// relayGate is closed by startRelay; under noRelay it is what the relay runs
+	// inherited from an earlier boot wait on (see rigOpts.noRelay). inherited is
+	// the relay runs the store held before the executor started; parked counts
+	// the times one of them reached the gate.
+	relayGate chan struct{}
+	relayOpen sync.Once
+	inherited map[tasks.RunID]struct{}
+	parked    atomic.Int32
 }
 
 // loggerOr is l, or the silent logger when l is nil.
@@ -285,7 +303,22 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	}
 
 	r.stores = tasks.NativeStores(r.taskKS)
-	defs := append([]tasks.Definition{ob.RelayDefinition()}, opts.defs...)
+	relayDef := ob.RelayDefinition()
+	r.relayGate = make(chan struct{})
+	if opts.noRelay {
+		// Read before the executor runs: Run requeues the store's live runs and
+		// the dispatcher claims them within one tick.
+		r.inherited = map[tasks.RunID]struct{}{}
+		for _, rec := range r.runsOf(outbox.RelayKind) {
+			r.inherited[rec.ID] = struct{}{}
+		}
+		relayDef = ob.RelayDefinitionHeld(outbox.RelayHold{
+			Held:   func(id tasks.RunID) bool { _, ok := r.inherited[id]; return ok },
+			Gate:   r.relayGate,
+			Parked: func(tasks.RunID) { r.parked.Add(1) },
+		})
+	}
+	defs := append([]tasks.Definition{relayDef}, opts.defs...)
 	x, err := executor.New(executor.Options{
 		Stores: r.stores, Keyspace: &r.taskKS, Definitions: defs, InstrumentsOff: true,
 		Catalog: catalogWith(t, "gotham:run", "wayne:run"), Logger: loggerOr(opts.log),
@@ -319,9 +352,13 @@ func (r *rig) setConfig(edit func(*outbox.Config)) {
 	edit(&r.cfg)
 }
 
-// startRelay starts a Live relay run and waits until it is in its loop.
+// startRelay releases a relay run inherited from an earlier boot (noRelay holds
+// it), then starts a Live relay run and waits until it is in its loop. The kind
+// folds a start into an unfinished run with the same params, so with an
+// inherited run this returns that run's ID and there is still exactly one.
 func (r *rig) startRelay() tasks.RunID {
 	r.t.Helper()
+	r.relayOpen.Do(func() { close(r.relayGate) })
 	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		r.t.Fatalf("start relay: %v", err)

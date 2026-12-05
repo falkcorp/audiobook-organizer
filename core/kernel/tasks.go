@@ -1,7 +1,7 @@
 // file: core/kernel/tasks.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-02
 
 package kernel
 
@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/scheduler"
@@ -418,7 +419,9 @@ func (k *Kernel) stopTasks(ctx context.Context) error {
 // outlives Run's: Run's context ends when the process is told to stop, and a
 // writer bound to it would stop then, before the listener has drained and the
 // executor has finished its runs, so every record they emit afterwards would
-// be dropped. Only stopAudit ends the writer.
+// be dropped. Only stopAudit ends the writer. It is idempotent, as startTasks
+// and startAudit are: a harness boot that started the services and a later
+// App.Run must not fail on the second start.
 func (k *Kernel) startCoreServices(ctx context.Context) error {
 	if err := k.startTasks(ctx); err != nil {
 		return err
@@ -429,12 +432,80 @@ func (k *Kernel) startCoreServices(ctx context.Context) error {
 	return nil
 }
 
-// auditStopSlice is the longest the kernel lets the audit writer drain at
-// stop. The writer has a drain budget of its own (5 s); this is the kernel's,
-// below it, so a store that cannot take the queue never costs the module
-// workers and hooks that stop after it more than this (05-health §5H.4: each
-// stop step has a slice, none is handed the whole remainder).
-const auditStopSlice = 3 * time.Second
+// The audit writer's stop grant (05-health §5H.4, the "audit writer drain"
+// row). The kernel allots the audit stop A = clamp(remaining - reserve,
+// min(auditStopFloor, remaining), remaining), and the writer's context ends
+// audit.StopExitWait before A (auditGrant), because Shutdown can return that
+// long after its context ends. The reserve is what the steps that FOLLOW the
+// writer need from the shared deadline: Bus.Close (the bus's own close_drain,
+// 2 s by default) and the workers and module hooks (moduleStopShare).
+//
+// Steps after the writer, in Run's order, and what the reserve does not cover:
+//   - Bus.Close, then the workers, then the hooks: all cut at the one shared
+//     deadline, so the allotment is exactly what the audit stop takes from them.
+//   - closeCore: always runs, with at least lateStopFloor. Its storage close
+//     takes no deadline and sits OUTSIDE the budget (it counts against the
+//     supervisor's stop timeout, 05-health §5H.4), and so does the logging
+//     close after it, whose context is fixed at closeCore's entry
+//     (atLeastFloor(deadline)), before the storage close runs. So the reserve
+//     neither covers nor can cover them. Measured on a settled fixture they
+//     cost ~30 ms; settled on a production-size store storage close is 2-3 s;
+//     after a bulk write it is unbounded (Pebble waits for a running
+//     compaction) and has not been measured here. That is the storage-close
+//     budget's to solve, not this grant's.
+const (
+	// auditStopFloor is the least the audit stop is allotted whatever the
+	// reserve leaves: the 3 s it always had, so a small budget (the 8 s
+	// container default) does not take it away. The writer's own context ends
+	// audit.StopExitWait inside it (2.25 s of drain on the 8 s budget), so the
+	// whole stop, exit wait included, still fits in the 3 s.
+	auditStopFloor = 3 * time.Second
+	// moduleStopShare is the share of the shared deadline kept for the
+	// workers and module hooks that stop after the writer. It is the 5 s
+	// activity-flush cap 05-health §5H.4's "Today" column cites (HEAD's
+	// server_lifecycle.go:178): a configured cap taken from HEAD, not a
+	// measurement of any module's stop.
+	moduleStopShare = 5 * time.Second
+)
+
+// stopReserve is the time the writer's grant leaves for the steps after it:
+// the bus's close drain and the modules' share.
+func stopReserve(eventsCloseDrain time.Duration) time.Duration {
+	return eventsCloseDrain + moduleStopShare
+}
+
+// auditGrant is the instant the writer's context must end, with now as the
+// time the audit stop starts.
+//
+// Clamp order. First the allotment A, as before: deadline less reserve, raised
+// to now + auditStopFloor, then cut to deadline (a floor never reaches past
+// the shared deadline). Then the writer's context ends before A by the exit
+// wait: audit.Shutdown waits up to audit.StopExitWait for the writer after its
+// context ends, and a real store's Sync commit ignores the context once
+// begun, so a context that ended at A would let the stop return at
+// A + StopExitWait, past the deadline when A was cut to it and into the
+// reserve of the later steps otherwise. Subtracting last keeps the inequality
+// (grant + exit wait <= A) the one place it is decided, and keeps the floor
+// and the deadline from undoing it.
+//
+// What is taken is at most half of what A leaves. The exit wait is subtracted
+// whole while A leaves at least twice of it (1.5 s); under that a writer given
+// A minus a whole exit wait would get nothing, or a negative grant, for time
+// that does exist, and the stop would still wait its exit time for a stuck
+// writer. So the exit wait shrinks with A (never below a half grant, never a
+// grant of zero while time remains) and only in that corner can the stop
+// return after A, by less than StopExitWait. With nothing left (A at or
+// before now) the grant is A itself.
+func auditGrant(now, deadline time.Time, reserve time.Duration) time.Time {
+	end := deadline.Add(-reserve)
+	if floor := now.Add(auditStopFloor); end.Before(floor) {
+		end = floor
+	}
+	if end.After(deadline) {
+		end = deadline
+	}
+	return end.Add(-min(audit.StopExitWait, max(end.Sub(now), 0)/2))
+}
 
 // stopCoreServices stops what startCoreServices started, in reverse: the
 // scheduler, the executor's drain, then the audit writer. The writer stops
@@ -446,33 +517,34 @@ func (k *Kernel) stopCoreServices(ctx context.Context, deadline time.Time) error
 	if k.audit != nil {
 		auditStop = func(ctx context.Context) error { return stopAudit(ctx, k.audit) }
 	}
-	return runCoreStops(ctx, deadline, k.stopTasks, auditStop)
+	drain := defaultCloseDrain
+	if k.events != nil {
+		drain = k.events.closeDrain
+	}
+	return runCoreStops(ctx, deadline, stopReserve(drain), k.stopTasks, auditStop)
 }
 
 // runCoreStops is stopCoreServices' order and its budget: the tasks stop
-// within what remains of deadline, then the audit writer within the lesser of
-// auditStopSlice and what remains after them, so a writer that cannot drain
-// leaves the workers and hooks their share.
-func runCoreStops(ctx context.Context, deadline time.Time, stopTasks, stopAuditWriter func(context.Context) error) error {
+// within what remains of deadline, then the audit writer within auditGrant,
+// so a writer that cannot drain leaves the events, workers and hooks their
+// reserve, and one that can is not cut at a fixed 3 s.
+func runCoreStops(ctx context.Context, deadline time.Time, reserve time.Duration, stopTasks, stopAuditWriter func(context.Context) error) error {
 	ctx = context.WithoutCancel(ctx)
 	tctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	errs := []error{stopTasks(tctx)}
-	slice := time.Now().Add(auditStopSlice)
-	if deadline.Before(slice) {
-		slice = deadline
-	}
-	actx, acancel := context.WithDeadline(ctx, slice)
+	actx, acancel := context.WithDeadline(ctx, auditGrant(time.Now(), deadline, reserve))
 	defer acancel()
 	errs = append(errs, stopAuditWriter(actx))
 	return errors.Join(errs...)
 }
 
-// StartTasks starts the executor and the scheduler without Run, for
-// coretest's harness, which never calls App.Run: the same step Run takes
-// before it opens the listener. A kernel whose start rule did not hold has
-// none, and StartTasks does nothing. Stop is Close's.
-func (k *Kernel) StartTasks(ctx context.Context) error { return k.startTasks(ctx) }
+// StartCoreServices is startCoreServices without Run's listener: coretest's
+// harness calls it so the denials stage 13 emits (audit.Store.Emit, async) are
+// written and a test can read them back, where a store whose writer never
+// started drops its queue at Stop. Safe to call again, and before App.Run,
+// whose own start of the core services is then a no-op. Stop is Close's.
+func (k *Kernel) StartCoreServices(ctx context.Context) error { return k.startCoreServices(ctx) }
 
 // TaskClient is the client over the executor, nil when the start rule did not
 // hold. Release F2 only: it is coretest's seam to start and read runs as the

@@ -46,6 +46,7 @@ import * as api from '../../services/api';
 import { rankScoreOf } from './rankScore';
 import { OwnerRejectedChip } from './OwnerRejectedChip';
 import { clearUnrejected } from './ownerRejected';
+import { isAppliedReviewStatus } from '../../utils/reviewStatus';
 import {
   METADATA_APPLY_FIELD_LABELS,
   candidateApplyFieldValue,
@@ -203,7 +204,7 @@ export function BulkMetadataSearchDialog({
   // The session's work set. With "Skip applied" on, books the server already
   // reports as matched are excluded up front. Staged books stay in the list so
   // their pick can be revised; picking moves the wizard on instead.
-  const pool = skipApplied ? books.filter((b) => b.metadata_review_status !== 'matched') : books;
+  const pool = skipApplied ? books.filter((b) => !isAppliedReviewStatus(b.metadata_review_status)) : books;
   const filteredBooks = pool;
   const foundIndex =
     currentBookId === null ? -1 : filteredBooks.findIndex((b) => b.id === currentBookId);
@@ -217,7 +218,7 @@ export function BulkMetadataSearchDialog({
   const poolDoneCount = pool.filter(
     (b) => staged.has(b.id) || bookStatuses.get(b.id) === 'skipped'
   ).length;
-  const alreadyAppliedCount = books.filter((b) => b.metadata_review_status === 'matched').length;
+  const alreadyAppliedCount = books.filter((b) => isAppliedReviewStatus(b.metadata_review_status)).length;
   const currentStaged = currentBook ? staged.get(currentBook.id) : undefined;
 
   // Search when the current book changes

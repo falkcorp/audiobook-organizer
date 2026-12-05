@@ -1,16 +1,19 @@
 // file: internal/books/cutover/stepids_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5f6a3c0e-2c0d-4b64-9a0a-0f6b1b8e7a11
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package cutover
 
 import (
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/datamigrate"
 )
 
 // stepNameRE is a step ID's <name> half (03 §3.8; F3-06's brief).
@@ -81,4 +84,66 @@ func TestStepIDs_NoLiteralOutsideStepIDs(t *testing.T) {
 	if r := RewriteStep(); r.ID != RewriteID || r.Owner != BooksOwner {
 		t.Errorf("RewriteStep is %s of %s, want %s of %s", r.ID, r.Owner, RewriteID, BooksOwner)
 	}
+}
+
+// TestShippedLevels_NameRegisteredStepsAtTheirLevel (c6): ShippedLevels is a
+// manual pin of what releases shipped, so it is held to the code: every row
+// names at least one step, and each step it names is a data step the full
+// flip (identity on) registers, owned by that level owner, at that row's
+// level as its RaisesLevel. A row naming a step at the wrong level, or one no
+// longer registered, fails here.
+func TestShippedLevels_NameRegisteredStepsAtTheirLevel(t *testing.T) {
+	if len(ShippedLevels) == 0 {
+		t.Fatal("ShippedLevels is empty, but F3's flip (books level 1, M2) shipped")
+	}
+	on := mustFlip(t, true)
+	for owner, levels := range ShippedLevels {
+		for level, ids := range levels {
+			if len(ids) == 0 {
+				t.Errorf("%s level %d shipped with no step", owner, level)
+			}
+			for _, id := range ids {
+				i := slices.IndexFunc(on.Data, func(m datamigrate.DataMigration) bool { return m.ID == id })
+				switch {
+				case i < 0:
+					t.Errorf("%s level %d names %s, which the flip does not register", owner, level, id)
+				case levelOwnerOfStorageOwner(on.Data[i].Owner) != owner || on.Data[i].RaisesLevel != level:
+					t.Errorf("%s level %d names %s, which raises %s to %d", owner, level, id, levelOwnerOfStorageOwner(on.Data[i].Owner), on.Data[i].RaisesLevel)
+				}
+			}
+		}
+	}
+}
+
+// TestShippedLevels_PinsEveryShippedFlip: the pin is exactly what prod has
+// shipped, row for row. Level 1 is M2 (F3, never edited) and level 2 is M3
+// (F4-08, applied 2026-12-02). A row dropped, edited or added without a
+// release behind it fails here, which the registered-step check above cannot
+// see (it only holds the rows that exist).
+func TestShippedLevels_PinsEveryShippedFlip(t *testing.T) {
+	want := map[storage.Owner]map[int][]string{
+		BooksOwner: {
+			BooksCutoverLevel:  {ConfigCutoverID},
+			BooksIdentityLevel: {IdentityCutoverID},
+		},
+	}
+	if !reflect.DeepEqual(ShippedLevels, want) {
+		t.Errorf("ShippedLevels = %v, want %v", ShippedLevels, want)
+	}
+}
+
+// TestShippedLevels_RefuseAStepJoiningBooksLevel2: with the identity flip
+// shipped, the real registered list plus a late data step raising books to
+// level 2 is refused naming level 2, while the list as registered passes.
+func TestShippedLevels_RefuseAStepJoiningBooksLevel2(t *testing.T) {
+	f := mustFlip(t, true)
+	l := flipList(f, BooksIdentityLevel)
+	if err := ValidateCutoverList(l); err != nil {
+		t.Fatalf("the registered identity flip list is invalid against ShippedLevels: %v", err)
+	}
+	late := dataStep("books.arkham-import", BooksOwner, BooksIdentityLevel, BooksLevelStepRef(booksLevelVersion+1))
+	joined := l
+	n := len(l.Entries)
+	joined.Entries = slices.Insert(slices.Clone(l.Entries), n-1, DataEntry(late))
+	wantProblem(t, joined, "data step books.arkham-import raises books to 2, but level 2 shipped without it; a step joining after its level shipped must raise a new level")
 }

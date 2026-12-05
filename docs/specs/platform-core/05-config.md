@@ -121,7 +121,8 @@ const (
 	ProtectInteractive                       // also an interactive, credential-changing session (05-authn)
 	ProtectAdmin                             // also core:admin (SEC-6): sign-in, proxy, updater, path, URL keys
 	ProtectOwner                             // also the owner proof (05-authn) while an owner identity is set and an
-	                                         // owner verifier is configured; until then it is checked as ProtectAdmin
+	                                         // owner verifier is configured; until then it is checked as ProtectAdmin,
+	                                         // or refused to every actor under OwnerKeysOperatorOnlyUntilOwnerSet
 	ProtectOperator                          // never writable via Apply: file / env / flag only
 )
 
@@ -653,11 +654,11 @@ declares keys; each key table in the 05 files carries a **Protection** column.
 
 | ABO class today | Protection | Keys (core examples; owning spec tables each key) |
 |---|---|---|
-| `FieldSignIn` | `ProtectAdmin` | everything else that decides who signs in and how: `core.auth.*` sign-in keys (each provider's `client_secret`, the redirect base) ([05-authn](05-authn.md)); `core.auth.oidc.providers` itself, whose entries hold the client ids and default roles, is `ProtectOwner` (owner-trust-root row below); the Basic gate's `core.http.basic_gate.*` (row below); the books ABS token sign-in switch |
+| `FieldSignIn` | `ProtectAdmin` | everything else that decides who signs in and how: `core.auth.*` sign-in keys (the redirect base; each provider's `client_secret` is `ProtectOwner`, owner trust-root row below) ([05-authn](05-authn.md)); `core.auth.oidc.providers` itself, whose entries hold the client ids and default roles, is `ProtectOwner` (owner-trust-root row below); the Basic gate's `core.http.basic_gate.*` (row below); the books ABS token sign-in switch |
 | — (new, SEC-6) | `ProtectAdmin` | `core.http.{trusted_proxies, client_ip_header, peer_allowlist, cors.allowed_origins, basic_gate.*}` ([05-http-api](05-http-api.md)); `core.updater.{mode, channel, restart_*}` ([05-updater](05-updater.md)); OTLP endpoints and `core.metrics.{path, listen}` ([05-metrics](05-metrics.md)); `core.integrations.egress.lan_allow` (SEC-15; see below) |
 | `FieldExecutable` | `ProtectAdmin` | a program the server runs, or the managed-copy-vs-path switch |
 | `FieldServerPath` | `ProtectAdmin` | a path the server reads, writes, scans or serves (`core.log.file.path`, library and tool paths) |
-| owner trust root (`ownerTrustRootFields`, `internal/config/protected_fields.go:209-227`; `update_service.go:770-800`) | `ProtectOwner` | the successors of all five HEAD owner-only fields, plus the switch that would turn the owner gate off (SEC3-6): books' `modules.books.identity.{owner_email, cf_access_team_domain, cf_access_aud}` (the identity ABO's `internal/cfaccess` proves; core ships no owner verifier, 05-authn §4.8), `core.auth.mode` (HEAD `enable_auth`), `core.auth.oidc.providers` as a whole (HEAD `oauth_allowed_emails`; the list is one key, so every field of every entry is owner, not only its `allowed_emails` and `allowed_domains`: an admin who could repoint an entry's `issuer` or `client_id` could mint the owner's identity) and `core.auth.owner.required` ([05-authn](05-authn.md) §8). HEAD's threat holds unchanged: a second admin, or a stolen admin session, must not repoint Access or the admitted set and mint the owner's identity |
+| owner trust root (`ownerTrustRootFields`, `internal/config/protected_fields.go:209-227`; `update_service.go:770-800`) | `ProtectOwner` | the successors of all five HEAD owner-only fields, plus the switch that would turn the owner gate off (SEC3-6): books' `modules.books.identity.{owner_email, cf_access_team_domain, cf_access_aud}` (the identity ABO's `internal/cfaccess` proves; core ships no owner verifier, 05-authn §4.8), `core.auth.mode` (HEAD `enable_auth`), `core.auth.oidc.<id>.client_secret` (each provider entry's secret, set or cleared; a secret is never weaker than its entry) and `core.auth.oidc.providers` as a whole (HEAD `oauth_allowed_emails`; the list is one key, so every field of every entry is owner, not only its `allowed_emails` and `allowed_domains`: an admin who could repoint an entry's `issuer` or `client_id` could mint the owner's identity) and `core.auth.owner.required` ([05-authn](05-authn.md) §8). HEAD's threat holds unchanged: a second admin, or a stolen admin session, must not repoint Access or the admitted set and mint the owner's identity |
 | `FieldDatabase` | `ProtectOperator` | `core.storage.path`, `core.paths.*` |
 
 HEAD's file-only keys (`json:"-"`: the peer allow-list, the tunnel connector addresses, the login-saturation bucket,
@@ -685,8 +686,17 @@ enforced by `integrations` ([05-metadata](05-metadata.md) M1/M2): the LAN target
 
 `ProtectAdmin` is checked as `Actor.Can("core:admin") && Actor.Interactive`. `ProtectOwner` adds `Actor.Owner`
 once an owner identity is set and an owner verifier is configured, whatever the caller's sign-in method, as
-HEAD does "once `owner_email` is set" (`protected_fields.go:209-227`); before that it is checked as
-`ProtectAdmin`. **With authentication off** the auth-disabled principal never holds `core:admin`
+HEAD does "once `owner_email` is set" (`protected_fields.go:209-227`). Before that the rule has two modes,
+chosen by the app with `Options.OwnerKeysOperatorOnlyUntilOwnerSet`. `false` (the default): the key is checked as
+`ProtectAdmin`, so an interactive admin may set it. `true`: the key is refused to every actor through
+`Apply` (an interactive admin, an API key, the internal actor and any owner-claim holder alike, with nothing
+written, as `*ProtectedError{OperatorOnly: true}`, HTTP `protection_required` whose detail says no owner is set
+and the key can be set only on the operator layers), because HEAD sets the owner only on the server
+(`internal/books/appconfig/ownerroot.go`); env, file and flag still set it. Whether an owner is set is never
+the app's to pass: the kernel derives `Options.OwnerSet` from the app's `OwnerVerifier` extensions (true while any
+reports an owner set, the owner half of `core.auth.owner.required`'s rule, §8 of 05-authn), and refuses to boot
+an owner verifier that carries no `OwnerSet`, or a `true` store with no owner verifier to derive from. ABO's
+`books` module sets `true`. **With authentication off** the auth-disabled principal never holds `core:admin`
 ([05-rbac](05-rbac.md)), so it changes no key at `ProtectAdmin` or higher through `Apply` (SEC4-8), for every app,
 ABO included: `core.auth.mode`, the Basic gate's keys, server paths, executables, perimeter, updater and
 sign-in keys, and the protected fields of integration instances. An auth-off operator sets them through their
@@ -1047,7 +1057,7 @@ the dependency as adopted.
 | `TestApply_RestartKeyNotPublished` | `Get` unchanged, `Pending` changed, `RestartPending` returned |
 | `TestApply_CommitFailureNothingPublished` | fake `Committer` error; boot record restored |
 | `TestApply_SecretAndOverrideOneBatch` | `Commit.Secrets` and `Commit.Set` arrive together, with the audit record |
-| `TestOwnerTrustRootKeysAreOwnerProtected` | port of HEAD's owner-field test: the §1.3.7 owner row's keys are `ProtectOwner`; with an owner set, an interactive `core:admin` actor without owner proof gets `*ProtectedError{Need: ProtectOwner}`; with no owner set the same actor succeeds (SEC3-6) |
+| `TestOwnerTrustRootKeysAreOwnerProtected` | port of HEAD's owner-field test: the §1.3.7 owner row's keys are `ProtectOwner`; with an owner set, an interactive `core:admin` actor without owner proof gets `*ProtectedError{Need: ProtectOwner}`; with no owner set the same actor succeeds, or under `OwnerKeysOperatorOnlyUntilOwnerSet` is refused with `ProtectedError.OperatorOnly` (SEC3-6) |
 | `TestBoot_ModuleEnablementFromBootRecord` | a UI-written disable is honoured by `Boot` at the next start; operator env beats it |
 | `TestBootRecord_AtomicAndQuarantine` | crash between temp write and rename keeps the old file; garbage → `.bad`, boot continues |
 | `TestAttach_QuarantineInvalidSection` | boot continues, section on operator view, health token set |

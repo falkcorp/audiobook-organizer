@@ -285,7 +285,7 @@ func TestUserMerge_OwnerGateDefault(t *testing.T) {
 			plan := f.planMerge(f.signedIn(bruce), jason.ID, dick.ID)
 			f.setSettings(auth.Settings{OwnerRequired: tc.setting})
 			svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-				Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+				Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 				Hasher: f.hasher, Settings: f.liveSettings,
 				Extensions: []auth.Extension{{
 					Authenticator: fakeExt{}, Order: 150,
@@ -324,7 +324,7 @@ func TestService_OwnerRequiredIsTheMergeRulesReading(t *testing.T) {
 			f := newFx(t)
 			f.setSettings(auth.Settings{OwnerRequired: tc.setting})
 			svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-				Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+				Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 				Hasher: f.hasher, Settings: f.liveSettings,
 				Extensions: []auth.Extension{{
 					Authenticator: fakeExt{}, Order: 150,

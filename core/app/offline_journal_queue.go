@@ -105,7 +105,7 @@ func runJournalQueueList(ctx context.Context, opts Options, mods []module.Module
 	if help, err := parseFlags(fl, args, stdout, "storage journal-queue list", journalQueueLong); help || err != nil {
 		return err
 	}
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false), false)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func runJournalQueueClear(ctx context.Context, opts Options, mods []module.Modul
 	if !*confirm {
 		return fmt.Errorf("%s clear: --confirm is required; the entry is removed (run list first to see what it is)", journalQueueName)
 	}
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(false), false)
 	if err != nil {
 		return err
 	}

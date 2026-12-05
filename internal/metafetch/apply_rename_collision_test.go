@@ -25,6 +25,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 )
 
 func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing.T) {
@@ -82,8 +83,13 @@ func TestRunApplyPipeline_RepeatedTrackNumbersRenameToDistinctTargets(t *testing
 		},
 	})
 
-	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, nil)
+	rec := &captureRecorder{}
+	svc.SetOutcomes(rec)
+	_, err := svc.runApplyPipeline(context.Background(), "b1", book, "b1", Unattended, true, true, nil)
 	require.NoError(t, err, "a two-disc book must rename cleanly")
+	if rn := rec.at(outcomes.StageRename); assert.Len(t, rn, 1, "a rename that moved files is recorded once") {
+		assert.Equal(t, outcomes.ResultOK, rn[0].Result)
+	}
 
 	mu.Lock()
 	defer mu.Unlock()
