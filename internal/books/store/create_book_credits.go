@@ -1,19 +1,21 @@
 // file: internal/books/store/create_book_credits.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5b0f8e3c-6d21-4a7e-9c14-2e8a7d3f1b60
-// last-edited: 2026-12-03
+// last-edited: 2026-12-05
 
 package store
 
 import (
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
 	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 )
+
+// createCreditsLog logs the author credit fills createBook refuses.
+var createCreditsLog = logger.New("database.create-book-credits")
 
 // createCredits is what createBook stages for a new book's author credit row.
 type createCredits struct {
@@ -107,9 +109,8 @@ func (p *PebbleStore) createBookAuthorCredits(r gatedReader, book *Book, minted 
 			if explicit {
 				return out, fmt.Errorf("read book_authors of %s: %w", book.ID, err)
 			}
-			slog.Warn("create book: author credit not derived, the book is created without it",
-				"book_id", logger.SanitizeLogValue(book.ID), "read", "credit row",
-				"error", logger.SanitizeLogValue(err.Error()))
+			createCreditsLog.Warn("create book: author credit not derived, the book is created without it: book_id=%s read=credit row error=%s",
+				logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(err.Error()))
 			return out, nil
 		}
 		out.oldIDs, out.oldFound, out.oldKnown = ids, found, ok
@@ -154,9 +155,8 @@ func (p *PebbleStore) creditableAuthorID(book *Book, minted bool) (int, bool) {
 	}
 	id := *book.AuthorID
 	refuse := func(what string, err error) (int, bool) {
-		slog.Warn("create book: author credit not derived, the book is created without it",
-			"book_id", logger.SanitizeLogValue(book.ID), "author_id", id, "read", what,
-			"error", logger.SanitizeLogValue(err.Error()))
+		createCreditsLog.Warn("create book: author credit not derived, the book is created without it: book_id=%s author_id=%d read=%s error=%s",
+			logger.SanitizeLogValue(book.ID), id, what, logger.SanitizeLogValue(err.Error()))
 		return 0, false
 	}
 	a, err := p.GetAuthorByID(id)
