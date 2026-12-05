@@ -404,16 +404,28 @@ func (c *ProtectedPathCache) refresh(force bool) error {
 
 // setDelugePathsLocked replaces the Deluge list with the unique save paths of
 // torrents and marks the cache loaded. Caller holds c.mu.
+//
+// Each save path is protected as Deluge spells it AND as this host sees it
+// (deluge_path_mappings, PathMapper). Only the host form protects anything on
+// a host where Deluge runs in a container; the spelled form is kept so a
+// mapping that is missing or wrong never protects less than before.
 func (c *ProtectedPathCache) setDelugePathsLocked(torrents map[string]TorrentStatus) {
+	mapper := ConfiguredPathMapper()
 	seen := make(map[string]struct{})
 	var fresh []string
+	add := func(p string) {
+		if _, dup := seen[p]; !dup {
+			seen[p] = struct{}{}
+			fresh = append(fresh, p)
+		}
+	}
 	for _, t := range torrents {
 		if t.SavePath == "" {
 			continue
 		}
-		if _, dup := seen[t.SavePath]; !dup {
-			seen[t.SavePath] = struct{}{}
-			fresh = append(fresh, t.SavePath)
+		add(t.SavePath)
+		if local, ok := mapper.ToLocal(t.SavePath); ok {
+			add(local)
 		}
 	}
 	c.delugePaths = fresh

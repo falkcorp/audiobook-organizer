@@ -306,8 +306,13 @@ installs the `Type=simple` drop-in itself when `.prev` is older.
 ### `make rollback-restore`: when a binary swap is refused
 
 After a release that raised a store level (R2), `make rollback` refuses: the
-store is in a shape `.prev` cannot read. The rollback is then an offline
-restore plus the previous binary (05-storage §5S.3.12, 09 §9.2.1):
+store is in a shape `.prev` cannot read. Do not swap the binary by hand
+either: R0 (the HEAD-format release) refuses the store with "storage format N
+... is newer than this build supports (1); refusing to open" and exit 1, which
+`RestartPreventExitStatus=78` does not cover, so the unit restarts it in a
+loop that logs the refusal every cycle and writes nothing to the store. The
+rollback is an offline restore plus the previous binary (05-storage
+§5S.3.12, 09 §9.2.1):
 
 ```bash
 make rollback-restore                                  # the latest pre-upgrade checkpoint
@@ -488,6 +493,8 @@ root-owned config:
 | `pprof` | root | `on` or `off` | writes or removes the fixed drop-in `pprof.conf` (`Environment=ABK_PPROF_ADDR=localhost:6060`), `daemon-reload` |
 | `export-keyring` | root, the export as the service user | none | `secrets export-keyring` of the live install, left in `export_dir` for the deploy user ([below](#the-export-helpers)) |
 | `export-install-secrets` | root, the reads as the service user | none | the install's `.encryption_key` and `config.yaml`, left in `export_dir` for the deploy user ([below](#the-export-helpers)) |
+| `cutover-blockers-list` | root, the command as the service user | none | `storage cutover-blockers list --out <scratch>` with the service stopped; the printed list and the rows file, left in `export_dir` for the deploy user ([below](#the-cutover-blockers-helpers)) |
+| `cutover-blockers-apply` | root, the command as the service user | none | one `fix` or `delete` from the request file `export_dir` holds, with the service stopped; the printed result left in `export_dir` ([below](#the-cutover-blockers-helpers)) |
 
 `install-staged` never installs uploaded text as a unit file. systemd reads
 unit files and drop-ins as root, so a file the deploy user can shape is a way
@@ -799,7 +806,9 @@ deploy ALL=(root) NOPASSWD: /usr/bin/systemctl stop audiobook-organizer.service,
     /usr/local/libexec/audiobook-organizer/rollback/install-staged, \
     /usr/local/libexec/audiobook-organizer/rollback/pprof, \
     /usr/local/libexec/audiobook-organizer/rollback/export-keyring "", \
-    /usr/local/libexec/audiobook-organizer/rollback/export-install-secrets ""
+    /usr/local/libexec/audiobook-organizer/rollback/export-install-secrets "", \
+    /usr/local/libexec/audiobook-organizer/rollback/cutover-blockers-list "", \
+    /usr/local/libexec/audiobook-organizer/rollback/cutover-blockers-apply ""
 deploy ALL=(audiobook) NOPASSWD: /usr/bin/cat /path/to/audiobooks.pebble.storage-levels, \
     /usr/bin/cat /path/to/audiobooks.pebble.storage-format, \
     /usr/bin/cat /path/to/audiobooks.pebble.migration-checkpoint, \
@@ -910,6 +919,95 @@ generation-aware `rollback.conf` setting is not built yet.
 The exact reinstall command is precondition P6 in
 `docs/system/r2-cutover-runbook.md`.
 
+
+### The cutover-blockers helpers
+
+`cutover-blockers-list` and `cutover-blockers-apply` run the R2 runbook's Step 0
+(Path B) offline command, `storage cutover-blockers`, with no raw `sudo`. Both
+take no arguments and are granted with `""`; both read `export_dir`, `bin`, `db`,
+`unit` and `offline_env` from `rollback.conf`, and refuse to run unless
+`export_dir` is set.
+
+**The service must already be stopped.** The command opens the live store, so each
+helper refuses unless the service unit is stopped: `inactive`, or `failed` (a boot
+that refused with exit 78 ends `failed`, with no process and no restart pending; a
+unit waiting out `Restart=` reads `activating`). `activating`, `active`,
+`deactivating`, `reloading`, an unreadable state and anything else are refused. It also refuses while the restore
+unit or an export unit is running. **Neither helper ever stops or starts the
+service.** Stopping and starting it are separate, tracked steps that use the
+`systemctl stop|start <unit>` lines the sudoers drop-in already grants (no new
+line): `make service-stop` and `make service-start`
+(`scripts/service_control_offhost.py`), and the owner's
+`deploy/owner/service-stop.sh` and `service-start.sh`. Each looks at the unit's
+state first (already there: nothing to do), runs that one command, and waits until
+the unit is stopped, `inactive` or `failed` (stop; a stop does not clear `failed`, so an already failed unit is left as it is), or `active` (start; `failed` ends the wait), for as long as
+the unit's own `TimeoutStopUSec` or `TimeoutStartUSec` plus 60 s (read from systemd, not a
+fixed number; `infinity` and `0`, which systemd reads as no timeout, count as 900 s). Both take
+a dry run (`DRY_RUN=1`, `--dry-run`). R2 runbook, Step 0.
+
+On deploy day, run `storage cutover-blockers list` on the **stopped** store, as the
+service user, and never on a snapshot: the read-only open still takes the store's
+lock. After the flip, the owner signs in through Cloudflare Access; if that fails,
+the fallback is the offline `users reset-password` with the new binary, run as the
+service user on the stopped store once its migrations have run, then the service is
+started again (R2 runbook, Step 4).
+
+- `cutover-blockers-list` runs `storage cutover-blockers list --db <db> --out
+  <scratch>` as the service user in a transient unit
+  (`audiobook-organizer-rollback-export`, `systemd-run --pipe`, `PrivateTmp`, the
+  `offline_env` variables, `RuntimeMaxSec=600`), with the scratch file inside the
+  unit's private `/tmp`. The worker returns the printed list and, when the
+  command wrote a rows file, that file (rows with their values: credential hashes
+  can be among them) on its stdout as frames, `AORGBLOCKERS1 <list|rows|result>
+  <length> <sha256>` and the bytes, parts back to back, never on the restore log.
+  Root checks the frame (the parts and their order, the lengths, every hash, no
+  trailing byte) before it writes anything, then creates
+  `aorg-cutover-blockers-<UTC stamp>.txt` and, when something blocks,
+  `aorg-cutover-blockers-<UTC stamp>.json` in `export_dir` exactly as the export
+  helpers do (`O_EXCL|O_NOFOLLOW`, mode 0600, `fchown` to the user who ran `sudo`
+  before any byte is written, all or nothing). When nothing blocks the command
+  writes no rows file, and the helper accepts that only when the command printed
+  its "No blocking rows" sentence.
+- `cutover-blockers-apply` reads the one request file
+  `aorg-cutover-blockers-request.json` from `export_dir`: opened relative to the
+  directory's file descriptor, a regular file of the deploy user (`SUDO_UID`) with
+  one link, no symlink, mode 0600, 1 byte to 16 MiB. The request is one JSON
+  object: `{"action":"fix","key":"<lowercase hex>","value":"<base64>"}` or
+  `{"action":"delete","key":"<lowercase hex>"}`; any other field, a duplicate
+  field, a key that is not lowercase hex pairs, a fix without a value or a delete
+  with one is refused before anything runs. The parsed request reaches the worker
+  on its stdin (never in an argument), which runs `storage cutover-blockers fix
+  hex:<key> --from <scratch file>` (the value written there as the command's own
+  `[{"key","value"}]` file, mode 0600) or `delete hex:<key> --confirm`. What the
+  command printed is returned as one `result` part and written to
+  `aorg-cutover-blockers-result-<UTC stamp>.txt`. When the command succeeded, root
+  deletes the request (the same file, re-checked by inode first) and prints
+  `REQUEST-REMOVED aorg-cutover-blockers-request.json`. When it failed, the request
+  stays and the message says so: a failed apply cannot promise nothing changed.
+
+`delete` removes the row and the rows that go with it and **has no tracked undo
+before the R2 cutover (Step 4).** The restore point is a web-app backup taken before
+Step 0 and copied off the host; `make rollback-restore ROLLBACK_ARCHIVE=<archive>`
+restores its data but also installs `.prev` and needs `.prev`'s storage levels to equal
+the archive's, so it may be refused (R2 runbook, Known gap 5).
+
+A refusal before the helper's unit started (a request that does not parse, a service
+that is not stopped, a bad `export_dir`) prints one `NOT-RUN` line on stdout and exits
+4: nothing ran and nothing changed, so a wrapper may remove the request it placed (the
+owner script and the Mac recipe do, by inode). Every other failure exits 1 and the
+request stays, because the command may have changed the store. `list` never prints
+`NOT-RUN`.
+
+The Mac-side targets are `make cutover-blockers-list`
+and `make cutover-blockers-apply REQUEST=<file>` (`scripts/cutover_blockers_offhost.py`,
+which holds every name the host prints to the same fixed grammar as the export
+targets). The owner's way, on the server, is `deploy/owner/cutover-blockers-list.sh`
+and `deploy/owner/cutover-blockers-apply.sh`, copied to `~/aorg-owner/`.
+
+Like the export helpers this widens nothing: the deploy user can already run any
+binary as the service user, and the helpers only add a fixed command line, a fixed
+place for the files, and the stopped-service refusal.
+
 ### The service environment is part of a rollback
 
 A binary swap alone starts the previous build under the *current* unit and
@@ -968,7 +1066,14 @@ or owner-email settings. So the deploy keeps the environment with the binary.
 - **One at a time, and durable.** `install-staged binary|prev|unit|local-conf`,
   and `rollback apply` hold one lock (`<bin>.envgen/lock`) for their
   duration and refuse, changing nothing, while another holds it. The renames they
-  make are followed by an fsync of the containing directory.
+  make are followed by an fsync of the containing directory. The directory
+  holding `bin` and every directory above it must be real directories (no
+  symlink in the path), owned by root and closed to group and others (run as
+  root, the helper counts nothing but root; a root-owned sticky directory such
+  as `/tmp` above it is the one exception), or every `install-staged`
+  operation refuses before it creates the lock. `make install-rollback-helpers`
+  runs the same check in its dry run, as root would, and installs nothing when
+  it refuses.
 - **`host.conf` is not in the snapshot.** It is written once by the owner and no
   deploy touches it, so a rollback restores the unit and `local.conf` but leaves
   `host.conf` as it is. The flip must therefore keep `host.conf` valid for BOTH

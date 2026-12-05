@@ -139,7 +139,7 @@ func TestInviteSessionTTL_NegativeIsRefused(t *testing.T) {
 	f := newFx(t)
 	f.inviteSessionTTL = -time.Hour
 	_, err := auth.New(context.Background(), auth.Options{InviteSessionTTL: f.inviteSessionTTL}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings,
 	})
 	if !errors.Is(err, auth.ErrBadInput) {

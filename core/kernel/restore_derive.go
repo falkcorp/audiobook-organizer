@@ -45,12 +45,21 @@ import (
 // fail-closed on a replaced store (TestIdentityBoot_ARefusedRestoreIsNotServedByTheNextBoot).
 var errRestoreSourceUnreadable = errors.New("kernel: the restore source cannot be read")
 
+// errRestoreNoIntentID refuses an identity boot whose restore has no intent ID
+// (or one that is not a path segment): the ID is what names the restore's hook
+// run, and auth's credential-epoch bump and audit's records are not idempotent
+// without a name for the run, so a restore that cannot be named is not run.
+var errRestoreNoIntentID = errors.New("kernel: the restore has no intent ID to name its hook run")
+
 // deriveRestoreBoot builds the restoreBoot of this boot's restore.
 func (k *Kernel) deriveRestoreBoot(ctx context.Context) (*restoreBoot, error) {
 	if k.swap == nil || k.swap.out.Boot != restoreswap.BootRestore {
 		return nil, errors.New("kernel: no restore boot to derive")
 	}
 	out := k.swap.out
+	if !restorejournal.ValidID(out.ID) {
+		return nil, fmt.Errorf("%w: %q", errRestoreNoIntentID, out.ID)
+	}
 	in := out.Intent
 	recs, err := k.swap.s.Journal(out.ID)
 	if err != nil {

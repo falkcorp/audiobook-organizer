@@ -24,10 +24,12 @@ import (
 // `storage cutover-blockers` (05-storage §5S.3.13 "Cutover blockers (D13)";
 // F4-06): the operator's way out of a cutover the preflight refused. The
 // offline open below is the explicit exception to ErrOfflinePendingSteps
-// (§5S.4 "Offline open" rule 2): it opens a store whose cutover steps are all
-// still pending, runs none of them and never prepares the store, and only
-// when the cutover has not started (storage.ErrCutoverStarted otherwise).
-// list reads; fix and delete each commit one storage batch (see
+// (§5S.4 "Offline open" rule 2): it opens a store with pending cutover steps,
+// runs none of them and never prepares the store, and only when no hook step
+// (a cutover step with a Preflight) is in progress and at least one is
+// pending (storage.ErrCutoverStarted otherwise); it lists, fixes and deletes
+// only the pending hook steps' rows. list reads; fix and delete each commit
+// one storage batch (see
 // storage.(*DB).EditCutoverBlocker for the retired-claim seam and for why a
 // refused edit writes nothing).
 
@@ -39,8 +41,8 @@ const cutoverBlockersCommand = "storage cutover-blockers"
 // "delete") on this command: the Fix text names `storage cutover-blockers`
 // followed by the actions it offers, separated by "|" ("storage
 // cutover-blockers fix|delete", "storage cutover-blockers delete"). A Fix
-// text that does not (a merge in progress says to finish or undo it on the
-// pre-freeze release) makes the row not fixable or deletable here. This is
+// text that does not (a merge in progress, which this command neither fixes
+// nor deletes) makes the row not fixable or deletable here. This is
 // the contract a step's Preflight honours: core knows no step's family, so
 // the step says what the command may do with each row it reports.
 func blockerOffers(fix, action string) bool {
@@ -63,20 +65,22 @@ func blockerOffers(fix, action string) bool {
 
 // CutoverBlockersOptions are OpenCutoverBlockers's seams.
 type CutoverBlockersOptions struct {
-	// Bind receives the store after the open, so a cutover step's Preflight,
-	// FixBlocker and DeleteBlocker bind the handles they read the rows
-	// through (the step's importer is built over this store, never the
-	// boot's). It runs before any step is called. nil: the steps reach no
-	// handle of their own. The wiring is F3-07's, as DryRunOptions.Bind's.
+	// Bind receives the store after the open, for any handle a step needs
+	// beyond its legacy range: Importers.Legacy is bound by the open itself,
+	// before Bind runs, so a caller that passes no Bind still gets steps that
+	// read their rows. It runs before any step is called.
 	Bind func(db *storage.DB) error
 }
 
 // CutoverBlockers is one offline open for `storage cutover-blockers`.
 type CutoverBlockers struct {
-	k        *Kernel
-	o        *storage.Opened
-	db       *storage.DB
+	k  *Kernel
+	o  *storage.Opened
+	db *storage.DB
+	// cutover is the pending hook steps, the only ones List, Fix, Delete and
+	// Rows act on, and pending their states.
 	cutover  []datamigrate.DataMigration
+	pending  []storage.CutoverStepState
 	readOnly bool
 	once     sync.Once
 	err      error
@@ -87,9 +91,9 @@ type CutoverBlockers struct {
 // or in-flight swap refused, a running service refused by the store's lock)
 // and storage's open steps, then storage.Opened.BeginCutoverBlockers instead
 // of Opened.Offline: no migration step runs, nothing is written, and a store
-// whose cutover has started is refused (errors.Is storage.ErrCutoverStarted)
-// or an empty one. readOnly (list) writes nothing at all; fix and delete
-// open read-write.
+// on which a hook step is in progress or none is pending is refused
+// (errors.Is storage.ErrCutoverStarted), as is an empty one. readOnly (list)
+// writes nothing at all; fix and delete open read-write.
 func OpenCutoverBlockers(ctx context.Context, c Config, readOnly bool, opt CutoverBlockersOptions) (_ *CutoverBlockers, err error) {
 	k, o, err := openOfflineStore(ctx, c, readOnly)
 	if err != nil {
@@ -108,20 +112,29 @@ func OpenCutoverBlockers(ctx context.Context, c Config, readOnly bool, opt Cutov
 			}
 		}
 	}
-	steps := make([]storage.CutoverStep, 0, len(cutover))
-	for _, m := range cutover {
-		steps = append(steps, storage.CutoverStep{Owner: m.Owner, ID: m.ID, RaisesLevel: m.RaisesLevel})
-	}
-	db, err := o.BeginCutoverBlockers(ctx, steps)
+	db, pending, err := o.BeginCutoverBlockers(ctx, cutoverSteps(cutover))
 	if err != nil {
 		return nil, fmt.Errorf("kernel: cutover-blockers open: %w", err)
 	}
+	isPending := map[string]bool{}
+	for _, s := range pending {
+		isPending[s.ID] = true
+	}
+	cutover = slices.DeleteFunc(cutover, func(m datamigrate.DataMigration) bool { return !isPending[m.ID] })
+	// A step's FixBlocker and DeleteBlocker read its legacy rows through
+	// Importers.Legacy, the reader the boot binds before the first step can run
+	// (migrateStorage) and the dry run binds over its scratch store
+	// (dryRunWiring.bind). This open binds it the same way, over this store, so
+	// no caller can leave it unbound: an unbound reader was a nil Reader the
+	// step dereferenced. AllowKeyRegen is the kernel's as this open read it
+	// (false unless bindCoreStores ran): no edit regenerates a key.
+	k.importers().bindLegacy(db, k.importerAllowRegen)
 	if opt.Bind != nil {
 		if err := opt.Bind(db); err != nil {
 			return nil, fmt.Errorf("kernel: cutover-blockers open: bind the store: %w", err)
 		}
 	}
-	return &CutoverBlockers{k: k, o: o, db: db, cutover: cutover, readOnly: readOnly}, nil
+	return &CutoverBlockers{k: k, o: o, db: db, cutover: cutover, pending: pending, readOnly: readOnly}, nil
 }
 
 // Close closes the store and the offline kernel's logging, once.
@@ -130,11 +143,11 @@ func (c *CutoverBlockers) Close() error {
 	return c.err
 }
 
-// List runs every pending cutover step's Preflight over the store, read-only,
+// List runs every pending hook step's Preflight over the store, read-only,
 // and returns the blockers in step order. It is the report fix and delete
 // match their key against.
 func (c *CutoverBlockers) List(ctx context.Context) ([]storage.CutoverBlocker, error) {
-	return runPreflights(ctx, c.cutover, c.o.PreflightSource)
+	return runPreflights(ctx, c.cutover, c.pending, c.o.PreflightSource)
 }
 
 // BlockerRow is one blocking row's raw key and value, for `list --out`.

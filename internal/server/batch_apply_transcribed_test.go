@@ -228,6 +228,13 @@ func TestBulkApplyPlanners_TranscribedTitleEvidence(t *testing.T) {
 			identityErr: stale, wantReason: applygate.ReasonIdentityStale},
 		{name: "cached: non-stale identity error stays stale", book: book(nil), cand: cand(nil),
 			identityErr: errors.New("read failed"), queryMatches: map[string]bool{hulk: true}, wantReason: applygate.ReasonIdentityStale},
+		// The transcript is the batch fetch's primary query even for a book with
+		// a title of its own (owner ruling 2026-11-29), so a row hashed under it
+		// is the book's current row and the stale identity is explained. The
+		// candidate is still refused: the stored title blocks it, the
+		// transcription lifts nothing from a book that has a title of its own
+		// (TranscribedSearch.OwnTitleSearchable), so the stale identity is not
+		// explained and the row stays identity_stale.
 		{name: "cached: book got a real title since the fetch stays stale",
 			book: book(func(b *database.Book) { b.Title = "Something Else" }), cand: cand(nil),
 			identityErr: stale, queryMatches: map[string]bool{hulk: true}, wantReason: applygate.ReasonIdentityStale},

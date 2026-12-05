@@ -1,7 +1,7 @@
 // file: internal/metafetch/queued_apply_history.go
-// version: 1.2.1
+// version: 1.3.0
 // guid: de7ac5f2-cd18-4dc9-8b95-a2f28a9fb8b5
-// last-edited: 2026-11-09
+// last-edited: 2026-12-03
 
 package metafetch
 
@@ -38,8 +38,22 @@ import (
 var fileSideChangeTypes = []string{"rename", "write-back", "cover-archive", database.ChangeTypeSeriesObjectDrop,
 	database.ChangeTypeScan}
 
-func isFieldEdit(changeType string) bool {
-	return !slices.Contains(fileSideChangeTypes, changeType)
+// nonApplyHistoryFields are Book fields no metadata apply writes, whoever changes
+// them. A history row for one is not a later edit of anything the queued
+// apply would write, so it cannot conflict with it and must not refuse it;
+// any other field still does, whatever wrote it (a repair included).
+//
+//   - added_at: when the user added the book. Copy-organize sets it on a new
+//     copy and maintenance.added-at-from-source backfills it on old ones
+//     (2026-12-02); a metadata candidate carries no such date. Without this
+//     entry every book the backfill dated would refuse its queued apply.
+var nonApplyHistoryFields = []string{"added_at"}
+
+// isFieldEdit reports whether a history row is a later edit for the queued
+// apply: a field change (not file-side work or the scanner's merge) of a
+// field a metadata apply writes.
+func isFieldEdit(r database.MetadataChangeRecord) bool {
+	return !slices.Contains(fileSideChangeTypes, r.ChangeType) && !slices.Contains(nonApplyHistoryFields, r.Field)
 }
 
 // ApplyEditMark returns the ChangedAt (Unix nanoseconds) of the book's newest
@@ -51,7 +65,7 @@ func (mfs *Service) ApplyEditMark(bookID string) (int64, error) {
 	}
 	var mark int64
 	for _, r := range history {
-		if isFieldEdit(r.ChangeType) {
+		if isFieldEdit(r) {
 			mark = max(mark, r.ChangedAt.UnixNano())
 		}
 	}
@@ -77,7 +91,7 @@ func (mfs *Service) ApplyEditsSince(bookID string, mark int64, ownBatch string) 
 		return out, fmt.Errorf("read change history of %s: %w", bookID, err)
 	}
 	for _, r := range history {
-		if !isFieldEdit(r.ChangeType) || r.ChangedAt.UnixNano() <= mark {
+		if !isFieldEdit(r) || r.ChangedAt.UnixNano() <= mark {
 			continue
 		}
 		if ownBatch != "" && r.BatchID == ownBatch {

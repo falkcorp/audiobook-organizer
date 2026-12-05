@@ -318,21 +318,24 @@ func TestAudit_StartStop(t *testing.T) {
 	})
 
 	t.Run("stop gives up when its context ends", func(t *testing.T) {
-		g := newGate()
-		s := sinkStore(t, e, Options{BatchMax: 1}, g)
+		// A sink that ignores its context: the writer cannot be told to stop,
+		// so Stop gives up at its deadline (a sink that honours it makes the
+		// writer exit inside the deadline instead, async_budget_test.go).
+		deaf := make(chan struct{})
+		s := sinkStore(t, e, Options{BatchMax: 1}, &budgetSink{deaf: deaf})
 		if err := s.Start(ctx); err != nil {
 			t.Fatal(err)
 		}
 		s.Emit(ctx, Event{Action: "core.auth.login", Outcome: Failure})
 		s.Emit(ctx, Event{Action: "core.auth.login", Outcome: Failure})
-		<-g.entered
 		short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
 		if err := s.Stop(short); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Stop = %v, want the context's deadline error", err)
 		}
+		close(deaf) // the stuck write fails, the writer drops the rest and exits
 		select {
-		case <-s.done: // the abandoned write fails, the writer drops the rest and exits
+		case <-s.done:
 		case <-time.After(10 * time.Second):
 			t.Fatal("the writer never exited after an abandoned Stop")
 		}
