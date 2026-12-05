@@ -1,7 +1,7 @@
 # file: .github/workflows/core-ci.yml
-# version: 1.2.0
+# version: 1.2.1
 # guid: 86d3ec85-7629-46f7-9682-c011fb888337
-# last-edited: 2026-11-12
+# last-edited: 2026-12-05
 
 # core's merge gate (09 §9.2.1 core-ci row; 12 SC4). `./...` from the root
 # never reaches the nested core/ module, so core's own `make -C core ci` runs
@@ -83,7 +83,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           # Manual cache below: setup-go's built-in cache restores on an exact
           # key only, so every go.sum change (core/go.sum changes often) was a
           # full cold start with no fallback.
