@@ -1,7 +1,7 @@
 // file: internal/server/registry_wire.go
-// version: 1.33.3
+// version: 1.34.0
 // guid: e2c1977d-0023-498f-81bd-76e9912eec89
-// last-edited: 2026-11-09
+// last-edited: 2026-12-04
 
 package server
 
@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/search"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
 	"github.com/falkcorp/audiobook-organizer/internal/updater"
@@ -493,6 +494,11 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 		// matters — without it the ops that record undo history recorded
 		// nothing.
 		s.opRegistry.SetRunContextDecorator(opRunContextDecorator)
+		// An automatic resume (the boot sweep, a scan stand-down's release) has
+		// no caller to ask and merges the checkpoint through a map, so a
+		// file-moving run whose stored params hold two keys differing only in
+		// case is failed rather than replayed (opaccess.StoredParamsRefusal).
+		s.opRegistry.SetResumeParamsGuard(opaccess.StoredParamsRefusal)
 		// A stuck or never_reported watchdog strike asks the runtime flight
 		// recorder for a snapshot. Installed here, not through
 		// registry.Options, because the container builds the registry.
