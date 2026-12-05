@@ -1,7 +1,7 @@
 // file: core/internal/executor/cascade_review_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 01392f9d-7b0d-42d9-b2f4-f37bc7051140
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package executor
 
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/internal/taskstore"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -127,8 +129,10 @@ func (h *harness) cancelEventActors(id tasks.RunID) []*tasks.Actor {
 // authority than the first caller gets no more than the first stored.
 //
 // The tree: gotham.watch (started by gordon) enqueues gotham.yard and
-// gotham.vault; the vault enqueues gotham.cell. Everyone holds gotham:run; only
-// gotham:vault cancels a vault, and harley is no one's owner.
+// gotham.vault; the vault enqueues gotham.cell. Every canceler holds gotham:run and
+// gotham:manage (the kinds' Perms.Manage, F5-18 M1); only gotham:vault cancels a
+// vault. No caller with a checker stores All (owning the run grants nothing since
+// M1): a stored All is a kernel-internal cancel's, staged here with allReach.
 func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	gordon := tasks.Actor{UserID: "gordon", AuthMethod: "session"}
 	harley := tasks.Actor{UserID: "harley", AuthMethod: "session"}
@@ -163,9 +167,9 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	}
 	t.Run("a narrower repeat ends nothing extra", func(t *testing.T) {
 		r := newReachRig(t)
-		stage(t, r, gordon, r.h.allReach(r.parent)) // the first half of the owner's cancel: the parent only
+		stage(t, r, gordon, r.h.allReach(r.parent)) // the first half of a cancel that stored All: the parent only
 		r.h.waitState(r.parent, tasks.StateCanceled)
-		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun))
+		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun, scopeGothamManage))
 		if err := r.h.x.Cancel(ctx, r.parent); !errors.Is(err, tasks.ErrRunNotFound) {
 			t.Fatalf("repeat cancel of an ended run: %v, want ErrRunNotFound (HEAD's rule)", err)
 		}
@@ -177,9 +181,9 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	})
 	t.Run("a broader repeat is bounded by what is stored", func(t *testing.T) {
 		r := newReachRig(t)
-		stage(t, r, harley, r.h.e.reachOf(r.h.get(r.parent), grants{scopeGothamRun: true}))
+		stage(t, r, harley, r.h.e.reachOf(r.h.get(r.parent), grants{scopeGothamRun: true, scopeGothamManage: true}))
 		r.h.waitState(r.parent, tasks.StateCanceled)
-		ctx, rep := WithCancelReport(asUser("gordon", scopeGothamRun)) // the owner: All, as a first canceler
+		ctx, rep := WithCancelReport(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault)) // covers the vault too, as a first canceler
 		if err := r.h.x.Cancel(ctx, r.parent); !errors.Is(err, tasks.ErrRunNotFound) {
 			t.Fatalf("repeat cancel of an ended run: %v, want ErrRunNotFound", err)
 		}
@@ -192,12 +196,12 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 		// nil (errAlreadyStopping) and its cascade runs from the verdict the first stored.
 		r := newReachRigHeld(t)
 		stage(t, r, gordon, r.h.allReach(r.parent))
-		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun))
+		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun, scopeGothamManage))
 		if err := r.h.x.Cancel(ctx, r.parent); err != nil {
 			t.Fatalf("second cancel of a stopping run: %v, want nil", err)
 		}
 		if got := r.h.get(r.parent); got.State != tasks.StateStopping || got.CancelReach == nil || !got.CancelReach.All {
-			t.Fatalf("parent %s with verdict %+v, want stopping with the owner's All untouched", got.State, got.CancelReach)
+			t.Fatalf("parent %s with verdict %+v, want stopping with the stored All untouched", got.State, got.CancelReach)
 		}
 		r.h.waitState(r.yard, tasks.StateCanceled)
 		untouched(t, r)
@@ -205,14 +209,19 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	})
 	t.Run("two concurrent cancels end what the first to commit allows", func(t *testing.T) {
 		// Either order is possible; the outcome must follow the verdict that was
-		// stored, never the other caller's: the vault ends exactly when the owner
-		// stored first, and no cancel event on it ever names harley.
+		// stored, never the other caller's: the vault ends exactly when gordon (who
+		// holds the vault's scope) stored first, and no cancel event on it ever names
+		// harley.
+		scopes := map[string][]rbac.Permission{
+			"gordon": {scopeGothamRun, scopeGothamManage, scopeVault},
+			"harley": {scopeGothamRun, scopeGothamManage},
+		}
 		for range 5 {
 			r := newReachRigHeld(t)
 			var wg sync.WaitGroup
 			for _, who := range []string{"gordon", "harley"} {
 				wg.Go(func() {
-					_ = r.h.x.Cancel(asUser(who, scopeGothamRun), r.parent)
+					_ = r.h.x.Cancel(asUser(who, scopes[who]...), r.parent)
 				})
 			}
 			wg.Wait()
@@ -220,9 +229,10 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 			if stored == nil {
 				t.Fatal("no verdict stored by either cancel")
 			}
+			covers := stored.All || slices.Contains(stored.Kinds, "gotham.vault")
 			ended := r.h.get(r.vault).State != tasks.StateRunning
-			if ended != stored.All {
-				t.Errorf("stored All=%v but the vault ended=%v", stored.All, ended)
+			if ended != covers {
+				t.Errorf("stored verdict %+v covers the vault=%v but the vault ended=%v", stored, covers, ended)
 			}
 			for _, a := range r.h.cancelEventActors(r.vault) {
 				if a != nil && a.UserID == "harley" {
@@ -233,14 +243,14 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	})
 	t.Run("a repeat while a late covered child waits behind a gate", func(t *testing.T) {
 		// The armory (a vault kind, queued behind the lockdown that holds its
-		// resource) is covered by the owner's stored verdict. The dispatch guard
+		// resource) is covered by the stored All. The dispatch guard
 		// cannot reach it until it is released; harley's repeat must not end it.
 		r := newVerdictRig(t)
 		if err := r.h.e.stopOne(context.Background(), r.watch, gordon, r.h.allReach(r.watch), reasonCancel, tasks.ErrCanceled); err != nil {
 			t.Fatal(err)
 		}
 		r.h.waitState(r.watch, tasks.StateCanceled)
-		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun))
+		ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun, scopeGothamManage))
 		if err := r.h.x.Cancel(ctx, r.watch); !errors.Is(err, tasks.ErrRunNotFound) {
 			t.Fatalf("repeat cancel: %v, want ErrRunNotFound", err)
 		}
@@ -270,22 +280,28 @@ func TestCancelCascade_ARepeatCancelIsBoundedByItsOwnCaller(t *testing.T) {
 	})
 }
 
-// TestCancelCascade_AHeldChildUnderACancelWithAKindIndependentArm (S1): a child of a
-// disabled module has no definition, so no per-kind verdict can cover its kind. The
-// kind-independent arms (the run's own actor, core:tasks.manage) admit every kind,
-// held ones included: the owner's cancel leaves the held child alone while its module
-// is off, reports no skip, and ends it when the module is back. A caller with only
-// the per-kind arm never covers a kind it cannot read, so the child runs on.
-func TestCancelCascade_AHeldChildUnderACancelWithAKindIndependentArm(t *testing.T) {
-	const scopeArkham = "arkham:run"
+// TestCancelCascade_AHeldChildIsCoveredOnlyByAKernelInternalCancel (S1): a child of
+// a disabled module has no definition, so no per-kind verdict can cover its kind.
+// Only a kernel-internal cancel (no checker, All) admits every kind, held ones
+// included: it leaves the held child alone while its module is off, reports no
+// skip, and ends it when the module is back. A caller with a checker has only the
+// per-kind rule (the run's own actor and core:tasks.manage alone stopped being
+// kind-independent arms with the owner ruling of 2026-11-22, F5-18 M1), and it
+// never covers a kind it cannot read, so the child runs on, whoever the caller is.
+func TestCancelCascade_AHeldChildIsCoveredOnlyByAKernelInternalCancel(t *testing.T) {
+	const (
+		scopeArkham       = "arkham:run"
+		scopeArkhamManage = "arkham:manage"
+	)
 	for _, tc := range []struct {
 		name      string
-		who       context.Context
+		who       context.Context // nil: a kernel-internal CancelAs
 		wantEnded bool
 	}{
-		{name: "the run's own actor", who: asUser("gordon", scopeGothamRun), wantEnded: true},
-		{name: "core:tasks.manage", who: asUser("harley", scopeGothamRun, scopeTasksManage), wantEnded: true},
-		{name: "a stranger with the per-kind arm only", who: asUser("harley", scopeGothamRun), wantEnded: false},
+		{name: "a kernel-internal CancelAs", who: nil, wantEnded: true},
+		{name: "the run's own actor, holding both kinds' scopes", who: asUser("gordon", scopeGothamRun, scopeGothamManage, scopeArkham, scopeArkhamManage), wantEnded: false},
+		{name: "core:tasks.manage", who: asUser("harley", scopeGothamRun, scopeGothamManage, scopeTasksManage), wantEnded: false},
+		{name: "a stranger with the per-kind rule only", who: asUser("harley", scopeGothamRun, scopeGothamManage), wantEnded: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -302,7 +318,7 @@ func TestCancelCascade_AHeldChildUnderACancelWithAKindIndependentArm(t *testing.
 				return func(o *Options) {
 					withPrincipal(o)
 					o.Config = Config{DispatchTick: 10 * time.Millisecond, WatchdogInterval: time.Hour}
-					o.Catalog = catalogWith(t, scopeGothamRun, scopeArkham)
+					o.Catalog = catalogWith(t, scopeGothamRun, scopeGothamManage, scopeArkham, scopeArkhamManage)
 					for _, e := range extra {
 						e(o)
 					}
@@ -325,8 +341,17 @@ func TestCancelCascade_AHeldChildUnderACancelWithAKindIndependentArm(t *testing.
 				t.Fatal(err)
 			}
 			held := h.reboot([]tasks.Definition{patrol}, opts(disabledArkham))
-			cctx, rep := WithCancelReport(tc.who)
-			if err := held.x.Cancel(cctx, ref.ID); err != nil {
+			var rep *CancelReport
+			if tc.who == nil {
+				var cctx context.Context
+				cctx, rep = WithCancelReport(ctx)
+				err = held.x.CancelAs(cctx, ref.ID, tasks.Actor{UserID: "gordon", AuthMethod: "session"})
+			} else {
+				var cctx context.Context
+				cctx, rep = WithCancelReport(tc.who)
+				err = held.x.Cancel(cctx, ref.ID)
+			}
+			if err != nil {
 				t.Fatalf("cancel with a held child: %v, want nil", err)
 			}
 			if r := held.get(child.ID); r.State != tasks.StateQueued {
@@ -386,11 +411,11 @@ func TestCancelCascade_AGrandchildEnqueuedBeforeItsParentIsStoppedIsStopped(t *t
 	}
 	h := newHarness(t, defs, func(o *Options) {
 		cascadeOpts(t, 10*time.Millisecond)(o)
-		o.Catalog = catalogWith(t, scopeGothamRun)
+		o.Catalog = catalogWith(t, scopeGothamRun, scopeGothamManage)
 		withPrincipal(o)
 		spy.install(o)
 	})
-	gordon := asUser("gordon", scopeGothamRun)
+	gordon := asUser("gordon", scopeGothamRun, scopeGothamManage)
 	ref, err := h.x.Start(gordon, "gotham.watch", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		t.Fatal(err)
@@ -452,11 +477,11 @@ func TestCancelCascade_ABatchOfChildrenIsStoppedByABoundedPool(t *testing.T) {
 	}
 	h := newHarness(t, defs, func(o *Options) {
 		cascadeOpts(t, 10*time.Millisecond)(o)
-		o.Catalog = catalogWith(t, scopeGothamRun)
+		o.Catalog = catalogWith(t, scopeGothamRun, scopeGothamManage)
 		withPrincipal(o)
 		spy.install(o)
 	})
-	gordon := asUser("gordon", scopeGothamRun)
+	gordon := asUser("gordon", scopeGothamRun, scopeGothamManage)
 	lock, err := h.x.Start(gordon, "gotham.lockdown", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		t.Fatal(err)
@@ -514,7 +539,7 @@ func TestCancelCascade_AnErrorAfterTheStopCommittedIsStillAnAction(t *testing.T)
 		}
 		return nil
 	})
-	ctx, rep := WithCancelReport(asUser("gordon", scopeGothamRun))
+	ctx, rep := WithCancelReport(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault))
 	err := r.h.x.Cancel(ctx, r.parent)
 	if err == nil || !strings.Contains(err.Error(), string(r.vault)) {
 		t.Fatalf("cancel with a child that cannot be stopped: %v, want an error naming the vault", err)
@@ -526,13 +551,13 @@ func TestCancelCascade_AnErrorAfterTheStopCommittedIsStillAnAction(t *testing.T)
 	r.h.waitState(r.yard, tasks.StateCanceled)
 	r.h.stays(r.vault, tasks.StateRunning, 100*time.Millisecond)
 	spy.moves(nil)
-	if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun), r.parent); !errors.Is(err, tasks.ErrRunNotFound) {
+	if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault), r.parent); !errors.Is(err, tasks.ErrRunNotFound) {
 		t.Fatalf("repeat cancel: %v, want ErrRunNotFound (HEAD's rule)", err)
 	}
 	r.h.waitState(r.vault, tasks.StateCanceled)
 
 	// A repeat that finds nothing to do did nothing, and says so.
-	idle, repIdle := WithCancelReport(asUser("gordon", scopeGothamRun))
+	idle, repIdle := WithCancelReport(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault))
 	if err := r.h.x.Cancel(idle, r.parent); !errors.Is(err, tasks.ErrRunNotFound) {
 		t.Fatalf("second repeat: %v, want ErrRunNotFound", err)
 	}
@@ -554,7 +579,7 @@ func TestCancelCascade_OnlyACancelStopCascades(t *testing.T) {
 			if got := r.h.get(r.parent); got.State != tasks.StateStopping || got.Reason != reason {
 				t.Fatalf("parent %s/%q, want stopping/%s", got.State, got.Reason, reason)
 			}
-			if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun), r.parent); err != nil {
+			if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault), r.parent); err != nil {
 				t.Fatalf("cancel of a run stopping for the %s: %v, want nil", reason, err)
 			}
 			for name, id := range map[string]tasks.RunID{"yard": r.yard, "vault": r.vault, "cell": r.cell} {
@@ -625,7 +650,7 @@ func TestCancelCascade_ARunWhoseRecordWillNotDecodeIsLeftUntouched(t *testing.T)
 		}
 	}
 	defer restore()
-	if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun), r.watch); err != nil {
+	if err := r.h.x.Cancel(asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault), r.watch); err != nil {
 		t.Fatalf("cancel with an unreadable child: %v, want nil", err)
 	}
 	r.h.waitState(r.watch, tasks.StateCanceled)
