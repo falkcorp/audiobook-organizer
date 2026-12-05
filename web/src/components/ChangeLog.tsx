@@ -13,6 +13,7 @@ import type { ActivityEntry } from '../services/activityApi';
 import { useToast } from './toast/ToastProvider';
 import { apiFetch } from '../utils/apiFetch';
 import { describeRequestError, responseErrorMessage } from '../utils/apiResponse';
+import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';
 
 interface ChangeLogProps {
   bookId: string;
@@ -48,6 +49,10 @@ export const ChangeLog = ({ bookId, refreshKey, onRevert, onCompareSnapshot }: C
   const [loading, setLoading] = useState(true);
   const [reverting, setReverting] = useState<string | null>(null);
   const { toast } = useToast();
+  // The write-back after a revert renames the files only for a caller who may
+  // organize (library.organize); the server refuses a rename request otherwise,
+  // and a caller without it still gets its tags written.
+  const canOrganize = useCanOrganizeLibrary();
 
   const mapActivityToChangeLogEntry = (a: ActivityEntry): ChangeLogEntry => ({
     timestamp: a.timestamp,
@@ -103,7 +108,7 @@ export const ChangeLog = ({ bookId, refreshKey, onRevert, onCompareSnapshot }: C
         const wbResp = await apiFetch(`/api/v1/audiobooks/${bookId}/write-back`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rename: true }),
+          body: JSON.stringify({ rename: canOrganize }),
         });
         if (!wbResp.ok) {
           toast(
