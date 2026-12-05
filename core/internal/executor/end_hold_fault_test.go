@@ -1,5 +1,5 @@
 // file: core/internal/executor/end_hold_fault_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5e2a9c71-3b84-4d06-a1f7-8c6d0e3b2954
 // last-edited: 2026-11-28
 
@@ -89,7 +89,21 @@ func newFaultRig(t *testing.T, defs []tasks.Definition, run bool, edit func(*Opt
 // live. The attempt is registered in the executor's running set.
 func (r *faultRig) claim(kind string, req tasks.StartRequest) (tasks.RunID, tasks.RunRecord, *attempt) {
 	r.t.Helper()
-	id := r.start(kind, req)
+	var id tasks.RunID
+	if req.Actor == (tasks.Actor{}) {
+		id = r.start(kind, req)
+	} else {
+		// A cell about the recorded actor (SameActorOnly) starts as that actor:
+		// the harness's start records its own signed-in user.
+		if req.Mode == tasks.ModeRequestUnset {
+			req.Mode = tasks.ModeRequestLive
+		}
+		ref, err := r.x.Start(asKit(req.Actor), tasks.Kind(kind), req)
+		if err != nil {
+			r.t.Fatalf("start %s: %v", kind, err)
+		}
+		id = ref.ID
+	}
 	rec, err := r.e.move(context.Background(), id, func(cur tasks.RunRecord) (tasks.RunRecord, tasks.RunEvent, error) {
 		next := cur
 		next.State, next.Attempt, next.FenceEpoch = tasks.StateRunning, cur.Attempt+1, cur.FenceEpoch+1
