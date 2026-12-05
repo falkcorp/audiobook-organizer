@@ -1,15 +1,13 @@
 // file: internal/organizer/audio_gate_retry.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7d41c9e2-6b08-4f35-a1c7-e290b53f8d16
-// last-edited: 2026-12-03
+// last-edited: 2026-12-05
 
 package organizer
 
 import (
 	"sync"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
@@ -138,14 +136,17 @@ func needsRetry(state database.BookFileDurationState, lastError string) bool {
 // which worker finished first.
 func (g *audioGate) evaluate(books []database.Book, log logger.Logger) []string {
 	reasons := make([]string, len(books))
-	var eg errgroup.Group
-	eg.SetLimit(audioGateWorkers)
+	// A verdict is a string, never an error, so a WaitGroup and a semaphore
+	// bound the pool without an error channel to discard.
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, audioGateWorkers)
 	for i := range books {
-		eg.Go(func() error {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
 			reasons[i] = g.heldReason(&books[i], log)
-			return nil
 		})
 	}
-	_ = eg.Wait() // workers never return an error: a verdict is a string
+	wg.Wait()
 	return reasons
 }
