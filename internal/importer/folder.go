@@ -1,7 +1,7 @@
 // file: internal/importer/folder.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: db7ae9c2-c5f5-4c17-bbce-b73998844189
-// last-edited: 2026-12-02
+// last-edited: 2026-12-05
 
 package importer
 
@@ -526,7 +526,11 @@ func listFolderAudio(ctx context.Context, dir string, exts audioext.Set, allowed
 	if err != nil {
 		return nil, "", err
 	}
-	defer d.Close()
+	defer func() {
+		if cerr := d.Close(); cerr != nil && err == nil {
+			files, nested, err = nil, "", cerr
+		}
+	}()
 
 	type subdir struct{ root, label string }
 	var subdirs []subdir

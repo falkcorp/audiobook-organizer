@@ -1,7 +1,7 @@
 // file: internal/scanner/folder_book.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: db69758a-cdfe-41ca-9d2b-d8eb9895b392
-// last-edited: 2026-11-29
+// last-edited: 2026-12-05
 
 package scanner
 
@@ -201,7 +201,11 @@ func ReadFolderFiles(ctx context.Context, files []string, log logger.Logger) (ha
 			return nil
 		})
 	}
-	_ = g.Wait()
+	// The workers record a verdict per file and return nil; Wait can only
+	// carry a future worker's error, which ends the read like ctx does.
+	if err := g.Wait(); err != nil {
+		return nil, nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
