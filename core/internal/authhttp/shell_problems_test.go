@@ -1,7 +1,7 @@
 // file: core/internal/authhttp/shell_problems_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: b3c43ce1-9299-42ec-a519-8dee59c69613
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package authhttp
 
@@ -213,7 +213,7 @@ func shellReplies(t *testing.T) map[string]shellReply {
 
 	// GET /auth/status.
 	down, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: failingSessions{e.st}, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
+		Store: failingSessions{e.st}, Rehasher: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
 		Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}), Settings: e.settings,
 	})
 	if err != nil {
