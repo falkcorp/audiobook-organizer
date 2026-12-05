@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/deps_t6g5.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 3e9a6c17-84d2-4f5b-b1a0-d57c2e8f9143
 // last-edited: 2026-12-05
 
@@ -28,12 +28,9 @@ import (
 // clone plan, the iTunes path mapping and library file path, and the stores
 // whose accessors the host holds (tags, chapters, playlists).
 //
-// RootDir and LibraryReadPath are settings: the host reads them from its own
-// config source, so the builder holds no config.Snapshot of its own
-// (internal/arch TestAppConfigRatchet).
+// Its settings come through G5Settings.
 type G5ReadHost interface {
-	RootDir() string
-	LibraryReadPath() string
+	G5Settings
 	RunMetadataRefreshScan(ctx context.Context, progress operations.ProgressReporter) error
 	OperationQueueStore() OpQueueReader
 	PlanLibraryClone(book *database.Book, files []database.BookFile) ([]string, error)
@@ -41,6 +38,15 @@ type G5ReadHost interface {
 	BookTagReader() BookTagReader
 	VersionPrimaryStore() VersionPrimaryStore
 	PlaylistStore() database.UserPlaylistStore
+}
+
+// G5Settings is the two settings group 5 reads: the library root and the
+// library read path. The host reads them from its own config source, so the
+// builder holds no config.Snapshot of its own (internal/arch
+// TestAppConfigRatchet).
+type G5Settings interface {
+	RootDir() string
+	LibraryReadPath() string
 }
 
 // G5WriteHost is what the host serves group 5's writes that is not an ops-store
