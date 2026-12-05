@@ -1,7 +1,7 @@
 // file: core/internal/integrationhttp/stage13_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 5e0a7d31-94c2-4b68-a1f3-7d2c68b0e945
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package integrationhttp
 
@@ -40,6 +40,11 @@ type s13Caller struct {
 	name      string
 	anonymous bool
 	scopes    []rbac.Permission
+	// roles are the roles the caller's user holds by name. The Registry's
+	// secret rule asks for the role named admin as well as core:admin
+	// (writerOf), so a caller meant to have secret rights carries
+	// rbac.RoleAdmin here; core:admin in scopes alone is a custom-role admin.
+	roles []rbac.RoleName
 }
 
 var (
@@ -54,10 +59,12 @@ var (
 )
 
 // principal is the caller's principal as stage 12 binds it: an interactive
-// session over the caller's role patterns, compiled against core's catalog.
+// session over the caller's role patterns, compiled against core's catalog,
+// for a user holding the caller's roles.
 func (c s13Caller) principal(cat *rbac.Catalog) *auth.Principal {
 	return &auth.Principal{
-		User: &auth.User{ID: "01GOTHAMBRUCEWAYNE0000000", Username: "bruce.wayne"}, Method: auth.MethodSession,
+		User:         &auth.User{ID: "01GOTHAMBRUCEWAYNE0000000", Username: "bruce.wayne", Roles: slices.Clone(c.roles)},
+		Method:       auth.MethodSession,
 		CredentialID: "cred-gotham",
 		Perms:        authz.Compile(rbac.CompileInput{Interactive: true, RolePatterns: slices.Clone(c.scopes)}, cat),
 	}
@@ -305,6 +312,11 @@ func (e *s13Env) wantUntouched(t *testing.T) {
 
 // annexID is the instance the create cell adds.
 const annexID = "gcpd-annex"
+
+// garageID is an instance holding no secret, which a holder of
+// core:integrations.manage alone may delete (the Registry refuses that holder
+// the delete of an instance that holds one: deleteNeedsSecretRights).
+const garageID = "gcpd-garage"
 
 // s13Route is one route's stage-13 matrix. A caller that holds the route's
 // scope gets success, with its shape and the audit actions the spec requires of

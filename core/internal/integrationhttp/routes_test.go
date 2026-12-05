@@ -1,7 +1,7 @@
 // file: core/internal/integrationhttp/routes_test.go
-// version: 1.4.0
+// version: 1.5.0
 // guid: c8a14f73-2d6b-4e90-b5a7-91f0e3d2864b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package integrationhttp
 
@@ -339,17 +339,23 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 					t.Errorf("an update that omitted the secret left %q, want the stored one", got)
 				}
 			}},
-		{name: "delete", method: http.MethodDelete, path: "/integrations/notify/instances/gcpd-roof", perm: integrations.ManagePerm, holders: holders,
+		// gcpd-garage holds no secret: deleting one that does also needs secret
+		// rights (TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin), which a
+		// holder of manage alone does not have.
+		{name: "delete", method: http.MethodDelete, path: "/integrations/notify/instances/" + garageID, perm: integrations.ManagePerm, holders: holders,
+			setup: func(t *testing.T, e *s13Env) {
+				e.create(t, adminCtx(), kindNotify, signalBody(garageID, "http://192.0.2.22/", ""))
+			},
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusNoContent, "core.integration.delete")
 				if res.rec.Body.Len() != 0 {
 					t.Errorf("a 204 carried a body %q", res.rec.Body.String())
 				}
-				if _, ok := e.reg.Config(e.ref); ok {
+				if _, ok := e.reg.Config(integrations.Ref{Kind: integrations.KindNotify, Instance: garageID}); ok {
 					t.Error("the instance is still stored after its delete")
 				}
-				if got := e.secretValue(t, kindNotify, roofID, "password"); got != "" {
-					t.Errorf("the deleted instance's secret = %q, want none", got)
+				if got := e.secretValue(t, kindNotify, roofID, "password"); got != "alfred-1" {
+					t.Errorf("deleting %s changed gcpd-roof's secret to %q", garageID, got)
 				}
 			}},
 		{name: "test", method: http.MethodPost, path: "/integrations/notify/test", perm: integrations.ManagePerm, holders: holders,
@@ -393,51 +399,108 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 	}
 }
 
-// TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin: a create that carries
-// a secret value passes stage 13 for a holder of core:integrations.manage, but
-// the registry refuses it (403 permission_denied, naming core:admin) unless
-// the interactive principal also holds core:admin, as HEAD's settings write
-// refused every secret key to a non-admin. The refusal leaves everything as
-// it was; the admin's create stores the secret and records write_secret.
+// TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin: the three writes
+// that store, drop or delete a secret (a create carrying a secret value, a
+// move of the URL of an instance that holds one, and the delete of such an
+// instance) pass stage 13 for a holder of core:integrations.manage, but the
+// registry refuses them (403 permission_denied, naming core:admin and the
+// admin role) unless the interactive principal holds core:admin AND its user
+// holds the role named admin, as HEAD's settings write refused every secret
+// key to a non-admin (writerOf). A custom role granting core:admin without
+// the admin role is refused like a manager. A refusal leaves everything as it
+// was; the admin's write succeeds with its audit rows.
 func TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin(t *testing.T) {
-	adminHolder := s13Caller{name: "manage and admin", scopes: []rbac.Permission{integrations.ManagePerm, rbac.CoreAdmin}}
-	const path = "/integrations/notify/instances"
-	body := func() any { return signalBody(annexID, "http://192.0.2.21/", "alfred-9") }
+	adminScopes := []rbac.Permission{integrations.ManagePerm, rbac.CoreAdmin}
+	adminHolder := s13Caller{name: "manage and admin", scopes: adminScopes, roles: []rbac.RoleName{rbac.RoleAdmin}}
+	customAdmin := s13Caller{name: "core admin without the admin role", scopes: adminScopes}
+	const roofPath = "/integrations/notify/instances/gcpd-roof"
 
-	t.Run("manage without admin", func(t *testing.T) {
-		e := newS13Env(t)
-		res := e.serve(t, http.MethodPost, path, body(), manageHolder)
-		if res.rec.Code != http.StatusForbidden {
-			t.Fatalf("status = %d (%s), want 403", res.rec.Code, res.rec.Body.String())
-		}
-		var prob struct {
-			Code   string `json:"code"`
-			Detail string `json:"detail"`
-		}
-		if err := json.Unmarshal(res.rec.Body.Bytes(), &prob); err != nil {
-			t.Fatalf("problem body %q: %v", res.rec.Body.String(), err)
-		}
-		if prob.Code != "permission_denied" || !strings.Contains(prob.Detail, "core:admin") {
-			t.Errorf("problem = %+v, want permission_denied naming core:admin", prob)
-		}
-		if len(res.denials) != 0 {
-			t.Errorf("stage 13 denied a holder of manage: %+v", res.denials)
-		}
-		assertNoLeak(t, "the refusal", res.rec.Body.String(), "alfred-9")
-		e.wantUntouched(t)
-	})
-	t.Run("manage and admin", func(t *testing.T) {
-		e := newS13Env(t)
-		res := e.serve(t, http.MethodPost, path, body(), adminHolder)
-		wantOK(t, e, res, http.StatusCreated, "core.integration.create", "core.integration.write_secret")
-		if got := s13Decode[IntegrationInstance](t, res); got.ID != annexID || !got.SecretsSet["password"] {
-			t.Errorf("created = %+v, want gcpd-annex with its password marked set", got)
-		}
-		assertNoLeak(t, "the created instance", res.rec.Body.String(), "alfred-9")
-		if got := e.secretValue(t, kindNotify, annexID, "password"); got != "alfred-9" {
-			t.Errorf("the stored secret = %q, want the one the body carried", got)
-		}
-	})
+	for _, w := range []struct {
+		name, method, path string
+		body               func() any
+		secret             string // a secret value the body carries, which no answer may echo
+		success            func(t *testing.T, e *s13Env, res s13Result)
+	}{
+		{name: "create with a secret", method: http.MethodPost, path: "/integrations/notify/instances",
+			body:   func() any { return signalBody(annexID, "http://192.0.2.21/", "alfred-9") },
+			secret: "alfred-9",
+			success: func(t *testing.T, e *s13Env, res s13Result) {
+				wantOK(t, e, res, http.StatusCreated, "core.integration.create", "core.integration.write_secret")
+				if got := s13Decode[IntegrationInstance](t, res); got.ID != annexID || !got.SecretsSet["password"] {
+					t.Errorf("created = %+v, want gcpd-annex with its password marked set", got)
+				}
+				assertNoLeak(t, "the created instance", res.rec.Body.String(), "alfred-9")
+				if got := e.secretValue(t, kindNotify, annexID, "password"); got != "alfred-9" {
+					t.Errorf("the stored secret = %q, want the one the body carried", got)
+				}
+			}},
+		{name: "move the URL of an instance holding a secret", method: http.MethodPut, path: roofPath,
+			body: func() any {
+				b := signalBody("", "http://192.0.2.78/", "")
+				b.Version = 1
+				return replaceOf(b)
+			},
+			success: func(t *testing.T, e *s13Env, res s13Result) {
+				// The move drops the stored secret, so it is never sent to the new
+				// origin: one change_url row whose reason records the drop.
+				wantOK(t, e, res, http.StatusOK, "core.integration.change_url secrets_dropped")
+				if got := s13Decode[IntegrationInstance](t, res); got.ID != roofID || got.Version != 2 || got.SecretsSet["password"] {
+					t.Errorf("updated = %+v, want gcpd-roof v2 with no password set", got)
+				}
+				assertNoLeak(t, "the moved instance", res.rec.Body.String(), "alfred-1")
+			}},
+		{name: "delete an instance holding a secret", method: http.MethodDelete, path: roofPath,
+			success: func(t *testing.T, e *s13Env, res s13Result) {
+				wantOK(t, e, res, http.StatusNoContent, "core.integration.delete")
+				if _, ok := e.reg.Config(e.ref); ok {
+					t.Error("the instance is still stored after its delete")
+				}
+				if got := e.secretValue(t, kindNotify, roofID, "password"); got != "" {
+					t.Errorf("the deleted instance's secret = %q, want none", got)
+				}
+			}},
+	} {
+		t.Run(w.name, func(t *testing.T) {
+			serve := func(t *testing.T, e *s13Env, c s13Caller) s13Result {
+				var body any
+				if w.body != nil {
+					body = w.body()
+				}
+				return e.serve(t, w.method, w.path, body, c)
+			}
+			for _, c := range []s13Caller{manageHolder, customAdmin} {
+				t.Run(c.name, func(t *testing.T) {
+					e := newS13Env(t)
+					res := serve(t, e, c)
+					if res.rec.Code != http.StatusForbidden {
+						t.Fatalf("status = %d (%s), want 403", res.rec.Code, res.rec.Body.String())
+					}
+					var prob struct {
+						Code   string `json:"code"`
+						Detail string `json:"detail"`
+					}
+					if err := json.Unmarshal(res.rec.Body.Bytes(), &prob); err != nil {
+						t.Fatalf("problem body %q: %v", res.rec.Body.String(), err)
+					}
+					if prob.Code != "permission_denied" || !strings.Contains(prob.Detail, "core:admin") || !strings.Contains(prob.Detail, "the admin role") {
+						t.Errorf("problem = %+v, want permission_denied naming core:admin and the admin role", prob)
+					}
+					if len(res.denials) != 0 {
+						t.Errorf("stage 13 denied a holder of manage: %+v", res.denials)
+					}
+					assertNoLeak(t, "the refusal", res.rec.Body.String(), "alfred-1")
+					if w.secret != "" {
+						assertNoLeak(t, "the refusal", res.rec.Body.String(), w.secret)
+					}
+					e.wantUntouched(t)
+				})
+			}
+			t.Run(adminHolder.name, func(t *testing.T) {
+				e := newS13Env(t)
+				w.success(t, e, serve(t, e, adminHolder))
+			})
+		})
+	}
 }
 
 // ---- I1: no stored secret to a new origin ---------------------------------
