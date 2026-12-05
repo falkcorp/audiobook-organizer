@@ -5,4 +5,4 @@ CI: cut runner load on GitHub Actions, the main cause of 35-45 minute merge-queu
 - security.yml no longer runs a second, autobuilt CodeQL for go, javascript and actions. codeql.yml already runs all three with the real build and the sanitizer pack, and both uploaded under the same categories, so they overwrote each other's results. npm audit still runs nightly in vulnerability-scan.yml.
 - Docs-only pull requests skip CodeQL, Security, Binary Smoke and Lint Trial. None of them is a required check. Whisper Windows runs only when the Whisper worker's files change.
 - Lint Trial no longer runs in the merge queue: Woodpecker's `checks-lint`, the job it is compared with, never runs there.
-- docs/ci/woodpecker.md: U1's new nightly power-off kills a running `test-native-taglib`. The shutdown must pause the agent and wait for it to go idle first.
+- docs/ci/woodpecker.md: U1's planned nightly power-off (not applied yet) must pause the agent and wait for it to go idle first, or it will kill a running `test-native-taglib`.
