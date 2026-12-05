@@ -1,9 +1,9 @@
 # file: .github/workflows/security.yml
-# version: 2.9.6
+# version: 2.10.0
 # guid: 7f2a3c1d-4e5f-6g7h-8i9j-0k1l2m3n4o5p
-# last-edited: 2026-11-19
+# last-edited: 2026-12-05
 #
-# Security scanning: advanced CodeQL, dependency review, language audits, and
+# Security scanning: dependency review (CodeQL is codeql.yml's), language audits, and
 # Go/NPM dependency submission for supply chain security. Third-party filesystem
 # SARIF scanners are intentionally disabled.
 
@@ -14,6 +14,10 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # Docs-only pull requests skip this workflow (2026-12-05): nothing it checks
+    # reads these paths. Not a required check, so no check is left "expected";
+    # ci.yml's header explains why ci.yml itself keeps no trigger filter.
+    paths-ignore: ['docs/**', '**.md', 'changelog.d/**', 'todo.d/**', '.claude/**', 'agents/**', 'skills/**']
   schedule:
     - cron: '0 2 * * 0' # Weekly Sunday 02:00 UTC
   workflow_dispatch:
@@ -33,11 +37,20 @@ permissions:
 
 jobs:
   advanced-security:
-    name: Advanced CodeQL Security
+    name: Dependency Review and Audits
     uses: falkcorp/github-common/.github/workflows/reusable-security.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
       languages: '["go", "javascript", "actions"]'
-      skip-codeql: false
+      # CodeQL runs in codeql.yml, which builds Go the way ci.yml does (both
+      # modules, libtag1-dev) and loads the sanitizer pack in .github/codeql/.
+      # This reusable job ran a second, autobuilt CodeQL for the same three
+      # languages on every PR and main push (3 more runners, Go ~14 min) and
+      # uploaded under the same /language:<lang> categories, so whichever
+      # finished last replaced the other's results in code scanning (owner
+      # thread, 2026-12-05). Its npm audit step goes with it; npm audit still
+      # runs nightly in vulnerability-scan.yml and dependency review below
+      # still gates new dependencies on PRs.
+      skip-codeql: true
       skip-dependency-review: false
       skip-security-audit: false
     secrets: inherit

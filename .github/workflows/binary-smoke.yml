@@ -1,7 +1,7 @@
 # file: .github/workflows/binary-smoke.yml
-# version: 1.9.3
+# version: 1.10.0
 # guid: 8dad4b58-c626-48e4-9adc-2696ddd2e864
-# last-edited: 2026-11-19
+# last-edited: 2026-12-05
 
 name: Binary Smoke
 
@@ -10,6 +10,10 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # Docs-only pull requests skip this workflow (2026-12-05): nothing it checks
+    # reads these paths. Not a required check, so no check is left "expected";
+    # ci.yml's header explains why ci.yml itself keeps no trigger filter.
+    paths-ignore: ['docs/**', '**.md', 'changelog.d/**', 'todo.d/**', '.claude/**', 'agents/**', 'skills/**']
   workflow_dispatch:
 
 concurrency:
