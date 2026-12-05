@@ -52,6 +52,44 @@ func DurationLooksLikeMillis(fileSize int64, durationSec int) bool {
 		correctedBitsPerSec <= maxPlausibleBitsPerSec
 }
 
+// durationOverBitrateSlack is how far a duration may run past what the file's
+// own bitrate allows (size*8/bitrate) before it is called impossible. The
+// estimate is generous already -- cover art and tags add bytes, never
+// seconds -- so 2x only absorbs a VBR file whose stated bitrate is a nominal
+// value above its real average.
+const durationOverBitrateSlack = 2
+
+// DurationTooLongForFile reports whether durationSec is more audio than a file
+// of fileSize bytes can hold:
+//
+//   - its implied bitrate is below minPlausibleBitsPerSec (no real codec), or
+//   - bitrateKbps is known (> 0) and durationSec exceeds
+//     durationOverBitrateSlack times size*8/bitrate.
+//
+// A 5.1 MB file stored with 11,435 s implies 3.6 kbps: impossible, and at its
+// stated 77 kbps it holds about 530 s. Such a value is not milliseconds
+// (DurationLooksLikeMillis rejects the /1000 reading as multi-Mbps), it is a
+// bad read -- typically a partial download whose header declares the full
+// length. A caller that must decide how long a file is treats it as unknown.
+//
+// Pass bitrateKbps = 0 when the bitrate is a guess: mediainfo fills in 128 or
+// 192 when it cannot read one, and against a 32 kbps file that default would
+// call every real duration four times too long. Unknown size or duration
+// (<= 0) is never judged too long.
+func DurationTooLongForFile(fileSize int64, durationSec, bitrateKbps int) bool {
+	if fileSize <= 0 || durationSec <= 0 {
+		return false
+	}
+	if fileSize*8/int64(durationSec) < minPlausibleBitsPerSec {
+		return true
+	}
+	if bitrateKbps > 0 {
+		expectedSec := fileSize * 8 / (int64(bitrateKbps) * 1000)
+		return int64(durationSec) > durationOverBitrateSlack*expectedSec
+	}
+	return false
+}
+
 // NormalizeDurationSec returns durationSec/1000 when DurationLooksLikeMillis
 // reports the value is milliseconds, else durationSec unchanged. Inputs
 // <= 0 (unknown) are returned unchanged. Pure read-time twin of

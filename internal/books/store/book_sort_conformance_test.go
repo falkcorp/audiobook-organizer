@@ -218,7 +218,7 @@ func TestCreatedAtIndexedMatchesUnindexedWithPredicate(t *testing.T) {
 	}
 	indexed := build([]string{"year", "created_at"})
 	if !CanPushDownSort("created_at") {
-		t.Fatal("created_at should be push-downable with the shipped default set")
+		t.Fatal("created_at should be push-downable with its index enabled")
 	}
 	plain := build([]string{"year"})
 	if CanPushDownSort("created_at") {

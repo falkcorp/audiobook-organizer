@@ -6,7 +6,6 @@
     "internal/audiobooks": 3,
     "internal/batch": 3,
     "internal/books": 3,
-    "internal/books/cutover": 3,
     "internal/books/store": 3,
     "internal/catalog": 3,
     "internal/dedup": 3,
@@ -29,13 +28,14 @@
     "internal/versions": 3
   },
   "estimated": [
+    "internal/books/cutover",
     "internal/diag/flight",
     "internal/server"
   ],
   "weights": {
     "internal/books": 3251,
     "internal/plugins/maintenance": 1155,
-    "internal/books/cutover": 1122,
+    "internal/books/cutover": 3000,
     "internal/undo": 764,
     "internal/books/store": 547,
     "internal/server/handlers": 530,

@@ -215,3 +215,34 @@ func TestResolveBootPaths_ConfigFileWithHEADKeysIsRefused(t *testing.T) {
 		assert.NotContains(t, err.Error(), "flat key names")
 	}
 }
+
+// ResolveBootPathsReadOnly resolves what ResolveBootPaths does where the state
+// directory exists, and where it does not it refuses and creates nothing:
+// ResolveBootPaths makes the directory, as the boot would.
+func TestResolveBootPathsReadOnly_ResolvesAnExistingStateDirAndCreatesNone(t *testing.T) {
+	state, _, _ := bootPathsSandbox(t)
+	wantDB, wantDir, err := ResolveBootPaths(context.Background(), Module(), BootInputs{})
+	require.NoError(t, err)
+	db, dir, err := ResolveBootPathsReadOnly(context.Background(), Module(), BootInputs{})
+	require.NoError(t, err)
+	assert.Equal(t, wantDB, db)
+	assert.Equal(t, wantDir, dir)
+	assert.Equal(t, state, dir)
+
+	// A state directory that does not exist: refused, not created.
+	root := t.TempDir()
+	missing := filepath.Join(root, "batcave", "state")
+	t.Setenv(config.SecureStateDirEnv, missing)
+	config.ResetStateDirForTest()
+	_, _, err = ResolveBootPathsReadOnly(context.Background(), Module(), BootInputs{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no state directory exists")
+	_, serr := os.Lstat(filepath.Join(root, "batcave"))
+	assert.True(t, os.IsNotExist(serr), "the read-only resolve created %s: %v", filepath.Join(root, "batcave"), serr)
+
+	// The create-mode resolve makes it (the control).
+	_, _, err = ResolveBootPaths(context.Background(), Module(), BootInputs{})
+	require.NoError(t, err)
+	_, serr = os.Stat(missing)
+	assert.NoError(t, serr, "ResolveBootPaths creates the state directory")
+}

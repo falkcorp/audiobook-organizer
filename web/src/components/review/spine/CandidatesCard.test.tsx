@@ -18,7 +18,7 @@ import {
   createLimiter,
   type CandidateQuery,
 } from './candidateLoader';
-import type { CandidatesContext } from './CandidatesCard';
+import { foundViaLabel, type CandidatesContext } from './CandidatesCard';
 
 vi.mock('../../../services/api');
 
@@ -163,6 +163,27 @@ describe('Candidates view', () => {
       .map((el) => el.querySelector('.MuiTypography-body2')?.textContent);
     expect(titles).toEqual(['High', 'Cached Pick', 'Low']);
     expect(within(list).getAllByText('How this score was reached')).toHaveLength(3);
+  });
+
+  it('shows which stand-in found a candidate and marks a transcript that disagrees with the title', async () => {
+    const viaTranscript = {
+      ...cand('Found By Transcript', 0.9),
+      search_query_source: 'transcribed_title',
+      search_query: 'Found By Transcript',
+      transcript_disagrees: true,
+    } as MetadataCandidate;
+    const viaFolder = { ...cand('Found By Folder', 0.8), search_query_source: 'folder_title' };
+    const plain = { ...cand('Plain Hit', 0.7), search_query_source: 'title' };
+    const loader = new CandidateLoader(() => Promise.resolve([viaTranscript, viaFolder, plain]));
+    renderCards([row('b1')], { loader, apply: vi.fn() });
+    await screen.findByText('Found By Transcript');
+
+    const items = screen.getAllByTestId('candidate-item');
+    expect(within(items[0]).getByText('Found via transcript')).toBeInTheDocument();
+    expect(within(items[0]).getByText('Transcript disagrees with title')).toBeInTheDocument();
+    expect(within(items[1]).getByText('Found via folder name')).toBeInTheDocument();
+    expect(within(items[1]).queryByTestId('transcript-disagrees-chip')).not.toBeInTheDocument();
+    expect(within(items[2]).queryByTestId('found-via-chip')).not.toBeInTheDocument();
   });
 
   it('orders the list and the Best match chip by rank_score, and Apply sends the clicked candidate', async () => {
@@ -540,5 +561,50 @@ describe('Not the best match (thumbs-down)', () => {
     await waitFor(() => expect(apply).toHaveBeenCalled());
     await act(async () => {});
     expect(api.recordCandidateFeedback).not.toHaveBeenCalled();
+  });
+});
+
+describe('foundViaLabel', () => {
+  it('names the stand-in that found a candidate and stays quiet for the ordinary ones', () => {
+    expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'transcribed_title' })).toBe(
+      'Found via transcript'
+    );
+    expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'folder_title' })).toBe(
+      'Found via folder name'
+    );
+    expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'file_stem' })).toBe(
+      'Found via file name'
+    );
+    expect(foundViaLabel({ ...cand('A', 0.9), search_query_source: 'title' })).toBe('');
+    expect(foundViaLabel(cand('A', 0.9))).toBe('');
+  });
+});
+
+describe('foundViaLabel for the identifier stage', () => {
+  it('names where the identifier came from and the identifier itself', () => {
+    expect(
+      foundViaLabel({
+        ...cand('Batman: Year One', 0.9),
+        search_query_source: 'asin_folder_name',
+        search_query: 'B0GOTHAM99',
+      })
+    ).toBe('Found via ASIN in folder name (B0GOTHAM99)');
+    expect(
+      foundViaLabel({
+        ...cand('Hush', 0.9),
+        search_query_source: 'isbn_file_name',
+        search_query: '9780000000019',
+      })
+    ).toBe('Found via ISBN in file name (9780000000019)');
+    expect(foundViaLabel({ ...cand('Hush', 0.9), search_query_source: 'isbn' })).toBe(
+      "Found via the book's ISBN"
+    );
+    expect(
+      foundViaLabel({
+        ...cand('Hush', 0.9),
+        search_query_source: 'asin_file_name',
+        search_query: 'B0ARKHAM11',
+      })
+    ).toBe('Found via ASIN in file name (B0ARKHAM11)');
   });
 });

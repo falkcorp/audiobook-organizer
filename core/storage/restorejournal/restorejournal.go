@@ -53,6 +53,10 @@ type Intent struct {
 	// it creates the intent; 0 when the store had no head. Carried here so a
 	// `staged` record P0a writes (ensureStaged) says the same as one Stage wrote.
 	OutgoingSeq uint64 `json:"outgoing_seq,omitempty"`
+	// Evidence is what an offline restore gathered before it staged, which the
+	// journal's marker_written{HooksOwed} record copies. An online stager
+	// gathers none, so its restore's record carries none.
+	Evidence *Evidence `json:"evidence,omitempty"`
 	// KindRewrite (§5S.3.13 "M8"): the step ID of the M8 that staged it, so
 	// each M8 reads only its own journals, and the name of the upgrade
 	// attempt's checkpoint it ran under (storage.DB.AttemptCheckpoint), so
@@ -170,6 +174,12 @@ type Record struct {
 	// escape from a failed journal included, DATA-7); the next journaling
 	// boot runs them with the source's boundary (05-backup §5B.3.6).
 	HooksOwed bool `json:"hooks_owed,omitempty"`
+	// Evidence ("applied_offline", and "marker_written" with HooksOwed): the
+	// raw facts of the restore, for the next identity boot to decide whether
+	// the hooks are owed. nil on a marker_written{HooksOwed} (an online-staged
+	// restore gathers none) reads as owed; nil on an applied_offline from a
+	// build before this field is a known gap, whose rule is the next boot's.
+	Evidence *Evidence `json:"evidence,omitempty"`
 	// StepID, Attempt and DBPath (KindRewrite "staged" only): the staging
 	// M8's step ID, its attempt checkpoint and the store's path, copied from
 	// the intent, so M8 finds its own journals of this store after

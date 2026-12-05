@@ -360,9 +360,10 @@ func (h *Handler) sizeKeys(ids []string) (map[string]clientSortKey, error) {
 //
 // Keys are AudioBooth's SeriesService.SortBy raw values. Series rows carry no
 // timestamps of their own, so the date keys are derived from the series' served
-// books (seriesBooksBuilt): addedAt = the first book's CreatedAt (when the
-// series first appeared in the library), lastBookAdded = the newest book's
-// CreatedAt, lastBookUpdated = the newest book UpdatedAt. numBooks is the served
+// books (seriesBooksBuilt): addedAt = the first book's added time
+// (EffectiveAddedAt: when the series first appeared in the library),
+// lastBookAdded = the newest book's added time, lastBookUpdated = the newest
+// book UpdatedAt. numBooks is the served
 // book count -- the same number the row's numBooks reports.
 func sortSeries(series []database.Series, sortBy string, desc bool, bySeries map[int]seriesBooksBuilt) {
 	byName := func(i, j int) bool {

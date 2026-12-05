@@ -8,6 +8,7 @@ package books
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,9 +32,12 @@ import (
 // signs the guest in, and its response carries no books secret); the claim is
 // then one call to books' POST /api/v1/auth/phone-key/claim with that session.
 //
-// Cloudflare is faked below the clients, at http.DefaultTransport (both clients
-// build a nil-Transport http.Client), so the production mint code runs unchanged
-// and no test seam exists in production code.
+// Cloudflare is faked below the clients, in the transport of the one http.Client
+// the server hands its Cloudflare API clients (server.WithCloudflareHTTPClient,
+// set through withCloudflareHTTP), so the production mint code runs unchanged.
+// Nothing swaps http.DefaultTransport: that write is process-wide, and its restore
+// at the test's end raced the server's background goroutines (the revoke on a
+// disabled account), which read the global until their work has drained.
 
 const (
 	claimAccountID = "0123456789abcdef0123456789abcdef"
@@ -54,12 +58,54 @@ type cloudflareFake struct {
 	tokens  int
 	deleted int
 	include []any
-	next    http.RoundTripper
+	// guests, when set (routeGuestPolicy), answers the guests' e-mail policy.
+	guests *gpCF
+}
+
+// newCloudflareFake is an empty fake. Its client reaches nothing else: a request
+// to any host but Cloudflare's API fails the call instead of leaving the process.
+func newCloudflareFake() *cloudflareFake { return &cloudflareFake{} }
+
+// client is the http.Client a server sends its Cloudflare API calls through.
+func (f *cloudflareFake) client() *http.Client { return &http.Client{Transport: f} }
+
+// routeGuestPolicy makes g answer the guests' e-mail policy, so one fake serves
+// both Cloudflare halves, told apart by policy id. It may be called after the
+// boot: the route is read under the fake's lock on every request.
+func (f *cloudflareFake) routeGuestPolicy(g *gpCF) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.guests = g
+}
+
+// withCloudflareHTTP hands the booted server hc for its Cloudflare API clients.
+// It must be the FIRST module wrapper of a boot: it sets a field of books'
+// own module, which a later wrapper hides, and the server is built in Register.
+func withCloudflareHTTP(hc *http.Client) func(module.Module) module.Module {
+	return func(m module.Module) module.Module {
+		bm, err := asBooks(m)
+		if err != nil {
+			panic("withCloudflareHTTP must be the first module wrapper of the boot: " + err.Error())
+		}
+		bm.cloudflareHTTP = hc
+		return m
+	}
 }
 
 func (f *cloudflareFake) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != "api.cloudflare.com" {
-		return f.next.RoundTrip(r)
+		return nil, fmt.Errorf("cloudflareFake: unexpected request to host %q", r.URL.Host)
+	}
+	f.mu.Lock()
+	guests := f.guests
+	f.mu.Unlock()
+	if guests != nil && strings.Contains(r.URL.Path, "/access/policies/"+claimGuestsPolicyID) {
+		rec := httptest.NewRecorder()
+		guests.ServeHTTP(rec, r)
+		res := rec.Result()
+		res.Request = r
+		res.Body = io.NopCloser(strings.NewReader(rec.Body.String()))
+		return res, nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -112,15 +158,6 @@ func (f *cloudflareFake) revoked() int {
 	return f.deleted
 }
 
-func installCloudflareFake(t *testing.T) *cloudflareFake {
-	t.Helper()
-	f := &cloudflareFake{next: http.DefaultTransport}
-	orig := http.DefaultTransport
-	http.DefaultTransport = f
-	t.Cleanup(func() { http.DefaultTransport = orig })
-	return f
-}
-
 // bootGuestKeyApp boots the composition with the phone-app key feature on; wrap,
 // when given, wraps the books module as runComposedWith takes it.
 func bootGuestKeyApp(t *testing.T, wrap ...func(module.Module) module.Module) (*runningApp, *cloudflareFake) {
@@ -153,6 +190,8 @@ func bootGuestKeyWithMail(t *testing.T, mailHost, mailPort string, wrap ...func(
 	t.Setenv("ABO_INTEGRATIONS_NOTIFY_EMAIL_PORT", mailPort)
 	t.Setenv("ABO_INTEGRATIONS_NOTIFY_EMAIL_FROM", "alfred@batcave.example")
 	port, _ := strconv.Atoi(mailPort)
+	cf := newCloudflareFake()
+	wrap = append([]func(module.Module) module.Module{withCloudflareHTTP(cf.client())}, wrap...)
 	r := runComposedWith(t, func(c *config.Config) {
 		c.EnableAuth = true
 		c.CFAccountID = claimAccountID
@@ -163,9 +202,7 @@ func bootGuestKeyWithMail(t *testing.T, mailHost, mailPort string, wrap ...func(
 		c.PublicBaseURL = "https://batcave.example"
 		c.SMTPHost, c.SMTPPort, c.SMTPFrom = mailHost, port, "alfred@batcave.example"
 	}, nil, nil, nil, wrap...)
-	// After the boot, not before: Register clones http.DefaultTransport as an
-	// *http.Transport and panics on any other RoundTripper.
-	return r, installCloudflareFake(t)
+	return r, cf
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any, ck *http.Cookie) *httptest.ResponseRecorder {

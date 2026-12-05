@@ -81,7 +81,7 @@ func TestRenameRetry_PersistentFailureRecordsEachPairAndFails(t *testing.T) {
 			return s.RunApplyPipelineRenameOnly(context.Background(), "b1", b, Unattended)
 		}},
 		{"runApplyPipeline", func(s *Service, b *database.Book) error {
-			_, err := s.runApplyPipeline(context.Background(), "b1", b, "b1", Unattended, nil)
+			_, err := s.runApplyPipeline(context.Background(), "b1", b, "b1", Unattended, true, true, nil)
 			return err
 		}},
 	} {
