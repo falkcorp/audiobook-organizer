@@ -1,5 +1,5 @@
 # file: .github/workflows/ci.yml
-# version: 3.47.3
+# version: 3.48.1
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
 # last-edited: 2026-12-05
 
@@ -182,6 +182,14 @@ jobs:
             go=false; web=false
             while IFS= read -r f; do
               case "$f" in web/*|core/web/*|scripts/ci/build_web.sh|scripts/ci/ensure_core_web.sh|.github/workflows/*) web=true ;; esac
+              # Files OUTSIDE web/ that the vitest suite reads as inputs (it parses Go
+              # sources and goldens). A change to one can fail Frontend Unit Tests, so it
+              # is a web input. Missing this let #5163 add a def id (Go-only diff) that
+              # left main red. scripts/tests/test_ci_classifier.py scans the web tests
+              # for every such path and fails when one has no case here.
+              case "$f" in
+                internal/books/cutover/kindrename/*|internal/querygrammar/testdata/*|internal/server/handlers/testdata/review_query_cases.json|internal/search/bleve_translator.go|internal/search/document.go|internal/search/field_routing.go|internal/audiobooks/service_types.go|internal/playlist/evaluator.go|docs/search-syntax.md) web=true ;;
+              esac
               case "$f" in
                 # Generated from Go (tools/cmd/opsgen); the Go job's ops-check
                 # must run when only the generated file changed.
@@ -924,7 +932,7 @@ jobs:
         env:
           WHISPER_TESTS_REQUIRE_FFMPEG: "1"
         run: |
-          python3 -m pip install --quiet fastapi httpx pytest python-multipart
+          python3 -m pip install --quiet -c scripts/ci/whisper-test-constraints.txt fastapi httpx pytest python-multipart
           python3 -m pytest -v -rs \
             scripts/tests/test_whisper_mlx_server.py \
             scripts/tests/test_whisper_mlx_pins.py \
