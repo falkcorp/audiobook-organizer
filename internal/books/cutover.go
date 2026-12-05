@@ -52,7 +52,7 @@ func StandaloneSpec(base storage.Spec) storage.Spec {
 	// Only the level steps and the claims are applied (Flip.Spec reads nothing
 	// else): the data steps need M2's inputs, which a standalone open has none
 	// of and never runs, so this is the shape alone (cutover.NewFlipShape).
-	return cutover.NewFlipShape(flipShapeOptions()).Spec(base)
+	return withUpgradeFloor(cutover.NewFlipShape(flipShapeOptions()).Spec(base))
 }
 
 // StandaloneOptions is o with the flip's storage declarations added for an open
