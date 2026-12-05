@@ -38,16 +38,24 @@ const torrentCompletePct = 100
 // result so a caller can say that part of the answer is unknown, with a
 // bounded, sorted sample of what was refused and why, for the log.
 //
-// Paths are as Deluge reports them. The app and Deluge are taken to see the
-// same filesystem, as ProtectedPathCache and DiscoverUnimported already do:
-// there is no Deluge path-mapping setting to translate with.
+// Paths are returned as THIS host sees them: each torrent's save_path is
+// translated through deluge_path_mappings (PathMapper) before the name is
+// joined on, exactly as DiscoverUnimported and ProtectedPathCache do. The
+// scanner compares these paths to files it walks on this host, so a
+// container-spelled save_path left untranslated would name a folder no host
+// file is under and the unfinished torrent would not be skipped. With no rows
+// configured (or no row covering a save_path) the path is Deluge's own
+// spelling, the old behaviour. The mapper is read once per call, so every
+// torrent in one answer is translated against the same configuration.
 func UnfinishedContentPaths(torrents map[string]TorrentStatus) UnfinishedTorrents {
 	var out UnfinishedTorrents
+	mapper := ConfiguredPathMapper()
 	for _, t := range torrents {
 		if t.Progress >= torrentCompletePct {
 			continue
 		}
-		p, reason := contentPath(t.SavePath, t.Name)
+		savePath, _ := mapper.ToLocal(t.SavePath)
+		p, reason := contentPath(savePath, t.Name)
 		if reason != "" {
 			out.Unplaceable++
 			out.UnplaceableSample = append(out.UnplaceableSample, UnplaceableTorrent{Name: t.Name, Reason: reason})

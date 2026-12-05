@@ -1,7 +1,7 @@
 // file: core/kernel/stoporder_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 059e27d6-41ec-4378-a91e-2addd27673e8
-// last-edited: 2026-11-11
+// last-edited: 2026-12-02
 
 package kernel
 
@@ -193,5 +193,37 @@ func TestStartCoreServices_AuditWriterOutlivesRunsContext(t *testing.T) {
 	}
 	if got != 1 {
 		t.Errorf("records emitted after Run's context ended = %d, want 1 written", got)
+	}
+}
+
+// TestStartCoreServices_IsIdempotent: coretest's harness starts the core
+// services and a later App.Run starts them again; the second start is a no-op
+// that returns nil, and the writer still runs and writes.
+func TestStartCoreServices_IsIdempotent(t *testing.T) {
+	db := bootAuditDB(t, auditOwnerSpec())
+	s, err := buildAudit(t.Context(), db, slog.New(slog.DiscardHandler), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := &Kernel{audit: s}
+	for i := range 2 {
+		if err := k.startCoreServices(t.Context()); err != nil {
+			t.Fatalf("startCoreServices call %d = %v, want nil", i+1, err)
+		}
+	}
+	actor := audit.Actor{UserID: "selina_kyle", Username: "Selina Kyle"}
+	s.Emit(t.Context(), audit.Event{Action: "core.auth.login", Outcome: audit.Failure, Actor: actor, Reason: "bad_password"})
+	if err := k.stopCoreServices(t.Context(), time.Now().Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var got int
+	for _, err := range s.Query(t.Context(), audit.Filter{ActorUserID: "selina_kyle"}) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got++
+	}
+	if got != 1 {
+		t.Errorf("records written after a double start = %d, want 1", got)
 	}
 }

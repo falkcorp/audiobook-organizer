@@ -59,6 +59,11 @@ type TorrentStatus struct {
 	// TotalSize is filled by ListTorrents (and the detail reads); GetTorrent
 	// does not request total_size.
 	TotalSize int64 `json:"total_size"`
+	// TimeAdded is when Deluge was given the torrent, Unix seconds (may be
+	// fractional); 0 means unknown. It is requested by the list read as well as
+	// the detail read, because a torrent still fetching its metadata looks
+	// exactly like one that lost it except for how recently it was added.
+	TimeAdded float64 `json:"time_added"`
 }
 
 // TorrentFile is one entry of Deluge's `files` status field. Path is relative
@@ -77,18 +82,57 @@ type TorrentDetail struct {
 	// Ratio is share ratio; Deluge reports -1 when total_done is 0.
 	Ratio          float64       `json:"ratio"`
 	SeedingTime    int64         `json:"seeding_time"` // seconds
-	TimeAdded      float64       `json:"time_added"`
 	CompletedTime  float64       `json:"completed_time"`
 	IsFinished     bool          `json:"is_finished"`
 	Files          []TorrentFile `json:"files"`
 	FileProgress   []float64     `json:"file_progress"`
 	FilePriorities []int         `json:"file_priorities"`
 	TotalDone      int64         `json:"total_done"`
+	// PieceLength is the torrent's piece size in bytes; 0 means Deluge did not
+	// report it. A piece is the smallest span Deluge verifies, so a hole shorter
+	// than one cannot be a stretch of unwritten data.
+	PieceLength int64 `json:"piece_length"`
 }
 
-// AbsPath returns the on-disk path of one of the torrent's files.
+// AbsPath returns the on-disk path of one of the torrent's files, on THIS
+// host: the save path is mapped through deluge_path_mappings (PathMapper), so
+// a container-spelled save path resolves to the file the organizer can open.
 func (d TorrentDetail) AbsPath(f TorrentFile) string {
-	return filepath.Join(d.SavePath, f.Path)
+	return filepath.Join(LocalPath(d.SavePath), f.Path)
+}
+
+// LocalContentPath is the torrent's top-level content (its single file, or its
+// folder) on this host: save_path mapped through deluge_path_mappings, joined
+// with the torrent name. It is the only path a torrent whose metadata Deluge
+// lost (no file list) still offers.
+func (t TorrentStatus) LocalContentPath() string {
+	return filepath.Join(LocalPath(t.SavePath), t.Name)
+}
+
+// MetadataLost reports a torrent Deluge no longer has the .torrent metadata
+// for: it reports no size and (in a detail read) no files. Such a torrent stays
+// "Downloading" forever, Deluge never fires its completion (so no label move
+// runs), and nothing that reads its file list can match it to a book.
+//
+// A magnet link Deluge has only just been given also reports no size until the
+// swarm has supplied the metadata; FetchingMetadata tells that case apart.
+func (t TorrentStatus) MetadataLost() bool { return t.TotalSize <= 0 }
+
+// MetadataFetchGrace is how long after being added a torrent with no size is
+// taken to be a magnet still fetching its metadata rather than one that lost it.
+// Fetching normally takes seconds to minutes; the torrents Deluge actually lost
+// the metadata of were added months ago.
+const MetadataFetchGrace = time.Hour
+
+// FetchingMetadata reports a torrent that has no size yet but was added within
+// MetadataFetchGrace of now: a fresh magnet, not a metadata-lost torrent. An
+// unknown add time (0) never counts, so a torrent is only exempted on evidence.
+func (t TorrentStatus) FetchingMetadata(now time.Time) bool {
+	if !t.MetadataLost() || t.TimeAdded <= 0 {
+		return false
+	}
+	age := now.Sub(time.Unix(int64(t.TimeAdded), 0))
+	return age < MetadataFetchGrace
 }
 
 var (
@@ -285,13 +329,13 @@ func (c *Client) LoginContext(ctx context.Context) error {
 // torrentFields is the standard field set requested from Deluge.
 // label comes from the Label plugin; Deluge returns "" if it isn't installed
 // or if the torrent has no label — both are safe to ignore.
-var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "label", "total_size"}
+var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "label", "total_size", "time_added"}
 
 // torrentDetailFields is torrentFields plus the cleanup-decision fields. It is
 // built from a copy so the two lists cannot drift.
 var torrentDetailFields = append(append([]string{}, torrentFields...),
-	"ratio", "seeding_time", "time_added", "completed_time", "is_finished",
-	"files", "file_progress", "file_priorities", "total_done")
+	"ratio", "seeding_time", "completed_time", "is_finished",
+	"files", "file_progress", "file_priorities", "total_done", "piece_length")
 
 // ListTorrents returns all torrents with the standard field set.
 func (c *Client) ListTorrents() (map[string]TorrentStatus, error) {
@@ -435,6 +479,14 @@ const detailChunkSize = 50
 // request, sorted by hash. Hashes Deluge does not know are silently omitted
 // from the result, so callers must compare input against output.
 func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
+	return c.ListTorrentDetailsContext(context.Background(), hashes)
+}
+
+// ListTorrentDetailsContext is ListTorrentDetails bound to ctx: the login and
+// every chunk's request abort when ctx is done, and the returned error then
+// wraps ctx's error, so a caller can bound the whole read far below the
+// client's 5-minute transport timeout.
+func (c *Client) ListTorrentDetailsContext(ctx context.Context, hashes []string) ([]TorrentDetail, error) {
 	ids := make([]string, 0, len(hashes))
 	for _, h := range hashes {
 		id, err := NormalizeTorrentID(h)
@@ -447,12 +499,12 @@ func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
 	if len(ids) == 0 {
 		return out, nil
 	}
-	if err := c.Login(); err != nil {
+	if err := c.LoginContext(ctx); err != nil {
 		return nil, err
 	}
 	for start := 0; start < len(ids); start += detailChunkSize {
 		end := min(start+detailChunkSize, len(ids))
-		result, err := c.callAuthed("core.get_torrents_status",
+		result, err := c.callAuthedCtx(ctx, "core.get_torrents_status",
 			map[string]any{"id": ids[start:end]}, torrentDetailFields)
 		if err != nil {
 			return nil, err
