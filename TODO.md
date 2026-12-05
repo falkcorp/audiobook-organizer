@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.67 -->
+<!-- version: 10.78.68 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-12-03 -->
+<!-- last-edited: 2026-12-04 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,99 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **W6-B3A-COREQ** B3-a: fill ABO's `app.Options.RouteCoRequirements` with
+      `AllOf(books:integrations.manage)` (a list of `httpapi.CoRequirement`
+      entries, `Route` plus `Need`) for the six integrationhttp manage routes
+      (`createIntegrationInstance`, `updateIntegrationInstance`,
+      `deleteIntegrationInstance`, `testIntegration`, `testIntegrationInstance`,
+      `releaseIntegrationInstanceHold`), and a per-value entry
+      `{Route: "getIntegrationInstanceHealth", Param: "kind", Value:
+      "download", Need: AllOf(books:integrations.manage)}` for the download kind
+      of the health route (its own requirement is `core:integrations.read`; the
+      other kinds stay as they are), plus the download test route if #5084's
+      table says so, per 05-rbac section 6.1 and `internal/books/atoms.go`. The core mechanism shipped with an empty ABO
+      list, and `integrationhttp` is not mounted by the kernel yet, so these routes
+      are not served at all until it is; when it is, they admit on
+      `core:integrations.manage` alone until the entries land. The list must be passed from every `app.Options` ABO builds (a
+      non-empty list refuses boot without identity boot and a catalog).
+      The `app.Options` hunk overlaps the F5-18 flip-r2/r3, F6-03 flip and F4-08
+      branches (only F4-08 is on main; the f5-18-flip-r3 diff also touches
+      `core/app/app.go`, `core/app/options.go`, `core/kernel/kernel.go` and
+      `core/kernel/boot.go`, which this change edits too). This change also
+      removes the exported `Kernel.StartTasks`; open flip branches that call it
+      (`coretest/harness.go`, and the test files `core_kinds_test.go`,
+      `module_tasks_test.go`, `ops_series_test.go`, `core_kinds_start_test.go`)
+      break on rebase: the fix is mechanical, `StartTasks` becomes `startTasks`.
+
+- [ ] **Deluge stranded downloads: follow-ups to the path-mapping and stranded-preview fix**
+  - [ ] Scheduled stranded-download check in the deluge plugin (owner's choice, 11-29): a report-only op on a schedule that runs the same classification as `GET /api/v1/deluge/discover?stranded=true` and records the count and list, never importing. It needs the op registries (kinds, op_ids and write-op-modes goldens, books schedules, kindrename map, operation labels, rbacreach verdicts).
+  - [ ] `deluge.link-backfill` cannot link a torrent whose metadata Deluge lost: `prepare` builds its candidate files from Deluge's file list, which is empty for such a torrent. Already-imported content of those torrents stays unlinked. Add a metadata-less path that walks the mapped content path (outside `prepare`, which does no I/O) under the same hash budget and cross-seed checks.
+  - [ ] Organizer-to-Deluge direction: `MoveStorage` and the path-update op send this host's paths to Deluge unmapped. With `deluge_path_mappings` set, map them back (to-remote) before sending, and refuse a path no row covers.
+  - [ ] Cutover M6 carries blob `itunes.path_mappings` into `core.library.mappings` but not `deluge_path_mappings` (Source `download:deluge`); add it, and it must land before F7; then have the Deluge readers take the mappings from core after the fold. The rename-table row already names the target.
+  - [ ] Discovery tier 2 indexes only each book's `file_path`. Content imported unlinked and then organized as a copy keeps its download path only on a `book_file` row (possibly retired), so the stranded list can offer it again. Index `book_file` paths, retired ones included, without loading every row per call.
+  - [ ] After the mapping is set in prod: run `scripts/deluge_stranded_preview.py`, review the list with the owner, then import the approved ones through the existing per-torrent discover import or the folder import (no new import paths).
+
+- [ ] **CORE-HELLO-CRASH-MATRIX-HEADROOM** `go test -race` of core's `examples/hello` ran 1467 s, 1451 s and 1066 s on core-ci's 25 minute (1500 s) per-binary limit and died at 1500 s once the runner was loaded (PR 5158). Most of it (about 1440 s on CI, about 165 of 210 s on a 10-core laptop under load 20 to 37) is `TestBootCrashMatrix` (22 serial fixtures in the `hello` scenario, plus the level-step, poisoned-step and data-migration cells, all CPU-bound under -race); the spec compile test is about 10 s to 60 s. Splitting the matrix into more test functions or packages does not help because it is CPU-bound and `go test ./...` runs packages at the same time on the same cores. `test-short`'s `-timeout` is now 40m (owner's choice, 2026-12-02), which gives the headroom but does not make the matrix cheaper; what remains is making it cheaper. Pick one: run only a `Scenario.Parts` slice of the matrix under `-short` and the full matrix in nightly (loses merge-gate coverage), or run the 22 fixtures of the `hello` scenario concurrently under one shared worker limit instead of one `Run` per parallel cell (measure first). Neither is applied.
+
+- [ ] **Deluge stranded downloads: owner decisions of 2026-12-02**
+  - [ ] Fingerprint work routing (owner ruled ALLOW for now, 2026-12-02): discovery tier 4 (content fingerprint) runs a local `fpcalc` decode, up to 300 s per matching candidate, inside the `GET` discover handler once `deluge_path_mappings` is set. This bends the no-decodes-on-the-server rule and ignores the Mac fingerprint workers; the owner accepted it as a stopgap. Later: build a routing system that sends fingerprint work to whichever systems are healthy, judged from the status of the systems reporting to Prometheus, so the decode leaves the request path and the server.
+  - [ ] Refuse `MoveStorage` and the path-update op for any torrent whose save path was mapped, until a reverse (to-remote) mapping exists (defence in depth, owner decision 2026-12-02). Today `deluge_move_enabled` defaults to false (decision D57), so this is a guard on the day someone enables it, not a live hole. It complements the organizer-to-Deluge follow-up above, which adds the reverse mapping itself.
+
+- [ ] **NAME-IDENTIFIERS-BACKFILL-KIND** `maintenance.name-identifiers-backfill` is a HEAD-only op (the same shape `maintenance.reparse-file-intros` shipped in): it has a kind-rename map entry (`books.maintenance.name-identifiers-backfill`) but no native `tasks.Task` kind. F5-18's `TestKindRenameMapCoversLedger` needs every ledger op registered as a kind on the flip build (dated 12-06..12-12), so both ops need a native kind (rule R3: Writes books, resume from zero, mode from the start request, the core shared with the HEAD shell) before the flip, or the op is gone after it. Check what the flip build does with the two before relying on either after the flip.
+- [ ] **NAME-IDENTIFIERS-BSG-GUARD** Battlestar Galactica is guarded only inside `maintenance.name-identifiers-backfill` (`nameIdentIsBSG`); `internal/franchise` has no entry for it, so every other bulk op and the tag-franchise fixer still treat a Battlestar Galactica book as ordinary. Owner decision: add it to `internal/franchise` (one definition for every bulk op, which changes detection library-wide) or keep it per-op. If it moves, delete the local match and its test.
+- [ ] **NAME-IDENTIFIERS-REVERT** A live `maintenance.name-identifiers-backfill` result lists every book it wrote (book id and the values; the stored value before a write is always empty) but records no op-level undo journal row, so reverting a bad sample means clearing `NameIdentifiers` on the listed ids by hand. Add `RecordOperationChange` rows (as `maintenance.author-path-link` does) if an op-level revert is wanted.
+
+- [ ] **VET-DARWIN-MQ-LIMIT** `vet-darwin` has the defect `vet-integration` just lost: in the merge queue its step limit is 20 minutes inside a 20-minute job (`timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}`), so the step limit can never fire, and a slow run is cancelled at the job limit and takes 5 more minutes to stop. Give it one step limit strictly inside a longer job limit, sized from its own measured runs (107 jobs of 2026-11-29 to 2026-12-02, successful p50 700 s, p90 836 s, max 938 s).
+- [ ] **MAINTENANCE-PKG-COMPILE-MEMORY** The test variant of `internal/plugins/maintenance` (288k lines in 577 files) is the critical path of every vet and every test build: one compile of 69 s peaking near 10 GiB of resident memory on a loaded darwin/arm64 machine with go1.27.4, with `internal/audiobooks` (5 GiB) and `internal/server` (4.4 GiB) after it. A 16 GiB runner running them together is at risk of thrashing or being killed, which would look like the `vet-integration` runs that never finish. `GOMEMLIMIT=4GiB` does not help (the compile ran 2x or more slower). Measure peak memory on the CI runner first, then split the package.
+- [ ] **VET-INTEGRATION-NARROW-TO-TAG** Only 4 of 225 root packages (`internal/itunes`, `internal/server`, `internal/testutil`, `internal/transcode`) and none of core's change their file set under `-tags integration`; every other package repeats the compile `Go Vet & Build` and core's own `make ci` already do (same GOOS, GOARCH, cgo and toolchain). Vetting only the packages the tag changes, plus everything that imports them, would cut a cold `vet-integration` by about 40 percent, measured locally on a loaded machine: 34 packages (those four, their importers and the packages whose tests import them) took 746 CPU-seconds and 122 s of wall time against 1,285 CPU-seconds and 192-199 s for the whole run, because `internal/server` pulls most of the compile in with it. It changes the check's stated scope ("every package of both modules") and makes it depend on those other gates staying, so it is an owner decision, not part of the limit fix.
+
+- [ ] **Chapters for every book (owner 2026-12-03).** Single-file books with no chapter markers first (they show one whole-book chapter today). Source ladder embedded → provider by ASIN → detected (silence candidates + spoken announcements) → one-per-file, and every accepted set is checked by transcribing ~20 s windows around each boundary on the Mac/u0 whisper worker (never prod). Steps C0-C5 in `docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md` §8a.
+
+- [ ] **KNOWN-DURATION-IMPOSSIBLE-CALLERS** `KnownDurationAtPath`'s other callers (the duration backfill and `folder_books_fixer`) still accept a stored duration longer than the file's size can hold; the scanner's grouping now rejects those through `store.DurationTooLongForFile` (#5175). Route the two callers through the same plausibility check. Related, only if the cost shows: a file whose duration is rejected as implausible is probed again on every scan that reaches it (noted at `groupFileDurationSec`); a failure cache keyed by path, size and mtime would fix it.
+
+- [ ] **MANUAL-IMPORT-BUTTON** Add a manual import button that takes a file or a folder and finds everything audiobook-shaped inside it (owner ask 2026-12-02: "we need to add a manual import button ... we should be able to give it a file or folder and it find everything in that file or folder"). Goal: the owner can point the app at any path on the server, one file or a whole tree, and get every audio file under it imported, without waiting for a scan of a configured import path.
+
+  What exists today (read from the code at origin/main, 2026-12-03):
+  - Single-file import: `POST /api/v1/import/file` (`internal/server/wire_library_routes.go`, handler `filesystemH.ImportFile` in `internal/server/handlers/filesystem.go`, work in `internal/importer/service.go`, permission `scan.trigger`). Web client `importFile(filePath, organize)` in `web/src/services/api.ts`.
+  - Single-file UI: the "Import Audiobook File" dialog (text field "Import file path", `ServerFileBrowser`, organize checkbox) rendered by `web/src/components/library/LibraryDialogs.tsx`, state in `web/src/pages/Library.tsx`. It takes ONE path and `handleServerBrowserSelect` only accepts directories for the import-path picker, so a folder is not a supported input there.
+  - Folder route: PR #5159 (open, not on main) adds `POST /api/v1/import/folder`, which imports ONE folder as ONE book. That is not "find everything": it does not recurse into subfolders and does not split a tree into books. It has no UI.
+  - PR #5152 (open) maps Deluge save paths and surfaces stranded downloads in the Deluge view. No per-download import button was found in `web/src/components/settings/DelugeSettingsTab.tsx` (UI not exercised, verify in the browser).
+
+  Behaviour to build (one entry point for "file or folder"):
+  - One request takes a server-side path. If it is a file, import that file (today's behaviour). If it is a directory, walk it recursively and find every audio file under it, then group them into books the way a scan of an import path does (reuse the scanner's grouping, do not write a second grouper).
+  - Everything goes through the same importer state machine and gates a scan uses: the same import-state values, the same duplicate and identity checks, the same journal/undo entries. A manual import must not be able to create a book a scan would have refused or parked.
+  - Respect the partial-download guard: a file or folder still being written (Deluge not finished, `.part` or temp names, size or mtime still moving) is skipped and reported as skipped-with-reason, never imported half-finished.
+  - Respect the organize flag exactly as `/import/file` does (off = register in place, on = organize into the library folder).
+  - Concurrency: a tree can be thousands of files. Probing and grouping must use a bounded worker pool (see "Concurrency" in `CLAUDE.md`), with books partitioned so two workers never touch the same book. Run it as a tracked operation with progress, not inside the HTTP request.
+  - Result: a summary of found / imported / skipped (with reasons) / failed, and each imported book clickable.
+
+  UI entry points to verify and build:
+  - Library page: one "Import" button opening a dialog with a file-or-folder picker (`ServerFileBrowser` must allow choosing both), an organize toggle, and a results panel. Fold the existing single-file dialog into it rather than adding a second dialog.
+  - Deluge view: a per-download "Import" button on each stranded or finished download (depends on #5152 landing), calling the same endpoint with that download's mapped path.
+  - Decide with the owner whether #5159's one-folder-one-book route stays as a mode of this endpoint or is replaced by it.
+
+  Deep link (required, "every view needs a deep link", `docs/reference/ui-deep-links.md`): the dialog state and the picked path must mirror into the query string through `useUrlState` (for example `/library?import=1&import_path=...`), be added to the inventory table in `ui-deep-links.md`, and the results panel must link to the operation and to each book.
+
+  Acceptance criteria:
+  - Picking a single audio file imports it exactly as `/api/v1/import/file` does today (regression test).
+  - Picking a folder with nested subfolders imports every audio file under it, grouped into books the same way a scan would group them (test with Batman-themed fixtures only, no real library rows).
+  - A file still being written is skipped with a reason and is not imported (test with a growing or `.part` file).
+  - The organize flag is honoured in both modes.
+  - Re-running on the same path is idempotent: no duplicate books, the second run reports everything as already imported.
+  - Large trees run on a bounded worker pool and pass `-race`; the request returns an operation id immediately.
+  - A reload on the dialog's deep link reopens it with the same path.
+  - A Playwright test covers file mode and folder mode; the e2e mock helper in `web/tests/e2e/utils/test-helpers.ts` gets the new route.
+
+- [ ] **Mixed-format books from #5175: build the repair.** A scan between the
+      #5175 deploy and the #5191 fix could fold an album's untagged files into
+      one book across formats (13 books at the 2026-12-03 prod count, all
+      pre-existing books that were modified, none newly created). After #5191 they
+      regroup into two groups and hit the single-owner refusal ("part of a larger
+      book that owns other files too") and freeze. Design, including the
+      preview, 20-book sample, apply sequence and the never-delete-rows rule, is
+      in docs/plans/2026-12-03-mixed-format-5175-repair-design.md. Not
+      implemented.
 
 - [ ] **W3-RATE-EXPENSIVE** Owner decision, no code change: RateExpensive is a
       separate per-client bucket of the same size as RateDefault
@@ -137,7 +230,7 @@ into one of the curated sections below, is a normal direct edit.
       callers of one class share an answer. Needs a decision on how stale a
       count may be per class, and a cell proving two classes never share one.
 
-- [ ] **NAME-IDENTIFIERS-BACKFILL** Existing books get `Book.NameIdentifiers` only when a scan rewrites their row, so the identifier stage (`internal/metafetch/identifier_stage.go`) does nothing for most of the library until then. Add a dry-run-by-default op that reads each book's stored file paths through `nameident.Extract` and writes only `NameIdentifiers`. It should use `registry.RunItems` with `Concurrency` set and an atomic counter for the Label closure. It must never write ASIN/ISBN10/ISBN13. It was not built in the PR that added the field because a new op now also has to be registered in the platform-core kind map, the head-registry golden, the RBAC verdicts and the schedule parity tests, so it is best added after the cutover settles. Preview first, then apply after a clean 20-book sample (the owner's rule for identifier backfills).
+- [x] **NAME-IDENTIFIERS-BACKFILL** Existing books get `Book.NameIdentifiers` only when a scan rewrites their row, so the identifier stage (`internal/metafetch/identifier_stage.go`) does nothing for most of the library until then. Add a dry-run-by-default op that reads each book's stored file paths through `nameident.Extract` and writes only `NameIdentifiers`. It should use `registry.RunItems` with `Concurrency` set and an atomic counter for the Label closure. It must never write ASIN/ISBN10/ISBN13. It was not built in the PR that added the field because a new op now also has to be registered in the platform-core kind map, the head-registry golden, the RBAC verdicts and the schedule parity tests, so it is best added after the cutover settles. Preview first, then apply after a clean 20-book sample (the owner's rule for identifier backfills).
 
 - [ ] **LEGACY-BACKUP-STAMP-ZONE** (gates the F8-04a backup flip: a named precondition and a rehearsal line; own fix PR) HEAD names an archive `audiobooks_<type>_<YYYYMMDD_HHMMSS><ext>` from `time.Now()` in the host's local zone (`internal/backup/backup.go`, `CreateBackup`), and core's catalogue parses that stamp as UTC for every archive with no manifest (`core/backup/catalogue.go` `stampOf`, about :49-53, used by `describe` about :184-186). Every HEAD archive is such an archive. On a host not on UTC, each legacy archive's CreatedAt is off by the zone offset, which skews core's `MaxAge` pruning and the restore picker's displayed time. Across a DST change two archives can sort out of creation order, and core's prune and legacy floor follow that order. The production host is on America/New_York (EST, -0500; `timedatectl`, 2026-11-28 20:53 EST), so this is live there. Design question for the fix PR: (a) core reads the legacy stamp in the zone HEAD wrote it in (the host's zone at write time, which core cannot know for a copied archive), or (b) core prefers the file's mtime when stamp and mtime differ by a whole number of hours (within a minute of it), and keeps the stamp otherwise (a copied or rsync'd archive whose mtime was reset). Pick one, pin it with cells for a non-UTC zone and a DST-boundary pair, and state what a copied archive gets.
   - Why it gates F8-04a and not the F4-08 deploy: on main (2026-11-28, f23c7cb20) nothing acts on core's CreatedAt for a HEAD archive. `backup.New` has no caller outside `core/backup`, `backuphttp.Register` (`core/internal/backuphttp/routes.go:166`) has none outside its package, and `Svc.Prune` (`core/backup/retention.go:150`), `Svc.Ensure` (`:251`) and `Svc.List` (`core/backup/catalogue.go:284`) run only through that service. HEAD's own retention, newest-backup age and the pre-organize gate use the file's mtime (`internal/backup/backup.go` listBackups/enforceRetention, `internal/organizer/service.go` newestBackupAge). F8-04a constructs the service and registers `PruneTask` at P6, and from then on core's prune order, `MaxAge`, the legacy floor and `Ensure` read this stamp.
@@ -530,7 +623,7 @@ into one of the curated sections below, is a normal direct edit.
       `compress.go`). #2244 is in sign-in code and goes first. Each one is
       either fixed in code or dismissed with a written reason.
 
-- [ ] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
+- [x] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
       poor results, while the phone app's Recently Added shelf (the ABS API,
       `addedAt` mapped to `created_at` in `internal/server/handlers/abs/browse.go`)
       shows the right books. Find why the web Library view disagrees with that
@@ -539,6 +632,9 @@ into one of the curated sections below, is a normal direct edit.
       page of the Library view sorted by date added, newest first, lists the
       same books in the same order as the phone app's Recently Added. Low
       priority: after the platform-core plan (owner, 2026-11-27).
+      Done 2026-12-03 (#5178): the Library "Date added" sort and `date_added` filter, the ABS
+      Recently Added shelf, smart playlists and the search index all read `EffectiveAddedAt`
+      (the inherited `added_at`, else `created_at`), so they agree. Not run against prod yet.
 
 - [ ] **META-TTL** Stop expiring found metadata answers after 180 days
       (`DefaultMetadataFetchCacheTTLDays` in `internal/config/config.go`, and
@@ -3634,7 +3730,7 @@ into one of the curated sections below, is a normal direct edit.
         shutdown. Decide whether a user cancel should win against the shutdown
         stamp.
 
-- [ ] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
+- [x] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
       index (`enabled_sort_indexes`; the default enabled set is `{year}`). Today the ABS
       Recently Added shelf and the Library tab's `sort=addedAt&desc=1` both materialise the
       whole visible set and sort it before cutting the page: measured on a 68k-row / ~17k
@@ -3650,6 +3746,9 @@ into one of the curated sections below, is a normal direct edit.
       limit 40: 78.5 MB / 57 ms per call down to 20 KB / 3.2 ms. **Remaining: only the
       owner's decision whether to enable the `created_at` index** (that would take the 3.2
       ms to ~7 us for ~19 MB of memory and slower inserts).
+      Done 2026-12-03 (#5178): the default `enabled_sort_indexes` is now `{year, created_at, added_at}`.
+      A stored or env list replaces the default whole: run `scripts/added_at_backfill.py check-config`
+      before deploying (the setting reloads on restart only).
 
 - [ ] **ABS-JUNK-AUTHOR-NAMES** Owner review: trial and apply the junk-author repair for the
       tag-shrapnel author rows the ABS Newest Authors shelf exposed on 2026-10-10 (an HTML

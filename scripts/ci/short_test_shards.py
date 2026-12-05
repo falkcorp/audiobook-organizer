@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/ci/short_test_shards.py
-# version: 1.4.2
+# version: 1.4.3
 # guid: 6c2f9a47-3e1b-4d88-9f05-b7a1d4e3c862
-# last-edited: 2026-11-09
+# last-edited: 2026-12-02
 """Run the whole short Go test suite as one of N shards, then merge coverage.
 
 `make test-short` runs `go test ./... -short -race` as one process tree, so
@@ -117,7 +117,10 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _SPLIT_CAP = 450.0
 _DEFAULT_WEIGHT = 10.0
 _NO_TESTS_WEIGHT = 1.0
-_DEFAULT_SHARDS = 4
+# The number of root shards (K/N, N = this) every workflow runs, plus the one
+# core shard `core/N`. scripts/ci/go_shard_matrix.py builds ci.yml's and
+# nightly.yml's matrices from this constant: change it here and both follow.
+SHORT_SHARDS = 4
 # Linux caps a single argv string at 131072 bytes (MAX_ARG_STRLEN); macOS has
 # no such cap, so a local run cannot catch an oversized -run pattern. The
 # largest today is ~76 KB (all of internal/plugins/maintenance in one group).
@@ -768,7 +771,7 @@ def main(
     if a.shard:
         index, count = _parse_shard(a.shard)
     elif a.check:
-        index, count = 0, _DEFAULT_SHARDS
+        index, count = 0, SHORT_SHARDS
     else:
         ap.error("--shard K/N is required (except with --check or --merge)")
     if not (a.plan or a.check or a.out):

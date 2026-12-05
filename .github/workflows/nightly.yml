@@ -1,12 +1,14 @@
 # file: .github/workflows/nightly.yml
-# version: 1.7.2
+# version: 1.8.0
 # guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-# last-edited: 2026-11-18
+# last-edited: 2026-12-02
 
-# Nightly full CI: property tests, coverage check, E2E, staticcheck, core's
-# non-short tests (the core-nightly job) and the production-shaped store's
-# boot-time measurement (the production-shaped-store job).
-# Runs the complete reusable-ci.yml suite on a schedule.
+# Nightly full CI: reusable-ci.yml's build, lint and workflow checks (its tests
+# are off, see skip-tests), the repo's own sharded Go suites (go-short-shards
+# and go-fixture-shards, one definition shared with ci.yml, summarised by
+# nightly-go-summary), core's non-short tests (the core-nightly job) and the
+# production-shaped store's boot-time measurement (the production-shaped-store
+# job). Runs on a schedule.
 # Does NOT run on PRs — use ci.yml (minimal/fast) for PR feedback.
 name: Nightly Full CI
 
@@ -36,7 +38,6 @@ jobs:
       node-version: '26'
       python-version: '3.13'
       rust-version: '1.76'
-      coverage-threshold: '30'
       skip-protobuf: false
       system-packages: 'libtag1-dev'
       # Without this the run diffs the commit against itself (a schedule has no
@@ -44,13 +45,6 @@ jobs:
       # every scheduled run until 2026-10-05. 'true' states the intent even
       # though reusable-ci's 'auto' default would also force on these events.
       force-all: 'true'
-      # Per test binary. Without it the go-test helper falls back to Go's 10m
-      # default, and internal/books/store alone runs 510-600s under -race here.
-      # 25m matches the Makefile and ci.yml. reusable-ci's Go CI job cap (60m)
-      # covers values up to 30m; above that it must be raised upstream first.
-      # frontend-ci.yml no longer runs the Go tests (see skip-tests there), so
-      # this is the only caller of the full non-short suite.
-      go-test-timeout: '25m'
       # Off, as in frontend-ci.yml: e2e.yml is this repo's E2E run (it starts
       # the server; chromium+webkit nightly). reusable-ci's E2E step starts no
       # server, so all 710 tests failed at once while its frontend-run helper
@@ -58,6 +52,11 @@ jobs:
       # browser path), the step spent its whole 30-minute budget on
       # ERR_CONNECTION_REFUSED (run 42233931710, 2026-11-06).
       skip-e2e-tests: true
+      # The Go tests, frontend tests and Python tests of reusable-ci are all
+      # one switch. The Go suites run sharded below (go-short-shards,
+      # go-fixture-shards); see that block for what else this drops and where
+      # ci.yml covers it. Same switch as frontend-ci.yml.
+      skip-tests: true
     secrets: inherit
 
   # core's non-short tests (09 §9.4 R1's CI classification: nightly is per
@@ -156,3 +155,361 @@ jobs:
           name: production-shaped-boot-time
           path: ${{ runner.temp }}/r2-shaped-out
           if-no-files-found: warn
+
+  # ---------------------------------------------------------------------
+  # The repo's own sharded Go suites, every night (NIGHTLY-SHARDS, 2026-11-28).
+  #
+  # full-ci above runs reusable-ci's Go job: one unsharded `go test -v -race
+  # ./...` under a 60-minute job cap set in github-common. It was cancelled at
+  # that cap every night from 2026-11-21, internal/books failed at the 25m
+  # per-process timeout every night from 11-24 (after the settings-flip crash
+  # matrix landed), and about 60 packages never ran, so the summary was red and
+  # hid every other nightly gate. full-ci's tests are now off (skip-tests) and
+  # these jobs run the targets ci.yml's shards run, on the same shard plan:
+  #
+  #   shard-matrix        the matrices, from scripts/ci/go_shard_matrix.py: the
+  #                       one definition ci.yml's `changes` job reads too, never
+  #                       a second list to drift (scripts/tests/
+  #                       test_go_shard_matrix.py fails on any difference)
+  #   go-short-shards     `make test-short-shard` -short -race, four root
+  #                       shards and the core shard
+  #   go-fixture-shards   `make test-fixtures`, no -short, -race, six shards
+  #   nightly-go-summary  fails unless every shard job above succeeded
+  #
+  # Same targets, 25m per-process go test timeout and job and step limits as
+  # ci.yml; no path gating (the nightly always runs all of it). Each job
+  # restores the Go build cache flavour its ci.yml twin saves and never saves
+  # (ci.yml's header has the flavour table). What full-ci no longer runs on
+  # this schedule: its 30% coverage threshold (ci.yml's `Coverage Floor (PR
+  # gate)` enforces the repo's floor, .ci/coverage-floor.txt, on every push to
+  # main and pull request), its frontend tests (ci.yml's `Frontend Unit Tests`)
+  # and its root `pytest --cov=.` Python run (ci.yml's `Repo Guards` runs
+  # unittest discovery over scripts/ and .github/workflows/scripts/ instead,
+  # so Python tests outside those are given up here, as in frontend-ci.yml);
+  # its build, lint and workflow checks still run.
+  # ---------------------------------------------------------------------
+  shard-matrix:
+    name: Go shard matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      short: ${{ steps.shards.outputs.short }}
+      fixture: ${{ steps.shards.outputs.fixture }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Go test shard matrices
+        id: shards
+        run: python3 scripts/ci/go_shard_matrix.py --github-output "$GITHUB_OUTPUT"
+
+  go-short-shards:
+    name: Nightly Go Tests (short, race) shard ${{ matrix.shard }}
+    needs: shard-matrix
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shard-matrix.outputs.short) }}
+    # ci.yml's limits, verbatim (test_go_shard_matrix.py pins the job limit equal
+    # to ci.yml's): 43 for a root shard, 56 for core/4, each the step's limit
+    # below plus about 6 minutes of setup and teardown. ci.yml's comments give
+    # the derivation. This job's own numbers (2026-11-28, #5092's two validation
+    # runs) fit them: warm root shards took 6m51s to 25m15s; core/4 ran COLD
+    # (no race-short-core entry to restore) both nights, passing in 26m40s in
+    # one run and killed at the old 35-minute cap in the other, so cold core/4
+    # needs more than 37 minutes and gets 50. The nightly restores and never
+    # saves, and main's entries are evicted within hours of each save, so cold
+    # is this job's usual case.
+    #
+    # When F4-08 PR B removes core/4 from ci.yml it removes the `core/N` entry
+    # from scripts/ci/go_shard_matrix.py's short_shards(), which drops it from
+    # this matrix the same night (both workflows read that one list). Core's
+    # tests then run nightly only in the core-nightly job above
+    # (`make -C core test-nightly`), and the core/4 branches of these limits
+    # become dead and go with it.
+    timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 56 || 43 }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # internal/books' TestTasklintExemptions_ShrinkOnly (F2-17, 05-tasks
+      # §5T.8.4) diffs the tasklint exemption list against a base commit and
+      # fails under CI=true without one. The default checkout stays depth 1;
+      # this fetches only the base, at depth 1, and names it in
+      # TASKLINT_SHRINK_BASE. ci.yml's step also handles merge_group and
+      # pull_request; this workflow runs only on schedule and
+      # workflow_dispatch, so those branches are not here. A scheduled run has
+      # no base of its own, so the test falls back to origin/main, which is HEAD
+      # there. A workflow_dispatch run on a branch that is behind main has none
+      # either; it takes the branch's merge base with main from the compare API,
+      # so an exemption main removed after the branch point does not read as one
+      # the branch added (rehearsal run 44793448411 failed exactly that way).
+      - name: Fetch the tasklint shrink-only base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          git rev-parse --verify origin/main
+          base=""
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          fi
+          if [ -n "$base" ]; then
+            git fetch --no-tags --depth=1 origin "$base"
+            git rev-parse --verify "$base^{commit}"
+            echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # Restore only: ci.yml's short shards save these flavours (the core shard
+      # its own, race-short-core, from the core module's toolchain).
+      - name: Restore Go build cache (short shard flavour, restore only)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: ${{ startsWith(matrix.shard, 'core/') && 'race-short-core' || 'race-short' }}
+          save: never
+          module-dir: ${{ startsWith(matrix.shard, 'core/') && 'core' || '.' }}
+
+      - name: Install system dependencies
+        run: scripts/ci/apt_install.sh libtag1-dev bc
+
+      # ci.yml's step limits outside the merge queue (the nightly never runs in
+      # it): 37 for a root shard, 50 for core/4. They sit above go test's 25m
+      # -timeout plus the cold prelude, so a stuck split group's goroutine dump
+      # fires before the runner kills the step.
+      - name: Run short tests, one shard (race)
+        timeout-minutes: ${{ startsWith(matrix.shard, 'core/') && 50 || 37 }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARD_RACE: -race
+        run: make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
+
+  go-fixture-shards:
+    name: Nightly Fixture Tests (no -short, race) ${{ matrix.shard }}
+    needs: shard-matrix
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.shard-matrix.outputs.fixture) }}
+    # INVARIANT (ci.yml's): the job cap stays strictly greater than the 25m
+    # `-timeout` (FIXTURE_TIMEOUT's default) `make test-fixtures` passes to go
+    # test, plus setup. 45, ci.yml's fixture-tests limit (pinned equal): ci.yml
+    # runs one slice at a time (FIXTURE_JOBS, below), which serializes the heavy
+    # slices. On 2026-11-28, at the old 35, the one cold fixture shard (2/6, no
+    # race-fixture entry) took 28m36s of it with the CPU-count default; warm
+    # shards took 12m28s to 14m53s.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # internal/books' TestTasklintExemptions_ShrinkOnly (F2-17, 05-tasks
+      # §5T.8.4) diffs the tasklint exemption list against a base commit and
+      # fails under CI=true without one. The default checkout stays depth 1;
+      # this fetches only the base, at depth 1, and names it in
+      # TASKLINT_SHRINK_BASE. ci.yml's step also handles merge_group and
+      # pull_request; this workflow runs only on schedule and
+      # workflow_dispatch, so those branches are not here. A scheduled run has
+      # no base of its own, so the test falls back to origin/main, which is HEAD
+      # there. A workflow_dispatch run on a branch that is behind main has none
+      # either; it takes the branch's merge base with main from the compare API,
+      # so an exemption main removed after the branch point does not read as one
+      # the branch added (rehearsal run 44793448411 failed exactly that way).
+      - name: Fetch the tasklint shrink-only base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          git rev-parse --verify origin/main
+          base=""
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .merge_base_commit.sha)
+          fi
+          if [ -n "$base" ]; then
+            git fetch --no-tags --depth=1 origin "$base"
+            git rev-parse --verify "$base^{commit}"
+            echo "TASKLINT_SHRINK_BASE=$base" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # Restore only: ci.yml's fixture shards save race-fixture.
+      - name: Restore Go build cache (race-fixture, restore only)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: race-fixture
+          save: never
+
+      # ffmpeg (ffmpeg + ffprobe) and libchromaprint-tools (fpcalc): the
+      # selected packages include internal/audiobooks, internal/organizer,
+      # internal/scanner and internal/server, whose real-audio-file tests
+      # skip when exec.LookPath cannot find these tools. Without them this job
+      # would report those tests as passing while running none of them.
+      # Cached .deb install, see the Repo Guards install step: a warm cache needs no
+      # apt mirror, and the script finishes an interrupted dpkg first.
+      # The package list lives in the aptkey step only (cache key and install).
+      - name: Compute apt cache key (fixture-system-deps)
+        id: aptkey
+        run: |
+          if [ -n "${ImageVersion:-}" ]; then
+            echo "image=${ImageOS:-unknown}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+          fi
+          pkgs="libtag1-dev ffmpeg libchromaprint-tools"
+          echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "suffix=${pkgs// /_}" >> "$GITHUB_OUTPUT"
+
+      # Separate restore and save steps, restore-keys fallback across runner
+      # images: see the Repo Guards cache steps for why.
+      - name: Restore apt packages cache (fixture-system-deps)
+        id: aptcache
+        if: steps.aptkey.outputs.image != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-debs-fixture-system-deps
+          key: apt-debs-fixture-system-deps-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-${{ steps.aptkey.outputs.image }}
+          restore-keys: |
+            apt-debs-fixture-system-deps-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-
+
+      - name: Install system dependencies
+        # Miss path: apt_install.sh rotates mirrors and kills a trickling
+        # download on a throughput floor (see its header); the 180 s cap is
+        # only the last attempt's bound. Theoretical worst case 3 x 3 x
+        # (180 s + 10 s) + backoff is longer than this step cap, which then
+        # fires first.
+        timeout-minutes: 20
+        env:
+          APT_INSTALL_CALL_TIMEOUT: "180"
+          APT_PKGS: ${{ steps.aptkey.outputs.pkgs }}
+        run: |
+          read -ra pkgs <<<"$APT_PKGS"
+          scripts/ci/apt_cached_install.sh "$HOME/apt-debs-fixture-system-deps" "${pkgs[@]}"
+
+      - name: Save apt packages cache (fixture-system-deps)
+        if: steps.aptkey.outputs.image != '' && steps.aptcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-debs-fixture-system-deps
+          key: apt-debs-fixture-system-deps-${{ hashFiles('scripts/ci/apt_cached_install.sh', 'scripts/ci/apt_install.sh', 'scripts/ci/apt_watchdog.py') }}-${{ steps.aptkey.outputs.suffix }}-${{ steps.aptkey.outputs.image }}
+
+      # internal/books' TestR0RefusesPostFlipStore runs the R0 release binary. Restore
+      # its archive from cache and fetch it here (gh, retrying, checksum
+      # pinned) so the test never downloads in CI: a runner proxy 504 failed it
+      # on every in-test retry. Keep the key in step with r0store_test.go.
+      - name: Restore the R0 release archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/audiobook-organizer-tests/r0
+          key: r0-release-v0.223.0-acbe9e096b04d80bd1a49d8e0ecc1bf7dc8171e004ea26cf795513e881ba1e6d
+
+      - name: Fetch the R0 binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R0_TAG: v0.223.0
+        # Exit 3 = the download failed on every attempt: carry on, and the
+        # test's own retrying download is the fallback. Any other failure
+        # (a checksum mismatch) fails the job.
+        run: |
+          rc=0
+          scripts/ci/fetch_r0.sh || rc=$?
+          if [ "$rc" -eq 3 ]; then
+            echo "::warning::R0 prefetch failed; the test will try its own download"
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+
+      # FIXTURE_TIMES_FILE makes the run write per-package wall times as JSON.
+      # FIXTURE_JOBS: 3 is ci.yml's cap (pinned equal by test_go_shard_matrix.py):
+      # one -race slice at a time plus the whole-package run at -p 2. The CPU-count
+      # default started four test binaries at once and, on 2026-11-29, five hosted
+      # runs died with "The runner has received a shutdown signal" (suspected
+      # memory exhaustion, not confirmed); see ci.yml's step for the account.
+      #
+      # The step's own limit is ci.yml's outside the merge queue (42, inside the
+      # job's 45), so a stuck shard fails the step with the job still running
+      # its later steps rather than being cancelled by the job cap. The sampler
+      # is ci.yml's, unchanged: it prints the runner's available memory every
+      # 30 s so a "runner has received a shutdown signal" death, or the headroom
+      # at FIXTURE_JOBS: 3, shows in the log. test_go_shard_matrix.py pins both.
+      - name: Run fixture tests without -short (shard ${{ matrix.shard }})
+        timeout-minutes: 42
+        env:
+          FIXTURE_TIMES_FILE: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
+          FIXTURE_JOBS: '3'
+        run: |
+          ( while sleep 30; do
+              echo "fixture-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          make test-fixtures FIXTURE_SHARD=${{ matrix.shard }}
+
+      - name: Upload fixture timings (shard ${{ matrix.shard }})
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-fixture-times-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/fixture-times-${{ strategy.job-index }}.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # The nightly's Go verdict. `always()` so it runs when a shard failed, and it
+  # fails on anything but success: a shard GitHub marks `skipped` (an upstream
+  # job failed, so it never ran) or `cancelled` (the job cap, a runner loss) is
+  # not a pass. A red shard therefore makes this workflow red.
+  nightly-go-summary:
+    name: Nightly Go shards (all must pass)
+    needs: [shard-matrix, go-short-shards, go-fixture-shards]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Every shard job succeeded
+        env:
+          MATRIX: ${{ needs.shard-matrix.result }}
+          SHORT: ${{ needs.go-short-shards.result }}
+          FIXTURE: ${{ needs.go-fixture-shards.result }}
+        run: |
+          python3 scripts/ci/require_all_success.py \
+            "shard-matrix=$MATRIX" "go-short-shards=$SHORT" "go-fixture-shards=$FIXTURE"

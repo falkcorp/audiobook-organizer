@@ -129,6 +129,8 @@ interface LibraryDialogsProps {
   // Bulk write back dialog
   bulkWriteBackDialogOpen: boolean;
   handleCloseBulkWriteBackDialog: () => void;
+  /** Renaming files after a write needs library.organize on top of library.edit_metadata; the server refuses the request without it. */
+  canOrganize: boolean;
   bulkWriteBackRename: boolean;
   setBulkWriteBackRename: (v: boolean) => void;
   bulkWriteBackForce: boolean;
@@ -239,6 +241,11 @@ interface LibraryDialogsProps {
 // The selected books that are not in the trash: the only ones a merge can use.
 const liveOnly = (books: Audiobook[]) => books.filter((b) => !b.marked_for_deletion);
 
+const organizeAfterWriteLabel = (canOrganize: boolean) =>
+  canOrganize
+    ? 'Organize files after write'
+    : 'Organize files after write (requires the organize permission)';
+
 export const LibraryDialogs = ({
   selectedAudiobooks,
   setSelectedAudiobooks,
@@ -286,6 +293,7 @@ export const LibraryDialogs = ({
   handleBulkOrganize,
   bulkWriteBackDialogOpen,
   handleCloseBulkWriteBackDialog,
+  canOrganize,
   bulkWriteBackRename,
   setBulkWriteBackRename,
   bulkWriteBackForce,
@@ -621,12 +629,12 @@ export const LibraryDialogs = ({
         <FormControlLabel
           control={
             <Checkbox
-              checked={bulkWriteBackRename}
+              checked={bulkWriteBackRename && canOrganize}
               onChange={(event) => setBulkWriteBackRename(event.target.checked)}
-              disabled={bulkWriteBackInProgress}
+              disabled={bulkWriteBackInProgress || !canOrganize}
             />
           }
-          label="Organize files after write"
+          label={organizeAfterWriteLabel(canOrganize)}
         />
         <FormControlLabel
           control={
@@ -701,12 +709,12 @@ export const LibraryDialogs = ({
         <FormControlLabel
           control={
             <Checkbox
-              checked={bulkSaveAllRename}
+              checked={bulkSaveAllRename && canOrganize}
               onChange={(event) => setBulkSaveAllRename(event.target.checked)}
-              disabled={bulkSaveAllStarting}
+              disabled={bulkSaveAllStarting || !canOrganize}
             />
           }
-          label="Organize files after write"
+          label={organizeAfterWriteLabel(canOrganize)}
         />
       </DialogContent>
       <DialogActions>

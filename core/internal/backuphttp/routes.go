@@ -348,8 +348,8 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 
 // authorise repeats stage 13's judgement of the route's permission and guards
 // (httpapi.Authorize, over the same Perm and Guards Register declares), so a
-// handler mounted without the router refuses exactly what the router would,
-// in the same order: a principal (401), then the interactive guard (403
+// handler mounted without the router refuses what the router's own judgement
+// of the route's permission and guards would, in the same order: a principal (401), then the interactive guard (403
 // interactive_required), then the owner guard (403 owner_required while the
 // owner is required, else interactive plus core:admin), then the permission
 // (403 permission_denied). Calling Authorize rather than restating it keeps
@@ -366,7 +366,10 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 // told permission_denied where the router says interactive_required; the
 // router judges first, so a caller never sees the difference. Only the
 // handler's own 503 for a missing collaborator comes after it, so an
-// unauthorised caller learns nothing about availability.
+// unauthorised caller learns nothing about availability. It does not judge an
+// app-declared co-requirement (AuthzRequest.CoPerms,
+// app.Options.RouteCoRequirements): only the router applies those, so a handler
+// mounted without the router does not refuse a request that fails one.
 func (a *api) authorise(p *auth.Principal, g gate) (string, error) {
 	subject := ""
 	if p != nil && p.User != nil {

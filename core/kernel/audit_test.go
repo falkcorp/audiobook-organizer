@@ -1,12 +1,13 @@
 // file: core/kernel/audit_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 94d1b7e3-6a50-4c28-8f3e-0b5a2d7c9e41
-// last-edited: 2026-11-12
+// last-edited: 2026-12-02
 
 package kernel
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,8 +96,10 @@ func TestAudit_KernelBuildStartStop(t *testing.T) {
 	if err := startAudit(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if err := startAudit(ctx, s); err == nil {
-		t.Error("a second startAudit succeeded")
+	// A second start while the writer runs is the state asked for: nil, and
+	// the writer keeps running (the record below is still written).
+	if err := startAudit(ctx, s); err != nil {
+		t.Errorf("a second startAudit while running = %v, want nil", err)
 	}
 	actor := audit.Actor{UserID: "bruce_wayne", Username: "Bruce Wayne"}
 	if err := s.Record(ctx, audit.Event{Action: "core.auth.setup", Outcome: audit.Success, Actor: actor}); err != nil {
@@ -115,6 +118,10 @@ func TestAudit_KernelBuildStartStop(t *testing.T) {
 	}
 	if want := []string{"core.auth.login", "core.auth.setup"}; !slices.Equal(got, want) {
 		t.Errorf("records = %v, want %v (newest first)", got, want)
+	}
+	// A stopped writer is never restarted: that start is still an error.
+	if err := startAudit(ctx, s); !errors.Is(err, audit.ErrStopped) {
+		t.Errorf("startAudit after stopAudit = %v, want an error wrapping audit.ErrStopped", err)
 	}
 }
 
