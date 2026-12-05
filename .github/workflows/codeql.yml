@@ -1,5 +1,5 @@
 # file: .github/workflows/codeql.yml
-# version: 1.6.5
+# version: 1.7.0
 # guid: 4e7a1b2c-3d5f-6e8a-9b0c-1d2e3f4a5b6c
 # last-edited: 2026-12-05
 #
@@ -17,6 +17,10 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    # Docs-only pull requests skip this workflow (2026-12-05): nothing it checks
+    # reads these paths. Not a required check, so no check is left "expected";
+    # ci.yml's header explains why ci.yml itself keeps no trigger filter.
+    paths-ignore: ['docs/**', '**.md', 'changelog.d/**', 'todo.d/**', '.claude/**', 'agents/**', 'skills/**']
   schedule:
     - cron: '0 8 * * 1' # Weekly Monday 08:00 UTC
   workflow_dispatch:

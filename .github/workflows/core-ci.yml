@@ -1,5 +1,5 @@
 # file: .github/workflows/core-ci.yml
-# version: 1.2.1
+# version: 1.3.0
 # guid: 86d3ec85-7629-46f7-9682-c011fb888337
 # last-edited: 2026-12-05
 
@@ -58,8 +58,58 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
+  # The merge queue ignores the `paths:` filter above, so until 2026-12-05
+  # every queue entry ran this workflow, docs-only ones included, competing
+  # for the same runners as the required checks. This job applies the same
+  # paths to the entry's own range (merge_group.base_sha...head_sha) and the
+  # job below skips through a job-level if: (a skipped check reports success,
+  # should it ever become required). Every other event runs, as before: its
+  # trigger already filtered it. Missing SHAs or an unreadable diff fail open.
+  # Keep the case list equal to the trigger's `paths:`;
+  # scripts/tests/test_ci_classifier.py checks the two agree.
+  changes:
+    name: core-ci-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.classify.outputs.run }}
+    steps:
+      - name: Checkout
+        if: ${{ github.event_name == 'merge_group' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          run=true; range=''
+          if [ "$EVENT" = merge_group ] && [ -n "${MERGE_BASE:-}" ] && [ -n "${MERGE_HEAD:-}" ]; then
+            range="${MERGE_BASE}...${MERGE_HEAD}"
+            if files=$(git diff --name-only "$range"); then
+              run=false
+              while IFS= read -r f; do
+                case "$f" in
+                  core/*|go.mod|go.sum|.github/workflows/core-ci.yml|.github/actions/go-build-cache/*) run=true ;;
+                esac
+              done <<<"$files"
+            fi
+          fi
+          echo "run=$run (${range:-$EVENT})"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   core-ci:
     name: core-ci
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     # A cancelled run never saves the Go cache, so the next run is cold too;
     # the headroom (and the restore-keys below) break that loop. Measured
