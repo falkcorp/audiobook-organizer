@@ -1,5 +1,5 @@
 <!-- file: docs/operations/pending-prod-actions.md -->
-<!-- version: 1.3.0 -->
+<!-- version: 1.3.1 -->
 <!-- guid: 84079e70-633b-4bf5-849a-7b6671f6de61 -->
 <!-- last-edited: 2026-12-05 -->
 
@@ -32,7 +32,7 @@ validated on the dedup sandbox first (private runbook in falkcorp/infra-docs).
 | 7 | **I1 + I6 prod pprof** | Measurement-only: verify chromem-lazy memory effect and re-audit heap breakdown on prod | `go tool pprof` against the prod pprof endpoint; compare vs [`docs/perf-audit-2026-05-29-heap-breakdown.md`](../perf-audit-2026-05-29-heap-breakdown.md) | operator-run | TODO #32 |
 | 8 | **Flip `review_apply_enabled`** | Review-queue apply path merged (#1953) but globally OFF by default (6f2f7ce0); enabling turns dry-run holds into real prod mutations | settings flip (config/Settings UI) — only after a recorded approval | human-decision | TODO #4; [`docs/plans/2026-07-13-review-queue-and-regroup.md`](../plans/2026-07-13-review-queue-and-regroup.md) |
 | 9 | **SEC-AUDIT-11 CodeQL dismissals** | Record rationales for the bulk-dismissed CodeQL alerts; console action, not code | GitHub Security console → dismiss-with-rationale per alert group | operator-run (GitHub console) | TODO #30 |
-| 10 | **`maintenance.dedupe-book-file-rows` apply** | Collapse books holding more than one `book_file` row for the same `file_path`. **OPEN OWNER DECISION:** deleting duplicate rows conflicts with the standing *never delete rows in any repair; REPOINT* rule. Since 2026-12-05 the op repoints the one thing that references a `book_file` row by id (the ABS sync file) onto the keeper before it deletes, so what is left to decide is whether an exact same-path twin may be deleted at all. Nothing below releases that gate | `POST /api/v1/operations/v2 {"def_id": "maintenance.dedupe-book-file-rows", "params": {"apply": true}}` — run `{"apply": false}` first and review the TSV/summary | human-decision | DUPROW-3; see §"Duplicate book_file rows" below |
+| 10 | **`maintenance.dedupe-book-file-rows` apply** | Collapse books holding more than one `book_file` row for the same `file_path`. **OWNER DECISION 2026-12-05: exact same-book, same-path twins may be deleted** (a named exception to the *never delete rows; REPOINT* rule), because the op now repoints the ABS sync file onto the keeper, salvages fields, carries windows and journals the whole row first. Cross-folder and superseded-row deletes keep their per-row approvals. Apply only on a build that contains the sync-file repoint, after a fresh dry run | `POST /api/v1/operations/v2 {"def_id": "maintenance.dedupe-book-file-rows", "params": {"apply": true}}` — run `{"apply": false}` first and review the TSV/summary | operator-run (decided 2026-12-05) | DUPROW-3; see §"Duplicate book_file rows" below |
 
 ## Duplicate `book_file` rows — row 10 detail
 
@@ -116,7 +116,7 @@ keeper)` after the window carry-over and before the journaled delete; a failed
 repoint leaves the group intact, like a failed salvage. File-provenance events also
 carry a `BookFileID`, but they are an append-only history and are left as they are.
 
-**The decision, as a question.** May the op delete a `book_file` row whose book
+**The decision (answered 2026-12-05: yes, same-path twins only).** May the op delete a `book_file` row whose book
 already holds another row for the **same path**, given that it salvages missing
 fields onto the keeper, carries the fingerprint windows, repoints the sync file and
 journals the whole row first? Recommendation: **yes, as a named exception for exact
@@ -134,7 +134,7 @@ per-row approvals. The other answer (never delete; mark twins hidden) needs a ne
    the refusal is not the surprise).
 2. Run `{"apply": false}` on the **current** dataset and review the summary — the
    stale-dry-run rule below applies.
-3. Record the owner decision on the delete-vs-repoint conflict before any apply.
+3. The delete-vs-repoint decision is recorded (2026-12-05: yes, for exact same-path twins only).
 4. After an apply, expect corrected totals to lag until memdb refreshes; a
    re-run dry run should report `would delete 0`.
 5. If step 2 already reports `would delete 0`, row 10 closes with no decision
