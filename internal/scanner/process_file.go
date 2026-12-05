@@ -10,6 +10,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,7 +78,13 @@ var chapterStoreAssertErrCount atomic.Int64
 // the kernel or the parser recovers. This mirrors extractWithTimeout in
 // internal/plugins/maintenance/duration_reextract.go, which documented this
 // exact hazard for mediainfo.Extract and then guarded only its own call site.
-const processFileTimeout = 120 * time.Second
+//
+// A variable, with processFileWork, so tests can reach the timeout arm of a real
+// scan without a file that actually hangs.
+var processFileTimeout = 120 * time.Second
+
+// processFileWork is the read ProcessFileWithTimeout bounds.
+var processFileWork = ProcessFile
 
 // ProcessFileWithTimeout runs ProcessFile under processFileTimeout and honours
 // ctx, so a scan can be cancelled between files and cannot be stalled forever by
@@ -88,7 +95,22 @@ const processFileTimeout = 120 * time.Second
 // it falls back to filename-derived metadata and increments the per-file scan
 // fail counter that feeds auto-quarantine.
 func ProcessFileWithTimeout(ctx context.Context, filePath string) (*metadata.Metadata, *mediainfo.MediaInfo, string, error) {
-	return processFileBounded(ctx, filePath, processFileTimeout, ProcessFile)
+	return processFileBounded(ctx, filePath, processFileTimeout, processFileWork)
+}
+
+// errProcessFileTimeout is wrapped by the error processFileBounded returns when
+// its time bound passes, so a caller can tell "the read stalled" from "the read
+// failed".
+var errProcessFileTimeout = errors.New("process file timed out")
+
+// processFileStalled reports whether pfErr, from ProcessFileWithTimeout under
+// ctx, means the read did not finish (it timed out, or the scan was cancelled)
+// rather than finished with a failure. After a stall nothing more should be
+// asked of that file: a second probe would stall the same way and, after a
+// cancel, would run on a scan nobody is waiting for.
+func processFileStalled(ctx context.Context, pfErr error) bool {
+	return ctx.Err() != nil || errors.Is(pfErr, errProcessFileTimeout) ||
+		errors.Is(pfErr, context.Canceled) || errors.Is(pfErr, context.DeadlineExceeded)
 }
 
 // processFileBounded is the testable core of ProcessFileWithTimeout: the work
@@ -125,8 +147,8 @@ func processFileBounded(
 		return r.meta, r.mi, r.hash, r.err
 	case <-timer.C:
 		return nil, nil, "", fmt.Errorf("ProcessFile: timed out after %v on %q "+
-			"(uncancellable read; the file is likely malformed or the filesystem is stuck)",
-			timeout, filePath)
+			"(uncancellable read; the file is likely malformed or the filesystem is stuck): %w",
+			timeout, filePath, errProcessFileTimeout)
 	case <-ctx.Done():
 		return nil, nil, "", fmt.Errorf("ProcessFile: cancelled on %q: %w", filePath, ctx.Err())
 	}

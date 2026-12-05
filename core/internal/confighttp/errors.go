@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -200,9 +201,17 @@ func mapApplyError(err error, st Store, p config.Patch) (*problemBody, bool) {
 		}
 		return pb, true
 	case errors.Is(err, config.ErrProtected):
-		pb := problem(http.StatusForbidden, "protection_required", "a key needs a stronger credential than the caller's")
+		pes := collect[*config.ProtectedError](err)
+		// A refusal no credential could have met says so, instead of asking for
+		// a stronger one. Need still lists every refused key with its level, so a
+		// patch that mixes both kinds stays readable.
+		detail := "a key needs a stronger credential than the caller's"
+		if slices.ContainsFunc(pes, func(pe *config.ProtectedError) bool { return pe.OperatorOnly }) {
+			detail = "a key cannot be set here: " + config.OperatorOnlyUntilOwnerSetMessage
+		}
+		pb := problem(http.StatusForbidden, "protection_required", detail)
 		pb.Need = map[string]string{}
-		for _, pe := range collect[*config.ProtectedError](err) {
+		for _, pe := range pes {
 			pb.Need[string(pe.Path)] = pe.Need.String()
 		}
 		return pb, true

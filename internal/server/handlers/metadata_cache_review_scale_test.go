@@ -251,6 +251,7 @@ type reviewResp struct {
 		Unreviewable         int                         `json:"unreviewable"`
 		Stale                int                         `json:"stale"`
 		ResolvedNoCandidates int                         `json:"resolved_no_candidates"`
+		OutsideView          int                         `json:"outside_view"`
 		UnreviewableByCause  map[string]int              `json:"unreviewable_by_cause"`
 		TotalCount           int                         `json:"total_count"`
 		Truncated            bool                        `json:"truncated"`

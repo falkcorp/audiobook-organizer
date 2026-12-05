@@ -87,6 +87,12 @@ func (p *Plugin) Repairs() *repairs.Registry {
 		if err := p.repairsReg.Register(newLostCandidatesFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
+		if err := p.repairsReg.Register(newAutoFilledStatusFixer(p)); err != nil {
+			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
+		}
+		if err := p.repairsReg.Register(newAddedAtBackfillFixer(p)); err != nil {
+			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
+		}
 		if err := p.repairsReg.Register(newConsolidationLeftoversFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
@@ -115,6 +121,12 @@ func (p *Plugin) Repairs() *repairs.Registry {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
 		if err := p.repairsReg.Register(newMasterListImportFixer(p)); err != nil {
+			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
+		}
+		if err := p.repairsReg.Register(newImportStateFixer(p)); err != nil {
+			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
+		}
+		if err := p.repairsReg.Register(newPartialCopiesFixer(p)); err != nil {
 			logger.New("maintenance").Error("repairs: fixer not registered: %s", logger.SanitizeLogValue(err.Error()))
 		}
 	})
@@ -331,6 +343,7 @@ func (p *Plugin) Register(r sdk.Registry) error {
 		p.introTranscribeDef(),
 		p.fileIntroTranscribeDef(),
 		p.reparseFileIntrosDef(),
+		p.nameIdentifiersBackfillDef(),
 		p.repairTranscribeStatusDef(),
 		p.clearApplyRenameFailuresDef(),
 		p.throttleResetDef(),

@@ -85,7 +85,7 @@ func restoreOfflineCommand(opts Options, mods []module.Module) Command {
 			if req.GapFill, err = absPath(*gapFill); err != nil {
 				return err
 			}
-			c, err := offlineConfig(ctx, opts, mods, "storage restore-offline")
+			c, err := offlineConfig(ctx, opts, mods, "storage restore-offline", false)
 			if err != nil {
 				return err
 			}

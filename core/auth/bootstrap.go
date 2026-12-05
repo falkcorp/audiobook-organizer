@@ -410,8 +410,9 @@ func (s *Service) firstActiveAdmin(ctx context.Context) (*User, map[string]bool,
 	return found, taken, nil
 }
 
-// firstUser reports every folded username of a user other than _system:
-// Setup's "no user exists" rescan inside its batch.
+// firstUser reports every folded username of a user other than _system
+// (SystemUserID; a row in the system status under any other ID is a user, so
+// it closes setup): Setup's "no user exists" rescan inside its batch.
 func (s *Service) firstUser(ctx context.Context) (map[string]bool, error) {
 	taken := map[string]bool{}
 	for u, err := range s.d.Store.ScanUsers(ctx) {
@@ -423,7 +424,7 @@ func (s *Service) firstUser(ctx context.Context) (map[string]bool, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStoreUnavailable, err)
 		}
-		if u.Status != StatusSystem {
+		if u.ID != SystemUserID {
 			taken[FoldUsername(u.Username)] = true
 		}
 	}

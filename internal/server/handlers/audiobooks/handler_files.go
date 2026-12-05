@@ -822,6 +822,15 @@ func (h *Handler) RelocateBookFiles(c *gin.Context) {
 		for i, f := range files {
 			oldName := filepath.Base(f.FilePath)
 			if newPath, ok := fileMap[oldName]; ok {
+				// The folder was checked, not what is in it: an entry that is
+				// a link leaving the allow-list would be saved as the file's
+				// path and read from there. Each match is held to the
+				// allow-list as it resolves on disk, and one that fails is
+				// reported rather than stored.
+				if !relocateTargetAllowed(store, newPath) {
+					result.Errors = append(result.Errors, fmt.Sprintf("file %s: %s is not in an allowed directory", f.ID, oldName))
+					continue
+				}
 				files[i].FilePath = newPath
 				if err := store.UpdateBookFile(files[i].ID, &files[i]); err != nil {
 					result.Errors = append(result.Errors, fmt.Sprintf("update file %s: %v", f.ID, err))
