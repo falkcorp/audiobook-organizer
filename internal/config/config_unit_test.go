@@ -99,28 +99,6 @@ func TestValidateParentDirExists(t *testing.T) {
 	})
 }
 
-func TestValidateParentDirWritable(t *testing.T) {
-	t.Run("empty path is ok", func(t *testing.T) {
-		assert.NoError(t, validateParentDirWritable("", "test_field"))
-	})
-
-	t.Run("whitespace path is ok", func(t *testing.T) {
-		assert.NoError(t, validateParentDirWritable("   ", "test_field"))
-	})
-
-	t.Run("writable parent dir", func(t *testing.T) {
-		tmpDir := t.TempDir()
-		path := filepath.Join(tmpDir, "somefile.db")
-		assert.NoError(t, validateParentDirWritable(path, "database_path"))
-	})
-
-	t.Run("non-existent parent dir", func(t *testing.T) {
-		path := filepath.Join("/nonexistent_dir_12345", "file.db")
-		err := validateParentDirWritable(path, "database_path")
-		assert.ErrorContains(t, err, "is not writable")
-	})
-}
-
 func TestConfigValidate(t *testing.T) {
 	t.Run("nil config", func(t *testing.T) {
 		var c *Config

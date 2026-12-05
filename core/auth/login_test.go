@@ -281,7 +281,7 @@ func TestLogin_StoreFailureChargesNothing(t *testing.T) {
 	disk := errors.New("the Batcomputer is down")
 	for _, st := range []failingUserStore{{Store: f.st, byName: disk}, {Store: f.st, hash: disk}} {
 		svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-			Store: st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
+			Store: st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -303,7 +303,7 @@ func TestLogin_StoreFailureChargesNothing(t *testing.T) {
 	}
 	gone := failingUserStore{Store: f.st, hash: fmt.Errorf("%w: deleted", auth.ErrNotFound)}
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: gone, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
+		Store: gone, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: f.hasher,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +334,7 @@ func TestLogin_BusyHasherAnswersBusy(t *testing.T) {
 			return make([]byte, kl)
 		}})
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: busy,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock, Hasher: busy,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -518,7 +518,7 @@ func TestNew_RefusesUnusableSaturatedLimits(t *testing.T) {
 		{SaturatedBurst: auth.MaxSaturatedBurst + 1},
 	} {
 		_, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-			Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
+			Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
 			Settings: func() auth.Settings { return st },
 		})
 		if !errors.Is(err, auth.ErrBadInput) {
@@ -526,7 +526,7 @@ func TestNew_RefusesUnusableSaturatedLimits(t *testing.T) {
 		}
 	}
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
 		Settings: func() auth.Settings { return auth.Settings{SaturatedRate: 5, SaturatedBurst: 20} },
 	})
 	if err != nil {
@@ -536,7 +536,7 @@ func TestNew_RefusesUnusableSaturatedLimits(t *testing.T) {
 		t.Fatalf("saturated bound %v/%d, want 5/20", r, b)
 	}
 	svc, err = auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl,
 	})
 	if err != nil {
 		t.Fatal(err)

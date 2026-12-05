@@ -346,6 +346,8 @@ func noPool(c *cfg) { c.hasPool = false }
 // event are never set up, so the strict mocks fail the test if any runs.
 func TestApplyAudiobookMetadata_RenamePreflightRefusesBeforeAnyWrite(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	blocked := fmt.Errorf("%w: two files of one book plan the same target path", metafetch.ErrApplyFileWorkWouldFail)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, []string{"title"}).Return(blocked)
@@ -390,6 +392,8 @@ func TestApplyAudiobookMetadata_NoFileSequelSkipsRenamePreflight(t *testing.T) {
 // background job, so the preflight still runs.
 func TestApplyAudiobookMetadata_WriteBackOffStillRunsRenamePreflight(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1"}, nil)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, mock.Anything).
 		Return(fmt.Errorf("%w: planned target held by another file", metafetch.ErrApplyFileWorkWouldFail))
@@ -402,11 +406,13 @@ func TestApplyAudiobookMetadata_WriteBackOffStillRunsRenamePreflight(t *testing.
 
 func TestApplyAudiobookMetadata(t *testing.T) {
 	h, d := newHandler(t)
+	// A caller who may rename: the rename preflight is part of what this test pins.
+	h.SetPermissionHolds(organizerHolder)
 	d.mfs.EXPECT().RenamePreflight("b1", mock.Anything, []string{"title"}).Return(nil)
 	d.mfs.EXPECT().ApplyMetadataCandidate("b1", mock.Anything, mock.Anything).
 		Return(&metafetch.FetchMetadataResponse{Message: "applied", Source: "audible", Book: &database.Book{ID: "b1"}}, nil)
 	// Background pool submit fires synchronously in test (we don't run fn).
-	d.pool.EXPECT().Submit("b1", metafetch.Interactive, mock.Anything).Return(true)
+	d.pool.EXPECT().SubmitWithRename("b1", metafetch.Interactive, mock.Anything, mock.Anything).Return(true)
 	d.store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "T"}, nil)
 	w := doReq(h.ApplyAudiobookMetadata, http.MethodPost, "/audiobooks/b1/apply-metadata",
 		map[string]any{"candidate": map[string]any{"title": "X"}, "fields": []string{"title"}}, idParam("b1"))

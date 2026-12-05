@@ -4,6 +4,7 @@
 // last-edited: 2026-11-07
 
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { BookOutcomesSection, parseOutcomeStage } from '../components/bookdetail/BookOutcomesSection';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Alert,
@@ -130,8 +131,12 @@ export const BookDetail = () => {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = (
-    ['info', 'files'].includes(searchParams.get('tab') || '') ? searchParams.get('tab') : 'info'
-  ) as 'info' | 'files';
+    ['info', 'files', 'history'].includes(searchParams.get('tab') || '')
+      ? searchParams.get('tab')
+      : 'info'
+  ) as 'info' | 'files' | 'history';
+  // The History tab's stage filter (`?stage=`), a deep link like the tab itself.
+  const historyStage = parseOutcomeStage(searchParams.get('stage'));
   // Write one query key (null removes it), keep the rest, replace the history entry.
   const setUrlParam = useCallback(
     (key: string, value: string | null) => {
@@ -147,7 +152,7 @@ export const BookDetail = () => {
     },
     [setSearchParams]
   );
-  const setActiveTab = (v: 'info' | 'files') => setUrlParam('tab', v);
+  const setActiveTab = (v: 'info' | 'files' | 'history') => setUrlParam('tab', v);
   // react-router rebuilds setSearchParams whenever the query string changes, so an
   // effect that only needs to WRITE (and must not re-run on every URL change) calls
   // it through this ref.
@@ -1262,6 +1267,7 @@ export const BookDetail = () => {
         >
           <Tab label="Info" value="info" />
           <Tab label="Files &amp; History" value="files" />
+          <Tab label="Outcomes" value="history" />
         </Tabs>
       </Paper>
 
@@ -1275,6 +1281,16 @@ export const BookDetail = () => {
           detailedTags={detailedTags}
           toast={toast}
         />
+      )}
+
+      {activeTab === 'history' && (
+        <Paper sx={{ p: 2, mb: 3 }}>
+          <BookOutcomesSection
+            bookId={id!}
+            stage={historyStage}
+            onStageChange={(st) => setUrlParam('stage', st)}
+          />
+        </Paper>
       )}
 
       {activeTab === 'files' && (

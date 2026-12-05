@@ -412,8 +412,10 @@ type quotaSettings struct {
 }
 
 type reviewSettings struct {
-	BulkApplyMaxItems  int  `json:"bulk_apply_max_items"`
-	ReviewApplyEnabled bool `json:"review_apply_enabled"`
+	BulkApplyMaxItems     int  `json:"bulk_apply_max_items"`
+	ReviewApplyEnabled    bool `json:"review_apply_enabled"`
+	OutcomeRecentDays     int  `json:"outcome_recent_days"`
+	OutcomeRecentPerStage int  `json:"outcome_recent_per_stage"`
 }
 
 type scanSettings struct {
@@ -874,8 +876,10 @@ func quotaDefaults() quotaSettings {
 // review
 func reviewDefaults() reviewSettings {
 	return reviewSettings{
-		BulkApplyMaxItems:  5000,
-		ReviewApplyEnabled: false,
+		BulkApplyMaxItems:     5000,
+		ReviewApplyEnabled:    false,
+		OutcomeRecentDays:     0,
+		OutcomeRecentPerStage: 0,
 	}
 }
 
@@ -960,7 +964,7 @@ func searchDefaults() searchSettings {
 	return searchSettings{
 		BleveDescriptionMaxChars:    500,
 		DisablePerUserSearchFilters: false,
-		EnabledSortIndexes:          []string{"year", "created_at"},
+		EnabledSortIndexes:          []string{"year", "created_at", "added_at"},
 		ResultCache: searchResultCache{
 			Enabled:     true,
 			MaxBytes:    134217728,

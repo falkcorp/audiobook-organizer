@@ -1,7 +1,7 @@
 # file: Makefile
-# version: 2.56.0
+# version: 2.56.1
 # guid: c1d2e3f4-g5h6-7890-ijkl-m1234567890n
-# last-edited: 2026-11-18
+# last-edited: 2026-11-29
 
 BINARY := audiobook-organizer
 ROOT_DIR := $(shell git rev-parse --show-toplevel 2>/dev/null || pwd)
@@ -384,7 +384,7 @@ test-short: vet
 ## assigned exactly once before running anything, and fails on an empty shard.
 ## `--plan` / `--check` on that script print the split without running tests.
 ##
-## No `vet` prerequisite: Minimal CI's Go Vet & Build job gates it, and each
+## No `vet` prerequisite: ci.yml's go-vet-build job (Go Vet & Build) gates it, and each
 ## matrix shard would pay for it again. test-short is unchanged.
 ##
 ## SHARD_RACE is the race flag, `-race` unless overridden. ci.yml passes

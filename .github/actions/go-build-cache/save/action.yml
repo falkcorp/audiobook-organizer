@@ -1,7 +1,7 @@
 # file: .github/actions/go-build-cache/save/action.yml
-# version: 1.0.0
+# version: 1.1.0
 # guid: 5f666af7-5548-4cc9-b8e1-8ba1793c3447
-# last-edited: 2026-11-28
+# last-edited: 2026-11-29
 
 # Saves the Go build and module cache under the key ../restore computed, from
 # the job's own step right after its build, not from a post step: a post step
@@ -15,6 +15,15 @@
 # the old shared key was first saved by a job that compiled almost nothing
 # (about 7 KB), and every later job hit that key exactly and never saved, so
 # every job compiled cold. An entry below the floor can never hold a key.
+#
+# A job whose build step did not finish (timed out, failed) passes
+# `complete: false`. Its cache is worth saving, since the next run resumes from
+# it, but not under the exact key: that entry is immutable, so the next run
+# would hit it exactly, skip its own save, and every later run of the same key
+# (a PR's `-pr<N>` key is saved once per PR) would stay at the partial set. A
+# partial cache is saved under `<key>-partial-<run id>-<attempt>` instead. The
+# restore action's restore-keys are prefixes of the exact key, so they find it;
+# the exact key stays free for the first run that completes.
 name: Save Go build cache (flavour)
 description: Save ~/.cache/go-build and ~/go/pkg/mod under ../restore's key, above a size floor.
 
@@ -28,6 +37,12 @@ inputs:
   save-allowed:
     description: steps.<restore>.outputs.save-allowed
     required: true
+  complete:
+    description: >-
+      'true' (default) when the job's build finished; 'false' saves under a
+      per-run `-partial-` key so the exact key stays free for a complete cache.
+    required: false
+    default: "true"
   floor-mb:
     description: Minimum size of ~/.cache/go-build, in MiB, worth saving.
     required: false
@@ -44,9 +59,13 @@ runs:
         HIT: ${{ inputs.cache-hit }}
         ALLOWED: ${{ inputs.save-allowed }}
         FLOOR: ${{ inputs.floor-mb }}
+        COMPLETE: ${{ inputs.complete }}
       run: |
         set -euo pipefail
         save=false
+        case "$COMPLETE" in true) ;; false) KEY="${KEY}-partial-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" ;; *)
+          echo "::error::go-build-cache/save: complete must be true or false, got '$COMPLETE'"; exit 1 ;;
+        esac
         if [ "$ALLOWED" != true ]; then
           echo "go build cache: this event/ref/job does not save ($KEY)"
         elif [ "$HIT" = true ]; then
@@ -61,7 +80,10 @@ runs:
             save=true
           fi
         fi
-        echo "save=$save" >> "$GITHUB_OUTPUT"
+        {
+          echo "save=$save"
+          echo "key=$KEY"
+        } >> "$GITHUB_OUTPUT"
 
     # A matrix flavour's shards race for one key: the first to finish saves,
     # and actions/cache/save would still tar a gigabyte or more in every later
@@ -74,7 +96,7 @@ runs:
         path: |
           ~/.cache/go-build
           ~/go/pkg/mod
-        key: ${{ inputs.key }}
+        key: ${{ steps.floor.outputs.key }}
         lookup-only: true
 
     - name: Save Go build cache
@@ -84,4 +106,4 @@ runs:
         path: |
           ~/.cache/go-build
           ~/go/pkg/mod
-        key: ${{ inputs.key }}
+        key: ${{ steps.floor.outputs.key }}

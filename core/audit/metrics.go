@@ -40,7 +40,12 @@ type counters struct {
 	mu      sync.Mutex
 	records map[recordKey]uint64
 
+	// dropped is audit_dropped_total: every event lost, whatever the cause.
+	// byCause splits it, so a record that reports losses can name each part
+	// once and its total is their sum (never the metric, which also counts
+	// the emits after the writer stopped, dropAfterStop).
 	dropped    atomic.Uint64
+	byCause    [dropCauses]atomic.Uint64
 	syncErrs   atomic.Uint64
 	asyncErrs  atomic.Uint64
 	pruned     atomic.Uint64 // nothing prunes until the tasks flip registers core.audit.prune
@@ -58,12 +63,55 @@ func (c *counters) record(r Record) {
 	c.mu.Unlock()
 }
 
-// drop counts n events lost: a full queue, a stopped store, a refused event,
-// a lost batch.
-func (c *counters) drop(n int) {
+// dropCause is why an event was lost. Each loss has exactly one.
+type dropCause int
+
+const (
+	dropQueueFull    dropCause = iota // Emit found the queue full
+	dropBuildRefused                  // the event failed the action or outcome rules
+	dropBatchFailed                   // a batch the running writer could not write
+	dropAtStop                        // what the stop's drain could not write
+	dropAfterStop                     // an Emit after the writer stopped: counted, never persisted
+	dropCauses
+)
+
+// drop counts n events lost to cause.
+func (c *counters) drop(cause dropCause, n int) {
 	if n > 0 {
+		c.byCause[cause].Add(uint64(n))
 		c.dropped.Add(uint64(n))
 	}
+}
+
+// lossParts is the losses a records-lost record reports, one field per cause.
+// Total is their sum and nothing else: emits after the writer stopped are not
+// among them (they are logged by the kernel's stop, PostStopEmits).
+type lossParts struct {
+	AtStop, QueueFull, BuildRefused, BatchFailed uint64
+}
+
+func (p lossParts) total() uint64 { return p.AtStop + p.QueueFull + p.BuildRefused + p.BatchFailed }
+
+func (c *counters) lossParts() lossParts {
+	return lossParts{
+		AtStop:       c.byCause[dropAtStop].Load(),
+		QueueFull:    c.byCause[dropQueueFull].Load(),
+		BuildRefused: c.byCause[dropBuildRefused].Load(),
+		BatchFailed:  c.byCause[dropBatchFailed].Load(),
+	}
+}
+
+// eventsOf is how many events recs stand for: a fold of n denials is n, not 1.
+func eventsOf(recs []Record) int {
+	n := 0
+	for _, r := range recs {
+		if r.Coalesced > 1 {
+			n += int(r.Coalesced)
+		} else {
+			n++
+		}
+	}
+	return n
 }
 
 // writeError counts one failed write on path.

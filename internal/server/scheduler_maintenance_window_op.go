@@ -27,7 +27,7 @@ import (
 // maintenance window unless IgnoreWindow is set.
 func (s *Server) RegisterMaintenanceWindowOp(reg *opsregistry.Registry) error {
 	return reg.RegisterOp(opsregistry.OperationDef{
-		ID:              "maintenance.window",
+		ID:              scheduler.MaintenanceWindowDefID,
 		Liveness:        opsregistry.LivenessManual,
 		Plugin:          "maintenance",
 		DisplayName:     "Maintenance Window",
@@ -37,7 +37,7 @@ func (s *Server) RegisterMaintenanceWindowOp(reg *opsregistry.Registry) error {
 		Isolate:         false,
 		Timeout:         12 * time.Hour,
 		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "maintenance.window",
+		ConcurrencyKey:  scheduler.MaintenanceWindowConcurrencyKey,
 		Permissions:     []auth.Permission{auth.PermSettingsManage},
 		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {

@@ -134,12 +134,22 @@ class ServiceTargets(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0, out(p))
         self.assertIn("is failed; read its journal", out(p))
 
-    def test_a_stopped_unit_that_ends_failed_is_not_stopped(self) -> None:
+    def test_a_stopped_unit_that_ends_failed_is_stopped(self) -> None:
+        # failed = no process and no restart pending (a unit waiting out Restart=
+        # reads activating); a stop does not clear it, so waiting for inactive
+        # would time out on a unit that is already down.
         host = self.host(unit_state("active"), unit_state("failed", "failed"))
         host.h["env"]["AORG_OH_WAIT_SEC"] = "0"
         p = host.make("service-stop")
-        self.assertNotEqual(p.returncode, 0, out(p))
-        self.assertIn("still failed after 0 seconds; wanted inactive", out(p))
+        self.assertEqual(p.returncode, 0, out(p))
+        self.assertIn(f"{UNIT} is failed", p.stdout)
+
+    def test_stop_on_an_already_failed_unit_runs_nothing(self) -> None:
+        host = self.host(unit_state("failed", "failed"))
+        p = host.make("service-stop")
+        self.assertEqual(p.returncode, 0, out(p))
+        self.assertIn("already stopped: nothing to do", p.stdout)
+        self.assertEqual(self.sudos(host), [])
 
     def test_bad_values_are_refused_before_ssh(self) -> None:
         for label, kw, env in (

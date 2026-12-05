@@ -1,7 +1,7 @@
 // file: internal/operations/registry/registry.go
-// version: 3.61.2
+// version: 3.62.0
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-11-18
+// last-edited: 2026-12-04
 
 package registry
 
@@ -205,6 +205,10 @@ type Registry struct {
 	// stuck or never_reported strike is written (see SetWatchdogStrikeHook).
 	// Atomic because the server installs it after construction.
 	watchdogStrikeHook atomic.Pointer[func(kind string)]
+
+	// resumeParamsGuard is asked, with a run's canonical def id and stored
+	// params, before an automatic resume re-queues it (resume_guard.go).
+	resumeParamsGuard atomic.Pointer[ResumeParamsGuard]
 
 	// sweepStopped is closed by the DepsScheduler sweep-ticker goroutine when
 	// it exits. Shutdown joins on it UNCONDITIONALLY (after canceling the

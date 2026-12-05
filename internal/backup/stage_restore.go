@@ -7,8 +7,6 @@ package backup
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -156,10 +154,7 @@ func StageRestore(ctx context.Context, o StageRestoreOptions) (_ StagedRestore, 
 	}
 
 	at := now().UTC()
-	id, err := newRestoreID(at)
-	if err != nil {
-		return StagedRestore{}, err
-	}
+	id := restorejournal.NewID(at)
 	dbPath := filepath.Clean(o.DBPath)
 	staging := restorejournal.StagingDir(dbPath, id)
 	store := filepath.Join(staging, "db")
@@ -284,14 +279,4 @@ func lookupArchive(backupDir, filename string) (string, bool, error) {
 		return "", false, fmt.Errorf("backup: resolve %s: %w", archive, err)
 	}
 	return abs, sidecar, nil
-}
-
-// newRestoreID is a fresh intent id in the swap's form: the UTC time and
-// eight random hex digits, one path segment.
-func newRestoreID(at time.Time) (string, error) {
-	var b [4]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", fmt.Errorf("backup: stage restore: %w", err)
-	}
-	return at.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:]), nil
 }

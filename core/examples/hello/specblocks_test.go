@@ -1,12 +1,11 @@
 // file: core/examples/hello/specblocks_test.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: e51de200-5290-46a4-a134-5fb0ab239104
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package hello_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -92,7 +91,14 @@ func TestSpecGoBlocksCompile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Every subtest builds its own temp module and shares nothing with the
+	// others, and what each costs is go commands (a compile, then a link of one
+	// test binary per boot package; a link is one core, so the commands of one
+	// subtest leave the rest idle). They run in parallel, bounded by the test
+	// binary's -parallel (GOMAXPROCS), as the repo's concurrency rule asks of
+	// per-item work that is subprocess-bound.
 	t.Run("06-app-sdk", func(t *testing.T) {
+		t.Parallel()
 		blocks, err := loadSnapshot(filepath.Join("testdata", "specblocks"))
 		if err != nil {
 			t.Fatal(err)
@@ -125,6 +131,7 @@ func TestSpecGoBlocksCompile(t *testing.T) {
 
 	for _, c := range controlSnapshots() {
 		t.Run("control/"+c.name, func(t *testing.T) {
+			t.Parallel()
 			build, waiting, err := planSpec(root, c.blocks)
 			if err != nil {
 				t.Fatal(err)
@@ -323,11 +330,11 @@ func waitForCore(t *testing.T, root string, build []*specGroup, waiting map[stri
 	if len(build) == 0 {
 		return build, nil
 	}
-	tmp, _, _, err := writeSpecModule(t, root, build)
+	tmp, err := writeSpecModule(t, root, build)
 	if err != nil {
 		return nil, err
 	}
-	out, err := goCmd(t, tmp, 0, "build", "-gcflags=-e", "./...")
+	out, err := goCmd(t, tmp, "build", "-gcflags=-e", "./...")
 	if err == nil {
 		return build, nil
 	}
@@ -436,80 +443,71 @@ func hasGoFiles(dir string) bool {
 }
 
 // buildSpec writes the groups into a temp module that requires core through a
-// replace of the core module root, builds every package, compiles every test
-// file, and runs one generated test per module package that boots that
-// package's New() through coretest.New, which fails the test on a boot error.
+// replace of the core module root and runs one `go test` over it. That one
+// command builds every package (go test compiles a package with no test file
+// too, and reports its compile error), compiles and links every test file, and
+// runs one generated test per module package that boots that package's New()
+// through coretest.New, which fails the test on a boot error. Only TestBoot
+// runs: the blocks' own tests are compiled, never run. bootTimeout bounds each
+// test binary, so each boot, as the per-package commands it replaces did.
 func buildSpec(t *testing.T, root string, build []*specGroup) error {
 	t.Helper()
-	tmp, boots, hasTests, err := writeSpecModule(t, root, build)
+	tmp, err := writeSpecModule(t, root, build)
 	if err != nil {
 		return err
 	}
-	if out, err := goCmd(t, tmp, 0, "build", "./..."); err != nil {
-		return fmt.Errorf("compile: %w\n%s", err, out)
-	}
-	if hasTests {
-		if out, err := goCmd(t, tmp, 0, "test", "-count=1", "-run", "^$", "./..."); err != nil {
-			return fmt.Errorf("compile tests: %w\n%s", err, out)
-		}
-	}
-	for _, pkg := range boots {
-		if out, err := goCmd(t, tmp, bootTimeout, "test", "-count=1", "-run", "^TestBoot$", "./"+pkg); err != nil {
-			return fmt.Errorf("boot %s: %w\n%s", pkg, err, out)
-		}
+	if out, err := goCmd(t, tmp, "test", "-count=1", "-timeout", bootTimeout.String(), "-run", "^TestBoot$", "./..."); err != nil {
+		return fmt.Errorf("build and boot: %w\n%s", err, out)
 	}
 	return nil
 }
 
 // writeSpecModule writes the groups into a fresh temp module (go.mod, core's
 // go.sum, every block with its snapshot imports rewritten, and one boot test
-// package per module package) and returns its directory, the boot packages
-// and whether any test file was written.
-func writeSpecModule(t *testing.T, root string, build []*specGroup) (tmp string, boots []string, hasTests bool, err error) {
+// package per module package) and returns its directory.
+func writeSpecModule(t *testing.T, root string, build []*specGroup) (tmp string, err error) {
 	t.Helper()
 	tmp = t.TempDir()
 	gomod, err := specGoMod(root)
 	if err != nil {
-		return "", nil, false, err
+		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "go.mod"), gomod, 0o644); err != nil {
-		return "", nil, false, err
+		return "", err
 	}
 	sum, err := os.ReadFile(filepath.Join(root, "go.sum"))
 	if err != nil {
-		return "", nil, false, err
+		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "go.sum"), sum, 0o644); err != nil {
-		return "", nil, false, err
+		return "", err
 	}
 
 	for _, g := range build {
 		dir := filepath.Join(tmp, filepath.FromSlash(g.dir))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", nil, false, err
+			return "", err
 		}
 		for name, text := range g.files {
 			for _, d := range append([]string{g.dir}, g.deps...) {
 				text = strings.ReplaceAll(text, strconv.Quote(corePath+"/"+d), strconv.Quote(specModule+"/"+d))
 			}
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-				return "", nil, false, err
+				return "", err
 			}
-			hasTests = hasTests || strings.HasSuffix(name, "_test.go")
 		}
 		if g.boot {
 			pkg := "specboot/" + strings.ReplaceAll(g.dir, "/", "-")
 			if err := os.MkdirAll(filepath.Join(tmp, filepath.FromSlash(pkg)), 0o755); err != nil {
-				return "", nil, false, err
+				return "", err
 			}
 			if err := os.WriteFile(filepath.Join(tmp, filepath.FromSlash(pkg), "boot_test.go"), bootTest(g), 0o644); err != nil {
-				return "", nil, false, err
+				return "", err
 			}
-			boots = append(boots, pkg)
 		}
 	}
 
-	return tmp, boots, hasTests, nil
+	return tmp, nil
 }
 
 // specGoMod is core's go.mod renamed to specModule, without its ignore
@@ -557,24 +555,22 @@ func TestBoot(t *testing.T) { coretest.New(t, coretest.WithModules(m.New())) }
 }
 
 // goCmd runs the go command of the toolchain running this test in dir, with
-// no workspace and no network, and returns its combined output. timeout 0 is
-// the test's own deadline.
-func goCmd(t *testing.T, dir string, timeout time.Duration, args ...string) ([]byte, error) {
+// no workspace and no network, and returns its combined output. The command
+// is bound by the test's own deadline; it logs how long it took, so a slow
+// phase shows in -v without a profile.
+func goCmd(t *testing.T, dir string, args ...string) ([]byte, error) {
 	t.Helper()
-	ctx := t.Context()
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
 	bin := "go"
 	if goroot := os.Getenv("GOROOT"); goroot != "" { // go test sets it to the running toolchain
 		bin = filepath.Join(goroot, "bin", "go")
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := exec.CommandContext(t.Context(), bin, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod", "GOPROXY=off")
-	return cmd.CombinedOutput()
+	start := time.Now()
+	out, err := cmd.CombinedOutput()
+	t.Logf("go %s: %s", strings.Join(args, " "), time.Since(start).Round(time.Millisecond))
+	return out, err
 }
 
 // controlSnapshot is a snapshot written for the harness, with what it must

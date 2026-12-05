@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )
@@ -185,8 +186,46 @@ var userTextPattern = regexp.MustCompile(
 
 // NamesUserText reports whether s, a log line or an entry summary, names a user
 // (userTextPattern).
+//
+// It runs once per stored entry for every activity read by a caller without
+// users.manage (NamesOthersUserData is the store's ExcludeEntry), and the
+// pattern runs on Go's backtracker: on 2026-11-30 it was 74% of the CPU of GET
+// /api/v1/activity/sources, about 13.8 s for one call on an idle 10-core host
+// late in the reach oracle's pass. So a line that cannot match is answered
+// without the pattern (mayNameUser), which is exact: it changes no answer.
 func NamesUserText(s string) bool {
-	return s != "" && userTextPattern.MatchString(s)
+	return s != "" && mayNameUser(s) && userTextPattern.MatchString(s)
+}
+
+// userTextLiterals are substrings at least one of which every match of
+// userTextPattern contains, compared in lower case: "user" (its key=value,
+// "user <id>" and "user listening state" alternatives), "mail" (access_email,
+// email, e-mail), "@" (an e-mail address), and every word userKeyRegexp
+// accepts, which is "admin", "uid" and userAttrKeyParts. It is built from
+// userAttrKeyParts, as userKeyRegexp is, so a key part added there is a literal
+// here. A new alternative of userTextPattern must add its own literal here:
+// TestMayNameUser_AgreesWithThePattern fails a pattern match this list misses.
+var userTextLiterals = append([]string{"user", "mail", "@", "admin", "uid"}, userAttrKeyParts...)
+
+// mayNameUser is false only when s cannot match userTextPattern: s is ASCII
+// and holds none of userTextLiterals in any case. Input with a byte outside
+// ASCII is always handed to the pattern, because its (?i) folds two non-ASCII
+// letters onto ASCII ones (U+017F long s onto s, U+212A Kelvin sign onto k), so
+// a lower-cased substring test could miss a line the pattern withholds, and
+// this predicate fails closed.
+func mayNameUser(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return true
+		}
+	}
+	lower := strings.ToLower(s)
+	for _, lit := range userTextLiterals {
+		if strings.Contains(lower, lit) {
+			return true
+		}
+	}
+	return false
 }
 
 // WithheldUserText stands in for a free-text field (an operation's error, its
@@ -259,7 +298,16 @@ func summarySubsystem(summary string) string {
 // a system_activity_logs row, so the two cannot disagree about which lines a
 // caller without users.manage may read.
 func NamesOthersUserLog(source, message string) bool {
-	return userDataSource(source) || userDataSource(summarySubsystem(message)) || NamesUserText(message)
+	return namesUserDataSubsystem(source, message) || NamesUserText(message)
+}
+
+// namesUserDataSubsystem is NamesOthersUserLog without the text test: the line's
+// source, or the "<subsystem>: " its message starts with, is a user-data
+// subsystem (userDataSource). NamesOthersUserData calls it for a "system" entry
+// and applies NamesUserText to the summary once, for every type, rather than
+// running the pattern twice on a system entry's summary.
+func namesUserDataSubsystem(source, message string) bool {
+	return userDataSource(source) || userDataSource(summarySubsystem(message))
 }
 
 // uidTokenPattern finds uid or uids as a whole token of a key, so "uid",
@@ -391,7 +439,9 @@ func NamesOthersUserData(e database.ActivityEntry) bool {
 		return true
 	}
 	if e.Type == "system" {
-		if NamesOthersUserLog(e.Source, e.Summary) {
+		// NamesOthersUserLog(e.Source, e.Summary), its text half left to the
+		// NamesUserText below.
+		if namesUserDataSubsystem(e.Source, e.Summary) {
 			return true
 		}
 		for _, t := range e.Tags {

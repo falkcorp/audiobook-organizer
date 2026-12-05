@@ -39,6 +39,7 @@ function MaintenanceWindowCard() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [successSeverity, setSuccessSeverity] = useState<'success' | 'info'>('success');
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUnmountedRef = useRef(false);
 
@@ -74,6 +75,7 @@ function MaintenanceWindowCard() {
     try {
       await api.updateMaintenanceWindowConfig(config);
       setSuccessMsg('Maintenance window settings saved');
+      setSuccessSeverity('success');
       await loadStatus();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save');
@@ -86,8 +88,10 @@ function MaintenanceWindowCard() {
     setError(null);
     setSuccessMsg(null);
     try {
-      await api.runMaintenanceWindow();
-      setSuccessMsg('Maintenance window triggered');
+      const result = await api.runMaintenanceWindow();
+      // A run that was already going is reported, not restarted.
+      setSuccessMsg(result?.message ?? 'Maintenance window triggered');
+      setSuccessSeverity(result?.folded ? 'info' : 'success');
       // Clear any existing timeout
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
@@ -125,7 +129,7 @@ function MaintenanceWindowCard() {
           </Alert>
         )}
         {successMsg && (
-          <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setSuccessMsg(null)}>
+          <Alert severity={successSeverity} sx={{ mb: 1.5 }} onClose={() => setSuccessMsg(null)}>
             {successMsg}
           </Alert>
         )}

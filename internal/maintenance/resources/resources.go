@@ -146,6 +146,8 @@ func Table() map[string][]ops.Resource {
 		"UpdateBook":              bookW,
 		"RecomputeBookAggregates": bookW,
 		"SaveChaptersForBook":     {ops.ResBooks},
+		// ModifyBook with the UpdatedAt stamp left alone: the same chain, so the same row.
+		"ModifyBookPreservingUpdatedAt": bookW,
 		// PruneBookSnapshots deletes the book_ver:<id>:<nanos> snapshot rows, which
 		// the store-diff vocabulary files under books.
 		"PruneBookSnapshots":       {ops.ResBooks},

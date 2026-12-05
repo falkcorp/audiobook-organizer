@@ -144,6 +144,187 @@ class InstallHelpers(unittest.TestCase):
         self.assertIn("sudoers drop-in", p.stdout)
         self.assertIn("APPLY=1", p.stdout, "says how to apply")
 
+    def test_a_dry_run_refuses_a_bin_path_the_helper_would_refuse(self) -> None:
+        """The same check as the helper's, run as the deploy user from a
+        checkout (no sudo, no --root: the path is the real one): a writable
+        directory on the path to bin stops it before anything is shown or
+        installed."""
+        bad = self.tmp / "open"
+        (bad / "bin").mkdir(parents=True)
+        bad.chmod(0o777)
+        self.addCleanup(bad.chmod, 0o755)
+        args = [a for a in ARGS if not a.startswith("--bin=")]
+        p = subprocess.run(
+            [
+                sys.executable,
+                str(self.tool),
+                *args,
+                f"--bin={bad / 'bin' / 'audiobook-organizer'}",
+                f"--visudo={self.visudo}",
+            ],
+            env={**os.environ, "VISUDO_LOG": str(self.log)},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        out = p.stdout + p.stderr
+        self.assertNotEqual(p.returncode, 0, out)
+        # The culprit here is whichever directory on the real temp path root
+        # does not own (judged as root): the in-process cells below pin the
+        # layout and the culprit; this one proves the real script, end to end,
+        # refuses before the plan.
+        self.assertIn("(on the path to bin", out)
+        self.assertIn("must be a directory owned by root", out)
+        self.assertIn("Nothing was installed", out)
+        self.assertNotIn("Rollback helper bundle", out, "no plan was shown")
+        self.assertFalse(self.log.exists(), "visudo was not run")
+
+    # The --apply path, run in process so the checkout-ownership check (which
+    # refuses first when the checkout is not root's, as any checkout a test can
+    # build is) can be set aside by name: that one check is patched
+    # (IH.check_sources returns no findings), and the install steps and the
+    # sudo re-exec are recorded instead of run. The bin path is judged as
+    # root would, so the good one is a path whose every ancestor is root's.
+
+    GOOD_BIN = "/usr/bin/audiobook-organizer"
+
+    def pinned_layout(self, below: Path, changes: dict[str, dict[str, int]]):
+        """Patch os.lstat so every directory above `below` reads as a closed
+        root-owned directory, and the paths in changes report the given
+        "mode" and "uid": the culprit is then the directory the cell names,
+        not whichever real temp directory root does not own."""
+        real = os.lstat
+        closed = {"mode": stat.S_IFDIR | 0o755, "uid": 0}
+        layout = {**{str(p): closed for p in below.parents}, **changes}
+
+        def fake(path: Any, *a: Any, **kw: Any) -> os.stat_result:
+            st = real(path, *a, **kw)
+            c = layout.get(str(path))
+            if not c:
+                return st
+            fields = list(st)
+            fields[0] = c.get("mode", st.st_mode)
+            fields[4] = c.get("uid", st.st_uid)
+            return os.stat_result(fields)
+
+        return unittest.mock.patch.object(os, "lstat", fake)
+
+    def apply_in_process(
+        self, bin_path: str, *, apply: bool = True, lstat: Any = None
+    ) -> tuple[str, list[str], list[list[str]]]:
+        """Run the installer as the deploy user (no --root), with `--apply`
+        unless apply is False. Returns the output, the install steps that
+        ran, and the sudo re-exec argvs. lstat: a pinned_layout patch."""
+        steps: list[str] = []
+        execs: list[list[str]] = []
+
+        class ReexecError(Exception):
+            pass
+
+        def record_exec(_file: str, argv: list[str]) -> None:
+            execs.append(list(argv))
+            raise ReexecError
+
+        def recorder(name: str):
+            def rec(*a: Any, **kw: Any) -> str:
+                steps.append(name)
+                return ""
+
+            return rec
+
+        args = [a for a in ARGS if not a.startswith("--bin=")]
+        out = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(unittest.mock.patch.object(IH, "check_sources", lambda: []))
+            # what is on this machine must not decide the plan
+            stack.enter_context(unittest.mock.patch.object(IH, "state", lambda s: "create"))
+            stack.enter_context(
+                unittest.mock.patch.object(IH, "sudoers_state", lambda *a: "create")
+            )
+            for name in ("ensure_dir", "fix_dir", "write_atomic", "validate_sudoers"):
+                stack.enter_context(unittest.mock.patch.object(IH, name, recorder(name)))
+            stack.enter_context(unittest.mock.patch.object(IH.os, "execvp", record_exec))
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(out))
+            if lstat is not None:
+                stack.enter_context(lstat)
+            argv = [*args, f"--bin={bin_path}", f"--visudo={self.visudo}"]
+            try:
+                IH.main([*argv, "--apply"] if apply else argv)
+            except (ReexecError, SystemExit) as e:
+                if isinstance(e, SystemExit):
+                    out.write(str(e.code))
+        return out.getvalue(), steps, execs
+
+    def bin_under(self, name: str) -> tuple[Path, str]:
+        """<tmp>/<name>/bin/audiobook-organizer, with <tmp>/<name> created."""
+        d = self.tmp / name
+        (d / "bin").mkdir(parents=True)
+        return d, str(d / "bin" / "audiobook-organizer")
+
+    @unittest.skipIf(os.geteuid() == 0, "as root, --apply would install for real")
+    def test_apply_refuses_a_bad_bin_path_before_any_install_step(self) -> None:
+        """Everything above <tmp>/open reads as root's and <tmp>/open/bin as
+        root's: only the world-writable <tmp>/open can refuse."""
+        bad, bin_path = self.bin_under("open")
+        layout = self.pinned_layout(
+            bad,
+            {str(bad): {"mode": stat.S_IFDIR | 0o777, "uid": 0}, str(bad / "bin"): {"uid": 0}},
+        )
+        out, steps, execs = self.apply_in_process(bin_path, lstat=layout)
+        self.assertIn(f"{bad} (on the path to bin", out)
+        self.assertIn("must be a directory owned by root", out)
+        self.assertIn("Nothing was installed", out)
+        self.assertEqual(steps, [], "no install step ran")
+        self.assertEqual(execs, [], "no sudo re-exec")
+        self.assertEqual(self.tree(), [], "the staging root is untouched")
+
+    @unittest.skipIf(os.geteuid() == 0, "needs a directory the test's own uid owns, not root")
+    def test_a_directory_the_deploy_user_owns_is_refused_judged_as_root(self) -> None:
+        """The installer judges the path as root would (the helper runs as
+        root under sudo): a closed 0755 directory the deploy user owns is
+        refused, though the helper run as that user would accept it. Both
+        the dry run and --apply refuse, naming that directory; with the same
+        directory root's, the dry run shows the plan."""
+        mine, bin_path = self.bin_under("mine")
+        mine.chmod(0o755)
+        changes = {str(mine / "bin"): {"uid": 0}}
+        for apply in (False, True):
+            with self.subTest(apply=apply):
+                out, steps, execs = self.apply_in_process(
+                    bin_path, apply=apply, lstat=self.pinned_layout(mine, changes)
+                )
+                self.assertIn(f"{mine} (on the path to bin", out)
+                self.assertIn("Nothing was installed", out)
+                self.assertNotIn("Rollback helper bundle", out, "no plan was shown")
+                self.assertEqual((steps, execs), ([], []))
+        # Mirror: the same directory owned by root passes the bin check.
+        out, steps, execs = self.apply_in_process(
+            bin_path,
+            apply=False,
+            lstat=self.pinned_layout(mine, {**changes, str(mine): {"uid": 0}}),
+        )
+        self.assertNotIn("Nothing was installed", out)
+        self.assertIn("Rollback helper bundle", out, "the plan was shown")
+
+    @unittest.skipIf(os.geteuid() == 0, "as root, --apply would install for real")
+    def test_apply_with_a_good_bin_path_reaches_the_install_step(self) -> None:
+        """The mirror of the refusal above, with only the bin path changed: it
+        gets past the bin check and on to the sudo re-exec that does the
+        install, so the refusal came from the bin check."""
+        d = Path(self.GOOD_BIN).parent
+        for part in [Path("/"), *reversed(d.parents), d]:
+            st = os.lstat(part)
+            if st.st_uid != 0 or st.st_mode & 0o022 or stat.S_ISLNK(st.st_mode):
+                self.skipTest(f"{part} is not root's here")
+        out, steps, execs = self.apply_in_process(self.GOOD_BIN)
+        self.assertNotIn("Nothing was installed", out)
+        self.assertNotIn("must be a directory owned by root", out)
+        self.assertIn("Rollback helper bundle", out, "the plan was shown")
+        self.assertEqual(len(execs), 1, out)
+        self.assertEqual(execs[0][0], "sudo")
+        self.assertEqual(steps, [], "the unprivileged process itself installs nothing")
+
     # -- apply ---------------------------------------------------------------
 
     def test_apply_installs_the_bundle_conf_and_sudoers(self) -> None:

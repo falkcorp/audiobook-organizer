@@ -198,7 +198,7 @@ var knownPeopleForNomatch = []string{"Jane Example"}
 
 // TestNomatchShapes_NoQueryHasABadShape runs every row of the shape fixture
 // through the real query path -- the stand-in title
-// (ResolveCandidateSearchQuery) and the ladder's resolved title and author
+// (ResolveCandidateSearchQueryMemo) and the ladder's resolved title and author
 // (metafetch.Service.SearchQuestion, i.e. resolveSearchInputs) -- and asserts
 // no query asks by a shape no catalog can answer: "read by narrator" as the
 // title, a "[XYZ]" release tag or a "zz" sort prefix as the author, a
@@ -263,7 +263,7 @@ func TestNomatchShapes_NoQueryHasABadShape(t *testing.T) {
 	usable := 0
 	for i := range all {
 		x := &all[i]
-		q := ResolveCandidateSearchQuery(store, x.book)
+		q := ResolveCandidateSearchQueryMemo(store, x.book, nil)
 		if !q.Usable {
 			continue
 		}
@@ -368,7 +368,7 @@ func TestResolveCandidateSearchQuery_ClimbsOutOfThePoisonedFolder(t *testing.T) 
 		t.Run(tc.path, func(t *testing.T) {
 			d := tc.minutes * 60
 			book := &database.Book{ID: "b1", Title: tc.title, FilePath: tc.path, Duration: &d}
-			q := ResolveCandidateSearchQuery(fakeBookFiles{dir: map[string]string{"b1": tc.path}}, book)
+			q := ResolveCandidateSearchQueryMemo(fakeBookFiles{dir: map[string]string{"b1": tc.path}}, book, nil)
 			assert.Equal(t, tc.want, q.Title)
 			assert.Equal(t, tc.want != "", q.Usable)
 		})

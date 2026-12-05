@@ -64,6 +64,27 @@ type Store struct {
 	abandonCtx    context.Context
 	abandonCancel context.CancelFunc
 	stopOnce      sync.Once
+	// stopBy is the deadline of the Stop context that asked for the stop, the
+	// one bound on the shutdown drain; zero when the stop had no caller (the
+	// start context ended) or the Stop context had no deadline, and the drain
+	// then falls back to drainBudget. It is written inside stopOnce, before
+	// stop is closed, and read by the writer after it saw stop closed (or its
+	// own stopOnce.Do returned), so no lock is needed.
+	stopBy time.Time
+	// batchEnd and lossSlice are drainBoundOf(stopBy) as Shutdown computed it
+	// when it asked for the stop: where the drain's batches end and how long
+	// the records-lost record then gets. Set with stopBy and read by the
+	// drain, which must not compute them again (drainBound); unset when
+	// stopBy is zero.
+	batchEnd  time.Time
+	lossSlice time.Duration
+	cut       *time.Timer // ends abandonCtx at the batches' bound; set with stopBy
+	// lossCtx is the context of the records-lost write: only Shutdown, when
+	// its own context ends before the writer has exited, cancels it (and the
+	// writer's exit). The cut timer does not: the record is written in the
+	// slice that begins where the cut ends abandonCtx.
+	lossCtx    context.Context
+	lossCancel context.CancelFunc
 }
 
 // state is where the async writer is in its life; it only moves forward.
@@ -116,6 +137,7 @@ func newStore(opts Options, deps Deps) (*Store, error) {
 		done: make(chan struct{}),
 	}
 	s.abandonCtx, s.abandonCancel = context.WithCancel(context.Background())
+	s.lossCtx, s.lossCancel = context.WithCancel(context.Background())
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
 	}

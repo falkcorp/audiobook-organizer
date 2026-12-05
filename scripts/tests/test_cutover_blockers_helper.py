@@ -431,15 +431,27 @@ class Blockers(unittest.TestCase):
 
     # -- the service must be stopped, and no other unit running ----------------
 
-    def test_service_not_inactive_refuses_before_anything_runs(self):
-        for state in ("active", "activating", "deactivating", "reloading", "failed"):
+    def test_service_not_stopped_refuses_before_anything_runs(self):
+        for state in ("active", "activating", "deactivating", "reloading"):
             for op in ("cutover-blockers-list", "cutover-blockers-apply"):
                 self.set_state("audiobook-organizer.service", state)
                 self.fix_request()
-                self.refused(op, contains=f"audiobook-organizer.service is {state}, not inactive")
+                self.refused(
+                    op, contains=f"audiobook-organizer.service is {state}, not inactive or failed"
+                )
                 self.assertEqual(self.systemd_runs(), [], (state, op))
                 self.assertTrue(self.request.exists(), "the request is untouched")
                 self.request.unlink()
+
+    def test_a_failed_service_is_stopped_so_list_and_apply_run(self):
+        # A boot that refused with exit 78 leaves the unit failed, with no process
+        # and no restart pending: exactly when the owner needs these commands.
+        self.set_state("audiobook-organizer.service", "failed")
+        self.ok("cutover-blockers-list")
+        self.fix_request()
+        self.ok("cutover-blockers-apply")
+        verbs = [t["argv"][0] for t in self.h.tools() if t["tool"] == "systemctl"]
+        self.assertEqual(set(verbs), {"show"}, "a failed unit is read, never reset or started")
 
     def test_service_state_that_cannot_be_read_refuses(self):
         (self.sdir / "audiobook-organizer.service.fail").write_text("")

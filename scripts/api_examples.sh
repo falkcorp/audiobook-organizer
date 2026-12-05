@@ -165,11 +165,14 @@ example_add_import_path() {
 example_import_file() {
     local file_path="${1:-/home/user/audiobooks/book.m4b}"
     echo "Example: Import file: $file_path"
+    # "organize" is explicit: omitted, the server follows the auto_organize
+    # setting, which would move the file. Pass true to organize it.
     curl -X POST "$API/import/file" \
         -H "Content-Type: application/json" \
         -d "{
             \"file_path\": \"$file_path\",
-            \"title\": \"Test Book\"
+            \"title\": \"Test Book\",
+            \"organize\": false
         }"
     echo ""
 }

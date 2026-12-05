@@ -269,7 +269,7 @@ func lostCandidatesRow(in lostCandidateInput) repairs.Row {
 		return r
 	}
 	switch {
-	case database.MetadataApplied(b.MetadataReviewStatus):
+	case database.MetadataAppliedOrFilled(b.MetadataReviewStatus):
 		return skip(lostSkipApplied, "the book's metadata has been applied")
 	case status == "no_match":
 		return skip(lostSkipNoMatch, "the book is marked \"no match\"")

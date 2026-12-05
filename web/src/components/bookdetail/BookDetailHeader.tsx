@@ -36,7 +36,7 @@ export interface BookDetailHeaderProps {
    * can never disagree. See versionCount for the empty-array case.
    */
   versions: Book[];
-  activeTab: 'info' | 'files';
+  activeTab: 'info' | 'files' | 'history';
   onBack: () => void;
   onSetActiveTab: (tab: 'info' | 'files') => void;
 }

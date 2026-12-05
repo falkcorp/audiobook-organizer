@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -18,6 +19,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
 
 // The post-scan auto-organize hook used to run its own copy of the organize
@@ -113,8 +115,11 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	author, err := store.CreateAuthor("Some Author")
 	require.NoError(t, err)
 
+	// So is a measured duration: the hook holds back a book whose audio is not
+	// known to read (Request.RequireReadableAudio), and no duration is that.
+	duration := 3600
 	book, err := store.CreateBook(&database.Book{
-		FilePath: bookPath, Title: "Some Title", AuthorID: &author.ID,
+		FilePath: bookPath, Title: "Some Title", AuthorID: &author.ID, Duration: &duration,
 	})
 	require.NoError(t, err)
 
@@ -157,4 +162,241 @@ func TestAutoOrganizeHandsWorkToTheRealPipeline(t *testing.T) {
 	}
 	t.Logf("delegated: movedInPlace=%v stateSet=%v versioned=%v (LibraryState=%v)",
 		movedInPlace, stateSet, versioned, after.LibraryState)
+}
+
+// TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead: the hook copies
+// whatever a scan just created into the library, so a book with no measured
+// duration (a file of a torrent still downloading, a file whose audio does not
+// read) must be held back and tried again later, while a book with a measured
+// duration in the same call is organized. The twin is what makes the held-back
+// assertion mean something: a harness that organized nothing at all would pass
+// the first half on its own.
+func TestAutoOrganizeHoldsBackABookWhoseAudioIsNotKnownToRead(t *testing.T) {
+	if testing.Short() {
+		t.Skip("touches the filesystem and the full organize pipeline")
+	}
+	store := autoOrganizeTestStore(t)
+
+	src, root := t.TempDir(), t.TempDir()
+	author, err := store.CreateAuthor("Some Author")
+	require.NoError(t, err)
+
+	mk := func(file, title string, duration *int) *database.Book {
+		p := filepath.Join(src, file)
+		require.NoError(t, os.WriteFile(p, []byte("audio-bytes-"+file), 0o644))
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID, Duration: duration})
+		require.NoError(t, cerr)
+		return b
+	}
+	measured := 3600
+	good := mk("Batman Year One.m4b", "Batman Year One", &measured)
+	partial := mk("Hush.m4b", "Hush", nil)
+
+	oldCfg := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
+	config.SetForTest(func(c *config.Config) {
+		c.AutoOrganize = true
+		c.RootDir = root
+		c.OrganizationStrategy = "copy"
+	})
+
+	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv.autoOrganizeScannedBooks(context.Background(),
+		[]scanner.Book{{FilePath: good.FilePath}, {FilePath: partial.FilePath}}, logger.New("test"))
+
+	organizedGood, err := store.GetBookByID(good.ID)
+	require.NoError(t, err)
+	require.NotNil(t, organizedGood)
+	goodTouched := organizedGood.FilePath != good.FilePath || organizedGood.VersionGroupID != nil ||
+		(organizedGood.LibraryState != nil && *organizedGood.LibraryState != "" && *organizedGood.LibraryState != "imported")
+	require.True(t, goodTouched, "the twin with a measured duration must reach the organize pipeline, "+
+		"or this test cannot tell a held-back book from a pipeline that did nothing")
+
+	heldBack, err := store.GetBookByID(partial.ID)
+	require.NoError(t, err)
+	require.NotNil(t, heldBack)
+	require.Equal(t, partial.FilePath, heldBack.FilePath, "a book with no duration must not be moved")
+	require.Nil(t, heldBack.VersionGroupID, "a book with no duration must not be version-linked to a library copy")
+
+	entries, err := filepath.Glob(filepath.Join(root, "*", "*", "*"))
+	require.NoError(t, err)
+	for _, e := range entries {
+		require.NotContains(t, e, "Hush", "a library copy of the held-back book exists: %s", e)
+	}
+}
+
+// TestScanOrganizesAMultiFileBookWithReadableAudio drives the real scan into the
+// hook for a MULTI-file book. The audio gate looks at the book's duration, and a
+// multi-file book gets that from the scan's own probe; if the scan left it
+// empty, the gate would hold back most audiobooks. Every other test of the gate
+// sets a duration by hand, so this is the one that proves a freshly scanned
+// folder of segments clears it.
+func TestScanOrganizesAMultiFileBookWithReadableAudio(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans a directory and runs the full organize pipeline")
+	}
+	store := autoOrganizeTestStore(t)
+
+	folder := filepath.Join(t.TempDir(), "Some Author", "Batman Year One")
+	for _, n := range []string{"01 - part one.mp3", "02 - part two.mp3", "03 - part three.mp3"} {
+		tooltest.WriteSilentAudio(t, filepath.Join(folder, n), 3)
+	}
+
+	scanner.SetStore(store)
+	t.Cleanup(func() { scanner.SetStore(nil) })
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	root := t.TempDir()
+	config.SetForTest(func(c *config.Config) {
+		c.RootDir = root
+		c.AutoOrganize = true
+		c.OrganizationStrategy = "copy"
+		c.SupportedExtensions = []string{".mp3"}
+	})
+
+	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	svc := scanner.NewScanService(store)
+	svc.AutoOrganizeFn = srv.autoOrganizeScannedBooks
+	require.NoError(t, svc.PerformScan(context.Background(),
+		&scanner.ScanRequest{FolderPath: &folder}, logger.New("test")))
+
+	books, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	var scanned, copied *database.Book
+	for i := range books {
+		full, gerr := store.GetBookByID(books[i].ID)
+		require.NoError(t, gerr)
+		if strings.HasPrefix(full.FilePath, root) {
+			copied = full
+		} else {
+			scanned = full
+		}
+	}
+	require.NotNil(t, scanned, "the scan must have made a book for the folder")
+	require.NotNil(t, scanned.Duration, "a multi-file book's duration comes from the scan's own probe")
+	require.Positive(t, *scanned.Duration)
+	require.NotNil(t, copied, "a freshly scanned multi-file book with readable audio must reach the library, "+
+		"not be held back as unreadable_audio; books=%d", len(books))
+}
+
+// TestHeldBackBookIsConsideredAgainByTheNextScan pins what "tried again on the
+// next run" means for the audio gate. A held-back book is not stranded behind
+// the scan cache: the scan walks the folder every run and hands the book to the
+// hook again, so it is organized as soon as something fills in its duration (the
+// duration backfill, or a rescan). Without the hook seeing it a second time the
+// hold-back would be permanent.
+func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scans a directory and runs the full organize pipeline")
+	}
+	store := autoOrganizeTestStore(t)
+	folder := filepath.Join(t.TempDir(), "Some Author", "Batman Year One")
+	for _, n := range []string{"01 - part one.mp3", "02 - part two.mp3", "03 - part three.mp3"} {
+		tooltest.WriteSilentAudio(t, filepath.Join(folder, n), 3)
+	}
+	scanner.SetStore(store)
+	t.Cleanup(func() { scanner.SetStore(nil) })
+	old := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(old) })
+	root := t.TempDir()
+	config.SetForTest(func(c *config.Config) {
+		c.RootDir = root
+		c.AutoOrganize = false // first scan only creates the book
+		c.SupportedExtensions = []string{".mp3"}
+		// Pinned, not inherited: with a rescan-age window a file written seconds
+		// ago is re-read (and its duration recomputed) on every scan, which would
+		// hide the very state this test holds the book in.
+		c.MinRescanAgeHours = -1 // documented "disabled"
+	})
+
+	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	svc := scanner.NewScanService(store)
+	seen := 0
+	// Whether a scan re-reads an unchanged file (and so refills its duration)
+	// depends on scan-cache state shared across the package's tests, so the test
+	// does not rely on it (nor on whether the scan grouped the folder as one
+	// book of several files or as a lone file): while holdDuration is set, the
+	// book's duration is cleared right before the hook runs, which is the state the gate holds back
+	// whatever the scan did. What is under test is that the hook is offered the
+	// book again by every scan, and that it is organized once a duration exists.
+	holdDuration := true
+	svc.AutoOrganizeFn = func(ctx context.Context, b []scanner.Book, l logger.Logger) {
+		seen += len(b)
+		if holdDuration {
+			all, err := store.GetAllBooksCore(0, 0)
+			require.NoError(t, err)
+			for i := range all {
+				full, gerr := store.GetBookByID(all[i].ID)
+				require.NoError(t, gerr)
+				// A book the scan left without a book_file row (a lone file)
+				// gets one, with a probed duration, from the hook itself; make
+				// that row now so the hook has nothing left to fill in.
+				_, eerr := srv.ensureSingleFileBookFile(full)
+				require.NoError(t, eerr)
+				full, gerr = store.GetBookByID(all[i].ID)
+				require.NoError(t, gerr)
+				full.Duration = nil
+				_, uerr := store.UpdateBook(full.ID, full)
+				require.NoError(t, uerr)
+				// The gate decides from the book's files, not from Book.Duration:
+				// put every present file in the state a failed probe leaves.
+				files, ferr := store.GetBookFiles(full.ID)
+				require.NoError(t, ferr)
+				for j := range files {
+					files[j].Duration = nil
+					files[j].Scan.DurationOK = database.StageStatus{}
+					files[j].RecordDurationProbeFailure("ffprobe: exit status 1")
+					require.NoError(t, store.UpdateBookFile(files[j].ID, &files[j]))
+				}
+			}
+		}
+		srv.autoOrganizeScannedBooks(ctx, b, l)
+	}
+	scan := func() {
+		require.NoError(t, svc.PerformScan(context.Background(),
+			&scanner.ScanRequest{FolderPath: &folder}, logger.New("test")))
+	}
+	copiesInRoot := func() int {
+		books, err := store.GetAllBooksCore(0, 0)
+		require.NoError(t, err)
+		n := 0
+		for i := range books {
+			if strings.HasPrefix(books[i].FilePath, root) {
+				n++
+			}
+		}
+		return n
+	}
+
+	scan()
+	books, err := store.GetAllBooksCore(0, 0)
+	require.NoError(t, err)
+	require.Len(t, books, 1)
+
+	config.SetForTest(func(c *config.Config) { c.AutoOrganize = true; c.OrganizationStrategy = "copy" })
+	seen = 0
+	scan()
+	require.Equal(t, 1, seen, "an unchanged book must still reach the hook")
+	require.Zero(t, copiesInRoot(), "no duration: held back, not copied into the library")
+
+	seen = 0
+	scan()
+	require.Equal(t, 1, seen, "and it reaches the hook again on every later scan")
+	require.Zero(t, copiesInRoot())
+
+	holdDuration = false
+	dur := 3600
+	book, err := store.GetBookByID(books[0].ID)
+	require.NoError(t, err)
+	book.Duration = &dur // what the duration backfill does, to the book and its files
+	_, err = store.UpdateBook(book.ID, book)
+	require.NoError(t, err)
+	files, err := store.GetBookFiles(book.ID)
+	require.NoError(t, err)
+	for i := range files {
+		require.NoError(t, files[i].SetMeasuredDuration(1200))
+		require.NoError(t, store.UpdateBookFile(files[i].ID, &files[i]))
+	}
+	scan()
+	require.Equal(t, 1, copiesInRoot(), "once its duration is known the next scan organizes it")
 }

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"github.com/falkcorp/mediacore/lifecycle"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -39,6 +40,9 @@ import (
 type SchedulerStore interface {
 	GetSetting(key string) (*database.Setting, error)
 	SetSetting(key, value, typ string, isSecret bool) error
+	// DeleteSetting removes the maintenance window's once-a-day claim when a
+	// failed enqueue releases a claim that replaced no earlier value.
+	DeleteSetting(key string) error
 	GetOperationV2(id string) (*database.OperationV2Row, error)
 	ListActiveOperationsV2() ([]database.OperationV2Row, error)
 }
@@ -189,12 +193,30 @@ type TaskScheduler struct {
 	// is unavailable, and it is written on every stamp so the two never diverge
 	// while the process lives. Guarded by mu.
 	intervalTick map[string]time.Time
-	mu           sync.RWMutex
-	shutdown     chan struct{}
+	// mu guards tasks, order, maintenanceOrder, lastRun, intervalTick,
+	// previousRun, shutdown and lifeCtx. Take it for the shortest span that
+	// reads or writes them and never call a task's closures while holding it
+	// for writing.
+	mu sync.RWMutex
+	// shutdown is Start's channel. Written by Start and read by lifecycleContext,
+	// which an admin-triggered task can reach before Start has run. Guarded by mu.
+	shutdown chan struct{}
 	// lifeCtx ends when shutdown closes, with lifecycle.ErrShutdown as its
 	// cause. Built on first use by lifecycleContext. Guarded by mu.
-	lifeCtx            context.Context
-	maintenanceOrder   []string
+	lifeCtx context.Context
+	// maintenanceOrder is the window's task order. RegisterSchedules inserts
+	// into it while the admin routes can already read it. Guarded by mu.
+	maintenanceOrder []string
+
+	// maintMu serializes every decision that can enqueue a maintenance.window
+	// op: the nightly checker's "today not claimed -> claim -> enqueue" and
+	// "Run maintenance now"'s "none active -> claim -> enqueue". Held across
+	// EnqueueOp (bounded: see claimAndEnqueueMaintenanceLocked). Always taken
+	// BEFORE maintStateMu and mu, never after.
+	maintMu sync.Mutex
+	// maintStateMu is a leaf lock guarding lastMaintenanceRun alone, so the
+	// status route can read the date without waiting behind an enqueue.
+	maintStateMu       sync.RWMutex
 	lastMaintenanceRun time.Time
 
 	// fullSweepMu serializes library_scan_full's load-check-enqueue-stamp
@@ -319,6 +341,8 @@ func NewTaskScheduler(deps SchedulerDeps) *TaskScheduler {
 // RegisterTask registers a task definition. This is exported so that external
 // packages (e.g. plugins) can add tasks after construction.
 func (ts *TaskScheduler) RegisterTask(def TaskDefinition) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	ts.tasks[def.Name] = &def
 	ts.order = append(ts.order, def.Name)
 }
@@ -353,13 +377,38 @@ func (ts *TaskScheduler) lifecycleContext() context.Context {
 	return ctx
 }
 
+// registeredTask is one entry of registeredTasks.
+type registeredTask struct {
+	name string
+	def  *TaskDefinition
+}
+
+// registeredTasks returns the registered tasks in registration order, copied
+// under mu.RLock so the caller can iterate (and call the tasks' closures)
+// without holding the lock. The definitions are shared and read-only.
+func (ts *TaskScheduler) registeredTasks() []registeredTask {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	out := make([]registeredTask, 0, len(ts.order))
+	for _, name := range ts.order {
+		out = append(out, registeredTask{name: name, def: ts.tasks[name]})
+	}
+	return out
+}
+
 // Start launches background goroutines for all scheduled and startup tasks.
 func (ts *TaskScheduler) Start(shutdown chan struct{}, wg *sync.WaitGroup) {
+	ts.mu.Lock()
 	ts.shutdown = shutdown
+	ts.mu.Unlock()
 	ts.loadLastMaintenanceRun()
 
-	for _, name := range ts.order {
-		task := ts.tasks[name]
+	// Iterate a snapshot taken under mu, not ts.order and ts.tasks themselves:
+	// RegisterTask appends to both under mu.Lock, and a loop over the live
+	// slice and map is a concurrent read against that write (a fatal error for
+	// the map). Nothing below holds mu, so the task closures run unlocked.
+	for _, snap := range ts.registeredTasks() {
+		name, task := snap.name, snap.def
 
 		// Run on startup if configured
 		if task.RunOnStart != nil && task.RunOnStart() && task.IsEnabled() {
@@ -508,12 +557,7 @@ func (ts *TaskScheduler) Start(shutdown chan struct{}, wg *sync.WaitGroup) {
 			for {
 				select {
 				case <-ticks:
-					if IsInMaintenanceWindowAt(ts.now().In(ts.zone()).Hour()) && !ts.hasRunToday() {
-						slog.Info("Maintenance window open — starting maintenance run")
-						if err := ts.RunMaintenanceWindow(context.Background()); err != nil {
-							slog.Warn("Maintenance window failed", "error", err)
-						}
-					}
+					ts.runScheduledMaintenance()
 				case <-shutdown:
 					return
 				}
@@ -607,14 +651,20 @@ func (ts *TaskScheduler) GetTask(name string) (*TaskDefinition, bool) {
 	return task, ok
 }
 
-// Tasks returns the task map (read-only). Used by the maintenance window op.
+// Tasks returns a snapshot of the task map. Used by the maintenance window op.
+// The map is a copy, so a registration that lands later cannot be read half
+// written; the definitions it points at are shared and read-only.
 func (ts *TaskScheduler) Tasks() map[string]*TaskDefinition {
-	return ts.tasks
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	return maps.Clone(ts.tasks)
 }
 
-// MaintenanceOrder returns the ordered list of maintenance task names.
+// MaintenanceOrder returns a snapshot of the ordered list of maintenance task names.
 func (ts *TaskScheduler) MaintenanceOrder() []string {
-	return ts.maintenanceOrder
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	return slices.Clone(ts.maintenanceOrder)
 }
 
 // inMaintenanceOrder reports whether the nightly window op will even consider
@@ -624,6 +674,8 @@ func (ts *TaskScheduler) MaintenanceOrder() []string {
 // which is exactly how four tasks came to declare a maintenance-window toggle
 // that did nothing.
 func (ts *TaskScheduler) inMaintenanceOrder(name string) bool {
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
 	return slices.Contains(ts.maintenanceOrder, name)
 }
 
@@ -641,7 +693,9 @@ func (ts *TaskScheduler) reachableViaMaintenanceWindow(name string) bool {
 	if !ts.inMaintenanceOrder(name) {
 		return false
 	}
+	ts.mu.RLock()
 	task, ok := ts.tasks[name]
+	ts.mu.RUnlock()
 	if !ok || task.RunInMaintenanceWindow == nil {
 		return false
 	}

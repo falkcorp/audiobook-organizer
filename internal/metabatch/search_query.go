@@ -95,7 +95,7 @@ type CandidateSearchQuery struct {
 	SkipKind string
 }
 
-// ResolveCandidateSearchQuery picks the title a metadata search asks
+// ResolveCandidateSearchQueryMemo picks the title a metadata search asks
 // providers for book.
 //
 // The book's own title wins unless it is unsearchable
@@ -150,14 +150,10 @@ type CandidateSearchQuery struct {
 //
 // A GetBookFiles error is treated as "no file rows": the file-level steps are
 // skipped and only the book's own path is tried, which is the safe direction.
-func ResolveCandidateSearchQuery(files SearchQueryReader, book *database.Book) CandidateSearchQuery {
-	return ResolveCandidateSearchQueryMemo(files, book, nil)
-}
-
-// ResolveCandidateSearchQueryMemo is ResolveCandidateSearchQuery with a
-// FolderMemo shared across the rows of one pass (a fetch op, a stale scan):
-// each folder is listed once, and the memo's library and import roots are
-// never listed at all. memo may be nil.
+//
+// memo is a FolderMemo shared across the rows of one pass (a fetch op, a stale
+// scan): each folder is listed once, and the memo's library and import roots
+// are never listed at all. memo may be nil.
 func ResolveCandidateSearchQueryMemo(files SearchQueryReader, book *database.Book, memo *FolderMemo) CandidateSearchQuery {
 	if book == nil {
 		return CandidateSearchQuery{}
@@ -297,7 +293,7 @@ type titleJudge struct {
 	roots       map[string]bool
 }
 
-// SearchQueryReader is what ResolveCandidateSearchQuery reads: the book's
+// SearchQueryReader is what ResolveCandidateSearchQueryMemo reads: the book's
 // files (fallback titles, heading corroboration), its authors (a folder
 // named for the author is not a work folder) and the other book rows in its
 // folder (a file of a set filed as separate rows; titleJudge.siblingPaths),
@@ -350,7 +346,7 @@ func presentFilesInPlayOrder(files BookFilesGetter, bookID string) ([]database.B
 }
 
 // FirstPresentFilePath returns the path of bookID's first present file in
-// play order (lowest disc, then track; the file ResolveCandidateSearchQuery
+// play order (lowest disc, then track; the file ResolveCandidateSearchQueryMemo
 // takes a file-level transcription and a folder title from), or "" when the
 // book has none. The certainty gate reads the book's work folder from it
 // (applygate.TranscribedSearch.FirstFilePath): a multi-file book's own

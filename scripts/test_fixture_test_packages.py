@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # file: scripts/test_fixture_test_packages.py
-# version: 1.4.0
+# version: 1.5.0
 # guid: 3c6e9a41-7f2d-4b85-9e10-d4a8b25c7f93
-# last-edited: 2026-10-30
+# last-edited: 2026-12-02
 
 """Tests for scripts/ci/fixture_test_packages.py, the package selector behind
 `make test-fixtures` and ci.yml's fixture-tests job.
@@ -90,13 +90,42 @@ class RealModuleDiscovery(unittest.TestCase):
     def test_the_workflows_run_every_shard(self):
         # ci.yml's fixture-tests matrix and race-nightly's fixtures-N suites
         # must list exactly SHARDS shards: a planner at 4 with a workflow at 3
-        # would never run the units dealt to shard 4.
+        # would never run the units dealt to shard 4. ci.yml no longer spells
+        # the list out: fixture-tests reads `fromJSON(needs.changes.outputs.
+        # fixture_shards)`, which the changes job takes from go_shard_matrix.py.
+        # So prove each link: the script's real CLI output is every shard, the
+        # changes job runs that script and publishes its `fixture` output as
+        # fixture_shards, and fixture-tests' matrix is exactly that output.
         root = Path(__file__).resolve().parents[1]
         want = [f"{i}/{ftp.SHARDS}" for i in range(1, ftp.SHARDS + 1)]
+
+        script = root / "scripts" / "ci" / "go_shard_matrix.py"
+        out = subprocess.run(
+            [sys.executable, str(script)], capture_output=True, text=True, check=True
+        ).stdout
+        m = re.search(r"^fixture=(.*)$", out, re.M)
+        self.assertIsNotNone(m, "go_shard_matrix.py printed no fixture= line")
+        self.assertEqual(json.loads(m.group(1)), want, "go_shard_matrix.py fixture matrix")
+
         ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        m = re.search(r"fixture-tests:.*?shard: \[([^\]]*)\]", ci, re.S)
-        self.assertIsNotNone(m, "ci.yml has no fixture-tests shard matrix")
-        self.assertEqual(re.findall(r"'([^']+)'", m.group(1)), want, "ci.yml fixture-tests matrix")
+        self.assertNotRegex(
+            ci, r"(?m)^\s*shard:\s*\[", "ci.yml has a literal shard list; it must read the script"
+        )
+        self.assertIn(
+            'run: python3 scripts/ci/go_shard_matrix.py --github-output "$GITHUB_OUTPUT"', ci
+        )
+        self.assertRegex(
+            ci,
+            r"(?m)^\s+fixture_shards: \$\{\{ steps\.shards\.outputs\.fixture \}\}$",
+        )
+        job = re.search(r"(?ms)^  fixture-tests:\n(.*?)(?=^  [A-Za-z0-9_-]+:\s*(?:#.*)?$|\Z)", ci)
+        self.assertIsNotNone(job, "ci.yml has no fixture-tests job")
+        self.assertRegex(
+            job.group(1),
+            r"(?m)^        shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.fixture_shards\) \}\}$",
+            "ci.yml fixture-tests matrix",
+        )
+
         nightly = (root / ".woodpecker" / "race-nightly.yaml").read_text(encoding="utf-8")
         self.assertEqual(
             re.findall(r"FIXTURE_SHARD=(\S+)", nightly), want, "race-nightly fixtures suites"
