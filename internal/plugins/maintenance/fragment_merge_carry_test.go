@@ -7,7 +7,7 @@ package maintenance
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
@@ -857,42 +857,37 @@ func TestFragmentMergeCarry_MostCompleteCredit(t *testing.T) {
 	require.Zero(t, best)
 }
 
-// failPrimaryStore refuses every ModifyBook of one book: the author carry's
-// primary write, the second of its two writes.
-type failPrimaryStore struct {
-	database.Store
-	id string
+// oldTwoStepAuthorRow journals a merge_carry_author row the way the older
+// two-step carry wrote it (no SnapshotLive), for a survivor that had no author:
+// the move names the junction and primary the carry wrote.
+func oldTwoStepAuthorRow(t *testing.T, w *repairs.Writer, survivor string, after []database.BookAuthor, primary int) {
+	t.Helper()
+	snap, err := json.Marshal(undo.TitleRelinkCreditsSnapshot{Credits: []database.BookAuthor{}})
+	require.NoError(t, err)
+	move, err := json.Marshal(undo.MergeCarryAuthorMove{IntoAuthorID: primary, CreditsAfter: &after, PrimaryAfter: &primary})
+	require.NoError(t, err)
+	require.NoError(t, w.RecordChange(survivor, repairs.UndoEntry{ChangeType: undo.ChangeTypeMergeCarryAuthor,
+		Field: "book_authors", Old: string(snap), New: string(move)}))
 }
 
-func (s failPrimaryStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	if id == s.id {
-		return nil, errors.New("write refused")
-	}
-	return s.Store.ModifyBook(id, fn)
-}
-
-// A run whose primary write failed after the credit rows landed leaves the
-// survivor HALF-APPLIED: the journal row stands, the junction is the carry's, the
-// primary is still what it was. The operation revert finishes it (the junction
-// goes back) instead of refusing; and a revert cut off the other way round (the
-// junction back, the primary still the carry's) is finished too.
+// A row written by the older two-step carry (credits, then the primary) can be
+// HALF-APPLIED: the journal row stands, the junction is the carry's, the primary
+// is still what it was. The operation revert still finishes it (the junction goes
+// back) instead of refusing; and a revert cut off the other way round (the
+// junction back, the primary still the carry's) is finished too. A row written by
+// the current carry is one commit, so neither mix is a state of its own: it is
+// refused as a later change, and a primary changed by hand is refused either way.
 func TestFragmentMergeCarry_HalfAppliedAuthorCarryIsReverted(t *testing.T) {
-	t.Run("credits written, primary not", func(t *testing.T) {
+	t.Run("older row: credits written, primary not", func(t *testing.T) {
 		f := newFragFixture(t)
-		_, survivor, others := carrySet(t, f)
+		_, survivor, _ := carrySet(t, f)
 		a := seedCarryAuthors(t, f)
-		setCredits(t, f, others[0], a.dick,
-			database.BookAuthor{AuthorID: a.dick, Role: "author", Position: 0},
-			database.BookAuthor{AuthorID: a.barbara, Role: "co-author", Position: 1})
 		const opID = "op-half"
-		f.applyOp(opID, fragFixerID)
-		w := repairs.NewWriter(failPrimaryStore{Store: f.s, id: survivor}, f.s, fragFixerID, "bulk_update", "repairs-").
-			WithJournal(f.s, f.s, opID).WithCredits(f.s)
-		_, err := carryOntoSurvivor(f.s, w, f.root, f.path(carryDir), survivor, others)
-		require.ErrorIs(t, err, repairs.ErrPartiallyApplied)
-		require.Len(t, junction(t, f, survivor), 2, "the credit rows landed")
-		require.Nil(t, carryBook(t, f, survivor).AuthorID, "the primary did not")
-		require.Len(t, carryChanges(t, f, opID, survivor, undo.ChangeTypeMergeCarryAuthor), 1)
+		after := []database.BookAuthor{{BookID: survivor, AuthorID: a.dick, Role: "author", Position: 0},
+			{BookID: survivor, AuthorID: a.barbara, Role: "co-author", Position: 1}}
+		oldTwoStepAuthorRow(t, f.fragWriter(t, opID), survivor, after, a.dick)
+		require.NoError(t, f.s.SetBookAuthors(survivor, after))
+		require.Nil(t, carryBook(t, f, survivor).AuthorID, "the primary was not written")
 
 		rr, err := audiobooks.NewRevertService(f.s).RevertOperation(opID)
 		require.NoError(t, err)
@@ -900,7 +895,22 @@ func TestFragmentMergeCarry_HalfAppliedAuthorCarryIsReverted(t *testing.T) {
 		require.Empty(t, junction(t, f, survivor), "the junction is back to what it was")
 		require.Nil(t, carryBook(t, f, survivor).AuthorID)
 	})
-	t.Run("junction back, primary not", func(t *testing.T) {
+	t.Run("older row: junction back, primary not", func(t *testing.T) {
+		f := newFragFixture(t)
+		_, survivor, _ := carrySet(t, f)
+		a := seedCarryAuthors(t, f)
+		const opID = "op-half-old"
+		after := []database.BookAuthor{{BookID: survivor, AuthorID: a.dick, Role: "author"}}
+		oldTwoStepAuthorRow(t, f.fragWriter(t, opID), survivor, after, a.dick)
+		f.setAuthor(t, survivor, a.dick)
+
+		rr, err := audiobooks.NewRevertService(f.s).RevertOperation(opID)
+		require.NoError(t, err)
+		require.Zero(t, rr.Failed, "%+v", rr)
+		require.Nil(t, carryBook(t, f, survivor).AuthorID, "the primary went back too")
+		require.Empty(t, junction(t, f, survivor))
+	})
+	t.Run("one-commit row: a junction back with the primary not is refused", func(t *testing.T) {
 		f := newFragFixture(t)
 		_, survivor, others := carrySet(t, f)
 		a := seedCarryAuthors(t, f)
@@ -908,14 +918,13 @@ func TestFragmentMergeCarry_HalfAppliedAuthorCarryIsReverted(t *testing.T) {
 		const opID = "op-half-2"
 		_, err := carryOntoSurvivor(f.s, f.fragWriter(t, opID), f.root, f.path(carryDir), survivor, others)
 		require.NoError(t, err)
-		require.NoError(t, f.s.SetBookAuthors(survivor, nil), "the junction goes back (a revert cut off after its first write)")
+		require.NoError(t, f.s.SetBookAuthors(survivor, nil), "somebody emptied the junction by hand")
 		require.Equal(t, a.dick, *carryBook(t, f, survivor).AuthorID)
 
 		rr, err := audiobooks.NewRevertService(f.s).RevertOperation(opID)
-		require.NoError(t, err)
-		require.Zero(t, rr.Failed, "%+v", rr)
-		require.Nil(t, carryBook(t, f, survivor).AuthorID, "the primary went back too")
-		require.Empty(t, junction(t, f, survivor))
+		require.ErrorContains(t, err, "no longer match")
+		require.NotZero(t, rr.Failed)
+		require.Equal(t, a.dick, *carryBook(t, f, survivor).AuthorID, "nothing was written")
 	})
 	t.Run("a primary changed by hand is still refused", func(t *testing.T) {
 		f := newFragFixture(t)
@@ -1099,39 +1108,60 @@ func mapKeys(m map[string]string) []string {
 	return out
 }
 
-// lateNarratorStore credits a narrator on the third read (the plan reads once, the carry once):
-// the early looks find the junction empty, a concurrent writer fills it
-// before the column write.
-type lateNarratorStore struct {
+// commitHookStore runs hook just before the survivor's one-commit credits write
+// (ModifyBookCredits), the window between the carry's reads and its lock where a
+// concurrent writer can land. It delegates the write itself, and unwraps so the
+// capability lookups (the narrator resolver) still find the real store.
+type commitHookStore struct {
 	database.Store
-	reads *int
-	fill  func()
+	hook func()
+	// fail, when set, replaces the commit with this error.
+	fail error
 }
 
-func (s lateNarratorStore) GetBookNarrators(id string) ([]database.BookNarrator, error) {
-	*s.reads++
-	if *s.reads == 3 {
-		s.fill()
+func (s commitHookStore) Unwrap() database.Store { return s.Store }
+
+func (s commitHookStore) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
+	if s.hook != nil {
+		s.hook()
 	}
-	return s.Store.GetBookNarrators(id)
+	if s.fail != nil {
+		return nil, database.BookCreditsEdit{}, s.fail
+	}
+	m, ok := database.AsCapability[database.BookCreditsModifier](s.Store)
+	if !ok {
+		return nil, database.BookCreditsEdit{}, database.ErrBookCreditsUnsupported
+	}
+	return m.ModifyBookCredits(id, fn)
 }
 
-// A narrator credited between the carry's read and its column write is not
-// replaced: the write is refused before it happens (ErrChangedSincePlan), the
-// junction stays the other writer's.
+// writerOn is a journaled credits Writer whose store is s (so a commit hook on s
+// sits in the carry's write path).
+func (f *fragFixture) writerOn(t *testing.T, s database.Store, opID string) *repairs.Writer {
+	t.Helper()
+	f.applyOp(opID, fragFixerID)
+	return repairs.NewWriter(s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID).WithCredits(s)
+}
+
+// A narrator credited between the carry's read and its write is not replaced:
+// the commit checks the junction under the book's stripes and refuses
+// (ErrChangedSincePlan) before writing the column or the junction, so the other
+// writer's junction stands and the column stays empty.
 func TestFragmentMergeCarry_NarratorCreditedMidCarryIsNotOverwritten(t *testing.T) {
 	f := newFragFixture(t)
 	_, survivor, others := carrySet(t, f)
 	carryModify(t, f, others[0], func(b *database.Book) { b.Narrator = carryStr("Alfred Pennyworth") })
 	lucius, err := f.s.CreateNarrator("Lucius Fox")
 	require.NoError(t, err)
-	reads := 0
-	store := lateNarratorStore{Store: f.s, reads: &reads, fill: func() {
+	hooked := 0
+	store := commitHookStore{Store: f.s, hook: func() {
+		hooked++
 		require.NoError(t, f.s.SetBookNarrators(survivor, []database.BookNarrator{{BookID: survivor, NarratorID: lucius.ID, Role: "narrator"}}))
 	}}
 	const opID = "op-narr-race"
-	_, err = carryOntoSurvivor(store, f.fragWriter(t, opID), f.root, f.path(carryDir), survivor, others)
+	_, err = carryOntoSurvivor(store, f.writerOn(t, store, opID), f.root, f.path(carryDir), survivor, others)
 	require.ErrorIs(t, err, repairs.ErrChangedSincePlan)
+	require.Equal(t, 1, hooked, "the other writer landed inside the carry's window")
 	rows := narratorRows(t, f, survivor)
 	require.Len(t, rows, 1)
 	require.Equal(t, lucius.ID, rows[0].NarratorID, "the other writer's junction stands")
