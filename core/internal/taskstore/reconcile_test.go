@@ -19,7 +19,7 @@ import (
 func indexKeySet(t *testing.T, st *Store) map[string]bool {
 	t.Helper()
 	out := map[string]bool{}
-	for _, f := range indexFamilies {
+	for _, f := range indexFamilies() {
 		for kv, err := range st.Scan(t.Context(), f.prefix(), nil, 0) {
 			if err != nil {
 				t.Fatal(err)
@@ -53,7 +53,7 @@ func stageRuns(t *testing.T, st *Store, runs ...RunIndex) {
 func deriveKeys(runs ...RunIndex) map[string]bool {
 	out := map[string]bool{}
 	for _, x := range runs {
-		for _, f := range indexFamilies {
+		for _, f := range indexFamilies() {
 			if k, has := f.key(x); has {
 				out[string(k)] = true
 			}

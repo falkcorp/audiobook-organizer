@@ -1,5 +1,5 @@
 // file: core/internal/taskstore/reconcile.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: a70ced8e-9046-4f9f-82e9-9e9145542b66
 // last-edited: 2026-11-28
 
@@ -37,18 +37,23 @@ type ReconcileResult struct {
 // indexFamilies are the four derived families a run row justifies: the dispatch
 // queue, the kind index, the state index and the done index. key is the one
 // key a run's row derives in that family (the second result is false when the
-// run has none there), computed the way PutRun computes it.
-var indexFamilies = []struct {
+// run has none there), computed the way PutRun computes it. It is a function
+// returning a fresh slice, not a package variable (03 R5).
+type indexFamily struct {
 	name   string
 	prefix func() []byte
 	key    func(RunIndex) ([]byte, bool)
-}{
-	{"q", QueuePrefix, func(x RunIndex) ([]byte, bool) { return x.queueKey(), x.Queued }},
-	{"ix/kind", func() []byte { return keys.Prefix(keys.Str(famIndex), keys.Str(ixKind)) },
-		func(x RunIndex) ([]byte, bool) { return KindIndexKey(x.Kind, x.ID), true }},
-	{"ix/state", func() []byte { return StateIndexPrefix("") },
-		func(x RunIndex) ([]byte, bool) { return StateIndexKey(x.State, x.ID), true }},
-	{"ix/done", DoneIndexPrefix, func(x RunIndex) ([]byte, bool) { return x.doneKey(), x.Terminal }},
+}
+
+func indexFamilies() []indexFamily {
+	return []indexFamily{
+		{"q", QueuePrefix, func(x RunIndex) ([]byte, bool) { return x.queueKey(), x.Queued }},
+		{"ix/kind", func() []byte { return keys.Prefix(keys.Str(famIndex), keys.Str(ixKind)) },
+			func(x RunIndex) ([]byte, bool) { return KindIndexKey(x.Kind, x.ID), true }},
+		{"ix/state", func() []byte { return StateIndexPrefix("") },
+			func(x RunIndex) ([]byte, bool) { return StateIndexKey(x.State, x.ID), true }},
+		{"ix/done", DoneIndexPrefix, func(x RunIndex) ([]byte, bool) { return x.doneKey(), x.Terminal }},
+	}
 }
 
 // ReconcileIndexes makes the dispatch queue and the kind, state and done
@@ -129,7 +134,7 @@ func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, 
 	}
 
 	seen := make(map[string]uint8, len(want))
-	for bit, fam := range indexFamilies {
+	for bit, fam := range indexFamilies() {
 		prefix := fam.prefix()
 		for kv, err := range s.ks.Scan(ctx, storage.ScanOptions{Start: prefix, End: keys.PrefixEnd(prefix), KeysOnly: true}) {
 			if err != nil {
@@ -154,7 +159,7 @@ func (s *Store) reconcileIndexes(ctx context.Context, want map[string]RunIndex, 
 		}
 	}
 	for id, x := range want {
-		for bit, fam := range indexFamilies {
+		for bit, fam := range indexFamilies() {
 			exp, has := fam.key(x)
 			if !has || seen[id]&(1<<bit) != 0 {
 				continue
