@@ -33,7 +33,7 @@
 // have an alias key naming the same underlying value):
 //
 //	author, narrator, series      — identity; what a person browsing sorts by
-//	created_at, updated_at, year  — chronological
+//	created_at, added_at, updated_at, year  — chronological
 //	duration, file_size, bitrate  — outlier-hunting and quality triage
 //
 // Deliberately NOT indexed: library_state and quality (low-cardinality —
@@ -243,6 +243,18 @@ func bookCreatedAtSortValue(b *Book) (int64, bool) {
 	return b.CreatedAt.UnixNano(), true
 }
 
+// bookAddedAtSortValue orders by when the user added the book
+// (Book.EffectiveAddedAt: AddedAt, falling back to CreatedAt), which is what
+// ABS addedAt and the Library's "Date added" sort mean. created_at stays the
+// row's creation time.
+func bookAddedAtSortValue(b *Book) (int64, bool) {
+	t := b.EffectiveAddedAt()
+	if t == nil {
+		return 0, false
+	}
+	return t.UnixNano(), true
+}
+
 func bookUpdatedAtSortValue(b *Book) (int64, bool) {
 	if b.UpdatedAt == nil || b.UpdatedAt.IsZero() {
 		return 0, false
@@ -378,6 +390,7 @@ var sortIndexForField = map[string]string{
 	"narrator":         memIdxSortNarrator,
 	"year":             memIdxSortYear,
 	"created_at":       memIdxSortCreatedAt,
+	"added_at":         memIdxSortAddedAt,
 	"updated_at":       memIdxSortUpdatedAt,
 	"duration":         memIdxSortDuration,
 	"duration_seconds": memIdxSortDuration,

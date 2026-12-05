@@ -165,6 +165,10 @@ export interface QueueRailProps {
     resolved_no_candidates?: number;
     /** Rows whose last fallback lookup was deferred. */
     deferred?: number;
+    /** Rows whose book is outside the Library's default view. */
+    outside_view?: number;
+    /** In-scope books whose latest outcome in a stage group failed. */
+    failed?: Partial<Record<'search' | 'apply' | 'files', number>>;
     /**
      * Identification state counts over the Library's default view; each one
      * links to the Library with that `ident:` search. Absent from an older
@@ -336,7 +340,42 @@ const CHIP_LABELS: Record<ChipFilter, string> = {
   identity_stale: 'retitled, awaiting refetch',
   stale: 'stale',
   deferred: 'deferred',
+  outside_view: 'outside the library view',
+  failed_search: 'search-failed',
+  failed_apply: 'apply-failed',
+  failed_files: 'file-write-failed',
 };
+
+/**
+ * The per-stage-group "failed" chips (the outcome ledger, internal/outcomes):
+ * a book is counted when its LATEST outcome at a stage of the group is a failure,
+ * so a later success clears it.
+ */
+const FAILED_CHIPS: ReadonlyArray<{
+  chip: ChipFilter;
+  group: 'search' | 'apply' | 'files';
+  label: string;
+  help: string;
+}> = [
+  {
+    chip: 'failed_search',
+    group: 'search',
+    label: 'search failed',
+    help: 'whose last metadata search failed (a provider error, a rate limit or an empty result).',
+  },
+  {
+    chip: 'failed_apply',
+    group: 'apply',
+    label: 'apply failed',
+    help: 'whose last apply was refused or failed (the certainty gate, a stale candidate or a database error).',
+  },
+  {
+    chip: 'failed_files',
+    group: 'files',
+    label: 'file write failed',
+    help: 'whose last tag write, cover embed, read-back check or rename failed.',
+  },
+];
 
 export function QueueRail({
   loading,
@@ -477,6 +516,35 @@ export function QueueRail({
               />
             </Tooltip>
           )}
+          {Boolean(summary.outside_view) && (
+            <Tooltip
+              title={
+                `${(summary.outside_view ?? 0).toLocaleString()} books with candidates that are outside the ` +
+                "Library's default view (trashed, quarantined, or not the primary version). They are not in " +
+                'the counts beside this chip, so those match the Library. Nothing is deleted. Click to see them.'
+              }
+            >
+              <Chip
+                size="small"
+                label={`${(summary.outside_view ?? 0).toLocaleString()} outside library view`}
+                {...chipProps('outside_view', summary.outside_view ?? 0)}
+              />
+            </Tooltip>
+          )}
+          {FAILED_CHIPS.map(({ chip, group, label, help }) => {
+            const n = summary.failed?.[group] ?? 0;
+            if (n <= 0) return null;
+            return (
+              <Tooltip key={chip} title={`${n.toLocaleString()} books ${help} Open a book's History section for the reason. Click to see them.`}>
+                <Chip
+                  size="small"
+                  color="error"
+                  label={`${n.toLocaleString()} ${label}`}
+                  {...chipProps(chip, n)}
+                />
+              </Tooltip>
+            );
+          })}
           {summary.errors > 0 && (
             // Errors get their OWN chip, not a line buried in the unreviewable
             // tooltip. A stored candidate that will not decode is a broken row

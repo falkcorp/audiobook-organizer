@@ -1,7 +1,7 @@
 // file: internal/server/handlers/audiobooks/handler.go
-// version: 1.41.5
+// version: 1.42.0
 // guid: 51fac747-9478-4075-8621-9da4bbdedc37
-// last-edited: 2026-11-09
+// last-edited: 2026-12-03
 
 // Package audiobookshandler hosts the main library list / CRUD HTTP handlers
 // extracted from the server package's audiobooks_handlers.go: book listing
@@ -49,9 +49,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -178,6 +180,20 @@ type Handler struct {
 	// may do to books' place in the library to the service, which judges each
 	// row). nil means the strict answer (StrictPermissionHolds).
 	permHolds PermissionHolds
+
+	// dirtyFolderInScope reports whether a scan would walk a folder if a book
+	// in it were flagged needs_rescan (scanner.ScanService.DirtyFolderInScope).
+	// ForceRescanAudiobook asks it before flagging. nil is refused with a 500,
+	// not treated as "in scope": a force-rescan the scan will never act on
+	// reads as success to the caller. The server installs it with
+	// SetDirtyFolderScope.
+	dirtyFolderInScope func(dir string) (bool, error)
+}
+
+// SetDirtyFolderScope installs the scope check ForceRescanAudiobook asks before
+// it flags a book (see Handler.dirtyFolderInScope).
+func (h *Handler) SetDirtyFolderScope(fn func(dir string) (bool, error)) {
+	h.dirtyFolderInScope = fn
 }
 
 // WithRepairsOpAccess installs the check that keeps a Repairs fixer's
@@ -1346,15 +1362,39 @@ func (h *Handler) ReconcileAudiobookFiles(c *gin.Context) {
 	})
 }
 
+// CodeOutsideScanScope is the error code ForceRescanAudiobook answers with when
+// the book's folder is somewhere a scan will not walk.
+const CodeOutsideScanScope = "OUTSIDE_SCAN_SCOPE"
+
 // ForceRescanAudiobook flags one book for a full re-read by the next scan.
 // POST /audiobooks/:id/force-rescan.
 //
 // This sets NeedsRescan, which classifySkipFile treats as "never skip" (it is
 // checked before the rescan-age gate, so a forced rescan is never deferred), and
 // GetDirtyBookFolders then pulls the book's immediate parent directory into the
-// next scan even when that directory sits outside the configured import paths.
-// Unchanged siblings in that directory are still skipped, so the cost is one
-// directory walk plus this one book.
+// next scan, provided that directory is under an enabled import path, the
+// library root or the iTunes media root. Unchanged siblings in that directory
+// are still skipped, so the cost is one directory walk plus this one book.
+//
+// A folder outside those places is NOT pulled in: the scan's dirty-folder scope
+// drops it, because a book's folder can be anywhere a torrent client saved it
+// and admitting every one of them is how a scan reached a download client's
+// unfinished-torrent folders. A flag on such a book would never be acted on
+// while the response said it had been, so this refuses with 409 (code
+// OUTSIDE_SCAN_SCOPE) and does not set the flag. The user's routes are adding
+// the folder as an import path and retrying (then this handler's precise
+// one-book re-read works), or scanning that folder with folder_path and
+// force_update=true, which re-reads every file in it: a folder_path scan WITHOUT
+// force_update is incremental and would skip the unchanged book. This handler
+// deliberately has no way to bypass the scope: the flag carries no memory of who
+// set it, and organize sets it on every book it moves, so a bypass would need a
+// second marker on the book row (schema, store, interface and mock changes) to
+// serve a folder the user can already add as an import path.
+//
+// The folder checked is the book's recorded path's folder or, failing that, the
+// folder of any of its book_file rows (GetDirtyBookFolders lists both, because
+// the recorded path goes stale). A book with no recorded file path is flagged
+// without a scope check, as it was before.
 //
 // It deliberately does NOT trigger a scan. The flag is durable and the next
 // scheduled incremental picks it up; triggering here would queue behind any
@@ -1371,6 +1411,24 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 		httputil.RespondWithNotFound(c, "audiobook", id)
 		return
 	}
+	if book.FilePath != "" {
+		if h.dirtyFolderInScope == nil {
+			httputil.RespondWithInternalError(c, "scan scope not configured")
+			return
+		}
+		reachable, scopeErr := h.scanReachesBook(store, book)
+		if scopeErr != nil {
+			httputil.InternalError(c, "failed to check whether a scan would reach the audiobook's folder", scopeErr)
+			return
+		}
+		if !reachable {
+			httputil.RespondWithError(c, http.StatusConflict,
+				"this audiobook's folder is outside every enabled import path, the library root and the iTunes media root, so a scan would not re-read it; "+
+					"add its folder as an import path and try again, or scan that folder with force_update=true (which re-reads every file in it)",
+				CodeOutsideScanScope)
+			return
+		}
+	}
 	if markErr := store.MarkNeedsRescan(id); markErr != nil {
 		// Never swallow this. A silent failure here looks identical to success
 		// from the caller's side and the book would simply never be re-read.
@@ -1382,6 +1440,36 @@ func (h *Handler) ForceRescanAudiobook(c *gin.Context) {
 		"needs_rescan": true,
 		"message":      "audiobook flagged for a full re-read by the next scan",
 	})
+}
+
+// scanReachesBook reports whether a scan would walk a folder holding the book:
+// the folder of its recorded FilePath, or, when that is out of scope, the folder
+// of any of its book_file rows. book.file_path goes stale (a moved or
+// re-pointed book keeps its old path on the row while its files live elsewhere),
+// and GetDirtyBookFolders lists the folders of both, so the check has to as
+// well, or a book whose files sit under an import path is refused for a stale
+// path. The file rows are read only when the recorded path's folder is out of
+// scope: the common case costs no extra read. This is a single-book route, so
+// the one GetBookFiles read is not an N+1.
+func (h *Handler) scanReachesBook(store AudiobooksStore, book *database.Book) (bool, error) {
+	inScope, err := h.dirtyFolderInScope(filepath.Dir(book.FilePath))
+	if err != nil || inScope {
+		return inScope, err
+	}
+	files, err := store.GetBookFiles(book.ID)
+	if err != nil {
+		return false, fmt.Errorf("read the book's files: %w", err)
+	}
+	for _, f := range files {
+		if f.FilePath == "" {
+			continue
+		}
+		inScope, err := h.dirtyFolderInScope(filepath.Dir(f.FilePath))
+		if err != nil || inScope {
+			return inScope, err
+		}
+	}
+	return false, nil
 }
 
 // RestoreAudiobook handles POST /audiobooks/:id/restore.

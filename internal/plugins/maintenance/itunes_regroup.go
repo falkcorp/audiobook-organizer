@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup.go
-// version: 1.34.0
+// version: 1.35.0
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-18
+// last-edited: 2026-12-03
 
 package maintenance
 
@@ -1238,6 +1238,27 @@ type regroupApplyCounts struct {
 	targets map[int]string
 }
 
+// regroupSourcesAddedAt is the date added a fresh regroup book inherits: the
+// earliest of the books its moves take files from
+// (database.EarliestInheritedAddedAt). A source that no longer exists is
+// skipped.
+func regroupSourcesAddedAt(store itunesRegroupStore, moves []itunesservice.FileMove) (*time.Time, error) {
+	seen := map[string]bool{}
+	var books []*database.Book
+	for _, m := range moves {
+		if m.From == "" || seen[m.From] {
+			continue
+		}
+		seen[m.From] = true
+		b, err := store.GetBookByID(m.From)
+		if err != nil {
+			return nil, err
+		}
+		books = append(books, b)
+	}
+	return database.EarliestInheritedAddedAt(books...), nil
+}
+
 // applyRegroupGroup rechecks and writes plan.Groups[gi].
 //
 // The target's version group lock (versionprimary.LockGroups) is held from
@@ -1295,7 +1316,16 @@ func applyRegroupGroup(store itunesRegroupStore, plan itunesservice.RegroupPlan,
 
 	target := a.Target
 	if a.FreshBook {
-		nb, err := store.CreateBook(&database.Book{Title: a.Title})
+		// The fresh book is made of files the user added with the books it
+		// takes them from: it lists as added when the first of those was,
+		// not as new on AudioBooth's Recently Added.
+		added, err := regroupSourcesAddedAt(store, a.Moves)
+		if err != nil {
+			reporter.Log(slog.LevelWarn, fmt.Sprintf("create fresh book for %q: read its source books: %v", a.Title, err))
+			c.errCount++
+			return
+		}
+		nb, err := store.CreateBook(&database.Book{Title: a.Title, AddedAt: added})
 		if err != nil || nb == nil {
 			reporter.Log(slog.LevelWarn, fmt.Sprintf("create fresh book for %q failed: %v", a.Title, err))
 			c.errCount++

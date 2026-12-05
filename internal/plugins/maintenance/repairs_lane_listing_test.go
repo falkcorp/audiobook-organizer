@@ -30,6 +30,7 @@ var laneOrder = []struct {
 	{"consolidation-leftovers", repairs.GroupDuplicates, "Merge leftover one-chapter books"},
 	{"duplicate-copies", repairs.GroupDuplicates, "Merge duplicate copies of a book"},
 	{mergeCleanupFixerID, repairs.GroupDuplicates, "Fix mistaken merges"},
+	{partialCopiesFixerID, repairs.GroupDuplicates, "Fix copies made from unfinished downloads"},
 
 	{"maintenance.repair-swapped-title-author", repairs.GroupTitles, "Fix swapped title and author"},
 	{"maintenance.repair-junk-titles", repairs.GroupTitles, "Fix junk titles"},
@@ -44,6 +45,7 @@ var laneOrder = []struct {
 	{"maintenance.refetch-lost-candidates", repairs.GroupMetadata, "Refetch lost metadata matches"},
 	{"maintenance.tag-franchise", repairs.GroupMetadata, "Tag Doctor Who, Big Finish and Torchwood"},
 	{"maintenance.version-twin-metadata", repairs.GroupMetadata, "Copy metadata from another version"},
+	{"maintenance.auto-filled-status", repairs.GroupMetadata, "Fix the status of books a fetch filled"},
 
 	{"stale-itunes-path", repairs.GroupFiles, "Clear stale iTunes paths"},
 	{"reconcile.missing-files", repairs.GroupFiles, "Relink missing files to files on disk"},
@@ -51,13 +53,15 @@ var laneOrder = []struct {
 	{"version-group-primary-repair", repairs.GroupVersions, "Pick the main version of each book"},
 	{"retired-versions", repairs.GroupVersions, "Retire trashed books into their survivor"},
 	{"maintenance.relink-pre-fix-imports", repairs.GroupVersions, "Relink old imports to their versions"},
+	{"maintenance.added-at-from-source", repairs.GroupVersions, "Fix the date added on organized copies"},
 
 	{"maintenance.scan-title-revert", repairs.GroupImports, "Revert titles a scan rewrote"},
 	{"maintenance.audible-read-status", repairs.GroupImports, "Import read status from Audible"},
 	{"master-list-import", repairs.GroupImports, "Import read status from a master list"},
+	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 23 fixers the plugin registers are listed in exactly the owner's order,
+// The 27 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}

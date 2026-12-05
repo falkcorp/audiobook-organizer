@@ -20,15 +20,15 @@ import (
 // journal still applying or undoing. Each problem is a datamigrate.Blocker
 // with the step, the key, the family and a reason and a fix, never a value.
 // It writes nothing: the kernel runs it before the checkpoint and before M7,
-// and never on a store whose cutover has started.
+// only while M3 is pending, never once M3 is in progress or done.
 //
 // FixBlocker and DeleteBlocker are the two hooks `storage cutover-blockers
 // fix` and `delete` call, and nothing else does. A fix stages the operator's
 // repaired value and is refused unless the row then converts; a delete removes
 // the row and, for a user, its keys, identities and index rows, and returns
 // the IDs it removed, which Verify later counts in OrphanedRefs where books
-// rows still name them. A merge in progress is not fixable here: the report
-// says to finish or undo it on the pre-freeze release.
+// rows still name them. A merge in progress is not fixable here, and the
+// report (m3.MergeFix) names no release to resolve it on.
 func wirePreflight(dm *datamigrate.DataMigration, m *m3.Migration) {
 	dm.Preflight = m.Preflight
 	dm.FixBlocker = m.FixBlocker

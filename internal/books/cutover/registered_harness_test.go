@@ -482,6 +482,9 @@ func diskCorpus(t testing.TB, rows []reachPrincipalRow, dir, stage string, cfg r
 				return fmt.Errorf("turn auth off in the settings blob: %w", err)
 			}
 		}
+		if err := openMaintenanceWindow(ctx, lr); err != nil {
+			return err
+		}
 		for i, p := range rows {
 			if p.Kind != "key" {
 				continue
@@ -540,6 +543,9 @@ func newAccessApp(t testing.TB) *accessApp {
 }
 
 func (a *accessApp) serve(w http.ResponseWriter, r *http.Request) {
+	if serveStubbedRelease(w, r) {
+		return
+	}
 	if r.Host != accessTeam || r.URL.Path != "/cdn-cgi/access/certs" {
 		a.mu.Lock()
 		a.refused = append(a.refused, r.Host+r.URL.Path)
@@ -554,11 +560,15 @@ func (a *accessApp) serve(w http.ResponseWriter, r *http.Request) {
 
 // transport is the default transport's clone that sends every request to the
 // harness's server and trusts only its certificate.
-func (a *accessApp) transport() *http.Transport {
+func (a *accessApp) transport() *http.Transport { return dialTo(a.srv) }
+
+// dialTo is the default transport's clone that sends every request to srv and trusts
+// only its certificate.
+func dialTo(srv *httptest.Server) *http.Transport {
 	pool := x509.NewCertPool()
-	pool.AddCert(a.srv.Certificate())
+	pool.AddCert(srv.Certificate())
 	tr := http.DefaultTransport.(*http.Transport).Clone()
-	addr := a.srv.Listener.Addr().String()
+	addr := srv.Listener.Addr().String()
 	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
@@ -589,6 +599,77 @@ func (a *accessApp) assertion(t testing.TB, sub, email string) string {
 }
 
 // ---- the boot ----
+
+// openMaintenanceWindow edits the stored settings blob so the flipped boot's
+// nightly maintenance window is open at every hour: window_end is set equal to
+// window_start, which IsInMaintenanceWindowAt reads as open for all 24 hours
+// (TestMaintenanceWindow_EqualStartAndEndIsAlwaysOpen in internal/scheduler
+// pins that reading, so a change to that branch fails there and not as an
+// oracle that depends on the hour again).
+//
+// Why: the corpus stores the window as 02:00-05:00, and the boot projects the
+// config from the stored blob, so the checker reads its once-a-day date only
+// between 02:00 and 04:59 local time (UTC on GitHub runners). The race between
+// that read and the oracle's own POST /maintenance-window/run could therefore
+// appear only on a CI run at those hours. With the window always open, the
+// checker reads and claims on every 60-second tick, at any hour. The config
+// handed to config.ReplaceForTest does not reach the scheduler: the boot
+// replaces it with the stored blob's values, which
+// requireMaintenanceWindowAlwaysOpen checks.
+//
+// The clock itself is NOT pinned: the scheduler's Now, Location and Tick seam
+// (SchedulerDeps) is reachable only from inside the server, and the harness
+// boots the real one, so the checker keeps the real clock and the real
+// 60-second ticker. That is an assumption, and nothing asserts it: the
+// loop-side read is exercised only when a run spans at least one tick after
+// its probes. TestRegisteredReach_Oracle runs about 830 s, so it does; a
+// shorter test exercises only the handler side.
+func openMaintenanceWindow(ctx context.Context, lr interface {
+	Get(context.Context, []byte) ([]byte, error)
+	Set(context.Context, []byte, []byte) error
+}) error {
+	blob, err := lr.Get(ctx, []byte("setting:config_blob"))
+	if err != nil {
+		return fmt.Errorf("read the settings blob: %w", err)
+	}
+	var row map[string]json.RawMessage
+	if err := json.Unmarshal(blob, &row); err != nil {
+		return fmt.Errorf("decode the settings row: %w", err)
+	}
+	var val string
+	if err := json.Unmarshal(row["value"], &val); err != nil {
+		return fmt.Errorf("decode the settings blob's value: %w", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(val), &fields); err != nil {
+		return fmt.Errorf("decode the settings blob: %w", err)
+	}
+	var maint map[string]json.RawMessage
+	if err := json.Unmarshal(fields["maintenance"], &maint); err != nil {
+		return fmt.Errorf("decode the blob's maintenance section: %w", err)
+	}
+	if string(maint["enabled"]) != "true" || maint["window_start"] == nil {
+		return fmt.Errorf("the corpus stores maintenance enabled=%s window_start=%s, want enabled with a start hour", maint["enabled"], maint["window_start"])
+	}
+	maint["window_end"] = maint["window_start"]
+	if fields["maintenance"], err = json.Marshal(maint); err != nil {
+		return err
+	}
+	nv, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	if row["value"], err = json.Marshal(string(nv)); err != nil {
+		return err
+	}
+	if blob, err = json.Marshal(row); err != nil {
+		return err
+	}
+	if err := lr.Set(ctx, []byte("setting:config_blob"), blob); err != nil {
+		return fmt.Errorf("open the maintenance window in the settings blob: %w", err)
+	}
+	return nil
+}
 
 // bootRegistered boots the flipped build over the corpus and signs the principals
 // in. It fails the test unless M2, M3 and M8 ran at that boot and every
@@ -767,6 +848,7 @@ func bootRegistered(t *testing.T, cfg registeredConfig) *Registered {
 	h.App, h.Handler = a, a.Handler()
 	h.Routes = slices.Collect(a.Routes())
 	h.requireCutoverRan()
+	h.requireMaintenanceWindowAlwaysOpen()
 	h.signIn(rows, raws, access)
 	h.requireAuthMode()
 	h.requireCanary(canary)
@@ -787,6 +869,18 @@ func (h *Registered) Stop() {
 		}
 		h.stopped.Store(true)
 	})
+}
+
+// requireMaintenanceWindowAlwaysOpen fails the boot when the live config no
+// longer holds the always-open maintenance window openMaintenanceWindow wrote
+// into the stored blob: a boot step that ignored or rewrote it would silently
+// put the checker's read back inside a few hours of the day.
+func (h *Registered) requireMaintenanceWindowAlwaysOpen() {
+	h.t.Helper()
+	m := config.Snapshot().Maintenance
+	if !m.Enabled || m.WindowStart != m.WindowEnd {
+		h.t.Fatalf("the booted config's maintenance window is enabled=%v start=%d end=%d, want enabled with start == end (open every hour)", m.Enabled, m.WindowStart, m.WindowEnd)
+	}
 }
 
 // requireCutoverRan fails unless M2, M3 and M8 committed at this boot: a boot that
@@ -1122,6 +1216,36 @@ func (r Result) Verdict() byte {
 	}
 	return 'A'
 }
+
+// StatusClass is the class of an answer's status, the finer half of what the oracle
+// compares with R0: Verdict() says only whether stage 13 refused (401 or 403), so a
+// route moving from 200 to 410 (a retired route) or from 404 to 200 kept its letter
+// and went unseen. The classes are "2xx", "3xx", "denied" (401, 403), "404", "410",
+// "4xx" (any other client error) and "5xx"; a status outside 200-599 is "other".
+// A change of class is a difference even when the letters agree (compareToR0); a
+// change within one (200 to 204, 400 to 422, 401 to 403) is not.
+func StatusClass(status int) string {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return "denied"
+	case status == http.StatusNotFound:
+		return "404"
+	case status == http.StatusGone:
+		return "410"
+	case status >= 200 && status < 300:
+		return "2xx"
+	case status >= 300 && status < 400:
+		return "3xx"
+	case status >= 400 && status < 500:
+		return "4xx"
+	case status >= 500 && status < 600:
+		return "5xx"
+	}
+	return "other"
+}
+
+// Class is StatusClass of the answer.
+func (r Result) Class() string { return StatusClass(r.Status) }
 
 // problemCode is the code the answer names: the code of a problem document, else the
 // last segment of its type, else the message of a plain {"error": ...} answer (the ABS

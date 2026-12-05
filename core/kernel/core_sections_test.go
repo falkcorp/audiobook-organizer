@@ -391,9 +391,9 @@ func TestCoreSections_NoLaterRowsKeys(t *testing.T) {
 
 // TestCoreSections_SecretKeys (a test name coined by F3-03; 05-config §2.2,
 // §1.12.3, 05-http-api §10, 05-authn §8): the secrets.Ref keys are
-// core.http.basic_gate.password and each OIDC provider entry's
-// core.auth.oidc.<id>.client_secret, both live and ProtectAdmin (the client
-// secret by its own tag, not its owner list's); no other key is a secret.
+// core.http.basic_gate.password (live, ProtectAdmin) and each OIDC provider
+// entry's core.auth.oidc.<id>.client_secret (live, ProtectOwner by its own tag,
+// as the entry list it belongs to); no other key is a secret.
 func TestCoreSections_SecretKeys(t *testing.T) {
 	refType := reflect.TypeFor[secrets.Ref]()
 	all := allLeaves(t)
@@ -408,9 +408,12 @@ func TestCoreSections_SecretKeys(t *testing.T) {
 	if !slices.Equal(refs, want) {
 		t.Fatalf("secret keys %v, want %v", refs, want)
 	}
-	for _, p := range want {
-		if l := all[p]; l.reload != config.ReloadLive || l.protect != config.ProtectAdmin {
-			t.Errorf("%s: reload %d protect %d, want live and ProtectAdmin", p, l.reload, l.protect)
+	for p, protect := range map[string]config.Protection{
+		"core.auth.oidc.<id>.client_secret": config.ProtectOwner,
+		"core.http.basic_gate.password":     config.ProtectAdmin,
+	} {
+		if l := all[p]; l.reload != config.ReloadLive || l.protect != protect {
+			t.Errorf("%s: reload %d protect %d, want live and protection %d", p, l.reload, l.protect, protect)
 		}
 	}
 	if l := all["core.auth.oidc.providers"]; l.protect != config.ProtectOwner {
@@ -498,6 +501,7 @@ func TestCoreSections_ReloadAndProtection(t *testing.T) {
 		"core.ui.enabled":                    {config.ReloadRestart, config.ProtectNone},
 		"core.ui.csp.connect_src":            {config.ReloadLive, config.ProtectNone},
 		"core.secrets.allow_key_regen":       {config.ReloadRestart, config.ProtectOperator},
+		"core.download.caps_ttl":             {config.ReloadLive, config.ProtectNone},
 		"core.auth.oidc.providers":           {config.ReloadLive, config.ProtectOwner},
 		"core.diagnostics.dir":               {config.ReloadRestart, config.ProtectAdmin},
 		"core.http.rate_limit.max_clients":   {config.ReloadRestart, config.ProtectNone},
@@ -754,7 +758,8 @@ func TestCoreSections_CoreModulesIsKeyedByModuleID(t *testing.T) {
 // TestCoreSections_OIDCClientSecretPerProvider (F3-OIDC-SECRET; 05-authn §8,
 // 05-config §1.12.3): over the kernel's config store, each provider entry
 // gets its own secret key core.auth.oidc.<id>.client_secret, live and
-// ProtectAdmin, written by an admin without owner proof; an entry whose id
+// ProtectOwner, written by the owner (the owner-only cells are in
+// oidc_client_secret_owner_test.go); an entry whose id
 // would collide with a sibling key is refused; removing an entry deletes its
 // secret in the same commit.
 func TestCoreSections_OIDCClientSecretPerProvider(t *testing.T) {
@@ -771,12 +776,12 @@ func TestCoreSections_OIDCClientSecretPerProvider(t *testing.T) {
 	}
 	for _, p := range []config.Path{github, google} {
 		ks, ok := cb.store.Lookup(p)
-		if !ok || ks.Secret == nil || ks.Effective != nil || ks.Protection != config.ProtectAdmin || ks.Reload != config.ReloadLive || ks.Section != "core.auth" {
+		if !ok || ks.Secret == nil || ks.Effective != nil || ks.Protection != config.ProtectOwner || ks.Reload != config.ReloadLive || ks.Section != "core.auth" {
 			t.Fatalf("%s: %+v (%v)", p, ks, ok)
 		}
 	}
-	if err := applyOne(cb, interactiveAdmin(), github, `"wayne-tech"`); err != nil {
-		t.Fatalf("an admin without owner proof sets a client secret: %v", err)
+	if err := applyOne(cb, proof, github, `"wayne-tech"`); err != nil {
+		t.Fatalf("the owner sets a client secret: %v", err)
 	}
 	if w := cm.Commits()[len(cm.Commits())-1].Secrets; len(w) != 1 || w[0].Name != secrets.Name(github) || w[0].Value.Reveal() != "wayne-tech" {
 		t.Errorf("writes %+v", w)

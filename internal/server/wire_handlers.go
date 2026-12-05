@@ -123,6 +123,10 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		mcScanActive = func() bool { return handlers.LibraryScanActive(st.ListActiveOperationsV2) }
 	}
 	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.opRegistry, mcScanActive)
+	if s.outcomeLedger != nil {
+		metaCacheH.SetOutcomes(s.outcomeLedger)
+	}
+	metaCacheH.SetPermissionHolds(handlers.PermissionHolds(s.permHolds()))
 	// Kept for the startup warmer (warmMetadataReviewSnapshot). Its background
 	// snapshot rebuilds run in bgWG under bgCtx, so Stop() waits for one
 	// instead of closing the store under it.
@@ -145,7 +149,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.opRegistry,
 		s.eventBus,
 		config.AppConfig.RootDir,
-		config.AppConfig.AutoOrganize,
+		// Read per request, not captured here: see FilesystemHandler.autoOrganize.
+		func() bool { return config.Snapshot().AutoOrganize },
 	)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
@@ -632,6 +637,15 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		}
 		return s.opRegistry.EnqueueOp(ctx, purgeSoftDeletedOpID, params, opts...)
 	})
+	// A force-rescan flags a book only where a scan would walk its folder
+	// (scanner.ScanService.DirtyFolderInScope). s.scanService is read at call
+	// time: it is assigned after the handlers are wired.
+	audiobooksH.SetDirtyFolderScope(func(dir string) (bool, error) {
+		if s.scanService == nil {
+			return false, fmt.Errorf("scan service not initialized")
+		}
+		return s.scanService.DirtyFolderInScope(dir)
+	})
 	audiobooksH.SetSearchResultCached(func(search string, authorID, seriesID *int, f audiobookspkg.ListFilters) bool {
 		return s.audiobookService != nil && s.audiobookService.SearchIsCached(search, authorID, seriesID, f)
 	})
@@ -674,6 +688,14 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// A single-book apply the library scan holds past the request's wait
 	// bound is handed to metadata.apply-when-scanned (apply_when_scanned_op.go).
 	metadataH.SetQueuedApplyEnqueuer(s)
+	// The write-back routes require library.edit_metadata; renaming files needs
+	// library.organize, asked of the caller through the server's own permission
+	// semantics (auth disabled, first-run bypass, core identity).
+	metadataH.SetPermissionHolds(metadatahandler.PermissionHolds(s.permHolds()))
+	if s.outcomeLedger != nil {
+		metadataH.SetOutcomes(s.outcomeLedger)
+		metadataH.SetOutcomeReader(s.outcomeLedger)
+	}
 	s.applyWhenScannedHandler = metadataH
 
 	// Tools lifecycle handler (instantiated here so wireMediaRoutes receives it).

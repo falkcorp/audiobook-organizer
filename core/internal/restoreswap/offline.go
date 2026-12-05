@@ -51,7 +51,7 @@ var ErrEscapeInterrupted = errors.New("restoreswap: an offline restore of a fail
 // the source holds, staged and checked against its recorded SHA-256
 // ({From: the staged copy, To: the recorded path}).
 type OfflineSource struct {
-	// ID is the restore's intent ID, "" = NewID: the caller that extracts
+	// ID is the restore's intent ID, "" = restorejournal.NewID: the caller that extracts
 	// an archive into StagingDir(dbPath, ID) before the swap names it.
 	ID         string
 	Kind       restorejournal.Kind // KindCheckpoint or KindArchive
@@ -60,6 +60,9 @@ type OfflineSource struct {
 	HooksOwed  bool   // the checkpoint record's hooks_owed (DATA-7)
 	InstallID  string // the live store's, for a marker-less source
 	ArchiveID  string // KindArchive
+	// Evidence is the raw facts the caller gathered about the restore, recorded
+	// on its applied_offline record; nil records none.
+	Evidence *restorejournal.Evidence
 }
 
 // OfflineResult is what RestoreOffline did.
@@ -187,13 +190,16 @@ func (s *Swapper) restoreOffline(ctx context.Context, dbPath, requestedBy string
 	now := s.now()
 	id = src.ID
 	if id == "" {
-		id = NewID(now)
+		id = restorejournal.NewID(now)
 	}
 	in := restorejournal.Intent{
 		ID: id, Kind: src.Kind, DBPath: filepath.Clean(dbPath),
 		Targets:       append([]restorejournal.Target{{From: src.Store, To: filepath.Clean(dbPath)}}, src.StateFiles...),
 		StagedByBuild: s.o.BuildID, ExpiresAt: now.Add(intentTTL), RequestedBy: requestedBy, RequestedAt: now,
 		InstallID: src.InstallID, ArchiveID: src.ArchiveID,
+		// An interrupted restore is resolved by the next serve boot's P0a, whose
+		// marker_written record copies it.
+		Evidence: src.Evidence,
 	}
 	res.ID = in.ID
 	if err := s.Stage(ctx, in); err != nil {
@@ -214,18 +220,18 @@ func (s *Swapper) restoreOffline(ctx context.Context, dbPath, requestedBy string
 	if err := s.forwardSteps(ctx, in, StepRechecked); err != nil {
 		return res, s.SwapBack(ctx, in.ID, err)
 	}
-	return res, s.appliedOffline(ctx, in.ID, src.HooksOwed)
+	return res, s.appliedOffline(ctx, in.ID, src.HooksOwed, src.Evidence)
 }
 
 // appliedOffline journals applied_offline (once) and deletes the in-flight
 // file.
-func (s *Swapper) appliedOffline(ctx context.Context, id string, hooksOwed bool) error {
+func (s *Swapper) appliedOffline(ctx context.Context, id string, hooksOwed bool, ev *restorejournal.Evidence) error {
 	last, err := s.last(id)
 	if err != nil {
 		return err
 	}
 	if last != StepAppliedOffline {
-		if err := s.appendRec(ctx, id, restorejournal.Record{Step: StepAppliedOffline, HooksOwed: hooksOwed}); err != nil {
+		if err := s.appendRec(ctx, id, restorejournal.Record{Step: StepAppliedOffline, HooksOwed: hooksOwed, Evidence: ev}); err != nil {
 			return err
 		}
 	}
@@ -290,6 +296,14 @@ func (s *Swapper) escape(ctx context.Context, id string, kind restorejournal.Kin
 	if err != nil {
 		return res, err
 	}
+	started, err := s.escapeOf(id)
+	if err != nil {
+		return res, err
+	}
+	// The Evidence is fixed before the escape moves anything: after the
+	// failed store is set aside, the live path no longer shows what was there
+	// (escape_evidence.go).
+	ev, persist := s.escapeEvidenceOf(id, started, in.Evidence, src.Evidence)
 	if !moved {
 		if ok, err := exists(s.fs, src.Store); err != nil {
 			return res, err
@@ -298,6 +312,13 @@ func (s *Swapper) escape(ctx context.Context, id string, kind restorejournal.Kin
 		}
 		if err := restorejournal.Validate(s.o.Probe, append(moves, esc.Targets...)); err != nil {
 			return res, err
+		}
+		if persist {
+			// Labelled so the kill matrix pins the order: the Evidence is
+			// durable before escape.started, never after it.
+			if err := labelled(ctx, "swap.escape.evidence", func() error { return s.writeEscapeEvidence(id, ev) }); err != nil {
+				return res, err
+			}
 		}
 		if err := s.mark(ctx, id, escapeStarted); err != nil {
 			return res, err
@@ -339,7 +360,7 @@ func (s *Swapper) escape(ctx context.Context, id string, kind restorejournal.Kin
 	}
 	// The source the failed boot took carries the failed store's owed hooks
 	// (DATA-7): the escape always owes them.
-	return res, s.appliedOffline(ctx, id, true)
+	return res, s.appliedOffline(ctx, id, true, ev)
 }
 
 // escapable is the escape's admission (§5S.3.12 "In place"): journal id,

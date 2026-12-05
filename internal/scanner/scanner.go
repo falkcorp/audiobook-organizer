@@ -39,6 +39,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/nameident"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/scanlock"
@@ -751,6 +752,19 @@ func classifySkipBook(files []string, cache map[string]database.ScanCacheEntry, 
 	return true, reasonUnchanged
 }
 
+// scannedNameIdentifiers reads an ASIN and an ISBN out of the names of the
+// book's files and its folder (internal/nameident), or nil when there are
+// none. The result is stored as Book.NameIdentifiers and never as the book's
+// ASIN/ISBN: a name is evidence of an edition, not proof of one.
+func scannedNameIdentifiers(b *Book) *database.NameIdentifiers {
+	paths := append(slices.Clone(scanFileSetFor(b)), b.FilePath)
+	f := nameident.Extract(paths...)
+	if f.Empty() {
+		return nil
+	}
+	return &database.NameIdentifiers{ASIN: f.ASIN, ASINSource: f.ASINSource, ISBN13: f.ISBN13, ISBNSource: f.ISBNSource}
+}
+
 // scanFileSetFor returns every file the scan considers part of this book.
 //
 // SegmentFiles is the walk's own grouping and is the authority when present. It
@@ -846,6 +860,19 @@ type Book struct {
 	// give every sub-group the same FilePath, and a directory path claimed by
 	// several books is one the organizer would move wholesale.
 	sharesDirectory bool
+
+	// directoryFiles is, for a directory-shaped book (FilePath is the folder,
+	// no SegmentFiles), the audio files of that folder this scan decided to
+	// claim, in the order the walk handed them over. It is the filtered list:
+	// the walk leaves out files of an unfinished torrent and, when Deluge
+	// could not be asked, files written moments ago (partial_downloads.go),
+	// and a book that re-listed its folder with os.ReadDir would mint
+	// book_file rows for exactly the files that guard held out. Everything
+	// that enumerates a directory book's files -- scannedFilesOf, the row
+	// minting, the first-file metadata read -- reads this instead. nil on any
+	// other book, and on a directory book built outside groupFilesIntoBooks,
+	// where the folder is listed as it always was.
+	directoryFiles []string
 
 	// folderParse holds the identity values this scan took from the folder
 	// parse (metadata.ExtractMetadataFromFolderWith via AssembleBookMetadataWith), so
@@ -1076,6 +1103,27 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 
 	scanLog.Info("Scanning for audiobook files (using %d workers)...", workers)
 
+	// Files that belong to a torrent still downloading are left out of the walk
+	// (partial_downloads.go). A scan run carries the tally and the one torrent
+	// fetch on ctx; a direct caller (the folder watcher, library.import) gets
+	// its own and reports it when this walk ends.
+	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
+	deferrals.ensureFetched(ctx, scanLog, func() []string {
+		return unfinishedGuardRoots(getStore(), scanLog)
+	})
+	unfinished := deferrals.unfinished()
+	// The walk root's symlink-resolved form, taken once, so each directory the
+	// walk reaches is matched without a resolution of its own.
+	var resolvedRootDir string
+	if unfinished != nil {
+		if r, rerr := pathutil.ResolveExistingPrefix(rootDir); rerr == nil {
+			resolvedRootDir = r
+		}
+	}
+	if ownDeferrals {
+		defer deferrals.reportSummary(scanLog)
+	}
+
 	// Counted on this call's own counters, not package globals: a concurrent
 	// walk must not add its refusals to this one's summary.
 	ctx, walkCounts := withScanRunCounters(ctx)
@@ -1178,11 +1226,23 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 			return nil
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
+			// A link into a folder whose torrent is still downloading is not
+			// walked either (the link's target is resolved for the check).
+			if unfinished.covers(path) {
+				deferrals.notePartial(path, true)
+				return nil
+			}
 			// Symlinked directories are registered for scanning. Non-directory
 			// symlinks return false and are intentionally ignored; stat
 			// failures are warn-logged + counted inside registerDirectory (M8).
 			_ = registerDirectory(path, info)
 			return nil
+		}
+		if d.IsDir() && unfinished.coversWalkedDir(path, rootDir, resolvedRootDir) {
+			// The folder of a torrent still below 100%: nothing under it is read
+			// until the torrent finishes.
+			deferrals.notePartial(path, true)
+			return filepath.SkipDir
 		}
 		if d.IsDir() {
 			// Generalises what used to be a single hard-coded `.failed` check.
@@ -1268,6 +1328,15 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				return
 			}
 
+			// The directory's resolved form is taken once, so each file below is
+			// matched against the unfinished torrents without its own resolve.
+			var resolvedDir string
+			if unfinished != nil {
+				if r, rerr := pathutil.ResolveExistingPrefix(scanDir); rerr == nil {
+					resolvedDir = r
+				}
+			}
+
 			// Collect all supported audio files in this directory
 			var audioFiles []string
 			for _, entry := range entries {
@@ -1280,6 +1349,19 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 				}
 				ext := strings.ToLower(filepath.Ext(path))
 				if slices.Contains(config.AppConfig.SupportedExtensions, ext) {
+					// A file of a torrent still below 100% is skipped before any
+					// tag read or scan-cache entry, so it is read afresh by the
+					// first scan after the torrent finishes.
+					if unfinished.coversEntry(path, resolvedDir, entry) {
+						deferrals.notePartial(path, false)
+						continue
+					}
+					// Deluge could not be asked: a file written moments ago may be
+					// a download in flight, so it waits for the next scan.
+					if deferrals.holdRecent(entry) {
+						deferrals.noteRecent(path)
+						continue
+					}
 					audioFiles = append(audioFiles, path)
 				}
 			}
@@ -1340,6 +1422,46 @@ func ScanDirectoryParallel(ctx context.Context, rootDir string, workers int, sca
 	return books, nil
 }
 
+// scannedBookDuration is the duration a scan may write to Book.Duration from mi:
+// the one read from the audio stream, and none when it is absent or only an
+// estimate.
+func scannedBookDuration(mi *mediainfo.MediaInfo) (sec int, ok bool) {
+	if mi == nil || mi.Duration <= 0 || mi.DurationEstimated {
+		return 0, false
+	}
+	return mi.Duration, true
+}
+
+// newFileHasNoBook reports whether the store positively says path has no book
+// row. A store that cannot say (none installed, a read error) answers false:
+// treated as "has a row", so nothing is refused on a guess.
+func newFileHasNoBook(path string) bool {
+	store := getStore()
+	if store == nil {
+		return false
+	}
+	existing, err := store.GetBookByFilePath(path)
+	return err == nil && existing == nil
+}
+
+// newFileAudioUnreadable reports whether path is a file the scan has no book
+// for yet whose audio cannot be read either. It is asked only after the tag
+// read failed. A file that already has a row keeps the old behaviour (the row
+// is updated, not refused), a store that cannot say is treated as "has a row",
+// and a probe that could not run (ffprobe missing, a dead mount) does not make
+// a file unreadable (bookfileaudio.AudioUnreadable).
+func newFileAudioUnreadable(path string, scanLog logger.Logger) bool {
+	if !newFileHasNoBook(path) {
+		return false
+	}
+	unreadable, why := bookfileaudio.AudioUnreadable(path)
+	if unreadable {
+		scanLog.Debug("not creating a book for %s: tags and audio are both unreadable (%s)",
+			logger.SanitizeLogValue(path), logger.SanitizeLogValue(why))
+	}
+	return unreadable
+}
+
 // ProcessBooks processes the discovered books to extract metadata and identify series.
 // If scanLog is nil, a default logger is used.
 func ProcessBooks(books []Book, scanLog logger.Logger) error {
@@ -1384,6 +1506,13 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	ownFailures := failures == nil
 	skips := ownershipSkipsFrom(ctx)
 	ownSkips := skips == nil
+	// What this run leaves for a later scan (an unreadable new file). A scan
+	// run carries one on ctx; a direct caller gets its own, reported below.
+	deferrals := scanDeferralsFrom(ctx)
+	ownDeferrals := deferrals == nil
+	if ownDeferrals {
+		deferrals = &scanDeferrals{}
+	}
 	if ownSkips {
 		skips = &OwnershipSkips{}
 	}
@@ -1650,11 +1779,23 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 		// Handle directory-based books (multi-file books grouped by album tag)
 		if info, statErr := os.Stat(filePath); statErr == nil && info.IsDir() {
 			dirPath := filePath
-			firstFile := metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+			// The book's files are the ones the grouping claimed, not whatever
+			// the folder holds now: a file the partial-download guard held out
+			// is neither this book's first file (it would be hashed and tag-read
+			// while still downloading) nor part of its count.
+			var firstFile string
+			var fileCount int
+			if held := books[idx].directoryFiles; len(held) > 0 {
+				// slices.Min is the byte-order first path, which is what
+				// FindFirstAudioFile (sort.Strings) picks from the same folder.
+				firstFile, fileCount = slices.Min(held), len(held)
+			} else {
+				firstFile = metadata.FindFirstAudioFile(dirPath, config.AppConfig.SupportedExtensions)
+				fileCount = countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
+			}
 			if firstFile == "" {
 				return // No audio files found in directory
 			}
-			fileCount := countAudioFilesInDir(dirPath, config.AppConfig.SupportedExtensions)
 			bm, bmErr := metadata.AssembleBookMetadataWith(dirPath, firstFile, fileCount, 0, FolderNameEvidence())
 			if bmErr == nil {
 				books[idx].folderParse = folderParsedFrom(bm)
@@ -1708,7 +1849,12 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 				// call is ever changed to pass a FILE the discard becomes a
 				// silent bug. TestProcessBooksParallelDirectoryBookKeepsItsPath
 				// pins the current behaviour.
-				_ = createBookFilesForBookLimited(dirPath, nil, scanLog, normalizeToDirectory, nil, maxDirectoryBookFiles, runCounts)
+				// The claimed files, as the row minting's positional fallback
+				// wants them: natural order, the order its own directory
+				// listing would have sorted them into.
+				claimed := slices.Clone(books[idx].directoryFiles)
+				slices.SortFunc(claimed, util.CompareNatural)
+				_ = createBookFilesForBookLimited(dirPath, claimed, scanLog, normalizeToDirectory, nil, maxDirectoryBookFiles, runCounts)
 				// Chapters must be persisted AFTER the book files exist —
 				// the multi-file synthesis path reads BookFile durations to
 				// build the cumulative timeline. Never fatal to the scan.
@@ -1772,6 +1918,24 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 			// days. A timeout arrives here as an ordinary pfErr and takes the
 			// existing fallback + fail-count path below.
 			meta, mi, fileHash, pfErr := ProcessFileWithTimeout(ctx, filePath)
+			// mi is nil exactly when the tag read failed (ProcessFile builds it
+			// from the tags), so nothing about the audio is known. Whether the
+			// audio itself reads is decided here; the refusal itself is below,
+			// after the failure bookkeeping.
+			// A read that stalled (timed out) or was cancelled is not probed again
+			// (the second probe would stall the same way, or run after the scan
+			// was stopped), but a NEW file whose read stalled is still deferred,
+			// exactly as one whose audio is known unreadable is: a stalled read
+			// of a file with no book is the sparse, still-being-written file
+			// this refusal exists for.
+			var unreadableNew bool
+			if mi == nil {
+				if processFileStalled(ctx, pfErr) {
+					unreadableNew = newFileHasNoBook(filePath)
+				} else {
+					unreadableNew = newFileAudioUnreadable(filePath, scanLog)
+				}
+			}
 			if pfErr != nil {
 				failures.Record(scanLog, FileFailure{Path: filePath, Stage: FileFailureStageRead, Reason: pfErr.Error()})
 				fallbackUsed = true
@@ -1827,11 +1991,27 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 					if mi.Format != "" {
 						books[idx].Format = "." + strings.TrimPrefix(strings.ToLower(mi.Format), ".")
 					}
-					if mi.Duration > 0 {
-						books[idx].Duration = mi.Duration
+					// Only a duration read from the audio stream is the book's
+					// duration. An ESTIMATE (fileSize / bitrate, which a
+					// half-downloaded preallocated file also gives) is left out:
+					// writing it made a partial file look like a measured book,
+					// and the readable-audio gate decides from the file rows, not
+					// from this field. The estimate still reaches the book_file
+					// row through fileMediaInfo, where EnsureDuration records it
+					// as a failed probe, not as a duration.
+					if sec, ok := scannedBookDuration(mi); ok {
+						books[idx].Duration = sec
 					}
 				}
 				books[idx].FileHash = fileHash
+			}
+			// No book is created for a new file whose tags and audio both fail
+			// to read: the likeliest cause is a file still being written. It is
+			// counted and logged, not an error (nothing goes to errChan), and no
+			// scan-cache entry is written, so the next scan reads it again.
+			if unreadableNew {
+				deferrals.noteUnreadable(filePath)
+				return
 			}
 		}
 
@@ -2062,6 +2242,9 @@ func ProcessBooksParallel(ctx context.Context, books []Book, workers int, progre
 	}
 	if ownSkips {
 		skips.ReportSummary(scanLog)
+	}
+	if ownDeferrals {
+		deferrals.reportSummary(scanLog)
 	}
 
 	// Per-run store-failure summary (H5): once per run, not per file.
@@ -3236,6 +3419,9 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 			for i, s := range sorted {
 				segs[i] = s.Path
 			}
+			// The detector orders by ONE number per stem, and for "Part 1,
+			// Chapter 03" it reads the chapter, interleaving the parts.
+			orderByChapterPosition(segs)
 			logger.InfoCtx(ctx, "scanner multi-file group detected",
 				"dir", filepath.Dir(segs[0]),
 				"count", len(segs),
@@ -3284,11 +3470,7 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 			}
 		}
 		if allSame && firstAlbum != "" && len(files) > 1 {
-			dirPath := filepath.Dir(files[0])
-			return []Book{{
-				FilePath: dirPath,
-				Format:   strings.ToLower(filepath.Ext(files[0])),
-			}}
+			return []Book{directoryBook(files)}
 		}
 	}
 
@@ -3349,13 +3531,14 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 				)
 				break
 			}
-			dirPath := filepath.Dir(files[0])
-			return []Book{{
-				FilePath: dirPath,
-				Format:   strings.ToLower(filepath.Ext(files[0])),
-			}}
+			return []Book{directoryBook(files)}
 		}
 	}
+
+	// How many album tags the folder's files disagree on, and how many files
+	// carry one, counted before the playlist groups join albumGroups below.
+	tagAlbums := len(albumGroups)
+	tagged := len(files) - len(noAlbum)
 
 	// For files with no album tag, try CUE/M3U playlist grouping as fallback
 	if len(noAlbum) > 1 {
@@ -3381,6 +3564,40 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 				}
 			}
 			noAlbum = remaining
+		}
+	}
+	playlistGrouped := len(albumGroups) > tagAlbums
+
+	// A folder of chapter-titled files numbered by a contiguous leading index
+	// or disc-track pair ("01-03 <chapter title>") is one book. Every stem
+	// has its own title, so no chapter key groups them, and with partly
+	// unreadable tags no album claims them all. A playlist is explicit
+	// evidence and wins; disagreeing album tags mean separate books.
+	if !playlistGrouped && tagAlbums <= 1 {
+		if book, ok := folderChapterBook(ctx, files, tagged, tagAlbums, playlistGrouped); ok {
+			return []Book{book}
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
+
+	// Untagged files that are the rest of the folder's ONE album group join
+	// it. A partial download leaves some files of a book with unreadable
+	// tags: the readable ones form the album group and, until 2026-12-02, the
+	// rest were left to consolidateChapterGroups as a second book (or one
+	// book per file). Only files whose chapter key a tagged member carries,
+	// and whose joined set proves one book, join (foldUntaggedIntoAlbum), so
+	// an untagged book of another name -- or a shelf of whole books sharing
+	// the name -- stays apart.
+	if !playlistGrouped && tagAlbums == 1 && len(noAlbum) > 0 && groupingRuleOn(ruleFoldUntagged) {
+		thresholdSec := chapterThresholdMin() * 60
+		for album, albumFiles := range albumGroups {
+			grown, rest, ferr := foldUntaggedIntoAlbum(ctx, albumFiles, noAlbum, thresholdSec)
+			if ferr != nil {
+				return nil // canceled: the caller discards a partial result on ctx error
+			}
+			albumGroups[album], noAlbum = grown, rest
 		}
 	}
 
@@ -3431,6 +3648,18 @@ func groupFilesIntoBooks(ctx context.Context, files []string, onFileScanned ...f
 	// individually short are merged into one multi-file book.
 	books = append(books, consolidateChapterGroups(ctx, noAlbum)...)
 	return books
+}
+
+// directoryBook is the directory-book verdict for files, the audio files of ONE
+// folder that groupFilesIntoBooks was handed (already filtered by the walk's
+// partial-download guard): a book at the folder's path that owns exactly those
+// files. See Book.directoryFiles.
+func directoryBook(files []string) Book {
+	return Book{
+		FilePath:       filepath.Dir(files[0]),
+		Format:         strings.ToLower(filepath.Ext(files[0])),
+		directoryFiles: slices.Clone(files),
+	}
 }
 
 // saveBookToDatabase saves the book information to the database.
@@ -3615,10 +3844,10 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			duration = &book.Duration
 		}
 
-		// libraryStateImported is the DEFAULT, not an observation: it means "this
+		// LibraryStateImported is the DEFAULT, not an observation: it means "this
 		// scan derived no state for the row", which is why applyScannerFields
 		// refuses to overlay it onto a row that already has one.
-		ls := libraryStateImported
+		ls := LibraryStateImported
 		if book.LibraryState != "" {
 			ls = book.LibraryState
 		}
@@ -3645,6 +3874,7 @@ func saveBookToDatabase(ctx context.Context, book *Book) (*ownershipSkip, error)
 			LibraryState:      new(ls),
 			Quantity:          new(1),
 			SourceImportPath:  nullablePtr(book.SourceImportPath),
+			NameIdentifiers:   scannedNameIdentifiers(book),
 		}
 
 		// Re-link by embedded AUDIOBOOK_ORGANIZER_ID: if the file contains our ID tag,
@@ -4776,6 +5006,13 @@ func applyScannerFields(dst *database.Book, scanned *database.Book, locked map[s
 	}
 	if scanned.ASIN != nil && !locked[database.FieldKeyASIN] {
 		dst.ASIN = scanned.ASIN
+	}
+	// Identifiers read from the file and folder names: evidence kept apart from
+	// ASIN/ISBN10/ISBN13 (scannedNameIdentifiers), so this never overwrites an
+	// identifier the book has or a person set. A scan that found none keeps
+	// what an earlier scan found.
+	if scanned.NameIdentifiers != nil {
+		dst.NameIdentifiers = scanned.NameIdentifiers
 	}
 	if scanned.OpenLibraryID != nil {
 		dst.OpenLibraryID = scanned.OpenLibraryID

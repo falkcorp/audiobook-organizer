@@ -52,6 +52,14 @@ export interface BookCore {
   isbn13?: string;
   asin?: string;
   /**
+   * NameIdentifiers are an ASIN and an ISBN the scanner read out of the
+   * book's file and folder names (internal/nameident). They are evidence, not
+   * the book's identity: they never fill ASIN/ISBN10/ISBN13, never feed the
+   * exact-dedup index or the fetch-cache identity, and a search that looks one
+   * up scores the answer like any title answer (metafetch identifier stage).
+   */
+  name_identifiers?: NameIdentifiers;
+  /**
    * Content-matcher SIGNAL fields — mirrored verbatim from Book (light fields,
    * so part of the core partition). See the Book declaration for semantics.
    */
@@ -125,6 +133,11 @@ export interface BookCore {
   quarantined_at?: string;
   created_at?: string;
   /**
+   * AddedAt is when the user added the book, for a row derived from an
+   * earlier row of it (see Book.AddedAt); read it through EffectiveAddedAt.
+   */
+  added_at?: string;
+  /**
    * UpdatedAt is set on every DB write (system-level).
    */
   updated_at?: string;
@@ -145,7 +158,7 @@ export interface BookCore {
    */
   last_organized_at?: string;
   /**
-   * MetadataReviewStatus tracks manual metadata matching: null, "no_match", "matched".
+   * MetadataReviewStatus tracks metadata matching: null, "no_match", "matched", "audio_confirmed", or "auto_filled" (a plain fetch filled fields, nobody verified the match).
    */
   metadata_review_status?: string;
   /**
@@ -262,6 +275,21 @@ export interface BookCore {
   authors?: BookAuthor[];
   metadata_provenance?: { [key: string]: MetadataProvenanceEntry};
   metadata_provenance_at?: string;
+}
+/**
+ * NameIdentifiers is what the scanner read out of a book's file and folder
+ * names (Book.NameIdentifiers). Each kind is set only when every name that
+ * carried one agreed; Source says where it was read ("file_name" or
+ * "folder_name", internal/nameident).
+ */
+export interface NameIdentifiers {
+  asin?: string;
+  asin_source?: string;
+  /**
+   * ISBN13 is the ISBN in its 13-digit form (an ISBN-10 is converted).
+   */
+  isbn13?: string;
+  isbn_source?: string;
 }
 
 //////////

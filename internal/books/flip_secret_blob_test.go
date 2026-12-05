@@ -104,7 +104,10 @@ func plantAt(v reflect.Value, segs []string, sentinel string) bool {
 // was deleted with HEAD's settings loader in F3-07.) A new secret field added to
 // the table is covered without anyone adding it here.
 func TestSecretFields_NeverReachTheSettingsBlob(t *testing.T) {
-	c := bootFlippedFresh(t)
+	// The server writes the planted secrets as its own change (MutateChecked): the
+	// owner-only sign-in keys take the owner, so the boot is given one, as a
+	// deployment's is (no request can set it, and with none no write can).
+	c := bootFlippedFresh(t, "ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test")
 	var planted []string
 	for _, row := range cutover.Table().Rows {
 		if row.Class != cutover.ClassSecret || row.Stored == cutover.StoredEnvFile || row.Removed {

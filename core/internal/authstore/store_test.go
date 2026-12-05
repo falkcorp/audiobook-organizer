@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/auth/authtest"
+	"github.com/falkcorp/mediacore/auth/password"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/codec"
@@ -116,7 +117,7 @@ func nativeHarness() authtest.Harness {
 	return authtest.Harness{New: func(t *testing.T) authtest.Fixture {
 		st := newStore(t)
 		return authtest.Fixture{
-			Store: st, Importer: st, NewBatch: st.NewBatch,
+			Store: st, Rehasher: st, Lineage: st, Importer: st, NewBatch: st.NewBatch,
 			CorruptUser: func(t *testing.T, id auth.UserID) { rawSet(t, st, userKey(id), []byte("not a user")) },
 			Raw: func(t *testing.T, kind, id string) []byte {
 				var key []byte
@@ -440,5 +441,157 @@ func wantKeyedErr(t *testing.T, what string, err error, want string, target erro
 		t.Fatalf("%s: the error carries the session's hash: %v", what, err)
 	case !strings.Contains(err.Error(), want):
 		t.Fatalf("%s: the error does not name %q: %v", what, want, err)
+	}
+}
+
+// stageCommit stages and commits one write.
+func stageCommit(t testing.TB, st *Store, stage func(b *storage.Batch) error) {
+	t.Helper()
+	b := st.NewBatch()
+	defer func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	}()
+	if err := stage(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Commit(context.Background(), storage.Sync); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// storedUser decodes the committed row of id into the stored form.
+func storedUser(t testing.TB, st *Store, id auth.UserID) userRecord {
+	t.Helper()
+	raw, err := st.committed(userKey(id))
+	if err != nil || raw == nil {
+		t.Fatalf("row of %s: %v", id, err)
+	}
+	rec, err := decodeUserRecord(id, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+// TestUserRecord_LineageIsWrittenOnlyWhereItIsKnown: a set writes the lineage
+// of its hash, an import and a PutUser of an imported row write none (so M3's
+// rows read as a function of their hash), a rehash writes out the lineage the
+// row read as, and a hash-bearing row with no field never gets one by being
+// read.
+func TestUserRecord_LineageIsWrittenOnlyWhereItIsKnown(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	bcryptHash := "$2a$10$abcdefghijklmnopqrstuuJ8x5B1yZk7eD2Gm3e1t0Qq0a8b9c0dK"
+	argon := authtestArgon(t)
+	u := &auth.User{ID: "01JTIM", Username: "tim", Status: auth.StatusActive, Version: 1}
+	stageCommit(t, st, func(b *storage.Batch) error { return st.ImportUser(b, u, bcryptHash) })
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" {
+		t.Fatalf("an import wrote the lineage %q", rec.PasswordLineage)
+	}
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.PutUser(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 2})
+	})
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" || rec.PasswordHash != bcryptHash {
+		t.Fatalf("PutUser of an imported row: lineage %q, hash kept=%v", rec.PasswordLineage, rec.PasswordHash == bcryptHash)
+	}
+	want := lineageOf(bcryptHash)
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{Effective: want, FromHash: want}) {
+		t.Fatalf("lineage of the imported row = %+v, %v; want lineageOf(its hash) twice", got, err)
+	}
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.RehashPassword(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 3}, argon)
+	})
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != want || rec.PasswordHash != argon {
+		t.Fatalf("after the rehash: lineage %q (want the import's), hash is the new one=%v", rec.PasswordLineage, rec.PasswordHash == argon)
+	}
+	// The hash-derived value follows the new hash, the effective one does not.
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{Effective: want, FromHash: lineageOf(argon)}) {
+		t.Fatalf("lineage after the rehash = %+v, %v", got, err)
+	}
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.SetPassword(b, &auth.User{ID: u.ID, Username: "tim", Status: auth.StatusActive, Version: 4}, argon)
+	})
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != lineageOf(argon) || rec.PasswordLineage == want {
+		t.Fatalf("after a set: lineage %q", rec.PasswordLineage)
+	}
+}
+
+// authtestArgon is an argon2id PHC hash with cheap parameters.
+func authtestArgon(t testing.TB) string {
+	t.Helper()
+	_, h, err := password.New(password.Options{Permits: 1, Time: 1, MemoryKiB: 8}).Hash("lazarus pit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// preLineageUserRecord is userRecord as the build before the lineage field
+// shaped it: what a rollback target decodes its rows into.
+type preLineageUserRecord struct {
+	auth.User
+	PasswordHash string `json:"password_hash"`
+}
+
+// TestUserRecord_RollbackTargetReadsRowsWithALineage: the field is additive.
+// The codec does not refuse an unknown member, so an older build reads every
+// row a newer one wrote, hash intact. The older build's own writes drop the
+// field, which only ever reads as lineageOf(the hash) afterwards: a restore
+// then blanks a rehashed user's password (today's behaviour), never keeps one
+// that changed.
+func TestUserRecord_RollbackTargetReadsRowsWithALineage(t *testing.T) {
+	st := newStore(t)
+	argon := authtestArgon(t)
+	u := &auth.User{ID: "01JDAMIAN", Username: "damian", Status: auth.StatusActive, Version: 1}
+	stageCommit(t, st, func(b *storage.Batch) error { return st.SetPassword(b, u, argon) })
+	raw, err := st.committed(userKey(u.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"password_lineage"`) {
+		t.Fatalf("a set wrote no lineage member: %s", raw)
+	}
+	old, err := codec.JSON[preLineageUserRecord](1).Decode(raw)
+	if err != nil {
+		t.Fatalf("the pre-lineage shape refuses a row with a lineage: %v", err)
+	}
+	if old.ID != u.ID || old.PasswordHash != argon {
+		t.Fatalf("pre-lineage decode: id %q, hash intact=%v", old.ID, old.PasswordHash == argon)
+	}
+	// The older build rewrites the row without the member; this build reads
+	// the rewritten row by its hash.
+	rewritten, err := codec.JSON[preLineageUserRecord](1).Encode(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSet(t, st, userKey(u.ID), rewritten)
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" || rec.effectiveLineage() != lineageOf(argon) {
+		t.Fatalf("a row rewritten by the older shape: lineage field %q, effective %q", rec.PasswordLineage, rec.effectiveLineage())
+	}
+}
+
+// TestUserRecord_NoPasswordReadsNoLineage: a stored lineage next to an empty
+// hash (a row an archive planted, or one a clear left behind in an older
+// build) reads as no lineage, and the next write of the row drops it.
+func TestUserRecord_NoPasswordReadsNoLineage(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	u := &auth.User{ID: "01JHARLEY", Username: "harley", Status: auth.StatusActive, Version: 1}
+	stageCommit(t, st, func(b *storage.Batch) error { return st.PutUser(b, u) })
+	raw, err := codec.JSON[userRecord](1).Encode(userRecord{User: *u, PasswordLineage: lineageOf(authtestArgon(t))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSet(t, st, userKey(u.ID), raw)
+	if got, err := st.PasswordLineage(ctx, u.ID); err != nil || got != (auth.Lineage{}) {
+		t.Fatalf("lineage of a row with no hash = %+v, %v", got, err)
+	}
+	stageCommit(t, st, func(b *storage.Batch) error {
+		return st.PutUser(b, &auth.User{ID: u.ID, Username: "harley", Status: auth.StatusActive, Version: 2})
+	})
+	if rec := storedUser(t, st, u.ID); rec.PasswordLineage != "" {
+		t.Fatalf("a write of a row with no hash kept the lineage %q", rec.PasswordLineage)
 	}
 }

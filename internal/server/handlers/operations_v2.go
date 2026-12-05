@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations_v2.go
-// version: 1.23.2
+// version: 1.25.0
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-04
 
 // UOS-06: SSE event hub, /operations/timeline, single-op introspection,
 // cancel, trigger-op, and /op-defs endpoints.
@@ -9,15 +9,18 @@
 package handlers
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +35,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 // opsV2Log routes the log lines of the finish decision through internal/logger,
@@ -44,10 +48,12 @@ var opsV2Log = logger.New("handlers.operations_v2")
 // the third decision, is on OperationsRegistry beside Cancel.) Split out so
 // OperationsRegistry stays within the interface-width limit.
 type OperationsDecisions interface {
-	// RetryInterrupted re-queues an interrupted run in place (same id). Errors:
-	// opsregistry.ErrOpNotFound (404), opsregistry.ErrOpActive and
-	// opsregistry.ErrOpNotRetryable (409).
-	RetryInterrupted(ctx context.Context, opID, actor string) error
+	// RetryInterrupted re-queues an interrupted run in place (same id). opts
+	// are the retrying request's, judged by the definition's start
+	// precondition. Errors: opsregistry.ErrOpNotFound (404),
+	// opsregistry.ErrOpActive and opsregistry.ErrOpNotRetryable (409), and an
+	// opsregistry.StartRefusedError (409 with its reason).
+	RetryInterrupted(ctx context.Context, opID, actor string, opts ...opsregistry.EnqueueOption) error
 	// FinishWithoutResuming is the third decision on an interrupted_ask run,
 	// next to RetryInterrupted and Discard: run the def's Finish over the rows
 	// already applied, without leasing any more work. Errors:
@@ -713,20 +719,36 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 		DefID  string `json:"def_id"`
 		Params any    `json:"params"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil || body.DefID == "" {
+	// The body is read once as bytes so the params can be checked as the caller
+	// sent them: decoding into body.Params below keeps one value per key, which
+	// is what hides two keys that differ only in case.
+	rawBody, rerr := io.ReadAll(c.Request.Body)
+	if rerr != nil || binding.JSON.BindBody(rawBody, &body) != nil || body.DefID == "" {
 		httputil.RespondWithBadRequest(c, "body must include def_id")
 		return
 	}
+	if err := opsregistry.CheckKeyCollisions(rawBody); err != nil {
+		httputil.RespondWithBadRequest(c, "invalid body: "+err.Error())
+		return
+	}
 
-	if !h.defPermissionsHeld(c, body.DefID) {
+	raw, merr := json.Marshal(body.Params)
+	if merr != nil {
+		httputil.RespondWithBadRequest(c, "params must be JSON")
+		return
+	}
+	// An apply carries the caller's rename decision from here on, so the run
+	// cannot rename for a caller who may not, whatever the library's
+	// auto_rename_on_apply says when it gets to the files.
+	stamped, renameSkipped := h.stampApplyRename(c, body.DefID, raw)
+	if !bytes.Equal(stamped, raw) {
+		raw = stamped
+		body.Params = json.RawMessage(stamped)
+	}
+	if !h.defPermissionsHeld(c, body.DefID, raw) {
 		return
 	}
 	if opaccess.IsRepairsOp(body.DefID) {
-		raw, merr := json.Marshal(body.Params)
-		if merr != nil {
-			httputil.RespondWithBadRequest(c, "params must be JSON")
-			return
-		}
 		if !h.repairsStartAllowed(c, body.DefID, raw) {
 			return
 		}
@@ -734,11 +756,11 @@ func (h *OperationsV2Handler) TriggerOperationV2(c *gin.Context) {
 
 	opID, err := h.registry.EnqueueOp(c.Request.Context(), body.DefID, body.Params, servermiddleware.ActorOptions(c)...)
 	if err != nil {
-		httputil.InternalError(c, "enqueue failed", err)
+		servermiddleware.RespondEnqueueError(c, "enqueue failed", err)
 		return
 	}
 
-	c.JSON(http.StatusAccepted, gin.H{"op_id": opID})
+	c.JSON(http.StatusAccepted, withRenameSkipped(gin.H{"op_id": opID}, renameSkipped))
 }
 
 // repairsStartAllowed is the fixer check a start of a Repairs definition
@@ -777,14 +799,20 @@ func (h *OperationsV2Handler) repairsStartAllowed(c *gin.Context, defID string, 
 // Semantics are AND: every permission the def declares must be held, so the
 // first two-permission def is not a coin flip.
 //
+// params is the JSON the run will carry (the trigger's params, or the old run's
+// for a retry or finish). It adds what the params themselves ask for beyond the
+// def's permissions: opaccess.FileMoveStartPermissions, library.organize for a
+// batch save with organize or a bulk write-back with rename, both of which
+// declare only library.edit_metadata and so would otherwise let an editor move
+// files.
+//
 // An unknown def_id deliberately skips the check and falls through to
 // EnqueueOp, preserving today's error response. Nothing runs either way.
-func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) bool {
+func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string, params []byte) bool {
 	// Under core identity (F4-08 B7) auth off is the auth-disabled principal,
 	// not the wiring flag, and each permission is judged through the principal
 	// stage 12 bound; enforcePerms (books' EnableAuth at wiring) is not read.
-	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
-	if !bridged && !h.enforcePerms {
+	if !h.permissionsEnforced(c) {
 		return true
 	}
 	def, ok := h.registry.Def(defID)
@@ -795,17 +823,73 @@ func (h *OperationsV2Handler) defPermissionsHeld(c *gin.Context, defID string) b
 	if len(required) == 0 {
 		required = []auth.Permission{auth.PermSettingsManage}
 	}
+	// def.ID, not defID: defID may be a former id the registry resolved.
+	ruleID := def.ID
+	if ruleID == "" {
+		ruleID = defID
+	}
+	required = slices.Concat(required, opaccess.FileMoveStartPermissions(ruleID, params))
 	for _, p := range required {
-		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
-		if !bridged {
-			held = auth.Can(c.Request.Context(), p)
-		}
-		if !held {
+		if !h.callerHolds(c, p) {
 			httputil.RespondWithForbidden(c, "permission denied: "+string(p))
 			return false
 		}
 	}
 	return true
+}
+
+// permissionsEnforced reports whether a start is judged against the caller's
+// permissions at all: under core identity (a bridged principal) always, and
+// otherwise only when the legacy wiring enforces them.
+func (h *OperationsV2Handler) permissionsEnforced(c *gin.Context) bool {
+	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	return bridged || h.enforcePerms
+}
+
+// callerHolds reports whether the caller holds p, judged as defPermissionsHeld
+// judges each permission: through the principal stage 12 bound under core
+// identity, by the legacy permission set otherwise, and as held when neither
+// enforces (auth off).
+func (h *OperationsV2Handler) callerHolds(c *gin.Context, p auth.Permission) bool {
+	_, bridged := legacyauth.BridgeFrom(c.Request.Context())
+	if !bridged && !h.enforcePerms {
+		return true
+	}
+	if bridged {
+		held, _ := legacyauth.HeldOrAuthOff(c.Request.Context(), string(p))
+		return held
+	}
+	return auth.Can(c.Request.Context(), p)
+}
+
+// stampApplyRename returns params with the caller's rename decision recorded in
+// them (opaccess.StampApplyRename): rename:true when the caller holds
+// library.organize, rename:false when not. Trigger and retry call it before they
+// judge and enqueue, so the run carries the decision it was started under. The
+// second result is true when the stamp withheld a rename the library's setting
+// would have done, which the 202 then says (rename_skipped).
+func (h *OperationsV2Handler) stampApplyRename(c *gin.Context, defID string, params []byte) ([]byte, bool) {
+	may := h.callerHolds(c, auth.PermLibraryOrganize)
+	ruleID := defID
+	if h.permissionsEnforced(c) {
+		// A former id the registry still resolves (FormerIDs) must not walk
+		// past the rule, which names the def by its canonical id. When nothing
+		// is enforced every caller holds library.organize, the stamp is
+		// rename:true, and that means the same as no decision (the library's
+		// setting decides), so there is nothing for an unresolved id to skip.
+		ruleID = h.canonicalDefID(defID)
+	}
+	stamped := opaccess.StampApplyRename(ruleID, params, may)
+	return stamped, opaccess.RenameWithheld(params, stamped, may)
+}
+
+// withRenameSkipped adds the v1 routes' rename_skipped fields to a 202 body.
+func withRenameSkipped(body gin.H, skipped bool) gin.H {
+	if skipped {
+		body["rename_skipped"] = true
+		body["rename_skipped_reason"] = opaccess.RenameSkippedReason
+	}
+	return body
 }
 
 // isRetryableV2Status reports whether a v2 row is finished from the caller's
@@ -878,12 +962,32 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 			id, row.Status))
 		return
 	}
-	if !h.defPermissionsHeld(c, row.DefID) {
+	// A retry starts a run with the old run's params, so what those params ask
+	// for (a Repairs fixer, a file move) is asked of the retrying caller. A new
+	// run of an apply that carries no rename decision (it was started by the
+	// scheduler, or before decisions were recorded) is stamped with this
+	// caller's, so it cannot rename for a caller who may not; an interrupted run
+	// is resumed in place with the params it already has, which are asked as
+	// they stand.
+	retryParams := []byte(row.Params)
+	renameSkipped := false
+	if !opsregistry.IsInterruptedStatus(row.Status) {
+		// A new run is started from these params, so they get the refusal a
+		// trigger's do: two keys that differ only in case read one way as
+		// stored and another once the run's map round trips sort them. (A run
+		// resumed in place keeps its row; the permission rule treats such
+		// params as asking for the move instead, below.)
+		if err := opsregistry.CheckKeyCollisions(retryParams); err != nil {
+			httputil.RespondWithBadRequest(c, "operation "+id+" cannot be retried: its stored "+err.Error())
+			return
+		}
+		retryParams, renameSkipped = h.stampApplyRename(c, row.DefID, retryParams)
+	}
+	if !h.defPermissionsHeld(c, row.DefID, retryParams) {
 		return
 	}
-	// A retry starts a run with the old run's params, so a Repairs run is
-	// retried only by a caller who may start its fixer.
-	if !h.repairsStartAllowed(c, row.DefID, []byte(row.Params)) {
+	// A Repairs run is retried only by a caller who may start its fixer.
+	if !h.repairsStartAllowed(c, row.DefID, retryParams) {
 		return
 	}
 
@@ -897,13 +1001,13 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	// byte-identical params. An empty stored value is left nil, which EnqueueOp
 	// normalizes to "{}" exactly as a fresh trigger with no params would.
 	var params any
-	if strings.TrimSpace(row.Params) != "" {
-		params = json.RawMessage(row.Params)
+	if strings.TrimSpace(string(retryParams)) != "" {
+		params = json.RawMessage(retryParams)
 	}
 
 	newID, err := h.registry.EnqueueOp(c.Request.Context(), row.DefID, params, servermiddleware.ActorOptions(c)...)
 	if err != nil {
-		httputil.InternalError(c, "enqueue failed", err)
+		servermiddleware.RespondEnqueueError(c, "enqueue failed", err)
 		return
 	}
 
@@ -915,12 +1019,12 @@ func (h *OperationsV2Handler) RetryOperationV2(c *gin.Context) {
 	}
 	slog.Info("retry: enqueued new run of finished operation",
 		"old_op_id", logger.SanitizeLogValue(id), "old_status", row.Status, "new_op_id", newID, "def_id", row.DefID)
-	httputil.RespondWithSuccess(c, http.StatusAccepted, gin.H{
+	httputil.RespondWithSuccess(c, http.StatusAccepted, withRenameSkipped(gin.H{
 		"id":     newID,
 		"def_id": row.DefID,
 		"status": status,
 		"mode":   retryModeRequeuedNew,
-	})
+	}, renameSkipped))
 }
 
 // retryInterruptedInPlace is RetryOperationV2's interrupted-row branch. The
@@ -931,7 +1035,7 @@ func (h *OperationsV2Handler) retryInterruptedInPlace(c *gin.Context, row *datab
 	if u, ok := auth.UserFromContext(c.Request.Context()); ok && u.Username != "" {
 		actor = u.Username
 	}
-	err := h.registry.RetryInterrupted(c.Request.Context(), row.ID, actor)
+	err := h.registry.RetryInterrupted(c.Request.Context(), row.ID, actor, servermiddleware.ActorOptions(c)...)
 	switch {
 	case err == nil:
 	case errors.Is(err, opsregistry.ErrOpNotFound):
@@ -941,7 +1045,9 @@ func (h *OperationsV2Handler) retryInterruptedInPlace(c *gin.Context, row *datab
 		httputil.RespondWithConflict(c, err.Error())
 		return
 	default:
-		httputil.InternalError(c, "retry failed", err)
+		// A start the definition refuses is a 409 with its reason, as on every
+		// start route; anything else is an internal error.
+		servermiddleware.RespondEnqueueError(c, "retry failed", err)
 		return
 	}
 	slog.Info("retry: re-queued interrupted operation in place",
@@ -1003,7 +1109,7 @@ func (h *OperationsV2Handler) FinishOperationV2(c *gin.Context) {
 			id, row.Status))
 		return
 	}
-	if !h.defPermissionsHeld(c, row.DefID) {
+	if !h.defPermissionsHeld(c, row.DefID, []byte(row.Params)) {
 		return
 	}
 	if !h.repairsStartAllowed(c, row.DefID, []byte(row.Params)) {
@@ -1256,12 +1362,14 @@ var _ deprecatedDefIDNoter = (*opsregistry.Registry)(nil)
 
 // canonicalDefID maps a former (renamed) def ID to its canonical ID via the
 // registry's alias table; any other ID, including an unregistered one, is
-// returned unchanged.
+// returned unchanged. The file move rules (opaccess.FileMoveStartPermissions,
+// StampApplyRename) name a def by its canonical id, so a start asks them with
+// this, and a former id cannot walk past them.
 func (h *OperationsV2Handler) canonicalDefID(defID string) string {
 	if h.registry == nil || defID == "" {
 		return defID
 	}
-	if d, ok := h.registry.Def(defID); ok {
+	if d, ok := h.registry.Def(defID); ok && d.ID != "" {
 		return d.ID
 	}
 	return defID

@@ -127,9 +127,21 @@ func (v *v3Scheduler) has(name string) bool {
 }
 
 // drivenDefs is the set of def IDs a registered TaskDefinition enqueues.
+//
+// It reads the task names under ts.mu.RLock into a snapshot and releases the
+// lock before building the set. Its only caller, RegisterSchedules, holds no
+// lock when it calls (v3.mu is taken later, per entry), and ts.mu is the outer
+// lock to v3.mu everywhere (ListTasks holds it while isTaskRunning takes
+// v3.mu), so taking it here cannot invert that order.
 func (ts *TaskScheduler) drivenDefs() map[string]bool {
-	driven := map[string]bool{}
+	ts.mu.RLock()
+	names := make([]string, 0, len(ts.tasks))
 	for name := range ts.tasks {
+		names = append(names, name)
+	}
+	ts.mu.RUnlock()
+	driven := map[string]bool{}
+	for _, name := range names {
 		if id, ok := taskV2DefIDs[name]; ok {
 			driven[id] = true
 		}
@@ -381,6 +393,8 @@ func (ts *TaskScheduler) registerWindowTasks(ids []string) {
 			RunInMaintenanceWindow: func() bool { return true },
 		})
 	}
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
 	at := slices.Index(ts.maintenanceOrder, "library_scan")
 	if at < 0 {
 		at = len(ts.maintenanceOrder)

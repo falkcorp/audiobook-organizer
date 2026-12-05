@@ -58,6 +58,9 @@ type kernelSwap struct {
 	// (restoreAppliedBeforeRewrite), so the restore is complete and a failure
 	// after it is M8's, never the restore's (swapFailed).
 	appliedBeforeRewrite atomic.Bool
+	// liveGen is the generation the store held before this boot opened it, read
+	// at the end of P0a when a restore journal is open (restore_owed.go).
+	liveGen *uint64
 }
 
 // swapWanted gates P0a: a state directory, and not Describe, which performs
@@ -221,7 +224,7 @@ func (k *Kernel) runP0a(ctx context.Context) error {
 	if err := lock.Downgrade(); err != nil {
 		return fmt.Errorf("kernel: pre-boot swap (P0a): %w", err)
 	}
-	return nil
+	return k.noteLiveGeneration(ctx)
 }
 
 // swapBeforeOpen is the restore boot's hand-over to P2: storage must open at

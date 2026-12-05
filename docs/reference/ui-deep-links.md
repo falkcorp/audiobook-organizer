@@ -33,7 +33,7 @@ the address, and `page` is always 1-based in a URL.
 | `/library` | every selected tag (repeated: `?tag=a&tag=b`) | `tag` | done (only the first tag was written before) |
 | `/library` | preset filters, now written back so another control does not drop them | `has_file_errors fingerprint_status coverage_percent_min coverage_percent_max missing_covers in_import_path no_isbn duplicates_flagged` | done |
 | `/fingerprints` | its own route (Library with the fingerprints preset) | same as `/library` | existing |
-| `/library/:id` | Info / Files & History tab | `tab=info\|files` | existing |
+| `/library/:id` | Info / Files & History / Outcomes tab, the Outcomes stage filter | `tab=info\|files\|history`, `stage=metadata_search\|candidate_apply\|tag_write\|cover_embed\|verify_after_write\|rename` (history tab only; absent = all stages) | existing (`history`, `stage`: done) |
 | `/library/:id` | metadata history dialog, retired-files list (fetched only on the Files & History tab), snapshot compare (an RFC 3339 timestamp; anything else is removed) | `history=1`, `retired=1`, `compare=<timestamp>` | done |
 | `/works` | table sort | `sort=<title\|id\|author_id\|series_id\|alt_titles>`, `order=desc` (title ascending omitted) | done |
 | `/system` | System Info / Storage / Quota / Maintenance tab | `tab=info\|storage\|quota\|maintenance` (info omitted) | done |
@@ -55,6 +55,7 @@ the address, and `page` is always 1-based in a URL.
 | `/review` | lane, spine view mode | `lane=metadata\|dupes\|authors\|regroup\|repairs` (metadata omitted), `mode=two-column\|candidates` (compact omitted) | done |
 | `/review` dupes | sub-view, layer, band, one-book filter | `view=labels\|suspicious`, `layer=exact\|acoustid\|embedding\|book_signature\|metadata_hash_match\|llm\|manual`, `band=high\|medium\|low` (the dedup band values; others are removed), `book` | done (`band`, `book` existing) |
 | `/review` dupes (Clusters view, `mode=candidates`) | By-series toggle | `group=series` | done |
+| `/review` metadata | the summary chip whose books the list shows | `chip=matched\|no_match\|total\|errors\|no_candidates\|resolved_no_candidates\|identity_stale\|stale\|deferred\|outside_view\|failed_search\|failed_apply\|failed_files` (absent = no chip; unknown values ignored) | done |
 | `/review` dupes | pair compare drawer and its tab | `compare=<candidateId>` `ctab=files\|breakdown\|metadata\|fingerprint` | done |
 | `/review` authors | sub-view, focused author | `view=series\|ai`, `author=<id>` | done |
 | `/review` repairs | fixer, trial-row filter, row class | `fixer=<id>`, `filter=applicable\|skipped\|owner_applicable\|skipped:<kind>\|flag:<name>` (the suffix is a short token of letters, digits, `_`, `.`, `-`), `class` (same token rule) | done |

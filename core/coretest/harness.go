@@ -1,7 +1,7 @@
 // file: core/coretest/harness.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: a95c80b7-1b2c-4c57-aa24-2ea9397da171
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 // Package coretest is core's public test kit (06 §6.4.8): an in-process App
 // harness that boots core through app.New, a client that sends requests to
@@ -27,6 +27,7 @@ import (
 
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/coretest/logcapture"
+	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
@@ -76,7 +77,20 @@ type settings struct {
 	disabled []module.ID
 	config   map[string]any
 	users    map[string][]rbac.Permission
-	runs     []bootseam.TaskRunSeed // WithRuns
+	runs     []bootseam.TaskRunSeed  // WithRuns
+	coReqs   []httpapi.CoRequirement // WithRouteCoRequirements
+	authOff  bool                    // WithAuthDisabled
+}
+
+// env is the operator environment layer the options ask for: non-nil and empty
+// when none does, so nothing reads the process's environment.
+func (s *settings) env() []string {
+	env := []string{}
+	if s.authOff {
+		p := strings.ToUpper(harnessAppID) + "_CORE_"
+		env = append(env, p+"AUTH_MODE=disabled", p+"HTTP_LISTEN=127.0.0.1:0")
+	}
+	return env
 }
 
 // WithModules adds modules to the App, in order. With none, the harness boots
@@ -107,6 +121,26 @@ func WithConfig(kv map[string]any) Option {
 		maps.Copy(s.config, kv)
 	}
 }
+
+// WithRouteCoRequirements is app.Options.RouteCoRequirements: requirements the
+// router ANDs onto a core route's own, route-wide or for one value of a path
+// wildcard (narrowing only). It
+// reaches the App through the same kernel path an app's map takes, so a boot
+// that refuses an entry fails the test, and a later call replaces an earlier
+// one. The scopes it names must be declared by a module passed to WithModules.
+func WithRouteCoRequirements(c []httpapi.CoRequirement) Option {
+	return func(s *settings) { s.coReqs = slices.Clone(c) }
+}
+
+// WithAuthDisabled boots the App with core.auth.mode "disabled" (05-authn
+// §4.11): stage 12 binds the synthetic auth-disabled principal to every
+// request and looks at no credential, so a Client of this Harness (As and
+// Anonymous alike) is that principal. It is the operator layer an install
+// uses, the <APPID>_CORE_AUTH_MODE environment variable, over a loopback
+// core.http.listen: auth-off refuses to start on an install a remote caller can
+// reach (auth.ErrAuthDisabledRemote), and no property of a harness is remote.
+// Nothing here widens the principal or injects one.
+func WithAuthDisabled() Option { return func(s *settings) { s.authOff = true } }
 
 // WithUser pre-seeds a principal named name holding exactly perms: a stored
 // core auth user whose one role, a custom role made for the set, holds those
@@ -231,7 +265,7 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 		StateDir: h.stateDir,
 		// Non-nil and empty, so nothing reads the process's flags or env.
 		Args:   []string{},
-		Env:    []string{},
+		Env:    s.env(),
 		Logger: h.logs.Logger(),
 		// In-memory Pebble (06 §6.4.8): a store hello's keyspace opens
 		// leaves nothing under the state directory.
@@ -244,7 +278,8 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 		// needs core's store and a declared identity boot makes the kernel
 		// want one (kernel.Config.WantsStore), so an App of zero or
 		// storage-less modules gets the in-memory store too.
-		IdentityBoot: true,
+		IdentityBoot:        true,
+		RouteCoRequirements: s.coReqs,
 	}
 	// TaskRuns (WithRuns): the kernel inserts them at P4c, before the tasks
 	// start rule looks for stored runs. Built hands the harness the kernel,
@@ -268,12 +303,14 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 			t.Errorf("coretest: close: %v", err)
 		}
 	})
-	// Run's step (5) and (6) for a harness that never calls App.Run: the
-	// executor and scheduler start when the tasks start rule held, so RunTask
-	// has something to run on. Close stops them first. A held run is read-only
-	// and never dispatched, started or not (5T.3.11).
-	if err := h.k.StartTasks(t.Context()); err != nil {
-		return nil, errors.Join(fmt.Errorf("coretest: start tasks: %w", err), a.Close(context.Background()))
+	// Run's step (5), (6) and the audit writer of (7) for a harness that never
+	// calls App.Run: the executor and scheduler start when the tasks start rule
+	// held, so RunTask has something to run on, and the audit writer starts so
+	// the denials stage 13 emits are stored (a writer that never started drops
+	// them at Close). Close stops them first. A held run is read-only and never
+	// dispatched, started or not (5T.3.11).
+	if err := h.k.StartCoreServices(t.Context()); err != nil {
+		return nil, errors.Join(fmt.Errorf("coretest: start core services: %w", err), a.Close(context.Background()))
 	}
 	// WithUser's principals, through the services the identity boot built.
 	if h.id, err = newIdentity(h.k); err != nil {

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,9 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
+
+// mintedIDShape is an intent ID as restorejournal.NewID mints it.
+var mintedIDShape = regexp.MustCompile(`^\d{8}T\d{6}Z-[0-9a-f]{32}$`)
 
 // TestStageResetRecordsThePlan (05-storage §5S.3.15 "Stage"): StageReset
 // records the reset's set-aside targets (ResetTargets), the hook's plan as
@@ -62,7 +66,10 @@ func TestStageResetRecordsThePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(in.ID, testNow().UTC().Format("20060102")) {
-		t.Errorf("intent ID %q, want one NewID made from the clock", in.ID)
+		t.Errorf("intent ID %q, want one restorejournal.NewID made from the clock", in.ID)
+	}
+	if !mintedIDShape.MatchString(in.ID) {
+		t.Errorf("intent ID %q, want the time prefix and 128 random bits (32 hex digits)", in.ID)
 	}
 	want := ResetTargets(stateDir, db, in.ID, s.legacySuffixes(), nil)
 	if !slices.Equal(in.Targets, want) || string(in.HookArgs) != string(plan.Hook) || !slices.Equal(in.HookPaths, plan.Paths) ||

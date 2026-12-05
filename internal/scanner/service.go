@@ -66,6 +66,11 @@ type ScanService struct {
 	// folder. The server layer wires in the auto-organize logic here to avoid
 	// an import cycle (organizer → scanner → organizer).
 	AutoOrganizeFn func(ctx context.Context, books []Book, log logger.Logger)
+
+	// cfg is where the folder list and the dirty-folder scope read the
+	// configured library and iTunes roots. Nil means a live config.Snapshot
+	// (see config()); a test pins it with config.Fixed.
+	cfg config.Source
 }
 
 // NewScanService creates a new ScanService backed by the given store and embedding store.
@@ -108,18 +113,24 @@ type ScanRequest struct {
 	// run's checkpoint. Folders before ResumeFolderIdx are skipped entirely;
 	// within ResumeFolderIdx the first ResumeItemOffset books are skipped.
 	//
+	// ResumeFoldersFingerprint is what makes that index safe to apply: it
+	// identifies the folder list the index was counted against (see
+	// scan_resume.go). A position whose fingerprint does not match the list this
+	// run built is discarded and the scan starts from the first folder.
+	//
 	// Per-FOLDER granularity alone is not enough and that is the whole reason
 	// the offset exists: a single production folder holds ~14,000 items, so both
 	// the tag pass and the metadata pass run for hours INSIDE one folder. A
 	// checkpoint that can only say "folder 3 of 5" throws away most of a day's
 	// work on a restart.
-	ResumeFolderIdx  int
-	ResumeItemOffset int
+	ResumeFolderIdx          int
+	ResumeItemOffset         int
+	ResumeFoldersFingerprint string
 
 	// Checkpoint, when non-nil, persists resume position. It is called after
 	// each completed chunk of books and once per completed folder. Implementations
 	// must be safe to call from the scan goroutine and should not block.
-	Checkpoint func(folderIdx, itemOffset int)
+	Checkpoint func(ScanCheckpoint)
 
 	// OnAIPhaseWarning, when non-nil, is called with each line of a failed
 	// inline AI-parse phase's AIPhaseSummary (the phase.String() verdict, then
@@ -287,16 +298,9 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		}
 		log.Info("Dirty-folder check took %s", time.Since(loadStart).Round(time.Millisecond))
 		if err == nil && len(dirtyFolders) > 0 {
-			log.Info("Found %d folders with dirty books", len(dirtyFolders))
-			folderSet := make(map[string]bool)
-			for _, f := range foldersToScan {
-				folderSet[f] = true
-			}
-			for _, df := range dirtyFolders {
-				if !folderSet[df] {
-					foldersToScan = append(foldersToScan, df)
-				}
-			}
+			// Only dirty folders under an enabled import path, the library
+			// root or the iTunes root join the scan (dirty_scope.go).
+			foldersToScan = ss.mergeDirtyFolders(foldersToScan, dirtyFolders, log)
 		}
 	}
 
@@ -351,9 +355,26 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 		return err
 	}
 
+	// What this run leaves for a later scan: files and folders of torrents still
+	// below 100%, and new files whose tags and audio cannot be read. The torrent
+	// list is fetched ONCE here for the whole run (not per folder), fail open if
+	// the download client does not answer, and the folders of unfinished torrents
+	// are skipped by the loop below without being removed from the list (the
+	// resume checkpoint indexes it). ctx carries the tally to
+	// ScanDirectoryParallel and ProcessBooksParallel, which share this summary.
+	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
+	if ownDeferrals {
+		defer deferrals.reportSummary(log)
+	}
+	deferrals.ensureFetched(ctx, log, func() []string {
+		return unfinishedGuardRoots(ss.db, log)
+	})
+
 	// Scan each folder
 	stats := &ScanStats{}
 	var processedFiles atomic.Int32
+	req = resolveResume(req, foldersToScan, log)
+	checkpoint := folderCheckpointer(req.Checkpoint, foldersToScan)
 
 	for folderIdx, folderPath := range foldersToScan {
 		// Both cancellation channels have to be checked here. log.IsCanceled()
@@ -382,6 +403,19 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 				folderIdx+1, len(foldersToScan), folderPath)
 			continue
 		}
+		// A folder that is an unfinished torrent's content is not walked until the
+		// torrent finishes. It stays in foldersToScan so every index above and in
+		// the checkpoint keeps naming the same folder; it counts as completed for
+		// resume purposes, since the next run will look at it again anyway.
+		if deferrals.skipFolder(folderPath) {
+			// folderCheckpointer attaches the folder-list fingerprint. The list
+			// is intact (nothing was removed from it), so the fingerprint this
+			// writes is the one resolveResume recomputes for the same list.
+			if checkpoint != nil {
+				checkpoint(folderIdx+1, 0)
+			}
+			continue
+		}
 		// Within the folder the previous run died in, skip the books it already
 		// processed. Only that one folder carries an offset; every later folder
 		// starts at zero.
@@ -390,15 +424,15 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 			itemOffset = req.ResumeItemOffset
 		}
 
-		err := ss.scanFolder(ctx, folderIdx, folderPath, foldersToScan, &discoveredBooks, &processedFiles, stats, opID, itemOffset, req.Checkpoint, req.OnAIPhaseWarning, log)
+		err := ss.scanFolder(ctx, folderIdx, folderPath, foldersToScan, &discoveredBooks, &processedFiles, stats, opID, itemOffset, checkpoint, req.OnAIPhaseWarning, log)
 		if err != nil {
 			log.Error("Error scanning folder %s: %v", folderPath, err)
 			continue
 		}
 		// The folder finished. Record that, so a restart begins at the next
 		// folder with a zero offset rather than re-entering this one.
-		if req.Checkpoint != nil {
-			req.Checkpoint(folderIdx+1, 0)
+		if checkpoint != nil {
+			checkpoint(folderIdx+1, 0)
 		}
 	}
 
@@ -458,13 +492,14 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 		//
 		// The log line below states the exclusion out loud so this is a
 		// visible behaviour, not a silent one.
-		if (forceUpdate || includeRootDir) && config.AppConfig.RootDir != "" {
-			foldersToScan = append(foldersToScan, config.AppConfig.RootDir)
+		rootDir := ss.config().RootDir
+		if (forceUpdate || includeRootDir) && rootDir != "" {
+			foldersToScan = append(foldersToScan, rootDir)
 			if forceUpdate {
-				log.Info("Full rescan: including library path %s", config.AppConfig.RootDir)
+				log.Info("Full rescan: including library path %s", rootDir)
 			} else {
 				log.Info("Including library path %s (incremental: unchanged files are still skipped)",
-					config.AppConfig.RootDir)
+					rootDir)
 			}
 		}
 
@@ -479,10 +514,10 @@ func (ss *ScanService) determineFoldersToScan(folderPath *string, forceUpdate, i
 			}
 		}
 		log.Info("Scanning %d total folders (%d import paths)", len(foldersToScan), len(folders))
-		if !forceUpdate && !includeRootDir && config.AppConfig.RootDir != "" {
+		if !forceUpdate && !includeRootDir && rootDir != "" {
 			log.Info("Library root %s excluded from this incremental scan (organize destination); "+
 				"use include_root_dir=true to add it (still incremental), or force_update=true "+
-				"to add it AND re-hash everything", config.AppConfig.RootDir)
+				"to add it AND re-hash everything", rootDir)
 		}
 	}
 
