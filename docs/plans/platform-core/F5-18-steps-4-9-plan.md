@@ -1,0 +1,102 @@
+<!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
+<!-- version: 0.1.0 -->
+<!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
+<!-- last-edited: 2026-12-05 -->
+
+# F5-18 steps 4 to 9: plan (for review before code)
+
+Status: PLAN. Written 2026-12-05 on `claude/project-thread-nja086` (the flip stack re-cut onto main at
+`24cb0da75`, 152 commits). The brief (`docs/agent-tasks/platform-core/F5-18-tasks-flip-engine-deleted.md`)
+gates these commits on a reviewed plan ("the plan is reviewed before code"). This plan writes no code.
+
+## Where the flip stands
+
+Done on the branch: brief commits 2 (registration behind `TasksBoot`, executor and scheduler start) and 3
+(M4, M5, `books.level-3`), plus reach, B1 `SystemStart`, Debounce/Requires commits 1-7, the restore sweep
+(promise 32) and end-hold (D-c/D-d). Commit 1 is mostly superseded by prep rows b, c and A6
+(`internal/books/writer` is the gated path, `bookTaskLists` builds every deps value). Two pieces of commit 1 are
+still open: `internal/books/contract` and folding `internal/operations/opswriter` into the books writer (it
+collides on `Gate`, `New`, `Rows`, `RowApplied`, `MarkRowApplied`, `subject`, so it needs renames, not a move).
+
+## Gates before any of steps 4-9 merge
+
+1. **#5077 (M1, run control needs the kind's Manage scope)** must be on main. The task routes may not mount while
+   `widerUntil5077` lists a cell (`test(executor): the task routes may not mount while widerUntil5077 lists a
+   cell`), so step 5 cannot land without it.
+2. **#5062 (F5-18e), #5069 (P1 r2), #5070 (A8), #5071 (C6), #5082 (A6d)** merge first: the flip stacks on them.
+   Their branches with main merged in are parked as `claude/project-thread-nja086-pr<N>`.
+3. **Owner item 35** (Requires commit 8, the S1 paths): holds `dedup.check-book`'s HEAD path deletion only.
+   Everything else below can proceed without it.
+
+## Inventory (measured 2026-12-05 on the branch)
+
+| What step 4 deletes | Non-test importers | Size |
+|---|---|---|
+| `internal/operations/registry` | 190 (70 in `internal/plugins/maintenance`, 27 in `internal/server/handlers`) | 42.6k lines |
+| `pkg/ops` | 157 | 4.3k lines |
+| `pkg/plugin/sdk` callers (package stays until R3) | about 260 incl. tests | |
+| `internal/operations/opswriter` | 23 | 4.3k lines |
+| `internal/scheduler` | 18 | 11.7k lines |
+| `internal/opsmetrics` | 17 | 1.3k lines |
+| `internal/walkresume` | 21 incl. tests (native g2 kinds still use it) | 0.2k lines |
+| `internal/opscatalog` | 4 (all `internal/server`) | 1.1k lines |
+| `registry.OperationDef` literals (HEAD v2 shells) | 49 | |
+| files using `registry.Reporter` | 125 | |
+| `registry.RunItems` call sites | 63 (each moves to the core `RunItems` equivalent, keeping `Concurrency`) | |
+
+Step 5: `internal/server/handlers/operations*.go`, `handlers/opsv3`, `wire_operations_routes.go`,
+`wire_ops_v3_routes.go`, `GET /api/v1/system/logs`, the two event streams. Step 6: 45 SPA files reference
+`ops.ts`, `useOperationsStore` or `operationPolling`. Step 7: 3 dashboard/rule files. Step 9: the exemption list
+holds one file, `internal/server/server.go`, flagged twice (store-capture at `server.go:573`, `:588`) by HEAD v2
+definitions that capture `s.store`; it empties once step 4 deletes those definitions.
+
+## Order (each slice builds and passes its packages; one PR at the end, per 09 §9.2.1)
+
+1. **4a, leaves with no live users after the flip:** `internal/opscatalog` (server boot gate and alias tests),
+   `internal/server/legacy_backfill_op.go`, `scheduler_maintenance_window_op.go`, `diagnostics_ops.go`'s v2 def,
+   `repairs.plan`/`repairs.apply`. Size: S.
+2. **4b, the v2 shells of converted kinds**, one package at a time, in this order: `internal/plugins/{itunes,
+   deluge,acoustid,metafetch,dedup}`, `internal/repairs` (re-sign `Fixer` without the v2 reporter),
+   `internal/maintenance/jobs`, then `internal/plugins/maintenance` group by group (g1..g7) and `internal/server`'s
+   t7 defs. Each shared core folds into its native shell (conversion rule 2). Size: L (the bulk of the 49 defs and
+   125 Reporter files).
+3. **4c, engine removal:** the activity mirror re-implemented as a books subscriber on
+   `core.task.log-appended.v1` (`internal/activity`), then delete `internal/operations/registry`, `childop`,
+   `opmode`, the v1 checkpoint helpers, `internal/opsmetrics` (`ops.abandoned_calls` to a books observable, two
+   sources), `internal/scheduler`, `internal/maintenance` (root), `internal/walkresume` (g2 kinds onto core
+   checkpoints first), `pkg/ops`, `internal/logger/mocks`, `addOpRegistrar` and the `serviceregistry` op wiring.
+   Size: L.
+4. **5, routes:** mount `taskhttp` at `/api/core/v1/tasks` (needs #5077) and `loghttp` on `CoreGroup()`; un-skip
+   F5-19's stage-13 cells (`core/internal/loghttp/permissions_test.go:85`, `routes_test.go:352`); delete the HEAD
+   routes and streams listed above; regenerate `core/openapi/core.json` and the api-client. Size: M.
+5. **6, SPA:** the Activity page, `useOperationsStore`, MaintenanceTab and the system-log view on the generated
+   client, polling until F6. Size: M.
+6. **7, metrics:** the executor's `ops_*` families with core's labels; 05-metrics' table applied to the 3
+   dashboard/rule files and `alert-rules.test.yml`. Size: S.
+7. **8, logging:** start the journal tap; delete `StandardLogger`'s system-log writes, the activity writer's line
+   parsing, `internal/logger/retention.go`; drop the operation-record half of `retention-and-hygiene`. Size: S-M.
+8. **9 and 10:** delete `tasklint_exempt.d/F5-18.txt`, make the ratchet require the directory empty;
+   bookkeeping (`sdkguard` deps, `layerOf`, `.mockery.yaml`, `tygo.yaml`, short-test weights, `sysinfo`). Size: S.
+
+## Parallelism
+
+4b splits cleanly by package: the plugin packages, `repairs`, `jobs` and each maintenance group are disjoint file
+sets, so up to 4 workers can run 4b at once on sub-branches of this branch, rebasing in the order above. 4c, 5,
+6, 7, 8 are sequential after 4b; 6 and 7 can run beside 5.
+
+## Test strategy
+
+Per slice: build and vet both modules, the touched packages' tests, `internal/arch/...`, and
+`TestTasklint_Books`. Before the PR: the whole `make ci`, the e2e suite (steps 5 and 6 change routes the e2e
+mocks use), and the brief's acceptance list. Then the prod-copy rehearsal (`rehearse.py`, owner's notes), which
+must reach READY before merge, as for F4-08.
+
+## Rollback
+
+Revert the flip PR and `make rollback-restore` (the F4-08 rule: never a plain `make rollback` after a flip).
+Every prep row is dark, so reverting the flip leaves them inert.
+
+## Size
+
+About 6 to 9 working days of one builder for 4a-10, or about 3 to 4 days with four workers on 4b. Plus the
+rehearsal.
