@@ -1,5 +1,5 @@
 // file: core/internal/executor/end_hold_requeue_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 0d7b4a38-6c19-4e52-8f03-b2a95e1c7d46
 // last-edited: 2026-11-28
 
@@ -163,7 +163,7 @@ func TestReleaseHold_AnIdenticalStartFoldsIntoItAndLeavesOneQueuedRun(t *testing
 	if _, held := r.e.heldEnd(id); !held {
 		t.Fatal("the refused release was not held")
 	}
-	ref, err := r.x.Start(context.Background(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(asAll(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestReleaseHold_OfACanceledClaimNamesCanceledAndIsNotFoldedInto(t *testing.
 	if got, _ := r.logs.attr(id, "intended_state"); got != string(tasks.StateCanceled) {
 		t.Fatalf("hold logged intended_state %q, want canceled: the edit cancels this row", got)
 	}
-	ref, err := r.x.Start(context.Background(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(asAll(), "gotham.vigil", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,13 +238,17 @@ func TestYieldHold_NamesQueuedAndFoldsUnderTheQueuedRule(t *testing.T) {
 		}
 		return nil
 	})
-	id := r.start("gotham.casework", tasks.StartRequest{Actor: bruce})
+	bref, err := r.x.Start(asKit(bruce), "gotham.casework", tasks.StartRequest{Mode: tasks.ModeRequestLive, Actor: bruce})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := bref.ID
 	eventually(t, "the yield to be held", func() bool { _, held := r.e.heldEnd(id); return held })
 	if got, _ := r.logs.attr(id, "intended_state"); got != string(tasks.StateQueued) {
 		t.Fatalf("yield hold logged intended_state %q, want queued", got)
 	}
 	probe := func(by tasks.Actor) tasks.RunRef {
-		ref, err := r.x.Start(context.Background(), "gotham.casework", tasks.StartRequest{Mode: tasks.ModeRequestLive, Actor: by})
+		ref, err := r.x.Start(asKit(by), "gotham.casework", tasks.StartRequest{Mode: tasks.ModeRequestLive, Actor: by})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,9 +334,13 @@ func TestReleaseHold_FoldsExactlyWhenTheSameRowQueuedWould(t *testing.T) {
 							t.Fatal("the refused release was not held")
 						}
 					} else {
-						id = r.start("gotham.stakeout", req)
+						sref, err := r.x.Start(asKit(bruce), "gotham.stakeout", req)
+						if err != nil {
+							t.Fatal(err)
+						}
+						id = sref.ID
 					}
-					ref, err := r.x.Start(context.Background(), "gotham.stakeout",
+					ref, err := r.x.Start(asKit(p.by), "gotham.stakeout",
 						tasks.StartRequest{Mode: p.mode, Params: mustParams(t, p.params), Actor: p.by})
 					if err != nil {
 						t.Fatal(err)
