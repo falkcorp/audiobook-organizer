@@ -6,22 +6,31 @@
 package crashmatrix
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	cpebble "github.com/cockroachdb/pebble/v2"
 
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth"
 	backupjournal "github.com/falkcorp/mediacore/backup/journal"
+	ipebble "github.com/falkcorp/mediacore/internal/pebble"
+	"github.com/falkcorp/mediacore/internal/restoreswap"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/storage/keys"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
 
@@ -60,7 +69,7 @@ func identityScenario(t *testing.T) Scenario {
 	if err := Boot(t, identityBuild, restart); err != nil {
 		t.Fatalf("building the restart fixture's first boot: %v", err)
 	}
-	return Scenario{Build: identityBuild, Fixtures: []Fixture{fresh, restart, revertRestore(t)}}
+	return Scenario{Build: identityBuild, Fixtures: []Fixture{fresh, restart, revertRestore(t), offlineRestore(t), offlineRestoreCarryingDone(t)}}
 }
 
 // revertRestore is a store the identity boot wrote, with a copy of itself
@@ -83,6 +92,124 @@ func revertRestore(t *testing.T) Fixture {
 	}
 	return f
 }
+
+// offlineRestore is a store the identity boot wrote, restored offline: the
+// real swapper (restoreswap.Swapper.RestoreOffline, as storage restore-offline
+// runs it) places a copy of the store and journals applied_offline with the
+// evidence of a store that served, and no hook runs. The journal records the
+// placed store's generation, as the restore command does, and the swapper sets
+// the replaced store aside, so the boot that adopts the journal finds a store it
+// can prove is the placed one and a set-aside store to read: the covered path,
+// TrustDone included, in its foreign shape (the restore states no journal seq, so
+// the journal covers no key). The journal is open (it owes the restore
+// hooks and holds no hooks.done), so the boot adopts it as its restore boot: it
+// runs the hooks and writes the mark that closes the journal, the writer the
+// matrix kills and fails here. A kill or an error at the mark leaves the journal
+// open, and the boots after it must run the hooks again and close it, or close it
+// on the run's own Done record: never skip the hooks.
+func offlineRestore(t *testing.T) Fixture {
+	t.Helper()
+	return offlineRestoreOf(t, "wayne-manor-offline-restore", "r-wayne-manor-offline", 0, false)
+}
+
+// offlineRestoreCarryingDone is the offline restore whose archive carries a
+// completion record under the very key the adopting boot gives its restore line,
+// and whose journal records a generation the store does not hold, so the store
+// is not provably the placed one and the record is the archive's, not this
+// restore's. The boot must run the hooks anyway and never close the journal on
+// that record (TrustDone): a build that trusted it would skip the hooks.
+func offlineRestoreCarryingDone(t *testing.T) Fixture {
+	t.Helper()
+	return offlineRestoreOf(t, "wayne-manor-offline-restore-carried-done", "r-wayne-manor-offline-carried", 5, true)
+}
+
+// offlineRestoreOf builds an offline restore fixture: skew is added to the
+// generation the journal records for the placed store, and carriesDone puts a
+// completion record, under id's key, at every restore line seq the adopting boot
+// could give its line, into the placed store.
+func offlineRestoreOf(t *testing.T, name, id string, skew uint64, carriesDone bool) Fixture {
+	t.Helper()
+	f := Fixture{Name: name, StateDir: t.TempDir()}
+	if err := Boot(t, identityBuild, f); err != nil {
+		t.Fatalf("building the %s fixture's first boot: %v", name, err)
+	}
+	staged := filepath.Join(restorejournal.StagingDir(f.dbPath(), id), "main.pebble")
+	copyStoreDir(t, f.dbPath(), staged)
+	gen := storedGeneration(t, staged) + skew
+	if carriesDone {
+		putDoneRecords(t, staged, id)
+	}
+	sw, err := restoreswap.New(restoreswap.Options{StateDir: f.StateDir, BuildID: BuildID, Clock: Now, Probe: restorejournal.OSProbe()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := restoreswap.OfflineSource{
+		ID: id, Kind: restorejournal.KindArchive, Store: staged, ArchiveID: "joker-archive",
+		Evidence: &restorejournal.Evidence{
+			LocationFile: restorejournal.WitnessAbsent, OutgoingStore: restorejournal.WitnessAbsent, IncomingStore: restorejournal.WitnessSeen,
+			IncomingInstallID: "batcave", ArchiveID: "joker-archive", DBPath: f.dbPath(), PlacedGeneration: &gen,
+		},
+	}
+	if _, err := sw.RestoreOffline(context.Background(), f.dbPath(), "crashmatrix", src); err != nil {
+		t.Fatalf("restoring the %s fixture: %v", name, err)
+	}
+	// The replaced store is set aside: the coverage the adopting boot reads.
+	if _, err := os.Stat(restorejournal.SetAsideDest(f.StateDir, f.dbPath(), id, f.dbPath())); err != nil {
+		t.Fatalf("the %s fixture has no set-aside store: %v", name, err)
+	}
+	return f
+}
+
+// storedGeneration is the generation (c/storage/epoch) of the closed store at
+// path.
+func storedGeneration(t *testing.T, path string) uint64 {
+	t.Helper()
+	eng, err := ipebble.Open(path, ipebble.Options{ReadOnly: true, ErrorIfNotExists: true})
+	if err != nil {
+		t.Fatalf("crashmatrix: open %s: %v", path, err)
+	}
+	raw, closer, err := eng.DB().Get(append([]byte("c/storage/"), keys.Join(keys.Str("epoch"))...))
+	if err != nil {
+		t.Fatalf("crashmatrix: epoch record of %s: %v", path, errors.Join(err, eng.Close(10*time.Second)))
+	}
+	val := slices.Clone(raw)
+	if err := errors.Join(closer.Close(), eng.Close(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var rec struct {
+		Epoch uint64 `json:"epoch"`
+	}
+	if i := bytes.IndexByte(val, '{'); i < 0 || json.Unmarshal(val[i:], &rec) != nil {
+		t.Fatalf("crashmatrix: epoch record %q of %s does not decode", val, path)
+	}
+	return rec.Epoch
+}
+
+// putDoneRecords writes into the closed store at path a c/backup/restore_hooked
+// record for each of the first restoreLineSeqs seqs, each carrying
+// restore:<id>:seq:<n>, the key the kernel's completion record of restore id's
+// line n has: whichever seq the adopting boot's restore line takes, the store
+// already holds a record that reads as that run's Done.
+func putDoneRecords(t *testing.T, path, id string) {
+	t.Helper()
+	eng, err := ipebble.Open(path, ipebble.Options{})
+	if err != nil {
+		t.Fatalf("crashmatrix: open %s: %v", path, err)
+	}
+	for n := uint64(1); n <= restoreLineSeqs; n++ {
+		val := fmt.Sprintf(`{"at":%q,"key":"restore:%s:seq:%d"}`, Now().UTC().Format(time.RFC3339), id, n)
+		if err := eng.DB().Set([]byte(fmt.Sprintf("c/backup/restore_hooked/%020d", n)), []byte(val), cpebble.Sync); err != nil {
+			t.Fatal(errors.Join(err, eng.Close(10*time.Second)))
+		}
+	}
+	if err := eng.Close(10 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// restoreLineSeqs bounds the seqs putDoneRecords covers: the journal of a fixture
+// store holds a few lines when the restore boot appends its own.
+const restoreLineSeqs = 32
 
 // copyStoreDir copies the closed store at src to dst.
 func copyStoreDir(t *testing.T, src, dst string) {
@@ -129,6 +256,7 @@ func identityLabels() []string {
 		[]string{rbac.LabelCommitSeeds, kernel.LabelBackupDirMkdir, auth.BootstrapTokenLabel, auth.ReadOnlyKeyLabel},
 		[]string{backupjournal.LabelCreate, backupjournal.LabelHeader, backupjournal.LabelDirSync, backupjournal.LabelAppend},
 		[]string{backupjournal.LabelLocationTmp, backupjournal.LabelLocationRename, backupjournal.LabelLocationDirSync, backupjournal.LabelLocationCleanup},
+		[]string{restoreswap.LabelHooksMark},
 		[]string{backupjournal.LabelHookRunTmp, backupjournal.LabelHookRunRename, backupjournal.LabelHookRunDirSync, backupjournal.LabelHookRunCleanup, backupjournal.LabelHookRunClear, backupjournal.LabelHookRunClearDirSync},
 	)
 }

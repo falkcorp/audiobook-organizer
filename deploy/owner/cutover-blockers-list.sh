@@ -16,7 +16,8 @@
 # in the export directory, and prints the list.
 #
 # The service must ALREADY be stopped. This script never stops or starts it, and
-# it refuses before the sudo call if the unit is not inactive.
+# it refuses before the sudo call unless the unit is stopped: inactive, or
+# failed (a boot that refused with exit 78 ends failed, and no process runs).
 #
 # Files it leaves (mode 0600):
 #   aorg-cutover-blockers-<stamp>.txt   keys, steps and reasons; no values
@@ -71,8 +72,11 @@ echo "    export directory $EXPORT_DIR ok; unit $UNIT"
 # 2. The service must already be stopped.
 say "2/4 the service is stopped"
 STATE=$(systemctl show -p ActiveState --value "$UNIT" 2>/dev/null) || STATE="unreadable"
-[ "$STATE" = "inactive" ] || fail "$UNIT is '$STATE', not 'inactive'. This script never stops or starts it. Nothing was run."
-echo "    $UNIT is inactive"
+case "$STATE" in
+  inactive|failed) ;;
+  *) fail "$UNIT is '$STATE', not 'inactive' or 'failed'. This script never stops or starts it. Nothing was run." ;;
+esac
+echo "    $UNIT is $STATE: stopped"
 
 if [ "$DRY" -eq 1 ]; then
   say "dry run only: would run: sudo -n $LIBDIR/$STUB   (nothing was run)"

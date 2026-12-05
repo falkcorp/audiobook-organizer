@@ -168,7 +168,8 @@ func (a *api) factoryReset(w http.ResponseWriter, r *http.Request) {
 // guard repeats stage 13's judgement of the route's permission and guards
 // (httpapi.Authorize over core:admin, Guards.Interactive and Guards.Owner, the
 // route Register declares), so a handler mounted without the router refuses
-// exactly what the router would, in the same order: a principal (401), the
+// what the router's own judgement of the route's permission and guards would,
+// in the same order: a principal (401), the
 // interactive guard (403 interactive_required), the owner guard (403
 // owner_required while the owner is required, else core:admin), then
 // core:admin (403 permission_denied). Only then, so an unauthorised caller
@@ -178,6 +179,10 @@ func (a *api) factoryReset(w http.ResponseWriter, r *http.Request) {
 // The auth-disabled principal has no user: Guards.Interactive refuses it (as
 // at stage 13, 05-authn §4.11), and a reset with no one to name is refused
 // by the rule after Authorize all the same (httpapi.UserRequired).
+//
+// It does not judge an app-declared co-requirement (AuthzRequest.CoPerms,
+// app.Options.RouteCoRequirements): only the router applies those, so a handler
+// mounted without the router does not refuse a request that fails one.
 func (a *api) guard(p *auth.Principal) (string, error) {
 	d := httpapi.Authorize(httpapi.AuthzRequest{
 		Perm: rbac.Need(rbac.CoreAdmin), Guards: httpapi.Guards{Interactive: true, Owner: true}, Principal: p,

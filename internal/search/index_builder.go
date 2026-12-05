@@ -280,8 +280,8 @@ func bookToDocCore(book *database.Book) BookDocument {
 	if book.FileSize != nil {
 		doc.FileSizeBytes = *book.FileSize
 	}
-	if book.CreatedAt != nil && !book.CreatedAt.IsZero() {
-		t := book.CreatedAt.UTC()
+	if added := book.EffectiveAddedAt(); added != nil {
+		t := added.UTC()
 		doc.DateAdded = &t
 	}
 	if book.UpdatedAt != nil && !book.UpdatedAt.IsZero() {

@@ -28,7 +28,12 @@ it touches comes from CONFIG, a root-owned file the owner writes once:
     export_dir = /home/USER/aorg-export                           (optional; the export ops)
 
 CONFIG and its directory must be owned by root (or by the user running the
-helper) and not writable by group or others, or every operation refuses.
+helper) and not writable by group or others, or every operation refuses. So
+must the directory holding `bin` and every directory above it, each a real
+directory (no symlink) owned by root, or by the helper's own effective uid
+when it is not running as root, and closed to group and others; a root-owned
+sticky directory (/tmp) above it is the one exception. Every `install`
+operation refuses otherwise, changing nothing.
 
 Operations (the stub name, then the subcommand):
 
@@ -160,7 +165,7 @@ Operations (the stub name, then the subcommand):
                      `EXPORTED <name> <bytes> <sha256>` (the hash of what it
                      wrote). It refuses while the restore unit or its own runs.
   cutover-blockers-  no arguments each, as root (R2 runbook Step 0, Path B).
-  list               Both refuse unless the service unit is exactly inactive
+  list               Both refuse unless the service unit is stopped (inactive or failed)
   cutover-blockers-  (they never stop or start it) and while the restore or
   apply              export unit runs, and run the current binary's `storage
                      cutover-blockers` as service_user in the export unit.
@@ -342,8 +347,12 @@ class RefusedError(Exception):
         self.code = code
 
 
-def _owner_ok(st: os.stat_result) -> bool:
-    return st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022
+def _owner_ok(st: os.stat_result, euid: int | None = None) -> bool:
+    """Owned by root, or by the effective uid (euid, default this process's),
+    and closed to group and others. Under sudo the effective uid is 0, so only
+    root counts: neither the invoking user nor the service user ever does."""
+    uid = os.geteuid() if euid is None else euid
+    return st.st_uid in (0, uid) and not st.st_mode & 0o022
 
 
 def load_config() -> dict[str, str]:
@@ -1918,18 +1927,60 @@ def _kept_list(cfg: dict[str, str]) -> str:
     return "kept: " + "; ".join(f"{d['bin_sha256']} ({_gen_desc(d)})" for d in docs)
 
 
-def _check_bin_dir(cfg: dict[str, str]) -> None:
-    """The directory holding <bin>, <bin>.prev and <bin>.new must be one only
-    root (or the helper's user) can write: a rollback copies .prev into it as
-    root, and whoever can rename files there could swap what it copies."""
+def _check_bin_dir(cfg: dict[str, str], euid: int | None = None) -> None:
+    """The directory holding <bin>, <bin>.prev, <bin>.new and the generation
+    directory, and every directory above it, must be one only root can write:
+    a rollback copies .prev into it as root, and whoever can rename files
+    there, or in a directory above it, could swap what it copies or where it
+    copies it.
+
+    The rule, for every component from / down to the bin directory: it is a
+    directory (read with lstat, so a symlink anywhere in the path is refused,
+    never followed), owned by root or by the effective uid (euid), and not
+    writable by group or others. The effective uid counts only when the
+    helper is not running as root: under sudo it is 0, so only root-owned
+    components pass; the invoking user and the service user never count.
+    install_helpers passes euid=0, since the helper runs as root under sudo.
+
+    One allowance: a sticky directory owned by root ABOVE the bin directory
+    (/tmp) may be group or world writable, only if the next component below
+    it passes the rule by itself, so the allowance does not carry over to a
+    second level (the entry below a sticky directory is the one a user could
+    have made).
+
+    This is the one check of it, made before an operation acts there: every
+    `install` verb (binary, prev, unit, local-conf, rollback list|check|apply)
+    through op_install, before the helper lock creates anything beside <bin>.
+    _read_generation repeats it for the generations it reads, behind the same
+    entry. The operations then act by path, as they always have: the check is
+    made, then the work follows, not a directory fd held across it (the way
+    _export_dir_fd does)."""
     d = os.path.dirname(cfg["bin"])
-    try:
-        st = os.stat(d)
-    except OSError as e:
-        raise RefusedError(f"cannot read {d} ({e.strerror}); nothing changed") from e
-    if not _owner_ok(st):
+    parts = [p for p in d.split("/") if p]
+    paths = ["/"] + ["/" + "/".join(parts[: i + 1]) for i in range(len(parts))]
+    sts = []
+    for path in paths:
+        try:
+            sts.append(os.lstat(path))
+        except OSError as e:
+            raise RefusedError(f"cannot read {path} ({e.strerror}); nothing changed") from e
+    ok = [stat.S_ISDIR(st.st_mode) and _owner_ok(st, euid) for st in sts]
+    for i, path in enumerate(paths):
+        if ok[i]:
+            continue
+        st = sts[i]
+        sticky_root = (
+            i + 1 < len(paths)
+            and stat.S_ISDIR(st.st_mode)
+            and bool(st.st_mode & stat.S_ISVTX)
+            and st.st_uid == 0
+        )
+        if sticky_root and ok[i + 1]:
+            continue
+        culprit = paths[i + 1] if sticky_root and not ok[i + 1] else path
         raise RefusedError(
-            f"{d} is not owned by root or is group or world writable; nothing changed"
+            f"{culprit} (on the path to bin = {cfg['bin']}) must be a directory owned by root "
+            "and not writable by group or others, and not a symlink; nothing changed"
         )
 
 
@@ -2219,6 +2270,10 @@ def op_install(args: list[str]) -> int:
     elif what != "rollback":
         _arity(args, 1, usage)
     cfg = load_config()
+    # Before anything is created, read or replaced beside <bin>: the lock and
+    # the generation directory are made there too, and the config's `bin` is
+    # the only thing that says where.
+    _check_bin_dir(cfg)
     if what == "rollback":
         return _rollback_env(cfg, args[1:])
     with _helper_lock(cfg):
@@ -2855,15 +2910,25 @@ def op_export_worker(args: list[str]) -> int:
 # export_dir the way the exports are delivered.
 
 
+# The ActiveStates in which no service process runs and none will start on its
+# own. `failed` is one: a boot that refused with exit 78 (RestartPreventExitStatus)
+# ends there, and a unit waiting out Restart= reads `activating` (SubState
+# auto-restart), never `failed`. A stop does not clear `failed`, so treating only
+# `inactive` as stopped dead-ended the deploy-day flow right after a refused boot,
+# which is when cutover-blockers is needed.
+STOPPED_STATES = ("inactive", "failed")
+
+
 def _blockers_require_stopped(cfg: dict[str, str]) -> None:
-    """Refuse unless the service unit is exactly `inactive`. Anything else
-    (active, activating, failed, an unreadable state) refuses: the store must
-    not be open under a running service, and a failed unit may be restarting."""
+    """Refuse unless the service unit is stopped: `inactive` or `failed`
+    (STOPPED_STATES). Anything else (active, activating, deactivating,
+    reloading, an unreadable state) refuses: the store must not be open under a
+    running service or one about to restart."""
     unit = cfg["unit"]
     state = _transient_state(unit.removesuffix(".service"))
-    if state != "inactive":
+    if state not in STOPPED_STATES:
         raise RefusedError(
-            f"{unit} is {state or 'in a state that cannot be read'}, not inactive: the "
+            f"{unit} is {state or 'in a state that cannot be read'}, not inactive or failed: the "
             "cutover-blockers commands open the store offline, so the service must be stopped "
             "first (this helper never stops or starts it). Nothing was run."
         )

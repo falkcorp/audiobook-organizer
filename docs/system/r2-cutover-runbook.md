@@ -29,7 +29,8 @@ Placeholders, used everywhere below:
    to need `sudo` and no target exists for it, stop: that is a gap, and the [gaps list](#known-gaps) names each one.
    The two steps you do on the server yourself, [P6](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal) and Step 0 on Path B, have nothing to type: the agents put
    one script per step in `~/aorg-owner/` (source: `deploy/owner/`), run it with `--dry-run` first, and you run
-   `bash ~/aorg-owner/<script>.sh`.
+   `bash ~/aorg-owner/<script>.sh`. On a host where no script is staged yet, one script you fetch yourself,
+   `install-step0-helpers.sh`, stages the Step 0 scripts and runs P6 (see [P6](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal)).
 2. **Fixing forward is the default.** Going back after R2 has run throws away writes and brings back revoked
    credentials (see [Roll back](#roll-back)). Roll back only when R2 cannot be fixed in place.
 
@@ -74,7 +75,7 @@ only read them there.
 | P3 | The stopgap is gone: the unit has a finite start timeout again. | `ssh <server> systemctl show -p TimeoutStartUSec audiobook-organizer.service` prints `TimeoutStartUSec=5min`, not `infinity`. If it still says `infinity`, the last deploy predates the fixes: tell the agents before going on. |
 | P4 | Enough free space for R2's first boot (it may take a checkpoint and rewrite ranges). | `ssh <server> df -B1 --output=avail <db parent dir>` must be larger than `ssh <server> du -sb <db dir>`. If not, free space first, or the boot halts before it writes anything. |
 | P5 | The rollback helpers answer. | `make rollback-check` prints the generations list (no `sudo` password prompt, no refusal). |
-| P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers, an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment. **Do it before the prod-copy rehearsal**, not only before Step 7. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: P6 is in place`, after printing an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
+| P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers (and their sudoers lines), an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment, and the Step 0 owner scripts are in `~/aorg-owner/`. **Do it before the prod-copy rehearsal**, not only before Step 7, and in any case before the deploy: a first boot that refuses with exit 78 has no Step 0 list/apply path without it, and `make rollback-restore` fails on the flipped host. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: the Step 0 helpers are in place`, after P6's `done: P6 is in place` and an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
 | P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | the R2-01c PR description |
 
 ### P6: reinstall the rollback helpers (owner, before the prod-copy rehearsal)
@@ -85,15 +86,26 @@ and `make rollback-restore RELEASE=<tag>` fail on the production host (the resto
 flipped binary with that environment), and so would `make export-keyring`. A rollback you cannot run is no rollback,
 so this is done first, not discovered at Step 7.
 
-**Do.** The agents put `r2-p6-reinstall.sh` (source: `deploy/owner/r2-p6-reinstall.sh`, pinned to the commit you are
-deploying) in `~/aorg-owner/` on the host and run it with `--dry-run` first, which does everything except the
-`sudo` install. Then you run, on the deploy host:
+**Do.** On the deploy host, as yourself (never with `sudo`), with `<SHA>` the full 40-character commit you are
+deploying:
 
 ```bash
-bash ~/aorg-owner/r2-p6-reinstall.sh
+[ -d ~/aorg-owner/src/.git ] || git clone -q --filter=blob:none https://github.com/falkcorp/audiobook-organizer.git ~/aorg-owner/src
+git -C ~/aorg-owner/src fetch -q origin main
+git -C ~/aorg-owner/src show origin/main:deploy/owner/install-step0-helpers.sh > ~/aorg-owner/install-step0-helpers.sh
+bash ~/aorg-owner/install-step0-helpers.sh --pin <SHA> --dry-run
+bash ~/aorg-owner/install-step0-helpers.sh --pin <SHA>
 ```
 
-It asks for your `sudo` password once, because the installer runs as root. In order, it:
+`install-step0-helpers.sh` (source: `deploy/owner/install-step0-helpers.sh`) checks out `<SHA>` in
+`~/aorg-owner/src` (on `origin/main`, no local changes), copies that commit's `service-stop.sh`, `service-start.sh`,
+`cutover-blockers-list.sh`, `cutover-blockers-apply.sh` and `r2-p6-reinstall.sh` (its pinned commit set to `<SHA>`)
+into `~/aorg-owner/` (mode 0700; a symlink or a non-file in their place is refused before anything is copied), and
+then runs `r2-p6-reinstall.sh`. With `--dry-run` it runs P6's own dry run, which does everything except the `sudo`
+install. It does not copy `r2-p6-undo.sh`, whose pinned commit is the bundle installed before P6 (see Undo below).
+Already staged? `bash ~/aorg-owner/r2-p6-reinstall.sh` alone is the same P6.
+
+P6 asks for your `sudo` password once, because the installer runs as root. In order, it:
 
 1. checks out the pinned commit in `~/aorg-owner/src` and refuses a commit that is not on `origin/main` or a
    checkout with local changes;
@@ -208,9 +220,10 @@ longer than the F3-07 boot. Step 0 stops the service and starts it again before 
 
 ### Step 0: merges and identity rows
 
-**Do** (Path B; Path A records the F4-08 deploy's counts instead). On the pre-freeze release, finish or undo every
-account merge that is still in progress (the Users page shows them, with an Undo button). Then list the identity
-rows the cutover cannot convert, and fix or delete each one. The command opens the live store offline, so the
+**Do** (Path B; Path A records the F4-08 deploy's counts instead). Check the Users page for an account merge that
+is still in progress. The cutover release neither imports nor changes one: its upgrade stops at that row and leaves
+the store as it was. Whether the pre-freeze release can still finish or undo it has not been tested, so if the page
+shows one, stop and tell the agents. Then list the identity rows the cutover cannot convert, and fix or delete each one. The command opens the live store offline, so the
 service must be stopped first, and it runs as the service user. Each part below is one owner script (and one
 `make` target for the agents); you type no `systemctl` and no `sudo`.
 
@@ -221,15 +234,15 @@ service must be stopped first, and it runs as the service user. Each part below 
    this one is the restore point for Step 0 only. If every row you will touch is a `fix`, you can skip it: a `fix`
    is put back by applying the old value (Undo).
 2. **Stop the service.** The helpers never stop or start it, and the scripts below refuse unless the unit is
-   `inactive`. You run:
+   stopped: `inactive`, or `failed` (what a boot that refused with exit 78 leaves). You run:
 
    ```bash
    bash ~/aorg-owner/service-stop.sh
    ```
 
-   It reads the unit name from `rollback.conf`, does nothing if the unit is already `inactive`, and otherwise runs
+   It reads the unit name from `rollback.conf`, does nothing if the unit is already `inactive` or `failed`, and otherwise runs
    the one command the sudoers drop-in already grants (`sudo -n /usr/bin/systemctl stop <unit>`, no new line) and
-   waits until the unit is `inactive`: up to the unit's own `TimeoutStopUSec` plus 60 seconds, read from systemd, not a
+   waits until the unit is `inactive` or `failed`: up to the unit's own `TimeoutStopUSec` plus 60 seconds, read from systemd, not a
    fixed number. The agents' equivalent is `make service-stop`. Both take a dry run
    (`--dry-run`, `DRY_RUN=1`). While the service is stopped the site is down.
 3. **List.** You run:
@@ -244,6 +257,9 @@ service must be stopped first, and it runs as the service user. Each part below 
    `.json` private. When nothing blocks it prints "No blocking rows: the cutover preflight is clean." and leaves
    only the `.txt`. The list is the **installed build's** view of the store; Step 2's dry run with the RC binary is
    the authority on what the cutover will refuse, so a clean list here does not replace it.
+
+   Run `storage cutover-blockers list` only on the **stopped** store, as the service user (the script does both),
+   and never on a snapshot: the read-only open still takes the store's lock.
 4. **Decide each row.** Per key you choose `fix` (give the row a corrected value) or `delete` (remove the row and
    the rows that go with it). The agents write one request file per row, mode 0600, from the list and your choice
    (writing a file needs no `sudo`):
@@ -265,7 +281,7 @@ service must be stopped first, and it runs as the service user. Each part below 
    The helper accepts exactly one action per request and refuses unknown fields.
 
    Two ways it can stop, and what each means:
-   - **`NOT RUN`.** The helper refused before it started anything (the service was not inactive, the request was
+   - **`NOT RUN`.** The helper refused before it started anything (the service was not stopped, the request was
      not acceptable, the export directory was wrong). Nothing changed, and the script has already removed the
      request it placed. Fix the cause and run it again.
    - **`FAILED ... MAY have been applied`.** The helper started the command and it failed. The request stays and the
@@ -292,8 +308,7 @@ it is on Path A.
 cutover preflight is clean.", Step 2's dry run reports 0 blocking rows and no merge in progress, and the service is
 `active` again (`bash ~/aorg-owner/service-start.sh` says so).
 
-**Undo:** a merge you finished can be undone from the Users page while you are still on the pre-freeze release. A
-`fix` can be put back by applying a `fix` of the old value, which the `.json` from the list before it still holds:
+**Undo:** a `fix` can be put back by applying a `fix` of the old value, which the `.json` from the list before it still holds:
 keep that file until Step 4 has succeeded. **A `delete` has no tracked undo before Step 4.** The only tracked way
 back is the restore point from part 1: `make rollback-restore ROLLBACK_ARCHIVE=<that archive>` restores the data,
 but it also installs `.prev`, and it refuses unless `.prev`'s storage levels equal the archive's, so it may not be
@@ -396,11 +411,32 @@ While it waits, you can watch the boot: `ssh <server> journalctl -u audiobook-or
 **Undo,** pick by what happened:
 - The new binary refused the store before changing it (exit 78, or the version check failed before any migration
   ran): `make rollback`. It swaps `.prev` back with its own unit and `local.conf`, and it refuses by itself if a
-  store level step already ran.
+  store level step already ran. **One exit 78 is the exception:** if the log says a cutover step's record does not
+  decode (`journalctl -u audiobook-organizer -n 20`, and the deploy's own message says the same), nothing can tell
+  whether that step ran. Do not restart, and do not run `make rollback` or `make rollback-restore`: neither has been
+  tested against an unreadable record. Tell the agents, report the record, and keep the store as it is.
 - A level step ran (Path B always; Path A only if R2 carries a new one): `make rollback-restore`. See
   [Roll back](#roll-back) for what that costs.
 
-**Last, before anything stops the service: compact the store.** This is the cutover's last step. A store the
+**First, still before anything stops the service: check that you can sign in.** The compaction below is started in
+the web app as the owner, so find out now that you can. After the flip the owner signs in through Cloudflare
+Access: open the web app and sign in.
+
+**Check:** the owner is signed in. If so, go on to the compaction.
+
+**If you cannot sign in, stop here and tell the agents.** Do not stop or restart the service to fix it. The fallback
+is the offline `users reset-password` with the RC binary, but it runs only on a stopped store, and its first action
+is a stop. Before the compaction that stop is exactly the uncompacted first stop that the compaction below exists to
+avoid. No offline
+command or owner script compacts the store (a search of `cmd/`, `core/app/`, `deploy/owner/` and the Makefile found
+none); the compaction is a task started from the web app, so the owner cannot run it until the sign-in works.
+The agents decide whether to take the risky stop and what to run (the same "tell the agents first" rule as the
+rollback in the compaction's Undo below). They supply the reset-password script first (the tracked todo
+`F4-08-OWNER-RESET`); you type nothing until they have.
+Path B has no `users reset-password` at all on the pre-freeze binary; it exists only on the RC, once Step 4's boot
+has run the migrations.
+
+**Before anything stops the service: compact the store.** This is the last step of the cutover itself. A store the
 cutover has just written in bulk is mostly compaction debt, and a stop waits for a compaction that is still running.
 On a test store shaped like R2's (4.7 GB), the first stop after the bulk write took between 2.3 and 27.2 seconds,
 against the 25 seconds the app allows for shutting down, and one stop ended with `kernel: logging close: context
@@ -531,6 +567,17 @@ it. Its branches:
 
 **Check:** `curl -s <abo-url>/health` reports `ready` true, and `--version` prints the previous release.
 
+**Upgrading again after a rollback:** the restore applies the store and runs no hook; the first start of the
+upgraded build after it runs the restore's hooks once, and everyone is signed out once (sessions end; keys revoked
+since the upgrade stay revoked, and a key made while the previous build was running needs confirming, as does every key
+if the journal cannot vouch for the interval; undoing a restore likewise asks to confirm the keys created between the archive and the restore that is undone). It needs no command of its own: tell the people who use the install before that start. The start after it
+runs nothing. A `storage reset` between the two does not run them either: the first start after the reset does,
+against the fresh store.
+
+After a rollback or a restore, an account that signed in after the upgrade may have its password sign-in refused and be
+asked for a password reset. Run the offline `users reset-password <name>` command for that account, with the service
+stopped.
+
 **What a restore costs:** every write since the upgrade (imports, edits, phone progress) is lost, and every
 credential revoked, user disabled or password changed on R2 comes back. After a rollback, repeat those
 revocations. This is why fixing forward is the default.
@@ -592,9 +639,9 @@ One tracking-issue comment, with no hosts, paths, secrets or values:
 ```
 OWNER-05 recorded <date>
 path: A | B; preconditions P1-P7: held
-step 0: merges <n> finished/undone, blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
+step 0: no merge in progress (if one was, you stopped and told the agents), blocking rows <n> fixed/deleted (Path A: from the F4-08 deploy)
 dry run: done (<n> pending, <n> quarantined, <n> blocking); env check: clean
-deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; compacted before the first stop: yes
+deployed RC <RC tag>, version string matched: yes; NRestarts=0: yes; signed in before the compaction: yes; compacted before the first stop: yes
 webhooks switched <n>; keyring exported: yes; invites re-sent <n>; smoke run: done | skipped
 decision: kept (R2 release <tag>, cut from <RC tag>; RELEASE_FREEZE cleared on <date>) | rolled back (<reason>)
 ```

@@ -323,17 +323,19 @@ class ListScript(BlockersBase):
         self.assertEqual(self.delivered(), [])
         self.assertIn("dry run only", p.stdout)
 
-    def test_refuses_unless_the_service_is_inactive(self) -> None:
+    def test_refuses_unless_the_service_is_stopped(self) -> None:
         self.host()
-        for state in ("active", "activating", "failed", "deactivating", None):
+        for state in ("active", "activating", "deactivating", "reloading", None):
             self.box.set_state(state)
             p = self.run_script()
             self.assertNotEqual(p.returncode, 0, f"{state}\n{text(p)}")
             self.assertIn("never stops or starts it", p.stderr, str(state))
             self.assertEqual(self.box.sudo_calls(), [], str(state))
-        self.box.set_state("inactive")
-        again = self.run_script()
-        self.assertEqual(again.returncode, 0, text(again))
+        for state in ("inactive", "failed"):
+            self.box.set_state(state)
+            again = self.run_script()
+            self.assertEqual(again.returncode, 0, f"{state}\n{text(again)}")
+            self.assertIn(f"is {state}: stopped", again.stdout, state)
 
     def test_export_directory_problems_refuse_before_sudo(self) -> None:
         host = self.host()
@@ -775,10 +777,10 @@ class ApplyScript(BlockersBase):
         self.assertEqual(self.app_calls(), [])
         self.assertIn("dry run only", p.stdout)
 
-    def test_refuses_unless_the_service_is_inactive_and_places_nothing(self) -> None:
+    def test_refuses_unless_the_service_is_stopped_and_places_nothing(self) -> None:
         self.host()
         req = self.request()
-        for state in ("active", "activating", "failed", None):
+        for state in ("active", "activating", "deactivating", "reloading", None):
             self.box.set_state(state)
             p = self.run_script(str(req))
             self.assertNotEqual(p.returncode, 0, f"{state}\n{text(p)}")
@@ -984,6 +986,22 @@ class ApplyScript(BlockersBase):
         self.assertEqual(self.box.sudo_calls(), [])
 
 
+# A Makefile whose install-rollback-helpers records what the installer was asked
+# (INSTALL_LOG), "installs" rollback.conf from AFTER_CONF, and, for the undo, the
+# bundle of the commit it runs from into LIBDIR_PATH.
+P6_FAKE_MAKEFILE = (
+    "install-rollback-helpers:\n"
+    "\t@printf '%s\\n' \"APPLY=$(APPLY) REPLACE_CONF=$(REPLACE_CONF) UNIT=$(DEPLOY_UNIT) "
+    'BIN=$(DEPLOY_BIN) DB=$(DEPLOY_DB) ARGS=$(ROLLBACK_INSTALL_ARGS)" >> "$$INSTALL_LOG"\n'
+    '\t@if [ -n "$(APPLY)" ]; then cp "$$AFTER_CONF" "$$CONF_PATH"; fi\n'
+    '\t@if [ -n "$(APPLY)" ] && [ -n "$$LIBDIR_PATH" ]; then '
+    "cp deploy/rollback-helpers/rollback_helper.py deploy/rollback-helpers/restore-offline "
+    'deploy/audiobook-organizer.service "$$LIBDIR_PATH/"; '
+    '[ -z "$$LIBDIR_BREAK" ] || echo tampered >> "$$LIBDIR_PATH/$$LIBDIR_BREAK"; '
+    '[ -z "$$LIBDIR_DROP" ] || rm -f "$$LIBDIR_PATH/$$LIBDIR_DROP"; fi\n'
+)
+
+
 class P6Base(unittest.TestCase):
     """r2-p6-reinstall.sh and r2-p6-undo.sh against a local repository whose
     Makefile records what the installer was asked."""
@@ -1007,20 +1025,7 @@ class P6Base(unittest.TestCase):
         self.origin = r / "origin.git"
         work = r / "work"
         work.mkdir()
-        mk = (
-            "install-rollback-helpers:\n"
-            "\t@printf '%s\\n' \"APPLY=$(APPLY) REPLACE_CONF=$(REPLACE_CONF) UNIT=$(DEPLOY_UNIT) "
-            'BIN=$(DEPLOY_BIN) DB=$(DB_OR) ARGS=$(ROLLBACK_INSTALL_ARGS)" >> "$$INSTALL_LOG"\n'
-            '\t@if [ -n "$(APPLY)" ]; then cp "$$AFTER_CONF" "$$CONF_PATH"; fi\n'
-            # The undo's installer writes the bundle of the commit it runs from.
-            '\t@if [ -n "$(APPLY)" ] && [ -n "$$LIBDIR_PATH" ]; then '
-            "cp deploy/rollback-helpers/rollback_helper.py deploy/rollback-helpers/restore-offline "
-            'deploy/audiobook-organizer.service "$$LIBDIR_PATH/"; '
-            '[ -z "$$LIBDIR_BREAK" ] || echo tampered >> "$$LIBDIR_PATH/$$LIBDIR_BREAK"; '
-            '[ -z "$$LIBDIR_DROP" ] || rm -f "$$LIBDIR_PATH/$$LIBDIR_DROP"; fi\n'
-        )
-        mk = mk.replace("$(DB_OR)", "$(DEPLOY_DB)")
-        (work / "Makefile").write_text(mk)
+        (work / "Makefile").write_text(P6_FAKE_MAKEFILE)
         # The bundle of the pinned commit: the helper, a stub, the unit template.
         self.pin_files = {
             "rollback_helper.py": b"# the bundle of the pinned commit\n",
@@ -1789,12 +1794,40 @@ class ServiceScripts(unittest.TestCase):
             self.assertIn(f"is {after}", p.stdout, verb)
 
     def test_already_there_runs_nothing(self) -> None:
-        for verb, now in (("stop", "inactive"), ("start", "active")):
+        for verb, now in (("stop", "inactive"), ("stop", "failed"), ("start", "active")):
             self.box.set_state(now)
             p = self.go(verb)
             self.assertEqual(p.returncode, 0, text(p))
             self.assertIn("nothing to do", p.stdout, verb)
         self.assertEqual(self.box.sudo_calls(), [])
+
+    def test_a_failed_unit_is_already_stopped(self) -> None:
+        # A boot that refused with exit 78 ends failed; a stop would not clear
+        # that, so waiting for inactive would never end.
+        self.box.set_state("failed")
+        p = self.go("stop")
+        self.assertEqual(p.returncode, 0, text(p))
+        self.assertIn("already stopped: it is failed", p.stdout)
+        self.assertEqual(self.box.sudo_calls(), [])
+        self.assertEqual(self.state(), "failed")
+
+    def test_a_stop_that_ends_failed_is_stopped(self) -> None:
+        self.box.set_state("active")
+        (self.box.shims / "change.result").write_text("failed\n")
+        p = self.go("stop")
+        self.assertEqual(p.returncode, 0, text(p))
+        self.assertIn("is failed: stopped", p.stdout)
+        self.assertEqual(
+            self.box.sudo_calls(), [f"sudo -n {self.box.shims}/systemctl stop {self.UNIT}"]
+        )
+
+    def test_a_stop_still_activating_is_not_stopped(self) -> None:
+        # A unit waiting out Restart= reads activating: never treated as stopped.
+        self.box.set_state("active")
+        (self.box.shims / "change.result").write_text("activating\n")
+        p = self.go("stop", WAIT_SEC="0")
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertIn("still activating after 0 seconds; wanted inactive or failed", p.stderr)
 
     def test_dry_run_says_what_would_run_and_runs_nothing(self) -> None:
         for verb, now in (("stop", "active"), ("start", "failed")):
@@ -1936,13 +1969,6 @@ class ServiceScripts(unittest.TestCase):
         self.assertIn("is failed; read its journal", p.stderr)
         self.assertNotIn("after 2 seconds", p.stderr)
 
-    def test_a_stopped_unit_that_ends_failed_is_not_stopped(self) -> None:
-        (self.box.shims / "change.result").write_text("failed")
-        self.box.set_state("active")
-        p = self.go("stop")
-        self.assertNotEqual(p.returncode, 0, text(p))
-        self.assertIn("still failed after 2 seconds; wanted inactive", p.stderr)
-
     def test_a_bad_config_refuses_before_anything_runs(self) -> None:
         for label, body in (
             ("no unit", "bin = /x\n"),
@@ -2018,6 +2044,160 @@ class Hygiene(unittest.TestCase):
                 ["shellcheck", str(OWNER / name)], capture_output=True, text=True, check=False
             )
             self.assertEqual(p.returncode, 0, f"{name}\n{p.stdout}")
+
+
+class InstallStep0Script(unittest.TestCase):
+    """install-step0-helpers.sh: the owner scripts of the pinned commit into
+    ~/aorg-owner/ (r2-p6-reinstall.sh pinned), then P6, against a local origin
+    whose deploy/owner/ holds this checkout's own scripts. Its r2-p6-reinstall.sh
+    has the host paths rewritten to the sandbox and keeps PIN="__PIN__", which
+    the script under test must set."""
+
+    STAGED = ("service-stop.sh", "service-start.sh", "cutover-blockers-list.sh",
+              "cutover-blockers-apply.sh", "r2-p6-reinstall.sh")
+
+    def setUp(self) -> None:
+        self.box = Sandbox(self)
+        r = self.box.root
+        self.state = r / "state"
+        self.state.mkdir()
+        self.conf = r / "rollback.conf"
+        self.after = r / "after.conf"
+        self.installlog = r / "install.log"
+        self.libdir = r / "libdir"
+        self.libdir.mkdir()
+        (self.libdir / "rollback_helper.py").write_text("# the bundle installed before P6\n")
+        self.origin = r / "origin.git"
+        self.work = r / "work"
+        (self.work / "deploy" / "owner").mkdir(parents=True)
+        (self.work / "deploy" / "rollback-helpers").mkdir()
+        (self.work / "Makefile").write_text(P6_FAKE_MAKEFILE)
+        (self.work / "deploy" / "rollback-helpers" / "rollback_helper.py").write_text("# pinned\n")
+        for name in self.STAGED[:-1] + ("r2-p6-undo.sh",):
+            shutil.copy(OWNER / name, self.work / "deploy" / "owner" / name)
+        p6 = script_copy(self.box.root, "r2-p6-reinstall.sh", CONF=str(self.conf),
+                         REPO=str(self.origin), LIBDIR=str(self.libdir))
+        shutil.copy(p6, self.work / "deploy" / "owner" / "r2-p6-reinstall.sh")
+        self.pin = self.commit("batcave")
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.work), str(self.origin)], check=True)
+        self.conf.write_text(P6Base.BEFORE.format(
+            bin=r / "bin", db=r / "db", state=self.state, arch=r / "arch", sbin=r / "stage", slc=r / "stage.conf"))
+        body = self.conf.read_text()
+        body += f"offline_env = HOME={self.state} ABO_CORE_PATHS_STATE_DIR={self.state}\n"
+        body += f"export_dir = {self.box.home / 'aorg-owner' / 'export'}\n"
+        self.after.write_text(body)
+        self.script = script_copy(self.box.scripts, "install-step0-helpers.sh", REPO=str(self.origin))
+
+    def commit(self, msg: str) -> str:
+        git = ["git", "-C", str(self.work), "-c", "user.name=Alfred", "-c", "user.email=a@wayne.invalid"]
+        if not (self.work / ".git").exists():
+            subprocess.run([*git[:3], "init", "-q", "-b", "main"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", msg], check=True)
+        return subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def run_script(self, *args: str) -> subprocess.CompletedProcess:
+        self.box.shims.joinpath("sudo-l").touch()
+        return self.box.run(self.script, *args, extra={
+            "INSTALL_LOG": str(self.installlog), "AFTER_CONF": str(self.after), "CONF_PATH": str(self.conf)})
+
+    def installs(self) -> list[str]:
+        return self.installlog.read_text().splitlines() if self.installlog.exists() else []
+
+    def own(self, name: str) -> Path:
+        return self.box.home / "aorg-owner" / name
+
+    def test_dry_run_stages_the_pinned_scripts_and_runs_only_p6s_dry_run(self) -> None:
+        conf = self.conf.read_text()
+        p = self.run_script("--pin", self.pin, "--dry-run")
+        self.assertEqual(p.returncode, 0, text(p))
+        for name in self.STAGED:
+            f = self.own(name)
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o700, name)
+            want = (self.work / "deploy" / "owner" / name).read_text()
+            if name == "r2-p6-reinstall.sh":
+                want = want.replace('PIN="__PIN__"', f'PIN="{self.pin}"')
+            self.assertEqual(f.read_text(), want, name)
+        self.assertFalse(self.own("r2-p6-undo.sh").exists())
+        self.assertIn("not copied: r2-p6-undo.sh", p.stdout)
+        (line,) = self.installs()
+        self.assertTrue(line.startswith("APPLY= REPLACE_CONF=1 "), line)
+        self.assertEqual(self.box.sudo_calls(), [])
+        self.assertEqual(self.conf.read_text(), conf)
+        self.assertIn("nothing was installed", p.stdout)
+
+    def test_the_install_runs_p6_and_its_grant_checks(self) -> None:
+        lines = [f'    (root) NOPASSWD: {LIBDIR_REAL}/restore-offline "" ']
+        lines += [f'    (root) NOPASSWD: {LIBDIR_REAL}/{s} ""' for s in STUBS]
+        (self.box.shims / "sudo-l").write_text("\n".join(lines) + "\n")
+        self.box.shims.joinpath("sudo-l").touch()
+        p = self.box.run(self.script, "--pin", self.pin, extra={
+            "INSTALL_LOG": str(self.installlog), "AFTER_CONF": str(self.after), "CONF_PATH": str(self.conf)})
+        self.assertEqual(p.returncode, 0, text(p))
+        dry, real = self.installs()
+        self.assertTrue(real.startswith("APPLY=1 REPLACE_CONF=1 "), real)
+        for s in ("cutover-blockers-list", "cutover-blockers-apply"):
+            self.assertIn(f"ok: sudoers grants {s} with no arguments", p.stdout)
+        self.assertIn("the Step 0 helpers are in place", p.stdout)
+        again = self.box.run(self.script, "--pin", self.pin, extra={
+            "INSTALL_LOG": str(self.installlog), "AFTER_CONF": str(self.after), "CONF_PATH": str(self.conf)})
+        self.assertEqual(again.returncode, 0, text(again))
+        self.assertIn("unchanged: r2-p6-reinstall.sh", again.stdout)
+
+    def test_a_missing_grant_fails_the_run(self) -> None:
+        (self.box.shims / "sudo-l").write_text(f'    (root) NOPASSWD: {LIBDIR_REAL}/restore-offline "" \n')
+        p = self.box.run(self.script, "--pin", self.pin, extra={
+            "INSTALL_LOG": str(self.installlog), "AFTER_CONF": str(self.after), "CONF_PATH": str(self.conf)})
+        self.assertNotEqual(p.returncode, 0, text(p))
+        self.assertIn("MISSING: sudoers line for cutover-blockers-list", p.stdout)
+        self.assertNotIn("helpers are in place", p.stdout)
+
+    def test_arguments_and_the_pin_are_checked_before_anything(self) -> None:
+        for args in ((), ("--dry-run",), ("--pin",), ("--pin", self.pin[:12]), ("--pin", self.pin.upper()),
+                     ("--pin", self.pin, "--joker")):
+            p = self.run_script(*args)
+            self.assertEqual(p.returncode, 2, f"{args}: {text(p)}")
+        self.assertFalse((self.box.home / "aorg-owner" / "src").exists())
+        self.assertEqual(self.installs(), [])
+
+    def test_a_commit_not_on_main_refuses_and_stages_nothing(self) -> None:
+        p = self.run_script("--pin", "e" * 40, "--dry-run")
+        self.assertEqual(p.returncode, 1, text(p))
+        self.assertIn("not on origin/main", p.stderr)
+        for name in self.STAGED:
+            self.assertFalse(self.own(name).exists(), name)
+        self.assertEqual(self.installs(), [])
+
+    def test_a_pin_without_an_owner_script_refuses_and_stages_nothing(self) -> None:
+        old = self.pin
+        (self.work / "deploy" / "owner" / "cutover-blockers-apply.sh").unlink()
+        pin = self.commit("no apply script")
+        subprocess.run(["git", "-C", str(self.work), "push", "-q", str(self.origin), "main"], check=True)
+        p = self.run_script("--pin", pin, "--dry-run")
+        self.assertEqual(p.returncode, 1, text(p))
+        self.assertIn("has no deploy/owner/cutover-blockers-apply.sh", p.stderr)
+        self.assertFalse(self.own("service-stop.sh").exists())
+        self.assertEqual(self.run_script("--pin", old, "--dry-run").returncode, 0)
+
+    def test_a_symlink_or_directory_in_place_of_a_script_refuses_and_copies_nothing(self) -> None:
+        for make in (lambda d: d.symlink_to(self.box.root / "joker"), lambda d: d.mkdir()):
+            d = self.own("cutover-blockers-list.sh")
+            make(d)
+            p = self.run_script("--pin", self.pin, "--dry-run")
+            self.assertEqual(p.returncode, 1, text(p))
+            self.assertIn("symlink or not a regular file", p.stderr)
+            self.assertFalse(self.own("service-stop.sh").exists())
+            self.assertFalse((self.box.root / "joker").exists())
+            d.unlink() if d.is_symlink() else d.rmdir()
+        self.assertEqual(self.installs(), [])
+
+    def test_a_checkout_with_local_changes_refuses(self) -> None:
+        self.assertEqual(self.run_script("--pin", self.pin, "--dry-run").returncode, 0)
+        src = self.box.home / "aorg-owner" / "src"
+        (src / "Makefile").write_text("# the Riddler was here\n")
+        p = self.run_script("--pin", self.pin, "--dry-run")
+        self.assertEqual(p.returncode, 1, text(p))
+        self.assertIn("has local changes", p.stderr)
 
 
 if __name__ == "__main__":

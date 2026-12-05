@@ -157,13 +157,16 @@ func (s *Server) guestTokenClients() (guestTokenCloudflare, guestTokenPolicy, er
 			st.err = errors.New("CF_SERVICE_AUTH_POLICY_ID must not be the guest email policy (CF_GUESTS_POLICY_ID)")
 			return
 		}
-		api, err := cfservicetoken.New(cfservicetoken.Config{AccountID: snap.CFAccountID, APIToken: snap.CFPolicyAPIToken})
+		api, err := cfservicetoken.New(cfservicetoken.Config{
+			AccountID: snap.CFAccountID, APIToken: snap.CFPolicyAPIToken, HTTPClient: s.cloudflareHTTP,
+		})
 		if err != nil {
 			st.err = err
 			return
 		}
 		pol, err := cfaccesspolicy.New(cfaccesspolicy.Config{
 			AccountID: snap.CFAccountID, PolicyID: snap.CFServiceAuthPolicyID, APIToken: snap.CFPolicyAPIToken,
+			HTTPClient: s.cloudflareHTTP,
 		})
 		if err != nil {
 			st.err = err

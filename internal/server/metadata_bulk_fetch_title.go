@@ -41,7 +41,7 @@ type bulkFetchQuery struct {
 // pre-loop already computed, and costs no store read. Any other book (empty,
 // placeholder, chapter number, chapter fragment: metadata.IsUnsearchableTitle)
 // used to be left out of the run or skipped outright; it now falls back to
-// its transcribed title, then its folder name (metabatch.ResolveCandidateSearchQuery),
+// its transcribed title, then its folder name (metabatch.ResolveCandidateSearchQueryMemo),
 // and is skipped only when none is usable. The fallback is a search query
 // only: nothing here writes a title onto the book.
 //

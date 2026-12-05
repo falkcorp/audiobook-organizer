@@ -75,6 +75,12 @@ func init() {
 	dedupBenchCmd.Flags().StringVar(&benchServerURL, "server", "", "Remote server URL to fetch authors (e.g., https://<server>:8484)")
 	dedupBenchCmd.Flags().IntVar(&benchChunkSize, "chunk-size", 500, "Max authors per AI request chunk")
 	dedupBenchCmd.Flags().BoolVar(&benchBatch, "batch", false, "Submit as async batch jobs (50% cheaper, ~24h completion)")
+
+	// The bench opens the local store read-only (runDedupBench), so the root's
+	// app init makes no directory for it. With --server it opens no local
+	// store at all and keeps the init it always had; its subcommands keep it
+	// too. Only dedupBenchCmd itself is registered.
+	registerReadOnlyAppInit(dedupBenchCmd, func(*cobra.Command) bool { return benchServerURL == "" })
 }
 
 func runDedupBench(cmd *cobra.Command, args []string) error {

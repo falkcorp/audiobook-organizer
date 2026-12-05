@@ -143,6 +143,7 @@ func TestWireGoldens(t *testing.T) {
 		{"database_stage_status.json", sample[database.StageStatus]()},
 		{"database_book_author.json", sample[database.BookAuthor]()},
 		{"database_metadata_provenance_entry.json", sample[database.MetadataProvenanceEntry]()},
+		{"database_name_identifiers.json", sample[database.NameIdentifiers]()},
 	}
 	for _, c := range cases {
 		t.Run(c.file, func(t *testing.T) {
@@ -180,6 +181,7 @@ var wireTypes = []reflect.Type{
 	reflect.TypeFor[database.BookCore](), reflect.TypeFor[database.BookFileCore](),
 	reflect.TypeFor[database.ScanState](), reflect.TypeFor[database.StageStatus](),
 	reflect.TypeFor[database.BookAuthor](), reflect.TypeFor[database.MetadataProvenanceEntry](),
+	reflect.TypeFor[database.NameIdentifiers](),
 }
 
 // nilableWithoutOmit lists the slice and map fields of every generated type

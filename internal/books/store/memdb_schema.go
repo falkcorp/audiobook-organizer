@@ -66,6 +66,7 @@ const (
 	memIdxSortSeries    = "sort_series"
 	memIdxSortYear      = "sort_year"
 	memIdxSortCreatedAt = "sort_created_at"
+	memIdxSortAddedAt   = "sort_added_at"
 	memIdxSortUpdatedAt = "sort_updated_at"
 	memIdxSortDuration  = "sort_duration"
 	memIdxSortBitrate   = "sort_bitrate"
@@ -122,6 +123,10 @@ func attachEnabledSortIndexes(s *memdb.DBSchema) {
 		memIdxSortCreatedAt: {
 			Name:    memIdxSortCreatedAt,
 			Indexer: bookIntSortIndex{name: memIdxSortCreatedAt, get: bookCreatedAtSortValue},
+		},
+		memIdxSortAddedAt: {
+			Name:    memIdxSortAddedAt,
+			Indexer: bookIntSortIndex{name: memIdxSortAddedAt, get: bookAddedAtSortValue},
 		},
 		memIdxSortUpdatedAt: {
 			Name:    memIdxSortUpdatedAt,

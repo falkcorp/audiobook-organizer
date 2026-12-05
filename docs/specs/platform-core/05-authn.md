@@ -1061,6 +1061,14 @@ Core owns it; nothing refers to an app, a module or `users.manage`.
   `owner_email` unset means no owner gate, also when Access is configured without an owner, where
   nobody can hold `AssuranceOwner` and restore, factory reset and user merge would otherwise be
   unreachable (SEC4-14).
+- **Restore before an owner exists.** The fallback above lets any interactive `core:admin` reach restore
+  while no owner is set. The API routes that
+  apply an archive (05-backup §5B.3.8: import, restore, revert; and HEAD's `POST /backup/restore` kept on the
+  sign-in build) are instead refused (core's by default, an app opting out with `Deps.AllowApplyBeforeOwner`) to every caller until an owner is set (`403 operator_only_until_owner_set`):
+  applying an archive replaces the store the owner is read from, so before an owner exists it is the
+  operator's, on the server (`storage restore-offline`), not any signed-in admin's. The owner is read at
+  call time from the same extension (`Extension.OwnerSet`), in both directions; the rule changes nothing once an
+  owner is set, and nothing on the HEAD build.
 - **Owner trust root (SEC3-6).** HEAD makes five fields owner-only once an owner exists, "whatever
   the caller's auth method" (`ownerTrustRootFields`, `internal/config/protected_fields.go:209-227`:
   `owner_email`, `cf_access_team_domain`, `cf_access_aud`, `enable_auth`, `oauth_allowed_emails`),
@@ -1072,7 +1080,8 @@ Core owns it; nothing refers to an app, a module or `users.manage`.
   `core.auth.owner.required`, which would otherwise let a non-owner admin drop the owner gate of
   restore, factory reset and user merge. The protection is active while an `OwnerVerifier` extension
   is configured and an owner identity is set (HEAD's "once `owner_email` is set") — the same
-  derivation as the gate's default above (SEC4-14); otherwise these keys are `ProtectAdmin` (§8).
+  derivation as the gate's default above (SEC4-14); otherwise these keys are `ProtectAdmin`, or, for an app that sets
+  `OwnerKeysOperatorOnlyUntilOwnerSet` (05-config §1.3.7), not writable through the API at all (§8).
 - Core holds no Cloudflare code. ABO's `internal/cfaccess` holds verification and owner proof (04 §2.4); Cloudflare **policy editing** (`internal/cfaccesspolicy`)
   and **guest service tokens** (`internal/cfservicetoken`, `internal/server/guest_service_tokens.go`)
   are deployment features of ABO and stay in the app (`books` module or an ABO-only `deploy`
@@ -1469,8 +1478,8 @@ applied once by the identity cutover (§11).
 | Compat method that is interactive, may change credentials, verifies owners or is outside `<moduleID>.` | boot error `ErrMethodSpec` | closed | only app-level extensions carry those rights (SEC2-16) |
 | Confined principal on an `OwnAuth` route not naming its scope | ABS 403 (`ErrConfined`) | closed | SEC2-4 |
 | Stored identity record cannot be decoded by the store (unknown status, malformed JSON; `ErrUndecodableRecord`) | the record is treated as restricted (user inactive, key refused) and counted; boot continues | closed | fail closed on damaged data |
-| A HEAD user, API-key or OAuth-identity row the cutover cannot decode, or that `Importer` rejects (`ErrImportRejected`; a key or identity whose user does not exist included) | the upgrade stops before any write: the cutover preflight refuses the boot (`storage.ErrCutoverBlocked`, exit 78) before the checkpoint and M7 (on a store whose cutover has not started; a resumed cutover relies on M3's own check, §11), with a report naming each row by key and reason, never its value; `<app> storage cutover-blockers` fixes or deletes it (§11); nothing is quarantined | closed | D13: an identity is never imported partly or dropped |
-| A HEAD user-merge journal that is `applying` or `undoing` | the upgrade stops before any write, naming the journal; the owner finishes or undoes the merge on the pre-freeze release first (§11) | closed | D13; the merge's HEAD writes cannot be completed on the native store (DATA-4) |
+| A HEAD user, API-key or OAuth-identity row the cutover cannot decode, or that `Importer` rejects (`ErrImportRejected`; a key or identity whose user does not exist included) | the upgrade stops before any write: the cutover preflight refuses the boot (`storage.ErrCutoverBlocked`, exit 78) before the checkpoint and M7 (while M3 is pending; a resumed cutover relies on M3's own check, §11), with a report naming each row by key and reason, never its value; `<app> storage cutover-blockers` fixes or deletes it (§11); nothing is quarantined | closed | D13: an identity is never imported partly or dropped |
+| A HEAD user-merge journal that is `applying` or `undoing` | the upgrade stops before any write, naming the journal; this release neither imports nor changes the merge, so the store is left as it was (§11; 05-storage §5S.3.13) | closed | D13; the merge's HEAD writes cannot be completed on the native store (DATA-4) |
 | Undo of a merge finished before R2 (a journal with no core half) | refused (409 `merge_permanent`) | closed | D13: a merge the pre-freeze release made is permanent after R2 |
 | Undo of a merge made after R2 (`Admin.PlanUserUnmerge` / `StageUserUnmerge`) | whole or refused: 409 with the first mismatch's code (`not_merged`, `source_changed`, `source_deleted`, `target_deleted`, `target_inactive`, `target_merged`, `email_claimed`, `key_moved`, `signin_moved`), 409 `last_admin`, 403 on denial or dominance; books adds 409 `sweep_pending` and `receipt_missing`; nothing is written for a refusal | closed | the undo restores only what the merge left exactly as it left it |
 | Resume of a merge journal after R2 | only an applied merge whose straggler sweep is pending (`sweep_pending`) re-runs the idempotent sweep and clears the marker; every other resume is 409 `merge_permanent` | closed | an R2 merge is one batch, so nothing else is half-applied |
@@ -1529,7 +1538,8 @@ applied once by the identity cutover (§11).
 interactive method). Every key that decides who may sign in, with which role, or from where is
 `admin` (SEC-6; it mirrors ABO's `FieldSignIn` class, `internal/config/protected_fields.go:53-66`).
 `owner` = `ProtectOwner`: the successors of HEAD's owner trust root (§4.8), owner-only while an
-`OwnerVerifier` is configured and an owner identity is set, else `admin`.
+`OwnerVerifier` is configured and an owner identity is set, else `admin` (or, under
+`OwnerKeysOperatorOnlyUntilOwnerSet`, operator-layer only; 05-config §1.3.7).
 
 | Key | Type | Default | Hot-reload | Protection |
 |---|---|---|---|---|
@@ -1558,7 +1568,7 @@ interactive method). Every key that decides who may sign in, with which role, or
 | `core.auth.schedules.session_prune` / `core.auth.schedules.onetime_prune` | `tasks.ScheduleConfig` | `{enabled: true, every: 1h}` | yes (re-read every poll) | none |
 | `core.auth.oidc.redirect_base_url` | URL | — | yes | admin |
 | `core.auth.oidc.providers[]` | list `{id, kind (oidc/github), issuer, client_id, scopes, allowed_emails, allowed_domains, default_role, link_existing_by_email}`; `id` is `[a-z][a-z0-9_]{0,47}` and neither `providers` nor `redirect_base_url` | `[]` | yes (provider set rebuilt) | owner (SEC3-6): the list is one key and config protects whole keys (05-config §1.3.1, §1.3.7), so every entry field is owner, not only `allowed_emails` / `allowed_domains`; an admin who could repoint an entry's `issuer` or `client_id` while its `allowed_emails` name the owner could mint the owner's identity |
-| `core.auth.oidc.<id>.client_secret` | secret (`secrets.Ref`), one per provider entry, named by its `id` (ABO: `core.auth.oidc.github.client_secret`, `core.auth.oidc.google.client_secret`) | — | yes | admin |
+| `core.auth.oidc.<id>.client_secret` | secret (`secrets.Ref`), one per provider entry, named by its `id` (ABO: `core.auth.oidc.github.client_secret`, `core.auth.oidc.google.client_secret`) | — | yes | owner: a provider's secret is part of what the owner-only entry list trusts, so it is never weaker than the list |
 | `core.auth.owner.required` | bool | derived: true iff an OwnerVerifier is configured and an owner identity is set (§4.8, SEC4-14) | no | owner (SEC3-6) |
 
 Cloudflare Access settings are not core keys: `cf_access_team_domain`, `cf_access_aud` and
@@ -1734,10 +1744,10 @@ step's dry-run report) and never dropped in silence (05-rbac §6.3); identity ro
 is never quarantined: an account imported without its keys, or keys without their account, is worse than
 a refused upgrade. The gate is the **cutover preflight**: read-only, writing nothing, run before the
 pre-migration checkpoint and before M7, with the free-space headroom check (06 §6.5.1 P4 (a), 05-storage
-§5S.3.13). It runs only on a store whose cutover has not started. The cutover has started when books' level has
-reached M7's target or any cutover step has a progress record in `c/storage/dm/`; the preflight runs if
-and only if it has not started, and checkpoint reuse is not part of that condition (05-storage §5S.3.13
-"When", §5S.4 step 5a). A boot that resumes a started cutover skips it (SAFETY-1): after a crash between M3's user
+§5S.3.13). It runs the preflight of each pending hook step while no hook step is in progress: a hook step is done
+by its `done` record in `c/storage/dm/`, in progress by any other record or by its owner's level reaching
+its `RaisesLevel` without a done record, and pending otherwise; checkpoint reuse is not part of that
+condition (05-storage §5S.3.13 "When", §5S.4 step 5a). A boot that resumes a started stage skips it (SAFETY-1): after a crash between M3's user
 chunk and its key chunk the users are already under `c/auth/user/` and gone from `u:`, so the preflight
 would report live keys as orphans. M3 resumes from its chunk marker instead, and its own defensive check
 applies only to rows not yet imported (a key whose user an earlier chunk imported finds that user in the

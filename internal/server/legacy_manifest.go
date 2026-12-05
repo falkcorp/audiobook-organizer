@@ -476,6 +476,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/audiobooks/:id/narrators", pAtom("library.view"), fRated},
 		{http.MethodPut, "/api/v1/audiobooks/:id/narrators", pAtom("library.edit_metadata"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/:id/organize", pAtom("library.organize"), fRated},
+		{http.MethodGet, "/api/v1/audiobooks/:id/outcomes", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/audiobooks/:id/parse-with-ai", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/audiobooks/:id/path-history", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/audiobooks/:id/position", pAuth, fRated},

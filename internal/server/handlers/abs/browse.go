@@ -211,10 +211,13 @@ const absItemsCountTTL = 60 * time.Second
 // alternate versions of books already present.
 //
 //   - IsPrimaryVersion collapses alternate versions to a single entry.
-//   - LibraryState "organized" drops rows whose file is not in the managed library
-//     (pebble_store_stats.go computes its organized_books the same way, via a
-//     rootDir path prefix; the two are expected to agree and the acceptance check
-//     compares them).
+//   - LibraryState "organized" is a STATE test, not a location test: it keeps a row
+//     only when its library_state is exactly "organized", wherever its file lives,
+//     and drops every other row (imported, suspicious, organized_source, and a row
+//     with no state at all). A book added by import/file that was never organized
+//     is dropped by it however good its metadata. pebble_store_stats.go computes
+//     its organized_books differently, by a rootDir path prefix, so the two counts
+//     can disagree; the acceptance check compares them.
 //   - ExcludeQuarantined: a quarantined file cannot be played, so listing it only
 //     produces a failed playback attempt.
 //
@@ -249,9 +252,10 @@ func absItemFilterBase() database.BookSummaryFilter {
 // other non-Book-field sorts (progress x3, random) are ordered by the handler;
 // see absHandlerSort in browse_client_sort.go.
 //
-// birthtimeMs and mtimeMs map to created_at and updated_at because those are
-// the values minifiedItem emits for an item's birthtimeMs and mtimeMs
-// (mapper.go), so the order agrees with what the client displays.
+// birthtimeMs and mtimeMs map to created_at and updated_at, and addedAt to
+// added_at (Book.EffectiveAddedAt), because those are the values minifiedItem
+// emits for an item's birthtimeMs, mtimeMs and addedAt (mapper.go), so the
+// order agrees with what the client displays.
 // Book.LastScanMtime is a truer file mtime, but sorting by it would disagree
 // with the emitted mtimeMs and it has no store comparator.
 var absSortFields = map[string]string{
@@ -263,7 +267,7 @@ var absSortFields = map[string]string{
 	"mtimems":             "updated_at",
 	"narratorname":        "narrator",
 	"seriesname":          "series",
-	"addedat":             "created_at",
+	"addedat":             "added_at",
 	"updatedat":           "updated_at",
 	"duration":            "duration",
 	"size":                "file_size",
@@ -761,18 +765,23 @@ func (h *Handler) Personalized(c *gin.Context) {
 // chosen from the WHOLE visible library.
 //
 // It is the same store query as the Library tab's sort=addedAt&desc=1
-// (absSortFields maps addedAt to created_at): absItemFilterBase's visibility
-// predicate, ordered by Book.CreatedAt over the full match set before the page
-// is cut. Book.CreatedAt is also exactly what an item emits as addedAt
-// (mapper.go), so the shelf's order agrees with the dates the client shows.
-// CreatedAt is the creation of the book row: an import's row is stamped when it
-// is imported, an in-place or move organize keeps that import-time value, and
-// only the copy-organize path creates a new primary row (stamped at organize
-// time). So a book imported and organized a minute ago lands at the top, while
-// one imported long ago and organized in place today keeps its old date, which
-// is also the addedAt the client shows for it.
+// (absSortFields maps addedAt to added_at): absItemFilterBase's visibility
+// predicate, ordered by Book.EffectiveAddedAt over the full match set before
+// the page is cut. EffectiveAddedAt is also exactly what an item emits as
+// addedAt (mapper.go), so the shelf's order agrees with the dates the client
+// shows.
 //
-// Rows with no CreatedAt are excluded IN THE STORE QUERY: compareSortInts puts
+// EffectiveAddedAt is when the user added the book: Book.AddedAt when the row
+// carries one, else Book.CreatedAt. An import's row is stamped when it is
+// imported and an in-place or move organize keeps that row. The copy-organize
+// path creates a NEW primary row, stamped at organize time, and carries the
+// source row's added time in AddedAt. Until 2026-12-02 this read CreatedAt, so
+// an organize batch of books added months ago took over the shelf (an organize
+// batch on 2026-12-01 put eight chapter-fragment rows on it). A book imported
+// and organized a minute ago still lands at the top: its source was added a
+// minute ago.
+//
+// Rows with no date at all are excluded IN THE STORE QUERY: compareSortInts puts
 // a missing value after every present one ascending, so a DESCENDING walk serves
 // them first, and a shelf headed by books with no date would hide the new ones
 // again. Filtering with Filter.Predicate (applied before the page is cut, in the
@@ -781,10 +790,10 @@ func (h *Handler) Personalized(c *gin.Context) {
 // full materialise-and-sort of the visible set per page of undated rows.
 func (h *Handler) recentlyAddedIDs() ([]string, error) {
 	f := absItemFilterBase()
-	f.SortBy = "created_at"
+	f.SortBy = "added_at"
 	f.SortAscending = false
 	f.Predicate = func(b *database.Book) bool {
-		return b.CreatedAt != nil && !b.CreatedAt.IsZero()
+		return b.EffectiveAddedAt() != nil
 	}
 	page, err := h.library.GetAllBookSummariesFiltered(personalizedShelfSize, 0, f)
 	if err != nil {
@@ -1284,7 +1293,7 @@ const absSeriesBooksCacheTTL = 5 * time.Minute
 // book. Caching summaries would still mint ~16,500 ids on EVERY series request.
 type seriesBooksBuilt struct {
 	totalDuration int
-	// firstAddedMs / lastAddedMs are the min / max CreatedAt, and lastUpdatedMs
+	// firstAddedMs / lastAddedMs are the min / max EffectiveAddedAt, and lastUpdatedMs
 	// the max UpdatedAt, over the SERVED books, in ms epoch (0 = unknown). They
 	// back the series addedAt / lastBookAdded / lastBookUpdated sorts.
 	firstAddedMs  int64
@@ -1397,7 +1406,9 @@ func (h *Handler) buildSeriesBooks() (map[int]seriesBooksBuilt, error) {
 			if list[i].Duration != nil {
 				built.totalDuration += *list[i].Duration
 			}
-			if ms := msEpochPtr(list[i].CreatedAt); ms > 0 {
+			// When the user added the book (EffectiveAddedAt), not when its row
+			// was made: an organize copy's row is made at organize time.
+			if ms := msEpochPtr(list[i].EffectiveAddedAt()); ms > 0 {
 				if built.firstAddedMs == 0 || ms < built.firstAddedMs {
 					built.firstAddedMs = ms
 				}
@@ -1676,7 +1687,7 @@ func (h *Handler) contributorDTOs(ctx context.Context) (*contributorIndex, error
 	type authorAgg struct {
 		name string
 		id   int
-		// firstAdded is the earliest CreatedAt among the author's VISIBLE books,
+		// firstAdded is the earliest added time (EffectiveAddedAt) among the author's VISIBLE books,
 		// zero when none of them is dated. See newestAuthorsOf for why it is the
 		// earliest and not the newest.
 		firstAdded time.Time
@@ -1696,7 +1707,7 @@ func (h *Handler) contributorDTOs(ctx context.Context) (*contributorIndex, error
 				agg = &authorAgg{name: a.Name, id: a.ID}
 				authorSeen[a.ID] = agg
 			}
-			if at := books[i].CreatedAt; at != nil && !at.IsZero() && (agg.firstAdded.IsZero() || at.Before(agg.firstAdded)) {
+			if at := books[i].EffectiveAddedAt(); at != nil && (agg.firstAdded.IsZero() || at.Before(agg.firstAdded)) {
 				agg.firstAdded = *at
 			}
 			// numBooks is len(authorBooks[id]) rather than its own counter, so the
@@ -1778,7 +1789,7 @@ func (h *Handler) contributorDTOs(ctx context.Context) (*contributorIndex, error
 // so the shelf on prod was "&#<code>", "(c) <year> …", "<digits> <size>] …" and
 // "<n> short <plural noun>" — all "added today". Nothing about it was "newest".
 //
-// The order key is the author's addedAt: the EARLIEST CreatedAt among the
+// The order key is the author's addedAt: the EARLIEST EffectiveAddedAt among the
 // author's visible books. database.Author carries no timestamp, so a book date
 // is the only one available, and the earliest is the one that means "this author
 // is new here":
@@ -2066,7 +2077,7 @@ func (h *Handler) itemViewsByIDs(ctx context.Context, ids []string) ([]itemView,
 // 🔴 A DIFFERENT NAMESPACE FROM absSortFields, and routing author sorts through
 // that map would be worse than useless rather than merely inert. absSortField
 // lowercases the key and strips the last dotted segment, so "addedAt" resolves
-// to "created_at" and "updatedAt" to "updated_at" — real BOOK columns, applied
+// to "added_at" and "updatedAt" to "updated_at" — real BOOK columns, applied
 // to an authorDTO. A wrong non-empty column is a wrong ANSWER; an unresolved ""
 // would at least fall through to a documented default order.
 //
