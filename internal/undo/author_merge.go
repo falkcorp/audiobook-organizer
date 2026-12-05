@@ -326,12 +326,23 @@ func CheckPrimaryAfterWrite(bookID string, current *int, before, after *int, cha
 // author row of that id. GetAuthorByID follows the tombstone, so an answer under
 // another id means the author is still merged away.
 func CheckAuthorLive(lookup func(int) (*database.Author, error), authorID int, what string) error {
-	a, err := lookup(authorID)
+	live, err := AuthorIsLive(lookup, authorID)
 	if err != nil {
 		return refuse(ReasonFieldUnreadable, "look up author %d: %v", authorID, err)
 	}
-	if a == nil || a.ID != authorID {
+	if !live {
 		return refuse(ReasonChangedSince, "author %d is not restored, so its credit cannot go back (%s)", authorID, what)
 	}
 	return nil
+}
+
+// AuthorIsLive reports whether authorID resolves to a live author row of that
+// id (the predicate CheckAuthorLive refuses on): a missing row, or an answer
+// under another id (the tombstone's target), is not live.
+func AuthorIsLive(lookup func(int) (*database.Author, error), authorID int) (bool, error) {
+	a, err := lookup(authorID)
+	if err != nil {
+		return false, err
+	}
+	return a != nil && a.ID == authorID, nil
 }
