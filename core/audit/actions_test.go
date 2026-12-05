@@ -31,16 +31,16 @@ func coreActionGrammar() *regexp.Regexp {
 	return regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 }
 
-// TestAuditAction_Grammar (05-rbac §7.1): the action table has the 70 core
+// TestAuditAction_Grammar (05-rbac §7.1): the action table has the 71 core
 // actions (65 of the table plus the three F4-08 B10t added, B10p's
-// core.user.unmerge and the shutdown's core.audit.records_lost), sorted and unique, every one of them and every action named in an
+// core.user.unmerge, F7-09's core.integration.clear_secret and the shutdown's core.audit.records_lost), sorted and unique, every one of them and every action named in an
 // audit.Event literal under core/ matches <ns>.<noun>.<verb>, and ValidAction
 // agrees with the spec's regexp.
 func TestAuditAction_Grammar(t *testing.T) {
 	re := coreActionGrammar()
 	table := audit.CoreActions()
-	if len(table) != 70 {
-		t.Errorf("CoreActions has %d actions, want the 70 (§7.1's 65, B10t's 3, B10p's 1 and records_lost)", len(table))
+	if len(table) != 71 {
+		t.Errorf("CoreActions has %d actions, want the 71 (§7.1's 65, B10t's 3, B10p's 1, F7-09's clear_secret and records_lost)", len(table))
 	}
 	if !slices.IsSorted(table) {
 		t.Error("CoreActions is not sorted")
@@ -218,7 +218,7 @@ func TestCoreActions_CredentialAndIdentityActionsAreUserScoped(t *testing.T) {
 		"core.auth.login", "core.auth.logout", "core.auth.setup",
 		"core.bootstrap.redeem",
 		"core.identity.displace", "core.identity.link", "core.identity.unlink",
-		"core.integration.change_url", "core.integration.local_migrated", "core.integration.write_secret",
+		"core.integration.change_url", "core.integration.clear_secret", "core.integration.local_migrated", "core.integration.write_secret",
 		"core.invite.accept", "core.invite.create", "core.invite.mark_delivered", "core.invite.rotate",
 		"core.oidc_provider.create", "core.oidc_provider.delete", "core.oidc_provider.update",
 		"core.permission.deny",

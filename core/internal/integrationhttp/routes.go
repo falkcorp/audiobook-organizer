@@ -9,7 +9,7 @@
 // instance's health, and DELETE .../hold, registered on httpapi's core group
 // (/api/core/v1). Each route is a thin adapter over integrations.Registry,
 // which owns every security rule: origin binding, the clearing of secrets on
-// a destination change, ProtectAdmin for Local, locked fields, a Test that
+// a destination change, secret rights for Local, locked fields, a Test that
 // returns no body. This package passes a request through unchanged so those
 // rules apply and adds no reach of its own: it never resolves a secrets.Ref,
 // never fills a secret into a body, builds the Registry's secretsIn map from
@@ -64,8 +64,8 @@ type api struct {
 // sent when the record is written: a failed record answers 503 and
 // withholds the result, it cannot unsend the probe. A nil auditLog makes the
 // test routes answer 503 before any probe is sent. Create, update,
-// change_url, write_secret and delete are the Registry's, recorded in the
-// batch that commits the change.
+// change_url, write_secret, clear_secret and delete are the Registry's,
+// recorded in the batch that commits the change.
 func Register(g *httpapi.Group, reg *integrations.Registry, holds HoldReleaser, auditLog audit.Logger) {
 	a := &api{reg: reg, holds: holds, audit: auditLog, base: g.Base()}
 	tags := []string{"integrations"}

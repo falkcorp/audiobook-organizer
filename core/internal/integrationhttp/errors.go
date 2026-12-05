@@ -63,12 +63,16 @@ func mapError(err error) error {
 	return err
 }
 
-// forbidden is the 403 of a caller that lacks core:integrations.manage (or
-// core:admin for Local); cause is the Registry's refusal, nil for the route's
-// own backstop. The text is fixed.
+// forbidden is the 403 of a caller that lacks core:integrations.manage, or
+// that lacks secret rights (core:admin, the admin role and an interactive
+// session) for what it asked: setting Local, storing or clearing a secret,
+// moving the URL of an instance that holds one, creating an instance over the
+// secret records an earlier one left, or deleting an instance that holds a
+// secret. cause is the Registry's refusal, nil for the route's own backstop.
+// The text is fixed.
 func forbidden(cause error) error {
 	return &httpapi.Error{Status: http.StatusForbidden, Code: "permission_denied",
-		Detail: "this needs core:integrations.manage, and setting Local needs core:admin in an interactive session", Err: cause}
+		Detail: "this needs core:integrations.manage, and setting Local, writing a secret, moving the URL of an instance that holds one or deleting one needs core:admin and the admin role in an interactive session", Err: cause}
 }
 
 // unauthenticated is the 401 a route answers when no principal reached it.

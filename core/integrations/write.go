@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -151,21 +152,155 @@ func checkSecretSetting(ref Ref, f string, v any) error {
 	return invalidf("secret field %q of %s holds its secrets.Ref (%s) or nothing; its value travels in secretsIn", f, ref, want)
 }
 
-// localFor applies the Local rule Put and Test share (SEC2-7): a writer that
-// passes the ProtectAdmin check may set Local for the destinations it
-// stores; anyone else may only keep a stored Local over unchanged
-// destinations. It returns Local and the origin it is bound to.
+// localFor applies the Local rule Put and Test share (SEC2-7): a writer with
+// secret rights (writer.secrets: core:admin, an interactive principal and the
+// role named admin) may set Local for the destinations it stores; anyone else,
+// a custom-role core:admin included, may only keep a stored Local over
+// unchanged destinations. It returns Local and the origin it is bound to.
 func localFor(w writer, want bool, stored *StoredInstance, destChanged bool, newO map[string]string) (bool, string, error) {
 	if !want {
 		return false, "", nil
 	}
 	switch {
-	case w.admin:
+	case w.secrets:
 		return true, signature(newO), nil
 	case stored != nil && stored.Malformed == "" && stored.Config.Local && !destChanged:
 		return true, stored.LocalOrigin, nil
 	}
-	return false, "", fmt.Errorf("%w: setting Local, or keeping it across a destination change, needs core:admin and an interactive principal", ErrForbidden)
+	return false, "", fmt.Errorf("%w: setting Local, or keeping it across a destination change, needs core:admin, the admin role and an interactive principal", ErrForbidden)
+}
+
+// secretWritten reports the first secret field of fs that the write stores
+// or clears: a re-supplied value in secretsIn (an empty, echoed or
+// mask-shaped one is not a value, see resupplied), or an explicit null in
+// inst.Settings. Keeping a stored secret, by its own ref or an empty value,
+// is not a write. HEAD's config write counts the same two shapes
+// (appconfig/write.go: secretSets and secretClears).
+func secretWritten(ref Ref, fs fieldSet, inst InstanceConfig, secretsIn map[string]secrets.Value) (string, bool) {
+	for _, f := range fs.secrets {
+		if v, ok := secretsIn[f]; ok && resupplied(v, secretName(ref, f)) {
+			return f, true
+		}
+		if v, ok := inst.Settings[f]; ok && v == nil {
+			return f, true
+		}
+	}
+	return "", false
+}
+
+// secretsFor applies the secret rule Put shares with HEAD's config write
+// (appconfig/write.go: every top-level secret key needs an interactive admin):
+// a write that stores or clears a secret field needs w.secrets, which is the
+// ProtectAdmin check (core:admin on an interactive principal) and the role
+// named admin, whatever core:integrations.manage grants. An API key, even one
+// holding core:admin, never passes it, and neither does a manager without
+// core:admin or one whose core:admin comes from a custom role. A write that
+// touches no secret is not held to it, and Test sends body secrets without
+// storing them, so it is not held to it either. Moving the destination of an
+// instance that holds a secret is held to the same rule (secretHeld).
+//
+// This is stricter than HEAD for two kinds of secret. HEAD's engine admits a
+// webhook secret (under plugins) and a custom metadata source's credentials
+// (under metadata_sources) from every caller holding the route's
+// settings.manage, so an admin API key, a settings-atom key and a non-admin
+// interactive manager lose a write they had; the rule is acceptable only
+// while PUT /api/v1/config stays mounted, which keeps that path (see the
+// todo.d fragment for retiring it).
+func secretsFor(w writer, ref Ref, fs fieldSet, inst InstanceConfig, secretsIn map[string]secrets.Value) error {
+	if w.secrets {
+		return nil
+	}
+	if f, ok := secretWritten(ref, fs, inst, secretsIn); ok {
+		return fmt.Errorf("%w: writing secret field %q of %s needs core:admin, the admin role and an interactive principal", ErrForbidden, f, ref)
+	}
+	return nil
+}
+
+// secretHeld reports the first secret field of the stored instance whose
+// secret a write that moves the destination, repairs a malformed row or
+// creates the instance over leftover records would drop: HEAD's egress rule
+// (appconfig/egress.go) refuses a host change while a credential is stored
+// unless the same write replaces or clears it, and a write that may not store
+// or clear secrets (w.secrets) can do neither, so for it the move is refused.
+// Without the refusal it could destroy a secret it was refused the clearing
+// of (move the URL away and back: the first move drops the record, and the
+// move back has nothing to restore). Refusing the destination change itself is
+// what stops that.
+//
+// A readable row holds a secret when its settings carry the field's own ref:
+// the row's ref alone is the test, with no record lookup, one predicate for
+// the row. Beyond refusing over a stored record it has one more effect: a
+// manager's move over a dangling ref (a ref whose record is gone) is refused
+// too, where nothing could be lost. A malformed row cannot say, nor which
+// destination its secret was written for, and a create has no row at all, so
+// for those any record under the instance counts (recordsUnderInstance: under
+// every adapter of the kind's secret fields, not just the one the write
+// names): the repair, or the create over it, would delete or orphan it (a
+// record outlives its row when the row went malformed, or was removed behind
+// the registry's back). There only a stored record counts, never an operator
+// value, which is withheld rather than dropped.
+func (r *Registry) secretHeld(ctx context.Context, ref Ref, fs fieldSet, stored *StoredInstance) (string, bool, error) {
+	if stored == nil || stored.Malformed != "" {
+		held, err := r.recordsUnderInstance(ctx, ref, stored)
+		if err != nil || len(held) == 0 {
+			return "", false, err
+		}
+		return fieldOf(ref, held[0]), true, nil
+	}
+	for _, f := range fs.secrets {
+		if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && sr.Name() == secretName(ref, f) {
+			return f, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// fieldOf is the field a record name of ref's instance is under.
+func fieldOf(ref Ref, n secrets.Name) string {
+	return strings.TrimPrefix(string(n), string(secretName(ref, "")))
+}
+
+// recordsUnderInstance lists the stored secret records ref's instance owns,
+// found by every name they could sit under, because the secret store has no
+// listing by prefix: the refs the stored settings hold under the instance's
+// prefix (integrations.<kind>.<id>.), and the secret field of every adapter of
+// the kind, not just the adapter the row or the write names. A malformed row
+// names no adapter, and a repair may name a different one than the row had, so
+// the named adapter's fields alone would miss records the row's own adapter
+// wrote. stored may be nil (a create). The one enumeration behind every rule
+// that destroys or refuses to destroy an instance's records: secretHeld
+// (repair and create) and deletedRecords (delete).
+func (r *Registry) recordsUnderInstance(ctx context.Context, ref Ref, stored *StoredInstance) ([]secrets.Name, error) {
+	prefix := string(secretName(ref, ""))
+	var names []secrets.Name
+	if stored != nil {
+		for _, f := range sortedFields(stored.Config.Settings) {
+			if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && strings.HasPrefix(string(sr.Name()), prefix) {
+				names = append(names, sr.Name())
+			}
+		}
+	}
+	for _, a := range r.adapters {
+		if a.desc.meta.Kind != ref.Kind {
+			continue
+		}
+		for _, f := range a.fs.secrets {
+			names = append(names, secretName(ref, f))
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	var held []secrets.Name
+	for _, n := range names {
+		stale, err := r.staleRecord(ctx, n)
+		if err != nil {
+			return nil, err
+		}
+		if stale {
+			held = append(held, n)
+		}
+	}
+	return held, nil
 }
 
 // keepRule is the stored-secret rule Put and Test share (M1.3 Put, M1.4
@@ -181,6 +316,9 @@ func localFor(w writer, want bool, stored *StoredInstance, destChanged bool, new
 // dropped. destChanged compares effective origins; it is also the stored
 // layer's test, because a locked field keeps its stored value and an
 // unlocked field's stored value is its effective one.
+//
+// A Put by a writer that may not write secrets (writer.secrets) never reaches the drop
+// with a stored secret: secretHeld refuses its destination change first.
 type keepRule struct {
 	keep   bool   // the stored secrets the write does not clear are kept
 	serve  bool   // and served: their SecretsOrigin is today's destinations
@@ -289,6 +427,9 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 	if err != nil {
 		return putPlan{}, err
 	}
+	if err := secretsFor(w, ref, a.fs, inst, secretsIn); err != nil {
+		return putPlan{}, err
+	}
 	var expect uint64
 	if stored != nil {
 		expect = stored.Config.Version
@@ -315,6 +456,20 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 	oldO, newO := fs.origins(overlayValues(fs, storedSettings, ops)), fs.origins(sh.view)
 	readable := stored != nil && stored.Malformed == ""
 	destChanged := readable && !sameOrigins(keys, oldO, newO)
+	if !w.secrets && (destChanged || !readable) {
+		// !readable is a create (stored == nil) as well as a repair: the loop
+		// below deletes every record sitting under a secret field's name when
+		// there is no readable row to say what belongs to it. Nothing is
+		// staged yet and nothing has dialed: the refusal leaves the row, the
+		// secrets and the audit log as they were.
+		f, held, err := r.secretHeld(ctx, ref, fs, stored)
+		if err != nil {
+			return putPlan{}, err
+		}
+		if held {
+			return putPlan{}, fmt.Errorf("%w: %s holds a secret reference or record (field %q); changing its destination, repairing its row or creating it over a record would drop it, which needs core:admin, the admin role and an interactive principal", ErrForbidden, ref, f)
+		}
+	}
 	kept := secretsKept(stored, destChanged, oldO, newO, suppliesSecret(ref, fs, secretsIn))
 
 	var p putPlan
@@ -339,11 +494,15 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 			sh.settings[f] = secrets.RefTo(name)
 			continue
 		}
+		// stale: a stored record sits under the name. A row's ref without
+		// one is dangling, and dropping it loses no secret.
+		stale := false
 		if had || !readable {
 			// A record may sit under the name: the field's old secret, or
 			// one a deleted instance of this ID left. It is deleted, never
 			// revived.
-			stale, err := r.staleRecord(ctx, name)
+			var err error
+			stale, err = r.staleRecord(ctx, name)
 			if err != nil {
 				return putPlan{}, err
 			}
@@ -351,10 +510,46 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 				p.writes = append(p.writes, secrets.Write{Name: name, Delete: true, By: by})
 			}
 		}
-		// A stored secret the write does not keep is dropped, unless the
-		// request itself cleared it over unchanged destinations.
-		if had && (destChanged || !sh.clear[f]) {
-			dropped = true
+		// A stored record is removed either as a drop or as a clear, and the
+		// audit says which. A secret is dropped (the update record's Reason)
+		// when the request did not ask for it: any record when no row
+		// accounts for it (!readable), the row's own when the write moves a
+		// destination or does not clear it itself. A request that clears the
+		// secret of a readable row over unchanged destinations is the
+		// request's own act: it is audited as core.integration.clear_secret,
+		// one record per field, naming the field and never a value. A ref
+		// with no record under it has nothing to lose and records neither.
+		if stale {
+			if !readable || destChanged || !sh.clear[f] {
+				dropped = true
+			} else {
+				p.events = append(p.events, audit.Event{
+					Action: "core.integration.clear_secret", Outcome: audit.Success, Target: target,
+					Details: map[string]any{"adapter": string(a.desc.meta.ID), "instance": ref.String(), "field": f},
+				})
+			}
+		}
+	}
+	if !readable {
+		// No readable row says what belongs to the instance, so a writer with
+		// secret rights (the gate above refused anyone else while a record
+		// exists) removes every record under it, not only the ones under the
+		// written adapter's fields: a record left under another adapter's
+		// field would stay unreferenced and make every later delete of the
+		// instance need secret rights.
+		held, err := r.recordsUnderInstance(ctx, ref, stored)
+		if err != nil {
+			return putPlan{}, err
+		}
+		planned := make(map[secrets.Name]bool, len(p.writes))
+		for _, sw := range p.writes {
+			planned[sw.Name] = true
+		}
+		for _, n := range held {
+			if !planned[n] {
+				p.writes = append(p.writes, secrets.Write{Name: n, Delete: true, By: by})
+				dropped = true
+			}
 		}
 	}
 	local, localOrigin, err := localFor(w, inst.Local, stored, destChanged, newO)
@@ -363,8 +558,8 @@ func (r *Registry) planPut(ctx context.Context, w writer, inst InstanceConfig, s
 	}
 	var oso map[string]string
 	switch {
-	case w.admin:
-		// An admin approves the destinations it chooses: each one's
+	case w.secrets:
+		// An admin (writer.secrets) approves the destinations it chooses: each one's
 		// effective origin, which may join the admin's port to the
 		// operator's host (R8-5). A destination the operator supplies whole
 		// is not the admin's choice: the operator's own origin is served by
@@ -558,6 +753,48 @@ func (r *Registry) applyRow(ref Ref, row *StoredInstance) {
 	r.publish(next, cur)
 }
 
+// deleteNeedsSecretRights is the delete rule, in one place: removing an
+// instance that has a stored secret record needs w.secrets, because the
+// delete removes the record, which is the dropping of a secret the write is
+// otherwise refused (secretsFor, secretHeld). held are the stored records the
+// delete would remove. The owner ruled on 2026-11-28 that the rule is
+// uniform: any record, so an admin's API key, a custom-role admin and an
+// install with sign-in off are refused like a manager, and only a writer with
+// secret rights (core:admin on an interactive principal holding the admin
+// role) deletes an instance that holds a saved secret. Narrowing it to fields
+// an adapter marks admin-clearable was the alternative and was not taken.
+func deleteNeedsSecretRights(held []secrets.Name) bool { return len(held) > 0 }
+
+// deletedRecords is the stored secret records delete of ref would remove, as
+// the writes that delete them, or ErrForbidden when w may not remove them
+// (deleteNeedsSecretRights). It stages nothing: the refusal leaves the row,
+// the records and the audit log as they were. The records are the ones
+// recordsUnderInstance finds: the refs in the stored settings, plus the secret
+// fields of every registered adapter of the kind. There is no listing by
+// prefix, so a record that neither reaches is not found: one written for an
+// adapter this binary no longer registers or a field it renamed, on a row
+// whose settings do not reference it (a malformed row). It is never served,
+// and not destroyed while it cannot be reached: once its adapter is registered
+// again it is found again and an admin's delete or repair removes it. An
+// integrations operator value does not hide a record: it is an overlay the
+// secret store never holds, so a stored record under the same field is still
+// found, and a writer without secret rights is refused whether it moves or
+// deletes.
+func (r *Registry) deletedRecords(ctx context.Context, w writer, ref Ref, stored *StoredInstance) ([]secrets.Write, error) {
+	held, err := r.recordsUnderInstance(ctx, ref, stored)
+	if err != nil {
+		return nil, err
+	}
+	if !w.secrets && deleteNeedsSecretRights(held) {
+		return nil, fmt.Errorf("%w: %s holds a stored secret (%s); deleting it would remove it, which needs core:admin, the admin role and an interactive principal", ErrForbidden, ref, fieldOf(ref, held[0]))
+	}
+	var writes []secrets.Write
+	for _, n := range held {
+		writes = append(writes, secrets.Write{Name: n, Delete: true, By: w.subject()})
+	}
+	return writes, nil
+}
+
 // delete removes ref's row and its secrets in one batch. The caller holds
 // r.mu.
 func (r *Registry) delete(ctx context.Context, w writer, ref Ref) (err error) {
@@ -572,28 +809,9 @@ func (r *Registry) delete(ctx context.Context, w writer, ref Ref) (err error) {
 		}
 		return fmt.Errorf("%w: %s", ErrNotConfigured, ref)
 	}
-	var names []secrets.Name
-	if a := r.adapters[stored.Config.Adapter]; a != nil && stored.Malformed == "" {
-		for _, f := range a.fs.secrets {
-			names = append(names, secretName(ref, f))
-		}
-	} else {
-		prefix := string(secretName(ref, ""))
-		for _, f := range sortedFields(stored.Config.Settings) {
-			if sr, ok := stored.Config.Settings[f].(secrets.Ref); ok && strings.HasPrefix(string(sr.Name()), prefix) {
-				names = append(names, sr.Name())
-			}
-		}
-	}
-	var writes []secrets.Write
-	for _, n := range names {
-		stale, err := r.staleRecord(ctx, n)
-		if err != nil {
-			return err
-		}
-		if stale {
-			writes = append(writes, secrets.Write{Name: n, Delete: true, By: w.subject()})
-		}
+	writes, err := r.deletedRecords(ctx, w, ref, &stored)
+	if err != nil {
+		return err
 	}
 	b := r.o.NewBatch()
 	defer func() { err = errors.Join(err, b.Close()) }()
