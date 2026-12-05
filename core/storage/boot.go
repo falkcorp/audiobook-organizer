@@ -133,6 +133,11 @@ type OpenOptions struct {
 	// second.
 	rewriteCompactBytes int64
 	compactRange        func(ctx context.Context, db *cpebble.DB, start, end []byte) error
+	// engineNoAutoCompact opens the engine with Pebble's automatic
+	// compactions off (ipebble.Options.DisableAutomaticCompactions), so a
+	// test that counts tables sees the ones it wrote, not what a background
+	// compaction left. The manual compaction of RewriteCompact is unaffected.
+	engineNoAutoCompact bool
 
 	// cpDir is the checkpoint directory itself:
 	// <CheckpointDir or the DB's parent>/.mediacore-checkpoints.
@@ -363,8 +368,9 @@ func Open(ctx context.Context, opts OpenOptions) (*Opened, error) {
 	opts.ExtendStart("storage.open")
 	eng, err := ipebble.Open(opts.Path, ipebble.Options{
 		FS: opts.fs, CacheBytes: opts.CacheBytes, MemtableBytes: opts.MemtableBytes, Logger: opts.Logger,
-		TargetFileBytes: opts.engineTargetFile,
-		ReadOnly:        opts.ReadOnly, ErrorIfNotExists: opts.MustExist || opts.ReadOnly,
+		TargetFileBytes:             opts.engineTargetFile,
+		DisableAutomaticCompactions: opts.engineNoAutoCompact,
+		ReadOnly:                    opts.ReadOnly, ErrorIfNotExists: opts.MustExist || opts.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("storage: %w", err)

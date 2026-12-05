@@ -80,7 +80,7 @@ func bootFx(t *testing.T) (*fx, *stateFilesFake) {
 func (f *fx) serviceWith(st auth.Store, files auth.StateFiles) *auth.Service {
 	f.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+		Store: st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 		Hasher: f.hasher, Settings: f.liveSettings, StateFiles: files,
 	})
 	if err != nil {

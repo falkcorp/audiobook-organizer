@@ -46,7 +46,7 @@ import (
 var metadataCacheLog = logger.New("handlers.metadata-cache")
 
 // cacheRowBookReader is the book-store slice loadCacheRows needs: book reads,
-// plus what metabatch.ResolveCandidateSearchQuery reads (files and live
+// plus what metabatch.ResolveCandidateSearchQueryMemo reads (files and live
 // authors) to decide whether a row is searchable at all.
 type cacheRowBookReader interface {
 	GetBookByID(id string) (*database.Book, error)
@@ -80,7 +80,7 @@ type loadedCacheRow struct {
 	// lastChecked is cacheRowLastChecked(entry, sum.FetchedAt): when the
 	// book was last searched for.
 	lastChecked time.Time
-	// searchable is metabatch.ResolveCandidateSearchQuery(...).Usable: false
+	// searchable is metabatch.ResolveCandidateSearchQueryMemo(..., nil).Usable: false
 	// when the candidate fetch would skip the book with "no usable title"
 	// instead of searching it.
 	searchable bool
@@ -240,7 +240,11 @@ func (l *cacheRowLoader) fill(r *loadedCacheRow, entry *metafetch.MetadataCandid
 	// most its authors) only for a title that needs corroborating or a
 	// fallback, which is why it runs here in the pool rather than in the
 	// serial pass that applies cacheRowStale.
-	r.searchable = metabatch.ResolveCandidateSearchQueryMemo(files, r.book, l.memo).Usable
+	// The batch fetch's own primary query (the stand-in ladder's first rung,
+	// or the old own-title-first resolver with the rollback flag off), so a
+	// book the fetch will search is not listed as unsearchable here.
+	sr, _ := l.store.(metabatch.SettingReader)
+	r.searchable = metabatch.ResolveBatchSearchQueryMemo(files, r.book, l.memo, metabatch.TranscriptFirstSearchEnabled(sr)).Usable
 	r.files = metabatch.ReadBookFileFacts(files, r.book)
 }
 
@@ -473,7 +477,7 @@ func cacheRowLastChecked(entry *metafetch.MetadataCandidateCache, fetchedAt time
 //   - Books the owner marked "no match" (metafetch.IsMarkedNoMatch -- "do not
 //     spend provider quota searching for, or offer, a match they rejected").
 //     ClearMetadataNoMatch makes such a book eligible again.
-//   - Books with no usable search title (metabatch.ResolveCandidateSearchQuery
+//   - Books with no usable search title (metabatch.ResolveCandidateSearchQueryMemo
 //     not Usable: an empty, placeholder or chapter-fragment title with no
 //     transcribed or folder fallback). A retitle or a transcription makes it
 //     searchable, and it is counted from then on.

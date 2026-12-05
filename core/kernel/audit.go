@@ -1,7 +1,7 @@
 // file: core/kernel/audit.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: e2c47a96-3b18-4f5d-a07e-8d1b6c9f3a24
-// last-edited: 2026-11-12
+// last-edited: 2026-12-02
 
 package kernel
 
@@ -102,17 +102,41 @@ func auditMetrics(p *metrics.Provider, s *audit.Store) (*metrics.Scope, error) {
 // passes one that Run's cancellation does not reach (startCoreServices), so
 // the writer outlives the listener's and the executor's drain.
 func startAudit(ctx context.Context, s *audit.Store) error {
-	if err := s.Start(ctx); err != nil {
+	// A writer that is already running is the state this step asks for, as
+	// startTasks answers nil for tasks that already started. A stopped writer
+	// (ErrStopped) is still an error.
+	if err := s.Start(ctx); err != nil && !errors.Is(err, audit.ErrStarted) {
 		return fmt.Errorf("kernel: audit writer: %w", err)
 	}
 	return nil
 }
 
-// stopAudit ends the writer: the queue is drained (at most 5 s) and what is
-// left is counted as dropped, so it runs while the storage handle is open.
+// stopAudit ends the writer: the queue is drained within ctx's deadline (the
+// grant runCoreStops cut, auditGrant) and what is left is counted as dropped,
+// logged once by the writer and recorded as core.audit.records_lost, so it
+// runs while the storage handle is open. A stop that ran out of its grant
+// returns the context's error with the report's count.
 func stopAudit(ctx context.Context, s *audit.Store) error {
-	if err := s.Stop(ctx); err != nil {
-		return fmt.Errorf("kernel: audit writer stop: %w", err)
+	rep, err := s.Shutdown(ctx)
+	if err != nil {
+		return fmt.Errorf("kernel: audit writer stop: %w (%d records dropped by the stop, writer settled: %t)", err, rep.Dropped, rep.Settled)
 	}
 	return nil
+}
+
+// logPostStopAuditEmits is one ERROR line, at the end of Run's stop after the
+// workers and hooks have stopped, naming how many audit events arrived after
+// the writer had stopped. They are in no record: the writer's last act (the
+// drain and the core.audit.records_lost record) was over before they came, so
+// this line and audit_dropped_total are all that shows them. Nothing is logged
+// when none arrived. AUDIT-POST-STOP-EMITS-DURABLE (todo.d) is the work to
+// persist the count. Emits during closeCore itself, and after it, are not
+// seen here.
+func (k *Kernel) logPostStopAuditEmits(ctx context.Context) {
+	if k.audit == nil {
+		return
+	}
+	if n := k.audit.PostStopEmits(); n > 0 {
+		k.log.ErrorContext(ctx, "kernel: audit events arrived after the audit writer stopped and were not recorded", "emits", n)
+	}
 }

@@ -39,7 +39,13 @@ line.
 The database and its settings are set aside, not deleted: moving them back
 undoes the reset, but not the library files or Open Library data it
 deleted. A reset leaves config.yaml beside the database unchanged; delete it
-by hand for a full reset.`
+by hand for a full reset.
+
+A reset does not run the restore hooks of an earlier restore. If a restore made
+with storage restore-offline is still waiting for its hooks (no start has run
+them yet), the first start after the reset runs them, once, against the fresh
+store: every API key then needs confirming and every session ends, so the people
+signed in are signed out once.`
 
 // resetCommand is storage reset.
 func resetCommand(opts Options, mods []module.Module) Command {
@@ -60,7 +66,7 @@ func resetCommand(opts Options, mods []module.Module) Command {
 			}
 			req := storage.ResetRequest{Kind: restorejournal.ResetKind(strings.TrimSpace(*kind)), Confirm: *confirm,
 				DeleteLibraryFiles: *deleteFiles, LibraryRoot: *root, LibraryFileCount: *count}
-			c, err := offlineConfig(ctx, opts, mods, "storage reset")
+			c, err := offlineConfig(ctx, opts, mods, "storage reset", false)
 			if err != nil {
 				return err
 			}

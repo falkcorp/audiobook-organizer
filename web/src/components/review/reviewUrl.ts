@@ -21,6 +21,7 @@ import {
   parseRepairRowsFilter,
   type RepairsUrlSeed,
 } from './lanes/useRepairsLane';
+import { parseChipFilter, type ChipFilter } from './lanes/useMetadataLane';
 import { normalizeViewMode, type SpineViewMode } from './spine/viewMode';
 import type { DedupLayer } from './lanes/useDupesLane';
 
@@ -67,6 +68,12 @@ export interface ReviewUrlState {
   /** The raw `?author=` (the lane parses it). */
   authorId: string | null;
   repairs: RepairsUrlSeed;
+  /**
+   * `?chip=`: the metadata lane's summary chip (matched, failed_files, ...). Read
+   * for the metadata lane, and for a URL naming no lane (which opens there);
+   * null for any unknown value.
+   */
+  chip: ChipFilter | null;
 }
 
 /**
@@ -87,6 +94,7 @@ export function readReviewUrl(params: URLSearchParams): ReviewUrlState {
     bySeries: lane === 'dupes' && params.get('group') === 'series',
     authorsView: lane === 'authors' ? parseAuthorsSubView(view) : 'authors',
     authorId: lane === 'authors' ? params.get('author') : null,
+    chip: lane === null || lane === 'metadata' ? parseChipFilter(params.get('chip')) : null,
     repairs:
       lane === 'repairs'
         ? {

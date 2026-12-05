@@ -64,7 +64,7 @@ func TestFilter_SiblingOfRootIsNotTreatedAsInRoot(t *testing.T) {
 	withFiles := addInPlaceBook(t, store, "sib-files", "Other Title", filepath.Join(sibling, "in", "b.mp3"), filled(100, 3), nil, 0)
 
 	log := &infoRecordingLogger{}
-	toOrganize, _, _ := svc.filterBooksNeedingOrganization([]database.Book{*noFiles, *withFiles}, log)
+	toOrganize, _, _ := svc.filterBooksNeedingOrganization([]database.Book{*noFiles, *withFiles}, log, filterOptions{})
 	if len(toOrganize) != 1 || toOrganize[0].ID != withFiles.ID {
 		ids := []string{}
 		for _, b := range toOrganize {

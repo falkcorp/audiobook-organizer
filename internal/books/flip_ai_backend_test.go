@@ -126,9 +126,13 @@ func TestAIBackendsSaveAndReload_RealCoreStore(t *testing.T) {
 // the set and drops it the same way. A new read-only key fails here until it is
 // named, which is when the page needs to know about it too.
 func TestUnchangedSave_OverTheRealCoreStore(t *testing.T) {
-	bootFlippedFresh(t)
+	// The world has an owner, as a deployment's does: the auth switches are
+	// owner-only, so with none even an unchanged resend of them is refused.
+	c := bootFlippedFresh(t, "ABO_BOOKS_IDENTITY_OWNER_EMAIL=bruce@example.test")
 	f := config.Current()
 	require.NotNil(t, f)
+	in := c.mod.gapFillIn.Load()
+	require.NotNil(t, in, "the boot bound no Facade")
 	// Core keeps a fail-closed key's value as a stored row even when it equals the
 	// default (05-config 1.3.5: the stored row is what the fail-closed rule weighs
 	// against an operator value), so sending one back writes its row and moves the
@@ -174,7 +178,11 @@ func TestUnchangedSave_OverTheRealCoreStore(t *testing.T) {
 			require.JSONEq(t, string(want), string(k.Value), k.Name)
 		}
 	}
-	// A fail-closed key sent back unchanged keeps its value.
+	// A fail-closed key sent back unchanged keeps its value and commits its row:
+	// core's store generation (one per committed Apply) and HEAD's both move.
+	// Nothing drops it as unchanged (appconfig dropUnchangedOwnerKeys leaves a
+	// fail-closed key to core), so a caller who is not the owner is refused for
+	// enable_auth even then; the owner's world here is why this save may send it.
 	for name := range failClosed {
 		var want json.RawMessage
 		for _, k := range f.View().Keys {
@@ -183,8 +191,11 @@ func TestUnchangedSave_OverTheRealCoreStore(t *testing.T) {
 			}
 		}
 		require.NotNil(t, want, name)
+		coreGen, headGen := in.acc.Generation(), f.Generation()
 		_, err := f.Update(t.Context(), settingsAdmin, config.Update{Set: map[string]json.RawMessage{name: want}})
 		require.NoError(t, err, name)
+		require.Greater(t, in.acc.Generation(), coreGen, "%s: the resend committed no row", name)
+		require.Greater(t, f.Generation(), headGen, "%s: the resend did not move the generation", name)
 		for _, k := range f.View().Keys {
 			if k.Name == name {
 				require.JSONEq(t, string(want), string(k.Value), name)

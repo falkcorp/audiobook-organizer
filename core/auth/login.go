@@ -282,7 +282,10 @@ var errRehashStale = errors.New("auth: password changed since it was verified")
 // effort: a busy hasher, a store failure, or a password changed since the
 // verification (the stored hash is no longer verified) leaves the record
 // as it is, and the sign-in has already succeeded. The epoch is not bumped:
-// the password is the same, so no credential of the user goes stale.
+// the password is the same, so no credential of the user goes stale, and the
+// password's lineage is kept (RehashPassword, not SetPassword): a restore that
+// compares this store with an older one must not read the new derivation as a
+// new password.
 func (s *Service) rehashPassword(ctx context.Context, u *User, verified, plain string) {
 	_, next, err := s.hasher.HashWithin(ctx, loginHashWait, plain)
 	if err == nil {
@@ -301,7 +304,7 @@ func (s *Service) rehashPassword(ctx context.Context, u *User, verified, plain s
 			up := *cur
 			up.Version = cur.Version + 1
 			up.UpdatedAt = s.now().UTC()
-			return s.d.Store.SetPassword(b, &up, next)
+			return s.d.Rehasher.RehashPassword(b, &up, next)
 		})
 	}
 	if err != nil {

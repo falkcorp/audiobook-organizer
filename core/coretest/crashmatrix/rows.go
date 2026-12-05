@@ -80,6 +80,9 @@ func Rows() []Row {
 		{Phase: "P2 (restore boot)", Writer: "the kernel: journal opened once the restored store opens", Labels: []string{
 			"swap.journal.opened",
 		}},
+		{Phase: "P4d 3 (after the run's journal edges)", Writer: "restoreswap: restore/<id>/hooks.done, the mark that closes a restore journal whose hooks ran (F5-18 PR B): written for an adopted journal once the hooks completed, and for an older open journal after the P0a restore's `applied`", Labels: []string{
+			restoreswap.LabelHooksMark,
+		}},
 		{Phase: "P4a, first", Writer: "storage: the garbage sweep of record-less checkpoint directories (05-storage §5S.3.12)", Labels: []string{
 			"storage.checkpoint.sweep",
 		}},
@@ -207,6 +210,8 @@ func IdentityUnreachedLabels() map[string]string {
 		[]string{"kernel.reapply.served_boot", "kernel.reapply.restore_line", "kernel.hooks.marked", "kernel.hooks.report", "kernel.hooks.auth", "kernel.hooks.audit"},
 		// The walk's own journal edges between them.
 		[]string{"swap.journal.restore_line", "swap.journal.hooks_done"},
+		// The mark that closes an offline restore's journal once the hooks ran (F5-18 PR B).
+		[]string{restoreswap.LabelHooksMark},
 	) {
 		out[l] = identityFlipOnly
 	}

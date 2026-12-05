@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_scancache.go
-// version: 3.8.2
+// version: 3.9.0
 // guid: 5737e19f-0c4c-4762-a8ea-928619a02862
-// last-edited: 2026-11-09
+// last-edited: 2026-12-03
 
 package store
 
@@ -486,8 +486,15 @@ func (p *PebbleStore) MarkNeedsRescan(bookID string) error {
 	})
 }
 
-// GetDirtyBookFolders returns a deduplicated list of parent directories for all
-// books that have NeedsRescan = true.
+// GetDirtyBookFolders returns a deduplicated list of the folders of all books
+// that have NeedsRescan = true: the parent of the book's recorded FilePath and
+// the parent of each of its live book_file rows.
+//
+// The book_file rows are in the list because book.file_path goes stale (a book
+// moved or re-pointed keeps its old path on the row while its files live
+// elsewhere), and a flag whose folder is never walked is never acted on. The
+// recorded path's folder stays first, so a book without file rows keeps the
+// list it always had.
 func (p *PebbleStore) GetDirtyBookFolders() ([]string, error) {
 	return p.GetDirtyBookFoldersContext(context.Background())
 }
@@ -495,9 +502,24 @@ func (p *PebbleStore) GetDirtyBookFolders() ([]string, error) {
 // GetDirtyBookFoldersContext is GetDirtyBookFolders with cancellation (every
 // scanCacheCtxEvery rows). It walks every book row during the scan's startup;
 // see GetScanCacheMapContext for why that has to be cancelable.
+//
+// The book_file read is a second step over the dirty books only, after the book
+// scan has finished, not a lookup inside the iterator callback, and costs one
+// prefix read per dirty book (not per book in the library).
 func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string, error) {
 	seen := make(map[string]struct{})
 	var dirs []string
+	add := func(filePath string) {
+		if filePath == "" {
+			return
+		}
+		dir := filepath.Dir(filePath)
+		if _, ok := seen[dir]; !ok {
+			seen[dir] = struct{}{}
+			dirs = append(dirs, dir)
+		}
+	}
+	var dirtyIDs []string
 	n := 0
 	if err := forEachBookRow(p.db, func(rowID string, rowValue []byte) error {
 		n++
@@ -510,17 +532,28 @@ func (p *PebbleStore) GetDirtyBookFoldersContext(ctx context.Context) ([]string,
 		if err := json.Unmarshal(rowValue, &book); err != nil {
 			return nil
 		}
-		if book.FilePath == "" || !derefBool(book.NeedsRescan) {
+		if !derefBool(book.NeedsRescan) {
 			return nil
 		}
-		dir := filepath.Dir(book.FilePath)
-		if _, ok := seen[dir]; !ok {
-			seen[dir] = struct{}{}
-			dirs = append(dirs, dir)
-		}
+		add(book.FilePath)
+		dirtyIDs = append(dirtyIDs, rowID)
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	for i, id := range dirtyIDs {
+		if i%scanCacheCtxEvery == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		files, err := p.GetBookFiles(id)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			add(f.FilePath)
+		}
 	}
 	return dirs, nil
 }

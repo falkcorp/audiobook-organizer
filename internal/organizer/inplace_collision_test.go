@@ -342,7 +342,7 @@ func TestFilter_PlaceholderTitleSkipped(t *testing.T) {
 	ph := addInPlaceBook(t, store, "ph", "Unknown Title", filepath.Join(root, "in", "a.mp3"), filled(100, 1), nil, 0)
 	real := addInPlaceBook(t, store, "real", "Real Title", filepath.Join(root, "in", "b.mp3"), filled(100, 2), nil, 0)
 
-	toOrganize, _, skipped := svc.filterBooksNeedingOrganization([]database.Book{*ph, *real}, &noopLogger{})
+	toOrganize, _, skipped := svc.filterBooksNeedingOrganization([]database.Book{*ph, *real}, &noopLogger{}, filterOptions{})
 	if skipped.placeholderTitle != 1 {
 		t.Fatalf("want 1 placeholder skip, got %d", skipped.placeholderTitle)
 	}
@@ -726,13 +726,13 @@ func TestFilter_NonPrimaryWithUnreadableGroupSkipped(t *testing.T) {
 
 	// Baseline: the group reads (empty, so no primary) and the book is organized.
 	svc := NewService(&faultyInPlaceStore{PebbleStore: store})
-	toOrganize, _, _ := svc.filterBooksNeedingOrganization([]database.Book{*b}, &noopLogger{})
+	toOrganize, _, _ := svc.filterBooksNeedingOrganization([]database.Book{*b}, &noopLogger{}, filterOptions{})
 	if len(toOrganize) != 1 {
 		t.Fatalf("baseline: want the non-primary organized when its group has no primary, got %d", len(toOrganize))
 	}
 
 	svc = NewService(&faultyInPlaceStore{PebbleStore: store, vgErr: errors.New("injected: group read failed")})
-	toOrganize, _, heldBack := svc.filterBooksNeedingOrganization([]database.Book{*b}, &noopLogger{})
+	toOrganize, _, heldBack := svc.filterBooksNeedingOrganization([]database.Book{*b}, &noopLogger{}, filterOptions{})
 	if len(toOrganize) != 0 {
 		t.Fatalf("an unreadable group must hold the non-primary back, got %+v", toOrganize)
 	}

@@ -24,14 +24,16 @@ import (
 
 // storage cutover-blockers (F4-06; 05-storage §5S.3.6 "Cutover preflight",
 // 09 §9.2.3): the operator's way through a cutover the preflight blocked. It
-// runs on the cutover build, with the service stopped, over a store the
-// cutover has not started on: it lists the rows that block it, repairs one
-// (fix) or removes one with the rows that go with it (delete). Every edit is
-// one durable batch (the row, a record under c/storage/cutover/blockers/ and
-// the core.storage.cutover_blocker_<action> audit event) and is refused
-// unless the step's preflight, run over that batch, no longer names the row
-// and names nothing new; a refused edit writes nothing. A store whose cutover
-// has started is refused, naming make rollback-restore.
+// runs on the cutover build, with the service stopped, over a store on which
+// no cutover step with a preflight is in progress: it lists the rows of the
+// pending steps that block it, repairs one (fix) or removes one with the rows
+// that go with it (delete). Every edit is one durable batch (the row, a record
+// under c/storage/cutover/blockers/ and the core.storage.cutover_blocker_<action>
+// audit event) and is refused unless the step's preflight, run over that
+// batch, no longer names the row and names nothing new; a refused edit writes
+// nothing. A store on which such a step is in progress is refused, saying to
+// start the service so the step resumes; one on which every such step has
+// finished is refused as having nothing to list.
 //
 // A blocking row can hold credential material, so this command never prints a
 // row's value: `list` prints keys and the step's reasons; `list --out <file>`
@@ -48,8 +50,11 @@ const cutoverBlockersLong = `Lists, repairs or removes the rows that block the c
   storage cutover-blockers delete <key> --confirm
 
 It runs on the cutover build, with the service stopped, over the store the
-pre-freeze release served: it refuses a store the cutover has started on,
-and tells you to restore the pre-upgrade archive (make rollback-restore).
+release before it served. It lists only the cutover steps that have not
+started. It refuses a store on which a cutover step has started, and tells
+you to start the service so the step resumes (only if that boot refuses is
+the way back the pre-upgrade archive, make rollback-restore); it refuses a
+store on which every cutover step has finished, as there is nothing to list.
 
 list prints each blocking row's key (as keyhex= too, the form fix and delete
 take), the step, the family, the reason and the way out, never a value. With
@@ -78,6 +83,9 @@ func cutoverBlockersCommand(opts Options, mods []module.Module) Command {
 		Name:  cutoverBlockersName,
 		Short: "List, fix or delete the rows that block the cutover, with the service stopped",
 		Long:  cutoverBlockersLong,
+		ReadOnly: func(args []string) bool {
+			return len(args) > 0 && blockersVerbReadOnly(args[0])
+		},
 		Run: func(ctx context.Context, args []string, stdout io.Writer) error {
 			if len(args) == 0 {
 				return fmt.Errorf("%s: a verb is required: list, fix or delete (usage: %s)", cutoverBlockersName, cutoverBlockersUsage)
@@ -99,9 +107,14 @@ func cutoverBlockersCommand(opts Options, mods []module.Module) Command {
 	}
 }
 
+// blockersVerbReadOnly is whether a cutover-blockers verb opens the store
+// read-only: list does, fix and delete write. Both the command's ReadOnly and
+// each verb's open read it, so the declaration and the open cannot disagree.
+func blockersVerbReadOnly(verb string) bool { return verb == "list" }
+
 // openBlockers is kernel.OpenCutoverBlockers over the app's configuration.
 func openBlockers(ctx context.Context, opts Options, mods []module.Module, readOnly bool) (*kernel.CutoverBlockers, error) {
-	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly))
+	c, err := offlineConfig(ctx, opts, mods, readWriteOwner(readOnly), readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +137,7 @@ func runBlockersList(ctx context.Context, opts Options, mods []module.Module, ar
 	if help, err := parseFlags(fl, args, stdout, "storage cutover-blockers list [--out <file>]", cutoverBlockersLong); help || err != nil {
 		return err
 	}
-	cb, err := openBlockers(ctx, opts, mods, true)
+	cb, err := openBlockers(ctx, opts, mods, blockersVerbReadOnly("list"))
 	if err != nil {
 		return err
 	}
@@ -231,7 +244,7 @@ func runBlockersFix(ctx context.Context, opts Options, mods []module.Module, arg
 	if err != nil {
 		return fmt.Errorf("%s fix: %w", cutoverBlockersName, err)
 	}
-	cb, err := openBlockers(ctx, opts, mods, false)
+	cb, err := openBlockers(ctx, opts, mods, blockersVerbReadOnly("fix"))
 	if err != nil {
 		return err
 	}
@@ -307,7 +320,7 @@ func runBlockersDelete(ctx context.Context, opts Options, mods []module.Module, 
 	if err != nil {
 		return fmt.Errorf("%s delete: %w", cutoverBlockersName, err)
 	}
-	cb, err := openBlockers(ctx, opts, mods, false)
+	cb, err := openBlockers(ctx, opts, mods, blockersVerbReadOnly("delete"))
 	if err != nil {
 		return err
 	}

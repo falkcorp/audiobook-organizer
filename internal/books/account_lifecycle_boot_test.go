@@ -7,9 +7,7 @@ package books
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,38 +30,12 @@ import (
 // key), claims the key, and is then disabled: the key is revoked and the address
 // leaves the policy, from one core event.
 //
-// Cloudflare is faked below both clients at http.DefaultTransport: the service
-// token API and the token policy (cloudflareFake, B10s) and the guests' e-mail
-// policy (gpCF), told apart by policy id.
+// Cloudflare is faked below both clients, in the transport of the http.Client the
+// server hands them (withCloudflareHTTP): the service token API and the token
+// policy (cloudflareFake, B10s) and the guests' e-mail policy (gpCF, routed by
+// cloudflareFake.routeGuestPolicy), told apart by policy id.
 
 const gpRobin = "robin@wayne.example"
-
-// gpRouter sends the guests' e-mail policy to gpCF and everything else to the
-// B10s fake of the service-token API.
-type gpRouter struct {
-	tokens *cloudflareFake
-	policy *gpCF
-}
-
-func (g gpRouter) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.Host == "api.cloudflare.com" && strings.Contains(r.URL.Path, "/access/policies/"+claimGuestsPolicyID) {
-		rec := httptest.NewRecorder()
-		g.policy.ServeHTTP(rec, r)
-		res := rec.Result()
-		res.Request = r
-		res.Body = io.NopCloser(strings.NewReader(rec.Body.String()))
-		return res, nil
-	}
-	return g.tokens.RoundTrip(r)
-}
-
-// gpInstallRouter puts the router in front of the B10s fake (installed by the boot).
-func gpInstallRouter(t *testing.T, tokens *cloudflareFake, policy *gpCF) {
-	t.Helper()
-	orig := http.DefaultTransport
-	http.DefaultTransport = gpRouter{tokens: tokens, policy: policy}
-	t.Cleanup(func() { http.DefaultTransport = orig })
-}
 
 // tokenRuleHeld reports whether the service-auth policy still lists the guest's
 // service token, the rule that lets the key through Cloudflare Access.
@@ -95,7 +67,7 @@ func bootLifecycleScenario(t *testing.T, wrap ...func(module.Module) module.Modu
 	// The policy never goes empty (the client refuses to remove its only rule):
 	// one address put there by hand stays.
 	policy := newGPCFFor(claimGuestsPolicyID, "jim.gordon@wayne.example")
-	gpInstallRouter(t, cf, policy)
+	cf.routeGuestPolicy(policy)
 
 	admin := bootstrapAdmin(t, r)
 	guest, id, invite := mailedGuest(t, r, admin, smtp, "robin", gpRobin)
