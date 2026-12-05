@@ -1,7 +1,7 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package books
 
@@ -103,7 +103,8 @@ type listsG5Host struct {
 	root string
 }
 
-func (h listsG5Host) RootDir() string { return h.root }
+func (h listsG5Host) RootDir() string         { return h.root }
+func (h listsG5Host) LibraryReadPath() string { return "" }
 func (listsG5Host) RunMetadataRefreshScan(context.Context, operations.ProgressReporter) error {
 	return nil
 }
@@ -268,6 +269,7 @@ func listsFixture(t *testing.T) taskListInputs {
 			Embeddings: emb,
 			NewEngine:  func(tasks.Writer) dedup.WriteEngine { return eng },
 			Engine:     eng,
+			Config:     config.Get,
 		},
 		Scheduler: scheduler.BooksTaskInputs{
 			Upgrader:     listsUpgrader{},
@@ -567,6 +569,7 @@ func TestF5_MissingMaintenanceInputRefusesByName(t *testing.T) {
 		"Dedup.Indexes":             func(in *taskListInputs) { in.Dedup.Indexes = nil },
 		"Dedup.Embeddings":          func(in *taskListInputs) { in.Dedup.Embeddings = nil },
 		"Dedup.Engine":              func(in *taskListInputs) { in.Dedup.Engine = nil },
+		"Dedup.Config":              func(in *taskListInputs) { in.Dedup.Config = nil },
 		"Schedules":                 func(in *taskListInputs) { in.Schedules = nil },
 	} {
 		t.Run(name, func(t *testing.T) {

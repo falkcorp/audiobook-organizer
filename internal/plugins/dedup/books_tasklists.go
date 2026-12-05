@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/books_tasklists.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 0b5e7d42-93c1-4a68-b7f0-e2d14c8a9573
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package dedup
 
@@ -15,6 +15,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 )
@@ -92,6 +93,11 @@ type BooksTaskInputs struct {
 	Engine LiveEngine
 	// Schedules is books' schedule hook.
 	Schedules func(tasks.Kind) *tasks.Schedule
+	// Config is the settings the writer reads at each call: the library root
+	// EnsureSinglePrimary elects under and the persisted score config. The flip
+	// passes config.Get; a test passes config.Fixed. Injected rather than read
+	// from the config façade (internal/arch TestAppConfigRatchet).
+	Config config.Source
 }
 
 // BooksTaskLists returns every dedup kind with its schedule, over the books
@@ -109,6 +115,7 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 		{"Embeddings", in.Embeddings != nil},
 		{"Engine", isSet(in.Engine)},
 		{"Schedules", in.Schedules != nil},
+		{"Config", in.Config != nil},
 	} {
 		if !c.set {
 			missing = append(missing, c.name)
