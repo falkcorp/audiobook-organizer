@@ -64,7 +64,7 @@ type benchAuthorReader interface {
 //
 // Every failure after the offline open succeeded closes what was opened.
 func openOfflineStore(ctx context.Context, readOnly bool) (cliStore, func(), error) {
-	opts, err := offlineOptions()
+	opts, err := offlineOptions(readOnly)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -134,11 +134,14 @@ func commandContext(cmd *cobra.Command) context.Context {
 // staged swap is in is there, not under the unresolved default. It returns
 // that directory, so a caller that writes (reserved-prefs --set or
 // --delete) applies the owner rule to the same one
-// (storage.RefuseNotStateDirOwner).
-func refuseBusySwapSlot() (stateDir string, err error) {
-	_, dir, err := resolveCLIPaths()
+// (storage.RefuseNotStateDirOwner). readOnly is a caller that only reads the
+// store (query --raw, a reserved-prefs listing): its resolve creates no state
+// directory and refuses where none exists, since a missing one holds no
+// swap slot and the command has no use for a directory made for it.
+func refuseBusySwapSlot(readOnly bool) (stateDir string, err error) {
+	_, dir, err := resolveCLIPaths(readOnly)
 	if err != nil {
-		return "", fmt.Errorf("resolve the state directory %s, where the swap slot is: %w", dir, err)
+		return "", fmt.Errorf("resolve the state directory, where the swap slot is: %w", err)
 	}
 	st, err := restorejournal.ReadSlot(vfs.Default, dir)
 	if err != nil {

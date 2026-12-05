@@ -17,21 +17,84 @@ import (
 
 // The cutover preflight (05-storage §5S.3.13 "Cutover blockers"; 06 §6.5.1
 // P4 (a); §5S.4 step 5a): at P4a, before the headroom check and the
-// checkpoint, and only on a store whose cutover has not started, every
-// pending cutover step's Preflight reads its source and returns the rows
-// that must stop the upgrade instead of being quarantined. Any blocker
-// refuses the boot with ErrCutoverBlocked (exit 78) and nothing written: no
-// checkpoint, no marker, no level, no step, so the pre-freeze release still
-// opens the store. The kernel drives it (kernel.CutoverPreflight); storage
-// provides the predicate, the read-only source and the report.
+// checkpoint, the Preflight of every pending hook step (a cutover step that
+// declares a Preflight) reads its source and returns the rows that must stop
+// the upgrade instead of being quarantined. The cutover is staged across
+// releases (each flip adds level steps and the data steps they guard), so each
+// hook step has its own state (CutoverStepStates): a done step is never
+// preflighted again, and while any hook step is in progress the boot is
+// resuming a started stage and runs no Preflight. Any blocker refuses the boot
+// with ErrCutoverBlocked (exit 78) and nothing written: no checkpoint, no
+// marker, no level, no step, so the release that served the store before this
+// upgrade still opens it. The kernel drives it (kernel.CutoverPreflight);
+// storage provides the per-step states, the read-only source and the report.
 
 // CutoverStep is one registered cutover step as the preflight sees it: its
-// owner, its data migration ID and the level its RaisesLevel names (M7's
-// target for its owner).
+// owner, its data migration ID, the level its RaisesLevel names (the level
+// step that guards it) and whether it declares a Preflight (a hook step).
 type CutoverStep struct {
-	Owner       Owner
-	ID          string
-	RaisesLevel int
+	Owner        Owner
+	ID           string
+	RaisesLevel  int
+	HasPreflight bool
+}
+
+// The states of a cutover step (CutoverStepState.State).
+const (
+	// CutoverStepPending: no record in c/storage/dm/, and the owner's level is
+	// below the step's RaisesLevel.
+	CutoverStepPending = "pending"
+	// CutoverStepInProgress: a record that is not done, or the owner's level
+	// at or above the step's RaisesLevel (its level step committed) with no
+	// record: the step's source rows may be partly imported.
+	CutoverStepInProgress = "inProgress"
+	// CutoverStepDone: the record is DataMigrationDone. Done wins over a
+	// reached level.
+	CutoverStepDone = "done"
+)
+
+// CutoverStepState is one cutover step's state on a store and what decided
+// it.
+type CutoverStepState struct {
+	ID    string
+	State string // CutoverStepPending, CutoverStepInProgress or CutoverStepDone
+	// By is what decided the state: "record <state>" when the step has a
+	// record, "level <n>" when the committed level n reached its
+	// RaisesLevel without a record, "" for a pending step.
+	By string
+	// LevelOwner is the owner whose level stamp guards the step ("core" for
+	// a core subsystem), Level the stamp this store holds for it, and Record
+	// the record's state ("" without one).
+	LevelOwner Owner
+	Level      int
+	Record     string
+}
+
+// reason renders what made s in progress for CutoverStartedError.
+func (s CutoverStepState) reason() string {
+	if s.Record != "" {
+		return fmt.Sprintf("its progress record in c/storage/dm/ is %q", s.Record)
+	}
+	return fmt.Sprintf("%s level %d is committed", s.LevelOwner, s.Level)
+}
+
+// SplitHookStates partitions the hook steps of steps (HasPreflight) by
+// state, each in steps' order. states is CutoverStepStates(steps).
+func SplitHookStates(steps []CutoverStep, states []CutoverStepState) (pending, inProgress, done []CutoverStepState) {
+	for i, s := range steps {
+		if !s.HasPreflight || i >= len(states) {
+			continue
+		}
+		switch st := states[i]; st.State {
+		case CutoverStepDone:
+			done = append(done, st)
+		case CutoverStepInProgress:
+			inProgress = append(inProgress, st)
+		default:
+			pending = append(pending, st)
+		}
+	}
+	return pending, inProgress, done
 }
 
 // CutoverBlocker is one source row that stops the cutover: the step, the
@@ -94,39 +157,51 @@ func printableKey(k []byte) string {
 	return fmt.Sprintf("%q", k)
 }
 
-// CutoverStarted is the preflight's predicate: the cutover has started on
-// o's store when an owner's committed level is at or above M7's target for
-// it (the highest RaisesLevel of its cutover steps: the level step that
-// guards them committed), or when any cutover step has a record in
-// c/storage/dm/ (its plan was committed, whatever its state). A resuming
-// boot, and every boot after the cutover, skips the preflight. It reads
-// only.
-func (o *Opened) CutoverStarted(ctx context.Context, steps []CutoverStep) (bool, error) {
+// CutoverStepStates is each of steps' state on o's store, in steps' order
+// (05-storage §5S.3.13 "When"): done when its c/storage/dm/ record is done;
+// in progress when it has a record in any other state, or when its level
+// owner's committed level is at or above its RaisesLevel (above 0) and it
+// has no record; pending otherwise. Each step reads its own level owner's
+// stamp ("core" for a core subsystem) against its own RaisesLevel, never
+// another owner's and never the highest RaisesLevel of its owner, so a stage
+// a store finished does not mark the next stage's step started. The stamps
+// are the committed c/storage/level/ records, never a sidecar. It reads only;
+// an unreadable record is an error naming the step, and an undecodable one is
+// ErrCutoverStepUnreadable, saying not to restart.
+func (o *Opened) CutoverStepStates(ctx context.Context, steps []CutoverStep) ([]CutoverStepState, error) {
 	db := o.db
-	target := map[Owner]int{}
+	stamps := db.boot.stamps
+	ks := db.storageKS()
+	out := make([]CutoverStepState, 0, len(steps))
 	for _, s := range steps {
 		lo := s.Owner
 		if info, ok := db.owners[s.Owner]; ok {
 			lo = info.levelOwner()
 		}
-		target[lo] = max(target[lo], s.RaisesLevel)
-	}
-	stamps := db.boot.stamps
-	for lo, t := range target {
-		if t > 0 && stamps[lo] >= t {
-			return true, nil
-		}
-	}
-	ks := db.storageKS()
-	for _, s := range steps {
-		switch _, err := ks.Get(ctx, DataMigrationKey(s.ID)); {
+		st := CutoverStepState{ID: s.ID, State: CutoverStepPending, LevelOwner: lo, Level: stamps[lo]}
+		raw, err := ks.Get(ctx, DataMigrationKey(s.ID))
+		switch {
 		case err == nil:
-			return true, nil
-		case !errors.Is(err, ErrNotFound):
-			return false, fmt.Errorf("storage: cutover step %s's record: %w", s.ID, err)
+			rec, derr := DataMigrationCodec().Decode(raw)
+			if derr != nil {
+				return nil, fmt.Errorf("storage: cutover step %s's record: %w: %w: nothing can tell whether the step ran, so this stopped having written nothing; a restart reads the same record, so do not restart: report the record and keep the store as it is",
+					s.ID, ErrCutoverStepUnreadable, ErrBookkeepingUnreadable)
+			}
+			st.Record, st.By = rec.State, "record "+rec.State
+			st.State = CutoverStepInProgress
+			if rec.State == DataMigrationDone {
+				st.State = CutoverStepDone
+			}
+		case errors.Is(err, ErrNotFound):
+			if s.RaisesLevel > 0 && stamps[lo] >= s.RaisesLevel {
+				st.State, st.By = CutoverStepInProgress, fmt.Sprintf("level %d", stamps[lo])
+			}
+		default:
+			return nil, fmt.Errorf("storage: cutover step %s's record: %w", s.ID, err)
 		}
+		out = append(out, st)
 	}
-	return false, nil
+	return out, nil
 }
 
 // PreflightSource is owner's cutover source as a Preflight reads it: its

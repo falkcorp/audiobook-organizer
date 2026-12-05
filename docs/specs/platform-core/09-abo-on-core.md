@@ -259,18 +259,19 @@ decoded, so a killed boot resumes from the step's cursor and no record exists in
 Books' own domain families, about 240 of them, stay in place under books' claims (05-storage §5S.9.1): renaming them
 buys nothing.
 
-**The cutover preflight (D13).** Before it takes the checkpoint, an R2 boot of a pre-R2 store whose cutover has not
-started reads, without writing: every user, API key and OAuth identity row, which M3 must convert, and every
-`usermerge:journal:` record. The cutover has started when books' level has reached M7's target or any cutover step
-has a progress record in `c/storage/dm/`; the preflight runs if and only if it has not started, and checkpoint reuse
-is not part of that condition (05-storage §5S.3.13 "When"). Invite allow-list rows are not checked: one that M3 cannot convert is quarantined. A boot
-resuming a started cutover skips the preflight: M3 resumes from its chunk marker, and its own defensive check applies
-only to the rows it has not yet imported; its refusal names `make rollback-restore` as the way out, and once the
-cutover has started `storage cutover-blockers` no longer opens the store (05-storage §5S.3.13). The preflight refuses the boot, writing nothing, when an identity row cannot be converted or a merge journal is
+**The cutover preflight (D13).** Before it takes the checkpoint, an R2 boot of a store on which M3 is pending and no
+hook step is in progress reads, without writing: every user, API key and OAuth identity row, which M3 must convert, and every
+`usermerge:journal:` record. Each cutover step with a preflight (a hook step) is done by its `done` record in
+`c/storage/dm/`, in progress by any other record or by its owner's level reaching its `RaisesLevel` without a done
+record, and pending otherwise; the preflight runs the pending hook steps' preflights while none is in progress, and
+checkpoint reuse is not part of that condition (05-storage §5S.3.13 "When"). Invite allow-list rows are not checked: one that M3 cannot convert is quarantined. A boot
+resuming a started stage skips the preflight: M3 resumes from its chunk marker, and its own defensive check applies
+only to the rows it has not yet imported; its refusal names `make rollback-restore` as the way out, and while M3 is
+in progress `storage cutover-blockers` does not open the store (05-storage §5S.3.13). The preflight refuses the boot, writing nothing, when an identity row cannot be converted or a merge journal is
 `applying` or `undoing`; its report and the log name each row or merge. Because nothing was written, `make rollback`
-to `.prev` is still a binary swap. The owner then finishes or undoes the merge on the pre-freeze release, and fixes
-or deletes each named row with R2's offline command `storage cutover-blockers` (or on the pre-freeze release), and
-starts R2 again: `storage cutover-blockers list` prints each blocking row's key and reason only, and
+to `.prev` is still a binary swap. A merge in progress is neither imported nor changed by this release, so the upgrade stops
+there and the store is left as it was. The owner fixes or deletes each named row with R2's offline command
+`storage cutover-blockers` and starts R2 again: `storage cutover-blockers list` prints each blocking row's key and reason only, and
 `list --out <file>` writes the raw row values to a file of mode 0600, because `fix --from` needs them, with a printed
 warning that the file holds credential hashes and should be deleted after the fix; `storage cutover-blockers fix <key> --from <file>` replaces
 one row with a corrected value; `storage cutover-blockers delete <key> --confirm` deletes it. Identity rows are never quarantined-and-continued. The dry run (below)
@@ -433,7 +434,7 @@ The mechanism is 05-rbac (§6 the migration, §6.1 the table) and 05-http-api §
     routes, and refuses the key on the four guest-service-token routes; no key is tried on the debug-write routes);
     `TestReachRegisteredPath_NonAdminCannotGrantAdminScopes` (a role and user manager without the permission cannot
     put it in a role, a key or a user's roles); and
-    `TestRegisteredHarness_EveryVerdictIsR0sOrNamed` (no seeded or migrated principal changes reach).
+    `TestRegisteredHarness_EveryVerdictIsR0sOrNamed_*` (no seeded or migrated principal changes reach).
   - Until B10g the bridge still applies the role-name test after the permission (`bridgedAdminGate`), and the
     allow-list in `internal/server/legacy_manifest_gin_allowlist_test.go` names each route until B10g deletes it.
 - **The reach oracle.** Allow and deny for every gin route (the ABS routes included), every seed and custom role,
@@ -828,7 +829,7 @@ stopped. Never print `sess:` or secret values, which hold credentials; count key
 | Restore staging of an archive below the build's floor | **closed**: refused before extracting | a fresh host must not end with an empty store (DATA3-9) |
 | Migration or cutover step error | **fail-closed**: boot halts, and the checkpoint stays for the offline restore; the next boot of the same build resumes from the step's cursor | G2 |
 | A row a cutover step cannot decode, or an importer rejects | quarantined under `c/storage/quarantine/`, counted and reported in health and the step's report; boot continues (**open**); a reference to a quarantined ID is reported in health, not a `Verify` failure (DATA-2) | one bad row must not crash-loop the unit, and nothing is dropped in silence |
-| A user, key or identity row M3 cannot convert; an account merge `applying` or `undoing` | **fail-closed** at the cutover preflight of a store whose cutover has not started, before the checkpoint and any write (on a resumed cutover, at M3's own check of the rows it has not yet imported, whose refusal names `make rollback-restore`, because `storage cutover-blockers` no longer opens a store whose cutover has started): boot refuses, the report names each row or merge; before the cutover starts `storage cutover-blockers` fixes or deletes the row, the pre-freeze release finishes the merge (D13) | identity is never quarantined-and-continued, and a half-done merge cannot be imported |
+| A user, key or identity row M3 cannot convert; an account merge `applying` or `undoing` | **fail-closed** at the cutover preflight while M3 is pending, before the checkpoint and any write (on a resumed cutover, at M3's own check of the rows it has not yet imported, whose refusal names `make rollback-restore`, because `storage cutover-blockers` no longer opens a store on which M3 is in progress): boot refuses, the report names each row or merge; while M3 is pending `storage cutover-blockers` fixes or deletes the row; a merge in progress is neither imported nor changed by this release, so the upgrade stops there and the store is left as it was (D13) | identity is never quarantined-and-continued, and a half-done merge cannot be imported |
 | `.encryption_key` missing while HEAD's encrypted rows are non-empty; a row the key does not decrypt | the first **fails closed** before M2 writes anything, naming the file and the override; the second is quarantined, its secret "re-enter" in health, and boot continues (**open**) | a missing key is usually a wrong mount; one bad row must not stop the server (05-config §1.12.2) |
 | Checkpoint without disk headroom | **fail-closed** before any write, with the numbers | a full pool is an outage |
 | A retired env name is set | for a `ProtectAdmin`+ or secret-class key **fail-closed**: refuse to start, naming the canonical variable; for a database-path name with no store at the resolved path, storage refuses to create one; for any other name one WARN, and `config check` lists it (**open**) | an ignored `DATABASE_PATH` opens or creates the wrong store (14 K15); an ignored secret disables a feature; env carries unrelated names (`HOST`, `PORT`) |

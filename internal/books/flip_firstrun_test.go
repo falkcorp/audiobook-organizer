@@ -25,7 +25,7 @@ import (
 // bootFlippedFresh boots the composition with the config boot on over an empty
 // store: a fresh install, no user, setup not complete, the real core store and
 // the real Engine behind GET/PUT /api/v1/config.
-func bootFlippedFresh(t *testing.T) *composed {
+func bootFlippedFresh(t *testing.T, extraEnv ...string) *composed {
 	t.Helper()
 	stateDir := t.TempDir()
 	return bootComposedWith(t, false, stateDir, func(c *config.Config) {
@@ -35,7 +35,7 @@ func bootFlippedFresh(t *testing.T) *composed {
 		o.StateDir = stateDir
 		// The process environment carries the retired ABK_STATE_DIR the sandbox
 		// sets, which the config boot refuses; the boot sees only its own.
-		o.Env = bootEnv()
+		o.Env = bootEnv(extraEnv...)
 	})
 }
 

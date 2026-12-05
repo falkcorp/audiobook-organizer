@@ -1,12 +1,13 @@
 // file: internal/metafetch/queued_apply_history_test.go
-// version: 1.1.1
+// version: 1.2.0
 // guid: 3f0c8a61-9b27-4e5d-a813-c64e0b2d7f95
-// last-edited: 2026-11-09
+// last-edited: 2026-12-03
 
 package metafetch
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -59,6 +60,44 @@ func TestApplyEditsSince_ScanHistoryRowIsNotAnEdit(t *testing.T) {
 	edits, err := svc.ApplyEditsSince(book.ID, mark, "apply-queued-own")
 	require.NoError(t, err)
 	require.Empty(t, edits.Others, "a scan history row must not refuse the queued apply")
+}
+
+// (a3) The added-at backfill (maintenance.added-at-from-source) dates a book
+// after the mark. added_at is no field a metadata apply writes, so its
+// history row neither moves the mark nor refuses the queued apply -- while a
+// repair of a field the apply DOES write still refuses it.
+func TestApplyEditsSince_AddedAtRowIsNotAnEditButARepairedTitleIs(t *testing.T) {
+	store, svc, book := queuedApplyFixture(t)
+	mark, err := svc.ApplyEditMark(book.ID)
+	require.NoError(t, err)
+
+	const repairSource = "repairs-maintenance.added-at-from-source"
+	before := *book
+	dated := *book
+	added := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
+	dated.AddedAt = &added
+	_, err = database.RecordBookEditHistory(store, &before, &dated, "bulk_update", repairSource, book.UpdatedAt.Add(1e9), nil)
+	require.NoError(t, err)
+	hist, err := store.GetBookChangeHistory(book.ID, 10)
+	require.NoError(t, err)
+	require.Len(t, hist, 1, "the fixture recorded one added_at row")
+	require.Equal(t, "added_at", hist[0].Field)
+
+	edits, err := svc.ApplyEditsSince(book.ID, mark, "apply-queued-own")
+	require.NoError(t, err)
+	require.Empty(t, edits.Others, "an added_at row must not refuse the queued apply")
+	after, err := svc.ApplyEditMark(book.ID)
+	require.NoError(t, err)
+	require.Equal(t, mark, after, "nor move the mark")
+
+	retitled := dated
+	retitled.Title = "Batman: Hush (repaired)"
+	_, err = database.RecordBookEditHistory(store, &dated, &retitled, "bulk_update", "repairs-maintenance.junk-title", book.UpdatedAt.Add(2e9), nil)
+	require.NoError(t, err)
+	edits, err = svc.ApplyEditsSince(book.ID, mark, "apply-queued-own")
+	require.NoError(t, err)
+	require.Equal(t, []string{"title (bulk_update, repairs-maintenance.junk-title)"}, edits.Others,
+		"a repair of a field the apply writes is still a later edit")
 }
 
 // (b) The user applies candidate B after the 202. The queued apply of A sees

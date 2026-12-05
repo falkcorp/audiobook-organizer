@@ -1,7 +1,7 @@
 // file: core/kernel/kernel.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks
@@ -198,6 +198,14 @@ type Config struct {
 	// routes (httpapi.Stage13Options.ResolveAtom). nil refuses every such
 	// requirement. Read only when IdentityBoot is true. app.Options.ResolveAtom.
 	ResolveAtom httpapi.AtomResolver
+	// RouteCoRequirements is app.Options.RouteCoRequirements: requirements the
+	// router ANDs onto a core route's own, for the whole route or for one
+	// value of a path wildcard (httpapi.Options.CoRequirements). Boot is
+	// refused, by Router.Build, for an entry it cannot prove narrows. nil or
+	// empty changes nothing. Read by an identity boot (and Describe, which
+	// builds the same router): without auth wiring a non-empty list is
+	// refused.
+	RouteCoRequirements []httpapi.CoRequirement
 	// DisplayName is the app's human name (app.Options.DisplayName), reported
 	// by GET /api/core/v1/modules. Read only when IdentityBoot is true.
 	DisplayName string

@@ -38,7 +38,7 @@ func blockersStep() datamigrate.DataMigration {
 		ID: "alfred.case-files", Owner: "alfred", Description: "import the GCPD's case files",
 		Source:      []storage.Range{{Start: []byte("case:"), End: []byte("case;")}},
 		Parallelism: tasks.Fixed(2, "test: two disjoint shards of the fixture"), Mode: datamigrate.BootBlocking,
-		Compat: storage.Breaking, Cutover: true,
+		Compat: storage.Breaking, Cutover: true, RaisesLevel: 1,
 		Step: func(context.Context, storage.KV, *datamigrate.StepWriter) error { return nil },
 		Preflight: func(ctx context.Context, r storage.Reader) ([]datamigrate.Blocker, error) {
 			var out []datamigrate.Blocker
@@ -66,11 +66,17 @@ func blockersStep() datamigrate.DataMigration {
 
 // blockersKeeper is the module that owns the "case:" family: read-write for
 // the pre-cutover build that wrote the rows, retired with the step declared
-// for the cutover build.
+// for the cutover build, which also raises alfred to level 1 through its level
+// step (a hook step's RaisesLevel names a registered level step).
 func blockersKeeper(mode storage.ClaimMode, steps ...datamigrate.DataMigration) manifestOnly {
-	return manifestOnly{ID: "alfred", Version: "1.0.0", DefaultEnabled: true, DataMigrations: steps,
+	m := manifestOnly{ID: "alfred", Version: "1.0.0", DefaultEnabled: true, DataMigrations: steps,
 		Storage: storage.Spec{Keyspace: true, Claims: []storage.Claim{
 			{Prefix: "case:", Mode: mode, Description: "the GCPD's case files (a synthetic legacy family)"}}}}
+	if len(steps) > 0 {
+		m.Storage.Level = 1
+		m.Storage.Migrations = []storage.Migration{storage.LevelStep("alfred", 1, 1)}
+	}
+	return m
 }
 
 // blockersHost serves a store with rows under the pre-cutover build and

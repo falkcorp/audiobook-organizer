@@ -31,7 +31,8 @@ import (
 // owner_email is unset (owner_routes.go ownerGateWhenOwnerSet), as it is in
 // this boot. So an Access-verified person holding the admin role clears every
 // authorization step on every credential route: HEAD's verdict is admit on
-// each. Under core identity the routes carry Guards.Interactive (and gin keeps
+// each (restore is the one route that then refuses in its handler while no owner
+// is set, by design: operator_only_until_owner_set). Under core identity the routes carry Guards.Interactive (and gin keeps
 // the credential guard behind it), both answered by the principal's registered
 // classification: the Access extension must declare MayChangeCredentials or
 // every one of these cells is 403 interactive_required.
@@ -101,6 +102,16 @@ func TestAccessBoot_CredentialRoutesAdmitTheAccessAdminAsHEADDid(t *testing.T) {
 			continue
 		}
 		t.Logf("cell %s %s: %d %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec))
+		// The one deliberate difference from HEAD: while no owner is set the API
+		// restore is refused to every caller by its handler, past every
+		// authorization step (credAuthzRefusal does not name that code, so the cell
+		// is pinned here rather than passing by omission).
+		if rt.method == http.MethodPost && rt.pattern == "/api/v1/backup/restore" {
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), operatorOnly) {
+				t.Errorf("%s %s as the Access-verified admin with no owner: %d %s; want 403 %s", rt.method, rt.pattern, rec.Code, credExcerpt(rec), operatorOnly)
+			}
+			continue
+		}
 		if why := credAuthzRefusal(rec); why != "" {
 			t.Errorf("%s %s as the Access-verified admin: %d %s (%s); HEAD's credGuard admitted cf_access", rt.method, rt.pattern, rec.Code, why, credExcerpt(rec))
 		}
