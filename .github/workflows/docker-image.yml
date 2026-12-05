@@ -1,7 +1,7 @@
 # file: .github/workflows/docker-image.yml
-# version: 1.0.4
+# version: 1.0.5
 # guid: b2699763-511a-4b87-bf7f-c52dc086fdcc
-# last-edited: 2026-11-08
+# last-edited: 2026-12-03
 
 # The `docker-image` required check (09 §9.2.1; R1-04): every PR builds the
 # production image and Dockerfile.build-cgo, starts the image and probes it. A
@@ -32,7 +32,8 @@
 # either output gates the job; a skipped job reports success through its
 # job-level `if:`, so a docs-only PR is not left "expected"). It also runs on the
 # merge queue's merge_group event (D15): the required check must report on the
-# queued commit or the queue waits forever. The job `name:` is the check name the
+# queued commit or the queue waits forever. It also runs on a push to main, the
+# only run that writes the layer cache. The job `name:` is the check name the
 # ruleset requires; do not rename it.
 
 name: Docker Image
@@ -42,13 +43,18 @@ on:
     branches: [main, master]
   merge_group:
     types: [checks_requested]
+  # Main's push is the one run that writes the layer cache (see "Build the
+  # image" below); pull request and merge-queue runs only read it.
+  push:
+    branches: [main]
 
 # A merge-queue run is never cancelled by a sibling run (the same rule as
 # ci.yml: a cancelled required check reads as failed and the queue drops the
-# PR). PR runs keep the per-ref cancel.
+# PR), and neither is a push to main, so main's cache export finishes. PR runs
+# keep the per-ref cancel.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -139,8 +145,16 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # The cache is best effort (ignore-error): a fork's PR token cannot write
-      # it, and a cache outage must not turn the check red.
+      # The layer cache lives in the GitHub Actions cache, which is 10 GB for
+      # the whole repository and shared with the Go build caches. Only main's
+      # push exports it, with mode=max (mode=min exports only the final image's
+      # layers, so the go-builder and frontend-builder stages would never be
+      # cached) under one scope per Dockerfile; pull request and
+      # merge-queue runs import main's and export nothing. Until 2026-11-28
+      # every PR run exported mode=max under its own ref, about 1.6 GB per PR,
+      # and that pushed main's Go caches out (scripts/ci/go_cache_gc.py's budget
+      # table has the measured row). The export is best effort (ignore-error):
+      # a cache outage must not turn main's run red.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -150,7 +164,7 @@ jobs:
           load: true
           tags: ${{ env.IMAGE }}
           cache-from: type=gha,scope=docker-image
-          cache-to: type=gha,mode=max,scope=docker-image,ignore-error=true
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}
 
       - name: Build Dockerfile.build-cgo (binary only)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -160,7 +174,7 @@ jobs:
           push: false
           outputs: type=local,dest=dist/
           cache-from: type=gha,scope=docker-image-cgo
-          cache-to: type=gha,mode=max,scope=docker-image-cgo,ignore-error=true
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image-cgo,ignore-error=true' || '' }}
 
       - name: The cgo build produced the binary
         run: |

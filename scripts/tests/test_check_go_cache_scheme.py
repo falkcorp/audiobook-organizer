@@ -1,13 +1,16 @@
 # file: scripts/tests/test_check_go_cache_scheme.py
-# version: 1.0.0
+# version: 1.0.1
 # guid: dca5c141-4f96-4e98-9ac6-c7759170145f
-# last-edited: 2026-11-28
+# last-edited: 2026-12-03
 """Tests for scripts/ci/check_go_cache_scheme.py: the repo's own workflows
 conform, and each way a Go job can leave the go-build-cache scheme fails."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -75,10 +78,11 @@ class RepoWorkflows(unittest.TestCase):
             for j in cgc.parse_jobs((REPO / rel).read_text()):
                 if any(s.uses == "actions/setup-go" for s in j.steps):
                     seen += 1
+                    want = 0 if (rel, j.name) in cgc.NO_RESTORE_ALLOWED else 1
                     self.assertEqual(
-                        sum(s.uses == cgc.RESTORE for s in j.steps), 1, f"{rel}:{j.name}"
+                        sum(s.uses == cgc.RESTORE for s in j.steps), want, f"{rel}:{j.name}"
                     )
-        self.assertGreaterEqual(seen, 19)
+        self.assertGreaterEqual(seen, 27)
 
 
 class Violations(unittest.TestCase):
@@ -86,11 +90,15 @@ class Violations(unittest.TestCase):
         self.assertEqual(errs(job(SETUP, restore(), BUILD)), [])
 
     def test_conforming_saver_passes(self) -> None:
-        self.assertEqual(errs(job(SETUP, restore("darwin", "main-and-pr"), BUILD, SAVE_STEP)), [])
+        self.assertEqual(errs(job(SETUP, restore("darwin", "main"), BUILD, SAVE_STEP)), [])
+
+    def test_main_and_pr_is_no_longer_a_save_value(self) -> None:
+        e = errs(job(SETUP, restore("darwin", "main-and-pr"), BUILD, SAVE_STEP))
+        self.assertTrue(any("is not main or never" in x for x in e), e)
 
     def test_expression_flavour_passes(self) -> None:
         expr = "${{ inputs.race != 'true' && 'plain' || matrix.shard == 'core/4' && 'race-short-core' || 'race-short' }}"
-        save = "${{ inputs.race == 'true' && 'main-and-pr' || 'never' }}"
+        save = "${{ inputs.race == 'true' && 'main' || 'never' }}"
         self.assertEqual(errs(job(SETUP, restore(expr, save), BUILD, SAVE_STEP)), [])
 
     def test_setup_go_cache_on_fails(self) -> None:
@@ -138,11 +146,11 @@ class Violations(unittest.TestCase):
 
     def test_bad_save_value_fails(self) -> None:
         e = errs(job(SETUP, restore("plain", "always"), BUILD, SAVE_STEP))
-        self.assertTrue(any("is not main, main-and-pr or never" in x for x in e), e)
+        self.assertTrue(any("is not main or never" in x for x in e), e)
 
     def test_saver_without_save_step_fails(self) -> None:
-        e = errs(job(SETUP, restore("darwin", "main-and-pr"), BUILD))
-        self.assertTrue(any("may save (main-and-pr) but has 0" in x for x in e), e)
+        e = errs(job(SETUP, restore("darwin", "main"), BUILD))
+        self.assertTrue(any("may save (main) but has 0" in x for x in e), e)
 
     def test_restore_only_with_save_step_fails(self) -> None:
         e = errs(job(SETUP, restore("plain", "never"), BUILD, SAVE_STEP))
@@ -167,9 +175,28 @@ class Violations(unittest.TestCase):
         e = errs(text)
         self.assertTrue(any("calls reusable workflow" in x for x in e), e)
 
+    MINIMAL = (
+        "  ci:\n    uses: example/repo/.github/workflows/go.yml@0123456789012345678901234567890123456789\n"
+        "    with:\n      run-go-tests: false\n      run-go-vet-build: false\n      go-lint: false\n"
+    )
+
     def test_allowlisted_reusable_workflow_job_passes(self) -> None:
-        text = "  ci:\n    uses: example/repo/.github/workflows/go.yml@0123456789012345678901234567890123456789\n"
-        self.assertEqual(cgc.check_workflow(".github/workflows/ci.yml", HEAD + text), [])
+        self.assertEqual(cgc.check_workflow(".github/workflows/ci.yml", HEAD + self.MINIMAL), [])
+
+    def test_minimal_ci_with_a_go_job_back_on_fails(self) -> None:
+        for name in ("run-go-tests", "run-go-vet-build", "go-lint"):
+            text = self.MINIMAL.replace(f"      {name}: false\n", f"      {name}: true\n")
+            e = cgc.check_workflow(".github/workflows/ci.yml", HEAD + text)
+            self.assertTrue(any(f"`{name}: false`" in x for x in e), (name, e))
+
+    def test_no_restore_allowance_holds_only_without_a_restore(self) -> None:
+        path, name = next(iter(cgc.NO_RESTORE_ALLOWED))
+        self.assertEqual(cgc.check_workflow(path, HEAD + job(SETUP, BUILD, name=name)), [])
+        e = cgc.check_workflow(path, HEAD + job(SETUP, restore(), BUILD, name=name))
+        self.assertTrue(any("NO_RESTORE_ALLOWED but restores" in x for x in e), e)
+        on = SETUP.replace("          cache: false\n", "")
+        e = cgc.check_workflow(path, HEAD + job(on, BUILD, name=name))
+        self.assertTrue(any("cache: false" in x for x in e), e)
 
     def test_setup_go_the_parser_cannot_read_fails(self) -> None:
         # Steps at four spaces: the parser sees no steps, so the raw count must catch it.
@@ -203,6 +230,121 @@ class Violations(unittest.TestCase):
                 (root / rel).write_text(body)
             e = cgc.check(root)
         self.assertTrue(any("flavour 'darwin' has 2 saving jobs" in x for x in e), e)
+
+
+class RepoCopy(unittest.TestCase):
+    """cgc.check over a copy of this repo's workflows and go_cache_gc.py with
+    one file changed: each change a reviewer must never see land fails."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        shutil.copytree(REPO / ".github" / "workflows", self.root / ".github" / "workflows")
+        (self.root / "scripts" / "ci").mkdir(parents=True)
+        shutil.copy(REPO / "scripts" / "ci" / "go_cache_gc.py", self.root / "scripts" / "ci")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def edit(self, rel: str, old: str, new: str) -> list[str]:
+        p = self.root / rel
+        text = p.read_text()
+        self.assertIn(old, text, rel)
+        p.write_text(text.replace(old, new, 1))
+        return cgc.check(self.root)
+
+    def test_unchanged_copy_conforms(self) -> None:
+        self.assertEqual(cgc.check(self.root), [])
+
+    def test_cleanup_gaining_a_checkout_fails(self) -> None:
+        e = self.edit(
+            cgc.PR_CLEANUP,
+            "    steps:\n",
+            "    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n",
+        )
+        self.assertTrue(any("no action may run here" in x for x in e), e)
+
+    def test_cleanup_reading_another_event_field_fails(self) -> None:
+        e = self.edit(
+            cgc.PR_CLEANUP,
+            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n",
+            "      PR_NUMBER: ${{ github.event.pull_request.number }}\n"
+            "      TITLE: ${{ github.event.pull_request.title }}\n",
+        )
+        self.assertTrue(e, "an extra event field passed")
+
+    def test_cleanup_gaining_a_trigger_fails(self) -> None:
+        e = self.edit(cgc.PR_CLEANUP, "types: [closed]", "types: [closed, opened]")
+        self.assertTrue(any("triggers must be exactly" in x for x in e), e)
+
+    def test_expression_inside_run_fails(self) -> None:
+        e = self.edit(
+            cgc.PR_CLEANUP,
+            "          set -euo pipefail\n",
+            '          set -euo pipefail\n          echo "${{ github.repository }}"\n',
+        )
+        self.assertTrue(any("only as a whole env value" in x for x in e), e)
+
+    def test_cleanup_without_the_digits_guard_fails(self) -> None:
+        e = self.edit(cgc.PR_CLEANUP, "''|*[!0-9]*)", "''|*[!0-9a-z]*)")
+        self.assertTrue(any("digits only" in x for x in e), e)
+
+    def test_cleanup_selection_drifting_from_the_shared_block_fails(self) -> None:
+        e = self.edit(
+            cgc.PR_CLEANUP, 'ref = f"refs/pull/{pr}/merge"', 'ref = f"refs/pull/{pr}/head"'
+        )
+        self.assertTrue(any("SHARED block verbatim" in x for x in e), e)
+
+    def test_sweep_gaining_contents_write_fails(self) -> None:
+        e = self.edit(
+            cgc.CLOSED_SWEEP,
+            "      pull-requests: read\n",
+            "      pull-requests: read\n      contents: write\n",
+        )
+        self.assertTrue(any("job permissions must be exactly" in x for x in e), e)
+
+    def test_a_saver_missing_from_the_gc_job_fails(self) -> None:
+        e = self.edit(".github/workflows/ci.yml", "--family build:darwin", "--family build:darwinx")
+        self.assertTrue(e, "a saved family absent from go-cache-gc passed")
+
+    def test_a_pr_buildkit_export_fails(self) -> None:
+        e = self.edit(
+            cgc.DOCKER_IMAGE,
+            "${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-image,ignore-error=true' || '' }}",
+            "type=gha,mode=max,scope=docker-image,ignore-error=true",
+        )
+        self.assertTrue(any("only by main's push" in x for x in e), e)
+
+    def test_a_mode_min_main_export_fails(self) -> None:
+        e = self.edit(
+            cgc.DOCKER_IMAGE,
+            "'type=gha,mode=max,scope=docker-image-cgo",
+            "'type=gha,mode=min,scope=docker-image-cgo",
+        )
+        self.assertTrue(any("mode=max" in x for x in e), e)
+
+    def _main(self) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = cgc.main(["--root", str(self.root)])
+        return rc, out.getvalue()
+
+    def test_over_budget_exits_zero_with_a_warning(self) -> None:
+        p = self.root / "scripts" / "ci" / "go_cache_gc.py"
+        text = p.read_text()
+        self.assertIn('Row("gomod", 509, 1,', text)
+        p.write_text(text.replace('Row("gomod", 509, 1,', 'Row("gomod", 90000, 1,', 1))
+        rc, out = self._main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::Actions cache budget", out)
+        self.assertIn(": OVER", out)
+
+    def test_scheme_violation_still_exits_nonzero(self) -> None:
+        p = self.root / ".github" / "workflows" / "docker-image.yml"
+        p.write_text(p.read_text().replace("mode=max", "mode=min"))
+        rc, out = self._main()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("::error::", out)
 
 
 if __name__ == "__main__":
