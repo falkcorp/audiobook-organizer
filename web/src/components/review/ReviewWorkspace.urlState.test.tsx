@@ -229,6 +229,28 @@ describe('lane', () => {
   });
 });
 
+describe('metadata chip', () => {
+  it('?chip= seeds the chip filter and stays in the address bar', async () => {
+    renderWorkspace('/review?chip=failed_files');
+    await metadataReady();
+    await waitFor(() =>
+      expect(
+        vi.mocked(api.getReviewPage).mock.calls.some((c) => c[0]?.chip === 'failed_files')
+      ).toBe(true)
+    );
+    expect(loc()).toBe('/review?chip=failed_files');
+  });
+
+  it('an unknown ?chip= is never sent to the server', async () => {
+    renderWorkspace('/review?chip=nope');
+    await metadataReady();
+    await waitFor(() => expect(api.getReviewPage).toHaveBeenCalled());
+    expect(
+      vi.mocked(api.getReviewPage).mock.calls.some((c) => c[0]?.chip !== undefined)
+    ).toBe(false);
+  });
+});
+
 describe('repairs lane', () => {
   it('?fixer, ?filter and ?class seed the lane and stay in the address bar through the load', async () => {
     renderWorkspace('/review?lane=repairs&fixer=fx-b&filter=skipped&class=robin');

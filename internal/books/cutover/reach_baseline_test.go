@@ -273,7 +273,7 @@ func reachCountProblems(vd *reachR0Doc, manifest []httpapi.LegacyRoute) []string
 		"manifest routes R0 also has, judged": 505,
 		"routes delegated to the ABS handler": 68,
 		"routes only R0 has":                  1,
-		"routes only R2 has":                  1,
+		"routes only R2 has":                  2,
 	}
 	var keys []string
 	for k := range want {

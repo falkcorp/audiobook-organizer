@@ -242,8 +242,9 @@ func TestProcessBooksParallelGivesASingleFileBookItsFileRow(t *testing.T) {
 	config.SetForTest(func(c *config.Config) { c.SupportedExtensions = []string{".mp3", ".m4b"} })
 
 	soloDir := t.TempDir()
-	solo := filepath.Join(soloDir, "Solo Book.m4b")
-	require.NoError(t, os.WriteFile(solo, []byte("solo-audio"), 0o644))
+	// Readable audio: a new single-file book whose tags and audio both fail to
+	// read is deferred rather than created.
+	solo := writeReadableSegments(t, soloDir, "Solo Book.m4b")[0]
 
 	multiDir := t.TempDir()
 	segs := writeSegments(t, multiDir, "part01.mp3", "part02.mp3")

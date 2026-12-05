@@ -70,6 +70,8 @@ func configCheckCommand(opts Options, mods []module.Module) Command {
 		Name:  "config check",
 		Short: "List the retired config names set in the environment and the config file",
 		Long:  configCheckLong,
+		// It reads the operator layers and opens no store and no state file.
+		ReadOnly: func([]string) bool { return true },
 		Run: func(ctx context.Context, args []string, stdout io.Writer) error {
 			fl := flag.NewFlagSet("config check", flag.ContinueOnError)
 			flags := setFlags{}

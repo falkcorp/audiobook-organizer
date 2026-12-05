@@ -424,6 +424,10 @@ type searchInputs struct {
 	// legacy is what the searchInputVersion "1" ladder asked with
 	// (legacyFingerprint).
 	legacy legacyInputs
+	// ids are the identifier stage's questions (identifier_stage.go): the
+	// book's own ISBN and the ASIN/ISBN read out of its names. Empty for a
+	// prePR resolution, which predates the stage.
+	ids searchIdentifiers
 }
 
 // legacyInputs are the questions the stop-at-first-hit ladder
@@ -636,8 +640,12 @@ func (mfs *Service) resolveSearchInputsWith(book *database.Book, query, author, 
 	if book.ASIN != nil && looksLikeASIN(*book.ASIN) {
 		asin = strings.TrimSpace(*book.ASIN)
 	}
+	var ids searchIdentifiers
+	if !opts.prePR {
+		ids = identifiersFor(book, searchTitle)
+	}
 	return searchInputs{title: searchTitle, author: searchAuthor, bookAuthor: bookAuthor, narrator: bookNarrator, asin: asin,
-		rawQuery: rawQuery, literal: literal, parsed: parsed, legacy: legacy}
+		rawQuery: rawQuery, literal: literal, parsed: parsed, legacy: legacy, ids: ids}
 }
 
 // nameEvidence is what metadata.ParseBookName may check a title's segments
@@ -973,11 +981,21 @@ func (in searchInputs) fingerprintWith(bookTitle string, suspect bool) string {
 	if suspect {
 		parts = append(parts, "suspect-author")
 	}
+	// The identifier stage's questions, appended only when asked, so a book
+	// with no identifier keeps its fingerprint (matchSearchFingerprint reads
+	// a row fetched before they existed as fingerprintPrior).
+	parts = append(parts, in.ids.fingerprintParts()...)
 	for _, part := range parts {
 		h.Write([]byte(part))
 		h.Write([]byte{0})
 	}
 	return FingerprintPrefix + hex.EncodeToString(h.Sum(nil))
+}
+
+// withoutIdentifiers is in less its identifier questions.
+func (in searchInputs) withoutIdentifiers() searchInputs {
+	in.ids = searchIdentifiers{}
+	return in
 }
 
 // legacyFingerprint is the fingerprint the searchInputVersion "1" ladder
@@ -1033,6 +1051,14 @@ func (mfs *Service) matchSearchFingerprint(stored string, book *database.Book, q
 			return fingerprintCurrent
 		}
 	}
+	// Fetched before the identifier stage asked this book's identifiers: the
+	// same book questions less the identifier ones. Its candidates stand; its
+	// "nothing found" did not hear the identifier questions and is re-asked.
+	for _, in := range ins {
+		if !in.ids.empty() && stored == in.withoutIdentifiers().fingerprint(book.Title) {
+			return fingerprintPrior
+		}
+	}
 	for _, in := range ins {
 		if stored == in.legacyFingerprint(book.Title) {
 			return fingerprintLegacy
@@ -1066,6 +1092,19 @@ func (mfs *Service) matchSearchFingerprint(stored string, book *database.Book, q
 // not current (server.unfetchedCandidateBookIDs).
 func (mfs *Service) SearchFingerprintCurrent(stored string, book *database.Book, query, author string) bool {
 	return mfs.matchSearchFingerprint(stored, book, query, author, "") == fingerprintCurrent
+}
+
+// SearchFingerprintBeforeIdentifiers reports whether stored names exactly the
+// questions a search for book would ask now LESS the identifier stage's
+// (identifier_stage.go): the row was fetched before the book's ISBN or a
+// name's ASIN/ISBN was asked. The scheduled candidate fetch re-asks such an
+// empty row under the per-tick re-ask cap, as it does a changed primary query.
+func (mfs *Service) SearchFingerprintBeforeIdentifiers(stored string, book *database.Book, query, author string) bool {
+	if mfs == nil || mfs.db == nil || book == nil || stored == "" {
+		return false
+	}
+	in := mfs.resolveSearchInputs(book, query, author, "")
+	return !in.ids.empty() && stored == in.withoutIdentifiers().fingerprint(book.Title)
 }
 
 // SearchAuthorFor returns the author a search for book with this author hint
@@ -1142,7 +1181,7 @@ func (mfs *Service) searchMetadataForBook(
 	// "Chapter 3", "06 Chapter 6": metadata.IsUnsearchableTitle, the one
 	// predicate the batch and bulk fetches use too) is searched by a stand-in
 	// query (its transcribed title or folder name,
-	// metabatch.ResolveCandidateSearchQuery). The raw title must then
+	// metabatch.ResolveCandidateSearchQueryMemo). The raw title must then
 	// play NO part in the search: it is not sent to a provider as a second
 	// query (a "" search answers with whatever the catalog ranks first -- two
 	// books titled "" "matched" Audible's "Bad in Bed" that way), it adds no
@@ -1220,8 +1259,24 @@ func (mfs *Service) searchMetadataForBook(
 	if asinToLookup == "" {
 		asinToLookup = extractASIN(searchTitle)
 	}
+	ownASIN, _ := metadata.CanonicalASIN(in.asin)
 	if asinToLookup == "" {
-		asinToLookup, _ = metadata.CanonicalASIN(in.asin)
+		asinToLookup = ownASIN
+	}
+	// proofASIN is the looked-up ASIN only when it is PROOF of the book: the
+	// book's own stored ASIN, or a whole query a person typed as one -- the
+	// per-book dialog, the one caller that sets BypassProviderThrottle, with
+	// no ladder stand-in named. An ASIN read out of a name -- a folder or
+	// file-stem stand-in (with the transcript-first flag off, and the
+	// provider fallback, the batch fetch searches one without naming it), a
+	// tag title -- is evidence: it is still looked up, but its answer gets no
+	// "Direct ASIN match" floor, no ASIN multiplier, no first-place tier and
+	// no strong status (identifier_stage.go). Before 2026-11-30 a folder named
+	// only by an ASIN had its answer scored 1.0.
+	proofASIN := ""
+	if asinToLookup != "" && (asinToLookup == ownASIN ||
+		(opts.BypassProviderThrottle && opts.StandInSource == "" && metadata.ASINQuery(searchTitle) == asinToLookup)) {
+		proofASIN = asinToLookup
 	}
 
 	// MULTI-COMBINATION FAN-OUT. Every search -- interactive and batch --
@@ -1236,7 +1291,7 @@ func (mfs *Service) searchMetadataForBook(
 	variants := buildQueryVariants(in.parsed, in.literal, in.rawQuery, searchAuthor, bookNarrator)
 	// "; "-separated, so sharesPerson can tell the names apart.
 	people := strings.Trim(searchAuthor+"; "+bookNarrator, "; ")
-	strong := newStrongCriteria(in.parsed, searchTitle, in.literal, asinToLookup, searchAuthor, bookRuntime)
+	strong := newStrongCriteria(in.parsed, searchTitle, in.literal, proofASIN, searchAuthor, bookRuntime)
 	fp := fanoutParams{
 		ctx: ctx, limiter: limiter, bookID: id, identity: searchIdentity, opts: opts, people: people, strong: strong,
 	}
@@ -1255,6 +1310,10 @@ func (mfs *Service) searchMetadataForBook(
 	go func() {
 		catalogCh <- mfs.runCatalogStage(ctx, book, in, searchTitle, rawTitle, searchSeries, asinToLookup, opts)
 	}()
+	// The identifier stage asks first (identifier_stage.go): the book's own
+	// ISBN and the ASIN/ISBN read out of its names, before any title
+	// question. Its answers are scored below like any title answer.
+	idHits, idAskedAudnexus := mfs.runIdentifierStage(fp, sources, in.ids)
 	states := mfs.runSearchFanout(fp, sources, variants)
 	// One Audnexus lookup per book: the own-ASIN fallback below, when it may
 	// run, is reserved first; otherwise one runtime fill.
@@ -1267,7 +1326,7 @@ func (mfs *Service) searchMetadataForBook(
 	// provider's.
 	needOwnASIN := asinToLookup != "" && !poolHasASINWithRuntime(states, asinToLookup) &&
 		asinLookupAllowed(opts, sources)
-	if !needOwnASIN {
+	if !needOwnASIN && !idAskedAudnexus {
 		mfs.enrichRuntimeByASIN(fp, states, bookRuntime, th)
 	}
 
@@ -1426,7 +1485,7 @@ func (mfs *Service) searchMetadataForBook(
 			// and a sibling that names no number ("The Final" for "The Final
 			// Four") is one the apply gate cannot refute: doubling it put it
 			// above the right answer, and bulk apply takes Candidates[0].
-			if asinToLookup != "" && strings.EqualFold(strings.TrimSpace(r.ASIN), asinToLookup) {
+			if proofASIN != "" && strings.EqualFold(strings.TrimSpace(r.ASIN), proofASIN) {
 				if strong.ownASINAgrees(r) {
 					rec.mul("asin_match", "ASIN match", 2.0,
 						"The result carries the book's own ASIN, names the book's position and no other, and agrees with the book on its title or on a runtime within 2%; it is ranked above every result that does not.")
@@ -1469,6 +1528,21 @@ func (mfs *Service) searchMetadataForBook(
 			cand := newSearchCandidate(r, srcName, score, rec.breakdown(), bookRuntime, transcriptionBoosted)
 			cand.TranscriptionRuntimeCheck = runtimeCheck
 			candidates = append(candidates, cand)
+		}
+	}
+
+	// The identifier stage's answers merge FIRST (first-wins dedupe), so a
+	// product an identifier found keeps the identifier as its source when a
+	// title question found it too. Scored by the same pipeline as every other
+	// answer: no floor, no boost (see identifier_stage.go).
+	for _, h := range idHits {
+		rs := []metadata.BookMetadata{h.result}
+		baseScores, baseTier := mfs.ScoreBaseCandidates(ctx, book, rs, searchWords)
+		first := len(candidates)
+		mergeResults(h.srcName, rs, baseScores, baseTier)
+		for i := first; i < len(candidates); i++ {
+			candidates[i].SearchQuerySource = h.source
+			candidates[i].SearchQuery = h.value
 		}
 	}
 
@@ -1543,7 +1617,7 @@ func (mfs *Service) searchMetadataForBook(
 			if seen.add(*result) {
 				score, asinBd := ScoreOneResultWithBreakdown(*result, searchWords, book.Title)
 				asinRec := recorderFrom(score, &asinBd)
-				if score <= 0 && !strong.siblingEvidence(*result) {
+				if score <= 0 && proofASIN != "" && !strong.siblingEvidence(*result) {
 					// A direct ASIN match always scores high: a score <= 0 means
 					// the title gave no search words, so the stored ASIN is the
 					// only evidence there is. The floor is withheld only on
@@ -1681,10 +1755,27 @@ func (mfs *Service) searchMetadataForBook(
 		candidates = mfs.RerankTopK(ctx, book, candidates)
 	}
 
+	if opts.StandInSource != "" {
+		for i := range candidates {
+			// An identifier-stage answer keeps the identifier as its source.
+			if IsIdentifierSource(candidates[i].SearchQuerySource) {
+				continue
+			}
+			candidates[i].SearchQuerySource = opts.StandInSource
+			candidates[i].SearchQuery = opts.StandInQuery
+			candidates[i].TranscriptDisagrees = opts.StandInDisagrees
+		}
+	}
 	recordCatalogStageStats(ctx, candidates)
 	searchFanoutLog.Debug("search returning %d candidates for %s (%d variants)", len(candidates),
 		logger.SanitizeLogValue(searchTitle), len(variants))
 
+	// The row's identity is the question the batch fetch's PRIMARY stand-in
+	// asks (SearchOptions.RowQuery), not this rung's: see SearchOptions.
+	rowIn := in
+	if strings.TrimSpace(opts.RowQuery) != "" {
+		rowIn = mfs.resolveSearchInputs(book, opts.RowQuery, opts.RowAuthor, narrator)
+	}
 	return &SearchMetadataResponse{
 		Results:             candidates,
 		Query:               searchTitle,
@@ -1693,8 +1784,8 @@ func (mfs *Service) searchMetadataForBook(
 		SourcesAnswered:     sourcesAnswered,
 		SourcesAsked:        sourcesAsked,
 		SourcesASINAnswered: slices.DeleteFunc(asinHeard, func(n string) bool { _, failed := lookupFailed[n]; return failed }),
-		InputFingerprint:    in.fingerprint(book.Title),
-		LegacyFingerprint:   in.legacyFingerprint(book.Title),
+		InputFingerprint:    rowIn.fingerprint(book.Title),
+		LegacyFingerprint:   rowIn.legacyFingerprint(book.Title),
 		BookASIN:            trimmedASIN(book),
 		carryFilter:         strong.filterCarried,
 		sourceErrs:          sourceErrs,
@@ -1703,6 +1794,8 @@ func (mfs *Service) searchMetadataForBook(
 		catalogAnswered:     catalogMatch != nil,
 		carryFromHash:       opts.CarryFromSourceHash,
 		carryFromRow:        opts.CarryFromRow,
+		standIn:             opts.StandInSource,
+		ladderRung:          opts.LadderRung,
 	}, nil
 }
 

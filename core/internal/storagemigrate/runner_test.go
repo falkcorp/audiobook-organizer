@@ -146,18 +146,43 @@ func resumesExactly(t *testing.T, rows int, source []storage.Range) {
 // CPU() migration over 8 planned shards steps every item exactly once, in
 // parallel, and writes each exactly once; the race detector sees no shared
 // mutable state between the workers.
+//
+// "In parallel" is proved by a barrier, not by sampling how many steps
+// overlapped (a step is microseconds long, so on a loaded machine the
+// workers can run one after another by scheduling luck alone): the first
+// steps hold at a rendezvous until every worker the loop will start (the
+// CPU() count, capped at the 8 shards) is inside a step at the same moment.
+// A migration that runs its shards one at a time never reaches it, and the
+// deadlock guard turns that into a loud failure instead of a hang.
 func TestDataMigrationShardsDisjoint(t *testing.T) {
-	const rows = 2000
+	const rows, shards = 2000, 8
 	e := newEnv(t, rows)
 	var mu sync.Mutex
 	steps := map[string]int{}
-	var running, peak atomic.Int64
 	m := recount(tasks.CPU())
+	// The workers the loop starts: Parallelism.Workers() over the shards
+	// (tasks.ForEach starts min(workers, items)).
+	want := min(m.Parallelism.Workers(), shards)
+	var inside atomic.Int64
+	rendezvous := make(chan struct{}) // closed when want steps are inside at once
+	var guardFired atomic.Bool
 	inner := m.Step
 	m.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
-		n := running.Add(1)
-		defer running.Add(-1)
-		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+		select {
+		case <-rendezvous: // already proved; later steps run free
+		default:
+			if int(inside.Add(1)) == want {
+				close(rendezvous)
+			} else {
+				select {
+				case <-rendezvous:
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(20 * time.Second): // deadlock guard only
+					guardFired.Store(true)
+					return fmt.Errorf("only %d of %d workers were inside a step at once after 20s: the shards are not running in parallel", inside.Load(), want)
+				}
+			}
 		}
 		mu.Lock()
 		steps[string(kv.Key)]++
@@ -165,9 +190,12 @@ func TestDataMigrationShardsDisjoint(t *testing.T) {
 		runtime.Gosched()
 		return inner(ctx, kv, w)
 	}
-	r := e.runner(storagemigrate.Options{ChunkItems: 64, PlanShards: func(tasks.Parallelism) int { return 8 }}, m)
+	r := e.runner(storagemigrate.Options{ChunkItems: 64, PlanShards: func(tasks.Parallelism) int { return shards }}, m)
 	db, err := e.boot(context.Background(), r)
 	if err != nil {
+		if guardFired.Load() {
+			t.Fatalf("the shards did not run in parallel: %v", err)
+		}
 		t.Fatal(err)
 	}
 	stats, err := r.Report(context.Background(), db)
@@ -176,6 +204,11 @@ func TestDataMigrationShardsDisjoint(t *testing.T) {
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-rendezvous:
+	default:
+		t.Fatalf("%d workers were never inside a step at the same time on %d CPUs: the shards did not run in parallel", want, runtime.NumCPU())
 	}
 	for n := 1; n <= rows; n++ {
 		if c := steps[string(item(n))]; c != 1 {
@@ -188,11 +221,8 @@ func TestDataMigrationShardsDisjoint(t *testing.T) {
 			t.Errorf("item %d = %q, want 1", n, got[n])
 		}
 	}
-	if len(stats) != 1 || stats[0].Shards != 8 || stats[0].Items["converted"] != rows || stats[0].State != datamigrate.StateDone {
-		t.Fatalf("stats = %+v, want 8 shards, %d converted, done", stats, rows)
-	}
-	if runtime.NumCPU() > 1 && peak.Load() < 2 {
-		t.Fatalf("at most %d step ran at once on %d CPUs: the shards did not run in parallel", peak.Load(), runtime.NumCPU())
+	if len(stats) != 1 || stats[0].Shards != shards || stats[0].Items["converted"] != rows || stats[0].State != datamigrate.StateDone {
+		t.Fatalf("stats = %+v, want %d shards, %d converted, done", stats, shards, rows)
 	}
 }
 

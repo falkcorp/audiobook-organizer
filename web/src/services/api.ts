@@ -1502,6 +1502,69 @@ export async function getBook(id: string): Promise<Book> {
   return body.data;
 }
 
+/** The per-book outcome ledger's stages (internal/outcomes). */
+export type OutcomeStage =
+  | 'metadata_search'
+  | 'candidate_apply'
+  | 'tag_write'
+  | 'cover_embed'
+  | 'verify_after_write'
+  | 'rename';
+
+export interface BookOutcomeRow {
+  stage: OutcomeStage;
+  result: 'ok' | 'failed';
+  reason?: string;
+  at: string;
+  op_id?: string;
+  detail?: string;
+  file_id?: string;
+}
+
+/** Older entries folded into one compressed record per book and stage. */
+export interface BookOutcomeArchive {
+  count: number;
+  first: string;
+  last: string;
+  by_reason: Record<string, number>;
+}
+
+export interface BookOutcomes {
+  latest: Partial<Record<OutcomeStage, BookOutcomeRow>>;
+  recent_failures: BookOutcomeRow[];
+  archive: Partial<Record<OutcomeStage, BookOutcomeArchive>>;
+}
+
+export interface BookOutcomesArchived {
+  stage: OutcomeStage;
+  archived: BookOutcomeRow[];
+  archived_total: number;
+  /** True when archived_total exceeds the rows returned. */
+  truncated: boolean;
+}
+
+/** GET /audiobooks/:id/outcomes: the book's latest outcome per stage, recent failures and archive summaries. */
+export async function getBookOutcomes(id: string, stage?: OutcomeStage): Promise<BookOutcomes> {
+  const q = stage ? `?stage=${encodeURIComponent(stage)}` : '';
+  const response = await apiFetch(`${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes${q}`);
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the book history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
+/** The folded older entries of one stage ("show older"). */
+export async function getBookOutcomesArchived(
+  id: string,
+  stage: OutcomeStage
+): Promise<BookOutcomesArchived> {
+  const response = await apiFetch(
+    `${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes?archived=${encodeURIComponent(stage)}`
+  );
+  if (!response.ok) throw await buildApiError(response, 'Failed to load older history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
 /** Page size the quick search walks its results with. */
 export const SEARCH_PAGE_SIZE = 50;
 
@@ -2099,7 +2162,11 @@ export async function rescanBookFiles(bookId: string): Promise<RescanBookResult>
 
 // Flags ONE book for a full re-read by the next scan. Precise: unchanged
 // siblings in the same directory are still skipped, unlike a folder scan with
-// force_update, which re-reads everything in scope.
+// force_update, which re-reads everything in scope. Rejects with 409
+// (OUTSIDE_SCAN_SCOPE) when the book's folder is outside every import path, the
+// library root and the iTunes media root: a scan would not walk it, so nothing
+// is flagged. Add the folder as an import path and retry, or scan it with
+// force_update.
 export async function forceRescanBook(
   bookId: string
 ): Promise<{ book_id: string; needs_rescan: boolean }> {
@@ -4172,6 +4239,16 @@ export interface MetadataCandidate {
   /** Read from the local author catalog (harvested Audible listings) rather
    *  than asked of the provider live. Source stays the provider's name. */
   from_catalog?: boolean;
+  /** Which stand-in question the batch fetch asked to find this candidate:
+   *  'transcribed_title' (the audio intro's title), 'title' (the book's own),
+   *  'folder_title' or 'file_stem'. Absent on a row cached before the ladder. */
+  search_query_source?: string;
+  /** The text that stand-in searched for. */
+  search_query?: string;
+  /** True when the book's audio intro names a different work than the book's
+   *  own title, so the transcript-first search may have asked about the wrong
+   *  book. Such a candidate is review-only, never auto-applied. */
+  transcript_disagrees?: boolean;
   /** The additive score component contributed by the duration signal, banded by
    *  |candidate - book| / book: <5% -> +20, <10% -> +15, <20% -> +10,
    *  >50% -> -10, >100% -> -20. Zero when either side lacks a duration.
@@ -4919,7 +4996,13 @@ export interface CandidateBookInfo {
  * candidate fetch replaces them).
  */
 export type UnreviewableStatus =
-  'no_candidates' | 'resolved_no_candidates' | 'decode_error' | 'identity_stale';
+  | 'no_candidates'
+  | 'resolved_no_candidates'
+  | 'decode_error'
+  | 'identity_stale'
+  // The book is outside the Library's default view (trashed, quarantined, not
+  // the primary version): its own chip, never counted in `unreviewable`.
+  | 'outside_view';
 
 export interface CandidateResult {
   book: CandidateBookInfo;
@@ -5097,7 +5180,7 @@ export interface CachedMetadataEntry {
   fetched_at: string;
   candidate_count: number;
   is_fresh: boolean;
-  review_status: '' | 'pending' | 'matched' | 'no_match';
+  review_status: '' | 'pending' | 'matched' | 'no_match' | 'audio_confirmed' | 'auto_filled';
 }
 
 // listCachedCandidates returns the list of books that have a cached
@@ -5238,7 +5321,11 @@ export type ReviewChip =
   | 'resolved_no_candidates'
   | 'identity_stale'
   | 'stale'
-  | 'deferred';
+  | 'deferred'
+  | 'outside_view'
+  | 'failed_search'
+  | 'failed_apply'
+  | 'failed_files';
 
 /**
  * The filter half of a view=page request: everything that decides WHICH rows
@@ -5304,6 +5391,10 @@ export interface ReviewFacets {
     /** Retitled since their search (02-PR5b); optional so an older server parses. */
     identity_stale?: number;
   };
+  /** Rows whose book is outside the Library's default view; absent from an older server. */
+  outside_view?: number;
+  /** In-scope books whose latest outcome in a stage group failed; absent from an older server. */
+  failed?: Partial<Record<'search' | 'apply' | 'files', number>>;
   sources: Record<string, number>;
   runtime_hidden: number;
   /** Identification state counts (02-PR4); absent from an older server. */
@@ -6094,11 +6185,26 @@ export async function runTask(name: string): Promise<Operation | { message: stri
   return response.json();
 }
 
-export async function runMaintenanceWindow(): Promise<void> {
+export interface RunMaintenanceWindowResult {
+  message: string;
+  /** True when a maintenance run was already queued or running, so none was started (the response's `folded`). */
+  folded: boolean;
+  /** The new run's id, or the active run's id when folded. */
+  runId: string;
+}
+
+export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
   const response = await apiFetch(`${API_BASE}/maintenance-window/run`, { method: 'POST' });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to run maintenance window');
   }
+  const body = await response.json().catch(() => null);
+  const data = body?.data ?? body ?? {};
+  return {
+    message: typeof data.message === 'string' ? data.message : 'Maintenance window triggered',
+    folded: data.folded === true,
+    runId: typeof data.run_id === 'string' ? data.run_id : '',
+  };
 }
 
 export async function updateTaskConfig(

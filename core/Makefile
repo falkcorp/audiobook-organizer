@@ -1,7 +1,7 @@
 # file: core/Makefile
-# version: 1.6.0
+# version: 1.6.1
 # guid: 9ab46d35-36d2-4a7e-8b04-cddc8030d483
-# last-edited: 2026-11-08
+# last-edited: 2026-12-02
 
 # core's own Makefile (12 §12.3.11). It must run from an export of core/ alone
 # (12 SC4) and, after the split, the core repo has nothing else, so every
@@ -58,9 +58,18 @@ vet:
 ## passes it empty in the root repo's merge queue (owner 2026-11-20), where
 ## the race detector does not run. -covermode=atomic is explicit so the
 ## profile has the same mode either way (it is -race's default).
+##
+## -timeout 40m is go test's limit for each test binary. It was 25m until
+## 2026-12-02: examples/hello's boot crash matrix is CPU-bound under -race and
+## the package took 1467 s, 1451 s and 1066 s on a 4-vCPU runner against 1500 s,
+## then 1500 s on a loaded one (PR 5158). 40m gives the package 60
+## percent more time than 1500 s and stays inside core-ci.yml's step limit (50 minutes, 60
+## for the merge queue) with the build and vet that run before this target
+## and the gates after it; a hung test now prints Go's goroutine dump at 40m
+## instead of 25m. test-nightly keeps 25m: its job limit is 30 minutes.
 TEST_SHORT_RACE ?= -race
 test-short:
-	go test ./... -short $(TEST_SHORT_RACE) -covermode=atomic -count=1 -timeout 25m -coverprofile=coverage.out
+	go test ./... -short $(TEST_SHORT_RACE) -covermode=atomic -count=1 -timeout 40m -coverprofile=coverage.out
 
 ## test-nightly: everything -short skips (property tests and the rest), for
 ## nightly.yml's core job. Not part of ci.

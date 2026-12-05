@@ -223,9 +223,11 @@ def wait(url: str, timeout: float, host: str, unit: str, previous: str | None = 
                         print(
                             f"ERROR: {unit} on {host} exited with status 78: the binary refused to start, "
                             "and restarting it cannot help. Read the journal "
-                            f"(`journalctl -u {unit} -n 20`); its last lines say which of two refusals it is. "
+                            f"(`journalctl -u {unit} -n 20`); its last lines say which refusal it is. "
                             "A store refusal ends with `install <release> first`: "
                             "install the release the log names first. "
+                            "If it says a cutover step's record does not decode, do not restart: "
+                            "report the record and keep the store as it is. "
                             "A configuration refusal (a retired setting name, HEAD's flat keys in "
                             "the --config file, or HEAD's old home settings file) "
                             "names a setting or a file: "

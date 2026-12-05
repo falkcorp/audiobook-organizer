@@ -5,7 +5,12 @@
 
 package outbox
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"github.com/falkcorp/mediacore/tasks"
+)
 
 // TestHooks are the crash-injection seams of the relay (hooks): each runs
 // inside the step it names, after that step's last durable write was staged
@@ -73,3 +78,38 @@ func FaultKind(err error) string { return faultKind(err) }
 
 // Running reports whether a relay run is in its loop.
 func (o *Outbox) Running() bool { return o.running.Load() }
+
+// RelayHold parks chosen relay runs at the top of their body: a run Held
+// answers true for waits for Gate to close (or its own cancel) before it enters
+// relayBody, and calls Parked once, when it starts waiting. Every other run goes
+// straight into relayBody.
+type RelayHold struct {
+	Held   func(id tasks.RunID) bool
+	Gate   <-chan struct{}
+	Parked func(id tasks.RunID)
+}
+
+// RelayDefinitionHeld is RelayDefinition with one change: its body honours h
+// first. The Common is the production definition's, as given, so the executor
+// sees the same kind, key, timeout, schedule and permissions; only the body is
+// wrapped. A parked run is an ordinary running run to the executor (it holds
+// the kind's key, folds a second start, and is cancelled and shut down like any
+// other), but it delivers nothing and Running reports false.
+func (o *Outbox) RelayDefinitionHeld(h RelayHold) tasks.Definition {
+	return tasks.Task(RelayKind, tasks.TaskSpec[struct{}, struct{}]{
+		Common: tasks.CommonOf(o.RelayDefinition()),
+		Run: func(rc *tasks.RC, p struct{}) (struct{}, error) {
+			if h.Held != nil && h.Held(rc.RunID()) {
+				if h.Parked != nil {
+					h.Parked(rc.RunID())
+				}
+				select {
+				case <-h.Gate:
+				case <-rc.Context().Done():
+					return struct{}{}, context.Cause(rc.Context())
+				}
+			}
+			return o.relayBody(rc, p)
+		},
+	})
+}

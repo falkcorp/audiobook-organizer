@@ -1,7 +1,7 @@
 // file: internal/server/flight_recorder_test.go
-// version: 1.1.2
+// version: 1.2.0
 // guid: 2871ad47-cc1c-48ee-a8a8-51b2ac987666
-// last-edited: 2026-11-08
+// last-edited: 2026-12-04
 
 package server
 
@@ -138,4 +138,24 @@ func TestDiagnosticsTracesRoutes_Permissions(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Equal(t, "go 1.27 trace", w.Body.String())
 	require.Equal(t, "application/octet-stream", w.Header().Get("Content-Type"))
+}
+
+// The production resume guard is installed by wireServerFromContainer, on the
+// registry the container builds. The registry's own tests install their own
+// guard, so they cannot see it go missing: this builds a server through
+// NewServer (setupTestServer) and asks the registry, as an automatic resume
+// does, about a stored file-moving run holding two keys that differ only in
+// case. Deleting the SetResumeParamsGuard call in registry_wire.go fails it.
+func TestNewServerInstallsTheResumeParamsGuard(t *testing.T) {
+	srv, cleanup := setupTestServer(t)
+	defer cleanup()
+	require.NotNil(t, srv.opRegistry)
+
+	for _, id := range []string{"metadata.batch-apply-cached", "metadata.apply-when-scanned", "metadata.batch-save", "library.bulk-write-back"} {
+		err := srv.opRegistry.ResumeRefusalForTest(id, []byte(`{"book_ids":["b1"],"rename":true,"RENAME":false}`))
+		require.Error(t, err, "%s: a stored colliding run must be refused an automatic resume", id)
+		require.Contains(t, err.Error(), "case-variant duplicate keys; restart it")
+		require.NoError(t, srv.opRegistry.ResumeRefusalForTest(id, []byte(`{"book_ids":["b1"],"rename":false}`)))
+	}
+	require.NoError(t, srv.opRegistry.ResumeRefusalForTest("library.scan", []byte(`{"a":1,"A":2}`)))
 }

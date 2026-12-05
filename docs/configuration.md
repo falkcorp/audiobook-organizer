@@ -184,6 +184,28 @@ the general rules above, with no special precedence of their own.
 | `ABO_BOOKS_DOWNLOAD_DISCOVERY_ENABLED` | bool | `false` | |
 | `ABO_BOOKS_DOWNLOAD_MOVE_ENABLED` | bool | `false` | |
 
+`deluge_path_mappings` (operator file or settings, a list of `{"from", "to"}`
+rows) maps the save paths Deluge reports to the directories this host sees the
+same files under. Set it when Deluge runs in a container: a save path such as
+`/container/downloads` is otherwise used as spelled, so discovery cannot match the
+torrent to a book or import it, the import's torrent link check fails, and the
+protected-path cache protects a prefix no file on this host is under. Both
+prefixes must be absolute; the longest matching `from` wins, on a path
+separator boundary, and a path holding `..` is never mapped. It is a stored
+setting like `itunes.path_mappings`: set it through the settings API or the
+operator file. After the config flip it stays in the stored settings until M6
+carries it to `core.library.mappings` (Source `download:deluge`); there is no
+environment name for it until then.
+
+`GET /api/v1/deluge/discover?stranded=true` (or
+`scripts/deluge_stranded_preview.py`) lists stranded downloads without changing
+anything: labeled torrents Deluge finished, or lost the metadata of, whose
+content is in no book, each with a status (`finished`, `metadata_lost`,
+`not_on_disk`) and a reason. Cross-check each one before importing: a
+download that was imported without its torrent link and then organized as a
+copy can still be listed, because discovery matches paths against each book's
+current file path, not against every file row.
+
 A value from an operator layer locks its key. A write to a locked Deluge key is
 refused like any other. The password is a secret: it is write-only, is never
 returned by `GET /api/v1/config` (not even masked) and is never logged.
@@ -293,6 +315,7 @@ The full list, with the refuse or warn verdict for each name, is
 | `DELUGE_DISCOVERY_LABEL` | `ABO_BOOKS_DOWNLOAD_DISCOVERY_LABEL` | warn |
 | `DELUGE_DISCOVERY_ENABLED` | `ABO_BOOKS_DOWNLOAD_DISCOVERY_ENABLED` | warn |
 | `DELUGE_MOVE_ENABLED` | `ABO_BOOKS_DOWNLOAD_MOVE_ENABLED` | warn |
+| `DELUGE_PATH_MAPPINGS` | `ABO_CORE_LIBRARY_MAPPINGS` (entries with Source `download:deluge`) | warn |
 
 `OPENAI_API_KEY` is not retired: it is still read, as a second name for
 `integrations.ai.openai.api_key`. Convert values as you rename them: bools become

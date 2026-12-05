@@ -72,10 +72,30 @@ func ConfigCheckOptions(boot BootInputs) app.Options {
 // swap slot are looked for where core put the rest of the state. It creates
 // the state directory when it is absent, as the boot would.
 func ResolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs) (dbPath, stateDir string, err error) {
+	return resolveBootPaths(ctx, mod, boot, false)
+}
+
+// ResolveBootPathsReadOnly is ResolveBootPaths for a command that only reads
+// the store (diagnostics query --raw, a reserved-prefs listing): the same
+// layers and refusals, but it creates no state directory. Where none exists
+// it refuses, naming the way out (app.ResolveStorageReadOnly), as the offline
+// commands that declare themselves read-only do.
+func ResolveBootPathsReadOnly(ctx context.Context, mod module.Module, boot BootInputs) (dbPath, stateDir string, err error) {
+	return resolveBootPaths(ctx, mod, boot, true)
+}
+
+// resolveBootPaths is ResolveBootPaths; readOnly (a command that only reads
+// the store) resolves through app.ResolveStorageReadOnly, which creates no
+// state directory and refuses where none exists.
+func resolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs, readOnly bool) (dbPath, stateDir string, err error) {
 	if err := RefuseOperatorLayers(boot.ConfigFile, os.Environ()); err != nil {
 		return "", "", err
 	}
-	dbPath, stateDir, err = app.ResolveStorage(ctx, bootOptions(boot), []module.Module{mod}, "")
+	if readOnly {
+		dbPath, stateDir, err = app.ResolveStorageReadOnly(ctx, bootOptions(boot), []module.Module{mod})
+	} else {
+		dbPath, stateDir, err = app.ResolveStorage(ctx, bootOptions(boot), []module.Module{mod}, "")
+	}
 	if err != nil {
 		return "", "", err
 	}

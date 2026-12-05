@@ -1289,6 +1289,7 @@ func bookToSummary(b *Book) BookSummary {
 		NarratorsJSON:        b.NarratorsJSON,
 		TranscribedTitle:     b.TranscribedTitle,
 		CreatedAt:            b.CreatedAt,
+		AddedAt:              b.AddedAt,
 		UpdatedAt:            b.UpdatedAt,
 		MetadataUpdatedAt:    b.MetadataUpdatedAt,
 		IsPrimaryVersion:     b.IsPrimaryVersion,
@@ -3001,6 +3002,13 @@ type bookWriteOpts struct {
 	// replaces (pebble_store_author_books_trust.go).
 	creditIDs      []int
 	creditIDsGiven bool
+	// keepUpdatedAt writes the row with the UpdatedAt it already had instead of
+	// stamping the write time. UpdatedAt is "the book's metadata changed since
+	// it was last saved to its files" to metadata.batch-save (it skips a book
+	// whose UpdatedAt is not after LastWrittenAt), so a write that only fills a
+	// field no tag carries must not move it. Only ModifyBookPreservingUpdatedAt
+	// sets it (modify_book_preserving_updated_at.go).
+	keepUpdatedAt bool
 }
 
 // updateBookLockedMode is UpdateBook's body with the variations in opts. The
@@ -3045,6 +3053,11 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	}
 	now := time.Now()
 	book.UpdatedAt = &now
+	if opts.keepUpdatedAt {
+		// The stored stamp, not whatever the caller left on the row: nil stays
+		// nil. now still dates the trash stamp and a series-object drop below.
+		book.UpdatedAt = oldBook.UpdatedAt
+	}
 	if !opts.legacyTrash {
 		enforceTrashStamp(book, oldBook, now)
 	}
@@ -3101,6 +3114,16 @@ func (p *PebbleStore) updateBookLockedMode(id string, book *Book, opts bookWrite
 	// the old object would leave the book displaying the author it just left.
 	if book.Author == nil && !opts.authorAsGiven {
 		book.Author = oldBook.Author
+	}
+	// AddedAt, like CreatedAt, is not something a whole-row UpdateBook caller
+	// means to clear: a nil there is a row built without it (a projection, or
+	// a Book literal), and dropping it would put an organize copy back on top
+	// of Recently Added. The read-modify-write paths (authorAsGiven) hand
+	// their callback the stored row, so a nil there is deliberate -- an undo
+	// of the added-at backfill restores "no value" through ModifyBook -- and
+	// is written as given.
+	if book.AddedAt == nil && !opts.authorAsGiven {
+		book.AddedAt = oldBook.AddedAt
 	}
 	//
 	// Series, unlike Author, is held to SeriesID on every write (create and

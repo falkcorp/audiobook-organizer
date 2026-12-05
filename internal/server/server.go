@@ -1,7 +1,7 @@
 // file: internal/server/server.go
-// version: 2.117.0
+// version: 2.117.1
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-19
+// last-edited: 2026-11-29
 
 package server
 
@@ -67,6 +67,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
@@ -224,10 +225,13 @@ type Server struct {
 	scanService            *scanner.ScanService
 	organizeService        *OrganizeService
 	metadataFetchService   *metafetch.Service
-	systemService          *sysinfo.SystemService
-	metadataStateService   *metafetch.MetadataStateService
-	dashboardService       *sysinfo.DashboardService
-	olService              *metafetch.OpenLibraryService
+	// outcomeLedger is the per-book outcome ledger (internal/outcomes); nil when the
+	// store has no Pebble handle, in which case nothing records and readers are empty.
+	outcomeLedger        *outcomes.Ledger
+	systemService        *sysinfo.SystemService
+	metadataStateService *metafetch.MetadataStateService
+	dashboardService     *sysinfo.DashboardService
+	olService            *metafetch.OpenLibraryService
 	// releasePebbleMetricsSources undoes registerPebbleMetricsSources; nil until it runs.
 	releasePebbleMetricsSources func()
 	dedupCache                  *cache.Cache[gin.H]
@@ -476,6 +480,10 @@ type Server struct {
 	guestPolicy         guestPolicyEnsurer
 	guestPolicyErr      error
 	guestPolicyOverride guestPolicyEnsurer
+	// cloudflareHTTP is the HTTP client every Cloudflare API client this server
+	// builds (the guest e-mail policy, the service-token API and the books policy)
+	// sends through; nil is those clients' own default (WithCloudflareHTTPClient).
+	cloudflareHTTP *http.Client
 	// guestTokens: the per-guest Cloudflare service token clients and test
 	// overrides (guest_service_tokens.go).
 	guestTokens guestTokenState
@@ -810,6 +818,24 @@ type serverOptions struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
+	// cloudflareHTTP is WithCloudflareHTTPClient's client.
+	cloudflareHTTP *http.Client
+}
+
+// WithCloudflareHTTPClient is the HTTP client the server's Cloudflare API
+// clients send through: the guest e-mail policy client (invite_guest_access.go),
+// the service-token API client and the books-policy client
+// (guest_service_tokens.go). nil, and the absence of the option, leaves each
+// client its own default (a client with its timeout and no transport of its
+// own, so it goes through http.DefaultTransport), which is production's.
+//
+// A test passes a client whose transport is its Cloudflare fake instead of
+// swapping http.DefaultTransport: that swap is a process-wide write, and the
+// restore at the test's end races the server's background goroutines (the
+// accept-time policy sync, the revoke on a disabled account), which keep reading
+// the global until the server's work has drained.
+func WithCloudflareHTTPClient(c *http.Client) ServerOption {
+	return func(o *serverOptions) { o.cloudflareHTTP = c }
 }
 
 // WithAccessAllowList is the read of the Cloudflare Access allow-list
@@ -977,6 +1003,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	flightRec := newFlightRecorder(log)
 	server := &Server{
 		startExtend:            so.extend,
+		cloudflareHTTP:         so.cloudflareHTTP,
 		store:                  store,
 		bgCtx:                  bgCtx,
 		bgCancel:               bgCancel,
@@ -1395,6 +1422,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// Wire post-folder auto-organize hook (breaks scanner→organizer import cycle).
 	server.scanService.AutoOrganizeFn = server.autoOrganizeScannedBooks
 
+	// Keep scans off files of torrents still below 100% (process-global, like
+	// SetScanHooks): the scanner takes the lookup, not a download client.
+	scanner.SetUnfinishedDownloadsSource(delugeUnfinishedDownloads)
+
 	// Note: the search index is opened in Start(), not here, so
 	// tests that construct a Server without calling Start don't
 	// leak Bleve file handles.
@@ -1429,6 +1460,18 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 
 		// Also wire into the metafetch service so cover-art embeds use the guard.
 		server.metadataFetchService.SetSafeWriteDeps(deps)
+
+		// The outcome ledger and the file-event ledger, both over the one Pebble
+		// handle. A store without one (a mock) leaves them off: recording is a
+		// no-op, never an error. FileEventTagsWritten was never emitted in
+		// production before SetProvenance: no caller set the write's Provenance.
+		if ledger := outcomes.NewFromStore(store, outcomeLedgerOptions()...); ledger != nil {
+			server.outcomeLedger = ledger
+			server.metadataFetchService.SetOutcomes(ledger)
+		}
+		if ps := database.AsPebbleStore(store); ps != nil {
+			server.metadataFetchService.SetProvenance(ps)
+		}
 
 		// Every apply's file work (single-book, batch, auto-fetch and their
 		// restart replays) takes the process-wide path lock itself, on the path
@@ -1731,7 +1774,7 @@ func (server *Server) autoOrganizeScannedBooks(ctx context.Context, books []scan
 	// "" for its op ID. Outside a tracked op the ID is "" and no rows are
 	// written.
 	stats, err := server.organizeService.PerformOrganizeStats(ctx,
-		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx)}, l)
+		&organizer.Request{BookIDs: ids, OperationID: maintenanceplugin.OpIDFromContext(ctx), RequireReadableAudio: true}, l)
 	if stats != nil {
 		// Organize runs as a hook inside library.scan, so its adopt / suffix /
 		// skip counts reach the operator only through the scan op's result.
@@ -1851,4 +1894,26 @@ func registerAll(s *Server, reg *opsregistry.Registry) []error {
 // port wave adds the fields its bundles use, taken from s.store here.
 func (s *Server) catalogDeps() opscatalog.Deps {
 	return opscatalog.Deps{}
+}
+
+// outcomeLedgerOptions injects the settings the outcome ledger needs: how long
+// failures stay as individual rows (zero keeps the package default) and the
+// library root whose text must never be stored or served. internal/outcomes
+// reads no config itself.
+func outcomeLedgerOptions() []outcomes.Option {
+	settings := config.Snapshot // the one read of the façade; both options go through it
+	return []outcomes.Option{
+		outcomes.WithRetentionFunc(func() outcomes.Retention {
+			c := settings()
+			r := outcomes.DefaultRetention()
+			if c.OutcomeRecentDays > 0 {
+				r.Window = time.Duration(c.OutcomeRecentDays) * 24 * time.Hour
+			}
+			if c.OutcomeRecentPerStage > 0 {
+				r.MinRecent = c.OutcomeRecentPerStage
+			}
+			return r
+		}),
+		outcomes.WithRedactRoots(func() []string { return []string{settings().RootDir} }),
+	}
 }

@@ -106,3 +106,36 @@ func TestNormalizeDurationSecUnknownUnchanged(t *testing.T) {
 		t.Errorf("NormalizeDurationSec(size, 0)=%d want 0 (unchanged)", got)
 	}
 }
+
+func TestDurationTooLongForFile(t *testing.T) {
+	const fiveMB = 5_100_000
+	tests := []struct {
+		name        string
+		fileSize    int64
+		durationSec int
+		bitrateKbps int
+		want        bool
+	}{
+		// The measured defect: 5.1 MB at 77 kbps is ~530 s, stored as 11,435 s.
+		{"bad read, below the codec floor", fiveMB, 11_435, 0, true},
+		{"bad read, bitrate known", fiveMB, 11_435, 77, true},
+		{"real duration at its bitrate", fiveMB, 533, 77, false},
+		{"real duration, no bitrate", fiveMB, 533, 0, false},
+		// Within the floor but more than twice what the stated bitrate holds:
+		// a partial download whose header declares the whole file.
+		{"twice the bitrate's length", bytesForKbps(600, 64), 1_500, 64, true},
+		{"VBR slack", bytesForKbps(600, 64), 1_100, 64, false},
+		// A low-bitrate file is not too long just because a default bitrate
+		// would say so: callers pass 0 for a guessed bitrate.
+		{"12 kbps file, bitrate unknown", bytesForKbps(3600, 12), 3600, 0, false},
+		{"unknown size", 0, 11_435, 77, false},
+		{"unknown duration", fiveMB, 0, 77, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := DurationTooLongForFile(tt.fileSize, tt.durationSec, tt.bitrateKbps); got != tt.want {
+				t.Errorf("DurationTooLongForFile(%d, %d, %d) = %v, want %v", tt.fileSize, tt.durationSec, tt.bitrateKbps, got, tt.want)
+			}
+		})
+	}
+}

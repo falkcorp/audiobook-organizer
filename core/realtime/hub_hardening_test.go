@@ -8,6 +8,7 @@ package realtime_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -121,6 +122,7 @@ func TestHub_RedactOutputIsFramed(t *testing.T) {
 		events.Publish(c.cor, context.Background(), topicRetired, "", Retired{Ward: w})
 	}
 	var wards []string
+	delivered := map[string]bool{}
 	for range 3 {
 		en, id := rd.nextData()
 		if id == "" || en.Topic != tRetired {
@@ -131,15 +133,34 @@ func TestHub_RedactOutputIsFramed(t *testing.T) {
 			t.Fatalf("data %s: %v", en.Data, err)
 		}
 		wards = append(wards, r.Ward)
+		delivered[id] = true
 	}
 	slices.Sort(wards)
 	if want := []string{"carriage", "plain", "pretty"}; !slices.Equal(wards, want) {
 		t.Errorf("wards = %v, want %v (the forged and the broken ones withheld)", wards, want)
 	}
 	rd.quiet(80 * time.Millisecond)
+	// Every line on the wire must be one the hub framed itself. Matching the
+	// forged bytes by prefix is not enough: a real id is "<random 16-hex boot
+	// nonce>-<seq>", so a check for "id: 999" fires on the 1 in 4096 boots whose
+	// nonce starts with 999. Instead an id: line must name a frame delivered
+	// above, and a data: line must hold a whole envelope of this stream.
 	for range len(rd.lines) {
-		if l := <-rd.lines; strings.HasPrefix(l, "id: 999") || strings.Contains(l, "core.stream.closed") {
-			t.Errorf("a forged frame reached the wire: %q", l)
+		l := <-rd.lines
+		switch {
+		case l == "", strings.HasPrefix(l, ":"), strings.HasPrefix(l, "retry: "):
+		case strings.HasPrefix(l, "id: "):
+			if !delivered[strings.TrimPrefix(l, "id: ")] {
+				t.Errorf("a forged frame reached the wire: %q (delivered ids %v)", l, slices.Sorted(maps.Keys(delivered)))
+			}
+		case strings.HasPrefix(l, "data: "):
+			var en realtime.Envelope
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(l, "data: ")), &en); err != nil ||
+				(en.Topic != tRetired && en.Topic != "core.stream.opened.v1") {
+				t.Errorf("a forged frame reached the wire: %q", l)
+			}
+		default:
+			t.Errorf("a forged frame field reached the wire: %q", l)
 		}
 	}
 }

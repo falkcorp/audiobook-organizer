@@ -35,7 +35,7 @@ func scanDerivedLibraryState(dst, scanned *database.Book) *string {
 	if scanned.LibraryState == nil {
 		return nil
 	}
-	if dst.LibraryState != nil && *scanned.LibraryState == libraryStateImported {
+	if dst.LibraryState != nil && *scanned.LibraryState == LibraryStateImported {
 		return nil
 	}
 	return scanned.LibraryState

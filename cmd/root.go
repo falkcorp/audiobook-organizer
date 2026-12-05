@@ -313,6 +313,9 @@ func init() {
 		if cmd.Annotations[skipAppInitAnnotation] == "true" {
 			return nil
 		}
+		if appInitReadOnly(cmd) {
+			return initConfigMode(true)
+		}
 		return initConfig()
 	}
 
@@ -428,14 +431,45 @@ broken tags or filename fallbacks without running a full scan.`,
 // config projection, no playlist or database directories.
 const skipAppInitAnnotation = "audiobook-organizer/skip-app-init"
 
-func initConfig() error {
-	// The operator layers alone (ABO's compiled defaults, the operator file
-	// --config or ABO_CONFIG names, the ABO_* environment and the flags the
-	// operator set), projected into HEAD's Config by the books module's own
-	// Engine (F3-07 slice 3): no store is opened, no boot record read and no
-	// directory created, so a retired name that would refuse the boot
-	// refuses here first. serve's Facade replaces this projection with the
-	// stored settings once the App boots.
+func initConfig() error { return initConfigMode(false) }
+
+// readOnlyAppInit holds the commands that only read the store, each with the
+// test of whether this run is one (nil: every run is), as cobra has parsed the
+// flags by the time the root's PersistentPreRun asks. A command in it gets
+// initConfigMode(true) from the root: no playlist directory made in the
+// working directory, and a missing database directory is an error, as for the
+// offline commands that declare themselves read-only (app.Command.ReadOnly).
+// A command not in it gets initConfig, exactly as before: registering is how a
+// command opts in, and only a command whose run writes nothing may.
+var readOnlyAppInit = map[*cobra.Command]func(*cobra.Command) bool{}
+
+// registerReadOnlyAppInit puts c in readOnlyAppInit; when is nil for a command
+// whose every run only reads.
+func registerReadOnlyAppInit(c *cobra.Command, when func(*cobra.Command) bool) {
+	readOnlyAppInit[c] = when
+}
+
+// appInitReadOnly is whether the root's app init for cmd, with its flags
+// parsed, creates nothing (readOnlyAppInit).
+func appInitReadOnly(cmd *cobra.Command) bool {
+	when, ok := readOnlyAppInit[cmd]
+	return ok && (when == nil || when(cmd))
+}
+
+// initConfigMode loads the config for a command. The operator layers alone
+// (ABO's compiled defaults, the operator file --config or ABO_CONFIG names,
+// the ABO_* environment and the flags the operator set), projected into
+// HEAD's Config by the books module's own Engine (F3-07 slice 3): no store
+// is opened and no boot record read, so a retired name that would refuse the
+// boot refuses here first. serve's Facade replaces this projection with the
+// stored settings once the App boots.
+//
+// A command that writes creates the playlist and database directories when
+// they are absent. A read-only one (readOnly: an offline command whose
+// app.Command.ReadOnly is true for its arguments) creates nothing: a missing
+// database directory is an error naming it, and the playlist directory is
+// left alone, since nothing it runs writes there.
+func initConfigMode(readOnly bool) error {
 	boot, err := rootBootInputs()
 	if err != nil {
 		return err
@@ -461,19 +495,25 @@ func initConfig() error {
 	config.SetOperatorRootDir(cfg.RootDir)
 	config.Project(cfg)
 
-	// Create playlist directory if it doesn't exist
-	if playlistDir != "" {
-		if err := os.MkdirAll(playlistDir, 0775); err != nil {
-			fmt.Printf("Error creating playlist directory: %v\n", err)
+	if readOnly {
+		if err := requireDatabaseDir(databasePath); err != nil {
+			return err
 		}
-	}
+	} else {
+		// Create playlist directory if it doesn't exist
+		if playlistDir != "" {
+			if err := os.MkdirAll(playlistDir, 0775); err != nil {
+				fmt.Printf("Error creating playlist directory: %v\n", err)
+			}
+		}
 
-	// Ensure database directory exists
-	if databasePath != "" {
-		dbDir := filepath.Dir(databasePath)
-		if dbDir != "." {
-			if err := os.MkdirAll(dbDir, 0775); err != nil {
-				fmt.Printf("Error creating database directory: %v\n", err)
+		// Ensure database directory exists
+		if databasePath != "" {
+			dbDir := filepath.Dir(databasePath)
+			if dbDir != "." {
+				if err := os.MkdirAll(dbDir, 0775); err != nil {
+					fmt.Printf("Error creating database directory: %v\n", err)
+				}
 			}
 		}
 	}
@@ -491,6 +531,31 @@ func initConfig() error {
 	// opens. serve sets them again in books' Register from the booted store,
 	// whose stored value this projection cannot see.
 	books.ApplyStoreTunables(config.AppConfig.EnabledSortIndexes, config.AppConfig.LibraryCountsCacheMinIntervalSeconds)
+	return nil
+}
+
+// requireDatabaseDir is a read-only command's stand-in for creating the
+// database directory: the directory must already be there. A read-only
+// command never creates the store, so a missing directory means the path
+// names no store (a mistyped --db, the wrong environment), and saying so
+// beats an empty directory left behind.
+func requireDatabaseDir(dbPath string) error {
+	if dbPath == "" {
+		return nil
+	}
+	dbDir := filepath.Dir(dbPath)
+	if dbDir == "." {
+		return nil
+	}
+	fi, err := os.Stat(dbDir)
+	switch {
+	case os.IsNotExist(err):
+		return fmt.Errorf("the database directory %s does not exist, so %s names no store; this command reads the store and creates nothing (check --db and ABO_CORE_STORAGE_PATH)", dbDir, dbPath)
+	case err != nil:
+		return fmt.Errorf("the database directory %s: %w", dbDir, err)
+	case !fi.IsDir():
+		return fmt.Errorf("the database directory %s is not a directory", dbDir)
+	}
 	return nil
 }
 
