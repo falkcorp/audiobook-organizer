@@ -1,7 +1,7 @@
 # file: scripts/tests/test_ci_classifier.py
-# version: 1.0.1
+# version: 1.1.0
 # guid: bdb67332-0e68-4d5a-ba7f-f83eb036cb28
-# last-edited: 2026-11-09
+# last-edited: 2026-12-05
 """Gate tests for the ``changes`` classifier and the required-check workflows (09 §9.2.1).
 
 The classifier is the ``Classify changed paths`` step of ci.yml's ``changes`` job.
@@ -44,6 +44,7 @@ WORKFLOWS = ROOT / ".github/workflows"
 CI_YML = WORKFLOWS / "ci.yml"
 EXTRACTION_YML = WORKFLOWS / "extraction-gates.yml"
 UNIT_LIFECYCLE_YML = WORKFLOWS / "unit-lifecycle.yml"
+DOCKER_IMAGE_YML = WORKFLOWS / "docker-image.yml"
 STEP_NAME = "Classify changed paths"
 
 # The job names 09 §9.2.1's required-checks table lists. A workflow that defines
@@ -339,7 +340,8 @@ class ClassifierTests(unittest.TestCase):
         self.check(["internal/server/x.go", "docs/x.md"], "true", "false")
 
     def test_no_diff_range_fails_open(self):
-        got = classify(self.script, [], event="merge_group")
+        # A merge_group event without its base/head SHAs has no range.
+        got = classify(self.script, ["docs/x.md"], event="merge_group")
         self.assertEqual((got["go"], got["web"]), ("true", "true"))
 
     def test_every_file_outside_web_a_vitest_test_reads_sets_web(self):
@@ -356,6 +358,24 @@ class ClassifierTests(unittest.TestCase):
             "web=true for them, so a PR that changes only them skips Frontend Unit Tests: "
             "add them to the web-input case in ci.yml and extraction-gates.yml",
         )
+
+    def test_merge_queue_uses_its_own_range(self):
+        env = {"MERGE_BASE": "a" * 40, "MERGE_HEAD": "b" * 40}
+        for files, want in (
+            (["docs/plans/x.md", "changelog.d/x.md"], ("false", "false")),
+            (["internal/server/x.go"], ("true", "false")),
+            (["web/src/x.tsx"], ("false", "true")),
+        ):
+            got = classify(self.script, files, "merge_group", env)
+            self.assertEqual((got["go"], got["web"]), want, files)
+
+    def test_docker_image_classifier_reads_the_merge_queue_range(self):
+        _, script = extract_step(DOCKER_IMAGE_YML, STEP_NAME)
+        env = {"MERGE_BASE": "a" * 40, "MERGE_HEAD": "b" * 40}
+        got = classify(script, ["docs/x.md"], "merge_group", env)
+        self.assertEqual((got["go"], got["web"]), ("false", "false"))
+        got = classify(script, ["cmd/x.go"], "merge_group", env)
+        self.assertEqual(got["go"], "true")
 
     def test_every_markdown_a_go_test_or_embed_reads_sets_go(self):
         self.assertEqual(
@@ -566,3 +586,74 @@ class UnitLifecycleTriggerTests(unittest.TestCase):
         for trigger in ("pull_request", "merge_group", "schedule"):
             self.assertIn(trigger, on)
         self.assertNotIn("paths:", on, "a paths filter leaves the required check expected")
+
+
+def pull_request_paths(workflow: Path) -> list[str]:
+    """The ``paths:`` list of the ``pull_request`` trigger (flow or block style)."""
+    on = on_block(workflow)
+    pr = on.split("pull_request:", 1)[1]
+    pr = re.split(r"(?m)^  [a-z_]+:", pr, maxsplit=1)[0]
+    flow = re.search(r"paths:\s*\[(.*?)\]", pr, re.S)
+    if flow:
+        return [s.strip().strip("'\"") for s in flow.group(1).split(",") if s.strip()]
+    return re.findall(r"(?m)^\s+- '([^']+)'", pr.split("paths:", 1)[1])
+
+
+class MergeQueuePathGateTests(unittest.TestCase):
+    """e2e, core-ci and whisper-windows apply their pull_request ``paths:`` to a queue entry."""
+
+    GATED = ("e2e.yml", "core-ci.yml", "whisper-windows.yml")
+
+    def run_for(self, wf, files, event="merge_group", env=None):
+        _, script = extract_step(WORKFLOWS / wf, STEP_NAME)
+        if env is None:
+            env = {"MERGE_BASE": "a" * 40, "MERGE_HEAD": "b" * 40}
+        return classify(script, files, event, env)["run"]
+
+    def test_case_list_matches_the_trigger_paths(self):
+        for wf in self.GATED:
+            block, _ = extract_step(WORKFLOWS / wf, STEP_NAME)
+            m = re.search(r"(?m)^\s+([^\s#][^\n]*?)\) run=true ;;", block)
+            self.assertIsNotNone(m, wf)
+            case = set(m.group(1).split("|"))
+            want = {
+                re.sub(r"\*\*", "*", re.sub(r"/\*\*$", "/*", g.replace("**/", "")))
+                for g in pull_request_paths(WORKFLOWS / wf)
+            }
+            self.assertEqual(case, want, f"{wf}: case list and pull_request paths: differ")
+
+    def test_docs_only_entry_skips(self):
+        for wf in self.GATED:
+            self.assertEqual(self.run_for(wf, ["docs/x.md", "changelog.d/y.md"]), "false", wf)
+
+    def test_relevant_entry_runs(self):
+        self.assertEqual(self.run_for("e2e.yml", ["internal/server/x.go"]), "true")
+        self.assertEqual(self.run_for("e2e.yml", ["web/src/App.tsx"]), "true")
+        self.assertEqual(self.run_for("core-ci.yml", ["core/kernel/boot.go"]), "true")
+        self.assertEqual(self.run_for("core-ci.yml", ["go.sum"]), "true")
+        self.assertEqual(self.run_for("core-ci.yml", ["internal/server/x.go"]), "false")
+        for f in (
+            "scripts/whisper_server.py",
+            "scripts/tests/test_whisper_supervisor.py",
+            "scripts/ci/whisper-test-constraints.txt",
+            "scripts/whisper-supervisor.ps1",
+        ):
+            self.assertEqual(self.run_for("whisper-windows.yml", [f]), "true", f)
+        self.assertEqual(self.run_for("whisper-windows.yml", ["internal/server/x.go"]), "false")
+
+    def test_other_events_and_missing_shas_run(self):
+        for wf in self.GATED:
+            for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+                self.assertEqual(self.run_for(wf, ["docs/x.md"], event), "true", (wf, event))
+            self.assertEqual(self.run_for(wf, ["docs/x.md"], env={}), "true", wf)
+
+    def test_gated_job_skips_through_a_job_level_if(self):
+        for wf, job in (
+            ("e2e.yml", "e2e"),
+            ("core-ci.yml", "core-ci"),
+            ("whisper-windows.yml", "whisper-windows"),
+        ):
+            text = jobs(WORKFLOWS / wf)[job]["text"]
+            self.assertRegex(text, r"(?m)^    needs: changes\s*$", wf)
+            self.assertRegex(text, r"(?m)^    if: .*needs\.changes\.outputs\.run == 'true'", wf)
+

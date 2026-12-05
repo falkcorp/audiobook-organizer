@@ -1,5 +1,5 @@
 # file: .github/workflows/ci.yml
-# version: 3.48.1
+# version: 3.49.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
 # last-edited: 2026-12-05
 
@@ -86,9 +86,14 @@ on:
   pull_request:
     branches: [main, master]
   # The merge queue (repo ruleset "main merge queue", owner 2026-11-05) tests a
-  # gh-readonly-queue/main/* commit. Changes has no diff range for this event
-  # and fails open, so every job runs on the queued commit. Its checks become
-  # required in the ruleset once a queue run has reported them.
+  # gh-readonly-queue/main/* commit. Changes diffs the entry's own range,
+  # merge_group.base_sha...head_sha (2026-12-05), so a docs-only entry skips
+  # every Go and web job and a Go-only entry skips the web jobs, exactly as
+  # its pull request run did; a skipped required check reports success. Until
+  # then this event had no range and failed open, so all ~30 jobs ran for
+  # every entry, up to four entries at a time (max_entries_to_build 4), on a
+  # 20-runner pool. Missing SHAs still fail open. Its checks become required
+  # in the ruleset once a queue run has reported them.
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -141,7 +146,9 @@ jobs:
   #             (docs/, *.md, changelog.d/, todo.d/, .claude/, agents/, skills/)
   #   web=true  any changed path under web/, core/web/, .github/workflows/, or
   #             scripts/ci/build_web.sh (the one web-dependency entry point)
-  # A workflow-file change sets both. Any error reading the diff fails OPEN
+  # A workflow-file change sets both. The range is the PR's merge base, the
+  # push's before...after, or the merge-queue entry's base_sha...head_sha.
+  # Any error reading the diff, or an event with no range, fails OPEN
   # (both true): a missed skip costs minutes, a wrong skip hides a failure.
   # No Go test reads a file under a docs glob as an input (07-C2 Step 6,
   # verified 2026-10-09: the two grep hits only assert on literal path
@@ -171,12 +178,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           go=true; web=true; range=''
           case "$EVENT" in
             pull_request) range="origin/${BASE_REF}...HEAD" ;;
             push) [[ "$BEFORE" =~ ^0+$ ]] || range="${BEFORE}...${AFTER}" ;;
+            merge_group) [ -z "${MERGE_BASE:-}" ] || [ -z "${MERGE_HEAD:-}" ] || range="${MERGE_BASE}...${MERGE_HEAD}" ;;
           esac
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
