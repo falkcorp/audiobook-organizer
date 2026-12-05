@@ -1,5 +1,5 @@
 <!-- file: docs/executive-summaries/2026-12-04-write-back-rename-needs-organize-executive-summary.md -->
-<!-- version: 0.2.0 -->
+<!-- version: 0.3.0 -->
 <!-- guid: 8a4d6e21-5c93-4b07-b1f8-3e72d09c5a46 -->
 <!-- last-edited: 2026-12-04 -->
 
@@ -104,7 +104,10 @@ permission. Two smaller gaps of the same kind were closed with it: a job that
 was resumed after a restart could forget whether renaming had been allowed, and
 the newer task system's workers did not always receive that decision. The
 change that carries it is covered by new tests built from the reviewer's own
-examples.
+examples. A job that was already saved with such a pair, and would have been
+picked up again automatically after a restart, is no longer picked up: it is
+marked as failed with a message saying why, and whoever wants it done starts it
+again.
 
 ## What is left
 
