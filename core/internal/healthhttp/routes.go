@@ -280,8 +280,8 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 
 // authorise repeats stage 13's judgement of the route's permission and guards
 // (httpapi.Authorize, over the same Perm and Guards Register declares), so a
-// handler mounted without the router refuses exactly what the router would,
-// in the same order: a principal (401), the interactive guard, the session
+// handler mounted without the router refuses what the router's own judgement
+// of the route's permission and guards would, in the same order: a principal (401), the interactive guard, the session
 // guard (403 interactive_required), then the permission (403
 // permission_denied). The download's rule that a delegated session may change
 // credentials but must not take operator data (05-health §5H.3.3, §5H.5,
@@ -293,7 +293,10 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 // install's SPA session, F4-08 ruling G5(a)). It
 // passes no rbac catalog, so a non-interactive principal missing a Sensitive
 // scope is told permission_denied where the router says interactive_required;
-// the router judges first, so a caller never sees the difference.
+// the router judges first, so a caller never sees the difference. It does not
+// judge an app-declared co-requirement (AuthzRequest.CoPerms,
+// app.Options.RouteCoRequirements): only the router applies those, so a handler
+// mounted without the router does not refuse a request that fails one.
 func authorise(p *auth.Principal, g gate) (string, error) {
 	subject := ""
 	if p != nil && p.User != nil {

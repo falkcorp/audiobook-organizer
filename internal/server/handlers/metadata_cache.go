@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
@@ -34,6 +35,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -71,7 +73,19 @@ const (
 	unreviewableStatusResolvedNoCandidates = "resolved_no_candidates"
 	unreviewableStatusDecodeError          = "decode_error"
 	unreviewableStatusIdentityStale        = "identity_stale"
+	// unreviewableStatusOutsideView: the row's book is outside the library's
+	// default view (not the primary version, in the trash, or quarantined), the
+	// scope the ident chips count. The row is kept, never deleted, and listed
+	// under its own chip so the panel's counts add up; it is NOT part of
+	// `unreviewable` (nothing is wrong with it, it is simply out of scope).
+	unreviewableStatusOutsideView = "outside_view"
 )
+
+// reviewStatusAutoFilled is the book review status PR B writes for a book whose
+// empty fields were filled automatically. It is a string constant here, not
+// the database one, because B may not have merged yet; whichever lands second
+// adapts. It counts as applied for "stop asking".
+const reviewStatusAutoFilled = "auto_filled"
 
 // reviewViewIndex is the retired `view` value that used to serve every row of
 // the bucket with the large candidate fields stripped, for the Review page to
@@ -102,7 +116,7 @@ type MetadataCacheBookStore interface {
 	// GetBookFiles range scan per book, read once and shared by the legacy
 	// filter, the search-title resolver and the row's book info.
 	GetBookFilesForIDsCore(bookIDs []string) (map[string][]database.BookFileCore, error)
-	// SearchQueryReader is everything metabatch.ResolveCandidateSearchQuery
+	// SearchQueryReader is everything metabatch.ResolveCandidateSearchQueryMemo
 	// reads to decide whether a stale row is one a refetch would actually
 	// search (cacheRowStale): the book's files (also metabatch.BookFilesGetter
 	// for BuildCandidateBookInfo), its live authors, the other rows in its
@@ -185,7 +199,9 @@ type MetadataCacheFetchService interface {
 // MetadataCacheHandler handles the persistent metadata-cache HTTP endpoints.
 type MetadataCacheHandler struct {
 	store MetadataCacheBookStore
-	svc   MetadataCacheFetchService
+	// outcomes feeds the per-stage-group failed chips; nil leaves them at zero.
+	outcomes outcomes.Reader
+	svc      MetadataCacheFetchService
 	// fileIOPool schedules the audio-tag / cover-art file work off the request
 	// path. May be nil; when it is, BatchApplyFromCache logs at warn rather
 	// than skipping silently (see the comment in BatchApplyFromCache).
@@ -200,6 +216,9 @@ type MetadataCacheHandler struct {
 	// then omitted. Injected at wiring time as a closure over the real store so
 	// MetadataCacheBookStore does not grow a method only a log line reads.
 	scanActive func() bool
+	// permHolds answers whether the caller holds a permission the route does not
+	// require (library.organize, for the apply's rename). nil holds nothing.
+	permHolds PermissionHolds
 	// reviewSnap holds the expensive part of the review listing between
 	// requests (metadata_cache_snapshot.go). nil on a handler built as a
 	// struct literal; GetCacheReviewResults then loads the rows per request.
@@ -264,6 +283,23 @@ func (h *MetadataCacheHandler) batchLedger() *applycap.BatchLedger {
 		}
 	})
 	return h.batches
+}
+
+// PermissionHolds reports whether the request's caller holds p, writing no
+// response. The server passes its route middleware's semantics (auth disabled,
+// first-run bypass, core identity).
+type PermissionHolds func(c *gin.Context, p auth.Permission) bool
+
+// SetPermissionHolds wires how the handler asks whether the caller holds a
+// permission the route does not require. nil holds nothing: a handler the
+// server did not wire never renames files on a caller's say-so.
+func (h *MetadataCacheHandler) SetPermissionHolds(holds PermissionHolds) { h.permHolds = holds }
+
+// mayOrganize reports whether the caller holds library.organize.
+// BatchApplyFromCache requires only library.edit_metadata, which does not grant
+// the right to rename files.
+func (h *MetadataCacheHandler) mayOrganize(c *gin.Context) bool {
+	return h.permHolds != nil && h.permHolds(c, auth.PermLibraryOrganize)
 }
 
 // NewMetadataCacheHandler constructs a MetadataCacheHandler.
@@ -442,6 +478,16 @@ func (h *MetadataCacheHandler) ListCachedCandidates(c *gin.Context) {
 			}
 		case "matched":
 			if f.MetadataReviewStatus != "matched" {
+				continue
+			}
+		case reviewStatusAutoFilled:
+			if f.MetadataReviewStatus != reviewStatusAutoFilled {
+				continue
+			}
+		case "applied":
+			// Every status that counts as applied (reviewRowStatus).
+			if f.MetadataReviewStatus != "matched" && f.MetadataReviewStatus != "audio_confirmed" &&
+				f.MetadataReviewStatus != reviewStatusAutoFilled {
 				continue
 			}
 		}
@@ -739,8 +785,21 @@ func (h *MetadataCacheHandler) GetCacheReviewResults(c *gin.Context) {
 	freshCutoff := derived.freshCutoff
 	summary := derived.summary(&set)
 	summary["ident_counts"] = identCountsSummary(h.store)
+	summary["failed"] = h.failedCounts(&set)
 
 	if wantUnreviewable {
+		if wantIDs == nil {
+			// outside_view rows have their own chip; the unreviewable listing is
+			// the summary's `unreviewable` count and must equal it. An ids=
+			// request still finds them, so a chip's rows can be fetched by id.
+			kept := unreviewableRows[:0:0]
+			for _, u := range unreviewableRows {
+				if u.status != unreviewableStatusOutsideView {
+					kept = append(kept, u)
+				}
+			}
+			unreviewableRows = kept
+		}
 		start := min(offset, len(unreviewableRows))
 		end := len(unreviewableRows)
 		if limit > 0 {
@@ -887,6 +946,8 @@ func reviewRowStatus(book *database.Book) (status string, reviewed bool) {
 		case "no_match":
 			return reviewStatusNoMatch, true
 		case "matched":
+			return reviewStatusApplied, true
+		case reviewStatusAutoFilled:
 			return reviewStatusApplied, true
 		case "audio_confirmed":
 			// Written by metafetch/service_apply.go when the candidate title
@@ -1056,6 +1117,9 @@ type reviewRows struct {
 
 	matched, noMatch, applied int
 	decodeErrors              int
+	// outsideView counts rows whose book is outside the library's default view
+	// (InLibraryDefaultView). They are in none of the other counters.
+	outsideView int
 	// The no-candidate rows split by whether the book has already been ruled
 	// on. They used to share one counter, and lumping them together is what
 	// put already-resolved books in the "unreviewable" bucket permanently: a
@@ -1121,6 +1185,18 @@ func buildReviewableRows(set *reviewOverlay, now time.Time, withUnreviewable boo
 		rowStale := cacheRowStale(row.loadedCacheRow, out.freshCutoff)
 		if rowStale {
 			out.stale++
+		}
+		if !database.InLibraryDefaultView(row.book) {
+			// Same scope as the ident chips (ident_state.go). Counted and
+			// listed under its own chip; never deleted, and not part of
+			// `unreviewable`. stale and deferred above already counted it, and
+			// the stale/deferred chips list it from this bucket, so those
+			// counts still equal their lists.
+			out.outsideView++
+			if withUnreviewable {
+				out.unreviewable = append(out.unreviewable, unreviewableRow{row: row, status: unreviewableStatusOutsideView, stale: rowStale})
+			}
+			continue
 		}
 		if row.sum.Stale && !reviewed[i] {
 			// The candidates were fetched for a title or author the book no
@@ -1251,6 +1327,10 @@ func (r *reviewRows) summary(set *reviewOverlay) gin.H {
 		// metafetch.cacheSearchResponse no longer does that, so this count is
 		// now a fixed backlog of historical damage rather than a growing one.
 		"resolved_no_candidates": r.noCandidatesReviewed,
+		// Rows whose book is outside the library's default view (not the
+		// primary version, trashed, or quarantined): the scope every other
+		// count here uses. Own chip, own list; never deleted.
+		"outside_view": r.outsideView,
 		// The bulk apply fail-safe (applycap, setting bulk_apply_max_items),
 		// served so the review page can refuse an oversized "Apply selected"
 		// up front instead of splitting it into requests that each fit under
@@ -1493,9 +1573,16 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 		return
 	}
 
+	// Whether the apply's file work MAY rename the files is decided here, once,
+	// while the caller is known: library.edit_metadata does not grant renaming,
+	// library.organize does. The op runs later with no principal and takes the
+	// answer from its params; whether the library wants the rename
+	// (auto_rename_on_apply) is read where the file work runs.
+	rename := h.mayOrganize(c)
 	params := map[string]any{
 		"book_ids":   body.BookIDs,
 		"write_back": shouldWriteBack,
+		"rename":     rename,
 	}
 	if len(body.Pins) > 0 {
 		params["pins"] = body.Pins
@@ -1524,13 +1611,18 @@ func (h *MetadataCacheHandler) BatchApplyFromCache(c *gin.Context) {
 	// the op and then re-reads the review list, which is the only description of
 	// what actually happened that cannot go stale.
 	h.InvalidateReviewSnapshot()
-	c.JSON(http.StatusAccepted, gin.H{
-		"data": gin.H{
-			"op_id":      opID,
-			"requested":  len(body.BookIDs),
-			"write_back": shouldWriteBack,
-		},
-	})
+	data := gin.H{
+		"op_id":      opID,
+		"requested":  len(body.BookIDs),
+		"write_back": shouldWriteBack,
+	}
+	if metafetch.AutoRenamePolicy() && !rename {
+		// The library renames applied files, and this caller may not: the
+		// metadata and tags are written, the files keep their names.
+		data["rename_skipped"] = true
+		data["rename_skipped_reason"] = "permission denied: " + string(auth.PermLibraryOrganize)
+	}
+	c.JSON(http.StatusAccepted, gin.H{"data": data})
 }
 
 // ClearMetadataNoMatch handles POST /api/v1/audiobooks/:id/clear-no-match.

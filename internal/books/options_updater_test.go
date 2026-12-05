@@ -23,7 +23,7 @@ func TestOfflineOptions_FetchReleaseAsksForThePublishedAsset(t *testing.T) {
 	books := filepath.Join(tempDir(t), "books.pebble")
 	withConfig(t, config.Config{DatabaseType: "pebble", DatabasePath: books})
 	t.Setenv(storagePathEnv, books)
-	opts, err := OfflineOptions(BootInputs{})
+	opts, err := OfflineOptions(BootInputs{}, false)
 	require.NoError(t, err)
 	require.NotNil(t, opts.Updater, "the offline options carry no release source")
 	require.NotNil(t, opts.Updater.AssetName, "the fetch falls back to core's default asset name, which no release publishes")

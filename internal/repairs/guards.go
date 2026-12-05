@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -260,23 +261,51 @@ func (r *PathResolver) dir(d string) resolvedDir {
 	return got
 }
 
-// maxLinkHops bounds the links one path's walk follows by hand. A chain the
-// kernel refuses (more than its 40) is still followed, so a long chain into
-// books/itunes/** is caught; one longer than this is doubt.
+// maxLinkHops bounds the links one top-level resolve follows by hand, summed
+// over every spelling it walks. A chain the kernel refuses (more than its 40)
+// is still followed, so a long chain into books/itunes/** is caught; one that
+// takes more than this is doubt.
 const maxLinkHops = 255
 
-// resolveWalk is the state of one path's walk: the hops left, the links
-// already followed (a revisit is a loop, which points nowhere: not doubt),
-// and whether a link has been followed by hand yet.
+// resolveWalk is the state of one top-level resolve: the hop budget (a pointer,
+// so every step any spelling's walk takes spends from the same count), the
+// links on the walk's current path (a revisit is a loop, which points nowhere:
+// not doubt), what each link already walked gave when that answer does not
+// depend on where the walk came from (see follow), and whether a link has been
+// followed by hand yet.
 type resolveWalk struct {
-	hops    int
-	visited map[string]bool
+	hops *int
+	// onPath is the path stack of the walk in progress, each link with its
+	// depth on it (1 for the first link followed): a link is in it from the
+	// moment follow starts on it until follow returns.
+	onPath map[string]int
+	// depth is the number of links on the path stack.
+	depth int
+	// cutAbove is the depth of the shallowest stack link a loop cut has
+	// pointed at inside the follow in progress (noCut for none). follow
+	// saves and resets it per link, so each link sees only its own subtree.
+	cutAbove int
+	memo     map[string]followed
 	// byHand: EvalSymlinks already failed on the path the walk started
 	// from, so every later hop is on that same chain and would fail too.
 	// Asking it again at each hop re-walks the rest of the chain every time
 	// (quadratic in the chain's length); the walk goes on by hand instead.
 	byHand bool
 }
+
+// followed is what follow returned for one link.
+type followed struct {
+	paths []string
+	err   error
+}
+
+func newResolveWalk() *resolveWalk {
+	hops := maxLinkHops
+	return &resolveWalk{hops: &hops, onPath: map[string]int{}, cutAbove: noCut, memo: map[string]followed{}}
+}
+
+// noCut is resolveWalk.cutAbove when no loop cut has pointed at a stack link.
+const noCut = math.MaxInt
 
 // spellings returns the paths p resolves to, besides p: the resolved path of
 // a live path, and for a dangling link or a missing path every path its link
@@ -299,8 +328,7 @@ func (r *PathResolver) spellings(p string) (out []string, doubt error) {
 		return nil, fmt.Errorf("resolve %s: %d filesystem calls of earlier runs are still hung (cap %d); not trying more, check the mount", p, n, ResolverMaxAbandonedTotal)
 	}
 	out, err := library.Call(context.Background(), r.bound, func() ([]string, error) {
-		w := &resolveWalk{hops: maxLinkHops, visited: map[string]bool{}}
-		return r.walk(p, w)
+		return r.walk(p, newResolveWalk())
 	}, &r.abandoned, &resolverAbandoned)
 	if errors.Is(err, library.ErrTimeout) {
 		doubt = fmt.Errorf("no answer from the filesystem within %v (the mount may be hung)", r.bound)
@@ -380,36 +408,140 @@ func (r *PathResolver) walkMissing(p string, w *resolveWalk) ([]string, error) {
 	}
 }
 
-// follow reads the dangling link's text, joins a relative text to the link's
-// resolved folder, and walks the target: every path it names is returned.
+// follow reads the dangling link's text and walks the target: every path it
+// names is returned.
+//
+// The text names two places when it has a "..": the joined spelling (the text
+// joined to the link's resolved folder and cleaned, the place a textual reading
+// gives) and the applied one (each ".." applied where the kernel applies it,
+// after the folder before it is followed, see applyLinkTarget). A "sub/../x"
+// from a link whose "sub" points into books/itunes/** names a file beside that
+// folder's contents, which the joined spelling puts beside the link instead.
+// Both are walked and both are returned, so the result is always a superset of
+// what the joined spelling alone gave: the guard protects what it protected
+// before and what the kernel reaches too. A ".." after something the kernel
+// cannot walk through (a missing folder, a file) has no applied place; that is
+// doubt, returned together with the joined spelling.
+//
+// Work stays bounded however the links branch: every step either spelling's
+// walk takes spends from one budget shared by the whole top-level resolve
+// (exhausting it is doubt, which means refuse), and a link already walked is
+// answered from memory when its answer does not depend on the path the walk
+// took to it, so a link reached from two spellings costs one step.
+//
+// The path stack detects loops on the spelling being walked: a link already on
+// it points nowhere from there. That cut makes the answer of every link between
+// the cut and the stack link it pointed at depend on the path: reached later
+// from elsewhere, with that stack link gone from the stack, the same link
+// walks on through it (and a remainder rejoined to what it names can reach a
+// place the cut answer lacks). So a link's answer is remembered only when no
+// cut beneath it pointed at a link above it on the stack (cutAbove at or below
+// its own depth: a cut back to the link itself or to links walked inside it).
+// Any other link is walked again each time it is reached; that is still
+// bounded, since every walk spends from the same budget.
 func (r *PathResolver) follow(link string, w *resolveWalk) ([]string, error) {
-	if w.visited[link] {
+	if d, ok := w.onPath[link]; ok {
+		w.cutAbove = min(w.cutAbove, d)
 		return nil, nil // a loop points nowhere
 	}
-	w.visited[link] = true
+	if m, ok := w.memo[link]; ok {
+		return m.paths, m.err // remembered answers carry no cut above them
+	}
+	w.depth++
+	depth := w.depth
+	w.onPath[link] = depth
+	outer := w.cutAbove
+	w.cutAbove = noCut
 	w.byHand = true
-	if w.hops == 0 {
+	paths, err := r.followText(link, w)
+	delete(w.onPath, link)
+	w.depth--
+	// Distinct paths only: a link reached from two spellings contributes its
+	// whole subtree to both, and the lists would otherwise double at every
+	// level even though the work does not.
+	paths = distinct(paths)
+	if w.cutAbove >= depth {
+		// Every cut beneath pointed at this link or at links walked inside
+		// it, none of which the caller has on its stack: the answer is the
+		// same whichever path reaches this link.
+		w.memo[link] = followed{paths, err}
+		w.cutAbove = outer
+	} else {
+		w.cutAbove = min(outer, w.cutAbove)
+	}
+	return paths, err
+}
+
+// distinct returns paths without repeats, first occurrence first.
+func distinct(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	out := paths[:0:0]
+	for _, p := range paths {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// followText is follow past its loop check and memo: it spends one hop, reads
+// the link and walks the spellings its text names.
+func (r *PathResolver) followText(link string, w *resolveWalk) ([]string, error) {
+	if *w.hops == 0 {
 		return nil, fmt.Errorf("resolve %s: more than %d links", link, maxLinkHops)
 	}
-	w.hops--
+	*w.hops--
 	text, err := r.readlink(link)
 	if err != nil {
 		return nil, fmt.Errorf("read link %s: %w", link, err)
 	}
+	base := ""
 	if !filepath.IsAbs(text) {
 		d := r.dir(filepath.Dir(link))
-		base := filepath.Dir(link)
 		switch {
 		case d.ok:
 			base = d.path
 		case d.doubt != nil:
 			return nil, d.doubt
+		default:
+			// The link was just read from this folder, so a folder that is
+			// gone now changed under the check: where the text starts is
+			// unknown, not the link's own (textual) folder.
+			return nil, fmt.Errorf("resolve %s: its folder vanished during the check", link)
 		}
-		text = filepath.Join(base, text)
 	}
-	text = filepath.Clean(text)
-	more, doubt := r.walk(text, w)
-	return append([]string{text}, more...), doubt
+	joined := text
+	if !filepath.IsAbs(joined) {
+		joined = filepath.Join(base, joined)
+	}
+	joined = filepath.Clean(joined)
+	more, doubt := r.walk(joined, w)
+	out := append([]string{joined}, more...)
+	if pathutil.HasDotDot(text) {
+		applied, err := r.applyLinkTarget(base, text)
+		if err != nil {
+			return out, errors.Join(doubt, fmt.Errorf("resolve %s: %w", link, err))
+		}
+		if applied = filepath.Clean(applied); applied != joined {
+			more, d := r.walk(applied, w)
+			out = append(append(out, applied), more...)
+			doubt = errors.Join(doubt, d)
+		}
+	}
+	return out, doubt
+}
+
+// applyLinkTarget is pathutil.ApplyLinkTarget through this resolver's bounded,
+// cached folder lookups.
+func (r *PathResolver) applyLinkTarget(base, text string) (string, error) {
+	return pathutil.ApplyLinkTarget(base, text, func(p string) (string, bool, error) {
+		d := r.dir(p)
+		if d.doubt != nil {
+			return "", false, d.doubt
+		}
+		return d.path, d.ok, nil
+	})
 }
 
 // withResolved adds, after each path, the other paths it resolves to (see

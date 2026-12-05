@@ -32,7 +32,11 @@ func (s *rowSet) delete(key string) error {
 
 // get reads one legacy row, nil when absent.
 func (m *Migration) get(ctx context.Context, key string) ([]byte, error) {
-	raw, err := m.legacy().Get(ctx, []byte(key))
+	r, err := m.legacyReader()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := r.Get(ctx, []byte(key))
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, nil
 	}

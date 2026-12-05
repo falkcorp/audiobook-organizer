@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/openlibrary"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
+	"github.com/falkcorp/audiobook-organizer/internal/outcomes"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
 )
 
@@ -202,15 +203,25 @@ type Service struct {
 	// asinLookupOverride replaces the live Audible/Audnexus ASIN clients in
 	// lookupASIN (tests only; nil in production).
 	asinLookupOverride func(ctx context.Context, providerID, asin string) (*metadata.BookMetadata, error)
+	// localISBNLookupOverride replaces the Open Library dump lookup of the
+	// search's identifier stage (identifier_stage.go; tests only, nil in
+	// production).
+	localISBNLookupOverride func(isbn string) *metadata.BookMetadata
 	// asinBackfillQueue is set by the metafetch plugin's PostInit while the
 	// server may already be applying metadata, so it is read and written
 	// atomically.
 	asinBackfillQueue atomic.Pointer[ASINBackfillQueue]
 	activityService   *activity.Service
-	dedupEngine       *dedup.Engine
-	opEnqueuer        dedup.OpEnqueuer           // nil = post-apply dedup check runs in a goroutine
-	metadataScorer    ai.MetadataCandidateScorer // optional; nil = fallback to F1
-	llmScorer         ai.MetadataCandidateScorer // optional; nil = no LLM rerank tier
+	// outcomes records what each pipeline stage did for a book (tag writes,
+	// verify, cover embed, rename, apply). Never nil in use: see recorder().
+	outcomes outcomes.Recorder
+	// provenance is the append-only file ledger tag writes record to (nil in
+	// tests and for a non-Pebble store).
+	provenance     database.FileProvenanceRecorder
+	dedupEngine    *dedup.Engine
+	opEnqueuer     dedup.OpEnqueuer           // nil = post-apply dedup check runs in a goroutine
+	metadataScorer ai.MetadataCandidateScorer // optional; nil = fallback to F1
+	llmScorer      ai.MetadataCandidateScorer // optional; nil = no LLM rerank tier
 	// safeWriteDeps guards tag/cover writes against Deluge-protected paths.
 	// Zero-value = no guard (writes proceed in-place). Set via SetSafeWriteDeps.
 	safeWriteDeps tagger.SafeWriteDeps
@@ -331,6 +342,20 @@ type MetadataCandidate struct {
 	// Content-matcher SIGNAL fields carried through the candidate so the review
 	// UI and the metadata_cache sidecar (which the Phase 4 matcher reads) retain
 	// them. Not user-served fields.
+	// SearchQuerySource and SearchQuery name the stand-in of the batch fetch's
+	// ladder (metabatch.SearchRung) whose question found this candidate, and
+	// the title it asked: "transcribed_title", "title", "folder_title", ...
+	// Empty on a candidate no ladder produced (a dialog search, a row cached
+	// before 2026-11-29). The review row shows it. The apply gate does not
+	// key on it: it reads the row's identity and TranscriptDisagrees, so a
+	// candidate passes the same checks whichever stand-in found it.
+	SearchQuerySource string `json:"search_query_source,omitempty"`
+	SearchQuery       string `json:"search_query,omitempty"`
+	// TranscriptDisagrees marks a candidate found by the transcript stand-in
+	// for a book whose own title shares almost nothing with that transcript
+	// (a file filed under another book's title). It stays review-only: the
+	// apply gate never lifts the title check for it.
+	TranscriptDisagrees     bool    `json:"transcript_disagrees,omitempty"`
 	Abridged                *bool   `json:"abridged,omitempty"`
 	Subtitle                string  `json:"subtitle,omitempty"`
 	PageCount               int     `json:"page_count,omitempty"`
@@ -484,6 +509,11 @@ type SearchMetadataResponse struct {
 	// and CarryFromRow, for cacheSearchResponse.
 	carryFromHash string
 	carryFromRow  bool
+	// standIn is SearchOptions.StandInSource: cacheSearchResponse stamps it
+	// on the row's RungAttempts.
+	standIn string
+	// ladderRung is SearchOptions.LadderRung.
+	ladderRung bool
 }
 
 // SourceErrors returns the error each failed source returned (keyed like
@@ -547,6 +577,31 @@ type SearchOptions struct {
 	// candidates were not usable, and replacing would silently drop those
 	// candidates from the review list. The union is re-ranked by score.
 	MergeWithCached bool
+
+	// RowQuery and RowAuthor name the question the book's cache row is
+	// identified by when it differs from the question this search asks: the
+	// batch fetch's ladder asks a later stand-in (or a transcript's own
+	// author) but the row stays the PRIMARY question's, because the batch
+	// verdict, the selection and the apply gate all recompute that one. With
+	// RowQuery set the write hashes SourceHash and SearchFingerprint from
+	// (RowQuery, RowAuthor) and the search's own fingerprint is not used.
+	RowQuery  string
+	RowAuthor string
+	// StandInSource and StandInQuery are stamped on every candidate this
+	// search returns (MetadataCandidate.SearchQuerySource/SearchQuery);
+	// StandInDisagrees stamps MetadataCandidate.TranscriptDisagrees.
+	StandInSource    string
+	StandInQuery     string
+	StandInDisagrees bool
+	// LadderRung marks a search of one of the batch fetch's LATER stand-ins
+	// (own title, folder, file stem after the primary), written into the
+	// primary question's row (RowQuery). Its answer adds candidates and its
+	// own RungAttempts stamp, nothing else: the row's bookkeeping (owed chain
+	// sources, per-source empty answers, LastEmptyFetchAt, FetchedAt) records
+	// the PRIMARY question's answers, and a rung asked another question. A
+	// rung's empty Audible answer is not the primary's, and Audnexus heard on
+	// a rung has not paid what it owes the primary.
+	LadderRung bool
 
 	// CarryFromSourceHash names the SourceHash of the book's row the caller
 	// read and vouched for (Service.VouchedCachedRow) when that row was hashed
@@ -684,6 +739,7 @@ func (mfs *Service) embedCoverInBookFiles(ctx context.Context, book *database.Bo
 	// that already matches is still skipped — and skipping is what matters, as an
 	// embed is a full rewrite of the audio file.
 	embedded, skipped, skippedProtected, failed := 0, 0, 0, 0
+	firstEmbedErr := ""
 	archived := false
 	for _, f := range files {
 		if newHash != "" {
@@ -726,9 +782,21 @@ func (mfs *Service) embedCoverInBookFiles(ctx context.Context, book *database.Bo
 				logger.SanitizeLogValue(f), logger.SanitizeLogValue(book.ID), logger.SanitizeLogValue(book.Title),
 				logger.SanitizeLogValue(coverPath), err)
 			failed++
+			if firstEmbedErr == "" {
+				firstEmbedErr = fmt.Sprintf("%s: %v", filepath.Base(f), err)
+			}
 		default:
 			embedded++
 		}
+	}
+	// One ledger entry per embed run; a run that embedded and failed nothing
+	// (already present, protected) is neither a success nor a failure.
+	switch {
+	case failed > 0:
+		mfs.recordOutcome(ctx, outcomes.Entry{BookID: book.ID, Stage: outcomes.StageCoverEmbed, Result: outcomes.ResultFailed,
+			Reason: outcomes.ReasonEmbedError, Detail: fmt.Sprintf("%d of %d file(s) failed; first: %s", failed, len(files), firstEmbedErr)})
+	case embedded > 0:
+		mfs.recordOutcome(ctx, outcomes.Entry{BookID: book.ID, Stage: outcomes.StageCoverEmbed, Result: outcomes.ResultOK})
 	}
 	if embedded > 0 || failed > 0 || skippedProtected > 0 {
 		coverEmbedLog.Info("cover art embed complete for book %s: embedded=%d skipped_unchanged=%d skipped_protected=%d failed=%d files=%d",

@@ -506,9 +506,11 @@ func (mfs *Service) writeMovedBookFile(ctx context.Context, bookID string, bf *d
 }
 
 // runApplyPipeline runs the file rename pipeline after metadata is applied.
+// rename is the entry's decision (rename_decision.go), handed in: the pipeline
+// does not read auto_rename_on_apply itself.
 // For protected books (iTunes/import paths), it operates on the library copy
 // instead of the original to avoid moving source files.
-func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, pt *ApplyPhaseTimings) (tagWriteResult, error) {
+func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *database.Book, targetID string, intent FetchIntent, writeTags, rename bool, pt *ApplyPhaseTimings) (tagWriteResult, error) {
 	// If the book is in a protected path, run the pipeline on the library copy
 	// instead: targetID, the one its job locked (lockLibraryCopy). A book that
 	// now resolves to anything else is an error, not a switch to a copy the job
@@ -565,7 +567,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 	// its book path is under the library. Never move such a file.
 	entries = mfs.dropProtectedRenameEntries(id, entries)
 
-	if len(entries) > 0 && config.AppConfig.AutoRenameOnApply && !hasCheckpoint(mfs.db, id, phaseRename) &&
+	if len(entries) > 0 && rename && !hasCheckpoint(mfs.db, id, phaseRename) &&
 		!organizer.ApplyRenameBlocked(mfs.db, id, targetPathsOf(entries)) {
 		renameResult, renameErr := RenameFiles(entries, applyCollisionPolicy(mfs.db, id))
 		// Even when RenameFiles returns an error, entries in
@@ -660,6 +662,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 			if renameErr != nil {
 				recordRenameCollisionFailure(mfs.db, id, renameResult, renameErr)
 			}
+			mfs.recordRenameOutcome(ctx, id, errors.Join(append(dbSyncErrs, renameErr)...))
 			return tagWriteResult{}, fmt.Errorf("rename files: moved on disk but not recorded in the database: %w",
 				errors.Join(append(dbSyncErrs, renameErr)...))
 		}
@@ -677,7 +680,11 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 		// run, forever, and never advanced past phaseRename.
 		if renameErr != nil {
 			recordRenameCollisionFailure(mfs.db, id, renameResult, renameErr)
+			mfs.recordRenameOutcome(ctx, id, renameErr)
 			return tagWriteResult{}, fmt.Errorf("rename files: %w", renameErr)
+		}
+		if len(renameResult.Succeeded) > 0 {
+			mfs.recordRenameOutcome(ctx, id, nil)
 		}
 		organizer.ClearApplyRenameFailure(mfs.db, id)
 		setCheckpoint(mfs.db, id, phaseRename)
@@ -716,7 +723,7 @@ func (mfs *Service) runApplyPipeline(ctx context.Context, id string, book *datab
 	// 2026-09-12 every apply caller followed this with its own
 	// WriteBackMetadataForBook and each book's files were tagged twice.
 	var tags tagWriteResult
-	if config.AppConfig.AutoWriteTagsOnApply {
+	if writeTags && config.AppConfig.AutoWriteTagsOnApply {
 		tags.handled = true
 		if !hasCheckpoint(mfs.db, id, phaseTags) {
 			// id is the target's own id here, and targetID names that book.
@@ -800,6 +807,15 @@ func (mfs *Service) WriteBackMetadataForBookContext(ctx context.Context, id stri
 // under one), so a book retired after that read still has this call's tags
 // written.
 func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilter []string, targetID string, intent FetchIntent, pt *ApplyPhaseTimings) (int, error) {
+	tally := &tagWriteTally{}
+	n, err := mfs.writeBackForBookTallied(ctx, id, segmentFilter, targetID, intent, pt, tally)
+	mfs.recordTagWrite(ctx, id, tally, err)
+	return n, err
+}
+
+// writeBackForBookTallied is writeBackForBook, reporting each file's result to
+// tally (the outcome ledger's input).
+func (mfs *Service) writeBackForBookTallied(ctx context.Context, id string, segmentFilter []string, targetID string, intent FetchIntent, pt *ApplyPhaseTimings, tally *tagWriteTally) (int, error) {
 	prepStart := time.Now()
 	book, err := mfs.db.GetBookByID(id)
 	if err != nil || book == nil {
@@ -975,6 +991,7 @@ func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilt
 					"book_file_id", bf.ID, "file_index", i+1, "file_count", len(activeFiles),
 					"tag_keys", sortedKeys(tagMap))
 				failedN.Add(1)
+				tally.fail(bf.FilePath, bf.ID, err)
 			} else {
 				// Log successes as well as failures. Without this the multi-file
 				// branch was silent on success while the single-file branch below
@@ -983,6 +1000,7 @@ func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilt
 				// working write path from one that never ran at all.
 				slog.Info("wrote metadata back to", "path", bf.FilePath)
 				writtenN.Add(1)
+				tally.ok()
 			}
 		})
 	} else {
@@ -1028,9 +1046,11 @@ func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilt
 							"book_id", book.ID, "book_title", book.Title,
 							"tag_keys", sortedKeys(fm))
 						failedN.Add(1)
+						tally.fail(f, "", err)
 					} else {
 						slog.Info("wrote metadata back to", "path", f)
 						writtenN.Add(1)
+						tally.ok()
 					}
 				})
 			} else {
@@ -1047,8 +1067,10 @@ func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilt
 						"book_id", book.ID, "book_title", book.Title,
 						"tag_keys", sortedKeys(fm))
 					failedN.Add(1)
+					tally.fail(book.FilePath, "", err)
 				} else {
 					writtenN.Add(1)
+					tally.ok()
 				}
 			}
 		}
@@ -1087,8 +1109,10 @@ func (mfs *Service) writeBackForBook(ctx context.Context, id string, segmentFilt
 				} else if err != nil {
 					slog.Warn("write-back failed for version-linked", "path", sib.FilePath, "error", err)
 					failedCount++
+					tally.fail(sib.FilePath, "", err)
 				} else {
 					writtenCount++
+					tally.ok()
 					slog.Info("wrote metadata to version-linked copy", "path", sib.FilePath)
 				}
 			}

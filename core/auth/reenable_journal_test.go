@@ -256,6 +256,18 @@ func TestPostRestore_ReEnableOpensOnlyADisabledUser(t *testing.T) {
 	})
 	t.Run("system", func(t *testing.T) {
 		live, prev, _ := restorePair(t, auth.StatusActive, auth.StatusActive)
+		live.mustBootWrites(nil)
+		prev.mustBootWrites(nil)
+		counts := live.mustPostRestore(covered(enabledLine(auth.SystemUserID, 9, 6, at(2))), prev.st)
+		if got := live.reload(auth.SystemUserID).Status; got != auth.StatusSystem || counts[auth.CountUsersEnabled] != 0 {
+			t.Fatalf("the system user after an enable line: %q, counts %v", got, counts)
+		}
+	})
+	t.Run("system status on another row", func(t *testing.T) {
+		// The system status is the system user's alone: on another row it
+		// exempts nothing, so the pre-swap row in it is "not active" and the
+		// restored row ends disabled; the enable line opens nothing.
+		live, prev, _ := restorePair(t, auth.StatusActive, auth.StatusActive)
 		sys := auth.UserID("u-system-oracle")
 		for _, f := range []*fx{live, prev} {
 			f.commit(func(b *storage.Batch) error {
@@ -263,9 +275,9 @@ func TestPostRestore_ReEnableOpensOnlyADisabledUser(t *testing.T) {
 					CreatedAt: f.clock(), UpdatedAt: f.clock(), Version: 1})
 			})
 		}
-		live.mustPostRestore(covered(enabledLine(sys, 9, 6, at(2))), prev.st)
-		if got := live.reload(sys).Status; got != auth.StatusSystem {
-			t.Fatalf("a system user after an enable line: %q", got)
+		counts := live.mustPostRestore(covered(enabledLine(sys, 9, 6, at(2))), prev.st)
+		if got := live.reload(sys).Status; got != auth.StatusDisabled || counts[auth.CountUsersEnabled] != 0 {
+			t.Fatalf("a non-system row in the system status after an enable line: %q, counts %v", got, counts)
 		}
 	})
 }
