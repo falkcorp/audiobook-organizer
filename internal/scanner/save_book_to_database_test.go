@@ -9,6 +9,7 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -140,8 +141,14 @@ func TestSaveBookToDatabase_BlocklistSkips(t *testing.T) {
 		Format:   ".m4b",
 	}
 
-	if _, err := saveBookToDatabase(context.Background(), book); err != nil {
-		t.Fatalf("saveBookToDatabase blocklist failed: %v", err)
+	// A blocked file is an explicit skip, not a save: nil here told the
+	// worker the book was saved, and it ran its by-path follow-ups.
+	skip, err := saveBookToDatabase(context.Background(), book)
+	if !errors.Is(err, errFileHashBlocked) {
+		t.Fatalf("saveBookToDatabase blocklist err = %v, want errFileHashBlocked", err)
+	}
+	if skip == nil || skip.Path != filePath {
+		t.Fatalf("saveBookToDatabase blocklist skip = %+v, want a record for %s", skip, filePath)
 	}
 
 	saved, err := store.GetBookByFilePath(filePath)
