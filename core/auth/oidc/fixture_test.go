@@ -117,7 +117,7 @@ func newFx(t testing.TB) *fx {
 		t.Fatalf("CreateRole: %v", err)
 	}
 	f.svc, err = auth.New(ctx, auth.Options{}, auth.Deps{
-		Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: &journalFake{},
+		Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: &journalFake{},
 		Clock: f.clock, Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}),
 	})
 	if err != nil {

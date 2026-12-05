@@ -70,12 +70,12 @@ func acceptedRows(t *testing.T, raw json.RawMessage) []acceptedRow {
 
 func TestGuestPolicyAcceptedList_FullBoot(t *testing.T) {
 	cf := newGPCF(gpJim)
-	gpInstallCF(t, cf)
+	cfWrap := gpCFWrap(t, cf)
 	t.Setenv("ABO_BOOKS_CFGUESTS_ACCOUNT_ID", gpCFAccount)
 	t.Setenv("ABO_BOOKS_CFGUESTS_GUESTS_POLICY_ID", gpCFPolicy)
 	t.Setenv("ABO_BOOKS_CFGUESTS_POLICY_API_TOKEN", gpCFToken)
 	tap := &gpTap{}
-	r := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil,
+	r := runComposedWith(t, func(cfg *config.Config) { cfg.EnableAuth = true }, nil, nil, nil, cfWrap,
 		func(m module.Module) module.Module { return gpTapModule{Module: m, tap: tap} })
 	h := r.app.Handler()
 	adminName, adminPass := redeemBootstrap(t, r.composed)

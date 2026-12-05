@@ -5,8 +5,8 @@
 #
 # Rename table (05-config §1.12.3), generated from the frozen HEAD Config by rename_table.go.
 # Regenerate: go test ./internal/books/cutover -run TestRenameTable_Golden -update
-# top-level rows: 173 (k=135 s=11 i=9 o=16 x=2); rows with two targets: 2
-# sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 355
+# top-level rows: 176 (k=137 s=11 i=10 o=16 x=2); rows with two targets: 2
+# sub-key rows: 154; virtual rows: 3; removed-key rows: 23; process-name rows: 2; rows: 358
 # os.Getenv literals outside core/, internal/config/ and this package (05-config §1.12.4 "Not config at all"): 17
 #   getenv ABK_ALLOW_ENCRYPTION_KEY_REGEN
 #   getenv ABK_DISABLE_MEDIAINFO
@@ -1013,6 +1013,18 @@ target key modules.books.review.bulk_apply_max_items convert=- env=ABO_BOOKS_REV
 retired file bulk_apply_max_items -> modules.books.review.bulk_apply_max_items warn
 retired env BULK_APPLY_MAX_ITEMS -> modules.books.review.bulk_apply_max_items warn
 
+## outcome_recent_days
+top=true stored=blob class=k blob=outcome_recent_days admin=false fail-closed=false url=false
+target key modules.books.review.outcome_recent_days convert=- env=ABO_BOOKS_REVIEW_OUTCOME_RECENT_DAYS
+retired file outcome_recent_days -> modules.books.review.outcome_recent_days warn
+retired env OUTCOME_RECENT_DAYS -> modules.books.review.outcome_recent_days warn
+
+## outcome_recent_per_stage
+top=true stored=blob class=k blob=outcome_recent_per_stage admin=false fail-closed=false url=false
+target key modules.books.review.outcome_recent_per_stage convert=- env=ABO_BOOKS_REVIEW_OUTCOME_RECENT_PER_STAGE
+retired file outcome_recent_per_stage -> modules.books.review.outcome_recent_per_stage warn
+retired env OUTCOME_RECENT_PER_STAGE -> modules.books.review.outcome_recent_per_stage warn
+
 ## basic_auth_enabled
 top=true stored=blob class=k blob=basic_auth_enabled admin=true fail-closed=true url=false
 target key core.http.basic_gate.enabled convert=- env=ABO_CORE_HTTP_BASIC_GATE_ENABLED
@@ -1466,6 +1478,13 @@ top=true stored=blob class=k blob=deluge_move_enabled admin=false fail-closed=fa
 target key modules.books.download.move_enabled convert=- env=ABO_BOOKS_DOWNLOAD_MOVE_ENABLED
 retired file deluge_move_enabled -> modules.books.download.move_enabled warn
 retired env DELUGE_MOVE_ENABLED -> modules.books.download.move_enabled warn
+
+## deluge_path_mappings
+top=true stored=blob class=i blob=deluge_path_mappings admin=false fail-closed=false url=false
+target entry core.library.mappings entries, Source: "download:deluge" convert=- list=core.library.mappings env=ABO_CORE_LIBRARY_MAPPINGS
+note 05-download §4.4; core.library.mappings is ProtectInteractive, so its retired name warns although HEAD classed the field FieldServerPath
+retired file deluge_path_mappings -> core.library.mappings warn
+retired env DELUGE_PATH_MAPPINGS -> core.library.mappings warn
 
 ## protected_paths
 top=true stored=blob class=i blob=protected_paths admin=true fail-closed=false url=false

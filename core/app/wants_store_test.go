@@ -91,7 +91,7 @@ func TestWantsStore_OfflineConfigReadsTheClaimsModeForAnIdentityApp(t *testing.T
 	files := []storage.StateFile{{Label: "batcave key", Path: "batcave.key"}}
 	on := identityOpts(t, true, "GOTHAM_CORE_STORAGE_CLAIMS_MODE=shadow")
 	on.StorageStateFiles = files
-	c, err := offlineConfig(t.Context(), on, nil, "")
+	c, err := offlineConfig(t.Context(), on, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestWantsStore_OfflineConfigReadsTheClaimsModeForAnIdentityApp(t *testing.T
 	}
 	off := identityOpts(t, false, "GOTHAM_CORE_STORAGE_CLAIMS_MODE=shadow")
 	off.StorageStateFiles = files
-	c, err = offlineConfig(t.Context(), off, nil, "")
+	c, err = offlineConfig(t.Context(), off, nil, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

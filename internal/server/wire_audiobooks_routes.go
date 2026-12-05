@@ -52,7 +52,9 @@ func (s *Server) wireAudiobooksRoutes(
 	// removed after one release; auth and the permission guard run first.
 	protected.POST("/audiobooks/:id/rescan", s.perm(auth.PermLibraryEditMetadata), gone("POST /api/v1/audiobooks/:id/reconcile-files"))
 	// force-rescan is the real per-book forced re-read: it sets NeedsRescan and
-	// the next scan re-reads exactly this book.
+	// the next scan re-reads exactly this book. It answers 409 for a book whose
+	// folder a scan would not walk (outside every import path, the library root
+	// and the iTunes root) instead of flagging it for nothing.
 	protected.POST("/audiobooks/:id/force-rescan", s.perm(auth.PermLibraryEditMetadata), audiobooksH.ForceRescanAudiobook)
 	protected.GET("/audiobooks/:id", s.perm(auth.PermLibraryView), audiobooksH.GetAudiobook)
 	protected.GET("/audiobooks/:id/tags", s.perm(auth.PermLibraryView), audiobooksH.GetAudiobookTags)

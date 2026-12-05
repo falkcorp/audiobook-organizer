@@ -365,7 +365,12 @@ func (k *Kernel) stop(ctx context.Context, deadline time.Time, srv Server, serve
 	// Bus.Close: after the executor drained, before the workers and hooks stop
 	// (05-events COR-8).
 	errs = append(errs, k.closeEvents(ctx, deadline))
-	errs = append(errs, k.stopWorkers(ctx, ws, deadline), k.stopHooks(ctx, started, deadline), k.closeCore(ctx, deadline))
+	errs = append(errs, k.stopWorkers(ctx, ws, deadline), k.stopHooks(ctx, started, deadline))
+	// The last place the workers and hooks, which may Emit audit events until
+	// they stop, are known to be done and the log is still open: one line says
+	// how many of those events the stopped writer could not take.
+	k.logPostStopAuditEmits(ctx)
+	errs = append(errs, k.closeCore(ctx, deadline))
 	return errors.Join(errs...)
 }
 

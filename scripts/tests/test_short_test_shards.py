@@ -52,7 +52,9 @@ NAMES = {
     f"{MOD}/small/b": ["TestB1"],
     f"{MOD}/small/c": ["TestC1", "TestC2", "TestC3"],
 }
-WEIGHTS = {"big": 320, "huge": 470, "small/a": 40}
+# Scaled with _SPLIT_CAP (450 since 2026-11-28, when the weights moved to
+# GitHub seconds): big splits into 3 groups, huge into 4, small/a stays whole.
+WEIGHTS = {"big": 960, "huge": 1410, "small/a": 120}
 TIMINGS = {"huge": {"TestHuge00": 120.0, "TestHuge01": 80.0}}
 
 
@@ -72,8 +74,8 @@ class PlanTest(unittest.TestCase):
         groups = {}
         for u in units:
             groups.setdefault(u.pkg.key, []).append(u.group)
-        self.assertEqual(sorted(groups["big"]), [1, 2, 3])  # ceil(320 / 150)
-        self.assertEqual(sorted(groups["huge"]), [1, 2, 3, 4])  # ceil(470 / 150)
+        self.assertEqual(sorted(groups["big"]), [1, 2, 3])  # ceil(960 / 450)
+        self.assertEqual(sorted(groups["huge"]), [1, 2, 3, 4])  # ceil(1410 / 450)
         for key in ("small/a", "small/b", "small/c", "notests"):
             self.assertEqual(groups[key], [0])
         # Only split packages are listed; the rest run whole.
@@ -82,8 +84,8 @@ class PlanTest(unittest.TestCase):
     def test_split_weights_add_up_to_the_package_weight(self) -> None:
         bins, _ = plan()
         units = [u for b in bins for u in b]
-        self.assertAlmostEqual(sum(u.weight for u in units if u.pkg.key == "huge"), 470.0)
-        self.assertAlmostEqual(sum(u.weight for u in units if u.pkg.key == "big"), 320.0)
+        self.assertAlmostEqual(sum(u.weight for u in units if u.pkg.key == "huge"), 1410.0)
+        self.assertAlmostEqual(sum(u.weight for u in units if u.pkg.key == "big"), 960.0)
 
     def test_missing_timings_key_falls_back_to_package_weight(self) -> None:
         # "big" has a weight but no timings key: it is still split, by count.
@@ -552,6 +554,136 @@ class ShardSpecTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 sts._parse_shard(spec)
         self.assertEqual(sts._parse_shard("2/4"), (2, 4))
+
+
+class DriftGuardTest(unittest.TestCase):
+    """The weights went stale by up to 100x before anything noticed (main red
+    at ebc1d6834, 2026-11-28). These pin the guard that fails a shard when a
+    package's measured time leaves its weight behind."""
+
+    A = sts.Package(f"{MOD}/a", "a", True)
+    B = sts.Package(f"{MOD}/b", "b", True)
+    CORE = sts.Package("example.com/core/k", "core/k", True, module=sts.CORE_DIR)
+    event = "pull_request"
+
+    def run_with(self, units: list[sts.Unit], stdout: str) -> tuple[int, str, str]:
+        def fake_run(cmd: list[str], **kwargs: object) -> mock.Mock:
+            prof = next((a for a in cmd if a.startswith("-coverprofile=")), None)
+            if prof:
+                with open(prof.split("=", 1)[1], "w", encoding="utf-8") as fh:
+                    fh.write("mode: atomic\n")
+            return mock.Mock(returncode=0, stdout=stdout, stderr="")
+
+        with contextlib.ExitStack() as stack:
+            d = stack.enter_context(tempfile.TemporaryDirectory())
+            summary = os.path.join(d, "summary.md")
+            stack.enter_context(
+                mock.patch.dict(
+                    os.environ, {"GITHUB_STEP_SUMMARY": summary, "GITHUB_EVENT_NAME": self.event}
+                )
+            )
+            stack.enter_context(mock.patch.object(sts.subprocess, "run", fake_run))
+            buf = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            rc = sts.run_shard(units, ["-short"], os.path.join(d, "c.out"))
+            text = ""
+            if os.path.exists(summary):
+                with open(summary, encoding="utf-8") as fh:
+                    text = fh.read()
+        return rc, buf.getvalue(), text
+
+    def test_a_package_far_over_its_weight_fails_the_shard(self) -> None:
+        units = [sts.Unit(self.A, 0, (), 100.0), sts.Unit(self.B, 0, (), 100.0)]
+        rc, out, summary = self.run_with(
+            units, f"ok  \t{MOD}/a\t251.0s\tcoverage: 50%\nok  \t{MOD}/b\t120.0s\n"
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("::error::a took 251s against an estimate of 100s", out)
+        self.assertNotIn("::error::b ", out)
+        self.assertIn("| `a` | 100 | 251 | 2.5x **drift** |", summary)
+
+    def test_within_the_factor_passes(self) -> None:
+        rc, out, _ = self.run_with([sts.Unit(self.A, 0, (), 100.0)], f"ok  \t{MOD}/a\t249.0s\n")
+        self.assertEqual(rc, 0, out)
+
+    def test_the_floor_is_on_the_measured_time(self) -> None:
+        # 59 s against a 10 s default is under the floor; 61 s is caught even
+        # though the estimate is tiny, which is the drift that went unseen.
+        rc, _, _ = self.run_with([sts.Unit(self.A, 0, (), 10.0)], f"ok  \t{MOD}/a\t59.0s\n")
+        self.assertEqual(rc, 0)
+        rc, out, _ = self.run_with([sts.Unit(self.A, 0, (), 10.0)], f"ok  \t{MOD}/a\t61.0s\n")
+        self.assertEqual(rc, 1, out)
+
+    def test_a_split_group_is_checked_against_its_share(self) -> None:
+        group = sts.Unit(self.A, 2, ("TestX", "TestY"), 100.0)
+        rc, out, _ = self.run_with([group], f"ok  \t{MOD}/a\t300.0s\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("::error::a took 300s", out)
+
+    def test_cached_results_and_core_calls_are_not_checked(self) -> None:
+        rc, _, _ = self.run_with([sts.Unit(self.A, 0, (), 10.0)], f"ok  \t{MOD}/a\t(cached)\n")
+        self.assertEqual(rc, 0)
+        core = sts.Unit(self.CORE, 0, (), 10.0)
+        rc, out, _ = self.run_with([core], "ok  \texample.com/core/k\t900.0s\n")
+        self.assertEqual(rc, 0, out)
+
+    def test_a_busy_shard_does_not_flag_its_co_tenants(self) -> None:
+        # #5095's first run, shard 4/4 (run 46203471723): pkg/ops/opstest,
+        # weight 80, took 232 s (2.9x) beside the heaviest whole call, whose
+        # other heavy packages took 1.7-2.05x. Contention, not a stale weight.
+        pk = [sts.Package(f"{MOD}/p{i}", f"p{i}", True) for i in range(7)]
+        est = [369.0, 284.0, 229.0, 109.0, 89.0, 80.0, 60.0]
+        took = [721.0, 575.0, 468.0, 121.0, 88.0, 232.0, 102.0]
+        units = [sts.Unit(p, 0, (), e) for p, e in zip(pk, est)]
+        out = "".join(f"ok  \t{MOD}/p{i}\t{m}s\n" for i, m in enumerate(took))
+        rc, log, summary = self.run_with(units, out)
+        self.assertEqual(rc, 0, log)
+        self.assertIn("contention (1.95", summary)
+
+    def test_a_stale_weight_still_fails_in_a_busy_shard(self) -> None:
+        pk = [sts.Package(f"{MOD}/p{i}", f"p{i}", True) for i in range(6)]
+        est = [369.0, 284.0, 229.0, 109.0, 89.0, 30.0]
+        took = [721.0, 575.0, 468.0, 121.0, 88.0, 300.0]  # the last is 10x
+        units = [sts.Unit(p, 0, (), e) for p, e in zip(pk, est)]
+        out = "".join(f"ok  \t{MOD}/p{i}\t{m}s\n" for i, m in enumerate(took))
+        rc, log, _ = self.run_with(units, out)
+        self.assertEqual(rc, 1, log)
+        self.assertIn("::error::p5 took 300s against an estimate of 30s", log)
+        self.assertIn("contention of 1.99", log)  # median of six: (1.95 + 2.02) / 2
+        self.assertNotIn("::error::p0 ", log)
+
+    def test_only_a_pull_request_run_fails_on_drift(self) -> None:
+        # A busy runner on main must not hand auto-revert a red run for a
+        # timing estimate: push, merge queue, schedule and dispatch warn.
+        units = [sts.Unit(self.A, 0, (), 100.0)]
+        stale = f"ok  \t{MOD}/a\t300.0s\n"
+        for event, want_rc, level in (
+            ("pull_request", 1, "error"),
+            ("", 1, "error"),
+            ("push", 0, "warning"),
+            ("merge_group", 0, "warning"),
+            ("schedule", 0, "warning"),
+            ("workflow_dispatch", 0, "warning"),
+        ):
+            with self.subTest(event=event):
+                self.event = event
+                rc, out, summary = self.run_with(units, stale)
+                self.assertEqual(rc, want_rc, out)
+                self.assertIn(f"::{level}::a took 300s", out)
+                self.assertIn("**drift**", summary)
+
+    def test_contention_needs_enough_packages_and_never_tightens(self) -> None:
+        self.assertEqual(sts.contention([("a", 100.0, 251.0), ("b", 100.0, 120.0)]), 1.0)
+        fast = [(f"k{i}", 100.0, 70.0) for i in range(6)]
+        self.assertEqual(sts.contention(fast), 1.0)
+
+    def test_every_root_package_measured_over_30s_has_a_weight(self) -> None:
+        # The floor hides nothing only while every package that could cross
+        # it on a slow runner (30 s x 1.76) carries a measured weight; the
+        # weights file holds exactly those, so none may sit under 30.
+        with open(os.path.join(os.path.dirname(sts.__file__), "short_test_weights.json")) as fh:
+            weights = json.load(fh)
+        self.assertTrue(weights)
+        self.assertEqual([k for k, v in weights.items() if v < 30], [])
 
 
 if __name__ == "__main__":

@@ -72,7 +72,7 @@ func TestStage12_ExtensionUnavailableOpensToNextMethod(t *testing.T) {
 			return auth.Extension{Authenticator: e, Order: order, Spec: auth.MethodSpec{Method: auth.Method("ext:" + e.name), Interactive: true}}
 		}
 		svc, err := auth.New(context.Background(), auth.Options{ImportedKeyPrefixes: []string{"abk_"}}, auth.Deps{
-			Store: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
+			Store: f.st, Rehasher: f.st, NewBatch: f.st.NewBatch, RBAC: f.rb, Audit: f.audit, Revocations: f.jrnl, Clock: f.clock,
 			Extensions: []auth.Extension{mk(first, 150), mk(second, 160)}, Metrics: sc, Log: log,
 		})
 		if err != nil {

@@ -16,7 +16,11 @@ package cutover_test
 //	TestReachRegisteredPath_HiddenHandlerChecks  F4-07-HIDDEN-HANDLER-CHECKS (32 routes)
 //	TestReachRegisteredPath_PinnedCells          the 11 cells reachHandlerAdmin hides
 //	TestReachRegisteredPath_CustomCoreAdmin      a role holding core:admin that is not
-//	                                             named admin, on the admin-gated routes
+//	                                             named admin, on the admin-gated routes:
+//	                                             refused where a handler check still names
+//	                                             the admin role, admitted on the three
+//	                                             ROLE-NAME-GATE rows it was sent to (owner
+//	                                             ruling 11-22, B10rn STOP 1)
 //
 // HEAD's verdict is the recorded one: verdicts.json (every route, and every task
 // definition and the approval, with the real ids R0 used) and the R0 tables of
@@ -524,7 +528,8 @@ const (
 		"(core keyReader.may, core/auth/admin_keys.go:116-129; mayManage, core/auth/service.go:546-564; SEC-4): custom-all holds " +
 		"every atom but not core:admin, so it does not outrank lucius.fox's admin role, and core answers 403 access denied. " +
 		"HEAD checked users.manage only (isAdminUser, internal/server/handlers/apikeys.go:220-222, used at :384, :414 and :475 at origin/main)"
-	rhrWhyKeyInteractive = "; a key is also refused another user's key for want of an interactive sign-in (core/auth/service.go:558)"
+	rhrWhyRestoreOperatorOnly = "F4-08 S1 (restore before an owner exists): the API restore is refused to every caller while no owner is set, from the handler, past the route's guards (403 operator_only_until_owner_set); HEAD admitted a session holding settings.manage to the handler (05-backup §5B.3.8, 05-authn §4.8). The operator restores on the server. Once an owner is set the owner-only rule is unchanged"
+	rhrWhyKeyInteractive      = "; a key is also refused another user's key for want of an interactive sign-in (core/auth/service.go:558)"
 )
 
 // rhrKnownNarrowing are the (route, principal) cells where the flip refuses and HEAD
@@ -559,6 +564,8 @@ var rhrKnownNarrowing = []rhrNarrow{
 		why: "core refuses the fingerprint-worker scope on the key listing (permission_denied); HEAD's route is AnyAuthenticated. The same cell as GET /api/v1/auth/me, already ruled"},
 	{route: "PUT /api/v1/config", who: "key:admin:empty", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
+	{route: "POST /api/v1/backup/restore", who: "session:admin", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
+	{route: "POST /api/v1/backup/restore", who: "session:custom-all", head: 400, flip: 403, why: rhrWhyRestoreOperatorOnly},
 	{route: "PUT /api/v1/config", who: "key:admin:every", head: 0, flip: 403,
 		why: "recorded (coordinator, 11-22, option 1): core refuses an API key on a protected key even when the write leaves it unchanged; HEAD refused a non-interactive caller only for a protected field that changed (internal/config/update_service.go:784 at origin/main), and the probe writes the stored value, so HEAD admitted it (derived, not recorded, hence head 0). A changing write is refused by both"},
 }
@@ -1109,25 +1116,41 @@ func TestReachRegisteredPath_PinnedCells(t *testing.T) {
 
 // ---- 4. a role holding core:admin that is not named admin ----
 
-// rhrAdminGated are the requests whose HEAD gate is the admin role by name. A
-// custom role that holds core:admin has no HEAD counterpart; the flip keeps the
-// role-name requirement beside core:admin so the role is refused where HEAD's
-// owner-role check refuses every account that is not the admin role. Each row has
-// a positive control: the admin session is admitted, so the refusal is the check's.
+// rhrAdminGated are the requests whose HEAD gate is the admin role by name and whose
+// flipped gate still is: a handler check that names the admin role. A custom role
+// that holds core:admin has no HEAD counterpart; the flip keeps the role-name
+// requirement beside core:admin so the role is refused where HEAD's owner-role check
+// refuses every account that is not the admin role. Each row has a positive control:
+// the admin session is admitted, so the refusal is the check's.
 func rhrAdminGated(ids rhrIDs) []rhrCell {
 	return []rhrCell{
 		{route: "GET /api/v1/users/merges", method: "GET", path: "/api/v1/users/merges"},
 		{route: "GET /api/v1/users/:id/footprint", method: "GET", path: "/api/v1/users/" + ids.target + "/footprint"},
 		{route: "PUT /api/v1/users/:id/email", method: "PUT", path: "/api/v1/users/" + ids.target + "/email",
 			body: map[string]any{"email": "selina.kyle@example.test"}},
-		{route: "GET /api/v1/admin/debug/edits", method: "GET", path: "/api/v1/admin/debug/edits"},
-		{route: "GET /api/v1/admin/guest-service-tokens", method: "GET", path: "/api/v1/admin/guest-service-tokens"},
-		{route: "GET /api/v1/cache/stats/keys", method: "GET", path: "/api/v1/cache/stats/keys"},
 		{route: "PUT /api/v1/config", method: "PUT", path: "/api/v1/config",
 			body: map[string]any{"set": map[string]any{"activity_backend": "pebble"}},
 			note: "an admin: true key: HEAD's configCan(core:admin) is the admin role by name (B10y item 5)"},
 		{route: "POST /api/v1/repairs/:fixer/owner-apply", method: "POST", path: "/api/v1/repairs/" + ids.fixer + "/owner-apply",
 			body: map[string]any{"plan_op_id": "r2reach-missing", "row_id": "r2reach-missing"}},
+	}
+}
+
+// rhrScopeGated are the three requests of this test that are ROLE-NAME-GATE rows
+// (rnRows; the 19 entries of internal/server's B10mg allow-list, whose entries for
+// these three cited this test). HEAD's gate was gin's RequireAdmin, the admin role by
+// name. Since B10g bridgedAdminGate enforces only the manifest requirement
+// (internal/server/wire_admin_role.go), so a custom role holding core:admin, which
+// implies every scope (05-rbac §4.3), is admitted: the owner-approved widening of
+// 2026-11-22 (B10rn STOP 1, option 1: permissions only), the same ruling
+// TestReachRegisteredPath_RoleNameRowsScopeGateAdmits asserts per scope class. Each
+// is asserted admitted end to end, and gin's role-name refusal behind stage 13 fails
+// it by name.
+func rhrScopeGated() []rhrCell {
+	return []rhrCell{
+		{route: "GET /api/v1/admin/debug/edits", method: "GET", path: "/api/v1/admin/debug/edits"},
+		{route: "GET /api/v1/admin/guest-service-tokens", method: "GET", path: "/api/v1/admin/guest-service-tokens"},
+		{route: "GET /api/v1/cache/stats/keys", method: "GET", path: "/api/v1/cache/stats/keys"},
 	}
 }
 
@@ -1138,8 +1161,23 @@ func TestReachRegisteredPath_CustomCoreAdmin(t *testing.T) {
 	warden := rhrWarden(t, h)
 	adm := h.Principal("session:admin")
 
+	for _, c := range rhrScopeGated() {
+		t.Run(c.route, func(t *testing.T) {
+			if !slices.ContainsFunc(rnRows, func(r rnRow) bool { return r.route == c.route }) {
+				t.Fatalf("%s is admitted by permission alone here but is not one of the 19 ROLE-NAME-GATE rows (rnRows): no ruling covers it", c.route)
+			}
+			res, err := rhrRun(t, h, warden, c)
+			if err != nil {
+				t.Fatalf("%v (a finding, not a skip)", err)
+			}
+			rnAdmittedEndToEnd(t, warden, res, rnNameRefusal)
+		})
+	}
 	for _, c := range rhrAdminGated(ids) {
 		t.Run(c.route, func(t *testing.T) {
+			if slices.ContainsFunc(rnRows, func(r rnRow) bool { return r.route == c.route }) {
+				t.Fatalf("%s is a ROLE-NAME-GATE row: the 11-22 ruling gates it by permission alone, so it belongs in rhrScopeGated", c.route)
+			}
 			res, err := rhrRun(t, h, warden, c)
 			if err != nil {
 				t.Fatalf("%v (a finding, not a skip)", err)

@@ -106,20 +106,31 @@ func NewImportService(db Store) *ImportService {
 
 type ImportFileRequest struct {
 	FilePath string `json:"file_path" binding:"required"`
-	// Organize is honored by the HTTP LAYER ONLY —
+	// Organize says whether to organize the book after it is imported. It is
+	// a *bool because three answers are needed and a plain bool has two:
+	//
+	//   - nil (the key omitted, or sent as null): follow the library's
+	//     auto_organize setting;
+	//   - false: do not organize, whatever auto_organize says;
+	//   - true: organize, whatever auto_organize says.
+	//
+	// ShouldOrganize resolves it; do not read the pointer directly.
+	//
+	// It is honored by the HTTP LAYER ONLY --
 	// handlers.FilesystemHandler.ImportFile enqueues a library.organize op for
 	// the created book. ImportFile below does not read it and must not: the
 	// importer has no organizer dependency, and organizing inline would bypass
 	// the op registry's concurrency gate.
 	//
 	// A non-HTTP caller therefore gets no organize from setting this. That is
-	// why deluge_discovery.go:95 passes false explicitly rather than relying on
-	// the zero value — it documents that the field was considered. If you add
-	// another direct caller of ImportFile, honor this yourself or leave it
-	// false; do not assume the service acts on it. It was decoded and ignored
-	// everywhere until 2026-08-25, which is exactly the bug this comment exists
-	// to stop recurring.
-	Organize bool `json:"organize"`
+	// why deluge_discovery.go passes new(false) explicitly rather than relying
+	// on the zero value -- an omitted value now means "follow auto_organize",
+	// which is NOT what that caller wants. If you add another direct caller of
+	// ImportFile, honor this yourself or pass new(false); do not assume the
+	// service acts on it. It was decoded and ignored everywhere until
+	// 2026-08-25, which is exactly the bug this comment exists to stop
+	// recurring.
+	Organize *bool `json:"organize"`
 	// TorrentHash is the infohash of the torrent this file came from.
 	//
 	// It is NOT bindable from JSON (`json:"-"`): POST /api/v1/import/file binds
@@ -141,6 +152,16 @@ type ImportFileRequest struct {
 	// file as copied: the later copy into the library sets
 	// ImportedFromDelugeAt and DelugeOriginalPath.
 	TorrentHash string `json:"-"`
+}
+
+// ShouldOrganize resolves Organize against the library's auto_organize
+// setting: an explicit value wins in either direction, an omitted one follows
+// autoOrganize.
+func (r *ImportFileRequest) ShouldOrganize(autoOrganize bool) bool {
+	if r.Organize != nil {
+		return *r.Organize
+	}
+	return autoOrganize
 }
 
 // validTorrentHash reports whether s is exactly 40 (SHA-1) or 64 (SHA-256)
@@ -325,6 +346,11 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		Title:            meta.Title,
 		FilePath:         req.FilePath,
 		OriginalFilename: new(filepath.Base(req.FilePath)),
+		// The same state a scan gives a new row. Without it the row has no
+		// state at all, which every state test (the ABS surface's "organized"
+		// filter among them) reads as "not organized", and with organize off
+		// nothing ever assigns one.
+		LibraryState: new(scanner.LibraryStateImported),
 	}
 
 	// Set author if available. importAuthors holds every author of a

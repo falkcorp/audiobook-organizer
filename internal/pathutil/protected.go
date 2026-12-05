@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrProtectedFolderUnresolved marks an UnderProtectedPath failure that is in a
@@ -44,6 +45,12 @@ var maxResolveDepth = 40
 // refuse on it. A link cycle, or links nested too deep, is reported as
 // syscall.ELOOP (errors.Is), so a caller can tell a path that will never resolve
 // from a filesystem that failed to answer.
+//
+// The result exists to reach a verdict (is this under that folder?). It is not
+// a path to open, move, or delete: the check-then-use window is not closed by
+// resolving, and for a path that does not exist yet it is a guess at where the
+// kernel would create it. Callers keep using the path they were given, after
+// the verdict.
 func ResolveExistingPrefix(p string) (string, error) {
 	return resolveExistingPrefixDepth(p, 0)
 }
@@ -64,8 +71,16 @@ func evalSymlinksCycle(err error) bool {
 }
 
 func resolveExistingPrefixDepth(p string, depth int) (string, error) {
+	r, _, err := resolveExistingPrefixExists(p, depth)
+	return r, err
+}
+
+// resolveExistingPrefixExists is resolveExistingPrefixDepth that also reports
+// whether the whole path existed (nothing had to be appended unresolved), so a
+// caller that needs to know does not have to stat the result.
+func resolveExistingPrefixExists(p string, depth int) (string, bool, error) {
 	if depth > maxResolveDepth {
-		return "", fmt.Errorf("symlink nesting deeper than %d resolving %s: %w", maxResolveDepth, p, syscall.ELOOP)
+		return "", false, fmt.Errorf("symlink nesting deeper than %d resolving %s: %w", maxResolveDepth, p, syscall.ELOOP)
 	}
 	var tail []string
 	cur := p
@@ -76,36 +91,47 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 			for _, t := range slices.Backward(tail) {
 				r = filepath.Join(r, t)
 			}
-			return r, nil
+			return r, len(tail) == 0, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 			if evalSymlinksCycle(err) {
-				return "", fmt.Errorf("%w: %w", err, syscall.ELOOP)
+				return "", false, fmt.Errorf("%w: %w", err, syscall.ELOOP)
 			}
-			return "", err
+			return "", false, err
 		}
 		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
 			hops++
 			if hops > maxSymlinkHops {
-				return "", fmt.Errorf("more than %d symlinks resolving %s: %w", maxSymlinkHops, p, syscall.ELOOP)
+				return "", false, fmt.Errorf("more than %d symlinks resolving %s: %w", maxSymlinkHops, p, syscall.ELOOP)
 			}
 			target, rerr := os.Readlink(cur)
 			if rerr != nil {
-				return "", rerr
+				return "", false, rerr
 			}
-			if !filepath.IsAbs(target) {
-				// A relative target is relative to where the link really
-				// lives. Its folder may itself be reached through a symlink,
-				// so resolve the folder before joining: textually, "../b.m4b"
-				// from /lib/d/a.m4b is /lib/b.m4b even when /lib/d is a link
-				// into a protected tree.
+			// The target is walked one component at a time against the real
+			// location of what is already behind us, never joined and cleaned
+			// as text: the kernel applies a ".." after following the folder
+			// before it, so "sub/../x" from a link whose "sub" points into a
+			// protected tree lands beside that tree's contents, while Clean
+			// would collapse it into the link's own folder.
+			var base, rest string
+			if filepath.IsAbs(target) {
+				vol := filepath.VolumeName(target)
+				base, rest = vol+string(filepath.Separator), target[len(vol):]
+			} else {
+				// A relative target is relative to where the link really lives,
+				// and that folder may itself be reached through a symlink.
 				dir, derr := resolveExistingPrefixDepth(filepath.Dir(cur), depth+1)
 				if derr != nil {
-					return "", derr
+					return "", false, derr
 				}
-				target = filepath.Join(dir, target)
+				base, rest = dir, target
 			}
-			cur = filepath.Clean(target)
+			next, werr := walkDanglingTarget(base, rest, p, depth+1)
+			if werr != nil {
+				return "", false, werr
+			}
+			cur = next
 			continue
 		}
 		parent := filepath.Dir(cur)
@@ -113,11 +139,62 @@ func resolveExistingPrefixDepth(p string, depth int) (string, error) {
 			for _, t := range slices.Backward(tail) {
 				cur = filepath.Join(cur, t)
 			}
-			return cur, nil
+			return cur, false, nil
 		}
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
 	}
+}
+
+// walkDanglingTarget resolves the target of a dangling link component by
+// component. base is a real (already resolved) directory the walk starts from
+// and rest is the part of the target still to apply. A ".." steps up from the
+// real location reached so far, which is what the kernel does after following
+// the folder before it. It is refused (an error, so a guard fails closed) when
+// what it follows is not a folder: a component that does not exist
+// (syscall.EINVAL) or a regular file or a link to one (ENOTDIR, from the
+// resolve of "<cur>/.."). The kernel would refuse to open either, and guessing
+// a place for it would put a check on a path nothing opens. The last component
+// is returned joined but not resolved: the caller's loop follows it, and counts
+// a chain of links.
+func walkDanglingTarget(base, rest, orig string, depth int) (string, error) {
+	cur, exists := base, true
+	// Split on the separator bytes only. A rune whose low byte is a separator
+	// (U+012F is 0x2F "/" truncated) is part of a name, not a split point.
+	comps := strings.FieldsFunc(rest, func(r rune) bool { return r < utf8.RuneSelf && os.IsPathSeparator(uint8(r)) })
+	for i, comp := range comps {
+		if i == len(comps)-1 && comp != "." && comp != ".." {
+			// The last component is left for the caller's loop, which follows
+			// it if it is a link in turn and counts it against maxSymlinkHops.
+			return filepath.Join(cur, comp), nil
+		}
+		switch comp {
+		case ".":
+			continue
+		case "..":
+			if !exists {
+				return "", fmt.Errorf("%q has \"..\" after a component that does not exist while resolving %s: %w", rest, orig, syscall.EINVAL)
+			}
+			// ".." is applied to a real folder or not at all. EvalSymlinks
+			// of "<cur>/.." makes the kernel's answer for cur as a folder: a
+			// regular file, or a link to one, is ENOTDIR, and so is every other
+			// error. No stat of the path: this is the one resolver, and what
+			// it is asked about is the path an allow-list check is about to
+			// examine.
+			up, err := filepath.EvalSymlinks(cur + string(filepath.Separator) + "..")
+			if err != nil {
+				return "", fmt.Errorf("%q has \"..\" after %s, which is not a folder, while resolving %s: %w", rest, cur, orig, err)
+			}
+			cur = up
+			continue
+		}
+		next, existed, err := resolveExistingPrefixExists(filepath.Join(cur, comp), depth)
+		if err != nil {
+			return "", err
+		}
+		cur, exists = next, existed
+	}
+	return cur, nil
 }
 
 // protectedRootCacheTTL is how long a resolved set of protected folders is

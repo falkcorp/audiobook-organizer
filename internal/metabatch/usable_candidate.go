@@ -150,6 +150,34 @@ func NoUsableCandidate(kv RejectedCandidateReader, files database.BookFilesGette
 	return UsableCandidateVerdict{Why: "no usable candidate: " + strings.Join(parts, ", ")}
 }
 
+// UsableCandidateWhere reports whether entry holds a candidate that is usable
+// for book exactly as NoUsableCandidate counts it (CandidateRefusal accepts it,
+// or refuses it only as transcription_runtime_unverified) AND that match
+// accepts. It is NoUsableCandidate for a caller that needs the same candidate
+// to be both usable and something else (the ladder: usable AND the book one of
+// its rungs asked for), not "some candidate is usable and some candidate
+// agrees". match nil accepts every candidate.
+func UsableCandidateWhere(kv RejectedCandidateReader, files database.BookFilesGetter, book *database.Book, entry *database.MetadataCandidateCache, match func(*metafetch.MetadataCandidate) bool) bool {
+	if entry == nil || len(entry.Candidates) == 0 {
+		return false
+	}
+	rejected := rejectedKeys(kv, book.ID)
+	runtime := RuntimeLoaderFor(files, book)
+	for _, raw := range entry.Candidates {
+		var c metafetch.MetadataCandidate
+		if err := json.Unmarshal(raw, &c); err != nil {
+			continue
+		}
+		if match != nil && !match(&c) {
+			continue
+		}
+		if why := CandidateRefusal(rejected, book, entry, &c, runtime); why == "" || why == applygate.ReasonTranscriptionRuntimeUnverified {
+			return true
+		}
+	}
+	return false
+}
+
 // Merge ranks (metafetch SearchOptions.MergeRank; lower first). Usable means
 // CandidateRefusal accepts the candidate -- the same rule the fallback
 // trigger (NoUsableCandidate) uses, which counts a review-only candidate as
