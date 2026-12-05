@@ -57,7 +57,7 @@ func addImportPath(t *testing.T, enq *autoscanEnqueuer) *httptest.ResponseRecord
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	h := handlers.NewFilesystemHandler(
-		autoscanStore{}, nil, autoscanPathCreator{}, nil, enq, nil, "/library", func() bool { return false },
+		autoscanStore{}, nil, autoscanPathCreator{}, nil, enq, nil, "/library", func() bool { return false }, nil,
 	)
 	body, _ := json.Marshal(map[string]any{"path": "/library/new", "name": "New"})
 	w := httptest.NewRecorder()

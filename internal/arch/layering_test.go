@@ -1,7 +1,7 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.5
+// version: 1.6.6
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -90,7 +90,7 @@ var layerOf = map[string]int{
 	"internal/applycap":                0, // computed: imports no module package
 	"internal/arch":                    0, // computed: imports no module package
 	"internal/audioext":                0, // table: leaf
-	"internal/audioutil":               0, // computed: imports no module package
+	"internal/audioutil":               0, // override: imports only internal/logger (layer 0), for its once-only mediainfo-fallback warning
 	"internal/authorname":              0, // table: leaf
 	"internal/books/adapters/metadata": 3, // computed: max of imports=3 (internal/metadata), floored at 3
 	"internal/books/adapters/whisper":  0, // computed: imports no module package (core only; the books.whisper_server and books.whisper_local ai adapters, dark until the F7 fold)
@@ -535,8 +535,13 @@ var namedLayer = map[string]int{
 var layerOverride = map[string]int{
 	// matcher imports only internal/personname (layer 0).
 	"internal/matcher": 0,
-	// fingerprint imports only internal/audioutil (no module imports, layer 0).
+	// fingerprint imports only internal/audioutil (layer 0, see the next entry).
 	"internal/fingerprint": 0,
+	// audioutil imports only internal/logger, a layer-0 leaf (go list -f
+	// '{{.Imports}}' on both): the ImportFloor would put it at 3 for logging
+	// through the sanitising Logger instead of calling log/slog directly, and
+	// that would drag fingerprint, which imports it, up with it.
+	"internal/audioutil": 0,
 	// cutover imports core packages and internal/books/cutover/m3, which names
 	// no module package (go list -f '{{.Imports}}' on both): the ImportFloor
 	// would put it at 3 for importing one leaf of its own.

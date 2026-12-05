@@ -1,12 +1,11 @@
 // file: internal/metadata/folder_parser.go
-// version: 1.11.2
+// version: 1.11.3
 // guid: f1e2d3c4-b5a6-7890-abcd-ef1234567890
-// last-edited: 2026-10-12
+// last-edited: 2026-12-02
 
 package metadata
 
 import (
-	"log/slog"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,8 +13,15 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/authorname"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 )
+
+// folderParserLog is the folder parser's logger. The path it parses is
+// caller-chosen (the folder import takes it from a request), so its lines go
+// through logger.Logger and not log/slog, and every value that comes from the
+// path is wrapped in logger.SanitizeLogValue as well.
+var folderParserLog = logger.New("folder-parser")
 
 // FieldConfidence describes how confident we are about a parsed field.
 type FieldConfidence int
@@ -96,7 +102,7 @@ func ExtractMetadataFromFolderWith(dirPath string, evidence NameEvidence) (*Fold
 	segments := splitPathSegments(dirPath)
 
 	fm := &FolderMetadata{}
-	slog.Debug("folder_parser parsing path segments for", "segments_count", len(segments), "dirPath", dirPath)
+	folderParserLog.Debug("folder_parser parsing path segments for %s: %d segments", logger.SanitizeLogValue(dirPath), len(segments))
 
 	// Walk segments from innermost outward. The innermost segment (segments[last])
 	// is the deepest directory (closest to the files); outermost is the root.
@@ -166,7 +172,9 @@ func ExtractMetadataFromFolderWith(dirPath string, evidence NameEvidence) (*Fold
 		tryExtractAuthorFromDashSplit(innermost, fm)
 	}
 
-	slog.Debug("folder_parser result", "authors", fm.Authors, "series", fm.SeriesName, "seriesPos", fm.SeriesPosition, "title", fm.Title, "narrator", fm.Narrator)
+	folderParserLog.Debug("folder_parser result: authors=%s series=%s seriesPos=%d title=%s narrator=%s",
+		logger.SanitizeLogValue(strings.Join(fm.Authors, "; ")), logger.SanitizeLogValue(fm.SeriesName), fm.SeriesPosition,
+		logger.SanitizeLogValue(fm.Title), logger.SanitizeLogValue(fm.Narrator))
 	return fm, nil
 }
 

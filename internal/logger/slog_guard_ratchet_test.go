@@ -1,7 +1,7 @@
 // file: internal/logger/slog_guard_ratchet_test.go
-// version: 1.35.10
+// version: 1.35.11
 // guid: 0b8d6f21-4a7c-4e93-a5d2-c3f19e8b7a64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package logger
 
@@ -10,8 +10,8 @@ package logger
 // one-way: the test no longer fails when a count improves, so lowering a
 // ceiling by hand in the PR that lowers the count is the rule.
 const (
-	slogRatchetFileCeiling = 263
-	slogRatchetCallCeiling = 1440
+	slogRatchetFileCeiling = 261
+	slogRatchetCallCeiling = 1432
 )
 
 // slogRatchet is every non-test file under internal/ and cmd/ that called
@@ -47,7 +47,6 @@ var slogRatchet = map[string]int{
 	"internal/audiobooks/service_query.go":                       14,
 	"internal/audiobooks/service_single.go":                      7,
 	"internal/audiobooks/service_tags.go":                        2,
-	"internal/audioutil/duration.go":                             1,
 	"internal/backup/backup.go":                                  9,
 	"internal/config/removed_keys.go":                            1,
 	"internal/config/state_dir.go":                               1,
@@ -138,7 +137,6 @@ var slogRatchet = map[string]int{
 	"internal/metadata/circuitbreaker.go":                        3,
 	"internal/metadata/cover.go":                                 1,
 	"internal/metadata/enhanced.go":                              5,
-	"internal/metadata/folder_parser.go":                         2,
 	"internal/metadata/hardcover.go":                             1,
 	"internal/metadata/openlibrary.go":                           2,
 	"internal/metadata/throttle.go":                              1,
@@ -226,7 +224,7 @@ var slogRatchet = map[string]int{
 	"internal/server/handlers/dedup/label_capture.go":            8,
 	"internal/server/handlers/diagnostics.go":                    2,
 	"internal/server/handlers/duplicates/handler.go":             1,
-	"internal/server/handlers/filesystem.go":                     7,
+	"internal/server/handlers/filesystem.go":                     2,
 	"internal/server/handlers/itunes.go":                         1,
 	"internal/server/handlers/metadata/handler.go":               3,
 	"internal/server/handlers/metadata_cache.go":                 3,

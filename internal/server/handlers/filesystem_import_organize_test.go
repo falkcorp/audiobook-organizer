@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/importer"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 )
@@ -80,7 +81,7 @@ func doImportFileAs(t *testing.T, organize bool, rootDir string, enq handlers.Sp
 		AuthorResolved: authorResolved,
 	}}
 	h := handlers.NewFilesystemHandler(
-		nil, nil, nil, imp, enq, nil, rootDir, autoOff,
+		nil, nil, nil, imp, enq, nil, rootDir, autoOff, holdsAll,
 	)
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": organize})
 	w := httptest.NewRecorder()
@@ -284,7 +285,7 @@ func TestImportFile_FailedImportEnqueuesNothing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	enq := &autoscanEnqueuer{returnID: "op-1"}
 	imp := &fakeFileImporter{err: context.DeadlineExceeded}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", autoOff)
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", autoOff, holdsAll)
 
 	body, _ := json.Marshal(map[string]any{"file_path": importedFilePath, "organize": true})
 	w := httptest.NewRecorder()
@@ -366,7 +367,7 @@ func TestImportFile_DropsSuppliedTorrentHash(t *testing.T) {
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, nil, nil, "/library", autoOff)
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, nil, nil, "/library", autoOff, holdsAll)
 	body, _ := json.Marshal(map[string]any{
 		"file_path":    importedFilePath,
 		"torrent_hash": "0123456789abcdef0123456789abcdef01234567",
@@ -405,7 +406,7 @@ func doImportFileBody(t *testing.T, body string, auto func() bool, enq handlers.
 	imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
 		ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
 	}}
-	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto)
+	h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto, holdsAll)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/import/file", strings.NewReader(body))
@@ -483,4 +484,61 @@ func TestImportFile_OmittedOrganizeReadsTheSettingPerRequest(t *testing.T) {
 	if enq.calls != 1 {
 		t.Fatalf("auto_organize turned on: want 1 enqueue, got %d", enq.calls)
 	}
+}
+
+// POST /import/file requires scan.trigger, not library.organize, exactly as
+// /import/folder does, and the two share one guard (importOrganizer.enqueue):
+// an explicit organize:true from a caller without library.organize keeps the
+// import, queues nothing and reports why.
+func TestImportFile_ExplicitOrganizeNeedsTheOrganizePermission(t *testing.T) {
+	run := func(t *testing.T, holds handlers.PermissionHolds, body map[string]any, auto func() bool) (*httptest.ResponseRecorder, *autoscanEnqueuer) {
+		t.Helper()
+		gin.SetMode(gin.TestMode)
+		enq := &autoscanEnqueuer{returnID: "op-1"}
+		imp := &fakeFileImporter{resp: &importer.ImportFileResponse{
+			ID: importedBookID, Title: "Some Audiobook", FilePath: importedFilePath, AuthorResolved: true,
+		}}
+		h := handlers.NewFilesystemHandler(nil, nil, nil, imp, enq, nil, "/library", auto, holds)
+		body["file_path"] = importedFilePath
+		raw, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/import/file", bytes.NewReader(raw))
+		c.Request.Header.Set("Content-Type", "application/json")
+		h.ImportFile(c)
+		return w, enq
+	}
+	scanOnly := holdsOnly(auth.PermScanTrigger)
+
+	t.Run("without the permission, explicit true is skipped", func(t *testing.T) {
+		w, enq := run(t, scanOnly, map[string]any{"organize": true}, autoOff)
+		if w.Code != http.StatusCreated {
+			t.Fatalf("want 201 (the import stands), got %d: %s", w.Code, w.Body.String())
+		}
+		if enq.calls != 0 {
+			t.Fatalf("enqueued %d organize(s) for a caller without library.organize", enq.calls)
+		}
+		if !strings.Contains(w.Body.String(), `"organize_skipped":"permission denied: library.organize"`) ||
+			strings.Contains(w.Body.String(), "organize_operation_id") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+	t.Run("with the permission, explicit true organizes", func(t *testing.T) {
+		w, enq := run(t, holdsOnly(auth.PermScanTrigger, auth.PermLibraryOrganize), map[string]any{"organize": true}, autoOff)
+		if w.Code != http.StatusCreated || enq.calls != 1 || !strings.Contains(w.Body.String(), `"organize_operation_id":"op-1"`) {
+			t.Errorf("status %d, enqueues %d, body %s", w.Code, enq.calls, w.Body.String())
+		}
+	})
+	t.Run("a handler wired with no permission check never organizes on request", func(t *testing.T) {
+		w, enq := run(t, nil, map[string]any{"organize": true}, autoOff)
+		if enq.calls != 0 || !strings.Contains(w.Body.String(), "permission denied: library.organize") {
+			t.Errorf("enqueues %d, body %s", enq.calls, w.Body.String())
+		}
+	})
+	t.Run("omitted flag follows auto_organize, which is the library's policy", func(t *testing.T) {
+		w, enq := run(t, scanOnly, map[string]any{}, autoOn)
+		if w.Code != http.StatusCreated || enq.calls != 1 {
+			t.Errorf("status %d, enqueues %d, body %s", w.Code, enq.calls, w.Body.String())
+		}
+	})
 }

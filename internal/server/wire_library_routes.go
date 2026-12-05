@@ -1,7 +1,7 @@
 // file: internal/server/wire_library_routes.go
-// version: 1.17.5
+// version: 1.17.6
 // guid: b2c3d4e5-f6a7-8901-bcde-f23456789012
-// last-edited: 2026-11-07
+// last-edited: 2026-12-02
 
 package server
 
@@ -22,6 +22,7 @@ func (s *Server) wireLibraryRoutes(
 	activityCompactH *handlers.ActivityCompactHandler,
 	splitBookH *handlers.SplitBookHandler,
 	filesystemH *handlers.FilesystemHandler,
+	importFolderH *handlers.ImportFolderHandler,
 	organizeH *handlers.OrganizeHandler,
 	metaCacheH *handlers.MetadataCacheHandler,
 	readingH *handlers.ReadingHandler,
@@ -65,6 +66,9 @@ func (s *Server) wireLibraryRoutes(
 	s.credRoute(protected, http.MethodPost, "/import-paths", s.perm(auth.PermSettingsManage), filesystemH.AddImportPath)
 	protected.DELETE("/import-paths/:id", s.perm(auth.PermSettingsManage), filesystemH.RemoveImportPath)
 	protected.POST("/import/file", s.perm(auth.PermScanTrigger), filesystemH.ImportFile)
+	// One folder of chapter files as ONE book (scan.trigger, as /import/file).
+	// Also in legacy_manifest.go, which the identity build serves from.
+	protected.POST("/import/folder", s.perm(auth.PermScanTrigger), importFolderH.ImportFolder)
 
 	// Organize
 	protected.GET("/audiobooks/:id/preview-organize", s.perm(auth.PermLibraryOrganize), organizeH.PreviewOrganize)
