@@ -161,6 +161,11 @@ func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 		// and panic ("pebble: closed"). Clearing early is safe — the hooks only
 		// record activity, so skipping them during teardown is acceptable.
 		scanner.SetScanHooks(nil)
+		// NewServer installs the process-global Deluge lookup (server.go,
+		// SetUnfinishedDownloadsSource). Clear it with the hooks so no scan that
+		// is still winding down starts a new fetch, and a later test that builds
+		// no server does not inherit this one's.
+		scanner.SetUnfinishedDownloadsSource(nil)
 
 		if server.opRegistry != nil {
 			_ = server.opRegistry.Shutdown(context.Background())
@@ -172,6 +177,13 @@ func setupTestServerFS(t *testing.T, inMemory bool) (*Server, func()) {
 		// exists, so nothing is left holding files under a directory the
 		// cleanup is about to remove.
 		server.releaseUnstarted()
+		// A torrent-list fetch the scanner abandoned (its op was cancelled by the
+		// registry drain above) is a goroutine nothing else waits for; it reads
+		// the config and ends before the store closes and the config is
+		// restored below, or it races both.
+		if !scanner.WaitAbandonedFetchesForTest(10 * time.Second) {
+			t.Error("a scanner torrent-list fetch was still running 10s after the server was released")
+		}
 		if store != nil {
 			database.SetGlobalStore(nil)
 			// NewServer also installs the store as the SCANNER package's

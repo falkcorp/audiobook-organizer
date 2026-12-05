@@ -743,8 +743,8 @@ func saveBookAndReportPath(ctx context.Context, book *Book) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		if errors.Is(err, errFileOwnedByOtherBook) {
-			// Not this book's files (the worker withdraws such books from the
+		if isSaveSkip(err) {
+			// Not this book's files, or blocked content (the worker withdraws such books from the
 			// candidates, so this is the race where ownership changed between
 			// the two saves). Nothing was saved, so nothing may be stamped:
 			// the stamp would land on the owner.

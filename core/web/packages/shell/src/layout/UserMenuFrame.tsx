@@ -6,8 +6,9 @@
 // The audiobook-free user menu (F9-02): the account chip, its menu, and the
 // profile and password dialogs, over the shell's auth shape (status, user,
 // logout, refresh). The two server calls are props, so the frame names no
-// audiobook service. UserMenu.tsx (in ABO's web/) binds the legacy auth context and the
-// web API to it.
+// route. The shell's UserMenu (layout/UserMenu.tsx) binds them to core's
+// PATCH /me and PUT /me/password; ABO's web/src/components/layout/UserMenu.tsx
+// binds the legacy auth context and its own calls until F9-03 deletes it.
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -33,6 +34,7 @@ import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import LockIcon from '@mui/icons-material/Lock';
 import LogoutIcon from '@mui/icons-material/Logout';
 import PersonIcon from '@mui/icons-material/Person';
+import { errorMessage } from '../api/problems';
 import type { AuthState } from '../contracts';
 
 type DialogMode = 'profile' | 'password' | null;
@@ -42,11 +44,19 @@ export interface UserMenuFrameProps {
   auth: Pick<AuthState, 'status' | 'user' | 'logout' | 'refresh'>;
   /** Saves the signed-in user's email; the frame refreshes `auth` after it resolves. */
   onSaveProfile?: (email: string) => Promise<unknown>;
-  /** Each save is optional: without it the menu hides that entry (core's client has no route for either yet). */
+  /** Each save is optional: without it the menu hides that entry (a host with no such route, or an account with no password to change). */
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
+  /**
+   * A new password shorter than this is refused before onChangePassword runs.
+   * Unset (the shell's UserMenu), the server decides and its refusal is shown:
+   * core's minimum (core.auth.password.min_length) is an operator setting that
+   * no route exposes to the signed-in user, so a client copy goes stale when an
+   * operator changes it.
+   */
+  minPasswordLength?: number;
 }
 
-export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMenuFrameProps) {
+export function UserMenuFrame({ auth, onSaveProfile, onChangePassword, minPasswordLength }: UserMenuFrameProps) {
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [dialogMode, setDialogMode] = useState<DialogMode>(null);
@@ -78,15 +88,24 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       setProfileError('');
     }
     if (mode === 'password') {
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      clearPasswords();
       setPasswordError('');
     }
     setDialogMode(mode);
   };
 
-  const closeDialog = () => setDialogMode(null);
+  // The three passwords live in state only while the dialog is open: closing it,
+  // by Cancel, Escape, a click outside or a successful save, drops them.
+  const clearPasswords = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+  };
+
+  const closeDialog = () => {
+    clearPasswords();
+    setDialogMode(null);
+  };
 
   const handleLogout = async () => {
     closeMenu();
@@ -98,6 +117,9 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
   };
 
   const saveProfile = async () => {
+    // One submit, one PATCH, as for the password: Enter in the email field is
+    // not gated by the Save button's disabled state.
+    if (profileSaving) return;
     setProfileError('');
     if (!email.trim()) {
       setProfileError('Email is required');
@@ -111,16 +133,20 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       await auth.refresh();
       closeDialog();
     } catch (e: unknown) {
-      setProfileError(String(e));
+      setProfileError(errorMessage(e));
     } finally {
       setProfileSaving(false);
     }
   };
 
   const savePassword = async () => {
+    // One submit, one PUT: Enter in the confirmation field is not gated by the
+    // Save button's disabled state, so a second Enter while the first save is
+    // in flight must not send another.
+    if (passwordSaving) return;
     setPasswordError('');
-    if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters');
+    if (minPasswordLength !== undefined && newPassword.length < minPasswordLength) {
+      setPasswordError(`New password must be at least ${minPasswordLength} characters`);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -132,7 +158,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
       await onChangePassword?.(currentPassword, newPassword);
       closeDialog();
     } catch (e: unknown) {
-      setPasswordError(String(e));
+      setPasswordError(errorMessage(e));
     } finally {
       setPasswordSaving(false);
     }
@@ -230,7 +256,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
               type="email"
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveProfile();
+                if (e.key === 'Enter' && !profileSaving) void saveProfile();
               }}
             />
             {profileError && (
@@ -289,7 +315,7 @@ export function UserMenuFrame({ auth, onSaveProfile, onChangePassword }: UserMen
               size="small"
               type="password"
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void savePassword();
+                if (e.key === 'Enter' && !passwordSaving) void savePassword();
               }}
             />
             {passwordError && (

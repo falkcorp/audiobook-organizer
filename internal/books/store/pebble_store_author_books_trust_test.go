@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
+	"github.com/falkcorp/mediacore/storage"
 	"github.com/oklog/ulid/v2"
 	"github.com/stretchr/testify/require"
 )
@@ -233,7 +234,9 @@ func TestAuthorBooksTrust_UnpublishedWarmupWithdrawsTrustForGood(t *testing.T) {
 	hold := make(chan struct{})
 	restore := SetWarmupStartHookForTest(func() { <-hold })
 	defer restore()
-	p, err := NewPebbleStoreInMemory("test_pebble_" + ulid.Make().String())
+	// OpenStandalone, not NewPebbleStoreInMemory: that one waits for the
+	// warmup to publish, which the held hook never lets it do.
+	p, err := OpenStandalone("test_pebble_"+ulid.Make().String(), StandaloneOptions{FS: storage.MemFS()})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = p.Close() })
 

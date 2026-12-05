@@ -31,6 +31,13 @@ type scanRunCounters struct {
 	// oversized directories that were refused rather than imported.
 	oversizedGroups atomic.Int64
 	oversizedFiles  atomic.Int64
+	// groupsDeferred / groupsDeferredFiles: groups a walk formed over files
+	// that already belong to separate books, handed back to those books one
+	// by one (deferGroupsToOwnership), the files they held, and the files
+	// left unimported because no one book owns them and no book sits at them.
+	groupsDeferred           atomic.Int64
+	groupsDeferredFiles      atomic.Int64
+	groupsDeferredUnimported atomic.Int64
 	// stateHeldForTrash: trashed books whose LibraryState the scan left alone
 	// although it derived a different one (scannerMayChangeLibraryState).
 	stateHeldForTrash atomic.Int64
