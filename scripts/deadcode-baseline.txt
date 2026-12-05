@@ -2186,6 +2186,7 @@ internal/plugins/maintenance.booksT6G4Writer.ReassignExternalID
 internal/plugins/maintenance.booksT6G4Writer.RebuildIdentIndex
 internal/plugins/maintenance.booksT6G4Writer.RecomputeBookAggregates
 internal/plugins/maintenance.booksT6G4Writer.RecordIntroTimeout
+internal/plugins/maintenance.booksT6G4Writer.RepointSyncFile
 internal/plugins/maintenance.booksT6G4Writer.SetBookFileHash
 internal/plugins/maintenance.booksT6G4Writer.SetBookFileIntro
 internal/plugins/maintenance.booksT6G4Writer.SetFileProvExportCursor
