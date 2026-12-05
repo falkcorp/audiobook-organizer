@@ -101,7 +101,7 @@ func TestOpsSeries_Golden(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	t.Cleanup(func() { once(); _ = k.closeCore(t.Context(), time.Now().Add(defaultShutdownBudget)) })
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	cl := k.TaskClient()

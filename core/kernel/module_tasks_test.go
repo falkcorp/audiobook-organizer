@@ -57,7 +57,7 @@ func TestTaskStarts_DisabledTargetModuleBootsAndRefusesAtRuntime(t *testing.T) {
 	g, deps := patroller([]tasks.Kind{cleanupKind})
 	c, _ := taskConfig(t, g, arkham())
 	k := mustNew(t, c)
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	_, err := deps.Tasks.Start(t.Context(), cleanupKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
@@ -150,7 +150,7 @@ func TestModuleTasks_ActsAsTheModulesSystemActor(t *testing.T) {
 	g, deps := patroller(nil)
 	c, _ := taskConfig(t, g)
 	k := mustNew(t, c)
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	ref, err := deps.Tasks.Start(t.Context(), patrolKind, tasks.StartRequest{Mode: tasks.ModeRequestLive,
@@ -256,7 +256,7 @@ func TestModuleChangeSink_ReceivesTheKindsChanges(t *testing.T) {
 	})
 	c, _ := taskConfig(t, m)
 	k := mustNew(t, c)
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	ref, err := k.TaskClient().Start(asAdmin(t.Context()), patrolKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
