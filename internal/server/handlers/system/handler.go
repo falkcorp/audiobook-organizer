@@ -40,6 +40,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/policy"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"github.com/falkcorp/audiobook-organizer/internal/startup"
 	"github.com/falkcorp/audiobook-organizer/internal/sysinfo"
@@ -224,8 +225,15 @@ func HealthPostureTokens(r *health.Registry) []PostureToken {
 	if r == nil {
 		return nil
 	}
+	return SnapshotPostureTokens(r.Snapshot())
+}
+
+// SnapshotPostureTokens is HealthPostureTokens over a snapshot already taken:
+// for a caller that holds the registry's state (core's App.HealthSnapshot) and
+// not the registry.
+func SnapshotPostureTokens(s health.Snapshot) []PostureToken {
 	var out []PostureToken
-	for _, c := range r.Snapshot().Components {
+	for _, c := range s.Components {
 		if c.Result.Reason != "" {
 			out = append(out, PostureToken{Token: c.Result.Reason, Subject: string(c.ID)})
 		}
@@ -779,7 +787,8 @@ func (h *Handler) ListBackups(c *gin.Context) {
 // before the store opens. target_path is refused: a restore into another
 // directory runs offline (storage restore-offline --into).
 //
-// Errors: 400 for a target_path or for verify=true on an archive without a
+// Errors: 403 operator_only_until_owner_set under core identity while no owner
+// is set (nothing is staged); 400 for a target_path or for verify=true on an archive without a
 // checksum sidecar (backup.ErrVerificationUnsupported); 404 for an archive
 // not in the backup directory; 409 for an archive whose sidecar disagrees
 // (backup.ErrChecksumMismatch) or a restore or reset already staged or in
@@ -788,6 +797,16 @@ func (h *Handler) ListBackups(c *gin.Context) {
 // ErrTargetsRefused); 503 when this process has no stager; 500 otherwise.
 // Nothing is staged on any error.
 func (h *Handler) RestoreBackup(c *gin.Context) {
+	// Under core identity, while no owner is set, restoring through the API is
+	// refused to every caller: a restored database carries the stored settings
+	// that decide who the owner is, which are operator-only until an owner
+	// exists. Checked before the body is read and before anything is staged, so
+	// a refused request changes nothing. The operator restores on the server. A
+	// HEAD build (no Identity) is never refused here.
+	if legacyauth.OperatorOnlyUntilOwnerSet(c.Request.Context()) {
+		httputil.RespondWithError(c, http.StatusForbidden, legacyauth.OperatorOnlyRestoreMessage, legacyauth.OperatorOnlyCode)
+		return
+	}
 	var req struct {
 		BackupFilename string `json:"backup_filename" binding:"required"`
 		TargetPath     string `json:"target_path"`

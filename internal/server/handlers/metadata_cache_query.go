@@ -122,13 +122,16 @@ const (
 	reviewChipIdentityStale        = "identity_stale"
 	reviewChipStale                = "stale"
 	reviewChipDeferred             = "deferred"
+	reviewChipOutsideView          = "outside_view"
 )
 
 var reviewChips = []string{
 	reviewChipMatched, reviewChipNoMatch, reviewChipTotal, reviewChipErrors,
 	reviewChipNoCandidates, reviewChipResolvedNoCandidates, reviewChipIdentityStale,
-	reviewChipStale, reviewChipDeferred,
+	reviewChipStale, reviewChipDeferred, reviewChipOutsideView,
 }
+
+func init() { reviewChips = append(reviewChips, failedChips...) }
 
 // Review sort orders. The default is the listing's own order (status rank,
 // then the snapshot's FetchedAt-descending order).
@@ -193,6 +196,9 @@ type ReviewQuery struct {
 	// normalized is every field that decides the list (not the page), in a
 	// fixed order: the LRU key.
 	normalized string
+	// failed is the id set a failed_* chip lists, filled by the handler from the
+	// outcome ledger (never from the URL) and folded into normalized.
+	failed map[string]struct{}
 }
 
 // reviewQueryError is a request the query refuses (400). field names the
@@ -996,15 +1002,28 @@ func evaluateReviewQuery(base *reviewQueryBase, q *ReviewQuery, budget *querygra
 			// Both buckets, reviewable first: [...results, ...unreviewable].
 			addReviewable(func(r *reviewableRow) bool { return r.stale })
 			addUnreviewable(func(u *unreviewableRow) bool { return u.stale })
+		case reviewChipOutsideView:
+			addUnreviewable(func(u *unreviewableRow) bool { return u.status == unreviewableStatusOutsideView })
 		case reviewChipDeferred:
 			addReviewable(func(r *reviewableRow) bool { return r.row.fallbackDeferred })
 			addUnreviewable(func(u *unreviewableRow) bool { return u.row.fallbackDeferred })
+		default:
+			if failedChipGroup(q.Chip) != "" {
+				// failed_<group>: every in-scope row whose book's latest outcome
+				// in the group is a failure (q.failed, from the ledger).
+				addReviewable(func(r *reviewableRow) bool { _, ok := q.failed[r.row.sum.BookID]; return ok })
+				addUnreviewable(func(u *unreviewableRow) bool {
+					_, ok := q.failed[u.row.sum.BookID]
+					return ok && u.status != unreviewableStatusOutsideView
+				})
+			}
 		}
 	case q.Bucket == reviewBucketUnreviewable:
-		addUnreviewable(func(*unreviewableRow) bool { return true })
+		// outside_view rows are out of scope, not unreviewable: their own chip.
+		addUnreviewable(func(u *unreviewableRow) bool { return u.status != unreviewableStatusOutsideView })
 	case q.Bucket == reviewBucketAny:
 		addReviewable(func(*reviewableRow) bool { return true })
-		addUnreviewable(func(*unreviewableRow) bool { return true })
+		addUnreviewable(func(u *unreviewableRow) bool { return u.status != unreviewableStatusOutsideView })
 	default:
 		evaluateReviewFilters(out, q, budget)
 	}
@@ -1716,6 +1735,14 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 	if q.IDsAll {
 		view = metrics.ReviewViewIDsAll
 	}
+	if g := failedChipGroup(q.Chip); g != "" {
+		ids := h.failedIDs(g)
+		q.failed = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			q.failed[id] = struct{}{}
+		}
+		q.normalized += "|failed=" + failedKey(ids)
+	}
 	l, err := h.reviewQueryList(c.Request.Context(), q)
 	if errors.As(err, &refused) {
 		respondReviewQueryError(c, refused)
@@ -1755,6 +1782,7 @@ func (h *MetadataCacheHandler) getCacheReviewPage(c *gin.Context) {
 		// The rail reads its counts from facets in page mode, so the
 		// identification counts ride there too.
 		resp["facets"].(gin.H)["ident_counts"] = identCountsSummary(h.store)
+		resp["facets"].(gin.H)["failed"] = h.failedCounts(&l.base.set)
 		httputil.RespondWithOK(c, resp)
 	}
 	if d := time.Since(began); d > slowReviewListing {

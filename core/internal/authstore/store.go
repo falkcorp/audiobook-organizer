@@ -1,7 +1,7 @@
 // file: core/internal/authstore/store.go
-// version: 1.1.2
+// version: 1.2.0
 // guid: a7b06243-983e-42c3-9979-3aacdb3d3374
-// last-edited: 2026-11-12
+// last-edited: 2026-11-21
 
 // Package authstore is core's one implementation of auth.Store and
 // auth.Importer (05-authn §3.4, §11 "Native store"): every identity record in
@@ -30,6 +30,7 @@
 //	session/id/<publicID>                  -> sha256 hex
 //	session/u/<user>/<publicID>            -> sha256 hex
 //	onetime/<kind>/<sha256 hex>            OneTimeToken + token hash
+//	restore_epoch_run                      the restore run whose epoch bump last committed (one row)
 //
 // A record row and an index row of one family differ in segment count, which
 // is how a scan tells them apart. No raw credential is ever stored: the store
@@ -40,6 +41,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -61,6 +63,13 @@ import (
 // Owner is the storage owner of the c/auth/ keyspace.
 const Owner storage.Owner = "core/auth"
 
+// AccountsWitnessKey is whether c/auth/ holds any row: users imported from the
+// earlier store, or created since, are accounts a restore can sign out. The
+// presence read an offline restore records about the stores it replaces and
+// places (storage.Opened.ReadWitnesses); this package owns the keyspace, so it
+// builds the key (archtest.WitnessCallers).
+func AccountsWitnessKey() storage.WitnessKey { return storage.WitnessKeyspaceOf(Owner) }
+
 // StorageSpec is the c/auth/ spec the kernel registers for Owner: a core
 // keyspace, Serialized as a whole, so every write in it carries an Expect
 // (05-storage R6-1).
@@ -80,6 +89,8 @@ const (
 	segSession  = "session"
 	segID       = "id"
 	segOneTime  = "onetime"
+	// segRestoreEpoch is the whole key of the single restore-run marker row.
+	segRestoreEpoch = "restore_epoch_run"
 )
 
 // Stored forms. Each embeds the core type and adds what the store alone
@@ -87,6 +98,43 @@ const (
 type userRecord struct {
 	auth.User
 	PasswordHash string `json:"password_hash"`
+	// PasswordLineage is the stored lineage of the password: set by every
+	// SetPassword, kept by PutUser and RehashPassword, and absent on a row
+	// written before it existed and on an imported row. An absent field is not
+	// a different lineage: effectiveLineage derives it from the hash.
+	PasswordLineage string `json:"password_lineage,omitempty"`
+}
+
+// lineageOf is the lineage a password gets when it is set to hash: the
+// identifier of that stored PHC hash, "" for no password. It is deterministic
+// so that a row without the field, which reads as lineageOf(its hash), agrees
+// with a row that carried the same lineage forward through a rehash.
+func lineageOf(phc string) string {
+	if phc == "" {
+		return ""
+	}
+	return phcDigestID(phc)
+}
+
+// phcDigestID is the hex SHA-256 digest of a stored PHC hash string, used as an
+// identifier. The input is the salted, already-derived hash a record holds,
+// never a password, and the digest is compared for equality and never used to
+// verify or derive a credential.
+func phcDigestID(phc string) string {
+	digest := sha256.Sum256([]byte(phc))
+	return hex.EncodeToString(digest[:])
+}
+
+// effectiveLineage is the lineage of the record: its field when present, else
+// lineageOf its current hash.
+func (r userRecord) effectiveLineage() string {
+	if r.PasswordHash == "" {
+		return "" // no password has no lineage, whatever a stored field says
+	}
+	if r.PasswordLineage != "" {
+		return r.PasswordLineage
+	}
+	return lineageOf(r.PasswordHash)
 }
 
 type keyRecord struct {
@@ -102,6 +150,12 @@ type sessionRecord struct {
 type oneTimeRecord struct {
 	auth.OneTimeToken
 	Hash string `json:"hash"`
+}
+
+type restoreEpochRecord struct {
+	RunKey         string `json:"run_key"`
+	Bumped         int    `json:"bumped"`
+	SignInsDeleted int    `json:"sign_ins_deleted"`
 }
 
 type allowRecord struct {
@@ -128,6 +182,10 @@ type Store struct {
 var (
 	_ auth.Store    = (*Store)(nil)
 	_ auth.Importer = (*Store)(nil)
+	// The narrow interfaces the sign-in rehash and the restore hook hold; they
+	// are not part of auth.Store.
+	_ auth.PasswordRehasher = (*Store)(nil)
+	_ auth.RestoreLineage   = (*Store)(nil)
 )
 
 // New returns the store over ks, which must be Owner's keyspace. It writes
@@ -176,6 +234,7 @@ func apiKeyHashKey(h string) []byte {
 func identityKey(p, sub string) []byte {
 	return keys.Join(keys.Str(segIdentity), keys.Str(p), keys.Str(sub))
 }
+func restoreEpochKey() []byte     { return keys.Join(keys.Str(segRestoreEpoch)) }
 func allowKey(fold string) []byte { return keys.Join(keys.Str(segAllow), keys.Str(fold)) }
 func sessionKey(h string) []byte {
 	return keys.Join(keys.Str(segSession), keys.Str(segHash), keys.Str(h))
@@ -209,7 +268,7 @@ func keyDesc(key []byte) string {
 	family := "unrecognised"
 	if segs, err := keys.Split(key); err == nil && len(segs) > 0 {
 		switch top := string(segs[0]); top {
-		case segUser, segKey, segIdentity, segAllow, segSession, segOneTime:
+		case segUser, segKey, segIdentity, segAllow, segSession, segOneTime, segRestoreEpoch:
 			family = top
 			if len(segs) > 2 {
 				switch sub := string(segs[1]); sub {
@@ -380,8 +439,8 @@ func validStatus(st auth.UserStatus) bool {
 	return false
 }
 
-func encodeUser(u *auth.User, hash string) ([]byte, error) {
-	rec := userRecord{User: *u, PasswordHash: hash}
+func encodeUser(u *auth.User, hash, lineage string) ([]byte, error) {
+	rec := userRecord{User: *u, PasswordHash: hash, PasswordLineage: lineage}
 	rec.HasPassword = hash != ""
 	return codec.JSON[userRecord](1).Encode(rec)
 }
@@ -390,32 +449,67 @@ func encodeUser(u *auth.User, hash string) ([]byte, error) {
 // another user or holds an unknown status is ErrUndecodableRecord (§6: the
 // record is treated as restricted).
 func decodeUser(id auth.UserID, raw []byte) (*auth.User, string, error) {
-	rec, err := codec.JSON[userRecord](1).Decode(raw)
+	rec, err := decodeUserRecord(id, raw)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: user %s: %v", auth.ErrUndecodableRecord, id, err)
-	}
-	if rec.ID != id || id == "" {
-		return nil, "", fmt.Errorf("%w: row of user %s holds user %q", auth.ErrUndecodableRecord, id, rec.ID)
-	}
-	if !validStatus(rec.Status) {
-		return nil, "", fmt.Errorf("%w: user %s has status %q", auth.ErrUndecodableRecord, id, rec.Status)
+		return nil, "", err
 	}
 	u := rec.User
 	u.HasPassword = rec.PasswordHash != ""
 	return &u, rec.PasswordHash, nil
 }
 
+// decodeUserRecord is decodeUser's check, returning the whole stored record.
+func decodeUserRecord(id auth.UserID, raw []byte) (userRecord, error) {
+	rec, err := codec.JSON[userRecord](1).Decode(raw)
+	if err != nil {
+		return userRecord{}, fmt.Errorf("%w: user %s: %v", auth.ErrUndecodableRecord, id, err)
+	}
+	if rec.ID != id || id == "" {
+		return userRecord{}, fmt.Errorf("%w: row of user %s holds user %q", auth.ErrUndecodableRecord, id, rec.ID)
+	}
+	if !validStatus(rec.Status) {
+		return userRecord{}, fmt.Errorf("%w: user %s has status %q", auth.ErrUndecodableRecord, id, rec.Status)
+	}
+	return rec, nil
+}
+
 // PutUser stages u, keeping the stored password hash (auth.UserStore).
 func (s *Store) PutUser(b *storage.Batch, u *auth.User) error {
-	return s.putUser(b, u, nil)
+	return s.putUser(b, u, passwordKeep, "")
 }
 
-// SetPassword stages u with hash as its password ("" = none).
+// AdoptPasswordLineage stages u with the stored hash kept and lineage as the
+// stored lineage (auth.RestoreLineage): the restore hook's write.
+func (s *Store) AdoptPasswordLineage(b *storage.Batch, u *auth.User, lineage string) error {
+	return s.putUser(b, u, passwordAdopt, lineage)
+}
+
+// SetPassword stages u with hash as its password ("" = none). It is a change
+// of password: the password's lineage restarts at lineageOf(hash).
 func (s *Store) SetPassword(b *storage.Batch, u *auth.User, hash string) error {
-	return s.putUser(b, u, &hash)
+	return s.putUser(b, u, passwordSet, hash)
 }
 
-func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
+// RehashPassword stages u with hash as the same password's new derivation: the
+// effective lineage of the stored record is written out and kept.
+func (s *Store) RehashPassword(b *storage.Batch, u *auth.User, hash string) error {
+	return s.putUser(b, u, passwordRehash, hash)
+}
+
+// passwordWrite is what a user write does with the password.
+type passwordWrite int
+
+const (
+	passwordKeep   passwordWrite = iota // hash and lineage stay as stored
+	passwordSet                         // a new password: new hash, lineage restarts
+	passwordRehash                      // the same password: new hash, lineage stays
+	passwordAdopt                       // the same hash: lineage replaced
+)
+
+// putUser stages u. arg is the new hash for passwordSet and passwordRehash,
+// the new lineage for passwordAdopt, and unused for passwordKeep.
+func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, arg string) error {
+	hash := arg
 	if err := needBatch(b, "PutUser"); err != nil {
 		return err
 	}
@@ -425,8 +519,14 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
 	if !validStatus(u.Status) {
 		return fmt.Errorf("%w: user status %q", auth.ErrBadInput, u.Status)
 	}
-	if hash != nil && *hash != "" {
-		if a := password.AlgoOf(*hash); a != password.AlgoArgon2id && a != password.AlgoBcrypt {
+	if pw == passwordRehash && hash == "" {
+		return fmt.Errorf("%w: a rehash needs a password hash", auth.ErrBadInput)
+	}
+	if pw == passwordAdopt && arg == "" {
+		return fmt.Errorf("%w: a lineage to adopt is needed", auth.ErrBadInput)
+	}
+	if (pw == passwordSet || pw == passwordRehash) && hash != "" {
+		if a := password.AlgoOf(hash); a != password.AlgoArgon2id && a != password.AlgoBcrypt {
 			return fmt.Errorf("%w: password hash is not argon2id or bcrypt", auth.ErrBadInput)
 		}
 	}
@@ -436,22 +536,39 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
 		return err
 	}
 	var stored *auth.User
-	storedHash := ""
+	var rec userRecord
 	switch {
 	case cur == nil && u.Version != 1:
 		return fmt.Errorf("%w: user %s is not stored, so its first version is 1 (got %d)", storage.ErrConflict, u.ID, u.Version)
 	case cur != nil:
-		if stored, storedHash, err = decodeUser(u.ID, cur); err != nil {
+		if rec, err = decodeUserRecord(u.ID, cur); err != nil {
 			return err
 		}
+		st := rec.User
+		stored = &st
 		if stored.Version != u.Version-1 {
 			return fmt.Errorf("%w: user %s is at version %d, the write replaces %d", storage.ErrConflict, u.ID, stored.Version, u.Version-1)
 		}
 	}
-	if hash != nil {
-		storedHash = *hash
+	newHash, lineage := rec.PasswordHash, rec.PasswordLineage
+	switch pw {
+	case passwordSet:
+		newHash, lineage = hash, lineageOf(hash)
+	case passwordRehash:
+		if rec.PasswordHash == "" {
+			return fmt.Errorf("%w: user %s has no password to rehash", auth.ErrBadInput, u.ID)
+		}
+		newHash, lineage = hash, rec.effectiveLineage()
+	case passwordAdopt:
+		if rec.PasswordHash == "" {
+			return fmt.Errorf("%w: user %s has no password to adopt a lineage for", auth.ErrBadInput, u.ID)
+		}
+		lineage = arg
 	}
-	raw, err := encodeUser(u, storedHash)
+	if newHash == "" {
+		lineage = "" // a user with no password stores no lineage
+	}
+	raw, err := encodeUser(u, newHash, lineage)
 	if err != nil {
 		return fmt.Errorf("authstore: encode user %s: %w", u.ID, err)
 	}
@@ -557,6 +674,20 @@ func (s *Store) PasswordHash(ctx context.Context, id auth.UserID) (string, error
 	}
 	_, h, err := decodeUser(id, raw)
 	return h, err
+}
+
+// PasswordLineage reads both lineages of id's password from one decoded row
+// (auth.LineageReader, auth.Lineage).
+func (s *Store) PasswordLineage(ctx context.Context, id auth.UserID) (auth.Lineage, error) {
+	raw, err := s.get(ctx, userKey(id))
+	if err != nil {
+		return auth.Lineage{}, err
+	}
+	rec, err := decodeUserRecord(id, raw)
+	if err != nil {
+		return auth.Lineage{}, err
+	}
+	return auth.Lineage{Effective: rec.effectiveLineage(), FromHash: lineageOf(rec.PasswordHash)}, nil
 }
 
 // UserByUsername reads the user whose folded username is fold.
@@ -873,6 +1004,43 @@ func (s *Store) RevokeSignInsBefore(b *storage.Batch, t time.Time) (int, error) 
 		n++
 	}
 	return n, nil
+}
+
+// RestoreEpochRun reads the restore-run marker (auth.RestoreEpochStore).
+func (s *Store) RestoreEpochRun(ctx context.Context) (auth.RestoreEpochRun, bool, error) {
+	raw, err := s.get(ctx, restoreEpochKey())
+	if errors.Is(err, auth.ErrNotFound) {
+		return auth.RestoreEpochRun{}, false, nil
+	}
+	if err != nil {
+		return auth.RestoreEpochRun{}, false, err
+	}
+	rec, err := codec.JSON[restoreEpochRecord](1).Decode(raw)
+	if err != nil {
+		return auth.RestoreEpochRun{}, false, fmt.Errorf("%w: %s: %w", auth.ErrUndecodableRecord, keyDesc(restoreEpochKey()), err)
+	}
+	return auth.RestoreEpochRun{RunKey: rec.RunKey, Bumped: rec.Bumped, SignInsDeleted: rec.SignInsDeleted}, true, nil
+}
+
+// StageRestoreEpochRun stages r as the marker, expecting the committed bytes
+// it read (auth.RestoreEpochStore).
+func (s *Store) StageRestoreEpochRun(b *storage.Batch, r auth.RestoreEpochRun) error {
+	if err := needBatch(b, "StageRestoreEpochRun"); err != nil {
+		return err
+	}
+	if r.RunKey == "" {
+		return fmt.Errorf("%w: a restore-run marker needs a run key", auth.ErrBadInput)
+	}
+	key := restoreEpochKey()
+	cur, err := s.committed(key)
+	if err != nil {
+		return err
+	}
+	raw, err := codec.JSON[restoreEpochRecord](1).Encode(restoreEpochRecord{RunKey: r.RunKey, Bumped: r.Bumped, SignInsDeleted: r.SignInsDeleted})
+	if err != nil {
+		return fmt.Errorf("authstore: encode restore-run marker: %w", err)
+	}
+	return s.set(b, key, cur, raw)
 }
 
 // ---------------------------------------------------------------------------
@@ -1354,6 +1522,38 @@ func (s *Store) DeleteOneTime(b *storage.Batch, kind auth.OneTimeKind, id string
 	return fmt.Errorf("%w: one-time token %s/%s", auth.ErrNotFound, kind, id)
 }
 
+// PutOneTime stages t over the token of t.Kind whose public ID is t.ID: the
+// stored secret hash is kept, the rest is t's, and the write expects the bytes
+// it read, so a concurrent take or rewrite conflicts the commit.
+func (s *Store) PutOneTime(b *storage.Batch, t *auth.OneTimeToken) error {
+	if err := needBatch(b, "PutOneTime"); err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("%w: nil one-time token", auth.ErrBadInput)
+	}
+	if _, ok := kindPrefix(t.Kind); !ok || t.ID == "" {
+		return fmt.Errorf("%w: one-time token %s/%s", auth.ErrNotFound, t.Kind, t.ID)
+	}
+	prefix := keys.Prefix(keys.Str(segOneTime), keys.Str(string(t.Kind)))
+	for kv, err := range s.ks.ScanPrefix(context.Background(), prefix) {
+		if err != nil {
+			return fmt.Errorf("%w: scan one-time tokens: %w", auth.ErrStoreUnavailable, err)
+		}
+		rec, err := decodeOneTime(kv.Value)
+		if err != nil || rec.ID != t.ID {
+			continue
+		}
+		kv = kv.Clone()
+		raw, err := codec.JSON[oneTimeRecord](1).Encode(oneTimeRecord{OneTimeToken: *t, Hash: rec.Hash})
+		if err != nil {
+			return fmt.Errorf("authstore: encode one-time token: %w", err)
+		}
+		return s.set(b, kv.Key, kv.Value, raw)
+	}
+	return fmt.Errorf("%w: one-time token %s/%s", auth.ErrNotFound, t.Kind, t.ID)
+}
+
 // ---------------------------------------------------------------------------
 // External identities and the invite allow-list.
 
@@ -1517,42 +1717,96 @@ func (s *Store) InviteAllowed(ctx context.Context, email string) (bool, error) {
 // ---------------------------------------------------------------------------
 // Merge.
 
-// StageMerge rewrites the owner of every record of plan from plan.Source to
-// plan.Target. Each row's write is derived from the bytes the plan read
-// (row.Seen) and carries Expect(key, row.Seen), so a record changed since the
-// plan was built fails the commit with storage.ErrConflict (DATA10-9). An
-// identity row's ID is "<provider>/<subject>"; an allow-list row (no owner)
-// is only expected unchanged.
-func (s *Store) StageMerge(b *storage.Batch, plan auth.UserMergePlan) error {
+// MergeRows reads the records a merge of source moves: every API key and
+// linked sign-in it owns, and the allow-list row of its e-mail address when
+// one exists, each with the stored bytes (the Expect value StageMerge
+// checks). Keys come first, then identities, then the allow-list row, each in
+// key order. Only the API-key and identity rows are re-owned; the allow-list
+// row has no owner and is pinned unchanged.
+func (s *Store) MergeRows(ctx context.Context, source auth.UserID) ([]auth.MergeRow, error) {
+	if source == "" {
+		return nil, fmt.Errorf("%w: a merge needs a source user", auth.ErrBadInput)
+	}
+	u, err := s.GetUser(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	var rows []auth.MergeRow
+	for k, err := range s.ScanAPIKeys(ctx, source) {
+		if err != nil {
+			return nil, err
+		}
+		raw, err := s.get(ctx, apiKeyKey(k.ID))
+		if errors.Is(err, auth.ErrNotFound) {
+			continue // deleted since the index row was read
+		}
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, auth.MergeRow{Kind: auth.MergeAPIKey, ID: k.ID, Seen: raw})
+	}
+	for id, err := range s.ScanIdentities(ctx, source) {
+		if err != nil {
+			return nil, err
+		}
+		raw, err := s.get(ctx, identityKey(id.Provider, id.Subject))
+		if errors.Is(err, auth.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, auth.MergeRow{Kind: auth.MergeIdentity, ID: id.Provider + "/" + id.Subject, Seen: raw})
+	}
+	if fold := auth.NormalizeEmail(u.Email); fold != "" {
+		raw, err := s.get(ctx, allowKey(fold))
+		switch {
+		case errors.Is(err, auth.ErrNotFound):
+		case err != nil:
+			return nil, err
+		default:
+			rows = append(rows, auth.MergeRow{Kind: auth.MergeInviteAllow, ID: fold, Seen: raw})
+		}
+	}
+	return rows, nil
+}
+
+// StageMerge rewrites the owner of every row from source to target. Each
+// row's write is derived from the bytes the plan read (row.Seen) and carries
+// Expect(key, row.Seen), so a record changed since MergeRows read it fails the
+// commit with storage.ErrConflict (DATA10-9). An identity row's ID is
+// "<provider>/<subject>"; an allow-list row (no owner) is only expected
+// unchanged.
+func (s *Store) StageMerge(b *storage.Batch, source, target auth.UserID, rows []auth.MergeRow) error {
 	if err := needBatch(b, "StageMerge"); err != nil {
 		return err
 	}
-	if plan.Source == "" || plan.Target == "" || plan.Source == plan.Target {
+	if source == "" || target == "" || source == target {
 		return fmt.Errorf("%w: a merge needs two distinct users", auth.ErrBadInput)
 	}
-	if err := s.ownerPresent(b, plan.Target); err != nil {
+	if err := s.ownerPresent(b, target); err != nil {
 		return fmt.Errorf("%w: %w", auth.ErrBadInput, err)
 	}
-	for _, row := range plan.Rows {
-		if err := s.mergeRow(b, plan, row); err != nil {
+	for _, row := range rows {
+		if err := s.mergeRow(b, source, target, row); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *Store) mergeRow(b *storage.Batch, plan auth.UserMergePlan, row auth.MergeRow) error {
+func (s *Store) mergeRow(b *storage.Batch, source, target auth.UserID, row auth.MergeRow) error {
 	switch row.Kind {
 	case auth.MergeAPIKey:
 		rec, err := decodeKey(row.ID, row.Seen)
 		if err != nil {
 			return err
 		}
-		if rec.Owner != plan.Source {
+		if rec.Owner != source {
 			return fmt.Errorf("%w: apikey %s is not the source user's", auth.ErrBadInput, row.ID)
 		}
 		next := *rec
-		next.Owner = plan.Target
+		next.Owner = target
 		next.Version++
 		raw, err := codec.JSON[keyRecord](1).Encode(next)
 		if err != nil {
@@ -1561,10 +1815,10 @@ func (s *Store) mergeRow(b *storage.Batch, plan auth.UserMergePlan, row auth.Mer
 		if err := s.set(b, apiKeyKey(row.ID), row.Seen, raw); err != nil {
 			return err
 		}
-		if err := s.delCommitted(b, apiKeyUserKey(plan.Source, row.ID)); err != nil {
+		if err := s.delCommitted(b, apiKeyUserKey(source, row.ID)); err != nil {
 			return err
 		}
-		return s.set(b, apiKeyUserKey(plan.Target, row.ID), nil, []byte{})
+		return s.set(b, apiKeyUserKey(target, row.ID), nil, []byte{})
 	case auth.MergeIdentity:
 		provider, subject, ok := strings.Cut(row.ID, "/")
 		if !ok || provider == "" || subject == "" {
@@ -1574,11 +1828,11 @@ func (s *Store) mergeRow(b *storage.Batch, plan auth.UserMergePlan, row auth.Mer
 		if err != nil {
 			return err
 		}
-		if id.UserID != plan.Source || id.Provider != provider || id.Subject != subject {
+		if id.UserID != source || id.Provider != provider || id.Subject != subject {
 			return fmt.Errorf("%w: identity %s is not the source user's", auth.ErrBadInput, row.ID)
 		}
 		next := *id
-		next.UserID = plan.Target
+		next.UserID = target
 		raw, err := codec.JSON[auth.ExternalIdentity](1).Encode(next)
 		if err != nil {
 			return fmt.Errorf("authstore: encode identity: %w", err)
@@ -1586,10 +1840,10 @@ func (s *Store) mergeRow(b *storage.Batch, plan auth.UserMergePlan, row auth.Mer
 		if err := s.set(b, identityKey(provider, subject), row.Seen, raw); err != nil {
 			return err
 		}
-		if err := s.delCommitted(b, identityUserKey(plan.Source, provider, subject)); err != nil {
+		if err := s.delCommitted(b, identityUserKey(source, provider, subject)); err != nil {
 			return err
 		}
-		return s.set(b, identityUserKey(plan.Target, provider, subject), nil, []byte{})
+		return s.set(b, identityUserKey(target, provider, subject), nil, []byte{})
 	case auth.MergeInviteAllow:
 		b.Bind(s.ks)
 		return b.Expect(s.ks, allowKey(auth.NormalizeEmail(row.ID)), row.Seen)
@@ -1638,7 +1892,9 @@ func (s *Store) ImportUser(b *storage.Batch, u *auth.User, passwordHash string) 
 	if in.UpdatedAt.IsZero() {
 		in.UpdatedAt = in.CreatedAt
 	}
-	raw, err := encodeUser(&in, passwordHash)
+	// No lineage is written: an imported row reads as lineageOf(its hash),
+	// which is what a rehash of the same hash carries forward.
+	raw, err := encodeUser(&in, passwordHash, "")
 	if err != nil {
 		return reject("encode user %s: %v", u.ID, err)
 	}

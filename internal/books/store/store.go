@@ -218,6 +218,12 @@ type Book struct {
 	ISBN10               *string `json:"isbn10,omitempty"`
 	ISBN13               *string `json:"isbn13,omitempty"`
 	ASIN                 *string `json:"asin,omitempty"`
+	// NameIdentifiers are an ASIN and an ISBN the scanner read out of the
+	// book's file and folder names (internal/nameident). They are evidence, not
+	// the book's identity: they never fill ASIN/ISBN10/ISBN13, never feed the
+	// exact-dedup index or the fetch-cache identity, and a search that looks one
+	// up scores the answer like any title answer (metafetch identifier stage).
+	NameIdentifiers *NameIdentifiers `json:"name_identifiers,omitempty"`
 	// Content-matcher SIGNAL fields (captured from provider data previously
 	// decoded-then-dropped). These are identify/match signals, NOT authoritative
 	// served fields: e.g. SeriesPositionRaw preserves the decimal ("1.5") that the
@@ -278,7 +284,19 @@ type Book struct {
 	// QuarantineReason is set when a file is moved to .failed/. Non-nil means quarantined.
 	QuarantineReason *string    `json:"quarantine_reason,omitempty"`
 	QuarantinedAt    *time.Time `json:"quarantined_at,omitempty"`
-	CreatedAt        *time.Time `json:"created_at,omitempty"`
+	// CreatedAt is when this ROW was created. The store owns it: CreateBook
+	// stamps it and every update keeps the stored value. It is not when the
+	// user added the book -- see AddedAt and EffectiveAddedAt.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	// AddedAt is when the user added the book to the library, for a row that
+	// was derived from an earlier row of the same book: an organize copy
+	// (organizer.CreateOrganizedVersion) carries its source row's added time
+	// here, because its own CreatedAt is the organize time. Nil on a row that
+	// is itself the first row of the book, whose CreatedAt is the added time.
+	// Read it through EffectiveAddedAt, never directly: every "added" surface
+	// (ABS addedAt and Recently Added, the date_added filter, the "Date added"
+	// sort) falls back to CreatedAt when it is nil.
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// UpdatedAt is set on every DB write (system-level).
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	// MetadataUpdatedAt is set only when user-visible metadata fields change.
@@ -290,9 +308,12 @@ type Book struct {
 	// LastOrganizedAt is when this book was last stamped by an organize run (organized, re-organized, or confirmed correct).
 	LastOrganizedAt *time.Time `json:"last_organized_at,omitempty"`
 	// MetadataReviewStatus tracks metadata matching: null (nobody has ruled on
-	// this book), "no_match", "matched", or "audio_confirmed" — the last written
-	// by metafetch/service_apply.go when a candidate title matched the book's own
-	// transcribed audio. This comment listed only the first three until
+	// this book), "no_match", "matched", "audio_confirmed" — written by
+	// metafetch/service_apply.go when a candidate title matched the book's own
+	// transcribed audio — or "auto_filled" (MetadataReviewAutoFilled): a plain
+	// fetch filled the book's fields and nobody verified the match. MetadataApplied
+	// stays strict (matched, audio_confirmed); MetadataAppliedOrFilled adds
+	// auto_filled for the consumers that only ask whether to stop asking. This comment listed only the first three until
 	// 2026-09-08, years after the apply path started writing the fourth, and a
 	// switch in handlers/metadata_cache.go trusted it: `audio_confirmed` books
 	// were reported as still awaiting review.
@@ -454,6 +475,7 @@ type BookSummary struct {
 	// vast majority of books; nil unless the intro parsed into a title.
 	TranscribedTitle     *string    `json:"transcribed_title,omitempty"`
 	CreatedAt            *time.Time `json:"created_at,omitempty"`
+	AddedAt              *time.Time `json:"added_at,omitempty"` // see Book.AddedAt
 	UpdatedAt            *time.Time `json:"updated_at,omitempty"`
 	MetadataUpdatedAt    *time.Time `json:"metadata_updated_at,omitempty"`
 	IsPrimaryVersion     *bool      `json:"is_primary_version,omitempty"`

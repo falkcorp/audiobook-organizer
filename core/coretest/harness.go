@@ -1,7 +1,7 @@
 // file: core/coretest/harness.go
-// version: 1.0.5
+// version: 1.0.6
 // guid: a95c80b7-1b2c-4c57-aa24-2ea9397da171
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 // Package coretest is core's public test kit (06 §6.4.8): an in-process App
 // harness that boots core through app.New, a client that sends requests to
@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/coretest/logcapture"
+	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/kernel"
 	"github.com/falkcorp/mediacore/module"
@@ -39,16 +41,19 @@ const harnessAppID = "coretest"
 // Harness is an in-process App (06 §6.4.8): a temp state directory
 // (Options.StateDir), no listeners; requests go straight to App.Handler().
 //
-// At release R1 the App has no config layer and no core authentication, and
-// app.New starts no hook, worker or listener (06 §6.5.2's start order is
-// Run's, and Run opens a listener). A module that declares storage (hello's
-// keyspace) gets an in-memory Pebble store (Options.StorageFS =
-// storage.MemFS(), 06 §6.4.8), so nothing lands under the temp state
-// directory. A harness therefore boots P1 to P8 and serves requests; nothing
-// it boots runs on its own, and its cleanup closes the App. Each harness owns its
-// logger (a logcapture.Capture handed to the App as Options.Logger), its state
-// directory and its App: it never touches slog.Default or any other process
-// global (03 R5), so harnesses run in parallel tests.
+// Every App boots with the identity boot (core auth, rbac and stages 12 and 13;
+// identity.go), which WithUser, As and AssertPermission need, a zero-module App
+// included: the identity boot makes the app have a store (kernel.Config.WantsStore).
+// app.New starts no hook, worker or listener (06
+// §6.5.2's start order is Run's, and Run opens a listener). The store, which a
+// module that declares storage (hello's keyspace) shares with core, is an
+// in-memory Pebble store (Options.StorageFS = storage.MemFS(), 06 §6.4.8), so
+// no store lands under the temp state directory; the identity boot's
+// revocation journal is a plain file there. A harness therefore boots P1 to P8 and serves requests; nothing
+// it boots runs on its own, and its cleanup closes the App. Each harness owns
+// its logger (a logcapture.Capture handed to the App as Options.Logger), its
+// state directory and its App: it never touches slog.Default or any other
+// process global (03 R5), so harnesses run in parallel tests.
 type Harness struct {
 	tb       testing.TB
 	app      *app.App
@@ -59,6 +64,8 @@ type Harness struct {
 	mods     map[module.ID]module.Module  // every module passed to WithModules, by ID (the first of a duplicate)
 	watched  map[module.ID]*watchedModule // the modules that boot disabled, as handed to app.New
 	users    map[string][]rbac.Permission // WithUser's principals
+	id       *identity                    // core auth and rbac over the identity boot: seeds users, mints their sessions
+	cookies  map[string]*http.Cookie      // the session cookie of each WithUser principal
 }
 
 // Option configures a Harness.
@@ -70,7 +77,20 @@ type settings struct {
 	disabled []module.ID
 	config   map[string]any
 	users    map[string][]rbac.Permission
-	runs     []bootseam.TaskRunSeed // WithRuns
+	runs     []bootseam.TaskRunSeed  // WithRuns
+	coReqs   []httpapi.CoRequirement // WithRouteCoRequirements
+	authOff  bool                    // WithAuthDisabled
+}
+
+// env is the operator environment layer the options ask for: non-nil and empty
+// when none does, so nothing reads the process's environment.
+func (s *settings) env() []string {
+	env := []string{}
+	if s.authOff {
+		p := strings.ToUpper(harnessAppID) + "_CORE_"
+		env = append(env, p+"AUTH_MODE=disabled", p+"HTTP_LISTEN=127.0.0.1:0")
+	}
+	return env
 }
 
 // WithModules adds modules to the App, in order. With none, the harness boots
@@ -102,9 +122,32 @@ func WithConfig(kv map[string]any) Option {
 	}
 }
 
-// WithUser pre-seeds a principal named name holding exactly perms. At R1 it
-// only records the principal: core authentication lands at R2's identity
-// flip, and until then As fails the test (see As).
+// WithRouteCoRequirements is app.Options.RouteCoRequirements: requirements the
+// router ANDs onto a core route's own, route-wide or for one value of a path
+// wildcard (narrowing only). It
+// reaches the App through the same kernel path an app's map takes, so a boot
+// that refuses an entry fails the test, and a later call replaces an earlier
+// one. The scopes it names must be declared by a module passed to WithModules.
+func WithRouteCoRequirements(c []httpapi.CoRequirement) Option {
+	return func(s *settings) { s.coReqs = slices.Clone(c) }
+}
+
+// WithAuthDisabled boots the App with core.auth.mode "disabled" (05-authn
+// §4.11): stage 12 binds the synthetic auth-disabled principal to every
+// request and looks at no credential, so a Client of this Harness (As and
+// Anonymous alike) is that principal. It is the operator layer an install
+// uses, the <APPID>_CORE_AUTH_MODE environment variable, over a loopback
+// core.http.listen: auth-off refuses to start on an install a remote caller can
+// reach (auth.ErrAuthDisabledRemote), and no property of a harness is remote.
+// Nothing here widens the principal or injects one.
+func WithAuthDisabled() Option { return func(s *settings) { s.authOff = true } }
+
+// WithUser pre-seeds a principal named name holding exactly perms: a stored
+// core auth user whose one role, a custom role made for the set, holds those
+// permissions and nothing else (none means no role at all). It is not
+// core:admin and implies nothing wider; a permission the App's catalog does
+// not declare fails the boot. Reach the principal with As. A later WithUser of
+// the same name replaces the earlier one.
 func WithUser(name string, perms ...rbac.Permission) Option {
 	return func(s *settings) {
 		if s.users == nil {
@@ -159,6 +202,7 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 		mods:    map[module.ID]module.Module{},
 		watched: map[module.ID]*watchedModule{},
 		users:   s.users,
+		cookies: map[string]*http.Cookie{},
 	}
 	// A nil module and a duplicate ID are the kernel's to refuse (a
 	// ValidationError), so every module goes to app.New; the map keeps the
@@ -221,11 +265,21 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 		StateDir: h.stateDir,
 		// Non-nil and empty, so nothing reads the process's flags or env.
 		Args:   []string{},
-		Env:    []string{},
+		Env:    s.env(),
 		Logger: h.logs.Logger(),
 		// In-memory Pebble (06 §6.4.8): a store hello's keyspace opens
 		// leaves nothing under the state directory.
 		StorageFS: h.fs,
+		// The identity boot is always on: stages 12 and 13 stand in front of
+		// every route, a route that needs a permission is judged by one, and
+		// WithUser, As and AssertPermission have a real principal to be.
+		// Core at R2 has identity unconditionally (06 §6.5.1 P5) and this is
+		// the closest a harness gets to a shipped boot. The identity boot
+		// needs core's store and a declared identity boot makes the kernel
+		// want one (kernel.Config.WantsStore), so an App of zero or
+		// storage-less modules gets the in-memory store too.
+		IdentityBoot:        true,
+		RouteCoRequirements: s.coReqs,
 	}
 	// TaskRuns (WithRuns): the kernel inserts them at P4c, before the tasks
 	// start rule looks for stored runs. Built hands the harness the kernel,
@@ -249,12 +303,21 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 			t.Errorf("coretest: close: %v", err)
 		}
 	})
-	// Run's step (5) and (6) for a harness that never calls App.Run: the
-	// executor and scheduler start when the tasks start rule held, so RunTask
-	// has something to run on. Close stops them first. A held run is read-only
-	// and never dispatched, started or not (5T.3.11).
-	if err := h.k.StartTasks(t.Context()); err != nil {
-		return nil, errors.Join(fmt.Errorf("coretest: start tasks: %w", err), a.Close(context.Background()))
+	// Run's step (5), (6) and the audit writer of (7) for a harness that never
+	// calls App.Run: the executor and scheduler start when the tasks start rule
+	// held, so RunTask has something to run on, and the audit writer starts so
+	// the denials stage 13 emits are stored (a writer that never started drops
+	// them at Close). Close stops them first. A held run is read-only and never
+	// dispatched, started or not (5T.3.11).
+	if err := h.k.StartCoreServices(t.Context()); err != nil {
+		return nil, errors.Join(fmt.Errorf("coretest: start core services: %w", err), a.Close(context.Background()))
+	}
+	// WithUser's principals, through the services the identity boot built.
+	if h.id, err = newIdentity(h.k); err != nil {
+		return nil, errors.Join(err, a.Close(context.Background()))
+	}
+	if err := h.seedAll(); err != nil {
+		return nil, errors.Join(fmt.Errorf("coretest: %w", err), a.Close(context.Background()))
 	}
 	return h, nil
 }
@@ -290,20 +353,23 @@ func (h *Harness) Reboot(t testing.TB, opts ...Option) *Harness {
 // App returns the booted App.
 func (h *Harness) App() *app.App { return h.app }
 
-// As returns an authenticated client for a user seeded with WithUser. Core
-// authentication lands at R2's identity flip (F4-08 fills this body); until
-// then As fails the test.
+// As returns a client whose requests reach stage 13 as the principal WithUser
+// seeded under user: they carry the interactive session cookie core auth
+// issued for that user, so stage 12 binds it as a person's sign-in, an
+// Interactive guard admits it, and it holds exactly the permissions it was
+// seeded with. A name no WithUser seeded fails the test; there is no fallback
+// to an administrator or to Anonymous.
 func (h *Harness) As(user string) *Client {
 	h.tb.Helper()
-	if _, ok := h.users[user]; !ok {
+	ck, ok := h.cookies[user]
+	if !ok {
 		h.tb.Fatalf("coretest: As(%q): no WithUser seeded that user", user)
 		return nil
 	}
-	h.tb.Fatalf("coretest: As needs core authentication, which lands at R2's identity flip")
-	return nil
+	return &Client{handler: h.app.Handler(), cookie: ck}
 }
 
-// Anonymous returns a client whose requests carry no principal.
+// Anonymous returns a client whose requests carry no credential.
 func (h *Harness) Anonymous() *Client { return &Client{handler: h.app.Handler()} }
 
 // watchedModule is a module that boots disabled, as the harness hands it to

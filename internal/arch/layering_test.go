@@ -126,6 +126,7 @@ var layerOf = map[string]int{
 	"internal/matcher":                 0, // reclassified from domain: imports only internal/personname
 	"internal/metadata/dailyquota":     0, // computed: imports no module package
 	"internal/metastate":               0, // computed: imports no module package
+	"internal/nameident":               3, // classification rule: domain (imports internal/masterlist)
 	"internal/metrics":                 0, // table: leaf
 	"internal/mtls":                    0, // computed: imports no module package
 	"internal/walkresume":              0, // computed: imports no module package
@@ -201,6 +202,7 @@ var layerOf = map[string]int{
 	"internal/diagnostics":              3, // computed: max of imports=3, floored at 3
 	"internal/fileops":                  3, // computed: max of imports=2, floored at 3
 	"internal/fingerprint/workerclient": 3, // computed: max of imports=0, floored at 3
+	"internal/chaptershape/folderrule":  3, // computed: max of imports=3 (internal/metadata), floored at 3; the scanner's and the repair's shared folder-of-chapters rule. Not in internal/chaptershape (layer 0): internal/metadata reaches that package through books/store, so importing metadata from it is a cycle
 	"internal/foldercover":              3, // computed: max of imports=3, floored at 3
 	"internal/foldernames":              3, // computed: max of imports=3, floored at 3
 	"internal/identification":           3, // computed: max of imports=2 (database), floored at 3
@@ -224,6 +226,7 @@ var layerOf = map[string]int{
 	"internal/plugin":                   3, // computed: max of imports=0, floored at 3
 	"internal/quarantine":               3, // computed: max of imports=3, floored at 3
 	"internal/readstatus":               3, // computed: max of imports=2, floored at 3
+	"internal/outcomes":                 3, // computed: imports books/store (2), floored at 3
 	"internal/reconcile":                3, // table: domain
 	"internal/remux":                    3, // computed: max of imports=3, floored at 3
 	"internal/repairs":                  3, // table: domain
@@ -313,6 +316,7 @@ var layerOf = map[string]int{
 	"cmd/itl-check":                      6, // family: entry
 	"cmd/itl-diff":                       6, // family: entry
 	"cmd/mtls-bridge":                    6, // family: entry
+	"cmd/permsgen":                       6, // family: entry
 	"cmd/pid-census":                     6, // family: entry
 	"cmd/verify-suite":                   6, // family: entry
 	"internal/books":                     6, // entry: ABO's composition root, imported only by . and cmd (03 §3.5.1 item 1)

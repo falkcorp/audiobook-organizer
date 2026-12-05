@@ -426,12 +426,12 @@ func (f *fakeLibrary) filteredSummaries(fl database.BookSummaryFilter) []databas
 			matched = append(matched, *b)
 		}
 	}
-	// created_at / updated_at are ordered by database.SortBooks, the one ordering
+	// created_at / added_at / updated_at are ordered by database.SortBooks, the one ordering
 	// authority the real store uses: a row with no time sorts LAST ascending and
 	// so FIRST descending (compareSortInts, missing key). A hand-rolled
 	// comparator here that mapped a nil time to 0 put such rows at the opposite
 	// end, which hid every bug that depends on where undated rows land.
-	if fl.SortBy == "created_at" || fl.SortBy == "updated_at" {
+	if fl.SortBy == "created_at" || fl.SortBy == "added_at" || fl.SortBy == "updated_at" {
 		database.SortBooks(matched, fl.SortBy, fl.SortAscending)
 	}
 	out := make([]database.BookSummary, 0, len(matched))
@@ -457,6 +457,7 @@ func (f *fakeLibrary) filteredSummaries(fl database.BookSummaryFilter) []databas
 			Duration:       b.Duration,
 			AuthorID:       b.AuthorID,
 			CreatedAt:      b.CreatedAt,
+			AddedAt:        b.AddedAt,
 			UpdatedAt:      b.UpdatedAt,
 		}
 		out = append(out, sum)

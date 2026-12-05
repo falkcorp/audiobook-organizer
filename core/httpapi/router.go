@@ -1,7 +1,7 @@
 // file: core/httpapi/router.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 592b4b18-11e9-41ab-b2a5-23b0c23383c2
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 package httpapi
 
@@ -55,6 +55,7 @@ type Router struct {
 	sealed bool        // set when Build starts: a registration after it could never be served
 	built  bool        // set when Build succeeds, cleared when it starts: the gate's facts below are its own
 	legacy legacyState // legacy.go: manifests, admissions and built infos (R1-14)
+	auth   *routerAuth // auth.go: stages 12 and 13, nil until SetAuth
 
 	// gateMux and gateAssets are stage 8's route facts, recorded by the last
 	// successful Build (basicGateRoutes): the ServeMux that build serves,
@@ -97,6 +98,20 @@ type Options struct {
 	// app.Options.ServiceName (06 §6.4.5), the value it also passes as
 	// metrics.Options.ServiceName (ABO: "audiobook-organizer"; default: AppID).
 	ServerName string
+	// CoRequirements are requirements the router ANDs onto a core route's own,
+	// for the whole route or for the requests whose path wildcard has one
+	// value (CoRequirement): a request is admitted only when the route's own
+	// requirement admits it and then every co-requirement that applies to it
+	// does, each judged on its own (AuthzRequest.CoPerms). It is how an app
+	// narrows a core route to its own scopes, which core's R6 forbids a core
+	// route to name (app.Options.RouteCoRequirements). Build refuses an entry
+	// that names no core route, is not AllOf or Need, names Public,
+	// AnyAuthenticated, core:admin or a core-namespace scope, names a scope
+	// the catalog flags Sensitive or Confining, names a scope the catalog
+	// SetAuth was given does not declare, has a bad Param or Value, or
+	// repeats another entry's (Route, Param, Value) (ErrCoRequirement*). nil
+	// or empty changes nothing. Read at Build; SetPerimeter ignores it.
+	CoRequirements []CoRequirement
 }
 
 // TrustedPeer is a prefix or a single address that may carry an IPv6 zone
@@ -176,6 +191,21 @@ type RouteInfo struct {
 	Kind       RouteKind // Native, Raw, Legacy, Infra, SPA (Facade: deferred-build, §3.6)
 	OwnAuth    bool      // legacy route authenticated by its own (ABS) authenticator (§8.2)
 	AuthMethod string    // the auth method an OwnAuth route names (§8.2)
+	// CoPerm is the app-declared route-wide co-requirement
+	// (Options.CoRequirements, Param and Value empty) that Routes ANDs into
+	// Perm for display: Perm is then AllOf(the route's own permissions plus
+	// CoPerm's), what OpenAPI documents. Stage 13 does not judge that AllOf:
+	// it judges the route's own requirement and each co-requirement one after
+	// the other, so the AND never widens access (AuthzRequest.CoPerms). The
+	// zero Requirement when the route has none, and always zero in the
+	// RouteInfo Handle recorded and R6's checkPerm judges.
+	CoPerm rbac.Requirement
+	// CoValuePerms are the route's per-value co-requirements (Param and Value
+	// set), each applying only to the requests whose wildcard has that value.
+	// They are not folded into Perm, which no single request carries them
+	// all; OpenAPI lists them as x-mediacore-co-requirements. nil when the route has
+	// none, and always nil in the RouteInfo Handle recorded.
+	CoValuePerms []CoValuePerm
 }
 
 // SPAOptions is what the kernel passes with the shell handler at P8 (06
@@ -194,18 +224,17 @@ type LegacyAuth uint8
 
 const (
 	LegacyAuthCore LegacyAuth = iota + 1 // core stages 12-13 run for the mount
-	LegacyAuthGin                        // stages 12-13 off; only for app.Options.LegacyAuthGinUntil (R1)
 )
 
 // LegacyMount is an http.Handler mounted on a module's legacy prefixes
 // (05-http-api §8.2). Router.MountLegacy and Build (legacy.go) register its
 // manifest routes as ServeMux patterns under the route collision rule (§4.8),
-// apply the LegacyAuthGin/OwnAuth admissions and answer its Redirects.
+// apply the OwnAuth admissions and answer its Redirects.
 type LegacyMount struct {
 	Owner             string                     // "books"; set by module.Registrar
 	Handler           http.Handler               // *gin.Engine
 	Routes            iter.Seq[LegacyRoute]      // manifest: every gin route; each its own mux pattern or a member of one generalised pattern (§4.8)
-	Auth              LegacyAuth                 // LegacyAuthGin only while app.Options.LegacyAuthGinUntil names Owner (R1) | LegacyAuthCore
+	Auth              LegacyAuth                 // LegacyAuthCore
 	ServesSPA         bool                       // owns "/" and serves the SPA through gin NoRoute (§4.10)
 	DefaultCSP        func(*http.Request) string // stage 5 policy for this mount's responses, evaluated per response (FE2-1)
 	CSPReport         string                     // Reporting-Endpoints URL for DefaultCSP (ABO: "/api/v1/csp-report")
@@ -231,6 +260,25 @@ type LegacyRoute struct {
 	AuthMethod      string    // required iff OwnAuth (SEC2-17)
 	RateClass       RateClass // RateDefault iff the gin chain includes the API rate limiter today, else RateExempt
 	NoCompress      bool      // stage 9 skips it (COR3-6)
+	// OwnerWhenSet is HEAD's ownerGateWhenOwnerSet on a Guards.Owner route
+	// (F4-08 B10y): the owner is demanded only while core.auth.owner.required
+	// holds, as before; while it does not, the route has no owner leg at all
+	// and its Guards.Interactive and Perm decide, as HEAD's gate passed
+	// through with owner_email unset. Without it a Guards.Owner route takes
+	// 05-authn §4.8's fallback (MayChangeCredentials and core:admin). It
+	// exists only here, never on Guards or Route, so a core-native route
+	// cannot opt out of §4.8; it needs Guards.Owner (ErrLegacyManifest).
+	//
+	// Deliberate HEAD parity (F4-08 ruling (ii), 2026-11-22): on a legacy
+	// owner route with owner_email unset, HEAD's ownerGateWhenOwnerSet passed
+	// through and the route's own perm applied (settings.manage on backup
+	// restore), so the route asks no core:admin then (origin/main
+	// internal/server/owner_routes.go:18-33). Proof cells: core
+	// TestOwnerWhenSet_* and books TestOwnerRoutesBoot_*: owner unset, a
+	// custom-all/settings.manage session is admitted, a key is 403
+	// interactive_required, auth-off is refused; owner set, only the owner
+	// (403 owner_required for everyone else, admin included).
+	OwnerWhenSet bool
 }
 
 // claim is one subtree (trailing "/") or exact path an owner occupies.
@@ -241,6 +289,7 @@ func NewRouter(opts Options, deps Deps) *Router {
 	if opts.CoreGroupBase == "" {
 		opts.CoreGroupBase = "/api/core/v1"
 	}
+	opts.CoRequirements = slices.Clone(opts.CoRequirements)
 	return &Router{opts: opts, deps: deps, groups: map[string]*Group{}, public: map[string]map[string]bool{}}
 }
 
@@ -616,7 +665,14 @@ func (r *Router) Routes() iter.Seq[RouteInfo] {
 		r.mu.Lock()
 		infos := make([]RouteInfo, 0, len(r.routes)+len(r.legacy.infos)+1)
 		for _, e := range r.routes {
-			infos = append(infos, e.info)
+			ri := e.info
+			if !e.co.IsZero() {
+				ri.Perm, ri.CoPerm = e.perm(), e.co
+			}
+			for _, c := range e.coBy {
+				ri.CoValuePerms = append(ri.CoValuePerms, CoValuePerm{Param: c.param, Value: c.value, Perm: c.need})
+			}
+			infos = append(infos, ri)
 		}
 		infos = append(infos, r.legacy.infos...)
 		if _, owner := r.rootOwner(); owner != "" {
@@ -632,11 +688,25 @@ func (r *Router) Routes() iter.Seq[RouteInfo] {
 	}
 }
 
-// routeSnapshot is the registered routes at the time of the call.
-func (r *Router) routeSnapshot() []*routeEntry {
+// routeSnap is one registered route and the requirement it displays, both
+// read under r.mu.
+type routeSnap struct {
+	entry *routeEntry
+	perm  rbac.Requirement // entry.perm(), captured with the lock held (entry.co is written by Build)
+	coBy  []coRule         // entry.coBy, a copy taken with the lock held
+}
+
+// routeSnapshot is the registered routes at the time of the call, each with
+// its displayed requirement captured under r.mu so a concurrent Build cannot
+// race a reader of the co-requirement.
+func (r *Router) routeSnapshot() []routeSnap {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.routes)
+	out := make([]routeSnap, len(r.routes))
+	for i, e := range r.routes {
+		out[i] = routeSnap{entry: e, perm: e.perm(), coBy: slices.Clone(e.coBy)}
+	}
+	return out
 }
 
 // Build validates every registration (05-http-api §5 step 3), registers the
@@ -652,6 +722,7 @@ func (r *Router) Build() (http.Handler, error) {
 	errs := slices.Clone(r.errs)
 	errs = append(errs, r.checkCoreFixed()...)
 	errs = append(errs, r.checkClaims()...)
+	errs = append(errs, r.applyCoRequirements()...)
 	mux := http.NewServeMux()
 	seen := map[string]string{}
 	names := map[string]bool{}
@@ -859,12 +930,16 @@ func register(mux *http.ServeMux, pattern string, h http.Handler) (err error) {
 // request. /metrics is never compressed (stage 9: promhttp gzips itself).
 // r.mu is held.
 func (r *Router) wrapRoute(e *routeEntry) http.Handler {
+	h := e.handler
+	if r.authRuns(e) {
+		h = r.authWrap(e.info.Perm, e.coRules(), e.info.Guards, false, routeLabel(e.info), h)
+	}
 	return r.chain.Route(httpmw.RouteSpec{
 		Pattern: e.info.Pattern,
 		Policy:  &httpmw.Policy{Owner: e.info.Owner, NoCompress: e.info.Kind == RouteKindInfra && e.info.Pattern == "/metrics"},
 		Class:   rateClassName(e.info.RateClass),
 		MaxBody: e.route.MaxBody,
-	}, e.handler)
+	}, h)
 }
 
 // checkClaims reports every pair of overlapping claims of two owners; r.mu
@@ -912,7 +987,9 @@ func (r *Router) checkPerm(e *routeEntry) []error {
 	default:
 		errs = append(errs, fmt.Errorf("%w: %s: requirement %s is for legacy routes only", ErrForeignScope, what, req))
 	}
-	errs = append(errs, fmt.Errorf("%w: %s requires %s", ErrNoAuthService, what, req))
+	if r.auth == nil {
+		errs = append(errs, fmt.Errorf("%w: %s requires %s", ErrNoAuthService, what, req))
+	}
 	return errs
 }
 

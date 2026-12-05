@@ -73,8 +73,15 @@ func TestScanService_SpecialCharsInFilenames(t *testing.T) {
 		"Author's Book - Part 1.mp3",
 	}
 
+	// Real (tiny) audio, not placeholder bytes: a new single-file book whose
+	// tags and audio both fail to read is deferred, not created, so a fixture
+	// of placeholder bytes would never become a book.
 	for _, name := range specialNames {
-		env.CreateFakeAudiobook(env.ImportDir, name)
+		fixture := "test_sample.m4b"
+		if strings.HasSuffix(name, ".mp3") {
+			fixture = "test_sample.mp3"
+		}
+		env.CopyFixture(fixture, env.ImportDir, name)
 	}
 
 	svc := scanner.NewScanService(env.Store)
@@ -246,7 +253,9 @@ func TestScanService_LongFilePaths(t *testing.T) {
 	longAuthor := strings.Repeat("A", 50)
 	longTitle := strings.Repeat("B", 50)
 	longDir := filepath.Join(env.ImportDir, longAuthor, longTitle)
-	env.CreateFakeAudiobook(longDir, strings.Repeat("C", 50)+".m4b")
+	// Real (tiny) audio: placeholder bytes are deferred, not created, as a
+	// new single-file book (see TestScanService_SpecialCharsInFilenames).
+	env.CopyFixture("test_sample.m4b", longDir, strings.Repeat("C", 50)+".m4b")
 
 	svc := scanner.NewScanService(env.Store)
 	folderPath := env.ImportDir

@@ -1,7 +1,7 @@
 // file: internal/books/config_registry_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6c1d3f9a-7e24-4b58-a0c3-52d9e8b41f07
-// last-edited: 2026-11-19
+// last-edited: 2026-12-03
 
 package books
 
@@ -267,7 +267,7 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 	b := newBooksStore(t)
 	defaults := headDefaults(t)
 	imp := b.st.Importer()
-	exact, zero, converted := 0, 0, 0
+	exact, zero, converted, moved := 0, 0, 0, 0
 	for _, bt := range booksTargets(t) {
 		if bt.whole || bt.class != cutover.ClassKey && bt.class != cutover.ClassEnv {
 			continue
@@ -317,6 +317,17 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 			if v, ok := defaults[bt.head]; ok && !(v == "" && !isString(got)) {
 				want = v
 				exact++
+				if m, ok := defaultsMovedSinceHEAD[bt.path]; ok {
+					// A deliberate departure from the frozen HEAD table. The
+					// entry must still describe HEAD's value, so it cannot
+					// outlive the table or hide a second, unrelated change.
+					if !deepJSONEqual(v, m.head) {
+						t.Errorf("%s (HEAD %s): defaultsMovedSinceHEAD records HEAD's default as %v, the frozen table holds %v", bt.path, bt.head, m.head, v)
+					}
+					want = m.now
+					exact--
+					moved++
+				}
 			} else {
 				want = nil
 				if !zeroJSON(got) {
@@ -333,7 +344,27 @@ func TestBooksSettings_DefaultsMatchHEAD(t *testing.T) {
 	if exact == 0 || converted == 0 || zero == 0 {
 		t.Fatalf("a branch of the oracle ran on nothing: exact=%d converted=%d zero=%d", exact, converted, zero)
 	}
-	t.Logf("defaults: %d equal to HEAD's, %d through a schedule converter, %d zero", exact, converted, zero)
+	if moved != len(defaultsMovedSinceHEAD) {
+		t.Fatalf("defaultsMovedSinceHEAD lists %d keys but %d were checked: an entry names a key that is no longer a class-k books key", len(defaultsMovedSinceHEAD), moved)
+	}
+	t.Logf("defaults: %d equal to HEAD's, %d moved on purpose since HEAD, %d through a schedule converter, %d zero", exact, moved, converted, zero)
+}
+
+// defaultsMovedSinceHEAD lists the keys whose books default was changed on
+// purpose after the frozen HEAD table (internal/books/cutover/testdata/
+// head_defaults.json) was recorded. The table stays frozen: M2 uses it to tell
+// which stored values HEAD held at its default, so it must keep HEAD's values.
+// TestBooksSettings_DefaultsMatchHEAD checks each key against `now` and that
+// `head` is still what the table holds.
+var defaultsMovedSinceHEAD = map[config.Path]struct{ head, now any }{
+	// 2026-12-02 (abs-added-at-original): ABS "Recently Added" and the
+	// Library's date-added sort order by Book.EffectiveAddedAt, so the shipped
+	// set gained added_at. created_at stays: ABS birthtimeMs and the Library's
+	// Created column still sort by it.
+	"modules.books.search.enabled_sort_indexes": {
+		head: []any{"year", "created_at"},
+		now:  []any{"year", "created_at", "added_at"},
+	},
 }
 
 func isString(v any) bool { _, ok := v.(string); return ok }

@@ -336,11 +336,24 @@ func (a *fakeApprover) Approve(_ context.Context, id tasks.RunID, r tasks.Approv
 
 // fakeRuns is the RunReader: counts, plan rows and item outcomes.
 type fakeRuns struct {
-	counts map[tasks.RunState]int64
-	rows   []tasks.Row
-	items  []tasks.PageEntry
-	pageQ  tasks.PageQuery
-	err    error
+	// records are the stored runs Get reads, by id (params included).
+	records map[tasks.RunID]tasks.RunRecord
+	counts  map[tasks.RunState]int64
+	rows    []tasks.Row
+	items   []tasks.PageEntry
+	pageQ   tasks.PageQuery
+	err     error
+}
+
+func (f *fakeRuns) Get(_ context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	if f.err != nil {
+		return tasks.RunRecord{}, f.err
+	}
+	rec, ok := f.records[id]
+	if !ok {
+		return tasks.RunRecord{}, tasks.ErrRunNotFound
+	}
+	return rec, nil
 }
 
 func (f *fakeRuns) Counts(context.Context) (map[tasks.RunState]int64, error) { return f.counts, f.err }

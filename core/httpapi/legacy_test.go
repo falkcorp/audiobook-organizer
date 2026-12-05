@@ -130,18 +130,18 @@ func manifestOf(routes ...LegacyRoute) func(func(LegacyRoute) bool) {
 }
 
 // gcpdRouter mounts h for owner "gcpd" (claims /api/v1/ and /ping) with the
-// manifest routes, as a LegacyAuthGin mount (which module may use it is the
-// Registrar's check, not the router's).
+// manifest routes as a LegacyAuthCore mount.
 func gcpdRouter(t *testing.T, h http.Handler, routes ...LegacyRoute) *Router {
 	t.Helper()
 	r := NewRouter(Options{}, Deps{})
+	wireSignedIn(t, r)
 	for _, c := range []string{"/api/v1/", "/ping"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.AllowAuthMethods("gcpd", "gcpd.signal")
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: h, Auth: LegacyAuthGin, TopSegments: []string{"ping"},
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: h, Auth: LegacyAuthCore, TopSegments: []string{"ping"},
 		Routes: manifestOf(routes...)}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestOutsideClaim_Refused(t *testing.T) {
 	if err := r.Claim("gcpd", "/api/v1/"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthGin,
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthCore,
 		Routes: manifestOf(gothamRoute(http.MethodGet, "/api/core/v1/auth/oidc/google/callback"))}); err != nil {
 		t.Fatal(err)
 	}
@@ -373,13 +373,13 @@ func TestBuild_CrossOwnerShadowRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthGin,
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthCore,
 		Routes: manifestOf(gothamRoute(http.MethodGet, "/api/v1/cases/:id"))}); err != nil {
 		t.Fatal(err)
 	}
 	// Claims keep two mounts' routes apart, so the shadow is shown against a
 	// core infra route that registers no claim.
-	if err := r.MountLegacy(LegacyMount{Owner: "arkham", Handler: newFakeGin(), Auth: LegacyAuthGin, TopSegments: []string{"arkham"},
+	if err := r.MountLegacy(LegacyMount{Owner: "arkham", Handler: newFakeGin(), Auth: LegacyAuthCore, TopSegments: []string{"arkham"},
 		Routes: manifestOf(gothamRoute(http.MethodGet, "/arkham"))}); err != nil {
 		t.Fatal(err)
 	}
@@ -470,6 +470,7 @@ func TestLegacyManifest_Refusals(t *testing.T) {
 func TestLegacyRedirect_CoversOnlyUnclaimedPaths(t *testing.T) {
 	g := newFakeGin("GET /api/v1/cases")
 	r := NewRouter(Options{}, Deps{})
+	wireSignedIn(t, r)
 	r.CoreGroup()
 	r.ModuleGroup("oracle")
 	if err := r.Claim("gcpd", "/api/v1/"); err != nil {
@@ -482,7 +483,7 @@ func TestLegacyRedirect_CoversOnlyUnclaimedPaths(t *testing.T) {
 		}
 		return strings.Replace(p, "/api/", "/api/v1/", 1), true
 	}
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthGin,
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthCore,
 		Routes:    manifestOf(gothamRoute(http.MethodGet, "/api/v1/cases")),
 		Redirects: []LegacyRedirect{{Prefix: "/api/", Location: loc}}}); err != nil {
 		t.Fatal(err)
@@ -580,10 +581,11 @@ func TestDispatch_TrailingSlashPatternNoRedirect(t *testing.T) {
 func TestDispatch_SPASharedGetServesShell(t *testing.T) {
 	g := newFakeGin("POST /login")
 	r := NewRouter(Options{}, Deps{})
+	wireSignedIn(t, r)
 	if err := r.Claim("gcpd", "/login"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthGin, ServesSPA: true, SPAShared: []string{"login"},
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthCore, ServesSPA: true, SPAShared: []string{"login"},
 		Routes: manifestOf(LegacyRoute{Method: http.MethodPost, GinPath: "/login", Perm: rbac.Public, Public: true})}); err != nil {
 		t.Fatal(err)
 	}
@@ -602,13 +604,14 @@ func TestDispatch_SPASharedGetServesShell(t *testing.T) {
 func fallbackRouter(t *testing.T, g http.Handler, shared []string, observe func(string), routes ...LegacyRoute) http.Handler {
 	t.Helper()
 	r := NewRouter(Options{}, Deps{})
+	wireSignedIn(t, r)
 	r.observe = observe
 	for _, c := range []string{"/files/", "/login/"} {
 		if err := r.Claim("gcpd", c); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthGin, ServesSPA: true,
+	if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: g, Auth: LegacyAuthCore, ServesSPA: true,
 		TopSegments: []string{"files"}, SPAShared: shared, Routes: manifestOf(routes...)}); err != nil {
 		t.Fatal(err)
 	}
@@ -681,12 +684,13 @@ func TestFallback_EncodedSlashOnSPASharedNeverRunsALegacyRoute(t *testing.T) {
 // deadlock.
 func TestMountLegacy_IteratorMayReadRouter(t *testing.T) {
 	r := NewRouter(Options{}, Deps{})
+	wireSignedIn(t, r)
 	if err := r.Claim("gcpd", "/files/"); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthGin, TopSegments: []string{"files"},
+		done <- r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthCore, TopSegments: []string{"files"},
 			Routes: func(yield func(LegacyRoute) bool) {
 				_ = r.NonSPASegments()
 				yield(gothamRoute(http.MethodGet, "/files/:id"))
@@ -709,10 +713,11 @@ func TestLegacyPlace_CoreOnlySegmentsRefused(t *testing.T) {
 	for _, p := range []string{"/v2/x", "/livez", "/readyz", "/assets/app.js", "/static/x", "/ui/x"} {
 		seg := firstSegment(p)
 		r := NewRouter(Options{}, Deps{})
+		wireSignedIn(t, r)
 		if err := r.Claim("gcpd", "/"+seg+"/"); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthGin, TopSegments: []string{seg},
+		if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthCore, TopSegments: []string{seg},
 			Routes: manifestOf(gothamRoute(http.MethodGet, p))}); err != nil {
 			t.Fatal(err)
 		}
@@ -723,6 +728,7 @@ func TestLegacyPlace_CoreOnlySegmentsRefused(t *testing.T) {
 	for _, seg := range []string{"auth", "health", "metrics"} {
 		for _, listed := range []bool{false, true} {
 			r := NewRouter(Options{}, Deps{})
+			wireSignedIn(t, r)
 			if err := r.Claim("gcpd", "/"+seg+"/"); err != nil {
 				t.Fatal(err)
 			}
@@ -730,7 +736,7 @@ func TestLegacyPlace_CoreOnlySegmentsRefused(t *testing.T) {
 			if listed {
 				top = []string{seg}
 			}
-			if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthGin, TopSegments: top,
+			if err := r.MountLegacy(LegacyMount{Owner: "gcpd", Handler: newFakeGin(), Auth: LegacyAuthCore, TopSegments: top,
 				Routes: manifestOf(gothamRoute(http.MethodGet, "/"+seg+"/x"))}); err != nil {
 				t.Fatal(err)
 			}

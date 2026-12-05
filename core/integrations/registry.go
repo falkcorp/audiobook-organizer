@@ -146,10 +146,19 @@ type Options struct {
 	// called after a Delete commits, so a re-created ref starts clean; a
 	// failure is logged, never returned. nil = none.
 	Forget func(ctx context.Context, ref Ref) error
-	// HealthChanged is called when a probe changes an instance's status:
-	// the kernel publishes core.integration.health.changed.v1 from it
-	// (M1.4 step 5). nil = none.
-	HealthChanged func(ref Ref, h Health)
+	// HealthChanged is called when a probe changes an instance's status, and
+	// for the first status observed of an instance (first is true then; a ref
+	// deleted and created again is observed first again, because Delete drops
+	// its last health): the kernel publishes
+	// core.integration.health.changed.v1 from it (M1.4 step 5).
+	//
+	// It is called with the Registry's health lock held, so the calls for one
+	// ref arrive in the order their statuses were recorded and two concurrent
+	// probes cannot publish them the other way round. The price is the
+	// contract: it must not block, and it must not call back into the Registry
+	// (Health, ProbeAll), which would deadlock. Probed is called outside the
+	// lock. nil = none.
+	HealthChanged func(ref Ref, h Health, first bool)
 	// Probed is called after every probe of an instance, whether or not the
 	// status moved: HealthChanged fires only on a move, so a consumer that
 	// must act on a repeated answer (the ai router clearing a transient
@@ -650,7 +659,7 @@ type writer struct {
 
 // writerOf reads the principal from ctx: absent, or without
 // core:integrations.manage, is ErrForbidden. ProtectAdmin is config's check
-// (05-config §1.3.7): core:admin and Method.MayChangeCredentials, which is
+// (05-config §1.3.7): core:admin and Principal.MayChangeCredentials, which is
 // what config.Actor.Interactive carries (a delegated session counts, the
 // owner's 2026-11-06 amendment; an API key and the auth-disabled principal
 // never do).
@@ -662,7 +671,7 @@ func writerOf(ctx context.Context) (writer, error) {
 	if !p.Perms.Has(ManagePerm) {
 		return writer{}, fmt.Errorf("%w: %s is required", ErrForbidden, ManagePerm)
 	}
-	return writer{p: p, admin: p.Method.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)}, nil
+	return writer{p: p, admin: p.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)}, nil
 }
 
 // origin is the Origin a write by w records: "api" for an API key, "ui" for

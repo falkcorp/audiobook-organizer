@@ -30,6 +30,30 @@ import type {
   RowsPage as RepairRowsPage,
 } from '../types/generated/repairs';
 
+import { ApiError } from './apiError';
+import * as coreIdentity from './coreIdentity';
+
+export { ApiError };
+
+// Identity calls live in coreIdentity (core's /api/core/v1 routes); they are
+// re-exported here so importers of api.* did not change. API keys are NOT among
+// them: a key is made and managed through the books route below
+// (/api/v1/auth/api-keys), so it carries the books ambient scopes (core:self,
+// books:reading, ...) that a key minted on core's native routes never gets.
+export const {
+  getAuthStatus,
+  setupAdmin,
+  login,
+  logout,
+  getMe,
+  updateMe,
+  changePassword,
+  listAuthProviders,
+  oidcStartPath,
+  listAdminUsers,
+  createTempLoginToken,
+} = coreIdentity;
+
 const API_BASE = '/api/v1';
 
 // ---------------------------------------------------------------------------
@@ -90,21 +114,6 @@ function wrapTrigger<T extends { id?: string; operation_id?: string }>(
   fn: () => Promise<T>
 ): Promise<T> {
   return withOptimisticOperation(opName, fn, (r) => r?.id ?? r?.operation_id ?? null);
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly data?: unknown;
-  /** The response's Retry-After (a count of seconds), in ms; unset when absent or not a count. */
-  readonly retryAfterMs?: number;
-
-  constructor(message: string, status: number, data?: unknown, retryAfterMs?: number) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.data = data;
-    this.retryAfterMs = retryAfterMs;
-  }
 }
 
 export interface DeleteBookResponse {
@@ -1493,6 +1502,69 @@ export async function getBook(id: string): Promise<Book> {
   return body.data;
 }
 
+/** The per-book outcome ledger's stages (internal/outcomes). */
+export type OutcomeStage =
+  | 'metadata_search'
+  | 'candidate_apply'
+  | 'tag_write'
+  | 'cover_embed'
+  | 'verify_after_write'
+  | 'rename';
+
+export interface BookOutcomeRow {
+  stage: OutcomeStage;
+  result: 'ok' | 'failed';
+  reason?: string;
+  at: string;
+  op_id?: string;
+  detail?: string;
+  file_id?: string;
+}
+
+/** Older entries folded into one compressed record per book and stage. */
+export interface BookOutcomeArchive {
+  count: number;
+  first: string;
+  last: string;
+  by_reason: Record<string, number>;
+}
+
+export interface BookOutcomes {
+  latest: Partial<Record<OutcomeStage, BookOutcomeRow>>;
+  recent_failures: BookOutcomeRow[];
+  archive: Partial<Record<OutcomeStage, BookOutcomeArchive>>;
+}
+
+export interface BookOutcomesArchived {
+  stage: OutcomeStage;
+  archived: BookOutcomeRow[];
+  archived_total: number;
+  /** True when archived_total exceeds the rows returned. */
+  truncated: boolean;
+}
+
+/** GET /audiobooks/:id/outcomes: the book's latest outcome per stage, recent failures and archive summaries. */
+export async function getBookOutcomes(id: string, stage?: OutcomeStage): Promise<BookOutcomes> {
+  const q = stage ? `?stage=${encodeURIComponent(stage)}` : '';
+  const response = await apiFetch(`${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes${q}`);
+  if (!response.ok) throw await buildApiError(response, 'Failed to load the book history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
+/** The folded older entries of one stage ("show older"). */
+export async function getBookOutcomesArchived(
+  id: string,
+  stage: OutcomeStage
+): Promise<BookOutcomesArchived> {
+  const response = await apiFetch(
+    `${API_BASE}/audiobooks/${encodeURIComponent(id)}/outcomes?archived=${encodeURIComponent(stage)}`
+  );
+  if (!response.ok) throw await buildApiError(response, 'Failed to load older history');
+  const body = await response.json();
+  return body.data ?? body;
+}
+
 /** Page size the quick search walks its results with. */
 export const SEARCH_PAGE_SIZE = 50;
 
@@ -2090,7 +2162,11 @@ export async function rescanBookFiles(bookId: string): Promise<RescanBookResult>
 
 // Flags ONE book for a full re-read by the next scan. Precise: unchanged
 // siblings in the same directory are still skipped, unlike a folder scan with
-// force_update, which re-reads everything in scope.
+// force_update, which re-reads everything in scope. Rejects with 409
+// (OUTSIDE_SCAN_SCOPE) when the book's folder is outside every import path, the
+// library root and the iTunes media root: a scan would not walk it, so nothing
+// is flagged. Add the folder as an import path and retry, or scan it with
+// force_update.
 export async function forceRescanBook(
   bookId: string
 ): Promise<{ book_id: string; needs_rescan: boolean }> {
@@ -3483,76 +3559,9 @@ export async function validateOpenAIKey(apiKey: string): Promise<ValidateOpenAIK
   return data.data ?? data;
 }
 
-// Auth
-export async function getAuthStatus(): Promise<AuthStatus> {
-  const response = await apiFetch(`${API_BASE}/auth/status`, {
-    credentials: 'include',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch auth status');
-  }
-  const body = await response.json();
-  return body.data;
-}
-
-export async function setupAdmin(payload: {
-  username: string;
-  password: string;
-  email?: string;
-}): Promise<{ message: string; user: AuthUser }> {
-  const response = await apiFetch(`${API_BASE}/auth/setup`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to create admin account');
-  }
-  const body = await response.json();
-  const data = body.data;
-  return data?.user ? { ...data, user: normalizeAuthUser(data.user) } : data;
-}
-
-export async function login(payload: {
-  username: string;
-  password: string;
-  remember_me?: boolean;
-}): Promise<{ user: AuthUser; session: AuthSession }> {
-  const response = await apiFetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to login');
-  }
-  const body = await response.json();
-  const data = body.data;
-  return data?.user ? { ...data, user: normalizeAuthUser(data.user) } : data;
-}
-
 export interface TempLoginTokenResponse {
-  token: string;
+  /** The absolute one-time link (`/login/temp#token=...`); shown once. */
   login_url: string;
-  expires_at: string;
-  user: { id: string; username: string };
-  session_ttl_hours: number;
-}
-
-export async function createTempLoginToken(userID: string): Promise<TempLoginTokenResponse> {
-  const response = await apiFetch(`${API_BASE}/auth/temp-tokens`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ user_id: userID }),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to mint temp-login token');
-  }
-  const body = await response.json();
-  return body.data ?? body;
 }
 
 export interface AdminUserSummary {
@@ -3561,16 +3570,10 @@ export interface AdminUserSummary {
   email: string;
   status: string;
   roles: string[];
-}
-
-export async function listAdminUsers(): Promise<AdminUserSummary[]> {
-  const response = await apiFetch(`${API_BASE}/users`, { credentials: 'include' });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to list users');
-  }
-  const body = await response.json();
-  const data = body.data ?? body;
-  return data.users ?? data.items ?? data ?? [];
+  /** When the account was created (core's User.created_at). */
+  created_at?: string;
+  /** Set when the account was merged into another; the server refuses to enable it (409 merged_away). */
+  merged_into_user_id?: string;
 }
 
 // --- Admin account merge (merge one account into another) ---
@@ -3612,6 +3615,26 @@ export interface UserFootprint {
 export type UserMergeOwnerHolder =
   'none' | 'survivor' | 'absorbed' | 'both' | 'no_owner_configured' | '';
 
+/**
+ * Core's masked summary of the auth half of a merge. Present only when the
+ * server runs under core identity (core owns sign-ins and API keys); absent
+ * otherwise. It carries ids, provider names and counts, never a credential.
+ */
+export interface UserMergeCoreSummary {
+  /** Roles the surviving account gains. */
+  roles_transferred: string[];
+  /** True when the surviving account is an admin after the merge. */
+  target_holds_admin: boolean;
+  /** An outcome code for the e-mail address, not an address. */
+  email: string;
+  /** Ids of the API keys that move. The server can send null for none. */
+  api_key_ids: string[] | null;
+  /** Providers of the sign-ins that move, one entry per sign-in. The server can send null for none. */
+  identity_providers: string[] | null;
+  /** Access allow-list rows that move. */
+  allow_list_rows: number;
+}
+
 export interface UserMergePlan {
   survivor_id: string;
   absorbed_id: string;
@@ -3621,8 +3644,13 @@ export interface UserMergePlan {
   conflicts: Array<{ family: string; key: string; outcome: string }>;
   conflict_total: number;
   ops: number;
+  /** Empty under core identity: core owns sign-ins, so books has none to list. See `core`. */
   survivor_identities: UserMergeIdentity[];
+  /** Empty under core identity; see `survivor_identities`. */
   absorbed_identities: UserMergeIdentity[];
+  /** Core's summary of the auth half. Present only under core identity; the page reads sign-ins, keys and allow-list rows from it instead of the two identity lists. */
+  core?: UserMergeCoreSummary;
+  /** Under core identity the holder is never checked: the wire value is the empty string. */
   owner_identity_holder: UserMergeOwnerHolder;
   owner_identity_on_absorbed: boolean;
   /** True when apply needs the acknowledgement: the account being merged away holds the owner's sign-in, or the plan cannot tell. */
@@ -3647,6 +3675,11 @@ export interface UserMergeJournal {
   conflict_total: number;
   warnings?: string[];
   error?: string;
+  /**
+   * An applied merge (core identity) whose straggler sweep did not finish: it
+   * is resumed to finish the sweep, and cannot be undone until then.
+   */
+  sweep_pending?: boolean;
   created_at: string;
   updated_at: string;
   applied_at?: string;
@@ -3734,56 +3767,6 @@ export async function undoUserMerge(journalId: string): Promise<{ operation_id: 
     { method: 'POST', credentials: 'include' }
   );
   return userMergeJSON<{ operation_id: string }>(response, 'Failed to undo the merge');
-}
-
-export async function getMe(): Promise<AuthUser> {
-  const response = await apiFetch(`${API_BASE}/auth/me`, {
-    credentials: 'include',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch current user');
-  }
-  const data = await response.json();
-  return normalizeAuthUser(data.data?.user ?? data.user);
-}
-
-export async function updateMe(payload: { email: string }): Promise<AuthUser> {
-  const response = await apiFetch(`${API_BASE}/auth/me`, {
-    method: 'PATCH',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to update profile');
-  }
-  const body = await response.json();
-  return normalizeAuthUser(body.data?.user ?? body.user);
-}
-
-export async function changePassword(payload: {
-  current_password: string;
-  new_password: string;
-}): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/auth/me/password`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to change password');
-  }
-}
-
-export async function logout(): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/auth/logout`, {
-    method: 'POST',
-    credentials: 'include',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to logout');
-  }
 }
 
 // Version Management
@@ -4256,6 +4239,16 @@ export interface MetadataCandidate {
   /** Read from the local author catalog (harvested Audible listings) rather
    *  than asked of the provider live. Source stays the provider's name. */
   from_catalog?: boolean;
+  /** Which stand-in question the batch fetch asked to find this candidate:
+   *  'transcribed_title' (the audio intro's title), 'title' (the book's own),
+   *  'folder_title' or 'file_stem'. Absent on a row cached before the ladder. */
+  search_query_source?: string;
+  /** The text that stand-in searched for. */
+  search_query?: string;
+  /** True when the book's audio intro names a different work than the book's
+   *  own title, so the transcript-first search may have asked about the wrong
+   *  book. Such a candidate is review-only, never auto-applied. */
+  transcript_disagrees?: boolean;
   /** The additive score component contributed by the duration signal, banded by
    *  |candidate - book| / book: <5% -> +20, <10% -> +15, <20% -> +10,
    *  >50% -> -10, >100% -> -20. Zero when either side lacks a duration.
@@ -5003,7 +4996,13 @@ export interface CandidateBookInfo {
  * candidate fetch replaces them).
  */
 export type UnreviewableStatus =
-  'no_candidates' | 'resolved_no_candidates' | 'decode_error' | 'identity_stale';
+  | 'no_candidates'
+  | 'resolved_no_candidates'
+  | 'decode_error'
+  | 'identity_stale'
+  // The book is outside the Library's default view (trashed, quarantined, not
+  // the primary version): its own chip, never counted in `unreviewable`.
+  | 'outside_view';
 
 export interface CandidateResult {
   book: CandidateBookInfo;
@@ -5181,7 +5180,7 @@ export interface CachedMetadataEntry {
   fetched_at: string;
   candidate_count: number;
   is_fresh: boolean;
-  review_status: '' | 'pending' | 'matched' | 'no_match';
+  review_status: '' | 'pending' | 'matched' | 'no_match' | 'audio_confirmed' | 'auto_filled';
 }
 
 // listCachedCandidates returns the list of books that have a cached
@@ -5322,7 +5321,11 @@ export type ReviewChip =
   | 'resolved_no_candidates'
   | 'identity_stale'
   | 'stale'
-  | 'deferred';
+  | 'deferred'
+  | 'outside_view'
+  | 'failed_search'
+  | 'failed_apply'
+  | 'failed_files';
 
 /**
  * The filter half of a view=page request: everything that decides WHICH rows
@@ -5388,6 +5391,10 @@ export interface ReviewFacets {
     /** Retitled since their search (02-PR5b); optional so an older server parses. */
     identity_stale?: number;
   };
+  /** Rows whose book is outside the Library's default view; absent from an older server. */
+  outside_view?: number;
+  /** In-scope books whose latest outcome in a stage group failed; absent from an older server. */
+  failed?: Partial<Record<'search' | 'apply' | 'files', number>>;
   sources: Record<string, number>;
   runtime_hidden: number;
   /** Identification state counts (02-PR4); absent from an older server. */
@@ -6178,11 +6185,26 @@ export async function runTask(name: string): Promise<Operation | { message: stri
   return response.json();
 }
 
-export async function runMaintenanceWindow(): Promise<void> {
+export interface RunMaintenanceWindowResult {
+  message: string;
+  /** True when a maintenance run was already queued or running, so none was started (the response's `folded`). */
+  folded: boolean;
+  /** The new run's id, or the active run's id when folded. */
+  runId: string;
+}
+
+export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
   const response = await apiFetch(`${API_BASE}/maintenance-window/run`, { method: 'POST' });
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to run maintenance window');
   }
+  const body = await response.json().catch(() => null);
+  const data = body?.data ?? body ?? {};
+  return {
+    message: typeof data.message === 'string' ? data.message : 'Maintenance window triggered',
+    folded: data.folded === true,
+    runId: typeof data.run_id === 'string' ? data.run_id : '',
+  };
 }
 
 export async function updateTaskConfig(
@@ -7696,7 +7718,6 @@ export interface APIKey {
   id: string;
   user_id: string;
   name: string;
-  description: string;
   scopes: string[];
   status: 'active' | 'inactive' | 'revoked';
   created_at: string;
@@ -7710,10 +7731,13 @@ export interface APIKey {
   days_since_last_use: number | null;
   never_used: boolean;
   username?: string;
+  /** What the owner typed to tell this key from their others; absent when there is none. */
+  description?: string;
 }
 
 export interface CreateAPIKeyRequest {
   name: string;
+  /** Optional: at most 1024 characters, one line (core refuses a control character). */
   description?: string;
   scopes?: string[];
   // The expiry: expires_in_days (1 to 1096; 0 is the default) or expires_at
@@ -7734,6 +7758,12 @@ export interface CreateAPIKeyResponse {
   /** Set when the server shortened the requested expiry (e.g. to the calling key's). */
   note?: string;
 }
+
+// Every API-key call goes to the books route, under identity as well as before
+// it: that route mints a key through the one shared scope rule, so the key holds
+// the ambient scopes an audiobook client needs to sync progress. Core's native
+// key routes do not add them (F4-08 B10sk); src/services/apiKeysRoute.guard.test.ts
+// fails if a call to one comes back.
 
 export async function createAPIKey(body: CreateAPIKeyRequest): Promise<CreateAPIKeyResponse> {
   const response = await apiFetch(`${API_BASE}/auth/api-keys`, {

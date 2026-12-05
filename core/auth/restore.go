@@ -1,5 +1,5 @@
 // file: core/auth/restore.go
-// version: 1.2.0
+// version: 1.3.1
 // guid: 2b7d94e1-6a30-4c58-b9f2-e41c8d05a763
 // last-edited: 2026-11-12
 
@@ -29,10 +29,40 @@ type RestoreDeps struct {
 	Store Store // the Store built in P4c
 	// Previous is a read-only Store over the pre-swap store of a staged
 	// restore (§4.14 step 3); nil when there is none.
-	Previous    Store
-	Revocations journal.RevocationJournal // the lines the hook appends (§4.12)
-	StateFiles  StateFiles                // bootstrap token and read-only key files (COR10-7); nil writes no file
-	Clock       func() time.Time
+	Previous Store
+	// Lineage reads and replaces a password's lineage in Store; PreviousLineage
+	// reads it in Previous. PostRestore requires both when Previous is set (a
+	// restore that cannot compare lineages cannot keep a rehashed password),
+	// and nothing else reads them. They are authstore.Store (the live one and
+	// the pre-swap one), as the narrow interfaces the restore hook needs: they
+	// are not part of Store.
+	Lineage         RestoreLineage
+	PreviousLineage LineageReader
+	Revocations     journal.RevocationJournal // the lines the hook appends (§4.12)
+	// RunKey names one restore run: "restore:<the restore intent's ID>:seq:<N>"
+	// for a restore boot, or "run:<the host run ID>" for a run with no intent (a
+	// replaced or external store; the kernel's hookRunKey and restrictKey); empty
+	// only for a boot that is neither. A run
+	// that finds its own key SKIPS work: with Journaled, a line the journal already
+	// holds for this run is not appended a second time (RestrictLastAdmins), and a
+	// stored RestoreEpochRun with this key means PostRestore's epoch bump already
+	// committed, so it is not repeated. A skip is only as safe as the key is
+	// unforgeable, so the key must come from the live host (the intent's ID and
+	// the host run ID are minted from crypto/rand and kept outside the store) and
+	// never from anything a restored store can carry (a journal seq, an ID kept in
+	// the store). Empty
+	// means never skip: every line is journaled and every epoch bumped, each run.
+	RunKey string
+	// Journaled reports whether the journal already holds a line equal to r in
+	// kind, subject, object and detail (journal.Component.Journaled). Nil means
+	// the journal cannot be asked, and RestrictLastAdmins appends every line as
+	// it did before the key.
+	Journaled  func(r journal.Revocation) (bool, error)
+	StateFiles StateFiles // bootstrap token and read-only key files (COR10-7); nil writes no file
+	// BootstrapTokenFile is Options.BootstrapTokenFile, the bootstrap token's
+	// file name under the state directory; "" is BootstrapTokenFile.
+	BootstrapTokenFile string
+	Clock              func() time.Time
 	// NewBatch is an indexed batch over Store's keyspace (authstore.Store.NewBatch).
 	NewBatch func() *storage.Batch
 	// Settings are the live core.auth.* values; nil takes every default.
@@ -161,13 +191,18 @@ type restorePlan struct {
 	users     map[UserID]*User
 	userDirty map[UserID]bool
 	blank     map[UserID]bool // hash to blank
-	deleted   map[UserID]bool
-	keys      map[string]*APIKey
-	keyDirty  map[string]bool
-	idents    map[[2]string]*ExternalIdentity
-	identDel  map[[2]string]bool
-	sessions  []*SessionRecord // journaled session revocations to delete
-	lines     []journal.Revocation
+	// adopt is the pre-swap lineage a kept password must carry: the restored
+	// row's stored lineage came from the archive, and a row that keeps its
+	// password leaves the restore holding the pre-swap store's lineage, never
+	// the archive's.
+	adopt    map[UserID]string
+	deleted  map[UserID]bool
+	keys     map[string]*APIKey
+	keyDirty map[string]bool
+	idents   map[[2]string]*ExternalIdentity
+	identDel map[[2]string]bool
+	sessions []*SessionRecord // journaled session revocations to delete
+	lines    []journal.Revocation
 	// clamped is set when the pre-swap store's state is applied after the
 	// replay (PostRestore with d.Previous): only then is a user.enabled line
 	// applied, because preSwap re-disables any user whose pre-swap row is not
@@ -175,6 +210,15 @@ type restorePlan struct {
 	// written before the commit) is undone before anything is served. Every
 	// other replay ignores user.enabled (restorePlan.enable).
 	clamped bool
+	// uncovered is set for a PostRestore whose RestoreContext carries no
+	// Revocations: no journal covers the interval since the archive, so
+	// nothing proves a restored row is one this host wrote. Coverage and the
+	// pre-swap store are separate axes (d.Previous decides whether preSwap
+	// runs at all); uncovered adds the clamps that treat the archive as
+	// hostile (restorePlan.systemRows, and the blanks in preSwap). A covered
+	// restore keeps the model it had: the journal and the pre-swap store are
+	// what bound the archive.
+	uncovered bool
 }
 
 // load reads every user, key and identity (an undecodable record is skipped:
@@ -182,7 +226,7 @@ type restorePlan struct {
 func (d RestoreDeps) load(ctx context.Context) (*restorePlan, error) {
 	p := &restorePlan{
 		d: d, now: d.now(), counts: RestoreCounts{},
-		users: map[UserID]*User{}, userDirty: map[UserID]bool{}, blank: map[UserID]bool{}, deleted: map[UserID]bool{},
+		users: map[UserID]*User{}, userDirty: map[UserID]bool{}, blank: map[UserID]bool{}, adopt: map[UserID]string{}, deleted: map[UserID]bool{},
 		keys: map[string]*APIKey{}, keyDirty: map[string]bool{},
 		idents: map[[2]string]*ExternalIdentity{}, identDel: map[[2]string]bool{},
 	}
@@ -257,7 +301,7 @@ func (p *restorePlan) setKey(id string, st KeyStatus, derived bool) {
 // disableUser disables an active or pending user and never lifts a status.
 func (p *restorePlan) disableUser(id UserID, epoch int64, derived bool) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	if epoch > u.CredentialEpoch {
@@ -282,7 +326,7 @@ func (p *restorePlan) disableUser(id UserID, epoch int64, derived bool) {
 // PasswordChanged line of a blanked hash is the one that marks a reset).
 func (p *restorePlan) carryStanding(prev *User) {
 	u := p.users[prev.ID]
-	if u == nil || p.deleted[prev.ID] || u.Status == StatusSystem {
+	if u == nil || p.deleted[prev.ID] || prev.ID == SystemUserID {
 		return
 	}
 	if prev.CredentialEpoch > u.CredentialEpoch {
@@ -304,7 +348,7 @@ func (p *restorePlan) carryStanding(prev *User) {
 // blankPassword blanks id's restored hash and requires a reset.
 func (p *restorePlan) blankPassword(id UserID, epoch int64, derived bool) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	if epoch > u.CredentialEpoch {
@@ -334,7 +378,7 @@ func (p *restorePlan) unlink(key [2]string, derived bool) {
 // deleteUser deletes id and, at stage time, every credential it owns.
 func (p *restorePlan) deleteUser(id UserID) {
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status == StatusSystem {
+	if u == nil || p.deleted[id] || id == SystemUserID {
 		return
 	}
 	p.deleted[id] = true
@@ -406,8 +450,13 @@ func (p *restorePlan) reapply(ctx context.Context, r journal.Revocation) error {
 // the queue drain only ever hold lines whose batches did not commit, and a
 // restore with no pre-swap store has nothing to prove the enable committed,
 // so neither may open access. A user that is deleted (by the store or an
-// earlier line), pending, _system or already active is left as it is: only a
-// disabled user is re-enabled, at the higher of its epoch and the line's.
+// earlier line), pending, in the system status or already active is left as it
+// is (the system user's row is put back before the replay, by
+// restorePlan.systemRows): only a disabled user is re-enabled, at the higher
+// of its epoch and the line's. A disabled user marked merged into another
+// (User.MergedInto) is left disabled and counted as nothing: a merged-away
+// account stays disabled for good, and SetStatus refuses to enable it, so a
+// replayed line must not either.
 func (p *restorePlan) enable(r journal.Revocation) error {
 	if r.Subject.Module != auditModule || r.Subject.Kind != refKindUser || r.Subject.ID == "" || r.Epoch <= 0 {
 		return fmt.Errorf("%w: malformed %s line at seq %d (subject %q, epoch %d)",
@@ -418,7 +467,7 @@ func (p *restorePlan) enable(r journal.Revocation) error {
 	}
 	id := UserID(r.Subject.ID)
 	u := p.users[id]
-	if u == nil || p.deleted[id] || u.Status != StatusDisabled {
+	if u == nil || p.deleted[id] || u.Status != StatusDisabled || u.MergedInto != "" {
 		return nil
 	}
 	u.Status = StatusActive
@@ -432,8 +481,17 @@ func (p *restorePlan) enable(r journal.Revocation) error {
 
 // preSwap applies §4.14 step 3: the more restrictive of the restored and the
 // pre-swap state, whatever the journal held.
+//
+// A restored key the pre-swap store does not hold is one the restore did not
+// replace anything for: the restored store was served after it was placed and
+// before this run (the build before the upgrade, started on it as a rollback
+// does) and the key was minted there, by a credential this run revoked or not.
+// Journal coverage says nothing of it, so it needs confirmation, as every key
+// does when there is no coverage. A key the pre-swap store holds keeps the more
+// restrictive status of the two, so a key the owner left alone stays active.
 func (p *restorePlan) preSwap(ctx context.Context) error {
 	prev := p.d.Previous
+	heldBefore := map[string]bool{}
 	for k, err := range prev.ScanAPIKeys(ctx, "") {
 		if err != nil {
 			if leftUndecodable(p.d.log(), "apikey", "", err) {
@@ -441,7 +499,15 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			}
 			return fmt.Errorf("%w: pre-swap keys: %w", ErrStoreUnavailable, err)
 		}
+		heldBefore[k.ID] = true
 		p.setKey(k.ID, k.Status, true)
+	}
+	for _, id := range slices.Sorted(mapKeys(p.keys)) {
+		if !heldBefore[id] {
+			if st := p.keys[id].Status; st == KeyActive || st == KeyDisabled {
+				p.setKey(id, KeyNeedsConfirmation, true)
+			}
+		}
 	}
 	seen := map[UserID]bool{}
 	for u, err := range prev.ScanUsers(ctx) {
@@ -452,29 +518,47 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 			return fmt.Errorf("%w: pre-swap users: %w", ErrStoreUnavailable, err)
 		}
 		seen[u.ID] = true
-		if p.users[u.ID] == nil || u.Status == StatusSystem {
+		// The system user's row is put back by systemRows, whatever either
+		// store holds. Any other row is clamped whatever its status on either
+		// side: the system status exempts no row but the system user's, so a
+		// pre-swap row in it is "not active" (disabled below) and never a
+		// reason to skip the password check.
+		if p.users[u.ID] == nil || u.ID == SystemUserID {
 			continue
 		}
 		if u.Status != StatusActive && u.Status != StatusPending {
 			p.disableUser(u.ID, u.CredentialEpoch, true)
 		}
 		p.carryStanding(u)
-		then, err := prev.PasswordHash(ctx, u.ID)
+		keep, adopt, err := p.keepsPassword(ctx, prev, u.ID, !p.uncovered)
 		if err != nil {
-			return fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+			return err
 		}
-		now, err := p.d.Store.PasswordHash(ctx, u.ID)
-		if err != nil {
-			return fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
-		}
-		if then != now {
+		// On an uncovered restore a pre-swap row in the system status that is
+		// not the system user is no baseline: only an earlier restore (or an
+		// import) can have put it there, and its hash is that archive's, so a
+		// restored password that matches it (by hash or by lineage) proves
+		// nothing.
+		if !keep || (p.uncovered && u.Status == StatusSystem) {
 			p.blankPassword(u.ID, u.CredentialEpoch, true)
+		} else if adopt != "" && !p.deleted[u.ID] && !p.blank[u.ID] {
+			// A row systemRows blanked (restored in the system status on an
+			// uncovered restore) has no password left to carry a lineage.
+			p.adopt[u.ID] = adopt
+			p.userDirty[u.ID] = true
 		}
 	}
-	// A user the pre-swap store no longer holds was deleted there.
-	for id, u := range p.users {
-		if !seen[id] && u.Status != StatusSystem {
-			p.disableUser(id, 0, true)
+	// A user the pre-swap store no longer holds was deleted there. On an
+	// uncovered restore its hash is the archive's alone, so it is blanked as
+	// well: re-enabling the account must not bring back a password the
+	// archive chose.
+	for _, id := range slices.Sorted(mapKeys(p.users)) {
+		if seen[id] || id == SystemUserID {
+			continue
+		}
+		p.disableUser(id, 0, true)
+		if p.uncovered {
+			p.blankPassword(id, 0, true)
 		}
 	}
 	kept := map[[2]string]bool{}
@@ -493,6 +577,107 @@ func (p *restorePlan) preSwap(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// systemRows applies the one rule the system status has: it is valid for the
+// system user's row (SystemUserID) and no other.
+//
+// The system user's row is put back to what BootWrites seeds (status system,
+// no password; repairSystemRow), on every restore: rbac's hook reads the users
+// next and counts an active row holding an admin role as an admin, so the row
+// must not wait for the boot writes. Nothing is journaled and no reset is
+// required: the row never signs in, so there is nothing to reset.
+//
+// On an uncovered restore, any other row in the system status came from the
+// archive and is hostile: it is disabled and its password blanked, journaled,
+// as a restored row the pre-swap store does not hold is. A covered restore
+// leaves such a row to the journal and the pre-swap store, which now clamp it
+// like any other row (every exemption is keyed on SystemUserID).
+func (p *restorePlan) systemRows(ctx context.Context) error {
+	if u := p.users[SystemUserID]; u != nil {
+		hash, err := p.d.Store.PasswordHash(ctx, SystemUserID)
+		if err != nil {
+			return fmt.Errorf("%w: system user password: %w", ErrStoreUnavailable, err)
+		}
+		if repairSystemRow(u, hash) {
+			p.blank[SystemUserID], p.userDirty[SystemUserID] = true, true
+			p.d.log().Warn("auth: restore: the system user's row was not status system with no password; repaired", "user", SystemUserID)
+		}
+	}
+	if !p.uncovered {
+		return nil
+	}
+	for _, id := range slices.Sorted(mapKeys(p.users)) {
+		if id == SystemUserID || p.users[id].Status != StatusSystem {
+			continue
+		}
+		p.disableUser(id, 0, true)
+		p.blankPassword(id, 0, true)
+	}
+	return nil
+}
+
+// repairSystemRow reports whether u, the system user's row whose stored hash
+// is hash, differs from what BootWrites seeds on first creation (status
+// system, no password), and sets u's status and HasPassword to it; the caller
+// stores it with an empty hash. The stored hash alone decides "no password"
+// (the store derives HasPassword from it). Both the restore hook and every boot
+// use it, so the two cannot drift.
+func repairSystemRow(u *User, hash string) bool {
+	if u.Status == StatusSystem && hash == "" {
+		return false
+	}
+	u.Status, u.HasPassword = StatusSystem, false
+	return true
+}
+
+// keepsPassword reports whether the restored password of id may stand against
+// the pre-swap store's. A sign-in after the flip rehashes a bcrypt password to
+// argon2id, a new hash of the same password, so the hashes alone cannot say
+// whether the password changed; a lineage can. But the restored row's stored
+// lineage is not trusted on its own: it is data from the archive, and a hash
+// next to a lineage it was never set under would keep a password the
+// pre-swap store never held. The restored password is kept only when
+//
+//	(a) its hash is the pre-swap hash, or
+//	(b) the lineage derived from the restored HASH is the pre-swap lineage, or
+//	(c) the restore is covered (the journal accounts for the interval, so the
+//	    archive is the store it claims to be) and the stored lineages match.
+//
+// Otherwise it is blanked, as unconfirmKeys refuses a restored key it cannot
+// vouch for. The cost is a restore whose undo point was itself rehashed:
+// uncovered, it blanks (fail closed).
+//
+// A kept password must also leave the restore holding the pre-swap lineage,
+// not whatever the archive's row stored: a later restore reads this store as
+// its pre-swap side, and a lineage an archive planted next to a hash that
+// passed (a) or (b) would otherwise become the lineage that restore matches
+// against. adopt is that lineage when the restored row's effective one is not
+// already it, "" when nothing needs rewriting.
+func (p *restorePlan) keepsPassword(ctx context.Context, prev Store, id UserID, covered bool) (keep bool, adopt string, err error) {
+	thenHash, err := prev.PasswordHash(ctx, id)
+	if err != nil {
+		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+	}
+	then, err := p.d.PreviousLineage.PasswordLineage(ctx, id)
+	if err != nil {
+		return false, "", fmt.Errorf("%w: pre-swap password: %w", ErrStoreUnavailable, err)
+	}
+	nowHash, err := p.d.Store.PasswordHash(ctx, id)
+	if err != nil {
+		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+	}
+	now, err := p.d.Lineage.PasswordLineage(ctx, id)
+	if err != nil {
+		return false, "", fmt.Errorf("%w: restored password: %w", ErrStoreUnavailable, err)
+	}
+	if !(nowHash == thenHash || now.FromHash == then.Effective || (covered && now.Effective == then.Effective)) {
+		return false, "", nil
+	}
+	if nowHash != "" && now.Effective != then.Effective {
+		adopt = then.Effective
+	}
+	return true, adopt, nil
 }
 
 // unconfirmKeys is the nil-coverage fallback: every restored key still active
@@ -525,7 +710,7 @@ func (p *restorePlan) restrictUser(id UserID) error {
 	if u == nil || p.deleted[id] {
 		return fmt.Errorf("%w: user %s", ErrNotFound, id)
 	}
-	if u.Status == StatusSystem {
+	if id == SystemUserID {
 		return fmt.Errorf("%w: the system user %s cannot be restricted", ErrBadInput, id)
 	}
 	if !u.SignInRestricted {
@@ -546,6 +731,42 @@ func (p *restorePlan) restrictUser(id UserID) error {
 	}
 	return nil
 }
+
+// keyLines makes the lines this plan owes idempotent across a crash (RunKey): each
+// carries the run's key as its last Detail element, and a line the journal already
+// holds for the run (the crash fell between the line and the commit that carries
+// the restriction) is dropped from the plan. Only the line is dropped: every row
+// the restriction changes (sign-in restricted, keys, identity links, the blanked
+// hash) is staged from the store's own state, which the crash left unrestricted,
+// so a durable line never stands in for the restriction. A key with no way to ask
+// the journal changes nothing but the Detail.
+func (p *restorePlan) keyLines() error {
+	if p.d.RunKey == "" {
+		return nil
+	}
+	kept := p.lines[:0]
+	for _, r := range p.lines {
+		r.Detail = append(slices.Clone(r.Detail), RunKeyDetail+p.d.RunKey)
+		if p.d.Journaled != nil {
+			have, err := p.d.Journaled(r)
+			if err != nil {
+				return fmt.Errorf("auth: ask the journal for the %s line of %s: %w", r.Kind, r.Subject.ID, err)
+			}
+			if have {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	p.lines = kept
+	return nil
+}
+
+// RunKeyDetail prefixes the restore run's key in the Detail of a line
+// RestrictLastAdmins journals. Detail of the kinds it journals (password.changed,
+// api_key.disabled, identity.unlinked) is read by position (identity.unlinked's
+// first two elements), so a last element is not read by any applier.
+const RunKeyDetail = "restore-run:"
 
 // stage writes the plan into b, journal lines first.
 func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
@@ -577,6 +798,8 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 		up.Version, up.UpdatedAt = cur.Version+1, p.now
 		if p.blank[id] {
 			err = st.SetPassword(b, &up, "")
+		} else if lin := p.adopt[id]; lin != "" {
+			err = p.d.Lineage.AdoptPasswordLineage(b, &up, lin)
 		} else {
 			err = st.PutUser(b, &up)
 		}
@@ -620,6 +843,12 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 // PostRestore is auth's journal.RestoreHook body (§4.14, SEC-16), run in P4d
 // after the journal re-apply and before any service is built. It
 //
+//  0. first, on the rows as the archive left them and whatever the coverage
+//     or the pre-swap store, puts the system user's row back to status system
+//     with no password and, when rc.Revocations is nil (an uncovered
+//     restore), disables and blanks every other row in the system status
+//     (restorePlan.systemRows). The system status exempts no row but
+//     SystemUserID's from any step;
 //  1. re-applies every rc.Revocations line (key revokes and disables, user
 //     disables and deletes with their credentials, epoch bumps, session
 //     revocations; a password.changed user has the restored hash blanked and
@@ -627,9 +856,13 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 //     d.Previous is set, every user.enabled line in its journal place, which
 //     step 2 then clamps (restorePlan.enable);
 //  2. when d.Previous is set, takes the more restrictive of the restored and
-//     the pre-swap state whatever the journal held, and, when rc.Revocations
-//     is nil, sets every restored active or disabled key needs_confirmation
-//     (a revoked key stays revoked);
+//     the pre-swap state whatever the journal held, and a restored key the
+//     pre-swap store does not hold needs confirmation whether or not the
+//     restore is covered; on an uncovered restore it also blanks, as well as
+//     disables, a restored row the pre-swap store does not hold, and treats a
+//     pre-swap row in the system status as no baseline for the restored hash.
+//     When rc.Revocations is nil it then sets every restored active or
+//     disabled key needs_confirmation (a revoked key stays revoked);
 //  3. deletes every session and one-time token and bumps every user's epoch.
 //
 // It is idempotent: a crash before the restore journal reaches "applied"
@@ -639,6 +872,9 @@ func (p *restorePlan) stage(ctx context.Context, b *storage.Batch) error {
 func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) (RestoreCounts, error) {
 	if err := d.check("Revocations"); err != nil {
 		return nil, err
+	}
+	if d.Previous != nil && (d.Lineage == nil || d.PreviousLineage == nil) {
+		return nil, errors.New("auth: restore: missing deps [Lineage PreviousLineage] (required when Previous is set)")
 	}
 	var lines []journal.Revocation
 	if rc.Revocations != nil {
@@ -653,6 +889,12 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 			return err
 		}
 		p.clamped = d.Previous != nil
+		p.uncovered = rc.Revocations == nil
+		// First, on the rows as the archive left them: the status it reads is
+		// the archive's, before preSwap disables a row for its own reasons.
+		if err := p.systemRows(ctx); err != nil {
+			return err
+		}
 		for _, r := range lines {
 			if err := p.reapply(ctx, r); err != nil {
 				return err
@@ -677,10 +919,31 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 	}
 	// Step 3 commits after the restrictions: a crash between the two leaves
 	// them applied and the sign-ins to be deleted on the re-run.
+	//
+	// The epoch bump is epoch+1, so a re-run cannot tell its own committed bump
+	// from an unbumped user. The batch therefore stages the run's marker with
+	// the bumps and the deletions it describes: they land together or not at
+	// all, and a re-run that finds its own key skips the bump (it still deletes
+	// whatever sign-ins exist) and reports the counts the first run committed.
+	// A run with no key has nothing to mark, so it bumps every time.
 	err = d.commit(ctx, func(b *storage.Batch) error {
+		var done RestoreEpochRun
+		resumed := false
+		if d.RunKey != "" {
+			prev, ok, err := d.Store.RestoreEpochRun(ctx)
+			if err != nil {
+				return err
+			}
+			resumed = ok && prev.RunKey == d.RunKey
+			done = prev
+		}
 		n, err := d.Store.RevokeSignInsBefore(b, time.Time{})
 		if err != nil {
 			return err
+		}
+		if resumed {
+			counts[CountSignInsDeleted], counts[CountEpochsBumped] = done.SignInsDeleted+n, done.Bumped
+			return nil
 		}
 		bumped := 0
 		for u, err := range d.Store.ScanUsers(ctx) {
@@ -690,7 +953,7 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 				}
 				return err
 			}
-			if u.Status == StatusSystem {
+			if u.ID == SystemUserID {
 				continue
 			}
 			up := *u
@@ -699,6 +962,11 @@ func PostRestore(ctx context.Context, d RestoreDeps, rc journal.RestoreContext) 
 				return err
 			}
 			bumped++
+		}
+		if d.RunKey != "" {
+			if err := d.Store.StageRestoreEpochRun(b, RestoreEpochRun{RunKey: d.RunKey, Bumped: bumped, SignInsDeleted: n}); err != nil {
+				return err
+			}
 		}
 		counts[CountSignInsDeleted], counts[CountEpochsBumped] = n, bumped
 		return nil
@@ -761,6 +1029,9 @@ func RestrictLastAdmins(ctx context.Context, d RestoreDeps, ids []UserID) (Resto
 				}
 				return err
 			}
+		}
+		if err := p.keyLines(); err != nil {
+			return err
 		}
 		if err := p.stage(ctx, b); err != nil {
 			return err

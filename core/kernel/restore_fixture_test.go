@@ -100,6 +100,9 @@ type rxFx struct {
 	// labels records the crash-matrix regions the boots enter (tryBoot puts it
 	// in their context; restore_labels_test.go reads it).
 	labels *labelLog
+	// log, when set, is the logger of the boots (reapplyInput.Log and
+	// restoreHooksInput.Log); nil discards.
+	log *slog.Logger
 
 	install string
 	comp    *journal.Component
@@ -220,7 +223,7 @@ func (fx *rxFx) input(mut func(*reapplyInput)) reapplyInput {
 		Journal: fx.comp, KS: fx.bks(), Keys: fx.keys, Overrides: true, Install: fx.install,
 		Identity: fx.db.Admin().StoreIdentity(), DBPath: fx.dbPath, StateDir: fx.state, BackupDir: fx.backup,
 		JournalPath: fx.journalPath(), Apply: reapplyApplyFor(fx.stores()), Clock: fx.clock.now,
-		Log: slog.New(slog.DiscardHandler),
+		Log: fx.bootLog(),
 	}
 	if mut != nil {
 		mut(&in)
@@ -254,11 +257,19 @@ func (fx *rxFx) tryBoot(rb *restoreBoot, mut func(*reapplyInput), hooks func(env
 		hooks = restoreHookList(fx.stores())
 	}
 	hres, err := runRestoreHooks(ctx, restoreHooksInput{
-		Journal: fx.comp, KS: fx.bks(), Install: fx.install, Identity: in.Identity, Result: res, Restore: rb,
+		Journal: fx.comp, KS: fx.bks(), Install: fx.install, Identity: in.Identity, StateDir: fx.state, Result: res, Restore: rb,
 		SwappedBack: in.SwappedBack, OpenPrevious: fx.openPrevious, Hooks: hooks, Clock: fx.clock.now,
-		Log: slog.New(slog.DiscardHandler),
+		Log: fx.bootLog(),
 	})
 	return res, hres, err
+}
+
+// bootLog is the logger the fixture's boots write to.
+func (fx *rxFx) bootLog() *slog.Logger {
+	if fx.log != nil {
+		return fx.log
+	}
+	return slog.New(slog.DiscardHandler)
 }
 
 // openPrevious opens a pre-swap store directory read-only through the live store.
@@ -410,7 +421,7 @@ func (fx *rxFx) location() journal.Location {
 
 func (fx *rxFx) hooked(seq uint64) bool {
 	fx.t.Helper()
-	ok, err := journal.Hooked(fx.ctx, fx.bks(), seq)
+	ok, err := journal.HookRecorded(fx.ctx, fx.bks(), seq)
 	if err != nil {
 		fx.t.Fatal(err)
 	}
@@ -447,8 +458,10 @@ func (fx *rxFx) restoreLines() []journal.Line {
 type rxSteps struct {
 	mu     sync.Mutex
 	events []string
-	on     func(event string)
-	fail   map[string]error
+	// boundaries are the boundaries journaled, in order.
+	boundaries []uint64
+	on         func(event string)
+	fail       map[string]error
 }
 
 func (s *rxSteps) record(e string) error {
@@ -461,6 +474,15 @@ func (s *rxSteps) record(e string) error {
 		on(e)
 	}
 	return fail
+}
+
+// Boundary records the boundary a boot settled, apart from the edges: the edge
+// order a test reads (log) is the journal's machine-1 steps.
+func (s *rxSteps) Boundary(_ context.Context, _ string, seq uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.boundaries = append(s.boundaries, seq)
+	return s.fail["boundary"]
 }
 
 func (s *rxSteps) RestoreLine(_ context.Context, _ string, seq uint64) error {

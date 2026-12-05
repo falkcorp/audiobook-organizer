@@ -80,6 +80,30 @@ type Deps struct {
 	// When false the owner-guarded routes fall back to Guards.Interactive plus
 	// core:admin, because no principal could hold the owner assurance.
 	OwnerRequired func() bool
+	// OwnerSet reports, per request, whether an owner is set. The three routes
+	// that apply an archive (import, restore, revert) refuse every caller,
+	// whatever it holds, while it reports no owner: with no owner the owner
+	// guards fall back to core:admin (05-authn §4.8), so without the refusal a
+	// restored or imported archive could reach the stored settings that decide who
+	// the owner is without the operator-only rule those settings otherwise have
+	// (config.Options.OwnerKeysOperatorOnlyUntilOwnerSet). The operator restores
+	// offline instead. The default is closed: a nil OwnerSet reads as "no owner is
+	// ever set", so every apply is refused unless AllowApplyBeforeOwner opts out.
+	// It is read on every request, so an owner set after the boot lifts the
+	// refusal on the next one. The routes that only read, verify, create,
+	// download, delete, rewrap or cancel are never gated.
+	//
+	// Nothing mounts these routes yet (Register has no non-test caller). The
+	// mount (F8-04) must pass the kernel's ownerSetOf here, the reader config and
+	// the owner gate use; the archtest TestArchtest_BackuphttpRegisterCallers
+	// fails a non-test caller whose Deps literal sets neither this nor
+	// AllowApplyBeforeOwner.
+	OwnerSet func() bool
+	// AllowApplyBeforeOwner opts out of the refusal above: the apply routes then
+	// follow only their own guards, with or without an owner. It is for an app
+	// that has no operator-only stage before its owner exists; leaving it false is
+	// the safe value, and an app that sets it has decided that on purpose.
+	AllowApplyBeforeOwner bool
 	// MaxImportBytes bounds an import's body; zero is 64 GiB.
 	MaxImportBytes int64
 	// Log receives the cause of an internal failure, which is withheld from
@@ -117,19 +141,22 @@ const (
 
 // api is what the handlers share. Its fields are fixed at Register.
 type api struct {
-	cat           Catalogue
-	rst           Restorer
-	rw            Rewrapper
-	enq           Enqueuer
-	audit         Recorder
-	ownerRequired func() bool
-	maxImport     int64
-	log           *slog.Logger
+	cat              Catalogue
+	rst              Restorer
+	rw               Rewrapper
+	enq              Enqueuer
+	audit            Recorder
+	ownerRequired    func() bool
+	allowBeforeOwner bool
+	ownerSet         func() bool
+	maxImport        int64
+	log              *slog.Logger
 }
 
 func newAPI(d Deps) *api {
 	a := &api{cat: d.Catalogue, rst: d.Restorer, rw: d.Rewrapper, enq: d.Enqueuer, audit: d.Audit,
-		ownerRequired: d.OwnerRequired, maxImport: d.MaxImportBytes, log: d.Log}
+		ownerRequired: d.OwnerRequired, allowBeforeOwner: d.AllowApplyBeforeOwner, ownerSet: d.OwnerSet,
+		maxImport: d.MaxImportBytes, log: d.Log}
 	if a.maxImport <= 0 {
 		a.maxImport = defaultMaxImportBytes
 	}
@@ -143,6 +170,11 @@ type gate struct {
 	perm        rbac.Permission
 	interactive bool
 	owner       bool
+	// applies marks a route that applies an archive to this install's data
+	// (import, restore, revert): wrap refuses it while the install is
+	// operator-only (api.applyRefused), after the route's own guards and before
+	// the handler reads anything.
+	applies bool
 	// anon lets a principal with no user (the auth-disabled one) through the
 	// view routes, as the router does; every other route needs a user to name
 	// as the actor.
@@ -181,10 +213,13 @@ func (a *api) routeTable() []routeDef {
 	view := gate{perm: permSystemView, anon: true}
 	manage := gate{perm: permSystemManage}
 	manageInteractive := gate{perm: permSystemManage, interactive: true}
+	importing := gate{perm: permSystemManage, interactive: true, applies: true}
 	download := gate{perm: rbac.CoreAdmin, interactive: true, owner: true}
-	restore := gate{perm: permBackupRestore, interactive: true, owner: true}
+	restore := gate{perm: permBackupRestore, interactive: true, owner: true, applies: true}
+	cancelling := gate{perm: permBackupRestore, interactive: true, owner: true}
 	pending := gate{perm: permBackupRestore}
 	const idDoc = "404 archive_not_found for an ID no archive has. "
+	const operatorOnlyDoc = "403 " + backup.OperatorOnlyCode + " while the install is operator-only until an owner is set: nothing is applied and the operator restores offline."
 	return []routeDef{
 		{method: http.MethodGet, path: "/backups", name: "listBackups", gate: view,
 			summary: "List the archives in the backup directory",
@@ -206,13 +241,13 @@ func (a *api) routeTable() []routeDef {
 			summary: "Delete an archive",
 			doc:     idDoc + "409 protected_by_floor for an archive a retention floor protects.",
 			raw:     httpapi.RawDoc{Status: http.StatusNoContent}, handler: a.wrap(manageInteractive, a.remove)},
-		{method: http.MethodPost, path: "/backups/import", name: "importBackup", gate: manageInteractive,
+		{method: http.MethodPost, path: "/backups/import", name: "importBackup", gate: importing,
 			summary: "Import an archive", maxBody: -1, rate: httpapi.RateExpensive,
 			doc: `The archive is the raw request body, or the "file" part of a multipart/form-data body. The "name" query parameter is required and checked ` +
 				`(a plain name: no path separator, no ".."), and is only a suggestion: the archive is stored under a name the service chooses, which the ` +
 				`response gives. The body is bounded (413 body_too_large). Audited as core.backup.import before the archive is read. ` +
-				`201 with the catalogue entry; its provenance says whether it is this install's.`,
-			raw: httpapi.RawDoc{Success: httpapi.BodyOf[archiveDTO](), Status: http.StatusCreated, Query: []string{"name"}}, handler: a.wrap(manageInteractive, a.importArchive)},
+				`201 with the catalogue entry; its provenance says whether it is this install's. ` + operatorOnlyDoc,
+			raw: httpapi.RawDoc{Success: httpapi.BodyOf[archiveDTO](), Status: http.StatusCreated, Query: []string{"name"}}, handler: a.wrap(importing, a.importArchive)},
 		{method: http.MethodGet, path: "/backups/{id}/download", name: "downloadBackup", gate: download,
 			summary: "Download an archive as stored", rate: httpapi.RateExpensive,
 			doc: idDoc + "An archive is credential-equivalent, so this needs core:admin, an interactive session and the owner. " +
@@ -223,16 +258,16 @@ func (a *api) routeTable() []routeDef {
 			doc: `Body (optional) {verify?: "checksum", "entries" or "open" (default), allow_weak_verify?, foreign?, replace_config?, accept_unreadable_secrets?, restart?}. ` +
 				idDoc + `A foreign restore also needs core:admin (403 otherwise); 403 foreign_archive_requires_flag for a foreign archive without foreign; ` +
 				`409 archive_verification_failed, archive_incompatible, unreadable_secrets, swap_pending, rename_refused, backup_in_progress; 507 insufficient_space. ` +
-				`202 {pending, restart_required: true}. The service audits core.restore.stage.`,
+				`202 {pending, restart_required: true}. The service audits core.restore.stage. ` + operatorOnlyDoc,
 			raw: httpapi.RawDoc{Request: httpapi.BodyOf[restoreRequest](), Success: httpapi.BodyOf[restoreResponse](), Status: http.StatusAccepted}, handler: a.wrap(restore, a.restore)},
 		{method: http.MethodPost, path: "/restore/revert", name: "revertRestore", gate: restore,
 			summary: "Stage the undo of the last applied restore", maxBody: maxBody,
 			doc: `Body (optional) the restore body without foreign (ignored). 404 no_undo_point when no applied restore has a kept previous store; 409 swap_pending. ` +
-				`202 {pending, restart_required: true}.`,
+				`202 {pending, restart_required: true}. ` + operatorOnlyDoc,
 			raw: httpapi.RawDoc{Request: httpapi.BodyOf[restoreRequest](), Success: httpapi.BodyOf[restoreResponse](), Status: http.StatusAccepted}, handler: a.wrap(restore, a.revert)},
-		{method: http.MethodDelete, path: "/restore/pending", name: "cancelRestore", gate: restore,
+		{method: http.MethodDelete, path: "/restore/pending", name: "cancelRestore", gate: cancelling,
 			summary: "Cancel the staged restore",
-			raw:     httpapi.RawDoc{Status: http.StatusNoContent}, handler: a.wrap(restore, a.cancel)},
+			raw:     httpapi.RawDoc{Status: http.StatusNoContent}, handler: a.wrap(cancelling, a.cancel)},
 		{method: http.MethodGet, path: "/restore/pending", name: "getPendingRestore", gate: pending,
 			summary: "Read the staged restore",
 			doc:     "200 the pending restore, or 204 when none is staged.",
@@ -273,8 +308,35 @@ func (a *api) wrap(g gate, h func(http.ResponseWriter, *http.Request, caller)) h
 			httpapi.WriteError(w, r, err, a.log)
 			return
 		}
+		// After the route's own guards, so a caller they refuse is told that and
+		// nothing about the install, and before the handler touches the body, a
+		// collaborator, the audit log or the service: a refused apply changes
+		// nothing, not even a record.
+		if g.applies && a.applyRefused() {
+			httpapi.WriteError(w, r, errOperatorOnly(), a.log)
+			return
+		}
 		h(w, r, caller{p: p, subject: subject})
 	}
+}
+
+// applyRefused reports whether an archive may not be applied through the API
+// right now: no owner is set (Deps.OwnerSet) and the app has not opted out
+// (Deps.AllowApplyBeforeOwner). The owner is read on every call, so an owner set
+// after the boot lifts it. A nil OwnerSet reads as unowned for ever, so the zero
+// Deps refuses.
+func (a *api) applyRefused() bool {
+	if a.allowBeforeOwner {
+		return false
+	}
+	return a.ownerSet == nil || !a.ownerSet()
+}
+
+// errOperatorOnly is the 403 of a refused apply. Its text names the class
+// (an owner must be set, or the operator restores offline) and nothing of the
+// archive, the caller or the settings.
+func errOperatorOnly() error {
+	return &httpapi.Error{Status: http.StatusForbidden, Code: backup.OperatorOnlyCode, Detail: backup.OperatorOnlyMessage}
 }
 
 // holds reports whether p holds perm, by both of the checker's answers (a
@@ -286,8 +348,8 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 
 // authorise repeats stage 13's judgement of the route's permission and guards
 // (httpapi.Authorize, over the same Perm and Guards Register declares), so a
-// handler mounted without the router refuses exactly what the router would,
-// in the same order: a principal (401), then the interactive guard (403
+// handler mounted without the router refuses what the router's own judgement
+// of the route's permission and guards would, in the same order: a principal (401), then the interactive guard (403
 // interactive_required), then the owner guard (403 owner_required while the
 // owner is required, else interactive plus core:admin), then the permission
 // (403 permission_denied). Calling Authorize rather than restating it keeps
@@ -295,15 +357,19 @@ func holds(p *auth.Principal, perm rbac.Permission) bool {
 // as at HEAD, whose credential guard, permission and owner gate also answer
 // 403. The one rule of its own comes after Authorize admits: a route other
 // than a view route needs a user to name as the actor, so a principal with
-// none (the auth-disabled one) is answered 401 there. The router admits that
-// principal on an unguarded route, so on those routes this 401 is what a
-// caller sees; on a guarded route Authorize has already refused it 403
-// interactive_required, as the router does. It passes no
+// none (the auth-disabled one) is answered 403 interactive_required there
+// (httpapi.UserRequired; a 401 would end a no-auth install's SPA session,
+// F4-08 ruling G5(a)). The router admits that principal on an unguarded route,
+// so on those routes this 403 is what a caller sees; on a guarded route
+// Authorize has already refused it the same way. It passes no
 // rbac catalog, so a non-interactive principal missing a Sensitive scope is
 // told permission_denied where the router says interactive_required; the
 // router judges first, so a caller never sees the difference. Only the
 // handler's own 503 for a missing collaborator comes after it, so an
-// unauthorised caller learns nothing about availability.
+// unauthorised caller learns nothing about availability. It does not judge an
+// app-declared co-requirement (AuthzRequest.CoPerms,
+// app.Options.RouteCoRequirements): only the router applies those, so a handler
+// mounted without the router does not refuse a request that fails one.
 func (a *api) authorise(p *auth.Principal, g gate) (string, error) {
 	subject := ""
 	if p != nil && p.User != nil {
@@ -316,7 +382,7 @@ func (a *api) authorise(p *auth.Principal, g gate) (string, error) {
 		return "", d.Refusal
 	}
 	if !g.anon && subject == "" {
-		return "", &httpapi.Error{Status: http.StatusUnauthorized, Code: "authentication_required", Detail: "authentication is required"}
+		return "", httpapi.UserRequired(p)
 	}
 	return subject, nil
 }

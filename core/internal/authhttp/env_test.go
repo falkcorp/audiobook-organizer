@@ -186,7 +186,7 @@ func newEnv(t testing.TB) *env {
 func (e *env) rebuild() {
 	e.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
+		Store: e.st, Rehasher: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
 		Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}), Settings: e.settings,
 	})
 	if err != nil {
@@ -451,6 +451,25 @@ func wantErr(t testing.TB, err error, status int, code string) {
 	}
 	if he.Status != status || he.Code != code {
 		t.Fatalf("error %d %s, want %d %s", he.Status, he.Code, status, code)
+	}
+}
+
+// sessionEndingCodes is a copy of the problem codes whose 401 ends the SPA's
+// session: core/web/packages/api-client/src/client.ts:26 SESSION_ENDING_CODES.
+var sessionEndingCodes = map[string]bool{
+	"authentication_required": true, "expired": true, "revoked": true,
+	"inactive_user": true, "invalid_credential": true,
+}
+
+// wantAuthOffRefusal is the refusal of the auth-disabled principal (F4-08
+// ruling G5(a)): 403 interactive_required, which is no 401 and no code of the
+// session-ending set, so a no-auth install's SPA is not signed out by it.
+func wantAuthOffRefusal(t testing.TB, err error) {
+	t.Helper()
+	wantErr(t, err, http.StatusForbidden, "interactive_required")
+	var he *httpapi.Error
+	if errors.As(err, &he) && (he.Status == http.StatusUnauthorized || sessionEndingCodes[he.Code]) {
+		t.Fatalf("%d %s ends the session", he.Status, he.Code)
 	}
 }
 

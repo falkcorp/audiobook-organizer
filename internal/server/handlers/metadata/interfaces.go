@@ -252,7 +252,8 @@ type OperationsRegistry interface {
 // I/O off the request path. Only Submit is used; the in-method `pool != nil`
 // guard is preserved by the controller passing a typed-nil-guarded value.
 type FileIOPool interface {
-	// intent is persisted with the pool's recovery record: see
-	// server.FileIOJob.Intent.
-	Submit(bookID string, intent metafetch.FetchIntent, fn func()) bool
+	// intent and rename are persisted with the pool's recovery record: see
+	// server.FileIOJob.Intent and FileIOJob.Rename. rename is the entry's
+	// decision on whether the apply's file work may rename the files.
+	SubmitWithRename(bookID string, intent metafetch.FetchIntent, rename bool, fn func()) bool
 }

@@ -603,9 +603,11 @@ func bookFieldValue(book database.Book, field string) (string, bool) {
 	// filters, compiled to a date term and matched in fieldMatchesCompiled
 	// (filter_date.go), not by this substring path. They are listed here so
 	// FieldIsKnown, which asks this switch, knows them; the value is the
-	// same RFC3339 text created_at / updated_at render.
+	// same RFC3339 text created_at / updated_at render. date_added is when
+	// the user added the book (EffectiveAddedAt), which differs from
+	// created_at on an organize copy.
 	case "date_added", "added":
-		bookValue = timePtrToSearchString(book.CreatedAt)
+		bookValue = timePtrToSearchString(book.EffectiveAddedAt())
 	case "date_modified", "modified":
 		bookValue = timePtrToSearchString(book.UpdatedAt)
 
@@ -749,6 +751,7 @@ func bookSummaryToBook(summary database.BookSummary) database.Book {
 		QuarantineReason:     summary.QuarantineReason,
 		CoverURL:             summary.CoverURL,
 		CreatedAt:            summary.CreatedAt,
+		AddedAt:              summary.AddedAt,
 		UpdatedAt:            summary.UpdatedAt,
 		MetadataUpdatedAt:    summary.MetadataUpdatedAt,
 		IsPrimaryVersion:     summary.IsPrimaryVersion,

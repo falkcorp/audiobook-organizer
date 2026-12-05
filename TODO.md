@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.60 -->
+<!-- version: 10.78.68 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-11-23 -->
+<!-- last-edited: 2026-12-04 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,630 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **W6-B3A-COREQ** B3-a: fill ABO's `app.Options.RouteCoRequirements` with
+      `AllOf(books:integrations.manage)` (a list of `httpapi.CoRequirement`
+      entries, `Route` plus `Need`) for the six integrationhttp manage routes
+      (`createIntegrationInstance`, `updateIntegrationInstance`,
+      `deleteIntegrationInstance`, `testIntegration`, `testIntegrationInstance`,
+      `releaseIntegrationInstanceHold`), and a per-value entry
+      `{Route: "getIntegrationInstanceHealth", Param: "kind", Value:
+      "download", Need: AllOf(books:integrations.manage)}` for the download kind
+      of the health route (its own requirement is `core:integrations.read`; the
+      other kinds stay as they are), plus the download test route if #5084's
+      table says so, per 05-rbac section 6.1 and `internal/books/atoms.go`. The core mechanism shipped with an empty ABO
+      list, and `integrationhttp` is not mounted by the kernel yet, so these routes
+      are not served at all until it is; when it is, they admit on
+      `core:integrations.manage` alone until the entries land. The list must be passed from every `app.Options` ABO builds (a
+      non-empty list refuses boot without identity boot and a catalog).
+      The `app.Options` hunk overlaps the F5-18 flip-r2/r3, F6-03 flip and F4-08
+      branches (only F4-08 is on main; the f5-18-flip-r3 diff also touches
+      `core/app/app.go`, `core/app/options.go`, `core/kernel/kernel.go` and
+      `core/kernel/boot.go`, which this change edits too). This change also
+      removes the exported `Kernel.StartTasks`; open flip branches that call it
+      (`coretest/harness.go`, and the test files `core_kinds_test.go`,
+      `module_tasks_test.go`, `ops_series_test.go`, `core_kinds_start_test.go`)
+      break on rebase: the fix is mechanical, `StartTasks` becomes `startTasks`.
+
+- [ ] **Deluge stranded downloads: follow-ups to the path-mapping and stranded-preview fix**
+  - [ ] Scheduled stranded-download check in the deluge plugin (owner's choice, 11-29): a report-only op on a schedule that runs the same classification as `GET /api/v1/deluge/discover?stranded=true` and records the count and list, never importing. It needs the op registries (kinds, op_ids and write-op-modes goldens, books schedules, kindrename map, operation labels, rbacreach verdicts).
+  - [ ] `deluge.link-backfill` cannot link a torrent whose metadata Deluge lost: `prepare` builds its candidate files from Deluge's file list, which is empty for such a torrent. Already-imported content of those torrents stays unlinked. Add a metadata-less path that walks the mapped content path (outside `prepare`, which does no I/O) under the same hash budget and cross-seed checks.
+  - [ ] Organizer-to-Deluge direction: `MoveStorage` and the path-update op send this host's paths to Deluge unmapped. With `deluge_path_mappings` set, map them back (to-remote) before sending, and refuse a path no row covers.
+  - [ ] Cutover M6 carries blob `itunes.path_mappings` into `core.library.mappings` but not `deluge_path_mappings` (Source `download:deluge`); add it, and it must land before F7; then have the Deluge readers take the mappings from core after the fold. The rename-table row already names the target.
+  - [ ] Discovery tier 2 indexes only each book's `file_path`. Content imported unlinked and then organized as a copy keeps its download path only on a `book_file` row (possibly retired), so the stranded list can offer it again. Index `book_file` paths, retired ones included, without loading every row per call.
+  - [ ] After the mapping is set in prod: run `scripts/deluge_stranded_preview.py`, review the list with the owner, then import the approved ones through the existing per-torrent discover import or the folder import (no new import paths).
+
+- [ ] **CORE-HELLO-CRASH-MATRIX-HEADROOM** `go test -race` of core's `examples/hello` ran 1467 s, 1451 s and 1066 s on core-ci's 25 minute (1500 s) per-binary limit and died at 1500 s once the runner was loaded (PR 5158). Most of it (about 1440 s on CI, about 165 of 210 s on a 10-core laptop under load 20 to 37) is `TestBootCrashMatrix` (22 serial fixtures in the `hello` scenario, plus the level-step, poisoned-step and data-migration cells, all CPU-bound under -race); the spec compile test is about 10 s to 60 s. Splitting the matrix into more test functions or packages does not help because it is CPU-bound and `go test ./...` runs packages at the same time on the same cores. `test-short`'s `-timeout` is now 40m (owner's choice, 2026-12-02), which gives the headroom but does not make the matrix cheaper; what remains is making it cheaper. Pick one: run only a `Scenario.Parts` slice of the matrix under `-short` and the full matrix in nightly (loses merge-gate coverage), or run the 22 fixtures of the `hello` scenario concurrently under one shared worker limit instead of one `Run` per parallel cell (measure first). Neither is applied.
+
+- [ ] **Deluge stranded downloads: owner decisions of 2026-12-02**
+  - [ ] Fingerprint work routing (owner ruled ALLOW for now, 2026-12-02): discovery tier 4 (content fingerprint) runs a local `fpcalc` decode, up to 300 s per matching candidate, inside the `GET` discover handler once `deluge_path_mappings` is set. This bends the no-decodes-on-the-server rule and ignores the Mac fingerprint workers; the owner accepted it as a stopgap. Later: build a routing system that sends fingerprint work to whichever systems are healthy, judged from the status of the systems reporting to Prometheus, so the decode leaves the request path and the server.
+  - [ ] Refuse `MoveStorage` and the path-update op for any torrent whose save path was mapped, until a reverse (to-remote) mapping exists (defence in depth, owner decision 2026-12-02). Today `deluge_move_enabled` defaults to false (decision D57), so this is a guard on the day someone enables it, not a live hole. It complements the organizer-to-Deluge follow-up above, which adds the reverse mapping itself.
+
+- [ ] **NAME-IDENTIFIERS-BACKFILL-KIND** `maintenance.name-identifiers-backfill` is a HEAD-only op (the same shape `maintenance.reparse-file-intros` shipped in): it has a kind-rename map entry (`books.maintenance.name-identifiers-backfill`) but no native `tasks.Task` kind. F5-18's `TestKindRenameMapCoversLedger` needs every ledger op registered as a kind on the flip build (dated 12-06..12-12), so both ops need a native kind (rule R3: Writes books, resume from zero, mode from the start request, the core shared with the HEAD shell) before the flip, or the op is gone after it. Check what the flip build does with the two before relying on either after the flip.
+- [ ] **NAME-IDENTIFIERS-BSG-GUARD** Battlestar Galactica is guarded only inside `maintenance.name-identifiers-backfill` (`nameIdentIsBSG`); `internal/franchise` has no entry for it, so every other bulk op and the tag-franchise fixer still treat a Battlestar Galactica book as ordinary. Owner decision: add it to `internal/franchise` (one definition for every bulk op, which changes detection library-wide) or keep it per-op. If it moves, delete the local match and its test.
+- [ ] **NAME-IDENTIFIERS-REVERT** A live `maintenance.name-identifiers-backfill` result lists every book it wrote (book id and the values; the stored value before a write is always empty) but records no op-level undo journal row, so reverting a bad sample means clearing `NameIdentifiers` on the listed ids by hand. Add `RecordOperationChange` rows (as `maintenance.author-path-link` does) if an op-level revert is wanted.
+
+- [ ] **VET-DARWIN-MQ-LIMIT** `vet-darwin` has the defect `vet-integration` just lost: in the merge queue its step limit is 20 minutes inside a 20-minute job (`timeout-minutes: ${{ github.event_name == 'merge_group' && 20 || 17 }}`), so the step limit can never fire, and a slow run is cancelled at the job limit and takes 5 more minutes to stop. Give it one step limit strictly inside a longer job limit, sized from its own measured runs (107 jobs of 2026-11-29 to 2026-12-02, successful p50 700 s, p90 836 s, max 938 s).
+- [ ] **MAINTENANCE-PKG-COMPILE-MEMORY** The test variant of `internal/plugins/maintenance` (288k lines in 577 files) is the critical path of every vet and every test build: one compile of 69 s peaking near 10 GiB of resident memory on a loaded darwin/arm64 machine with go1.27.4, with `internal/audiobooks` (5 GiB) and `internal/server` (4.4 GiB) after it. A 16 GiB runner running them together is at risk of thrashing or being killed, which would look like the `vet-integration` runs that never finish. `GOMEMLIMIT=4GiB` does not help (the compile ran 2x or more slower). Measure peak memory on the CI runner first, then split the package.
+- [ ] **VET-INTEGRATION-NARROW-TO-TAG** Only 4 of 225 root packages (`internal/itunes`, `internal/server`, `internal/testutil`, `internal/transcode`) and none of core's change their file set under `-tags integration`; every other package repeats the compile `Go Vet & Build` and core's own `make ci` already do (same GOOS, GOARCH, cgo and toolchain). Vetting only the packages the tag changes, plus everything that imports them, would cut a cold `vet-integration` by about 40 percent, measured locally on a loaded machine: 34 packages (those four, their importers and the packages whose tests import them) took 746 CPU-seconds and 122 s of wall time against 1,285 CPU-seconds and 192-199 s for the whole run, because `internal/server` pulls most of the compile in with it. It changes the check's stated scope ("every package of both modules") and makes it depend on those other gates staying, so it is an owner decision, not part of the limit fix.
+
+- [ ] **Chapters for every book (owner 2026-12-03).** Single-file books with no chapter markers first (they show one whole-book chapter today). Source ladder embedded → provider by ASIN → detected (silence candidates + spoken announcements) → one-per-file, and every accepted set is checked by transcribing ~20 s windows around each boundary on the Mac/u0 whisper worker (never prod). Steps C0-C5 in `docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md` §8a.
+
+- [ ] **KNOWN-DURATION-IMPOSSIBLE-CALLERS** `KnownDurationAtPath`'s other callers (the duration backfill and `folder_books_fixer`) still accept a stored duration longer than the file's size can hold; the scanner's grouping now rejects those through `store.DurationTooLongForFile` (#5175). Route the two callers through the same plausibility check. Related, only if the cost shows: a file whose duration is rejected as implausible is probed again on every scan that reaches it (noted at `groupFileDurationSec`); a failure cache keyed by path, size and mtime would fix it.
+
+- [ ] **MANUAL-IMPORT-BUTTON** Add a manual import button that takes a file or a folder and finds everything audiobook-shaped inside it (owner ask 2026-12-02: "we need to add a manual import button ... we should be able to give it a file or folder and it find everything in that file or folder"). Goal: the owner can point the app at any path on the server, one file or a whole tree, and get every audio file under it imported, without waiting for a scan of a configured import path.
+
+  What exists today (read from the code at origin/main, 2026-12-03):
+  - Single-file import: `POST /api/v1/import/file` (`internal/server/wire_library_routes.go`, handler `filesystemH.ImportFile` in `internal/server/handlers/filesystem.go`, work in `internal/importer/service.go`, permission `scan.trigger`). Web client `importFile(filePath, organize)` in `web/src/services/api.ts`.
+  - Single-file UI: the "Import Audiobook File" dialog (text field "Import file path", `ServerFileBrowser`, organize checkbox) rendered by `web/src/components/library/LibraryDialogs.tsx`, state in `web/src/pages/Library.tsx`. It takes ONE path and `handleServerBrowserSelect` only accepts directories for the import-path picker, so a folder is not a supported input there.
+  - Folder route: PR #5159 (open, not on main) adds `POST /api/v1/import/folder`, which imports ONE folder as ONE book. That is not "find everything": it does not recurse into subfolders and does not split a tree into books. It has no UI.
+  - PR #5152 (open) maps Deluge save paths and surfaces stranded downloads in the Deluge view. No per-download import button was found in `web/src/components/settings/DelugeSettingsTab.tsx` (UI not exercised, verify in the browser).
+
+  Behaviour to build (one entry point for "file or folder"):
+  - One request takes a server-side path. If it is a file, import that file (today's behaviour). If it is a directory, walk it recursively and find every audio file under it, then group them into books the way a scan of an import path does (reuse the scanner's grouping, do not write a second grouper).
+  - Everything goes through the same importer state machine and gates a scan uses: the same import-state values, the same duplicate and identity checks, the same journal/undo entries. A manual import must not be able to create a book a scan would have refused or parked.
+  - Respect the partial-download guard: a file or folder still being written (Deluge not finished, `.part` or temp names, size or mtime still moving) is skipped and reported as skipped-with-reason, never imported half-finished.
+  - Respect the organize flag exactly as `/import/file` does (off = register in place, on = organize into the library folder).
+  - Concurrency: a tree can be thousands of files. Probing and grouping must use a bounded worker pool (see "Concurrency" in `CLAUDE.md`), with books partitioned so two workers never touch the same book. Run it as a tracked operation with progress, not inside the HTTP request.
+  - Result: a summary of found / imported / skipped (with reasons) / failed, and each imported book clickable.
+
+  UI entry points to verify and build:
+  - Library page: one "Import" button opening a dialog with a file-or-folder picker (`ServerFileBrowser` must allow choosing both), an organize toggle, and a results panel. Fold the existing single-file dialog into it rather than adding a second dialog.
+  - Deluge view: a per-download "Import" button on each stranded or finished download (depends on #5152 landing), calling the same endpoint with that download's mapped path.
+  - Decide with the owner whether #5159's one-folder-one-book route stays as a mode of this endpoint or is replaced by it.
+
+  Deep link (required, "every view needs a deep link", `docs/reference/ui-deep-links.md`): the dialog state and the picked path must mirror into the query string through `useUrlState` (for example `/library?import=1&import_path=...`), be added to the inventory table in `ui-deep-links.md`, and the results panel must link to the operation and to each book.
+
+  Acceptance criteria:
+  - Picking a single audio file imports it exactly as `/api/v1/import/file` does today (regression test).
+  - Picking a folder with nested subfolders imports every audio file under it, grouped into books the same way a scan would group them (test with Batman-themed fixtures only, no real library rows).
+  - A file still being written is skipped with a reason and is not imported (test with a growing or `.part` file).
+  - The organize flag is honoured in both modes.
+  - Re-running on the same path is idempotent: no duplicate books, the second run reports everything as already imported.
+  - Large trees run on a bounded worker pool and pass `-race`; the request returns an operation id immediately.
+  - A reload on the dialog's deep link reopens it with the same path.
+  - A Playwright test covers file mode and folder mode; the e2e mock helper in `web/tests/e2e/utils/test-helpers.ts` gets the new route.
+
+- [ ] **Mixed-format books from #5175: build the repair.** A scan between the
+      #5175 deploy and the #5191 fix could fold an album's untagged files into
+      one book across formats (13 books at the 2026-12-03 prod count, all
+      pre-existing books that were modified, none newly created). After #5191 they
+      regroup into two groups and hit the single-owner refusal ("part of a larger
+      book that owns other files too") and freeze. Design, including the
+      preview, 20-book sample, apply sequence and the never-delete-rows rule, is
+      in docs/plans/2026-12-03-mixed-format-5175-repair-design.md. Not
+      implemented.
+
+- [ ] **W3-RATE-EXPENSIVE** Owner decision, no code change: RateExpensive is a
+      separate per-client bucket of the same size as RateDefault
+      (`core/internal/httpmw/ratelimit.go:59` keys the bucket class|client), so a
+      client that mixes expensive and ordinary routes gets up to twice HEAD's
+      request budget. Decide whether that doubling is accepted, or whether the
+      two classes should share one budget per client; record the answer in the
+      decisions log.
+
+- [ ] **W6-APP-COREQUIREMENT** Core-owned native routes can require only core
+      scopes: `core/httpapi/router.go` checkPerm R6 refuses a foreign scope
+      (ErrForeignScope). The fix is app-declared co-requirements through
+      `app.Options`, which the router ANDs with the route's own permission, with
+      R6 relaxed only for the path the app declared, plus an archtest that core
+      never names an app scope. No migrated principal is affected today, but a
+      native role created after R2 holding only the core scope would pass a
+      route the app meant to protect with its own scope. It must land before the
+      R2 release.
+
+- [ ] **ASIN-BACKFILL-SCHEDULE-GATE** The `asin_backfill` scheduled task ships at a 6 hour interval and sends `dry_run:false`, so on a fresh deploy the first tick writes ASINs and ISBNs for the whole library with no preview or sample. That bypasses the owner's preview, 20-book sample, apply rule for identifier backfills. Make the first scheduled run after an upgrade a preview (or ship the interval at 0 until an owner turns it on), and say so in the task description. Until then the runbook turns the schedule off before the first preview.
+
+- [ ] **AUTO-FILLED-COUNTS-ASIN-BACKFILL** `maintenance.auto-filled-status` reads every `fetched` history row in title, author, series, narrator, description, publisher, language, asin, isbn10, isbn13 and cover_url as proof that a metadata fetch filled the book, with no date cutoff and no source exclusion. `metafetch.asin-backfill` writes `fetched` rows for asin and isbn13 under the source `Audible (asin-backfill)`, so a book it filled is planned as a plain fetch and would be marked `auto_filled`, which stops it being asked for metadata. Exclude rows whose source is the ASIN backfill (or whose only filled fields are asin and isbn13) from the fixer's evidence, and add a test with a book filled only by the ASIN backfill. Until then the post-deploy runbook filters those rows out by hand.
+
+- [ ] **BSG-MANUAL-ONLY-GUARD** Battlestar Galactica books are meant to stay manual-only like Doctor Who, Big Finish and Torchwood, but no code enforces it: `internal/applygate/manual_only.go` and the Repairs framework guard name only those three, and nothing in `internal/` mentions Battlestar. `metafetch.asin-backfill` and the Repairs fixers therefore treat a Battlestar book as writable. Add the franchise to the shared manual-only check (title, series, tags, file paths, candidate fields, as for the others), with a test per caller, so the post-deploy backfills do not depend on a hand-built exclusion list.
+
+- [ ] **PURGE-BY-BOOK-IDS-AND-FOLDER-REPOINT** The trashed split books of a re-imported folder cannot be purged away: `library.purge-soft-deleted` keeps every trashed book that still owns `book_file` rows, has no book filter (its params are `delete_files`, `older_than_days`, `trashed_before`, so it acts on the whole trash), and the folder import (`POST /api/v1/import/folder`) answers 409 on any existing row, live or trashed. Book file rows are never deleted, so the legal way to free them is a repoint. Add a previewed, explicit-ids operation that moves the file rows of named trashed books onto the book the import created (or imports onto them), with history, an undo, and a refusal for any row it cannot place. It needs an owner ruling on the approach first: a repoint tool, importing a fresh copy of the folder at new paths, or restoring the split books and merging them.
+
+- [ ] **TODO-SINGLE-M4B-CHAPTERS-RECLAIM** Real chapters from the provider, one clean
+      single m4b per book, and an opt-in cleanup that reclaims the disk the old copies
+      use. Owner rulings 2026-12-01: multi-file books are NOT chaptered in place; build
+      ONE new single m4b carrying the chapters and metadata, move the old version to a
+      soft-deleted state; cleanup is USER-CONFIGURABLE (on/off, retention days, default
+      off); before anything is removed an audio fingerprint must show the new and old
+      files are the same recording; then remove the torrent from Deluge and the old
+      copies. Nothing here is built. Finding behind it: no code fetches provider
+      chapters (`internal/metadata/audible.go` reads catalog fields only); stored
+      chapters come only from markers probed in the audio files
+      (`scanner.PersistChaptersForBook`, `maintenance.chapters-backfill`).
+      Review 2026-12-01 (plan 1.3.0): seven owner questions remain (retention days,
+      bitrate, refused chapters, ledger vs rows, `superseded` status, torrents holding
+      unimported audio, re-download block); decodes must run on the decode worker.
+      Full plan, phases, tests, rollback and open questions:
+      `docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md`. Sequence it after
+      the platform-core deploy and the ASIN backfills, because it needs applied ASINs.
+
+- [ ] **F4-08-DIRWRITABLE-EUID** The store-directory write check uses the effective IDs.
+      `config.CheckDatabaseDirWritable` (`internal/config/dirwritable_unix.go`)
+      calls access(2), which checks the real UID and GID. A process whose
+      effective IDs or capabilities differ from its real ones (a setuid
+      wrapper, a unit with `AmbientCapabilities`) can get a different answer
+      from the one its writes get. faccessat(2) with `AT_EACCESS`
+      (`unix.Faccessat(unix.AT_FDCWD, parent, unix.W_OK|unix.X_OK,
+      unix.AT_EACCESS)`) checks the effective IDs instead. It needs a cell
+      that runs the check where the real and effective IDs differ, or a
+      written reason it cannot run in CI.
+
+- [ ] **FALLBACK-STATE-DIR-0700** A fresh non-root install with no state directory configured fails to boot on the swap lock. `Execute` sets the process umask to 0002 (`cmd/root.go:303`, `setUmask` in `cmd/umask_unix.go:11`), then `PersistentPreRun` creates the database directory with `os.MkdirAll(dbDir, 0775)` (`cmd/root.go:488` with this PR, 475 before it), so it comes out 0775. When the default state directory (`/var/lib/audiobook-organizer`) cannot be created and none is configured, the state directory falls back to the database directory (`core/app/app.go:302`, "keeping state files beside the database"), and the swap lock refuses a directory group or others can write (`checkSwapLockDir`, `core/storage/swaplock_flock.go:68`). A deployment that sets its state directory explicitly, or whose database directory already exists, is unaffected. Options: (1) create the database directory 0700 when it will double as the fallback state directory; (2) have the fallback `chmod g-w` a directory it has just created; (3) drop `setUmask`'s group-write for the database and state paths. **Approved: (1)**, the only one that never changes the mode of a directory an operator made. Add a cell that runs the default layout under umask 0002 as a non-root user with no state directory set and expects the boot to open; the cmd fixtures' `privateTempDir` (`cmd/cli_store_test.go`, from #5107) stands in for the 0700 directory until then.
+
+- [ ] **F4-08-RO-OPEN** Offline read-only commands take no Pebble LOCK.
+      A command declared `ReadOnly` (`app.Command.ReadOnly`) must not take the
+      Pebble LOCK or write anything. The kernel's read-only offline open does
+      pass `ReadOnly` through to Pebble (`core/kernel/offline.go` ->
+      `core/storage/boot.go` -> `core/internal/pebble/engine.go`), but Pebble v2
+      still takes the directory lock when `ReadOnly` is set: without a supplied
+      `Options.Lock`, `Open` calls `LockDirectory`, which opens the LOCK file
+      read-write and creates it. So the command fails on a read-only
+      filesystem: `storage cutover-blockers list` on a real `.zfs/snapshot`
+      mount refused with `pebble: open <db>/LOCK: read-only file system`. The
+      fix supplies an `Options.Lock` (or takes a lock-free path) that keeps the
+      refusal next to a live server (the held store): dropping the LOCK must
+      not drop that refusal. It needs: a cell on a store with an unflushed WAL
+      (a read-only open cannot replay it into a flush); a table cell showing
+      every read-write command still takes the lock; and a cell showing the
+      read-only open still refuses while a server holds the store.
+
+- [ ] **F4-08-OWNER-RESET** An owner script and `make` target for the post-flip `users reset-password` fallback.
+      The R2 runbook's Step 4 sign-in check falls back to the offline
+      `users reset-password`, run as the service user on the stopped store
+      once the RC's boot has run its migrations. No owner script under
+      `deploy/owner/` and no `make` target runs it, so the runbook tells the
+      owner to ask the agents, against its rule 1 (no raw `sudo`). It needs a
+      `~/aorg-owner/` script and a Mac-side `make` target in the shape of
+      `cutover-blockers-apply`: refuse unless the unit is `inactive`, run as
+      the service user through the rollback helpers, never print the new
+      password to a log.
+      The runbook has the owner check sign-in before the compaction, and a
+      failed sign-in stops there: the script's own stop is the uncompacted
+      first stop, so the agents decide when it runs.
+
+- [ ] **RESTORE-JOURNAL-ORDER-MONOTONIC** Order offline restore journals by a monotonic value (the replaced store's generation) instead of the wall-clock time of each journal's first record. `newerRestore` in `core/kernel/restore_owed.go` decides which restore's generation window may take coverage away from another, and breaks a tie by ID. A clock that steps back (a corrected host clock, a restore from another machine) can make an older restore look newer. No fail-open path was found: a wrongly-newer journal only makes a later restore owed, never closed without its hooks. Coverage should still not depend on the clock never stepping back. Pinned today by the window rows in `TestOwedRestore_ADoneRecordClosesOnlyAProvablyLiveSoleJournal` (`core/kernel/restore_owed_test.go`), including the equal-First ID tie-break.
+
+- [x] **F4-08-SHIPPED-L2** Add books level 2 (M3) to `ShippedLevels` when F4-08 ships.
+      `internal/books/cutover/stepids.go`'s `ShippedLevels` pins books level 1
+      = {M2} only. The release that turns the identity flip on must append
+      `BooksIdentityLevel: {IdentityCutoverID}` (books level 2 = {M3}) in the
+      same change, so `ValidateCutoverList` refuses a later data step that
+      would join level 2 instead of raising level 3. Never edit the level-1
+      row.
+
+- [ ] **ACTIVITY-SOURCES-FILTERED-UNCACHED** `GET /api/v1/activity/sources` never
+      reuses a result for a caller whose reads carry an exclusion, and since
+      2026-10-30 every caller's does (`ActivityHandler.ListActivitySources` sets
+      `ExcludeEntry` for the Repairs check even with users.manage, and
+      `PebbleActivityStore.GetDistinctSources` skips its cache when one is set).
+      So each UI poll (about every 90 s) rescans up to `activityQueryScanBudget`
+      entries and runs the visibility predicate on each. The user-text check got
+      cheaper on 2026-11-30, but the rescan and decode remain. A cache key per
+      visibility class (seeAll or not, the Repairs reader's grant) would let
+      callers of one class share an answer. Needs a decision on how stale a
+      count may be per class, and a cell proving two classes never share one.
+
+- [x] **NAME-IDENTIFIERS-BACKFILL** Existing books get `Book.NameIdentifiers` only when a scan rewrites their row, so the identifier stage (`internal/metafetch/identifier_stage.go`) does nothing for most of the library until then. Add a dry-run-by-default op that reads each book's stored file paths through `nameident.Extract` and writes only `NameIdentifiers`. It should use `registry.RunItems` with `Concurrency` set and an atomic counter for the Label closure. It must never write ASIN/ISBN10/ISBN13. It was not built in the PR that added the field because a new op now also has to be registered in the platform-core kind map, the head-registry golden, the RBAC verdicts and the schedule parity tests, so it is best added after the cutover settles. Preview first, then apply after a clean 20-book sample (the owner's rule for identifier backfills).
+
+- [ ] **LEGACY-BACKUP-STAMP-ZONE** (gates the F8-04a backup flip: a named precondition and a rehearsal line; own fix PR) HEAD names an archive `audiobooks_<type>_<YYYYMMDD_HHMMSS><ext>` from `time.Now()` in the host's local zone (`internal/backup/backup.go`, `CreateBackup`), and core's catalogue parses that stamp as UTC for every archive with no manifest (`core/backup/catalogue.go` `stampOf`, about :49-53, used by `describe` about :184-186). Every HEAD archive is such an archive. On a host not on UTC, each legacy archive's CreatedAt is off by the zone offset, which skews core's `MaxAge` pruning and the restore picker's displayed time. Across a DST change two archives can sort out of creation order, and core's prune and legacy floor follow that order. The production host is on America/New_York (EST, -0500; `timedatectl`, 2026-11-28 20:53 EST), so this is live there. Design question for the fix PR: (a) core reads the legacy stamp in the zone HEAD wrote it in (the host's zone at write time, which core cannot know for a copied archive), or (b) core prefers the file's mtime when stamp and mtime differ by a whole number of hours (within a minute of it), and keeps the stamp otherwise (a copied or rsync'd archive whose mtime was reset). Pick one, pin it with cells for a non-UTC zone and a DST-boundary pair, and state what a copied archive gets.
+  - Why it gates F8-04a and not the F4-08 deploy: on main (2026-11-28, f23c7cb20) nothing acts on core's CreatedAt for a HEAD archive. `backup.New` has no caller outside `core/backup`, `backuphttp.Register` (`core/internal/backuphttp/routes.go:166`) has none outside its package, and `Svc.Prune` (`core/backup/retention.go:150`), `Svc.Ensure` (`:251`) and `Svc.List` (`core/backup/catalogue.go:284`) run only through that service. HEAD's own retention, newest-backup age and the pre-organize gate use the file's mtime (`internal/backup/backup.go` listBackups/enforceRetention, `internal/organizer/service.go` newestBackupAge). F8-04a constructs the service and registers `PruneTask` at P6, and from then on core's prune order, `MaxAge`, the legacy floor and `Ensure` read this stamp.
+  - Magnitude does not excuse it: a 5-hour skew against limits of days is harmless for age, but across a DST change the order inversion can make core's prune delete the wrong archive.
+  - Option (a) alone cannot be correct in the fall-back repeated hour (F8 lead, 2026-11-28). An archive taken at 01:30 EDT (05:30Z) is named `20261101_013000`, and one taken 45 minutes later at 01:15 EST (06:15Z) is named `20261101_011500`. The name carries no offset, so a parse in America/New_York picks one of the two instants for each, and the later archive still sorts first. Only the mtime orders them. The fix therefore needs the mtime either way. One shape: parse the name in the host's zone, and when the stamp is ambiguous (inside a repeated hour) or more than a small tolerance from the mtime, take the candidate instant closest to the mtime. The other: use the mtime outright for manifest-less archives, at the cost of trusting a timestamp a copy can rewrite. Cells: the reversed-name fall-back pair above, a spring-forward pair (a nonexistent local hour), and a mid-season archive, across `.tar.gz`, `.tar.zst` and `.tar`. F3-07's rehearsal line `f804a_legacy_stamp_zone` (ordering promise #37) plants exactly these, so a naive zone-only parse fails it.
+
+- [ ] **AUTO-FILLED-BACKFILL** After the deploy that records `auto_filled`, run `maintenance.auto-filled-status` (Repairs lane, metadata group) as a trial only: read the count and a 20-book sample (providers and filled fields per row) and check the held rows (`possible_gated_apply`, `status_history`). The owner approves the apply; it is a status-only compare-and-set, undoable per book ("undo last apply") or by reverting its op. Built dry-run-first and not run against any library.
+
+- [ ] **CFACCESS-CONTENDED-503** On the identity build, a first Cloudflare Access sign-in whose `Resolve` loses every retry answers 401 (anonymous) instead of 503 `busy`. `auth.ErrContended` (`core/auth/errors.go:64`, returned from `core/auth/service.go:649`) is not in the pass-through list of the extension's `Resolve` error switch (`internal/cfaccess/extension.go:244`, which passes `ErrStoreUnavailable`, `ErrInactiveUser` and `ErrResetRequired`), so it falls into the `ErrNoCredential` branch. It fails closed, but the person sees a sign-in failure for a transient conflict and the request goes on to the next method. Fix: add `coreauth.ErrContended` to the pass-through case, as the OIDC callback already surfaces it (seams.d/F4-02.md:74), and add a cell where the resolver returns `ErrContended` and the answer is 503 `busy`.
+
+- [ ] **CUTOVER-TRANSPORT-INJECT** Stop the `internal/books/cutover` tests from
+      swapping `http.DefaultTransport`; inject the client through `app.Options`.
+      Three tests still assign the global:
+      - `registered_reach_eval_test.go:1321` (`hermeticOutbound`)
+      - `registered_harness_test.go:756` (owner-boot Access transport)
+      - `reach_status_class_test.go:249` (self-test of the restore)
+      None of them can race today:
+      - The swaps are installed before the boot and restored after `h.Stop`.
+      - The production clients they feed copy the default transport once, at
+        construction: `core/updater/github/github.go:142` and
+        `core/integrations/providerhttp/registry.go:94`.
+      They are still a process-wide write and the same pattern as the
+      books-test race that #5126 fixed. Today's guard
+      (`internal/books/no_default_transport_swap_test.go`) does not cover
+      `cutover/`.
+      Plan:
+      1. Add an `app.Options` field, e.g. `OutboundTransport http.RoundTripper`.
+         nil means today's clone of the default.
+      2. Thread it to the updater's GitHub client and the providerhttp registry
+         in place of their `http.DefaultTransport` clone.
+      3. Thread it to the Access key fetch the owner-boot harness fakes.
+      4. Pass the fake transport through the option in the three tests.
+      5. Delete the swaps, and widen the AST guard to `internal/books/...`.
+
+- [ ] **DEAD-LEGACY-AUTH-GATES** `internal/server/invite_gate.go`, `internal/server/login_gate.go` and `internal/server/bootstrap_gate.go` are residue on the identity build: core's stage 12/13 and its own login ceiling now decide those requests, and these gates guard handlers that answer 410 or read emptied rows. They stay live on the pre-flip path until R2 retires it. Once the pre-flip path is gone, delete the three gates and their tests, and check `deadcode` and the layering test stay green; until then, do not extend them.
+
+- [ ] **FS-HANDLER-ERR-TEXT** Stop `internal/server/handlers/filesystem.go` from returning the wrapped store error ("failed to check allowed paths: %w") to the client. Log the cause and return a fixed message, as the allow-list refusal itself now does (`fileops.ErrPathNotAllowed` carries no detail).
+
+- [ ] **FIXTURE-MEM-HOG** Find which race test process holds the memory in
+      CI's fixture shards, and shrink it.
+      On #5129 at `FIXTURE_JOBS: 3`, four of six `Fixture Tests (no -short,
+      race)` shards peaked at 11.6 to 13.2 GB used of 16 GB. Shard 2/6 also
+      swapped 868 MB. The default budget of 4 left hosted runners dying with
+      "The runner has received a shutdown signal" (five times on 2026-11-29).
+      The step's sampler reads only `/proc/meminfo`, so it cannot name the
+      process.
+      Steps:
+      1. Add a per-process RSS sample to the step: the top three `go test` /
+         `*.test` processes by RSS, every 30 s.
+      2. Check the first suspect: the `internal/books/cutover` slices. Shard
+         4/6's low point came right after cutover#4/5 finished, and 2/6's came
+         late in the shard after cutover#2/5. Look for retained stores or
+         fixtures between tests and for a parallel-test fan-out.
+      3. Once the hog is fixed, consider going back to the CPU-count budget,
+         and bringing the job limit back toward the 35-minute per-PR figure.
+      If a shard dies again at budget 3, budget 2 is pre-authorized (new PR,
+      with its wall-time cost noted).
+
+- [ ] **INTERNAL-FLAG-RESET-DIRS** Stop the internal-flag operations route
+      from steering the factory-reset hook's directories.
+      `POST /api/v1/operations/set-internal-flag` (settings.manage) writes
+      stored `setting:` rows. The factory-reset hook (`internal/books/reset_hook.go`
+      `resetDirs`/`storedDirs`) prefers the stored `root_dir` and
+      `openlibrary_dump_dir` over the effective config, so a stored row can
+      change which directories a reset removes. `configResidual` reads these
+      rows too. It cannot set an owner or OIDC trust on the sign-in build,
+      where the effective config comes from core.
+      Fix: the reset hook reads only the effective config, and the route
+      refuses keys that core config owns. Add cells for both.
+      Found by the S1 auth review on 2026-11-29; it is on the owner's list.
+
+- [ ] **INVITE-MAIL-PLAINDIAL-GUARD** The invite mail sender (`internal/server/invite_guest_access.go:113`) dials the SMTP host with `imail.PlainDial`, which does not go through the outbound egress guard. That is safe only while the host is operator-set: on the identity build `smtp_host` maps to the passthrough path `integrations.notify.email.host` (`internal/books/cutover/rename_data.go:156`), which core config's Apply refuses (`core/config/apply.go:373`) and books' settings write path keeps read-only. seams.d/F7-09-T2.md moves the host to an admin-editable notify/email instance from R2, and the guarded dial is promised there. Add a guard test now that fails if any passthrough destination the invite sender reads becomes writable through Apply or the settings write path while the sender still uses `PlainDial`, so the move cannot land without the guarded dial.
+
+- [ ] **LEGACY-SELF-ROUTES-IDENTITY** On the identity build the legacy self-service routes `POST /api/v1/auth/login`, `PATCH /api/v1/auth/me`, `PUT /api/v1/auth/me/password` and `DELETE /api/v1/auth/sessions/:id` still read books' user and session rows, which the cutover emptied, so they answer 401/404. The SPA uses core's routes, so nothing in the shipped UI hits them, but a script or an older client gets a misleading "wrong password" / "not found" instead of a clear "moved". It fails closed. Fix: answer them 410 under core identity, as the other retired legacy auth routes already do, with the core route named in the body, and add each to the reach oracle (`internal/books/cutover/registered_reach_eval_test.go`) and the verdict sweep.
+
+- [ ] **META-NOCAND-COUNT** The review panel's "no candidates" count and the
+      identification index's count still differ: the panel counts after the
+      legacy-candidate filter in `internal/metafetch/cache.go` and the index
+      (`ident_state.go`) counts raw stored candidates. Make both use one
+      definition (apply the legacy filter on the index side, or expose the
+      filtered state from the cache), then add a test that the two counts agree
+      on the same fixture. Needs the metadata PR B changes to `cache.go` merged.
+
+- [ ] **OIDC-PROVIDERS-SPLIT** If OIDC sign-in comes back on the identity build, split `core.auth.oidc.providers` so only the trust root stays owner-protected: the allow-lists (`allowed_emails`, `allowed_domains`) keep `protect:"owner"`, and the client ids, enabled flag and default role go back to admin-level as they were on the pre-flip build (`internal/books/appconfig/ownerroot.go`). Today the whole list is one ProtectOwner key (`core/kernel/core_sections.go`), so the legacy `oauth_default_role`, `oauth_enabled`, `oauth_github_client_id` and `oauth_google_client_id` fields need the owner; that is accepted only while the identity build constructs no OIDC flow (`core/kernel/identity_mount.go`). Add cells that an admin can change a client id and cannot change an allow-list.
+
+- [ ] **META-C1-WRITEBACK-HANDLER-TEST** No handler test pins that a single-book
+      apply with `write_back=false` reaches the file work as `writeTags=false`:
+      forcing `shouldWriteBack` to true in
+      `internal/server/handlers/metadata/book_scan_lock.go` leaves every
+      `TestApplyAudiobookMetadata_*` green. The metafetch side is pinned by
+      `TestFinishApplyFileWork_WritesTagsOnce`. Add a seam or fake for
+      `FinishApplyFileWork` and a test that fails when the flag is dropped.
+- [ ] **META-C1-PROVENANCE-HASH-COST** `metafetch.withProvenance` now sets
+      `Provenance` on every metafetch tag write, so `fileops.WriteTagsSafe`
+      hashes the whole file with SHA-256 before and after each write and appends
+      two file-ledger events, including files with no `book_file` row (which
+      skipped hashing before). WriteTagsSafe's own comment says this hashing
+      dominated tag-write cost on network storage. Measure a bulk write-back
+      before and after and decide whether the no-row case should skip
+      provenance.
+- [ ] **META-C1-WRITEBACK-COVER-EMBED** With `write_back=false` an apply still
+      embeds the cover art (`finishFileWork` -> `embedCoverInBookFiles`), which
+      rewrites the audio files. This was true before the outcome-ledger PR and
+      holds for the single and batch paths alike. Owner decision: should
+      `write_back=false` also skip the embed?
+- [ ] **META-C1-FOLD-ORDER-TEST** `TestFold_MinRecentKeepsMoreThanTheWindow`
+      checks only how many rows stay recent, not that they are the newest ones.
+      Assert the kept rows' timestamps so a key-order regression in `failID`
+      fails a test.
+- [ ] **META-C1-MERGE-IDENTITY-RACE** `TestMergeIdentity_RealCoreSealRefusesATamperedPrincipal`
+      (`internal/books/identity_user_merge_test.go`) swaps the global
+      `usermerge.DefaultGrants` while a worker in
+      `internal/plugins/maintenance/user_merge.go` reads it; `-race` flagged it
+      once on llm1. Inject the grants instead of swapping the global.
+
+- [ ] **READ-SIDE-LINKS** Hold the readers of a stored book file path to the allow-list at the time of the read. The allow-list check now runs when a path is accepted (`internal/fileops/service.go`), but the file serving (`internal/httputil/rangeserve.go`) and the organize readers open the stored path as it is on disk at that moment, so a link that replaced the file after the path was stored is followed. Fix class: re-check the resolved path when the file is opened, or open without following links (`O_NOFOLLOW`, `openat` from a checked parent). Same gap as the check-then-open window noted under SCAN-WALK-LINKS.
+
+- [ ] **SCAN-WALK-LINKS** Decide what the library scan and the manual folder import should do with links that leave the allow-list. Path arguments are now checked after links are resolved (the allow-list check in `internal/fileops/service.go`), but the scan's folder walk (`internal/scanner/scanner.go`, discovery walk) is a separate design question: either hold what it registers to the same resolved allow-list check, or record that following links to other volumes is intended and say how an operator opts in. Related and not fixed: the gap between the allow-list check and the later open of the file (the tag and probe libraries open by path), which needs the open itself to refuse links.
+
+- [ ] **AUTH-SYSSTATUS-2** Decide whether the system status should be refused
+      outside the restore path for any ID but `auth.SystemUserID`. Two sites
+      still read it by status: `auth.CheckImportUser` (`core/auth/import_check.go`)
+      accepts the system status for any ID, and `mutable` (`core/auth/users.go`)
+      refuses admin changes to any row in the system status. Both fail closed
+      today (a row in that status cannot sign in and no admin can change it),
+      and the restore hook now clamps such rows on an uncovered restore. Cost of
+      keying both on the ID: an import holding such a row is refused (check the
+      HEAD export first), and the tests that build a `u-_system` row in the
+      system status to stand for the system user (users, sessions, templogin,
+      merge) move to `SystemUserID`.
+
+- [ ] **TRANSCRIPT-FIRST-1** Measure the transcript-first re-ask after it is on in production: read `reask_primary_changed`, `ladder_pending` and `google_ladder_pending` from the unfetched-candidate operation log for a few ticks, then raise `metadata_transcript_reask_per_tick` (default 200) if the backlog drains too slowly, and record how far the deferred (waiting for Google) count fell.
+- [ ] **TRANSCRIPT-FIRST-2** Move the other Google callers (bulk fetch, `FetchMetadataForBook`) onto the stand-in ladder, or gate their background Google spend on a finished ladder; they still use the old single-query resolver, so they can ask Google for a book whose transcript was never tried on Audible.
+- [ ] **TRANSCRIPT-FIRST-3** Give a ladder rung a retry backoff. A rung a chain source fails stops the ladder and is asked again on the next tick, so a long Audible or Audnexus outage re-asks every affected book each tick (bounded only by `metadata_transcript_reask_per_tick`). Reuse the primary's `OwedSources` schedule per rung.
+- [ ] **TRANSCRIPT-FIRST-4** When a trusted transcript becomes the primary of a book whose own-title row held only refused candidates, the primary re-ask replaces that row. The own-title rung finds them again unless the transcript rung already satisfied the ladder; decide whether those refused candidates (still hand-applicable) should be carried instead.
+- [ ] **TRANSCRIPT-FIRST-5** `RungAttempts` is keyed by stand-in kind, not by the title asked, so a renamed work folder or file is not asked under its new name until the stamp passes `MetadataKnownEmptyTTL`. Key the stamp by the folded title too.
+- [ ] **TRANSCRIPT-FIRST-6** A transcribed title with no stored intro text is still trusted as the stand-in for a book that has no searchable title (as before this change); the classifier check applies only when the text is on hand. Decide whether to require the text, which would move those books to their folder name.
+- [ ] **TRANSCRIPT-FIRST-7** The transcription auto-match picks the first candidate whose title equals the transcribed title. When two editions share the title and the first fails the op's author check, the book is skipped even if a later one would pass; prefer a title match that also passes the author check.
+- [ ] **TRANSCRIPT-FIRST-8** Open Library waits for the ladder only by call order inside `fetchCandidateForBook`; Google Books has a hard hold (`ladderRungsDone`). Give Open Library the same explicit hold so a future reordering cannot ask it before the ladder ends.
+- [ ] **TRANSCRIPT-FIRST-9** Pin the ladder rung's `CarryFrom(entry)` with a test. When the batch verdict vouches for a row hashed under another author form, the rung's `RowQuery`/`RowAuthor` hash differs from the row's, and `CarryFrom` alone makes the rung merge instead of replacing the row. Removing it passes every test today (review mutant M07). Seed such a row, let a rung answer with results, and assert the earlier candidate stays.
+
+- [ ] **UNOWNED-DESTRUCTIVE-ROUTES** Decide whether destructive admin routes
+      stay open while no owner is set on the sign-in build.
+      Factory reset (including its delete-library-files option) and backup
+      delete fall back to any interactive admin while no owner is set (the
+      SEC4-14 fallback, 05-authn §4.8). Restore and import were made
+      operator-only in that state (S1). These two destroy data rather than
+      apply it, so S1 left them out.
+      Options:
+      (a) keep the fallback;
+      (b) operator-only until an owner is set, as for restore;
+      (c) gate only the delete-library-files reset.
+      The ruling goes in 05-authn §4.8 with cells.
+      Found by the S1 auth review on 2026-11-29.
+
+- [ ] **CLIENT-SECRET-CLEAR-NOT-SET-STILL-DELETES** `internal/books/appconfig/write.go` queues a `DeleteSecret` for every empty `oauth_*_client_secret` of an unregistered secret key, even when `secretMayBeSet` says the secret is not set: a whole-form save that resends the empty field on every save makes one secret-store delete per save (a no-op in effect, but a store write, an undo step and an `Applied` entry). The registered-key path is an `Unset` and makes no such call. Skip the queue entry when the secret is known not to be set (keep it for an unknown state). `TestFold_ClearingAClientSecretAsksForTheOwnerWhenItMightBeSet` pins the call today.
+
+- [ ] **ACCESS-ONE-VERIFIER** (due before R2) Under core identity a Cloudflare Access assertion is judged by two verifiers and two allow-lists. Core's Access extension admits at stage 12 over the late verifier (`s.accessVerifier`) and `modules.books.cfaccess.allowed_emails`. Books' gin stage, verify-only under identity since the F4-08 fix-forward (`cfaccess.CloudflareAccessVerifyOnly`, built in `internal/server/wire_oauth.go`), verifies again with a second network keyset and sets the marker `trustedClientIP` reads (`internal/server/client_trust.go`, the "local peer + verified assertion" branch). The login-ceiling exemption (`newAccessExemption`, `internal/server/login_gate.go`) still decides on books' snapshot `OAuthAllowedEmails` plus `ExtraAllowed`, not core's key. F-A: the second verifier can disagree with core's. F-B: the exemption reads a different list from admission. The proper fix: delete the gin Access stage under identity (cfMW and its mounts on /api/v1, /api/v3, /metrics and /api/events); have `trustedClientIP` use core's `cfaccess.ClientAddrTrust.AccessClientAddr` over the single verifier, as the ABS throttle already does (`identityThrottleKey`); build the exemption from core's allow-list over the same verifier, then drop the second `CFAccessVerifier` in `buildOAuthWiring`. Interim proof that every disagreement lands on the stricter side, until then: `TestIdentityAccessDisagreement_CoreAdmitsBooksFailsKeysOnThePeer` (books' verifier fails where core admitted, so the login throttle keys on the peer, never on CF-Connecting-IP) and `TestIdentityAccessDisagreement_BooksListOnlyGetsTheExemptionNotAdmission` (an address only on books' list gets HEAD's exemption and no admission), both in `internal/server/identity_access_disagreement_test.go`. Keep both passing through the fix, rewritten against the single verifier.
+ Part of the same task: the request-carries-a-key check that keeps an assertion from marking a request (`KeyPresented`, `internal/server/middleware/cfaccess_hooks.go:22`, which is `APIKeyFromRequest`) recognises only imported `abk_` keys, so under identity a request carrying a core-native `mck_` key and an assertion is still marked, and the login throttle and `trustedClientIP` key on the visitor address the assertion names instead of the peer. It changes which client address is believed, not who is authorized, and R0 had no `mck_` keys. The single verifier must treat every key form core accepts (`core/auth/middleware.go`) as a presented key, and `TestIdentityAccessMarker_AnAPIKeyNeverBorrowsTheAssertion` (`internal/server/identity_access_marker_test.go`) gets an `mck_` case.
+
+- [ ] **AUDIT-POST-STOP-EMITS-DURABLE** Make audit events that arrive after the audit
+      writer stopped reach a durable record. Today `audit.Store.Emit` refuses them (counts them
+      in `audit_dropped_total` and `Store.PostStopEmits`), and Run's stop logs their count in
+      one ERROR line after the workers and hooks stopped (core/kernel `logPostStopAuditEmits`);
+      the `core.audit.records_lost` record is written before they can arrive, so it never
+      holds them. Design question, for the coordinator before any code: either the writer
+      stops last (after the hooks, with the stop budget re-cut so the hooks are not starved
+      and the grant rule in 05-health 5H.4 is amended), or a final persisted count of
+      post-stop emits is written before the storage closes (the storage close is R3's, so
+      this needs its gate). Due 2026-12-12, listed in
+      docs/agent-tasks/platform-core/DATED-FOLLOWUPS.md (no test depends on the date);
+      `TestAudit_PostStopEmitIsCounted` (core/audit) pins today's counting and is replaced
+      by a cell for the chosen design. Does not gate the deploy.
+
+- [ ] **AUDIT-LOST-HEALTH** Decide whether a shutdown that dropped audit records should
+      raise a health reason at the next boot. The audit stop-budget fix (core/audit
+      `Shutdown`, core/kernel `auditGrant`) already logs one ERROR with the count and writes
+      a `core.audit.records_lost` record into the audit log, which survives a restart, so
+      an operator reading the audit log sees the loss. A health reason (`audit_records_lost`,
+      Degraded for a time window after the record's timestamp, following `eventsProbe` in
+      core/kernel/health.go) would make it visible without reading the log. It widens the
+      unauthenticated token surface: `audit_` is not in `isPostureReason`
+      (core/health/probes.go), so a new token would reach `/readyz` unless it is added to the
+      posture list and to `TestPostureTokensGolden`, `TestHealth_UnauthenticatedTokenSetGolden`
+      and the 05-health 5H.3.1 token table. If it is ever built it belongs in the
+      authenticated detail only, unless someone shows why an unauthenticated caller should
+      learn that audit records were lost; the coordinator's view is that they should not.
+      It is a product question first, so it goes to the coordinator before any code.
+
+- [ ] **AUDIT-STOP-BUDGET-REVIEW-NITS** Small findings from the independent review of the audit
+      stop budget (core/audit `async.go`, core/kernel `tasks.go` and `audit.go`), left unfixed
+      on purpose when the review's blocking items landed. None gates the deploy.
+      N1: a store that was never started drops its queue silently at `Shutdown`: no ERROR log.
+      N2: a refused post-stop `Emit` is counted as build-refused.
+      N3: concurrent `Shutdown` calls (what the second caller gets, which context's deadline
+      bounds the stop).
+      N4: stale docs still saying the audit drain is "bounded 5 s":
+      `docs/agent-tasks/platform-core/seams.d/F2-16.md:33`, `seams.d/F2-07.md:19` and
+      `F2-07-audit-store-action-table.md:102`.
+      N5: the stop-order test (`core/kernel/stoporder_test.go`) lost the assertion that the
+      tasks' context gets the whole deadline.
+      N7: wording: "remaining budget" and "never less than the 3 s" where the audit grant is
+      described.
+
+- [ ] **AUTH-OFF-EXPORT** Under core identity with authentication disabled, diagnostics
+      exports are refused (409 at start) because no account exists to narrow them to.
+      Whether auth-off installs should get whole exports is an owner decision; until it is
+      made, an export under identity needs a signed-in account. See the start refusal in
+      `internal/server/diagnostics_export_start.go` (the definition's start precondition) and `errNoExportActor` in
+      `internal/server/wire_repairs_routes.go`.
+
+- [ ] **AUTO-REVERT-QUEUE-MAX** (closes a residual drop, after the pinned actionlint knows the key) Give `auto-revert.yml`'s `auto-revert-main` concurrency group `queue: max` (GitHub: up to 100 pending runs, FIFO; allowed there because `cancel-in-progress` is false), so no trigger is replaced at all. Since 2026-11-28 triage is tip-driven (`auto_revert.triage_tip`) and the `workflow_run` trigger is limited to `branches: [main]`, so merge-queue and ordinary PR runs no longer evict a pending main-push trigger. Two kinds of run still enter the group and skip at the job's `if:`, and can still replace the one pending main-push trigger: a manual `workflow_dispatch` of ci.yml on main, and a PR whose head branch is named `main` (a fork). Until this lands, the 30-minute detect-only backstop is what catches a red tip left that way. Blocked on the repo's pinned actionlint 1.7.12, which rejects the key (`unexpected key "queue" for "concurrency" section`). Find the first actionlint release that accepts `queue` (verify in its changelog and by running it on the edited file), bump the pin everywhere it is installed, then add the key with a cell in `.github/workflows/scripts/test_auto_revert.py` (`WorkflowInvariants`) that pins it. Also consider moving `concurrency:` onto the `revert` job, but only after verifying on GitHub that a job skipped by its `if:` does not enter a job-level group.
+
+- [ ] **BUILDKIT-GHA-CACHE-CROWDING** docker-image.yml's buildkit cache (`cache-to: type=gha,mode=max`, scopes `docker-image` and `docker-image-cgo`) held 4.81 GB of the repo's 10 GB Actions cache in 77 entries on 2026-11-28, all on three PR refs (about 1.6 GB per PR), so it evicts the Go build cache flavours #5067 introduced (flavour table in `.github/workflows/ci.yml`'s header). Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with GO-CACHE-OUTSIDE-CI. Recommendation to verify there with measured numbers: move buildkit to a registry cache (`type=registry` on ghcr.io, `mode=max`), which takes it off the Actions cache entirely (0 GB of the 10) at the cost of a registry push from PR runs (fork PRs cannot push and fall back to a cold build). The alternative is `mode=min` with a per-branch scope, which keeps it on the Actions cache (an estimate to measure: under 1 GB per branch, since `mode=min` exports only the final image's layers). Record entry sizes before and after.
+
+- [ ] **CORE-APIKEY-EXPIRY-WARN** Under core identity the API-key expiry warning is gone:
+      books' `warnExpiringAPIKeys` (`internal/server/apikey_expiry_sweep.go`) returns at once
+      because its `k:` rows are drained, and core has no equivalent, so nothing now logs that
+      a key is about to expire. Add a core-side warn-only sweep (log keys within the warn
+      window of their expiry, and keys with no expiry once per process). It is advisory and
+      never revokes or refuses a key, so it is not a widening. Due before R2.
+
+- [ ] **CUTOVER-FIXTURE-TIME** `internal/books/cutover` outgrew its fixture-shard weight on the F4-08 fix-forward branch (#5067): weighed 1,122 s from the 11-22 samples, it ran as two slices and slice 1 hit the 25 m `go test` timeout (killed at about 1,510 s; slice 2 measured 1,064 s), so the package is at least 2,574 s under `-race` on GitHub. `scripts/ci/fixture_weights.json` now carries 3,000 s for it, listed under `estimated` (a floor plus headroom, not a measurement), which plans five slices of about 600 s. One slice cannot get under that: `TestRegisteredHarness_EveryVerdictIsR0sOrNamed` is a single top-level test of about 805 s under `-race` on u0 (about 1,100 s projected on a GitHub runner), and hash slicing places whole top-level tests. Follow-ups, in this order:
+  - **First item of the post-green small PR, before any PR that adds verdict rows merges:** partition `TestRegisteredHarness_EveryVerdictIsR0sOrNamed` by principal into separate top-level tests over one shared recorded table, with a cover check that every principal appears in exactly one partition, a mutation pass on the cover check, and a review round. `TestVerdictRows_SweepIsSplitBeforeTheTableGrows` (`internal/books/cutover/verdict_sweep_split_promise_test.go`) enforces the ordering: it fails as soon as `verdictRows` grows past its 44 rows, and the partition PR deletes it.
+  - Recalibrate the whole table with `scripts/ci/fixture_shard_weights.py --stat max` from the six `fixture-times-*` artifacts of the first green #5067 run, plus the three 11-22 samples if their runs can still be found, so cutover's weight is measured again and every other package's is current.
+  - Find what else makes the cutover fixture tier slow: per-test times under `-race` (a `go test -json` run), `TestRegisteredReach_Oracle` first (it did not finish within 60 m on u0), and whether any other single test is heavy enough that hash slicing cannot balance it.
+
+- [ ] **DEDUP-IMPORT-GOROUTINES** Bound the post-import dedup check. With
+      `dedup.on_import_via_scheduler` off (the default), every created book
+      starts its own `CheckBook` goroutine, with no limit:
+      `Server.fireDedupOnImport` (`internal/server/server_search.go`), the
+      importer (`internal/importer/service.go`) and the re-check after a
+      metadata apply (`internal/metafetch/service.go`). A 500-book import
+      starts 500 checks at once, against the CLAUDE.md concurrency rule
+      (bounded pool, and no two workers merging the two halves of one pair).
+      This is existing prod behaviour, not part of the tasks flip (F5-18): the
+      flip leaves these three paths unchanged. Fix it separately, collecting a
+      run's books into one bounded, pair-safe pass.
+
+- [ ] **F4-08-LEGACY-AUTH-ROUTES** Delete HEAD's account routes that the identity flip left mounted, or have each answer 410 naming core's route (spec step 3: these gin routes go at the flip). Under core identity they read books' user, session and role rows, which the identity cutover (M3) drained, so today each one refuses every caller (401, 404 or 500) and none of them works. That is safe, and the sweep pinned each refusal, but they are dead weight and their errors mislead. Routes: `POST /api/v1/auth/login`, `PATCH /api/v1/auth/me`, `PUT /api/v1/auth/me/password`, `GET /api/v1/auth/sessions`, `DELETE /api/v1/auth/sessions/:id`, `POST /api/v1/users/:id/reset-password`, `POST /api/v1/users/:id/deactivate`, `POST /api/v1/users/:id/reactivate`. Also `POST /api/v1/auth/logout`, which already answers 410 under identity (F4-08 fix-forward sweep) and can be deleted with the rest. Core's replacements: `/api/core/v1/auth/login`, `/logout` and `/sessions`, the core password and account-status routes, and `POST /api/core/v1/users/{id}/temp-login`. Each deletion moves the reach oracle's cells for that route to 404/410, so record each move in the oracle's tables and keep every move away from admission.
+
+- [ ] **DM-CHUNK-CONFIG-UNWIRED** (due: before R2, as its own core PR after main is green; owner: platform-core). The config keys `core.storage.data_migration.chunk_items` and `core.storage.data_migration.chunk_bytes` are declared (`core/kernel/core_sections.go`, about lines 364 and 975) but nothing reads them: they are absent from `DataMigrationsConfig` (`core/kernel/storage.go`, about line 168), so every data step runs with the fixed chunk size of 2000 items whatever an operator sets. A declared key that is never read is the defect: it promises a setting that does nothing, silently. Fix one way or the other, with cells: wire both keys into `DataMigrationsConfig` and the chunker (a cell that a configured chunk size changes the chunk count of a data step, and that a bad value is refused at config load), or, if nothing should tune chunking, delete both declarations and their docs. Not a correctness problem for the F4-08 deploy: at production scale M2 and M3 each fit in one chunk (M3 read 651 rows on the production-shaped corpus), and multi-chunk kills are covered by TestIdentityCutover_CrashAtEveryChunk and the TestMidM3_ cells. Found by the F4-08 mid-M3 coverage work on 2026-11-28.
+
+- [ ] **F4-08-FIXER-TARGET-ACCOUNT** Under core identity the Audible read-status fixer and the master-list import fixer cannot target any account. Both check `target_user_id` with a point read of books' user record, `GetUserByID`, and M3 retired that family, so the read is empty and every account is answered "is not a user": `audible_read_status_fixer.go` validation (internal/plugins/maintenance, `users.GetUserByID(p.TargetUserID)`) and `master_list_import_fixer.go` in both validation and the apply-time re-read (that one answers `repairs.ErrChangedSincePlan`). They fail closed, so nothing is written to a wrong account and no access widens, but the two fixers do nothing on a flipped install. Read the target through core's accounts instead (the store's directory seam, or `legacyauth.Identity`'s user lookup): an active, non-system account passes, and `_system`, a disabled account and an unknown id are refused. Keep the iTunes sync user refusal. Add a migrated-store cell per fixer, with an account that exists only in core passing and an unknown id refused, plus a mutant that reverts to `GetUserByID` and is killed by a named FAIL.
+
+- [ ] **FRONTEND-VITEST-SHARDS** (due: the first CI PR after main is green; owner: platform-core). The `Frontend Unit Tests` job (`.github/workflows/ci.yml`, `frontend-test`) runs the whole vitest suite in one job, and on 2026-11-28 it took 8.2-15.3 minutes on GitHub-hosted runners: two runs were cancelled at the 15-minute `timeout-minutes` with all 348 files passing. #5067 raised the timeout to 25 as a stopgap; this task removes the stopgap. Split the suite into 2 matrix shards (`npx vitest --run --shard=N/2`) and keep one aggregator job named `Frontend Unit Tests` that `needs:` both shards, so the required check name is unchanged and no shard becomes a required check; then put `timeout-minutes` back to 15. For whoever takes it: vitest reported import at 52% of tracked time (1,347 modules evaluated 32,019 times, about 1,332 s summed over workers, "~411 s faster with isolate: false"). Measure before choosing a fix; candidates to check first are the 39 `@mui/icons-material` barrel imports and the 190 `@mui/material` barrel imports in `web/src`, and the global `setupFiles` (`web/src/test/setup.ts`), since each test file re-evaluates them under isolation.
+
+- [ ] **GO-CACHE-OUTSIDE-CI** Go caches that #5067's go-build-cache flavours (table in `.github/workflows/ci.yml`'s header) do not cover yet. Fixed in **post-green follow-up PR 2, branch `agent/platform-core-f4-08-cache-crowding`**, together with BUILDKIT-GHA-CACHE-CROWDING. None is left cold: each gets a flavour, either restore-only from a flavour whose inputs it shares (the column it differs on noted in the table) or a new row with its own saver.
+  - Six workflows still use setup-go's built-in cache: binary-smoke.yml, codeql.yml, e2e.yml, security.yml, unit-lifecycle.yml and vulnerability-scan.yml. With core-nightly (moved in #5067), that cache held 4.88 GB of the repo's 10 GB Actions cache on 2026-11-28, about 1 GB per entry, keyed on go.sum alone.
+  - Two jobs call github-common reusable workflows, whose Go jobs `scripts/ci/check_go_cache_scheme.py` cannot see (they sit in its `REUSABLE_ALLOWED`). ci.yml `ci` (Minimal CI, `reusable-ci-minimal.yml`) has three Go jobs on one shared `<os>-go-<version>-<go.sum>` key, the same shape that poisoned ci.yml (710 MB and 1,496 MB entries on two PRs). nightly.yml `full-ci` (`reusable-ci.yml`) uses setup-go with `cache: true`. Fix them in github-common and bump the pinned SHA here.
+  - split-readiness.yml and ratchet-lower.yml still save the old shared `<os>-go-1.27-<go.sum>` key. Nothing reads it any more, so it only takes space.
+  - lint-trial.yml (its cache comment) and `docs/ci/woodpecker.md` describe ci.yml cache keys that no longer exist.
+  - Then extend the check's WORKFLOWS list to every workflow above, and drop each `REUSABLE_ALLOWED` entry once its reusable workflow is fixed.
+
+- [ ] **M3-RETIREMENT-GUARD** Before any change removes `books.identity-cutover` (M3) from books' manifest, make the kernel's identity boot (P4d/P5) refuse, before any write, a store not yet at the identity level (due with that change; R3-02 retires M3).
+      Today the kernel's DAG check at P2 is the only thing stopping that boot, and only while
+      `books.rewrite` still names M3 in its `After`. A manifest that has lost every mention of
+      M3 boots over a store killed before M3's first commit, and P4d/P5 writes core's
+      `c/auth/user/_system`, `c/auth/user/name/_system`, the seed roles, the rbac generation
+      and a bootstrap token, all before Attach's `identityStoreReady` refuses. Between Register
+      and Attach the store's ListUsers answers core's lone system user while HEAD's accounts
+      are still `u:` rows. The next boot of the correct build then stops in M3 with
+      `the cutover is blocked; see storage cutover-blockers: 1 blocking row(s)`: HEAD's `_system`
+      collides with the seeded one. Evidence: the `lost-m3-attach-refused` subtests of
+      `TestMidM3_HalfStoreIsNeverServed` (internal/books/midm3_test.go), which pin today's
+      writes. Fix: P4d/P5 refuses that store with no write, pinned by a killed-before-M3 cell
+      that asserts the identity rows and `c/auth/` are byte-identical after the refusal. The
+      tripwire is the comment in `TestManifest_FlipDeclaresM2M7M8`.
+
+- [ ] **MAINT-CLAIM-GAPS** Two gaps left open by the maintenance run-now fold change (the fixes for the double pass and the claim race), both deliberately deferred:
+  - **Nightly check ignores an active run, and a fold does not claim today.** The nightly checker (`runScheduledMaintenance`, `internal/scheduler/maintenance.go:557`) never looks for an active maintenance run, and a "Run Maintenance Now" that folds into one (`RunMaintenanceWindow`, `internal/scheduler/maintenance.go:584`, the `found` branch) does not mark today as taken. So: run-now at 00:30 folds into the previous night's still-running pass, then the window opens at 01:00 and the checker, seeing today unclaimed, queues a normal nightly pass behind it. The two run one after the other, not together, which is no different from before the fold change. Options: the checker skips its claim while a maintenance run is active (it would call `activeMaintenanceOp`, `internal/scheduler/maintenance.go:448`, under the lock it already holds), or a fold claims today.
+  - **The status line can say "running" when run-now would start a new run.** `IsMaintenanceRunning` (`internal/scheduler/maintenance.go:217`, through `hasActiveV2Op`, `internal/scheduler/maintenance.go:228`) counts a "running" row with no live handle in this process (a crash leftover) and a stopping run as running, while run-now deliberately does not fold into either (`activeMaintenanceOp`). So `GET /maintenance-window/status` can report `currently_running: true` while pressing run-now starts a fresh pass. This predates the fold change. Fix by having the status read use the same test as the fold (share `activeMaintenanceOp`'s filter), so the two cannot disagree.
+
+- [ ] **MIGRATE-DRYRUN-IDENTITY-IMPORTERS** (due after the deploy) `storage migrate --dry-run` on a store the flip has not run on fails at the identity cutover step: `step books.identity-cutover` stops with `module: the importer is not bound yet (it is bound at the start of P4b)` (`module.ErrImporterNotBound`, `core/module/settings.go:206`), so the dry run cannot show the plan for the accounts, roles and keys M3 would import. Cause: `core/kernel/dryrun_wire.go` `bindCoreStores` binds only the config and secret importers (and the Legacy and AllowKeyRegen flags); a live boot also binds the auth, role and audit importers through `(*Kernel).buildIdentityStores` -> `lateImporters.bindIdentity` (`core/kernel/identity_boot.go`, `core/kernel/cutover_importers.go`), which the dry-run path never calls, so `lateAuth.get` refuses. It is not an options or capability flag the app fails to carry: the F4-08 offline fix (declaring `IdentityBoot` in `books.OfflineOptions`) leaves the output identical, covered by `TestEveryOfflineCommandOnAPreFlipStore` in `cmd/offline_identity_flipped_test.go`, which runs the command with and without the declaration and compares. Proper fix: have the dry-run wiring bind the identity importers over the scratch copy's own auth and role keyspaces and an audit sink that writes to the scratch copy, as `buildIdentityStores` does for a live open, then add a cell that runs `storage migrate --dry-run` on a pre-flip store holding an account, a role and an API key and shows the plan (users, roles and keys counted) with the real store untouched. This is a `core/` change, so it needs the rule-24 core CI run.
+
+- [ ] **OFFLINE-IDENTITY-CLI-ABO** Let core's offline identity commands run on ABO after the identity flip (due before R2).
+      `books.OfflineOptions` (internal/books/options.go) never sets `IdentityBoot`, so the
+      offline open's owner list lacks `core/auth`, `core/rbac` and `core/backup`, and core's
+      offline identity commands (`users reset-password`, `storage journal-queue`) refuse on a
+      post-flip ABO store. Lockout recovery does not depend on them: the bootstrap token
+      (core's `POST /api/core/v1/auth/bootstrap`) mints an administrator key on a post-M3
+      store, pinned end to end by `TestBootstrapToken_RedeemsOnceAtCoreAndNotAtBooks`
+      (token file, exchange, key lists every account), and `make rollback-restore` is the
+      fallback. Fix: declare `IdentityBoot` in `OfflineOptions` with cells for each offline
+      identity command on a migrated store. Separate PR, not a deploy gate.
+
+- [ ] **F4-08-OWNER-CHOICE-NOT-SYSTEM** Two "pick an owner account" heuristics can pick core's `_system` account now that the store's account list is core's directory, which includes it, as HEAD's list did. Exclude `status == "system"`, and probably every non-active account, from both: `ResolveITunesPositionBackfillUser` (internal/maintenance/jobs/backfill_itunes_positions.go: its "exactly one user" and "earliest-created user" rules; `_system` keeps HEAD's original creation time through M3, so it can be the earliest) and the library list warmer's fallback user (internal/server/library_list_warmer.go: `users[0]` after the `admin` username lookup misses under core identity). Neither widens access. The first can put a whole library's migrated iTunes positions on the system account; the second only warms the wrong user's list. Add a cell for each that seeds `_system` plus one real account and asserts the real account is chosen.
+
+- [ ] **SHAPED-GENERATOR-CELL-WEEKLY** (due: before R2; owner: platform-core). `TestShapedGenerator_StorePassesTheCutoverSuite` (`internal/books/shaped_generator_test.go`) is the cell that catches a shaped-generator row cloned outside its cutover range, a token hash re-padded or shared, or a cloned key suffix that collides. Since #5067 it runs only inside the `production-shaped-store` job of `.github/workflows/extraction-gates.yml`, gated on `R2_SHAPED_GENERATOR_CELL=1` (`scripts/ci/run_production_shaped_store.sh`), and that job runs only when the `changes` classifier reports `shaped=true` for a PR's diff. Code outside those paths (a storage, claim or key-family change in core, a new books key family) can break the generator's output without the cell running. Make it run at least weekly on main whatever changed. `extraction-gates.yml` has no `schedule:` trigger today, and its `changes` job (a verbatim copy of `ci.yml`'s classifier, held equal by `scripts/tests/test_ci_classifier.py`) has no PR diff on a scheduled run, so adding a cron there means deciding what every other gate job does on a `schedule` event. Either give `production-shaped-store` an `if:` that also accepts `github.event_name == 'schedule'` and make the other jobs skip on schedule (keeping the terminal `extraction-gates` job's verdict correct), or run the job from a small separate scheduled workflow that reuses `run_production_shaped_store.sh`. Either way, a scheduled failure must be visible (an issue or a failed run on main), not a silent skip.
+
+- [ ] **SHARD-INDIVISIBLE-TESTS-AND-CONTENTION** (F4-08 PR B, first item) In #5095's first run (46203471723, 2026-11-28), `internal/books/cutover` group 1 in short shard 2/4, which holds the single test `TestRegisteredReach_Oracle` (estimate 512 s), took 1132 s: 68 s short of the root shards' 20m `-timeout`. #5095 raised the root `-timeout` to 25m to get main green. That leaves 1.33x of margin on one test under about 2.2x contention, which is not where it can stay. (1) Partition `TestRegisteredReach_Oracle` and m4's `TestCutover_ResumableCrashMatrix` (about 538 s) the way the verdict sweep was partitioned, so no split unit is one indivisible 500 s+ test. (2) Find out why shard 2/4 ran at about 2.2x its weights while shard 1/4 finished in 9 minutes. The planner balances the sum of weights per shard, not what runs at once on four vCPUs. Say whether capping the parallel package count of the call that holds a 500 s+ unit, or weighting by measured contended time, fixes it, measure the chosen one, and then decide whether the root `-timeout` can return to 20m.
+
+- [ ] **STOP-BUDGET-AFTER-BULK-WRITE** The first stop after a bulk write (the
+      R2 cutover) can overrun the kernel's shutdown budget
+      (`core.shutdown.budget`, 25 s, `core/kernel/supervisor.go`). A freshly
+      bulk-written Pebble store is mostly compaction debt, and the store's
+      close waits for a compaction that is still running.
+      **Measured** (R3 shaped-store work, 2026-11-28, u0, #5067's tip
+      a877900a3): an R2-shaped store at P1 scale (4.7 GB, 43.7M `opv2:log`
+      keys, 584 API keys minted through core's Admin API, built in about
+      8.3 min). Without a final compaction, first boot was ready in 9.6-10.0 s
+      but stops took 2.3-27.2 s from run to run, and one stop failed with
+      `kernel: logging close: context deadline exceeded`. With one full-range
+      manual compaction at the end of the write, stops took 2.3-2.9 s over
+      4 boots. On the R3 floor build the settled store stopped in 2.3 s and
+      2.1 s.
+      **Reproduce:** `scripts/r2corpus/gen_r2_shaped_store.py --no-settle`
+      (on `agent/platform-core-r3-shaped-r2` until that PR merges) skips the
+      final compaction and keeps the bulk load's debt. The CI job never passes
+      it, and `scripts/tests/test_gen_r2_shaped_store.py` asserts that.
+      **Stopgap in place (option b):** the R2 cutover runbook
+      (`docs/system/r2-cutover-runbook.md`, Step 4) compacts the store as the
+      cutover's last step, before anything stops the service. F3-07's
+      prod-copy rehearsal carries a must-PASS (runbook precondition P7): after
+      the cutover and that compaction, the first stop finishes inside the
+      budget with a clean exit, measured. That check gates the R2 deploy.
+      **Still open, a core design task** (deep/fable design agent once main is
+      green and a slot frees):
+      (a) give the store's close its own budget, separate from the kernel's
+      shutdown budget, or have a stop cancel the running compaction; and
+      decide what a deadline-exceeded logging close does to the durability
+      claims a stop makes.
+      (c) raise `core.shutdown.budget` (and the unit's `TimeoutStopSec` with
+      it). This is only a stopgap: it moves the limit without bounding the
+      wait.
+      Done when (a) is designed and built, and a test stops an unsettled
+      (`--no-settle`) store inside the budget with a clean exit.
+
+- [ ] **TELEMETRY-TRACER-BOOT-DEADLINE** (F4-08 post-green PR) `TestTelemetry_TracerFromEnv` (`internal/books/books_test.go:562`) gives `app.New` a 10 s wall-clock `context.WithTimeout`. That measures the host, not the code. On u0 at load 50-80 under `-race` (2026-11-28) it failed with `kernel: open storage (P2): context deadline exceeded` while the rest of the package passed. Fix: wait on the boot result under the suite's own `-timeout`, or use the pattern the other boot tests in the package use, instead of a fixed 10 s deadline. Look for other fixed wall-clock boot deadlines in `internal/books` tests while there.
+
+- [ ] **TRIM-RESTORE-HOOKED-PRESENCE** The revocation journal's trim (`core/backup/journal/trim.go`, `trimLimit`) still decides whether a restore line may be dropped from the journal by `journal.HookRecorded`, which reports that a completion record exists at the line's seq whatever key it carries. Every other reader now asks `journal.Hooked` with the run's key. Presence is kept here on purpose: an archive-restore line has its intent ID in the journal line but trim has no run to compare, and records written before the key existed would otherwise hold back the trim of every past restore line for good. Follow-up: decide it by the key too. Key it on the line (`restore:<RestoreID>:seq:<n>` for an archive, revert or checkpoint line, `line:<seq>/<MAC>` for an external one) and let a keyless record count only for a line older than the build that introduced the key.
+
+- [ ] **USER-STATE-UNLISTED** Decide what to do with listening state held only by user ids the store does not list.
+      A read-only census of the production copy (2026-11-28, counts only) found 3,632
+      distinct books with listening-state rows (`ubs:` / `upos:`), of which only 299 have
+      a row from a user the store lists; about 3,333 books carry state only under user ids
+      with no user record. The keep-progress gates (`merge.BookHasUserProgress`,
+      `merge.UserStateProbe` / `BookHasCarryableUserState`, used by hard deletes, purges,
+      dedup merges and the iTunes fixers) check listed users only, so for those books
+      every gate reads "no progress". If those rows are someone's real progress (for
+      example under an id an earlier merge or migration re-keyed), those books can be
+      deleted with it; if they are leftovers of deleted accounts, there is nothing to keep.
+      This predates the F4-08 identity flip (M3 does not touch these families) and the
+      decision is the owner's. Next step: the read-only census of the unlisted ids (shapes
+      and counts only, never ids) the F3-07 lead is running, then an owner ruling. Do not
+      change gate behaviour before that ruling.
+
+- [ ] **MERGE-CHUNK** Make identity user merges chunked instead of one capped batch.
+      `usermerge.MergeBatchCap` (internal/usermerge/identity.go) was raised from 64 MiB
+      to 256 MiB on 2026-11-27 because the F4-08 prod-copy rehearsal (cell 6) measured a
+      real account at 128,114,754 bytes; a bigger account still answers 409
+      `merge_too_large`. The proper fix stages a merge (and its undo) in bounded chunks
+      under the merge journal, keeping the "nothing partial is visible" guarantee the
+      one-batch design gives today, and retires the cap. Covers apply, preview and undo
+      (undo_identity.go reads the same cap).
+
+- [ ] **RESTORE-HOOKED-TEST-GAPS** Three gaps left by the restore-hooks completion record fix, none of which changes behaviour. (1) No cell pins rbac's own restore hook effect: the cells check auth's epoch bump, sign-in removal and key counts, and audit's records, but not what rbac's hook does on a run that was resumed or re-run. (2) The fixture helper `rxFx.hooked` (`core/kernel/restore_fixture_test.go`) is a presence check (`journal.HookRecorded`), so a cell that uses it cannot tell a record of this run from one of another; the cells that care use `hookedUnder`, and the helper's remaining callers should move to it. (3) `journal.Hooked` (`core/backup/journal/lines.go`) has no production caller now that both readers go through `journal.ReadHooked`; it is kept as the boolean form for tests and for any later reader, and should be deleted if none appears. (4) No cell asserts the keyless WARN for the line a replaced store has just appended when the record found at that seq is keyless: the cells that assert the WARN start from a line an earlier boot appended, and the fresh-line cells with a keyless record check only that the hooks ran. The mutant that drops the read of that fresh line is killed only by the foreign-record subtests.
+
+- [ ] **LOG-SANITISE** Clear CodeQL's 46 `go/log-injection` ("log entries created from
+      user input") alerts surfaced on #5061 (F4-08 re-cut; CodeQL could not separate new
+      from pre-existing alerts on that diff). Sanitise or structure the logged values at
+      each site in its own small PR, not in the identity flip. Sites: core/kernel/reset.go:138;
+      tools/cmd/reconcile-book-counts/main.go:115; internal/versions/ingest.go:519;
+      internal/server/version_lifecycle.go:328; internal/server/library_list_warmer.go:731,975;
+      internal/server/handlers/scheduler_admin.go:471; internal/server/handlers/diagnostics.go:782;
+      internal/server/handlers/dedup/handler.go:1397; internal/server/embedding_backfill.go:63;
+      internal/repairs/rcreporter.go:97; internal/reconcile/reconcile.go:1354;
+      internal/plugins/metafetch/env.go:217; internal/plugins/maintenance/repoint_missing_to_folder_audio.go:419;
+      internal/plugins/itunes/adapter.go:38,42,46,50; internal/plugins/deluge/link_backfill.go:1796,1799;
+      internal/plugins/deluge/env.go:242; internal/plugins/deluge/centralization.go:299;
+      internal/plugins/dedup/env.go:243; internal/plugins/acoustid/env.go:358;
+      internal/organizer/service.go:2495; internal/metafetch/service_apply.go:695;
+      internal/merge/sync_follow.go:546; internal/maintenance/jobs/backfill_itunes_positions.go:327;
+      internal/maintenance/jobs/abs_backfill_reporter.go:69; internal/itunes/service/importer.go:794,1535,1537,1539,1541;
+      internal/dedup/engine.go:1622,4429,4433; internal/books/store/pebble_store_scancache.go:478;
+      internal/books/store/pebble_store_authors.go:1038; internal/books/store/memdb_sync.go:211,228,246;
+      internal/audiobooks/service_query.go:582,1271; internal/audiobooks/service_filtering.go:1087.
+      Line numbers are at #5061 head 796e90873; re-locate with CodeQL before editing.
+
+- [ ] **FLIP-HOLD-CHECK** Make the `hold-rehearsal` label a real gate. Today it
+      is only a label on unrehearsed flip PRs, and the F4-08 flip (#5061) was
+      merged on 2026-11-27 with 19 failing checks and no passing prod-copy
+      rehearsal. Add a required check that fails while the label is present, so
+      neither a manual merge nor the merge queue can take a held PR. Done means
+      a labelled PR cannot be merged without removing the label.
+- [ ] **CODEQL-HIGH-MAIN** Triage the four high CodeQL alerts that are on main
+      and predate the F4-08 flip: #2244 (clear-text logging,
+      `core/internal/authhttp/errors.go`), and #2283, #2242, #2241 (reflected
+      XSS in `core/ui/handler.go`, `core/internal/httpmw/writer.go` and
+      `compress.go`). #2244 is in sign-in code and goes first. Each one is
+      either fixed in code or dismissed with a written reason.
+
+- [x] **LIB-DATE-ADDED** Library view: search and "sort by date added" give
+      poor results, while the phone app's Recently Added shelf (the ABS API,
+      `addedAt` mapped to `created_at` in `internal/server/handlers/abs/browse.go`)
+      shows the right books. Find why the web Library view disagrees with that
+      shelf for the same sort (a different field, a stale index, or search
+      ranking overriding the sort), and make the two agree. Done means the first
+      page of the Library view sorted by date added, newest first, lists the
+      same books in the same order as the phone app's Recently Added. Low
+      priority: after the platform-core plan (owner, 2026-11-27).
+      Done 2026-12-03 (#5178): the Library "Date added" sort and `date_added` filter, the ABS
+      Recently Added shelf, smart playlists and the search index all read `EffectiveAddedAt`
+      (the inherited `added_at`, else `created_at`), so they agree. Not run against prod yet.
+
+- [ ] **META-TTL** Stop expiring found metadata answers after 180 days
+      (`DefaultMetadataFetchCacheTTLDays` in `internal/config/config.go`, and
+      the matching rule in `internal/plugins/metafetch/pcache_sweep.go`). A
+      book's metadata does not change, so a found answer should be kept
+      (default 0, never expire, or a multi-year value). A new search is a new
+      key, so an edited title followed by a search, and "Search again", still
+      fetch fresh results; check that this holds. Decide separately whether
+      not-found answers (`metadata_fetch.negative_ttl_days`) keep their short
+      life, since a book missing today may be listed later. Low priority:
+      after the platform-core plan (owner, 2026-11-27).
+
+- [ ] **TODO-F5-18H-O37-V1-JOBS-PER-BATCH** Give `backfill-file-hashes`, `recompute-book-aggregates` and `scan-composer-tags` (`internal/maintenance/jobs`) the per-batch child pattern of `internal/plugins/maintenance/batch_sweep.go` (F5-18h, O37 sibling row). F5-18h converted the three native whole-library file kinds (`extract-wav-clips`, `intro-migrate-single-file`, `transcribe-file-intros`) to a parent that declares no row writes plus a per-100-books child whose `Common.Subjects` name only that batch's book and book_file refs. These three jobs could not take the same shape in that slice: they are v1 `maintenance.Job` registrations (`ID()`, `Run(ctx, store, reporter, dryRun)`, `Policy()`) with no native `tasks.Definition`, and `backfill-file-hashes` alone is a 1,200-line body with its own resume cursor and aggregate-recompute pass. The per-batch pattern needs a native kind to hang a parent and child off, so each needs its native conversion first (a group-4-style shell over a shared core), then the batch split: scope the core to a batch (an unexported `batch` field, never decoded), a child kind whose Effects are the narrowest set it writes, and a parent that enqueues one child at a time and rolls the results up. `recompute-book-aggregates` and `backfill-file-hashes` write the aggregate fields of `books`, so their child Subjects name the batch's `book` refs only, and `scan-composer-tags` also writes audio tags on disk, so its child needs the whole-kind `books/files` ref the wav child holds. Owner call on batch size (100 was decided for the three native kinds on 2026-11-18).
+
+- [ ] **TODO-F5-18H-TWO-PASS-TIER** Give the transcribe-file-intros batch parent a two-pass tier so the hash grouping and the ordinal-0-first ordering are library-wide again (`internal/plugins/maintenance/batch_sweep.go`, `batch_children.go`, `selectFileIntroWork` in `file_intro_transcribe.go`). Owner-accepted for now (2026-11-22); to be done after the flip. What is lost until it lands: `selectFileIntroWork` groups the selected files by hash (one transcription per group, the group's other files copy it) and sorts the groups so every group holding a book's ordinal-0 file runs before any other file, across the whole library. The per-batch parent selects the whole library once, then hands each child its 100 books' files, and a child works through its own batch only. So (1) a hash group whose files sit in different batches is split at the batch edge: in a default run (only_missing=true) the later batch finds the earlier batch's stored result by hash and reuses it, but a forced run (only_missing=false) has no done-marker, so it transcribes the group once per batch it spans; (2) the ordinal-0-first ordering holds inside a batch, not across batches, so a book's opening is no longer guaranteed to run before every other book's sibling files. Every file still gets its result either way; the cost is repeated whisper work in forced runs and a different order of work. The fix: a first read-only pass in the parent builds the library-wide groups and tiers (no transcription) and checkpoints the plan as a book-to-representative map, then the children run from that plan, so a batch transcribes only the representatives it owns and a group's other files copy the stored result in a later pass once the representative's batch is done.
 
 - [ ] **Decide whether `DELETE /api/v1/health` should keep answering 401 under the Basic gate.** F3-07 moved the gate to core's stage 8; HEAD's gin gate exempted `/api/v1/health` for every method, stage 8 exempts only the manifest's `GET /api/v1/health` route, so another method on that path is gated. The 401 is the safer answer and the owner accepted it; this is open only if a monitor sends another method.
 
@@ -3106,7 +3730,7 @@ into one of the curated sections below, is a normal direct edit.
         shutdown. Decide whether a user cancel should win against the shutdown
         stamp.
 
-- [ ] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
+- [x] **ABS-CREATED-AT-SORT-INDEX** Owner decision: enable the memdb `created_at` sort
       index (`enabled_sort_indexes`; the default enabled set is `{year}`). Today the ABS
       Recently Added shelf and the Library tab's `sort=addedAt&desc=1` both materialise the
       whole visible set and sort it before cutting the page: measured on a 68k-row / ~17k
@@ -3122,6 +3746,9 @@ into one of the curated sections below, is a normal direct edit.
       limit 40: 78.5 MB / 57 ms per call down to 20 KB / 3.2 ms. **Remaining: only the
       owner's decision whether to enable the `created_at` index** (that would take the 3.2
       ms to ~7 us for ~19 MB of memory and slower inserts).
+      Done 2026-12-03 (#5178): the default `enabled_sort_indexes` is now `{year, created_at, added_at}`.
+      A stored or env list replaces the default whole: run `scripts/added_at_backfill.py check-config`
+      before deploying (the setting reloads on restart only).
 
 - [ ] **ABS-JUNK-AUTHOR-NAMES** Owner review: trial and apply the junk-author repair for the
       tag-shrapnel author rows the ABS Newest Authors shelf exposed on 2026-10-10 (an HTML

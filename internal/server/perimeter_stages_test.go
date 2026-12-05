@@ -37,6 +37,7 @@ import (
 func stagesOver(t *testing.T, engine http.Handler, d httpapi.Deps, routes ...httpapi.LegacyRoute) (*httpapi.Router, http.Handler) {
 	t.Helper()
 	r := httpapi.NewRouter(httpapi.Options{}, d)
+	wireSignedIn(t, r)
 	claimed := map[string]bool{}
 	var tops []string
 	for i, lr := range routes {
@@ -62,7 +63,7 @@ func stagesOver(t *testing.T, engine http.Handler, d httpapi.Deps, routes ...htt
 	}
 	csp, report, build := (&Server{}).LegacyPerimeter()
 	require.NoError(t, r.MountLegacy(httpapi.LegacyMount{
-		Owner: "books", Handler: engine, Auth: httpapi.LegacyAuthGin, ServesSPA: true,
+		Owner: "books", Handler: engine, Auth: httpapi.LegacyAuthCore, ServesSPA: true,
 		Routes: slices.Values(routes), TopSegments: tops,
 		DefaultCSP: csp, CSPReport: report, BuildID: build,
 	}))

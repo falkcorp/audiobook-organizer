@@ -87,18 +87,34 @@ type configInput struct {
 	// nil in every production boot.
 	StoreSeen func(any)
 	// OwnerVerifier is true when the app configured an owner-proof verifier
-	// (F4's app.Options.Authenticators; nothing sets it before then). OwnerSet
+	// (an app.Options.Authenticators extension with Spec.OwnerVerifier,
+	// hasOwnerVerifier in configInput). OwnerSet
 	// is then required: config checks ProtectOwner with Actor.Owner only once an
 	// owner is set, and a nil OwnerSet means none is, so ProtectOwner keys would
 	// be guarded as ProtectAdmin while the app believes owner proof protects them
 	// (F3-01's seam item 2).
 	OwnerVerifier bool
 	OwnerSet      func() bool
-	Logger        *slog.Logger
-	Now           func() time.Time
+	// OwnerKeysOperatorOnlyUntilOwnerSet is config.Options' field of the same
+	// name. It needs OwnerSet too: with none, "no owner is set" would be
+	// permanent and every ProtectOwner key unwritable through the API for ever.
+	// OwnerSet is derived from the extensions (ownerSetOf), never app-supplied.
+	OwnerKeysOperatorOnlyUntilOwnerSet bool
+	Logger                             *slog.Logger
+	Now                                func() time.Time
 	// Mkdir creates a state directory candidate; nil = MkdirAll(d, 0o700)
 	// through the boot's filesystem (statefs), labelled labelStateDirMkdir.
 	Mkdir func(string) error
+	// SkipBootRecord reads no boot record, so an offline command that wants
+	// the effective settings (the identity commands, offline_users.go) never
+	// sets a bad record aside or touches the state directory's boot files:
+	// the same stance ResolveStorage takes.
+	SkipBootRecord bool
+	// NoCreate is a resolve that only looks at the state directory candidates
+	// (ResolveStorageReadOnly, LookupStorage): step 0 creates nothing, so a
+	// default that "cannot be created" is one that does not exist, and the
+	// fallback beside the store is not the warning's "cannot be created".
+	NoCreate bool
 }
 
 // configBoot is the config store after P0, with what P0 resolved.
@@ -126,10 +142,21 @@ type configBoot struct {
 // that directory. It touches no storage.
 func bootConfig(ctx context.Context, in configInput) (cb *configBoot, err error) {
 	if in.OwnerVerifier && in.OwnerSet == nil {
-		return nil, errors.New("kernel: config: an owner verifier is configured and config.Options.OwnerSet is nil: ProtectOwner keys would be checked as ProtectAdmin; the app must say whether an owner is set")
+		// The kernel derives OwnerSet from the extensions (ownerSetOf), so this
+		// holds only for a verifier extension that carries no OwnerSet, which auth
+		// refuses later; it is kept so a direct bootConfig caller, or a change to
+		// the derivation, cannot open ProtectOwner keys to admins silently.
+		return nil, errors.New("kernel: config: an owner verifier is configured and config.Options.OwnerSet is nil: ProtectOwner keys would be checked as ProtectAdmin; the verifier extension must carry OwnerSet")
+	}
+	if in.OwnerKeysOperatorOnlyUntilOwnerSet && in.OwnerSet == nil {
+		return nil, errors.New("kernel: config: OwnerKeysOperatorOnlyUntilOwnerSet is set and there is no owner-verifier extension with an OwnerSet to derive config.Options.OwnerSet from: no owner could ever be seen, so every ProtectOwner key would be refused through the API for ever")
 	}
 	cb = &configBoot{prefix: in.prefix(), log: in.logger()}
-	st, handles, err := newStep0Store(in, func(dir string) (config.StateFiles, error) { return cb.bootRoot(ctx, dir) })
+	var bootRecord func(string) (config.StateFiles, error)
+	if !in.SkipBootRecord {
+		bootRecord = func(dir string) (config.StateFiles, error) { return cb.bootRoot(ctx, dir) }
+	}
+	st, handles, err := newStep0Store(in, bootRecord)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +226,8 @@ func (in configInput) operatorOptions() config.Options {
 		AppID: in.AppID, EnvPrefix: in.EnvPrefix, Environ: in.Environ, FilePath: in.FilePath, Flags: in.Flags,
 		Passthrough: in.Passthrough, EnvBindings: in.EnvBindings, Retired: in.Retired,
 		Logger: in.logger(), Now: in.Now, OwnerSet: in.OwnerSet,
-		SectionCache: in.SectionCache,
+		OwnerKeysOperatorOnlyUntilOwnerSet: in.OwnerKeysOperatorOnlyUntilOwnerSet,
+		SectionCache:                       in.SectionCache,
 	}
 }
 
@@ -306,7 +334,10 @@ func step0(ctx context.Context, st *config.Store, in configInput, mkdir func(str
 		return step0Result{}, fmt.Errorf("kernel: config: the state directory: %w", err)
 	}
 	r.fellBack = fellBack
-	if fellBack {
+	// Only a resolve that tried to create the default can say it could not: a
+	// look-only one (in.NoCreate) tried nothing, and a read-only command has
+	// already refused unless a service kept its state beside the database.
+	if fellBack && !in.NoCreate {
 		in.logger().Warn("kernel: the default state directory cannot be created; keeping state files beside the database",
 			"default", in.StateDirDefault, "using", r.stateDir, "choose_with", stateVar)
 	}

@@ -6,6 +6,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/absauth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/legacyauth"
 	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	coreauth "github.com/falkcorp/mediacore/auth"
 	"github.com/gin-gonic/gin"
@@ -265,19 +267,72 @@ func clearSessionCookie(c *gin.Context) {
 }
 
 // GetStatus handles GET /auth/status.
+//
+// Under core identity the accounts are core's: after M3 books' store holds no
+// user row, so HEAD's CountUsers would answer 0 on every migrated install and
+// the route would report a fresh install (has_users false, bootstrap_ready
+// true, requires_auth false). There the count is whether core holds an account
+// other than _system (identityHasUsers), core's own has_users rule (05-authn
+// §4.2 item 1): _system is seeded by every core boot and is never a person, so
+// a store holding only _system still needs its first admin. The three formulas
+// are HEAD's over that answer.
 func (h *AuthHandler) GetStatus(c *gin.Context) {
-	count, err := h.store.CountUsers()
-	if err != nil {
-		httputil.RespondWithInternalError(c, "failed to read auth status")
-		return
+	var hasUsers bool
+	if id, ok := legacyauth.IdentityFrom(c.Request.Context()); ok {
+		has, err := identityHasUsers(c.Request.Context(), id)
+		if err != nil {
+			httputil.RespondWithInternalError(c, "failed to read auth status")
+			return
+		}
+		hasUsers = has
+	} else {
+		count, err := h.store.CountUsers()
+		if err != nil {
+			httputil.RespondWithInternalError(c, "failed to read auth status")
+			return
+		}
+		hasUsers = count > 0
 	}
-	requiresAuth := h.enableAuth && count > 0
+	h.respondStatus(c, hasUsers)
+}
+
+// respondStatus is GET /auth/status's body for whether any account exists.
+func (h *AuthHandler) respondStatus(c *gin.Context, hasUsers bool) {
 	httputil.RespondWithOK(c, gin.H{
-		"has_users":       count > 0,
+		"has_users":       hasUsers,
 		"auth_enabled":    h.enableAuth,
-		"requires_auth":   requiresAuth,
-		"bootstrap_ready": h.enableAuth && count == 0,
+		"requires_auth":   h.enableAuth && hasUsers,
+		"bootstrap_ready": h.enableAuth && !hasUsers,
 	})
+}
+
+// errNoIdentityUsers: the server runs under core identity but was given no
+// read of core's accounts (Identity.Users). The routes that need it refuse;
+// they never fall back to books' store, which holds no account after M3.
+var errNoIdentityUsers = errors.New("this server was given no read of core's accounts")
+
+// identityHasUsers reports whether core holds an account other than _system,
+// stopping at the first one. A record core cannot decode counts as an account:
+// it is a stored row, which HEAD's CountUsers counted too, and counting it
+// keeps the answer on the side that requires sign-in. Any other read error is
+// returned.
+func identityHasUsers(ctx context.Context, id *legacyauth.Identity) (bool, error) {
+	if id.Users == nil {
+		return false, errNoIdentityUsers
+	}
+	for u, err := range id.Users.Users(ctx, coreauth.UserFilter{}) {
+		switch {
+		case errors.Is(err, coreauth.ErrUndecodableRecord):
+			return true, nil
+		case err != nil:
+			return false, err
+		case u != nil && u.ID != coreauth.SystemUserID:
+			// Keyed on the ID, as core's own rule is: a row in the system
+			// status under any other ID is an account.
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // SetupInitialAdmin handles POST /auth/setup.
@@ -476,7 +531,7 @@ func (h *AuthHandler) rehashPassword(user *database.User, plain string) {
 func (h *AuthHandler) Me(c *gin.Context) {
 	user, ok := servermiddleware.CurrentUser(c)
 	if !ok {
-		httputil.RespondWithUnauthorized(c, "not authenticated")
+		legacyauth.RespondNoUser(c, "not authenticated")
 		return
 	}
 	// The request's effective permissions, the set auth.Can reads: the role union
@@ -502,7 +557,7 @@ func requestPermissions(c *gin.Context) []auth.Permission {
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
 	user, ok := servermiddleware.CurrentUser(c)
 	if !ok {
-		httputil.RespondWithUnauthorized(c, "not authenticated")
+		legacyauth.RespondNoUser(c, "not authenticated")
 		return
 	}
 	var req struct {
@@ -565,7 +620,7 @@ func sessionHandle(id string) string {
 func (h *AuthHandler) ListMySessions(c *gin.Context) {
 	user, ok := servermiddleware.CurrentUser(c)
 	if !ok {
-		httputil.RespondWithUnauthorized(c, "not authenticated")
+		legacyauth.RespondNoUser(c, "not authenticated")
 		return
 	}
 	currentSession, _ := servermiddleware.CurrentSession(c)
@@ -608,7 +663,7 @@ func (h *AuthHandler) ListMySessions(c *gin.Context) {
 func (h *AuthHandler) RevokeMySession(c *gin.Context) {
 	user, ok := servermiddleware.CurrentUser(c)
 	if !ok {
-		httputil.RespondWithUnauthorized(c, "not authenticated")
+		legacyauth.RespondNoUser(c, "not authenticated")
 		return
 	}
 	currentSession, _ := servermiddleware.CurrentSession(c)
@@ -647,7 +702,7 @@ func (h *AuthHandler) RevokeMySession(c *gin.Context) {
 func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	caller, _ := servermiddleware.CurrentUser(c)
 	if caller == nil {
-		httputil.RespondWithUnauthorized(c, "not authenticated")
+		legacyauth.RespondNoUser(c, "not authenticated")
 		return
 	}
 	// API keys are refused at the route (server.credRoute), the one place
@@ -671,7 +726,14 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		// The request's effective permissions (the auth middleware's union of
 		// the caller's roles), not a fresh walk of the user's roles: the walk
 		// ignored everything about how the request was authenticated.
-		if !auth.Can(c.Request.Context(), auth.PermUsersManage) {
+		//
+		// Under core identity (F4-08 B7) the atom's table entry is judged
+		// through the principal stage 12 bound instead.
+		held, bridged := legacyauth.Held(c.Request.Context(), string(auth.PermUsersManage))
+		if !bridged {
+			held = auth.Can(c.Request.Context(), auth.PermUsersManage)
+		}
+		if !held {
 			httputil.RespondWithForbidden(c, "only admins can reset another user's password")
 			return
 		}

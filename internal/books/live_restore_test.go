@@ -6,11 +6,13 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,9 +25,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/backup"
+	"github.com/falkcorp/audiobook-organizer/internal/cfaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
 	"github.com/falkcorp/mediacore/app"
+	corebackup "github.com/falkcorp/mediacore/backup"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/restorejournal"
 )
@@ -97,9 +101,12 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, id, in.ID)
 	assert.Equal(t, restorejournal.KindArchive, in.Kind)
-	assert.Equal(t, info.Checksum, in.ArchiveID)
+	assert.Equal(t, string(corebackup.LegacyArchiveID(info.Filename, info.Checksum)), in.ArchiveID)
+	assert.NotEmpty(t, in.Staging, "the intent names no staging directory (core's identity boot reads it)")
+	assert.NotEmpty(t, in.ManifestSHA256, "the intent names no manifest hash (core's identity boot reads it)")
 	assert.Equal(t, build, in.StagedByBuild)
 	assert.NotEmpty(t, in.InstallID)
+	assert.Nil(t, in.Evidence, "the online stager gathers no restore evidence: a record that carries none is read as owed")
 	assert.Equal(t, []restorejournal.Target{{From: filepath.Join(restorejournal.StagingDir(h.path, id), "db"), To: h.path}}, in.Targets)
 	assert.False(t, exists(h.marker), "the HNSW clean-stop marker of the replaced store survived the stage")
 	// The offline open refuses while the restore is staged.
@@ -112,19 +119,72 @@ func TestLiveRestoreStagesAndExits75(t *testing.T) {
 	var steps []string
 	for _, r := range journalOf(t, h.state, id) {
 		steps = append(steps, r.Step)
+		if r.Step == "marker_written" && r.HooksOwed {
+			assert.Nil(t, r.Evidence, "an online-staged restore's marker_written{HooksOwed} carries evidence nobody gathered")
+		}
 	}
 	assert.Contains(t, steps, "swapped", "journal %v", steps)
 	assert.NotContains(t, steps, "rejected", "journal %v", steps)
 }
 
-// liveRestoreChild serves ABO over the parent's store, posts the restore,
-// records the answer and waits for the kernel's restart to exit the
-// process. Returning, or a failure, means no restart came.
+// liveRestoreChild serves ABO over the parent's store with sign-in required and
+// an owner set (the API restore is refused to every caller while no owner is
+// set, so the owner is part of the scene), signs in as the first administrator
+// (core's bootstrap token, then core's login), gives the owner's Access sign-in
+// the admin role, posts the restore as the owner, records the answer and waits
+// for the kernel's restart to exit the process. Returning, or a failure, means
+// no restart came. A restore is core:backup.restore, which only a signed-in
+// session holds: an anonymous post is refused before the restore is staged.
 func liveRestoreChild(t *testing.T, a liveRestoreArgs) {
-	edit := func(c *config.Config) { c.DatabasePath, c.RootDir = a.Path, a.Root }
+	edit := func(c *config.Config) {
+		c.DatabasePath, c.RootDir = a.Path, a.Root
+		c.EnableAuth = true
+	}
 	disk := func(o *app.Options) { o.StorageFS = storage.FS{} }
-	r := runComposedIn(t, a.State, edit, nil, disk, nil)
-	w := r.serve(http.MethodPost, "/api/v1/backup/restore", []byte(fmt.Sprintf(`{"backup_filename":%q,"verify":true}`, a.File)))
+	// The parent's offline boot left auth off by naming it in the environment
+	// (composedOptions), which the child inherits: name it on here, as an
+	// operator turning sign-in on does.
+	t.Setenv("ABO_CORE_AUTH_MODE", "required")
+	// The owner is Access-verified (a test verifier stands in for Cloudflare's
+	// keys) and the only address the allow-list admits.
+	t.Setenv("ABS_OIDC_REDIRECT_URIS", "")
+	t.Setenv(accessEnvKey, accessOwner)
+	t.Setenv("ABO_BOOKS_IDENTITY_OWNER_EMAIL", accessOwner)
+	bind := func(c *composed) { require.NoError(t, c.mod.idw.verifier.Bind(newAccessAssertions())) }
+	r := runComposedIn(t, a.State, edit, nil, disk, bind)
+	user, pass := redeemBootstrap(t, r.composed)
+	admin := loginCoreAdmin(t, r, user, pass)
+	// The owner signs in through Access, then the administrator gives that
+	// account the admin role (core:backup.restore).
+	me := httptest.NewRequest(http.MethodGet, "/api/core/v1/me", nil)
+	me.RemoteAddr = "192.0.2.11:41000"
+	me.Header.Set(cfaccess.CFAccessHeader, "owner")
+	meRec := httptest.NewRecorder()
+	r.app.Handler().ServeHTTP(meRec, me)
+	require.Equal(t, http.StatusOK, meRec.Code, meRec.Body.String())
+	var who struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(meRec.Body.Bytes(), &who), meRec.Body.String())
+	ownerID := cmp.Or(who.User.ID, who.ID)
+	require.NotEmpty(t, ownerID, meRec.Body.String())
+	grant := httptest.NewRequest(http.MethodPut, "/api/core/v1/users/"+ownerID+"/roles", strings.NewReader(`{"roles":["admin"]}`))
+	grant.Header.Set("Content-Type", "application/json")
+	grant.RemoteAddr = "192.0.2.12:41000"
+	grant.AddCookie(admin.cookie)
+	grantRec := httptest.NewRecorder()
+	r.app.Handler().ServeHTTP(grantRec, grant)
+	require.Equal(t, http.StatusOK, grantRec.Code, grantRec.Body.String())
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/restore", strings.NewReader(fmt.Sprintf(`{"backup_filename":%q,"verify":true}`, a.File)))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "192.0.2.10:41000"
+	req.Header.Set(cfaccess.CFAccessHeader, "owner")
+	w := httptest.NewRecorder()
+	r.app.Handler().ServeHTTP(w, req)
 	var resp struct {
 		Data struct {
 			RestartRequired bool   `json:"restart_required"`

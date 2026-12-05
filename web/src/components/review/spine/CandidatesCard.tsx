@@ -95,6 +95,44 @@ export function candidateIdentity(c: MetadataCandidate): string {
     .join('\u0000');
 }
 
+/** Which stand-in question found a candidate, as the label of its chip. */
+const FOUND_VIA_LABELS: Record<string, string> = {
+  transcribed_title: 'Found via transcript',
+  folder_title: 'Found via folder name',
+  file_stem: 'Found via file name',
+  // The search's identifier stage: a direct lookup by an identifier. One read
+  // out of a name is evidence, not proof, and the candidate was scored like
+  // any other; the chip says where the identifier came from.
+  isbn: "Found via the book's ISBN",
+  isbn_file_name: 'Found via ISBN in file name',
+  isbn_folder_name: 'Found via ISBN in folder name',
+  asin_file_name: 'Found via ASIN in file name',
+  asin_folder_name: 'Found via ASIN in folder name',
+};
+
+/** Identifier-stage sources: the chip also names the identifier asked. */
+const IDENTIFIER_SOURCES = new Set([
+  'isbn',
+  'isbn_file_name',
+  'isbn_folder_name',
+  'asin_file_name',
+  'asin_folder_name',
+]);
+
+/**
+ * The "found via <stand-in>" chip text, or '' when there is nothing to say:
+ * the book's own title is the ordinary question, and a candidate from before
+ * the ladder carries no provenance.
+ */
+export function foundViaLabel(c: MetadataCandidate): string {
+  const src = c.search_query_source ?? '';
+  const label = FOUND_VIA_LABELS[src] ?? '';
+  if (label && IDENTIFIER_SOURCES.has(src) && c.search_query) {
+    return `${label} (${c.search_query})`;
+  }
+  return label;
+}
+
 /** A thumbs-down mark: `id` once the server has recorded it. */
 interface FeedbackMark {
   id?: string;
@@ -200,6 +238,25 @@ function CandidateItem({
             {isCached && <Chip label="Cached pick" size="small" variant="outlined" />}
             {marked && (
               <Chip label="Not the best match" size="small" color="warning" variant="outlined" />
+            )}
+            {foundViaLabel(c) && (
+              <Chip
+                label={foundViaLabel(c)}
+                size="small"
+                variant="outlined"
+                data-testid="found-via-chip"
+                title={`Found by searching for "${c.search_query}"`}
+              />
+            )}
+            {c.transcript_disagrees && (
+              <Chip
+                label="Transcript disagrees with title"
+                size="small"
+                color="warning"
+                variant="outlined"
+                data-testid="transcript-disagrees-chip"
+                title="The audio intro names a different work than this book's title. Review before applying."
+              />
             )}
             {c.from_catalog && (
               <Chip

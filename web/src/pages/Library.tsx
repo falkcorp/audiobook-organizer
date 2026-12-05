@@ -83,6 +83,8 @@ import {
   type TrackedOpEnd,
 } from '../components/operations/OperationTrackerProvider';
 import { usePurgeRun, type PurgeRunEnd } from '../hooks/usePurgeRun';
+import { useSignInRequiredForAction } from '../hooks/useSignInRequiredForAction';
+import { useCanOrganizeLibrary } from '../hooks/useCanOrganizeLibrary';
 
 // Types ImportPath, BulkActionResult, BulkActionProgress, DuplicateAction,
 // DuplicateDialogState, OrganizeErrorState imported from './libraryTypes'
@@ -366,6 +368,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [importPaths, setImportPaths] = useState<ImportPath[]>([]);
   const [importPathsExpanded, setImportPathsExpanded] = useState(false);
   const [addPathDialogOpen, setAddPathDialogOpen] = useState(false);
+  const addPathGate = useSignInRequiredForAction();
   const [newImportPath, setNewImportPath] = useState('');
   const [showServerBrowser, setShowServerBrowser] = useState(false);
   const [systemStatus, setSystemStatus] = useState<api.SystemStatus | null>(null);
@@ -463,6 +466,10 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const [bulkSaveAllDialogOpen, setBulkSaveAllDialogOpen] = useState(false);
   const [bulkSaveAllEstimate] = useState<number | null>(null);
   const [bulkSaveAllRename, setBulkSaveAllRename] = useState(false);
+  // Renaming files needs library.organize on top of library.edit_metadata; the
+  // server refuses the request otherwise, so the toggles are not offered and the
+  // flag is never sent without it.
+  const canOrganize = useCanOrganizeLibrary();
   const [bulkSaveAllStarting, setBulkSaveAllStarting] = useState(false);
   const [duplicateDialog, setDuplicateDialog] = useState<DuplicateDialogState | null>(null);
   const duplicateResolverRef = useRef<((action: DuplicateAction) => void) | null>(null);
@@ -1883,7 +1890,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
     setBulkWriteBackInProgress(true);
     try {
       const result = await withOptimisticOperation('batch_save_to_files', () =>
-        api.batchWriteBackMetadata(ids, bulkWriteBackRename, bulkWriteBackForce)
+        api.batchWriteBackMetadata(ids, bulkWriteBackRename && canOrganize, bulkWriteBackForce)
       );
       toast(`Saving ${ids.length} books to files…`, 'success');
       void result;
@@ -1910,7 +1917,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
   const handleBulkSaveAll = async () => {
     setBulkSaveAllStarting(true);
     try {
-      const result = await api.bulkWriteBackMetadata({ rename: bulkSaveAllRename });
+      const result = await api.bulkWriteBackMetadata({ rename: bulkSaveAllRename && canOrganize });
       if (result.operation_id) {
         toast(
           `Bulk save started for ${result.estimated_books} books. Check Activity for progress.`,
@@ -2165,7 +2172,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
 
   const handleSortChange = (newSort: SortField) => {
     setSortChoice(newSort);
-    if (newSort === SortField.CreatedAt) {
+    if (newSort === SortField.CreatedAt || newSort === SortField.AddedAt) {
       setSortOrder(SortOrder.Descending);
     }
   };
@@ -2249,6 +2256,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
         pollTimerRef.current = setTimeout(poll, pollInterval);
       }
     } catch (error) {
+      if (addPathGate.refuse(error)) return;
       console.error('Failed to add import path:', error);
     }
   };
@@ -2732,6 +2740,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           handleBulkOrganize={handleBulkOrganize}
           bulkWriteBackDialogOpen={bulkWriteBackDialogOpen}
           handleCloseBulkWriteBackDialog={handleCloseBulkWriteBackDialog}
+          canOrganize={canOrganize}
           bulkWriteBackRename={bulkWriteBackRename}
           setBulkWriteBackRename={setBulkWriteBackRename}
           bulkWriteBackForce={bulkWriteBackForce}
@@ -2795,6 +2804,7 @@ export const Library = ({ defaultPreset = 'standard' }: LibraryProps) => {
           newImportPath={newImportPath}
           setNewImportPath={setNewImportPath}
           handleAddImportPath={handleAddImportPath}
+          addPathGate={addPathGate}
           handleServerBrowserSelect={handleServerBrowserSelect}
           importPaths={importPaths}
           importPathsExpanded={importPathsExpanded}

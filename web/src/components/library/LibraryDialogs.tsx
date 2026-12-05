@@ -40,6 +40,7 @@ import { VersionManagement } from '../audiobooks/VersionManagement';
 import AddToPlaylistDialog from '../audiobooks/AddToPlaylistDialog';
 import { ServerFileBrowser } from '../common/ServerFileBrowser';
 import type { PurgeRunController } from '../../hooks/usePurgeRun';
+import type { SignInRequiredGate } from '../../hooks/useSignInRequiredForAction';
 import { PurgeSoftDeletedDialog } from './PurgeSoftDeletedDialog';
 import { MergeKeeperPicker } from './MergeKeeperPicker';
 import type { Audiobook } from '../../types';
@@ -128,6 +129,8 @@ interface LibraryDialogsProps {
   // Bulk write back dialog
   bulkWriteBackDialogOpen: boolean;
   handleCloseBulkWriteBackDialog: () => void;
+  /** Renaming files after a write needs library.organize on top of library.edit_metadata; the server refuses the request without it. */
+  canOrganize: boolean;
   bulkWriteBackRename: boolean;
   setBulkWriteBackRename: (v: boolean) => void;
   bulkWriteBackForce: boolean;
@@ -215,6 +218,8 @@ interface LibraryDialogsProps {
   newImportPath: string;
   setNewImportPath: (path: string) => void;
   handleAddImportPath: () => void;
+  /** SEC5-8: under auth-off core refuses the add; the dialog shows the notice and disables Add Path. */
+  addPathGate?: SignInRequiredGate;
   handleServerBrowserSelect: (path: string, isDir: boolean) => void;
 
   // Import paths list
@@ -235,6 +240,11 @@ interface LibraryDialogsProps {
 
 // The selected books that are not in the trash: the only ones a merge can use.
 const liveOnly = (books: Audiobook[]) => books.filter((b) => !b.marked_for_deletion);
+
+const organizeAfterWriteLabel = (canOrganize: boolean) =>
+  canOrganize
+    ? 'Organize files after write'
+    : 'Organize files after write (requires the organize permission)';
 
 export const LibraryDialogs = ({
   selectedAudiobooks,
@@ -283,6 +293,7 @@ export const LibraryDialogs = ({
   handleBulkOrganize,
   bulkWriteBackDialogOpen,
   handleCloseBulkWriteBackDialog,
+  canOrganize,
   bulkWriteBackRename,
   setBulkWriteBackRename,
   bulkWriteBackForce,
@@ -346,6 +357,7 @@ export const LibraryDialogs = ({
   newImportPath,
   setNewImportPath,
   handleAddImportPath,
+  addPathGate,
   handleServerBrowserSelect,
   importPaths,
   importPathsExpanded,
@@ -617,12 +629,12 @@ export const LibraryDialogs = ({
         <FormControlLabel
           control={
             <Checkbox
-              checked={bulkWriteBackRename}
+              checked={bulkWriteBackRename && canOrganize}
               onChange={(event) => setBulkWriteBackRename(event.target.checked)}
-              disabled={bulkWriteBackInProgress}
+              disabled={bulkWriteBackInProgress || !canOrganize}
             />
           }
-          label="Organize files after write"
+          label={organizeAfterWriteLabel(canOrganize)}
         />
         <FormControlLabel
           control={
@@ -697,12 +709,12 @@ export const LibraryDialogs = ({
         <FormControlLabel
           control={
             <Checkbox
-              checked={bulkSaveAllRename}
+              checked={bulkSaveAllRename && canOrganize}
               onChange={(event) => setBulkSaveAllRename(event.target.checked)}
-              disabled={bulkSaveAllStarting}
+              disabled={bulkSaveAllStarting || !canOrganize}
             />
           }
-          label="Organize files after write"
+          label={organizeAfterWriteLabel(canOrganize)}
         />
       </DialogContent>
       <DialogActions>
@@ -1049,6 +1061,7 @@ export const LibraryDialogs = ({
     >
       <DialogTitle>Add Import Folder (Watch Location)</DialogTitle>
       <DialogContent>
+        {addPathGate?.notice && <Box sx={{ mb: 2 }}>{addPathGate.notice}</Box>}
         <Alert severity="info" sx={{ mb: 2 }}>
           <strong>Import folders</strong> are watch locations where the scanner looks for new
           audiobooks. Files discovered here will be copied and organized into your main library path
@@ -1105,7 +1118,11 @@ export const LibraryDialogs = ({
         >
           Cancel
         </Button>
-        <Button onClick={handleAddImportPath} variant="contained" disabled={!newImportPath.trim()}>
+        <Button
+          onClick={handleAddImportPath}
+          variant="contained"
+          disabled={!newImportPath.trim() || Boolean(addPathGate?.blocked)}
+        >
           Add Path
         </Button>
       </DialogActions>

@@ -23,6 +23,16 @@ type Command struct {
 	// Run runs the command with its arguments after the path (flags
 	// included: the wrapper parses none) and writes its report to stdout.
 	Run func(ctx context.Context, args []string, stdout io.Writer) error
+	// ReadOnly reports whether Run with args writes nothing in or beside the
+	// store and nothing in the state directory: it opens the store read-only,
+	// or opens nothing. nil means the command writes. It takes the arguments
+	// because one command's verb can pick the mode (storage cutover-blockers
+	// list reads, fix and delete write). It declares the mode the command
+	// opens with and changes nothing: each such command's open takes its
+	// read-only flag from the same function. A wrapper may use it to skip
+	// work that creates state (ABO's CLI does not create a missing database
+	// directory for a read-only command).
+	ReadOnly func(args []string) bool
 }
 
 // OfflineCommands returns core's offline commands for the app's own CLI,
@@ -43,8 +53,11 @@ type Command struct {
 // storage cutover-blockers list, fix and delete (05-storage §5S.3.6), with
 // the service stopped, one command whose first argument is the verb; and
 // F8-02's updater fetch-release (05-updater §5U.4), which opens no store and
-// reads Options.Updater's release source. R2's other flips add theirs (06
-// §6.4.10).
+// reads Options.Updater's release source; and F4-08's users reset-password
+// (05-authn §4.14) and storage journal-queue list and clear (F4-08 Q6a),
+// both with the service stopped and both refused by an app that has not
+// declared the core identity (Options.IdentityBoot). R2's other flips add
+// theirs (06 §6.4.10).
 func OfflineCommands(opts Options, mods ...module.Module) []Command {
 	return []Command{
 		pruneCheckpointsCommand(opts, mods), restoreOfflineCommand(opts, mods), resetCommand(opts, mods),
@@ -53,5 +66,6 @@ func OfflineCommands(opts Options, mods ...module.Module) []Command {
 		migrateCommand(opts, mods), quarantineListCommand(opts, mods), quarantineExportCommand(opts, mods),
 		quarantinePurgeCommand(opts, mods), cutoverBlockersCommand(opts, mods),
 		fetchReleaseCommand(opts, mods),
+		resetPasswordCommand(opts, mods), journalQueueCommand(opts, mods),
 	}
 }

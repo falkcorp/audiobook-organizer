@@ -110,7 +110,7 @@ const SEARCH_HELP = [
   },
   {
     example: 'metadata:applied',
-    desc: 'Metadata applied: review status matched or audio_confirmed (manual or automatic apply)',
+    desc: 'Metadata applied: review status matched, audio_confirmed or auto_filled (an apply, or a plain fetch that filled the fields)',
   },
   {
     example: '-metadata:applied -review:no_match',
@@ -142,6 +142,7 @@ const SEARCH_HELP = [
   { example: 'has_organized:yes', desc: 'Files organized into library' },
   { example: 'has_organized:no', desc: 'Files not yet organized' },
   { example: 'review:matched', desc: 'Manually applied metadata' },
+  { example: 'review:auto_filled', desc: 'Filled by a plain fetch, match not verified' },
   { example: 'review:no_match', desc: 'Marked as no match' },
   { example: 'library_state:organized', desc: 'Organized books' },
   { example: 'library_state:imported', desc: 'Imported but not organized' },

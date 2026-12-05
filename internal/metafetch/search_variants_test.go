@@ -175,7 +175,7 @@ func TestMaxSearchCallsPerBook(t *testing.T) {
 	assert.Equal(t, maxQueryVariants+1, MaxSearchCallsPerBook(metadata.SourceIDAudible), "4 variants + the own-ASIN lookup")
 	assert.Equal(t, maxOpenLibraryAsks, MaxSearchCallsPerBook(metadata.SourceIDOpenLibrary))
 	assert.Equal(t, 1, MaxSearchCallsPerBook(metadata.SourceIDGoogleBooks))
-	assert.Equal(t, 1, MaxSearchCallsPerBook(metadata.SourceIDHardcover))
+	assert.Equal(t, 2, MaxSearchCallsPerBook(metadata.SourceIDHardcover), "1 title search + the identifier stage's ISBN lookup")
 	assert.Equal(t, maxAudnexusRequests, MaxSearchCallsPerBook(metadata.SourceIDAudnexus), "one lookup, every region at worst")
 	assert.Equal(t, maxAudnexusRequests, len(audnexusSearchRegions)+len(audnexusFallbackRegions))
 }

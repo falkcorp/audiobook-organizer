@@ -5,7 +5,7 @@
 //
 // Tells a book row that is one file of a set the scanner filed as separate
 // book rows ("06 Chapter 6", "Cobra 100 of 151", "The Sunrise Lands 1" beside
-// its chapter siblings) from a whole book, so ResolveCandidateSearchQuery can
+// its chapter siblings) from a whole book, so ResolveCandidateSearchQueryMemo can
 // skip it instead of searching it -- or a stand-in naming the whole work.
 // The set is found in the row's own folder (siblingPaths) or, when each file
 // sits alone in a folder named for it ("Great Sky River 18 6/Great Sky
@@ -329,7 +329,7 @@ func warnListFailed(dir string, err error) {
 
 // partRowRefused returns the skip kind when title shows this row to be one
 // file of a set the scanner filed as separate book rows (see
-// ResolveCandidateSearchQuery), else "": SkipKindSiblingPart on evidence from
+// ResolveCandidateSearchQueryMemo), else "": SkipKindSiblingPart on evidence from
 // the row's own folder, SkipKindCousinPart on evidence from the like-named
 // folders beside a folder-wrapped row (cousinPart). The shapes:
 //
