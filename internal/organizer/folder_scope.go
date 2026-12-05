@@ -131,7 +131,7 @@ func (v scopeVerdict) outcome() string {
 // files, or renames it in place under the library root, where the file it
 // renames is inside the folder).
 //
-// scopeBooks and the per-book re-check in organizeBooksOpts both call this, so
+// scopeBooks and the per-book re-check in organizeBooksHeld both call this, so
 // the listing and the row organized under the scan lock cannot be judged by
 // different rules.
 func (s *folderScope) admit(filePath string, rows []database.BookFileCore) scopeVerdict {

@@ -69,7 +69,7 @@ func TestOrganizeService_PerformOrganize_NoBooksToOrganize(t *testing.T) {
 // would still pass every test in this file.
 func TestOrganizeService_PerformOrganize_WithBooks(t *testing.T) {
 	// Pin the filesystem: PerformOrganize's non-BookIDs branch reaches
-	// orgSvc.organizeBooksOpts, which does real file I/O under
+	// orgSvc.organizeBooksHeld, which does real file I/O under
 	// config.AppConfig.RootDir. An unsandboxed run would write outside the
 	// test. config.AppConfig is process-global and shared across every test
 	// in this binary, so it must be snapshotted and restored — otherwise
@@ -146,7 +146,7 @@ func TestOrganizeService_PerformOrganize_WithBooks(t *testing.T) {
 			}
 			return &database.Book{ID: "book-1", Title: "Test Book", AuthorID: &authorID, FilePath: srcFile, Format: "mp3"}, nil
 		},
-		// The book is outside RootDir, so organizeBooksOpts routes it through
+		// The book is outside RootDir, so organizeBooksHeld routes it through
 		// CreateOrganizedVersion, which persists the organized copy via
 		// CreateBook.
 		CreateBookFunc: func(book *database.Book) (*database.Book, error) {
