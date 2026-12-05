@@ -1,7 +1,7 @@
 // file: core/app/options.go
-// version: 1.7.0
+// version: 1.7.1
 // guid: 55e09ad5-34c8-4d0f-b8d5-117718ebf0ed
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 package app
 
@@ -177,6 +177,25 @@ type Options struct {
 	// stage 13 refuse every such requirement, so an app that mounts no legacy
 	// atom route sets nothing.
 	ResolveAtom httpapi.AtomResolver
+
+	// RouteCoRequirements are requirements the router ANDs onto a core route's
+	// own, for the whole route or, when an entry names a path wildcard and a
+	// value of it, only for the requests that carry that value (a route that
+	// serves one operation per kind: the app gates the download kind and not
+	// the others). A request is admitted only when the route's own requirement
+	// admits it and then every entry that applies to it does, each judged on
+	// its own, so it can only narrow access, never widen or replace it. It is
+	// how an app asks of a core route a scope of its own namespace, which
+	// core's R6 does not let a core route name (ABO: books:integrations.manage
+	// on the integrations manage routes, 05-rbac §6.1). Boot is refused, with
+	// an httpapi.ErrCoRequirement* error, for an entry that names no core
+	// route, is not AllOf or Need, names Public, AnyAuthenticated, core:admin
+	// or a core-namespace scope, names a scope the catalog flags Sensitive or
+	// Confining or the rbac catalog has not registered, has a Param that is
+	// not a single-segment wildcard of the route or a bad Value, or repeats
+	// another entry's (Route, Param, Value). Read by an identity boot
+	// (IdentityBoot) and by Describe; nil, the default, changes nothing.
+	RouteCoRequirements []httpapi.CoRequirement
 
 	// ArchivePrefix is the prefix of the app's backup archive names and of the
 	// revocation journal's file name and header (05-backup §5B.3.6 row "Where":

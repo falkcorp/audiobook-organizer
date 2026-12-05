@@ -534,8 +534,24 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		Timeout:         4 * time.Hour,
 		ResumePolicy:    opsregistry.ResumeDrop,
 		ConcurrencyKey:  "library.organize",
-		Permissions:     []auth.Permission{auth.PermScanTrigger},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// library.organize moves and renames files library-wide, so it takes
+		// library.organize on top of scan.trigger: the permission the other
+		// file-moving routes (organize one book, relocate, restore, revert)
+		// already require and library.transcode below declares. scan.trigger
+		// alone was the whole requirement until 2026-12-03, which let a
+		// scan-only role organize the library. scan.trigger stays declared
+		// because the native kind's start requirement is derived from this
+		// list (t7StartRequirement): dropping it would also drop the
+		// books:scan floor every other scan-family kind keeps.
+		//
+		// Def permissions are enforced where a caller starts the op: the v1
+		// trigger, retry and finish handlers, the v3 StartRun handler and the
+		// native kind's start requirement. EnqueueOp does not check them, so
+		// the library_organize schedule (EnqueueOp with no principal) still
+		// runs. The post-scan auto-organize hook does not go through the op
+		// at all: autoOrganizeScannedBooks calls PerformOrganize directly.
+		Permissions:  []auth.Permission{auth.PermScanTrigger, auth.PermLibraryOrganize},
+		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p libraryOrganizeParams
 			if len(rawParams) > 0 {

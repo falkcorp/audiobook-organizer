@@ -363,6 +363,7 @@ func (s *Server) RegisterBatchSaveToFilesOp(reg *opsregistry.Registry) error {
 func (s *Server) batchSaveNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(batchSaveOpID)
 	c := t7Common(s.batchSaveDef(), sched)
+	t7GuardFileMoves(&c.Perms, kind)
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResFiles, ops.ResActivity)
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,

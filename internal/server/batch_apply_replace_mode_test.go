@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_replace_mode_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 29f23ca2-e262-4623-9ea4-7a09bd0e7836
-// last-edited: 2026-11-09
+// last-edited: 2026-12-04
 //
 // Owner ruling 2026-09-27: the review page's bulk buttons get a toggle, "Fill
 // empty fields" (default) or "Replace existing". The request's mode reaches
@@ -235,7 +235,7 @@ func TestReplaceMode_QueuedMergeKeepsModesApart(t *testing.T) {
 // payload builder and a JSON round trip.
 func TestReplaceMode_CheckpointCarriesModeAndPins(t *testing.T) {
 	pins := map[string]metafetch.CandidatePin{"a": *ownerMarker(), "c": *ownerMarker()}
-	st := batchApplyCheckpointState([]string{"a", "b", "c"}, true, 3, 1, []string{"a"}, pins, replace)
+	st := batchApplyCheckpointState([]string{"a", "b", "c"}, true, 3, 1, []string{"a"}, pins, replace, nil)
 	raw, err := json.Marshal(st)
 	require.NoError(t, err)
 	var back batchApplyOpParams
@@ -244,7 +244,7 @@ func TestReplaceMode_CheckpointCarriesModeAndPins(t *testing.T) {
 	require.Equal(t, []string{"b", "c", "a"}, back.BookIDs)
 	require.Len(t, back.Pins, 2, "deferred a and owed c keep their pins")
 
-	fill := batchApplyCheckpointState([]string{"a"}, true, 1, 0, nil, nil, "")
+	fill := batchApplyCheckpointState([]string{"a"}, true, 1, 0, nil, nil, "", nil)
 	raw, _ = json.Marshal(fill)
 	require.NotContains(t, string(raw), `"mode"`, "a fill checkpoint names no mode")
 }
