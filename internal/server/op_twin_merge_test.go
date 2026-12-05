@@ -41,7 +41,7 @@ var twinMergeRows = []struct {
 	minTimeout      time.Duration
 }{
 	{"maintenance.series-prune", "dedup.series-prune", []auth.Permission{auth.PermLibraryEditMetadata}, 2 * time.Hour},
-	{"maintenance.series-normalize", "dedup.series-normalize", []auth.Permission{auth.PermLibraryEditMetadata}, 4 * time.Hour},
+	{"maintenance.series-normalize", "dedup.series-normalize", []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize}, 4 * time.Hour},
 	// 04-P4a: the four scheduler.* twins merged into their maintenance.* survivors.
 	{"scheduler.temp-file-cleanup", "maintenance.temp-file-cleanup", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
 	{"scheduler.trash-cleanup", "maintenance.trash-cleanup", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
