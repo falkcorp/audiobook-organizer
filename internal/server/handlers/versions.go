@@ -47,10 +47,11 @@ type VersionBookFileStore interface {
 	MoveBookFilesToBook(fileIDs []string, sourceBookID, targetBookID string) error
 }
 
-// VersionBookAuthorStore reads and replaces a book's author links.
+// VersionBookAuthorStore reads a book's author links. The split handlers copy
+// them onto a new book by passing them to CreateBook (Book.InheritCredits), so
+// there is no write here.
 type VersionBookAuthorStore interface {
 	GetBookAuthors(bookID string) ([]database.BookAuthor, error)
-	SetBookAuthors(bookID string, authors []database.BookAuthor) error
 }
 
 // VersionExternalIDStore reads external ID mappings and moves one to another
@@ -778,6 +779,13 @@ func (h *VersionsHandler) SplitVersion(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// The new version is credited as the source is (InheritCredits below), so
+	// its credits are read before anything is written.
+	sourceCredits, err := h.store.GetBookAuthors(sourceBook.ID)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the source book's authors; nothing was written", err)
+		return
+	}
 
 	// Membership lock: the source's current group and the group a groupless
 	// source would be given (newGID), in one acquisition, held across the
@@ -881,6 +889,11 @@ func (h *VersionsHandler) SplitVersion(c *gin.Context) {
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
 	database.DropDanglingSeriesRef(h.store, versionBook, "versions.split-version")
+	// Exactly the source's credits, in its order, or none when it has none:
+	// CreateBook would otherwise credit AuthorID, which the source's own
+	// guards (the owner's hands-off books, a person-locked author) may have
+	// held back, and the old copy-after-the-move dropped every co-author.
+	versionBook.InheritCredits(sourceCredits)
 	createdBook, err := h.store.CreateBook(versionBook)
 	if err != nil {
 		h.unmintSplitGroup(id, minted, prevPrimary)
@@ -1162,6 +1175,9 @@ func (h *VersionsHandler) SplitSegmentsToBooks(c *gin.Context) {
 		// since deleted is not carried onto a new row, which the store would
 		// refuse.
 		database.DropDanglingSeriesRef(h.store, newBook, "versions.split-file")
+		// The source's credits, in order, written with the book row (none when
+		// the source has none; see InheritCredits).
+		newBook.InheritCredits(authors)
 		created, createErr := h.store.CreateBook(newBook)
 		if createErr != nil || created == nil {
 			fail(fileID, fmt.Sprintf("failed to create the book for file %s: %v", fileID, createErr), nil)
@@ -1184,18 +1200,6 @@ func (h *VersionsHandler) SplitSegmentsToBooks(c *gin.Context) {
 			return
 		}
 		createdBooks = append(createdBooks, created)
-
-		if len(authors) > 0 {
-			newAuthors := make([]database.BookAuthor, 0, len(authors))
-			for _, ba := range authors {
-				// Position copied: without it every credit lands at position 0.
-				newAuthors = append(newAuthors, database.BookAuthor{BookID: created.ID, AuthorID: ba.AuthorID, Role: ba.Role, Position: ba.Position})
-			}
-			if sErr := h.store.SetBookAuthors(created.ID, newAuthors); sErr != nil {
-				fail(fileID, fmt.Sprintf("file %s moved to book %s, but copying the authors failed: %v", fileID, created.ID, sErr), nil)
-				return
-			}
-		}
 
 		// Reassign external ID mappings (iTunes PIDs) that belong to the moved file
 		if xErr := h.reassignExternalIDsForFiles(sourceBook.ID, created.ID, []database.BookFile{f}); xErr != nil {
@@ -1303,6 +1307,15 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 	// The new book inherits the source's series link verbatim; a series since
 	// deleted is not carried onto a new row, which the store would refuse.
 	database.DropDanglingSeriesRef(h.store, oneBook, "versions.split-to-one")
+	// The source's credits, in order, written with the book row (none when the
+	// source has none; see InheritCredits). Read before the create, so a read
+	// that fails leaves nothing to clean up.
+	sourceCredits, err := h.store.GetBookAuthors(sourceBook.ID)
+	if err != nil {
+		httputil.InternalError(c, "failed to read the source book's authors; nothing was written", err)
+		return
+	}
+	oneBook.InheritCredits(sourceCredits)
 	created, err := h.store.CreateBook(oneBook)
 	if err != nil {
 		httputil.InternalError(c, "failed to create book", err)
@@ -1312,8 +1325,8 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 	// Create and move are two writes (CreateBook and the file-row batch are
 	// separate commits), so a failed move leaves a book with no files. Delete
 	// it before answering, so a retry never piles up empty books; the move
-	// batch is atomic, so no row points at it. Authors are copied only after
-	// the move, so the cleanup has nothing else to undo (DeleteBook removes
+	// batch is atomic, so no row points at it. The credits are written with
+	// the book row, so the cleanup has nothing else to undo (DeleteBook removes
 	// book_authors anyway).
 	oneErr := h.store.MoveBookFilesToBook(ids, sourceBook.ID, created.ID)
 	if errors.Is(oneErr, database.ErrBookFileDurabilityUnknown) {
@@ -1343,19 +1356,6 @@ func (h *VersionsHandler) splitSegmentsToOneBook(c *gin.Context, sourceBook *dat
 		msg := fmt.Sprintf(format, args...)
 		warnings = append(warnings, msg)
 		versionsLog.Warn("split-to-one-book %s -> %s: %s", logger.SanitizeLogValue(sourceBook.ID), created.ID, logger.SanitizeLogValue(msg))
-	}
-
-	if authors, aErr := h.store.GetBookAuthors(sourceBook.ID); aErr != nil {
-		warn("could not read the source book's authors to copy them onto the new book: %v", aErr)
-	} else if len(authors) > 0 {
-		newAuthors := make([]database.BookAuthor, 0, len(authors))
-		for _, ba := range authors {
-			// Position copied: without it every credit lands at position 0.
-			newAuthors = append(newAuthors, database.BookAuthor{BookID: created.ID, AuthorID: ba.AuthorID, Role: ba.Role, Position: ba.Position})
-		}
-		if sErr := h.store.SetBookAuthors(created.ID, newAuthors); sErr != nil {
-			warn("could not copy the source book's authors onto the new book: %v", sErr)
-		}
 	}
 
 	if xErr := h.reassignExternalIDsForFiles(sourceBook.ID, created.ID, selected); xErr != nil {

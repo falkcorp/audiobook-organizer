@@ -19,6 +19,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 )
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -170,6 +171,9 @@ func TestChaptersBackfill_SingleFileWithMarkers_PersistsVerbatim(t *testing.T) {
 			got[i].Title != want[i].Title {
 			t.Fatalf("chapter %d = %+v, want %+v", i, got[i], want[i])
 		}
+		if got[i].Source != chaptersource.Embedded {
+			t.Fatalf("chapter %d source = %q, want %q: the backfill reads the container's own markers", i, got[i].Source, chaptersource.Embedded)
+		}
 	}
 	// The timeline must be cumulative and gapless — a chapter list that does not
 	// chain is unnavigable even when every individual row looks reasonable.
@@ -227,7 +231,7 @@ func TestChaptersBackfill_AlreadyPersisted_SkipsWithoutProbing(t *testing.T) {
 
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "Already Done", 1)
-	seeded := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 42, Title: "pre-existing"}}
+	seeded := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 42, Title: "pre-existing", Source: chaptersource.Unknown}}
 	if err := s.SaveChaptersForBook(id, seeded); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
 	}
@@ -1029,8 +1033,8 @@ func TestChaptersBackfill_Overwrite_ReplacesWrongStoredTimeline(t *testing.T) {
 	// The exact production shape: a zero-length chapter titled with the book's
 	// own name, plus one spanning the whole container.
 	bad := []database.Chapter{
-		{ID: 0, StartSec: 0, EndSec: 0, Title: "Bad Timeline"},
-		{ID: 1, StartSec: 0, EndSec: 93042.568, Title: "Bad Timeline"},
+		{ID: 0, StartSec: 0, EndSec: 0, Title: "Bad Timeline", Source: chaptersource.Unknown},
+		{ID: 1, StartSec: 0, EndSec: 93042.568, Title: "Bad Timeline", Source: chaptersource.Unknown},
 	}
 	if err := s.SaveChaptersForBook(id, bad); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
@@ -1061,6 +1065,77 @@ func TestChaptersBackfill_Overwrite_ReplacesWrongStoredTimeline(t *testing.T) {
 	}
 }
 
+// Overwrite repairs a wrong embedded or legacy timeline; it must never replace a
+// set the detector or a provider wrote with the container's own markers, which
+// rank below them on the ladder. The legacy and embedded books beside them ARE
+// replaced, so the test shows the skip is about the source and not the cohort.
+func TestChaptersBackfill_Overwrite_NeverReplacesDetectedOrProviderSets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("seeds a real PebbleStore; skipped in -short")
+	}
+	chbfStubFFprobe(t)
+	spy := &chbfProbeSpy{result: chbfChapters()}
+	spy.install(t)
+
+	s := chbfStore(t)
+	set := func(src string) []database.Chapter {
+		return []database.Chapter{
+			{ID: 0, StartSec: 0, EndSec: 300, Title: "Gotham Overture", Source: src},
+			{ID: 1, StartSec: 300, EndSec: 900, Title: "Arkham Intermezzo", Source: src},
+		}
+	}
+	protected := map[string]string{
+		"detected": chaptersource.Detected,
+		"provider": chaptersource.Provider("audnexus"),
+	}
+	replaceable := map[string]string{
+		"embedded": chaptersource.Embedded,
+		"legacy":   chaptersource.Unknown,
+	}
+	ids := map[string]string{}
+	var all []string
+	for name, src := range protected {
+		ids[name] = chbfSeedBook(t, s, "Protected "+name, 1)
+		if err := s.SaveChaptersForBook(ids[name], set(src)); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, ids[name])
+	}
+	for name, src := range replaceable {
+		ids[name] = chbfSeedBook(t, s, "Replaceable "+name, 1)
+		if err := s.SaveChaptersForBook(ids[name], set(src)); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, ids[name])
+	}
+
+	if err := chbfRun(t, s, chaptersBackfillParams{Apply: true, Overwrite: true, BookIDs: all}); err != nil {
+		t.Fatalf("runChaptersBackfill: %v", err)
+	}
+
+	for name, src := range protected {
+		got, err := s.GetChaptersForBook(ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Title != "Gotham Overture" || database.ChapterSetSource(got) != src {
+			t.Errorf("%s set was replaced under overwrite: %+v", name, got)
+		}
+	}
+	for name := range replaceable {
+		got, err := s.GetChaptersForBook(ids[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if database.ChapterSetSource(got) != chaptersource.Embedded || got[0].Title == "Gotham Overture" {
+			t.Errorf("%s set should have been replaced by the embedded markers: %+v", name, got)
+		}
+	}
+	if n := spy.calls.Load(); n != int64(len(replaceable)) {
+		t.Errorf("probed %d times; want %d (the protected books are skipped before the file is read)", n, len(replaceable))
+	}
+}
+
 // Without the flag the SAME inputs must leave the bad timeline alone. This is
 // the control for the test above: it proves the replacement is attributable to
 // overwrite and not to the cohort or to apply.
@@ -1074,7 +1149,7 @@ func TestChaptersBackfill_WithoutOverwrite_LeavesWrongTimelineAlone(t *testing.T
 
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "Bad Timeline", 1)
-	bad := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 0, Title: "Bad Timeline"}}
+	bad := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 0, Title: "Bad Timeline", Source: chaptersource.Unknown}}
 	if err := s.SaveChaptersForBook(id, bad); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
 	}
@@ -1110,7 +1185,7 @@ func TestChaptersBackfill_OverwriteWithoutBookIDs_Refuses(t *testing.T) {
 
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "Untouched", 1)
-	seeded := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 42, Title: "pre-existing"}}
+	seeded := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 42, Title: "pre-existing", Source: chaptersource.Unknown}}
 	if err := s.SaveChaptersForBook(id, seeded); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
 	}
@@ -1177,8 +1252,8 @@ func TestChaptersBackfill_Overwrite_ClearsDegenerateWhenContainerHasNoMarkers(t 
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "No Markers", 1)
 	junk := []database.Chapter{
-		{ID: 0, StartSec: 0, EndSec: 0, Title: "No Markers"},
-		{ID: 1, StartSec: 0, EndSec: 3600, Title: "No Markers"},
+		{ID: 0, StartSec: 0, EndSec: 0, Title: "No Markers", Source: chaptersource.Unknown},
+		{ID: 1, StartSec: 0, EndSec: 3600, Title: "No Markers", Source: chaptersource.Unknown},
 	}
 	if err := s.SaveChaptersForBook(id, junk); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
@@ -1214,9 +1289,9 @@ func TestChaptersBackfill_Overwrite_KeepsGoodTimelineWhenContainerHasNoMarkers(t
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "Markers Stripped", 1)
 	good := []database.Chapter{
-		{ID: 0, StartSec: 0, EndSec: 600, Title: "Chapter 1"},
-		{ID: 1, StartSec: 600, EndSec: 1200, Title: "Chapter 2"},
-		{ID: 2, StartSec: 1200, EndSec: 1800, Title: "Chapter 3"},
+		{ID: 0, StartSec: 0, EndSec: 600, Title: "Chapter 1", Source: chaptersource.Unknown},
+		{ID: 1, StartSec: 600, EndSec: 1200, Title: "Chapter 2", Source: chaptersource.Unknown},
+		{ID: 2, StartSec: 1200, EndSec: 1800, Title: "Chapter 3", Source: chaptersource.Unknown},
 	}
 	if err := s.SaveChaptersForBook(id, good); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
@@ -1248,7 +1323,7 @@ func TestChaptersBackfill_OverwriteDryRun_DoesNotClear(t *testing.T) {
 
 	s := chbfStore(t)
 	id := chbfSeedBook(t, s, "Dry", 1)
-	junk := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 0, Title: "Dry"}}
+	junk := []database.Chapter{{ID: 0, StartSec: 0, EndSec: 0, Title: "Dry", Source: chaptersource.Unknown}}
 	if err := s.SaveChaptersForBook(id, junk); err != nil {
 		t.Fatalf("SaveChaptersForBook: %v", err)
 	}

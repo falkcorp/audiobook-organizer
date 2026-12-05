@@ -337,7 +337,7 @@ func scoringFakeDeps(t *testing.T) ScoringKindDeps {
 
 func scoringRows() []kindRow {
 	merge := []ops.Resource{
-		ops.ResAuthors, ops.ResBooks, ops.ResEmbeddings, ops.ResExternalIDs, ops.ResIndexes,
+		ops.ResBooks, ops.ResEmbeddings, ops.ResExternalIDs, ops.ResIndexes,
 		ops.ResMetadataCache, ops.ResOperations, ops.ResSyncIdentity, ops.ResUserState,
 	}
 	return []kindRow{
@@ -382,7 +382,7 @@ func scoringRows() []kindRow {
 			HeadID: "dedup.quarantine-chapter-artifacts", Title: "Quarantine chapter-file artifacts",
 			HeadResume: sdk.ResumeDrop, Resume: tasks.ResumeDrop,
 			Priority: tasks.PriorityNormal, Timeout: 60 * time.Minute,
-			Writes: []ops.Resource{ops.ResAuthors, ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
+			Writes: []ops.Resource{ops.ResBooks, ops.ResIndexes, ops.ResMetadataCache},
 			Reads:  []ops.Resource{ops.ResBookFiles}, HeadKey: "dedup.quarantine-chapter-artifacts",
 			Par: []string{"cpu", "cpu"}, ParGot: []tasks.Parallelism{quarantineScanPar(), quarantineApplyPar()},
 		},
@@ -398,7 +398,7 @@ func scoringRows() []kindRow {
 			HeadResume: sdk.ResumeAsk, Resume: tasks.ResumeAsk,
 			Priority: tasks.PriorityLow, Timeout: 60 * time.Minute,
 			Writes: []ops.Resource{
-				ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResExternalIDs, ops.ResIndexes,
+				ops.ResBookFiles, ops.ResBooks, ops.ResExternalIDs, ops.ResIndexes,
 				ops.ResMetadataCache, ops.ResOperations, ops.ResSplitBookCandidates, ops.ResSyncIdentity, ops.ResUserState,
 			},
 			HeadKey: "dedup.split-book-merge",

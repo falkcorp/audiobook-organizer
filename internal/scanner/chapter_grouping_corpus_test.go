@@ -471,10 +471,12 @@ func disableGroupingRule(t *testing.T, r groupingRule) {
 }
 
 // TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage: real folders
-// of these shapes were imported as one book per file before the fix. A
-// rescan now groups the folder as one book, whose files those books own;
-// the scan must neither create a book over them, nor give any file a second
-// owner, nor repoint a row. Healing them is the separate repair step.
+// of these shapes were imported as one book per file before the fix. The
+// rules now group the folder as one book, whose files those books own; the
+// scan hands the group back to them (deferGroupsToOwnership) and must
+// neither create a book over them, nor give any file a second owner, nor
+// repoint a row, nor leave one of them refused and flagged for rescan.
+// Healing them is the separate repair step.
 func TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage(t *testing.T) {
 	store, cleanup := setupPebbleStore(t)
 	defer cleanup()
@@ -496,10 +498,18 @@ func TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage(t *testing.T) {
 		require.NoError(t, store.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1}))
 		owner[p] = b.ID
 	}
+	require.NoError(t, store.MarkNeedsRescan(owner[paths[0]]))
 
+	require.Len(t, groupFilesByRules(context.Background(), paths), 1, "the rules must see the folder as one book")
 	books := groupFilesIntoBooks(context.Background(), paths)
-	require.Len(t, books, 1, "the rescan must see the folder as one book")
-	require.NoError(t, ProcessBooksParallel(context.Background(), books, 2, nil, logger.New("test")))
+	require.Len(t, books, len(paths), "the group must go back to the books that own its files")
+	skips := &OwnershipSkips{}
+	ctx := withOwnershipSkips(context.Background(), skips)
+	require.NoError(t, ProcessBooksParallel(ctx, books, 2, nil, logger.New("test")))
+	require.Zero(t, skips.Total(), "a scanned book was refused for its files' ownership")
+	flagged, err := store.GetBookByID(owner[paths[0]])
+	require.NoError(t, err)
+	require.False(t, flagged.NeedsRescan != nil && *flagged.NeedsRescan, "the flagged book was not re-read")
 
 	all, err := store.GetAllBooksCore(0, 0)
 	require.NoError(t, err)
@@ -514,8 +524,9 @@ func TestChapterGrouping_RescanOfAlreadySplitFolderDoesNoDamage(t *testing.T) {
 
 // TestChapterGrouping_RescanOfHalfTaggedFolderDoesNoDamage is the fold
 // shape's rescan: the tagged half was imported as one album book, the
-// untagged half as one book per file. The rescan sees one book over all of
-// them; it must create nothing and repoint nothing.
+// untagged half as one book per file. The rules see one book over all of
+// them; the scan hands it back to those books and must create nothing,
+// repoint nothing and refuse nothing.
 func TestChapterGrouping_RescanOfHalfTaggedFolderDoesNoDamage(t *testing.T) {
 	store, cleanup := setupPebbleStore(t)
 	defer cleanup()
@@ -552,9 +563,13 @@ func TestChapterGrouping_RescanOfHalfTaggedFolderDoesNoDamage(t *testing.T) {
 	before, err := store.GetAllBooksCore(0, 0)
 	require.NoError(t, err)
 
+	require.Len(t, groupFilesByRules(context.Background(), paths), 1, "the rules must see the folder as one book")
 	books := groupFilesIntoBooks(context.Background(), paths)
-	require.Len(t, books, 1, "the rescan must see the folder as one book")
-	require.NoError(t, ProcessBooksParallel(context.Background(), books, 2, nil, logger.New("test")))
+	require.Len(t, books, len(before), "the group must go back to the books that own its files")
+	skips := &OwnershipSkips{}
+	ctx := withOwnershipSkips(context.Background(), skips)
+	require.NoError(t, ProcessBooksParallel(ctx, books, 2, nil, logger.New("test")))
+	require.Zero(t, skips.Total(), "a scanned book was refused for its files' ownership")
 
 	after, err := store.GetAllBooksCore(0, 0)
 	require.NoError(t, err)

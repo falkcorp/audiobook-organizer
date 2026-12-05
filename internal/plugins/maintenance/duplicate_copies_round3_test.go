@@ -316,7 +316,7 @@ func (s dcFailRetire) ModifyBook(id string, fn func(*database.Book) error) (*dat
 // groups were written).
 func TestFolderBooksFixer_PartialKeepsTheCause(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "citadel")
 	row := f.fbSingleRow(t, "op-plan")
 	require.True(t, row.Applicable(), "skipped: %s %s", row.Skipped, row.SkipReason)
 	w := repairs.NewWriter(dcFailRetire{f.s}, f.s, fbFixerID, "bulk_update", "repairs-").

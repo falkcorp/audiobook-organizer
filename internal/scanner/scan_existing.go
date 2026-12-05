@@ -82,6 +82,27 @@ func (h *retiredContentHit) asSkip(path string) *ownershipSkip {
 			h.holder, h.versionID, h.matched, h.total)}
 }
 
+// lookupPathAndOwner sets byPath, and byOwner when nothing is at path and
+// sameBook (fileOwnershipVerdict.sameBook) names a live book. It is the
+// path-and-owner half of lookupScanExisting, which the walk's check of a part
+// handed back to its owner (handedBackPartRefused) repeats unchanged.
+func (e *scanExisting) lookupPathAndOwner(store scannerStore, path, sameBook string) error {
+	var err error
+	if e.byPath, err = store.GetBookByFilePath(path); err != nil {
+		return fmt.Errorf("book lookup failed: %w", err)
+	}
+	if e.byPath == nil && sameBook != "" {
+		b, oerr := store.GetBookByID(sameBook)
+		if oerr != nil {
+			return fmt.Errorf("owner lookup %s failed: %w", sameBook, oerr)
+		}
+		if b != nil && !b.IsSoftDeleted() {
+			e.byOwner = b
+		}
+	}
+	return nil
+}
+
 // lookupScanExisting resolves book's existing row: path, organizer ID, the
 // owner of its files, then (only when none of those found one) the content
 // hashes and the per-segment vote. A store error on the path or owner read,
@@ -90,9 +111,8 @@ func (h *retiredContentHit) asSkip(path string) *ownershipSkip {
 func lookupScanExisting(book *Book, verdict fileOwnershipVerdict, fileHash *string) (*scanExisting, error) {
 	store := getStore()
 	e := &scanExisting{}
-	var err error
-	if e.byPath, err = store.GetBookByFilePath(book.FilePath); err != nil {
-		return nil, fmt.Errorf("book lookup failed: %w", err)
+	if err := e.lookupPathAndOwner(store, book.FilePath, verdict.sameBook); err != nil {
+		return nil, err
 	}
 	if book.BookOrganizerID != "" {
 		b, oerr := store.GetBookByID(book.BookOrganizerID)
@@ -101,15 +121,6 @@ func lookupScanExisting(book *Book, verdict fileOwnershipVerdict, fileHash *stri
 			e.orgErr = oerr
 		case b != nil && b.FilePath != book.FilePath:
 			e.byOrgID = b
-		}
-	}
-	if e.byPath == nil && verdict.sameBook != "" {
-		b, oerr := store.GetBookByID(verdict.sameBook)
-		if oerr != nil {
-			return nil, fmt.Errorf("owner lookup %s failed: %w", verdict.sameBook, oerr)
-		}
-		if b != nil && !b.IsSoftDeleted() {
-			e.byOwner = b
 		}
 	}
 	if e.byPath != nil || e.byOrgID != nil {

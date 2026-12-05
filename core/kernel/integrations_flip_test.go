@@ -1,7 +1,7 @@
 // file: core/kernel/integrations_flip_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: bd40b50e-b099-4020-90f0-b1a037830ff4
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package kernel
 
@@ -218,19 +218,24 @@ type routeWant struct {
 }
 
 // The access table of the F7-09 B3 brief, section 3, as literals: every route
-// the flip mounts, its permission, and that none sets Guards.
+// the flip mounts, its permission, and that none sets Guards. F7-09 W1/W4/W5
+// keep HEAD's reach: the instance routes and library browse ask
+// integOperatorPerm (rbac.OperatorRequirement, HEAD's settings.manage atom), and
+// the health and test routes the floor core:integrations.manage.
+const integOperatorPerm = "all(core:settings.manage,core:tasks.manage,core:system.view,core:system.manage,core:library.manage,core:library.browse,core:integrations.manage)"
+
 var integRoutesWant = []routeWant{
 	{"GET", "/api/core/v1/integrations/adapters", "listIntegrationAdapters", "core:integrations.read", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"GET", "/api/core/v1/integrations/{kind}/instances", "listIntegrationInstances", "core:integrations.read", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"POST", "/api/core/v1/integrations/{kind}/instances", "createIntegrationInstance", "core:integrations.manage", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"GET", "/api/core/v1/integrations/{kind}/instances/{id}", "getIntegrationInstance", "core:integrations.read", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"PUT", "/api/core/v1/integrations/{kind}/instances/{id}", "updateIntegrationInstance", "core:integrations.manage", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"DELETE", "/api/core/v1/integrations/{kind}/instances/{id}", "deleteIntegrationInstance", "core:integrations.manage", httpapi.RateDefault, httpapi.RouteKindNative},
+	{"GET", "/api/core/v1/integrations/{kind}/instances", "listIntegrationInstances", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
+	{"POST", "/api/core/v1/integrations/{kind}/instances", "createIntegrationInstance", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
+	{"GET", "/api/core/v1/integrations/{kind}/instances/{id}", "getIntegrationInstance", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
+	{"PUT", "/api/core/v1/integrations/{kind}/instances/{id}", "updateIntegrationInstance", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
+	{"DELETE", "/api/core/v1/integrations/{kind}/instances/{id}", "deleteIntegrationInstance", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
 	{"POST", "/api/core/v1/integrations/{kind}/test", "testIntegration", "core:integrations.manage", httpapi.RateExpensive, httpapi.RouteKindNative},
 	{"POST", "/api/core/v1/integrations/{kind}/instances/{id}/test", "testIntegrationInstance", "core:integrations.manage", httpapi.RateExpensive, httpapi.RouteKindNative},
-	{"GET", "/api/core/v1/integrations/{kind}/instances/{id}/health", "getIntegrationInstanceHealth", "core:integrations.read", httpapi.RateExpensive, httpapi.RouteKindNative},
-	{"DELETE", "/api/core/v1/integrations/{kind}/instances/{id}/hold", "releaseIntegrationInstanceHold", "core:integrations.manage", httpapi.RateDefault, httpapi.RouteKindNative},
-	{"GET", "/api/core/v1/library/browse", "browseLibrary", "core:library.browse", httpapi.RateDefault, httpapi.RouteKindRaw},
+	{"GET", "/api/core/v1/integrations/{kind}/instances/{id}/health", "getIntegrationInstanceHealth", "core:integrations.manage", httpapi.RateExpensive, httpapi.RouteKindNative},
+	{"DELETE", "/api/core/v1/integrations/{kind}/instances/{id}/hold", "releaseIntegrationInstanceHold", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindNative},
+	{"GET", "/api/core/v1/library/browse", "browseLibrary", integOperatorPerm, httpapi.RateDefault, httpapi.RouteKindRaw},
 }
 
 func newIntegRouter() *httpapi.Router {

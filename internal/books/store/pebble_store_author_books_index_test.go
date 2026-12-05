@@ -48,6 +48,21 @@ func abMakeBook(t *testing.T, p *PebbleStore, title string, authorID int) *Book 
 	return created
 }
 
+// abMakeLegacyBook is abMakeBook for a book an older build created: AuthorID
+// set and no credit row. CreateBook credits its own AuthorID now, so the
+// uncredited shape these tests exercise is seeded explicitly.
+func abMakeLegacyBook(t *testing.T, p *PebbleStore, title string, authorID int) *Book {
+	t.Helper()
+	yes := true
+	b := &Book{Title: title, FilePath: "/lib/batman/" + title, IsPrimaryVersion: &yes}
+	if authorID != 0 {
+		b.AuthorID = &authorID
+	}
+	created, err := p.SeedLegacyUncreditedBookForTest(b)
+	require.NoError(t, err)
+	return created
+}
+
 func abCredits(bookID string, authorIDs ...int) []BookAuthor {
 	rows := make([]BookAuthor, 0, len(authorIDs))
 	for i, id := range authorIDs {
@@ -133,7 +148,8 @@ func TestAuthorBooksIndex_StaysInSyncAcrossWrites(t *testing.T) {
 	// insert
 	yearOne := abMakeBook(t, p, "Year One", bruce)
 	requireIndexMatchesRows(t, p, "CreateBook with AuthorID")
-	require.Empty(t, abIndexKeys(t, p), "a book row's AuthorID stages no index key")
+	require.Equal(t, []string{string(authorBooksKey(bruce, yearOne.ID))}, abIndexKeys(t, p),
+		"CreateBook credits its AuthorID, and stages that credit's index key and no other")
 	noAuthor := abMakeBook(t, p, "Hush", 0)
 	requireIndexMatchesRows(t, p, "CreateBook without AuthorID")
 
@@ -478,11 +494,11 @@ func TestReconcileAuthorBooksIndex_UncoveredAuthorIDHoldsTrust(t *testing.T) {
 			yes, no := true, false
 
 			// Uncovered but not listable: never holds trust.
-			np := abMakeBook(t, p, "Batman: Year Two", fx.author)
+			np := abMakeLegacyBook(t, p, "Batman: Year Two", fx.author)
 			np.IsPrimaryVersion = &no
 			_, err := p.UpdateBook(np.ID, np)
 			require.NoError(t, err)
-			tr := abMakeBook(t, p, "Batman: Venom", fx.author)
+			tr := abMakeLegacyBook(t, p, "Batman: Venom", fx.author)
 			tr.MarkedForDeletion = &yes
 			_, err = p.UpdateBook(tr.ID, tr)
 			require.NoError(t, err)
@@ -494,7 +510,7 @@ func TestReconcileAuthorBooksIndex_UncoveredAuthorIDHoldsTrust(t *testing.T) {
 			// Uncovered and listable: holds trust. The write that uncovers the
 			// book already revoked it (pebble_store_author_books_trust.go), and
 			// the reconcile does not grant it back.
-			hush := abMakeBook(t, p, "Batman: Hush Returns", fx.author)
+			hush := abMakeLegacyBook(t, p, "Batman: Hush Returns", fx.author)
 			if c := tc.credits(fx, hush.ID); c != nil {
 				require.NoError(t, p.SetBookAuthors(hush.ID, c))
 			}
@@ -548,7 +564,7 @@ func TestAuthorBooksIndex_FreshProcessScansUntilReconcile(t *testing.T) {
 	// A restart, and since the last boot a writer set an AuthorID it did not
 	// credit.
 	p.authorBooksVerifiedThisBoot.Store(false)
-	drift := abMakeBook(t, p, "Batman: The Cult", fx.author)
+	drift := abMakeLegacyBook(t, p, "Batman: The Cult", fx.author)
 
 	trusted, err := p.AuthorBooksIndexTrusted()
 	require.NoError(t, err)
@@ -582,7 +598,7 @@ func TestReconcileAuthorBooksIndex_DeletesTheV1Sentinel(t *testing.T) {
 			p := newAuthorBooksPebble(t)
 			fx := buildABBatmanFixture(t, p)
 			if !clean {
-				abMakeBook(t, p, "Batman: The Black Mirror", fx.author)
+				abMakeLegacyBook(t, p, "Batman: The Black Mirror", fx.author)
 			}
 			require.NoError(t, p.db.Set([]byte(authorBooksIndexSentinelV1), []byte("rev-old"), pebble.Sync))
 			rep, err := p.ReconcileAuthorBooksIndex(context.Background())

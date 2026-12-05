@@ -1,7 +1,7 @@
 # file: scripts/whisper_server.py
-# version: 5.4.0
+# version: 5.5.0
 # guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-# last-edited: 2026-11-17
+# last-edited: 2026-12-04
 #
 # /// script
 # requires-python = ">=3.14,<3.15"
@@ -16,6 +16,12 @@
 #   # 'metadata_errors'". Lift the cap once faster-whisper handles it.
 #   "av>=11,<19",
 #   "fastapi>=0.111",
+#   # fastapi 0.165 calls opentelemetry's get_logger(name, version, provider, ...)
+#   # positionally, and opentelemetry-api 1.46.0 made all but `name` keyword-only, so
+#   # with it unpinned every request dies with "get_logger() takes 1 positional
+#   # argument but 3 positional arguments ... were given" (2026-12-04). fastapi only
+#   # requires >=1.44. Lift the cap once fastapi passes them by keyword.
+#   "opentelemetry-api>=1.44,<1.46",
 #   "uvicorn[standard]>=0.29",
 #   "python-multipart>=0.0.9",
 # ]

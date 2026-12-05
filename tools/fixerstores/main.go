@@ -1,7 +1,7 @@
 // file: tools/fixerstores/main.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 4e7c1a93-d2b8-4f60-8a15-6c3b9e0d7f24
-// last-edited: 2026-11-12
+// last-edited: 2026-12-05
 
 // Command fixerstores answers one question about the repairs fixers of
 // internal/plugins/maintenance: which of the plugin's store accessors can a
@@ -51,7 +51,7 @@
 // built elsewhere, where its funcs are followed or reported.
 //
 // Only the join points are pruned (see joinPoints): the module's
-// registry.RunItems and the books module's two gated-write trampolines, whose
+// registry.RunItems and the books module's gated-write trampolines, whose
 // call-graph edges join every caller to every callback its other callers pass.
 // What a join point calls is reached through the callbacks named at each call.
 //
@@ -130,8 +130,18 @@ var rootMethods = []string{"Plan", "Replan", "Apply", "Meta", "BeginApply", "Aft
 //     CreateOperationChange (repairs.Writer.Journal) "reaches" the unrelated
 //     BackfillExternalIDs, ClearClassLists and ten more closures of the group 2,
 //     3 and 6 writers, 15 reports of calls that cannot happen.
+//   - writer.Gate.Do is the trampoline under booksGate.do: every gated write
+//     of the books module reaches the run's writer through it, booksGate.do's
+//     closure and metafetchgate.Store.do's alike, and it only calls the fn it
+//     was handed. Pruning booksGate.do alone is not enough once metafetchgate
+//     is in the graph (the group 1 fetch builder wraps the run's writer in it):
+//     VTA then joins Gate.Do to booksGate.do's closure through metafetchgate's
+//     gated CreateOperationChange, so the same repairs.Writer.Journal path
+//     "reaches" every writer closure of groups 2, 3, 5 and 6 again (20 reports,
+//     F5-18 A6d).
 var joinPoints = map[string]bool{
 	modulePath + "/internal/operations/registry.RunItems": true,
+	modulePath + "/internal/books/writer.Gate.Do":         true,
 	maintenancePkg + ".booksGate.do":                      true,
 	maintenancePkg + ".gateQuiet":                         true,
 }

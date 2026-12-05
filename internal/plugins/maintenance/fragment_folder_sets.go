@@ -876,10 +876,15 @@ func (f *fragmentFixer) classifyFolderSets(lib *fragLibrary, live *fragLive, row
 }
 
 // fragMixedAuthors names two different known authors among the plan's
-// files. "" none.
+// files. "" none. An author field that is junk copied from the file's own
+// name or folder (realAuthorID: "chap-01" on the book titled "chap-01") is
+// no author, as in the numbered-set checks.
 func fragMixedAuthors(lib *fragLibrary, plan *fragGroupPlan) string {
 	var seen []string
 	for _, m := range plan.Members {
+		if lib.realAuthorID(m.Frag.Book, m.Frag.origDir()) == nil {
+			continue
+		}
 		a := lib.authorName(m.Frag.Book)
 		if a == "" {
 			continue

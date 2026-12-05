@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape/folderrule"
-	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 )
 
@@ -34,10 +33,13 @@ func stemOf(path string) string {
 // one album tag (0 for a wholly untagged folder).
 //
 // ok is false when any test fails or ctx is canceled; nothing is claimed then
-// and the ordinary grouping runs.
-func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds int, playlist bool) (Book, bool) {
+// and the ordinary grouping runs. facts is the evidence the rule accepted, for
+// the caller's log line (groupFilesByRules): the rule stays free of logging
+// because it decides from the files alone, a verdict a store-free caller can
+// ask for without a logger.
+func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds int, playlist bool) (Book, folderChapterFacts, bool) {
 	if !groupingRuleOn(ruleFolderChapters) {
-		return Book{}, false
+		return Book{}, folderChapterFacts{}, false
 	}
 	folder := folderrule.Folder{
 		Names:       make([]string, len(files)),
@@ -61,19 +63,23 @@ func folderChapterBook(ctx context.Context, files []string, tagged, albumKinds i
 		return readGroupDurations(ctx, files)
 	})
 	if err != nil || !v.OK {
-		return Book{}, false
+		return Book{}, folderChapterFacts{}, false
 	}
 	segs := make([]string, len(v.Order))
 	for i, idx := range v.Order {
 		segs[i] = files[idx]
 	}
-	logger.InfoCtx(ctx, "scanner folder of chapter-titled files grouped as one book",
-		"dir", filepath.Dir(files[0]), "count", len(files), "median_sec", v.MedianSec, "disc_track_pairs", v.DiscTrackPairs)
 	return Book{
 		FilePath:     files[0],
 		Format:       strings.ToLower(filepath.Ext(files[0])),
 		SegmentFiles: segs,
-	}, true
+	}, folderChapterFacts{MedianSec: v.MedianSec, DiscTrackPairs: v.DiscTrackPairs}, true
+}
+
+// folderChapterFacts is the evidence folderChapterBook accepted a folder on.
+type folderChapterFacts struct {
+	MedianSec      int
+	DiscTrackPairs bool
 }
 
 // foldUntaggedIntoAlbum moves untagged files into the folder's one album

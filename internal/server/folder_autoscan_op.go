@@ -77,6 +77,11 @@ type folderAutoScanEnv struct {
 	t7Env
 	Store  folderAutoScanStore
 	Writer folderAutoScanWriter
+	// Go starts fn on a goroutine the process owns and waits for at teardown
+	// (the server's bgWG). The dedup pass the run leaves behind outlives the op,
+	// so it must be tracked: a bare `go` was never joined, and ran against a
+	// store and config that a test or a shutdown was already closing.
+	Go func(name string, fn func())
 }
 
 // folderAutoScanCore is the body of the op, shared by HEAD's shell and the native
@@ -142,7 +147,7 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 
 	// Trigger dedup check on newly scanned books (non-blocking goroutine).
 	if env.Store.DedupAvailable() && len(books) > 0 {
-		go func() {
+		env.Go("folder-autoscan-dedup", func() {
 			for _, b := range books {
 				dbBook, err := env.Store.GetBookByFilePath(b.FilePath)
 				if err != nil || dbBook == nil {
@@ -152,7 +157,7 @@ func folderAutoScanCore(ctx context.Context, p folderAutoScanOpParams, env folde
 					slog.Warn("dedup check failed for scanned book", "dbBook", dbBook.ID, "err", err)
 				}
 			}
-		}()
+		})
 	}
 
 	// Update book count and last-scan timestamp for this import path.
@@ -251,7 +256,7 @@ func (s *Server) folderAutoScanDef() opsregistry.OperationDef {
 				}
 			}
 			h := headFolderAutoScan{w: s.activityWriter, s: s}
-			return folderAutoScanCore(ctx, p, folderAutoScanEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h})
+			return folderAutoScanCore(ctx, p, folderAutoScanEnv{t7Env: t7HeadEnv(reporter, true), Store: h, Writer: h, Go: s.bgWG.Go})
 		},
 	}
 }
@@ -285,7 +290,7 @@ func (s *Server) folderAutoScanNative(deps t7Deps, sched func(tasks.Kind) *tasks
 			if err != nil {
 				return struct{}{}, err
 			}
-			return struct{}{}, folderAutoScanCore(rc.Context(), p, folderAutoScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
+			return struct{}{}, folderAutoScanCore(rc.Context(), p, folderAutoScanEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w, Go: s.bgWG.Go})
 		},
 	})
 }

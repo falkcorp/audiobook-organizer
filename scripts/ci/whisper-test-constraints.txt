@@ -1,0 +1,19 @@
+# file: scripts/ci/whisper-test-constraints.txt
+# version: 1.0.0
+# guid: 7d0e5b3a-92c4-4f18-a6b1-3c8f2e9d4a75
+# last-edited: 2026-12-04
+#
+# Constraints for the pip installs of the Whisper worker test jobs (ci.yml's
+# "Whisper worker contract tests" and whisper-windows.yml). Use with `-c`.
+#
+# opentelemetry-api 1.46.0 made every get_logger() parameter but `name` keyword-only.
+# fastapi 0.165 (telemetry/_asgi.py) still calls get_logger("fastapi", __version__,
+# provider, schema_url=...) positionally and only requires opentelemetry-api>=1.44,
+# so an unpinned install made every TestClient request raise
+#   TypeError: get_logger() takes 1 positional argument but 3 positional arguments
+#   (and 1 keyword-only argument) were given
+# (first red 2026-12-04, Whisper Windows run 47394305031). Lift the cap once fastapi
+# passes them by keyword. Keep in step with the inline `# dependencies` of
+# scripts/whisper_server.py, scripts/whisper_mlx_server.py and
+# scripts/tests/whisper_uv_smoke.py, which cannot read this file.
+opentelemetry-api>=1.44,<1.46

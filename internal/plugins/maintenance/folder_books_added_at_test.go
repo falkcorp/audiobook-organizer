@@ -20,7 +20,7 @@ import (
 // on the day of the repair (AudioBooth's Recently Added).
 func TestFolderBooksFixer_CreatedBookKeepsTheFolderBooksDateAdded(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	older := time.Date(2022, 11, 1, 8, 0, 0, 0, time.UTC)
 	newer := time.Date(2023, 5, 1, 8, 0, 0, 0, time.UTC)
 	for role, at := range map[string]time.Time{"fb": newer, "fb2": older} {
@@ -33,7 +33,7 @@ func TestFolderBooksFixer_CreatedBookKeepsTheFolderBooksDateAdded(t *testing.T) 
 	out := f.fbApply(t, "op-plan", "op-apply", []string{row.RowID})
 	require.Equal(t, 1, out.Applied, "%+v", out.Rows)
 
-	created, err := f.s.GetBookByFilePath(f.path(filepath.Join(fbITunes, "Gene Wolfe", "Sword")))
+	created, err := f.s.GetBookByFilePath(f.path(filepath.Join(fbITunes, "Alfred Pennyworth", "Zero Year")))
 	require.NoError(t, err)
 	require.NotNil(t, created)
 	require.NotNil(t, created.AddedAt, "the created book inherits a date added")
