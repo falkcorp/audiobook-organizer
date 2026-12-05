@@ -330,22 +330,60 @@ def test_a_backend_error_is_a_whisper_error_not_a_decoder_code(worker, caplog):
 
 
 def test_health_answers_while_a_decode_hangs_and_reports_it_busy(worker):
-    client, _ = worker()
+    client, engine = worker()
+    ready = engine.runners[0].ready_timeout_s
     t = threading.Thread(target=lambda: _job(client, "hang"))
     t.start()
     try:
+        # DecodeChild.run reports busy in two phases: ready_timeout_s + clip limit while
+        # it checks or (re)starts the child, then the clip limit alone once the decode
+        # is sent. A poll can land in the first phase (CPU load widens it), so wait for
+        # the decode phase and only accept those two limits on the way.
         deadline = time.monotonic() + 10
-        body = {}
+        body, seen = {}, set()
         while time.monotonic() < deadline:
             body = client.get("/health").json()
             if body["busy_limit_seconds"] is not None:
-                break
+                seen.add(body["busy_limit_seconds"])
+                if body["busy_limit_seconds"] == 1.0:
+                    break
             time.sleep(0.05)
         assert body["busy_limit_seconds"] == 1.0 and body["busy_seconds"] >= 0
+        assert seen <= {1.0, ready + 1.0}, seen
         assert body["device"] == "cpu" and body["model"] == "fake"
     finally:
         t.join(20)
     assert client.get("/health").json()["busy_limit_seconds"] is None
+
+
+def test_health_reports_the_start_phase_limit_while_a_child_is_being_checked(worker, monkeypatch):
+    client, engine = worker()
+    ready = engine.runners[0].ready_timeout_s
+    real = wdc.DecodeChild._ensure_child
+    gate = threading.Event()
+
+    def slow(self):
+        gate.wait(10)  # a CPU-starved alive() check, held open on purpose
+        return real(self)
+
+    monkeypatch.setattr(wdc.DecodeChild, "_ensure_child", slow)
+    t = threading.Thread(target=lambda: _job(client, "hang"))
+    t.start()
+    try:
+        deadline = time.monotonic() + 10
+        body = client.get("/health").json()
+        while body["busy_limit_seconds"] is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+            body = client.get("/health").json()
+        assert body["busy_limit_seconds"] == ready + 1.0, "start phase: load budget + clip limit"
+        gate.set()
+        while body["busy_limit_seconds"] != 1.0 and time.monotonic() < deadline:
+            time.sleep(0.02)
+            body = client.get("/health").json()
+        assert body["busy_limit_seconds"] == 1.0, "decode phase: the clip limit alone"
+    finally:
+        gate.set()
+        t.join(20)
 
 
 def test_one_hung_child_does_not_block_the_other_workers(worker, monkeypatch):

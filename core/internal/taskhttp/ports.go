@@ -25,6 +25,10 @@ type Approver interface {
 // tasks.RunStore satisfies it. A route calls it only after Client.Get
 // returned the run, so the definition's View rule has been applied.
 type RunReader interface {
+	// Get is the stored run, params included, for the one rule that judges a
+	// caller against them (Permissions.ParamRequirement). Client.Get is the
+	// view and carries no params.
+	Get(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error)
 	Counts(ctx context.Context) (map[tasks.RunState]int64, error)
 	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
 	Pages(ctx context.Context, id tasks.RunID, q tasks.PageQuery) iter.Seq2[tasks.PageEntry, error]

@@ -30,6 +30,7 @@ var laneOrder = []struct {
 	{"consolidation-leftovers", repairs.GroupDuplicates, "Merge leftover one-chapter books"},
 	{"duplicate-copies", repairs.GroupDuplicates, "Merge duplicate copies of a book"},
 	{mergeCleanupFixerID, repairs.GroupDuplicates, "Fix mistaken merges"},
+	{partialCopiesFixerID, repairs.GroupDuplicates, "Fix copies made from unfinished downloads"},
 
 	{"maintenance.repair-swapped-title-author", repairs.GroupTitles, "Fix swapped title and author"},
 	{"maintenance.repair-junk-titles", repairs.GroupTitles, "Fix junk titles"},
@@ -60,7 +61,7 @@ var laneOrder = []struct {
 	{importStateFixerID, repairs.GroupImports, "Fix imported books with no library state"},
 }
 
-// The 26 fixers the plugin registers are listed in exactly the owner's order,
+// The 27 fixers the plugin registers are listed in exactly the owner's order,
 // each under its group, and the list is the same on every call.
 func TestRepairsLane_ListingOrderAndGroups(t *testing.T) {
 	p := &Plugin{deps: fakeDeps{}}
