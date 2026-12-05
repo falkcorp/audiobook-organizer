@@ -69,7 +69,7 @@ func bootCoreKinds(t *testing.T) (tasks.Client, *startRecorder) {
 	c, _ := taskConfig(t)
 	c.TasksBoot, c.Interim = true, InterimBackends{Holds: rec, Poll: rec, Export: rec}
 	k := mustNew(t, c)
-	if err := k.StartTasks(t.Context()); err != nil {
+	if err := k.startTasks(t.Context()); err != nil {
 		t.Fatalf("StartTasks: %v", err)
 	}
 	return k.TaskClient(), rec
