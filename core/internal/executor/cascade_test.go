@@ -1,7 +1,7 @@
 // file: core/internal/executor/cascade_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: b84d20f6-91c3-4e7a-8a5b-6c1f3d9e07a2
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package executor
 
@@ -140,10 +140,10 @@ func (l *writeLog) leaf(res tasks.Resource, started chan<- tasks.RunID) func(rc 
 }
 
 // refusal is the first refusal a write saw, under the log's lock.
-func (l *writeLog) refusal() (refused, cause error, at time.Time) {
+func (l *writeLog) refusal() (at time.Time, refused, cause error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.refused, l.cause, l.at
+	return l.at, l.refused, l.cause
 }
 
 func (l *writeLog) writesAfter(t time.Time) int {
@@ -190,7 +190,7 @@ func TestCancelCascade_ParentCancelStopsTheChildsWrites(t *testing.T) {
 		if n := l.writesAfter(canceledAt); n != 0 {
 			t.Errorf("%d child writes ran after the parent's cancel, want none", n)
 		}
-		refused, cause, at := l.refusal()
+		at, refused, cause := l.refusal()
 		if !errors.Is(refused, tasks.ErrFenced) {
 			t.Errorf("the child's first write after the cancel: %v, want ErrFenced", refused)
 		}
