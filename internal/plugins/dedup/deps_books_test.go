@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/deps_books_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 2f8d4b61-a7c3-4e90-9d15-6b0c3e7a1f48
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package dedup
 
@@ -17,6 +17,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -102,6 +103,7 @@ func newBooksFix(t *testing.T) *booksFix {
 		Source: store, Indexes: store, Embeddings: f.emb,
 		NewEngine: f.eng.newEngine, Engine: f.eng,
 		Schedules: func(k tasks.Kind) *tasks.Schedule { f.sched = append(f.sched, k); return nil },
+		Config:    config.Get,
 	}
 	return f
 }
@@ -264,6 +266,7 @@ func TestBooksTaskLists_RefusesAMissingInputByName(t *testing.T) {
 		{"Embeddings", "Embeddings", func(in *BooksTaskInputs) { in.Embeddings = nil }},
 		{"Engine", "Engine", func(in *BooksTaskInputs) { in.Engine = nil }},
 		{"Schedules", "Schedules", func(in *BooksTaskInputs) { in.Schedules = nil }},
+		{"Config", "Config", func(in *BooksTaskInputs) { in.Config = nil }},
 		// a typed nil in a non-nil interface is as missing as a nil one
 		{"Source typed nil", "Source", func(in *BooksTaskInputs) { in.Source = (*database.PebbleStore)(nil) }},
 		{"Indexes typed nil", "Indexes", func(in *BooksTaskInputs) { in.Indexes = (*database.PebbleStore)(nil) }},
@@ -278,6 +281,19 @@ func TestBooksTaskLists_RefusesAMissingInputByName(t *testing.T) {
 			require.Contains(t, err.Error(), "missing input(s): ["+c.named+"]")
 		})
 	}
+}
+
+// The writer reads its settings through the injected Config, at the call: a
+// Source pinned to a different snapshot than the process's is what it answers.
+func TestBooksWriter_ReadsSettingsThroughTheInjectedConfig(t *testing.T) {
+	f := newBooksFix(t)
+	c := config.Get().Clone()
+	c.Dedup.Signals.BandHighMin = 91
+	f.in.Config = config.Fixed(c)
+	w := f.deps(t).Index.NewWriter(&gateRec{run: true}).(*booksWriter)
+	cfg, err := w.PersistedScoreConfig()
+	require.NoError(t, err)
+	require.Equal(t, 91.0, cfg.BandHighMin)
 }
 
 // Every method of every writer interface has a call here and a row, and the
