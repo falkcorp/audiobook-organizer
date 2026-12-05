@@ -96,6 +96,13 @@ type remoteHealth struct {
 	// PathRoots is the live readability of each mapped root (prefix is the
 	// SERVER-side path). A lost NFS mount shows up here as readable=false.
 	PathRoots []pathRoot `json:"path_roots"`
+	// PathWindows is true when the worker's path pipeline honours a job's
+	// "offset" (cuts the clip from that point of the file, not from its start)
+	// and returns timestamped "segments" for a job that asks for them. Absent
+	// (an older worker) is false, and such a worker would silently cut from the
+	// start of the file for an offset job, so a Window job is never sent to it
+	// (see pathWindowRefusal).
+	PathWindows bool `json:"path_windows"`
 	// ExtractFingerprint hashes the worker's clip-extraction arguments; it is
 	// part of path-job journal keys only. See endpointJournal.pathKey.
 	ExtractFingerprint string `json:"extract_fingerprint"`
