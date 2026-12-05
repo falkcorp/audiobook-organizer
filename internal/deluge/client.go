@@ -88,6 +88,10 @@ type TorrentDetail struct {
 	FileProgress   []float64     `json:"file_progress"`
 	FilePriorities []int         `json:"file_priorities"`
 	TotalDone      int64         `json:"total_done"`
+	// PieceLength is the torrent's piece size in bytes; 0 means Deluge did not
+	// report it. A piece is the smallest span Deluge verifies, so a hole shorter
+	// than one cannot be a stretch of unwritten data.
+	PieceLength int64 `json:"piece_length"`
 }
 
 // AbsPath returns the on-disk path of one of the torrent's files, on THIS
@@ -331,7 +335,7 @@ var torrentFields = []string{"hash", "name", "save_path", "state", "progress", "
 // built from a copy so the two lists cannot drift.
 var torrentDetailFields = append(append([]string{}, torrentFields...),
 	"ratio", "seeding_time", "completed_time", "is_finished",
-	"files", "file_progress", "file_priorities", "total_done")
+	"files", "file_progress", "file_priorities", "total_done", "piece_length")
 
 // ListTorrents returns all torrents with the standard field set.
 func (c *Client) ListTorrents() (map[string]TorrentStatus, error) {
@@ -475,6 +479,14 @@ const detailChunkSize = 50
 // request, sorted by hash. Hashes Deluge does not know are silently omitted
 // from the result, so callers must compare input against output.
 func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
+	return c.ListTorrentDetailsContext(context.Background(), hashes)
+}
+
+// ListTorrentDetailsContext is ListTorrentDetails bound to ctx: the login and
+// every chunk's request abort when ctx is done, and the returned error then
+// wraps ctx's error, so a caller can bound the whole read far below the
+// client's 5-minute transport timeout.
+func (c *Client) ListTorrentDetailsContext(ctx context.Context, hashes []string) ([]TorrentDetail, error) {
 	ids := make([]string, 0, len(hashes))
 	for _, h := range hashes {
 		id, err := NormalizeTorrentID(h)
@@ -487,12 +499,12 @@ func (c *Client) ListTorrentDetails(hashes []string) ([]TorrentDetail, error) {
 	if len(ids) == 0 {
 		return out, nil
 	}
-	if err := c.Login(); err != nil {
+	if err := c.LoginContext(ctx); err != nil {
 		return nil, err
 	}
 	for start := 0; start < len(ids); start += detailChunkSize {
 		end := min(start+detailChunkSize, len(ids))
-		result, err := c.callAuthed("core.get_torrents_status",
+		result, err := c.callAuthedCtx(ctx, "core.get_torrents_status",
 			map[string]any{"id": ids[start:end]}, torrentDetailFields)
 		if err != nil {
 			return nil, err
