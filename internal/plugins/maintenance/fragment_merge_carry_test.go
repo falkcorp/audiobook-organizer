@@ -1135,6 +1135,17 @@ func (s commitHookStore) ModifyBookCredits(id string, fn func(*database.Book, *d
 	return m.ModifyBookCredits(id, fn)
 }
 
+// ModifyBookNarrators is delegated so the store satisfies
+// database.BookCreditsModifier whole: the revert looks the capability up by that
+// interface, so a store without it would be bypassed and its hook never run.
+func (s commitHookStore) ModifyBookNarrators(id string, fn func([]database.BookNarrator) ([]database.BookNarrator, error)) ([]database.BookNarrator, error) {
+	m, ok := database.AsCapability[database.BookCreditsModifier](s.Store)
+	if !ok {
+		return nil, database.ErrBookCreditsUnsupported
+	}
+	return m.ModifyBookNarrators(id, fn)
+}
+
 // writerOn is a journaled credits Writer whose store is s (so a commit hook on s
 // sits in the carry's write path).
 func (f *fragFixture) writerOn(t *testing.T, s database.Store, opID string) *repairs.Writer {
