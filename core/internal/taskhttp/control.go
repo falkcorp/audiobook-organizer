@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/control.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 13b7c60a-c524-4e3b-bb06-f9180a83fc7e
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package taskhttp
 
@@ -91,12 +91,13 @@ func routePattern(r *http.Request) string {
 	return p
 }
 
-// sameActor reports whether a run was started by the caller, by the rule the
-// executor's cancel permission applies (mayCancel's first arm): the caller's whole
-// stamped Actor, user and credential class, equals the run's. The same user over
-// an API key after a session start is another actor to the executor (it gets no
-// owner's reach over the run's descendants), so it is another actor here too, and
-// its cancel is audited.
+// sameActor reports whether a run was started by the caller: the caller's whole
+// stamped Actor, user and credential class, equals the run's (the Actor the
+// executor stamps and stores, so the two agree on who "the run's actor" is). It
+// decides only whether the cancel is audited; it grants nothing, since the run's
+// own actor needs the kind's Manage and Cancel like anyone else (owner ruling
+// 2026-11-22, F5-18 M1). The same user over an API key after a session start is
+// another actor, and its cancel is audited.
 func sameActor(p *auth.Principal, v tasks.RunView) bool {
 	a := actorOf(p)
 	return a != (tasks.Actor{}) && a == v.Actor
