@@ -1,7 +1,7 @@
 // file: core/httpapi/legacy.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 8bdc5e36-9eb7-41f3-9bef-2c0c9e0c68c5
-// last-edited: 2026-11-10
+// last-edited: 2026-12-02
 
 package httpapi
 
@@ -505,7 +505,7 @@ func (r *Router) buildLegacy(mux *http.ServeMux) []error {
 			// The members share Perm, Guards and OwnAuth (sameRequirements),
 			// so the first speaks for all. An OwnAuth route authenticates
 			// itself and never meets stages 12 and 13.
-			mh = r.authWrap(first.Perm, first.Guards, first.OwnerWhenSet, first.Method+" "+reg.pat.path(), mh)
+			mh = r.authWrap(first.Perm, nil, first.Guards, first.OwnerWhenSet, first.Method+" "+reg.pat.path(), mh)
 		}
 		h := gateRoute{Handler: r.legacyHandler(reg.pat.String(), reg.admits, mh, spec), facts: legacyGateFacts(reg, m)}
 		if err := register(mux, reg.pat.String(), h); err != nil {

@@ -41,6 +41,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -61,6 +62,13 @@ import (
 
 // Owner is the storage owner of the c/auth/ keyspace.
 const Owner storage.Owner = "core/auth"
+
+// AccountsWitnessKey is whether c/auth/ holds any row: users imported from the
+// earlier store, or created since, are accounts a restore can sign out. The
+// presence read an offline restore records about the stores it replaces and
+// places (storage.Opened.ReadWitnesses); this package owns the keyspace, so it
+// builds the key (archtest.WitnessCallers).
+func AccountsWitnessKey() storage.WitnessKey { return storage.WitnessKeyspaceOf(Owner) }
 
 // StorageSpec is the c/auth/ spec the kernel registers for Owner: a core
 // keyspace, Serialized as a whole, so every write in it carries an Expect
@@ -90,6 +98,43 @@ const (
 type userRecord struct {
 	auth.User
 	PasswordHash string `json:"password_hash"`
+	// PasswordLineage is the stored lineage of the password: set by every
+	// SetPassword, kept by PutUser and RehashPassword, and absent on a row
+	// written before it existed and on an imported row. An absent field is not
+	// a different lineage: effectiveLineage derives it from the hash.
+	PasswordLineage string `json:"password_lineage,omitempty"`
+}
+
+// lineageOf is the lineage a password gets when it is set to hash: the
+// identifier of that stored PHC hash, "" for no password. It is deterministic
+// so that a row without the field, which reads as lineageOf(its hash), agrees
+// with a row that carried the same lineage forward through a rehash.
+func lineageOf(phc string) string {
+	if phc == "" {
+		return ""
+	}
+	return phcDigestID(phc)
+}
+
+// phcDigestID is the hex SHA-256 digest of a stored PHC hash string, used as an
+// identifier. The input is the salted, already-derived hash a record holds,
+// never a password, and the digest is compared for equality and never used to
+// verify or derive a credential.
+func phcDigestID(phc string) string {
+	digest := sha256.Sum256([]byte(phc))
+	return hex.EncodeToString(digest[:])
+}
+
+// effectiveLineage is the lineage of the record: its field when present, else
+// lineageOf its current hash.
+func (r userRecord) effectiveLineage() string {
+	if r.PasswordHash == "" {
+		return "" // no password has no lineage, whatever a stored field says
+	}
+	if r.PasswordLineage != "" {
+		return r.PasswordLineage
+	}
+	return lineageOf(r.PasswordHash)
 }
 
 type keyRecord struct {
@@ -137,6 +182,10 @@ type Store struct {
 var (
 	_ auth.Store    = (*Store)(nil)
 	_ auth.Importer = (*Store)(nil)
+	// The narrow interfaces the sign-in rehash and the restore hook hold; they
+	// are not part of auth.Store.
+	_ auth.PasswordRehasher = (*Store)(nil)
+	_ auth.RestoreLineage   = (*Store)(nil)
 )
 
 // New returns the store over ks, which must be Owner's keyspace. It writes
@@ -390,8 +439,8 @@ func validStatus(st auth.UserStatus) bool {
 	return false
 }
 
-func encodeUser(u *auth.User, hash string) ([]byte, error) {
-	rec := userRecord{User: *u, PasswordHash: hash}
+func encodeUser(u *auth.User, hash, lineage string) ([]byte, error) {
+	rec := userRecord{User: *u, PasswordHash: hash, PasswordLineage: lineage}
 	rec.HasPassword = hash != ""
 	return codec.JSON[userRecord](1).Encode(rec)
 }
@@ -400,32 +449,67 @@ func encodeUser(u *auth.User, hash string) ([]byte, error) {
 // another user or holds an unknown status is ErrUndecodableRecord (§6: the
 // record is treated as restricted).
 func decodeUser(id auth.UserID, raw []byte) (*auth.User, string, error) {
-	rec, err := codec.JSON[userRecord](1).Decode(raw)
+	rec, err := decodeUserRecord(id, raw)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: user %s: %v", auth.ErrUndecodableRecord, id, err)
-	}
-	if rec.ID != id || id == "" {
-		return nil, "", fmt.Errorf("%w: row of user %s holds user %q", auth.ErrUndecodableRecord, id, rec.ID)
-	}
-	if !validStatus(rec.Status) {
-		return nil, "", fmt.Errorf("%w: user %s has status %q", auth.ErrUndecodableRecord, id, rec.Status)
+		return nil, "", err
 	}
 	u := rec.User
 	u.HasPassword = rec.PasswordHash != ""
 	return &u, rec.PasswordHash, nil
 }
 
+// decodeUserRecord is decodeUser's check, returning the whole stored record.
+func decodeUserRecord(id auth.UserID, raw []byte) (userRecord, error) {
+	rec, err := codec.JSON[userRecord](1).Decode(raw)
+	if err != nil {
+		return userRecord{}, fmt.Errorf("%w: user %s: %v", auth.ErrUndecodableRecord, id, err)
+	}
+	if rec.ID != id || id == "" {
+		return userRecord{}, fmt.Errorf("%w: row of user %s holds user %q", auth.ErrUndecodableRecord, id, rec.ID)
+	}
+	if !validStatus(rec.Status) {
+		return userRecord{}, fmt.Errorf("%w: user %s has status %q", auth.ErrUndecodableRecord, id, rec.Status)
+	}
+	return rec, nil
+}
+
 // PutUser stages u, keeping the stored password hash (auth.UserStore).
 func (s *Store) PutUser(b *storage.Batch, u *auth.User) error {
-	return s.putUser(b, u, nil)
+	return s.putUser(b, u, passwordKeep, "")
 }
 
-// SetPassword stages u with hash as its password ("" = none).
+// AdoptPasswordLineage stages u with the stored hash kept and lineage as the
+// stored lineage (auth.RestoreLineage): the restore hook's write.
+func (s *Store) AdoptPasswordLineage(b *storage.Batch, u *auth.User, lineage string) error {
+	return s.putUser(b, u, passwordAdopt, lineage)
+}
+
+// SetPassword stages u with hash as its password ("" = none). It is a change
+// of password: the password's lineage restarts at lineageOf(hash).
 func (s *Store) SetPassword(b *storage.Batch, u *auth.User, hash string) error {
-	return s.putUser(b, u, &hash)
+	return s.putUser(b, u, passwordSet, hash)
 }
 
-func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
+// RehashPassword stages u with hash as the same password's new derivation: the
+// effective lineage of the stored record is written out and kept.
+func (s *Store) RehashPassword(b *storage.Batch, u *auth.User, hash string) error {
+	return s.putUser(b, u, passwordRehash, hash)
+}
+
+// passwordWrite is what a user write does with the password.
+type passwordWrite int
+
+const (
+	passwordKeep   passwordWrite = iota // hash and lineage stay as stored
+	passwordSet                         // a new password: new hash, lineage restarts
+	passwordRehash                      // the same password: new hash, lineage stays
+	passwordAdopt                       // the same hash: lineage replaced
+)
+
+// putUser stages u. arg is the new hash for passwordSet and passwordRehash,
+// the new lineage for passwordAdopt, and unused for passwordKeep.
+func (s *Store) putUser(b *storage.Batch, u *auth.User, pw passwordWrite, arg string) error {
+	hash := arg
 	if err := needBatch(b, "PutUser"); err != nil {
 		return err
 	}
@@ -435,8 +519,14 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
 	if !validStatus(u.Status) {
 		return fmt.Errorf("%w: user status %q", auth.ErrBadInput, u.Status)
 	}
-	if hash != nil && *hash != "" {
-		if a := password.AlgoOf(*hash); a != password.AlgoArgon2id && a != password.AlgoBcrypt {
+	if pw == passwordRehash && hash == "" {
+		return fmt.Errorf("%w: a rehash needs a password hash", auth.ErrBadInput)
+	}
+	if pw == passwordAdopt && arg == "" {
+		return fmt.Errorf("%w: a lineage to adopt is needed", auth.ErrBadInput)
+	}
+	if (pw == passwordSet || pw == passwordRehash) && hash != "" {
+		if a := password.AlgoOf(hash); a != password.AlgoArgon2id && a != password.AlgoBcrypt {
 			return fmt.Errorf("%w: password hash is not argon2id or bcrypt", auth.ErrBadInput)
 		}
 	}
@@ -446,22 +536,39 @@ func (s *Store) putUser(b *storage.Batch, u *auth.User, hash *string) error {
 		return err
 	}
 	var stored *auth.User
-	storedHash := ""
+	var rec userRecord
 	switch {
 	case cur == nil && u.Version != 1:
 		return fmt.Errorf("%w: user %s is not stored, so its first version is 1 (got %d)", storage.ErrConflict, u.ID, u.Version)
 	case cur != nil:
-		if stored, storedHash, err = decodeUser(u.ID, cur); err != nil {
+		if rec, err = decodeUserRecord(u.ID, cur); err != nil {
 			return err
 		}
+		st := rec.User
+		stored = &st
 		if stored.Version != u.Version-1 {
 			return fmt.Errorf("%w: user %s is at version %d, the write replaces %d", storage.ErrConflict, u.ID, stored.Version, u.Version-1)
 		}
 	}
-	if hash != nil {
-		storedHash = *hash
+	newHash, lineage := rec.PasswordHash, rec.PasswordLineage
+	switch pw {
+	case passwordSet:
+		newHash, lineage = hash, lineageOf(hash)
+	case passwordRehash:
+		if rec.PasswordHash == "" {
+			return fmt.Errorf("%w: user %s has no password to rehash", auth.ErrBadInput, u.ID)
+		}
+		newHash, lineage = hash, rec.effectiveLineage()
+	case passwordAdopt:
+		if rec.PasswordHash == "" {
+			return fmt.Errorf("%w: user %s has no password to adopt a lineage for", auth.ErrBadInput, u.ID)
+		}
+		lineage = arg
 	}
-	raw, err := encodeUser(u, storedHash)
+	if newHash == "" {
+		lineage = "" // a user with no password stores no lineage
+	}
+	raw, err := encodeUser(u, newHash, lineage)
 	if err != nil {
 		return fmt.Errorf("authstore: encode user %s: %w", u.ID, err)
 	}
@@ -567,6 +674,20 @@ func (s *Store) PasswordHash(ctx context.Context, id auth.UserID) (string, error
 	}
 	_, h, err := decodeUser(id, raw)
 	return h, err
+}
+
+// PasswordLineage reads both lineages of id's password from one decoded row
+// (auth.LineageReader, auth.Lineage).
+func (s *Store) PasswordLineage(ctx context.Context, id auth.UserID) (auth.Lineage, error) {
+	raw, err := s.get(ctx, userKey(id))
+	if err != nil {
+		return auth.Lineage{}, err
+	}
+	rec, err := decodeUserRecord(id, raw)
+	if err != nil {
+		return auth.Lineage{}, err
+	}
+	return auth.Lineage{Effective: rec.effectiveLineage(), FromHash: lineageOf(rec.PasswordHash)}, nil
 }
 
 // UserByUsername reads the user whose folded username is fold.
@@ -1771,7 +1892,9 @@ func (s *Store) ImportUser(b *storage.Batch, u *auth.User, passwordHash string) 
 	if in.UpdatedAt.IsZero() {
 		in.UpdatedAt = in.CreatedAt
 	}
-	raw, err := encodeUser(&in, passwordHash)
+	// No lineage is written: an imported row reads as lineageOf(its hash),
+	// which is what a rehash of the same hash carries forward.
+	raw, err := encodeUser(&in, passwordHash, "")
 	if err != nil {
 		return reject("encode user %s: %v", u.ID, err)
 	}

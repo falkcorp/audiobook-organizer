@@ -186,7 +186,7 @@ func newEnv(t testing.TB) *env {
 func (e *env) rebuild() {
 	e.t.Helper()
 	svc, err := auth.New(context.Background(), auth.Options{}, auth.Deps{
-		Store: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
+		Store: e.st, Rehasher: e.st, NewBatch: e.st.NewBatch, RBAC: e.rb, Audit: e.audit, Revocations: e.jrnl, Clock: e.clock,
 		Hasher: password.New(password.Options{Time: 1, MemoryKiB: 64, BcryptCost: bcrypt.MinCost}), Settings: e.settings,
 	})
 	if err != nil {

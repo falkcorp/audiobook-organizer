@@ -1,7 +1,7 @@
 // file: core/app/options.go
-// version: 1.7.0
+// version: 1.7.1
 // guid: 55e09ad5-34c8-4d0f-b8d5-117718ebf0ed
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 package app
 
@@ -105,6 +105,18 @@ type Options struct {
 	// config loads (it would show in the process list). Copied, so the
 	// caller's map stays its own. From F3-07.
 	ConfigFlags map[config.Path]string
+	// OwnerKeysOperatorOnlyUntilOwnerSet, handed to
+	// config.Options.OwnerKeysOperatorOnlyUntilOwnerSet, makes every ProtectOwner
+	// key unwritable through the API while no owner is set, for every actor, so
+	// the keys that decide who the owner is can be set only on the operator
+	// layers (environment, file, flag) until an owner exists. false keeps the
+	// admin-writable rule: an interactive admin may write them while no owner
+	// is set. Whether an owner is set is not the app's to pass: the kernel derives
+	// it from Authenticators (an extension with Spec.OwnerVerifier whose
+	// OwnerSet reports true), the rule core.auth.owner.required follows, so
+	// config and the owner gate cannot disagree. true therefore needs such an
+	// extension: the kernel refuses to boot without one.
+	OwnerKeysOperatorOnlyUntilOwnerSet bool
 	// Args/Env feed the flag and env layers; nil means
 	// os.Args[1:]/os.Environ(). At R1's skeleton only ResolveStateDir reads
 	// Env; the flag layer arrives with config (F3).
@@ -165,6 +177,25 @@ type Options struct {
 	// stage 13 refuse every such requirement, so an app that mounts no legacy
 	// atom route sets nothing.
 	ResolveAtom httpapi.AtomResolver
+
+	// RouteCoRequirements are requirements the router ANDs onto a core route's
+	// own, for the whole route or, when an entry names a path wildcard and a
+	// value of it, only for the requests that carry that value (a route that
+	// serves one operation per kind: the app gates the download kind and not
+	// the others). A request is admitted only when the route's own requirement
+	// admits it and then every entry that applies to it does, each judged on
+	// its own, so it can only narrow access, never widen or replace it. It is
+	// how an app asks of a core route a scope of its own namespace, which
+	// core's R6 does not let a core route name (ABO: books:integrations.manage
+	// on the integrations manage routes, 05-rbac §6.1). Boot is refused, with
+	// an httpapi.ErrCoRequirement* error, for an entry that names no core
+	// route, is not AllOf or Need, names Public, AnyAuthenticated, core:admin
+	// or a core-namespace scope, names a scope the catalog flags Sensitive or
+	// Confining or the rbac catalog has not registered, has a Param that is
+	// not a single-segment wildcard of the route or a bad Value, or repeats
+	// another entry's (Route, Param, Value). Read by an identity boot
+	// (IdentityBoot) and by Describe; nil, the default, changes nothing.
+	RouteCoRequirements []httpapi.CoRequirement
 
 	// ArchivePrefix is the prefix of the app's backup archive names and of the
 	// revocation journal's file name and header (05-backup §5B.3.6 row "Where":

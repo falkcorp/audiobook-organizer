@@ -159,6 +159,7 @@ func buildIdentity(ctx context.Context, in identityInputs) (identityServices, er
 	}
 	as, err := auth.New(ctx, in.AuthOptions, auth.Deps{
 		Store:       in.Users,
+		Rehasher:    in.Users,
 		NewBatch:    in.Users.NewBatch,
 		RBAC:        rb,
 		Audit:       in.Audit,

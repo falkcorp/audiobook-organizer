@@ -64,7 +64,7 @@ type candidateFetchStore interface {
 	// BookAuthorReader resolves the live author the fetch hints and hashes
 	// with (database.LiveBookAuthorNames).
 	database.BookAuthorReader
-	// BookDirLister: metabatch.ResolveCandidateSearchQuery reads the other
+	// BookDirLister: metabatch.ResolveCandidateSearchQueryMemo reads the other
 	// rows in a book's folder (metabatch.SkipKindSiblingPart).
 	database.BookDirLister
 	// ImportPathReader: the resolver reads the import roots from this same

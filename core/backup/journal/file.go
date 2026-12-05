@@ -25,6 +25,15 @@ import (
 // backup flip).
 const Owner storage.Owner = "core/backup"
 
+// RestoreWitnessKeys are the two c/backup/ rows whose presence marks a store a
+// serving boot of the identity build has written: served_boot and
+// journal_head. They are the presence reads an offline restore records about
+// the stores it replaces and places (storage.Opened.ReadWitnesses); this
+// package owns the key names, so it builds them (archtest.WitnessCallers).
+func RestoreWitnessKeys() (servedBoot, head storage.WitnessKey) {
+	return storage.WitnessKeyOf(Owner, []byte(servedBootKey)), storage.WitnessKeyOf(Owner, []byte(headKey))
+}
+
 // The c/backup/ keys of this package (05-backup §5B.3.6), relative to the
 // keyspace and written as the spec names them. restore_hooked/<seq> (a
 // hook run's completion record), journal_unapplied/<seq> (the queue of lines this
