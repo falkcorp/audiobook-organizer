@@ -1,5 +1,5 @@
 // file: core/examples/hello/held_runs_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 4f8b2d61-7a39-4c05-b1e7-9d3a6c0e5f28
 // last-edited: 2026-11-11
 
@@ -42,6 +42,18 @@ func awaitRuns(t *testing.T, h *coretest.Harness, n int, state tasks.RunState) [
 	}
 }
 
+// bootOnceThenDisabled boots hello enabled once, so its kinds' definition
+// snapshots (and their View rule) are recorded as on any store that ever held
+// a hello run, then reboots the same store with hello disabled and n queued
+// runs of count. A run of a kind with no live definition and no recorded
+// snapshot is hidden from every caller (05-tasks, the reach R3 rule), so a
+// store that never booted hello enabled is not the state these cells describe.
+func bootOnceThenDisabled(t *testing.T, n int) *coretest.Harness {
+	t.Helper()
+	h := coretest.New(t, coretest.WithModules(hello.New()))
+	return h.Reboot(t, coretest.WithModules(hello.New()), coretest.WithDisabled(hello.ID), coretest.WithRuns(count, n))
+}
+
 // TestDisabledModuleWithRunsBoots (06 §6.10; 05-tasks 5T.4 step 1): hello is
 // disabled and its runs are stored. The boot succeeds, the runs are what start
 // tasks (no kind is registered while hello is disabled), they are listed held
@@ -50,7 +62,7 @@ func awaitRuns(t *testing.T, h *coretest.Harness, n int, state tasks.RunState) [
 // the router can carry it (F2-16's notes). There is no op-ledger line: HEAD's
 // op ledger has no F2 equivalent.
 func TestDisabledModuleWithRunsBoots(t *testing.T) {
-	h := coretest.New(t, coretest.WithModules(hello.New()), coretest.WithDisabled(hello.ID), coretest.WithRuns(count, 3))
+	h := bootOnceThenDisabled(t, 3)
 	// Runs fails the test when the App has no task executor.
 	if got := h.Runs(t, count); len(got) != 3 {
 		t.Fatalf("three stored runs did not start the tasks: Runs = %d", len(got))
@@ -80,7 +92,7 @@ func TestDisabledModuleWithRunsBoots(t *testing.T) {
 // list as held. They are not treated as unknown kinds, which the executor
 // drops: after a restart they are still queued, not interrupted_dropped.
 func TestHeld_KindsKnownWhileDisabled(t *testing.T) {
-	h := coretest.New(t, coretest.WithModules(hello.New()), coretest.WithDisabled(hello.ID), coretest.WithRuns(count, 2))
+	h := bootOnceThenDisabled(t, 2)
 	time.Sleep(settle)
 	h2 := h.Reboot(t, coretest.WithModules(hello.New()), coretest.WithDisabled(hello.ID))
 	time.Sleep(settle)
