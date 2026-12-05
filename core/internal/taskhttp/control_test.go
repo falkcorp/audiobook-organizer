@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/control_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 3b59f28b-7bb8-4285-b43e-2e7ed3a77861
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package taskhttp
 
@@ -568,7 +568,9 @@ func TestDecide_ParamRequirement(t *testing.T) {
 	t.Run("a definition without the hook asks nothing", func(t *testing.T) {
 		g := newRig(t)
 		g.client.add(view("run-sweep", kindSweep, tasks.StateAwaitingDecision, "bruce"))
-		if rec := g.do(decideReq("run-sweep", "resume", session("lucius", scopeRun))); rec.Code != 200 {
+		// The sweep kind's Manage scope (F5-18 M1) is the run-control floor; the
+		// absent hook adds nothing on top of it.
+		if rec := g.do(decideReq("run-sweep", "resume", session("lucius", scopeRun, scopeBatcaveManage))); rec.Code != 200 {
 			t.Fatalf("resume = %d\n%s", rec.Code, rec.Body.String())
 		}
 	})
