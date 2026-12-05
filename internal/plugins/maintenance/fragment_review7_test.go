@@ -40,7 +40,7 @@ func (f *fragFixture) cutAt(t *testing.T, r repairs.Row, at int) (cut, more bool
 	t.Helper()
 	cs := &cutStore{PebbleStore: f.s, at: at}
 	f.applyOp("op-cut", fragFixerID)
-	w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut")
+	w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 	err := newFragmentFixer(f.p).Apply(context.Background(), w, r)
 	if !cs.hit {
 		return false, false

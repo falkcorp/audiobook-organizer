@@ -7,7 +7,6 @@ package maintenance
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -21,6 +20,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 )
 
 // What a merge carries onto its survivor.
@@ -50,8 +50,9 @@ import (
 //     because picking one would be a guess. A survivor that has a narrator
 //     credit in the book_narrators junction has a narrator even when its
 //     column is empty (ABS prefers the junction): it is left alone, and holds
-//     nothing. The store derives the junction from the column after a write, so
-//     the carry journals both halves (undo.ChangeTypeMergeCarryNarrator).
+//     nothing. The column and the junction are written in ONE commit (the
+//     narrators resolved before the lock, the junction checked empty under it),
+//     and the carry journals both halves (undo.ChangeTypeMergeCarryNarrator).
 //   - cover_url: the survivor's own is kept; when it has none, the first
 //     source (in the order given: chapter order) that has one. A survivor
 //     that has a cover FILE named for its id (metadata.CoverPathForBook,
@@ -96,14 +97,32 @@ import (
 // as a metadata_update row (the revertable fields of undo.revertableBookFields),
 // compare-and-set against the value the write replaced, so the operation revert
 // puts the survivor's original fields back. The narrator is journaled as one
-// merge_carry_narrator row (the column and the junction before, the column
-// written) and the author as one merge_carry_author row (the survivor's credit
-// list and primary before, the list and primary written): a reverse that puts
-// the column or the primary back alone would leave the credit rows on the carried
-// cast. Their reverts judge each half on its own, so a run cut off between the two
-// writes of the author carry (credits written, primary not) is finished by the
-// revert instead of refused. The writes are idempotent: a resumed row finds the
-// survivor already carrying the target and writes nothing.
+// merge_carry_narrator row (the column and the junction before; the column and
+// the junction written) and the author as one merge_carry_author row (the
+// survivor's credit list and primary before; the list and primary written, and
+// which snapshot authors were live): a reverse that puts the column or the
+// primary back alone would leave the credit rows on the carried cast.
+//
+// ONE COMMIT. The narrator carry and the author carry are each one
+// repairs.Writer.ModifyBookAndCredits commit (the store's ModifyBookCredits: the
+// book row and both credit lists under the book's write stripe and both credit
+// stripes), with the undo row journaled inside it, before the commit. What the
+// carry decides (the survivor has no real author, the narrator junction is
+// empty, the primary the row names as "before") it decides on what the commit is
+// handed under the stripes, never on a read taken earlier, so a writer that
+// lands between the carry's reads and its commit is seen and respected. There
+// is no half-applied survivor (credits written, primary not). Narrator ids are
+// resolved BEFORE the call (the commit runs under the stripes and makes no
+// store write), so a refused commit can leave a narrator record created, as the
+// store's own column-to-junction sync does.
+//
+// Rows journaled by the older two-step carry (credits, then the primary; the
+// column, then a junction the store derived) still revert: the author row without
+// snapshot_live finishes a half-applied book, and the narrator row without
+// narrators_after compares the junction by the carried credit's people
+// (audiobooks.revertMergeCarryAuthorTwoStep, checkCarriedNarrators). The writes
+// are idempotent: a resumed row finds the survivor already carrying the target
+// and writes nothing.
 
 // carryFacts are the fields of one book the carry reads, held by value (a
 // library listing keeps one per book, and must not pin its source rows).
@@ -428,7 +447,7 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 			// it. Left alone, with one exception: the list IS the carry's
 			// target already (a run cut off after the credits and before the
 			// primary), where the primary is what is left to write.
-			if !ok || !sameCreditNames(carryCreditNames(own), lists[best]) {
+			if !ok || !sameCreditNames(carryCreditNames(own, env.dir), lists[best]) {
 				return nil
 			}
 		}
@@ -445,11 +464,22 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 	return nil
 }
 
-// carryCreditNames are the names of credits, in order (a dangling author has none).
-func carryCreditNames(cs []carryCredit) []string {
+// creditIsAuthor reports whether a credit row names a person the carry counts
+// as credited: its author row exists (name != "") and the name is not a
+// placeholder ("Unknown", "read by narrator") nor the folder's own name
+// (realAuthorOf). One predicate for the list a source is judged by
+// (creditedNames), the list the survivor is given (carryAuthorCredits) and the
+// survivor's own list (carryCreditNames), so they stay the same list.
+func creditIsAuthor(name string, authorID int, dir string) bool {
+	return name != "" && realAuthorOf(name, &authorID, dir) != nil
+}
+
+// carryCreditNames are the names of credits that count as authors
+// (creditIsAuthor), in order: a dangling or placeholder credit has none.
+func carryCreditNames(cs []carryCredit, dir string) []string {
 	out := make([]string, 0, len(cs))
 	for _, c := range cs {
-		if c.Name != "" {
+		if creditIsAuthor(c.Name, c.AuthorID, dir) {
 			out = append(out, c.Name)
 		}
 	}
@@ -470,9 +500,10 @@ func sameCreditNames(a, b []string) bool {
 	return true
 }
 
-// creditedNames are the names a source credits, in order: its junction, with
-// its primary first when the junction does not hold it (a legacy book whose
-// credit rows were never written), exactly the list carryAuthorCredits copies.
+// creditedNames are the names a source credits, in order: its junction without
+// the credits that name no one (a dangling author, a placeholder), with its
+// primary first when the junction does not hold it (a legacy book whose credit
+// rows were never written), exactly the list carryAuthorCredits copies.
 func (e carryEnv) creditedNames(src string, primary carryAuthor) ([]string, error) {
 	cr, err := e.credits(src)
 	if err != nil {
@@ -482,7 +513,7 @@ func (e carryEnv) creditedNames(src string, primary carryAuthor) ([]string, erro
 	hasPrimary := false
 	for _, c := range cr {
 		hasPrimary = hasPrimary || c.AuthorID == primary.ID
-		if c.Name != "" {
+		if creditIsAuthor(c.Name, c.AuthorID, e.dir) {
 			names = append(names, c.Name)
 		}
 	}
@@ -500,20 +531,15 @@ func creditStrings(lists [][]string) []string {
 	return out
 }
 
-// mostCompleteCredit picks, among credit lists of the same work, the one whose
-// credit covers every other list's (authorname.CreditIncludes on the joined
-// names: case, initials and order do not count), the longest when several do,
-// the first among equals. ok is false when no list covers the rest.
+// mostCompleteCredit picks, among credit lists of the same work, the one that
+// covers every other list (creditCovers), the longest when several do, the first
+// among equals. ok is false when no list covers the rest.
 func mostCompleteCredit(lists [][]string) (int, bool) {
-	joined := make([]string, len(lists))
-	for i, l := range lists {
-		joined[i] = strings.Join(l, " & ")
-	}
 	best := -1
 	for k := range lists {
 		covers := true
 		for j := range lists {
-			if !authorname.CreditIncludes(joined[k], joined[j]) {
+			if !creditCovers(lists[k], lists[j]) {
 				covers = false
 				break
 			}
@@ -523,6 +549,20 @@ func mostCompleteCredit(lists [][]string) (int, bool) {
 		}
 	}
 	return best, best >= 0
+}
+
+// creditCovers reports whether every name in want is credited by some name in
+// have, compared name against name (authorname.CreditIncludes: case, initials
+// punctuation and the "Surname, Given" inversion do not count). Per name, never
+// on the joined list: a "Wayne, Bruce" written as Surname, Given must not be
+// cut in two by the list's own commas.
+func creditCovers(have, want []string) bool {
+	for _, w := range want {
+		if !slices.ContainsFunc(have, func(h string) bool { return authorname.CreditIncludes(h, w) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // trimmedCarryCopy is a shallow copy of b whose narrator and ASIN are trimmed
@@ -788,16 +828,27 @@ func storeHasNarrators(store OpsStore, bookID string) (bool, error) {
 	return len(rows) > 0, err
 }
 
-// carryNarratorOnto gives survivorID the narrator credit narrator, journaled
-// first as one merge_carry_narrator row (the column and the junction as they
-// are now), then written to the column under the book's write lock,
-// compare-and-set against the column read; the store derives the junction from
-// it. It reports whether it wrote anything.
+// carryNarratorOnto gives survivorID the narrator credit narrator: the column
+// and the book_narrators junction, written in ONE commit (repairs.Writer
+// ModifyBookAndCredits: the book's write stripe and both credit stripes), with
+// the undo row (one merge_carry_narrator row: the column and junction before,
+// the column and junction written) journaled inside it, before the commit. It
+// reports whether it wrote anything.
+//
+// The junction is not left to the store's column-to-junction sync, which runs
+// after the book's stripe is released and under a different stripe from the
+// writers of book_narrators: a narrator credited between the check and the sync
+// would be replaced by it, and the revert could not bring it back. The narrator
+// ids are resolved BEFORE the lock (the resolver may create narrator records,
+// which takes the name-index and ID-counter locks), by the rule the sync uses
+// (database.NarratorCreditResolver); the commit then checks, under all three
+// stripes, that the column is still empty and the junction still has no rows,
+// and writes both. A credit the rule does not accept as people (junk, or only
+// the book's own authors) leaves the junction as it was, as the sync would.
 //
 // A survivor that already has a narrator, in the column or in the junction, is
-// left alone: the junction is what ABS prefers, and the column write would make
-// the store replace it with the carried cast, which the revert could not bring
-// back. Idempotent: a resumed row finds the column carried and writes nothing.
+// left alone: the junction is what ABS prefers. Idempotent: a resumed row finds
+// the column carried and writes nothing.
 func carryNarratorOnto(store OpsStore, w *repairs.Writer, id, narrator string) (bool, error) {
 	cur, err := store.GetBookByID(id)
 	if err != nil || cur == nil {
@@ -813,38 +864,48 @@ func carryNarratorOnto(store OpsStore, w *repairs.Writer, id, narrator string) (
 	if len(rows) > 0 {
 		return false, nil
 	}
-	if rows == nil {
-		rows = []database.BookNarrator{}
+	resolver, ok := database.AsCapability[database.NarratorCreditResolver](store)
+	if !ok {
+		return false, fmt.Errorf("%w: the store cannot resolve narrator credits (book %s)", database.ErrBookCreditsUnsupported, id)
+	}
+	authors, err := database.LiveBookAuthorNames(store, cur)
+	if err != nil {
+		return false, err
+	}
+	resolved, verdict, err := resolver.ResolveNarratorCredit(id, narrator, authors)
+	if err != nil {
+		return false, fmt.Errorf("resolve narrator credit of %s: %w", id, err)
+	}
+	if verdict != util.NarratorCreditPeople {
+		resolved = nil
 	}
 	colBefore := strOf(cur.Narrator)
-	oldV, err := json.Marshal(undo.MergeCarryNarratorBefore{Narrator: colBefore, Narrators: &rows})
-	if err != nil {
-		return false, fmt.Errorf("encode narrators of %s: %w", id, err)
-	}
-	newV, err := json.Marshal(undo.MergeCarryNarratorMove{Narrator: narrator})
-	if err != nil {
-		return false, fmt.Errorf("encode narrator carry of %s: %w", id, err)
-	}
-	return true, w.Step(id, undo.ChangeTypeMergeCarryNarrator, "narrator", string(oldV), string(newV), func() error {
-		_, err := w.Modify(id, func(b *database.Book) error {
-			if strOf(b.Narrator) != colBefore || !emptyStr(b.Narrator) {
-				return fmt.Errorf("%w: survivor %s narrator is no longer %q as read", repairs.ErrChangedSincePlan, id, colBefore)
-			}
-			// The junction too, read again under the book's write lock: a narrator
-			// credited since the first read would be replaced by the store's
-			// column-to-junction sync, and the revert could not bring it back.
-			now, nerr := store.GetBookNarrators(id)
-			if nerr != nil {
-				return fmt.Errorf("read narrators of %s: %w", id, nerr)
-			}
-			if len(now) > 0 {
-				return fmt.Errorf("%w: survivor %s was credited a narrator since it was read", repairs.ErrChangedSincePlan, id)
-			}
-			b.Narrator = &narrator
-			return nil
-		})
-		return err
+	wrote := false
+	_, err = w.ModifyBookAndCredits(id, func(b *database.Book, c *database.BookCreditsEdit) (repairs.UndoEntry, error) {
+		if strOf(b.Narrator) != colBefore || !emptyStr(b.Narrator) {
+			return repairs.UndoEntry{}, fmt.Errorf("%w: survivor %s narrator is no longer %q as read", repairs.ErrChangedSincePlan, id, colBefore)
+		}
+		// The junction as it is under the lock: a narrator credited since the
+		// first read would be replaced by this write.
+		if len(c.Narrators) > 0 {
+			return repairs.UndoEntry{}, fmt.Errorf("%w: survivor %s was credited a narrator since it was read", repairs.ErrChangedSincePlan, id)
+		}
+		after := make([]database.BookNarrator, len(resolved))
+		copy(after, resolved)
+		oldV, merr := json.Marshal(undo.MergeCarryNarratorBefore{Narrator: colBefore, Narrators: &[]database.BookNarrator{}})
+		if merr != nil {
+			return repairs.UndoEntry{}, fmt.Errorf("encode narrators of %s: %w", id, merr)
+		}
+		newV, merr := json.Marshal(undo.MergeCarryNarratorMove{Narrator: narrator, NarratorsAfter: &after})
+		if merr != nil {
+			return repairs.UndoEntry{}, fmt.Errorf("encode narrator carry of %s: %w", id, merr)
+		}
+		b.Narrator = &narrator
+		c.Narrators = after
+		wrote = true
+		return repairs.UndoEntry{ChangeType: undo.ChangeTypeMergeCarryNarrator, Field: "narrator", Old: string(oldV), New: string(newV)}, nil
 	})
+	return wrote && err == nil, err
 }
 
 // carrySeries journals and makes the series link, with its position when the
@@ -902,18 +963,29 @@ func storeRealAuthor(store OpsStore, b *database.Book, dir string) (*carryAuthor
 }
 
 // carryAuthorCredits is the ordered credit list the survivor takes from the
-// source book from: its junction in position order, renumbered 0..n-1 (the
-// store breaks position ties by author id, which would change the filing
-// author), rebound to survivorID, and the author the plan names put first when
-// the source's junction does not hold it (a legacy book whose credit rows were
-// never written).
-func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor) ([]database.BookAuthor, error) {
+// source book from: its junction in position order, without the credits that
+// name no one (creditIsAuthor: a dangling author, a placeholder), renumbered
+// 0..n-1 (the store breaks position ties by author id, which would change the
+// filing author), rebound to survivorID, and the author the plan names put first
+// when the source's junction does not hold it (a legacy book whose credit rows
+// were never written).
+func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor, dir string) ([]database.BookAuthor, error) {
 	src, err := store.GetBookAuthors(a.From)
 	if err != nil {
 		return nil, fmt.Errorf("read credits of %s: %w", a.From, err)
 	}
-	list := append([]database.BookAuthor(nil), src...)
-	sort.SliceStable(list, func(i, j int) bool { return list[i].Position < list[j].Position })
+	sorted := append([]database.BookAuthor(nil), src...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
+	list := make([]database.BookAuthor, 0, len(sorted))
+	for _, c := range sorted {
+		ca, err := store.GetAuthorByID(c.AuthorID)
+		if err != nil {
+			return nil, fmt.Errorf("read author %d: %w", c.AuthorID, err)
+		}
+		if ca != nil && creditIsAuthor(ca.Name, ca.ID, dir) {
+			list = append(list, c)
+		}
+	}
 	if !slices.ContainsFunc(list, func(c database.BookAuthor) bool { return c.AuthorID == a.ID }) {
 		list = append([]database.BookAuthor{{AuthorID: a.ID, Role: "author"}}, list...)
 	}
@@ -928,24 +1000,22 @@ func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor) ([]da
 }
 
 // carryAuthorOnto gives survivorID the author a: the credit list of the source
-// and the primary, journaled as one merge_carry_author row inside the author
-// lock (repairs.Writer.ModifyCredits), then the primary under the book's write
-// lock, compare-and-set against the primary read INSIDE the author lock, the
-// one the journaled snapshot names (a read before the lock could be stale, and
-// would journal a primary the credits were not replacing). It reports whether it
-// wrote anything.
+// and the primary, written in ONE commit (repairs.Writer ModifyBookAndCredits:
+// the book's write stripe and both credit stripes), with the undo row (one
+// merge_carry_author row: the survivor's credits and primary before, the list
+// and primary written, and which snapshot authors were live) journaled inside
+// it, before the commit. Everything the carry decides is decided on what the
+// commit is handed under the stripes: the primary the snapshot names is the one
+// the write replaces, never one read earlier. There is no half-applied survivor
+// (credits written, primary not). It reports whether it wrote anything.
 //
-// Idempotent and resumable. A survivor that already has a real author or a real
-// credit is left alone (a finished or hand-fixed row). A run cut off between
-// the credits and the primary finds the credits already the target: it writes
-// the primary only, the journal row of the first half standing. If the primary
-// write is refused (the compare-and-set found it changed) the credits stay
-// written and the row is ErrPartiallyApplied; the operation revert finishes
-// such a half-applied survivor (audiobooks revertMergeCarryAuthor). A survivor's
-// placeholder credits are replaced, never merged: the snapshot in the journal
-// row is what the revert puts back.
+// Idempotent. A survivor that already has a real author or a real credit is
+// left alone (a finished or hand-fixed row), and so is one whose credits are
+// already the target with the primary the target's (the older two-step carry's
+// finished state). A survivor's placeholder credits are replaced, never merged:
+// the snapshot in the journal row is what the revert puts back.
 func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, a *carryAuthor) (bool, error) {
-	want, err := carryAuthorCredits(store, survivorID, a)
+	want, err := carryAuthorCredits(store, survivorID, a, dir)
 	if err != nil {
 		return false, err
 	}
@@ -953,70 +1023,89 @@ func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, 
 	if err != nil || target == nil {
 		return false, fmt.Errorf("%w: author %d no longer exists", repairs.ErrChangedSincePlan, a.ID)
 	}
-	var primaryBefore *int
-	wroteCredits, leave := false, false
-	_, err = w.ModifyCredits(survivorID, func(cur []database.BookAuthor) ([]database.BookAuthor, repairs.UndoEntry, error) {
-		book, gerr := store.GetBookByID(survivorID)
-		if gerr != nil {
-			return nil, repairs.UndoEntry{}, fmt.Errorf("read survivor %s: %w", survivorID, gerr)
-		}
-		if book == nil {
-			return nil, repairs.UndoEntry{}, fmt.Errorf("%w: survivor %s vanished", repairs.ErrChangedSincePlan, survivorID)
-		}
-		primaryBefore = intCopy(book.AuthorID)
+	wrote := false
+	_, err = w.ModifyBookAndCredits(survivorID, func(book *database.Book, c *database.BookCreditsEdit) (repairs.UndoEntry, error) {
 		real, rerr := storeRealAuthor(store, book, dir)
 		if rerr != nil {
-			return nil, repairs.UndoEntry{}, rerr
+			return repairs.UndoEntry{}, rerr
 		}
 		if real != nil {
-			leave = true
-			return nil, repairs.UndoEntry{}, database.ErrSkipBookAuthorsWrite
+			return repairs.UndoEntry{}, database.ErrSkipBookWrite
 		}
-		if undo.SameJunction(cur, want) {
-			// Cut off after the credits: the primary is what is left.
-			return nil, repairs.UndoEntry{}, database.ErrSkipBookAuthorsWrite
-		}
-		for _, c := range cur {
-			ca, aerr := store.GetAuthorByID(c.AuthorID)
-			if aerr != nil {
-				return nil, repairs.UndoEntry{}, fmt.Errorf("read author %d: %w", c.AuthorID, aerr)
-			}
-			if ca != nil {
-				id := ca.ID
-				if realAuthorOf(ca.Name, &id, dir) != nil {
-					// A real credit behind a placeholder primary: the survivor
-					// is not as bare as the plan judged. Left alone; replacing
-					// the list would drop it.
-					leave = true
-					return nil, repairs.UndoEntry{}, database.ErrSkipBookAuthorsWrite
+		// A list that is the target already (the older carry cut off after the
+		// credits) has the primary left to write; any other list must hold no
+		// real credit: a real credit behind a placeholder primary means the
+		// survivor is not as bare as the plan judged, and replacing the list
+		// would drop it.
+		if !undo.SameJunction(c.Authors, want) {
+			for _, cr := range c.Authors {
+				ca, aerr := store.GetAuthorByID(cr.AuthorID)
+				if aerr != nil {
+					return repairs.UndoEntry{}, fmt.Errorf("read author %d: %w", cr.AuthorID, aerr)
+				}
+				if ca != nil {
+					id := ca.ID
+					if realAuthorOf(ca.Name, &id, dir) != nil {
+						return repairs.UndoEntry{}, database.ErrSkipBookWrite
+					}
 				}
 			}
 		}
+		primaryBefore := intCopy(book.AuthorID)
+		live, lerr := snapshotLiveAuthors(store, primaryBefore, c.Authors)
+		if lerr != nil {
+			return repairs.UndoEntry{}, lerr
+		}
 		after := append([]database.BookAuthor(nil), want...)
-		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, cur...)})
+		snap, merr := json.Marshal(undo.TitleRelinkCreditsSnapshot{AuthorID: primaryBefore, Credits: append([]database.BookAuthor{}, c.Authors...)})
 		if merr != nil {
-			return nil, repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", survivorID, merr)
+			return repairs.UndoEntry{}, fmt.Errorf("encode credits of %s: %w", survivorID, merr)
 		}
 		id := a.ID
-		move, merr := json.Marshal(undo.MergeCarryAuthorMove{IntoAuthorID: a.ID, CreditsAfter: &after, PrimaryAfter: &id})
+		move, merr := json.Marshal(undo.MergeCarryAuthorMove{IntoAuthorID: a.ID, CreditsAfter: &after, PrimaryAfter: &id, SnapshotLive: &live})
 		if merr != nil {
-			return nil, repairs.UndoEntry{}, fmt.Errorf("encode author carry of %s: %w", survivorID, merr)
+			return repairs.UndoEntry{}, fmt.Errorf("encode author carry of %s: %w", survivorID, merr)
 		}
-		wroteCredits = true
-		return want, repairs.UndoEntry{ChangeType: undo.ChangeTypeMergeCarryAuthor, Field: "book_authors",
+		primary := *target
+		book.AuthorID, book.Author = &id, &primary
+		c.Authors = after
+		wrote = true
+		return repairs.UndoEntry{ChangeType: undo.ChangeTypeMergeCarryAuthor, Field: "book_authors",
 			Old: string(snap), New: string(move)}, nil
 	})
-	if err != nil && !errors.Is(err, database.ErrSkipBookAuthorsWrite) {
-		return false, err
-	}
-	if leave {
-		return false, nil
-	}
-	if perr := w.SetPrimaryAuthorFrom(survivorID, primaryBefore, target); perr != nil {
-		if wroteCredits {
-			return true, fmt.Errorf("%w: survivor %s credits written but the primary was not: %w", repairs.ErrPartiallyApplied, survivorID, perr)
+	return wrote && err == nil, err
+}
+
+// snapshotLiveAuthors are the authors of a snapshot (the primary and every
+// credit) that resolve to a live row of their own id, in first-seen order,
+// never nil: the list the journal row carries so the revert checks only these
+// (undo.MergeCarryAuthorMove.SnapshotLive).
+func snapshotLiveAuthors(store OpsStore, primary *int, credits []database.BookAuthor) ([]int, error) {
+	live := []int{}
+	seen := map[int]bool{}
+	check := func(id int) error {
+		if seen[id] {
+			return nil
 		}
-		return false, perr
+		seen[id] = true
+		ok, err := undo.AuthorIsLive(store.GetAuthorByID, id)
+		if err != nil {
+			return fmt.Errorf("read author %d: %w", id, err)
+		}
+		if ok {
+			live = append(live, id)
+		}
+		return nil
 	}
-	return true, nil
+	if primary != nil {
+		if err := check(*primary); err != nil {
+			return nil, err
+		}
+	}
+	for _, c := range credits {
+		if err := check(c.AuthorID); err != nil {
+			return nil, err
+		}
+	}
+	return live, nil
 }

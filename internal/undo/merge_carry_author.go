@@ -38,6 +38,40 @@ type MergeCarryAuthorMove struct {
 	CreditsAfter *[]database.BookAuthor `json:"credits_after"`
 	// PrimaryAfter is the primary AuthorID the carry wrote (IntoAuthorID).
 	PrimaryAfter *int `json:"primary_after"`
+	// SnapshotLive lists the authors of the snapshot (its primary and every
+	// credit) that were live when the carry wrote, an author id that resolved
+	// to its own row (AuthorIsLive). The revert puts the snapshot back as it
+	// was, so only these must still be live: a snapshot author that was
+	// already dangling (a primary id whose row was gone before the carry) is
+	// restored as the dangling id it was, not refused for it forever.
+	//
+	// It also marks the SHAPE of the row. A row with the field (an empty list
+	// included) was written by one commit of the credits and the primary
+	// together, so the book is never half-applied; a row without it was written
+	// by the older two-step carry (credits, then the primary), whose revert
+	// still finishes a half-applied book and requires every snapshot author to
+	// be live.
+	SnapshotLive *[]int `json:"snapshot_live,omitempty"`
+}
+
+// OneCommit reports whether the row was written by the single commit of the
+// credits and the primary (SnapshotLive present), as opposed to the older
+// two-step carry.
+func (m MergeCarryAuthorMove) OneCommit() bool { return m.SnapshotLive != nil }
+
+// SnapshotAuthorMustBeLive reports whether the revert must find author id live
+// before it writes the snapshot back: every snapshot author for a row without
+// SnapshotLive (the older shape), else only the ones journaled live.
+func (m MergeCarryAuthorMove) SnapshotAuthorMustBeLive(id int) bool {
+	if m.SnapshotLive == nil {
+		return true
+	}
+	for _, l := range *m.SnapshotLive {
+		if l == id {
+			return true
+		}
+	}
+	return false
 }
 
 // DecodeMergeCarryAuthor parses a ChangeTypeMergeCarryAuthor row. A row that
