@@ -1,7 +1,7 @@
 # file: .github/workflows/extraction-gates.yml
-# version: 1.9.0
+# version: 1.10.0
 # guid: 74123ab5-c44c-487d-9487-430de04743aa
-# last-edited: 2026-11-10
+# last-edited: 2026-12-05
 
 # The `extraction-gates` required check (09 §9.2.1; R1-02). Parallel jobs, each
 # with `timeout-minutes` <= 30 (09 §9.2.10), and one terminal job named
@@ -82,12 +82,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           go=true; web=true; range=''
           case "$EVENT" in
             pull_request) range="origin/${BASE_REF}...HEAD" ;;
             push) [[ "$BEFORE" =~ ^0+$ ]] || range="${BEFORE}...${AFTER}" ;;
+            merge_group) [ -z "${MERGE_BASE:-}" ] || [ -z "${MERGE_HEAD:-}" ] || range="${MERGE_BASE}...${MERGE_HEAD}" ;;
           esac
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
