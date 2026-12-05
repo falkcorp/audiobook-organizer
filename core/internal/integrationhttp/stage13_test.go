@@ -1,5 +1,5 @@
 // file: core/internal/integrationhttp/stage13_test.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: 5e0a7d31-94c2-4b68-a1f3-7d2c68b0e945
 // last-edited: 2026-12-05
 
@@ -30,7 +30,7 @@ import (
 // routes through the router's own stages 12 and 13 (Router.SetAuth), over a
 // booted Registry, as a caller whose checker is the one rbac's compiler
 // builds. A refusal is therefore the router's, and the handlers' own
-// backstops (guard, guardManage) cannot stand in for it: stage 13's 401 is
+// backstops (guard, guardPerm) cannot stand in for it: stage 13's 401 is
 // authentication_required where the backstop's is unauthenticated, and its
 // 403 names required_permission and leaves a core.permission.deny row where
 // the backstop's names neither.
@@ -54,9 +54,20 @@ var (
 	// readHolder holds core:integrations.read alone: the tightest negative for a
 	// write, since it is the scope the manage scope implies.
 	readHolder = s13Caller{name: "read only", scopes: []rbac.Permission{permRead}}
-	// manageHolder holds core:integrations.manage, which implies read.
+	// manageHolder holds core:integrations.manage, which implies read. It is the
+	// floor of the health and test routes and below the instance requirement
+	// (rbac.OperatorRequirement) of every other route but the adapters list.
 	manageHolder = s13Caller{name: "manage", scopes: []rbac.Permission{integrations.ManagePerm}}
+	// operatorHolder holds the seven scopes of HEAD's settings.manage atom, the
+	// instance requirement (instancePerm), and no core:admin: the reach of the
+	// instance routes, without secret rights.
+	operatorHolder = s13Caller{name: "operator", scopes: operatorScopes()}
 )
+
+// operatorFirst is the scope stage 13 and the handlers' backstop name when they
+// refuse the instance requirement to a caller holding none of its scopes but
+// core:integrations.manage: the first scope of rbac.OperatorRequirement.
+var operatorFirst = rbac.OperatorRequirement().Permissions()[0]
 
 // principal is the caller's principal as stage 12 binds it: an interactive
 // session over the caller's role patterns, compiled against core's catalog,
@@ -71,15 +82,21 @@ func (c s13Caller) principal(cat *rbac.Catalog) *auth.Principal {
 }
 
 // s13Stage12 stands in for auth.Service's stage 12: it binds the caller's
-// principal with auth.WithPrincipal, as stage 12 does for a valid credential,
-// and binds nothing for an anonymous request.
-type s13Stage12 struct{ p *auth.Principal }
+// principal with auth.WithPrincipal, and its checker through the RBAC service
+// (svc.Bind, as auth's middleware does, core/auth/middleware.go), as stage 12
+// does for a valid credential, so the handlers' backstop checks and audits
+// through rbac.RequireRequirement. It binds nothing for an anonymous request.
+type s13Stage12 struct {
+	p   *auth.Principal
+	svc *rbac.Service
+}
 
 func (s s13Stage12) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if s.p != nil {
-				r = r.WithContext(auth.WithPrincipal(r.Context(), s.p))
+				ctx := auth.WithPrincipal(r.Context(), s.p)
+				r = r.WithContext(s.svc.Bind(ctx, s.p.Perms))
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -166,11 +183,13 @@ func (e *s13Env) added(t *testing.T) []string {
 }
 
 // s13Result is one cell's answer: the response, the deny rows the router
-// emitted, and the env it ran over.
+// emitted, the deny events the RBAC service emitted for a backstop refusal,
+// and the env it ran over.
 type s13Result struct {
-	rec     *httptest.ResponseRecorder
-	denials []audit.Event
-	env     *s13Env
+	rec      *httptest.ResponseRecorder
+	denials  []audit.Event
+	backstop []audit.Event
+	env      *s13Env
 }
 
 // serve sends method path (with body JSON-encoded when non-nil) to the real
@@ -187,9 +206,10 @@ func (e *s13Env) serve(t *testing.T, method, path string, body any, c s13Caller)
 		p = c.principal(cat)
 	}
 	deny := &s13Denials{}
+	svc, backstop := newDenyService(t)
 	r := httpapi.NewRouter(httpapi.Options{}, httpapi.Deps{Log: slog.New(slog.DiscardHandler)})
 	if err := r.SetAuth(httpapi.AuthWiring{
-		Service: s13Stage12{p: p}, Catalog: cat, Audit: deny, Log: slog.New(slog.DiscardHandler),
+		Service: s13Stage12{p: p, svc: svc}, Catalog: cat, Audit: deny, Log: slog.New(slog.DiscardHandler),
 		OwnerRequired: func() bool { return true },
 	}); err != nil {
 		t.Fatalf("SetAuth: %v", err)
@@ -216,7 +236,7 @@ func (e *s13Env) serve(t *testing.T, method, path string, body any, c s13Caller)
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	return s13Result{rec: rec, denials: deny.all(), env: e}
+	return s13Result{rec: rec, denials: deny.all(), backstop: backstop.seen(), env: e}
 }
 
 // s13Want is what a cell expects of a refusal: its status, problem code and,
@@ -273,6 +293,40 @@ func (e *s13Env) wantRefusal(t *testing.T, res s13Result, want s13Want) {
 	e.wantUntouched(t)
 }
 
+// wantBackstop judges a cell the handler's backstop refused after stage 13
+// admitted it: a 403 permission_denied naming operatorFirst whose detail names
+// the instance requirement, no stage-13 deny row, exactly one
+// core.permission.deny from the RBAC service naming operatorFirst (the
+// backstop's own audit, through rbac.RequireRequirement), and a request that
+// changed nothing and reached nothing.
+func (e *s13Env) wantBackstop(t *testing.T, res s13Result) {
+	t.Helper()
+	rec := res.rec
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d (%s), want the backstop's 403", rec.Code, rec.Body.String())
+	}
+	var prob struct {
+		Code               string `json:"code"`
+		Detail             string `json:"detail"`
+		RequiredPermission string `json:"required_permission"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &prob); err != nil {
+		t.Fatalf("problem body %q: %v", rec.Body.String(), err)
+	}
+	if want := "this needs " + instancePerm().String(); prob.Code != "permission_denied" ||
+		prob.RequiredPermission != string(operatorFirst) || prob.Detail != want {
+		t.Errorf("problem = %+v, want permission_denied (%q) with detail %q", prob, operatorFirst, want)
+	}
+	if len(res.denials) != 0 {
+		t.Errorf("stage 13 denied a caller holding the route's floor: %+v", res.denials)
+	}
+	if len(res.backstop) != 1 || res.backstop[0].Action != "core.permission.deny" ||
+		res.backstop[0].Outcome != audit.Denied || res.backstop[0].Permission != string(operatorFirst) {
+		t.Errorf("backstop deny events = %+v, want one core.permission.deny naming %s", res.backstop, operatorFirst)
+	}
+	e.wantUntouched(t)
+}
+
 // wantUntouched is what a refused request must leave alone: no committed audit
 // row, no outbound request, no probe, no hold read or released, and the seeded
 // instance as the seed made it (the instance a create would add absent).
@@ -313,8 +367,8 @@ func (e *s13Env) wantUntouched(t *testing.T) {
 // annexID is the instance the create cell adds.
 const annexID = "gcpd-annex"
 
-// garageID is an instance holding no secret, which a holder of
-// core:integrations.manage alone may delete (the Registry refuses that holder
+// garageID is an instance holding no secret, which a holder of the instance
+// requirement without secret rights may delete (the Registry refuses that holder
 // the delete of an instance that holds one: deleteNeedsSecretRights).
 const garageID = "gcpd-garage"
 
@@ -330,7 +384,12 @@ type s13Route struct {
 	// holders are the callers that hold perm (others are refused); success
 	// judges what they get.
 	holders []s13Caller
-	success func(t *testing.T, e *s13Env, res s13Result)
+	// backstop are the callers that pass stage 13 (they hold perm, the route's
+	// floor) but that the handler's own per-kind rule refuses (guardPerm over
+	// the instance requirement): a 403 naming operatorFirst, with no stage-13
+	// deny row, that changes nothing. Only the health and test routes have any.
+	backstop []s13Caller
+	success  func(t *testing.T, e *s13Env, res s13Result)
 }
 
 // run runs the matrix: anonymous is 401, every caller outside holders is 403
@@ -352,9 +411,16 @@ func (r s13Route) run(t *testing.T) {
 		})
 	}
 	cell(anon, func(t *testing.T, e *s13Env, res s13Result) { e.wantRefusal(t, res, unauthenticatedWant) })
-	for _, c := range []s13Caller{noScope, readHolder, manageHolder} {
-		if slices.ContainsFunc(r.holders, func(h s13Caller) bool { return h.name == c.name }) {
+	named := func(cs []s13Caller, c s13Caller) bool {
+		return slices.ContainsFunc(cs, func(h s13Caller) bool { return h.name == c.name })
+	}
+	for _, c := range []s13Caller{noScope, readHolder, manageHolder, operatorHolder} {
+		if named(r.holders, c) {
 			cell(c, r.success)
+			continue
+		}
+		if named(r.backstop, c) {
+			cell(c, func(t *testing.T, e *s13Env, res s13Result) { e.wantBackstop(t, res) })
 			continue
 		}
 		cell(c, func(t *testing.T, e *s13Env, res s13Result) { e.wantRefusal(t, res, lackingWant(r.perm)) })

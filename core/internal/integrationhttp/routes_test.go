@@ -1,5 +1,5 @@
 // file: core/internal/integrationhttp/routes_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: c8a14f73-2d6b-4e90-b5a7-91f0e3d2864b
 // last-edited: 2026-12-05
 
@@ -229,8 +229,8 @@ func wantOK(t *testing.T, e *s13Env, res s13Result, status int, actions ...strin
 	if res.rec.Code != status {
 		t.Fatalf("status = %d (%s), want %d", res.rec.Code, res.rec.Body.String(), status)
 	}
-	if len(res.denials) != 0 {
-		t.Errorf("an admitted request emitted deny rows %+v", res.denials)
+	if len(res.denials) != 0 || len(res.backstop) != 0 {
+		t.Errorf("an admitted request emitted deny rows %+v %+v", res.denials, res.backstop)
 	}
 	want := slices.Sorted(slices.Values(actions))
 	if got := e.added(t); !slices.Equal(got, want) {
@@ -239,14 +239,20 @@ func wantOK(t *testing.T, e *s13Env, res s13Result, status int, actions ...strin
 }
 
 // TestIntegrationHTTP_ReadNeedsIntegrationsRead: every read route answers 401
-// with no principal, 403 naming core:integrations.read to a caller without it,
-// and its answer to a holder of core:integrations.read or of
-// core:integrations.manage, which implies it (05-rbac). A read commits no audit
-// row, and the answer holds no secret value.
+// with no principal and 403 to a caller without its requirement. The adapters
+// list asks core:integrations.read, which core:integrations.manage and the
+// instance requirement imply (05-rbac). The instance list and get ask the
+// instance requirement (rbac.OperatorRequirement, F7-09 W1), so a holder of
+// read or of manage alone is refused naming its first scope. An instance's
+// health mounts the floor core:integrations.manage and answers notify's
+// per-kind rule, the instance requirement, in the handler (kindreach.go): a
+// holder of manage alone passes stage 13 and is refused by the backstop. A
+// read commits no audit row, and the answer holds no secret value.
 func TestIntegrationHTTP_ReadNeedsIntegrationsRead(t *testing.T) {
-	holders := []s13Caller{readHolder, manageHolder}
+	operator := []s13Caller{operatorHolder}
 	for _, r := range []s13Route{
-		{name: "adapters", method: http.MethodGet, path: "/integrations/adapters", perm: permRead, holders: holders,
+		{name: "adapters", method: http.MethodGet, path: "/integrations/adapters", perm: permRead,
+			holders: []s13Caller{readHolder, manageHolder, operatorHolder},
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK)
 				page := s13Decode[httpapi.Page[IntegrationAdapter]](t, res)
@@ -261,7 +267,7 @@ func TestIntegrationHTTP_ReadNeedsIntegrationsRead(t *testing.T) {
 					t.Errorf("adapters = %v (total %d), want %v", ids, page.Total, want)
 				}
 			}},
-		{name: "list", method: http.MethodGet, path: "/integrations/notify/instances", perm: permRead, holders: holders,
+		{name: "list", method: http.MethodGet, path: "/integrations/notify/instances", perm: operatorFirst, holders: operator,
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK)
 				page := s13Decode[httpapi.Page[IntegrationInstance]](t, res)
@@ -271,7 +277,7 @@ func TestIntegrationHTTP_ReadNeedsIntegrationsRead(t *testing.T) {
 				}
 				assertNoLeak(t, "the list", res.rec.Body.String(), "alfred-1")
 			}},
-		{name: "get", method: http.MethodGet, path: "/integrations/notify/instances/gcpd-roof", perm: permRead, holders: holders,
+		{name: "get", method: http.MethodGet, path: "/integrations/notify/instances/gcpd-roof", perm: operatorFirst, holders: operator,
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK)
 				got := s13Decode[IntegrationInstance](t, res)
@@ -281,7 +287,8 @@ func TestIntegrationHTTP_ReadNeedsIntegrationsRead(t *testing.T) {
 				}
 				assertNoLeak(t, "the instance", res.rec.Body.String(), "alfred-1")
 			}},
-		{name: "health", method: http.MethodGet, path: "/integrations/notify/instances/gcpd-roof/health", perm: permRead, holders: holders,
+		{name: "health", method: http.MethodGet, path: "/integrations/notify/instances/gcpd-roof/health", perm: integrations.ManagePerm,
+			holders: operator, backstop: []s13Caller{manageHolder},
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK)
 				got := s13Decode[IntegrationHealth](t, res)
@@ -300,20 +307,34 @@ func TestIntegrationHTTP_ReadNeedsIntegrationsRead(t *testing.T) {
 
 // TestIntegrationHTTP_WritesNeedIntegrationsManage: every write route,
 // including the two test routes and the hold route, answers 401 with no
-// principal and 403 naming core:integrations.manage to a caller without it,
-// including a holder of core:integrations.read alone; a holder of manage gets
-// the route's success and the audit rows 05-rbac 7.1 requires (create, update,
-// delete and test each one action; a hold release none). A refusal changes
-// nothing: no audit row, no outbound request, no stored change, and for the
-// hold route no ReleaseHold and no read of the hold.
+// principal and 403 to a caller without its requirement. Create, update,
+// delete and the hold release ask the instance requirement
+// (rbac.OperatorRequirement, F7-09 W1/W4), so a holder of
+// core:integrations.read or core:integrations.manage alone is refused by stage
+// 13 naming its first scope. The two test routes mount the floor
+// core:integrations.manage and answer the per-kind rule in the handler: for
+// metadata, the one kind whose test core serves, the instance requirement, so
+// a holder of manage alone is refused by the backstop. A holder of the
+// instance requirement gets the route's success and the audit rows 05-rbac
+// 7.1 requires (create, update, delete and test each one action; a hold
+// release none). A refusal changes nothing: no audit row, no outbound request,
+// no stored change, and for the hold route no ReleaseHold and no read of the
+// hold.
 func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
-	holders := []s13Caller{manageHolder}
+	holders := []s13Caller{operatorHolder}
 	const stored, moved = "http://192.0.2.20/", "http://192.0.2.78/"
+	// The test cells run against metadata (hello.oracle), the one kind whose
+	// test core serves; gcpd-computer is stored at computerHost with alfred-1.
+	const computerHost, movedHost = "192.0.2.30", "192.0.2.78"
+	computerAt := "http://" + computerHost + "/"
+	seedComputer := func(t *testing.T, e *s13Env) {
+		e.create(t, adminCtx(), kindMetadata, oracleAt(computerID, computerHost, "alfred-1"))
+	}
 	for _, r := range []s13Route{
-		{name: "create", method: http.MethodPost, path: "/integrations/notify/instances", perm: integrations.ManagePerm, holders: holders,
-			// No secret in the body: writing one also needs an interactive
-			// core:admin (TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin),
-			// which a holder of manage alone does not have.
+		{name: "create", method: http.MethodPost, path: "/integrations/notify/instances", perm: operatorFirst, holders: holders,
+			// No secret in the body: writing one also needs secret rights
+			// (TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin), which a
+			// holder of the instance requirement alone does not have.
 			body: func() any { return signalBody(annexID, "http://192.0.2.21/", "") },
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusCreated, "core.integration.create")
@@ -324,7 +345,7 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 					t.Errorf("created = %+v, want stored gcpd-annex v1 with no password set", got)
 				}
 			}},
-		{name: "update", method: http.MethodPut, path: "/integrations/notify/instances/gcpd-roof", perm: integrations.ManagePerm, holders: holders,
+		{name: "update", method: http.MethodPut, path: "/integrations/notify/instances/gcpd-roof", perm: operatorFirst, holders: holders,
 			body: func() any {
 				b := signalBody("", stored, "")
 				b.Name, b.Version = "GCPD roof, night shift", 1
@@ -341,8 +362,8 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 			}},
 		// gcpd-garage holds no secret: deleting one that does also needs secret
 		// rights (TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin), which a
-		// holder of manage alone does not have.
-		{name: "delete", method: http.MethodDelete, path: "/integrations/notify/instances/" + garageID, perm: integrations.ManagePerm, holders: holders,
+		// holder of the instance requirement alone does not have.
+		{name: "delete", method: http.MethodDelete, path: "/integrations/notify/instances/" + garageID, perm: operatorFirst, holders: holders,
 			setup: func(t *testing.T, e *s13Env) {
 				e.create(t, adminCtx(), kindNotify, signalBody(garageID, "http://192.0.2.22/", ""))
 			},
@@ -358,8 +379,9 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 					t.Errorf("deleting %s changed gcpd-roof's secret to %q", garageID, got)
 				}
 			}},
-		{name: "test", method: http.MethodPost, path: "/integrations/notify/test", perm: integrations.ManagePerm, holders: holders,
-			body: func() any { return signalBody("", moved, "alfred-3") },
+		{name: "test", method: http.MethodPost, path: "/integrations/metadata/test", perm: integrations.ManagePerm,
+			holders: holders, backstop: []s13Caller{manageHolder},
+			body: func() any { return oracleAt("", movedHost, "alfred-3") },
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK, "core.integration.test")
 				if got := s13Decode[IntegrationTestResult](t, res); !got.OK {
@@ -372,21 +394,22 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 					t.Error("an unscoped test changed the stored instance")
 				}
 			}},
-		{name: "instanceTest", method: http.MethodPost, path: "/integrations/notify/instances/gcpd-roof/test", perm: integrations.ManagePerm, holders: holders,
-			body: func() any { return signalBody("", stored, "") },
+		{name: "instanceTest", method: http.MethodPost, path: "/integrations/metadata/instances/" + computerID + "/test", perm: integrations.ManagePerm,
+			holders: holders, backstop: []s13Caller{manageHolder}, setup: seedComputer,
+			body: func() any { return oracleAt("", computerHost, "") },
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusOK, "core.integration.test")
 				if got := s13Decode[IntegrationTestResult](t, res); !got.OK {
 					t.Errorf("test = %+v, want ok", got)
 				}
-				if got := e.credentialsSentTo(stored); !slices.Equal(got, []string{"alfred-1"}) {
+				if got := e.credentialsSentTo(computerAt); !slices.Equal(got, []string{"alfred-1"}) {
 					t.Errorf("credentials sent to the stored origin = %v, want the stored secret", got)
 				}
-				if e.get(t, adminCtx(), kindNotify, roofID).Version != 1 {
+				if e.get(t, adminCtx(), kindMetadata, computerID).Version != 1 {
 					t.Error("a scoped test changed the stored instance")
 				}
 			}},
-		{name: "hold", method: http.MethodDelete, path: "/integrations/notify/instances/gcpd-roof/hold", perm: integrations.ManagePerm, holders: holders,
+		{name: "hold", method: http.MethodDelete, path: "/integrations/notify/instances/gcpd-roof/hold", perm: operatorFirst, holders: holders,
 			setup: func(t *testing.T, e *s13Env) { e.holds.holdOn(e.ref, e.hold("gcpd-roof-quota", 0)) },
 			success: func(t *testing.T, e *s13Env, res s13Result) {
 				wantOK(t, e, res, http.StatusNoContent)
@@ -402,15 +425,15 @@ func TestIntegrationHTTP_WritesNeedIntegrationsManage(t *testing.T) {
 // TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin: the three writes
 // that store, drop or delete a secret (a create carrying a secret value, a
 // move of the URL of an instance that holds one, and the delete of such an
-// instance) pass stage 13 for a holder of core:integrations.manage, but the
-// registry refuses them (403 permission_denied, naming core:admin and the
+// instance) pass stage 13 for a holder of the instance requirement
+// (rbac.OperatorRequirement, the route's Perm), but the registry refuses them (403 permission_denied, naming core:admin and the
 // admin role) unless the interactive principal holds core:admin AND its user
 // holds the role named admin, as HEAD's settings write refused every secret
 // key to a non-admin (writerOf). A custom role granting core:admin without
 // the admin role is refused like a manager. A refusal leaves everything as it
 // was; the admin's write succeeds with its audit rows.
 func TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin(t *testing.T) {
-	adminScopes := []rbac.Permission{integrations.ManagePerm, rbac.CoreAdmin}
+	adminScopes := slices.Concat(operatorScopes(), []rbac.Permission{rbac.CoreAdmin})
 	adminHolder := s13Caller{name: "manage and admin", scopes: adminScopes, roles: []rbac.RoleName{rbac.RoleAdmin}}
 	customAdmin := s13Caller{name: "core admin without the admin role", scopes: adminScopes}
 	const roofPath = "/integrations/notify/instances/gcpd-roof"
@@ -468,7 +491,7 @@ func TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin(t *testing.T) {
 				}
 				return e.serve(t, w.method, w.path, body, c)
 			}
-			for _, c := range []s13Caller{manageHolder, customAdmin} {
+			for _, c := range []s13Caller{operatorHolder, customAdmin} {
 				t.Run(c.name, func(t *testing.T) {
 					e := newS13Env(t)
 					res := serve(t, e, c)
@@ -486,7 +509,7 @@ func TestIntegrationHTTP_SecretWriteNeedsInteractiveAdmin(t *testing.T) {
 						t.Errorf("problem = %+v, want permission_denied naming core:admin and the admin role", prob)
 					}
 					if len(res.denials) != 0 {
-						t.Errorf("stage 13 denied a holder of manage: %+v", res.denials)
+						t.Errorf("stage 13 denied a holder of the instance requirement: %+v", res.denials)
 					}
 					assertNoLeak(t, "the refusal", res.rec.Body.String(), "alfred-1")
 					if w.secret != "" {
