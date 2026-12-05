@@ -15,6 +15,7 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
@@ -524,8 +525,8 @@ func (f *lfFixture) mergedSibling(t *testing.T, leftover, title string, primary 
 	})
 	require.NoError(t, err)
 	require.NoError(t, f.s.CreateBookFile(&database.BookFile{BookID: b.ID, FilePath: p, FileSize: 3000, TrackNumber: 1}))
-	require.NoError(t, f.s.SaveChaptersForBook(b.ID, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "1"},
-		{ID: 2, StartSec: 60, EndSec: 120, Title: "2"}}))
+	require.NoError(t, f.s.SaveChaptersForBook(b.ID, []database.Chapter{{ID: 1, StartSec: 0, EndSec: 60, Title: "1", Source: chaptersource.Unknown},
+		{ID: 2, StartSec: 60, EndSec: 120, Title: "2", Source: chaptersource.Unknown}}))
 	return b.ID
 }
 

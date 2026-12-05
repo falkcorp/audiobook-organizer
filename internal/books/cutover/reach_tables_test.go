@@ -224,6 +224,7 @@ var (
 	// so the routes R0 lacks are the flip's own and the outcome ledger's read.
 	reachWantR2Only = []string{
 		"GET /api/v1/audiobooks/:id/outcomes", // the per-book outcome ledger: library.view, newer than R0's commit
+		"GET /api/v1/chapters/review",         // the chapter review queue (chapters C1): library.edit_metadata, newer than R0's commit
 		"POST /api/v1/auth/phone-key/claim",   // F4-08 B10s: the guest's one-time phone-app key under core identity; newer than R0's commit
 	}
 )
@@ -246,7 +247,14 @@ var reachWantR2OnlyVerdicts = map[string]string{
 	// those routes' recorded letters. The handler only narrows what it returns (the
 	// failure text goes to settings.manage holders), it never refuses.
 	"GET /api/v1/audiobooks/:id/outcomes": "AAADAAAADDDAAADDDAAADDDAADDDDDDAADADA",
-	"POST /api/v1/auth/phone-key/claim":   "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+	// library.edit_metadata and the rate class, the same guard (and so the same
+	// letters) as the other reads behind that permission, GET /itunes/pid-integrity
+	// and GET /metadata/candidate-feedback in verdicts.json. Not library.view: the
+	// queue is derived from the whole library on a miss and lists every book with a
+	// chapter problem, which is the curator's worklist and not something a viewer
+	// needs. It refuses nothing beyond its requirement.
+	"GET /api/v1/chapters/review":       "AADDAADDDDDAADDDDAADDDDDDDDDDDDAADADA",
+	"POST /api/v1/auth/phone-key/claim": "AAADAAADDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
 }
 
 // reachOwnerTableProblems holds the owner-set tables to the manifest and to R0's

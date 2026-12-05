@@ -1,7 +1,7 @@
-# file: .github/codeql/models/path-sanitizers.model.yml
-# version: 0.3.4
+# file: .github/codeql/extensions/go-sanitizers/models/path-sanitizers.model.yml
+# version: 0.4.0
 # guid: 07edd0c5-64fa-4d57-8830-fbfaa513c052
-# last-edited: 2026-11-18
+# last-edited: 2026-12-05
 
 extensions:
   - addsTo:
@@ -43,6 +43,18 @@ extensions:
       # Signature: func (SafePath) String() string
       - ["github.com/falkcorp/mediacore/library", "SafePath", false, "String", "", "", "ReturnValue", "path-injection", "manual"]
 
+      # fileops.ValidateUserPath: the returned path is absolute and, with its
+      # symbolic links resolved, inside an import path (checkAllowed); any
+      # other path is ErrPathNotAllowed. The one-call guard for request paths.
+      # Signature: func ValidateUserPath(db database.ImportPathStore, path string) (string, error)
+      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "ValidateUserPath", "", "", "ReturnValue[0]", "path-injection", "manual"]
+
+      # metadata.CoverPathForBook: {destDir}/covers/<id><ext>, where the id is
+      # refused (empty result) if it is empty, "." or "..", or holds a path
+      # separator (safeCoverID), so a book id cannot leave the covers folder.
+      # Signature: func CoverPathForBook(destDir string, bookID string) string
+      - ["github.com/falkcorp/audiobook-organizer/internal/metadata", "", false, "CoverPathForBook", "", "", "ReturnValue", "path-injection", "manual"]
+
   - addsTo:
       pack: codeql/go-all
       extensible: barrierGuardModel
@@ -50,3 +62,13 @@ extensions:
       # library.WithinRoot: when this returns true, Argument[0] is within a safe root.
       # Signature: func WithinRoot(path, root string) bool
       - ["github.com/falkcorp/mediacore/library", "", false, "WithinRoot", "", "", "Argument[0]", "true", "path-injection", "manual"]
+
+      # fileops.IsAllowedPath: true only when absPath, with symbolic links
+      # resolved, lies under one of the import paths.
+      # Signature: func IsAllowedPath(absPath string, importPaths []database.ImportPath) bool
+      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "IsAllowedPath", "", "", "Argument[0]", "true", "path-injection", "manual"]
+
+      # fileops.isAllowedPath: the unexported implementation the package's own
+      # handlers (BrowseDirectory and friends) call directly.
+      # Signature: func isAllowedPath(absPath string, importPaths []database.ImportPath) bool
+      - ["github.com/falkcorp/audiobook-organizer/internal/fileops", "", false, "isAllowedPath", "", "", "Argument[0]", "true", "path-injection", "manual"]

@@ -7,7 +7,8 @@
 # build steps match ci.yml. (Until Go 1.27 this also carried GOEXPERIMENT=jsonv2
 # at the job level so CodeQL's extractor saw it; encoding/json/v2 is GA and the
 # default in 1.27, so the pin is gone.)
-# Custom sanitizer pack in .github/codeql/ reduces false-positive path-injection alerts.
+# The sanitizer model pack in .github/codeql/extensions/ is picked up by the CLI
+# on its own (see .github/codeql/README.md); the config file does not name it.
 
 name: CodeQL
 

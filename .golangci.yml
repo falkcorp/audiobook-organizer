@@ -1,7 +1,7 @@
 # file: .golangci.yml
-# version: 1.7.0
+# version: 1.7.1
 # guid: 8d2a1f47-6c93-4b0e-a15d-7f3e28c9b604
-# last-edited: 2026-11-18
+# last-edited: 2026-12-02
 
 # Wave 0 of the silent-failure sweep.
 # See docs/audits/2026-08-11-silent-failure-error-discards.md
@@ -100,6 +100,14 @@ linters:
         - (github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk.ProgressSink).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).UpdateProgress
+        # core/storage.LogReporter is the two-method slice of registry.Reporter the
+        # compaction sampler (core/storage/compact_progress.go) needs; its Log is the
+        # op-log write, same bucket-(f) shape as registry.Reporter.Log above. The
+        # package moved out of internal/ in R1-20 and core's own ratchet
+        # (core/scripts/ci/check-errcheck-ratchet.sh) exempted it then, but this
+        # file did not, so a plain `golangci-lint run ./storage/...` from core/
+        # (which finds this config) reported its 3 discards.
+        - (github.com/falkcorp/mediacore/storage.LogReporter).Log
 
         # ---------------------------------------------------------------
         # Bucket (f): Close on READ handles and iterators.

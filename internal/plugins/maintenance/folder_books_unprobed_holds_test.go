@@ -327,14 +327,14 @@ func TestFolderBooksFixer_RowSaysHowManyFilesTheHoursLeaveOut(t *testing.T) {
 // verdict that does not exist).
 func TestFolderBooksFixer_MeasuringUnknownFilesKeepsAnApplicableRowApplicable(t *testing.T) {
 	f := newGlobalRootFragFixture(t)
-	f.seedWolfe(t, fbITunes, "citadel")
+	f.seedAlfredShelf(t, fbITunes, "endgame")
 	fb, fb2 := f.ids["fb"], f.ids["fb2"]
-	// The Claw paths are held by a proper book, so they are no orphan group's
+	// The Hush paths are held by a proper book, so they are no orphan group's
 	// members; both folder-books carry their rows (a sibling at the same path
 	// and size would otherwise lend its duration to the other).
-	claw := []int{3, 4, 5}
+	hush := []int{3, 4, 5}
 	for _, role := range []string{"fb", "fb2"} {
-		for _, i := range claw {
+		for _, i := range hush {
 			f.fbSetRow(t, role, i, func(bf *database.BookFile) { bf.ResetDuration() })
 		}
 	}
@@ -353,7 +353,7 @@ func TestFolderBooksFixer_MeasuringUnknownFilesKeepsAnApplicableRowApplicable(t 
 	// Thirty hours each: the row's measured hours now pass fbDeepHours.
 	const thirtyHours = 30 * 3600
 	for _, role := range []string{"fb", "fb2"} {
-		for _, i := range claw {
+		for _, i := range hush {
 			f.fbSetRow(t, role, i, func(bf *database.BookFile) { require.NoError(t, bf.SetMeasuredDuration(thirtyHours)) })
 		}
 	}
