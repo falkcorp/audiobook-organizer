@@ -1,7 +1,7 @@
 // file: core/internal/executor/approve_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: a500492e-f488-4dcd-aaeb-3ffe778b43c1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package executor
 
@@ -582,10 +582,14 @@ func TestFixer_PlanRefAgeAndRowsOnly(t *testing.T) {
 	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"bane"}}); !isErr(err, ErrRowNotInPlan) {
 		t.Fatalf("approve a row the plan lacks: %v, want ErrRowNotInPlan", err)
 	}
-	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}}); err != nil {
+	ref, err := h.x.(*executor).approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}})
+	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	apply := h.onlyApplyRun(plan)
+	if ref.ID != apply.ID || ref.Existing {
+		t.Fatalf("approve returned %+v, want the apply run %s", ref, apply.ID)
+	}
 	r := h.waitState(apply.ID, tasks.StateSucceeded, tasks.StateFailed)
 	if got := log.got(); !slices.Equal(got, []string{"joker", "riddler"}) {
 		t.Fatalf("applied %v, want exactly the approved [joker riddler]", got)
