@@ -1,7 +1,7 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package books
 
@@ -321,6 +321,9 @@ var notYetBuilt = map[tasks.Kind]string{
 	"books.library.size-refresh":                 "server t7",
 	"books.metadata.candidate-fetch":             "server t7",
 	"books.reconcile.scan":                       "server t7",
+	// acoustid.scan is built by the acoustid list and withheld by bookTaskLists
+	// (withheldKinds), not scheduled: HEAD runs it from the UI only.
+	"books.acoustid.scan": "A6d gated dedup engine (F5-04 seam)",
 	// the two kinds below are group 6 (held for TODO-F5-11-HOLD-RENEW;
 	// orphan-book-files-cleanup is one of its 14).
 	"books.maintenance.orphan-book-files-cleanup":    "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
@@ -581,6 +584,12 @@ func TestF5_EveryKindTakesTheHook(t *testing.T) {
 			require.Nil(t, tasks.CommonOf(d).Schedule, "%s must remain parent-started", d.Kind())
 			continue
 		}
+		// A Debounce kind is started by its triggers and may not be scheduled
+		// (dedup.check-book), so it ignores the hook by design.
+		if tasks.CommonOf(d).Debounce != nil {
+			require.Nil(t, tasks.CommonOf(d).Schedule, "%s is a Debounce kind and must stay unscheduled", d.Kind())
+			continue
+		}
 		if tasks.CommonOf(d).Schedule == nil {
 			unscheduled = append(unscheduled, string(d.Kind()))
 		}
@@ -674,11 +683,11 @@ func TestF5_DedupListFollowsDedupEnabled(t *testing.T) {
 			dedupKinds = append(dedupKinds, k)
 		}
 	}
-	require.Len(t, dedupKinds, 31, "the dedup list is the kinds only DedupEnabled adds")
+	require.Len(t, dedupKinds, 32, "the dedup list is the kinds only DedupEnabled adds")
 	for k := range disabled {
 		require.True(t, full[k], "%s is built only when dedup is off", k)
 	}
-	require.Len(t, full, len(disabled)+31)
+	require.Len(t, full, len(disabled)+32)
 
 	engine := map[tasks.Kind]bool{}
 	for _, k := range dedup.EngineKinds() {
