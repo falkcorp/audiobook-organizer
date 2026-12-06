@@ -1,5 +1,5 @@
 // file: internal/books/tasks_person_children_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 7b3d9e52-1c64-4f08-a5d7-3e0b8c2f6a91
 // last-edited: 2026-12-06
 
@@ -271,7 +271,7 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 // fails when a parent joins or leaves, so the analysis cannot go stale unseen.
 var serialisedParents = []tasks.Kind{
 	"books.dedup.label-refinement", "books.dedup.lsh-index-build", "books.dedup.run-all",
-	"books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
+	"books.library.bulk-metadata-fetch", "books.maintenance.extract-wav-clips", "books.maintenance.intro-migrate-single-file",
 	"books.maintenance.library-optimize", "books.maintenance.transcribe-file-intros",
 }
 
@@ -317,6 +317,12 @@ func (p *personRegistration) checkParentSerialisation(all map[tasks.Kind]tasks.D
 				continue
 			}
 			seen[ck] = true
+			if ck == k {
+				// A chain's next link (bulk-metadata-fetch's continuation): it is
+				// queued behind the run that enqueues it, which does not wait for
+				// it, so sharing the key is the point, not a self-wait.
+				continue
+			}
 			cd, ok := all[ck]
 			if !ok {
 				continue // owned by another module: not a books kind
