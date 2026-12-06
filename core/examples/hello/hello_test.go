@@ -1,7 +1,7 @@
 // file: core/examples/hello/hello_test.go
-// version: 1.0.3
+// version: 1.1.0
 // guid: 9824ef03-77bf-470b-bc4d-e48e03ef10d5
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package hello_test
 
@@ -32,11 +32,12 @@ func TestHelloEndToEnd(t *testing.T) {
 	capture := logcapture.New(t)
 	stateDir := t.TempDir()
 	a, err := app.New(t.Context(), app.Options{
-		AppID:       "hello",
-		Logger:      capture.Logger(),
-		StateDir:    stateDir,
-		Env:         []string{}, // no HELLO_CORE_* variable of the host leaks in
-		ConfigFlags: map[config.Path]string{"core.http.listen": "localhost:0"},
+		TaskStartCoRequirements: hello.StartCoRequirements(),
+		AppID:                   "hello",
+		Logger:                  capture.Logger(),
+		StateDir:                stateDir,
+		Env:                     []string{}, // no HELLO_CORE_* variable of the host leaks in
+		ConfigFlags:             map[config.Path]string{"core.http.listen": "localhost:0"},
 		// hello boots through the config boot, as cmd/hello does (F3-07).
 	}, hello.New())
 	if err != nil {

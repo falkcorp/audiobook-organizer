@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/start.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 2490f91d-eebe-4721-a6ad-7bece467ef47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/mediacore/auth"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -93,7 +94,18 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	if def := s.defs[kind]; def != nil {
 		perms := tasks.CommonOf(def).Perms
 		if !p.Perms.Satisfies(perms.Start) {
+			s.denyStart(r, p, kind, perms.Start, "permission_denied")
 			s.write(w, r, forbidden(perms.Start))
+			return
+		}
+		// The app's floor, after Start and before the owner-route answer: a
+		// caller short of any part of the permission gets the permission answer.
+		// The executor enforces it; this only shapes the answer (the missing
+		// floor scope, and a Denied record).
+		if f, ok := s.floors[kind]; ok && !p.Perms.Satisfies(f) {
+			missing := missingScope(p, f)
+			s.denyStart(r, p, kind, rbac.Need(missing), reasonCoRequirement)
+			s.write(w, r, floorProblem(missing, p.Method == auth.MethodAuthDisabled))
 			return
 		}
 		// After the permission check, so a caller short of Start gets the

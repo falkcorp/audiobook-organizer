@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/problem.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: ccb2b806-3a12-47fa-8b5a-a89f4b2a7884
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -73,6 +73,17 @@ func forbidden(need rbac.Requirement) problem {
 	return p
 }
 
+// floorProblem is the answer to a start refused for the app's floor: 403
+// permission_denied naming the missing floor scope, or, for the auth-disabled
+// principal, 403 interactive_required with no scope (W6's AuthOffRefusal).
+func floorProblem(missing rbac.Permission, authOff bool) problem {
+	if authOff {
+		return problem{Status: http.StatusForbidden, Code: "interactive_required", Detail: "turn authentication on to start this task"}
+	}
+	return problem{Status: http.StatusForbidden, Code: "permission_denied", Required: string(missing),
+		Detail: "the app requires this scope to start the task, on top of the task's own start requirement"}
+}
+
 func invalid(fields ...fieldError) problem {
 	return problem{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Errors: fields}
 }
@@ -100,6 +111,13 @@ func mapError(err error) (problem, bool) {
 		syntax *json.SyntaxError
 		typed  *json.UnmarshalTypeError
 	)
+	var floor *tasks.StartCoRequirementError
+	if errors.As(err, &floor) {
+		// Before ErrNotPermitted, which it unwraps to: a floor refused by the
+		// executor (a path the handler did not pre-check, or one that drifted)
+		// still names the missing scope.
+		return floorProblem(floor.Missing, floor.AuthOff), true
+	}
 	switch {
 	case errors.Is(err, executor.ErrUnknownKind):
 		return problem{Status: 404, Code: "tasks.unknown_kind", Detail: detail}, true

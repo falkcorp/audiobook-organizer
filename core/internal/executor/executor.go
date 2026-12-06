@@ -1,7 +1,7 @@
 // file: core/internal/executor/executor.go
-// version: 1.4.0
+// version: 1.5.0
 // guid: a39876a5-3dce-4f6d-9003-f07fdeb8a28d
-// last-edited: 2026-11-10
+// last-edited: 2026-12-06
 
 package executor
 
@@ -20,6 +20,7 @@ import (
 
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/internal/taskstore"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -138,7 +139,8 @@ type executor struct {
 	defs     map[tasks.Kind]*def
 	heldMods map[string]bool
 	heldKind map[tasks.Kind]string
-	starts   map[string][]tasks.Kind // module -> TaskStarts
+	starts   map[string][]tasks.Kind         // module -> TaskStarts
+	floors   map[tasks.Kind]rbac.Requirement // Options.StartCoRequirements (floor.go)
 	lanes    map[tasks.LaneID]*lane
 	cpu      *cpuBudget
 	refs     *refTable
@@ -237,6 +239,10 @@ func New(opts Options) (tasks.Executor, error) {
 	if err := e.checkEnqueues(); err != nil {
 		return nil, err
 	}
+	if err := checkFloors(opts.StartCoRequirements, e.defs); err != nil {
+		return nil, err
+	}
+	e.floors = maps.Clone(opts.StartCoRequirements)
 	e.deb = newDebouncer(e.defs)
 	e.flushStart = opts.flushStart
 	if e.flushStart == nil {
