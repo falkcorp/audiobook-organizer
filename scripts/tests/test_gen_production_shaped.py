@@ -391,6 +391,13 @@ class ShapedStoreJobTrigger(unittest.TestCase):
                         "internal/books/testdata/r2corpus/",
                         "internal/books/cutover_suite_test.go",
                         "internal/books/testdata/shared_families.golden",
+                        # The R2-shaped sibling job (production-shaped-store-r2).
+                        "scripts/ci/run_production_shaped_store_r2.sh",
+                        "scripts/tests/test_gen_r2_shaped_store.py",
+                        "internal/books/production_shaped_r2_test.go",
+                        "internal/books/shaped_r2_",
+                        "internal/books/r2store_fixture_test.go",
+                        "internal/books/testdata/r2store",
                     )
                 ),
                 f"{path} is not one of the job's own files",
