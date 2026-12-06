@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/control.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 13b7c60a-c524-4e3b-bb06-f9180a83fc7e
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -173,7 +173,7 @@ func (s *Server) respondRun(w http.ResponseWriter, r *http.Request, p *auth.Prin
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, runView(p, v))
+	s.writeJSON(w, http.StatusOK, s.runView(r.Context(), p, v))
 }
 
 // discardRun: DELETE /runs/{id} (Client.Discard: the cancel permission rule,

@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/start.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 2490f91d-eebe-4721-a6ad-7bece467ef47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -123,7 +123,7 @@ func (s *Server) startRun(w http.ResponseWriter, r *http.Request, p *auth.Princi
 	var body any = map[string]string{"id": string(ref.ID), "kind": string(kind)}
 	switch v, err := s.d.Client.Get(r.Context(), ref.ID); {
 	case err == nil:
-		body = runView(p, v)
+		body = s.runView(r.Context(), p, v)
 	case !errors.Is(err, tasks.ErrRunNotFound):
 		s.log.Warn("taskhttp: read of a run just started", "run", ref.ID, "err", err)
 	}
