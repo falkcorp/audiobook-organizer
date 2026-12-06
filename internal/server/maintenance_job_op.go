@@ -1,7 +1,7 @@
 // file: internal/server/maintenance_job_op.go
-// version: 3.9.1
+// version: 3.9.2
 // guid: 7f3a9c21-4b8e-4d56-a123-0e5f6c7d8e9f
-// last-edited: 2026-11-12
+// last-edited: 2026-12-06
 
 package server
 
@@ -205,7 +205,7 @@ func (s *Server) registerMaintenanceJobOp(reg *opsregistry.Registry, job mainten
 			// records now name an operation an operator can actually look up.
 			//
 			// Same shape as maintenance.window, which made this move first
-			// (scheduler_maintenance_window_op.go).
+			// (scheduler_maintenance_window_op.go, deleted at the F5-18 flip).
 			opID := opsregistry.ReporterOpID(reporter)
 
 			// Warn BEFORE the id is threaded into ctx, not merely before the
