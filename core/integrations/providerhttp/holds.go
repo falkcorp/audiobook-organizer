@@ -65,7 +65,7 @@ func ReleaseHoldsTask(b InterimHolds) tasks.Definition {
 		Title:    "Release provider holds",
 		Help:     "Lists the active provider holds, or one provider's when params.provider names it, and in a Live run releases them. Quota counters and breaker state are left as they are.",
 		Effects:  tasks.Writes(tasks.Res("core", "providerhttp")),
-		Perms:    tasks.Permissions{Start: rbac.OperatorRequirement()},
+		Perms:    tasks.Permissions{Start: rbac.OperatorRequirement(), Manage: rbac.Need("core:tasks.manage")},
 		Resume:   tasks.ResumeDrop,
 		Timeout:  ReleaseHoldsTimeout,
 		Priority: tasks.PriorityHigh,
