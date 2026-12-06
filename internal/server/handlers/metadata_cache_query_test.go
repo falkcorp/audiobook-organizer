@@ -1,7 +1,7 @@
 // file: internal/server/handlers/metadata_cache_query_test.go
-// version: 1.17.9
+// version: 1.17.10
 // guid: 6c1f0e2a-9b47-4d35-8e60-2a7d4c9b1f38
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package handlers
 
@@ -1140,7 +1140,11 @@ func TestReviewQuery_LimitsRefuseQuickly(t *testing.T) {
 		msg, took := reviewQueryError400(t, h, tc.q)
 		t.Logf("%s: refused in %s: %s", tc.name, took, msg)
 		require.Contains(t, msg, tc.want, tc.name)
-		require.Less(t, took, 100*time.Millisecond, tc.name)
+		// The guard that no refused pattern is evaluated is the counter below;
+		// this bound only tells a parse-time refusal from a scan. 100 ms failed
+		// under -race on a loaded CI runner (175 ms for a parse-time refusal),
+		// while the patterns it guards against took 1.3 s to 2m10s.
+		require.Less(t, took, time.Second, tc.name)
 		require.Less(t, len(msg), 400, "a refused value is not echoed in full")
 	}
 	require.Zero(t, h.reviewQuery.evaluations.Load(), "no refused pattern was evaluated")
