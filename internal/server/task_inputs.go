@@ -1,7 +1,7 @@
 // file: internal/server/task_inputs.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package server
 
@@ -44,6 +44,9 @@ type TaskInputs struct {
 	Acoustid    acoustidplugin.BooksTaskInputs
 	Scheduler   scheduler.BooksTaskInputs
 	Repairs     repairs.BooksTaskInputs
+	// T7 is the server's own kinds (t7KindList) over this server; the books
+	// module sets StandDownKey and Schedules.
+	T7 T7TaskInputs
 }
 
 // TaskInputs builds the server's share of the task-list inputs. It reads no
@@ -149,6 +152,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 				return repairs.WithStores[maintenanceplugin.FixerStores](ctx, s)
 			},
 		},
+		T7: T7TaskInputs{Server: s},
 	}, nil
 }
 
