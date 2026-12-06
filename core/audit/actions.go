@@ -55,6 +55,7 @@ func coreActionTable() []actionRow {
 		{"core.identity.link", UserScoped},
 		{"core.identity.unlink", UserScoped},
 		{"core.integration.change_url", UserScoped},
+		{"core.integration.clear_secret", UserScoped},
 		{"core.integration.create", VisibleToAll},
 		{"core.integration.delete", VisibleToAll},
 		{"core.integration.local_migrated", UserScoped}, // its details carry the destination the Local grant was made for
