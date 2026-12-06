@@ -1,5 +1,5 @@
 // file: internal/server/server_lifecycle.go
-// version: 4.73.0
+// version: 4.74.0
 // guid: 2f98675b-61e1-45a0-94e9-e7fdeb8f273e
 // last-edited: 2026-12-06
 
@@ -3287,7 +3287,11 @@ func (s *Server) setupRoutes() error {
 	}
 	protectedV3 := apiV3.Group("")
 	protectedV3.Use(authMiddleware)
-	s.wireOpsV3Routes(protectedV3)
+	// Under the tasks flip core's /api/core/v1/tasks routes replace every v3
+	// ops route (routesDeletedAtTheTasksFlip), so none is registered.
+	if s.tasksOnCore == nil {
+		s.wireOpsV3Routes(protectedV3)
+	}
 
 	// Serve static files (React frontend)
 	// Implementation is in static_embed.go or static_nonembed.go depending on build tags
