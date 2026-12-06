@@ -1,5 +1,5 @@
 // file: internal/chapterreview/review_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 5e0a7c34-d812-4b69-83f1-9c4e2a6b10d7
 // last-edited: 2026-12-06
 
@@ -1660,6 +1660,7 @@ func TestIndex_AFailedRefreshBacksOffBeforeTheNext(t *testing.T) {
 	}
 	waitFor(t, "the failing refresh to run", func() bool { return scansOf(d) == 2 })
 	waitFor(t, "the failure to be recorded", func() bool { return !ix.refreshFailedAtZero() })
+	waitBuildIdle(t, ix)
 
 	// Requests inside the window start no scan.
 	clock.Advance(ix.backoff - time.Second)
@@ -1682,11 +1683,27 @@ func TestIndex_AFailedRefreshBacksOffBeforeTheNext(t *testing.T) {
 	// A success clears the failure: the next stale request refreshes at once.
 	sets.setErr(nil)
 	waitFor(t, "the failure window to be recorded again", func() bool { return !ix.refreshFailedAtZero() })
+	waitBuildIdle(t, ix)
 	clock.Advance(ix.backoff + time.Second)
 	if _, err := ix.Query(context.Background(), Query{}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the recovering refresh", func() bool { return scansOf(d) == 4 && ix.refreshFailedAtZero() })
+}
+
+// waitBuildIdle waits until no build is in flight. A failed build records
+// refreshFailedAt inside its singleflight call, before the call returns, so a
+// test that sees the failure can still have a request join that same call
+// instead of starting the next build. DoChan with a probe that does no scan joins
+// the in-flight call while there is one (and gets its result) and runs the probe
+// once the group is idle.
+func waitBuildIdle(t *testing.T, ix *Index) {
+	t.Helper()
+	probe := errors.New("idle probe")
+	waitFor(t, "the build in flight to finish", func() bool {
+		res := <-ix.group.DoChan(buildKey, func() (any, error) { return nil, probe })
+		return errors.Is(res.Err, probe)
+	})
 }
 
 func (ix *Index) refreshFailedAtZero() bool {
