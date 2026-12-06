@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/user_merge.go
-// version: 1.2.0
+// version: 1.3.0
 // guid: 6c2f8a14-93d7-4b50-a1e6-d0b45f7c9823
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // maintenance.user-merge runs the admin "merge user B into user A" tool
 // (internal/usermerge) as a background operation: the apply, the resume of an
@@ -125,6 +125,14 @@ func (w userMergeHeadWriter) UndoUserMerge(ctx context.Context, req usermerge.Un
 	return w.svc.Undo(ctx, req, prog)
 }
 
+// userMergeOwnerRoute is the kind's Perms.OwnerRouteOnly reason: the Users
+// page's apply, resume and undo routes (users.manage, an interactive owner
+// session) are its only start, and the run's Live pass redeems the grant those
+// routes mint for the run's own actor. The generic start route would enqueue it
+// on Start alone, without the interactive or owner gate (F5-18 start floor:
+// the table's reasonOwnerRoute row).
+const userMergeOwnerRoute = "started only through the Users page's merge routes, which ask users.manage from an interactive owner session and mint the single-use grant a Live run redeems; the generic start would skip both"
+
 // userMergeNative is the native kind. Preview is HEAD's default (nothing is
 // written); a Live run still redeems the single-use grant the Users page minted
 // for the run's own actor. The actor is the run's (rc.Actor), where HEAD read it
@@ -143,6 +151,7 @@ func (p *Plugin) userMergeNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.Sc
 	c.ConcurrencyKey = tasks.Key("books." + UserMergeOpID)
 	c.Timeout = 2 * time.Hour
 	c.ProgressTimeout = 30 * time.Minute
+	c.Perms.OwnerRouteOnly = userMergeOwnerRoute
 	return tasks.Task(userMergeKind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (json.RawMessage, error) {

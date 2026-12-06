@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g2_test.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 7d3c1e58-2b94-4a6f-9e07-c5a18f2d4b63
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -928,8 +929,14 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			for _, p := range c.Perms.Start.Permissions() {
 				gotScopes = append(gotScopes, string(p))
 			}
-			if !slices.Equal(gotScopes, atomScopes) {
-				t.Errorf("Perms.Start scopes = %v, want the atom's %v", gotScopes, atomScopes)
+			// A kind of taskkit.ScanStartKinds adds HEAD's scan.trigger
+			// (books:scan): it is scheduled, so it cannot take a start floor.
+			wantScopes := atomScopes
+			if slices.Contains(taskkit.ScanStartKinds, r.kind) {
+				wantScopes = append(slices.Clone(atomScopes), string(taskkit.ScanScope))
+			}
+			if !slices.Equal(gotScopes, wantScopes) {
+				t.Errorf("Perms.Start scopes = %v, want %v", gotScopes, wantScopes)
 			}
 
 			// Effects (rule R7).

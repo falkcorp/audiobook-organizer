@@ -1,5 +1,5 @@
 // file: internal/books/cutover/registered_handler_refusals_test.go
-// version: 0.2.0
+// version: 0.3.0
 // guid: 367f1bc9-e2c5-4b4b-9d43-74449ae1bd55
 // last-edited: 2026-12-06
 
@@ -835,6 +835,9 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 			if rec.defAdmits(t, def, who) {
 				return 'A'
 			}
+			if slices.Contains(taskSettingsRouteDefs, def) && rec.letter(t, taskSettingsRoute, who) == 'A' {
+				return 'A' // HEAD's settings route started the same kind (taskSettingsRouteDefs)
+			}
 			return 'D'
 		}
 	}
@@ -964,6 +967,9 @@ func TestReachRegisteredPath_HiddenHandlerChecks(t *testing.T) {
 				head := rhrLetter(tk.Status[i])
 				if button, ok := taskButtonRoutes[tk.ID]; ok && rec.letter(t, button, p.Recorded()) == 'A' {
 					head = 'A' // HEAD's button route started the same kind (taskButtonRoutes)
+				}
+				if slices.Contains(taskSettingsRouteDefs, tk.ID) && rec.letter(t, taskSettingsRoute, p.Recorded()) == 'A' {
+					head = 'A' // HEAD's settings route started the same kind (taskSettingsRouteDefs)
 				}
 				res, err := h.Do(p, "POST", "/api/core/v1/tasks/definitions/"+kind+"/runs", taskProbeBody)
 				ran++

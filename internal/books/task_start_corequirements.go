@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6d8e2b47-1f93-4c05-a7e6-3b9d0c5f8a21
 // last-edited: 2026-12-06
 
@@ -34,8 +34,8 @@ const (
 	reasonStartCarriesScan      = "Start already names books:scan, which HEAD's fresh start asked; a floor would add nothing."
 	reasonOwnerRoute            = "Started only through its owner route, which carries HEAD's gate; a floor would narrow it."
 	reasonNoHEADStart           = "No HEAD def or scheduler task maps to this kind, so HEAD had no fresh start to keep; Start is its whole gate."
-	reasonScheduledResidueBooks = "Scheduled (an on-start boot op), so P7 row 11 forbids a floor; HEAD's v2 start also asked scan.trigger. Residue flagged to the F5-18 lead: a settings-only holder can start it through the generic route."
-	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its Start should take the scan arm (F5-18 RouteStarts scan-arm rule). Residue flagged to the F5-18 lead."
+	reasonScheduledResidueBooks = "Scheduled (an on-start boot op), so P7 row 11 forbids a floor; HEAD's v2 start asked scan.trigger beside the definition's settings.manage, so the kind's own Start carries books:scan (taskkit.ScanStartKinds)."
+	reasonDroppedArmScheduled   = "A dropped settings-arm kind (owner ruling on items 20/24) that declares a Schedule, so P7 row 11 forbids a floor; its own Start carries the scan arm, books:scan (taskkit.ScanStartKinds), and the kept button route is its RouteStarts arm."
 	reasonCoreNotInClass        = "Core kind whose HEAD start asked nothing beyond Start (sizing 2026-11-28)."
 	reasonScheduledResidue      = "Scheduled, so no floor (P7 row 11); its Start lacks books:settings.manage, which HEAD's settings.manage gate carried, and core cannot name an app scope. Stands only while it has no route arm and no generic-route start (ruling R-b (ii), cell C30)."
 )

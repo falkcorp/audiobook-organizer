@@ -1,12 +1,13 @@
 // file: internal/plugins/maintenance/kinds_t6_g1_drift_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6e2f9b84-0d17-4a53-b8c6-1f5a3d90e7b2
-// last-edited: 2026-11-13
+// last-edited: 2026-12-06
 
 package maintenance_test
 
 import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"testing"
 
@@ -47,6 +48,12 @@ func TestT6G1StartDrift_MatchesSettingsManageAtom(t *testing.T) {
 			got = append(got, string(p))
 		}
 		slices.Sort(got)
-		require.Equal(t, want, got, "%s start requirement drifted from the settings.manage atom", d.Kind())
+		wantScopes := want
+		if slices.Contains(taskkit.ScanStartKinds, d.Kind()) {
+			// Scheduled, so no start floor: Start carries books:scan itself.
+			wantScopes = append(slices.Clone(want), string(taskkit.ScanScope))
+			slices.Sort(wantScopes)
+		}
+		require.Equal(t, wantScopes, got, "%s start requirement drifted from the settings.manage atom", d.Kind())
 	}
 }
