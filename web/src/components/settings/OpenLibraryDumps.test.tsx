@@ -1,5 +1,5 @@
 // file: web/src/components/settings/OpenLibraryDumps.test.tsx
-// version: 1.0.0
+// version: 1.1.0
 // guid: 3f6b2d8e-91a4-4c7e-b5d2-7a0e4c9f1b63
 // last-edited: 2026-12-06
 
@@ -15,6 +15,7 @@ vi.mock('../../services/api', async () => {
     ...actual,
     getOLDumpStatus: vi.fn(),
     startOLDumpDownload: vi.fn(),
+    startOLDumpImport: vi.fn(),
   };
 });
 
@@ -141,5 +142,71 @@ describe('OpenLibraryDumps download button', () => {
 
     expect(await screen.findByText('openlibrary_dump_dir not configured')).toBeInTheDocument();
     expect(downloadButton()).toBeEnabled();
+  });
+});
+
+const importOp = (status: string, message = ''): ActiveOperation => ({
+  id: 'op-imp-1',
+  def_id: 'openlibrary.import',
+  // What fromV2 gives a server-loaded op: the def id's tail, not 'ol_dump_import'.
+  type: 'import',
+  status,
+  progress: 0,
+  total: 0,
+  message,
+});
+
+function importButton() {
+  return screen.getByRole('button', { name: /import to local db|importing/i });
+}
+
+describe('OpenLibraryDumps import button', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getOLDumpStatus).mockResolvedValue(idle);
+    seedOps([]);
+  });
+
+  it('restores the importing state on page load from a server-loaded op', async () => {
+    seedOps([importOp('running')]);
+
+    render(<OpenLibraryDumps />);
+
+    await waitFor(() => expect(importButton()).toHaveTextContent('Importing...'));
+    expect(importButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete Data' })).toBeDisabled();
+  });
+
+  it('stays disabled after a click until the op ends, then re-enables', async () => {
+    vi.mocked(api.startOLDumpImport).mockResolvedValue({
+      message: 'import started',
+      operation_id: 'op-imp-1',
+    } as Awaited<ReturnType<typeof api.startOLDumpImport>>);
+
+    render(<OpenLibraryDumps />);
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    fireEvent.click(importButton());
+    await waitFor(() => expect(api.startOLDumpImport).toHaveBeenCalledTimes(1));
+
+    // The server's copy of the op replaces the placeholder: still busy.
+    seedOps([importOp('running')]);
+    await waitFor(() => expect(importButton()).toHaveTextContent('Importing...'));
+    expect(importButton()).toBeDisabled();
+
+    seedOps([importOp('completed')]);
+    await waitFor(() => expect(importButton()).toHaveTextContent('Import to Local DB'));
+    expect(importButton()).toBeEnabled();
+  });
+
+  it('shows an error when the import fails', async () => {
+    seedOps([importOp('running')]);
+
+    render(<OpenLibraryDumps />);
+    await waitFor(() => expect(importButton()).toBeDisabled());
+
+    seedOps([importOp('failed', 'store is read-only')]);
+
+    expect(await screen.findByText('Import failed: store is read-only')).toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
   });
 });
