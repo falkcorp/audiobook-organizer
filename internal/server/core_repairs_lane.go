@@ -1,5 +1,5 @@
 // file: internal/server/core_repairs_lane.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6e1d9a38-2c75-4f04-8b6e-d3a0f7c92b15
 // last-edited: 2026-12-06
 
@@ -10,9 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"iter"
+	"strings"
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	repairshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/repairs"
 )
 
@@ -76,4 +79,58 @@ func (l coreRepairsLane) Params(ctx context.Context, id tasks.RunID) (json.RawMe
 		}
 	}
 	return nil, tasks.ErrRunNotFound
+}
+
+// coreOpRuns is operations.CoreRuns: the operation routes' read of a core run
+// under the tasks flip, through the module's task client (the caller's view
+// rule) and its own-kinds run-store handle (the stored result).
+type coreOpRuns struct {
+	lane     coreRepairsLane
+	settings repairshandler.SettingsReader
+}
+
+// operationsCoreRuns is the operation routes' core handle; nil off the flip.
+func (s *Server) operationsCoreRuns() operations.CoreRuns {
+	if s.tasksOnCore == nil || s.taskClient == nil || s.taskRows == nil {
+		return nil
+	}
+	return coreOpRuns{lane: coreRepairsLane{client: s.taskClient, rows: s.taskRows}, settings: s.storeForWiring()}
+}
+
+func (r coreOpRuns) get(ctx context.Context, id string) (tasks.RunView, error) {
+	if !corerun.PlainID(id) {
+		return tasks.RunView{}, tasks.ErrRunNotFound
+	}
+	return r.lane.Get(ctx, tasks.RunID(id))
+}
+
+func (r coreOpRuns) Visible(ctx context.Context, id string) error {
+	_, err := r.get(ctx, id)
+	return err
+}
+
+// Result is the run's stored result. A Repairs apply's is rebuilt from its
+// marks (repairshandler.CoreApplyResult), since the executor stores counts only.
+// A run of a kind books did not register (a core kind) has none to serve here.
+func (r coreOpRuns) Result(ctx context.Context, id string) (json.RawMessage, error) {
+	v, err := r.get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if res, ok := repairshandler.CoreApplyResult(ctx, r.lane, r.settings, v); ok {
+		return json.Marshal(res)
+	}
+	if !strings.HasPrefix(string(v.Kind), "books.") {
+		return nil, nil
+	}
+	q := tasks.RunQuery{Kinds: []tasks.Kind{v.Kind}, RunFilter: tasks.RunFilter{Since: v.Created, Limit: 1000}}
+	for rec, err := range r.lane.rows().List(ctx, q) {
+		if err != nil {
+			return nil, err
+		}
+		if rec.ID == v.ID {
+			return rec.Result, nil
+		}
+	}
+	return nil, nil
 }
