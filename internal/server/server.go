@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.0
+// version: 2.119.1
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"iter"
 
 	"errors"
 	"log/slog"
@@ -193,7 +194,10 @@ type Server struct {
 	// taskClient is WithTasksOnCore's client getter: the module's task
 	// client, read per call (the kernel binds it at P7). nil off the flip.
 	taskClient func() tasks.Client
-	store      database.Store
+	// taskRows is WithTaskRows' value: the books module's own-kinds run-store
+	// handle under the tasks flip (core_repairs_lane.go).
+	taskRows func() TaskRows
+	store    database.Store
 	// credRoutes records every route registered through credRoute /
 	// credRouteWhen ("METHOD /full/path"), for credential_routes_test.go.
 	credRoutes map[string]credRouteKind
@@ -823,6 +827,7 @@ type serverOptions struct {
 	accessAllowList func() (string, error)
 	tasksOnCore     opsregistry.StartForward
 	taskClient      func() tasks.Client
+	taskRows        func() TaskRows
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
 }
@@ -871,6 +876,22 @@ func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
 // HEAD's registry.
 func WithTaskClient(client func() tasks.Client) ServerOption {
 	return func(o *serverOptions) { o.taskClient = client }
+}
+
+// TaskRows is the part of the books module's own-kinds run-store handle
+// (core's module.TaskRows, which only the composition root may import) the
+// server reads.
+type TaskRows interface {
+	List(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunRecord, error]
+	Rows(ctx context.Context, id tasks.RunID) iter.Seq2[tasks.Row, error]
+	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
+}
+
+// WithTaskRows is the module's own-kinds run-store handle under the tasks
+// flip, read per call: the Repairs lane reads its plan runs' rows and its
+// apply runs' marks through it (core_repairs_lane.go).
+func WithTaskRows(rows func() TaskRows) ServerOption {
+	return func(o *serverOptions) { o.taskRows = rows }
 }
 
 // WithAccessVerifier is the verifier of the Cloudflare Access assertion the
@@ -1042,6 +1063,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		accessAllowList:        so.accessAllowList,
 		tasksOnCore:            so.tasksOnCore,
 		taskClient:             so.taskClient,
+		taskRows:               so.taskRows,
 		audiobookUpdateService: NewAudiobookUpdateService(store),
 		authorSeriesService:    audiobookspkg.NewAuthorSeriesService(store),
 		importService:          importer.NewImportService(store),
