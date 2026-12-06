@@ -69,7 +69,8 @@ type StoredInstance struct {
 	// "host" for a host-and-port adapter such as core.email, whose origin is
 	// smtp://host:port) to the origin an operator-sourced secret may be sent to
 	// although the operator did not set that field (M1.4 step 2, R8-5,
-	// SEC8-2). Written only by a Put that passes the ProtectAdmin check, or by
+	// SEC8-2). Written only by a Put by a writer with secret rights (core:admin, an interactive
+	// principal and the admin role), or by
 	// an app's cutover step (M1.10); a Put by anyone else that changes a
 	// field's origin deletes that field's entry. nil = none.
 	OperatorSecretOrigin map[string]string
