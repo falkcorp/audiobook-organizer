@@ -1,5 +1,5 @@
 // file: internal/books/module.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 1eb7c933-3c90-4be5-a58c-52b621bd1dfe
 // last-edited: 2026-12-06
 
@@ -491,7 +491,8 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	if tasksFlipOn() {
 		// HEAD's launch routes and subscribers still call EnqueueOp: under the
 		// flip each one starts the native kind on core (tasks_on_core.go).
-		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(func() tasks.Client { return r.Deps().Tasks })))
+		client := func() tasks.Client { return r.Deps().Tasks }
+		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(client)), server.WithTaskClient(client))
 	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))

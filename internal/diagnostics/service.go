@@ -1,7 +1,7 @@
 // file: internal/diagnostics/service.go
-// version: 1.11.1
+// version: 1.11.2
 // guid: d1a9n0st-1cs0-s3rv-1c3z-1pexp0rt001
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package diagnostics
 
@@ -18,8 +18,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunes"
 )
 
-// ExportOpID is the registry id of the diagnostics export operation
-// (server.RegisterDiagnosticsExportOp registers it). The handler that serves the
+// ExportOpID is HEAD's id of the diagnostics export operation (its definition
+// was deleted at the F5-18 flip; the export is core.diagnostics.export, and
+// HEAD's routes still answer with this id). The handler that serves the
 // archive and the code that withholds its path from a caller without
 // settings.manage compare against this one constant, so the two cannot drift
 // from the id the operation is registered under.
