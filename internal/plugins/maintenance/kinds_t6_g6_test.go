@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g6_test.go
-// version: 1.4.7
+// version: 1.4.8
 // guid: 5e2b8f4a-91c6-4d03-b7a5-2c8e60f1d9a7
-// last-edited: 2026-11-15
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -741,10 +742,15 @@ func TestT6G6Kinds_MatchHEADDefs(t *testing.T) {
 		for _, sc := range c.Perms.Start.Permissions() {
 			gotScopes = append(gotScopes, string(sc))
 		}
-		require.Equal(t, []string{
+		wantScopes := []string{
 			"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",
 			"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
-		}, gotScopes, "%s start scopes", id)
+		}
+		if slices.Contains(taskkit.ScanStartKinds, kind) {
+			// Scheduled, so no start floor: Start carries books:scan itself.
+			wantScopes = append(wantScopes, string(taskkit.ScanScope))
+		}
+		require.Equal(t, wantScopes, gotScopes, "%s start scopes", id)
 	}
 	require.Len(t, seen, 14, "14 distinct kinds")
 }

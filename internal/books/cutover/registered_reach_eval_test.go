@@ -1,5 +1,5 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.3.0
+// version: 0.4.0
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
 // last-edited: 2026-12-06
 
@@ -624,11 +624,59 @@ var taskButtonRoutes = map[string]string{
 	"reconcile.scan":              "POST /api/v1/operations/reconcile/scan",
 }
 
+// taskSettingsRoute is HEAD's settings-only start, POST /api/v1/tasks/:name/run
+// (settings.manage). The tasks flip deletes it, and a kind HEAD started that way
+// keeps a Start that names the settings.manage expansion in full, with no start
+// floor (design task-start-app-corequirement-design.md v1.5.1, ruling D3: the
+// books table's reasonSettingsRoute rows). Its HEAD reach to start the kind is
+// therefore the union of the recorded task start and this route.
+const taskSettingsRoute = "POST /api/v1/tasks/:name/run"
+
+// taskSettingsRouteDefs are the recorded defs whose native kind is one of the
+// settings-route kinds (internal/books task_start_corequirements.go,
+// reasonSettingsRoute, plus the two HEAD maintenance defs kindrename sends to
+// core kinds that HEAD started on the same route: purge-old-logs and
+// db-optimize, reasonCoreNotInClass). The cutover package cannot import books,
+// so the list is pinned here, and the oracle fails on a listed def R0 did not
+// record a start of.
+var taskSettingsRouteDefs = []string{
+	"acoustid.backfill",
+	"acoustid.lookup-online",
+	"catalog.harvest-authors",
+	"dedup.label-refinement",
+	"identification.advance",
+	"library.size-refresh",
+	"maintenance.ai-dedup-batch",
+	"maintenance.author-split-scan",
+	"maintenance.cleanup-activity-log",
+	"maintenance.cleanup-old-backups",
+	"maintenance.db-optimize",
+	"maintenance.file-integrity-check",
+	"maintenance.metadata-refresh",
+	"maintenance.nightly-compact-activity-log",
+	"maintenance.orphan-book-files-cleanup",
+	"maintenance.prune-ai-journal",
+	"maintenance.purge-deleted",
+	"maintenance.purge-old-logs",
+	"maintenance.reports-prune",
+	"maintenance.resolve-production-authors",
+	"maintenance.temp-file-cleanup",
+	"maintenance.tombstone-cleanup",
+	"maintenance.transcode-temp-cleanup",
+	"maintenance.trash-cleanup",
+	"metafetch.asin-backfill",
+	"scheduler.metadata-upgrade",
+}
+
 // taskStartUnion is a recorded task start's letters and statuses with its
-// button route's admits folded in (taskButtonRoutes): a principal the button
-// admitted is an A with no recorded status.
+// button route's admits folded in (taskButtonRoutes), or HEAD's settings route's
+// (taskSettingsRouteDefs): a principal the route admitted is an A with no
+// recorded status.
 func taskStartUnion(r0 r0Recording, t r0Task) (string, []int) {
 	route, ok := taskButtonRoutes[t.ID]
+	if !ok && slices.Contains(taskSettingsRouteDefs, t.ID) {
+		route, ok = taskSettingsRoute, true
+	}
 	if !ok {
 		return t.Verdict, t.Status
 	}
@@ -1243,16 +1291,18 @@ var registeredRetiredRotate = diffTable{
 // who holds its Start (403 tasks.owner_route_only, after the permission check).
 // The file-move kinds (internal/server t7GuardFileMoves) start only through
 // their metadata routes, which judge the params (library.organize for a
-// rename); diagnostics.export only through POST /api/v1/diagnostics/export.
+// rename); diagnostics.export only through POST /api/v1/diagnostics/export;
+// maintenance.user-merge only through the Users page's merge routes, which ask
+// an interactive owner session and mint the grant a Live run redeems.
 // HEAD's v3 start admitted the same callers (F5-18 step 5; 05-tasks OwnerRouteOnly).
 var registeredOwnerRouteOnly = diffTable{
 	name:     "owner-route-only kinds refuse the generic start (F5-18 step 5)",
-	want:     5*6 + 4*3,
-	wantTwin: 5*4 + 4*2,
+	want:     6*6 + 4*3,
+	wantTwin: 6*4 + 4*2,
 	rows: []diffRow{
 		{
 			routes: []string{"TASK-START diagnostics.export", "TASK-START library.bulk-write-back", "TASK-START metadata.apply-when-scanned",
-				"TASK-START metadata.batch-apply-cached", "TASK-START metadata.batch-save"},
+				"TASK-START metadata.batch-apply-cached", "TASK-START metadata.batch-save", "TASK-START maintenance.user-merge"},
 			who: []string{"session:admin", "session:custom-all", "key:admin:every", "key:admin:empty", "key:custom-all:every", "key:custom-all:empty"},
 			r0:  'A', flip: 'D', status: 403, code: "tasks.owner_route_only", handler: true,
 			why: "the kind starts only through its owner's route, which judges what the generic start cannot (05-tasks OwnerRouteOnly)",
@@ -1795,6 +1845,14 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 		for def, route := range taskButtonRoutes {
 			if !slices.ContainsFunc(r0.Routes, func(rt r0Route) bool { return rt.key() == route }) {
 				t.Errorf("task %s: its button route %s is not in R0's recording", def, route)
+			}
+		}
+		if !slices.ContainsFunc(r0.Routes, func(rt r0Route) bool { return rt.key() == taskSettingsRoute }) {
+			t.Errorf("HEAD's settings start route %s is not in R0's recording", taskSettingsRoute)
+		}
+		for _, def := range taskSettingsRouteDefs {
+			if !slices.ContainsFunc(r0.Tasks, func(tk r0Task) bool { return tk.ID == def }) {
+				t.Errorf("task %s: a settings-route def R0 recorded no start of", def)
 			}
 		}
 		for def, why := range registeredTasksWithoutKind {

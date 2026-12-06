@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 8f4a2c61-3b7e-4d19-a5c8-2e6f0d9b7a34
 // last-edited: 2026-12-06
 
@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -352,8 +353,37 @@ func TestTaskStartCoRequirements_DroppedArmKinds(t *testing.T) {
 		}
 	}
 	sort.Strings(residue)
-	assert.Equal(t, []string{
-		"books.collections.refresh-relative-dynamic", "books.dedup.author-scan", "books.dedup.series-normalize",
-		"books.dedup.series-prune", "books.metadata.candidate-fetch",
-	}, residue, "dropped-arm kinds whose Start lacks the scan arm and that cannot be floored (Schedule)")
+	assert.Empty(t, residue, "dropped-arm kinds whose Start lacks the scan arm and that cannot be floored (Schedule): list them in taskkit.ScanStartKinds")
+}
+
+// TestTaskStartCoRequirements_ScanStartKindsAreTheScheduledResidue: the kinds
+// whose Start carries books:scan itself (taskkit.ScanStartKinds) are exactly the
+// rows the floor cannot reach because they declare a Schedule
+// (reasonScheduledResidueBooks, reasonDroppedArmScheduled), and each built
+// one's Start names books:scan.
+func TestTaskStartCoRequirements_ScanStartKindsAreTheScheduledResidue(t *testing.T) {
+	var rows []string
+	for _, r := range booksStartCoRequirements {
+		if r.None == reasonScheduledResidueBooks || r.None == reasonDroppedArmScheduled {
+			rows = append(rows, string(r.Kind))
+		}
+	}
+	var listed []string
+	for _, k := range taskkit.ScanStartKinds {
+		listed = append(listed, string(k))
+	}
+	sort.Strings(rows)
+	sort.Strings(listed)
+	require.Equal(t, rows, listed, "taskkit.ScanStartKinds and the table's scheduled-residue rows")
+	defs, err := bookTaskLists(listsFixture(t))
+	require.NoError(t, err)
+	seen := 0
+	for _, d := range defs {
+		if !slices.Contains(taskkit.ScanStartKinds, d.Kind()) {
+			continue
+		}
+		seen++
+		assert.Contains(t, tasks.CommonOf(d).Perms.Start.Permissions(), taskkit.ScanScope, "%s: Start", d.Kind())
+	}
+	assert.Equal(t, len(taskkit.ScanStartKinds), seen, "every listed kind is built")
 }
