@@ -1,7 +1,7 @@
 // file: core/internal/executor/origin.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: b2e6c9f4-1d37-4a85-9c0e-7f3a5d8b6e12
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -50,6 +50,7 @@ const (
 	originRelayNudge                     // the outbox relay's start of its own relay run (runsHandle.Start)
 	originWindowMember                   // a member the scheduler starts from a window run that did not begin from the schedule
 	originDebounce                       // the executor's own flush of the subjects a Debounce kind held (debounce.go): no handle is minted for it
+	originRoute                          // a module's own route arm (Perms.RouteStarts), named on its own ModuleClient serving a request (routeOrigin)
 )
 
 // startOrigin is the unexported origin a minted handle stamps on its starts.
@@ -68,6 +69,9 @@ type startOrigin struct {
 	// declared as its target, copied from the executor's bound set when the
 	// handle was minted (OutboxRuns). The map is never written after that.
 	targets map[tasks.Kind]struct{}
+	// route belongs to originRoute only: the Perms.RouteStarts arm the start
+	// was made through.
+	route string
 }
 
 // Recorded origins (tasks.RunRecord.Origin).
@@ -89,6 +93,11 @@ const (
 	// a person's run's, so the authority the flush has to start the kind it holds
 	// does not reach what that kind enqueues.
 	recordedDebounce = "debounce"
+	// recordedRoute (+ the arm name) is the origin of a start made through a
+	// module's own route arm (Perms.RouteStarts, F5-18). It is not a system
+	// origin: the run is a person's, judged on the arm's Req, and its children
+	// are covered by that Req alone (childFloor).
+	recordedRoute = "route:"
 )
 
 // recorded is the string stored in RunRecord.Origin for a start of this origin.
@@ -106,6 +115,8 @@ func (o startOrigin) recorded() string {
 		return recordedDebounce
 	case originService:
 		return recordedService + o.service + ":" + string(o.parentRun)
+	case originRoute:
+		return recordedRoute + o.route
 	}
 	return ""
 }

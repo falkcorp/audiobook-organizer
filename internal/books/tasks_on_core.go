@@ -1,5 +1,5 @@
 // file: internal/books/tasks_on_core.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 9d3f6a1c-4e72-4b08-b5c9-1a7e3d8f2c64
 // last-edited: 2026-12-06
 
@@ -74,6 +74,10 @@ func startOnCore(client func() tasks.Client) registry.StartForward {
 			Params:  params,
 			PlanRef: rt.PlanRef,
 			Trigger: tasks.TriggerManual,
+			// The HEAD route this def's one request caller is (route_starts.go):
+			// the start is judged on that route's gate, not the kind's Start plus
+			// the floor. Outside a request the executor drops it.
+			Route: routeArmForDef(defID, rt.Kind),
 		})
 		if err != nil {
 			return "", fmt.Errorf("books: start %s (%s) on core: %w", defID, rt.Kind, err)

@@ -1,5 +1,5 @@
 // file: core/internal/executor/control.go
-// version: 1.4.2
+// version: 1.5.1
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
 // last-edited: 2026-12-06
 
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
@@ -680,6 +681,13 @@ func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	if req.Reject {
 		_, err := e.move(ctx, id, decide(eventReject), nil)
 		return tasks.RunRef{}, err
+	}
+	if strings.HasPrefix(plan.Origin, recordedRoute) {
+		// Defence in depth (design task-start-app-corequirement 6.4): P7 makes
+		// RouteStarts and Approval exclusive, so no route-started plan should
+		// exist. One that does (a seeded or stale row) is never applied on the
+		// planner's grants, the arm's Req, or Start plus the floor.
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: the plan was started through route arm %q, and a route-started plan is never applied", ErrNotPermitted, id, strings.TrimPrefix(plan.Origin, recordedRoute))
 	}
 	inPlan, err := e.planRows(ctx, id)
 	if err != nil {

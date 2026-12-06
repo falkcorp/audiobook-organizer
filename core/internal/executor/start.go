@@ -1,5 +1,5 @@
 // file: core/internal/executor/start.go
-// version: 1.7.0
+// version: 1.8.0
 // guid: 89eb5ff3-93fb-4a22-9970-d55b28fbbe40
 // last-edited: 2026-12-06
 
@@ -63,7 +63,35 @@ func (e *executor) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRe
 	if err != nil {
 		return tasks.RunRef{}, err
 	}
-	return e.startAs(ctx, kind, req, starter{who: who})
+	st := starter{who: who}
+	if req.Route != "" {
+		if st.origin, err = routeOrigin(ctx, kind, &req, who); err != nil {
+			return tasks.RunRef{}, err
+		}
+	}
+	return e.startAs(ctx, kind, req, st)
+}
+
+// routeOrigin is the origin of a Client.Start that names a Perms.RouteStarts arm
+// (StartRequest.Route; F5-18 RouteStarts). The executor mints it only for a
+// call through a ModuleClient of the kind's own module (the module's own route
+// serves it) that carries a request principal: that person's start is then
+// judged on the arm's Req (permitStart) and skips the floor (permitFloor step
+// 2). The module's own system actor (a ModuleClient call outside a request)
+// has no route to stand for: the arm is dropped and the start judged as
+// without it, which widens nothing. Any other caller naming an arm is refused.
+func routeOrigin(ctx context.Context, kind tasks.Kind, req *tasks.StartRequest, who rbac.Checker) (startOrigin, error) {
+	if m, _ := ctx.Value(moduleKey{}).(string); m == "" || m != kind.Module() {
+		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q named outside module %s's own client", ErrNotPermitted, kind, req.Route, kind.Module())
+	}
+	if _, system := who.(moduleChecker); system {
+		req.Route = ""
+		return startOrigin{}, nil
+	}
+	if who == nil {
+		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q with no caller identity", ErrNotPermitted, kind, req.Route)
+	}
+	return startOrigin{kind: originRoute, route: req.Route}, nil
 }
 
 // startAs is Start for a caller already resolved into s: the one body of Client.Start
@@ -175,6 +203,11 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	}
 	if e.held(kind) {
 		return prepared{}, fmt.Errorf("%w: %s", ErrHeld, kind)
+	}
+	if req.Route != "" && (s.origin.kind != originRoute || s.origin.route != req.Route) {
+		// Only Client.Start mints a route origin (routeOrigin); StartIn, the
+		// relay, an outbox handler, Approve and rc.Enqueue never take an arm.
+		return prepared{}, fmt.Errorf("%w: start %s: route arm %q named on a path that takes none", ErrNotPermitted, kind, req.Route)
 	}
 	if err := e.permit(d, req.Actor, s); err != nil {
 		return prepared{}, err
@@ -328,6 +361,19 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		// principal is a kernel-internal call that names no one, and is refused.
 		if s.parent == nil {
 			return fmt.Errorf("%w: start %s: no caller identity", ErrNotPermitted, d.kind)
+		}
+		return nil
+	}
+	if s.origin.kind == originRoute {
+		// A route arm replaces Start (Perms.RouteStarts): the module's own route
+		// gate is what HEAD asked, and an arm the kind does not declare is
+		// refused, never judged on Start instead.
+		arm, ok := d.c.Perms.RouteStarts[s.origin.route]
+		if !ok {
+			return fmt.Errorf("%w: start %s: route arm %q is not declared by the kind", ErrNotPermitted, d.kind, s.origin.route)
+		}
+		if !s.who.Satisfies(arm.Req) {
+			return fmt.Errorf("%w: start %s through route arm %q", ErrNotPermitted, d.kind, s.origin.route)
 		}
 		return nil
 	}

@@ -1,7 +1,7 @@
 // file: core/tasks/perms.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 9cf11d04-c704-493a-9c9a-568cf39ef46a
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package tasks
 
@@ -93,6 +93,27 @@ type Permissions struct {
 	// that has one of them and no flag is refused, and so is a flag with none of
 	// them. Empty = not granted.
 	SystemStart string
+
+	// RouteStarts are the owner module's own routes that start this kind with
+	// their own gate in place of Start (F5-18 RouteStarts; design
+	// task-start-app-corequirement 4.1 step 2). Keyed by arm name. A start names
+	// an arm through StartRequest.Route, and the executor honours it only on a
+	// ModuleClient of this kind's own module serving a request principal: the
+	// start is judged on the arm's Req alone (Start is not asked), records the
+	// origin route:<name>, and skips the app's start floor. A child the run
+	// enqueues is covered by the arm's Req, never by Start plus the floor. An
+	// arm the kind does not declare is refused. A kind with an Approval declares
+	// none (P7): a route-started plan never reaches approve. Nil = no arm.
+	RouteStarts map[string]RouteStart
+}
+
+// RouteStart is one RouteStarts arm: the route it stands for (display and
+// audit) and the requirement the route's own gate asks, which replaces Start
+// for a start made through it. Req names scopes (rbac.AllOf, rbac.AnyOf or
+// rbac.Need) of the module's own namespace or core's.
+type RouteStart struct {
+	Route string
+	Req   rbac.Requirement
 }
 
 // Approval says a Live run needs a person's recorded decision first.
