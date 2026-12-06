@@ -1,7 +1,7 @@
 // file: internal/server/interim_backends.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: cac4c80d-b98c-469e-a0d8-8552882b6c01
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package server
 
@@ -230,9 +230,10 @@ const exportBundleCategory = "general"
 // a run that names any is refused rather than silently given the whole bundle.
 //
 // HEAD writes the zip to a temp file. The run's file is that zip renamed to
-// "<run-id>.zip" in the same directory (diagnostics.BundleFile): core mounts
-// core.diagnostics.dir for the download route with F8-04 and this adapter moves
-// with it.
+// "<run-id>.zip" in the same directory (diagnostics.BundleFile), beside a
+// "<run-id>.json" sidecar that HEAD's download route reads under the tasks flip
+// (diagnostics_on_core.go). core mounts core.diagnostics.dir for its own
+// download route with F8-04 and this adapter moves with it.
 func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []InterimAtom) (diagnostics.ExportResult, error) {
 	if len(p.Sections) > 0 {
 		return diagnostics.ExportResult{}, fmt.Errorf("diagnostics export: the interim backend writes the whole bundle and cannot honour sections %v", p.Sections)
@@ -255,9 +256,17 @@ func (s *Server) exportBundle(rc *tasks.RC, p diagnostics.ExportParams, atoms []
 		return diagnostics.ExportResult{}, fmt.Errorf("generate export: %w", err)
 	}
 	name := diagnostics.BundleFile(string(rc.RunID()))
-	if err := os.Rename(zipPath, filepath.Join(filepath.Dir(zipPath), name)); err != nil {
+	final := filepath.Join(filepath.Dir(zipPath), name)
+	if err := os.Rename(zipPath, final); err != nil {
 		_ = os.Remove(zipPath)
 		return diagnostics.ExportResult{}, fmt.Errorf("name the export %s: %w", name, err)
+	}
+	// HEAD's download route serves the zip under the flip
+	// (diagnostics_on_core.go) and needs what HEAD's op row and result carried:
+	// whose export it is and the atoms it was narrowed to.
+	if err := writeExportSidecar(final, actor.UserID, s.exportNarrowedTo(holds)); err != nil {
+		_ = os.Remove(final)
+		return diagnostics.ExportResult{}, err
 	}
 	return diagnostics.ExportResult{File: name}, nil
 }
