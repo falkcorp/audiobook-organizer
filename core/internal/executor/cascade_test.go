@@ -553,7 +553,7 @@ func TestCancelCascade_AChildQueuedAfterTheCancelIsCanceledNotClaimed(t *testing
 			t.Fatalf("parent is %s, want canceled", h.get(parent).State)
 		}
 		before := bodies.Load()
-		late, err := h.x.Start(context.Background(), chainKind("aq", 1), tasks.StartRequest{
+		late, err := h.x.Start(asAll(), chainKind("aq", 1), tasks.StartRequest{
 			Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent, Params: []byte(`{"case":"late"}`)})
 		if err != nil {
 			t.Fatal(err)
@@ -589,7 +589,7 @@ func TestCancelCascade_AChildOfADisabledModuleWaitsForItsModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	parent := h.start("gotham.patrol", tasks.StartRequest{})
-	ref, err := h.x.Start(ctx, "arkham.intake", tasks.StartRequest{Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
+	ref, err := h.x.Start(asAll(), "arkham.intake", tasks.StartRequest{Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestCancelCascade_AParentThatIsNotExecutingStillTakesItsChild(t *testing.T)
 		hold := h.start("gotham.holder", tasks.StartRequest{})
 		<-started
 		parent := h.start("gotham.stakeout", tasks.StartRequest{})
-		ref, err := h.x.Start(context.Background(), "gotham.case", tasks.StartRequest{
+		ref, err := h.x.Start(asAll(), "gotham.case", tasks.StartRequest{
 			Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 		if err != nil {
 			t.Fatal(err)
@@ -914,7 +914,7 @@ func archiveUnderAParent(t *testing.T, next *finishOnlyRig) (h *harness, parent,
 	first := &finishOnlyRig{block: "file-07", reach: make(chan struct{})}
 	h = newHarness(t, []tasks.Definition{watch(), first.def()}, opts)
 	parent = h.start("gotham.watch", tasks.StartRequest{})
-	ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{
+	ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{
 		Mode: tasks.ModeRequestLive, Parent: parent, Trigger: tasks.TriggerParent})
 	if err != nil {
 		t.Fatal(err)

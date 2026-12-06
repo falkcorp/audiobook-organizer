@@ -1,7 +1,7 @@
 // file: core/kernel/module_tasks_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6a2f9d13-b84c-4e07-95a1-d3c8e0b71f52
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -87,7 +87,7 @@ func TestTaskStarts_UnknownKindRefusedAtBoot(t *testing.T) {
 		g, _ := patroller([]tasks.Kind{"robin.signal"})
 		robin := mod("robin", func(r *module.Registrar) error {
 			r.Tasks(tasks.Task("robin.signal", tasks.TaskSpec[struct{}, struct{}]{
-				Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need("robin:signal")},
+				Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need("robin:signal"), Manage: rbac.Need("robin:signal")},
 				Resume: tasks.ResumeFromZero, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 			}))
 			return r.Err()
@@ -109,7 +109,7 @@ func TestTaskStarts_CoreScopeKindRefusedAtBoot(t *testing.T) {
 	robin := func(scope rbac.Permission) testModule {
 		return mod("robin", func(r *module.Registrar) error {
 			r.Tasks(tasks.Task("robin.signal", tasks.TaskSpec[struct{}, struct{}]{
-				Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need(scope)},
+				Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need(scope), Manage: rbac.Need(scope)},
 				Resume: tasks.ResumeFromZero, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 			}))
 			return r.Err()
@@ -247,7 +247,7 @@ func TestModuleChangeSink_ReceivesTheKindsChanges(t *testing.T) {
 		r.ChangeSink(sink)
 		r.Tasks(tasks.Task(patrolKind, tasks.TaskSpec[struct{}, struct{}]{
 			Title: "Patrol Gotham", Effects: tasks.Writes(tasks.Res("gotham", "cases")),
-			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")}, Resume: tasks.ResumeFromZero, Run: body,
+			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), Manage: rbac.Need("gotham:patrol")}, Resume: tasks.ResumeFromZero, Run: body,
 		}))
 		return r.Err()
 	}).with(func(m *module.Manifest) {

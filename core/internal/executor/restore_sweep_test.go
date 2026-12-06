@@ -1,7 +1,7 @@
 // file: core/internal/executor/restore_sweep_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: a47c13e9-5b82-4d06-8f1a-d96e0b3c7254
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -550,7 +550,7 @@ func TestSweepRestoredRuns_RetiresEveryUndecidedPlan(t *testing.T) {
 func TestApprove_APlanTheRestoreSweptIsRefusedWithItsReason(t *testing.T) {
 	log := &applyLog{}
 	h := newHarness(t, []tasks.Definition{fixerDef(log)}, withPrincipal)
-	gordon := asUser("gordon", scopeApprov, scopeRun)
+	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 	before := h.plan()
 
 	if _, err := SweepRestoredRuns(context.Background(), RestoreSweepDeps{Runs: h.stores.Runs, Store: taskstore.New(h.ks)}); err != nil {
@@ -582,7 +582,7 @@ func TestCheckPlan_ARecordFinishedInTheFutureIsRefused(t *testing.T) {
 		withPrincipal(o)
 		o.Now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	})
-	gordon := asUser("gordon", scopeApprov, scopeRun)
+	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 	plan := h.plan()
 	skew.Store(int64(-time.Hour)) // the clock now reads an hour before the plan finished
 	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanInvalid) {

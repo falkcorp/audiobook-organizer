@@ -1,7 +1,7 @@
 // file: core/kernel/promise32_boot_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: c3a85e17-4b9d-4f20-8e61-72d0b9f4a5c8
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -88,7 +88,7 @@ func (r *p32Ran) total() int {
 func p32Common(kind tasks.Kind, resume tasks.ResumePolicy, edit ...func(*tasks.Common)) tasks.Common {
 	c := tasks.Common{
 		Title: "Restore cell " + string(kind), Effects: tasks.Writes(tasks.Res("gotham", "cells")),
-		Perms: tasks.Permissions{Start: rbac.Need(p32Start)}, Resume: resume,
+		Perms: tasks.Permissions{Start: rbac.Need(p32Start), Manage: rbac.Need(p32Start)}, Resume: resume,
 	}
 	for _, e := range edit {
 		e(&c)

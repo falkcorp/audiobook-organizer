@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/books_tasklists.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 44996765-6630-4d30-9d92-103b7d071370
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -217,11 +217,10 @@ type HeldTaskInputs struct {
 	Schedules func(tasks.Kind) *tasks.Schedule
 }
 
-// BooksHeldTaskLists returns the 14 group-6 kinds. They are held back from the
-// books registration until core has Hold.Renew (TODO-F5-11-HOLD-RENEW, slice
-// F5-18e): a live apply of these parks the scan for as long as it runs, and
-// without a renewing hold the lease lapses mid-run. The books module does not
-// call this; the flip does, once slice e has merged.
+// BooksHeldTaskLists returns the 14 group-6 kinds. A live apply of these parks
+// the scan for as long as it runs, so they need core's renewing stand-down hold
+// (Hold.Renew, slice F5-18e) and are built in their own list: the books module
+// appends it to its registration over HeldTaskInputs.
 func BooksHeldTaskLists(in HeldTaskInputs) ([]tasks.Definition, error) {
 	var n need
 	n.check("Ops", isSet(in.Ops))

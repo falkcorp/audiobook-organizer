@@ -1,7 +1,7 @@
 // file: core/kernel/tasks_up2_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1c8e5b37-4d92-4a06-b7f3-9a2d6e0c4f58
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -26,7 +26,7 @@ func penguin() module.Module {
 	spec := tasks.TaskSpec[struct{}, struct{}]{
 		Title:   "Umbrella",
 		Effects: tasks.ReadOnly(),
-		Perms:   tasks.Permissions{Start: rbac.Need("oswald:umbrella")},
+		Perms:   tasks.Permissions{Start: rbac.Need("oswald:umbrella"), Manage: rbac.Need("oswald:umbrella")},
 		Resume:  tasks.ResumeFromZero,
 		Run:     func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	}

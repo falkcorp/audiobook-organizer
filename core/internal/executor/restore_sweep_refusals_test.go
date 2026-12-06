@@ -1,7 +1,7 @@
 // file: core/internal/executor/restore_sweep_refusals_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 9e4b1d7a-3c6f-4a82-b5d0-71f8e2a4c963
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -92,7 +92,7 @@ func TestApprove_ARowPlantedUnderAnotherKeyIsNotApprovable(t *testing.T) {
 	}
 
 	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
-	gordon := asUser("gordon", scopeApprov, scopeRun)
+	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 	if err := h2.x.Approve(gordon, planted, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrRunMalformed) {
 		t.Fatalf("approve through the planted key: %v, want ErrRunMalformed", err)
 	}
@@ -142,7 +142,7 @@ func TestCheckPlan_ARecordThatNamesAnotherRunIsRefused(t *testing.T) {
 		o.NewBatch = taskstore.New(h.ks).NewBatch
 		o.Stores.Runs = lyingRuns{RunStore: o.Stores.Runs, rec: rec}
 	})
-	err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun), "01SOMEOTHERRUN00000000000", tasks.ApproveRequest{Rows: inmates})
+	err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), "01SOMEOTHERRUN00000000000", tasks.ApproveRequest{Rows: inmates})
 	if !isErr(err, ErrPlanInvalid) || !strings.Contains(err.Error(), "names run") {
 		t.Fatalf("approve through a store that lies about the ID: %v, want ErrPlanInvalid naming the mismatch", err)
 	}
@@ -177,7 +177,7 @@ func TestSweepRestoredRuns_APlanWhoseDecisionCannotBeReadIsCountedAndRefused(t *
 		}
 	}
 	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
-	if err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun), plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrRunMalformed) {
+	if err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrRunMalformed) {
 		t.Fatalf("approve of the plan whose decision cannot be read: %v, want ErrRunMalformed", err)
 	}
 }
@@ -255,7 +255,7 @@ func TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject(t
 		t.Fatalf("sweep = %v, %v, want the plan retired by its event", counts, err)
 	}
 	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
-	err = h2.x.Approve(asUser("gordon", scopeApprov, scopeRun), plan, tasks.ApproveRequest{Rows: inmates})
+	err = h2.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), plan, tasks.ApproveRequest{Rows: inmates})
 	if !isErr(err, ErrPlanRejected) || !strings.Contains(err.Error(), ReasonRestorePlanDropped) {
 		t.Fatalf("approve of the plan whose row was refused: %v, want ErrPlanRejected with the restore's reason", err)
 	}
@@ -462,7 +462,7 @@ func TestSweepRestoredRuns_ANonTerminalRowWithUndecodablePagesIsInert(t *testing
 	// A restart over the store: its resume sweep and dispatcher see what is there.
 	h2 := h.reboot([]tasks.Definition{fixerDef(log)}, withPrincipal)
 	time.Sleep(300 * time.Millisecond)
-	gordon := asUser("gordon", scopeApprov, scopeRun)
+	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 	for _, id := range live {
 		if r := h2.get(id); r.State != tasks.StateInterruptedDropped || r.Attempt != 0 {
 			t.Errorf("run %s is %s attempt %d after the restart: dispatched or resumed", id, r.State, r.Attempt)

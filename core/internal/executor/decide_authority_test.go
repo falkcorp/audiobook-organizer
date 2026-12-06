@@ -1,7 +1,7 @@
 // file: core/internal/executor/decide_authority_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: c41e7a96-2d58-4b30-8e1f-a79d03b5c264
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -18,7 +18,8 @@ import (
 // awaiting a decision that a person started goes back to queued under its original
 // Actor, Origin, Grants and checked lists. A decision continues the original
 // starter's authority; the decider grants nothing. What the decider must hold is
-// the kind's Perms.Approve else Perms.Start AT DECISION TIME: a principal who held
+// the kind's Perms.Manage and its Perms.Approve else Perms.Start AT DECISION
+// TIME (F5-18 M1): a principal who held
 // it when the run paused and has since lost it is refused (ErrNotPermitted, naming
 // the decide and the run), and one who holds it, whoever started the run, adds no
 // authority to the run.
@@ -39,7 +40,7 @@ func TestDecide_ContinuesTheOriginalStartersAuthority(t *testing.T) {
 	}
 	edit := func(o *Options) {
 		withPrincipal(o)
-		o.Catalog = catalogWith(t, "gotham:run")
+		o.Catalog = catalogWith(t, "gotham:run", "gotham:manage")
 		o.Manifests = []Manifest{{Module: "gotham", Enabled: true}}
 	}
 	h := newHarness(t, defs, edit)
@@ -67,7 +68,7 @@ func TestDecide_ContinuesTheOriginalStartersAuthority(t *testing.T) {
 	}
 
 	// Another principal who holds Start decides; the run keeps selina's authority.
-	if err := h.x.Decide(asUser("catwoman", holdsPlain...), ref.ID, tasks.DecideResume); err != nil {
+	if err := h.x.Decide(asUser("catwoman", append(holds("gotham:manage"), holdsPlain...)...), ref.ID, tasks.DecideResume); err != nil {
 		t.Fatalf("decide by a holder of Start: %v", err)
 	}
 	h.waitState(ref.ID, tasks.StateQueued, tasks.StateRunning)

@@ -1,7 +1,7 @@
 // file: core/kernel/system_start_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: c41d7a92-3e58-4f06-b9a1-72d0e8c5f3b4
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -64,7 +64,7 @@ func TestSystemStart_P7RuleAtBoot(t *testing.T) {
 func flagged(kind tasks.Kind, reason string, scheduled bool) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-		Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: reason},
+		Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: reason, Manage: rbac.Need("gotham:patrol")},
 		Schedule: func() *tasks.Schedule {
 			if scheduled {
 				return tasks.ScheduleFromConfig("modules.gotham.tasks.schedules.patrol").Live()
@@ -119,7 +119,7 @@ func TestSystemStart_DebounceKindIsNoConsumerTarget(t *testing.T) {
 	build := func(debounced bool) tasks.Definition {
 		return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 			Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), Manage: rbac.Need("gotham:patrol")},
 			Debounce: func() *tasks.Debounce {
 				if debounced {
 					return &tasks.Debounce{}
@@ -227,7 +227,7 @@ const sweepKind tasks.Kind = "gotham.sweep"
 func vaultSweep(kind tasks.Kind, systemStart string) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Sweep the rooftops", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-		Perms: tasks.Permissions{Start: rbac.Need("gotham:vault"), SystemStart: systemStart},
+		Perms: tasks.Permissions{Start: rbac.Need("gotham:vault"), SystemStart: systemStart, Manage: rbac.Need("gotham:vault")},
 		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})
 }
@@ -236,7 +236,7 @@ func vaultSweep(kind tasks.Kind, systemStart string) tasks.Definition {
 func enqueuing(kind tasks.Kind, scheduled bool, targets ...tasks.Kind) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Patrol and sweep", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol"), Manage: rbac.Need("gotham:patrol")},
 		Enqueues: targets,
 		Schedule: func() *tasks.Schedule {
 			if scheduled {
@@ -339,7 +339,7 @@ func TestSystemStart_DebounceKindDeclaresItsOwnSystemStart(t *testing.T) {
 	build := func(debounced bool) tasks.Definition {
 		return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 			Title: "Relocate the Batmobile", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason},
+			Perms: tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason, Manage: rbac.Need("gotham:patrol")},
 			Debounce: func() *tasks.Debounce {
 				if debounced {
 					return &tasks.Debounce{}
@@ -389,7 +389,7 @@ func TestSystemStart_P7AsksTheFlushOriginOfADebounceKind(t *testing.T) {
 	}
 	ghost := tasks.Task("gotham.ghost", tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Haunt the belfry", Effects: tasks.ReadOnly(), Resume: tasks.ResumeFromZero,
-		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason},
+		Perms:    tasks.Permissions{Start: rbac.Need("gotham:patrol"), SystemStart: vaultReason, Manage: rbac.Need("gotham:patrol")},
 		Debounce: &tasks.Debounce{},
 		Run:      func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})

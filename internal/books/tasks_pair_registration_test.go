@@ -1,7 +1,7 @@
 // file: internal/books/tasks_pair_registration_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 4e8b1c37-5d92-4a60-b7f3-0c6a9d2e8145
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -66,11 +66,24 @@ func dedupKindsForPairCell(deps module.Deps) []tasks.Definition {
 
 func (p *pairRegistration) Manifest() module.Manifest {
 	m := p.Module.Manifest()
+	// The ledger already lists every kind the lists build (the dedup kinds
+	// included), so only a kind it lacks is added: a second entry is a
+	// DuplicateTaskKind at boot.
+	listed := map[tasks.Kind]bool{}
+	for _, k := range m.TaskLedger {
+		listed[k] = true
+	}
+	add := func(k tasks.Kind) {
+		if !listed[k] {
+			listed[k] = true
+			m.TaskLedger = append(m.TaskLedger, k)
+		}
+	}
 	for _, d := range dedupKindsForPairCell(module.Deps{}) {
-		m.TaskLedger = append(m.TaskLedger, d.Kind())
+		add(d.Kind())
 	}
 	for k := range withheldKinds() {
-		m.TaskLedger = append(m.TaskLedger, k)
+		add(k)
 	}
 	return m
 }

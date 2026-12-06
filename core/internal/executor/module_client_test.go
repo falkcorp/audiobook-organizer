@@ -1,7 +1,7 @@
 // file: core/internal/executor/module_client_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3f8a2d61-95b7-4e0c-a4d3-6c1e7b905a28
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package executor
 
@@ -29,7 +29,7 @@ func moduleHarness(t *testing.T, starts []tasks.Kind) (*harness, tasks.Client) {
 	}
 	h := newHarness(t, defs, func(o *Options) {
 		withPrincipal(o)
-		o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
+		o.Catalog = catalogWith(t, "gotham:run", "arkham:run", "gotham:manage", "arkham:manage")
 		o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: starts}}
 	})
 	c, err := ModuleClient(h.x, "gotham")
@@ -161,7 +161,7 @@ func opsHarness(t *testing.T, starts []tasks.Kind) (*harness, tasks.Client) {
 	}
 	h := newHarness(t, defs, func(o *Options) {
 		withPrincipal(o)
-		o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
+		o.Catalog = catalogWith(t, "gotham:run", "arkham:run", "gotham:manage", "arkham:manage")
 		o.Manifests = []Manifest{{Module: "gotham", Enabled: true, TaskStarts: starts}}
 	})
 	c, err := ModuleClient(h.x, "gotham")
@@ -178,7 +178,7 @@ func opsHarness(t *testing.T, starts []tasks.Kind) (*harness, tasks.Client) {
 // module's own scope would satisfy the kind's permission.
 func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 	ctx := context.Background()
-	gordon := asUser("gordon", "gotham:run", "arkham:run")
+	gordon := asUser("gordon", "gotham:run", "arkham:run", "gotham:manage", "arkham:manage")
 
 	t.Run("cancel", func(t *testing.T) {
 		h, mc := opsHarness(t, nil)
@@ -205,14 +205,22 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 	})
 
 	t.Run("cancel of a listed kind the module started", func(t *testing.T) {
+		// Starting a listed kind gives the module no control of its runs: run
+		// control needs the kind's Perms.Manage AND the operation's own scope,
+		// and there is no own-run arm (F5-18 M1, owner ruling 2026-11-22). The
+		// ops checker keeps gotham's own namespace only, so arkham's manage
+		// scope is never gotham's.
 		h, mc := opsHarness(t, []tasks.Kind{"arkham.shared"})
 		own, err := mc.Start(ctx, "arkham.shared", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
 			t.Fatalf("start listed arkham.shared: %v", err)
 		}
 		h.waitState(own.ID, tasks.StateRunning)
-		if err := mc.Cancel(ctx, own.ID); err != nil {
-			t.Fatalf("gotham canceling the listed-kind run it started: %v", err)
+		if err := mc.Cancel(ctx, own.ID); !errors.Is(err, ErrNotPermitted) {
+			t.Fatalf("gotham canceling the listed-kind run it started: %v, want ErrNotPermitted", err)
+		}
+		if err := h.x.Cancel(gordon, own.ID); err != nil {
+			t.Fatalf("cleanup cancel: %v", err)
 		}
 		h.waitState(own.ID, tasks.StateCanceled)
 	})

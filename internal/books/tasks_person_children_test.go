@@ -1,7 +1,7 @@
 // file: internal/books/tasks_person_children_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7b3d9e52-1c64-4f08-a5d7-3e0b8c2f6a91
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -199,7 +199,6 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	if err != nil {
 		return err
 	}
-	sched := NewSchedules(ScheduleDeps{Config: r.Deps().Config, Log: r.Deps().Log})
 	all := map[tasks.Kind]tasks.Definition{}
 	real, err := bookTaskLists(in)
 	if err != nil {
@@ -211,21 +210,22 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	for _, d := range p.defs {
 		all[d.Kind()] = d
 	}
-	// The 14 group-6 maintenance kinds are held back from books' registration
-	// (TODO-F5-11-HOLD-RENEW) so a real boot has no library-optimize and no
-	// temp-file-cleanup. Their definitions are built here, never run (the
-	// stores are absent), so the pair has real Commons to copy.
+	// library-optimize is withheld from books' registration with acoustid.scan
+	// (withheldKinds), so a real boot has none. Its definition is built here,
+	// never run (the stores are absent), so the pair has a real Common to copy.
 	held, err := maintenance.BooksHeldTaskLists(maintenance.HeldTaskInputs{
 		Ops: struct{ maintenance.OpsStore }{}, Host: struct{ maintenance.G6BootHost }{},
 		ActivityFullDetailDays: func() int { return 30 }, StandDownKey: "books.library-scan",
 		RootDir: func() string { return "" }, ITunesRoots: func() ([]string, error) { return nil, nil },
-		Schedules: sched,
+		Schedules: NewSchedules(ScheduleDeps{Config: r.Deps().Config, Log: r.Deps().Log}),
 	})
 	if err != nil {
 		return err
 	}
 	for _, d := range held {
-		all[d.Kind()] = d
+		if _, ok := all[d.Kind()]; !ok {
+			all[d.Kind()] = d
+		}
 	}
 	if err := p.checkParentSerialisation(all); err != nil {
 		return err
