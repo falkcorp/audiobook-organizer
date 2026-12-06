@@ -1,7 +1,7 @@
 # file: scripts/tests/test_make_rollback.py
-# version: 1.5.0
+# version: 1.5.1
 # guid: 17d15b8e-ad9f-4804-af7c-e1f0e4b72b13
-# last-edited: 2026-11-18
+# last-edited: 2026-12-05
 
 """`make rollback` and `make rollback-restore` against a fake host.
 
@@ -608,6 +608,9 @@ class TestRollbackGuardRefusesAfterCutover(unittest.TestCase):
         p = host.make("rollback")
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("install the release the log names first", out(p))
+        self.assertIn("A configuration refusal (", out(p))
+        self.assertIn("names a setting or a file", out(p))
+        self.assertIn("does not decode, do not restart", out(p))
 
 
 class HelperConfig(unittest.TestCase):
