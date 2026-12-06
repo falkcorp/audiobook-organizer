@@ -1,7 +1,7 @@
 # file: .github/workflows/extraction-gates.yml
-# version: 1.10.0
+# version: 1.11.0
 # guid: 74123ab5-c44c-487d-9487-430de04743aa
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # The `extraction-gates` required check (09 §9.2.1; R1-02). Parallel jobs, each
 # with `timeout-minutes` <= 30 (09 §9.2.10), and one terminal job named
@@ -177,7 +177,7 @@ jobs:
     name: check-commits-build (${{ matrix.shard }}/4)
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -231,7 +231,7 @@ jobs:
     name: dashboard-reference
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       PROMETHEUS_VERSION: 3.5.0
@@ -354,7 +354,7 @@ jobs:
     name: boot-crash-matrix-abo
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -433,7 +433,7 @@ jobs:
     name: production-shaped-store
     needs: changes
     if: ${{ needs.changes.outputs.shaped == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -485,7 +485,7 @@ jobs:
     name: r2-cutover-suite (${{ matrix.shard }})
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false

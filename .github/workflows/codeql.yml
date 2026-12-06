@@ -1,7 +1,7 @@
 # file: .github/workflows/codeql.yml
-# version: 1.7.0
+# version: 1.8.0
 # guid: 4e7a1b2c-3d5f-6e8a-9b0c-1d2e3f4a5b6c
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 #
 # Overrides GitHub's dynamic default CodeQL workflow so the Go toolchain and
 # build steps match ci.yml. (Until Go 1.27 this also carried GOEXPERIMENT=jsonv2
@@ -40,7 +40,7 @@ permissions:
 jobs:
   analyze-go:
     name: Analyze (go)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout

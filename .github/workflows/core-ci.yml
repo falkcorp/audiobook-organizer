@@ -1,7 +1,7 @@
 # file: .github/workflows/core-ci.yml
-# version: 1.3.0
+# version: 1.4.0
 # guid: 86d3ec85-7629-46f7-9682-c011fb888337
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # core's merge gate (09 §9.2.1 core-ci row; 12 SC4). `./...` from the root
 # never reaches the nested core/ module, so core's own `make -C core ci` runs
@@ -110,7 +110,7 @@ jobs:
     name: core-ci
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc.
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}

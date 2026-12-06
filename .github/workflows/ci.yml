@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.49.1
+# version: 3.50.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -614,7 +614,7 @@ jobs:
     name: Frontend Unit Tests
     needs: changes
     if: ${{ needs.changes.outputs.web == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # 25, not 15, as a stopgap (2026-11-28): the vitest suite took 8-15 minutes on
     # hosted runners that day and was cancelled at 15 with every file passing. The
     # fix is todo FRONTEND-VITEST-SHARDS (2 shards plus an aggregator under this
@@ -950,7 +950,7 @@ jobs:
     name: Go Vet & Build
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc.
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1055,7 +1055,7 @@ jobs:
     name: vet-darwin
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1133,7 +1133,7 @@ jobs:
     name: vet-integration
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1402,7 +1402,7 @@ jobs:
     name: Go Tests (short, race) shard ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1638,7 +1638,7 @@ jobs:
     name: Coverage Floor (PR gate)
     needs: [changes, go-test-short-shards]
     if: ${{ !cancelled() && needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - name: Every short-test shard passed
@@ -1731,7 +1731,7 @@ jobs:
     name: Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}

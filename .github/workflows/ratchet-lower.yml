@@ -1,7 +1,7 @@
 # file: .github/workflows/ratchet-lower.yml
-# version: 1.5.3
+# version: 1.6.0
 # guid: 2f6a9c13-8d47-4e0b-a5c2-91b7d3e4f068
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Weekly: measure every file-backed ratchet baseline listed in ci/gates.txt and,
 # when a measured count is now LOWER, open a PR that lowers the file (07-G4,
@@ -37,7 +37,7 @@ concurrency:
 jobs:
   lower:
     name: Lower baselines
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     # Holds the CI bot app key as an environment secret (limited to the default
     # branch), so a workflow on any other branch cannot mint the app token, which
