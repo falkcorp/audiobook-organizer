@@ -1,7 +1,7 @@
 // file: core/internal/executor/restore_sweep.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5b0e7c34-9a1d-4e62-8f3b-c4d7a2e91f06
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -466,7 +467,8 @@ func stageRowOnly(ctx context.Context, d RestoreSweepDeps, cur, next tasks.RunRe
 
 // endRun ends the run that is not terminal.
 func endRun(ctx context.Context, d RestoreSweepDeps, cur tasks.RunRecord, now func() time.Time, out *sweptRun) error {
-	system := cur.Origin != "" || cur.Actor.System != ""
+	// A route-started run (route:<name>) is a person's, like one with no origin.
+	system := (cur.Origin != "" && !strings.HasPrefix(cur.Origin, recordedRoute)) || cur.Actor.System != ""
 	reason := ReasonRestoreInterrupted
 	if system {
 		reason = ReasonRestoreDropped

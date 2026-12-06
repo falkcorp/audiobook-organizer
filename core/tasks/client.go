@@ -1,5 +1,5 @@
 // file: core/tasks/client.go
-// version: 1.2.1
+// version: 1.3.1
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
 // last-edited: 2026-12-06
 
@@ -142,6 +142,13 @@ type StartRequest struct {
 	IdempotencyKey string // dedupe window core.tasks.idempotency_ttl. Only the HTTP start route sets it
 	// (copying the Idempotency-Key header, SIMP2-8); the outbox relay leaves it
 	// empty, because its same-batch cursor commit is the guarantee (5T.3.12, SIMP3-8)
+	// Route names the Perms.RouteStarts arm this start is made through (a
+	// module's own route, F5-18 RouteStarts). Only Client.Start on a ModuleClient
+	// of the kind's own module honours it, and only for a request principal: the
+	// module's own system actor's start drops it (judged as without it), and any
+	// other path that names one is refused ErrNotPermitted. The HTTP start route
+	// never sets it.
+	Route string
 }
 
 // ErrModeUnset: a kernel-internal start (StartIn, outbox Tx.StartRun) with

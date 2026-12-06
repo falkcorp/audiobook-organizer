@@ -1,5 +1,5 @@
 // file: core/tasks/definition.go
-// version: 1.4.0
+// version: 1.5.0
 // guid: 91c4b2c9-bbf5-484e-b81c-2622f4951d42
 // last-edited: 2026-12-06
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -381,6 +382,80 @@ func Fixer[P, C any](kind Kind, s FixerSpec[P, C]) Definition {
 	return d
 }
 
+// validArmName reports whether name is a RouteStarts arm name: non-empty
+// lower-case letters, digits, '.', '-' and '_' (it is recorded as route:<name>).
+func validArmName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// routeStartProblems records what is wrong with the kind's RouteStarts arms
+// (F5-18), in name order: a name route:<name> cannot record, or a Req that
+// names no scopes.
+func (s *spec) routeStartProblems(arms map[string]RouteStart) {
+	for _, name := range slices.Sorted(maps.Keys(arms)) {
+		if !validArmName(name) {
+			s.problem("RouteStarts: arm name %q is not lower-case letters, digits, '.', '-' or '_'", name)
+		}
+		switch req := arms[name].Req; req.Kind() {
+		case rbac.KindAllOf, rbac.KindAnyOf:
+		default:
+			s.problem("RouteStarts[%s].Req must name scopes (rbac.AllOf, rbac.AnyOf or rbac.Need), not %s", name, req)
+		}
+	}
+}
+
+// routeStartShapeProblems records an arm on a kind with an Approval (a
+// route-started plan must never reach approve) or on a window kind.
+func (s *spec) routeStartShapeProblems() {
+	if len(s.common.Perms.RouteStarts) == 0 {
+		return
+	}
+	if s.common.Approval != nil {
+		s.problem("RouteStarts and Approval are exclusive: a route-started plan must never reach approve")
+	}
+	if _, ok := WindowName(s.kind); ok {
+		s.problem("RouteStarts on a window kind: a window starts natively, never through a route arm")
+	}
+}
+
+// WithRouteStarts returns d with arms added to its Perms.RouteStarts, for an
+// app that declares its route arms beside the routes rather than where each
+// kind is built (F5-18 RouteStarts). d is not changed. An arm d already
+// declares, or one that is malformed, is recorded as a problem on the result
+// (Problems), so registration refuses it like any constructor problem.
+func WithRouteStarts(d Definition, arms map[string]RouteStart) Definition {
+	if d == nil {
+		return nil
+	}
+	src := d.spec()
+	out := &spec{kind: src.kind, shape: src.shape, common: src.common.clone(), par: src.par,
+		problems: slices.Clone(src.problems), run: src.run}
+	had := len(out.common.Perms.RouteStarts) > 0
+	if out.common.Perms.RouteStarts == nil {
+		out.common.Perms.RouteStarts = make(map[string]RouteStart, len(arms))
+	}
+	for _, name := range slices.Sorted(maps.Keys(arms)) {
+		if _, dup := out.common.Perms.RouteStarts[name]; dup {
+			out.problem("RouteStarts: arm %q is declared twice", name)
+			continue
+		}
+		out.common.Perms.RouteStarts[name] = arms[name]
+	}
+	out.routeStartProblems(arms)
+	if !had {
+		out.routeStartShapeProblems()
+	}
+	return out
+}
+
 // manageProblem is what is wrong with a Permissions.Manage, or "" for a scoped
 // requirement. Only AllOf and AnyOf (rbac.Need included) name scopes; the zero
 // value, Public, AnyAuthenticated, Delegated and the legacy atoms would either
@@ -477,6 +552,8 @@ func newSpec(kind Kind, shape Shape, c Common) *spec {
 			d.problem("%s", p)
 		}
 	}
+	d.routeStartProblems(c.Perms.RouteStarts)
+	d.routeStartShapeProblems()
 	if c.Approval != nil {
 		if c.Perms.Approve.IsZero() {
 			d.problem("Approval needs Perms.Approve")
@@ -568,6 +645,7 @@ func CommonOf(d Definition) Common {
 // caller that built it never share Schedule, Approval, Debounce, NotWhile, Enqueues,
 // Ready or Lanes.
 func (c Common) clone() Common {
+	c.Perms.RouteStarts = maps.Clone(c.Perms.RouteStarts)
 	c.NotWhile = slices.Clone(c.NotWhile)
 	c.Enqueues = slices.Clone(c.Enqueues)
 	c.Ready = slices.Clone(c.Ready)
