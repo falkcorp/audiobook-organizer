@@ -1,7 +1,7 @@
 // file: internal/books/cutover/kindrename/rules.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7c41e8a2-5d0b-4936-a8f3-2e9d6b1c0f74
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package kindrename is the kind-rename map of the R2 tasks cutover
 // (05-tasks §5T.8.2): HEAD's stored vocabulary (operation definition IDs,
@@ -12,7 +12,8 @@
 //
 // The map is generated (map_gen.go) from HEAD's op-ID ledger, the booted
 // registry's alias table, opscatalog.Tombstones and the scheduler's
-// taskV2DefIDs, by the program in ./gen (go generate); this file holds
+// taskV2DefIDs, all frozen under ./testdata at the F5-18 flip, by the
+// program in ./gen (go generate); this file holds
 // everything the generator and the step share by hand: the rules'
 // constants, the one table the generator cannot derive (the T4 core kinds),
 // the run-level rules, and the lookups. The package imports core and the
