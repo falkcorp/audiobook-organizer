@@ -113,7 +113,7 @@ const batchPollScheduledStartReason = "started by the scheduler's tick as core's
 // batchPollPerms is the kind's permissions: the operator requirement to start,
 // and SystemStart because the kind is scheduled.
 func batchPollPerms() tasks.Permissions {
-	return tasks.Permissions{Start: rbac.OperatorRequirement(), SystemStart: batchPollScheduledStartReason}
+	return tasks.Permissions{Start: rbac.OperatorRequirement(), SystemStart: batchPollScheduledStartReason, Manage: rbac.Need("core:tasks.manage")}
 }
 
 // ---- the native poll -------------------------------------------------------------

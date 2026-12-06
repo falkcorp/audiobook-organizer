@@ -21,6 +21,7 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -515,7 +516,7 @@ func (p *Plugin) fileIntroTranscribeKind(deps t6g4Deps, sched *tasks.Schedule) t
 		// parent (see t6g4StatsSink).
 		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...),
 		Subjects: batchParentHolds,
-		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement()}, sched),
+		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).
 		Enqueues: []tasks.Kind{fileIntroBatchChildKind},
 		Resume:   tasks.ResumeContinue,

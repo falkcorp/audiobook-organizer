@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -127,7 +128,7 @@ func (p *Plugin) extractWAVClipsKind(deps t6g4Deps, sched *tasks.Schedule) tasks
 		// in the children, see extractWAVBatchKind.
 		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...),
 		Subjects: batchParentHolds,
-		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement()}, sched),
+		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).
 		Enqueues: []tasks.Kind{extractWAVBatchChildKind},
 		// ResumeContinue (HEAD is ResumeRestart with no checkpoint): the parent's

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -191,7 +192,7 @@ func (k *repairKind) common() tasks.Common {
 	// no Perms, which Problems reports as a missing Start: it fails closed
 	// rather than registering with the default viewer rule.
 	if req, view := k.requirement(), k.viewRequirement(); !req.IsZero() && !view.IsZero() {
-		c.Perms = tasks.Permissions{Start: req, Approve: req, View: view}
+		c.Perms = tasks.Permissions{Start: req, Approve: req, View: view, Manage: taskmanage.Requirement()}
 	}
 	return c
 }

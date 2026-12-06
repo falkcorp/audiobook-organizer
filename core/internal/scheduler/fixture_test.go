@@ -508,7 +508,7 @@ func (f *fixture) expectKind(k tasks.Kind, want ...string) {
 func gotham(kind tasks.Kind, s *tasks.Schedule) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: string(kind), Effects: tasks.ReadOnly(), Resume: tasks.ResumeDrop,
-		Perms: tasks.Permissions{Start: rbac.Need("gotham:run")}, Schedule: s,
+		Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:manage")}, Schedule: s,
 		Ready: []tasks.ReadySignal{parkSignal},
 		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})
@@ -518,7 +518,7 @@ func gotham(kind tasks.Kind, s *tasks.Schedule) tasks.Definition {
 func gothamWriter(kind tasks.Kind, s *tasks.Schedule) tasks.Definition {
 	return tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: string(kind), Effects: tasks.Writes(tasks.Res("gotham", "cases")), Resume: tasks.ResumeDrop,
-		Perms: tasks.Permissions{Start: rbac.Need("gotham:run")}, Schedule: s,
+		Perms: tasks.Permissions{Start: rbac.Need("gotham:run"), Manage: rbac.Need("gotham:manage")}, Schedule: s,
 		Ready: []tasks.ReadySignal{parkSignal},
 		Run:   func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 	})
