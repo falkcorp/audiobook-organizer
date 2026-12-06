@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations/handler.go
-// version: 1.27.5
+// version: 1.27.6
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package operations hosts the background-operation HTTP handlers extracted
 // from the server package: the long-running scan / organize / optimize /
@@ -32,6 +32,7 @@
 package operations
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
@@ -52,6 +53,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/sweep"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/gin-gonic/gin"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // Handler hosts the operations-domain HTTP endpoints.
@@ -118,6 +121,46 @@ type Handler struct {
 	// SweepTombstones unlink a file (see WithTombstoneSweepGuard). Nil, or a
 	// resolver that returns nil, means every file removal is refused.
 	tombstoneGuard func() sweep.FileGuard
+
+	// core reads core's task runs under the tasks flip (WithCoreRuns): an
+	// operation id the v2 store does not hold may be a core run id.
+	core CoreRuns
+}
+
+// CoreRuns is what the operation routes read of a core task run under the
+// tasks flip (F5-18), where every new run is a core run and its id names no v2
+// row. Both calls read as the request's caller, so core's own view rule for the
+// run's kind decides: tasks.ErrNotPermitted when the caller may not view it,
+// tasks.ErrRunNotFound when no such run exists.
+type CoreRuns interface {
+	// Visible checks the caller may view run id.
+	Visible(ctx context.Context, id string) error
+	// Result is the run's stored result, as the v2 row's result_data was
+	// (nil when it stored none).
+	Result(ctx context.Context, id string) (json.RawMessage, error)
+}
+
+// WithCoreRuns serves the operation routes from core's runs when an id names
+// no v2 row. nil keeps the v2 store alone.
+func (h *Handler) WithCoreRuns(core CoreRuns) *Handler {
+	h.core = core
+	return h
+}
+
+// coreRunRefused answers a core run the caller may not read (403) or that does
+// not exist (404), and reports whether it answered. Any other error is a 500.
+func coreRunRefused(c *gin.Context, id string, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, tasks.ErrNotPermitted):
+		httputil.RespondWithForbidden(c, "permission denied: you may not view this run")
+	case errors.Is(err, tasks.ErrRunNotFound):
+		httputil.RespondWithNotFound(c, "operation", id)
+	default:
+		httputil.InternalError(c, "failed to read the run", err)
+	}
+	return true
 }
 
 // RevertWriteGate is the slice of the operations registry a revert needs to
@@ -225,6 +268,14 @@ func (h *Handler) mayReadOp(c *gin.Context, r *opaccess.Reader, id string) bool 
 	if err != nil {
 		httputil.InternalError(c, "failed to get operation", err)
 		return false
+	}
+	// Under the flip an id with no v2 row may be a core run: core's view rule
+	// for its kind decides. A journal with no run at all (a discarded run, or a
+	// v2 op whose row is gone) is judged by its rows, as before.
+	if row == nil && h.core != nil {
+		if err := h.core.Visible(c.Request.Context(), id); err != nil && !errors.Is(err, tasks.ErrRunNotFound) {
+			return !coreRunRefused(c, id, err)
+		}
 	}
 	return r.Require(row)
 }
@@ -542,6 +593,14 @@ func (h *Handler) GetOperationResult(c *gin.Context) {
 	row, err := h.store.GetOperationV2(id)
 	if err != nil {
 		httputil.InternalError(c, "failed to get operation", err)
+		return
+	}
+	if row == nil && h.core != nil {
+		res, err := h.core.Result(c.Request.Context(), id)
+		if coreRunRefused(c, id, err) {
+			return
+		}
+		httputil.RespondWithOK(c, gin.H{"result_data": res})
 		return
 	}
 	if row == nil {

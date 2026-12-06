@@ -1,5 +1,5 @@
 // file: internal/server/handlers/repairs/core_lane.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2a7c5e91-4d08-4b63-9f1a-8e3b6d0c7f45
 // last-edited: 2026-12-06
 
@@ -11,12 +11,14 @@ import (
 	"errors"
 	"iter"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/mediacore/tasks"
 
+	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -291,7 +293,16 @@ func (h *Handler) nativeApply(fixerID string) *nativeApplyRecord {
 	if h.ops == nil {
 		return nil
 	}
-	st, err := h.ops.GetSetting(NativeApplyKey(fixerID))
+	return nativeApplyOf(h.ops, fixerID)
+}
+
+// SettingsReader reads a settings value (the lane's pointers).
+type SettingsReader interface {
+	GetSetting(key string) (*database.Setting, error)
+}
+
+func nativeApplyOf(settings SettingsReader, fixerID string) *nativeApplyRecord {
+	st, err := settings.GetSetting(NativeApplyKey(fixerID))
 	if err != nil || st == nil || st.Value == "" {
 		return nil
 	}
@@ -302,13 +313,18 @@ func (h *Handler) nativeApply(fixerID string) *nativeApplyRecord {
 	return &rec
 }
 
-// nativeApplyResult is the ApplyResult of apply run v. The rows the person
+// nativeApplyResult is the ApplyResult of apply run v.
+func (h *Handler) nativeApplyResult(ctx context.Context, fixerID string, v tasks.RunView) *repairs.ApplyResult {
+	return nativeApplyResultOf(ctx, h.core, h.ops, fixerID, v)
+}
+
+// nativeApplyResultOf is the ApplyResult of apply run v. The rows the person
 // picked are known for the fixer's last apply only; for an older one the
 // result lists the rows it applied.
-func (h *Handler) nativeApplyResult(ctx context.Context, fixerID string, v tasks.RunView) *repairs.ApplyResult {
+func nativeApplyResultOf(ctx context.Context, lane CoreLane, settings SettingsReader, fixerID string, v tasks.RunView) *repairs.ApplyResult {
 	marked := map[string]bool{}
 	var markedIDs []string
-	for id, err := range h.core.Marks(ctx, v.ID) {
+	for id, err := range lane.Marks(ctx, v.ID) {
 		if err != nil {
 			break
 		}
@@ -316,24 +332,41 @@ func (h *Handler) nativeApplyResult(ctx context.Context, fixerID string, v tasks
 		markedIDs = append(markedIDs, id)
 	}
 	a := repairs.NativeApply{FixerID: fixerID, PlanRun: string(v.PlanRef), Requested: markedIDs, State: v.State, Marked: marked}
-	if rec := h.nativeApply(fixerID); rec != nil && rec.Run == string(v.ID) {
-		a.Requested, a.ReplanRun, a.ReplanError = rec.RowIDs, rec.ReplanRun, rec.ReplanError
+	if settings != nil {
+		if rec := nativeApplyOf(settings, fixerID); rec != nil && rec.Run == string(v.ID) {
+			a.Requested, a.ReplanRun, a.ReplanError = rec.RowIDs, rec.ReplanRun, rec.ReplanError
+		}
 	}
 	return repairs.NativeApplyResult(a)
 }
 
-// CoreApplyResult is the stored result of a native repairs apply run, for the
-// operation result route (GET /operations/:id/result) under the flip. ok is
-// false when id is not a Live run of a repairs kind the caller may view.
-func (h *Handler) CoreApplyResult(ctx context.Context, id string) (res *repairs.ApplyResult, ok bool) {
+// CoreApplyResult is the result of a native repairs apply run, for the
+// operation result route (GET /operations/:id/result) under the flip. v is the
+// run as the caller read it; ok is false when it is not a Live run of a
+// repairs kind.
+func CoreApplyResult(ctx context.Context, lane CoreLane, settings SettingsReader, v tasks.RunView) (res *repairs.ApplyResult, ok bool) {
+	fixerID, isRepairs := strings.CutPrefix(string(v.Kind), repairs.KindPrefix)
+	if lane == nil || !isRepairs || fixerID == "" || v.Mode != tasks.ModeLive {
+		return nil, false
+	}
+	return nativeApplyResultOf(ctx, lane, settings, fixerID, v), true
+}
+
+// CoreApplyResult is the package CoreApplyResult for run id, read as the
+// caller may read it.
+func (h *Handler) CoreApplyResult(ctx context.Context, id string) (*repairs.ApplyResult, bool) {
 	if h.core == nil || !corerun.PlainID(id) {
 		return nil, false
 	}
 	v, err := h.core.Get(ctx, tasks.RunID(id))
-	if err != nil || v.Mode != tasks.ModeLive || len(v.Kind) <= len(repairs.KindPrefix) || string(v.Kind[:len(repairs.KindPrefix)]) != repairs.KindPrefix {
+	if err != nil {
 		return nil, false
 	}
-	return h.nativeApplyResult(ctx, string(v.Kind[len(repairs.KindPrefix):]), v), true
+	var settings SettingsReader
+	if h.ops != nil {
+		settings = h.ops
+	}
+	return CoreApplyResult(ctx, h.core, settings, v)
 }
 
 // respondCoreError answers a refusal from core as the task routes do.

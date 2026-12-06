@@ -1,5 +1,5 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.2
+// version: 2.65.3
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
 // last-edited: 2026-12-06
 
@@ -305,6 +305,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		// row was restored (series_rename_ops.go).
 		s.revertOperation,
 	).WithRepairsOpAccess(repairsOps).
+		// Under the tasks flip an id with no v2 row may be a core run id
+		// (core_repairs_lane.go).
+		WithCoreRuns(s.operationsCoreRuns()).
 		// A revert runs under the write-set its operation declares, so it never
 		// runs beside another writer of the same tables (pinned by
 		// TestWireHandlers_RevertWriteGateIsInstalled). Guarded like opsOpReg: a
