@@ -35,8 +35,9 @@
 #   flavour          saver (events that save)                       readers, save: never (column they differ on)
 #   plain            nightly.yml production-shaped-store (main)     full-size-parsers, coverage, extraction-gates'
 #                                                                   check-commits-build, boot-crash-matrix-abo,
-#                                                                   production-shaped-store, r2-cutover-suite
-#                                                                   (none); interface-width, errcheck-ratchet,
+#                                                                   production-shaped-store,
+#                                                                   production-shaped-store-r2 (also nightly),
+#                                                                   r2-cutover-suite (none); interface-width, errcheck-ratchet,
 #                                                                   deadcode-ratchet, mocks-check (also build a
 #                                                                   tool binary: golangci-lint, deadcode,
 #                                                                   mockery); repo-guards (adds -tags bench and
