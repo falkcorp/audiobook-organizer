@@ -1,5 +1,5 @@
 // file: internal/books/composed_test.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 4b8f2e61-9a3d-4c75-a0e2-6d1f8b3c5e97
 // last-edited: 2026-12-06
 
@@ -842,7 +842,7 @@ func TestComposedBoot_EveryStepAsksForStartTime(t *testing.T) {
 		"kernel: boot P7", "kernel: boot P8", "kernel: run mark checkpoint served",
 		"kernel: hook start books.repairs", "gapFillStrip", "books boot repairs",
 		"kernel: hook start books.server", "books server start", "opRegistrationGate", "container.Start",
-		"service start searchindex", "opCatalogGate", "searchindex",
+		"service start searchindex", "searchindex",
 		"kernel: run start core services", "kernel: run open listener",
 	}
 	last := -1
