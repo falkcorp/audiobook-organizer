@@ -1,5 +1,5 @@
 <!-- file: docs/operations/pending-prod-actions.md -->
-<!-- version: 1.4.0 -->
+<!-- version: 1.4.1 -->
 <!-- guid: 84079e70-633b-4bf5-849a-7b6671f6de61 -->
 <!-- last-edited: 2026-12-06 -->
 
@@ -24,7 +24,7 @@ validated on the dedup sandbox first (private runbook in falkcorp/infra-docs).
 |---|--------|------------|--------------------|--------|--------|
 | ~~1~~ ✅ **PH-2 exact-triage (DONE ON PROD 2026-07-18)** | Run the triage op that classifies the exact-pending dedup backlog into its four populations, then review the population report before any purge | def-id `maintenance.dedup-exact-triage` (read-only classify) → review report → PH-2b per-population purge wave (**never blanket-purge**) | ✅ done (operator-run triage + human-signed-off apply) | **DONE ON PROD 2026-07-18**, prod journal: `scanned=10319 purgeable=7891 keep=278 review=2150 lookup_errors=0 apply=true dismissed=7891 dismiss_errors=0`, `outcome=completed` — exact-pending **9,074 (2026-07-17 baseline) → 1,311 (2026-07-18)**, −85.5%, 0 errors. Journal transcribed at [`docs/audits/2026-08-11-docs-inventory.md`](../audits/2026-08-11-docs-inventory.md) §1.3.1; detail in [`docs/dedup/STATUS.md`](../dedup/STATUS.md); TODO #2 |
 | ~~2~~ ✅ **CONS-10 / INIT-2 T6 backlog drain (DONE ON PROD 2026-07-18)** | Drain/triage the 15,269-pending candidate backlog (2026-07-17 baseline) now that title-repair + rescore code is merged | **EXECUTED ON PROD 2026-07-18** (deploy `v0.217.8-rc.80-2-g0b474707` → dry-run matched the sandbox on steps 1–2 → apply under human sign-off): exact-pending **9,074 → 1,311**, both 2026-07-17/18 figures. Ops #1978/#1982/#2008 | ✅ done | TODO #1 |
-| 2b | **Exact-pending backlog has re-accumulated** | The 2026-07-18 drain held for weeks, not months: exact-pending measured **5,947 on 2026-08-12** (from 1,311), ~4.5× regrowth in 3.5 weeks. A repeat drain would only re-drain — the candidate **source** needs the fix. **Measured 2026-12-06: 8,629 pending, 5,502 of a classified 8,791 are title leaks**, so the emitter bug is live | fix the emitter; do **not** queue another blanket triage-apply. Exact steps: §"Exact-pending regrowth — row 2b checklist" below | operator-run (measure) → human-decision (any further purge) | [`docs/audits/2026-08-11-docs-inventory.md`](../audits/2026-08-11-docs-inventory.md) §1.3.3 |
+| 2b | **Exact-pending backlog has re-accumulated** | The 2026-07-18 drain held for weeks, not months: exact-pending measured **5,947 on 2026-08-12** (from 1,311), ~4.5× regrowth in 3.5 weeks. A repeat drain would only re-drain — the candidate **source** needs the fix. **Measured 2026-12-06: 8,629 pending.** The triage labelled 5,502 of 8,791 as title leaks, but sampling showed it was calling real duplicates (shared ISBN, equal runtimes) leaks; fixed in #5257. The regrowth is mostly real duplicates, not a live emitter | re-run the read-only classify on a build with #5257; do **not** run `apply: true` on any build without it. Exact steps: §"Exact-pending regrowth — row 2b checklist" below | operator-run (measure) → human-decision (any further purge) | [`docs/audits/2026-08-11-docs-inventory.md`](../audits/2026-08-11-docs-inventory.md) §1.3.3 |
 | 3 | **Duration-reextract tail** | Re-enqueue the duration-reextract apply for the ~721-book tail that the v3 run left behind | duration-reextract op re-enqueue (see archived design [`2026-06-21-duration-reextract-v3-design.md`](../archive/2026-07-consolidation/specs/2026-06-21-duration-reextract-v3-design.md)); dry-run supported | operator-run | TODO #19 |
 | 4 | **iTunes heal Layer-6 re-trigger** | Re-run the iTunes path-heal op so Layer-6 (the last-resort matching layer) reprocesses the residuals (3,720 ambiguous / 5,349 not-found / 4,734 doubled-path) | re-enqueue the iTunes path-heal op after the residual pools shrink | operator-run | TODO #17, #49 |
 | 5 | **SLOG-PROD-VERIFY** | Live smoke test that the op-activity logging chain (start/progress/complete + activity tags) actually lands in prod journald/op-log | runbook: [`docs/operations/slog-prod-verify.md`](slog-prod-verify.md) | operator-run | TODO #28 |
@@ -159,13 +159,24 @@ Read-only classify (`maintenance.dedup-exact-triage`, `apply: false`, op
 **5,557** (stub 55, title_leak **5,502**), keep 769, review 2,465 (fragment 399,
 unknown 2,066), lookup errors 0. 2026-07-18 was 10,319 / 7,891 / 278 / 2,150.
 
-Verdict: the mix is still dominated by `purgeable`, almost all `title_leak` (63%
-of what it scanned, against 76% in July), so **a title-leak emitter is still live**.
-Do not drain again; find the source. Dismissed has held steady since August
-(8,258 → 8,244), so the August drop in dismissed was a one-off and rows are not
-being re-created as new pairs now. The scanned count (8,791) is above the pending
-count read two minutes earlier (8,629), which is either new candidates after the
-restart or the two counting slightly different sets; not checked.
+Verdict (corrected 2026-12-06, supersedes the first reading in #5255): the
+`title_leak` count is **not** evidence of a live emitter. Sampled pairs labelled
+`title_leak` were real duplicates: same author, same title, a shared ISBN/ASIN or
+runtimes within seconds of each other, many from the 2026-11-30 bulk import of
+incomplete downloads. `ClassifyCandidate` called any exact-layer pair with a matching
+normalized title (or two iTunes imports) a leak without checking for a hard signal,
+so a purge on that report would have dismissed real duplicates. PR #5257 makes a
+shared identifier or agreeing runtimes (within 2%) `genuine`, and an unknown runtime
+`unknown` (review). Re-measure on a build with #5257 before reading the split.
+
+⚠️ **July's 7,891 dismissals (row 1) used the old classifier**, so some of them may
+be real duplicates. Dismissal is a status change and can be reversed; whether to
+re-open and re-classify them is an owner decision.
+
+Dismissed has held steady since August (8,258 → 8,244), so rows are not being
+re-created as new pairs now. The scanned count (8,791) is above the pending count
+read two minutes earlier (8,629), which is either new candidates after the restart
+or the two counting slightly different sets; not checked.
 
 `maintenance.dedupe-book-file-rows` history: no run among the newest 5,000
 operations since 2026-06-09 (`since=4320h`, `scan_capped=true`, so older runs can
@@ -180,8 +191,9 @@ timestamp.
    2026-07-18 (1,311 pending / 9,242 dismissed) and 2026-08-12 (5,947 / 8,258) rows.
 3. Classify, read-only: `POST /api/v1/operations/v2 {"def_id": "maintenance.dedup-exact-triage", "params": {"apply": false}}`.
    Compare purgeable / keep / review with 2026-07-18's 7,891 / 278 / 2,150.
-4. Read it: a mix still dominated by `purgeable` (stub / title-leak) means an emitter
-   bug is live, so file the source fix and do not drain. A mix that moved toward
+4. Read it (only on a build with #5257; older builds over-count `title_leak`): a mix
+   still dominated by `purgeable` (stub / title-leak) means an emitter bug is live, so
+   sample a few pairs and file the source fix, and do not drain. A mix that moved toward
    `review` is library growth, and the alarm is false. Either way, dismissed going
    *down* (9,242 → 8,258 by 2026-08-12) means rows leave the dismissed state; check
    whether book merges or re-imports delete a dismissed pair and re-create it as a new
