@@ -90,16 +90,15 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A reader of the plain flavour that ci.yml's main runs save: it never
+      # saves (only main saves a build cache; scripts/ci/check_go_cache_scheme.py
+      # holds every workflow to that), so it cannot crowd the 10 GB cache.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev
