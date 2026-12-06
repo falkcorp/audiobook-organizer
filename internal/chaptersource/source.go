@@ -29,6 +29,7 @@ package chaptersource
 import (
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -151,12 +152,18 @@ func msRound(sec float64) int64 { return int64(math.Round(sec * 1000)) }
 //     a lone whole-book marker is what the synthesized fallback shows anyway);
 //   - a span is still malformed: a negative start, a start before the previous
 //     one, or a zero-length or backwards chapter anywhere but that trailing slot;
+//   - the boundaries are a regular grid AND every span carries the same title,
+//     compared trimmed and case-folded (ReasonFakeGrid), whatever that title is: a
+//     rip tool that names every track after the book ("<book> - 2019") leaves N
+//     identical chapters that navigate nowhere;
 //   - EVERY title is a placeholder AND the boundaries are a regular grid
 //     (ReasonFakeGrid).
 //
-// Every title a placeholder with irregular boundaries is Real with
-// ReasonPlaceholderTitles: the boundaries are somebody's, only the titles need
-// replacing. "Every" is deliberate: one real title among placeholders is a
+// Identical titles on irregular boundaries are Real (the boundaries are somebody's),
+// and so is a grid whose titles differ, even by one character: a 1939/1974/1986
+// list is a list of years. Every title a placeholder with irregular boundaries is
+// Real with ReasonPlaceholderTitles: the boundaries are somebody's, only the titles
+// need replacing. "Every" is deliberate: one real title among placeholders is a
 // hand-edited list and stays real with no reason. Titles such as "Chapter 7" are
 // NOT placeholders: that is what real chapter lists look like.
 func ClassifyEmbedded(in []Span) Verdict {
@@ -175,6 +182,15 @@ func ClassifyEmbedded(in []Span) Verdict {
 			return Verdict{Reason: ReasonMalformedSpans}
 		}
 	}
+	// One title on every span of a regular grid is a placeholder by repetition even
+	// when the title is not one by shape: a rip tool that names every track after the
+	// book ("<book> - 2019", "Gotham Central") leaves a grid of N identical chapters
+	// that navigates nowhere. Distinct titles on a grid stay real (a 1939/1974/1986
+	// list is a list of years), and identical titles on irregular boundaries stay
+	// real (the boundaries are somebody's).
+	if identicalTitles(spans) && isGrid(spans) {
+		return Verdict{Reason: ReasonFakeGrid}
+	}
 	for _, s := range spans {
 		if !IsPlaceholderTitle(s.Title) {
 			return Verdict{Real: true}
@@ -184,6 +200,18 @@ func ClassifyEmbedded(in []Span) Verdict {
 		return Verdict{Reason: ReasonFakeGrid}
 	}
 	return Verdict{Real: true, Reason: ReasonPlaceholderTitles}
+}
+
+// identicalTitles reports whether every span carries the same title, compared
+// trimmed and case-folded.
+func identicalTitles(spans []Span) bool {
+	first := strings.ToLower(strings.TrimSpace(spans[0].Title))
+	for _, s := range spans[1:] {
+		if strings.ToLower(strings.TrimSpace(s.Title)) != first {
+			return false
+		}
+	}
+	return true
 }
 
 // cleanSpans collapses spans that share a start after ms rounding (keeping the
@@ -230,14 +258,15 @@ var (
 	trackTitle = regexp.MustCompile(`^(?:audio[\s._-]*)?track[\s._-]*\d+(?:\s*(?:of|/)\s*\d+)?$`)
 	// "CD 2", "Disc 1 - Track 4", "Disk 3 04", "CD1-Track09".
 	discTitle = regexp.MustCompile(`^(?:cd|disc|disk)[\s._-]*\d+(?:[\s._:-]*(?:track[\s._-]*)?\d+)?$`)
-	// A bare counter: "1", "01", "001".
-	bareNumber = regexp.MustCompile(`^\d{1,4}$`)
+	// A bare counter: "1", "01", "001". The digits are captured so a plausible
+	// year can be told apart (see counterIsYear).
+	bareNumber = regexp.MustCompile(`^(\d{1,4})$`)
 	// A counter leading a track label: "01. Track 1", "02 - Audio Track 2".
 	numberedTrack = regexp.MustCompile(`^\d{1,4}[\s._-]+(?:audio[\s._-]*)?track[\s._-]*\d+$`)
 	// A file-name stem with a counter: "<title> - 01", "<title> 01 - 07". The
 	// separator before the counter must be spaced so "Batman-2" style titles
-	// are not swept in.
-	titleDashNumber = regexp.MustCompile(`^.+\s-\s\d{1,4}$`)
+	// are not swept in. The digits are captured for counterIsYear.
+	titleDashNumber = regexp.MustCompile(`^.+\s-\s(\d{1,4})$`)
 	// "Part 3", "part03": a digit part marker. Spelled-out parts ("Part One") are
 	// real titles of real books and are NOT placeholders.
 	partNumber = regexp.MustCompile(`^part[\s._-]*\d{1,3}$`)
@@ -256,7 +285,31 @@ func IsPlaceholderTitle(title string) bool {
 			return true
 		}
 	}
+	for _, re := range counterPatterns {
+		if m := re.FindStringSubmatch(t); m != nil && !counterIsYear(m[1]) {
+			return true
+		}
+	}
 	return false
 }
 
-var placeholderPatterns = []*regexp.Regexp{trackTitle, discTitle, bareNumber, numberedTrack, titleDashNumber, partNumber}
+// placeholderPatterns are the placeholder shapes that never read as real titles.
+var placeholderPatterns = []*regexp.Regexp{trackTitle, discTitle, numberedTrack, partNumber}
+
+// counterPatterns are the shapes whose trailing number is either a counter
+// ("01", "Year One - 01") or a year ("1974", "Gotham - 1939"). Group 1 is the
+// number.
+var counterPatterns = []*regexp.Regexp{bareNumber, titleDashNumber}
+
+// counterIsYear reports whether digits, the number a counter pattern captured,
+// is a plausible year (four digits, 1900 through 2099). A chapter named after a
+// year ("1974", "Gotham - 1939") is a real title; a leading zero ("0007") or
+// fewer digits is a counter. A track number never gets near four digits starting
+// 19 or 20, and a book with that many files is not the case this guards.
+func counterIsYear(digits string) bool {
+	if len(digits) != 4 {
+		return false
+	}
+	n, err := strconv.Atoi(digits)
+	return err == nil && n >= 1900 && n <= 2099
+}

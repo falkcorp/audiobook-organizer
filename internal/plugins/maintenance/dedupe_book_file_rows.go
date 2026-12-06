@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedupe_book_file_rows.go
-// version: 1.13.10
+// version: 1.13.12
 // guid: 1c7f4b93-6a05-42e8-9d31-8b0e5a2f7c46
-// last-edited: 2026-11-18
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -354,13 +354,14 @@ func (p *Plugin) dedupeBookFileRowsKind(deps t6g4Deps, sched *tasks.Schedule) ta
 		// book_files only; the body also recomputes the book's aggregates
 		// (RecomputeBookAggregates: books), carries a deleted row's
 		// fingerprint windows to its twin (CarryOverFingerprintWindows:
-		// fingerprint_index) and journals each deletion for undo
-		// (CreateOperationChange: operations).
+		// fingerprint_index), repoints a deleted row's ABS sync file to its
+		// twin (RepointSyncFile: sync_identity) and journals each deletion for
+		// undo (CreateOperationChange: operations).
 		// It also writes the per-book and per-row decisions TSVs under the
 		// library root (files: bytes on disk, written outside the writer).
 		// The file-row methods it calls recompute the books aggregate, so the row also carries
 		// the rest of the ModifyBook row: metadata_cache, indexes (THE RULE, internal/maintenance/resources).
-		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResOperations, ops.ResFiles)...),
+		Effects: tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFingerprintIndex, ops.ResSyncIdentity, ops.ResOperations, ops.ResFiles)...),
 		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: a removed duplicate row no longer matches the selection), so the 05-tasks mapping is
@@ -977,6 +978,32 @@ func (p *Plugin) runDedupeBookFileRowsCore(ctx context.Context, params DedupeBoo
 				log.Warn("dedupe-book-file-rows: could not carry fingerprint windows to the keeper; leaving this group intact",
 					"book_id", bookID, "keeper", keeper.ID, "donors", len(redundant), "err", cerr)
 				failGroupQueued("could not carry fingerprint windows to the twin: " + cerr.Error())
+				continue
+			}
+
+			// Repoint each donor's ABS sync file onto the keeper BEFORE the donors
+			// are queued. A sync file names one book_file row (CurrentFileID), and
+			// the ABS stream route answers 404 "no_bookfile_row" for a sync file
+			// whose row is gone, so a phone app that downloaded or streams a donor's
+			// ino would lose that track after the delete. The donors are the same
+			// file as the keeper, so the keeper is the right target: this is the
+			// REPOINT the never-delete rule asks for, applied to the one thing that
+			// references a book_file row by id. A failure leaves the group intact,
+			// like a failed window carry-over; the next run retries.
+			repointFailed := false
+			for ri := range redundant {
+				if rerr := w.RepointSyncFile(bookID, redundant[ri].ID, keeper.ID); rerr != nil {
+					mu.Lock()
+					failed++
+					mu.Unlock()
+					log.Warn("dedupe-book-file-rows: could not repoint a sync file to the keeper; leaving this group intact",
+						"book_id", bookID, "keeper", keeper.ID, "donor", redundant[ri].ID, "err", rerr)
+					failGroupQueued("could not repoint the sync file to the twin: " + rerr.Error())
+					repointFailed = true
+					break
+				}
+			}
+			if repointFailed {
 				continue
 			}
 

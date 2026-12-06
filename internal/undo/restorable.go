@@ -844,6 +844,16 @@ func NotRestorableLabel(c *database.OperationChange) string {
 			return ChangeTypeAuthorMergeCredits + ":(unparsable)"
 		}
 		return ""
+	case ChangeTypeMergeCarryAuthor:
+		if _, _, err := DecodeMergeCarryAuthor(c); err != nil {
+			return ChangeTypeMergeCarryAuthor + ":(unparsable)"
+		}
+		return ""
+	case ChangeTypeMergeCarryNarrator:
+		if _, _, err := DecodeMergeCarryNarrator(c); err != nil {
+			return ChangeTypeMergeCarryNarrator + ":(unparsable)"
+		}
+		return ""
 	case ChangeTypeAuthorMergeDelete:
 		if _, _, err := DecodeAuthorMergeDelete(c); err != nil {
 			return ChangeTypeAuthorMergeDelete + ":(unparsable)"

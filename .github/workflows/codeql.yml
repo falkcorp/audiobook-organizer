@@ -1,7 +1,7 @@
 # file: .github/workflows/codeql.yml
-# version: 1.7.0
+# version: 1.8.0
 # guid: 4e7a1b2c-3d5f-6e8a-9b0c-1d2e3f4a5b6c
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 #
 # Overrides GitHub's dynamic default CodeQL workflow so the Go toolchain and
 # build steps match ci.yml. (Until Go 1.27 this also carried GOEXPERIMENT=jsonv2
@@ -40,7 +40,7 @@ permissions:
 jobs:
   analyze-go:
     name: Analyze (go)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -52,6 +52,22 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.4'
+          cache: false
+
+      # Before the cache restore, in every job that restores it:
+      # scripts/ci/free_runner_disk.sh says why.
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # A reader of the plain flavour that ci.yml's main runs save: it never
+      # saves (only main saves a build cache; scripts/ci/check_go_cache_scheme.py
+      # holds every workflow to that), so it cannot crowd the 10 GB cache.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
 
       - name: Install system dependencies
         run: scripts/ci/apt_install.sh libtag1-dev

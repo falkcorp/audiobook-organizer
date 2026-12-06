@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g4_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 94d1a7c3-5e28-4b60-a3f9-17c0e5b8d264
-// last-edited: 2026-11-20
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -62,6 +62,7 @@ func g4WriterCalls(bookID string) map[string]func(w t6g4Writer) {
 		"ReassignExternalID":               func(w t6g4Writer) { _ = w.ReassignExternalID("src", "x", bookID) },
 		"RebuildIdentIndex":                func(w t6g4Writer) { _, _ = w.RebuildIdentIndex(ctx) },
 		"RecomputeBookAggregates":          func(w t6g4Writer) { _ = w.RecomputeBookAggregates(bookID) },
+		"RepointSyncFile":                  func(w t6g4Writer) { _ = w.RepointSyncFile(bookID, "a", "b") },
 		"RecordIntroTimeout": func(w t6g4Writer) {
 			_, _ = w.RecordIntroTimeout(bookID, "f", database.IntroTimeoutStrike{})
 		},

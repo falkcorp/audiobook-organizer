@@ -116,10 +116,13 @@ Environment="ABO_BOOKS_FINGERPRINT_FP_PARALLEL_WORKERS=16"
 # Restart policy: restart on failure with 5-second delay
 Restart=on-failure
 RestartSec=5
-# Exit 78 (EX_CONFIG) is a refusal, not a crash: a build that cannot open the
-# store (its level guard or upgrade floor, 05-storage §5S.3.7, 09 §9.2.2)
-# exits 78 before writing anything, and its last log line is
-# `install <release> first`. Restarting it would only repeat the refusal, so
+# Exit 78 (EX_CONFIG) is a refusal, not a crash, and two kinds exit it. A
+# build that cannot open the store (its level guard or upgrade floor,
+# 05-storage §5S.3.7, 09 §9.2.2) exits 78 before writing anything, and its last
+# log line is `install <release> first`. A build that refuses a configuration
+# source (a retired setting name, HEAD's flat keys in the --config file, or
+# HEAD's old home settings file) exits 78 too, and its log names the setting or
+# file to rename or remove. Restarting either would only repeat the refusal, so
 # systemd leaves the unit failed, and scripts/deploy-wait-ready.sh reports it
 # by name. Exit 75 (the restart the service requests after staging a
 # restore) still restarts.

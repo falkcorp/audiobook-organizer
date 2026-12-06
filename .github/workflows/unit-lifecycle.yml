@@ -1,7 +1,7 @@
 # file: .github/workflows/unit-lifecycle.yml
-# version: 1.0.1
+# version: 1.1.0
 # guid: 709037c9-f339-475b-8212-8bf6803a5e87
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # The `unit-lifecycle` required check (09 §9.2.1; R1-28). On GitHub's Ubuntu
 # runner VM, where systemd is PID 1, scripts/tests/test_unit_lifecycle.py
@@ -95,7 +95,7 @@ jobs:
     name: unit-lifecycle
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -105,9 +105,22 @@ jobs:
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: '1.27.4'
-          cache-dependency-path: |
-            go.sum
-            core/go.sum
+          cache: false
+
+      # Before the cache restore, in every job that restores it:
+      # scripts/ci/free_runner_disk.sh says why.
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # A reader of the plain flavour that ci.yml's main runs save: it never
+      # saves (only main saves a build cache; scripts/ci/check_go_cache_scheme.py
+      # holds every workflow to that), so it cannot crowd the 10 GB cache.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
 
       # The tag compiles core/kernel/fakemigration_hook.go into this binary
       # and into no release build (03 §3.5.1 item 4).

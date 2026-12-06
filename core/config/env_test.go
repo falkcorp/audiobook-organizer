@@ -561,3 +561,42 @@ func FuzzEnvDecode(f *testing.F) {
 		}
 	})
 }
+
+// TestOperatorSecrets_IntegrationsValueIsPassthroughOnly: an
+// integrations.<kind>.<id>.<field> operator value is a passthrough value. It
+// is handed to integrations through PassthroughValues and is never one of
+// OperatorSecrets, which holds only the owned secret keys and is the only
+// feed of secrets.Store.Ephemeral (kernel/operator_secrets.go). The
+// integrations registry's secret rules rely on it
+// (core/integrations TestPut_MoveAndDeleteRefusedUnderIntegrationsOverlay): a
+// stored record under an integrations field is never shadowed at the store,
+// so it stays a stored record while an operator value serves the field.
+func TestOperatorSecrets_IntegrationsValueIsPassthroughOnly(t *testing.T) {
+	pt := func(p config.Path) bool { return p == ptAPIKey }
+	r := realRig(t, []string{
+		"GOTHAM_INTEGRATIONS_AI_WAYNE_API_KEY=lucius",
+		"GOTHAM_CORE_BATCAVE_API_KEY=s3cret-alfred",
+	}, "", rigOpts{o: config.Options{Passthrough: pt}})
+	if err := r.boots(); err != nil {
+		t.Fatal(err)
+	}
+	pv := maps.Collect(r.st.PassthroughValues())
+	if v := pv[ptAPIKey]; string(v.Value) != `"lucius"` {
+		t.Errorf("PassthroughValues[%s] = %+v, want the operator value", ptAPIKey, v)
+	}
+	ops := maps.Collect(r.st.OperatorSecrets())
+	if v, ok := ops[ptAPIKey]; ok {
+		t.Errorf("OperatorSecrets holds the integrations path %s (%d bytes): it would reach the secret store", ptAPIKey, len(v.Value))
+	}
+	for p := range ops {
+		if strings.HasPrefix(string(p), "integrations.") {
+			t.Errorf("OperatorSecrets holds %s", p)
+		}
+	}
+	if _, ok := ops[kAPIKey]; !ok {
+		t.Errorf("OperatorSecrets lost the owned secret key %s: %v", kAPIKey, slices.Collect(maps.Keys(ops)))
+	}
+	if _, ok := pv[kAPIKey]; ok {
+		t.Errorf("PassthroughValues holds the owned key %s", kAPIKey)
+	}
+}

@@ -102,8 +102,8 @@ func seed(t *testing.T) *database.PebbleStore {
 			t.Fatalf("SaveChaptersForBook: %v", err)
 		}
 	}
-	addBook(t, s, "Year One", 1, 36000) // no stored set
-	save(addBook(t, s, "The Long Halloween", 2, 3000), chapterSet(chaptersource.Synthesized, "Part 1", "Part 2"))
+	addBook(t, s, "Year One", 1, 36000)                                                                          // no stored set
+	save(addBook(t, s, "The Long Halloween", 2, 600), chapterSet(chaptersource.Synthesized, "Part 1", "Part 2")) // 2 x 600 s: the set ends where the files do
 	save(addBook(t, s, "Knightfall", 1, 9000), chapterSet(chaptersource.Embedded, "Track 01", "Track 02", "Track 03"))
 	save(addBook(t, s, "Hush", 1, 6000), chapterSet(chaptersource.Detected, "Chapter One", "Chapter Two"))
 	refused := addBook(t, s, "Zero Year", 1, 6000)
@@ -313,5 +313,38 @@ func TestListReview_FiltersTheNewReasons(t *testing.T) {
 		if p.Counts["needs_titles"] != 1 || p.Counts["single_chapter"] != 1 || p.Counts["fake_markers"] != 0 {
 			t.Errorf("reason=%s counts: %v", reason, p.Counts)
 		}
+	}
+}
+
+// A book whose real chapters stop where its first file did, because a second file
+// was added later, is listed with coverage_mismatch; one whose set reaches the end of
+// its files is not.
+func TestListReview_FlagsChaptersThatStopShortOfTheFiles(t *testing.T) {
+	s := newStore(t)
+	spanning := func(end float64) []database.Chapter {
+		return []database.Chapter{
+			{ID: 0, StartSec: 0, EndSec: end * 0.2, Title: "Opening", Source: chaptersource.Embedded},
+			{ID: 1, StartSec: end * 0.2, EndSec: end * 0.7, Title: "The Joke", Source: chaptersource.Embedded},
+			{ID: 2, StartSec: end * 0.7, EndSec: end, Title: "Epilogue", Source: chaptersource.Embedded},
+		}
+	}
+	// Two 3000 s files, chapters through 3000 s: the second file has none.
+	if err := s.SaveChaptersForBook(addBook(t, s, "Night of the Owls", 2, 3000), spanning(3000)); err != nil {
+		t.Fatal(err)
+	}
+	// Two 3000 s files, chapters through the end of both.
+	if err := s.SaveChaptersForBook(addBook(t, s, "Death of the Family", 2, 3000), spanning(6000)); err != nil {
+		t.Fatal(err)
+	}
+	h := chaptershandler.New(s)
+	code, p, body := get(t, h, "?reason=coverage_mismatch")
+	if code != http.StatusOK || p.Total != 1 || p.Items[0].Title != "Night of the Owls" {
+		t.Fatalf("reason=coverage_mismatch: %d %s", code, body)
+	}
+	if p.Counts["coverage_mismatch"] != 1 || p.Items[0].FileCount != 2 || p.Items[0].DurationSec != 6000 {
+		t.Errorf("counts %v item %+v", p.Counts, p.Items[0])
+	}
+	if _, all, _ := get(t, h, ""); all.Total != 1 {
+		t.Errorf("only the book that stops short is listed: %+v", all)
 	}
 }

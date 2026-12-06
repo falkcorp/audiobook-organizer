@@ -87,15 +87,19 @@ func (p *PebbleStore) RaiseChapterRefusal(payload ChapterRefusalPayload) (Review
 		Summary:   fmt.Sprintf("%s chapters refused: %s", payload.AttemptedSource, payload.Reason),
 		Payload:   string(body),
 	})
-	if err == nil {
-		p.noteChapterRefusalWrite(ReviewKindChaptersRefused)
-	}
 	return item, err
 }
 
 // noteChapterRefusalWrite bumps the chapter generation when a review item of the
-// refusal kind was written, so the chapter review queue's cache sees it. Every
-// path that can change a refusal item (upsert, decide, claim, delete) reaches it.
+// refusal kind was written, so the chapter review queue's cache sees it. It is
+// called from inside each writer, after its commit: UpsertReviewItem (a new row, a
+// re-inserted dangling row, a changed pending refresh), commitReviewItemLocked
+// (every decision and apply-claim record write, review_claim.go) and
+// deleteReviewItemLocked. RaiseChapterRefusal does not call it: it reaches the
+// store only through UpsertReviewItem. RebuildReviewStatusIndex bumps for every
+// kind itself, since it does not know which items it repaired. A review-item write
+// added later must call this too, or the queue serves a stale refusal list until
+// its TTL runs out.
 func (p *PebbleStore) noteChapterRefusalWrite(kind string) {
 	if kind == ReviewKindChaptersRefused {
 		p.chapterGen.Add(1)

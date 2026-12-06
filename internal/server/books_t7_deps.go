@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_deps.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: f50ae704-71b3-4d63-8677-81f0471a2912
 // last-edited: 2026-12-06
 
@@ -34,6 +34,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/reconcile"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
@@ -551,8 +552,10 @@ func (w *booksT7Writer) PerformScan(ctx context.Context, req *scanner.ScanReques
 	return w.gate.Err(ctx, "PerformScan", w.subject(), func() error { return headLibraryScan{s: w.s}.PerformScan(ctx, req, log) })
 }
 
-func (w *booksT7Writer) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) error {
-	return w.gate.Err(ctx, "PerformOrganize", w.subject(), func() error { return headLibraryOrganize{s: w.s}.PerformOrganize(ctx, req, log) })
+func (w *booksT7Writer) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) (*organizer.Stats, error) {
+	return writer.Value(ctx, w.gate, "PerformOrganize", w.subject(), func() (*organizer.Stats, error) {
+		return headLibraryOrganize{s: w.s}.PerformOrganize(ctx, req, log)
+	})
 }
 
 func (w *booksT7Writer) RecordVersion(ctx context.Context, original *database.Book, outputPath string, bitrate int, rootDir string, logf func(level string, msg string)) (*database.Book, bool, error) {

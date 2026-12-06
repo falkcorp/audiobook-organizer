@@ -1,7 +1,7 @@
 // file: core/internal/integrationhttp/reach_f709_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: e6b3116b-15ee-4fe2-a295-f11c6148b0f7
-// last-edited: 2026-11-28
+// last-edited: 2026-12-05
 
 package integrationhttp
 
@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,8 +156,8 @@ type reachRefusal struct {
 }
 
 // reachRoute is one changed route and the request that reaches its handler's
-// success. The notify instance gcpd-roof (version 1) and the metadata instance
-// gcpd-computer are stored before every cell.
+// success. The notify instance gcpd-roof (version 1, no stored secret) and the
+// metadata instance gcpd-computer are stored before every cell.
 type reachRoute struct {
 	name, method, path string
 	body               func() any
@@ -341,10 +342,16 @@ func reachDo(t *testing.T, h http.Handler, method, path string, body func() any)
 // reachServeWith is reachServe with the routes mounted by mountFn instead of
 // Register (nil is Register), and the env returned so a cell can look at what
 // the request left behind.
+//
+// gcpd-roof is stored without a secret. These cells pin a route's reach; a
+// writer without secret rights (core:admin, the admin role and an interactive
+// session) is refused by the Registry the URL move and the delete of an
+// instance that holds a secret whatever its reach (F7-09 W-2), which
+// TestReach_SecretHoldingInstanceNeedsSecretRights pins over the same callers.
 func reachServeWith(t *testing.T, rt reachRoute, c reachCaller, mountFn func(*httpapi.Group, *api)) (*httptest.ResponseRecorder, *env) {
 	t.Helper()
 	e := newEnv(t)
-	e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+	e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", ""))
 	e.create(t, adminCtx(), kindMetadata, oracleAt(computerID, "192.0.2.20", "alfred-1"))
 	h := reachRouter(t, e, c, mountFn)
 	return reachDo(t, h, rt.method, rt.path, rt.body), e
@@ -433,6 +440,49 @@ func TestReach_InstanceAndProbeRoutes(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// TestReach_SecretHoldingInstanceNeedsSecretRights: both rules hold at once. Every
+// caller the instance routes admit (the settings.manage atom as a session and as
+// an API key, core:admin alone, the auth-disabled principal) passes stage 13 and
+// the backstop on PUT and DELETE, and none of them has secret rights (none is an
+// interactive principal whose user holds the role named admin), so the Registry
+// refuses each one the URL move and the delete of an instance that holds a
+// secret: a 403 naming core:admin and the admin role, with the instance and its
+// secret left as they were.
+func TestReach_SecretHoldingInstanceNeedsSecretRights(t *testing.T) {
+	move := func() any {
+		b := signalBody("", "http://192.0.2.22/", "")
+		b.Version = 1
+		return replaceOf(b)
+	}
+	for _, c := range []reachCaller{reachSettingsAtom, reachSettingsKey, reachAdminOnly, reachAuthOff} {
+		for _, w := range []struct {
+			name, method string
+			body         func() any
+		}{
+			{name: "move the URL", method: http.MethodPut, body: move},
+			{name: "delete", method: http.MethodDelete},
+		} {
+			t.Run(c.name+"/"+w.name, func(t *testing.T) {
+				e := newEnv(t)
+				e.create(t, adminCtx(), kindNotify, signalBody(roofID, "http://192.0.2.20/", "alfred-1"))
+				rec := reachDo(t, reachRouter(t, e, c, nil), w.method, reachRoof, w.body)
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("= %d %s, want the Registry's 403", rec.Code, rec.Body.String())
+				}
+				if p := problemOf(t, rec); p.Code != "permission_denied" ||
+					!strings.Contains(p.Detail, "core:admin") || !strings.Contains(p.Detail, "the admin role") {
+					t.Errorf("problem = code %q detail %q, want permission_denied naming core:admin and the admin role", p.Code, p.Detail)
+				}
+				assertNoLeak(t, "the refusal", rec.Body.String(), "alfred-1")
+				updateIntact(t, e)
+				if got := e.secretValue(t, kindNotify, roofID, "password"); got != "alfred-1" {
+					t.Errorf("the stored secret = %q, want it unchanged", got)
+				}
+			})
+		}
 	}
 }
 
