@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/deps_books_engine_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7d1e4a92-3b58-4c06-a9f1-2e8c5b0d6f37
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -23,11 +23,11 @@ func kindSet(defs []tasks.Definition) map[tasks.Kind]bool {
 	return out
 }
 
-// With no NewEngine the list is the other 20 kinds and none of the 11 engine
-// kinds; with one it is all 31. The schedule hook is asked for exactly the kinds
-// returned.
+// With no NewEngine the list is the other 20 kinds and none of the 12 engine
+// kinds; with one it is all 32. The schedule hook is asked by the scheduled kinds
+// (check-book is debounce-driven and asks for none).
 func TestBooksTaskLists_EngineKindsFollowNewEngine(t *testing.T) {
-	require.Len(t, EngineKinds(), 11)
+	require.Len(t, EngineKinds(), 12)
 
 	f := newBooksFix(t)
 	f.in.NewEngine = nil
@@ -38,12 +38,12 @@ func TestBooksTaskLists_EngineKindsFollowNewEngine(t *testing.T) {
 	for _, k := range EngineKinds() {
 		require.False(t, got[k], "%s registered with no NewEngine", k)
 	}
-	require.Len(t, f.sched, 31, "the schedule hook is asked per built kind, before the engine kinds are dropped")
+	require.Len(t, f.sched, 33, "the schedule hook is asked per scheduled kind (label-refinement asks three times), before the engine kinds are dropped")
 
 	f = newBooksFix(t)
 	defs, err = BooksTaskLists(f.in)
 	require.NoError(t, err)
-	require.Len(t, defs, 31)
+	require.Len(t, defs, 32)
 	got = kindSet(defs)
 	for _, k := range EngineKinds() {
 		require.True(t, got[k], "%s missing with a NewEngine", k)
@@ -58,14 +58,14 @@ func TestEngineKinds_IsACopy(t *testing.T) {
 }
 
 // engineKinds is exactly the set of kinds that need the engine factory: with no
-// factory each of the 11 refuses at its first run naming it, and none of the 20
+// factory each of the 12 refuses at its first run naming it, and none of the 20
 // others does. A kind added to (or dropped from) either side fails here.
 func TestEngineKinds_AreExactlyTheKindsThatNeedTheFactory(t *testing.T) {
 	f := newBooksFix(t)
 	f.in.NewEngine = nil
 	d := f.deps(t)
 	all := (&Plugin{}).Kinds(d, nil)
-	require.Len(t, all, 31)
+	require.Len(t, all, 32)
 	engine := map[tasks.Kind]bool{}
 	for _, k := range EngineKinds() {
 		engine[k] = true

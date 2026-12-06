@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/books_tasklists.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 0b5e7d42-93c1-4a68-b7f0-e2d14c8a9573
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -146,12 +146,13 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 var engineKinds = []tasks.Kind{
 	purgeStaleKind, autoResolveKind, fullScanKind, rescoreKind, bookSignatureScanKind, drainStaleKind,
 	embedScanKind, embedAsyncKind, reembedEmbeddingsKind, breakdownBackfillKind,
-	llmReviewKind,
+	llmReviewKind, checkBookKind,
 }
 
-// EngineKinds is the 11 kinds BooksTaskLists leaves out while NewEngine is unset:
+// EngineKinds is the 12 kinds BooksTaskLists leaves out while NewEngine is unset:
 // purge-stale, auto-resolve, full-scan, rescore, book-signature-scan, drain-stale,
-// embed-scan, embed-async, reembed-embeddings, breakdown-backfill and llm-review.
+// embed-scan, embed-async, reembed-embeddings, breakdown-backfill, llm-review and
+// check-book (its run calls Engine.CheckBook).
 // They stay out until a gated engine exists (TODO-F5-18-GATED-ENGINE), and the
 // ungated live engine must never be handed in as NewEngine to bring them back.
 // The books module's held table references this list rather than retyping it.
