@@ -1,5 +1,5 @@
 // file: internal/server/kinds_t7.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
 // last-edited: 2026-12-06
 
@@ -790,7 +790,7 @@ func t7StartRequirement(perms []auth.Permission) rbac.Requirement {
 // it would start them without library.organize. The v1 metadata routes, POST
 // /operations/v2 and /api/v3/ops start them under opaccess.FileMoveStartPermissions,
 // which judges the params.
-const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes, POST /api/v1/operations/v2 and /api/v3/ops check"
+const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes check (the tasks flip deleted HEAD's generic start routes)"
 
 // t7GuardFileMoves is what every native kind of t7FileMoveOwnerRoute's list
 // declares: the generic start is refused (OwnerRouteOnly), and a decision that

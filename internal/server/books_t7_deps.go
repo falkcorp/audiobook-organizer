@@ -1,5 +1,5 @@
 // file: internal/server/books_t7_deps.go
-// version: 0.1.1
+// version: 0.2.0
 // guid: f50ae704-71b3-4d63-8677-81f0471a2912
 // last-edited: 2026-12-06
 
@@ -175,7 +175,26 @@ type booksT7Parts struct {
 	norm         headSeriesNormalize
 }
 
-func (p *booksT7Parts) store() database.Store { return p.s.storeForWiring() }
+// t7PartsStore is what the t7 parts read and write through: the union of the role
+// interfaces their consumers declare and the reads the parts make directly.
+// The server's store satisfies it; nothing here needs the whole store.
+type t7PartsStore interface {
+	claimBookReader
+	seriesRenameStore
+	authorReclassifyStoreWrites
+	headHarvestStore
+	database.RawKVStore
+	database.OperationChangeCreator
+	GetBookByID(id string) (*database.Book, error)
+	GetSeriesByID(id int) (*database.Series, error)
+	GetAuthorAliases(authorID int) ([]database.AuthorAlias, error)
+	GetAuthorByName(name string) (*database.Author, error)
+	GetBookNarrators(bookID string) ([]database.BookNarrator, error)
+	GetBooksByAuthorIDForRelinkCore(authorID int) ([]database.BookCore, error)
+	GetNarratorByName(name string) (*database.Narrator, error)
+}
+
+func (p *booksT7Parts) store() t7PartsStore { return p.s.storeForWiring() }
 
 func (p *booksT7Parts) activity() headT7Activity { return headT7Activity{w: p.s.activityWriter} }
 

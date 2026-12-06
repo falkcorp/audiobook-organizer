@@ -1,5 +1,5 @@
 // file: internal/server/task_inputs.go
-// version: 0.6.0
+// version: 0.6.1
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
 // last-edited: 2026-12-06
 
@@ -312,7 +312,7 @@ func (unavailableUpgrader) RunUpgrade(context.Context, int, operations.ProgressR
 
 // g1FetchStore is the store a run's fetch service wraps, or nil with no
 // process fetch service.
-func g1FetchStore(mfs *metafetch.Service, store database.Store) metafetch.Store {
+func g1FetchStore(mfs *metafetch.Service, store metafetch.Store) metafetch.Store {
 	if mfs == nil || store == nil {
 		return nil
 	}
