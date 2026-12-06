@@ -1,5 +1,5 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.8
+// version: 1.6.9
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
 // last-edited: 2026-12-06
 
@@ -345,7 +345,6 @@ var allowed = map[edge]string{
 	{"internal/config", "internal/backup"}:                      "config reaches a package that floors at domain; 07-M1",
 	{"internal/dedup", "internal/operations/registry"}:          "domain package registers operations itself; move registration into plugins/dedup",
 	{"internal/metadata", "internal/operations/registry"}:       "provider clients import the operations registry; 07-M4",
-	{"internal/plugins/itunes", "internal/itunes/service"}:      "itunes/service imports realtime (transport), so it computes to layer 5",
 	{"internal/plugins/maintenance", "internal/itunes/service"}: "itunes/service imports realtime (transport), so it computes to layer 5",
 	{"internal/reconcile", "internal/operations/registry"}:      "domain package registers operations itself",
 	{"internal/reconcile", "pkg/plugin/sdk"}:                    "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
