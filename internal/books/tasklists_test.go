@@ -1,5 +1,5 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.3
+// version: 0.1.4
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
 // last-edited: 2026-12-06
 
@@ -437,7 +437,19 @@ func registeredByTheRealModule(t *testing.T) {
 	for k := range reg {
 		require.Contains(t, taskLedger(), k, "%s is registered but not in the manifest ledger", k)
 	}
+	// The dedup list registers only on a server with a dedup plugin (HEAD's
+	// condition, server.TaskInputs.DedupEnabled), which this composition, with
+	// embedding off, does not have. The ledger lists those kinds whatever the
+	// server (a ledger kind need not register; a registered kind must be listed),
+	// so they are the one allowed gap.
+	dedupList := map[tasks.Kind]bool{}
+	for _, d := range dedupKindsForPairCell(module.Deps{}) {
+		dedupList[d.Kind()] = true
+	}
 	for _, k := range taskLedger() {
+		if dedupList[k] {
+			continue
+		}
 		require.Contains(t, reg, k, "%s is in the manifest ledger but Register did not register it", k)
 	}
 
@@ -506,6 +518,9 @@ func registeredByTheRealModule(t *testing.T) {
 	hook := NewSchedules(ScheduleDeps{})
 	for _, k := range ScheduledKinds() {
 		d, ok := reg[k]
+		if !ok && dedupList[k] {
+			continue // the dedup list: this composition has no dedup plugin (above)
+		}
 		if !ok {
 			require.Contains(t, notYetBuilt, k, "scheduled kind %s is neither registered nor in notYetBuilt", k)
 			continue
