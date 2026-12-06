@@ -1,5 +1,5 @@
 // file: internal/chapterreview/review_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5e0a7c34-d812-4b69-83f1-9c4e2a6b10d7
 // last-edited: 2026-12-06
 
@@ -1712,7 +1712,7 @@ func TestIndex_TheBuildShortcutComparesAgainstTheGenerationsReadInsideIt(t *test
 	sets.gen.Add(1)
 	sets.listing.Add(1)
 
-	res := <-ix.build(context.Background(), false)
+	res := <-ix.build(context.Background(), ix.generations(), ix.current(), false)
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -1724,7 +1724,7 @@ func TestIndex_TheBuildShortcutComparesAgainstTheGenerationsReadInsideIt(t *test
 		t.Fatalf("scans = %d, want 2: the stale-need shortcut would have returned the old snapshot without deriving", n)
 	}
 	// And with nothing newer the shortcut does return the published snapshot.
-	res = <-ix.build(context.Background(), false)
+	res = <-ix.build(context.Background(), ix.generations(), ix.current(), false)
 	if res.Err != nil || scansOf(d) != 2 || res.Val.(*snapshot) != snap {
 		t.Fatalf("a build with nothing newer must return the published snapshot without deriving: %v scans %d", res.Err, scansOf(d))
 	}
