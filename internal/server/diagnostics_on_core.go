@@ -1,5 +1,5 @@
 // file: internal/server/diagnostics_on_core.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6b0e4f3a-2c91-4d7e-8a15-f39c0d7b2e64
 // last-edited: 2026-12-06
 
@@ -22,6 +22,7 @@ import (
 	headdiag "github.com/falkcorp/audiobook-organizer/internal/diagnostics"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
 // HEAD's diagnostics export routes over core's core.diagnostics.export runs
@@ -131,43 +132,11 @@ func (e *exportOnCore) EnqueueOp(ctx context.Context, defID string, _ any, opts 
 	return string(ref.ID), nil
 }
 
-// headExportStatus is a core run state as the HEAD status DownloadExport
-// judges: "completed" serves, another settled status is a failure, anything
-// else is still running.
-func headExportStatus(st tasks.RunState) string {
-	switch {
-	case st == tasks.StateSucceeded:
-		return "completed"
-	case st == tasks.StateCanceled:
-		return "canceled"
-	case st.Terminal():
-		return "failed"
-	case st == tasks.StateQueued || st == tasks.StateWaitingDeps:
-		return "queued"
-	default:
-		return "running"
-	}
-}
-
-// plainRunID admits a run id that can name a file: letters, digits, '-' and
-// '_' only, so the id in the URL never becomes a path.
-func plainRunID(id string) bool {
-	if id == "" || len(id) > 128 {
-		return false
-	}
-	for _, c := range id {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-			return false
-		}
-	}
-	return true
-}
-
 // ExportRun reads the core run id as the HEAD row DownloadExport judges. A run
 // the caller may not view, an unknown id and a run of another kind are all
 // (nil, nil): DownloadExport answers 404 for each.
 func (e *exportOnCore) ExportRun(ctx context.Context, id string) (*database.OperationV2Row, error) {
-	if !plainRunID(id) {
+	if !corerun.PlainID(id) {
 		return nil, nil
 	}
 	c := e.s.taskClient()
@@ -186,7 +155,7 @@ func (e *exportOnCore) ExportRun(ctx context.Context, id string) (*database.Oper
 	row := &database.OperationV2Row{
 		ID:              id,
 		DefID:           handlers.DiagnosticsExportDefID,
-		Status:          headExportStatus(v.State),
+		Status:          corerun.Status(v.State),
 		ProgressMessage: v.Current,
 	}
 	if v.Actor.UserID != "" {
