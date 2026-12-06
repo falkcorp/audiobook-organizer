@@ -468,4 +468,7 @@ type libraryOrganizeParams struct {
 	// whole library. omitzero still omits nil, so today's bytes are unchanged.
 	BookIDs            []string `json:"book_ids,omitzero"`
 	FetchMetadataFirst bool     `json:"fetch_metadata_first"`
+	// RequireReadableAudio mirrors server.libraryOrganizeParams: it turns the
+	// organize audio gate on for a run that names its books.
+	RequireReadableAudio bool `json:"require_readable_audio,omitempty"`
 }
