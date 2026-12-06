@@ -160,6 +160,13 @@ type ScanRequest struct {
 	// with the post-scan auto-organize outcome counts (see OrganizeTally), if
 	// there were any.
 	OnOrganizeTally func(counts map[string]int)
+
+	// OnDeferrals, when non-nil, is called once at the end of the run -- however
+	// it ends -- with what the run left for a later scan (files of torrents still
+	// downloading, files held back while Deluge could not be asked, new files
+	// that could not be read), if there was anything. Nothing it reports is a
+	// failure; it exists so the operator can see the count on the operation.
+	OnDeferrals func(DeferralTally)
 }
 
 // scanChunkSize bounds how many books are processed between checkpoints. It
@@ -365,6 +372,11 @@ func (ss *ScanService) performScanInternal(ctx context.Context, opID string, req
 	ctx, deferrals, ownDeferrals := withScanDeferrals(ctx)
 	if ownDeferrals {
 		defer deferrals.reportSummary(log)
+		defer func() {
+			if t := deferrals.tally(); req.OnDeferrals != nil && !t.Empty() {
+				req.OnDeferrals(t)
+			}
+		}()
 	}
 	deferrals.ensureFetched(ctx, log, func() []string {
 		return unfinishedGuardRoots(ss.db, log)

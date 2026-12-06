@@ -38,13 +38,20 @@ func TestOrganizeService_ViaHTTP(t *testing.T) {
 	created, err := env.Store.CreateBook(book)
 	require.NoError(t, err)
 
-	// Create book_files so organize can find files to copy
-	require.NoError(t, env.Store.CreateBookFile(&database.BookFile{
+	// Create book_files so organize can find files to copy. The row carries a
+	// measured duration because this run (params {}) names no books, so
+	// library.organize is audio-gated: a bulk run holds back a book none of whose
+	// rows has a measured duration (fixture test_sample.m4b is 0.1 s, below the
+	// 1 s a probe accepts, so the gate could not measure it itself). The bulk
+	// no-ID path stays the one under test.
+	bookFile := &database.BookFile{
 		ID:       "bf-test-1",
 		BookID:   created.ID,
 		FilePath: srcPath,
 		Format:   "m4b",
-	}))
+	}
+	require.NoError(t, bookFile.SetMeasuredDuration(3600))
+	require.NoError(t, env.Store.CreateBookFile(bookFile))
 
 	// Trigger organize via HTTP. NewServer constructs the registry but
 	// doesn't Start its worker pool (Container.Start does that during

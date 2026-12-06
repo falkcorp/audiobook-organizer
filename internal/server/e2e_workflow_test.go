@@ -70,14 +70,20 @@ func TestE2E_ITunesImportOrganizeWriteBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, books, 2)
 
-	// Step 4.5: Create book_files for each imported book (organize requires them)
+	// Step 4.5: Create book_files for each imported book (organize requires
+	// them). Each row carries a measured duration: the organize below names no
+	// books, so it is audio-gated and holds back a book with no measured duration
+	// (the fixtures are 0.1 s, below the 1 s a probe accepts). The bulk no-ID
+	// path stays the one under test.
 	for _, b := range books {
-		_ = env.Store.CreateBookFile(&database.BookFile{
+		bookFile := &database.BookFile{
 			ID:       "bf-" + b.ID,
 			BookID:   b.ID,
 			FilePath: b.FilePath,
 			Format:   b.Format,
-		})
+		}
+		require.NoError(t, bookFile.SetMeasuredDuration(3600))
+		require.NoError(t, env.Store.CreateBookFile(bookFile))
 	}
 
 	// Step 5: Organize
