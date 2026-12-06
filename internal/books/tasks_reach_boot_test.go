@@ -1,7 +1,7 @@
 // file: internal/books/tasks_reach_boot_test.go
-// version: 0.1.0
+// version: 0.1.2
 // guid: e9d7f1df-3bcd-4046-be74-ed41c8fce038
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -17,13 +17,13 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
-// The task routes' reach through the composed app's root handler, tasks flip
-// off and on (F5-18). Until flip commit 5 the kernel builds core's task server
+// The task routes' reach through the composed app's root handler under the
+// tasks flip (F5-18), which the switch commit turned on for good. Until flip commit 5 the kernel builds core's task server
 // (core/kernel/tasks.go constructTasks) but mounts none of its routes, so with
 // the predicate on a caller reaches exactly what HEAD's routes give it: core's
 // /api/core/v1/tasks/* answer 404 to everyone, and every HEAD route answers the
-// viewer as it does with the flip off. Both tests assert the same table, so
-// off and on cannot drift apart.
+// viewer as it did with the flip off (the table was asserted in both states
+// until the switch commit deleted the off state).
 //
 // AT COMMIT 5 THIS CELL CHANGES: the mount makes core's rows live, and the
 // commit that mounts them must replace the 404 rows with the full per-route
@@ -161,19 +161,6 @@ func tasksReachRun(t *testing.T, label string) (v3Total int) {
 	return v3Total
 }
 
-// TestTasksReachBoot_FlipOff: HEAD's routes, with core's task routes absent.
-func TestTasksReachBoot_FlipOff(t *testing.T) {
-	if parent, out := inFreshProcess(t); parent {
-		logCells(t, out)
-		return
-	}
-	if total := tasksReachRun(t, "off"); total == 0 {
-		// The UI-parity cell below relies on the flip-off boot producing
-		// startup runs that HEAD's v3 list shows.
-		t.Errorf("off: /api/v3/ops/runs listed no runs; the UI-parity cell has no baseline")
-	}
-}
-
 // TestTasksReachBoot_FlipOnMountsNothing: the predicate on, the same table.
 //
 // It also pins UI-PARITY ITEM UP-1 (F5-18 lead plan, "UI parity list"): with
@@ -187,7 +174,6 @@ func TestTasksReachBoot_FlipOnMountsNothing(t *testing.T) {
 		logCells(t, out)
 		return
 	}
-	t.Cleanup(SetTasksFlipForTest(true))
 	if total := tasksReachRun(t, "on"); total != 0 {
 		t.Errorf("on: /api/v3/ops/runs lists %d runs; UI-parity item UP-1 says it lists none until the UI reads core's runs. If UP-1 was closed, update this assertion and the plan's UI parity list together", total)
 	}

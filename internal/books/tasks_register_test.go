@@ -1,5 +1,5 @@
 // file: internal/books/tasks_register_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 8d41c6e7-2a95-4f03-b7d1-6e0c9a3f5b28
 // last-edited: 2026-12-06
 
@@ -64,39 +64,27 @@ func listKinds(t *testing.T) []tasks.Kind {
 
 // The manifest's TaskLedger is exactly the kinds bookTaskLists returns, so a
 // kind the lists gain (A6d's) reaches the ledger with no edit, and one the
-// ledger lacked would be a ProblemTaskLedger at boot. With the predicate off the
-// ledger is empty: nothing registers, so the manifest is the one HEAD boots.
+// ledger lacked would be a ProblemTaskLedger at boot.
 func TestTasksRegister_LedgerEqualsTheListsKinds(t *testing.T) {
 	if *updateTaskLedger {
 		writeTaskLedger(t, listKinds(t))
 		t.Skip("task_ledger_kinds.go rewritten; run the test again without -update-task-ledger")
 	}
-	assert.Empty(t, flipOn().Manifest().TaskLedger, "a ledger with the predicate off")
-	t.Cleanup(SetTasksFlipForTest(true))
 	got := flipOn().Manifest().TaskLedger
 	require.NotEmpty(t, got)
 	assert.Equal(t, listKinds(t), got, "Manifest.TaskLedger is not the kinds of bookTaskLists")
 	assert.Empty(t, flipOn().Manifest().TaskStarts, "books' system actor starts only its own kinds")
 }
 
-// The kernel's tasks switch rides the predicate, one switch, both ways.
+// The kernel's tasks switch rides the predicate, which is on for good.
 func TestTasksRegister_OptionsTasksBootFollowsThePredicate(t *testing.T) {
-	_, off, _ := composedOptions(t, false, "", nil, nil)
-	assert.False(t, off.TasksBoot, "TasksBoot is on with the predicate off")
-	t.Cleanup(SetTasksFlipForTest(true))
 	_, on, _ := composedOptions(t, false, "", nil, nil)
 	assert.True(t, on.TasksBoot, "TasksBoot is off with the predicate on")
 }
 
 // The three late-owner core kinds' backends ride the predicate too: named with
-// it on (the kernel registers a kind only when its backend is non-nil), none
-// with it off, so the predicate-off boot registers none of them.
+// it on (the kernel registers a kind only when its backend is non-nil).
 func TestTasksRegister_OptionsInterimBackendsFollowThePredicate(t *testing.T) {
-	_, off, _ := composedOptions(t, false, "", nil, nil)
-	assert.Nil(t, off.InterimBackends.Holds, "release-holds has a backend with the predicate off")
-	assert.Nil(t, off.InterimBackends.Poll, "batch-poll has a backend with the predicate off")
-	assert.Nil(t, off.InterimBackends.Export, "export has a backend with the predicate off")
-	t.Cleanup(SetTasksFlipForTest(true))
 	_, on, _ := composedOptions(t, false, "", nil, nil)
 	assert.NotNil(t, on.InterimBackends.Holds, "release-holds has no backend with the predicate on")
 	assert.NotNil(t, on.InterimBackends.Poll, "batch-poll has no backend with the predicate on")
@@ -351,7 +339,6 @@ func TestTasksRegister_BootOnRegistersAndStartsTheExecutor(t *testing.T) {
 	if parent, _ := inFreshProcess(t); parent {
 		return
 	}
-	t.Cleanup(SetTasksFlipForTest(true))
 	ra := runComposed(t)
 	require.Eventually(t, func() bool {
 		for _, c := range ra.app.HealthSnapshot().Components {
@@ -375,17 +362,6 @@ func TestTasksRegister_BootOnRegistersAndStartsTheExecutor(t *testing.T) {
 	_ = opsmetrics.Default()
 	require.NoError(t, opsmetrics.Retire(),
 		"HEAD's ops recorder was live under the flip: Register did not retire it before its first use")
-}
-
-func TestTasksRegister_BootOffStartsNothingNew(t *testing.T) {
-	if parent, _ := inFreshProcess(t); parent {
-		return
-	}
-	ra := runComposed(t)
-	for _, c := range ra.app.HealthSnapshot().Components {
-		assert.NotEqual(t, memdbComponent, c.ID, "books.memdb is declared with the predicate off")
-	}
-	assert.False(t, servesFamily(t, ra.composed, opsCoreFamily), "core's ops scope is served with the predicate off")
 }
 
 // opsCoreFamily is a family of core's ops scope that is exported before any run.

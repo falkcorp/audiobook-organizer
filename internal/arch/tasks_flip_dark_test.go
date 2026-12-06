@@ -1,7 +1,7 @@
 // file: internal/arch/tasks_flip_dark_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 7c41e2a9-3b58-4d06-9f17-5e2a8b0c6d93
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package arch
 
@@ -15,34 +15,30 @@ import (
 	"testing"
 )
 
-// The F5-18 dark base: before the switch commit (F5-18 flip commit 5), no
-// shipped configuration may turn the tasks flip on. tasks_flip_guard_test.go
-// pins who writes the predicate's backing variable; this file pins the other
-// two ways a shipped build could run with the flip on:
+// The F5-18 switch commit turned the tasks flip on for good (tasks_flip.go).
+// This file pins that state, so no later change can turn it back off quietly or
+// switch core's executor apart from books' predicate:
 //
-//   - the predicate itself: tasksFlipOn's body is exactly `return
-//     tasksFlip.Load()`, so no constant, env var, flag or config read can make
-//     it true (the variable's only writer is the test-only selector);
+//   - the predicate itself: tasksFlipOn's body is exactly `return true`, so no
+//     constant, env var, flag or config read can make it false again;
 //   - the kernel's switch: every non-test write of a TasksBoot field, by
 //     assignment or composite-literal key, anywhere in the repository (root and
 //     core), is one of the two known forwards: books' Options sets it from
 //     tasksFlipOn(), and core/app forwards opts.TasksBoot to the kernel.
-//     Anything else could switch core's executor on apart from books' predicate.
-//
-// The switch commit edits tasksFlipOn to turn the flip on for good and must
-// change this test in the same commit: until then this test is the proof that
-// the base is dark, so other lanes can stack on it without reading the diff
-// (F6-03/F7-09 landing plan, 2026-11-28).
+//     Anything else could switch core's executor apart from books' predicate.
 //
 // F3-07's rehearsal launcher (.claude/notes/pc-tools/rehearsal/launch.py) detects
 // a tree carrying the F5-18 stack by `func tasksFlipOn(` in internal/books. A
 // commit that removes or renames tasksFlipOn trips the "declares no" check below
 // and must also move that marker in the same change.
 
-const tasksFlipPredicate = "tasksFlipOn"
+const (
+	tasksFlipFile      = "internal/books/tasks_flip.go"
+	tasksFlipPredicate = "tasksFlipOn"
+)
 
 // tasksBootWriters are the non-test writes of a TasksBoot field that may
-// exist before the switch: file -> the exact source of the value written.
+// exist: file -> the exact source of the value written.
 var tasksBootWriters = map[string]string{
 	"internal/books/options.go": "tasksFlipOn()",
 	"core/app/app.go":           "opts.TasksBoot",
@@ -74,9 +70,9 @@ func tasksFlipDarkProblems(files map[string][]byte) []string {
 					continue
 				}
 				sawPredicate = true
-				if !isLoadOfTasksFlip(fn) {
-					out = append(out, fmt.Sprintf("%s:%d: %s is no longer exactly `return %s.Load()`: a shipped build could run with the tasks flip on before the F5-18 switch commit",
-						p, fset.Position(fn.Pos()).Line, tasksFlipPredicate, tasksFlipVar))
+				if !returnsTrue(fn) {
+					out = append(out, fmt.Sprintf("%s:%d: %s is no longer exactly `return true`: the tasks flip is on for good since the F5-18 switch commit",
+						p, fset.Position(fn.Pos()).Line, tasksFlipPredicate))
 				}
 			}
 		}
@@ -85,7 +81,7 @@ func tasksFlipDarkProblems(files map[string][]byte) []string {
 			got := exprSource(fset, src, value)
 			want, known := tasksBootWriters[p]
 			if !known || got != want {
-				out = append(out, fmt.Sprintf("%s:%d: writes TasksBoot from %q: before the F5-18 switch the only writers are %v, so this could switch core's executor on apart from books' predicate",
+				out = append(out, fmt.Sprintf("%s:%d: writes TasksBoot from %q: the only writers are %v, so this could switch core's executor on apart from books' predicate",
 					p, line, got, tasksBootWriters))
 				return
 			}
@@ -114,7 +110,7 @@ func tasksFlipDarkProblems(files map[string][]byte) []string {
 		})
 	}
 	if !sawPredicate {
-		out = append(out, tasksFlipFile+" declares no "+tasksFlipPredicate+": the dark-base guard guards nothing")
+		out = append(out, tasksFlipFile+" declares no "+tasksFlipPredicate+": the on-for-good guard guards nothing")
 	}
 	for p := range tasksBootWriters {
 		if !seenWriter[p] {
@@ -124,8 +120,8 @@ func tasksFlipDarkProblems(files map[string][]byte) []string {
 	return out
 }
 
-// isLoadOfTasksFlip reports whether fn's body is exactly `return tasksFlip.Load()`.
-func isLoadOfTasksFlip(fn *ast.FuncDecl) bool {
+// returnsTrue reports whether fn's body is exactly `return true`.
+func returnsTrue(fn *ast.FuncDecl) bool {
 	if fn.Body == nil || len(fn.Body.List) != 1 {
 		return false
 	}
@@ -133,16 +129,8 @@ func isLoadOfTasksFlip(fn *ast.FuncDecl) bool {
 	if !ok || len(ret.Results) != 1 {
 		return false
 	}
-	call, ok := ret.Results[0].(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
-		return false
-	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Load" {
-		return false
-	}
-	recv, ok := sel.X.(*ast.Ident)
-	return ok && recv.Name == tasksFlipVar
+	id, ok := ret.Results[0].(*ast.Ident)
+	return ok && id.Name == "true"
 }
 
 func exprSource(fset *token.FileSet, src []byte, e ast.Expr) string {
@@ -153,11 +141,11 @@ func exprSource(fset *token.FileSet, src []byte, e ast.Expr) string {
 	return string(src[start:end])
 }
 
-// TestTasksFlipIsDarkBeforeTheSwitch pins the two rules over the real tree.
-func TestTasksFlipIsDarkBeforeTheSwitch(t *testing.T) {
+// TestTasksFlipIsOnForGood pins the two rules over the real tree.
+func TestTasksFlipIsOnForGood(t *testing.T) {
 	files := productionGoFiles(t)
 	if probs := tasksFlipDarkProblems(files); len(probs) > 0 {
-		t.Fatalf("the tasks flip's dark-base guard found %d problem(s):\n%s", len(probs), strings.Join(probs, "\n"))
+		t.Fatalf("the tasks flip's on-for-good guard found %d problem(s):\n%s", len(probs), strings.Join(probs, "\n"))
 	}
 	// The flip's gate also stands on the promise 32 cells (tasks_flip_promise32_test.go).
 	requirePromise32Cells(t)
@@ -175,14 +163,14 @@ func TestTasksFlipIsDarkBeforeTheSwitch(t *testing.T) {
 // the gate and is the switch commit's decision, not a cleanup.
 const promise32CellsPinned = 43
 
-// TestTasksFlipDarkGuard_CatchesEachBypass: the guard fails closed on each
-// shipped way to turn the flip on, so a change that loosens it is caught here.
-func TestTasksFlipDarkGuard_CatchesEachBypass(t *testing.T) {
+// TestTasksFlipGuard_CatchesEachBypass: the guard fails closed on each
+// shipped way to turn the flip off or to switch core apart from it, so a change that loosens it is caught here.
+func TestTasksFlipGuard_CatchesEachBypass(t *testing.T) {
 	flip := func(body string) []byte {
-		return []byte("package books\n\nimport (\n\t\"os\"\n\t\"sync/atomic\"\n)\n\nvar _ = os.Getenv\n\nvar tasksFlip atomic.Bool\n\nfunc tasksFlipOn() bool { " + body + " }\n")
+		return []byte("package books\n\nimport \"os\"\n\nvar _ = os.Getenv\n\nfunc tasksFlipOn() bool { " + body + " }\n")
 	}
 	clean := map[string][]byte{
-		tasksFlipFile:               flip("return tasksFlip.Load()"),
+		tasksFlipFile:               flip("return true"),
 		"internal/books/options.go": []byte("package books\nfunc o(ao *Options) { ao.TasksBoot = tasksFlipOn() }\n"),
 		"core/app/app.go":           []byte("package app\nfunc k(opts Options) Config { return Config{TasksBoot: opts.TasksBoot} }\n"),
 	}
@@ -203,8 +191,8 @@ func TestTasksFlipDarkGuard_CatchesEachBypass(t *testing.T) {
 		want  string // "" = clean; else a substring of a problem
 	}{
 		"the real shape is clean":         {files: clean},
-		"the predicate returns true":      {files: with(tasksFlipFile, flip("return true")), want: "no longer exactly"},
-		"the predicate reads an env var":  {files: with(tasksFlipFile, flip(`return tasksFlip.Load() || os.Getenv("ABO_TASKS_FLIP") != ""`)), want: "no longer exactly"},
+		"the predicate returns false":     {files: with(tasksFlipFile, flip("return false")), want: "no longer exactly"},
+		"the predicate reads an env var":  {files: with(tasksFlipFile, flip(`return os.Getenv("ABO_TASKS_FLIP") == ""`)), want: "no longer exactly"},
 		"the predicate is gone":           {files: with(tasksFlipFile, []byte("package books\n")), want: "declares no"},
 		"a shipped setter by assignment":  {files: with("cmd/serve.go", []byte("package cmd\nfunc f(opts *app.Options) { opts.TasksBoot = true }\n")), want: "cmd/serve.go:2: writes TasksBoot"},
 		"a shipped setter by literal key": {files: with("cmd/serve.go", []byte("package cmd\nvar o = app.Options{TasksBoot: true}\n")), want: "cmd/serve.go:2: writes TasksBoot"},

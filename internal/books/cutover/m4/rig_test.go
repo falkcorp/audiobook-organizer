@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/rig_test.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: d82c4a15-9e63-4f07-b1a9-7035e8c6f241
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4_test
 
@@ -227,6 +227,10 @@ type rig struct {
 	// and Migrate (Config.Legacy).
 	legacy   atomic.Pointer[storage.LegacyRange]
 	reconcil atomic.Int64
+	// sourceRows is the number of rows in M4's Source as Migrate starts, the
+	// independent count the Verify report's Read must equal (05-storage
+	// §5S.3.13's count rule is in Source rows).
+	sourceRows atomic.Int64
 	// corpus is "stage1" or "overlay" (copied from the R2 corpus), or "" for an
 	// empty store with synthetic rows.
 	corpus string
@@ -523,6 +527,16 @@ func (r *rig) bootAll(ctx context.Context, fsys vfs.FS, dms []datamigrate.DataMi
 	r.runs.Store(&runs)
 	lr, _ := db.Legacy(cutover.BooksOwner)
 	r.legacy.Store(&lr)
+	var rows int64
+	for _, rg := range m4.SourceRanges() {
+		for _, err := range lr.Scan(ctx, storage.ScanOptions{Start: rg.Start, End: rg.End, KeysOnly: true}) {
+			if err != nil {
+				return errors.Join(err, db.Close())
+			}
+			rows++
+		}
+	}
+	r.sourceRows.Store(rows)
 	err = db.Migrate(ctx)
 	if err == nil && observe != nil {
 		err = observe(ctx, db)
@@ -681,6 +695,11 @@ func (r *rig) runObserve(t testing.TB, observe func(ctx context.Context, s *snap
 		s, err := read(ctx, t, db, dm)
 		if err != nil {
 			return err
+		}
+		// The count rule, against the rig's own scan: every Source row read once,
+		// and what was neither imported nor quarantined was deleted by rule.
+		if v := s.Verify; v.Read != r.sourceRows.Load() || v.Read-v.Written-v.Quarantined-v.Held < 0 {
+			t.Errorf("the count rule: verify %+v over %d Source rows", v, r.sourceRows.Load())
 		}
 		observe(ctx, s)
 		return nil

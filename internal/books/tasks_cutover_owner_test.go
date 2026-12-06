@@ -1,7 +1,7 @@
 // file: internal/books/tasks_cutover_owner_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8c4e1b73-2f90-4d65-a6b8-0e5d7c3a9f12
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -33,7 +33,6 @@ type shapeLogImporter struct{ log.Importer }
 // m4 corpus cell proves M4 stamps only books kinds; this one proves M4 runs from
 // books' manifest and under books' ID. Killed by cutoverSteps dropping M4.
 func TestManifest_TasksFlipDeclaresM4UnderTheBooksOwner(t *testing.T) {
-	t.Cleanup(SetTasksFlipForTest(true))
 	if string(ID) != "books" || cutover.BooksOwner != "books" {
 		t.Fatalf("module ID %q, owner %q: the kernel's kind-namespace check scopes the stamps of kinds %q", ID, cutover.BooksOwner, "books.*")
 	}
