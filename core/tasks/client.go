@@ -1,5 +1,5 @@
 // file: core/tasks/client.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
 // last-edited: 2026-12-06
 
@@ -71,6 +71,16 @@ type ApproveRequest struct {
 	Rows   []string // approved row IDs; empty with Reject false approves nothing
 	Reject bool
 	Reason string
+}
+
+// PlanApprover approves a Fixer plan run (the approve route's code), callable
+// by a module serving a person's request: module.Deps.Tasks implements it. The
+// call acts as the request's principal and is refused (not permitted) without
+// one; Perms.Manage AND Perms.Approve of the run's kind decide. It returns the
+// Live apply run the approval started (zero for a rejection), which
+// Executor.Approve does not.
+type PlanApprover interface {
+	ApprovePlan(ctx context.Context, id RunID, a ApproveRequest) (RunRef, error)
 }
 
 // TimelineQuery is Client.Timeline's and GET /timeline's query (FIN12-3).

@@ -1,7 +1,7 @@
 // file: core/kernel/module_tasks.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: c41e7a02-93d5-4b86-a1f0-6e2d8b7c5934
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -34,7 +34,13 @@ type moduleTasks struct {
 // boundModuleTasks wraps the client so the atomic pointer holds a concrete type.
 type boundModuleTasks struct{ c tasks.Client }
 
-var _ tasks.Client = (*moduleTasks)(nil)
+var (
+	_ tasks.Client       = (*moduleTasks)(nil)
+	_ tasks.PlanApprover = (*moduleTasks)(nil)
+)
+
+// errNoPlanApprover is a bound client that cannot approve (only a test's).
+var errNoPlanApprover = fmt.Errorf("kernel: the module's task client cannot approve a plan")
 
 func (l *moduleTasks) bind(c tasks.Client) { l.bound.Store(&boundModuleTasks{c: c}) }
 
@@ -132,6 +138,18 @@ func (l *moduleTasks) Discard(ctx context.Context, id tasks.RunID) error {
 		return err
 	}
 	return c.Discard(ctx, id)
+}
+
+func (l *moduleTasks) ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.ApproveRequest) (tasks.RunRef, error) {
+	c, err := l.client()
+	if err != nil {
+		return tasks.RunRef{}, err
+	}
+	ap, ok := c.(tasks.PlanApprover)
+	if !ok {
+		return tasks.RunRef{}, errNoPlanApprover
+	}
+	return ap.ApprovePlan(ctx, id, a)
 }
 
 // moduleHealth is one module's Deps.Health: Reporter answers

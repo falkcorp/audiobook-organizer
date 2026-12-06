@@ -1,7 +1,7 @@
 // file: core/module/deps.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: 04c2ba0c-0bfa-4d6b-9e91-bc7ba2db6894
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package module
 
@@ -173,7 +173,8 @@ type Deps struct {
 	// started, and nothing the core:tasks.manage scope guards. It is never nil,
 	// but the engine behind it is built at P7 and only when the app runs one: a
 	// call before then, or in an app with no task engine, returns
-	// ErrTasksNotBound.
+	// ErrTasksNotBound. It also implements tasks.PlanApprover, for a module
+	// route that approves a Fixer plan for the person it serves.
 	Tasks tasks.Client
 
 	// Health hands out the push Reporter of each component the module declared
