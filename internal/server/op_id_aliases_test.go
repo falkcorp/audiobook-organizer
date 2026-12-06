@@ -1,5 +1,5 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.20.0
+// version: 1.20.1
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
 // last-edited: 2026-12-06
 
@@ -33,20 +33,18 @@ import (
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	delugeplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
-	itunesplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
 )
 
-// staticPluginDefs is the five service-registry plugins' dependency-free
+// staticPluginDefs is the service-registry plugins' dependency-free
 // OperationDefs lists (opscatalog.StaticPluginDefs until step 4a deleted it).
 func staticPluginDefs() [][]opsregistry.OperationDef {
 	return [][]opsregistry.OperationDef{
 		(&acoustidplugin.Plugin{}).OperationDefs(),
 		(&dedupplugin.Plugin{}).OperationDefs(),
 		(&delugeplugin.Plugin{}).OperationDefs(),
-		(&itunesplugin.Plugin{}).OperationDefs(),
 		(&metafetchplugin.Plugin{}).OperationDefs(),
 	}
 }

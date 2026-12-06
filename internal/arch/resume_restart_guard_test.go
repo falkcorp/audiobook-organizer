@@ -1,7 +1,7 @@
 // file: internal/arch/resume_restart_guard_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 87f31afd-8f18-4eed-8095-a44c9e9c30bf
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package arch
 
@@ -213,10 +213,6 @@ func scanRestartDefs(t *testing.T, dir string, names []string) []restartDef {
 // Keyed by "<package dir>/<file>.go <ID expression>"; a stale key (the def is
 // gone, or now checkpoints) fails the test so this list cannot rot.
 var restartWithoutCheckpoint = map[string]string{
-	// Unregistered stub; the live itunes.import is server.RegisterITunesImportOp.
-	"internal/plugins/itunes/import.go itunes.import": "an unregistered plugin stub kept for the SDK shape " +
-		"(its Register skips it); it declares MinCheckpointInterval but its Run only returns not-implemented",
-
 	// Drained work sets: a finished item leaves the selection.
 	"internal/plugins/maintenance/author_conjunction_repair.go maintenance.author-conjunction-repair": "RESUME AUDIT 2026-09-11 (c): work is selected from current author names and every write removes its row from the selection",
 	"internal/plugins/maintenance/author_duplicate_merge.go maintenance.author-duplicate-merge":       "after a merge the group has one live row, so a re-run reports nothing to do; short run",

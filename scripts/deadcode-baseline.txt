@@ -1802,7 +1802,6 @@ internal/plugins/deluge.booksKindWriter.UpdateBookFile
 internal/plugins/deluge.newBooksKindDeps
 internal/plugins/deluge.relocationRunParams
 internal/plugins/itunes.BooksTaskLists
-internal/plugins/itunes.NewLoggerWrapper
 internal/plugins/itunes.loggerWrapper.ChangeCounters
 internal/plugins/itunes.loggerWrapper.Debug
 internal/plugins/itunes.loggerWrapper.Error

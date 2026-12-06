@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.1
+// version: 2.119.2
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -1231,10 +1231,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// with any (see opRegistrationErrs).
 	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
 
-	// iTunes service + plugin are both container-built and registered via
-	// PostInit. See internal/server/registry_wire.go ("itunes") and
-	// internal/plugins/itunes/register.go ("itunesplugin"). No inline
-	// wiring is needed here.
+	// The iTunes service is container-built (internal/server/registry_wire.go,
+	// "itunes"). Its plugin registers no HEAD operation since the tasks flip
+	// (F5-18 step 4b): the plugin's kind is books'. No inline wiring is needed
+	// here.
 
 	// updater + updateScheduler are container-built and started by
 	// Container.Start() during Server.Start (SERVER-LIFECYCLE-FLIP).
