@@ -1,5 +1,5 @@
 <!-- file: TODO.md -->
-<!-- version: 10.78.69 -->
+<!-- version: 10.78.70 -->
 <!-- version: 10.78.57 -->
 <!-- version: 10.78.56 -->
 <!-- version: 10.78.49 -->
@@ -14,7 +14,7 @@
 <!-- version: 10.78.25 -->
 <!-- version: 10.78.22 -->
 <!-- guid: 8e7d5d79-394f-4c91-9c7c-fc4a3a4e84d2 -->
-<!-- last-edited: 2026-12-05 -->
+<!-- last-edited: 2026-12-06 -->
 
 # Project TODO — live items only
 
@@ -26,6 +26,186 @@ file in `todo.d/` rather than editing this section by hand — see
 into one of the curated sections below, is a normal direct edit.
 
 <!-- todo-insert-here -->
+
+- [ ] **F7-09-W2-CONFIG-ROUTE** Before retiring `PUT /api/v1/config` (`internal/server/legacy_manifest.go`), decide who may write a webhook secret and a custom metadata source's credentials through core's integration routes. Core's integration registry now needs an interactive `core:admin` holding the `admin` role for every secret write (F7-09 W-2), and for moving the URL of an instance that holds one, and for deleting an instance that has a stored secret record (one predicate, `deleteNeedsSecretRights` in `core/integrations/write.go`; the owner accepted it on 2026-11-28 as the uniform rule, which narrows webhook and metadata-source deletes beyond HEAD, and narrowing it to per-field admin-clear flags was not taken). HEAD's config write admits those two kinds from every caller holding `settings.manage` (the `plugins` and `metadata_sources` rows carry no admin flag; only top-level secret keys need the admin), so admin API keys, `settings.manage` keys and non-admin interactive managers lose a write they have today. That is acceptable only while the legacy route stays mounted and keeps that path. When the route is retired, either relax the rule for those two kinds (an app-supplied credential predicate on the registry, so core learns no books concept) or record the narrowing as the owner's decision.
+
+- [ ] **CORE-SHORT-PASSWORD-REASON** Three of core's routes refuse a password
+      problem with only the generic 400 `bad_request` "the request is malformed
+      or incomplete", which names no reason, while `PUT /api/core/v1/me/password`
+      answers a 422 that says why:
+      - `POST /api/core/v1/auth/setup` with a too-short password (first-admin setup);
+      - `POST /api/core/v1/auth/invites/accept` with a too-short password (accepting an invite);
+      - `POST /api/core/v1/auth/temp-login/consume` with a reset link and no new
+        password (a user following a password-reset link).
+      A new user's first minute and a locked-out user's way back in both hit the
+      unhelpful one. The fix is core's (`core/internal/authhttp`): answer the
+      same 422 field error `/me/password` does. When it lands, regenerate the
+      shell's recorded replies (`go test -run TestShellProblemFixture
+      ./internal/authhttp/ -update` from `core/`): the fixture keys
+      `POST /api/core/v1/auth/setup too-short`,
+      `POST /api/core/v1/auth/invites/accept too-short` and
+      `POST /api/core/v1/auth/temp-login/consume reset-link-without-new-password`
+      record today's reply, and the shell's setup, invite and temp-login tests
+      then show the new text. Found in the #5091 review fixes.
+
+- [ ] **F7-09-ABO-CONFIG-MENTIONS** Several messages and comments tell an operator to name the
+      operator file with `ABO_CONFIG`, but no code reads that variable: the operator file is
+      `--config` only (`cmd/root.go` `--config` help says "there is no default"). The
+      mentions are the HEAD-home-file refusal text (`internal/books/boot_paths.go`,
+      `refuseHEADHomeFile`, which tells the operator to use "--config <file> or ABO_CONFIG"),
+      the doc comments of `refuseHEADHomeFile` and `refuseHEADKeyedConfigFile`, the
+      `initConfig` comment in `cmd/root.go`, and the cell that pins the refusal text
+      (`internal/books/boot_paths_test.go`). Decide one way and finish it: either read
+      `ABO_CONFIG` as the operator file path (a boot-input change, with its own cells and a
+      line in `docs/configuration.md` and the retired-name preflight), or drop the name from
+      the refusal text and the comments. Dropping it is the smaller change; reading it is a
+      new setting and needs the owner.
+
+- [ ] **F7-09-N6B-FACADE-OPENAI-KEY-ORIGIN** Bind the books facade's stored OpenAI API key to
+      the origin it was stored for, the way core's integrations registry binds a stored
+      secret (`core/integrations/effective.go`, where a stored secret is served only while
+      `SecretsOrigin` equals the effective destination signature). Today the facade path
+      keeps HEAD's behaviour, unchanged from main: the key is read in
+      `internal/books/appconfig/engine.go` (about lines 548-571) and sent by
+      `internal/ai/register.go` (line 79), `internal/ai/openai_parser.go` (lines 338-340),
+      `internal/ai/ai_metrics_models.go` (lines 119-122) and `internal/server/bench.go` (line 404) to
+      whatever `OPENAI_BASE_URL` or `ABO_INTEGRATIONS_AI_OPENAI_URL` names, so an operator
+      layer that moves the URL sends the stored key to the new host. Design: record the
+      origin (scheme, host, port) when the key is stored, withhold the key from any request
+      whose effective origin differs, and add an explicit operator opt-in setting to send
+      the stored key to a different origin on purpose. Risk to name before building: an
+      operator who points the base URL at their own proxy and relies on the stored key stops
+      working until they set the opt-in or re-store the key, so this needs the owner's
+      decision (owner item 27) and an upgrade note in `docs/configuration.md`.
+
+- [ ] **F7-09-DL-HEALTH** Enable core's download-kind health and test once the
+      W6 per-kind co-requirement lands (#5086). Today
+      `core/internal/integrationhttp/kindreach.go` (`probeReach`) answers 404 for
+      kind=download on `GET /integrations/download/instances/{id}/health` and on
+      both test routes, for every principal, because HEAD's `/deluge/status` and
+      `/deluge/test-connection` ask the `integrations.manage` atom
+      (`core:integrations.manage` plus `books:integrations.manage`) and the
+      settings atom must not gain that reach. Turn the case on by asking the
+      co-requirement `books:integrations.manage` for kind=download only, flip
+      `TestReach_DownloadHealthIs404ForEveryPrincipal` to the per-kind
+      verdicts, and keep the legacy `/deluge/*` routes until then (the
+      internal/books reach cell names them). See
+      `docs/plans/platform-core/f7-09-integrations-per-kind-reach.md`.
+
+- [ ] **F7-09-MD-ADAPTER-FIELDS** Whoever writes or reshapes the hardcover and google-books
+      metadata adapters must keep declaring the Settings fields `api_token` (hardcover) and
+      `api_key` (google-books): core keys an operator value by the passthrough path's last
+      segment and drops a value whose field the adapter does not declare, so the two rows
+      `integrations.metadata.hardcover.api_token` and `integrations.metadata.google-books.api_key`
+      would otherwise stop applying with no error. `TestOperatorURLPaths_FieldsAreAdapterSettings`
+      (internal/books/cutover/m6) enforces it against the adapters' descriptors and fails
+      for any integrations passthrough path whose adapter it cannot resolve.
+
+- [ ] **F7-09-MD-CRED-OPERATOR** After F7-09, a metadata source's credential set by
+      environment variable (`ABO_INTEGRATIONS_METADATA_<ID>_CREDENTIALS_<K>`) or by the
+      operator file (`integrations.metadata.<id>.credentials.<k>`) is unsupported: the
+      credential is a stored secret, set in Settings, Metadata tab (the source's API key
+      field) or through `PUT /api/v1/config` (`settings.manage`). A host that still sets
+      one is refused at deploy preflight (`scripts/deploy-preflight.sh`, the
+      `deploy/retired-env-names.txt` rows) and at boot (`books.refuseRetiredOperatorSettings`),
+      naming the key and never the value. Add the pointer to the operator-facing upgrade
+      notes and the Metadata settings help text, and confirm on the prod-copy rehearsal that
+      `f709_retired_operator_paths_unset` passes (it covers this family and the old
+      `integrations.ai.openai.base_url`).
+
+- [ ] **F7-09-THROTTLES** Retire `GET /api/v1/metadata/providers/throttles`
+      (`internal/server/legacy_manifest.go:747`, `library.view`) and
+      `POST /api/v1/ai/test-connection` (`:443`, `library.edit_metadata`) only
+      once a core route can express `books:view` and `books:edit`. Core's
+      metadata health and its ai test are both 404 for every principal until
+      then (the health payload carries the hold; the ai test would give the
+      settings atom a route HEAD refuses it), so `library.view` and
+      `edit_metadata` holders would lose these reads and tests if the legacy
+      rows went. Enable core metadata health in the same PR. The SPA panels
+      (`web/src/components/system/ThrottlePanel.tsx`,
+      `MaintenanceTab.tsx:23`) keep calling the throttles route. The guard cell
+      in `internal/books` (a `library.view` key still gets it) must be
+      changed in the same PR that retires either route. See
+      `docs/plans/platform-core/f7-09-integrations-per-kind-reach.md`, table 5.
+
+- [ ] **MINIMAL-CI-GO-CACHE-INPUT** (github-common) `reusable-ci-minimal.yml`'s Go Vet & Build and Go Lint jobs restore and save their own Go cache with `actions/cache` on every pull request ref (0.7-1.5 GiB each), and the workflow has no input to turn that off or to restore a caller's cache instead. The cache-crowding PR (branch `agent/platform-core-f4-08-cache-crowding`) turned both jobs off in this repo (`run-go-vet-build: false`, `go-lint: false`) and moved their commands into `ci.yml`'s `go-vet-lint` job. Upstream option: add an input (for example `go-cache: none | restore-only`) to `falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml`, so other repos that call it do not crowd their own caches the same way. Then decide whether this repo goes back to calling those jobs.
+
+- [ ] **R2-SHAPED-STRIP-NOT-EXERCISED** The production-shaped R2 gate's measured
+      upgrade boot (`TestShapedR2Identity_Mint`, #5108) does not exercise
+      config.yaml's gap-fill strip. The boot records it as
+      `upgrade_boot.gap_fill_strip.exercised: false`, `boot_time.json` lists it
+      under `not_exercised`, and the generator's summary prints
+      "strip not exercised". The strip writes only when the latest
+      pre-migration checkpoint holds config.yaml byte for byte
+      (`checkpointGuard`, `internal/books/config_strip_boot.go`), and the
+      fixture `internal/books/testdata/r2store` has no checkpoint at all:
+      - `r2StoreKept` (`r2store_gen_test.go`) drops the checkpoint pointer and
+        the checkpoint the R2 build's upgrade took;
+      - this build takes no checkpoint of its own on the fixture, because its
+        migration plan there is empty. The fixture is post-M3: books level 2,
+        `books.identity-cutover` done with a report, and M4 to M6 as topped-up
+        done records.
+      Production's copy is in the staged shape instead (books level 1, M2 and M8
+      done, M3 pending; written by v0.232.1-rc on 2026-11-22). On that shape the
+      deploy boot has a plan, takes a checkpoint holding config.yaml, and then
+      runs the strip and M3's preflight. The fix is a fixture in that staged
+      shape: the generator boots the R2 build with M3 withheld, as v0.232.1-rc
+      did. A raw rewrite of the dm records can't produce it, because M3's
+      output is already in the store. The identity stage then grows books'
+      legacy identity rows for M3 to migrate inside the measured boot, where
+      today it mints into core's `c/auth/`. Once the strip runs, assert
+      `exercised: true`, put anything it writes in `shapedR2StageWritten` with
+      its code citation, and change `TestShapedR2RunStrip_Fixture`, which pins
+      today's refusal.
+
+- [ ] **AUTOSCAN-DEDUP-PASS-CONTEXT** The folder auto-scan's dedup pass (`folderAutoScanCore` in `internal/server/folder_autoscan_op.go`, the `folder-autoscan-dedup` goroutine) is now tracked in the server's `bgWG`, so a test cleanup and a production shutdown both wait for it. It still runs on the op's own run context, which the registry cancels when the run returns (and fences writes on, `registry/worker.go` run context plus `opswriter.WithFence`), so every `CheckBookDuplicates` call after the op ends sees an ended context. Whether `dedupEngine.CheckBook` honours it, and so whether this pass has been doing nothing in production, was not measured and the loop was left exactly as it was. Decide one: run the pass under `s.bgCtx` (shutdown cancels it, and the loop must then check `ctx.Err()` between books so the `bgWG` wait does not cover a whole folder), or run the dedup check inside the op before it returns. Measure first: scan a folder with a duplicate on a test server and see whether a duplicate candidate is written.
+
+- [ ] **CHAPTERS-C1-UI** Chapter review queue UI: a lane or page over `GET /api/v1/chapters/review` (deep-linkable `reason`, `files`, `q`, `sort`, `order`, `page`; add the row to `docs/reference/ui-deep-links.md`), with the refusal's rejected set shown from its `chapters.refused` review item.
+- [ ] **CHAPTERS-C1-ONEPERFILE** `chaptersAreOnePerFile` in `internal/scanner/file_ownership.go` guesses whether a stored set is the scanner's synthesis; with `source` recorded it should test `synthesized` first and keep the heuristic only for rows with no source. Not changed in C1 (adjacent code the C1 brief did not name).
+- [ ] **CHAPTERS-C1-SOURCE-BACKFILL** Optional, NOT run: an op that tags legacy chapter rows (`unknown`) with an inferred source. The review queue already infers `synthesized` for a legacy set with one chapter per file, so this only matters if something other than the queue needs the tag.
+- [ ] **CHAPTERS-C1-SCAN-FAKE-MARKERS** The scanner and the chapters backfill still store a single-file book's Track-N style embedded markers as `embedded`; C1 only makes them visible in the queue (`fake_markers`). Deciding whether to stop storing them, or to replace them, belongs with the C4 backfill.
+- [ ] **CHAPTERS-C1-REFUSAL-IN-REVIEW-LANE** Before C2 or C4 raise the first `chapters.refused` item: the generic Review queue lane lists every pending review item, and its approve path validates against the regroup action vocabulary. Decide whether the lane should hide `chapters.refused` (the chapter queue UI owns it) and what approve and reject mean for it (reject = keep the fallback and remember it; approve has no apply handler).
+
+- [ ] **C2-NOMINAL-LAG-TUNE** Tune `chapterverify.VerdictConfig.NominalLagSec` from the phase-0 sample (review of #5200, item 7). A narrator pauses between the true start of a chapter and the spoken heading, so a confirmed set has a small POSITIVE median offset even when it is right. `Judge` suggests a shift of `median - NominalLagSec`; at the default of 0 an applied shift moves every boundary onto the announcement and so removes that natural lead-in, where the chapter should start slightly before the words. The dead band (`MinShiftSec`, default 2 s) keeps an ordinary pause from suggesting anything, but a real shift is applied without the lead-in. The knob is already configurable (`NominalLagSec`, also `MinShiftSec`, `MaxShiftSpreadSec`, `MinShiftAgreement`); what is missing is the number. Measure the median announcement offset on the phase-0 books whose chapters are known correct, set the default from it, and add a test with that distribution. Files: `internal/chapterverify/verdict.go` (`DefaultVerdictConfig`).
+
+- [ ] **C2-MULTI-FILE-WINDOWS** Windows that span file boundaries in multi-file books need joined audio (review of #5200, item 13). `chapterverify.PlanWindows` plans on the book's timeline and knows nothing about files: a boundary within 5 s of the start of a file (or the 20 s window crossing a file edge) asks the worker for audio that is partly in one file and partly in the next. The job that wires step C2 in must cut each window out of the concatenated audio (or split the window at the file edge and feed both clips, adjusting each `Transcript.Window`), because `Transcript` is one clip with one start offset and `newPool` rejects overlapping windows. Decide which when the job is written; until then the package assumes one continuous clip per window. Files: `internal/chapterverify/plan.go`, `internal/chapterverify/chapterverify.go`.
+
+- [ ] **HELD-BOOKS-REVIEW-LIST** The scan result now carries counts of what the partial-download guard and the audio gate left for later (`deferred`, and `unreadable_audio`), but no per-book list: an operator cannot see which books are held or why without reading the log. Add an API the Review page reads (book ID, reason, last attempt) and a view with a click-through from the count. Cost: one endpoint, one page, and either a persisted held-set or a re-run of the gate's read-only checks per request.
+- [ ] **AUDIO-GATE-RETRY-PERSIST** The audio gate's re-measure gap (30 minutes per book file) and the scanner's last-known unfinished-torrent list live in memory, so a restart lets every failed row be retried once and drops the stand-in list. Persisting the retry time on the file's scan state is a schema change (it must be classified in `scanStateFieldClasses`); persisting the list is a small settings key. The attempt ceiling still bounds the retries either way.
+
+- [ ] **SCAN-SINGLE-OWNER-SKIP-FREEZE** A scanned group the save refuses with ONE owner ("the files are part of a larger book that owns other files too", "some files are owned by another book and some are not", "a different book sits at this group's first file than the one owning its files") still freezes: `handleOwnershipSkip` runs nothing for it, so an owning book flagged needs_rescan in that folder is never re-read and its flag never clears. `deferGroupsToOwnership` (#5194) only hands back groups that span several existing books, because splitting a single-owner refusal by owner rebuilds the same group. The fix needs its own design (re-reading the owner from the skip, or grouping by the owner's rows); measure how many books on prod sit in such folders first.
+- [ ] **SCAN-COALESCE-SIBLINGS-OWNERSHIP** `coalesceShatteredSiblings` runs after `groupFilesIntoBooks` and is not covered by `deferGroupsToOwnership`: a coalesced book over subfolder files that separate books own would be refused and freeze the same way. It is off by default (`CoalesceShatteredSiblings`); run the post-pass on its output before turning it on.
+- [ ] **SCAN-ALBUM-ROW-LEAVES-FOLDER** A rescan of an album book whose row sits at its folder (where `createBookFilesForBookWithAudio` normalizes a new album book) moves the row to the group's first file: the upsert writes the scanned FilePath, and the normalized-row recovery returns early once the book has rows. Reproduced with the 2026-12-02 fold rule switched off, so it predates it; pinned in `TestRescanOfAlbumWithSplitSiblings_DoesNotFreeze`. Decide which path the row should keep, and make the rescan keep it.
+
+- [ ] **C4-PER-BOOK-VERDICTS** Store each `maintenance.chapters-verify` verdict under its own key, `op_result:<opID>:<bookID>`, so step C3 can read one book's verdict without decoding the whole run (review of #5218, item 5). The op writes every verdict into ONE JSON document on the operation row, which is why the cohort is capped (`limit` and `book_ids` at 200, 25 unconfirmed boundaries per row): a larger cohort would make that document the unit of both write and read. Per-book keys remove the cap's reason and let C3 read verdicts by (run, book). Keep the run's own result as the summary only (counts, outcomes, causes), write the per-book rows from the `RunItems` callback, include them in the op's retention rules so they are pruned with the run, and raise the caps once the row is no longer the carrier. Files: `internal/plugins/maintenance/chapters_verify.go` (`chaptersVerifyResult`, the `RunItems` body), the op-result store, and whatever C3 reads.
+
+- [ ] **File-moving routes the series-normalize permission review did not check (library.organize)**
+  - [ ] Audit every route guarded by `library.edit_metadata` (not `library.organize`) that can move, rename or delete files, and gate each one that does. The review of `dedup.series-normalize` looked at the op defs only; these routes were not read: combine (`dedup.book-combine` and its routes), duplicates merge (`internal/server/duplicates_helpers.go` holds the move primitives), move-segments, split-to-books, split-version, reconcile-files, and the merge-undo routes. For each: does a caller holding `library.edit_metadata` and `scan.trigger` but not `library.organize` reach a file move, and does the run also start through `POST /api/v1/operations/v2`, `POST /api/v3/ops/runs` or the native task API?
+  - [ ] `maintenance.bulk-write-back` (`internal/plugins/maintenance/write_back.go`, `runBulkWriteBack` to `RunApplyPipelineRenameOnly`) renames files when `params.Rename` is set but is in neither `opaccess.MovesFiles` nor `opaccess.FileMoveStartPermissions`. Its definition is gated by `settings.manage` only, so a `settings.manage` holder without `library.organize` can rename. Add it to the rule (canonical id, former ids and native kind), with tests on the v2 and v3 start routes and the native kind.
+  - [ ] `POST /api/v1/tasks/:name/run` (`SchedulerHandler.RunTask`) is gated by `settings.manage` and enqueues `series_normalize` through the scheduler's trigger with no principal, so the definition's `library.organize` requirement is not asked there: a `settings.manage` holder without `library.organize` can start a series normalization, which moves files. Decide whether the manual task trigger should ask the task's definition permissions, and check the maintenance-window route for the same shape.
+
+- [ ] **FOLDER-BOOKS-AND-ITUNES-REGROUP-CREDIT-FROM-SOURCE** Two creators still credit a new book on their own instead of inheriting from the source with `InheritCredits`, found reviewing PR 5201 (both pre-existing, outside it). The folder-books fixer (`internal/plugins/maintenance/folder_books_fixer.go`, about lines 3713 to 3732) credits `[g.AuthorID]` explicitly, with no hands-off or manual-only check, so a folder book made from a source the owner holds back (Doctor Who, Big Finish, Torchwood, files under books/itunes, a person-locked author field) still gets a credit its source does not carry. The iTunes regroup (`internal/plugins/maintenance/itunes_regroup.go`, about line 1328) creates the fresh book with no credits at all, so it is left an empty join. Both should call `InheritCredits` with the source book's credit rows, as the segment split, version split and transcode already do, and each needs a test with a hands-off source and a multi-author source.
+
+- [ ] **FRAGMENT-MERGE-CARRY-JOIN-ROWS** When fragment-consolidation turns a row into a join (the chapter fragments become files of an existing book), the existing book takes none of what the merge carry gives a survivor: not the earliest date added among the fragments, not a cover, not a narrator, ASIN, series or author the existing book lacks. The join branch of Apply has no survivor and never calls `carryOntoSurvivor`. A join row is also no longer held by the carry's conflict check (PR 5193), so fragments that disagree on a narrator join as before. Decide whether the join should carry onto the existing book (the helper already takes any survivor and sources) and what a disagreement among the fragments should do there. Not applied.
+
+- [ ] **IMPORT-FOLDER-LOCK-SYMLINK-ROOT** The folder import's lock (`folderImportLocks`, `internal/importer/folder.go`) is keyed on the resolved folder path, and the book-row stripe (`scanner.LockBookPath`) on the same resolved path. A scan whose import root is a symlink creates its rows under the spelling it walked, so the scan and a folder import of the same folder do not meet at one lock or one stripe and can both create a book for it. Make both writers key on one canonical spelling (resolve the scan's root once, or key the stripe on the resolved path in the scanner as well), then pin it with a test that runs a scan through a symlinked root against a folder import.
+- [ ] **IMPORT-FOLDER-SCAN-NORMALIZE-COLLISION** The scan's normalize step can move a scan-created book onto a folder's path without checking whether a book already lives there (for example a book made by the folder import). Add the path lookup before the move, inside `scanner.LockBookPath`, and refuse or merge the same way the folder import's 409 does.
+- [ ] **IMPORT-FOLDER-SPLIT-SILENT** When the scan's grouping would split a named folder into several books, the folder import imports it as one book and logs that at Info only; the response says nothing. Return it in the response (the grouped book count, for example `scan_would_split: N`) so the caller can see the explicit request overrode the grouping, and show it in the UI once the import button exists.
+- [ ] **IMPORT-FOLDER-TODO-ENTRY-UPDATE** Once #5189 merges, update the existing MANUAL-IMPORT-BUTTON entry in `TODO.md` (filed by #5179): its "What exists today" list still says the folder route is open in #5159 and has no UI; #5159 is closed and `POST /api/v1/import/folder` (one folder is one book; sub-folders, multi-disc and more than 250 files are a 400) is on main from #5189, API only. The recursive file-or-folder import and the button stay under that entry; this is not a second task for them.
+
+- [ ] **SHORT-SHARD-ANTI-PAIRING** Keep the heaviest `-race` short-test units apart in `scripts/ci/short_test_shards.py`. Since #5187, a shard's memory score (its split groups plus its 4 heaviest whole packages, from `scripts/ci/short_test_memory.json`) must fit a 24000 MiB budget. That keeps every shard under the 16 GB runner, but with little headroom. A diag sampler run of the new plan (run 47401754298, `/proc/meminfo` every 5 s, peak used = 16 GB minus MemAvailable plus swap used) peaked at 9232, 12505, 15111 and 11145 MiB for shards 1 to 4. Shard 3 is about 4 GB from the limit. Under the old plans, shard 4 peaked at 18.0 GB and shard 3 at 18.8 GB, and that shard 3 lost its runner (exit 143, "The runner has received a shutdown signal"). The score is a sum of per-package peaks, so it over-counts what is resident at one moment (shard 3 scores 23260 MiB but peaked at 15111). The budget therefore cannot see which particular hogs overlap in time. Design, not yet built:
+      - Treat a unit of 8000 MiB or more (today only `internal/maintenance/jobs`, 8990) as exclusive against any unit of 5000 MiB or more (today the `internal/plugins/maintenance` groups at 6910 and the `internal/books` groups at 6000).
+      - In `assign()`, a bin that already holds one side of a pair is not eligible for the other side. Fall back to the current choice only if no bin is eligible, so the plan never loses a unit.
+      - Report a violated pair in `memory_errors()` next to the budget error, naming both units, so `--check` fails if a weights change ever pairs them.
+      - Put both thresholds in named constants next to `_MEMORY_BUDGET_MIB`, with these measurements as their calibration comment.
+      - Add a unit test in the style of `MemoryPlanTest`: two hogs and a long unit in 2 bins, and the hogs land apart even when the seconds would pair them.
+      - Done means `--check` passes on main, the test passes, and a diag sampler run of the new plan shows every shard's peak used below about 13 GB.
+      - Build this only if a shard peaks at 16 GB or more, or a runner is lost again. The current plan is under 16 GB on all 4 shards.
+
+- [ ] **Whisper timestamped segments (#5203): three leftovers from the review**
+  - [ ] A request that mixes timed and untimed jobs is gated as timed for all of them, so during a partial rollout its untimed jobs are restricted to `path_windows` workers too. Choose the refusal per job (or split the request by capability) in `TranscribeByPathBatch`, `internal/transcribe/path.go` (the `refusal := pathRefusal` loop).
+  - [ ] A no-speech window (empty text) is never journalled, because `endpointJournal.put` skips an empty `Text` (`internal/transcribe/journal.go`), so it is re-transcribed on every run. Journal a reported-empty timed result, which needs a way to tell it from a failed one.
+  - [ ] Jobs rejected up front for an invalid `Window.Offset` (`rejectInvalidWindows`, `internal/transcribe/path.go`) are not counted in `OnProgress`, so the progress total excludes them. Count them as done, or add them to the total.
 
 - [ ] **F7-09 #5087 follow-up: depth-2 parents contribute their floor only (option (ii))** —
       the task-start co-requirement design (v1.4.0, section 4.4, ruling D4(i)) credits a
