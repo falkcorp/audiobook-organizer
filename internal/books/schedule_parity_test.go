@@ -1,7 +1,7 @@
 // file: internal/books/schedule_parity_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: bfc405a0-e9cc-4059-9d45-f314ebecb1b9
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package books
 
@@ -1249,6 +1249,22 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 		}
 		byKey[key] = d.kind
 	}
+	for _, d := range bootScheduleDecls {
+		key := scheduleKeyPrefix + d.key
+		if got := sched(d.kind); got == nil || got.ConfigKey() != key {
+			t.Errorf("%s: NewSchedules gives %v, want a schedule over %s", d.kind, got, key)
+		}
+		if _, ok := b.keys[config.Path(key)]; !ok {
+			t.Errorf("%s: key %s is not declared in booksSettings()", d.kind, key)
+		}
+		if ft := fieldType[d.key]; ft != reflect.TypeFor[tasks.ScheduleConfig]() {
+			t.Errorf("%s: key %s is declared with type %v, want tasks.ScheduleConfig", d.kind, key, ft)
+		}
+		if other, dup := byKey[key]; dup {
+			t.Errorf("key %s is on %s and %s: one key, one kind", key, other, d.kind)
+		}
+		byKey[key] = d.kind
+	}
 	for p := range b.keys {
 		if strings.HasPrefix(string(p), scheduleKeyPrefix) {
 			if _, used := byKey[string(p)]; !used {
@@ -1442,14 +1458,22 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.library.scan",
 	"books.library.scan-full",
 	"books.library.size-refresh",
+	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
 	"books.maintenance.aux-store-compact",
+	"books.maintenance.book-atpath-index-backfill",
+	"books.maintenance.book-hash-index-repair",
 	"books.maintenance.cleanup-activity-log",
 	"books.maintenance.cleanup-old-backups",
+	"books.maintenance.external-id-backfill",
 	"books.maintenance.file-integrity-check",
+	"books.maintenance.malformed-m4b-remux",
+	"books.maintenance.malformed-m4b-transcode",
 	"books.maintenance.metadata-refresh",
+	"books.maintenance.movement-atom-cleanup",
 	"books.maintenance.nightly-compact-activity-log",
+	"books.maintenance.opchange-book-index-rebuild",
 	"books.maintenance.orphan-book-files-cleanup",
 	"books.maintenance.prune-ai-journal",
 	"books.maintenance.purge-deleted",

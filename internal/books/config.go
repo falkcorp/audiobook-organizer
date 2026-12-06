@@ -1,7 +1,7 @@
 // file: internal/books/config.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 1f5450cc-b423-4507-8227-57791d3c26ec
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package books
 
@@ -478,6 +478,17 @@ type schedulerSchedules struct {
 	TombstoneCleanup          tasks.ScheduleConfig `json:"tombstone_cleanup"`
 	TranscodeTempCleanup      tasks.ScheduleConfig `json:"transcode_temp_cleanup"`
 	TrashCleanup              tasks.ScheduleConfig `json:"trash_cleanup"`
+
+	// F5-18 step 4a: HEAD's boot ops (bootScheduleDecls). Disabled with no
+	// timing: each fires only on start, on its gate.
+	BootActivityFilterIndexBackfill tasks.ScheduleConfig `json:"boot_activity_filter_index_backfill"`
+	BootBookAtPathIndexBackfill     tasks.ScheduleConfig `json:"boot_book_atpath_index_backfill"`
+	BootBookHashIndexRepair         tasks.ScheduleConfig `json:"boot_book_hash_index_repair"`
+	BootExternalIDBackfill          tasks.ScheduleConfig `json:"boot_external_id_backfill"`
+	BootMalformedM4BRemux           tasks.ScheduleConfig `json:"boot_malformed_m4b_remux"`
+	BootMalformedM4BTranscode       tasks.ScheduleConfig `json:"boot_malformed_m4b_transcode"`
+	BootMovementAtomCleanup         tasks.ScheduleConfig `json:"boot_movement_atom_cleanup"`
+	BootOpchangeBookIndexRebuild    tasks.ScheduleConfig `json:"boot_opchange_book_index_rebuild"`
 }
 
 type schedulerSettings struct {
