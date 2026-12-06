@@ -1029,7 +1029,8 @@ func TestCancelCascade_ACanceledChildReleasesItsStandDown(t *testing.T) {
 // cancel of that run applies, is skipped and keeps running, as it did before any
 // cascade existed, and so does everything beneath it. The fixtures: gotham.watch
 // (started by gordon) enqueues gotham.yard and gotham.vault; gotham.vault enqueues
-// gotham.cell. Everyone holds gotham:run; only gotham:vault cancels a vault.
+// gotham.cell. Every canceler holds gotham:run and gotham:manage (the kinds'
+// Perms.Manage, F5-18 M1); only gotham:vault cancels a vault.
 
 const (
 	scopeGothamRun = rbac.Permission("gotham:run")
@@ -1116,7 +1117,7 @@ func newReachRigWith(t *testing.T, hold bool, edits ...func(*Options)) *reachRig
 	defs := []tasks.Definition{watch, leaf("gotham.yard", nil, nil), vault, leaf("gotham.cell", r.cellStops, nil)}
 	r.h = newHarness(t, defs, func(o *Options) {
 		cascadeOpts(t, 10*time.Millisecond)(o)
-		o.Catalog = catalogWith(t, scopeGothamRun, scopeVault)
+		o.Catalog = catalogWith(t, scopeGothamRun, scopeGothamManage, scopeVault)
 		withPrincipal(o)
 		for _, e := range edits {
 			e(o)
@@ -1161,8 +1162,8 @@ func (r *reachRig) logLines(id tasks.RunID) []string {
 }
 
 // TestCancelCascade_ASkippedChildKeepsRunning is cell (a) and (b): harley may
-// cancel the parent and the yard (gotham:run) but not the vault (its kind's
-// Perms.Cancel is gotham:vault, and harley did not start it), so the cancel leaves
+// cancel the parent and the yard (gotham:run and gotham:manage) but not the vault
+// (its kind's Perms.Cancel is gotham:vault), so the cancel leaves
 // the vault running and, beneath it, the cell, which harley could cancel on its
 // own but cannot reach through the vault. The skip is in the parent's log and in
 // the cancel's report.
@@ -1171,7 +1172,7 @@ func TestCancelCascade_ASkippedChildKeepsRunning(t *testing.T) {
 	r := newReachRig(t, func(o *Options) {
 		o.Logger = slog.New(slog.NewTextHandler(&slogOut, nil))
 	})
-	ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun))
+	ctx, rep := WithCancelReport(asUser("harley", scopeGothamRun, scopeGothamManage))
 	if err := r.h.x.Cancel(ctx, r.parent); err != nil {
 		t.Fatalf("a cancel that skipped a run must still succeed: %v", err)
 	}
@@ -1211,19 +1212,18 @@ func TestCancelCascade_ASkippedChildKeepsRunning(t *testing.T) {
 	}
 }
 
-// TestCancelCascade_TheReachIsTheCallers: the same tree canceled by the user who
-// started it (the run's own actor may cancel every run of it), by a holder of
-// core:tasks.manage, by a holder of the vault's scope, and by a kernel-internal
-// CancelAs (no checker limits it) loses every run and skips none.
+// TestCancelCascade_TheReachIsTheCallers: the same tree canceled by a holder of the
+// vault's scope (with gotham:run and gotham:manage), by the user who started it
+// holding the same, and by a kernel-internal CancelAs (no checker limits it) loses
+// every run and skips none.
 func TestCancelCascade_TheReachIsTheCallers(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		ctx  context.Context
 		by   func(*reachRig) error
 	}{
-		{name: "the run's own actor", ctx: asUser("gordon", scopeGothamRun)},
-		{name: "core:tasks.manage", ctx: asUser("harley", scopeGothamRun, scopeTasksManage)},
-		{name: "the vault's scope", ctx: asUser("harley", scopeGothamRun, scopeVault)},
+		{name: "the vault's scope", ctx: asUser("harley", scopeGothamRun, scopeGothamManage, scopeVault)},
+		{name: "the run's own actor with the vault's scope", ctx: asUser("gordon", scopeGothamRun, scopeGothamManage, scopeVault)},
 		{name: "a kernel-internal CancelAs", ctx: context.Background(), by: func(r *reachRig) error {
 			return r.h.x.CancelAs(context.Background(), r.parent, tasks.Actor{UserID: "harley"})
 		}},
@@ -1252,6 +1252,49 @@ func TestCancelCascade_TheReachIsTheCallers(t *testing.T) {
 	}
 }
 
+// TestCancelCascade_NoArmIsKindIndependent (F5-18 M1, owner ruling 2026-11-22): the
+// run's own actor and a holder of core:tasks.manage were kind-independent arms that
+// reached every descendant. They are retired: each is judged by the per-kind rule
+// alone, so without the vault's scope each skips the vault (and the cell beneath
+// it) like any other caller, and the verdict it stores is not All.
+func TestCancelCascade_NoArmIsKindIndependent(t *testing.T) {
+	for name, ctx := range map[string]context.Context{
+		"the run's own actor": asUser("gordon", scopeGothamRun, scopeGothamManage),
+		"core:tasks.manage":   asUser("harley", scopeGothamRun, scopeGothamManage, scopeTasksManage),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReachRig(t)
+			cctx, rep := WithCancelReport(ctx)
+			if err := r.h.x.Cancel(cctx, r.parent); err != nil {
+				t.Fatal(err)
+			}
+			r.h.waitState(r.parent, tasks.StateCanceled)
+			r.h.waitState(r.yard, tasks.StateCanceled)
+			r.h.stays(r.vault, tasks.StateRunning, 300*time.Millisecond)
+			r.h.stays(r.cell, tasks.StateRunning, 300*time.Millisecond)
+			if got := rep.Skipped(); len(got) != 1 || got[0] != r.vault {
+				t.Errorf("report names %v, want exactly the vault %s", got, r.vault)
+			}
+			if got := r.h.get(r.parent).CancelReach; got == nil || got.All {
+				t.Errorf("the parent carries %+v, want a per-kind verdict, not All", got)
+			}
+		})
+	}
+	// Neither alone, without the kind's Manage, may cancel the run at all.
+	for name, ctx := range map[string]context.Context{
+		"the run's own actor without Manage":          asUser("gordon", scopeGothamRun),
+		"core:tasks.manage without the kind's Manage": asUser("harley", scopeGothamRun, scopeTasksManage),
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newReachRig(t)
+			if err := r.h.x.Cancel(ctx, r.parent); !errors.Is(err, ErrNotPermitted) {
+				t.Fatalf("cancel = %v, want ErrNotPermitted", err)
+			}
+			r.h.stays(r.parent, tasks.StateRunning, 100*time.Millisecond)
+		})
+	}
+}
+
 // allReach is the verdict a kernel-internal cancel of parent stores (All, for the
 // parent's own actor): the tests that stage the first half of a cancel with
 // stopOne pass it where Cancel would.
@@ -1264,7 +1307,8 @@ func (h *harness) allReach(parent tasks.RunID) *tasks.CancelReach {
 // boot pass read: they have no caller to ask. The fixtures: gotham.watch (started by
 // gordon) enqueues gotham.yard and gotham.armory; gotham.yard enqueues gotham.annex.
 // gotham.armory and gotham.safe are cancelable only with gotham:vault; harley holds
-// gotham:run and cancels as a stranger. gotham.lockdown (also gordon's) holds the
+// gotham:run and gotham:manage (the kinds' Perms.Manage, F5-18 M1) and cancels as a
+// stranger. gotham.lockdown (also gordon's) holds the
 // armory's resource, so the watch's armory is still queued when the cancel comes.
 
 type verdictRig struct {
@@ -1313,7 +1357,7 @@ func newVerdictRig(t *testing.T) *verdictRig {
 	}
 	r.opts = func(o *Options) {
 		cascadeOpts(t, 10*time.Millisecond)(o)
-		o.Catalog = catalogWith(t, scopeGothamRun, scopeVault)
+		o.Catalog = catalogWith(t, scopeGothamRun, scopeGothamManage, scopeVault)
 		withPrincipal(o)
 	}
 	r.h = newHarness(t, r.defs, r.opts)
@@ -1364,10 +1408,11 @@ func (r *verdictRig) late(h *harness, parent tasks.RunID, kind tasks.Kind, by st
 	return ref.ID
 }
 
-// harleyCancels is a live cancel by someone who holds gotham:run only.
+// harleyCancels is a live cancel by someone who holds gotham:run and gotham:manage
+// only.
 func (r *verdictRig) harleyCancels() {
 	r.h.t.Helper()
-	if err := r.h.x.Cancel(asUser("harley", scopeGothamRun), r.watch); err != nil {
+	if err := r.h.x.Cancel(asUser("harley", scopeGothamRun, scopeGothamManage), r.watch); err != nil {
 		r.h.t.Fatal(err)
 	}
 	r.h.waitState(r.watch, tasks.StateCanceled)
@@ -1385,7 +1430,7 @@ func (r *verdictRig) releaseArmory() {
 }
 
 // TestCancelCascade_TheVerdictIsStoredAndCopied: a cancel by a caller who holds
-// gotham:run stores the kinds it may cancel on the canceled run (not the vault's
+// gotham:run and gotham:manage stores the kinds it may cancel on the canceled run (not the vault's
 // two), for the run's own actor, and every run the cascade ends carries the same
 // copy. A kernel-internal cancel stores All.
 func TestCancelCascade_TheVerdictIsStoredAndCopied(t *testing.T) {
@@ -1493,7 +1538,7 @@ func TestCancelCascade_TheBootPassAppliesTheStoredVerdict(t *testing.T) {
 	}
 	t.Run("c2 a skipped child unfinished at restart is not ended", func(t *testing.T) {
 		r := newVerdictRig(t)
-		half(r, r.h.e.reachOf(r.h.get(r.watch), harley, grants{scopeGothamRun: true}))
+		half(r, r.h.e.reachOf(r.h.get(r.watch), grants{scopeGothamRun: true, scopeGothamManage: true}))
 		second := r.h.crashBoot(r.defs, r.opts)
 		for name, id := range map[string]tasks.RunID{"the child": r.yard, "the grandchild": r.annex} {
 			if got := second.waitState(id, tasks.StateCanceled); got.Reason != reasonCancel {
