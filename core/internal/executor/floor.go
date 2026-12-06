@@ -1,5 +1,5 @@
 // file: core/internal/executor/floor.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 3e9b7d14-6a2c-4f85-b1e0-8c4d2a7f5b96
 // last-edited: 2026-12-06
 
@@ -80,8 +80,9 @@ func floorSkip(d *def, s starter, r string) bool {
 //
 //  1. a floor-skipping origin (floorSkip): no floor;
 //
-//  2. (route:<name>, F5-18 RouteStarts: added by whichever of this and
-//     RouteStarts lands second; until then no start records it);
+//  2. a route origin (route:<name>, F5-18 RouteStarts) naming an arm the kind
+//     declares: no floor (permitStart judged the arm's Req in place of Start);
+//     one naming an undeclared arm is refused;
 //
 //  3. an rc.Enqueue (s.parent set) with no skip origin: the child's floor must be
 //     covered by what its parent was admitted on (childFloor). Before 4-6: an
@@ -106,6 +107,12 @@ func (e *executor) permitFloor(d *def, actor tasks.Actor, s starter) error {
 	if floorSkip(d, s, s.recordOrigin(actor)) {
 		return nil
 	}
+	if s.origin.kind == originRoute {
+		if _, ok := d.c.Perms.RouteStarts[s.origin.route]; ok {
+			return nil
+		}
+		return floorRefusal(d.kind, floor, firstScope(floor), actor, "")
+	}
 	if s.parent != nil {
 		return e.childFloor(d, floor, actor, s)
 	}
@@ -127,6 +134,10 @@ func (e *executor) permitFloor(d *def, actor tasks.Actor, s starter) error {
 // (the child carries that actor; no option changes it):
 //
 //   - a relay-nudge parent: nothing (the nudge confers no parent credit);
+//   - a route parent (route:<name>): the literal scopes of that arm's Req on the
+//     PARENT's kind, never Start plus floor; an arm the parent's kind does not
+//     declare (a stale definition after an upgrade) covers nothing (fail closed,
+//     never the person-parent rule);
 //   - a service-staged parent, or any parent whose actor is a module system
 //     actor: the floor judged against that actor's module's system grants, as
 //     step 4 (the stage's authority does not reach what it enqueues);
@@ -142,17 +153,37 @@ func (e *executor) childFloor(d *def, floor rbac.Requirement, actor tasks.Actor,
 	switch {
 	case s.parentOrigin == recordedRelayNudge:
 		return floorRefusal(d.kind, floor, firstScope(floor), actor, p.kind)
+	case strings.HasPrefix(s.parentOrigin, recordedRoute):
+		arm, ok := p.c.Perms.RouteStarts[strings.TrimPrefix(s.parentOrigin, recordedRoute)]
+		if !ok {
+			return floorRefusal(d.kind, floor, firstScope(floor), actor, p.kind)
+		}
+		return covered(d.kind, floor, literal(arm.Req), actor, p.kind)
 	case strings.HasPrefix(s.parentOrigin, recordedService), actor.AuthMethod == systemMethod && actor.System != "":
 		if actor.AuthMethod != systemMethod || actor.System == "" {
 			return floorRefusal(d.kind, floor, firstScope(floor), actor, p.kind)
 		}
 		return judgeFloor(d.kind, floor, e.systemChecker(actor.System), actor, p.kind)
 	}
-	cover := e.coverage(p)
+	return covered(d.kind, floor, e.coverage(p), actor, p.kind)
+}
+
+// covered admits a child whose floor's every scope is in cover; Missing is the
+// first that is not.
+func covered(kind tasks.Kind, floor rbac.Requirement, cover []rbac.Permission, actor tasks.Actor, parent tasks.Kind) error {
 	for _, need := range floor.Permissions() {
 		if !slices.Contains(cover, need) {
-			return floorRefusal(d.kind, floor, need, actor, p.kind)
+			return floorRefusal(kind, floor, need, actor, parent)
 		}
+	}
+	return nil
+}
+
+// literal is the scope set an AllOf requirement names; anything else (an AnyOf
+// included) contributes nothing.
+func literal(r rbac.Requirement) []rbac.Permission {
+	if r.Kind() == rbac.KindAllOf {
+		return r.Permissions()
 	}
 	return nil
 }
@@ -160,10 +191,7 @@ func (e *executor) childFloor(d *def, floor rbac.Requirement, actor tasks.Actor,
 // coverage is the literal scope set a person-started parent of kind p was
 // admitted on: its AllOf Perms.Start and its own floor.
 func (e *executor) coverage(p *def) []rbac.Permission {
-	var out []rbac.Permission
-	if st := p.c.Perms.Start; st.Kind() == rbac.KindAllOf {
-		out = append(out, st.Permissions()...)
-	}
+	out := slices.Clone(literal(p.c.Perms.Start))
 	if f, ok := e.floors[p.kind]; ok {
 		out = append(out, f.Permissions()...)
 	}

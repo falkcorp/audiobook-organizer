@@ -1,5 +1,5 @@
 // file: core/kernel/tasks_checks.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 8d3a6f17-2c94-4b5e-a1d0-7f6e9c2b5a38
 // last-edited: 2026-12-06
 
@@ -7,6 +7,7 @@ package kernel
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -190,6 +191,25 @@ func (k *Kernel) moduleTaskProblems(e *entry, viewer *viewerView) []module.Probl
 		for _, p := range c.Perms.Start.Permissions() {
 			if ns, _, _ := strings.Cut(string(p), ":"); ns != string(id) && ns != "core" {
 				bad(module.ProblemPermissionNamespace, "task kind %q starts under %q, outside module %s's namespace and core's", kind, p, id)
+			}
+		}
+		// A RouteStarts arm replaces Start for a start made through it, so its Req
+		// is held to Start's namespace rule and to SEC-9 below.
+		for _, name := range slices.Sorted(maps.Keys(c.Perms.RouteStarts)) {
+			arm := c.Perms.RouteStarts[name]
+			for _, p := range arm.Req.Permissions() {
+				if ns, _, _ := strings.Cut(string(p), ":"); ns != string(id) && ns != "core" {
+					bad(module.ProblemPermissionNamespace, "task kind %q route arm %q starts under %q, outside module %s's namespace and core's", kind, name, p, id)
+				}
+			}
+			if c.Perms.StartableByViewers == "" && viewer != nil {
+				scopes, open := viewer.startScopes(arm.Req)
+				for _, p := range scopes {
+					bad(module.ProblemInvalidRegistration, "task kind %q route arm %q starts under the view-class scope %q (Permissions.StartableByViewers is empty, SEC-9)", kind, name, p)
+				}
+				if open {
+					bad(module.ProblemInvalidRegistration, "task kind %q route arm %q starts under %s, which every signed-in viewer satisfies (Permissions.StartableByViewers is empty, SEC-9)", kind, name, arm.Req)
+				}
 			}
 		}
 		// SEC-9: a Start that a viewer alone satisfies is refused unless the
