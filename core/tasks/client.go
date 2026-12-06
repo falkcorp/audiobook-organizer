@@ -1,5 +1,5 @@
 // file: core/tasks/client.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
 // last-edited: 2026-12-06
 
@@ -82,6 +82,23 @@ type ApproveRequest struct {
 type PlanApprover interface {
 	ApprovePlan(ctx context.Context, id RunID, a ApproveRequest) (RunRef, error)
 }
+
+// The refusals of a Fixer plan's approval (Executor.Approve,
+// PlanApprover.ApprovePlan), exported so a module that approves a plan for a
+// request can answer each one as the task routes do.
+var (
+	// ErrPlanInvalid: plan_ref does not name a succeeded Preview run of the
+	// same kind.
+	ErrPlanInvalid = errors.New("executor: plan_ref does not name a succeeded preview run of this kind")
+	// ErrPlanTooOld: the plan finished longer ago than Approval.MaxPlanAge.
+	ErrPlanTooOld = errors.New("executor: the plan is older than the kind's maximum plan age")
+	// ErrPlanRejected: approve of a plan that was rejected.
+	ErrPlanRejected = errors.New("executor: the plan was rejected")
+	// ErrPlanDecided: approve or reject of a plan that was already approved.
+	ErrPlanDecided = errors.New("executor: the plan was already approved")
+	// ErrRowNotInPlan: the approval names a row the plan does not hold.
+	ErrRowNotInPlan = errors.New("executor: approved row is not in the plan")
+)
 
 // TimelineQuery is Client.Timeline's and GET /timeline's query (FIN12-3).
 // HEAD bounds its timeline window on the finish time and keeps unfinished
