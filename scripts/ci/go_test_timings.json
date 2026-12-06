@@ -7931,7 +7931,6 @@
 "TestKeepGuestPolicyEmail_ReadsTheAccessListUnderIdentity": 1.37,
 "TestKeptDedupRoutes_AreRegistered": 0.25,
 "TestKindAtomScopes_MatchBooksAtomTable": 0.0,
-"TestKindRenameInputs_RegistryDump": 0.07,
 "TestLatestMetadataResultsByBookCached_ExpiresAfterTTL": 0.0,
 "TestLatestMetadataResultsByBookCached_ServesAFreshEntryWithoutRebuilding": 0.0,
 "TestLatestReconcileScan_FixerDepPicksTheEndpointsScan": 0.33,
