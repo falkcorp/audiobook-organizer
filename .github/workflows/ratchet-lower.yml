@@ -1,7 +1,7 @@
 # file: .github/workflows/ratchet-lower.yml
-# version: 1.5.3
+# version: 1.6.0
 # guid: 2f6a9c13-8d47-4e0b-a5c2-91b7d3e4f068
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Weekly: measure every file-backed ratchet baseline listed in ci/gates.txt and,
 # when a measured count is now LOWER, open a PR that lowers the file (07-G4,
@@ -37,7 +37,7 @@ concurrency:
 jobs:
   lower:
     name: Lower baselines
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     # Holds the CI bot app key as an environment secret (limited to the default
     # branch), so a workflow on any other branch cannot mint the app token, which
@@ -90,16 +90,15 @@ jobs:
       - name: Free runner disk
         run: scripts/ci/free_runner_disk.sh
 
-      - name: Restore Go cache (manual)
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A reader of the plain flavour that ci.yml's main runs save: it never
+      # saves (only main saves a build cache; scripts/ci/check_go_cache_scheme.py
+      # holds every workflow to that), so it cannot crowd the 10 GB cache.
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-1.27-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-1.27-
-            ${{ runner.os }}-go-
+          flavour: plain
+          save: never
 
       - name: Install system packages
         run: scripts/ci/apt_install.sh libtag1-dev

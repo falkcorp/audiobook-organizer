@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -145,7 +146,7 @@ func TestPerFile_JournalsBeforeProgressAndServesRerun(t *testing.T) {
 		t.Fatalf("rerun re-sent %d clips, want 0", calls()-6)
 	}
 	for id, r := range res {
-		if res2[id] != r {
+		if !reflect.DeepEqual(res2[id], r) {
 			t.Errorf("%s: served %+v, transcribed %+v", id, res2[id], r)
 		}
 	}

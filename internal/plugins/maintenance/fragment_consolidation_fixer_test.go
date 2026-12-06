@@ -295,7 +295,7 @@ func (f *fragFixture) applyOp(opID, fixerID string) {
 func (f *fragFixture) fragWriter(t *testing.T, opID string) *repairs.Writer {
 	t.Helper()
 	f.applyOp(opID, fragFixerID)
-	return repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID)
+	return repairs.NewWriter(f.s, f.s, fragFixerID, "bulk_update", "repairs-").WithJournal(f.s, f.s, opID).WithCredits(f.s)
 }
 
 func findRow(t *testing.T, res *repairs.PlanResult, id string) repairs.Row {
@@ -3468,6 +3468,16 @@ func (c *cutStore) ModifyBook(id string, fn func(*database.Book) error) (*databa
 	return c.PebbleStore.ModifyBook(id, fn)
 }
 
+// ModifyBookCredits is the one commit of a book row with both credit lists (the
+// merge carry's narrator and author writes): an event of its own, cut before the
+// commit; the journal row inside it is an event too (CreateOperationChange).
+func (c *cutStore) ModifyBookCredits(id string, fn func(*database.Book, *database.BookCreditsEdit) error) (*database.Book, database.BookCreditsEdit, error) {
+	if err := c.event(); err != nil {
+		return nil, database.BookCreditsEdit{}, err
+	}
+	return c.PebbleStore.ModifyBookCredits(id, fn)
+}
+
 func (c *cutStore) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error) {
 	if err := c.event(); err != nil {
 		return nil, err
@@ -3728,7 +3738,7 @@ func TestFragmentFixer_NumberedCopiesCutAtEveryStep(t *testing.T) {
 				f, r, closeCut := newCutFixture(t, sh.org, sh.vg)
 				cs := &cutStore{PebbleStore: f.s, at: at, history: full}
 				f.applyOp("op-cut", fragFixerID)
-				w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut")
+				w := repairs.NewWriter(cs, cs, fragFixerID, "bulk_update", "repairs-").WithJournal(cs, cs, "op-cut").WithCredits(cs)
 				err := newFragmentFixer(f.p).Apply(context.Background(), w, r)
 				if !cs.hit {
 					require.NoError(t, err, "event %d never reached", at)

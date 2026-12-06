@@ -172,7 +172,7 @@ func TestRegistry_APIKeyCannotSetLocal(t *testing.T) {
 	if _, ok := e.stored(t, signalRef); ok {
 		t.Fatal("the refused Put wrote a row")
 	}
-	got := mustPut(t, apiKey(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+	got := mustPut(t, apiKey(), r, signal("http://192.0.2.20/"), nil)
 	if got.Origin != integrations.OriginAPI || got.Local {
 		t.Errorf("an API key's write = %+v", got)
 	}
@@ -206,7 +206,7 @@ func TestRegistry_LocalNeedsAdmin(t *testing.T) {
 	if res, err := r.Test(admin(), local, cred("alfred-1")); err != nil || !res.OK {
 		t.Errorf("an admin testing a Local config: %+v, %v", res, err)
 	}
-	mustPut(t, admin(), r, local, cred("alfred-1"))
+	mustPut(t, admin(), r, local, nil)
 	if row, _ := e.stored(t, signalRef); !row.Config.Local || row.LocalOrigin != "url=http://192.0.2.20:80" {
 		t.Errorf("the admin's Local = %v bound to %q", row.Config.Local, row.LocalOrigin)
 	}
@@ -247,7 +247,7 @@ func TestAuthOff_LocalNotSettable(t *testing.T) {
 	if _, err := r.Put(authOff(), local, nil); !errors.Is(err, integrations.ErrForbidden) {
 		t.Fatalf("auth off setting Local: err = %v", err)
 	}
-	got := mustPut(t, authOff(), r, signal("http://192.0.2.20/"), cred("alfred-1"))
+	got := mustPut(t, authOff(), r, signal("http://192.0.2.20/"), nil)
 	if got.Origin != integrations.OriginUI || got.Local {
 		t.Errorf("an auth-off write = %+v", got)
 	}

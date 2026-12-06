@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/STATE.md -->
-<!-- version: 1.62.0 -->
+<!-- version: 1.62.1 -->
 <!-- guid: 621bd548-9bb0-45e1-8e7b-31d3f7ef650e -->
 <!-- last-edited: 2026-12-05 -->
 
@@ -201,7 +201,7 @@ R2-01, R3-01, R3-02, R3-03, R3-04, R3-05.
 | W28 | R1-25 | #4522 `9c1bc411b` | T4: offline restore and reset. Merged 2026-11-09 15:17 EST, deployed 15:20, healthy. Supersedes #4510, #4516 and #4518 |
 | W28 | R1-25 follow-up | #4526 `46e2fee46` | SF-1 and N-1 to N-4 from the review. Merged 2026-11-09 16:14 EST; supersedes #4525; deployed with #4528 at 18:37. Not a plan row |
 | W29 | R1-26 | #4528 `7912f4a52` | rename `internal/database` to `internal/books/store` (import paths first, then the type-name strings and repo-relative paths). Merged 2026-11-09 18:35 EST, deployed, healthy |
-| W30 | R1-27 | #4531 `fde1867cd` | deploy and rollback tooling. Supersedes #4523, #4527 and #4530 (and the draft #4519). Merged 2026-11-09 19:20 EST, deployed, healthy. Owner action pending: move the non-`Environment` lines from `deploy/local.conf` to `host.conf` and install the root-owned rollback helpers per `docs/system/deploy-and-gpu-ops.md` |
+| W30 | R1-27 | #4531 `fde1867cd` | deploy and rollback tooling. Supersedes #4523, #4527 and #4530 (and the draft #4519). Merged 2026-11-09 19:20 EST, deployed, healthy. Owner action done: `host.conf` installed 2026-11-21, the root-owned rollback helpers 2026-11-21, P6's reinstall 2026-12-02 (verified on the host 2026-12-05) |
 | W31 | R1-28 | #4532 `b571caa6a` | `unit-lifecycle` CI job (fake-migration and staged-restore cells, swap.lock state-directory rules). Supersedes #4524 (and the draft #4520). Merged 2026-11-09 19:57 EST, deployed, healthy |
 | W32 | R1-31 | #4533 | R1's executive summary (docs only). Supersedes #4529. Merged 2026-11-09 |
 | W33 | OWNER-03 | — | owner-ordered run 2026-11-10: P12 Branch A; R1 production release **v0.224.0** (run 42777399688, `release-type=minor`, tag `d977adb1c`), R1 release-note lines prepended; deployed `v0.224.0-1-ga9d9f2136`, `/health` ready; smoke run skipped; kept; `RELEASE_FREEZE` deleted; recorded on #4382 |
@@ -290,7 +290,7 @@ start as soon as their dependencies merge, announced on #4382, still running alo
 
 ## Blockers
 
-None for agents. R0 complete (6/6). R1 complete (37/37 rows merged): the 32 listed through R1-24 plus R1-25, R1-26, R1-27, R1-28 and R1-31. The owner action from R1-27 (host.conf and the root-owned rollback helpers) is pending.
+None for agents. R0 complete (6/6). R1 complete (37/37 rows merged): the 32 listed through R1-24 plus R1-25, R1-26, R1-27, R1-28 and R1-31. The owner action from R1-27 (host.conf and the root-owned rollback helpers) is done, verified on the host 2026-12-05.
 
 Open owner item (2026-11-10): F2-06's storage DataStep seam was built under a STOP override (the brief's STOP condition was overridden to land it). The owner's after-the-fact sign-off on that seam is open; it is recorded here and is not decided by the agents.
 

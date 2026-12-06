@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_jobs_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5a2f9c18-d3e7-4b46-a081-c9e47f1b6d25
-// last-edited: 2026-11-20
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -185,6 +185,7 @@ func jobsCalls(bookID string) map[string]func(w jobs.Store) {
 		"MintOrGetSyncID":       func(w jobs.Store) { _, _ = asCaps(w).MintOrGetSyncID(bookID) },
 		"RecordSyncMerge":       func(w jobs.Store) { _ = asCaps(w).RecordSyncMerge(bookID, bookID) },
 		"MintOrGetSyncFileID":   func(w jobs.Store) { _, _ = asCaps(w).MintOrGetSyncFileID(bookID, "f") },
+		"RepointSyncFile":       func(w jobs.Store) { _ = asCaps(w).RepointSyncFile(bookID, "a", "b") },
 		"RepointSyncFileToBook": func(w jobs.Store) { _ = asCaps(w).RepointSyncFileToBook(bookID, bookID, "f") },
 		"CreateBookmark": func(w jobs.Store) {
 			_ = asCaps(w).CreateBookmark(progress.Bookmark{UserID: "u", ItemID: bookID, TimeSec: 1})
@@ -233,7 +234,6 @@ func jobsRefusedCalls(bookID string) map[string]func(w jobs.Store) error {
 			return err
 		},
 		"RemoveBookTagsByPrefix": func(w jobs.Store) error { return asCaps(w).RemoveBookTagsByPrefix(bookID, "p", "s") },
-		"RepointSyncFile":        func(w jobs.Store) error { return asCaps(w).RepointSyncFile(bookID, "a", "b") },
 		"RepointSyncItem":        func(w jobs.Store) error { return asCaps(w).RepointSyncItem(bookID, bookID) },
 		"ReplaceUserPositions":   func(w jobs.Store) error { return asCaps(w).ReplaceUserPositions("u", bookID, nil) },
 		"RevertBookToVersion": func(w jobs.Store) error {

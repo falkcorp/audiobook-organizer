@@ -493,9 +493,26 @@ Transcript check (rule 12):
   "epilogue", or a fuzzy match on the provider's chapter title) within ±N s of the
   boundary. Record per-boundary offset; if the provider set is consistently shifted by
   the same amount (intro stripped), apply that shift and record it, per 3.3.
-- A set passes when ≥ X% of boundaries match (X from phase 0; books whose chapters are
-  not announced, e.g. some non-fiction, need the silence evidence instead — record which).
-- Failure is a refusal recorded with the per-boundary numbers, then the next rung.
+- A set passes when ≥ X% of boundaries match (X from phase 0; X is 70% by default). A
+  set that misses X is told apart by what the transcript shows, because "the narrator
+  does not announce chapters" is not evidence against a set (books whose chapters are
+  not announced, e.g. some non-fiction, need the silence evidence instead — record which):
+  - `pass` / `shift_suggested`: at least X% of boundaries match (the shift is applied and
+    recorded when the matched ones agree on one offset).
+  - `fail`: the set misses X and is not merely unannounced: a chapter heading is heard
+    away from every boundary, or no more than half the boundaries lack an announcement
+    (the rest are announced wrongly or off by more than the tolerance). Failure is a refusal
+    recorded with the per-boundary numbers, then the next rung.
+  - `unannounced`: most boundaries (default more than 50%) have narration but no
+    announcement, and no heading is heard anywhere else. The set is neither confirmed nor
+    refuted; it falls to the silence evidence rather than being refused.
+  - `incomplete`: the worker could not be asked or its answer cannot be used, including
+    "no speech recognised at most boundaries" (default more than 50% silent), which is a
+    worker that heard nothing, not a narrator that announced nothing. Never evidence
+    about the chapters; asked again by a later run.
+- Recall signal: every verdict also counts the chapter headings spoken in the windows
+  that no boundary of the set reaches (`unmatched_headings`). A set can pass at 70% and
+  still skip chapters; the count is what shows it, and it is recorded on passes too.
 - Where it runs: transcription is a DECODE, so never on the production server. Use the
   Mac Metal Whisper worker (`docs/plans/2026-08-28-metal-whisper-worker.md`,
   `internal/transcribe/remote.go` protocol) or the niced whisper worker allowed on u0

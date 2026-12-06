@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage.go
-// version: 1.7.3
+// version: 1.8.0
 // guid: 3a4b5c6d-7e8f-9012-abcd-ef1234567890
-// last-edited: 2026-11-15
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -162,13 +162,36 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 	// "exact" layer also covers ISBN / file-hash / duration emitters — for a
 	// pre-T015 nil-breakdown row that provenance is unknowable, which is why
 	// the title-identity evidence is required rather than layer alone.
+	//
+	// A pair the books THEMSELVES say is one work never reaches the purge,
+	// whatever its ScoreBreakdown recorded: the exact-title emitter writes only
+	// its own title provenance, so a pair that also shares an ISBN or ASIN, or
+	// whose runtimes agree, arrives here with "no hard signal". Measured on
+	// production 2026-12-06: three of the five sampled "title_leak" pairs were
+	// real duplicates (one sharing ISBN-13 and ASIN, two with equal runtimes).
+	// A leak pairs DIFFERENT audio under one leaked title, so the title branch
+	// below also needs the runtimes to disagree; when either runtime is unknown
+	// the pair cannot be told apart from a duplicate and goes to review.
 	if c.Layer == "exact" {
-		if a.ITunesPersistentID != nil && b.ITunesPersistentID != nil {
-			return TriageClassTitleLeak, "both books are iTunes imports with exact-layer title match and no hard signal"
+		if id := sharedIdentifier(a, b); id != "" {
+			return TriageClassGenuine, "books share " + id + " (no hard signal on the row)"
 		}
-		if t := normalizedLeakTitle(a.Title); t != "" && t == normalizedLeakTitle(b.Title) {
-			return TriageClassTitleLeak, fmt.Sprintf(
+		leakReason := ""
+		if a.ITunesPersistentID != nil && b.ITunesPersistentID != nil {
+			leakReason = "both books are iTunes imports with exact-layer title match and no hard signal"
+		} else if t := normalizedLeakTitle(a.Title); t != "" && t == normalizedLeakTitle(b.Title) {
+			leakReason = fmt.Sprintf(
 				"identical normalized title %q with exact-layer match and no hard signal (CONS-17 title leak)", t)
+		}
+		if leakReason != "" {
+			durA, durB, known := triageDurations(a, b)
+			switch {
+			case !known:
+				return TriageClassUnknown, "title-leak shape with an unknown or unreliable runtime on one side; a leak cannot be told from a duplicate"
+			case durationsAgree(durA, durB):
+				return TriageClassGenuine, fmt.Sprintf("title-leak shape but the runtimes agree within 2%% (%ds vs %ds): the same audio, not a leak", durA, durB)
+			}
+			return TriageClassTitleLeak, leakReason
 		}
 	}
 
@@ -177,6 +200,53 @@ func ClassifyCandidate(c database.DedupCandidate, a, b *database.Book) (TriageCl
 		return TriageClassUnknown, "pre-T015 candidate, no ScoreBreakdown"
 	}
 	return TriageClassUnknown, fmt.Sprintf("layer=%s, no hard signal, signals=%s", c.Layer, signalList(c))
+}
+
+// leakDurationTolerance is the runtime agreement that marks a pair as the same
+// audio: dedup's own duration-match tolerance (durationMatchTolerance, 2%).
+const leakDurationTolerance = 0.02
+
+// sharedIdentifier names an ISBN-10, ISBN-13 or ASIN both books carry, or "".
+func sharedIdentifier(a, b *database.Book) string {
+	same := func(x, y *string) bool {
+		if x == nil || y == nil {
+			return false
+		}
+		nx := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(*x), "-", ""))
+		ny := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(*y), "-", ""))
+		return nx != "" && nx == ny
+	}
+	switch {
+	case same(a.ISBN13, b.ISBN13):
+		return "ISBN-13 " + *a.ISBN13
+	case same(a.ISBN10, b.ISBN10):
+		return "ISBN-10 " + *a.ISBN10
+	case same(a.ASIN, b.ASIN):
+		return "ASIN " + *a.ASIN
+	}
+	return ""
+}
+
+// triageDurations returns both runtimes in seconds and whether both are known
+// and trustworthy (positive and not a CONS-17 milliseconds-as-seconds suspect).
+func triageDurations(a, b *database.Book) (int, int, bool) {
+	durA, durB := 0, 0
+	if a.Duration != nil {
+		durA = *a.Duration
+	}
+	if b.Duration != nil {
+		durB = *b.Duration
+	}
+	known := durA > 0 && durB > 0 && !isCons17Suspect(a) && !isCons17Suspect(b)
+	return durA, durB, known
+}
+
+func durationsAgree(x, y int) bool {
+	lo, hi := x, y
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	return float64(hi-lo) <= leakDurationTolerance*float64(hi)
 }
 
 // normalizedLeakTitle canonicalizes a title for the title-leak identity check:

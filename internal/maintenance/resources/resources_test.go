@@ -1,7 +1,7 @@
 // file: internal/maintenance/resources/resources_test.go
-// version: 1.0.8
+// version: 1.0.9
 // guid: 7b3c9e52-1d84-4a6f-9c07-e5a2f81d3b46
-// last-edited: 2026-11-19
+// last-edited: 2026-12-05
 
 package resources
 
@@ -150,6 +150,7 @@ var rowsPinned = map[string]string{
 	"MintOrGetSyncFileID":            "sync_identity",
 	"PruneBookSnapshots":             "books",
 	"ReassignExternalIDs":            "external_ids",
+	"RepointSyncFile":                "sync_identity",
 	"RepointSyncFileToBook":          "sync_identity",
 	"SaveOperationState":             "operations",
 	"SaveOperationSummaryLog":        "operations",

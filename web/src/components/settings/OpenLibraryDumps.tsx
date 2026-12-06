@@ -1,7 +1,7 @@
 // file: web/src/components/settings/OpenLibraryDumps.tsx
-// version: 2.2.5
+// version: 2.4.0
 // guid: e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-08-19
+// last-edited: 2026-12-06
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -30,7 +30,84 @@ import {
   OLDownloadProgress,
   OLUploadedFile,
 } from '../../services/api';
-import { useOperationsStore } from '../../stores/useOperationsStore';
+import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
+import { isTerminal } from '../../utils/operationPolling';
+
+type OpsState = ReturnType<typeof useOperationsStore.getState>;
+
+// A server-loaded op carries the def id in def_id (its `type` is only the tail,
+// e.g. "import"); the optimistic placeholder wrapTrigger inserts between the
+// click and the server's answer carries it in type. Matching the legacy short
+// type alone ('ol_dump_import') missed every server-loaded op.
+function opMatcher(defId: string, ...legacyTypes: string[]) {
+  return (op: ActiveOperation) =>
+    op.def_id === defId || op.type === defId || legacyTypes.includes(op.type);
+}
+const isDownloadOp = opMatcher('openlibrary.download');
+const isImportOp = opMatcher('openlibrary.import', 'ol_dump_import');
+
+/**
+ * Tracks one kind of background op for a button: whether it is running, and a
+ * callback when the watched op ends. "Running" is the OR of the start request in
+ * flight, the op the click started not having ended (covers the gap before the
+ * store hears of it), and a live op of that kind in the store (covers a page
+ * reload). The watcher runs off a store subscription so a finished op is caught
+ * even after it has left liveOperations; it adopts a live op found on load, but
+ * never a placeholder id, which the store renames when the start request returns.
+ */
+function useTrackedOp(
+  match: (op: ActiveOperation) => boolean,
+  onEnd: (op: ActiveOperation) => void
+) {
+  const [starting, setStarting] = useState(false);
+  const [opId, setOpId] = useState<string | null>(null);
+  const live = useOperationsStore((s) => s.liveOperations.find(match));
+  const tracked = useOperationsStore((s) => (opId ? s.operations[opId] : undefined));
+  const watchedRef = useRef<string | null>(null);
+  const onEndRef = useRef(onEnd);
+  useEffect(() => {
+    onEndRef.current = onEnd;
+  });
+
+  useEffect(() => {
+    const check = (state: OpsState) => {
+      if (!watchedRef.current) {
+        const found = state.liveOperations.find(match);
+        if (found && !found.id.startsWith('optimistic-')) watchedRef.current = found.id;
+      }
+      const id = watchedRef.current;
+      const op = id ? state.operations[id] : undefined;
+      if (!op || !isTerminal(op.status)) return;
+      watchedRef.current = null;
+      setOpId(null);
+      onEndRef.current(op);
+    };
+    check(useOperationsStore.getState());
+    return useOperationsStore.subscribe(check);
+  }, [match]);
+
+  const watch = useCallback((id: string | null | undefined) => {
+    if (!id) return;
+    watchedRef.current = id;
+    setOpId(id);
+  }, []);
+
+  const trackedRunning = !!opId && !(tracked && isTerminal(tracked.status));
+  return { running: starting || trackedRunning || !!live, starting, setStarting, watch };
+}
+
+/** Overall byte percentage across the dumps currently downloading, or null. */
+function downloadPercent(downloads: Record<string, OLDownloadProgress>): number | null {
+  let done = 0;
+  let total = 0;
+  for (const d of Object.values(downloads)) {
+    if (d.status !== 'downloading') continue;
+    if (d.total_size <= 0) return null;
+    done += d.downloaded;
+    total += d.total_size;
+  }
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : null;
+}
 
 function formatBytes(n: number): string {
   if (n < 0) return '?';
@@ -145,13 +222,10 @@ export function OpenLibraryDumps() {
   const [status, setStatus] = useState<OLDumpStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [downloading, setDownloading] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadType, setUploadType] = useState('editions');
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isUnmountedRef = useRef(false);
 
@@ -172,46 +246,35 @@ export function OpenLibraryDumps() {
     refresh();
   }, [refresh]);
 
-  // Detect running OL import on mount — read from v2 store (UOS-13).
-  useEffect(() => {
-    const ops = useOperationsStore.getState().activeOperations;
-    const running = ops.find(
-      (op) =>
-        op.type === 'ol_dump_import' && !['completed', 'failed', 'canceled'].includes(op.status)
-    );
-    if (running) {
-      setImporting(true);
-    }
-  }, []);
+  // refresh() clears the error on success, so a failure is set after it lands.
+  const reportEnd = useCallback(
+    (what: string) => (op: ActiveOperation) => {
+      void refresh().then(() => {
+        if (op.status !== 'completed' && !isUnmountedRef.current) {
+          setError(`${what} ${op.status}${op.message ? `: ${op.message}` : ''}`);
+        }
+      });
+    },
+    [refresh]
+  );
+  const download = useTrackedOp(isDownloadOp, reportEnd('Download'));
+  const imp = useTrackedOp(isImportOp, reportEnd('Import'));
+
+  const rowDownloading =
+    !!status?.downloads && Object.values(status.downloads).some((d) => d.status === 'downloading');
+  // A dump the status endpoint reports downloading also keeps the button busy.
+  const downloadActive = download.running || rowDownloading;
+  const startingDownload = download.starting;
+  const importing = imp.running;
 
   // Poll while downloading or importing
   useEffect(() => {
-    const hasActiveDownload =
-      status?.downloads && Object.values(status.downloads).some((d) => d.status === 'downloading');
-    if (hasActiveDownload || importing) {
-      pollRef.current = setInterval(() => {
-        refresh();
-        // Check if import operation is still running — read from v2 store (UOS-13).
-        if (importing) {
-          const ops = useOperationsStore.getState().activeOperations;
-          const running = ops.find(
-            (op) =>
-              op.type === 'ol_dump_import' &&
-              !['completed', 'failed', 'canceled'].includes(op.status)
-          );
-          if (!running) {
-            setImporting(false);
-          }
-        }
-      }, 3000);
-    } else if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [status?.downloads, importing, refresh]);
+    if (!downloadActive && !importing) return;
+    const id = setInterval(() => {
+      refresh();
+    }, 3000);
+    return () => clearInterval(id);
+  }, [downloadActive, importing, refresh]);
 
   // Cleanup download timeout on unmount
   useEffect(() => {
@@ -225,10 +288,11 @@ export function OpenLibraryDumps() {
   }, []);
 
   const handleDownload = async () => {
-    setDownloading(true);
+    download.setStarting(true);
     setError(null);
     try {
-      await startOLDumpDownload();
+      const result = await startOLDumpDownload();
+      download.watch(result?.operation_id);
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
@@ -241,24 +305,24 @@ export function OpenLibraryDumps() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Download failed');
     } finally {
-      setDownloading(false);
+      download.setStarting(false);
     }
   };
 
   const handleImport = async () => {
-    setImporting(true);
+    imp.setStarting(true);
     setError(null);
     try {
+      // startOLDumpImport goes through wrapTrigger, which already puts the op in
+      // the operations store for the bell; a startPolling call here replaced the
+      // reconciled op with a legacy-typed copy and toasted "started" twice.
       const result = await startOLDumpImport();
-      // Track in operations store for the bell indicator
-      if (result?.operation_id) {
-        useOperationsStore.getState().startPolling(result.operation_id, 'ol_dump_import');
-      }
+      imp.watch(result?.operation_id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed');
-      setImporting(false);
+    } finally {
+      imp.setStarting(false);
     }
-    // Don't set importing=false here — polling will detect when it finishes
   };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -292,6 +356,12 @@ export function OpenLibraryDumps() {
 
   const dl = status?.downloads || {};
   const uf = status?.uploaded_files || {};
+  const pct = downloadPercent(dl);
+  const downloadLabel = startingDownload
+    ? 'Starting…'
+    : downloadActive
+      ? `Downloading…${pct !== null ? ` ${pct}%` : ''}`
+      : 'Download Latest Dumps';
 
   return (
     <Box>
@@ -329,8 +399,14 @@ export function OpenLibraryDumps() {
       </Box>
 
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button variant="contained" size="small" onClick={handleDownload} disabled={downloading}>
-          {downloading ? 'Starting...' : 'Download Latest Dumps'}
+        <Button
+          variant="contained"
+          size="small"
+          onClick={handleDownload}
+          disabled={downloadActive}
+          startIcon={downloadActive ? <CircularProgress size={14} color="inherit" /> : undefined}
+        >
+          {downloadLabel}
         </Button>
         <Button variant="outlined" size="small" onClick={handleImport} disabled={importing}>
           {importing ? 'Importing...' : 'Import to Local DB'}

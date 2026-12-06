@@ -1,7 +1,7 @@
 // file: web/src/App.tsx
-// version: 1.34.0
+// version: 1.35.0
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-11-08
+// last-edited: 2026-12-06
 import { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
 import { STORAGE_KEYS } from './lib/storageKeys';
 import { Routes, Route, Navigate, useLocation } from 'react-router';
@@ -18,6 +18,7 @@ import { AcceptInvite } from './pages/AcceptInvite';
 import { TempLogin } from './pages/TempLogin';
 import { NotFound } from './pages/NotFound';
 import { ABS_REDIRECTS } from './utils/absRedirects';
+import { isMobilePath } from './mobile/paths';
 import { eventSourceManager } from './services/eventSourceManager';
 import { useAuth } from './contexts/AuthContext';
 import { useOperationsStore } from './stores/useOperationsStore';
@@ -67,6 +68,9 @@ const TrashedVersions = lazy(() => import('./pages/TrashedVersions'));
 const ReviewWorkspace = lazy(() =>
   import('./components/review/ReviewWorkspace').then((m) => ({ default: m.ReviewWorkspace }))
 );
+// The phone-first admin PWA (docs/plans/2026-12-06-mobile-admin-pwa.md). Its own
+// chunk, rendered outside MainLayout.
+const MobileApp = lazy(() => import('./mobile/MobileApp'));
 
 function App() {
   const auth = useAuth();
@@ -261,8 +265,37 @@ function App() {
       {requiresLogin ? (
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route
+            path="*"
+            element={
+              <Navigate
+                to="/login"
+                replace
+                // Only /m carries its path through login, so the installed
+                // home-screen app returns to itself. The desktop redirect is
+                // unchanged.
+                state={
+                  isMobilePath(location.pathname)
+                    ? { from: location.pathname + location.search }
+                    : undefined
+                }
+              />
+            }
+          />
         </Routes>
+      ) : isMobilePath(location.pathname) ? (
+        <Suspense fallback={<CircularProgress sx={{ m: 4 }} />}>
+          <Routes>
+            <Route
+              path="/m/*"
+              element={
+                <ErrorBoundary>
+                  <MobileApp />
+                </ErrorBoundary>
+              }
+            />
+          </Routes>
+        </Suspense>
       ) : (
         <MainLayout>
           <Suspense fallback={<CircularProgress sx={{ m: 4 }} />}>

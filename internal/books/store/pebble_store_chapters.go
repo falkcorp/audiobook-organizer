@@ -160,19 +160,67 @@ type ChapterSetScanner interface {
 	// decode is an error naming its key, not a skipped row: a queue built over a
 	// table it could not fully read would under-report.
 	ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error
-	// ChapterGeneration is a counter that moves on every chapter write
-	// (SaveChaptersForBook, DeleteChaptersForBook) and every write of a
-	// chapters.refused review item. Read it BEFORE a scan: a result built from a
-	// scan is then current as of that generation or newer, never older, so a cache
-	// keyed on it can only be too eager to rebuild, not stale. It counts this
-	// process's writes; it does not see the engine's other writers.
+	// ChapterGeneration is a counter that moves on every write to the two stores
+	// the chapter review queue reads: the chapter table (SaveChaptersForBook and
+	// DeleteChaptersForBook; a DeleteBook moves ListingGeneration instead) and the
+	// chapters.refused review items (every upsert that wrote, decision, claim and
+	// delete, and a RebuildReviewStatusIndex that wrote). Read it BEFORE a scan: a
+	// result built from a scan is then current as of that generation or newer,
+	// never older, so a cache keyed on it can only be too eager to rebuild, not
+	// stale. It counts this process's writes only (another process on the same
+	// engine is invisible to it), and not book, book-file or version rows: those
+	// move ListingGeneration, which a cache of the queue compares as well.
 	ChapterGeneration() uint64
+	// ListingGeneration is ChapterGeneration for the rest of what the queue lists
+	// from (not the older LibraryGeneration, which deliberately ignores book-file
+	// writes). It moves only for a write that changes a field the queue reads: a
+	// book written with a different title, author_id or soft-delete flag, a book
+	// created or deleted; a book file created, deleted, or written with a different
+	// book_id, version_id, retired flag, duration, title, path or original
+	// filename; an author created, deleted or renamed; a version write that
+	// changes which version of a book is active. It does NOT move for the writes a
+	// library scan makes on every file (scan-cache stamps, fingerprints, hashes),
+	// nor for credits, series, narrators, works, import paths, aliases or blocked
+	// hashes. Where a write cannot be compared with the row it replaces it moves.
+	// The field list is in listing_fields.go. Read both counters BEFORE a scan and
+	// compare both: a result is current only when neither has moved past what it
+	// was built from. It counts this process's writes only.
+	ListingGeneration() uint64
+	// ActiveVersionIDs returns each book's active version ID, for the books that
+	// have one (the idx:bv:active: index): one prefix scan, so a derivation over
+	// the whole library need not ask per book. A book absent from the map has no
+	// active version.
+	ActiveVersionIDs() (map[string]string, error)
 }
 
 var _ ChapterSetScanner = (*PebbleStore)(nil)
 
 // ChapterGeneration implements ChapterSetScanner.
 func (p *PebbleStore) ChapterGeneration() uint64 { return p.chapterGen.Load() }
+
+// ListingGeneration implements ChapterSetScanner. It is bumped by the memdb
+// write-through helpers that replace a book, book-file or author row
+// (memSyncListing in memdb_sync.go, when a listed field differs) and by the book
+// version writers when the active version changes (pebble_store.go).
+func (p *PebbleStore) ListingGeneration() uint64 { return p.listingGen.Load() }
+
+// ActiveVersionIDs implements ChapterSetScanner with one prefix iterator.
+func (p *PebbleStore) ActiveVersionIDs() (map[string]string, error) {
+	prefix := []byte("idx:bv:active:")
+	iter, err := p.db.NewIter(&pebble.IterOptions{LowerBound: prefix, UpperBound: prefixEnd(prefix)})
+	if err != nil {
+		return nil, fmt.Errorf("pebble scan active versions: %w", err)
+	}
+	defer iter.Close()
+	out := map[string]string{}
+	for ok := iter.First(); ok; ok = iter.Next() {
+		out[string(iter.Key()[len(prefix):])] = string(iter.Value())
+	}
+	if err := iter.Error(); err != nil {
+		return nil, fmt.Errorf("pebble scan active versions: %w", err)
+	}
+	return out, nil
+}
 
 // ScanChapterSets implements ChapterSetScanner with one prefix iterator.
 func (p *PebbleStore) ScanChapterSets(fn func(bookID string, chapters []Chapter) error) error {

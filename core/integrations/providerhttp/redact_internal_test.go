@@ -1,7 +1,7 @@
 // file: core/integrations/providerhttp/redact_internal_test.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 6f1fdc2e-3b2b-4a8b-a3a5-2d8f9e0b7d11
-// last-edited: 2026-11-12
+// last-edited: 2026-12-06
 
 package providerhttp
 
@@ -110,8 +110,8 @@ func TestScrubURL_Leaks(t *testing.T) {
 		{"valueless", "https://h.test/x?key&q=1", "https://h.test/x?key&q=1"},
 		{"userinfo", "https://alfred:" + s + "@h.test/x", "https://REDACTED@h.test/x"},
 		{"fragment", "https://h.test/x#access_token=" + s, "https://h.test/x"},
-		{"bot token path", "https://h.test/bot123456:AAEhBOweik6ad9r_QXMENQjcrTu-oLrbSZ8/getMe", "https://h.test/bot123456:REDACTED/getMe"},
-		{"bot token path no prefix", "https://h.test/123456:AAEhBOweik6ad9r_QXMENQjcrTu/x", "https://h.test/123456:REDACTED/x"},
+		{"bot token path", "https://h.test/bot123456:FAKE-not-a-real-token/getMe", "https://h.test/bot123456:REDACTED/getMe"},
+		{"bot token path no prefix", "https://h.test/123456:FAKE_not_a_token/x", "https://h.test/123456:REDACTED/x"},
 		{"author survives", "https://h.test/x?author=Bruce&q=1", "https://h.test/x?author=Bruce&q=1"},
 		{"time of day in path", "https://h.test/at/12:30:45/x", "https://h.test/at/12:30:45/x"},
 		{"unparseable query", "http://alfred:p[ss@h.test/x?key=" + s, "http://h.test"},

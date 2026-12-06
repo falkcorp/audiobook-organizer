@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g4.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7b1e4a68-9d32-4c05-8f17-e60a3c92d5b1
-// last-edited: 2026-11-20
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -331,6 +331,18 @@ func (w *booksT6G4Writer) ModifyBook(id string, fn func(*database.Book) error) (
 		return e
 	})
 	return b, err
+}
+
+// RepointSyncFile is headT6G4Writer.RepointSyncFile through the gate. A source
+// store without the sync-file keyspace has nothing to repoint.
+func (w *booksT6G4Writer) RepointSyncFile(bookID, oldFileID, newFileID string) error {
+	sf := database.AsSyncFileStore(w.src)
+	if sf == nil {
+		return nil
+	}
+	return w.gate.do(runless(), "RepointSyncFile", bookRef(bookID), func(context.Context) error {
+		return sf.RepointSyncFile(bookID, oldFileID, newFileID)
+	})
 }
 
 func (w *booksT6G4Writer) RecomputeBookAggregates(bookID string) error {

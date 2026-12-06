@@ -1,14 +1,15 @@
 # file: .github/workflows/nightly.yml
-# version: 1.8.1
+# version: 1.9.0
 # guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Nightly full CI: reusable-ci.yml's build, lint and workflow checks (its tests
 # are off, see skip-tests), the repo's own sharded Go suites (go-short-shards
 # and go-fixture-shards, one definition shared with ci.yml, summarised by
 # nightly-go-summary), core's non-short tests (the core-nightly job) and the
 # production-shaped store's boot-time measurement (the production-shaped-store
-# job). Runs on a schedule.
+# job), and the same on the R2-shaped store the R3 upgrade floor boots (the
+# production-shaped-store-r2 job). Runs on a schedule.
 # Does NOT run on PRs — use ci.yml (minimal/fast) for PR feedback.
 name: Nightly Full CI
 
@@ -65,7 +66,7 @@ jobs:
   # skips, under -race, from core/ alone like core-ci.
   core-nightly:
     name: Core nightly tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -106,7 +107,10 @@ jobs:
   # extraction-gates.yml, and both run scripts/ci/run_production_shaped_store.sh.
   production-shaped-store:
     name: production-shaped-store
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
+    # go.sum digest for go-cache-gc.
+    outputs:
+      gocache-sums: ${{ steps.gocache.outputs.sums }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -210,7 +214,7 @@ jobs:
   go-short-shards:
     name: Nightly Go Tests (short, race) shard ${{ matrix.shard }}
     needs: shard-matrix
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -307,7 +311,7 @@ jobs:
   go-fixture-shards:
     name: Nightly Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: shard-matrix
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -513,3 +517,90 @@ jobs:
         run: |
           python3 scripts/ci/require_all_success.py \
             "shard-matrix=$MATRIX" "go-short-shards=$SHORT" "go-fixture-shards=$FIXTURE"
+
+  # After this workflow's Go cache savers: delete main's entries they
+  # superseded (an older slot, go.sum or Go version of the same flavour, once
+  # an entry for the current go.sum is present), then print every main entry's
+  # size against scripts/ci/go_cache_gc.py's budget table, warning at 25% over
+  # and on a flavour with no main entry (evicted). Its own job because it holds
+  # the workflow's only `actions: write`, and it runs no test or repo build.
+  go-cache-gc:
+    name: go-cache-gc
+    needs: [production-shaped-store]
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout (scripts/ci only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - name: Delete superseded Go cache entries and report sizes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SUMS_0: ${{ needs.production-shaped-store.outputs.gocache-sums }}
+        run: >-
+          python3 scripts/ci/go_cache_gc.py main-gc --repo "$REPO"
+          --sums "$SUMS_0"
+          --family build:plain
+
+  # The R2-shaped scale gate, every night (R3-02e-1's survivor): the frozen R2
+  # fixture grown to the owner's P1 counts, the generator's own cell first, then
+  # the current build's boot on the full-size store and the scale invariants on
+  # it. production-shaped-store above boots an R0-derived store the R3 upgrade
+  # floor refuses and is retired with the cutover steps; this job is the one
+  # that stays. The same job runs on production-shaped-store's triggers in
+  # extraction-gates.yml, and both run scripts/ci/run_production_shaped_store_r2.sh.
+  production-shaped-store-r2:
+    name: production-shaped-store-r2
+    runs-on: ubuntu-latest
+    # 30, the same cap as the extraction-gates copy of this job (09 §9.2.10): the
+    # same script, 15m56s here and 15m02s there on 2026-11-28.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # Restore only: nightly.yml's production-shaped-store is plain's one
+      # saver (flavour table in ci.yml's header).
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
+
+      - name: Install system packages
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: Generate the R2-shaped store and measure the boot
+        env:
+          R2STORE_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-r2-out
+        run: scripts/ci/run_production_shaped_store_r2.sh
+
+      - name: Upload boot_time.json and the generator report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-shaped-r2-boot-time
+          path: ${{ runner.temp }}/r2-shaped-r2-out
+          if-no-files-found: warn

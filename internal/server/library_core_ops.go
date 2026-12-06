@@ -43,6 +43,29 @@ type libraryOrganizeParams struct {
 	// whole library. omitzero still omits nil, so today's bytes are unchanged.
 	BookIDs            []string `json:"book_ids,omitzero"`
 	FetchMetadataFirst bool     `json:"fetch_metadata_first"`
+	// RequireReadableAudio asks for the organize audio gate on a run that names
+	// its books, where it is otherwise off (see organizeEnforcesAudioGate). Set
+	// by an enqueuer acting on its own initiative for specific books, such as
+	// import's auto_organize; a user's explicit pick leaves it unset.
+	RequireReadableAudio bool `json:"require_readable_audio,omitempty"`
+}
+
+// organizeEnforcesAudioGate reports whether a library.organize run holds back
+// books whose audio shows a recorded fault (organizer.Request.RequireReadableAudio).
+//
+// The rule is about who chose the books. A run that names none (the scheduled
+// library_organize task, the "organize library" action, a folder_path scope)
+// chose them by sweep, so it is automatic and bulk and the gate is on: without
+// it the nightly run copied and version-linked, hours later, exactly the books
+// the post-scan hook had just held back. A run that names its books
+// (BookIDs) was a person picking them, or an automation acting for one, and the
+// person's pick stands: the gate is off, unless the enqueuer says otherwise by
+// setting RequireReadableAudio, which is what an automatic enqueuer such as
+// import's auto_organize does. The explicit paths that never come through this
+// op (the single-book organize handler, batch save, organize-when-scanned,
+// in-place re-organize) are user requests for one book and are not gated.
+func organizeEnforcesAudioGate(p libraryOrganizeParams) bool {
+	return len(p.BookIDs) == 0 || p.RequireReadableAudio
 }
 
 type libraryTranscodeParams struct {
@@ -266,6 +289,16 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 		OnOrganizeTally: func(counts map[string]int) {
 			if err := setResult(map[string]any{"organize_outcomes": counts}); err != nil {
 				env.Log(slog.LevelWarn, "library.scan: could not persist the organize outcome counts",
+					slog.String("error", err.Error()))
+			}
+		},
+		// What the run left for a later scan (torrents still downloading,
+		// files held back while Deluge could not be asked, new files that
+		// could not be read). Not failures; the counts are on the result so
+		// "my torrent never showed up" is answerable without the log.
+		OnDeferrals: func(t scanner.DeferralTally) {
+			if err := setResult(map[string]any{"deferred": t}); err != nil {
+				env.Log(slog.LevelWarn, "library.scan: could not persist the deferred-file counts",
 					slog.String("error", err.Error()))
 			}
 		},
@@ -558,10 +591,11 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 					return fmt.Errorf("library.organize: decode params: %w", err)
 				}
 			}
-			return libraryOrganizeCore(ctx, p, libraryOrganizeEnv{
+			_, err := libraryOrganizeCore(ctx, p, libraryOrganizeEnv{
 				t7Env:  t7HeadEnv(reporter, true),
 				Writer: headLibraryOrganize{s: s},
 			})
+			return err
 		},
 	}
 }
@@ -570,8 +604,10 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 // files into the canonical layout and updates the rows that point at them. It is
 // the server's organize service.
 type libraryOrganizeWriter interface {
-	// PerformOrganize organizes req's books (or the library).
-	PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) error
+	// PerformOrganize organizes req's books (or the library) and returns the
+	// run's counts: what was organized, failed and held back. The Stats is nil
+	// only when the run failed before organizing anything.
+	PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) (*organizer.Stats, error)
 }
 
 // libraryOrganizeEnv is what the shared organize core takes from its shell.
@@ -583,13 +619,61 @@ type libraryOrganizeEnv struct {
 // headLibraryOrganize is HEAD's organize side: the server's organize service.
 type headLibraryOrganize struct{ s *Server }
 
-func (h headLibraryOrganize) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) error {
-	return h.s.organizeService.PerformOrganize(ctx, req, log)
+func (h headLibraryOrganize) PerformOrganize(ctx context.Context, req *OrganizeRequest, log logger.Logger) (*organizer.Stats, error) {
+	return h.s.organizeService.PerformOrganizeStats(ctx, req, log)
+}
+
+// organizeResult is library.organize's result document: the run's counts. The
+// held books are in it by reason because they are the part a run does not
+// otherwise show: they are not failures and not in "total" (the run never
+// attempted them), so without this a nightly run that held every book looked
+// like one that had nothing to do. "conflicts" are the destination outcomes
+// (adopted, suffixed, ...) the post-scan hook reports as organize_outcomes.
+func organizeResult(stats *organizer.Stats) map[string]any {
+	out := map[string]any{
+		"organized":       stats.Organized,
+		"re_organized":    stats.ReOrganized,
+		"already_correct": stats.AlreadyCorrect,
+		"skipped":         stats.Skipped,
+		"failed":          stats.Failed,
+		"total":           stats.Total,
+		"held_total":      0,
+	}
+	if len(stats.Held) > 0 {
+		held := make(map[string]int, len(stats.Held))
+		total := 0
+		for reason, n := range stats.Held {
+			held[reason] = n
+			total += n
+		}
+		out["held"] = held
+		out["held_total"] = total
+	}
+	conflicts := make(map[string]int)
+	for outcome, n := range stats.Collisions {
+		// Collisions[o] counts every book with outcome o, the filter's held books
+		// (Held[o]) included; conflicts is what is left, the books that reached
+		// the per-book step and ended in o (a folder-scope skip, a re-check hold).
+		if rest := n - stats.Held[outcome]; rest > 0 {
+			conflicts[outcome] = rest
+		}
+	}
+	if len(conflicts) > 0 {
+		out["conflicts"] = conflicts
+	}
+	if stats.Canceled {
+		out["canceled"] = true
+	}
+	return out
 }
 
 // libraryOrganizeCore is the body of library.organize, shared by HEAD's shell
 // and the native kind.
-func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libraryOrganizeEnv) error {
+//
+// It returns the run's result document (organizeResult), nil when the run failed
+// before organizing anything, and hands it to env.SetResult where the shell has
+// one, as the scan core does: the native shell has none and returns it instead.
+func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libraryOrganizeEnv) (map[string]any, error) {
 	opID := ulid.Make().String()
 
 	// Create operation context for structured logging
@@ -616,10 +700,25 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 		FetchMetadataFirst: p.FetchMetadataFirst,
 		OperationID:        opID,
 		// Per-book scan lock: a running scan never reads a book while
-		// this organize moves it (organizer.organizeBooksOpts).
+		// this organize moves it (organizer.organizeBooksHeld).
 		LockBooksAgainstScan: true,
+		// Automatic and bulk runs honour the audio gate, a user's explicit
+		// pick does not: organizeEnforcesAudioGate says which is which.
+		RequireReadableAudio: organizeEnforcesAudioGate(p),
 	}
-	err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
+	stats, err := env.Writer.PerformOrganize(ctx, organizeReq, operations.LoggerFromReporter(env.reporter()))
+	// The counts are recorded whatever the outcome: a cancelled or failed run
+	// still organized, held and failed some books, and they are the evidence.
+	var result map[string]any
+	if stats != nil {
+		result = organizeResult(stats)
+		if env.SetResult != nil {
+			if serr := env.SetResult(maps.Clone(result)); serr != nil {
+				env.Log(slog.LevelWarn, "library.organize: could not persist the organize counts",
+					slog.String("error", serr.Error()))
+			}
+		}
+	}
 	// A cancelled run is not a failed one. PerformOrganize returns an
 	// error for both now (it used to return nil unconditionally, so a
 	// total failure was recorded as success), and marking a deliberate
@@ -629,16 +728,16 @@ func libraryOrganizeCore(ctx context.Context, p libraryOrganizeParams, env libra
 	if errors.Is(err, organizer.ErrOrganizeCanceled) {
 		op.SetStatus("canceled")
 		logger.InfoCtx(ctx, "library organize canceled", "err", err)
-		return err
+		return result, err
 	}
 	if err != nil {
 		op.SetStatus("failed")
 		logger.ErrorCtx(ctx, "library organize failed", "err", err)
-		return err
+		return result, err
 	}
 	op.SetStatus("success")
 	logger.InfoCtx(ctx, "library organize complete", "book_count", len(p.BookIDs))
-	return nil
+	return result, nil
 }
 
 // libraryOrganizeNative is the native books.library.organize kind. HEAD has no
@@ -647,24 +746,24 @@ func (s *Server) libraryOrganizeNative(deps t7Deps, sched func(tasks.Kind) *task
 	kind := t7KindFor(libraryOrganizeOpID)
 	c := t7Common(s.libraryOrganizeDef(), sched)
 	c.Effects = t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResMetadataCache, ops.ResActivity)
-	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
+	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
-		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
+		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
 			if err := t7LiveOnly(rc, kind); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			p, err := t7DecodeNative[libraryOrganizeParams](kind, raw)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			if err := t7NeedStore(kind, deps); err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
 			w, err := t7NewWriter(kind, deps, rc)
 			if err != nil {
-				return struct{}{}, err
+				return nil, err
 			}
-			return struct{}{}, libraryOrganizeCore(rc.Context(), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
+			return libraryOrganizeCore(rc.Context(), p, libraryOrganizeEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
 }

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,7 +77,7 @@ type OrganizerBookFileStore interface {
 	// partial failure cannot leave the organized copy owning some of its audio.
 	BatchCreateBookFiles(files []*database.BookFile) error
 	// GetBookFilesForIDsCore reads every candidate's rows in one call, for the
-	// folder scope (scopeBooks, and the per-book re-check in organizeBooksOpts).
+	// folder scope (scopeBooks, and the per-book re-check in organizeBooksHeld).
 	GetBookFilesForIDsCore(bookIDs []string) (map[string][]database.BookFileCore, error)
 }
 
@@ -156,6 +157,9 @@ var ErrFetchSkippedRetired = errors.New("organize: metadata fetch skipped, book 
 type Service struct {
 	db            Store
 	organizeHooks OrganizeHooks
+	// audioRetries remembers when the audio gate last re-measured each failed
+	// row (audio_gate_retry.go). Zero value ready.
+	audioRetries audioRetryLedger
 	// ScanEnqueuer enqueues a background library scan. Wired by the server
 	// package after construction to avoid a circular import.
 	ScanEnqueuer func(ctx context.Context) error
@@ -263,7 +267,7 @@ type Request struct {
 	// outside are held back and counted (OutcomeStraddlesFolderScope,
 	// OutcomeFilePathOutsideFolderScope), and each book is re-checked as it is
 	// just before its organize (OutcomeLeftFolderScope when nothing is inside
-	// any more; see organizeBooksOpts). nil means no folder restriction. A
+	// any more; see organizeBooksHeld). nil means no folder restriction. A
 	// non-nil value that is empty, relative, or contains ".." fails the run
 	// with ErrInvalidFolderScope instead of widening it (see newFolderScope).
 	// "/" is accepted and every absolute path is inside it, so "/" means every
@@ -297,17 +301,34 @@ type Request struct {
 	// file gives) is not a duration. Each held book is counted as
 	// OutcomeUnreadableAudio.
 	//
-	// A held book is NOT released by anything that runs on its own. It is offered
-	// to this filter again by every later scan, and it passes once its rows have a
-	// measured duration, which happens when a scan re-reads the file after it
-	// changed (a finished download), or when someone runs the duration backfill
-	// (maintenance.duration-backfill, manual only). Set by the post-scan
-	// auto-organize hook, which copies whatever the scan just created into the
-	// library: a file of a torrent still downloading, or one whose audio does not
-	// read, would otherwise be copied (and version-linked) as if it were a whole
-	// book. Manual organize (library.organize) leaves it false: its caller chose
-	// the book. Other callers that go through the post-scan hook, such as
-	// library.import, are gated like a scan.
+	// The gate applies to books outside RootDir only: it exists to stop a
+	// partial download being copied into the library, and a book already under
+	// RootDir that needs a rename moves no new bytes in, so a recorded fault
+	// does not hold it.
+	//
+	// A held book is re-evaluated by every later scan that walks its folder (the
+	// scan hands the hook every book it walked, unchanged ones included, and the
+	// scheduled library scan walks every enabled import path), and by the next
+	// organize run that includes it. It passes when its rows have a measured
+	// duration, which happens three ways without anyone acting: a scan re-reads
+	// the file after it changed (a finished download); the gate measures a row
+	// again, which it does for a row with a recorded probe failure that has
+	// attempts left and for one whose ceiling was reached through timeouts, at
+	// most once per audioRetryMinInterval per row and within the run's probe
+	// budget; or the duration backfill (maintenance.duration-backfill, manual)
+	// measures it. A row at the attempt ceiling for a reason other than a
+	// timeout stays held until an explicit ResetDuration.
+	//
+	// Set by the post-scan auto-organize hook, which copies whatever the scan
+	// just created into the library: a file of a torrent still downloading, or
+	// one whose audio does not read, would otherwise be copied (and
+	// version-linked) as if it were a whole book. Other callers that go through
+	// the post-scan hook, such as library.import, are gated like a scan.
+	//
+	// library.organize sets it for every automatic or bulk run (the scheduled
+	// task, a run with no book IDs, import's auto_organize follow-up) and leaves
+	// it false when a person named the books: their choice stands
+	// (server.organizeEnforcesAudioGate).
 	RequireReadableAudio bool
 }
 
@@ -324,6 +345,14 @@ type Stats struct {
 	// declined with a durable skip, and books held back before trying. The
 	// post-scan hook forwards it to the scan op result.
 	Collisions map[string]int
+	// Held counts the books the filter held back before trying, by reason (the
+	// Outcome* constants: OutcomeUnreadableAudio, OutcomePlaceholderSkipped,
+	// OutcomeVersionGroupUnreadable and the folder-scope outcomes). They are not
+	// in Organized, Skipped or Failed, and they are not in Total, which counts the
+	// books the run attempted; they are also added to Collisions, which is how the
+	// post-scan hook forwards them. Held is what the library.organize result and
+	// the organize_summary row report. Nil when nothing was held.
+	Held map[string]int
 	// Canceled records that the run stopped early because ctx was cancelled or
 	// the operation was cancelled from the UI. Without it the summary said
 	// "Organize complete" for a run that had been deliberately stopped, which
@@ -436,11 +465,18 @@ func (orgSvc *Service) PerformOrganizeStats(ctx context.Context, req *Request, l
 	log.Debug("Organize: %s", logMsg)
 
 	// Perform organization
-	stats := orgSvc.organizeBooksOpts(ctx, booksToOrganize, alreadyCorrect, log, req.OperationID, req.LockBooksAgainstScan, scope)
-	stats.addCollision(OutcomePlaceholderSkipped, heldBack.placeholderTitle)
-	stats.addCollision(OutcomeVersionGroupUnreadable, heldBack.versionGroupUnreadable)
-	stats.addCollision(OutcomeUnreadableAudio, heldBack.unreadableAudio)
+	var recheck *audioRecheck
+	if req.RequireReadableAudio {
+		recheck = &audioRecheck{rootDir: heldBack.rootDir}
+	}
+	held := heldBack.counts()
 	for outcome, n := range scopeHeld {
+		if n > 0 {
+			held[outcome] += n
+		}
+	}
+	stats := orgSvc.organizeBooksHeld(ctx, booksToOrganize, alreadyCorrect, log, req.OperationID, req.LockBooksAgainstScan, scope, held, recheck)
+	for outcome, n := range held {
 		stats.addCollision(outcome, n)
 	}
 
@@ -548,8 +584,41 @@ func formatOrganizeSummary(stats *Stats) string {
 	if stats.Canceled {
 		verb = "CANCELED"
 	}
-	return fmt.Sprintf("Organize %s: %d organized, %d re-organized, %d already correct (stamped), %d skipped, %d FAILED, %d total",
+	line := fmt.Sprintf("Organize %s: %d organized, %d re-organized, %d already correct (stamped), %d skipped, %d FAILED, %d total",
 		verb, stats.Organized, stats.ReOrganized, stats.AlreadyCorrect, stats.Skipped, stats.Failed, stats.Total)
+	// Held books are not in Total (the run never attempted them), so a run that
+	// held every book would otherwise read "0 total", a no-op.
+	if n := stats.heldTotal(); n > 0 {
+		line += fmt.Sprintf(", %d HELD BACK (%s)", n, formatCollisionTally(stats.Held))
+	}
+	return line
+}
+
+// heldTotal is the number of books the filter held back, over every reason.
+func (s *Stats) heldTotal() int {
+	n := 0
+	for _, c := range s.Held {
+		n += c
+	}
+	return n
+}
+
+// formatHeldDetail renders the organize_summary row's per-reason held counts as
+// " held_<reason>:<n>" fields in a stable order, or "" when none were held. The
+// row's fields are space separated key:value pairs, so the reason is a key.
+func formatHeldDetail(held map[string]int) string {
+	keys := make([]string, 0, len(held))
+	for k, n := range held {
+		if n > 0 {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		fmt.Fprintf(&b, " held_%s:%d", k, held[k])
+	}
+	return b.String()
 }
 
 // ErrOrganizeCanceled marks the error returned by a cancelled run, so callers
@@ -817,6 +886,26 @@ type filterHeldBack struct {
 	placeholderTitle       int // OutcomePlaceholderSkipped
 	versionGroupUnreadable int // OutcomeVersionGroupUnreadable
 	unreadableAudio        int // OutcomeUnreadableAudio
+
+	// rootDir is the library root the filter judged every book against. The run
+	// reuses it (audioRecheck) so the filter and the per-book re-check agree on
+	// which books were inside the library without a second config read.
+	rootDir string
+}
+
+// counts is the held-back books by outcome, omitting reasons that held none.
+func (h filterHeldBack) counts() map[string]int {
+	out := make(map[string]int)
+	for outcome, n := range map[string]int{
+		OutcomePlaceholderSkipped:     h.placeholderTitle,
+		OutcomeVersionGroupUnreadable: h.versionGroupUnreadable,
+		OutcomeUnreadableAudio:        h.unreadableAudio,
+	} {
+		if n > 0 {
+			out[outcome] = n
+		}
+	}
+	return out
 }
 
 // filterOptions are the run-level switches of the organize filter.
@@ -828,7 +917,9 @@ type filterOptions struct {
 // filterBooksNeedingOrganization is FilterBooksNeedingOrganization plus the
 // counts of books held back that PerformOrganizeStats reports as outcomes.
 func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, log logger.Logger, opts filterOptions) ([]database.Book, []database.Book, filterHeldBack) {
-	booksToOrganize := make([]database.Book, 0)
+	// One read of the library root for the whole filter: every book is judged against
+	// the same RootDir, and the read is not repeated per book.
+	rootDir := config.AppConfig.RootDir
 	alreadyCorrect := make([]database.Book, 0)
 	skippedMissingFiles := 0
 	skippedDeleted := 0
@@ -836,7 +927,12 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 	skippedPlaceholderTitle := 0
 	skippedVersionGroupUnreadable := 0
 	skippedUnreadableAudio := 0
-	gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+	// candidates are the books that cleared every gate but the audio gate, in
+	// order. The audio gate runs over the ones outside RootDir afterwards on a
+	// bounded pool (audioGate.evaluate), because it reads the store for every one
+	// and measures some of them; the order they were found in is the order they
+	// are organized in.
+	candidates := make([]database.Book, 0)
 	for i, book := range allBooks {
 		// Update progress during filtering so the UI doesn't show 0/0
 		if i%500 == 0 || i == len(allBooks)-1 {
@@ -881,7 +977,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 			}
 		}
 		// If already in root directory, check if path needs updating based on current metadata
-		if config.AppConfig.RootDir != "" && pathutil.IsWithin(book.FilePath, config.AppConfig.RootDir) {
+		if bookIsInLibrary(&book, rootDir) {
 			needsReOrganize, err := orgSvc.bookNeedsReOrganize(&book, log)
 			if err != nil {
 				log.Debug("Organize: Cannot compute target for %s: %s", book.Title, err.Error())
@@ -902,7 +998,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		// For books outside RootDir, rely on book_files to determine readiness.
 		// Avoid os.Stat on 140K+ paths during filter — that was the main bottleneck.
 		// organizeBook() will skip individual missing files when it runs.
-		if config.AppConfig.RootDir == "" || !pathutil.IsWithin(book.FilePath, config.AppConfig.RootDir) {
+		if !bookIsInLibrary(&book, rootDir) {
 			bookFiles, bfErr := orgSvc.db.GetBookFiles(book.ID)
 			if bfErr != nil || len(bookFiles) == 0 {
 				// No book_files: can't organize without knowing which files to copy.
@@ -945,17 +1041,49 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		// fault, or no duration at all, is not copied into the library. It is
 		// looked at again on every later run (see Request.RequireReadableAudio for
 		// what releases it).
-		if opts.requireReadableAudio {
-			if why := gate.heldReason(&book, log); why != "" {
-				skippedUnreadableAudio++
-				log.Debug("Organize: holding back %s: %s", book.ID, why)
-				continue
+		candidates = append(candidates, book)
+	}
+	var heldSample []string
+	booksToOrganize := candidates
+	if opts.requireReadableAudio {
+		// The gate exists to stop a partial download being copied INTO the
+		// library, so it applies to books outside RootDir only. A book already
+		// inside it is renamed in place (bookNeedsReOrganize above): no bytes are
+		// copied, and a recorded probe fault does not make its rename unsafe.
+		// Holding it would leave a library book un-renamed because of a file
+		// fault that is the scanner's and the backfill's to resolve, not the
+		// organize's.
+		var gated []database.Book
+		for i := range candidates {
+			if !bookIsInLibrary(&candidates[i], rootDir) {
+				gated = append(gated, candidates[i])
 			}
 		}
-		booksToOrganize = append(booksToOrganize, book)
+		gate := &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+		gatedReasons := gate.evaluate(gated, log)
+		booksToOrganize = make([]database.Book, 0, len(candidates))
+		next := 0 // gated and gatedReasons are in candidates' order
+		for i := range candidates {
+			if bookIsInLibrary(&candidates[i], rootDir) {
+				booksToOrganize = append(booksToOrganize, candidates[i])
+				continue
+			}
+			reason := gatedReasons[next]
+			next++
+			if reason == "" {
+				booksToOrganize = append(booksToOrganize, candidates[i])
+				continue
+			}
+			skippedUnreadableAudio++
+			log.Debug("Organize: holding back %s: %s", candidates[i].ID, reason)
+			if len(heldSample) < heldSampleSize {
+				heldSample = append(heldSample, candidates[i].ID+": "+reason)
+			}
+		}
 	}
 	if skippedUnreadableAudio > 0 {
-		log.Warn("Organize: Held back %d book(s) with a recorded audio fault (a file whose duration probe failed, or no duration at all); every later run considers them again, and they pass once a scan re-reads a changed file or the duration backfill measures them", skippedUnreadableAudio)
+		log.Warn("Organize: Held back %d book(s) with a recorded audio fault (a file whose duration probe failed, or no duration at all); every later run considers them again, re-measuring a failed row at most once per %s up to the attempt ceiling, and they pass once a measurement succeeds or a scan re-reads a changed file (sample: %s)",
+			skippedUnreadableAudio, audioRetryMinInterval, logger.SanitizeLogValue(strings.Join(heldSample, "; ")))
 	}
 	if skippedUnresolvedAuthor > 0 {
 		log.Info("Organize: Deferred %d book(s) with unresolved author — run metadata fetch, then organize renames them properly", skippedUnresolvedAuthor)
@@ -976,6 +1104,7 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 		placeholderTitle:       skippedPlaceholderTitle,
 		versionGroupUnreadable: skippedVersionGroupUnreadable,
 		unreadableAudio:        skippedUnreadableAudio,
+		rootDir:                rootDir,
 	}
 }
 
@@ -985,13 +1114,42 @@ func (orgSvc *Service) filterBooksNeedingOrganization(allBooks []database.Book, 
 // cap holds the rest back and the next run continues where it stopped. In
 // steady state there are none to probe: the scan measures a row when it creates
 // it, so only rows whose probe could not run are ever left unprobed.
+//
+// It counts probes that RAN. One that could not (no mediainfo or ffprobe, a dead
+// mount, a non-audio extension) is given back (audioGate.refundProbe): such rows
+// are the ones left unprobed run after run, in the same order, so charging them
+// would let the first hundred starve every later row for ever. Under concurrency
+// a book can read the budget as spent in the instant before such a refund lands;
+// it is held for this run and probed on the next, like any book past the cap.
 const maxAudioGateProbesPerRun = 100
 
+// bookIsInLibrary reports whether the book's file_path is already under rootDir,
+// the books the filter re-organizes in place instead of copying in.
+func bookIsInLibrary(book *database.Book, rootDir string) bool {
+	return rootDir != "" && pathutil.IsWithin(book.FilePath, rootDir)
+}
+
+// heldSampleSize bounds how many held books the filter's warn line names.
+const heldSampleSize = 5
+
 // audioGate decides Request.RequireReadableAudio for one organize run; it holds
-// the run's probe budget.
+// the run's probe budget. The budget is spent from several workers
+// (audioGate.evaluate), so it is behind mu.
 type audioGate struct {
 	svc        *Service
+	mu         sync.Mutex
 	probesLeft int
+}
+
+// audioRecheck carries what the per-book step of an organize run needs to apply
+// the audio gate to a book the filter did not gate. The filter gates only books
+// outside the library (a book inside it is renamed in place, no bytes copied),
+// but a book is re-read under its scan lock just before it is organized, and a
+// scan can have moved its file_path out of the library in between. Organized as
+// it is now it would be COPIED in, unchecked: exactly what the gate exists to
+// stop. rootDir is the root the filter used.
+type audioRecheck struct {
+	rootDir string
 }
 
 // heldReason says why book is held back by the audio gate, or "" when it may be
@@ -1000,8 +1158,17 @@ type audioGate struct {
 // alone, which is nil for books a scan wrote before the rows were measured and
 // could carry a fileSize / bitrate estimate:
 //
-//   - a row with a recorded probe failure (ProbeFailed, Unreadable) holds the
-//     book: a file fault is on record;
+//   - a row at the attempt ceiling for a reason other than a timeout
+//     (Unreadable) holds the book: a settled file fault is on record;
+//   - a row with a recorded probe failure that has attempts left (ProbeFailed),
+//     or whose ceiling was reached through timeouts, is measured again, at most
+//     once per audioRetryMinInterval per row and within the run's probe budget:
+//     a failure on record is evidence, not a verdict, and nothing else retries
+//     it (the scan skips an unchanged file and the backfill is manual), so a
+//     single transient fault held a book until its bytes changed. A measurement
+//     that fails again is one more attempt toward the ceiling; one that
+//     succeeds releases the row. While the retry is not due, or the budget is
+//     spent, the failure on record holds the book;
 //   - a row never probed (Unprobed) is probed once through
 //     bookfileaudio.EnsureDuration, bounded, and the row is stored; the new
 //     state then decides. A probe that could not run (no ffprobe, a dead mount)
@@ -1027,15 +1194,41 @@ func (g *audioGate) heldReason(book *database.Book, log logger.Logger) string {
 			continue
 		}
 		state := f.DurationState()
-		if state == database.DurationUnprobed {
-			if g.probesLeft <= 0 {
-				return "the audio gate's probe budget for this run is spent; the file is probed on the next run"
+		// A failure on record is re-measured only when the gap since this
+		// process last did so has passed. claim checks that and reserves the
+		// row in one step, so two runs inside the gate at once (the post-scan
+		// hook and the scheduled organize) cannot both measure it.
+		retry := needsRetry(state, f.Scan.DurationOK.LastError) && g.svc.audioRetries.claim(f.ID)
+		if state == database.DurationUnprobed || retry {
+			if !g.takeProbe() {
+				if retry {
+					g.svc.audioRetries.release(f.ID)
+				}
+				if state == database.DurationUnprobed {
+					return "the audio gate's probe budget for this run is spent; the file is probed on the next run"
+				}
+				return "a book file's audio failed to probe (" + state.String() + "); the gate's probe budget for this run is spent, so the retry waits for the next run"
 			}
-			g.probesLeft--
 			src := bookfileaudio.EnsureDuration(f, bookfileaudio.Known{}, log)
-			if src == bookfileaudio.SourceProbe || src == bookfileaudio.SourceProbeFailed {
+			switch src {
+			case bookfileaudio.SourceProbe, bookfileaudio.SourceProbeFailed:
+				// A real attempt on the file: it keeps its place in the budget,
+				// and a retry keeps its claim, which is what uses up the row's gap.
 				if uerr := g.svc.db.UpdateBookFile(f.ID, f); uerr != nil {
 					log.Warn("Organize: audio gate probed %s but could not store the result: %v", logger.SanitizeLogValue(f.FilePath), uerr)
+				}
+			default:
+				// The probe could not run (no mediainfo or ffprobe, a dead
+				// mount, an extension that is not audio) or there was nothing to
+				// probe: it measured nothing, recorded no attempt and left the
+				// row as it was. Charging it to the budget would let the first
+				// maxAudioGateProbesPerRun such rows, which sit in the same order
+				// on every run, use the whole budget and starve every later row
+				// for ever. So it is given back, and the retry gap is left
+				// unspent for the same reason (the claim is released).
+				g.refundProbe()
+				if retry {
+					g.svc.audioRetries.release(f.ID)
 				}
 			}
 			state = f.DurationState()
@@ -1402,7 +1595,7 @@ func (orgSvc *Service) stampOrganizeMetadata(bookID, operationID string, when ti
 	})
 }
 
-// stampAlreadyCorrectWorkers bounds the bulk stamp. It matches organizeBooksOpts'
+// stampAlreadyCorrectWorkers bounds the bulk stamp. It matches organizeBooksHeld'
 // own numWorkers: the work is one Pebble read plus one write per book, and both
 // loops hit the same store.
 const stampAlreadyCorrectWorkers = 8
@@ -1502,7 +1695,7 @@ const (
 // write, so an operation's summary and its change log cannot disagree.
 //
 // It is THE row-writing step after OrganizeOneBook, for every caller.
-// organizeBooksOpts, the batch-save op and metafetch's library copy all go
+// organizeBooksHeld, the batch-save op and metafetch's library copy all go
 // through it; until 2026-09-02 each had its own copy of this branch and three
 // of the copies wrote no book_file rows at all -- files moved, rows still
 // naming the source. A caller that needs to act on the outcome (a handler's
@@ -1593,7 +1786,7 @@ func (orgSvc *Service) CommitLanding(book *database.Book, landing *Landing, oper
 	createdBook, createErr := orgSvc.CreateOrganizedVersion(book, landing, operationID, log)
 	if createErr != nil {
 		// Record the failure against the operation, the same way the
-		// file-operation failure path in organizeBooksOpts does. This used to be
+		// file-operation failure path in organizeBooksHeld does. This used to be
 		// skipped: the op's summary said N failed and the change log held
 		// fewer than N organize_failed rows, and the gap looked like clean
 		// books rather than unrecorded failures.
@@ -1638,7 +1831,7 @@ const OutcomeScanBusy = "scan_busy"
 // sameIntPtr reports whether a and b are both nil or point at equal values.
 func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
-// organizeBooksOpts organizes the given books. With lockBooks it takes per-book scan locks (below).
+// organizeBooksHeld organizes the given books. With lockBooks it takes per-book scan locks (below).
 //
 // With lockBooks each book is organized under its scan lock, in two passes
 // like batch-apply-candidates: pass 1 only TRIES each lock, so a book the scan
@@ -1656,15 +1849,27 @@ func sameIntPtr(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil |
 // file_path in between. So the same rule (folderScope.admit) is applied again
 // to the row about to be organized, and a book that no longer passes is
 // skipped and counted under its held-back outcome.
-func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope) *Stats {
+//
+// held (outcome -> count, nil for none) is what the run's filter held back: it is
+// carried on the returned Stats and reported in the run's summary line and
+// organize_summary row, which are written before this returns and so cannot be
+// amended by the caller afterwards.
+//
+// recheck, when non-nil (the run has the audio gate on), is the gate's second
+// look at a book that moved out of the library after the filter judged it (see
+// audioRecheck). nil for a run without the gate.
+func (orgSvc *Service) organizeBooksHeld(ctx context.Context, booksToOrganize []database.Book, alreadyCorrect []database.Book, log logger.Logger, operationID string, lockBooks bool, scope *folderScope, held map[string]int, recheck *audioRecheck) *Stats {
 	stats := &Stats{Total: len(booksToOrganize) + len(alreadyCorrect)}
+	if len(held) > 0 {
+		stats.Held = held
+	}
 
 	// Thread-safe counters and collectors
 	var statsMu sync.Mutex
 	var progressCounter atomic.Int64
 
 	// pathMu/claimedPaths back a run-scoped, detection-only check for two
-	// different books computing the SAME target path in one organizeBooksOpts
+	// different books computing the SAME target path in one organizeBooksHeld
 	// call (DEC-11). Purely observational — it never changes which path a
 	// book organizes to; the fix (deduping the collision) is deferred. See
 	// docs/plans/DECISIONS-PENDING.md row 11.
@@ -1677,6 +1882,13 @@ func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []
 	fragmentCollapsed := orgSvc.detectFragmentCollapse(ctx, booksToOrganize)
 
 	const numWorkers = 8
+
+	// The re-check's own probe budget: the filter's gate is local to the filter,
+	// and a re-check is rare (a book moved out of the library mid-run).
+	var recheckGate *audioGate
+	if recheck != nil {
+		recheckGate = &audioGate{svc: orgSvc, probesLeft: maxAudioGateProbesPerRun}
+	}
 
 	// organizeOne is one book's organize: file operations, rows, iTunes
 	// write-back and progress. The caller holds the book's scan lock when
@@ -1717,7 +1929,21 @@ func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []
 			if fresh.Series == nil && sameIntPtr(fresh.SeriesID, book.SeriesID) {
 				fresh.Series = book.Series
 			}
+			listed := book
 			book = *fresh
+			if recheck != nil && bookIsInLibrary(&listed, recheck.rootDir) && !bookIsInLibrary(&book, recheck.rootDir) {
+				// The filter saw this book inside the library and so did not
+				// gate it; it is outside now. Gate it as the filter would have.
+				if reason := recheckGate.heldReason(&book, log); reason != "" {
+					log.Warn("Organize: holding back %s: it moved out of the library after the filter and %s", book.ID, reason)
+					statsMu.Lock()
+					stats.Skipped++
+					stats.addCollision(OutcomeUnreadableAudio, 1)
+					statsMu.Unlock()
+					progressCounter.Add(1)
+					return
+				}
+			}
 		}
 
 		if scope != nil {
@@ -2088,8 +2314,9 @@ func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []
 			ChangeType:  "organize_summary",
 			FieldName:   "stats",
 			OldValue:    "",
-			NewValue: fmt.Sprintf("organized:%d re_organized:%d already_correct:%d skipped:%d failed:%d total:%d",
-				stats.Organized, stats.ReOrganized, stats.AlreadyCorrect, stats.Skipped, stats.Failed, stats.Total),
+			NewValue: fmt.Sprintf("organized:%d re_organized:%d already_correct:%d skipped:%d failed:%d total:%d held:%d%s",
+				stats.Organized, stats.ReOrganized, stats.AlreadyCorrect, stats.Skipped, stats.Failed, stats.Total,
+				stats.heldTotal(), formatHeldDetail(stats.Held)),
 		})
 	}
 
@@ -2114,7 +2341,7 @@ func (orgSvc *Service) organizeBooksOpts(ctx context.Context, booksToOrganize []
 // this decides it the same way as the other two callers so it never arises.
 //
 // WHY THIS IS A METHOD AND NOT AN INLINE `if`: this branch used to live only
-// inside organizeBooksOpts' worker loop. The post-scan auto-organize hook in
+// inside organizeBooksHeld' worker loop. The post-scan auto-organize hook in
 // package server called Organizer.OrganizeBook directly, so every multi-file
 // book it touched failed with
 //

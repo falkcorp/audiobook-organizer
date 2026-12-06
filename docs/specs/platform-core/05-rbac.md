@@ -1127,7 +1127,7 @@ is normative; other files use these names.
 | `core.settings.*` | sync (in batch) | `update`: section + changed key names (values of secret fields never); from F3, through the store F2 lands (§3) |
 | `core.storage.*` | sync (in batch) | `cutover_step` (one per cutover step, with its read, imported, quarantined and deleted counts, staged in the step's last chunk; 05-storage §5S.3.13), `quarantine_purge` (`<app> storage quarantine purge`: step, count, sensitive count; never a value), `cutover_blocker_fix` and `cutover_blocker_delete` (`<app> storage cutover-blockers fix` / `delete`: step, key, action, IDs, reason; never a value), `checkpoint_deleted` (the checkpoint sweeper or `storage prune-checkpoints`: name, reason) (IMPL-3; 05-storage §5S.3.12, §5S.3.13) and `journal_queue_clear` (`<app> storage journal-queue clear <seq> --confirm`, Actor.Method `offline`: seq, the entry's state and kind; never a value; F4-08 Q6a, 05-backup §5B.3.6) |
 | `core.oidc_provider.*` | sync (in batch) | `create`, `update`, `delete` (issuer, `link_existing_by_email`) |
-| `core.integration.*` | sync (in batch) | `create`, `update`, `change_url` (secrets cleared, SEC-15), `write_secret`, `delete`, `test`, `local_migrated` (M6 only: instance, stored origin; staged in M6's chunk batch; 05-metadata M1.10) |
+| `core.integration.*` | sync (in batch) | `create`, `update`, `change_url` (secrets cleared, SEC-15), `write_secret`, `clear_secret` (a deliberate clear of a stored secret: adapter, instance, field; never a value; 05-metadata M1.3), `delete`, `test`, `local_migrated` (M6 only: instance, stored origin; staged in M6's chunk batch; 05-metadata M1.10) |
 | `core.secret.*` | sync | `rotate` |
 | `core.backup.*`, `core.restore.*`, `core.system.*`, `core.update.*`, `core.diagnostics.*` | sync | `backup.create`, `backup.download`, `backup.import`, `restore.stage`, `restore.apply`, `restore.revoke` (05-authn §4.14 counts), `system.factory_reset`, `update.apply`, `update.rollback`, `diagnostics.download` |
 | `core.audit.*` | sync; `records_lost` async-written (the writer's last act) | `export`, `prune`; `records_lost` (a shutdown that dropped events leaves one record, counts only, in events (a fold of n denials is n): one field per cause, `dropped_at_stop`, `dropped_queue_full`, `dropped_build_refused`, `dropped_batch_failed`, and `dropped_total`, the sum of those four and nothing else; emits after the writer stopped are in none of them, §5 item 7) |
@@ -1257,7 +1257,7 @@ record whose action is `UserScoped` (everything about an identity, a credential,
 one-time link, a sign-in provider or a security decision: `core.auth.*`, `core.user.*`,
 `core.apikey.*`, `core.session.*`, `core.invite.*`, `core.templogin.*`, `core.identity.*`,
 `core.bootstrap.*`, `core.oidc_provider.*`, `core.permission.deny`, `core.secret.rotate`,
-`core.restore.revoke`, `core.integration.write_secret`, `core.integration.change_url`, and `core.integration.local_migrated`, whose details name the destination a Local grant was made for) or whose action
+`core.restore.revoke`, `core.integration.write_secret`, `core.integration.clear_secret`, `core.integration.change_url`, and `core.integration.local_migrated`, whose details name the destination a Local grant was made for) or whose action
 the table does not list (a module's own action, or a core action added without a classification)
 is withheld whole, never partly masked. This is stricter than today's activity-log rule
 (`internal/activity/user_data.go:78-90`, `core.auth.*` and `core.user.*` about another user), which

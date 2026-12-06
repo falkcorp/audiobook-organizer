@@ -147,6 +147,11 @@ jobs:
         timeout-minutes: 8
         run: python -m pytest -v -rs --timeout=240 scripts/tests/test_whisper_path_pipeline.py
 
+      - name: test_whisper_segments
+        if: always()
+        timeout-minutes: 8
+        run: python -m pytest -v -rs --timeout=240 scripts/tests/test_whisper_segments.py
+
       - name: test_whisper_server_cpu
         if: always()
         timeout-minutes: 8

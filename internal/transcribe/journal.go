@@ -44,6 +44,23 @@ var journalLog = logger.New("transcribe-journal")
 // journalResult is the journalled form of a successful transcript.
 type journalResult struct {
 	Text string `json:"text"`
+	// Segments and SegmentsReported carry a window job's timestamped segments
+	// (BatchResult.Segments). Both are omitted when empty, so a journalled intro
+	// transcript is byte-for-byte what it was before segments existed, and an
+	// entry written by an older build decodes with none.
+	Segments         []Segment `json:"segments,omitempty"`
+	SegmentsReported bool      `json:"segments_reported,omitempty"`
+	ClipSeconds      float64   `json:"clip_seconds,omitempty"`
+}
+
+// journalledResult is the BatchResult a journal hit serves.
+func (jr journalResult) batchResult() BatchResult {
+	r := BatchResult{Text: jr.Text, Segments: jr.Segments, SegmentsReported: jr.SegmentsReported, ClipSeconds: jr.ClipSeconds}
+	if r.SegmentsReported && r.Segments == nil {
+		// omitempty dropped an empty list: restore "reported, no speech".
+		r.Segments = []Segment{}
+	}
+	return r
 }
 
 // endpointJournal is one endpoint call's view of the result journal: the
@@ -375,7 +392,7 @@ func (ej *endpointJournal) plan(jobs map[string]string) (served map[string]Batch
 			var jr journalResult
 			uerr := json.Unmarshal(raw, &jr)
 			if uerr == nil {
-				served[id] = BatchResult{Text: jr.Text}
+				served[id] = jr.batchResult()
 				continue
 			}
 			journalLog.Warn("journalled result undecodable, re-transcribing: job=%s err=%v", id, uerr)
@@ -418,18 +435,20 @@ func (ej *endpointJournal) completeOne(id, uploadedHash string, r BatchResult) {
 		return
 	}
 	ident := ej.ident()
-	ej.put(id, ident.clipKey(uploadedHash), ident.label(), r)
+	ej.put(id, ident.clipKey(uploadedHash), ident.label(), r, false)
 }
 
 // put journals one result under key and label (built from one journalIdent),
 // applying the same rules for every kind of job: only a non-empty transcript with
 // no per-file error is journalled (see complete for why), and a failed write is
-// logged, not returned.
-func (ej *endpointJournal) put(id, key, label string, r BatchResult) {
-	if ej.journalOff() || r.Error != "" || r.Text == "" {
+// logged, not returned. keepSilent lifts the empty-transcript rule for a result
+// that is a reported "no speech" (a timed path job whose worker sent an empty
+// segment list): there the empty text is the answer, not a lost one.
+func (ej *endpointJournal) put(id, key, label string, r BatchResult, keepSilent bool) {
+	if ej.journalOff() || r.Error != "" || (r.Text == "" && !keepSilent) {
 		return
 	}
-	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text}); err != nil {
+	if err := ej.journal.Complete(key, ej.endpoint, label, journalResult{Text: r.Text, Segments: r.Segments, SegmentsReported: r.SegmentsReported, ClipSeconds: r.ClipSeconds}); err != nil {
 		journalLog.Warn("journal write failed, result not restart-protected: job=%s err=%v", id, err)
 		return
 	}

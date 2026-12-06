@@ -216,6 +216,223 @@ func TestConfigCheck_ReportsWhatInitConfigRefuses(t *testing.T) {
 	}
 }
 
+// runConfigCheck runs `config check` with the given extra arguments and returns
+// the error and everything it printed.
+func runConfigCheck(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	var out bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&out)
+	rootCmd.SetArgs(append([]string{"config", "check"}, args...))
+	t.Cleanup(func() { rootCmd.SetArgs(nil); rootCmd.SetOut(nil); rootCmd.SetErr(nil) })
+	err := rootCmd.Execute()
+	return out.String() + errString(err), err
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// TestConfigCheck_RefusesWhatTheBootRefuses (round-1 F2 of #5080): core's retired
+// list cannot hold the old openai path or the metadata credentials family, so the
+// books boot refuses them itself (books.RefuseRetiredOperatorSettings). config
+// check ran only core's check and exited 0 on a host the boot would stop, while
+// docs/configuration.md promises it exits non-zero when a name would stop the
+// server. Each cell sets one thing the boot refuses, by every spelling, and wants
+// a non-zero exit, the key named, and no value printed. Mutant: drop the books
+// check from the config-check path.
+func TestConfigCheck_RefusesWhatTheBootRefuses(t *testing.T) {
+	const sentinel = "sentinel-gotham-3d8e.invalid"
+	for _, c := range []struct{ name, env string }{
+		{"the old openai path by env", "ABO_INTEGRATIONS_AI_OPENAI_BASE_URL"},
+		{"the old openai path as a file", "ABO_INTEGRATIONS_AI_OPENAI_BASE_URL_FILE"},
+		{"a metadata credential by env", "ABO_INTEGRATIONS_METADATA_HARDCOVER_CREDENTIALS_API_TOKEN"},
+		{"a metadata credential as a file", "ABO_INTEGRATIONS_METADATA_GOOGLE_BOOKS_CREDENTIALS_API_KEY_FILE"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolateInitConfig(t)
+			t.Setenv(c.env, "/srv/"+sentinel)
+			out, err := runConfigCheck(t)
+			if err == nil {
+				t.Fatalf("config check exited 0 on %s\n%s", c.env, out)
+			}
+			if !strings.Contains(out, c.env) {
+				t.Errorf("config check does not name %s:\n%s", c.env, out)
+			}
+			if strings.Contains(out, sentinel) {
+				t.Errorf("config check printed the value:\n%s", out)
+			}
+		})
+	}
+	t.Run("the old openai env names the env spelling of the replacement", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("ABO_INTEGRATIONS_AI_OPENAI_BASE_URL", sentinel)
+		out, _ := runConfigCheck(t)
+		if !strings.Contains(out, "ABO_INTEGRATIONS_AI_OPENAI_URL") {
+			t.Errorf("config check does not name the env spelling of the replacement:\n%s", out)
+		}
+	})
+	t.Run("a key of the operator file", func(t *testing.T) {
+		isolateInitConfig(t)
+		file := filepath.Join(t.TempDir(), "gotham.yaml")
+		doc := "integrations:\n  ai:\n    openai:\n      base_url: https://" + sentinel + "\n  metadata:\n    hardcover:\n      credentials:\n        api_token: " + sentinel + "\n"
+		if err := os.WriteFile(file, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := runConfigCheck(t, "--config", file)
+		if err == nil {
+			t.Fatalf("config check exited 0 on an operator file with retired keys\n%s", out)
+		}
+		for _, key := range []string{"integrations.ai.openai.base_url", "integrations.metadata.hardcover.credentials.api_token"} {
+			if !strings.Contains(out, key) {
+				t.Errorf("config check does not name %s:\n%s", key, out)
+			}
+		}
+		if strings.Contains(out, sentinel) {
+			t.Errorf("config check printed a value:\n%s", out)
+		}
+	})
+	t.Run("core's own report is not hidden behind it", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLAYLIST_DIR", "/srv/gotham/playlists")
+		t.Setenv("ABO_INTEGRATIONS_AI_OPENAI_BASE_URL", sentinel)
+		out, err := runConfigCheck(t)
+		if err == nil || !strings.Contains(out, "ABO_BOOKS_PLAYLIST_DIR") || !strings.Contains(out, "ABO_INTEGRATIONS_AI_OPENAI_BASE_URL") {
+			t.Errorf("config check = %v; want core's report of PLAYLIST_DIR and the books refusal of the openai name\n%s", err, out)
+		}
+	})
+	t.Run("the settings to use are accepted", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("ABO_INTEGRATIONS_AI_OPENAI_URL", "https://"+sentinel)
+		if out, err := runConfigCheck(t); err != nil {
+			t.Fatalf("config check = %v\n%s", err, out)
+		}
+	})
+}
+
+// TestConfigCheck_RefusesTheRetiredWebhookSecret (F7-09 D6 of #5080): the rename
+// table marks PLUGINS.WEBHOOK.SETTINGS.SECRET refuse, and core's retiredJudge now
+// honours that for a name with no canonical key, so config check exits non-zero
+// on it as the boot does, naming it and never printing the value. Mutant: restore
+// the old case order in retiredJudge and the env cell fails.
+func TestConfigCheck_RefusesTheRetiredWebhookSecret(t *testing.T) {
+	const sentinel = "sentinel-gotham-7a1c.invalid"
+	t.Run("as a file", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE", "/srv/"+sentinel)
+		out, err := runConfigCheck(t)
+		if err == nil {
+			t.Fatalf("config check exited 0 on PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE\n%s", out)
+		}
+		if !strings.Contains(out, "PLUGINS.WEBHOOK.SETTINGS.SECRET_FILE") {
+			t.Errorf("config check does not name the variable:\n%s", out)
+		}
+		if strings.Contains(out, sentinel) {
+			t.Errorf("config check printed the path:\n%s", out)
+		}
+	})
+	t.Run("a warn row's _FILE form exits 0", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK_FILE", "/srv/"+sentinel)
+		if out, err := runConfigCheck(t); err != nil {
+			t.Fatalf("config check = %v\n%s", err, out)
+		}
+	})
+	t.Run("by env", func(t *testing.T) {
+		isolateInitConfig(t)
+		t.Setenv("PLUGINS.WEBHOOK.SETTINGS.SECRET", sentinel)
+		out, err := runConfigCheck(t)
+		if err == nil {
+			t.Fatalf("config check exited 0 on PLUGINS.WEBHOOK.SETTINGS.SECRET\n%s", out)
+		}
+		if !strings.Contains(out, "PLUGINS.WEBHOOK.SETTINGS.SECRET") {
+			t.Errorf("config check does not name the variable:\n%s", out)
+		}
+		if strings.Contains(out, sentinel) {
+			t.Errorf("config check printed the value:\n%s", out)
+		}
+	})
+}
+
+// TestConfigCheck_RefusesHEADFlatKeysOfTheOperatorFile (F7-09 D6 of #5080): the
+// boot refuses a --config file that holds HEAD's flat keys (books
+// refuseHEADKeyedConfigFile), and config check ran only core's report, which
+// calls such a key "ignored (a warning at start)" and exits 0. It now runs the
+// same refusal: non-zero exit, the file and the key named, no value printed.
+// The nested webhook secret sits under the flat key plugins, and playlist_dir
+// is another flat key the boot refuses. The same file read at 1ae27fe00 is
+// green by the same code path (core warns a retired file key with no canonical).
+// Mutant: drop RefuseOperatorLayers' flat-key call and each cell fails.
+func TestConfigCheck_RefusesHEADFlatKeysOfTheOperatorFile(t *testing.T) {
+	const sentinel = "sentinel-gotham-4b9d.invalid"
+	for _, c := range []struct{ name, doc, key string }{
+		{"the nested webhook secret", "plugins:\n  webhook:\n    settings:\n      secret: " + sentinel + "\n", "plugins"},
+		{"another flat key", "playlist_dir: /srv/" + sentinel + "\n", "playlist_dir"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolateInitConfig(t)
+			file := filepath.Join(t.TempDir(), "gotham.yaml")
+			if err := os.WriteFile(file, []byte(c.doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runConfigCheck(t, "--config", file)
+			if err == nil {
+				t.Fatalf("config check exited 0 on an operator file with HEAD's %s key\n%s", c.key, out)
+			}
+			if !strings.Contains(out, "HEAD's flat key names ("+c.key+")") || !strings.Contains(out, file) {
+				t.Errorf("config check does not name the file and %s:\n%s", c.key, out)
+			}
+			if strings.Contains(out, sentinel) {
+				t.Errorf("config check printed a value:\n%s", out)
+			}
+		})
+	}
+	t.Run("a canonical key is accepted", func(t *testing.T) {
+		isolateInitConfig(t)
+		file := filepath.Join(t.TempDir(), "gotham.yaml")
+		if err := os.WriteFile(file, []byte("integrations:\n  ai:\n    openai:\n      url: https://"+sentinel+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runConfigCheck(t, "--config", file); err != nil {
+			t.Fatalf("config check = %v\n%s", err, out)
+		}
+	})
+}
+
+// TestConfigCheck_RefusesTheHEADHomeFile (F7-09 D6 r3 item 1): the boot refuses
+// while a HEAD settings file sits at ~/.audiobook-organizer.yaml (books
+// refuseHEADHomeFile), and config check, which says it runs every refusal the boot
+// makes over the operator layers, was green. It now runs the one function the
+// boot runs (books.RefuseOperatorLayers): non-zero exit with no --config, the file
+// named, and no value of it printed. Mutant: drop refuseHEADHomeFile from
+// RefuseOperatorLayers and this cell fails.
+func TestConfigCheck_RefusesTheHEADHomeFile(t *testing.T) {
+	const sentinel = "sentinel-gotham-7c1e.invalid"
+	for _, name := range []string{".audiobook-organizer.yaml", ".audiobook-organizer.yml"} {
+		t.Run(name, func(t *testing.T) {
+			isolateInitConfig(t)
+			home := os.Getenv("HOME")
+			p := filepath.Join(home, name)
+			if err := os.WriteFile(p, []byte("root_dir: /srv/"+sentinel+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runConfigCheck(t)
+			if err == nil {
+				t.Fatalf("config check exited 0 with a HEAD settings file at %s\n%s", p, out)
+			}
+			if !strings.Contains(out, p) {
+				t.Errorf("config check does not name the home file %s:\n%s", p, out)
+			}
+			if strings.Contains(out, sentinel) {
+				t.Errorf("config check printed a value of the file:\n%s", out)
+			}
+		})
+	}
+}
+
 // TestConfigCheck_CleanLayersCreateNothing: with nothing retired set, config
 // check passes and still creates nothing in the working directory.
 func TestConfigCheck_CleanLayersCreateNothing(t *testing.T) {
@@ -454,5 +671,34 @@ func TestServeStartupLinesGoToStdoutBeforeTheApp(t *testing.T) {
 	}
 	if slog.Default() != prev {
 		t.Error("serve did not restore the previous default logger")
+	}
+}
+
+// TestConfigCheck_RunsTheBootsProjection (F7-09 D6 r4 M1): a passthrough value
+// the boot's projection cannot read (a non-number where a setting is a whole
+// number) stops serve at initConfig, but no refusal row and no core check judges
+// it, so config check was green. It now runs the projection the boot runs
+// (books.ProjectOperatorSettings) once nothing else stopped the load: non-zero
+// exit, the variable named, the value never printed. Mutant: drop the projection
+// from the config-check path and this cell fails.
+func TestConfigCheck_RunsTheBootsProjection(t *testing.T) {
+	const sentinel = "penguin-gotham-5b2f"
+	const env = "ABO_INTEGRATIONS_NOTIFY_EMAIL_PORT"
+	isolateInitConfig(t)
+	t.Setenv(env, sentinel)
+	out, err := runConfigCheck(t)
+	if err == nil {
+		t.Fatalf("config check exited 0 on %s=<non-number>\n%s", env, out)
+	}
+	if !strings.Contains(out, env) {
+		t.Errorf("config check does not name %s:\n%s", env, out)
+	}
+	if strings.Contains(out, sentinel) {
+		t.Errorf("config check printed the value:\n%s", out)
+	}
+	// The boot's own load refuses the same value (so the cell is not asserting
+	// something serve accepts).
+	if ierr := initConfig(); ierr == nil {
+		t.Errorf("initConfig accepted %s=<non-number>: config check and the boot disagree", env)
 	}
 }

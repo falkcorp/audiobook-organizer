@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/appconfig"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -35,13 +36,22 @@ import (
 // them. A retired name
 // that would refuse the boot refuses here, naming it, and so do the HEAD-era
 // settings files ResolveBootPaths refuses.
-func OperatorAppConfig(ctx context.Context, mod module.Module, boot BootInputs) (_ config.Config, err error) {
-	if err := refuseHEADHomeFile(boot.ConfigFile); err != nil {
+func OperatorAppConfig(ctx context.Context, mod module.Module, boot BootInputs) (config.Config, error) {
+	if err := RefuseOperatorLayers(boot.ConfigFile, os.Environ()); err != nil {
 		return config.Config{}, err
 	}
-	if err := refuseHEADKeyedConfigFile(boot.ConfigFile); err != nil {
-		return config.Config{}, err
-	}
+	return ProjectOperatorSettings(ctx, mod, boot)
+}
+
+// ProjectOperatorSettings is OperatorAppConfig after the refusals: core's load of
+// the operator layers and the Engine's projection of them into HEAD's Config. It
+// is the one body the boot's initConfig (through OperatorAppConfig) and config
+// check both run, so a value this cannot project (a passthrough setting that is
+// not a whole number, a malformed list) stops config check as it stops serve. The
+// error names the variable or key and never the value. It does not run
+// RefuseOperatorLayers: config check reports those refusals itself, joined, before
+// calling this.
+func ProjectOperatorSettings(ctx context.Context, mod module.Module, boot BootInputs) (_ config.Config, err error) {
 	opts := bootOptions(boot)
 	opts.CoreDefaults = coreDefaults
 	acc, err := app.OperatorConfig(ctx, opts, []module.Module{mod})

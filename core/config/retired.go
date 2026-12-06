@@ -15,7 +15,8 @@ import (
 // app read before core, handed in through Options.Retired. A retired name is
 // never read. When one is set, config decides from the key it became: a
 // ProtectAdmin+ key, a secret key, a passthrough path the app marks Refuse,
-// a file key whose subtree holds one, or a key of a core section or of an
+// a name with no canonical key that the app marks Refuse, a file key
+// whose subtree holds one, or a key of a core section or of an
 // enabled module that the app's list names but no section declares refuses
 // boot with *RetiredNameError naming every such use; anything else is
 // ignored with one warning per boot (a module key of a module that registers
@@ -73,12 +74,28 @@ func retiredNames(rs []RetiredName) (env, file map[string]bool) {
 type topKeyer interface{ topKeys() ([]string, error) }
 
 // retiredIsSet reports whether r is set: an env name with a value that is
-// not unset (empty or null, §1.3.5), or a file key the operator file holds.
+// not unset (empty or null, §1.3.5), its <NAME>_FILE form, or a file key the
+// operator file holds.
 func (s *Store) retiredIsSet(r RetiredName, fileKeys []string) bool {
+	set, _ := s.retiredSetForm(r, fileKeys)
+	return set
+}
+
+// retiredSetForm is retiredIsSet and, for an env name set only as <NAME>_FILE,
+// viaFile true. The env reader reads any name as <NAME>_FILE=<path> and treats
+// an empty variable as unset (envSource.read, fileSuffix), so a retired name
+// set that way is set exactly as the direct spelling is, whatever the file
+// holds: the value of a retired name is never read, so the file is not opened
+// (and a path "null" is a file the reader would try, not the literal unset).
+// The direct spelling is judged first when both are set.
+func (s *Store) retiredSetForm(r RetiredName, fileKeys []string) (set, viaFile bool) {
 	if r.File {
-		return slices.Contains(fileKeys, r.Name)
+		return slices.Contains(fileKeys, r.Name), false
 	}
-	return !envUnset(s.envVars[r.Name])
+	if !envUnset(s.envVars[r.Name]) {
+		return true, false
+	}
+	return s.envVars[r.Name+fileSuffix] != "", true
 }
 
 // coreScoped reports whether p is a core path: one Boot can judge, because
@@ -161,7 +178,10 @@ func (s *Store) retiredJudge(r RetiredName, final bool) retiredVerdict {
 	c := r.Canonical
 	switch {
 	case c == "":
-		return retiredWarn
+		// No canonical key to judge by (a family path with no concrete form):
+		// the app's own statement decides, so a name the app refuses is refused
+		// and only a name it does not refuse is warned.
+		return verdict(r.Refuse)
 	case s.passthrough(c):
 		if !final {
 			return retiredLater
@@ -224,12 +244,12 @@ func (s *Store) checkRetired(final bool) error {
 			continue
 		}
 		warned++
-		k := retiredKey{u.Name, u.File}
+		k := retiredKey{u.Var(), u.File}
 		if s.retiredLogged[k] {
 			continue
 		}
 		s.retiredLogged[k] = true
-		args := []any{"name", u.Name, "file_key", u.File}
+		args := []any{"name", u.Var(), "file_key", u.File}
 		if u.Canonical != "" {
 			args = append(args, "canonical", u.Canonical, "canonical_env", u.CanonicalEnv)
 		} else {
@@ -267,8 +287,9 @@ func (s *Store) retiredFileKeys() ([]string, error) {
 }
 
 // AnyRetiredNameSet reports whether any name of Options.Retired is set in the
-// operator layers: an env name with a value that is not unset, or a top-level
-// key of the operator file (flags take canonical paths only, so no retired
+// operator layers: an env name with a value that is not unset, its <NAME>_FILE
+// form with a non-empty value (retiredSetForm; the file is never opened), or a
+// top-level key of the operator file (flags take canonical paths only, so no retired
 // name is ever a flag). It reads no section and needs none registered.
 //
 // It is the precondition of every retired-name judgement: judgeRetired skips
@@ -298,14 +319,15 @@ func (s *Store) AnyRetiredNameSet() (bool, error) {
 // judgeRetired judges every set retired name; see checkRetired.
 func (s *Store) judgeRetired(fileKeys []string, final bool) (uses, refused []RetiredUse) {
 	for _, r := range s.o.Retired {
-		if !s.retiredIsSet(r, fileKeys) {
+		set, viaFile := s.retiredSetForm(r, fileKeys)
+		if !set {
 			continue
 		}
 		v := s.retiredJudge(r, final)
 		if v == retiredLater {
 			continue
 		}
-		u := RetiredUse{Name: r.Name, File: r.File, Canonical: r.Canonical, Refused: v == retiredRefuse, Unchecked: v == retiredUnchecked, Message: r.Message}
+		u := RetiredUse{Name: r.Name, File: r.File, ViaFile: viaFile, Canonical: r.Canonical, Refused: v == retiredRefuse, Unchecked: v == retiredUnchecked, Message: r.Message}
 		if r.Canonical != "" {
 			u.CanonicalEnv = envName(s.prefix, r.Canonical)
 		}

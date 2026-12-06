@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -34,6 +35,36 @@ var pathLog = logger.New("transcribe-path")
 type PathJob struct {
 	Path    string
 	Seconds int
+	// Window, when non-nil, makes this a timed job: the worker cuts Seconds of
+	// audio starting at Window.Offset instead of at the start of the file, and
+	// returns the timestamped segments of that clip (BatchResult.Segments). The
+	// cut is made by ffmpeg on the worker with an input seek, so only the window
+	// is read from the library mount, and the transcript check on a chapter
+	// boundary never has to decode a whole book.
+	//
+	// A nil Window is exactly the job this type always was (the first Seconds of
+	// the file, text only): same request bytes, same journal key.
+	Window *PathWindow
+}
+
+// PathWindow positions a timed path job inside its file.
+type PathWindow struct {
+	// Offset is where the clip starts, in seconds from the start of the file. It
+	// must be finite and >= 0; 0 is a valid, explicit value (a window at the
+	// start of the file that still wants segments). An offset past the end of
+	// the file is answered bad_request: offset_past_end by the worker. TranscribeByPathBatch
+	// answers a non-finite or negative offset bad_request: offset_invalid for that
+	// job alone, without sending it.
+	//
+	// A caller that derives offsets from stored chapter or file durations must
+	// handle offset_past_end as "the window is wrong" (the stored duration is
+	// stale or the file changed), NOT as a verdict on the file: it is a
+	// bad_request, which IsNoAnswer treats as a file verdict, but it comes from
+	// the caller's own arithmetic, so the caller re-measures the file rather than
+	// recording a failure against it. A window that starts inside the file but
+	// runs past its end is not an error: the clip is just shorter, and the answer
+	// says by how much in BatchResult.ClipSeconds.
+	Offset float64
 }
 
 // Worker-side per-job error codes (scripts/whisper_mlx_server.py ERR_*). The
@@ -151,11 +182,43 @@ func pathRefusal(g gatedEndpoint) string {
 	return ""
 }
 
+// pathWindowRefusal is pathRefusal plus the one thing a timed job needs: a
+// worker that honours "offset" and returns segments. A worker without it would
+// ignore the offset and answer with the first seconds of the file as if they were
+// the window, which is wrong data and not an error, so it is refused here rather
+// than discovered in the transcript.
+func pathWindowRefusal(g gatedEndpoint) string {
+	if r := pathRefusal(g); r != "" {
+		return r
+	}
+	if !g.Health.PathWindows {
+		return "does not advertise path_windows (worker older than the timestamped-segments release): it would cut from the start of the file and ignore the offset"
+	}
+	return ""
+}
+
 // PathPipelineAvailable reports whether any configured endpoint advertises the
 // path pipeline (the CAPABILITY, not current mount health: a lost mount must
 // defer pages with a clear reason, not silently flip the op back to decoding on
 // the server). When false, reason says why, per endpoint.
 func PathPipelineAvailable(ctx context.Context) (ok bool, reason string) {
+	return pathCapabilityAvailable(ctx,
+		func(h remoteHealth) bool { return h.PathPipeline }, pathRefusal)
+}
+
+// PathWindowsAvailable is PathPipelineAvailable for timed jobs (PathJob.Window):
+// whether any configured endpoint advertises the path pipeline AND path_windows.
+// A caller that wants a window job to wait for a capable worker, rather than be
+// deferred with the refusal text, asks this first.
+func PathWindowsAvailable(ctx context.Context) (ok bool, reason string) {
+	return pathCapabilityAvailable(ctx,
+		func(h remoteHealth) bool { return h.PathPipeline && h.PathWindows }, pathWindowRefusal)
+}
+
+// pathCapabilityAvailable is the shared body of the two Available functions:
+// capable says whether a probed endpoint's /health has the capability, refusal
+// gives the per-endpoint reason when none does.
+func pathCapabilityAvailable(ctx context.Context, capable func(remoteHealth) bool, refusal func(gatedEndpoint) string) (ok bool, reason string) {
 	snap := config.Snapshot()
 	endpoints := poolEndpoints(snap.WhisperEndpoints, snap.WhisperRemoteURL)
 	if len(endpoints) == 0 {
@@ -163,13 +226,13 @@ func PathPipelineAvailable(ctx context.Context) (ok bool, reason string) {
 	}
 	gated, refused := gateEndpoints(ctx, endpoints, snap.WhisperRequires)
 	for _, g := range gated {
-		if g.Probed && g.Health.PathPipeline {
+		if g.Probed && capable(g.Health) {
 			return true, ""
 		}
 	}
 	parts := make([]string, 0, len(gated)+len(refused))
 	for _, g := range gated {
-		parts = append(parts, fmt.Sprintf("%s: %s", g.Endpoint.URL, pathRefusal(g)))
+		parts = append(parts, fmt.Sprintf("%s: %s", g.Endpoint.URL, refusal(g)))
 	}
 	for _, r := range refused {
 		parts = append(parts, r.String())
@@ -197,6 +260,13 @@ func TranscribeByPathBatch(ctx context.Context, jobs map[string]PathJob, opts Ba
 	if len(jobs) == 0 {
 		return nil, nil
 	}
+	// A window offset that cannot be sent (NaN and Inf fail json.Marshal, which
+	// would fail the whole chunk, untimed jobs in it included) or that names no
+	// point of a file is answered for that job alone and never sent.
+	jobs, rejected := rejectInvalidWindows(jobs)
+	if len(jobs) == 0 {
+		return rejected, nil
+	}
 	snap := config.Snapshot()
 	endpoints := poolEndpoints(snap.WhisperEndpoints, snap.WhisperRemoteURL)
 	if len(endpoints) == 0 {
@@ -207,15 +277,70 @@ func TranscribeByPathBatch(ctx context.Context, jobs map[string]PathJob, opts Ba
 	if journal != nil && opts.RefreshJournal {
 		journal = lookupBypass{journal}
 	}
-	return dispatchPool(ctx, endpoints, snap.WhisperRequires, jobs,
-		poolOptions{onProgress: opts.OnProgress, extraRefusal: pathRefusal, avoid: opts.AvoidWorkers},
+	// A request holding any timed job goes only to workers that advertise
+	// path_windows; an all-untimed request is gated exactly as it always was.
+	refusal := pathRefusal
+	for _, j := range jobs {
+		if j.Window != nil {
+			refusal = pathWindowRefusal
+			break
+		}
+	}
+	results, err := dispatchPool(ctx, endpoints, snap.WhisperRequires, jobs,
+		poolOptions{onProgress: opts.OnProgress, extraRefusal: refusal, avoid: opts.AvoidWorkers},
 		func(ctx context.Context, g gatedEndpoint, sub map[string]PathJob, progress ProgressFunc) (map[string]BatchResult, error) {
 			return transcribePathRemote(ctx, g, sub, progress, journal)
 		})
+	if len(rejected) == 0 {
+		return results, err
+	}
+	// The rejected jobs settled too: hand them up with the rest, error or not.
+	if results == nil {
+		results = make(map[string]BatchResult, len(rejected))
+	}
+	maps.Copy(results, rejected)
+	return results, err
+}
+
+// errWindowOffsetInvalid is the per-job error for a Window.Offset that is not a
+// finite number >= 0, answered by the client before anything is sent. It is the
+// worker's own code and category for the same fault (scripts/whisper_path_pipeline.py
+// check_offset), so a caller sees one error whichever side caught it.
+const errWindowOffsetInvalid = PathErrBadRequest + pathErrSeparator + "offset_invalid"
+
+// rejectInvalidWindows splits jobs into those that can be sent and the
+// bad_request answers for timed jobs whose Window.Offset is NaN, infinite or
+// negative. jobs is returned as is when nothing is rejected.
+func rejectInvalidWindows(jobs map[string]PathJob) (ok map[string]PathJob, rejected map[string]BatchResult) {
+	for id, j := range jobs {
+		if j.Window == nil || validWindowOffset(j.Window.Offset) {
+			continue
+		}
+		if rejected == nil {
+			rejected = make(map[string]BatchResult)
+		}
+		rejected[id] = BatchResult{Error: errWindowOffsetInvalid}
+	}
+	if len(rejected) == 0 {
+		return jobs, nil
+	}
+	ok = make(map[string]PathJob, len(jobs)-len(rejected))
+	for id, j := range jobs {
+		if _, bad := rejected[id]; !bad {
+			ok[id] = j
+		}
+	}
+	return ok, rejected
+}
+
+// validWindowOffset: finite and >= 0, the worker's check_offset without its upper bound.
+func validWindowOffset(off float64) bool {
+	return !math.IsNaN(off) && !math.IsInf(off, 0) && off >= 0
 }
 
 // pathSignature identifies the INPUT of a path job without reading it: a hash of
-// the server path, the file's size and mtime, and the clip length. A stat is
+// the server path, the file's size and mtime, the clip length and, for a timed
+// job, its window offset. A stat is
 // all the server does -- no audio is read. A file replaced in place changes
 // size or mtime and so changes the key, which is what keeps a journalled
 // transcript from being served for different audio. "" means the file could not
@@ -227,7 +352,17 @@ func pathSignature(j PathJob) string {
 		return ""
 	}
 	h := sha256.New()
-	for _, part := range []string{j.Path, strconv.FormatInt(fi.Size(), 10), strconv.FormatInt(fi.ModTime().UnixNano(), 10), strconv.Itoa(j.Seconds)} {
+	parts := []string{j.Path, strconv.FormatInt(fi.Size(), 10), strconv.FormatInt(fi.ModTime().UnixNano(), 10), strconv.Itoa(j.Seconds)}
+	if j.Window != nil {
+		// Only a timed job adds to the key, so every untimed job keeps the key it
+		// always had and no journalled intro transcript is orphaned. Without the
+		// offset two windows of one file with the same length would share a key
+		// and the second would be served the first's transcript; the "window/v1"
+		// marker keeps a timed job at offset 0 apart from the untimed job for the
+		// same clip, which was journalled without segments.
+		parts = append(parts, "window/v1", strconv.FormatFloat(j.Window.Offset, 'g', -1, 64))
+	}
+	for _, part := range parts {
 		h.Write([]byte(strconv.Itoa(len(part))))
 		h.Write([]byte{':'})
 		h.Write([]byte(part))
@@ -271,7 +406,7 @@ func (ej *endpointJournal) planPath(jobs map[string]PathJob) (served map[string]
 		if ok {
 			var jr journalResult
 			if uerr := json.Unmarshal(raw, &jr); uerr == nil {
-				served[id] = BatchResult{Text: jr.Text}
+				served[id] = jr.batchResult()
 				continue
 			} else {
 				journalLog.Warn("journalled result undecodable, re-transcribing: job=%s err=%v", id, uerr)
@@ -284,15 +419,32 @@ func (ej *endpointJournal) planPath(jobs map[string]PathJob) (served map[string]
 }
 
 // completePath journals results under the keys planPath computed.
-func (ej *endpointJournal) completePath(results map[string]BatchResult, sigs map[string]string) {
+//
+// A timed job is journalled only with its segments: a result whose list the
+// worker did not send, or the client discarded as malformed, has the text of the
+// window and nothing to check a boundary with, and journalling it would serve
+// "segments unknown" on every later run until the file changed. Not journalling
+// re-asks the worker, which is what a retry is for.
+//
+// A timed job whose worker DID report segments, an empty list beside no text, is
+// the answer "no speech in this window": it is journalled like any other (put's
+// keepSilent), so a repeat run does not send the same silent stretch to the pool
+// again. That is a fact about the audio, not a failure; a degraded answer (text
+// with no usable list) is the one that is retried.
+func (ej *endpointJournal) completePath(jobs map[string]PathJob, results map[string]BatchResult, sigs map[string]string) {
 	if ej.journalOff() {
 		return
 	}
 	ident := ej.ident()
 	for id, r := range results {
-		if sig := sigs[id]; sig != "" {
-			ej.put(id, ident.pathKey(sig), ident.label(), r)
+		sig := sigs[id]
+		if sig == "" {
+			continue
 		}
+		if jobs[id].Window != nil && !r.SegmentsReported {
+			continue
+		}
+		ej.put(id, ident.pathKey(sig), ident.label(), r, jobs[id].Window != nil)
 	}
 }
 
@@ -391,7 +543,7 @@ func transcribePathChunks(ctx context.Context, remoteURL string, h remoteHealth,
 		kept, fault := splitWorkerFault(remoteURL, batchResults)
 		// Filed under who ANSWERED, not under the probe that preceded the request.
 		if ej.observePath(answeredAs) {
-			ej.completePath(kept, sigs)
+			ej.completePath(jobs, kept, sigs)
 		}
 		for id, r := range kept {
 			results[id] = r
@@ -419,13 +571,25 @@ func transcribePathChunks(ctx context.Context, remoteURL string, h remoteHealth,
 // sendPathBatch POSTs one chunk. Keys are echoed back verbatim by the worker. The
 // identity is the one the worker put in its answer (nil from an older worker).
 func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, chunk []pathJobEntry) (map[string]BatchResult, *responseIdentity, error) {
+	// Offset and Segments are sent only for a timed job (omitempty drops the nil
+	// pointer and the false), so an untimed job's request bytes are unchanged and
+	// a worker that predates them sees exactly what it always saw.
 	type wireJob struct {
-		Path    string `json:"path"`
-		Seconds int    `json:"seconds"`
+		Path     string   `json:"path"`
+		Seconds  int      `json:"seconds"`
+		Offset   *float64 `json:"offset,omitempty"`
+		Segments bool     `json:"segments,omitempty"`
 	}
 	wire := make(map[string]wireJob, len(chunk))
+	windows := make(map[string]float64)
 	for _, e := range chunk {
-		wire[e.id] = wireJob{Path: e.job.Path, Seconds: e.job.Seconds}
+		wj := wireJob{Path: e.job.Path, Seconds: e.job.Seconds}
+		if w := e.job.Window; w != nil {
+			off := w.Offset
+			wj.Offset, wj.Segments = &off, true
+			windows[e.id] = off
+		}
+		wire[e.id] = wj
 	}
 	body, err := json.Marshal(map[string]any{"jobs": wire})
 	if err != nil {
@@ -457,6 +621,15 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 			Error    *string `json:"error"`
 			Model    string  `json:"model"`
 			Language string  `json:"language"`
+			// Segments stays raw so one malformed list cannot fail the whole
+			// response's decode (see decodeSegments). Offset is the offset the
+			// worker applied, echoed for a timed job.
+			Segments json.RawMessage `json:"segments"`
+			Offset   *float64        `json:"offset"`
+			// ClipSeconds is the measured length of the clip the worker cut. Raw,
+			// like Segments: a value of the wrong type costs a result this one
+			// field (see clipSecondsOf), never the whole response's decode.
+			ClipSeconds json.RawMessage `json:"clip_seconds"`
 		} `json:"results"`
 		Identity *responseIdentity `json:"identity"`
 	}
@@ -469,9 +642,52 @@ func sendPathBatch(ctx context.Context, client *http.Client, remoteURL string, c
 		if v.Error != nil {
 			r.Error = *v.Error
 		}
+		if want, timed := windows[id]; timed && v.Error == nil && !offsetEchoed(v.Offset, want) {
+			// The job asked for a window and the worker did not say it applied
+			// that offset: it is an older build (restarted onto it after the
+			// /health probe that admitted it) that cut from the start of the
+			// file. Its text is the wrong audio, so nothing of it is kept, and it
+			// is answered as a worker fault, which defers the job and benches the
+			// endpoint instead of reading the text as the window's.
+			pathLog.Warn("timed path job answered without applying its offset, discarding: job=%s", id)
+			ret[id] = BatchResult{Error: errWindowNotApplied}
+			continue
+		}
+		if v.Error == nil {
+			r.Segments, r.SegmentsReported, r.SegmentsProblem = decodeSegments(v.Segments)
+			reconcileSegments(&r)
+			r.ClipSeconds = clipSecondsOf(v.ClipSeconds)
+			if r.SegmentsProblem != "" {
+				pathLog.Warn("worker segments discarded, keeping the transcript: job=%s reason=%s", id, r.SegmentsProblem)
+			}
+		}
 		ret[id] = r
 	}
 	return ret, out.Identity, nil
+}
+
+// clipSecondsOf reads a worker's "clip_seconds": the number when it is a finite
+// number above 0, else 0, which means "not reported". Any other value (absent,
+// null, a string, an object, zero, a negative, NaN or Inf) is ignored rather than
+// failing the response: the clip length is advice for the caller, not the result.
+func clipSecondsOf(raw json.RawMessage) float64 {
+	var c float64
+	if err := json.Unmarshal(raw, &c); err != nil || math.IsNaN(c) || math.IsInf(c, 0) || c <= 0 {
+		return 0
+	}
+	return c
+}
+
+// errWindowNotApplied is the per-job error for a timed job whose answer did not
+// confirm the offset. worker_misconfigured is the worker-level code: the worker
+// cannot do this job at all, which is what an older build asked for a window is.
+const errWindowNotApplied = PathErrWorkerMisconfigured + pathErrSeparator + "offset_not_applied"
+
+// offsetEchoed reports whether the worker's echoed offset is the one asked for.
+// The worker rounds nothing it was given, so the comparison is exact up to the
+// float formatting of the wire.
+func offsetEchoed(got *float64, want float64) bool {
+	return got != nil && math.Abs(*got-want) <= 1e-6
 }
 
 // firstNonEmpty returns the first argument with any non-space text, trimmed.
