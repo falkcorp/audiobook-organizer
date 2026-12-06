@@ -1,0 +1,1 @@
+Changed the chat-bot token strings in the providerhttp URL-redaction tests to values that no longer have a real Telegram token's shape, so GitHub secret scanning stops flagging them. Test-only: nothing in the shipped binary changes.
