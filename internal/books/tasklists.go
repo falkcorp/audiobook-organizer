@@ -1,5 +1,5 @@
 // file: internal/books/tasklists.go
-// version: 0.1.1
+// version: 0.2.1
 // guid: 7d3a9e52-1c64-4b08-a5f7-92e0d4b6c183
 // last-edited: 2026-12-06
 
@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
 )
 
 // taskListInputs is everything bookTaskLists builds the module's task lists
@@ -48,6 +49,8 @@ type taskListInputs struct {
 	Dedup        dedup.BooksTaskInputs
 	Scheduler    scheduler.BooksTaskInputs
 	Repairs      repairs.BooksTaskInputs
+	// ServerT7 is internal/server's own kinds (server.T7TaskLists).
+	ServerT7 server.T7TaskInputs
 }
 
 // bookTaskLists is every task definition the books module registers through
@@ -56,11 +59,6 @@ type taskListInputs struct {
 // on (tasksFlipOn); with it off nothing reaches this function and no native kind
 // is registered. Manifest is pure and never builds the lists
 // (taskLedgerForManifest carries their kinds).
-//
-// Not built yet (F5-18 A6 carries them, each its own slice of work, named in
-// notYetBuilt in tasklists_test.go with the kinds it will bring):
-//
-//   - TODO-F5-18-A6-SERVER-T7: internal/server's t7Deps builder, in a new file.
 //
 // The 14 group-6 maintenance kinds are their own list (BooksHeldTaskLists):
 // they hold a library-scan stand-down for an apply's whole length over core's
@@ -145,6 +143,14 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 		}
 	}
 	l, err = repairs.BooksTaskLists(ri)
+	if err != nil {
+		return nil, fmt.Errorf("books task lists: %w", err)
+	}
+	out = append(out, l...)
+
+	st := in.ServerT7
+	st.Schedules = in.Schedules
+	l, err = server.T7TaskLists(st)
 	if err != nil {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}

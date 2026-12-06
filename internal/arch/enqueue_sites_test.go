@@ -1,7 +1,7 @@
 // file: internal/arch/enqueue_sites_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 0f6b3a95-d172-4c84-8e29-b5d70c1e4a38
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package arch
 
@@ -37,6 +37,7 @@ var enqueueSites = map[string]int{
 	"internal/plugins/dedup/kinds_chain.go":       3,
 	"internal/plugins/maintenance/batch_sweep.go": 1,
 	"internal/plugins/maintenance/optimize.go":    1,
+	"internal/server/books_t7_deps.go":            1,
 }
 
 const (

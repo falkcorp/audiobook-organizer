@@ -1,5 +1,5 @@
 // file: internal/books/services.go
-// version: 0.1.1
+// version: 0.2.1
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
 // last-edited: 2026-12-06
 
@@ -60,6 +60,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 		Acoustid:    si.Acoustid,
 		Scheduler:   si.Scheduler,
 		Repairs:     si.Repairs,
+		ServerT7:    si.T7,
 	}
 	in.Deluge.RelocationConsumer = relocationConsumerListed()
 	in.Maintenance.Runs = deps.TaskRows
@@ -68,6 +69,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	in.Scheduler.StandDownKey = scanStandDownKey
 	in.Repairs.PlanRows = deps.TaskRows
 	in.Repairs.StandDownKey = scanStandDownKey
+	in.ServerT7.StandDownKey = scanStandDownKey
 	return in, nil
 }
 
