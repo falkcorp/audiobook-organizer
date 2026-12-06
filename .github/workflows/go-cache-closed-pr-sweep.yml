@@ -1,0 +1,114 @@
+# file: .github/workflows/go-cache-closed-pr-sweep.yml
+# version: 1.0.0
+# guid: 4b8e2f70-c6d1-4a93-9e5b-1f7a3c2d8e06
+# last-edited: 2026-11-28
+
+# One-time sweep, dispatched by hand: delete every Actions cache on the merge
+# ref of a pull request that is already closed. go-cache-pr-cleanup.yml does
+# this on each close from now on; PRs that closed before it existed never fire
+# it. `dry-run` defaults to true and then only lists what a real run would
+# delete; read that list before dispatching with dry-run false.
+#
+# Same rules as go-cache-pr-cleanup.yml (check_go_cache_scheme.py enforces
+# them): no checkout, no action, `permissions: {}` at the top and
+# `actions: write` plus `pull-requests: read` (to ask each PR's state) on this
+# job alone, the one input a boolean, and the selection the SHARED block of
+# scripts/ci/go_cache_gc.py. A PR counts as closed only when the API answers
+# "closed" for it; any other answer or an error keeps its caches.
+name: Go cache closed-PR sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: List what would be deleted, delete nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  sweep-closed-pr-caches:
+    name: Delete caches of already-closed PRs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Delete every cache on a closed PR's merge ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          case "$DRY_RUN" in true|false) ;; *) echo "::error::dry-run must be true or false"; exit 1 ;; esac
+          list="$RUNNER_TEMP/caches.jsonl"
+          gh api --paginate "repos/$REPO/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | {id, key, ref, created_at, size_in_bytes}' > "$list"
+          : > "$RUNNER_TEMP/closed.txt"
+          for pr in $(python3 -c 'import json,re,sys
+          print(" ".join(sorted({m[1] for l in open(sys.argv[1]) if l.strip() for m in [re.match(r"^refs/pull/([0-9]+)/merge$", json.loads(l)["ref"])] if m})))' "$list"); do
+            case "$pr" in *[!0-9]*) continue ;; esac
+            state="$(gh api "repos/$REPO/pulls/$pr" --jq .state 2>/dev/null || echo unknown)"
+            echo "PR #$pr: $state"
+            [ "$state" = closed ] && echo "$pr" >> "$RUNNER_TEMP/closed.txt"
+          done
+          python3 - "$list" "$RUNNER_TEMP/closed.txt" > "$RUNNER_TEMP/ids.txt" <<'PY'
+          import json
+          import re
+          import sys
+
+          # --- SHARED with .github/workflows/go-cache-pr-cleanup.yml and
+          # go-cache-closed-pr-sweep.yml: begin ---
+          def select_pr_closed(entries, pr):
+              """Ids of every cache a closed pull request left on its own merge ref.
+              Cache scope is the ref, so nothing can restore them once the PR is
+              closed; entries on any other ref (main, another PR) are never selected."""
+              if not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0:
+                  raise ValueError(f"pull request number must be a positive int, got {pr!r}")
+              ref = f"refs/pull/{pr}/merge"
+              return sorted(int(e["id"]) for e in entries if e["ref"] == ref)
+
+
+          PR_REF = re.compile(r"^refs/pull/([0-9]+)/merge$")
+
+
+          def pr_numbers(entries):
+              """The pull request numbers that own a merge-ref cache in ``entries``."""
+              return sorted({int(m[1]) for e in entries if (m := PR_REF.match(e["ref"]))})
+
+
+          def select_closed_sweep(entries, closed):
+              """Ids of every cache on the merge ref of a pull request in ``closed`` (a
+              set of numbers the API reported closed). The one-time sweep for PRs that
+              closed before go-cache-pr-cleanup.yml existed."""
+              ids = []
+              for e in entries:
+                  m = PR_REF.match(e["ref"])
+                  if m and int(m[1]) in closed:
+                      ids.append(int(e["id"]))
+              return sorted(ids)
+
+
+          # --- SHARED: end ---
+
+          entries = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
+          closed = {int(line) for line in open(sys.argv[2]) if line.strip()}
+          by_id = {int(e["id"]): e for e in entries}
+          for cache_id in select_closed_sweep(entries, closed):
+              e = by_id[cache_id]
+              print(cache_id, e["ref"], e["size_in_bytes"] // 1048576, e["key"])
+          PY
+          total=0; n=0
+          while read -r id ref mib key; do
+            n=$((n + 1)); total=$((total + mib))
+            if [ "$DRY_RUN" = true ]; then
+              echo "would delete $id $ref ${mib} MiB $key"
+            else
+              echo "deleting $id $ref ${mib} MiB $key"
+              gh api -X DELETE "repos/$REPO/actions/caches/$id"
+            fi
+          done < "$RUNNER_TEMP/ids.txt"
+          echo "dry-run=$DRY_RUN: $n cache(s), $total MiB, on closed PRs' merge refs"
