@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_consolidation_fixer.go
-// version: 1.56.1
+// version: 1.56.2
 // guid: 5c9e1a47-2b8d-4f63-a0e7-8d3b6f1c4e92
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 // Repairs-lane fixer "fragment-consolidation": fold chapter and disc files
 // that an old scan imported as their own books ("fragments") back into the
@@ -1513,14 +1513,15 @@ func (lib *fragLibrary) realAuthorID(b fragBook, dir string) *int {
 	if b.AuthorID == nil {
 		return nil
 	}
-	return realAuthorOf(lib.authors[*b.AuthorID], b.AuthorID, dir)
+	return realAuthorOf(lib.authors[*b.AuthorID], b.AuthorID, dir, b.Title)
 }
 
 // realAuthorOf is the test realAuthorID applies, on a name instead of a
 // library: id when name (the author row id names) can be a person's, nil when
-// it is junk copied from a path. The merge carry (fragment_merge_carry.go)
-// applies it at apply time too, where there is no library snapshot.
-func realAuthorOf(name string, id *int, dir string) *int {
+// it is junk copied from a path or from the title of the book that carries the
+// credit (title). The merge carry (fragment_merge_carry.go) applies it at apply
+// time too, where there is no library snapshot.
+func realAuthorOf(name string, id *int, dir, title string) *int {
 	if id == nil {
 		return nil
 	}
@@ -1530,7 +1531,7 @@ func realAuthorOf(name string, id *int, dir string) *int {
 	if k := fragNameKey(name); k != "" && !personShapedName(name) {
 		dir = filepath.Clean(dir)
 		work, _ := discGroupDir(dir)
-		for _, s := range []string{filepath.Base(dir), filepath.Base(work), b.Title} {
+		for _, s := range []string{filepath.Base(dir), filepath.Base(work), title} {
 			if k == fragNameKey(s) {
 				return nil
 			}
