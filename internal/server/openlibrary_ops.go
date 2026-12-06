@@ -1,7 +1,7 @@
 // file: internal/server/openlibrary_ops.go
-// version: 1.4.0
+// version: 1.5.0
 // guid: 3c7e9a21-f4b5-4d68-8e2f-1a6c0b9d7f43
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package server
 
@@ -38,10 +38,15 @@ type olImportOpParams struct {
 }
 
 // olDownloadWriter is the one write the dump download makes: a dump file under
-// the target directory.
+// the target directory. progress is called as bytes are written and verified.
 type olDownloadWriter interface {
-	DownloadOLDump(dumpType, targetDir string) error
+	DownloadOLDump(dumpType, targetDir string, progress openlibrary.ProgressFunc) error
 }
+
+// olProgressEvery is how often a dump download reports progress to the op: well
+// inside the registry watchdog's 5-minute progress timeout, and rare enough that
+// a 17 GB download is not a stream of progress writes.
+const olProgressEvery = 10 * time.Second
 
 // olImportWriter is the writes of the dump import: opening the local search
 // store under the target directory, and loading the dumps into it.
@@ -68,7 +73,16 @@ func olDownloadCore(p olDownloadOpParams, env olDownloadEnv) error {
 		}
 		env.Log(slog.LevelInfo, fmt.Sprintf("Starting OL dump download: %s", dumpType))
 		env.progress(i, len(p.Types), fmt.Sprintf("Downloading %s...", dumpType))
-		if err := env.Writer.DownloadOLDump(dumpType, p.TargetDir); err != nil {
+		var last time.Time
+		report := func(phase string, done, total int64) {
+			now := time.Now()
+			if now.Sub(last) < olProgressEvery {
+				return
+			}
+			last = now
+			env.progress(i, len(p.Types), olProgressMessage(dumpType, phase, done, total))
+		}
+		if err := env.Writer.DownloadOLDump(dumpType, p.TargetDir, report); err != nil {
 			env.Log(slog.LevelError, fmt.Sprintf("OL dump download failed for %s: %v", dumpType, err))
 			return fmt.Errorf("download failed for %s: %w", dumpType, err)
 		}
@@ -76,6 +90,21 @@ func olDownloadCore(p olDownloadOpParams, env olDownloadEnv) error {
 	}
 	env.progress(len(p.Types), len(p.Types), "All downloads complete")
 	return nil
+}
+
+// olProgressMessage is the op's progress note for one dump, e.g.
+// "Downloading editions: 3.1 / 12.7 GB (24%)".
+func olProgressMessage(dumpType, phase string, done, total int64) string {
+	verb := "Downloading"
+	if phase == "verifying" {
+		verb = "Verifying"
+	}
+	const gb = 1 << 30
+	if total > 0 {
+		return fmt.Sprintf("%s %s: %.1f / %.1f GB (%d%%)", verb, dumpType,
+			float64(done)/gb, float64(total)/gb, done*100/total)
+	}
+	return fmt.Sprintf("%s %s: %.1f GB", verb, dumpType, float64(done)/gb)
 }
 
 // olImportEnv is what the shared import core takes from its shell.
@@ -100,8 +129,8 @@ func olImportCore(ctx context.Context, p olImportOpParams, env olImportEnv) erro
 // the service's tracker, as HEAD's body called it.
 type headOLDownloadWriter struct{ tracker *openlibrary.DownloadTracker }
 
-func (w headOLDownloadWriter) DownloadOLDump(dumpType, targetDir string) error {
-	return openlibrary.DownloadDump(dumpType, targetDir, w.tracker)
+func (w headOLDownloadWriter) DownloadOLDump(dumpType, targetDir string, progress openlibrary.ProgressFunc) error {
+	return openlibrary.DownloadDump(dumpType, targetDir, w.tracker, progress)
 }
 
 // headOLImportWriter is HEAD's import writes: the service's EnsureStore then
