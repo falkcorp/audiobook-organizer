@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.0.11
+// version: 1.1.0
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -27,7 +27,9 @@ import (
 )
 
 // Native books Task kinds for T6 group 7 of the maintenance plugin (F5-12,
-// 05-tasks 5T.8.2 group T2): 15 definitions, one per file. They are DARK:
+// 05-tasks 5T.8.2 group T2): 15 definitions, one per file, plus
+// reparse-file-intros (file_intro_reparse.go), which came in from main after the
+// sweep and joined the group on its pattern. They are DARK:
 // nothing registers them before the tasks flip (F5-18), which also removes the
 // HEAD v2 shells.
 //
@@ -58,7 +60,7 @@ var t6g7SettingsManageScopes = []rbac.Permission{
 	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
 }
 
-// t6g7StartRequirement is rule R6 for all 15 definitions (every one is gated on
+// t6g7StartRequirement is rule R6 for all 16 definitions (every one is gated on
 // settings.manage at HEAD, directly or through an empty Permissions list that
 // the registry defaults to it).
 func t6g7StartRequirement() rbac.Requirement {
@@ -574,7 +576,7 @@ func t6g7Res(rs ...ops.Resource) []tasks.Resource {
 	return out
 }
 
-// t6g7Store is every read the 15 definitions make, composed from each
+// t6g7Store is every read the 16 definitions make, composed from each
 // definition's own narrow interface. A method two definitions share has one
 // signature, so the embeds overlap cleanly. Nothing here writes. It is split in
 // two so no single declaration is wider than the interface-width ratchet allows;
@@ -602,9 +604,10 @@ type t6g7StoreRepair interface {
 	rewritePathPrefixReads
 	rfReads
 	seriesDenumberReads
+	reparseFileIntrosNativeReads
 }
 
-// t6g7Writer is every write the 15 definitions make, composed from each
+// t6g7Writer is every write the 16 definitions make, composed from each
 // definition's own narrow interface. The native shells build it with
 // t6g7Deps.NewWriter over the run's kernel-gated tasks.Writer, so every write
 // goes through the gate (and is recorded, not executed, in a Preview run). Split
@@ -630,6 +633,7 @@ type t6g7WriterRepair interface {
 	rewritePathPrefixWriter
 	rfWriter
 	seriesDenumberWriter
+	reparseFileIntrosWriter
 }
 
 // t6g7Deps is what the native kinds are built from. Every field is set once, by
@@ -664,7 +668,7 @@ type t6g7Deps struct {
 	ChapterProber func() (versionprimary.ChapterProber, error)
 }
 
-// t6g7Kinds returns the 15 native definitions of group 7 in file order. sched
+// t6g7Kinds returns the 16 native definitions of group 7 in file order. sched
 // hands a kind its schedule (nil, or a nil result, means none): the schedule of
 // a kind is the registration's to give, not this file's (R5).
 func (p *Plugin) t6g7Kinds(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) []tasks.Definition {
@@ -691,6 +695,7 @@ func t6g7KindList(p *Plugin, deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedu
 		p.rewritePathPrefixNative(deps, sched),
 		p.repointMissingToFolderAudioNative(deps, sched),
 		p.seriesDenumberNative(deps, sched),
+		p.reparseFileIntrosNative(deps, sched),
 	}
 }
 

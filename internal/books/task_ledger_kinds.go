@@ -1,5 +1,5 @@
 // file: internal/books/task_ledger_kinds.go
-// version: 0.1.3
+// version: 0.1.4
 // guid: 2f8b6d41-9c07-4a53-b1e6-7d3a5c9e0f14
 // last-edited: 2026-12-06
 
@@ -195,6 +195,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.maintenance.repair-library-state",
 	"books.maintenance.repair-merged-user-state",
 	"books.maintenance.repair-transcribe-status",
+	"books.maintenance.reparse-file-intros",
 	"books.maintenance.repoint-book-file-rows",
 	"books.maintenance.repoint-missing-to-folder-audio",
 	"books.maintenance.repoint-unrecorded-renames",

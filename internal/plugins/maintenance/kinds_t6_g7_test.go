@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g7_test.go
-// version: 1.0.11
+// version: 1.0.12
 // guid: 4c7e1a92-6b3d-4f58-8a0e-2d9c5b71e3f6
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -305,6 +305,11 @@ func (r *t6g7Recorder) ModifyBookFile(bookID, fileID string, fn func(*database.B
 	return &cur, nil
 }
 
+func (r *t6g7Recorder) ReparseBookFileIntro(bookID, fileID string, _ func(database.IntroReparseRow) (*database.IntroParse, bool)) (database.IntroReparseOutcome, error) {
+	r.rec("ReparseBookFileIntro " + bookID + "/" + fileID)
+	return database.IntroReparseSkipped, nil
+}
+
 func (r *t6g7Recorder) SetUserPreferenceForUser(userID, key, value string) error {
 	r.rec(fmt.Sprintf("SetUserPreferenceForUser %s %s=%q", userID, key, value))
 	return nil
@@ -532,7 +537,7 @@ func (p *t6g7Probe) writerCalls() int {
 	return p.calls
 }
 
-// fakeT6G7Deps is enough to build the 15 definitions: conformance reads their
+// fakeT6G7Deps is enough to build the 16 definitions: conformance reads their
 // declarations and never runs a body.
 func fakeT6G7Deps(t *testing.T) t6g7Deps {
 	t.Helper()
@@ -682,6 +687,7 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	add(p.bulkWriteBackDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[bulkWriteBackWriter]()}})
 	add(p.titleRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleRepairWriter]()}})
 	add(p.titleBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleBackfillWriter]()}})
+	add(p.reparseFileIntrosDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reparseFileIntrosWriter]()}})
 	// reports-prune os.Remove-s report files and writes no row: files only.
 	add(p.reportsPruneDef(), t6g7KindWrite{outside: []ops.Resource{ops.ResFiles}})
 	return m
@@ -745,7 +751,7 @@ func TestT6G7Resources_TableCoversEveryWriterMethod(t *testing.T) {
 func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g7Kinds(fakeT6G7Deps(t), nil)
-	require.Len(t, defs, 15, "every definition of the group")
+	require.Len(t, defs, 16, "every definition of the group")
 
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
@@ -810,6 +816,9 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 			par: &tagBackfillPar, wantPar: fmt.Sprintf("fixed(%d): ", min(runtime.NumCPU()*4, tasks.MaxFixed))},
 		{head: p.titleRepairDef(), resume: tasks.ResumeDrop, timeout: 4 * time.Hour,
 			par: &titleRepairPar, wantPar: fmt.Sprintf("fixed(%d): ", max(min(runtime.NumCPU(), 8), 1))},
+		// HEAD ran ResumeRestart and reads no checkpoint on restart: from zero. Its
+		// pool is NumCPU workers over disjoint chunks of files.
+		{head: p.reparseFileIntrosDef(), resume: tasks.ResumeFromZero, timeout: 6 * time.Hour},
 	}
 
 	seen := map[tasks.Kind]bool{}
