@@ -1,7 +1,7 @@
 // file: core/internal/executor/control.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package executor
 
@@ -637,26 +637,33 @@ func (e *executor) DecideAs(ctx context.Context, id tasks.RunID, d tasks.Decisio
 // identity is refused, never treated as kernel-internal. The apply run is
 // a start, so the approver also needs Perms.Start (permitStart).
 func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.ApproveRequest) error {
+	_, err := e.approve(ctx, id, req)
+	return err
+}
+
+// approve is Approve, returning the apply run an approval started (zero for
+// a rejection).
+func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.ApproveRequest) (tasks.RunRef, error) {
 	plan, err := e.runs.Get(ctx, id)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	if e.held(plan.Kind) {
-		return fmt.Errorf("%w: %s", ErrHeld, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrHeld, id)
 	}
 	d := e.defs[plan.Kind]
 	if d == nil || d.c.Approval == nil {
-		return fmt.Errorf("%w: %s's kind takes no approval", ErrPlanInvalid, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: %s's kind takes no approval", ErrPlanInvalid, id)
 	}
 	actor, who := e.caller(ctx)
 	if who == nil {
-		return fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
 	}
 	if !mayControl(who, d, d.c.Perms.Approve) {
-		return fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
 	}
 	if err := e.checkPlan(ctx, d, id); err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	var by *tasks.Actor
 	if actor != (tasks.Actor{}) {
@@ -672,33 +679,34 @@ func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	}
 	if req.Reject {
 		_, err := e.move(ctx, id, decide(eventReject), nil)
-		return err
+		return tasks.RunRef{}, err
 	}
 	inPlan, err := e.planRows(ctx, id)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	rows := slices.Clone(req.Rows)
 	slices.Sort(rows)
 	rows = slices.Compact(rows)
 	for _, r := range rows {
 		if _, ok := inPlan[r]; !ok {
-			return fmt.Errorf("%w: %s", ErrRowNotInPlan, r)
+			return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrRowNotInPlan, r)
 		}
 	}
 	start := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: plan.Params, PlanRef: id, Actor: actor, Trigger: tasks.TriggerManual}
 	prep, err := e.prepare(ctx, plan.Kind, start, starter{who: who}, modeApprove)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	raw, err := json.Marshal(approvalRecord{Plan: id, Rows: rows})
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	env, err := json.Marshal(ckptEnvelope{A: 1, V: raw})
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
+	var applied tasks.RunRef
 	_, err = e.move(ctx, id, decide(eventApprove), func(ctx context.Context, b *storage.Batch, _ tasks.RunRecord) error {
 		ref, err := e.stageStart(ctx, b, prep)
 		if err != nil {
@@ -707,12 +715,14 @@ func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 		if ref.Existing {
 			return fmt.Errorf("executor: approve of %s reached existing run %s; an apply run is always new", id, ref.ID)
 		}
+		applied = ref
 		return e.runs.SaveCheckpoint(ctx, b, ref.ID, ckptApproved, env)
 	})
-	if err == nil {
-		e.wakeDispatcher()
+	if err != nil {
+		return tasks.RunRef{}, err
 	}
-	return err
+	e.wakeDispatcher()
+	return applied, nil
 }
 
 // approvalRecord is an apply run's core.approved value: the plan it

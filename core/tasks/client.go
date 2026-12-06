@@ -73,6 +73,16 @@ type ApproveRequest struct {
 	Reason string
 }
 
+// PlanApprover approves a Fixer plan run (the approve route's code), callable
+// by a module serving a person's request: module.Deps.Tasks implements it. The
+// call acts as the request's principal and is refused (not permitted) without
+// one; Perms.Manage AND Perms.Approve of the run's kind decide. It returns the
+// Live apply run the approval started (zero for a rejection), which
+// Executor.Approve does not.
+type PlanApprover interface {
+	ApprovePlan(ctx context.Context, id RunID, a ApproveRequest) (RunRef, error)
+}
+
 // TimelineQuery is Client.Timeline's and GET /timeline's query (FIN12-3).
 // HEAD bounds its timeline window on the finish time and keeps unfinished
 // runs (the store rule quoted at operations_v2.go:298), which RunFilter's

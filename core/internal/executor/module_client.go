@@ -1,7 +1,7 @@
 // file: core/internal/executor/module_client.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 7b3e1a95-0c64-4d28-9f1e-52a8d6c4e703
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package executor
 
@@ -98,6 +98,8 @@ type moduleClient struct {
 
 var _ tasks.Client = moduleClient{}
 
+var _ tasks.PlanApprover = moduleClient{}
+
 func (m moduleClient) ctx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, moduleKey{}, m.module)
 }
@@ -146,4 +148,20 @@ func (m moduleClient) Log(ctx context.Context, id tasks.RunID, q tasks.PageQuery
 
 func (m moduleClient) Discard(ctx context.Context, id tasks.RunID) error {
 	return m.e.Discard(m.ctx(ctx), id)
+}
+
+// ApprovePlan is tasks.PlanApprover: a module's approval of a Fixer plan run, on
+// behalf of the person whose request it serves. It is refused with
+// ErrNotPermitted when ctx carries no request principal: the module's system
+// actor never approves a plan, so no hook, worker or run body can write rows a
+// person did not pick. With one, the executor's own rule applies (Perms.Manage
+// AND Perms.Approve of the run's kind).
+func (m moduleClient) ApprovePlan(ctx context.Context, id tasks.RunID, a tasks.ApproveRequest) (tasks.RunRef, error) {
+	if m.e.opts.Principal == nil {
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no request principal", ErrNotPermitted, id)
+	}
+	if _, _, ok := m.e.opts.Principal(ctx); !ok {
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no request principal", ErrNotPermitted, id)
+	}
+	return m.e.approve(m.ctx(ctx), id, a)
 }
