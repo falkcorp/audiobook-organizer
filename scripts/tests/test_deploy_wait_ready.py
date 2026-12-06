@@ -125,15 +125,29 @@ class WaitReadyTest(unittest.TestCase):
         self.assertIn("install the release the log names first", proc.stderr)
         self.assertNotIn("crash", proc.stderr.lower())
 
-    def test_exit_78_names_the_unreadable_step_record_cause(self) -> None:
-        """Exit 78 is also the refusal for a cutover step whose record does
-        not decode (storage.ErrCutoverStepUnreadable). Its log line says do not
-        restart, so the hint must not send the operator to install a release
-        for it: it names that cause and what to do."""
+    def test_exit_78_names_every_refusal_and_the_journal(self) -> None:
+        """78 is a store refusal, a cutover step record that does not decode
+        (storage.ErrCutoverStepUnreadable), or a configuration refusal (a
+        retired setting name, HEAD's flat keys in the --config file, HEAD's
+        old home settings file), where installing a release cannot help. The
+        message names each class, the three configuration causes, and the
+        journal."""
         proc, _, _ = self.run_wait(
             [fake_ssh.show("failed", "failed", status=78)], [WARMING], timeout="30"
         )
         self.assertEqual(proc.returncode, 78, proc.stderr)
+        self.assertIn("journalctl -u", proc.stderr)
+        self.assertIn("`install <release> first`", proc.stderr)
+        self.assertIn("A configuration refusal (", proc.stderr)
+        self.assertIn("names a setting or a file", proc.stderr)
+        self.assertIn("rename or remove", proc.stderr)
+        for cause in (
+            "a retired setting name",
+            "HEAD's flat keys in the --config file",
+            "HEAD's old home settings file",
+        ):
+            self.assertIn(cause, proc.stderr)
+        self.assertNotIn("refused this store;", proc.stderr)
         self.assertIn("does not decode", proc.stderr)
         self.assertIn("do not restart", proc.stderr)
         self.assertIn("report the record", proc.stderr)

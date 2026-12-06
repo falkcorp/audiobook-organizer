@@ -88,10 +88,7 @@ func ResolveBootPathsReadOnly(ctx context.Context, mod module.Module, boot BootI
 // the store) resolves through app.ResolveStorageReadOnly, which creates no
 // state directory and refuses where none exists.
 func resolveBootPaths(ctx context.Context, mod module.Module, boot BootInputs, readOnly bool) (dbPath, stateDir string, err error) {
-	if err := refuseHEADHomeFile(boot.ConfigFile); err != nil {
-		return "", "", err
-	}
-	if err := refuseHEADKeyedConfigFile(boot.ConfigFile); err != nil {
+	if err := RefuseOperatorLayers(boot.ConfigFile, os.Environ()); err != nil {
 		return "", "", err
 	}
 	if readOnly {
@@ -155,13 +152,28 @@ func refuseHEADHomeFile(configFile string) error {
 	for _, name := range headHomeFiles {
 		p := filepath.Join(home, name)
 		if _, err := os.Stat(p); err == nil {
-			return fmt.Errorf("books: %s is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: "+
+			return headHomeFileRefusal{fmt.Sprintf("books: %s is a settings file HEAD read by default and nothing reads it any more, and the cutover does not import it: "+
 				"move its settings to ABO_* environment names or to an operator file with canonical keys (--config <file> or ABO_CONFIG), "+
-				"then delete it", p)
+				"then delete it", p)}
 		}
 	}
 	return nil
 }
+
+// headHomeFileRefusal is refuseHEADHomeFile's error: a retired configuration
+// source the operator must move or delete before any restart can help, so it
+// is a config refusal (exit 78, like the retired names) and unwraps to core's
+// config.ErrRetiredName. Its text is the message alone: a %w verb would append
+// the sentinel's, and this wording is pinned byte for byte. The sentinel's own
+// text says "a retired name"; the file is a retired source of names, which is
+// the same refusal class (HEAD's flat-keyed --config file, refuseHEADKeyedConfigFile,
+// already wraps it), and no books-specific sentinel is added to core.
+type headHomeFileRefusal struct{ msg string }
+
+func (e headHomeFileRefusal) Error() string { return e.msg }
+
+// Unwrap makes the refusal a config refusal for kernel.ExitCode.
+func (e headHomeFileRefusal) Unwrap() error { return coreconfig.ErrRetiredName }
 
 // refuseHEADKeyedConfigFile refuses a --config file (or ABO_CONFIG's) that holds
 // HEAD's flat keys. HEAD's viper read it as settings; the operator file is
