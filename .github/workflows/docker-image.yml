@@ -1,5 +1,5 @@
 # file: .github/workflows/docker-image.yml
-# version: 1.1.1
+# version: 1.2.0
 # guid: b2699763-511a-4b87-bf7f-c52dc086fdcc
 # last-edited: 2026-12-06
 
@@ -139,7 +139,7 @@ jobs:
     name: docker-image
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' || needs.changes.outputs.web == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout
