@@ -1,5 +1,5 @@
 // file: web/src/services/api.ts
-// version: 2.215.0
+// version: 2.216.0
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
 // last-edited: 2026-12-06
 
@@ -3892,6 +3892,47 @@ export async function importFile(filePath: string, organize = false): Promise<Im
   return body.data;
 }
 
+/** One file of a folder import, in playback order (disc, then track). */
+export interface ImportFolderFile {
+  file_name: string;
+  track_number: number;
+  disc_number?: number;
+}
+
+/** What POST /import/folder returns: the ONE book the folder became. */
+export interface ImportFolderResult {
+  id: string;
+  title: string;
+  folder_path: string;
+  file_count: number;
+  files: ImportFolderFile[];
+  author_resolved: boolean;
+  organize_operation_id?: string;
+  organize_skipped?: string;
+}
+
+/**
+ * Imports every audio file directly in `folderPath` as one book. The call is
+ * synchronous (it can take a while on a big folder while files are hashed) and
+ * never moves a file; `organize` queues library.organize afterwards. Refusals
+ * (400/403/404/409 with code CONFLICT or FOLDER_HELD) carry the server's message.
+ */
+export async function importFolder(
+  folderPath: string,
+  organize = false
+): Promise<ImportFolderResult> {
+  const response = await apiFetch(`${API_BASE}/import/folder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder_path: folderPath, organize }),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response, 'Failed to import folder');
+  }
+  const body = await response.json();
+  return body.data;
+}
+
 export async function validateITunesLibrary(
   payload: ITunesValidateRequest
 ): Promise<ITunesValidateResponse> {
@@ -4822,7 +4863,10 @@ export interface RestoreStagedResponse {
   verify_requested: boolean;
 }
 
-export async function restoreBackup(filename: string, verify = true): Promise<RestoreStagedResponse> {
+export async function restoreBackup(
+  filename: string,
+  verify = true
+): Promise<RestoreStagedResponse> {
   const response = await apiFetch(`${API_BASE}/backup/restore`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
