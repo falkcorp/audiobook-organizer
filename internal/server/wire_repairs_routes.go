@@ -1,7 +1,7 @@
 // file: internal/server/wire_repairs_routes.go
-// version: 1.18.3
+// version: 1.18.4
 // guid: 4a9c1e62-3f75-4d08-b8a6-5e2d7c0b9f13
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package server
 
@@ -46,7 +46,8 @@ func (s *Server) wireRepairsRoutes(protected *gin.RouterGroup) {
 	if s.opRegistry != nil {
 		enq = s.opRegistry
 	}
-	h := repairshandler.New(s.repairFixers, enq, s.storeForWiring()).WithPermissionCheck(s.permHolds()).WithOpAccess(s.repairsOpAccess())
+	h := repairshandler.New(s.repairFixers, enq, s.storeForWiring()).WithPermissionCheck(s.permHolds()).WithOpAccess(s.repairsOpAccess()).
+		WithCoreLane(s.repairsCoreLane())
 	protected.GET("/repairs", s.perm(auth.PermLibraryView), h.ListFixers)
 	protected.GET("/repairs/owner-status", s.perm(auth.PermLibraryView), h.GetOwnerStatus)
 	protected.POST("/repairs/:fixer/plan", s.perm(auth.PermLibraryEditMetadata), h.StartPlan)
