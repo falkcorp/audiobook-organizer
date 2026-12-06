@@ -1,5 +1,5 @@
 // file: web/src/services/coreTasks.test.ts
-// version: 1.0.0
+// version: 1.1.0
 // guid: b7e3c5a9-4f12-4d68-a0b3-9c1e8d2f6a47
 // last-edited: 2026-12-06
 
@@ -13,12 +13,16 @@ import {
   decideRun,
   discardRun,
   getRunLog,
+  getRunLogTail,
+  runLogDownloadUrl,
   listSchedules,
   startDef,
   startKind,
   updateSchedule,
 } from './coreTasks';
 import { ApiError } from './apiError';
+import { operationFromRun } from './api';
+import type { TaskRunWire } from './coreTasks';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -29,14 +33,22 @@ describe('startDef', () => {
     const seen: Request[] = [];
     const { calls } = stubCoreFetch({
       'POST /tasks/definitions/books.dedup.run-all/runs': () => {
-        return coreJson(coreRun('r1', 'queued', { kind: 'books.dedup.run-all', mode: 'preview' }), 202);
+        return coreJson(
+          coreRun('r1', 'queued', { kind: 'books.dedup.run-all', mode: 'preview' }),
+          202
+        );
       },
     });
     const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
     const started = await startDef('dedup.run-all', { dry_run: true, scope: 'all' });
     seen.push(fetchMock.mock.calls[0]![0] as Request);
 
-    expect(started).toMatchObject({ id: 'r1', kind: 'books.dedup.run-all', debounced: false, existing: false });
+    expect(started).toMatchObject({
+      id: 'r1',
+      kind: 'books.dedup.run-all',
+      debounced: false,
+      existing: false,
+    });
     expect(calls[0]!.body).toEqual({ mode: 'preview', params: { scope: 'all' } });
     expect(seen[0]!.headers.get('Idempotency-Key')).toMatch(/^spa-[A-Za-z0-9_-]{8,}$/);
   });
@@ -65,7 +77,10 @@ describe('startDef', () => {
 
   it('starts a repairs plan as a preview of the fixer’s kind', async () => {
     const { calls } = stubCoreFetch({
-      'POST /tasks/definitions/books.repairs.orphan-files/runs': coreJson(coreRun('p1', 'queued'), 202),
+      'POST /tasks/definitions/books.repairs.orphan-files/runs': coreJson(
+        coreRun('p1', 'queued'),
+        202
+      ),
     });
     await startDef('repairs.plan', { fixer_id: 'orphan-files' });
     expect(calls[0]!.body).toEqual({ mode: 'preview', params: { fixer_id: 'orphan-files' } });
@@ -73,7 +88,11 @@ describe('startDef', () => {
 
   it('turns a refusal into an ApiError with the problem detail', async () => {
     stubCoreFetch({
-      'POST /tasks/definitions/books.library.scan/runs': coreProblem(403, 'forbidden', 'needs books:scan'),
+      'POST /tasks/definitions/books.library.scan/runs': coreProblem(
+        403,
+        'forbidden',
+        'needs books:scan'
+      ),
     });
     const err = await startKind('books.library.scan').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
@@ -108,6 +127,47 @@ describe('reads', () => {
     });
     expect(await getRunLog('r1', 5000)).toEqual([{ at: 't', level: 'info', message: 'hi' }]);
     expect(calls[0]!.path).toBe('/tasks/runs/r1/log?limit=1000');
+  });
+
+  it('reads a log tail with its total and names the download route', async () => {
+    const { calls } = stubCoreFetch({
+      'GET /tasks/runs/r1/log': coreJson({
+        lines: [{ at: 't', level: 'info', message: 'last' }],
+        total: 4200,
+      }),
+    });
+    expect(await getRunLogTail('r1', 5000)).toEqual({
+      lines: [{ at: 't', level: 'info', message: 'last' }],
+      total: 4200,
+    });
+    expect(calls[0]!.path).toBe('/tasks/runs/r1/log?tail=1000');
+    expect(runLogDownloadUrl('r/1')).toBe('/api/core/v1/tasks/runs/r%2F1/log/download');
+  });
+
+  it("maps a run's notify to notify_level and prefers its error text to the reason token", () => {
+    const run = (extra: Partial<TaskRunWire>): TaskRunWire => ({
+      id: 'r',
+      kind: 'books.library.scan',
+      mode: 'live',
+      state: 'succeeded',
+      held: false,
+      actor: {},
+      trigger: 'manual',
+      created: '2026-12-06T10:00:00Z',
+      done: 0,
+      total: 0,
+      ...extra,
+    });
+    expect(operationFromRun(run({ notify: 'activity' })).notify_level).toBe(1);
+    expect(operationFromRun(run({ notify: 'alert' })).notify_level).toBe(0);
+    expect(
+      operationFromRun(run({ state: 'failed', reason: 'failed', error: 'scan: disk full' }))
+        .error_message
+    ).toBe('scan: disk full');
+    expect(operationFromRun(run({ state: 'failed', reason: 'failed' })).error_message).toBe(
+      'failed'
+    );
+    expect(operationFromRun(run({ error: 'left over' })).error_message).toBeNull();
   });
 
   it('lists and patches schedules', async () => {

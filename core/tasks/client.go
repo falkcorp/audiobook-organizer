@@ -1,5 +1,5 @@
 // file: core/tasks/client.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
 // last-edited: 2026-12-06
 
@@ -192,6 +192,18 @@ func RedactRunView(who rbac.Checker, v RunView) RunView {
 		v.Current = ""
 	}
 	return v
+}
+
+// RedactRunError is RedactRunView's rule on a run's stored error text
+// (RunRecord.Error), the "free error text" that rule names: the text of an
+// error a definition returned can name a user, so it is blank unless who holds
+// core:users.view. GET /runs[/{id}] serves it as error; the stream never
+// carries it. A nil who blanks unconditionally.
+func RedactRunError(who rbac.Checker, text string) string {
+	if who == nil || !who.Has(usersView) {
+		return ""
+	}
+	return text
 }
 
 // RunState is the state of a run as the executor and the API see it.

@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/routes_test.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: ef0e55e6-6121-4380-9813-14e66641663b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -38,6 +38,7 @@ func TestRoutes_Table(t *testing.T) {
 		{"GET", "/runs/{id}/rows", "authenticated"},
 		{"GET", "/runs/{id}/items", "authenticated"},
 		{"GET", "/runs/{id}/log", "authenticated"},
+		{"GET", "/runs/{id}/log/download", "authenticated"},
 		{"POST", "/runs/{id}/cancel", "authenticated"},
 		{"DELETE", "/runs/{id}", "authenticated"},
 		{"POST", "/runs/{id}/approve", "authenticated"},

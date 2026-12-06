@@ -2127,6 +2127,38 @@
         "x-mediacore-permission": "authenticated"
       }
     },
+    "/api/core/v1/tasks/runs/{id}/log/download": {
+      "get": {
+        "operationId": "core_downloadTaskRunLog",
+        "summary": "Download a run's whole log as text",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
     "/api/core/v1/tasks/runs/{id}/rows": {
       "get": {
         "operationId": "core_listTaskRunRows",

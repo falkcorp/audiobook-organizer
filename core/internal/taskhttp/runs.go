@@ -1,13 +1,17 @@
 // file: core/internal/taskhttp/runs.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 93050ea4-1336-4705-9ea2-58295da8fafc
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
 import (
+	"bufio"
+	"context"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,7 +65,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request, p *auth.Princi
 			s.fail(w, r, err)
 			return
 		}
-		out = append(out, runView(p, v))
+		out = append(out, s.runView(r.Context(), p, v))
 		if len(out) == limit {
 			break
 		}
@@ -80,7 +84,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		s.fail(w, r, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, runView(p, v))
+	s.writeJSON(w, http.StatusOK, s.runView(r.Context(), p, v))
 }
 
 // rowDTO is one Fixer plan row. Inputs and State are the definition's own
@@ -207,12 +211,18 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request, _ *auth.Princ
 	s.writeJSON(w, http.StatusOK, body)
 }
 
-// getLog: GET /runs/{id}/log?limit=. Client.Log applies the definition's
-// View rule, and each line passes tasks.RedactLogAppended with the caller's
-// checker, the same function core.task.log-appended.v1 carries as its Redact,
-// so REST and the stream agree (COR2-2). The log has no cursor yet (a LogLine
-// carries no key), so the page is the first limit lines.
+// getLog: GET /runs/{id}/log?limit= or ?tail=. Client.Log applies the
+// definition's View rule, and each line passes tasks.RedactLogAppended with the
+// caller's checker, the same function core.task.log-appended.v1 carries as its
+// Redact, so REST and the stream agree (COR2-2). limit= is the first limit
+// lines. tail= (1..1000, not with limit=) is the last tail lines: the log is
+// read through to its end, keeping only the last tail, which is what a page
+// watching a running scan and a failed run's detail want.
 func (s *Server) getLog(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	if r.URL.Query().Has("tail") {
+		s.getLogTail(w, r, p)
+		return
+	}
 	limit, bad := limitParam(r)
 	if bad != nil {
 		s.write(w, r, *bad)
@@ -230,6 +240,113 @@ func (s *Server) getLog(w http.ResponseWriter, r *http.Request, p *auth.Principa
 		}
 	}
 	s.writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
+}
+
+// getLogTail serves ?tail=: the last n lines, oldest first.
+func (s *Server) getLogTail(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	if r.URL.Query().Has("limit") {
+		s.write(w, r, invalid(fieldError{Field: "/query/tail", Code: "conflict", Message: "tail and limit cannot be used together"}))
+		return
+	}
+	n, err := strconv.Atoi(r.URL.Query().Get("tail"))
+	if err != nil || n < 1 || n > maxLimit {
+		s.write(w, r, invalid(fieldError{Field: "/query/tail", Code: "out_of_range", Message: "must be a whole number from 1 to " + strconv.Itoa(maxLimit)}))
+		return
+	}
+	v, err := s.viewable(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	ring := make([]tasks.LogLine, n)
+	count := 0
+	if err := s.eachLogLine(r.Context(), v.ID, func(l tasks.LogLine) error {
+		ring[count%n] = l
+		count++
+		return nil
+	}); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	kept := min(count, n)
+	lines := make([]tasks.LogAppended, 0, kept)
+	for i := count - kept; i < count; i++ {
+		lines = append(lines, tasks.RedactLogAppended(p.Perms, tasks.NewLogAppended(v.ID, ring[i%n])))
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "total": count})
+}
+
+// downloadLog: GET /runs/{id}/log/download: the whole log as a text
+// attachment, one line per log line ("<RFC 3339 time> <LEVEL> <message>", then
+// the fields as k="v" pairs in key order), each redacted as GET /log redacts
+// it. It replaces HEAD's GET /api/v1/operations/v2/:id/logs/download. The body
+// is plain text, not a .gz file: the perimeter's compression stage (05-http-api
+// §4.2 stage 9) gzips it on the wire for a client that accepts it, and the
+// browser saves the log readable. The download manager reads it as it
+// streams, so the page never holds the whole log.
+func (s *Server) downloadLog(w http.ResponseWriter, r *http.Request, p *auth.Principal) {
+	v, err := s.viewable(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote("run-"+string(v.ID)+".log"))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	bw := bufio.NewWriterSize(w, 64<<10)
+	err = s.eachLogLine(r.Context(), v.ID, func(l tasks.LogLine) error {
+		la := tasks.RedactLogAppended(p.Perms, tasks.NewLogAppended(v.ID, l))
+		bw.WriteString(la.At.UTC().Format(time.RFC3339Nano))
+		bw.WriteByte(' ')
+		bw.WriteString(strings.ToUpper(la.Level))
+		bw.WriteByte(' ')
+		bw.WriteString(la.Message)
+		for _, k := range slices.Sorted(maps.Keys(la.Fields)) {
+			bw.WriteByte(' ')
+			bw.WriteString(k)
+			bw.WriteByte('=')
+			bw.WriteString(strconv.Quote(la.Fields[k]))
+		}
+		return bw.WriteByte('\n')
+	})
+	if err == nil {
+		err = bw.Flush()
+	}
+	if err != nil {
+		// The status is sent; a cut-short body is all a client can be told.
+		s.log.Debug("taskhttp: log download cut short", "run", v.ID, "err", err)
+	}
+}
+
+// logPage is how many lines one store read of eachLogLine asks for: the
+// store's own page cap.
+const logPage = 1000
+
+// eachLogLine calls fn for every line of run id's log, in order, reading it a
+// page at a time by the store's keyset cursor. The caller must already have
+// proved the run viewable (Client.Get): RunReader applies no View rule.
+func (s *Server) eachLogLine(ctx context.Context, id tasks.RunID, fn func(tasks.LogLine) error) error {
+	after := ""
+	for {
+		n := 0
+		for e, err := range s.d.Runs.Pages(ctx, id, tasks.PageQuery{Page: tasks.PageLog, After: after, Limit: logPage}) {
+			if err != nil {
+				return err
+			}
+			if err := fn(e.Log); err != nil {
+				return err
+			}
+			after = e.Key
+			n++
+		}
+		if n < logPage {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }
 
 // getCounts: GET /counts (core:tasks.view): the runs by state that the caller
@@ -282,7 +399,7 @@ func (s *Server) getTimeline(w http.ResponseWriter, r *http.Request, p *auth.Pri
 		s.fail(w, r, err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"runs": runViews(p, slices.Clone(vs))})
+	s.writeJSON(w, http.StatusOK, map[string]any{"runs": s.runViews(r.Context(), p, vs)})
 }
 
 // pauseDTO is the operator pause marker.
