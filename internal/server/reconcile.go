@@ -1,7 +1,7 @@
 // file: internal/server/reconcile.go
-// version: 3.12.3
+// version: 3.13.0
 // guid: e7f8a9b0-c1d2-3e4f-5a6b-7c8d9e0f1a2b
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 // HTTP adapters — all logic in internal/reconcile
 
 package server
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -43,7 +44,13 @@ func (s *Server) startReconcileScan(c *gin.Context) {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return
 	}
-	op := s.opTextFor(c, reconcileOperationView(store, opID, "reconcile_scan"))
+	view := reconcileOperationView(store, opID, "reconcile_scan")
+	if view == nil && s.tasksOnCore != nil {
+		// Under the tasks flip the run is core's (WithTasksOnCore): HEAD's op
+		// store holds no row to render, so answer with the run just started.
+		view = &database.Operation{ID: opID, Type: "reconcile_scan", Status: "queued", CreatedAt: time.Now().UTC()}
+	}
+	op := s.opTextFor(c, view)
 	if op == nil {
 		httputil.InternalError(c, "failed to load enqueued operation",
 			fmt.Errorf("reconcile.scan %s not readable after enqueue", opID))
