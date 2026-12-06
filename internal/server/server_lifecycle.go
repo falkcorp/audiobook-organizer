@@ -1,5 +1,5 @@
 // file: internal/server/server_lifecycle.go
-// version: 4.72.0
+// version: 4.73.0
 // guid: 2f98675b-61e1-45a0-94e9-e7fdeb8f273e
 // last-edited: 2026-12-06
 
@@ -2255,7 +2255,14 @@ func (s *Server) startBackfills() {
 	// progress, can be cancelled, and wait for the memdb warmup in the
 	// registry's dispatcher (D44). See enqueueBootOps for the list and for
 	// how shutdown still drains them before the store closes.
-	if s.opRegistry == nil {
+	//
+	// Under the tasks flip the books schedules start the boot ops on core
+	// (OnStartWhen over ScheduleHooks.BootStart), and acoustid.backfill's
+	// schedule fires on start when maintenance.acoustid_backfill is on.
+	bootOnCore := s.opRegistry != nil && s.opRegistry.TasksOnCore()
+	if bootOnCore {
+		lifecycleLog.Info("startup: the boot ops and acoustid.backfill start from core's schedules (tasks flip)")
+	} else if s.opRegistry == nil {
 		lifecycleLog.Warn("startup: no operations registry; the boot ops were not enqueued: the one-time " +
 			"backfills, the every-boot opchange_by_book index ensure and activity filter-index reconcile, and " +
 			"the book_atpath index build, so GetBookChanges, the activity filters and LiveBookIDsAtPath " +
@@ -2293,7 +2300,7 @@ func (s *Server) startBackfills() {
 	// respect the flag. A direct EnqueueOp("acoustid.backfill") via the ops API stays
 	// ungated — that is the deliberate opt-in path.
 	go func() {
-		if err := s.bgCtx.Err(); err != nil {
+		if err := s.bgCtx.Err(); err != nil || bootOnCore {
 			return
 		}
 		if !s.life.startConfig.acoustIDBackfill {
@@ -2529,6 +2536,45 @@ type bootOp struct {
 	// paramsFor, when set, picks the params for this boot (and a note for the
 	// log line when it departs from params) instead of the static params.
 	paramsFor func(checks bootOpChecks) (params map[string]any, note string)
+}
+
+// BootOpDefIDs lists HEAD's boot ops (bootOps), in their order.
+func BootOpDefIDs() []string {
+	out := make([]string, len(bootOps))
+	for i, op := range bootOps {
+		out[i] = op.id
+	}
+	return out
+}
+
+// bootStart is ScheduleHooks.BootStart: enqueueBootOps' decision for one op,
+// over this server's checks (the done flags and the activity sentinel). The
+// interrupted_ask check is the caller's (core's awaiting_decision run). An
+// unknown def is not started.
+func (s *Server) bootStart(defID string) (map[string]any, bool) {
+	checks := bootOpChecks{settingTrue: func(key string) bool {
+		st, err := s.Ops().GetSetting(key)
+		return err == nil && st != nil && st.Value == "true"
+	}}
+	checks.filterIndexDone = s.activityFilterIndexDoneCheck()
+	for _, op := range bootOps {
+		if op.id != defID {
+			continue
+		}
+		if len(op.skipWhenAllSet) > 0 && allSet(op.skipWhenAllSet, checks.settingTrue) {
+			lifecycleLog.Debug("startup: not starting %s: its done flags are set, so it would do nothing", op.id)
+			return nil, false
+		}
+		params := op.params
+		if op.paramsFor != nil {
+			var note string
+			if params, note = op.paramsFor(checks); note != "" {
+				lifecycleLog.Info("startup: starting %s with params %s: %s", op.id, bootParamsJSON(params), note)
+			}
+		}
+		return params, true
+	}
+	return nil, false
 }
 
 // activityFilterIndexDoneCheck is bootOpChecks.filterIndexDone for this server:

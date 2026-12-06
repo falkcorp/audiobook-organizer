@@ -1,5 +1,5 @@
 // file: internal/server/task_inputs.go
-// version: 0.5.0
+// version: 0.6.0
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
 // last-edited: 2026-12-06
 
@@ -262,6 +262,13 @@ type ScheduleHooks struct {
 	HasMetadataFetchSvc       func() bool
 	IdentificationPending     func() (bool, error)
 	CollectionsRefreshPending func() (bool, error)
+	// BootStart answers, for one of HEAD's boot ops (BootOpDefIDs), whether
+	// this boot starts it and with which params: the op's done-flag skip and
+	// its per-boot params (enqueueBootOps' checks, less the interrupted_ask
+	// lookup, which reads HEAD's retired op rows; the books schedule asks core
+	// for an awaiting_decision run instead). Under the tasks flip the books
+	// schedules fire them on start (F5-18 step 4a).
+	BootStart func(defID string) (params map[string]any, start bool)
 }
 
 // ScheduleHooks returns the hooks over this server. Each reads the server's
@@ -275,6 +282,7 @@ func (s *Server) ScheduleHooks() ScheduleHooks {
 		HasMetadataFetchSvc:       d.HasMetadataFetchSvc,
 		IdentificationPending:     s.identificationPending,
 		CollectionsRefreshPending: d.CollectionsRefreshPending,
+		BootStart:                 s.bootStart,
 	}
 }
 

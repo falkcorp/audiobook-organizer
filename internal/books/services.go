@@ -1,14 +1,16 @@
 // file: internal/books/services.go
-// version: 0.2.2
+// version: 0.3.0
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
 // last-edited: 2026-12-06
 
 package books
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
 	"github.com/falkcorp/audiobook-organizer/internal/server"
@@ -52,6 +54,8 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 			HasMetadataFetchSvc:       hooks.HasMetadataFetchSvc,
 			IdentificationPending:     hooks.IdentificationPending,
 			CollectionsRefreshPending: hooks.CollectionsRefreshPending,
+			BootStart:                 hooks.BootStart,
+			AwaitingDecision:          awaitingDecision(deps.TaskRows),
 		}),
 		Maintenance:  si.Maintenance,
 		Held:         si.Held,
@@ -84,3 +88,19 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 // false and path-update carries no flag; the flip replaces this body with its
 // predicate (identity and tasks flip) and lists the consumer from the same call.
 func relocationConsumerListed() bool { return false }
+
+// awaitingDecision is ScheduleDeps.AwaitingDecision over the module's own run
+// rows: whether a run of kind is in awaiting_decision (an interrupted ResumeAsk
+// run that waits for an operator).
+func awaitingDecision(rows module.TaskRows) func(tasks.Kind) (bool, error) {
+	return func(kind tasks.Kind) (bool, error) {
+		q := tasks.RunQuery{Kinds: []tasks.Kind{kind}, RunFilter: tasks.RunFilter{States: []tasks.RunState{tasks.StateAwaitingDecision}, Limit: 1}}
+		for _, err := range rows.List(context.Background(), q) {
+			if err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+}

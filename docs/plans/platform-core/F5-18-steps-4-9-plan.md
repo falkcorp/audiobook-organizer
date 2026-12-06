@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
-<!-- version: 0.2.0 -->
+<!-- version: 0.3.0 -->
 <!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
 <!-- last-edited: 2026-12-06 -->
 
@@ -25,15 +25,29 @@ kinds register. Found and fixed on the way:
 
 Open items this adds to step 4 (4a unless noted):
 
-- **Boot ops.** `enqueueBootOps` (8 one-time backfills and index ensures) starts from no request, so the
-  system actor's start is refused (the kinds' Start scopes are AuthRequired). They need native on-start
-  schedules (`OnStartWhen` + `ParamsFunc`, keys under `modules.books.scheduler.schedules.`, a
-  `Perms.SystemStart` reason each) and the parity test rows.
+- **Boot ops: done (07bdd1260 + next commit).** The 8 boot ops are books on-start schedules
+  (`bootScheduleDecls` in `internal/books/schedules.go`, keys `modules.books.scheduler.schedules.boot_*`,
+  disabled with no timing). Each gate asks the server (`ScheduleHooks.BootStart`: the done flags, the activity
+  sentinel's params) and the transcode's asks core for an `awaiting_decision` run. `taskkit.SetSchedule` gives
+  each its `SystemStart` reason. `acoustid.backfill`'s schedule fires on start when
+  `maintenance.acoustid_backfill` is on. HEAD's `enqueueBootOps` and the acoustid goroutine do not run under
+  the flip.
+- **Other background starts, still open:** HEAD code that enqueues from no request still forwards through the
+  bridge as the module's system actor with no origin, which core refuses: the file watcher's auto-scan
+  (`library.scan`, `server_lifecycle.go`), the organize service's `ScanEnqueuer` (`server.go`) and
+  apply-when-scanned after a scan (`apply_when_scanned_op.go`). Each needs a core-native trigger (an outbox consumer, a Debounce kind or an
+  `rc.Enqueue` from the scan run) before step 4 deletes the registry.
+- **Decisions taken overnight 2026-12-06** (owner asleep, "take the recommended option"; the owner can revert):
+  the dedup/acoustid button kinds and the reconcile scan start on `books:scan` (scan.trigger), as their
+  buttons did; `POST /maintenance-window/run` with a settings-only key answers 403, because core admits a
+  window start only from a caller who holds every member's start requirement (5T.3.8).
+- The bridge forwards after the def's `StartPrecondition` (the auth-off diagnostics export is refused 409
+  again).
 - **HEAD run routes** (`/api/v3/ops/runs*`, v2 retry/cancel) read the retired run store and list nothing (UI
   parity UP-1). Step 5 re-points them; `TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer` is
   skipped until then.
-- The cutover reach harness (`internal/books/cutover` registered/reach tests) is re-pinned in step 5: its
-  discovery needs a finished run over HTTP.
+- The cutover reach oracle and verdict tests pass. `HiddenHandlerChecks`, `PinnedCells` and `CustomCoreAdmin`
+  still fail ("no finished v3 run"): they are re-pinned in step 5, when a run can finish over HTTP.
 
 ## Where the flip stands
 
