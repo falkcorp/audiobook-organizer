@@ -1,5 +1,5 @@
 // file: core/module/deps.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 04c2ba0c-0bfa-4d6b-9e91-bc7ba2db6894
 // last-edited: 2026-12-06
 
@@ -207,6 +207,9 @@ type TaskRows interface {
 	// begin with prefix exactly the n rows at(0)..at(n-1), refused once the run
 	// is terminal. Only the module's own runs.
 	ReplaceRows(ctx context.Context, id tasks.RunID, prefix string, n int, at func(i int) (tasks.Row, error)) error
+	// Marks yields the IDs of the rows a Fixer apply run applied (its
+	// applied-row marks), in row-ID order.
+	Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error]
 	// PlanOf is the id of the plan run the apply run applies (its plan_ref).
 	PlanOf(ctx context.Context, applyRun tasks.RunID) (plan string, err error)
 	// PlannedRow is the stored State of one planned row of the apply run's
