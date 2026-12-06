@@ -80,12 +80,19 @@ func realRig(t *testing.T) *rig { return realRigSeeded(t, nil) }
 // opens them (runs imported, definition snapshots written).
 func realRigSeeded(t *testing.T, seed func(t *testing.T, ks storage.Keyspace)) *rig {
 	t.Helper()
-	return realRigWith(t, append(defs(), nightlyDef()))
+	return realRigSeededWith(t, seed, append(defs(), nightlyDef()))
 }
 
 // realRigWith is realRig over the given definitions, with extra scopes the
 // fixtures declare in the catalog.
 func realRigWith(t *testing.T, all []tasks.Definition, extra ...rbac.Permission) *rig {
+	t.Helper()
+	return realRigSeededWith(t, nil, all, extra...)
+}
+
+// realRigSeededWith is realRigWith over stores seed (nil for none) has filled
+// before the executor opens them.
+func realRigSeededWith(t *testing.T, seed func(t *testing.T, ks storage.Keyspace), all []tasks.Definition, extra ...rbac.Permission) *rig {
 	t.Helper()
 	stores, ks := bootStores(t)
 	if seed != nil {
