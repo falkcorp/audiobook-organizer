@@ -1160,7 +1160,8 @@ rollback-restore:
 # the host's local.conf stays as it is.
 # Set DEPLOY_READY_TIMEOUT to the measured first-boot time for a release that
 # migrates the store (the wait refuses ready until the unit has a new
-# InvocationID, and passes exit 78, the binary refusing the store, through).
+# InvocationID, and passes exit 78, the binary refusing the store or a
+# configuration source, through).
 .PHONY: deploy-release
 deploy-release: deploy-env-check
 	@[ -n "$(RELEASE)" ] || (echo "ERROR: RELEASE is not set. Pass the release tag: make deploy-release RELEASE=<tag>"; exit 1)
