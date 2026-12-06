@@ -1,5 +1,5 @@
 // file: internal/books/tasks_reach_boot_test.go
-// version: 0.1.2
+// version: 0.2.0
 // guid: e9d7f1df-3bcd-4046-be74-ed41c8fce038
 // last-edited: 2026-12-06
 
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,19 +19,28 @@ import (
 )
 
 // The task routes' reach through the composed app's root handler under the
-// tasks flip (F5-18), which the switch commit turned on for good. Until flip commit 5 the kernel builds core's task server
-// (core/kernel/tasks.go constructTasks) but mounts none of its routes, so with
-// the predicate on a caller reaches exactly what HEAD's routes give it: core's
-// /api/core/v1/tasks/* answer 404 to everyone, and every HEAD route answers the
-// viewer as it did with the flip off (the table was asserted in both states
-// until the switch commit deleted the off state).
+// tasks flip (F5-18), which the switch commit turned on for good. Flip commit
+// 5 mounted core's task server (core/kernel/task_routes.go) and deleted
+// HEAD's run and task routes (internal/server routesDeletedAtTheTasksFlip),
+// so this is the per-route reach table the mount had to bring (route reach
+// audit 2026-11-28, R1-R4):
 //
-// AT COMMIT 5 THIS CELL CHANGES: the mount makes core's rows live, and the
-// commit that mounts them must replace the 404 rows with the full per-route
-// reach table (route reach audit 2026-11-28, R1-R4: /schedules needs
-// core:tasks.manage, /counts and every run read honour the kind's View
-// including retired kinds, a caller's own run is not theirs to discard).
-// Deleting a row here to make the mount pass is the regression this guards.
+//   - R1: /schedules and every other control (pause, unpause, a schedule
+//     change, a start of a core kind) needs core:tasks.manage. The viewer
+//     answers 403 and the session admin passes.
+//   - R2 and R3: /counts, /timeline and every run read honour the kind's
+//     View, including retired kinds. The unit cells are core's
+//     (taskhttp reach_test.go, counts_reach_test.go); here the viewer, whose
+//     library.view carries core:tasks.view, reads a real run on every read
+//     route.
+//   - R4: a caller's own run is not theirs to discard. Discard takes the
+//     cancel rule (taskhttp control.go discardRun), so the viewer is refused
+//     on a run that exists. The admin's cells there are unasserted: the run
+//     ends in moments, and whether it has ended decides cancel's 404 and
+//     discard's answer, which say nothing about reach.
+//
+// HEAD's routes the flip deleted answer 404 to everyone. Deleting a row here
+// to make a change pass is the regression this guards.
 //
 // Every request comes from its own address (192.0.2.0/24, TEST-NET-1): the
 // /api limiter buckets per client and class (core/internal/httpmw/ratelimit.go
@@ -44,62 +54,91 @@ var tasksReachViewerScopes = []string{"books:view", "core:tasks.view"}
 type tasksReachCell struct {
 	method, path, body string
 	viewer             int
-	// admin is the session admin's status; 0 leaves it unasserted (a HEAD
-	// mutation on a run that does not exist answers whatever its handler's
-	// lookup does, which says nothing about reach).
+	// admin is the session admin's status; 0 leaves it unasserted.
 	admin int
 }
 
-// tasksReachTable is the reach both flip states must give. Rows cite HEAD's
-// rule; the core rows are the unmounted table.
+// tasksReachRunID stands for the id of the run the admin starts first; the
+// cells that name it are asserted on that real run.
+const tasksReachRunID = "{run}"
+
+// tasksReachMounted is every route core's task server mounts
+// (core/internal/taskhttp/routes.go). A route added or lost there must come
+// with its reach row.
+var tasksReachMounted = []string{
+	"DELETE /api/core/v1/tasks/runs/{id}",
+	"GET /api/core/v1/tasks/counts",
+	"GET /api/core/v1/tasks/definitions",
+	"GET /api/core/v1/tasks/definitions/{kind}",
+	"GET /api/core/v1/tasks/pause",
+	"GET /api/core/v1/tasks/runs",
+	"GET /api/core/v1/tasks/runs/{id}",
+	"GET /api/core/v1/tasks/runs/{id}/items",
+	"GET /api/core/v1/tasks/runs/{id}/log",
+	"GET /api/core/v1/tasks/runs/{id}/rows",
+	"GET /api/core/v1/tasks/schedules",
+	"GET /api/core/v1/tasks/timeline",
+	"PATCH /api/core/v1/tasks/schedules/{kind}",
+	"POST /api/core/v1/tasks/definitions/{kind}/runs",
+	"POST /api/core/v1/tasks/pause",
+	"POST /api/core/v1/tasks/runs/{id}/approve",
+	"POST /api/core/v1/tasks/runs/{id}/cancel",
+	"POST /api/core/v1/tasks/runs/{id}/decide",
+	"POST /api/core/v1/tasks/unpause",
+}
+
+// tasksReachTable is the reach under the flip, in request order: the start
+// row runs first and its run is the one the {run} rows name.
 var tasksReachTable = []tasksReachCell{
-	// core's task routes (core/internal/taskhttp/routes.go): unmounted.
-	{"GET", "/api/core/v1/tasks/schedules", "", http.StatusNotFound, http.StatusNotFound},
-	{"GET", "/api/core/v1/tasks/counts", "", http.StatusNotFound, http.StatusNotFound},
-	{"GET", "/api/core/v1/tasks/timeline", "", http.StatusNotFound, http.StatusNotFound},
-	{"GET", "/api/core/v1/tasks/definitions", "", http.StatusNotFound, http.StatusNotFound},
-	{"GET", "/api/core/v1/tasks/runs", "", http.StatusNotFound, http.StatusNotFound},
-	{"GET", "/api/core/v1/tasks/pause", "", http.StatusNotFound, http.StatusNotFound},
-	{"POST", "/api/core/v1/tasks/pause", `{"reason":"Joker"}`, http.StatusNotFound, http.StatusNotFound},
-	{"POST", "/api/core/v1/tasks/unpause", `{}`, http.StatusNotFound, http.StatusNotFound},
-	{"PATCH", "/api/core/v1/tasks/schedules/core.tasks.prune", `{"enabled":false}`, http.StatusNotFound, http.StatusNotFound},
-	{"POST", "/api/core/v1/tasks/definitions/core.tasks.prune/runs", `{}`, http.StatusNotFound, http.StatusNotFound},
+	// R1: controls need core:tasks.manage.
+	{"POST", "/api/core/v1/tasks/definitions/core.tasks.prune/runs", `{}`, http.StatusForbidden, http.StatusAccepted},
+	{"GET", "/api/core/v1/tasks/schedules", "", http.StatusForbidden, http.StatusOK},
+	{"POST", "/api/core/v1/tasks/pause", `{"reason":"Joker"}`, http.StatusForbidden, http.StatusOK},
+	{"POST", "/api/core/v1/tasks/unpause", `{}`, http.StatusForbidden, http.StatusOK},
+	{"PATCH", "/api/core/v1/tasks/schedules/core.tasks.prune", `{"enabled":false}`, http.StatusForbidden, http.StatusOK},
+
+	// R2 and R3: reads honour the kind's View, which library.view meets for
+	// a core kind.
+	{"GET", "/api/core/v1/tasks/counts", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/timeline", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/definitions", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/definitions/core.tasks.prune", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/pause", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID, "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/rows", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/items", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/log", "", http.StatusOK, http.StatusOK},
+
+	// R4: the viewer may neither cancel nor discard a run that exists.
+	{"POST", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/cancel", `{}`, http.StatusForbidden, 0},
+	{"DELETE", "/api/core/v1/tasks/runs/" + tasksReachRunID, "", http.StatusForbidden, 0},
+	// A run that does not exist answers 404 to both.
 	{"POST", "/api/core/v1/tasks/runs/run-gotham/cancel", `{}`, http.StatusNotFound, http.StatusNotFound},
 	{"DELETE", "/api/core/v1/tasks/runs/run-gotham", "", http.StatusNotFound, http.StatusNotFound},
 
-	// HEAD's settings.manage routes (legacy_manifest.go :858, :782, :795,
-	// :797, :798, :793; wire_operations_routes.go :123).
-	{"GET", "/api/v1/tasks", "", http.StatusForbidden, http.StatusOK},
-	{"GET", "/api/v1/maintenance-window/status", "", http.StatusForbidden, http.StatusOK},
-	{"POST", "/api/v1/operations/pause", `{}`, http.StatusForbidden, 0},
-	{"POST", "/api/v1/operations/v2/run-gotham/finish", `{}`, http.StatusForbidden, 0},
-	{"POST", "/api/v1/operations/v2/run-gotham/retry", `{}`, http.StatusForbidden, 0},
-	{"DELETE", "/api/v1/operations/v2/run-gotham/record", "", http.StatusForbidden, 0},
-	{"DELETE", "/api/v1/operations/v2/run-gotham", "", http.StatusForbidden, 0},
-
-	// HEAD's library.view reads (legacy_manifest.go :781, :891-902).
-	{"GET", "/api/v3/ops/defs", "", http.StatusOK, http.StatusOK},
-	{"GET", "/api/v3/ops/counts", "", http.StatusOK, http.StatusOK},
-	{"GET", "/api/v3/ops/timeline", "", http.StatusOK, http.StatusOK},
-	{"GET", "/api/v3/ops/runs", "", http.StatusOK, http.StatusOK},
-	{"GET", "/api/v1/operations/pause", "", http.StatusOK, http.StatusOK},
-	{"GET", "/api/v1/operations/timeline", "", http.StatusOK, http.StatusOK},
-
-	// HEAD's v3 controls behind the library.view floor; the handler decides
-	// (opsv3/runs.go startedBy and mayCancel; approve needs the approver;
-	// starting needs scan.trigger plus the definition's perms, :894). The
-	// cancel and approve rows name a run that does not exist, so their 404
-	// pins that the floor admits the viewer and the lookup answers first, the
-	// same both ways; the per-run decision on a real run is the route reach
-	// audit's (2026-11-28) and becomes asserted rows at commit 5.
-	{"POST", "/api/v3/ops/runs/run-gotham/cancel", `{}`, http.StatusNotFound, 0},
-	{"POST", "/api/v3/ops/runs/run-gotham/approve", `{}`, http.StatusNotFound, 0},
-	{"POST", "/api/v3/ops/defs/db_optimize/runs", `{}`, http.StatusForbidden, 0},
+	// HEAD's run and task routes, deleted by the flip.
+	{"GET", "/api/v1/tasks", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v1/maintenance-window/status", "", http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v1/operations/pause", `{}`, http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v1/operations/pause", "", http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v1/operations/v2/run-gotham/finish", `{}`, http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v1/operations/v2/run-gotham/retry", `{}`, http.StatusNotFound, http.StatusNotFound},
+	{"DELETE", "/api/v1/operations/v2/run-gotham/record", "", http.StatusNotFound, http.StatusNotFound},
+	{"DELETE", "/api/v1/operations/v2/run-gotham", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v1/operations/timeline", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v3/ops/defs", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v3/ops/counts", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v3/ops/timeline", "", http.StatusNotFound, http.StatusNotFound},
+	{"GET", "/api/v3/ops/runs", "", http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v3/ops/runs/run-gotham/cancel", `{}`, http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v3/ops/runs/run-gotham/approve", `{}`, http.StatusNotFound, http.StatusNotFound},
+	{"POST", "/api/v3/ops/defs/db_optimize/runs", `{}`, http.StatusNotFound, http.StatusNotFound},
 }
 
 // tasksReachRun boots the composed app with auth on and asserts the table.
-// It returns the v3 run list's total for the UI-parity cell.
-func tasksReachRun(t *testing.T, label string) (v3Total int) {
+// It returns the core run list's total as the viewer reads it.
+func tasksReachRun(t *testing.T, label string) (coreTotal int) {
 	t.Helper()
 	r := runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, nil, nil, nil)
 	admin := newCoreAdmin(t, r)
@@ -112,8 +151,8 @@ func tasksReachRun(t *testing.T, label string) (v3Total int) {
 		}
 	}
 	sort.Strings(mounted)
-	if len(mounted) != 0 {
-		t.Errorf("%s: core's task routes are mounted before flip commit 5: %v", label, mounted)
+	if !slices.Equal(mounted, tasksReachMounted) {
+		t.Errorf("%s: core's task routes mounted %v; want %v", label, mounted, tasksReachMounted)
 	}
 
 	addr := 0
@@ -134,9 +173,18 @@ func tasksReachRun(t *testing.T, label string) (v3Total int) {
 		r.app.Handler().ServeHTTP(rec, req)
 		return rec
 	}
+	runID := ""
 	for _, c := range tasksReachTable {
-		v := do(c.method, c.path, c.body, viewer, false)
-		a := do(c.method, c.path, c.body, "", true)
+		path := c.path
+		if strings.Contains(path, tasksReachRunID) {
+			if runID == "" {
+				t.Errorf("%s %s %s: no run to name; the start row must pass first", label, c.method, c.path)
+				continue
+			}
+			path = strings.ReplaceAll(path, tasksReachRunID, runID)
+		}
+		v := do(c.method, path, c.body, viewer, false)
+		a := do(c.method, path, c.body, "", true)
 		t.Logf("%s cell %-6s %-55s viewer=%d admin=%d", label, c.method, c.path, v.Code, a.Code)
 		if v.Code == http.StatusTooManyRequests || a.Code == http.StatusTooManyRequests {
 			t.Errorf("%s %s %s: 429, the cell measured the limiter, not the route", label, c.method, c.path)
@@ -148,34 +196,42 @@ func tasksReachRun(t *testing.T, label string) (v3Total int) {
 		if c.admin != 0 && a.Code != c.admin {
 			t.Errorf("%s %s %s: admin %d %s; want %d", label, c.method, c.path, a.Code, credExcerpt(a), c.admin)
 		}
-		if c.path == "/api/v3/ops/runs" && v.Code == http.StatusOK {
+		if strings.HasSuffix(c.path, "/runs") && c.method == "POST" && a.Code == http.StatusAccepted {
 			var out struct {
-				Total int `json:"total"`
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(a.Body.Bytes(), &out); err != nil || out.ID == "" {
+				t.Errorf("%s: start body: %v %s", label, err, credExcerpt(a))
+			}
+			runID = out.ID
+		}
+		if c.method == "GET" && c.path == "/api/core/v1/tasks/runs" && v.Code == http.StatusOK {
+			var out struct {
+				Runs []json.RawMessage `json:"runs"`
 			}
 			if err := json.Unmarshal(v.Body.Bytes(), &out); err != nil {
-				t.Errorf("%s: v3 runs body: %v %s", label, err, credExcerpt(v))
+				t.Errorf("%s: core runs body: %v %s", label, err, credExcerpt(v))
 			}
-			v3Total = out.Total
+			coreTotal = len(out.Runs)
 		}
 	}
-	return v3Total
+	return coreTotal
 }
 
-// TestTasksReachBoot_FlipOnMountsNothing: the predicate on, the same table.
+// TestTasksReachBoot_FlipOnReach: the reach table under the flip.
 //
-// It also pins UI-PARITY ITEM UP-1 (F5-18 lead plan, "UI parity list"): with
-// the flip on, HEAD's /api/v3/ops lists read HEAD's op store, which no longer
-// receives runs, and core's runs are not reachable over HTTP until commit 5
-// mounts the task routes, so the operations pages list nothing. The
-// assertion records the gap as it stands; the change that closes UP-1 (the UI
-// reading core's routes, or v3 reading core's store) must flip it.
-func TestTasksReachBoot_FlipOnMountsNothing(t *testing.T) {
+// It also pins UI-PARITY ITEM UP-1 (F5-18 lead plan, "UI parity list") as
+// closed: HEAD's /api/v3/ops lists read HEAD's op store, which stopped
+// receiving runs at the flip, and the operations pages listed nothing until
+// step 6 moved the SPA onto core's task routes. The viewer now reads core's
+// run list, which holds the boot's own runs.
+func TestTasksReachBoot_FlipOnReach(t *testing.T) {
 	if parent, out := inFreshProcess(t); parent {
 		logCells(t, out)
 		return
 	}
-	if total := tasksReachRun(t, "on"); total != 0 {
-		t.Errorf("on: /api/v3/ops/runs lists %d runs; UI-parity item UP-1 says it lists none until the UI reads core's runs. If UP-1 was closed, update this assertion and the plan's UI parity list together", total)
+	if total := tasksReachRun(t, "on"); total == 0 {
+		t.Errorf("on: the viewer's /api/core/v1/tasks/runs lists no run; UI-parity item UP-1 is closed only while the operations pages read core's runs")
 	}
 }
 
