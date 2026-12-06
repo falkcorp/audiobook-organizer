@@ -1,7 +1,7 @@
 // file: core/integrations/integrationstest/fakes.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: a8b1050c-6d27-4e3f-9c84-1f5a2e7b9d60
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package integrationstest
 
@@ -62,11 +62,25 @@ const (
 // As returns ctx carrying a principal authenticated by m and holding
 // perms, and the same checker bound for rbac.CheckerFrom, as the auth
 // middleware binds it for a request. Every method but MethodAuthDisabled gets a
-// user, Bruce Wayne.
+// user, Bruce Wayne. A principal that holds core:admin carries the seeded admin
+// role too, as a real one does when core's own admin role grants it; AsRoles
+// names the roles instead (a custom role holding core:admin is the case that
+// differs).
 func As(ctx context.Context, m auth.Method, perms ...rbac.Permission) context.Context {
+	var roles []rbac.RoleName
+	if slices.Contains(perms, Admin) {
+		roles = []rbac.RoleName{rbac.RoleAdmin}
+	}
+	return AsRoles(ctx, m, roles, perms...)
+}
+
+// AsRoles is As for a user holding exactly roles, whatever perms holds: the
+// Registry's secret rule asks for core:admin and the admin role by name, so a
+// principal whose core:admin comes from a custom role is built with it.
+func AsRoles(ctx context.Context, m auth.Method, roles []rbac.RoleName, perms ...rbac.Permission) context.Context {
 	p := &auth.Principal{Method: m, Perms: Checker(perms), CredentialID: "cred-gotham"}
 	if m != auth.MethodAuthDisabled {
-		p.User = &auth.User{ID: "01GOTHAMBRUCEWAYNE0000000", Username: "bruce.wayne"}
+		p.User = &auth.User{ID: "01GOTHAMBRUCEWAYNE0000000", Username: "bruce.wayne", Roles: slices.Clone(roles)}
 	}
 	return rbac.WithChecker(auth.WithPrincipal(ctx, p), p.Perms)
 }
