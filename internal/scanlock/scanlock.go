@@ -17,7 +17,7 @@
 // the same book ever wait for each other.
 //
 // KEYED, NEVER STRIPED. Every other lock the store and scanner own
-// (pebble bookLocks, the scanner's lockBookPath and version-link stripes) hashes
+// (pebble bookLocks, the scanner's LockBookPath and version-link stripes) hashes
 // many keys onto a fixed array of mutexes. Those are held for microseconds
 // across a read-modify-write, so a false collision costs nothing. This lock is
 // held for the seconds a tag read or a tag write takes; a stripe collision
@@ -29,7 +29,7 @@
 //	L0  scanlock.Books (this package)
 //	L1  the server's writeBackPathLocks: book: -> vg: -> book:<copy> -> path
 //	    (see metafetch lockBook)
-//	L2  store and scanner stripes (pebble bookLocks, lockBookPath, ModifyBook)
+//	L2  store and scanner stripes (pebble bookLocks, LockBookPath, ModifyBook)
 //
 // R1. A blocking acquire (LockSet) takes a whole sorted set, and the caller
 //

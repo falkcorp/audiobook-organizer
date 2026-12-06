@@ -5,11 +5,23 @@
 
 import { isAuthRedirectError } from '@mediacore/api-client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { onShellUnauthorized, type ShellClient } from '../api/interim';
+import { onShellUnauthorized, type ShellClient } from '../api/client';
 import { ApiCallError, errorMessage, isAbortError, unwrap } from '../api/problems';
 import type { AuthState, AuthUser } from '../contracts';
 import type { Permission } from '../types';
 import { AuthClientContext, AuthContext } from './context';
+import { isPermission } from './hooks';
+
+/**
+ * GET /me's permissions as the shell's Permission list. core's handler sends []
+ * for a principal with no grants; its schema also allows null (a Go slice), read
+ * the same way: no grants. An entry without the "<ns>:<rest>" shape could cover
+ * nothing (hooks.ts covers), so dropping it changes no answer.
+ */
+function toPermissions(raw: readonly string[] | null): Permission[] {
+  if (raw === null) return [];
+  return raw.filter(isPermission);
+}
 
 export interface AuthProviderProps {
   client: ShellClient;
@@ -81,8 +93,9 @@ export function AuthProvider({ client, children, onSignedOut }: AuthProviderProp
           commit({
             ...LOADING,
             status: 'authenticated',
-            user: me.user as unknown as AuthUser,
-            permissions: me.permissions as Permission[],
+            // core's User, has_password included (UserMenu hides the password change without one).
+            user: me.user satisfies AuthUser,
+            permissions: toPermissions(me.permissions),
             method: me.method,
             ownerVerified: me.owner_verified,
           });

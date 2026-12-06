@@ -1812,8 +1812,18 @@ func (s *Server) seriesNormalizeDef() opsregistry.OperationDef {
 		ConcurrencyKey:  "dedup.series-normalize",
 		// Writes: renames series, so the write-set gate serializes it against
 		// entities.series-rename and dedup.series-merge.
-		Writes:       []opsregistry.Resource{opsregistry.ResSeries},
-		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata},
+		Writes: []opsregistry.Resource{opsregistry.ResSeries},
+		// library.organize as well as library.edit_metadata: every run
+		// reorganizes the books whose series it changed (seriesNormalizeCore ->
+		// OrganizeBook -> ReOrganizeInPlaceRecorded -> CommitLanding), so every
+		// run moves files, and library.edit_metadata "does NOT grant
+		// file-mutation rights" (auth/permissions.go). It takes no params, so
+		// there is no param condition for opaccess.FileMoveStartPermissions to
+		// judge; the requirement belongs on the definition, which the v2
+		// routes (start, retry, finish), ops v3 and the native task API (start
+		// and decide, through t7Common's Perms.Start) all read. A scheduled or
+		// maintenance run enqueues with no principal and is not asked.
+		Permissions:  []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize},
 		Capabilities: []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.SeriesNormalizeParams

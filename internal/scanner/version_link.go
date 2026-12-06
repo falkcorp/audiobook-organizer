@@ -272,8 +272,12 @@ const bookPathStripeCount = 64
 
 var bookPathStripeMu [bookPathStripeCount]sync.Mutex
 
-// lockBookPath locks the stripe for a book FilePath and returns its unlock.
-func lockBookPath(filePath string) func() {
+// LockBookPath locks the stripe for a book FilePath and returns its unlock. It
+// is exported for the one other writer that creates a row at a path it did not
+// get from a scan (importer's folder import): every creator of a book row at a
+// path must re-read that path and CreateBook under this one stripe, or two of
+// them mint two rows.
+func LockBookPath(filePath string) func() {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(filePath))
 	mu := &bookPathStripeMu[h.Sum32()%bookPathStripeCount]

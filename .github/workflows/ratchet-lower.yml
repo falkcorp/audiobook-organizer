@@ -1,7 +1,7 @@
 # file: .github/workflows/ratchet-lower.yml
-# version: 1.5.2
+# version: 1.5.3
 # guid: 2f6a9c13-8d47-4e0b-a5c2-91b7d3e4f068
-# last-edited: 2026-11-07
+# last-edited: 2026-12-05
 
 # Weekly: measure every file-backed ratchet baseline listed in ci/gates.txt and,
 # when a measured count is now LOWER, open a PR that lowers the file (07-G4,
@@ -78,7 +78,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Set up Python

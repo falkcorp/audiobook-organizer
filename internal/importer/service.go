@@ -1,7 +1,7 @@
 // file: internal/importer/service.go
-// version: 1.21.8
+// version: 1.21.9
 // guid: d0e1f2a3-b4c5-6d7e-8f9a-0b1c2d3e4f5b
-// last-edited: 2026-11-09
+// last-edited: 2026-12-02
 
 package importer
 
@@ -62,6 +62,8 @@ type importEntityStore interface {
 }
 
 type importBookStore interface {
+	importFolderGuardStore
+	GetBookFiles(bookID string) ([]database.BookFile, error)
 	CreateBook(book *database.Book) (*database.Book, error)
 	GetAllBooksCore(limit, offset int) ([]database.BookCore, error)
 	GetBookByFileHash(hash string) (*database.Book, error)
@@ -70,6 +72,17 @@ type importBookStore interface {
 	// invisible precisely because it was an interface gap: nothing in this
 	// package could call the method, so nothing looked like it was failing to.
 	CreateBookFile(file *database.BookFile) error
+}
+
+// importFolderGuardStore is what ImportFolder's duplicate guard reads: the book
+// at a folder, a file's owners under every path spelling (the lookup by path,
+// and BookFilesWithHash for the same file reached through a link or hard link)
+// and each owner's state.
+type importFolderGuardStore interface {
+	database.BookFilePathLookup
+	BookFilesWithHash(hash string) ([]database.BookFile, error)
+	GetBookByFilePath(path string) (*database.Book, error)
+	GetBookByID(id string) (*database.Book, error)
 }
 
 type Store interface {
@@ -322,17 +335,7 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		if bmErr != nil {
 			return nil, fmt.Errorf("failed to assemble metadata: %w", bmErr)
 		}
-		meta = metadata.Metadata{
-			Title:       bm.Title,
-			Artist:      bm.PrimaryAuthor(),
-			Series:      bm.SeriesName,
-			SeriesIndex: bm.SeriesPosition,
-			Narrator:    bm.Narrator,
-			Language:    bm.Language,
-			Publisher:   bm.Publisher,
-			ISBN10:      bm.ISBN10,
-			ISBN13:      bm.ISBN13,
-		}
+		meta = metadataFromAssembled(bm)
 	} else {
 		var err error
 		meta, err = metadata.ExtractMetadata(req.FilePath, nil)
@@ -341,106 +344,10 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		}
 	}
 
-	// Create book record
-	book := &database.Book{
-		Title:            meta.Title,
-		FilePath:         req.FilePath,
-		OriginalFilename: new(filepath.Base(req.FilePath)),
-		// The same state a scan gives a new row. Without it the row has no
-		// state at all, which every state test (the ABS surface's "organized"
-		// filter among them) reads as "not organized", and with organize off
-		// nothing ever assigns one.
-		LibraryState: new(scanner.LibraryStateImported),
-	}
-
-	// Set author if available. importAuthors holds every author of a
-	// multi-author credit; they are credited once the book exists.
-	var importAuthors []database.Author
-	if meta.Artist != "" {
-		normalizedArtist := dedup.NormalizeAuthorName(meta.Artist)
-		// Creation gate (C413): copyright fragments and entity shrapnel from
-		// artist tags must not become author rows. A book with NO author is
-		// accurate; an author named "&#169" is a repair job.
-		//
-		// The shared gate (personname.PrepareAuthorNameForCreation) also runs
-		// here, so "read by narrator", "14 BBY" and friends are refused the
-		// same way, and a store-side refusal (database.ErrImplausibleAuthorName)
-		// means "no author" rather than a failed import.
-		prepared, why := personname.PrepareAuthorNameForCreation(normalizedArtist)
-		if dedup.IsDirtyAuthorName(normalizedArtist) || why != "" {
-			slog.Warn("importer: artist tag rejected as author name",
-				"artist", logger.SanitizeLogValue(meta.Artist), "path", logger.SanitizeLogValue(req.FilePath), "reason", string(why))
-		} else {
-			// Looked up with the shared helper (authorcredit.Lookup), which
-			// never creates: a credit naming several existing authors links
-			// them (the first is the primary, all are credited once the book
-			// exists) and a single existing author links it. On a miss, ONE
-			// person-shaped name ("Stephen King") is created, as this
-			// importer (and every Deluge auto-import through it) always did;
-			// only a credit of several names none of which exists stays
-			// authorless (owner decision; #3729 review). A lookup error is a
-			// failed import. A combined credit whose pieces are all different
-			// existing authors is no author (ErrCombinedCredit). A collective
-			// credit ("Full Cast") names no person and is never created.
-			authors, err := authorcredit.Lookup(is.db, prepared, authorcredit.CleanGate)
-			if err == nil && len(authors) == 0 && !authorcredit.IsMultiName(prepared) && personname.LooksLikePersonName(prepared) &&
-				!authorcredit.IsCollectiveCredit(prepared) {
-				if _, ok := authorcredit.CleanGate(prepared); ok {
-					authors, err = authorcredit.Resolve(is.db, prepared, authorcredit.CleanGate)
-				}
-			}
-			switch {
-			case errors.Is(err, authorcredit.ErrCombinedCredit):
-				logger.New("importer").Warn("artist tag %q joins existing authors the splitter will not split; not crediting it (path %s)",
-					logger.SanitizeLogValue(meta.Artist), logger.SanitizeLogValue(req.FilePath))
-			case errors.Is(err, database.ErrImplausibleAuthorName):
-				// The store's gate refused it: no author, as above.
-			case err != nil:
-				return nil, fmt.Errorf("failed to resolve author: %w", err)
-			case len(authors) > 0:
-				book.AuthorID = &authors[0].ID
-				importAuthors = authors
-			}
-		}
-	}
-
-	// Set series if available. A series named after the book's author is the
-	// "Author - Title" split read as "Series - Title" (author junk), so it is
-	// neither looked up nor created (seriesNamesAuthor).
-	if meta.Series != "" && book.AuthorID != nil && !seriesNamesAuthor(meta.Series, meta.Artist, importAuthors) {
-		series, err := is.db.GetSeriesByName(meta.Series, book.AuthorID)
-		if err != nil {
-			series, err = is.db.CreateSeries(meta.Series, book.AuthorID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create series: %w", err)
-			}
-		}
-		if series != nil {
-			book.SeriesID = &series.ID
-			if meta.SeriesIndex > 0 {
-				book.SeriesSequence = &meta.SeriesIndex
-			}
-		}
-	}
-
-	// Set additional metadata
-	if meta.Album != "" && book.Title == "" {
-		book.Title = meta.Album
-	}
-	if meta.Narrator != "" {
-		book.Narrator = new(meta.Narrator)
-	}
-	if meta.Language != "" {
-		book.Language = new(meta.Language)
-	}
-	if meta.Publisher != "" {
-		book.Publisher = new(meta.Publisher)
-	}
-	if meta.ISBN10 != "" {
-		book.ISBN10 = new(meta.ISBN10)
-	}
-	if meta.ISBN13 != "" {
-		book.ISBN13 = new(meta.ISBN13)
+	// Create the book record (author, series and the other descriptive fields).
+	book, importAuthors, err := is.newBookFromMetadata(meta, req.FilePath)
+	if err != nil {
+		return nil, err
 	}
 
 	// Identity hash, computed ONCE per import and written onto the book_file
@@ -686,27 +593,8 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		}
 	}
 
-	// Post-import dedup check — two paths, selected by config flag:
-	//
-	//   flag ON  (DedupOnImportViaScheduler=true):
-	//     Enqueue dedup.check-book via the UOS scheduler. The op is Batchable
-	//     (M3) so burst enqueues are coalesced, and Requires book_sig_v1 (M4)
-	//     so the check is deferred until fingerprinting has completed.
-	//
-	//   flag OFF (default):
-	//     Eager goroutine — existing behavior, unchanged for instant rollback.
-	if config.AppConfig.Dedup.OnImportViaScheduler && is.opRegistry != nil {
-		if err := dedup.EnqueueCheckBook(context.Background(), is.opRegistry, created.ID); err != nil {
-			slog.Warn("dedup-on-import: enqueue failed", "id", created.ID, "err", err)
-		}
-	} else if is.dedupEngine != nil {
-		go func(id string) {
-			if _, err := is.dedupEngine.CheckBook(context.Background(), id); err != nil {
-				slog.Warn("dedup-on-import CheckBook", "id", id, "err", err)
-			}
-		}(created.ID)
-	}
-
+	// Post-import dedup check (see checkDuplicatesAfterImport).
+	is.checkDuplicatesAfterImport(created.ID)
 	return &ImportFileResponse{
 		ID:              created.ID,
 		Title:           created.Title,
@@ -715,6 +603,163 @@ func (is *ImportService) ImportFile(req *ImportFileRequest) (*ImportFileResponse
 		TorrentLinked:   torrentLinked,
 		TorrentLinkNote: linkNote,
 	}, nil
+}
+
+// newBookFromMetadata builds the (not yet stored) book row for the audio at
+// bookPath from the tags and folder evidence in meta: its title, author
+// (resolved through the shared credit gate), series, narrator and the other
+// descriptive fields. It creates authors and series rows as the credit rules
+// allow and nothing else; the caller stores the book. importAuthors holds
+// every author of a multi-author credit, to be credited once the book exists.
+//
+// It is the metadata half of ImportFile, extracted unchanged so that
+// ImportFolder builds its book through the same author and series rules
+// rather than a second copy of them. bookPath is the file ImportFile was given
+// or the folder ImportFolder was given; it becomes the book's FilePath.
+func (is *ImportService) newBookFromMetadata(meta metadata.Metadata, bookPath string) (*database.Book, []database.Author, error) {
+	// Create book record
+	book := &database.Book{
+		Title:            meta.Title,
+		FilePath:         bookPath,
+		OriginalFilename: new(filepath.Base(bookPath)),
+		// The same state a scan gives a new row. Without it the row has no
+		// state at all, which every state test (the ABS surface's "organized"
+		// filter among them) reads as "not organized", and with organize off
+		// nothing ever assigns one. Shared by ImportFile and ImportFolder.
+		LibraryState: new(scanner.LibraryStateImported),
+	}
+
+	// Set author if available. importAuthors holds every author of a
+	// multi-author credit; they are credited once the book exists.
+	var importAuthors []database.Author
+	if meta.Artist != "" {
+		normalizedArtist := dedup.NormalizeAuthorName(meta.Artist)
+		// Creation gate (C413): copyright fragments and entity shrapnel from
+		// artist tags must not become author rows. A book with NO author is
+		// accurate; an author named "&#169" is a repair job.
+		//
+		// The shared gate (personname.PrepareAuthorNameForCreation) also runs
+		// here, so "read by narrator", "14 BBY" and friends are refused the
+		// same way, and a store-side refusal (database.ErrImplausibleAuthorName)
+		// means "no author" rather than a failed import.
+		prepared, why := personname.PrepareAuthorNameForCreation(normalizedArtist)
+		if dedup.IsDirtyAuthorName(normalizedArtist) || why != "" {
+			slog.Warn("importer: artist tag rejected as author name",
+				"artist", logger.SanitizeLogValue(meta.Artist), "path", logger.SanitizeLogValue(bookPath), "reason", string(why))
+		} else {
+			// Looked up with the shared helper (authorcredit.Lookup), which
+			// never creates: a credit naming several existing authors links
+			// them (the first is the primary, all are credited once the book
+			// exists) and a single existing author links it. On a miss, ONE
+			// person-shaped name ("Stephen King") is created, as this
+			// importer (and every Deluge auto-import through it) always did;
+			// only a credit of several names none of which exists stays
+			// authorless (owner decision; #3729 review). A lookup error is a
+			// failed import. A combined credit whose pieces are all different
+			// existing authors is no author (ErrCombinedCredit). A collective
+			// credit ("Full Cast") names no person and is never created.
+			authors, err := authorcredit.Lookup(is.db, prepared, authorcredit.CleanGate)
+			if err == nil && len(authors) == 0 && !authorcredit.IsMultiName(prepared) && personname.LooksLikePersonName(prepared) &&
+				!authorcredit.IsCollectiveCredit(prepared) {
+				if _, ok := authorcredit.CleanGate(prepared); ok {
+					authors, err = authorcredit.Resolve(is.db, prepared, authorcredit.CleanGate)
+				}
+			}
+			switch {
+			case errors.Is(err, authorcredit.ErrCombinedCredit):
+				logger.New("importer").Warn("artist tag %q joins existing authors the splitter will not split; not crediting it (path %s)",
+					logger.SanitizeLogValue(meta.Artist), logger.SanitizeLogValue(bookPath))
+			case errors.Is(err, database.ErrImplausibleAuthorName):
+				// The store's gate refused it: no author, as above.
+			case err != nil:
+				return nil, nil, fmt.Errorf("failed to resolve author: %w", err)
+			case len(authors) > 0:
+				book.AuthorID = &authors[0].ID
+				importAuthors = authors
+			}
+		}
+	}
+
+	// Set series if available. A series named after the book's author is the
+	// "Author - Title" split read as "Series - Title" (author junk), so it is
+	// neither looked up nor created (seriesNamesAuthor).
+	if meta.Series != "" && book.AuthorID != nil && !seriesNamesAuthor(meta.Series, meta.Artist, importAuthors) {
+		series, err := is.db.GetSeriesByName(meta.Series, book.AuthorID)
+		if err != nil {
+			series, err = is.db.CreateSeries(meta.Series, book.AuthorID)
+			if err != nil {
+				return nil, nil, fmt.Errorf("failed to create series: %w", err)
+			}
+		}
+		if series != nil {
+			book.SeriesID = &series.ID
+			if meta.SeriesIndex > 0 {
+				book.SeriesSequence = &meta.SeriesIndex
+			}
+		}
+	}
+
+	// Set additional metadata
+	if meta.Album != "" && book.Title == "" {
+		book.Title = meta.Album
+	}
+	if meta.Narrator != "" {
+		book.Narrator = new(meta.Narrator)
+	}
+	if meta.Language != "" {
+		book.Language = new(meta.Language)
+	}
+	if meta.Publisher != "" {
+		book.Publisher = new(meta.Publisher)
+	}
+	if meta.ISBN10 != "" {
+		book.ISBN10 = new(meta.ISBN10)
+	}
+	if meta.ISBN13 != "" {
+		book.ISBN13 = new(meta.ISBN13)
+	}
+
+	return book, importAuthors, nil
+}
+
+// metadataFromAssembled maps the folder-aware assembly onto the Metadata shape
+// newBookFromMetadata reads.
+func metadataFromAssembled(bm *metadata.AssembledMetadata) metadata.Metadata {
+	return metadata.Metadata{
+		Title:       bm.Title,
+		Artist:      bm.PrimaryAuthor(),
+		Series:      bm.SeriesName,
+		SeriesIndex: bm.SeriesPosition,
+		Narrator:    bm.Narrator,
+		Language:    bm.Language,
+		Publisher:   bm.Publisher,
+		ISBN10:      bm.ISBN10,
+		ISBN13:      bm.ISBN13,
+	}
+}
+
+// checkDuplicatesAfterImport starts the post-import dedup check for a created
+// book, by whichever of two paths the config flag selects:
+//
+//	flag ON  (DedupOnImportViaScheduler=true):
+//	  Enqueue dedup.check-book via the UOS scheduler. The op is Batchable
+//	  (M3) so burst enqueues are coalesced, and Requires book_sig_v1 (M4)
+//	  so the check is deferred until fingerprinting has completed.
+//
+//	flag OFF (default):
+//	  Eager goroutine — existing behavior, unchanged for instant rollback.
+func (is *ImportService) checkDuplicatesAfterImport(bookID string) {
+	if config.AppConfig.Dedup.OnImportViaScheduler && is.opRegistry != nil {
+		if err := dedup.EnqueueCheckBook(context.Background(), is.opRegistry, bookID); err != nil {
+			slog.Warn("dedup-on-import: enqueue failed", "id", bookID, "err", err)
+		}
+	} else if is.dedupEngine != nil {
+		go func(id string) {
+			if _, err := is.dedupEngine.CheckBook(context.Background(), id); err != nil {
+				slog.Warn("dedup-on-import CheckBook", "id", id, "err", err)
+			}
+		}(bookID)
+	}
 }
 
 // seriesNamesAuthor reports whether series names the artist credit or one of

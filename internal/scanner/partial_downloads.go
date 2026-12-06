@@ -377,6 +377,30 @@ func countExistingRoots(s *unfinishedSet) int {
 	return n
 }
 
+// abandonableFetches counts the goroutines fetchBounded has started and that
+// have not returned yet, including the ones it stopped waiting for.
+var abandonableFetches sync.WaitGroup
+
+// WaitAbandonedFetchesForTest blocks until every goroutine fetchBounded started
+// has returned, or until timeout, and reports whether they all did. A fetch that
+// ends by the caller's context or by its time bound leaves its goroutine behind
+// by design (see fetchBounded), so a test that tears down shared state (the
+// config, the store) must wait for it first or the goroutine reads that state
+// while the test rewrites it. Production code never calls this.
+func WaitAbandonedFetchesForTest(timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		abandonableFetches.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
+
 // fetchBounded runs src under a HARD time bound. Passing the context down is not
 // enough: the Deluge client holds its mutex across the login and list round
 // trips and is shared process-wide, so a call can sit behind another caller's
@@ -392,7 +416,12 @@ func fetchBounded(ctx context.Context, log logger.Logger, src UnfinishedDownload
 		err   error
 	}
 	ch := make(chan result, 1)
+	// Counted so a test can wait for a fetch this call abandons
+	// (WaitAbandonedFetchesForTest). The production bound is unchanged: nothing
+	// in this function waits on the count.
+	abandonableFetches.Add(1)
 	go func() {
+		defer abandonableFetches.Done()
 		paths, err := src(fctx, log)
 		ch <- result{paths, err}
 	}()

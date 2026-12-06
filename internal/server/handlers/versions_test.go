@@ -175,6 +175,7 @@ func TestVersionsHandler_SplitVersion_Success(t *testing.T) {
 	// Source already has a version group → skips the early UpdateBook.
 	store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Book One", VersionGroupID: new("g1")}, nil)
 	store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "f1", FilePath: "/x/f1.m4b"}}, nil).Once()
+	store.EXPECT().GetBookAuthors("b1").Return(nil, nil)
 	store.EXPECT().GetBooksByVersionGroup("g1").Return([]database.Book{{ID: "b1"}}, nil)
 	store.EXPECT().CreateBook(mock.Anything).Return(&database.Book{ID: "b2", VersionGroupID: new("g1")}, nil)
 	store.EXPECT().MoveBookFilesToBook([]string{"f1"}, "b1", "b2").Return(nil)
@@ -284,6 +285,7 @@ func TestVersionsHandler_SplitVersion_GroupReadError(t *testing.T) {
 	store := handlersmocks.NewMockVersionsStore(t)
 	store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Book One", VersionGroupID: new("g1")}, nil)
 	store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "f1"}}, nil)
+	store.EXPECT().GetBookAuthors("b1").Return(nil, nil)
 	store.EXPECT().GetBooksByVersionGroup("g1").Return(nil, errors.New("injected group read error"))
 	// No CreateBook / MoveBookFilesToBook expectation: the strict mock fails
 	// the test if the split goes on to create the new row.
@@ -293,4 +295,23 @@ func TestVersionsHandler_SplitVersion_GroupReadError(t *testing.T) {
 	h.SplitVersion(c)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// The new version is credited as its source is, so the source's credits are
+// read before anything is written. A read that fails stops the split with
+// nothing written (the strict mock fails on a lock, a mint, a create or a
+// move), rather than creating a version credited from AuthorID without knowing
+// what the source holds.
+func TestVersionsHandler_SplitVersion_CreditReadErrorWritesNothing(t *testing.T) {
+	store := handlersmocks.NewMockVersionsStore(t)
+	store.EXPECT().GetBookByID("b1").Return(&database.Book{ID: "b1", Title: "Book One", VersionGroupID: new("g1")}, nil)
+	store.EXPECT().GetBookFiles("b1").Return([]database.BookFile{{ID: "f1"}}, nil)
+	store.EXPECT().GetBookAuthors("b1").Return(nil, errors.New("injected credit read error"))
+
+	h := handlers.NewVersionsHandler(store)
+	c, w := newVersionsCtx(http.MethodPost, "/audiobooks/b1/split-version", `{"segment_ids":["f1"]}`, gin.Params{{Key: "id", Value: "b1"}})
+	h.SplitVersion(c)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, w.Body.String(), "nothing was written")
 }

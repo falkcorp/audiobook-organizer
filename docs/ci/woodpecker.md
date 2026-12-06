@@ -1,7 +1,7 @@
 <!-- file: docs/ci/woodpecker.md -->
-<!-- version: 2.1.2 -->
+<!-- version: 2.2.0 -->
 <!-- guid: 2c8e5a14-9b3d-4f07-8e61-a4d0c7b2f913 -->
-<!-- last-edited: 2026-11-29 -->
+<!-- last-edited: 2026-12-05 -->
 
 # Woodpecker CI: install runbook
 
@@ -125,7 +125,9 @@ Step one of moving the last two Woodpecker workflows to GitHub-hosted runners
 (owner decision 2026-11-16/17). `.github/workflows/lint-trial.yml` adds a job
 named `Lint (GitHub-hosted, trial)` that runs `make staticcheck` (the same
 target, the same pinned `tools/staticcheck` v0.8.1, Go 1.27.3, modules `.` and
-`core`) on `ubuntu-latest`, on pull requests and in the merge queue.
+`core`) on `ubuntu-latest`, on pull requests that touch more than docs. It
+had a merge-queue trigger until 2026-12-05; `checks-lint` never runs there, so
+those runs had nothing to compare with.
 
 **Woodpecker's `checks-lint` stays the gate.** The trial is not in the main
 ruleset, no job depends on it, and nothing in `.woodpecker/` changed. It lives
@@ -455,6 +457,19 @@ u0-local) carry, because the `#cgo LDFLAGS` in
 - **Service:** `/etc/systemd/system/woodpecker-agent.service`, with the agent
   secret in the root-only `/etc/woodpecker-agent.env` (mode 600). Logs:
   `journalctl -u woodpecker-agent`.
+
+**Planned nightly power-off (owner, 2026-12-05; not applied yet).** The owner
+wants U1 off every night, from about 22:00-midnight until 08:30-09:00 local
+time, because it is loud. When that schedule is applied, a power-off with a
+workflow running would kill it, and the server only gives up on the dead agent
+after its ping timeout, so the PR's `test-native-taglib` status would read as a
+dropped job. Whatever performs the shutdown must first do what the slot switch
+above does: pause U1 (`no_schedule`), wait until the API shows no running task
+on it (bounded at about 45 minutes, past the workflow's 30-minute test
+timeout), and only then power off; resume it on wake.
+`scripts/ci/update_woodpecker_agents.py` has the pause, `wait_idle` and restore
+logic to copy. While U1 is off, u0-local takes every `test-native-taglib` run,
+so nothing waits on U1.
 
 ### Upgrading the U1 and llm1 agents
 

@@ -400,7 +400,7 @@ func TestBookShape_EmptyMembers(t *testing.T) {
 
 // --- a book that is BOTH oversized and a duplicate-group member ---
 //
-// The eight Gene Wolfe twins are each oversized and all eight are one duplicate
+// The eight Batman twins are each oversized and all eight are one duplicate
 // group. Reporting only one of those facts would hide half the problem.
 func TestBookShape_OversizedAndDuplicateAreBothReported(t *testing.T) {
 	dir := t.TempDir()

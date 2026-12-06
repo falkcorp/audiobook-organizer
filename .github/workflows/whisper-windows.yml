@@ -1,7 +1,7 @@
 # file: .github/workflows/whisper-windows.yml
-# version: 1.5.0
+# version: 1.6.0
 # guid: c4d81f27-3a95-4b60-8e1d-7f2a95b3c610
-# last-edited: 2026-12-04
+# last-edited: 2026-12-05
 
 # TRIAL, NOT REQUIRED. Runs the non-Mac Whisper worker's Python tests on a real
 # Windows runner (windows-latest) with a fake backend: the path-pipeline Windows
@@ -43,6 +43,12 @@ name: Whisper Windows
 on:
   pull_request:
     branches: [main, master]
+    # Only the Whisper worker's own files (2026-12-05): every test below reads
+    # scripts/**/*whisper* (the worker, its decode child, path pipeline,
+    # supervisor and their tests) or the ffmpeg installer. Not a required
+    # check. The merge queue ignores `paths:`; the changes job applies the
+    # same list there.
+    paths: ['scripts/**/*whisper*', 'scripts/ci/install_ffmpeg_windows.ps1', '.github/workflows/whisper-windows.yml']
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -55,8 +61,58 @@ permissions:
   contents: read
 
 jobs:
+  # The merge queue ignores the `paths:` filter above, so until 2026-12-05
+  # every queue entry ran this workflow, docs-only ones included, competing
+  # for the same runners as the required checks. This job applies the same
+  # paths to the entry's own range (merge_group.base_sha...head_sha) and the
+  # job below skips through a job-level if: (a skipped check reports success,
+  # should it ever become required). Every other event runs, as before: its
+  # trigger already filtered it. Missing SHAs or an unreadable diff fail open.
+  # Keep the case list equal to the trigger's `paths:`;
+  # scripts/tests/test_ci_classifier.py checks the two agree.
+  changes:
+    name: whisper-windows-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.classify.outputs.run }}
+    steps:
+      - name: Checkout
+        if: ${{ github.event_name == 'merge_group' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          run=true; range=''
+          if [ "$EVENT" = merge_group ] && [ -n "${MERGE_BASE:-}" ] && [ -n "${MERGE_HEAD:-}" ]; then
+            range="${MERGE_BASE}...${MERGE_HEAD}"
+            if files=$(git diff --name-only "$range"); then
+              run=false
+              while IFS= read -r f; do
+                case "$f" in
+                  scripts/*whisper*|scripts/ci/install_ffmpeg_windows.ps1|.github/workflows/whisper-windows.yml) run=true ;;
+                esac
+              done <<<"$files"
+            fi
+          fi
+          echo "run=$run (${range:-$EVENT})"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   whisper-windows:
     name: Whisper worker tests (Windows, trial)
+    needs: changes
+    if: ${{ needs.changes.outputs.run == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:

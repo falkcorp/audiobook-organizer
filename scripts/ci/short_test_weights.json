@@ -1,6 +1,6 @@
 {
   ".": 37,
-  "cmd": 159,
+  "cmd": 435,
   "internal/aidispatch": 32,
   "internal/applygate": 793,
   "internal/arch": 363,
@@ -24,6 +24,7 @@
   "internal/operations/opmode": 57,
   "internal/operations/registry": 134,
   "internal/organizer": 60,
+  "internal/outcomes": 30,
   "internal/plugins": 301,
   "internal/plugins/acoustid": 66,
   "internal/plugins/dedup": 34,

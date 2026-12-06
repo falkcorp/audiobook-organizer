@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_jobs.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3e8a51d7-c924-4f60-b1a8-72d0e9f5a436
-// last-edited: 2026-11-20
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -267,7 +267,7 @@ var jobsWriteLabels = []string{
 	"SetRaw/merge_journal", "SetRaw/group_redirect", "SetRaw/user_state",
 	"DeleteRaw/merge_journal", "DeleteRaw/group_redirect", "DeleteRaw/user_state", "DeleteRaw/dead_book_index",
 	// capability writes with a row in the shared table
-	"MintOrGetSyncID", "RecordSyncMerge", "MintOrGetSyncFileID", "RepointSyncFileToBook", "CreateBookmark",
+	"MintOrGetSyncID", "RecordSyncMerge", "MintOrGetSyncFileID", "RepointSyncFile", "RepointSyncFileToBook", "CreateBookmark",
 	"ModifyBookFileDeferAggregates", "MarkBookAggregatesBackfillDone", "DeleteSeriesIfUnreferenced", "UpdateBookFileHashes",
 	"AppendFileEvent", "ClearUserPositions", "CopyBookmarkIfAbsent", "DeleteSeries", "SetBookAuthors", "SetUserPositionAt",
 	"SweepExpiredMetrics", "ModifyBookCredits",
@@ -285,7 +285,7 @@ var jobsWriteLabels = []string{
 // fails on a label that gains a row while still listed.
 var jobsRefusedLabels = []string{
 	"AddBookTagWithSource", "ClearSyncMerge", "ClearSyncRedirect", "DeleteBookmark", "DeleteUserBookState",
-	"MarkIdentDirty", "MintOrGetSyncFileIDs", "RemoveBookTagsByPrefix", "RepointSyncFile", "RepointSyncItem",
+	"MarkIdentDirty", "MintOrGetSyncFileIDs", "RemoveBookTagsByPrefix", "RepointSyncItem",
 	"ModifyBookNarrators", "ReplaceUserPositions", "RevertBookToVersion", "UpdateBookmarkTitle", "UpdateSeriesName",
 }
 

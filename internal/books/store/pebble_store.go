@@ -253,9 +253,14 @@ type PebbleStore struct {
 	// dropped outright and stayed invisible to every memdb-backed read for the
 	// life of the process. See memdb_pending.go for the invariant and the
 	// ordering argument.
-	memPending               memPendingBuffer
-	counterMu                sync.Mutex           // protects nextID read-modify-write
-	opsMu                    sync.Mutex           // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	memPending memPendingBuffer
+	counterMu  sync.Mutex // protects nextID read-modify-write
+	opsMu      sync.Mutex // serializes v2 op status writes, incl. the UpdateOperationV2StatusIf compare-and-set
+	// chapterGen counts writes that change what the chapter review queue derives:
+	// every SaveChaptersForBook and DeleteChaptersForBook, and every write of a
+	// chapters.refused review item. A cache of the queue keys on it
+	// (ChapterSetScanner.ChapterGeneration); pebble_store_chapters.go.
+	chapterGen               atomic.Uint64
 	reviewMu                 sync.Mutex           // serializes every review-item write (upsert, claim, decide, delete, index rebuild, Reset) — review_store.go, review_claim.go
 	reviewClaim              reviewClaimInstance  // this handle's apply-claim instance id: a claim carrying another id was left by a previous process (review_claim.go)
 	nameIdx                  nameIndexLocks       // per-family writer locks for the name indexes; lock order in pebble_store_name_index.go
@@ -2551,7 +2556,7 @@ func (p *PebbleStore) booksByAuthorIDForMutation(authorID int, includeTrashed bo
 }
 
 func (p *PebbleStore) CreateBook(book *Book) (*Book, error) {
-	created, err := p.createBook(book)
+	created, err := p.createBook(book, false)
 	if err == nil && created != nil {
 		p.syncNarratorJunctionAfterWrite(created.ID, "", created)
 	}
@@ -2709,7 +2714,11 @@ func cloneIntPtr(p *int) *int {
 
 // createBook is CreateBook's body; it takes and releases the book stripe
 // itself, so CreateBook can run the narrator junction sync after it.
-func (p *PebbleStore) createBook(book *Book) (*Book, error) {
+//
+// legacyUncredited writes the book WITHOUT the author credit row CreateBook
+// stages, the row an older build left: AuthorID set, book_authors empty. Only
+// SeedLegacyUncreditedBookForTest sets it (pebble_store_legacy_seed.go).
+func (p *PebbleStore) createBook(book *Book, legacyUncredited bool) (*Book, error) {
 	// A caller-supplied ID is written into the key verbatim, so it must be a
 	// single key segment. See ValidateBookID (book_id.go).
 	if err := ValidateBookID(book.ID); err != nil {
@@ -2735,6 +2744,15 @@ func (p *PebbleStore) createBook(book *Book) (*Book, error) {
 	unlock := p.lockBook(book.ID)
 	defer unlock()
 
+	// The author credit row is written in this batch, so the book_authors
+	// stripe is held to the commit (order: book -> book_authors, see
+	// credits_store.go). It is taken before the metadata-cache stripe below;
+	// nothing takes that stripe and then book_authors.
+	if !legacyUncredited && needsBookAuthorsStripe(book, minted) {
+		unlockAuthors := p.lockBookAuthors(book.ID)
+		defer unlockAuthors()
+	}
+
 	// The series the row names must exist, checked under the stripe held to the
 	// commit below (requireSeriesForBookWrite).
 	if err := p.requireSeriesForBookWrite(book.ID, book.SeriesID, nil); err != nil {
@@ -2752,9 +2770,24 @@ func (p *PebbleStore) createBook(book *Book) (*Book, error) {
 	// nothing is recorded (the result is always nil here).
 	enforceSeriesInvariant(book, nil)
 
+	// The author credit row this create writes (create_book_credits.go).
+	var credits createCredits
+	if !legacyUncredited {
+		var err error
+		if credits, err = p.createBookAuthorCredits(p.db, book, minted); err != nil {
+			return nil, err
+		}
+	}
+
 	// The row is marshalled WITHOUT the five BookSig* fields; they go to the
 	// book_sig: sidecar below, in this same batch. See pebble_store_booksig.go.
-	data, err := json.Marshal(stripBookSigForRow(book))
+	//
+	// Nor does it carry Book.Authors: that is the caller's credit list for this
+	// create, staged below as the book_authors row, not row state, and written
+	// into the row it would become a second, stale copy of the credits.
+	rowBook := stripBookSigForRow(book)
+	rowBook.Authors = nil
+	data, err := json.Marshal(rowBook)
 	if err != nil {
 		return nil, err
 	}
@@ -2803,17 +2836,35 @@ func (p *PebbleStore) createBook(book *Book) (*Book, error) {
 		return nil, err
 	}
 
-	// No author -> books index key here: the index holds credit rows only and
-	// the credit writers stage it. The Book.AuthorID family it once staged here
-	// is retired (F5-18j, pebble_store_author_books_index.go), so a book-row
-	// write writes no authors-family key. A listable book created with an
-	// AuthorID its credit row lacks (the usual order is CreateBook, then
-	// SetBookAuthors) is one the index cannot list, so the index's trust is
-	// revoked before and after the commit (pebble_store_author_books_trust.go).
+	// The author credit row and its author -> books keys, in this same batch
+	// (a book is never created listable and uncredited). The index holds
+	// credit rows only, and stageAuthorBooksCreditDiff is the one writer of its
+	// keys; the Book.AuthorID family it once staged here is retired (F5-18j,
+	// pebble_store_author_books_index.go), so the row itself writes no
+	// authors-family key.
+	if len(credits.rows) > 0 {
+		if err := batch.Set(bookAuthorsKey(book.ID), credits.data, nil); err != nil {
+			batch.Close()
+			return nil, fmt.Errorf("stage book_authors:%s: %w", book.ID, err)
+		}
+		if err := stageAuthorBooksCreditDiff(batch, book.ID, credits.oldIDs, credits.oldKnown && credits.oldFound, bookAuthorIDsOf(credits.rows)); err != nil {
+			batch.Close()
+			return nil, err
+		}
+	}
+	// A listable book created with an AuthorID its credit row lacks is one the
+	// index cannot list, so the index's trust is revoked before and after the
+	// commit (pebble_store_author_books_trust.go). The row this batch writes
+	// counts as the credit row (creditIDs given, as in ModifyBookCredits); when
+	// it writes none, the stored row is read. A create that replaces a stored
+	// row (a caller-supplied id) and drops one of its authors revokes too.
 	uncovers := bookRowNeedsCoverageCheck(nil, book) &&
-		p.authorIDUncredited(book.ID, *book.AuthorID, nil, false)
-	if uncovers {
-		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID", book.ID)
+		p.authorIDUncredited(book.ID, *book.AuthorID, bookAuthorIDsOf(credits.rows), len(credits.rows) > 0)
+	drops := len(credits.rows) > 0 && credits.oldFound &&
+		creditRowDropsAnAuthor(credits.oldIDs, credits.oldKnown, bookAuthorIDsOf(credits.rows))
+	revoke := uncovers || drops
+	if revoke {
+		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID or replaces a credit row", book.ID)
 	}
 
 	// Version-group index (PERF-VERSIONS): O(N) full-scan in
@@ -2897,8 +2948,8 @@ func (p *PebbleStore) createBook(book *Book) (*Book, error) {
 	if err := p.commitIdentBatch(batch, identTx, pebble.Sync); err != nil {
 		return nil, err
 	}
-	if uncovers {
-		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID", book.ID)
+	if revoke {
+		p.revokeAuthorBooksTrust("new book has an uncredited AuthorID or replaces a credit row", book.ID)
 	}
 	unlockIdentBook()
 	identBookLocked = false
@@ -2915,6 +2966,17 @@ func (p *PebbleStore) createBook(book *Book) (*Book, error) {
 
 	p.InvalidateLibraryStats()
 	p.MarkAllQuickQueriesDirty("create_book")
+
+	// The caller's credit list and the NoDerivedCredit directive were inputs to
+	// this create. Now committed, the book carries what was written: the
+	// normalised rows stamped with the new id (nil when none were written), and
+	// no directive, so the memdb row and the returned book match what a read of
+	// the stored credits would give.
+	book.Authors = nil
+	if len(credits.rows) > 0 {
+		book.Authors = credits.rows
+	}
+	book.NoDerivedCredit = false
 
 	// memdb write-through (always on when initialized)
 	p.writeThroughThenBump(book.ID, func() { p.UpsertBookToMemDB(context.Background(), book) })

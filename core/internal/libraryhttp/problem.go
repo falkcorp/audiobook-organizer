@@ -55,11 +55,17 @@ func (s *Server) write(w http.ResponseWriter, r *http.Request, p problem) {
 	}
 }
 
-// forbidden is a 403 naming the requirement the caller does not satisfy.
-func forbidden(need rbac.Requirement) problem {
+// forbidden is the 403 of a caller who does not satisfy need. cause is
+// rbac.RequireRequirement's refusal: required_permission is the first scope the
+// caller lacks (httpapi defines the member as "the missing scope", and the web
+// client reads it as one), and the requirement itself goes in Detail.
+func forbidden(need rbac.Requirement, cause error) problem {
 	p := problem{Status: http.StatusForbidden, Code: "permission_denied"}
 	if !need.IsZero() {
-		p.Required = need.String()
+		p.Detail = "this needs " + need.String()
+	}
+	if d, ok := errors.AsType[*rbac.DeniedError](cause); ok {
+		p.Required = string(d.Permission)
 	}
 	return p
 }

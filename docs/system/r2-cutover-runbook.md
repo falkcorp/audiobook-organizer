@@ -1,7 +1,7 @@
 <!-- file: docs/system/r2-cutover-runbook.md -->
-<!-- version: 0.2.0 -->
+<!-- version: 0.2.1 -->
 <!-- guid: f41a3172-cd47-4776-9adf-e478758564c7 -->
-<!-- last-edited: 2026-11-22 -->
+<!-- last-edited: 2026-12-05 -->
 
 > **DRAFT (R2-01b, second cut, 2026-11-22).** It records what the F3-07 deploy of 2026-11-22 taught us. The closing PR
 > (R2-01c, after F8-04b) fills the `<...>` placeholders that still need a measured number or a release tag. Do not
@@ -77,6 +77,22 @@ only read them there.
 | P5 | The rollback helpers answer. | `make rollback-check` prints the generations list (no `sudo` password prompt, no refusal). |
 | P6 | The rollback helpers are reinstalled with the export and cutover-blockers helpers (and their sudoers lines), an `export_dir`, and the `ABO_CORE_PATHS_STATE_DIR` offline environment, and the Step 0 owner scripts are in `~/aorg-owner/`. **Do it before the prod-copy rehearsal**, not only before Step 7, and in any case before the deploy: a first boot that refuses with exit 78 has no Step 0 list/apply path without it, and `make rollback-restore` fails on the flipped host. You run one script: [P6 below](#p6-reinstall-the-rollback-helpers-owner-before-the-prod-copy-rehearsal). | The script ends with `done: the Step 0 helpers are in place`, after P6's `done: P6 is in place` and an `ok:` line for each of its checks. `ssh <server> cat /etc/audiobook-organizer/rollback.conf` shows the same: an `export_dir =` line and `ABO_CORE_PATHS_STATE_DIR=` in the `offline_env =` line, and no `ABK_STATE_DIR`. |
 | P7 | The prod-copy rehearsal's first-stop check passed on that RC: after the cutover and [Step 4's compaction](#step-4-deploy-the-rc), the first stop finished inside the shutdown budget with a clean exit, and the time was measured. | the R2-01c PR description |
+
+**Status on the production host, read 2026-12-05 (read-only, nothing changed).** The F4-08 deploy on 2026-12-02
+already did P6, and the host is still on Path A:
+
+| # | State on 2026-12-05 | Evidence |
+|---|---|---|
+| P1, P2, P7 | open: they name the R2 RC, which does not exist yet (F5-18, F6-03 + F8-04a and F7-09 + F8-04b are not merged) | the R2-01c PR, later |
+| P3 | holds | `TimeoutStartUSec=5min`; drop-ins are `host.conf`, `local.conf`, `pprof.conf` only (no stopgap) |
+| P4 | not proved | the books filesystem has 3.0 TB free (94% used); the store's own size needs the service user's read, which the owner's account does not have without a password. Run `sudo du -sb <db dir>` once before Step 4 |
+| P5 | holds as far as sudoers shows | `sudo -n -l` grants `inflight-probe`, `restore-offline`, `install-staged`, `unit-type`, `checkpoint-record` without a password |
+| P6 | **done 2026-12-02 09:41** | `~/aorg-owner/p6-before/complete` exists; `rollback.conf` has `export_dir = /home/<owner>/aorg-owner/export` and `offline_env = HOME=… ABO_CORE_PATHS_STATE_DIR=…`; sudoers grants `export-keyring`, `export-install-secrets`, `cutover-blockers-list`, `cutover-blockers-apply`. The staged scripts in `~/aorg-owner/` are pinned at `6185c78fa`; rerun P6 with the R2 RC's commit only if its helper bundle differs |
+
+R1-27's owner action (`host.conf` and the root-owned rollback helpers) is also done: `host.conf` has been in place
+since 2026-11-21 and no `Environment=` line is left in it. The owner's Mac has no `deploy/host.conf` copy, so
+`make install-host-conf` cannot be rerun from there until the server's file is copied back (only needed if
+`host.conf` ever has to change).
 
 ### P6: reinstall the rollback helpers (owner, before the prod-copy rehearsal)
 

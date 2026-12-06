@@ -1,7 +1,7 @@
 <!-- file: docs/ci/merge-queue.md -->
-<!-- version: 0.1.0 -->
+<!-- version: 0.2.0 -->
 <!-- guid: 19649fa2-e3bb-4301-be2a-7947ba2e4654 -->
-<!-- last-edited: 2026-11-20 -->
+<!-- last-edited: 2026-12-05 -->
 
 # Merge queue: required checks and where the race detector runs
 
@@ -49,7 +49,7 @@ To rehearse the queue's flavour on a branch before enqueueing:
 
 | required check | workflow / job | in `merge_group` |
 |---|---|---|
-| `Changes` | ci.yml `changes` | Runs. No diff range for this event, so it fails open (`go=true`, `web=true`) and sets `race=false`. |
+| `Changes` | ci.yml `changes` | Runs. Diffs the entry's own range (`merge_group.base_sha...head_sha`, since 2026-12-05), so a docs-only entry sets `go=false` and `web=false` and every job below that reads them is skipped (a skipped required check passes), as on its pull request; missing SHAs fail open. Sets `race=false`. |
 | `TODO Fragment Headers` | ci.yml `todo-header-lint` | Runs, unchanged (no `needs`). |
 | `Interface Width Ratchet` | ci.yml `interface-width` | Runs, unchanged (`go=true`). |
 | `Errcheck Ratchet` | ci.yml `errcheck-ratchet` | Runs, unchanged. |
