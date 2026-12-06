@@ -1,7 +1,7 @@
 // file: internal/chapterreview/index.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 5c0e8b17-3a42-4d96-b1f7-e9a2d4706c85
-// last-edited: 2026-12-04
+// last-edited: 2026-12-06
 
 package chapterreview
 
@@ -141,17 +141,18 @@ func (ix *Index) table(ctx context.Context) (*table, error) {
 	// Two passes at most: a build this request joins may have started before its
 	// write, and the one it then waits for starts after it.
 	for {
+		seen := ix.current()
 		s, st := ix.lookup(need)
 		switch st {
 		case fresh:
 			return s.table, nil
 		case stale:
 			if ix.refreshAllowed() {
-				ix.build(context.Background(), true)
+				ix.build(context.Background(), need, s, true)
 			}
 			return s.table, nil
 		}
-		ch := ix.build(ctx, false)
+		ch := ix.build(ctx, need, seen, false)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -164,6 +165,13 @@ func (ix *Index) table(ctx context.Context) (*table, error) {
 			}
 		}
 	}
+}
+
+// current is the published snapshot, nil before the first build.
+func (ix *Index) current() *snapshot {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.cached
 }
 
 // lookup classifies the cached snapshot for a request that needs generations need.
@@ -200,10 +208,26 @@ func (ix *Index) refreshAllowed() bool {
 // process), and each waiting caller selects on its own context, so one client
 // hanging up neither fails the others nor wastes a half-finished derivation.
 // background says nobody waits on this build's error: it is logged here, once per
-// build, and starts the refresh backoff.
-func (ix *Index) build(ctx context.Context, background bool) <-chan singleflight.Result {
+// build, and starts the refresh backoff. need is what the caller that starts the
+// call must see (the generations it read on arrival), and seen is the snapshot
+// that caller's lookup judged (nil if none).
+func (ix *Index) build(ctx context.Context, need generations, seen *snapshot, background bool) <-chan singleflight.Result {
 	buildCtx := context.WithoutCancel(ctx)
 	return ix.group.DoChan(buildKey, func() (any, error) {
+		// A build published between the starting caller's lookup and this call
+		// becoming the one in flight. If it covers what the caller needs, it is
+		// the answer: no derivation. The generations-read-inside shortcut below
+		// cannot catch this under continuous writes, because they have always moved
+		// past the published snapshot, so every request that lost the race between
+		// its lookup and DoChan started one more full derivation (3 or 4 for a
+		// burst that two builds serve). This only fires when a snapshot newer than
+		// the one the caller judged exists. A joiner that needs more than it covers
+		// goes round one more pass in table.
+		if cur := ix.current(); cur != nil && cur != seen {
+			if s, st := ix.lookup(need); st == fresh {
+				return s, nil
+			}
+		}
 		// The generations are read INSIDE the build, before the scan: the snapshot
 		// is current as of them or newer, never older (at worst the next request
 		// rebuilds once more than needed), and they are as new as any caller that
