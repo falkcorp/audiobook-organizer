@@ -1,7 +1,7 @@
 // file: web/src/components/settings/OpenLibraryDumps.tsx
-// version: 2.2.5
+// version: 2.3.0
 // guid: e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-08-19
+// last-edited: 2026-12-06
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -30,7 +30,29 @@ import {
   OLDownloadProgress,
   OLUploadedFile,
 } from '../../services/api';
-import { useOperationsStore } from '../../stores/useOperationsStore';
+import { useOperationsStore, type ActiveOperation } from '../../stores/useOperationsStore';
+import { isTerminal } from '../../utils/operationPolling';
+
+const OL_DOWNLOAD_DEF = 'openlibrary.download';
+
+// A server-loaded op carries the def id in def_id; the optimistic placeholder the
+// store inserts between the click and the server's answer carries it in type.
+function isDownloadOp(op: ActiveOperation): boolean {
+  return op.def_id === OL_DOWNLOAD_DEF || op.type === OL_DOWNLOAD_DEF;
+}
+
+/** Overall byte percentage across the dumps currently downloading, or null. */
+function downloadPercent(downloads: Record<string, OLDownloadProgress>): number | null {
+  let done = 0;
+  let total = 0;
+  for (const d of Object.values(downloads)) {
+    if (d.status !== 'downloading') continue;
+    if (d.total_size <= 0) return null;
+    done += d.downloaded;
+    total += d.total_size;
+  }
+  return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : null;
+}
 
 function formatBytes(n: number): string {
   if (n < 0) return '?';
@@ -145,7 +167,14 @@ export function OpenLibraryDumps() {
   const [status, setStatus] = useState<OLDumpStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [downloading, setDownloading] = useState(false);
+  const [startingDownload, setStartingDownload] = useState(false);
+  // The op the last click started, until it ends. Covers the gap between the
+  // start request returning and the store learning about the op.
+  const [downloadOpId, setDownloadOpId] = useState<string | null>(null);
+  const liveDownloadOp = useOperationsStore((s) => s.liveOperations.find(isDownloadOp));
+  const trackedDownloadOp = useOperationsStore((s) =>
+    downloadOpId ? s.operations[downloadOpId] : undefined
+  );
   const [importing, setImporting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -184,11 +213,48 @@ export function OpenLibraryDumps() {
     }
   }, []);
 
+  const rowDownloading =
+    !!status?.downloads && Object.values(status.downloads).some((d) => d.status === 'downloading');
+  // The download counts as running while the start request is in flight, while
+  // the op it started has not ended, while the operations store holds a live
+  // download op (queued or running, which also
+  // covers a page reload mid-download), or while the status endpoint reports a
+  // dump downloading. Any one keeps the button disabled.
+  const trackedRunning =
+    !!downloadOpId && !(trackedDownloadOp && isTerminal(trackedDownloadOp.status));
+  const downloadActive = startingDownload || trackedRunning || !!liveDownloadOp || rowDownloading;
+
+  // Watch the download op to report how it ended: the one a click started, or
+  // the one already live when the page loaded (a reload mid-download). Placeholder
+  // ids are never adopted: the store renames them to the real id when the start
+  // request returns. Runs off a store subscription so a finished op is caught
+  // even after it has left liveOperations.
+  const watchedOpRef = useRef<string | null>(null);
+  useEffect(() => {
+    const check = (state: ReturnType<typeof useOperationsStore.getState>) => {
+      if (!watchedOpRef.current) {
+        const live = state.liveOperations.find(isDownloadOp);
+        if (live && !live.id.startsWith('optimistic-')) watchedOpRef.current = live.id;
+      }
+      const id = watchedOpRef.current;
+      const op = id ? state.operations[id] : undefined;
+      if (!op || !isTerminal(op.status)) return;
+      watchedOpRef.current = null;
+      setDownloadOpId(null);
+      // refresh() clears the error on success, so set the failure after it lands.
+      void refresh().then(() => {
+        if (op.status !== 'completed' && !isUnmountedRef.current) {
+          setError(`Download ${op.status}${op.message ? `: ${op.message}` : ''}`);
+        }
+      });
+    };
+    check(useOperationsStore.getState());
+    return useOperationsStore.subscribe(check);
+  }, [refresh]);
+
   // Poll while downloading or importing
   useEffect(() => {
-    const hasActiveDownload =
-      status?.downloads && Object.values(status.downloads).some((d) => d.status === 'downloading');
-    if (hasActiveDownload || importing) {
+    if (downloadActive || importing) {
       pollRef.current = setInterval(() => {
         refresh();
         // Check if import operation is still running — read from v2 store (UOS-13).
@@ -211,7 +277,7 @@ export function OpenLibraryDumps() {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [status?.downloads, importing, refresh]);
+  }, [downloadActive, importing, refresh]);
 
   // Cleanup download timeout on unmount
   useEffect(() => {
@@ -225,10 +291,14 @@ export function OpenLibraryDumps() {
   }, []);
 
   const handleDownload = async () => {
-    setDownloading(true);
+    setStartingDownload(true);
     setError(null);
     try {
-      await startOLDumpDownload();
+      const result = await startOLDumpDownload();
+      if (result?.operation_id) {
+        watchedOpRef.current = result.operation_id;
+        setDownloadOpId(result.operation_id);
+      }
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
       }
@@ -241,7 +311,7 @@ export function OpenLibraryDumps() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Download failed');
     } finally {
-      setDownloading(false);
+      setStartingDownload(false);
     }
   };
 
@@ -292,6 +362,12 @@ export function OpenLibraryDumps() {
 
   const dl = status?.downloads || {};
   const uf = status?.uploaded_files || {};
+  const pct = downloadPercent(dl);
+  const downloadLabel = startingDownload
+    ? 'Starting…'
+    : downloadActive
+      ? `Downloading…${pct !== null ? ` ${pct}%` : ''}`
+      : 'Download Latest Dumps';
 
   return (
     <Box>
@@ -329,8 +405,14 @@ export function OpenLibraryDumps() {
       </Box>
 
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Button variant="contained" size="small" onClick={handleDownload} disabled={downloading}>
-          {downloading ? 'Starting...' : 'Download Latest Dumps'}
+        <Button
+          variant="contained"
+          size="small"
+          onClick={handleDownload}
+          disabled={downloadActive}
+          startIcon={downloadActive ? <CircularProgress size={14} color="inherit" /> : undefined}
+        >
+          {downloadLabel}
         </Button>
         <Button variant="outlined" size="small" onClick={handleImport} disabled={importing}>
           {importing ? 'Importing...' : 'Import to Local DB'}
