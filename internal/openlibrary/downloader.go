@@ -1,5 +1,5 @@
 // file: internal/openlibrary/downloader.go
-// version: 1.3.0
+// version: 1.2.0
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
 // last-edited: 2026-12-06
 
@@ -85,19 +85,10 @@ func (dt *DownloadTracker) set(dumpType string, p *DownloadProgress) {
 	dt.progress[dumpType] = p
 }
 
-// ProgressFunc is told, after each chunk of real work, how far a dump has got:
-// phase is "downloading" or "verifying", done and total are bytes (total -1
-// when unknown). It is how the operation reports liveness: the registry's
-// stuck-op watchdog cancels an op that reports nothing for its progress timeout
-// (5 minutes), and a 12.7 GB editions download reported nothing between dump
-// types, so every full download was cancelled mid-file (prod, 2026-12-06).
-// Calls come every 256 KiB; the receiver throttles.
-type ProgressFunc func(phase string, done, total int64)
-
 // DownloadDump downloads an Open Library data dump to the target directory.
 // Tries each source URL in order, falling back on failure.
 // Progress is tracked in the provided tracker (may be nil).
-func DownloadDump(dumpType string, targetDir string, tracker *DownloadTracker, progress ProgressFunc) error {
+func DownloadDump(dumpType string, targetDir string, tracker *DownloadTracker) error {
 	if err := os.MkdirAll(targetDir, 0o775); err != nil {
 		return fmt.Errorf("failed to create target dir: %w", err)
 	}
@@ -110,7 +101,7 @@ func DownloadDump(dumpType string, targetDir string, tracker *DownloadTracker, p
 		sourceURL := fmt.Sprintf("%s/%s", baseURL, filename)
 		slog.Info("Trying OL dump download from", "sourceURL", sourceURL)
 
-		err := downloadFromURL(dumpType, sourceURL, targetPath, tracker, progress)
+		err := downloadFromURL(dumpType, sourceURL, targetPath, tracker)
 		if err == nil {
 			return nil
 		}
@@ -141,11 +132,11 @@ const validatorSuffix = ".validator"
 // errRestart asks downloadFromURL's caller loop to start the file from zero.
 var errRestart = errors.New("restart download from zero")
 
-func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTracker, progress ProgressFunc) error {
-	err := downloadAttempt(dumpType, sourceURL, targetPath, tracker, progress)
+func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTracker) error {
+	err := downloadAttempt(dumpType, sourceURL, targetPath, tracker)
 	if errors.Is(err, errRestart) {
 		discardPart(targetPath)
-		err = downloadAttempt(dumpType, sourceURL, targetPath, tracker, progress)
+		err = downloadAttempt(dumpType, sourceURL, targetPath, tracker)
 		if errors.Is(err, errRestart) {
 			return fmt.Errorf("server would not serve a consistent copy of %s", sourceURL)
 		}
@@ -205,7 +196,7 @@ func parseContentRange(v string) (start, total int64, ok bool) {
 // new dump's tail past the old file's length and it was appended to the old
 // file, giving a file of exactly the new size that was the old dump plus
 // garbage, reported as a complete download in seconds.
-func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTracker, progress ProgressFunc) error {
+func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTracker) error {
 	partPath := targetPath + partSuffix
 	validatorPath := partPath + validatorSuffix
 
@@ -296,9 +287,6 @@ func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 				return fmt.Errorf("failed to write: %w", writeErr)
 			}
 			downloaded += int64(n)
-			if progress != nil {
-				progress("downloading", downloaded, totalSize)
-			}
 			if tracker != nil {
 				tracker.set(dumpType, &DownloadProgress{
 					DumpType: dumpType, Status: "downloading",
@@ -326,7 +314,7 @@ func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 
 	// Read the whole stream before it replaces the dump an import would read.
 	// A bad copy is discarded so the next attempt starts clean.
-	if err := verifyGzip(partPath, progress); err != nil {
+	if err := verifyGzip(partPath); err != nil {
 		discardPart(targetPath)
 		return fmt.Errorf("downloaded %s is not a valid gzip stream: %w", dumpType, err)
 	}
@@ -348,44 +336,17 @@ func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 // verifyGzip reads path to the end through a (multistream) gzip reader, which
 // checks every member's CRC and length and fails on trailing bytes that are not
 // a gzip header.
-func verifyGzip(path string, progress ProgressFunc) error {
+func verifyGzip(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	var src io.Reader = f
-	if progress != nil {
-		var total int64 = -1
-		if info, err := f.Stat(); err == nil {
-			total = info.Size()
-		}
-		src = &progressReader{r: f, total: total, report: progress}
-	}
-	zr, err := gzip.NewReader(bufio.NewReaderSize(src, 1<<20))
+	zr, err := gzip.NewReader(bufio.NewReaderSize(f, 1<<20))
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
 	_, err = io.Copy(io.Discard, zr)
 	return err
-}
-
-// progressReader reports the compressed bytes read while verifying: reading a
-// 12.7 GB dump through gzip takes minutes, long enough on its own to trip the
-// stuck-op watchdog.
-type progressReader struct {
-	r      io.Reader
-	done   int64
-	total  int64
-	report ProgressFunc
-}
-
-func (p *progressReader) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	if n > 0 {
-		p.done += int64(n)
-		p.report("verifying", p.done, p.total)
-	}
-	return n, err
 }
