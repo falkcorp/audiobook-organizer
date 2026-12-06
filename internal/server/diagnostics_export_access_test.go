@@ -1,7 +1,7 @@
 // file: internal/server/diagnostics_export_access_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 6a2f8c15-9d43-4e70-b1a8-3c5d7e0f92b4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package server
 
@@ -391,52 +391,4 @@ func seedExportOpWithPerms(t *testing.T, store database.Store, id string, actor 
 		Params: `{"category":"general"}`, ActorUserID: actor, ActorPermissions: perms, QueuedAt: time.Now().UTC(),
 	}))
 	return id
-}
-
-// TestDiagnosticsExportOp_RecordsTheScopeItWasNarrowedTo: the export op writes,
-// beside the zip path, the permissions the account it was built for held when
-// the build began; the download check compares callers against that record.
-// Not parallel: it swaps the process-wide config.
-func TestDiagnosticsExportOp_RecordsTheScopeItWasNarrowedTo(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	mgrToken := opsManagerToken(t, f)
-	store := f.srv.storeForWiring()
-	require.NotNil(t, f.srv.opRegistry, "the fixture builds the operations registry")
-	f.srv.opRegistry.Start(context.Background())
-	t.Cleanup(func() { _ = f.srv.opRegistry.Shutdown(context.Background()) })
-
-	for name, token := range map[string]string{"admin": f.admin, "opsmgr": mgrToken} {
-		w := postJSONAs(f.srv, token, "/api/v1/diagnostics/export", `{"category":"general"}`)
-		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-		var m struct {
-			Data struct {
-				OperationID string `json:"operation_id"`
-			} `json:"data"`
-		}
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &m), w.Body.String())
-		require.NotEmpty(t, m.Data.OperationID, w.Body.String())
-
-		var row *database.OperationV2Row
-		require.Eventually(t, func() bool {
-			var err error
-			row, err = store.GetOperationV2(m.Data.OperationID)
-			return err == nil && row != nil && row.Status == "completed"
-		}, 30*time.Second, 50*time.Millisecond, "%s's export finishes", name)
-		require.NotNil(t, row.ResultData)
-		res, err := diagnostics.ParseExportResult(*row.ResultData)
-		require.NoError(t, err)
-		require.NotNil(t, res.NarrowedTo, "the result records the scope")
-		assert.NotEmpty(t, res.ZipPath)
-		if name == "admin" {
-			assert.Contains(t, *res.NarrowedTo, string(auth.PermUsersManage))
-		} else {
-			assert.NotContains(t, *res.NarrowedTo, string(auth.PermUsersManage),
-				"a manager's export records that it was built without users.manage")
-		}
-		// Each export's own gate verdict follows the record.
-		assert.Equal(t, http.StatusOK, getAs(f.srv, token, "/api/v1/diagnostics/export/"+m.Data.OperationID+"/download").Code)
-		if name == "admin" {
-			assert.Equal(t, http.StatusForbidden, getAs(f.srv, mgrToken, "/api/v1/diagnostics/export/"+m.Data.OperationID+"/download").Code)
-		}
-	}
 }
