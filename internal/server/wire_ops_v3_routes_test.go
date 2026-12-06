@@ -1,7 +1,7 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.4
+// version: 1.8.5
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package server
 
@@ -298,7 +298,6 @@ var readOnlyByDeclaration = map[string]string{
 	"dedup.calibrate-embedding-thresholds":           "reads; logs a report",
 	"dedup.label-refinement":                         "enqueues two children with their default (non-writing) params",
 	"dedup.series-scan":                              "in-memory result cache only",
-	"diagnostics.export":                             "temp ZIP in the OS temp dir",
 	"library.size-refresh":                           "in-memory size cache only",
 	"maintenance.author-title-fragment-scan":         "reads; logs",
 	"maintenance.author-whitespace-collision-report": "reads; logs",
