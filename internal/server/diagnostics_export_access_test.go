@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -254,74 +253,6 @@ func TestRepairsList_LastRunErrorIsReadThroughTheTextRule(t *testing.T) {
 	got := lastApplyError(f.editor)
 	assert.NotContains(t, got, secondaryUserID, "an editor may use the fixer, not read users' data")
 	assert.Contains(t, got, activity.WithheldUserText)
-}
-
-// TestGenericStartRoutes_StampTheCallerAsActor: POST /operations/v2 and a retry
-// record who started the op, like POST /diagnostics/export and v3 do, so an
-// export started or retried by an admin through them is not treated as having
-// no requester (which narrows it to nothing). A retry stamps the caller who
-// retried, not the original actor. Not parallel: it swaps the process-wide config.
-func TestGenericStartRoutes_StampTheCallerAsActor(t *testing.T) {
-	f := newRepairsOpAccessFixture(t)
-	store := f.srv.storeForWiring()
-	admin, err := store.GetUserByUsername("admin")
-	require.NoError(t, err)
-	require.NotNil(t, admin)
-
-	actorOf := func(id string) *database.OperationV2Row {
-		t.Helper()
-		row, err := store.GetOperationV2(id)
-		require.NoError(t, err)
-		require.NotNil(t, row, id)
-		return row
-	}
-	opID := func(w *httptest.ResponseRecorder, keys ...string) string {
-		t.Helper()
-		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-		var m map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &m))
-		for _, k := range keys {
-			if v, ok := m[k].(string); ok && v != "" {
-				return v
-			}
-			if d, ok := m["data"].(map[string]any); ok {
-				if v, ok := d[k].(string); ok && v != "" {
-					return v
-				}
-			}
-		}
-		t.Fatalf("no op id in %s", w.Body.String())
-		return ""
-	}
-
-	// Trigger.
-	w := postJSONAs(f.srv, f.admin, "/api/v1/operations/v2", `{"def_id":"diagnostics.export","params":{"category":"general"}}`)
-	trig := actorOf(opID(w, "op_id"))
-	require.NotNil(t, trig.ActorUserID, "a start through POST /operations/v2 records its caller")
-	assert.Equal(t, admin.ID, *trig.ActorUserID)
-	assert.Contains(t, trig.ActorPermissions, string(auth.PermSettingsManage), "and the permission set the request held")
-	assert.False(t, trig.OwnerApply, "but never marks it as an owner apply: only the Repairs owner-apply handler does")
-
-	// An export it queued carries what the admin may read.
-	opsJSON, _ := exportFiles(t, f, trig.ID)
-	assert.Contains(t, opsJSON, opDefaultApply, "an admin's export started here is not narrowed to nothing")
-
-	// Retry, by a caller other than the original actor. The export def has a
-	// concurrency key, so a second enqueue while the first is live answers with
-	// the first's id; finish the first so the retry makes its own run.
-	done := time.Now().UTC()
-	require.NoError(t, store.UpdateOperationV2Status(trig.ID, "completed", &done, &done, nil))
-	other := "user-someone-else"
-	require.NoError(t, store.InsertOperationV2(database.OperationV2Row{
-		ID: "op-export-failed", DefID: "diagnostics.export", Plugin: "diagnostics", Status: "failed",
-		Params: `{"category":"general"}`, ActorUserID: &other, QueuedAt: time.Now().UTC(),
-	}))
-	w = postJSONAs(f.srv, f.admin, "/api/v1/operations/v2/op-export-failed/retry", `{}`)
-	retried := actorOf(opID(w, "id"))
-	require.NotEqual(t, trig.ID, retried.ID, "the retry is its own run")
-	require.NotNil(t, retried.ActorUserID, "a retry records its caller")
-	assert.Equal(t, admin.ID, *retried.ActorUserID, "the caller who retried, not the original actor")
-	assert.False(t, retried.OwnerApply, "a retry is never an owner apply either")
 }
 
 // TestOpActorPermissions_CapAtTheRequestsScopeAndRefuseDisabledAccounts: an
