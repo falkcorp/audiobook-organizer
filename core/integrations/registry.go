@@ -459,10 +459,11 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool) {
 // Put validates and persists one instance with its secrets (one batch, M1.4).
 // The principal in ctx sets Origin. URL-typed fields are written by any
 // holder of core:integrations.manage (interactive or API key; SEC2-7). Put
-// refuses (403) a principal without the ProtectAdmin check (core:admin +
-// interactive) that sets Local, or keeps Local=true across a URL change; with
-// authentication off the auth-disabled principal does not pass that check
-// (05-rbac §4.11), so it cannot set Local either. A Put that changes a field
+// refuses (403) a principal without secret rights (writer.secrets: core:admin,
+// an interactive principal and the role named admin) that sets Local, or keeps
+// Local=true across a URL change; with authentication off the auth-disabled
+// principal does not pass that check (05-rbac §4.11), so it cannot set Local
+// either. A Put that changes a field
 // in Locked is refused whole (409, ErrFieldLocked); one that omits the locked
 // fields or repeats their effective value stores the other fields and keeps
 // each locked field's stored value as it was. When ANY destination field of
@@ -471,20 +472,27 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool) {
 // such as core.email's host and port, 05-notify §3.1; the destination fields
 // of M1.4 step 2; lead decision, round 7), every secret field is cleared
 // unless secretsIn re-supplies it, Local is reset to false unless the writer
-// passes the ProtectAdmin check and sets it again, and the write is audited
-// as core.integration.change_url with secrets_dropped=true (05-rbac §7.1;
-// SEC-15). A secret counts as re-supplied only when the raw request carries a
-// value that is neither empty nor an echoed or mask-shaped value (SEC3-4).
+// has secret rights and sets it again, and the write is audited
+// as core.integration.change_url, with the Reason secrets_dropped when a
+// stored secret record was removed by it (05-rbac §7.1; SEC-15). A request
+// that clears the secret of a readable row over unchanged destinations is
+// audited as core.integration.update plus one core.integration.clear_secret
+// per cleared field that held a record (details: adapter, instance, field,
+// never a value), not as a drop. A secret counts as re-supplied only when the
+// raw request carries a value that is neither empty nor an echoed or
+// mask-shaped value (SEC3-4).
 // An operator-sourced secret (M1.4 step 2) is never stored, so this clearing
 // cannot reach it; it is bound to the destination by origin plus provenance
 // instead: it is served only while every destination field's effective
 // origin equals that field's operator origin (or the adapter default), or the
 // instance's OperatorSecretOrigin, and is withheld otherwise (M1.4 step 2
 // "Operator secrets bind to origin plus provenance"; SEC7-3, R8-5). A Put
-// that passes the ProtectAdmin check records the destination origins it
-// stores as OperatorSecretOrigin, so an admin's URL carries the env-supplied
-// key; a Put by anyone else that changes a destination origin deletes that
-// field's entry, so the key never follows a non-admin's URL. The Registry's
+// by a writer with secret rights (core:admin, an interactive principal and the
+// role named admin) records the destination origins it stores as
+// OperatorSecretOrigin, so an admin's URL carries the env-supplied key; a Put
+// by anyone else, a custom-role core:admin included, that changes a
+// destination origin deletes that field's entry, so the key never follows a
+// non-admin's URL. The Registry's
 // writer mutex (M1.6) is held across the commit, never inside it.
 // A Put that changes a secret field releases the instance's ClassAuth hold
 // (M2.4): new credentials are the human action that hold waits for.
@@ -522,7 +530,10 @@ func (r *Registry) Put(ctx context.Context, inst InstanceConfig, secretsIn map[s
 }
 
 // Delete removes ref's stored row and deletes the secrets of its secret
-// fields in the same batch, audited as core.integration.delete. An
+// fields in the same batch, audited as core.integration.delete. An instance
+// that has a stored secret record is deleted only by a writer with secret
+// rights (403 otherwise, before anything is written): the delete removes the
+// record, which that writer may not clear by a Put either. An
 // operator-only instance has no row to delete (409, ErrFieldLocked); an
 // unknown one is ErrNotConfigured. The operator overlay, if any, stays: the
 // instance then serves as operator-only (Stored=false).
@@ -545,7 +556,7 @@ func (r *Registry) Delete(ctx context.Context, ref Ref) error {
 // Test builds a throwaway instance from an UNSAVED config, runs Health and
 // the kind's extra test (caps fetch, login), and discards it. Nothing is
 // persisted. The same egress guard as a saved instance applies; a config with
-// Local=true needs the same ProtectAdmin check as Put (SEC2-7). TestResult
+// Local=true needs the same secret rights as Put (SEC2-7). TestResult
 // carries only OK, the Class and the HTTP/protocol status: never a response
 // body or remote error text (a test must not be a read oracle, SEC-15).
 // The unscoped route (POST .../{kind}/test) has no stored instance, so only
@@ -558,7 +569,7 @@ func (r *Registry) Delete(ctx context.Context, ref Ref) error {
 // echoed nor mask-shaped), exactly as Put's destination-change clearing
 // would leave it, so Test never sends a stored secret to a host no Put has
 // stored (SEC8-10); and the stored Local applies to the changed destination
-// only for a caller that passes the ProtectAdmin check, as Put would leave
+// only for a caller with secret rights, as Put would leave
 // it. An operator-sourced secret follows M1.4 step 2's binding against the
 // stored OperatorSecretOrigin; a Test never records provenance.
 //
@@ -653,8 +664,15 @@ func (r *Registry) Close(ctx context.Context) error {
 
 // writer is the principal a write acts as.
 type writer struct {
-	p     *auth.Principal
-	admin bool // the ProtectAdmin check: core:admin and an interactive principal
+	p *auth.Principal
+	// secrets is the rule for secret rights: the ProtectAdmin check (core:admin
+	// and an interactive principal) and the principal's user holds the role
+	// named admin (rbac.RoleAdmin), as HEAD's config write counts an admin
+	// (config_handler.go configCanBridged: core:admin alone, as a custom role
+	// grants it, is not HEAD's admin). It decides who may store, clear, drop or
+	// delete a stored secret, set Local, and approve an operator-supplied
+	// secret onto a destination.
+	secrets bool
 }
 
 // writerOf reads the principal from ctx: absent, or without
@@ -671,7 +689,8 @@ func writerOf(ctx context.Context) (writer, error) {
 	if !p.Perms.Has(ManagePerm) {
 		return writer{}, fmt.Errorf("%w: %s is required", ErrForbidden, ManagePerm)
 	}
-	return writer{p: p, admin: p.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)}, nil
+	admin := p.MayChangeCredentials() && p.Perms.Has(rbac.CoreAdmin)
+	return writer{p: p, secrets: admin && p.User != nil && slices.Contains(p.User.Roles, rbac.RoleAdmin)}, nil
 }
 
 // origin is the Origin a write by w records: "api" for an API key, "ui" for
