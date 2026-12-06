@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage_test.go
-// version: 1.4.1
+// version: 1.5.0
 // guid: 8f9a0b1c-2d3e-4f50-a6b7-c8d9e0f12345
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -25,9 +25,10 @@ func TestClassifyCandidate_Genuine_ExactContentRule(t *testing.T) {
 			t.Errorf("rule %s: got %s (%s), want genuine", rule, cls, reason)
 		}
 	}
-	// A title rule is not hard evidence.
+	// A title rule is not hard evidence. (Different runtimes: equal ones are
+	// evidence of their own since 2026-12-06.)
 	a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
-	b := makeBook("b", 5*1024*1024, 3600, "itunes-pid-b")
+	b := makeBook("b", 5*1024*1024, 1800, "itunes-pid-b")
 	c := database.DedupCandidate{Layer: "exact", ScoreBreakdown: dedup.ExactRuleBreakdown("a", "b", dedup.ExactRuleTitleAuthor, "x", 0)}
 	if cls, _ := ClassifyCandidate(c, a, b); cls == TriageClassGenuine {
 		t.Errorf("title_author rule classified genuine")
@@ -157,7 +158,7 @@ func TestClassifyCandidate_Fragment_EqualDuration_NotFragment(t *testing.T) {
 func TestClassifyCandidate_TitleLeak(t *testing.T) {
 	// Both iTunes, exact layer, no hard signal in breakdown
 	a := makeBook("a", 5*1024*1024, 3600, "itunes-pid-a")
-	b := makeBook("b", 5*1024*1024, 3600, "itunes-pid-b")
+	b := makeBook("b", 5*1024*1024, 1800, "itunes-pid-b")
 	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
 
 	cls, reason := ClassifyCandidate(c, a, b)
@@ -283,5 +284,55 @@ func TestIsPurgeable(t *testing.T) {
 		if IsPurgeable(cls) {
 			t.Errorf("IsPurgeable(%s) = true, want false", cls)
 		}
+	}
+}
+
+// Production 2026-12-06: "Shadowmage" was classified title_leak (purgeable)
+// although both books carry the same ISBN-13 and ASIN. The exact-title emitter
+// records only its title provenance, so the shared identifier has to be read
+// from the books.
+func TestClassifyCandidate_SameTitle_SharedISBN_IsGenuine(t *testing.T) {
+	isbn, asin := "9781772309416", "1772309419"
+	a := makeBook("a", 10*1024*1024, 87405, "pid-a")
+	b := makeBook("b", 10*1024*1024, 80000, "")
+	a.Title, b.Title = "Shadowmage", "Shadowmage"
+	a.ISBN13, b.ISBN13 = &isbn, &isbn
+	a.ASIN, b.ASIN = &asin, &asin
+	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
+
+	cls, reason := ClassifyCandidate(c, a, b)
+	if cls != TriageClassGenuine {
+		t.Errorf("got %s (%s), want genuine for a pair sharing ISBN-13/ASIN", cls, reason)
+	}
+}
+
+// Production 2026-12-06: "Destiny's Choice" (29507 s on both sides, one copy an
+// incomplete-torrent import) was classified title_leak. Equal runtimes mean the
+// same audio, which a title leak by definition is not.
+func TestClassifyCandidate_SameTitle_RuntimesAgree_IsGenuine(t *testing.T) {
+	a := makeBook("a", 300*1024*1024, 29507, "pid-a")
+	b := makeBook("b", 300*1024*1024, 29507, "")
+	a.Title, b.Title = "Destiny's Choice", "Destiny's Choice"
+	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
+
+	cls, reason := ClassifyCandidate(c, a, b)
+	if cls != TriageClassGenuine {
+		t.Errorf("got %s (%s), want genuine for identical runtimes", cls, reason)
+	}
+}
+
+// Production 2026-12-06: "Cycle of the Werewolf" (one side stored duration 0
+// across all seven files, every file 164,632 bytes off its twin) was classified
+// title_leak. With one runtime unknown a leak cannot be told from a duplicate,
+// so the pair goes to review, never to the purge.
+func TestClassifyCandidate_SameTitle_UnknownRuntime_IsReview(t *testing.T) {
+	a := makeBook("a", 60*1024*1024, 4827, "")
+	b := makeBook("b", 60*1024*1024, 0, "")
+	a.Title, b.Title = "Cycle of the Werewolf", "cycle of the werewolf"
+	c := withBreakdown(database.DedupCandidate{Layer: "exact"}, sig(unified.SigMetaFuzzy))
+
+	cls, reason := ClassifyCandidate(c, a, b)
+	if IsPurgeable(cls) {
+		t.Errorf("got purgeable %s (%s) for a pair with an unknown runtime", cls, reason)
 	}
 }
