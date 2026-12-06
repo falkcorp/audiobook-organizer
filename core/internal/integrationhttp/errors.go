@@ -1,7 +1,7 @@
 // file: core/internal/integrationhttp/errors.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: e3a9c1d4-52b7-4f06-8a1d-7c40b9e2f635
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package integrationhttp
 
@@ -65,12 +65,16 @@ func mapError(err error) error {
 	return err
 }
 
-// forbidden is the 403 of a caller that lacks core:integrations.manage (or
-// core:admin for Local); cause is the Registry's refusal. The handlers' own
-// backstop answers forbiddenFor. The text is fixed.
+// forbidden is the 403 of a Registry refusal: a caller that lacks
+// core:integrations.manage, or that lacks secret rights (core:admin, the admin
+// role and an interactive session) for what it asked: setting Local, storing
+// or clearing a secret, moving the URL of an instance that holds one, creating
+// an instance over the secret records an earlier one left, or deleting an
+// instance that holds a secret. cause is the Registry's refusal. The handlers'
+// own backstop answers forbiddenFor. The text is fixed.
 func forbidden(cause error) error {
 	return &httpapi.Error{Status: http.StatusForbidden, Code: "permission_denied",
-		Detail: "this needs core:integrations.manage, and setting Local needs core:admin in an interactive session", Err: cause}
+		Detail: "this needs core:integrations.manage, and setting Local, writing a secret, moving the URL of an instance that holds one or deleting one needs core:admin and the admin role in an interactive session", Err: cause}
 }
 
 // unauthenticated is the 401 a route answers when no principal reached it.

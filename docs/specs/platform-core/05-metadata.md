@@ -1,7 +1,7 @@
 <!-- file: docs/specs/platform-core/05-metadata.md -->
-<!-- version: 1.13.6 -->
+<!-- version: 1.13.7 -->
 <!-- guid: 0d8ae2ec-73b0-4d41-b6e5-1531122e991c -->
-<!-- last-edited: 2026-11-05 -->
+<!-- last-edited: 2026-12-05 -->
 
 # 05 — Metadata providers, `providerhttp`, and the integration-instance base
 
@@ -153,9 +153,9 @@ type InstanceConfig struct {
 	Origin   Origin              // set by the Registry from the writing principal, never by the caller
 	// Local allows the hosts of the instance's configured URL-typed fields (and
 	// no other host) to be loopback or private addresses (M2 egress guard,
-	// M2.4; SEC4-15). Setting it, or keeping it across a URL change, needs the
-	// ProtectAdmin check: core:admin AND an interactive principal (05-config
-	// §1.3.7; SEC-15, SEC2-7). Any other writer's instance reaches public
+	// M2.4; SEC4-15). Setting it, or keeping it across a URL change, needs
+	// secret rights: the ProtectAdmin check (core:admin AND an interactive
+	// principal, 05-config §1.3.7) AND the role named admin (SEC-15, SEC2-7). Any other writer's instance reaches public
 	// addresses plus the hosts in core.integrations.egress.lan_allow only.
 	Local    bool
 	Settings map[string]any      // validated against Meta.Settings; secret fields hold secrets.Ref only
@@ -347,7 +347,8 @@ type StoredInstance struct {
 	// "host" for a host-and-port adapter such as core.email, whose origin is
 	// smtp://host:port) to the origin an operator-sourced secret may be sent to
 	// although the operator did not set that field (M1.4 step 2, R8-5,
-	// SEC8-2). Written only by a Put that passes the ProtectAdmin check, or by
+	// SEC8-2). Written only by a Put by a writer with secret rights (ProtectAdmin and
+	// the role named admin), or by
 	// an app's cutover step (M1.10); a Put by anyone else that changes a
 	// field's origin deletes that field's entry. nil = none.
 	OperatorSecretOrigin map[string]string
@@ -391,8 +392,9 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // Put validates and persists one instance with its secrets (one batch, M1.4).
 // The principal in ctx sets Origin. URL-typed fields are written by any
 // holder of core:integrations.manage (interactive or API key; SEC2-7). Put
-// refuses (403) a principal without the ProtectAdmin check (core:admin +
-// interactive) that sets Local, or keeps Local=true across a URL change; with
+// refuses (403) a principal without secret rights (core:admin, an interactive
+// principal and the role named admin) that sets Local, or keeps Local=true
+// across a URL change; with
 // authentication off the auth-disabled principal does not pass that check
 // (05-rbac §4.11), so it cannot set Local either. A Put that changes a field
 // in Locked is refused whole (409, ErrFieldLocked); one that omits the locked
@@ -401,11 +403,23 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // the instance changes (the scheme, host or port of a URL-typed settings
 // field, or a host or port field of an adapter that dials a host and port,
 // such as core.email's host and port, 05-notify §3.1; the destination fields
-// of M1.4 step 2; lead decision, round 7), every secret field is cleared
-// unless secretsIn re-supplies it, Local is reset to false unless the writer
-// passes the ProtectAdmin check and sets it again, and the write is audited
-// as core.integration.change_url with secrets_dropped=true (05-rbac §7.1;
-// SEC-15). A secret counts as re-supplied only when the raw request carries a
+// of M1.4 step 2; lead decision, round 7), a writer with secret rights clears every secret field
+// unless secretsIn re-supplies it (a writer without them is refused while a secret is stored, below), Local is reset to false unless the writer
+// has secret rights and sets it again, and the write is audited
+// as core.integration.change_url (05-rbac §7.1; SEC-15). A write that
+// removes a stored secret record sets the audit record's Reason to
+// secrets_dropped, unless the request itself cleared that field of a readable
+// row over unchanged destinations (its own act, not a drop; a clear on a
+// create or repair still logs the drop). That clear is audited by its own
+// record, core.integration.clear_secret, naming the adapter, instance and
+// field and never a value, one per field cleared; a clear that removes no
+// record (a dangling or absent ref) records none. That covers a destination
+// change that drops a secret, a write that supplies a secret while the stored
+// ones are withheld (it drops them), and a create or repair by a writer with
+// secret rights that removes records under the instance, those of other
+// adapters included. A write that removes no record does not carry it: a
+// row's ref with no record under it (a dangling ref) has nothing to lose.
+// A secret counts as re-supplied only when the raw request carries a
 // value that is neither empty nor an echoed or mask-shaped value (SEC3-4).
 // An operator-sourced secret (M1.4 step 2) is never stored, so this clearing
 // cannot reach it; it is bound to the destination by origin plus provenance
@@ -413,19 +427,62 @@ func (r *Registry) Config(ref Ref) (InstanceConfig, bool)        // effective vi
 // origin equals that field's operator origin (or the adapter default), or the
 // instance's OperatorSecretOrigin, and is withheld otherwise (M1.4 step 2
 // "Operator secrets bind to origin plus provenance"; SEC7-3, R8-5). A Put
-// that passes the ProtectAdmin check records the destination origins it
-// stores as OperatorSecretOrigin, so an admin's URL carries the env-supplied
-// key; a Put by anyone else that changes a destination origin deletes that
+// by a writer with secret rights (core:admin, an interactive principal and the
+// role named admin) records the destination origins it stores as
+// OperatorSecretOrigin, so an admin's URL carries the env-supplied key; a Put
+// by anyone else, a custom-role core:admin included, that changes a destination origin deletes that
 // field's entry, so the key never follows a non-admin's URL. The Registry's
 // writer mutex (M1.6) is held across the commit, never inside it.
 // A Put that changes a secret field releases the instance's ClassAuth hold
 // (M2.4): new credentials are the human action that hold waits for.
+//
+// Secret rights (secretsFor, writer.secrets): core:admin on an interactive
+// principal, and the role named admin; core:integrations.manage alone never
+// grants them. The rules, each answered with ErrForbidden (403) before any
+// write or dial:
+//   - a Put that stores or clears a secret field (a re-supplied value, or an
+//     explicit null) needs secret rights; one that touches no secret does not;
+//   - a Put that changes a destination of an instance whose row holds a ref
+//     to one of its secret fields (a stored secret, or a dangling ref whose
+//     record is gone) needs secret rights, because the change drops the
+//     secret;
+//   - a Put that creates an instance while any stored secret record exists
+//     under its name needs secret rights, because the create removes it. A
+//     writer with secret rights removes every record under the instance, as
+//     the repair does, those of other adapters of the kind included;
+//   - a Put that repairs a malformed row needs secret rights while any record
+//     exists under the instance, under any adapter of the kind, because the
+//     repair removes them. A writer with secret rights removes every such
+//     record, not only those under the written adapter's fields.
+// Where no secret is stored, destination changes, creation and repair are
+// open to a core:integrations.manage holder. Records are found by the stored
+// settings' refs plus the secret fields of every registered adapter of the
+// kind (the secret store has no listing by prefix). The create, repair and
+// delete rules count a stored record only (staleRecord): not a name the secret
+// store itself reads from an operator value. An integrations.<kind>.<id>.<field>
+// operator value is not such a name. It is a passthrough value that config
+// hands to integrations as an in-memory overlay on the effective instance; it
+// never reaches the secret store, so a stored record under the same field is
+// still counted, and a manager's move and delete are both refused. (The move
+// counts a readable row's ref without looking up the record.) A record of an
+// adapter this binary does not register, on a row whose settings do not
+// reference it, is not found until the adapter is registered again; it is
+// never served, and an admin's delete or repair removes it once found.
 func (r *Registry) Put(ctx context.Context, inst InstanceConfig, secretsIn map[string]secrets.Value) (InstanceConfig, error)
+// Delete removes the row and its stored secret records in one batch.
+// A writer without secret rights is refused with ErrForbidden (403) when any
+// stored secret record exists for the instance, a malformed row included
+// (the owner's ruling of 2026-11-28: the rule is uniform, any stored record,
+// and deleting an instance that holds one needs secret rights, core:admin on
+// an interactive principal holding the admin role; an admin's API key, a
+// custom-role admin and the auth-disabled principal are refused).
+// Records are found as for Put.
 func (r *Registry) Delete(ctx context.Context, ref Ref) error
 // Test builds a throwaway instance from an UNSAVED config, runs Health and
 // the kind's extra test (caps fetch, login), and discards it. Nothing is
-// persisted. The same egress guard as a saved instance applies; a config with
-// Local=true needs the same ProtectAdmin check as Put (SEC2-7). TestResult
+// persisted. The same egress guard as a saved instance applies; a config that sets
+// Local needs the same secret rights as Put (SEC2-7); keeping a stored Local over
+// unchanged destinations is open to every writer. TestResult
 // carries only OK, the Class and the HTTP/protocol status: never a response
 // body or remote error text (a test must not be a read oracle, SEC-15).
 // The unscoped route (POST .../{kind}/test) has no stored instance, so only
@@ -438,7 +495,7 @@ func (r *Registry) Delete(ctx context.Context, ref Ref) error
 // echoed nor mask-shaped), exactly as Put's destination-change clearing
 // would leave it, so Test never sends a stored secret to a host no Put has
 // stored (SEC8-10); and the stored Local applies to the changed destination
-// only for a caller that passes the ProtectAdmin check, as Put would leave
+// only for a caller with secret rights, as Put would leave
 // it. An operator-sourced secret follows M1.4 step 2's binding against the
 // stored OperatorSecretOrigin; a Test never records provenance.
 func (r *Registry) Test(ctx context.Context, inst InstanceConfig, secretsIn map[string]secrets.Value) (TestResult, error)
@@ -558,8 +615,8 @@ HTTP surface (mounted by core `httpapi`; schemas in [05-http-api](05-http-api.md
 | Route | Permission |
 |---|---|
 | `GET /api/core/v1/integrations/adapters?kind=` (Meta + settings schema) | `core:integrations.read` |
-| `GET, POST /api/core/v1/integrations/{kind}/instances` | the instance requirement: `rbac.OperatorRequirement()`, the seven core scopes of HEAD's `settings.manage` atom, for every kind |
-| `GET, PUT, DELETE /api/core/v1/integrations/{kind}/instances/{id}` | the instance requirement |
+| `GET, POST /api/core/v1/integrations/{kind}/instances` | the instance requirement: `rbac.OperatorRequirement()`, the seven core scopes of HEAD's `settings.manage` atom, for every kind (POST: storing a secret, setting Local, or creating over the secret records an earlier instance left also needs secret rights, M1.3 `Put`) |
+| `GET, PUT, DELETE /api/core/v1/integrations/{kind}/instances/{id}` | the instance requirement (PUT: storing or clearing a secret, setting Local, or moving the URL of an instance that holds a secret also needs secret rights, M1.3 `Put`; DELETE: a 403 while any stored secret record exists for a writer without secret rights; an admin's API key, a custom-role admin and the auth-disabled principal are refused; owner ruling of 2026-11-28) |
 | `POST /api/core/v1/integrations/{kind}/test` (unsaved body) and `.../instances/{id}/test` (unsaved body for that instance; a stored secret fills an omitted field only while no destination origin changes, M1.3 `Test`, SEC8-10) | per kind, in the handler (the route's `Perm` is the floor `core:integrations.manage`): `ai`, `metadata`, `notify` ask the instance requirement; `download` and `indexer` are not served (404). The `integrations.manage` atom gains no test endpoint it lacks at HEAD |
 | `GET .../instances/{id}/health` | per kind, as the test routes: `ai` and `notify` ask the instance requirement; `metadata` is 404 (its payload carries the provider hold, which HEAD reads at `GET /metadata/providers/throttles` behind `library.view`, so the legacy route stays alive until a core route can express `books:view`); `download` is 404 until the W6 per-kind co-requirement lands (HEAD's `/deluge/status` asks the `integrations.manage` atom, which core cannot express per kind yet; the legacy route stays alive); `indexer` is 404 (no HEAD surface) |
 | `DELETE .../instances/{id}/hold` (release a hold, as `ThrottleRegistry.ReleaseHold`, `internal/metadata/throttle_registry.go:338`) | the instance requirement |
@@ -609,7 +666,8 @@ remains (D10). Before F7 none of these routes is mounted.
    - **Served.** The secret is served when every destination field's effective origin equals either the origin of
      that field's operator value (or, when the operator sets no value for that field, the adapter's built-in
      default), or the row's `OperatorSecretOrigin` entry for that field (M1.3 `StoredInstance`), which only a
-     `Put` that passes the ProtectAdmin check (core:admin + interactive) writes, from the destination origins it
+     `Put` by a writer with secret rights (core:admin, an interactive principal and the role named admin; a custom
+     role holding core:admin, an API key and the auth-disabled principal do not have them) writes, from the destination origins it
      stores, or an app's cutover step (M1.10). A `Put` by anyone else that changes a destination field's origin
      deletes that field's entry, so the secret is withheld; one that leaves the origins alone keeps them. The R2
      cutover step writes the entry for every migrated instance whose operator secret HEAD sent beside a stored
@@ -624,7 +682,7 @@ remains (D10). Before F7 none of these routes is mounted.
    The instance stays withheld until a `Put` re-supplies the secret as a stored one, which M1.3's URL-change rule
    then governs (not possible for a `Locked` secret, which only the operator changes), the stored destination
    value is removed or set back to the operator's origin, the operator sets the destination field too, or an
-   admin `Put` records the current destination as `OperatorSecretOrigin`. The Registry evaluates the rule on the
+   `Put` by a writer with secret rights records the current destination as `OperatorSecretOrigin`. The Registry evaluates the rule on the
    effective view at `Load`, at every hot swap and at every config hot swap, from the per-field effective source
    it already records. It closes the case M1.3's clearing step cannot reach: an operator secret is never stored, so
    a URL change has nothing to clear. It keeps SEC4-7's guarantee that a credential does not follow a URL a
@@ -641,7 +699,7 @@ remains (D10). Before F7 none of these routes is mounted.
 3. **Build lazily** on first `Lease`; construction must not do network I/O (so boot never waits on a
    remote). Validation errors make the instance `HealthMisconfigured`, never fail boot.
 4. **Hot swap** on `Put`, and on a config hot swap that changes an overlaid value: validate → apply the trust
-   rules (Origin from the principal; `Local` only with the ProtectAdmin check; URL change drops secrets and
+   rules (Origin from the principal; `Local` only with secret rights; a URL change by a writer without secret rights is refused while a secret is stored, and one by a writer with them drops secrets and
    `Local`, SEC-15; `OperatorSecretOrigin` recorded only from an admin's provenance, step 2, R8-5) → persist the
    row with its secrets in one storage batch (an overlay change persists nothing) → build new → atomically
    replace → old instance drains its leases → `Close`. providerhttp state (bucket, holds, breaker, quota) is
@@ -689,15 +747,19 @@ store; ABO's instances are migrated into it in the same release (M1.10).
 | Secrets backend unavailable on `Put` | closed (503, row not written) | Row and secret are one batch; never a row pointing at a secret that was not stored. |
 | Instance-scoped `Test` whose body changes a destination origin (M1.3 `Test`) | closed for stored secrets: none is used; only a re-supplied `secretsIn` value is sent | `Test` must not send a stored secret to a host without the clearing and audit of a `Put` (SEC8-10). |
 | `Test` with remote failure | n/a (returns `TestResult{OK:false, Class, Status}` with 200; no body, no remote text) | A failed test is a successful API call; echoing remote text would make `Test` an SSRF read oracle (SEC-15). |
-| A destination field changed (a URL field's host/scheme/port, or a host or port field such as `core.email`'s) without re-supplied secrets | open for the write; secrets cleared, `Local` reset, audited (`core.integration.change_url`) | A stored password or API key must never follow a URL to a new host (SEC-15). |
-| A principal without the ProtectAdmin check (core:admin + interactive) sets `Local`, keeps it across a URL change, or calls `Test` with `Local=true` | closed (403) | Private-network trust is admin-level network trust, like `lan_allow` (SEC-15, SEC2-7). |
+| A destination field changed (a URL field's host/scheme/port, or a host or port field such as `core.email`'s) by a writer with secret rights, secrets not re-supplied | open for the write; secrets cleared, `Local` reset, audited (`core.integration.change_url`) | A stored password or API key must never follow a URL to a new host (SEC-15). |
+| The same change by a writer without secret rights while a secret is stored | closed (403 `ErrForbidden`, nothing written or dialed) | The change would drop a secret that writer may not clear (M1.3 `Put`). With no secret stored it is open and unchanged. The refusal itself is what stops a move away and back from unlinking an admin's secret (the first move drops the record). It tests a readable row's own ref to its secret field without looking up the record, so a manager's move over a dangling ref (a ref whose record is gone) is refused too. An `integrations.*` operator value is an overlay the secret store never holds, so a stored record under it is still counted, and a manager's move and delete are both refused. |
+| A `Put` that stores or clears a secret field by a writer without secret rights | closed (403) | `secretsFor`; HEAD's config write needs an interactive admin for top-level secrets. |
+| A `Put` that creates an instance while stored secret records exist under it, or repairs a malformed row while any record exists under the instance, by a writer without secret rights | closed (403) | The create or repair removes those records (M1.3 `Put`); a stored record under a field an `integrations.*` operator value also supplies is still counted (the overlay never reaches the secret store). A writer with secret rights removes every record under the instance, other adapters' included, and the audit record's Reason is `secrets_dropped`. Stricter than HEAD's config write for webhook and metadata-source credentials, which admits any `settings.manage` holder. |
+| `Delete` of an instance with a stored secret record by a writer without secret rights | closed (403); owner ruling of 2026-11-28: the rule is uniform, any stored record, and only a writer with secret rights may delete such an instance | The delete removes the record (M1.3 `Delete`); a stored record under a field an `integrations.*` operator value also supplies is still counted. |
+| A principal without secret rights (core:admin, interactive, and the role named admin) sets `Local`, or keeps it across a URL change, in `Put` or in `Test` | closed (403); keeping a stored `Local` over unchanged destinations is open to every writer in `Put` and in `Test` | Private-network trust is admin-level network trust, like `lan_allow` (SEC-15, SEC2-7). |
 | Write to a field in `Locked` | closed (409 `ErrFieldLocked`); other fields of the same `Put` are not written either | The operator's environment owns that value; the API must not appear to change it. |
 | Store write fails | closed for that `Put` (nothing written: the record and the secrets are one batch) | The row is the only stored copy (R4-1). |
 | Stored value undecodable at `Load` (`StoredInstance.Malformed`) | open for boot, closed for that instance: `HealthMisconfigured` naming the field; nothing is rewritten | It is the only copy; the operator repairs it through `Put`, as at HEAD. |
 | Store `Load` fails | closed for every stored instance (none served; health `integration_store_unavailable`), open for boot and for operator-only instances | A store that cannot be read must not be mistaken for "no instances" and overwritten. |
 | A secret the instance names is unreadable (its keyring key is missing, or the R2 secrets step could not decrypt HEAD's copy, 05-config) | open for boot, closed for that secret: `HealthMisconfigured` (`integration_secret_unreadable`); the record is kept | The operator re-enters it; it is never dropped silently (R5-1(b), DATA3-12; 14 E4). |
 | `core.integrations.disabled` true (a restored copy, R6-7) | closed for every outbound call (`ErrDisabled`, `HealthDisabled` reason `integrations_disabled`); open for boot, reads and `Put`. A schedule that fires against a disabled integration fails closed, but its run is enqueued and its clock advances (the health task probes nothing) | A copy of a production store must never act on production systems (OPS6-4); schedules must still fire there (DATA5-8). |
-| An operator-sourced secret beside a destination field whose effective origin equals neither that field's operator origin (or the adapter default) nor the row's `OperatorSecretOrigin` (M1.4 step 2) | closed for that secret: withheld (`ErrOperatorSecretWithheld`, `ClassRefusedLocal`, nothing sent); open for the `Put` that stored the destination; `HealthDegraded` reason `operator_secret_withheld` | An env-supplied credential must not follow a URL that a non-admin chose (SEC7-3); binding on origin plus provenance keeps an admin-set host working (R8-5, SEC8-2). |
+| An operator-sourced secret beside a destination field whose effective origin equals neither that field's operator origin (or the adapter default) nor the row's `OperatorSecretOrigin` (M1.4 step 2) | closed for that secret: withheld (`ErrOperatorSecretWithheld`, `ClassRefusedLocal`, nothing sent); open for the `Put` that stored the destination; `HealthDegraded` reason `operator_secret_withheld` | An env-supplied credential must not follow a URL that a non-admin chose (SEC7-3); binding on origin plus provenance keeps a host set by a writer with secret rights (core:admin, interactive, the role named admin) working (R8-5, SEC8-2). |
 | Facade-pushed URL not http(s), or private and not in `lan_allow` (deferred-build member) | closed (422, nothing written) | One leaked facade key must not aim scheduled fetches at the LAN (SEC-15, SEC-5). |
 
 ### M1.6 Concurrency contract
@@ -715,7 +777,7 @@ Protection classes per 05-config §1.3.7 (SEC2-8).
 
 | Key | Type | Default | Hot-reload | Protection |
 |---|---|---|---|---|
-| (instance records) | data — native rows in `c/integrations/instances/` (M1.4) — **not** config keys (SIMP-4, R4-1) | — | yes (hot swap, M1.4) | `core:integrations.manage`; `Local` needs the ProtectAdmin check (M1.3) |
+| (instance records) | data — native rows in `c/integrations/instances/` (M1.4) — **not** config keys (SIMP-4, R4-1) | — | yes (hot swap, M1.4) | `core:integrations.manage`; `Local` needs secret rights (M1.3) |
 | `core.integrations.egress.lan_allow` | list of host, `host:port` or CIDR (SEC-15); applies to every instance without `Local` | `[]` | yes (read per dial) | admin |
 | `core.integrations.schedules.health` | `tasks.ScheduleConfig`, declared by `integrations`, registered through `tasks.ScheduleFromConfig` (R2-7) | `{enabled: true, every: 5m}` | yes (re-read every scheduler poll) | none |
 | `core.integrations.health_parallelism` | int ≥1 | `4` | yes | none |
@@ -764,7 +826,7 @@ non-admin holder of `core:integrations.manage` Puts a new public URL: the `Put` 
 reads `operator_secret_withheld`; a stored secret re-supplied by a `Put`, the stored URL removed, or an admin `Put`
 of the same URL ends the withholding; SEC7-3, R8-5), `TestOperatorSecret_AdapterDefaultURLServed` (env key, no URL
 set anywhere: the key goes to the adapter's built-in host; SEC7-3), `TestOperatorSecret_AdminStoredHostServed` (a
-ProtectAdmin `Put` of a `notify/email` host beside an env `smtp_password` records the new origin and serves the
+`Put` by a writer with secret rights of a `notify/email` host beside an env `smtp_password` records the new origin and serves the
 secret; a later non-admin `Put` of another host withholds it; R8-5, SEC8-2),
 `TestRegistryTest_ChangedURLUsesNoStoredSecret` (instance-scoped `Test` whose body changes the URL origin and omits
 the secret: the fake server sees no stored secret; with the origin unchanged the stored secret is used; with an
@@ -848,8 +910,8 @@ a renamed `openai` row pairs with the operator key only when its `auth_ref` name
   taken from the effective value (the stored one with the operator overlay in effect at the cutover applied, the
   view core signs at the first boot: seams.d/F7-01 rows 17 and 22, seams.d/F7-08), so a Deluge, AI endpoint or webhook on the LAN keeps working with no owner step. This is not a widening: at HEAD
   only `settings.manage` holders wrote those fields (seed: `admin` only, `internal/config/protected_fields.go:148`
-  @748fd787a), and the grant is bound to the stored origin, so a later URL change by anyone without the ProtectAdmin
-  check resets it (M1.3 `Put`). Each grant is audited as `core.integration.local_migrated` (05-rbac §7.1; staged in M6's chunk batch), and the R2 release note
+  @748fd787a), and the grant is bound to the stored origin, so a later URL change by anyone without secret rights
+  resets it (M1.3 `Put`). Each grant is audited as `core.integration.local_migrated` (05-rbac §7.1; staged in M6's chunk batch), and the R2 release note
   says how to clear it.
 - **`OperatorSecretOrigin`** = the effective destination origins (as above), for the four operator-secret pairs of M1.4 step 2
   (`ai/openai`, `download/deluge`, `metadata/google-books`, `metadata/hardcover`): at HEAD an operator secret was sent
