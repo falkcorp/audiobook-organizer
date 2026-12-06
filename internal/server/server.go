@@ -56,6 +56,7 @@ import (
 	diagflight "github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/httpapi"
 	imail "github.com/falkcorp/mediacore/integrations/notify/mail"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -189,7 +190,10 @@ type Server struct {
 	// tasksOnCore is WithTasksOnCore's value: set, HEAD's op registry forwards
 	// every enqueue to core's executor and HEAD's scheduler is not started.
 	tasksOnCore opsregistry.StartForward
-	store       database.Store
+	// taskClient is WithTasksOnCore's client getter: the module's task
+	// client, read per call (the kernel binds it at P7). nil off the flip.
+	taskClient func() tasks.Client
+	store      database.Store
 	// credRoutes records every route registered through credRoute /
 	// credRouteWhen ("METHOD /full/path"), for credential_routes_test.go.
 	credRoutes map[string]credRouteKind
@@ -818,6 +822,7 @@ type serverOptions struct {
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
 	tasksOnCore     opsregistry.StartForward
+	taskClient      func() tasks.Client
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
 }
@@ -858,6 +863,14 @@ func WithAccessAllowList(read func() (string, error)) ServerOption {
 // A bridge until step 4 rewires the callers and deletes HEAD's engine.
 func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
 	return func(o *serverOptions) { o.tasksOnCore = fwd }
+}
+
+// WithTaskClient is the module's task client under the tasks flip, read per
+// call: the routes step 4 re-points from HEAD's run store to core's runs start
+// and read through it (diagnostics_on_core.go). Without it those routes keep
+// HEAD's registry.
+func WithTaskClient(client func() tasks.Client) ServerOption {
+	return func(o *serverOptions) { o.taskClient = client }
 }
 
 // WithAccessVerifier is the verifier of the Cloudflare Access assertion the
@@ -1028,6 +1041,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		accessVerifier:         so.accessVerifier,
 		accessAllowList:        so.accessAllowList,
 		tasksOnCore:            so.tasksOnCore,
+		taskClient:             so.taskClient,
 		audiobookUpdateService: NewAudiobookUpdateService(store),
 		authorSeriesService:    audiobookspkg.NewAuthorSeriesService(store),
 		importService:          importer.NewImportService(store),

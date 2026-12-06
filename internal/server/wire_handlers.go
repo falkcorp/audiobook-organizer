@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.1
+// version: 2.65.2
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 package server
 
@@ -548,6 +548,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.aiScanStore,
 		opReg,
 	).WithDownloadCheck(s.diagnosticsDownloadCheck()).WithOpAccess(s.repairsOpAccess())
+	if e := s.diagnosticsExportOnCore(); e != nil {
+		diagH = diagH.WithExportOnCore(e, e)
+	}
 	// Runtime flight recorder snapshots (list + download). Guard typed-nil
 	// boxing so a Server built without NewServer lists nothing.
 	var traceStore handlers.TraceStore
