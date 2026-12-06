@@ -1,7 +1,7 @@
 // file: core/internal/executor/options.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 0e70fc5b-cdb1-48ee-bd63-a7f133df6d3b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package executor
 
@@ -141,6 +141,13 @@ type Options struct {
 	// start (fail closed); a start with no caller (the scheduler's StartIn)
 	// is not checked. The kernel closes over Scheduler.Members (F2-16).
 	WindowMembers func(window string) []tasks.Kind
+	// StartCoRequirements are the app's start floors by kind
+	// (app.Options.TaskStartCoRequirements, floor rows of registered kinds
+	// only; P7 validated them): a fresh start of a floored kind must also
+	// satisfy its floor, judged on its own after Perms.Start (floor.go). New
+	// refuses an entry that is not AllOf over at least one scope or that names
+	// no definition.
+	StartCoRequirements map[tasks.Kind]rbac.Requirement
 
 	// Health is the readiness registry dispatch waits on (Common.Ready);
 	// nil: every signal counts as ready.

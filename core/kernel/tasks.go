@@ -1,5 +1,5 @@
 // file: core/kernel/tasks.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
 // last-edited: 2026-12-06
 
@@ -365,17 +365,19 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	if err != nil {
 		return err
 	}
+	floors := k.startFloors(defs)
 	x, err := executor.New(executor.Options{
-		Config:      cfg.executorConfig(),
-		Stores:      kt.stores,
-		NewBatch:    kt.st.NewBatch,
-		Keyspace:    &kt.ks,
-		Definitions: defs,
-		Manifests:   manifests,
-		Lanes:       k.moduleLanes(),
-		ChangeSinks: k.moduleSinks(),
-		Catalog:     cat,
-		Principal:   taskhttp.Principal,
+		StartCoRequirements: floors,
+		Config:              cfg.executorConfig(),
+		Stores:              kt.stores,
+		NewBatch:            kt.st.NewBatch,
+		Keyspace:            &kt.ks,
+		Definitions:         defs,
+		Manifests:           manifests,
+		Lanes:               k.moduleLanes(),
+		ChangeSinks:         k.moduleSinks(),
+		Catalog:             cat,
+		Principal:           taskhttp.Principal,
 		WindowMembers: func(window string) []tasks.Kind {
 			if kt.sched == nil {
 				return nil
@@ -442,7 +444,8 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		// nil (the default rule: an interactive session only) unless the app
 		// declared identity, then the kernel's, which also admits a key whose
 		// own scopes name the requirement.
-		VerifiedMethod: k.verifiedMethod(),
+		VerifiedMethod:      k.verifiedMethod(),
+		StartCoRequirements: floors,
 	})
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: routes: %w", err)

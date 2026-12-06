@@ -1,5 +1,5 @@
 // file: core/internal/taskhttp/control.go
-// version: 1.0.3
+// version: 1.1.1
 // guid: 13b7c60a-c524-4e3b-bb06-f9180a83fc7e
 // last-edited: 2026-12-06
 
@@ -24,6 +24,7 @@ import (
 // as core.settings.update by config.Apply itself.
 const (
 	actionApprove = "core.task.approve"
+	actionStart   = "core.task.start"
 	actionReject  = "core.task.reject"
 	actionCancel  = "core.task.cancel"
 )
@@ -34,6 +35,44 @@ const maxReason = 1024
 // target is the audit target of a run.
 func target(id tasks.RunID) entity.Ref {
 	return entity.Ref{Module: "core", Kind: "task_run", ID: string(id)}
+}
+
+// definitionTarget is the audit target of a refusal that has no run: a start
+// of kind refused before anything was made.
+func definitionTarget(kind tasks.Kind) entity.Ref {
+	return entity.Ref{Module: "core", Kind: "task_definition", ID: string(kind)}
+}
+
+// reasonCoRequirement is the Denied reason of a start or approve refused for
+// the app's start floor.
+const reasonCoRequirement = "co_requirement_not_held"
+
+// missingScope is the first scope of floor, in declared order, that p does not
+// satisfy on its own (the floor's first scope when each passes alone).
+func missingScope(p *auth.Principal, floor rbac.Requirement) rbac.Permission {
+	ps := floor.Permissions()
+	for _, x := range ps {
+		if !p.Perms.Satisfies(rbac.Need(x)) {
+			return x
+		}
+	}
+	if len(ps) > 0 {
+		return ps[0]
+	}
+	return ""
+}
+
+// denyStart queues a Denied record for a start refused before the executor was
+// called: Start's own requirement (ruling Q6) or the app's floor.
+func (s *Server) denyStart(r *http.Request, p *auth.Principal, kind tasks.Kind, need rbac.Requirement, reason string) {
+	e := audit.Event{
+		Action: actionStart, Outcome: audit.Denied, Actor: auditActor(p, r), Target: definitionTarget(kind), Reason: reason,
+		Route: routePattern(r),
+	}
+	if !need.IsZero() {
+		e.Permission = need.String()
+	}
+	s.d.Audit.Emit(r.Context(), e)
 }
 
 // auditActor is the caller as the audit record names it.
@@ -260,6 +299,17 @@ func (s *Server) approveRun(w http.ResponseWriter, r *http.Request, p *auth.Prin
 	}
 	if !s.verifiedGate(w, r, p, action, v.ID, need, manage) {
 		return
+	}
+	// Accepting starts the plan's apply run, which the executor judges on Start
+	// and the app's floor against the approver. Checked here first only to
+	// shape the answer; a rejection is a decision and is never floored.
+	if !b.Reject {
+		if f, ok := s.floors[v.Kind]; ok && !p.Perms.Satisfies(f) {
+			missing := missingScope(p, f)
+			s.deny(r, p, action, v.ID, rbac.Need(missing), reasonCoRequirement)
+			s.write(w, r, floorProblem(missing, p.Method == auth.MethodAuthDisabled))
+			return
+		}
 	}
 	req := tasks.ApproveRequest{Rows: b.Rows, Reject: b.Reject, Reason: b.Reason}
 	if err := s.d.Approver.Approve(r.Context(), v.ID, req); err != nil {

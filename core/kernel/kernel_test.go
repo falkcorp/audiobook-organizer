@@ -1,7 +1,7 @@
 // file: core/kernel/kernel_test.go
-// version: 1.0.6
+// version: 1.1.0
 // guid: c5a656df-cf96-4fcc-b1af-7a5f1be4cf7b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -29,6 +29,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // testModule is a module built from a manifest and a Register func.
@@ -107,7 +108,37 @@ func withState(t testing.TB, c Config) Config {
 	if c.ConfigOptions.Environ == nil {
 		c.ConfigOptions.Environ = []string{}
 	}
+	if c.TaskStartCoRequirements == nil {
+		c.TaskStartCoRequirements = noneRows(c.Modules)
+	}
 	return c
+}
+
+// noneRows is the kernel tests' default start co-requirement table: a None row
+// for every kind a module's TaskLedger names and every kind core can register,
+// so a test that is not about the table passes P7's always-armed completeness
+// check. A test about the table sets Config.TaskStartCoRequirements itself (a
+// non-nil empty slice for "no table").
+func noneRows(mods []module.Module) []tasks.StartCoRequirement {
+	const reason = "kernel test default: no floor"
+	seen := map[tasks.Kind]bool{}
+	var rows []tasks.StartCoRequirement
+	add := func(k tasks.Kind) {
+		if _, win := tasks.WindowName(k); win || seen[k] {
+			return
+		}
+		seen[k] = true
+		rows = append(rows, tasks.StartCoRequirement{Kind: k, None: reason})
+	}
+	for _, k := range CoreTaskKinds() {
+		add(k)
+	}
+	for _, m := range mods {
+		for _, k := range m.Manifest().TaskLedger {
+			add(k)
+		}
+	}
+	return rows
 }
 
 // newK is New over withState(t, c), with the test's context.
