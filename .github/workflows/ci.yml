@@ -1,7 +1,7 @@
 # file: .github/workflows/ci.yml
-# version: 3.49.1
+# version: 3.50.0
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Fast parallel CI for PRs and pushes.
 # Runs go vet/build, short tests, frontend lint/build, and frontend unit tests
@@ -950,7 +950,11 @@ jobs:
     name: Go Vet & Build
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    # Heavy job: runs on the org's 8-core larger runner when the repo
+    # variable LARGE_RUNNER is set (e.g. `ubuntu-8core`), else ubuntu-latest.
+    # Larger runners are always billed, so with a $0 Actions budget the job
+    # would be blocked: unset the variable to fall back without a PR.
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc.
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1133,7 +1137,11 @@ jobs:
     name: vet-integration
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    # Heavy job: runs on the org's 8-core larger runner when the repo
+    # variable LARGE_RUNNER is set (e.g. `ubuntu-8core`), else ubuntu-latest.
+    # Larger runners are always billed, so with a $0 Actions budget the job
+    # would be blocked: unset the variable to fall back without a PR.
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1402,7 +1410,11 @@ jobs:
     name: Go Tests (short, race) shard ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' }}
-    runs-on: ubuntu-latest
+    # Heavy job: runs on the org's 8-core larger runner when the repo
+    # variable LARGE_RUNNER is set (e.g. `ubuntu-8core`), else ubuntu-latest.
+    # Larger runners are always billed, so with a $0 Actions budget the job
+    # would be blocked: unset the variable to fall back without a PR.
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
@@ -1731,7 +1743,11 @@ jobs:
     name: Fixture Tests (no -short, race) ${{ matrix.shard }}
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.race == 'true' }}
-    runs-on: ubuntu-latest
+    # Heavy job: runs on the org's 8-core larger runner when the repo
+    # variable LARGE_RUNNER is set (e.g. `ubuntu-8core`), else ubuntu-latest.
+    # Larger runners are always billed, so with a $0 Actions budget the job
+    # would be blocked: unset the variable to fall back without a PR.
+    runs-on: ${{ vars.LARGE_RUNNER || 'ubuntu-latest' }}
     # go.sum digest for go-cache-gc (identical in every matrix leg).
     outputs:
       gocache-sums: ${{ steps.gocache.outputs.sums }}
