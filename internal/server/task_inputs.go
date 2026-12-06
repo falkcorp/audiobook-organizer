@@ -1,5 +1,5 @@
 // file: internal/server/task_inputs.go
-// version: 0.4.0
+// version: 0.5.0
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
 // last-edited: 2026-12-06
 
@@ -18,6 +18,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/deluge"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
+	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -153,11 +154,14 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 				AIJournalRetentionDays: s.AIJournalRetentionDays,
 				InvalidateAuthorsCache: s.InvalidateAuthorsCache,
 				InvalidateDedupCache:   s.InvalidateDedupCache,
-				// FetchStore, NewFetchService and NewTranscriptionRunners stay
-				// unset until the fetch service can be built over a run's gated
-				// store with the process's own wiring (TODO-F5-18-GATED-FETCH):
-				// resolve-production-authors' apply and auto-match-transcribed
-				// refuse at their start, by name, until then.
+				// The fetch service per run (F5-18, TODO-F5-18-GATED-FETCH): the
+				// process service's wiring over the run's gated store
+				// (metafetch.Service.ForRunStore says what it copies and what it
+				// leaves out). Unset when the server has no fetch service, as
+				// at HEAD: the two fetching kinds then refuse by name.
+				FetchStore:              g1FetchStore(mfs, store),
+				NewFetchService:         g1NewFetchService(mfs),
+				NewTranscriptionRunners: s.g1TranscriptionRunners(mfs),
 			},
 			G5Host: g5Host{s},
 			G7: maintenanceplugin.G7Inputs{
@@ -296,4 +300,34 @@ type unavailableUpgrader struct{}
 
 func (unavailableUpgrader) RunUpgrade(context.Context, int, operations.ProgressReporter) (*metabatch.UpgradeResult, error) {
 	return nil, errors.New("metadata fetch service not initialized")
+}
+
+// g1FetchStore is the store a run's fetch service wraps, or nil with no
+// process fetch service.
+func g1FetchStore(mfs *metafetch.Service, store database.Store) metafetch.Store {
+	if mfs == nil || store == nil {
+		return nil
+	}
+	return store
+}
+
+// g1NewFetchService builds a run's fetch service over its gated store, or is
+// nil with no process fetch service.
+func g1NewFetchService(mfs *metafetch.Service) func(metafetch.Store) *metafetch.Service {
+	if mfs == nil {
+		return nil
+	}
+	return mfs.ForRunStore
+}
+
+// g1TranscriptionRunners builds the transcription auto-match over a run's fetch
+// service, or is nil with no process fetch service. Its reads go to the server's
+// store; its one write, the apply, goes through the run's service.
+func (s *Server) g1TranscriptionRunners(mfs *metafetch.Service) func(*metafetch.Service) maintenanceplugin.TranscriptionRunners {
+	if mfs == nil {
+		return nil
+	}
+	return func(svc *metafetch.Service) maintenanceplugin.TranscriptionRunners {
+		return s.transcriptionRunner(svc)
+	}
 }
