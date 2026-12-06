@@ -1,7 +1,7 @@
 # file: .github/workflows/e2e.yml
-# version: 1.10.0
+# version: 1.11.0
 # guid: 6a2f47c9-1e83-4d05-b7f6-92c4a0d81b3e
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # Runs the Playwright end-to-end suite.
 #
@@ -165,7 +165,7 @@ jobs:
     name: E2E (${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'chromium' || 'chromium + webkit' }})
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     # NON-BLOCKING, deliberately and temporarily. Kept even though the job
     # is nightly-only, so a red nightly does not read as "the pipeline is
     # broken" while the backlog is known and tracked.
