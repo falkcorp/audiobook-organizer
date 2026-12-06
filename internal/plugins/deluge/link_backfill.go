@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/link_backfill.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 7101d385-7f6e-4a95-bd2e-11760d0fed02
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -32,7 +32,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
-// linkBackfillOpID is the op's canonical ID (internal/server/testdata/op_ids.golden).
+// linkBackfillOpID is the op's canonical ID (internal/books/cutover/kindrename/testdata/head_op_ids.golden).
 const linkBackfillOpID = "deluge.link-backfill"
 
 // linkBackfillKind is rule R3's native kind for deluge.link-backfill.

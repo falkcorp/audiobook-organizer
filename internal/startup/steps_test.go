@@ -1,7 +1,7 @@
 // file: internal/startup/steps_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 225d8029-438d-4ff7-9896-03d376746519
-// last-edited: 2026-11-08
+// last-edited: 2026-12-06
 
 package startup
 
@@ -639,7 +639,7 @@ func TestSteps_Extender_AsksBeforeEveryRow(t *testing.T) {
 		t.Fatalf("an unknown step asked for time: err %v, log %q", err, log)
 	}
 	st.SetExtender(nil)
-	_ = st.Run("opCatalogGate", func() error { return nil })
+	_ = st.Run("searchindex", func() error { return nil })
 	if len(log) != 0 {
 		t.Fatalf("a removed extender was still called: %q", log)
 	}
