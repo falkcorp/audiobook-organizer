@@ -1,7 +1,7 @@
 // file: internal/server/kinds_t7.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
-// last-edited: 2026-12-04
+// last-edited: 2026-12-06
 
 package server
 
@@ -662,10 +662,13 @@ type t7Deps struct {
 	// a native live write holds with rc.StandDown. Empty refuses a live write that
 	// needs the interlock.
 	StandDownKey tasks.Key
-	// NewWriter builds the write side over the run's gated writer. Per run: the
-	// writer it wraps belongs to that run's executor, which is why this is a
-	// constructor and not a field of the store.
-	NewWriter func(tasks.Writer) t7Writer
+	// NewWriter builds the write side over the run's gated writer, rc.Writer().
+	// Per run: the writer it wraps belongs to that run's executor, which is why
+	// this is a constructor and not a field of the store. It takes the run, not
+	// only its writer, because three calls need more of it: the gate rows are the
+	// run's kind's (rc.Kind), the bulk fetch's continuation is a child run
+	// (rc.Enqueue), and the harvester reports to the run.
+	NewWriter func(rc *tasks.RC) t7Writer
 }
 
 // t7NewWriter builds the run's writer over its kernel-gated tasks.Writer,
@@ -675,7 +678,7 @@ func t7NewWriter(kind tasks.Kind, deps t7Deps, rc *tasks.RC) (t7Writer, error) {
 	if deps.NewWriter == nil {
 		return nil, fmt.Errorf("%s: t7Deps.NewWriter is not set", kind)
 	}
-	w := deps.NewWriter(rc.Writer())
+	w := deps.NewWriter(rc)
 	if w == nil {
 		return nil, fmt.Errorf("%s: t7Deps.NewWriter returned no writer", kind)
 	}

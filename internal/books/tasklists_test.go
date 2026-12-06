@@ -1,5 +1,5 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.2
+// version: 0.1.3
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
 // last-edited: 2026-12-06
 
@@ -37,6 +37,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
+	"github.com/falkcorp/audiobook-organizer/internal/server"
 	"github.com/falkcorp/audiobook-organizer/internal/versions"
 	"github.com/falkcorp/audiobook-organizer/internal/walkresume"
 )
@@ -291,6 +292,12 @@ func listsFixture(t *testing.T) taskListInputs {
 			},
 			StandDownKey: tasks.Key("books.library.scan"),
 		},
+		ServerT7: server.T7TaskInputs{
+			// A zero server: bookTaskLists only builds the definitions, and no
+			// definition reads the server until it runs.
+			Server:       &server.Server{},
+			StandDownKey: tasks.Key("books.library.scan"),
+		},
 	}
 }
 
@@ -308,19 +315,6 @@ func (listsPlanRows) PlannedRow(context.Context, tasks.RunID, string) (json.RawM
 // lists, so the table shrinks as the builders land and nothing is silently
 // dropped. The held group-6 kinds stay here until TODO-F5-11-HOLD-RENEW.
 var notYetBuilt = map[tasks.Kind]string{
-	// internal/server t7Deps builder (kinds_t7.go).
-	"books.catalog.harvest-authors":              "server t7",
-	"books.collections.refresh-relative-dynamic": "server t7",
-	"books.dedup.author-scan":                    "server t7",
-	"books.dedup.series-normalize":               "server t7",
-	"books.dedup.series-prune":                   "server t7",
-	"books.identification.advance":               "server t7",
-	"books.library.organize":                     "server t7",
-	"books.library.scan":                         "server t7",
-	"books.library.scan-full":                    "server t7",
-	"books.library.size-refresh":                 "server t7",
-	"books.metadata.candidate-fetch":             "server t7",
-	"books.reconcile.scan":                       "server t7",
 	// acoustid.scan is built by the acoustid list and withheld by bookTaskLists
 	// (withheldKinds), not scheduled: HEAD runs it from the UI only.
 	"books.acoustid.scan": "A6d gated dedup engine (F5-04 seam)",
