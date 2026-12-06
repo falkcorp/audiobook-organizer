@@ -1,5 +1,5 @@
 // file: internal/server/handlers/repairs/core_lane_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7f3b0e56-1a49-4c82-9d6e-4b2c8a5f1e93
 // last-edited: 2026-12-06
 
@@ -296,10 +296,34 @@ func TestCoreLane_ApplyRefusals(t *testing.T) {
 	}
 }
 
+// Owner apply is not available on the native engine, but only the proven
+// owner learns that: every caller HEAD refused is refused as before.
 func TestCoreLane_OwnerApplyIsNotAvailable(t *testing.T) {
 	r, _, _, _, plan := setupCore(t)
 	w := do(r, http.MethodPost, "/api/v1/repairs/"+coreFixer+"/owner-apply", `{"plan_op_id":"`+string(plan)+`","row_id":"vg-003"}`)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+
+	enq := &fakeEnqueuer{}
+	ownerH := func() *gin.Engine {
+		reg := repairs.NewRegistry()
+		require.NoError(t, reg.Register(stubFixer{id: coreFixer}))
+		h := New(reg, enq, newFakeOps(map[string]string{})).WithCoreLane(newFakeCore())
+		h.ownerEmail = func() string { return testOwnerEmail }
+		e := gin.New()
+		e.Use(func(c *gin.Context) {
+			ctx := auth.WithUser(c.Request.Context(), ownerUser)
+			ctx = auth.WithMethod(ctx, auth.MethodCFAccess)
+			ctx = auth.WithPermissions(ctx, []auth.Permission{auth.PermLibraryEditMetadata})
+			ctx = auth.WithAccessEmail(ctx, testOwnerEmail)
+			c.Request = c.Request.WithContext(ctx)
+			c.Next()
+		})
+		e.POST("/api/v1/repairs/:fixer/owner-apply", h.OwnerApply)
+		return e
+	}()
+	w = ownerPost(ownerH, ownerPath, `{"plan_op_id":"run-1","row_id":"own"}`, browserHdrs)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Empty(t, enq.calls)
 }
 
 func TestCoreLane_LastCompletedPlanFollowsASucceededPlan(t *testing.T) {

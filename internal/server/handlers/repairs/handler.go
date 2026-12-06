@@ -1,5 +1,5 @@
 // file: internal/server/handlers/repairs/handler.go
-// version: 1.17.0
+// version: 1.17.1
 // guid: 1d8e4c73-5a26-4b9f-8e03-7c2b9f6a1d58
 // last-edited: 2026-12-06
 
@@ -603,13 +603,6 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 		httputil.RespondWithConflict(c, planOnlyMessage(f))
 		return
 	}
-	if h.core != nil {
-		// The native shell never lifts the owner-only guard (GuardRowBooksFor
-		// with the owner exception off), so an owner row cannot be applied
-		// on core's executor yet.
-		httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
-		return
-	}
 	ctx := c.Request.Context()
 	user, hasUser := auth.UserFromContext(ctx)
 	// The owner proof: a verified Cloudflare Access JWT for owner_email. It
@@ -635,6 +628,14 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 	}
 	if why := sameOriginWhyNot(c.Request); why != "" {
 		httputil.RespondWithForbidden(c, why)
+		return
+	}
+	if h.core != nil {
+		// The native shell never lifts the owner-only guard (GuardRowBooksFor
+		// with the owner exception off), so an owner row cannot be applied on
+		// core's executor yet. Answered after every owner check, so a caller
+		// HEAD refused is still refused the same way.
+		httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
 		return
 	}
 	if h.enqueuer == nil {
