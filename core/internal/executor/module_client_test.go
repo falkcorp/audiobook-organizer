@@ -1,5 +1,5 @@
 // file: core/internal/executor/module_client_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 3f8a2d61-95b7-4e0c-a4d3-6c1e7b905a28
 // last-edited: 2026-12-06
 
@@ -313,5 +313,24 @@ func TestModuleClient_NoManagementThroughTaskStarts(t *testing.T) {
 	}
 	if err := mc.Cancel(ctx, foreign.ID); !errors.Is(err, ErrNotPermitted) {
 		t.Fatalf("canceling another module's run through a core:tasks.manage TaskStart: %v, want ErrNotPermitted", err)
+	}
+}
+
+// TestModuleClient_ApprovesOnlyForARequest: a module's client approves a plan
+// only for the person whose request it serves. Outside a request the module's
+// system actor is refused before the run is read; inside one the executor's
+// own rule decides (here: the run does not exist).
+func TestModuleClient_ApprovesOnlyForARequest(t *testing.T) {
+	_, mc := moduleHarness(t, nil)
+	ap, ok := mc.(tasks.PlanApprover)
+	if !ok {
+		t.Fatal("a module's client is not a tasks.PlanApprover")
+	}
+	if _, err := ap.ApprovePlan(context.Background(), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}}); !errors.Is(err, ErrNotPermitted) {
+		t.Fatalf("the system actor's approve: %v, want ErrNotPermitted", err)
+	}
+	_, err := ap.ApprovePlan(asUser("gordon", "gotham:run"), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}})
+	if errors.Is(err, ErrNotPermitted) || !errors.Is(err, tasks.ErrRunNotFound) {
+		t.Fatalf("a person's approve of a missing run: %v, want ErrRunNotFound", err)
 	}
 }
