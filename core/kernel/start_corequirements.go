@@ -1,5 +1,5 @@
 // file: core/kernel/start_corequirements.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 7a3f1c92-5e48-4b6d-a0c1-2d9e8f4b7a63
 // last-edited: 2026-12-06
 
@@ -42,10 +42,10 @@ func CoreTaskKinds() []tasks.Kind {
 
 // startCoRequirementProblems is P7's check of Config.TaskStartCoRequirements
 // (design task-start-app-corequirement 3.4, rows 1-11): every row names a known
-// kind (registered, in any manifest's TaskLedger enabled or not, or one of
-// CoreTaskKinds) that is not a window kind, once, with exactly one of Need and
+// kind (registered, in any manifest's TaskLedger enabled or not, in a disabled
+// module's namespace, or one of CoreTaskKinds) that is not a window kind, once, with exactly one of Need and
 // None; a Need is AllOf over app scopes the executor catalog declares, none
-// Sensitive or Confining; a floored kind declares no Schedule; and every
+// Sensitive or Confining (any manifest's declaration, enabled or not); a floored kind declares no Schedule; and every
 // registered kind has a row. Completeness is always armed: a nil table is an
 // empty one. Pure, so Describe runs it too.
 func (k *Kernel) startCoRequirementProblems() []module.Problem {
@@ -58,10 +58,26 @@ func (k *Kernel) startCoRequirementProblems() []module.Problem {
 	for _, kind := range CoreTaskKinds() {
 		known[kind] = true
 	}
+	// A disabled module's kinds and scopes stay reserved (06 §6.5.1 P1), so
+	// the app's one table serves every boot: a row of a disabled module's kind
+	// is known by its namespace, and a floor naming a disabled module's scope
+	// is judged against that manifest's declaration. At run time such a floor
+	// is held by no one (fail closed); the kind itself is not registered.
+	dormant := make(map[string]bool)
+	mods := make([]identityModule, 0, len(k.entries))
 	for _, e := range k.entries {
 		for _, kind := range e.man.TaskLedger {
 			known[kind] = true
 		}
+		if !e.enabled {
+			dormant[string(e.man.ID)] = true
+		}
+		mods = append(mods, identityModule{
+			ID:              string(e.man.ID),
+			Permissions:     e.man.Permissions,
+			Roles:           e.man.Roles,
+			ImportedRoleIDs: e.man.ImportedRoleIDs,
+		})
 	}
 	registered := make([]tasks.Kind, 0, len(defs))
 	scheduled := make(map[tasks.Kind]bool)
@@ -74,14 +90,14 @@ func (k *Kernel) startCoRequirementProblems() []module.Problem {
 	}
 	var cat *rbac.Catalog
 	var probs []module.Problem
-	if c, err := k.executorCatalog(); err != nil {
+	if c, err := earlyCatalog(mods); err != nil {
 		probs = append(probs, module.Problem{Kind: module.ProblemStartCoRequirement,
 			Detail: fmt.Sprintf("task start co-requirements: the scope catalog does not build: %v", err)})
 	} else {
 		cat = c
 	}
 	for _, err := range tasks.CheckStartCoRequirements(rows,
-		func(kind tasks.Kind) bool { return known[kind] }, registered,
+		func(kind tasks.Kind) bool { return known[kind] || dormant[kind.Module()] }, registered,
 		func(kind tasks.Kind) bool { return scheduled[kind] }, cat) {
 		probs = append(probs, module.NewProblem("", module.ProblemStartCoRequirement, err))
 	}

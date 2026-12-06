@@ -1,5 +1,5 @@
 // file: core/kernel/start_corequirements_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 0e6c3a85-9b17-4d42-a8f3-1d5b7e2c9f40
 // last-edited: 2026-12-06
 
@@ -16,7 +16,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-func robinSignal() module.Module {
+func robinSignal() testModule {
 	return mod("robin", func(r *module.Registrar) error {
 		r.Tasks(tasks.Task("robin.signal", tasks.TaskSpec[struct{}, struct{}]{
 			Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need("robin:signal"), Manage: rbac.Need("robin:signal")},
@@ -62,5 +62,32 @@ func TestStartCoRequirements_UnknownKindRefused(t *testing.T) {
 	c.TaskStartCoRequirements = append(noneRows(c.Modules), tasks.StartCoRequirement{Kind: "joker.gas", None: "x"})
 	if _, err := newK(t, c); !errors.Is(err, tasks.ErrStartCoRequirementKind) {
 		t.Fatalf("New = %v, want ErrStartCoRequirementKind", err)
+	}
+}
+
+// C14c: the app's one table serves a boot with a module disabled. A row of the
+// disabled module's kind, and a floor naming its declared scope, are accepted
+// (its names stay reserved, 06 §6.5.1 P1); the floor names a scope of no
+// enabled module, so no one holds it (fail closed). A row in a disabled
+// module's namespace still has to be well formed.
+func TestStartCoRequirements_DisabledModuleRowsStayReserved(t *testing.T) {
+	g, _ := patroller(nil)
+	off := func(m *module.Manifest) { m.DefaultEnabled = false }
+	c, _ := taskConfig(t, g, robinSignal().with(off))
+	notRobin := func(rows []tasks.StartCoRequirement) []tasks.StartCoRequirement {
+		return slices.DeleteFunc(rows, func(r tasks.StartCoRequirement) bool { return r.Kind.Module() == "robin" })
+	}
+	c.TaskStartCoRequirements = append(notRobin(noneRows(c.Modules)),
+		tasks.StartCoRequirement{Kind: "robin.signal", Need: rbac.AllOf("robin:cape")},
+		tasks.StartCoRequirement{Kind: "robin.later", None: "a kind the disabled module would register"})
+	k := mustNew(t, c)
+	if f := k.startFloors(k.taskDefinitions()); len(f) != 0 {
+		t.Fatalf("startFloors = %v, want none: robin registers nothing", f)
+	}
+
+	c2, _ := taskConfig(t, g, robinSignal().with(off))
+	c2.TaskStartCoRequirements = append(notRobin(noneRows(c2.Modules)), tasks.StartCoRequirement{Kind: "robin.signal", Need: rbac.AllOf("robin:mask")})
+	if _, err := newK(t, c2); !errors.Is(err, tasks.ErrStartCoRequirementUnregistered) {
+		t.Fatalf("New with a floor on an undeclared scope = %v, want ErrStartCoRequirementUnregistered", err)
 	}
 }

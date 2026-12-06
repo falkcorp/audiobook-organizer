@@ -32,6 +32,7 @@ import (
 	"github.com/falkcorp/mediacore/httpapi"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/version"
 )
 
@@ -592,6 +593,12 @@ func TestTelemetry_TracerFromEnv(t *testing.T) {
 	}
 	opts.StorageFS = storage.MemFS()
 	opts.LogOutput = &syncBuffer{}
+	// No books module, so ABO's start co-requirement table names kinds and
+	// scopes this boot does not have: None rows for core's kinds stand in.
+	opts.TaskStartCoRequirements = nil
+	for _, k := range app.CoreTaskKinds() {
+		opts.TaskStartCoRequirements = append(opts.TaskStartCoRequirements, tasks.StartCoRequirement{Kind: k, None: "no books module in this boot"})
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	// No books: the tracer is the App's, whatever modules it runs.
