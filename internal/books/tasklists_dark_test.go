@@ -1,7 +1,7 @@
 // file: internal/books/tasklists_dark_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: b9265f69-fcb5-4702-aa7a-d51479b7d9d7
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package books
 
@@ -54,7 +54,7 @@ type darkName struct {
 var darkNames = []darkName{
 	{name: "bookTaskLists", allowed: []string{"internal/books/tasks_register.go"}},
 	{name: "BooksTaskLists", allowed: []string{"internal/books/tasklists.go"}},
-	{name: "BooksHeldTaskLists"},
+	{name: "BooksHeldTaskLists", allowed: []string{"internal/books/tasklists.go"}},
 	{name: "newBooksKindDeps", allowed: []string{
 		"internal/plugins/acoustid/books_tasklists.go",
 		"internal/plugins/dedup/books_tasklists.go",

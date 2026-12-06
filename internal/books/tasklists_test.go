@@ -222,6 +222,11 @@ func listsFixture(t *testing.T) taskListInputs {
 	eng := &dedupengine.Engine{}
 	return taskListInputs{
 		Schedules: NewSchedules(ScheduleDeps{}),
+		Held: maintenance.HeldTaskInputs{
+			Ops: store, Host: struct{ maintenance.G6BootHost }{},
+			ActivityFullDetailDays: func() int { return 30 }, StandDownKey: "books.library.scan",
+			RootDir: func() string { return root }, ITunesRoots: func() ([]string, error) { return nil, nil },
+		},
 		Maintenance: maintenance.BooksTaskInputs{
 			Jobs:      store,
 			G2Source:  store,
@@ -307,7 +312,7 @@ func (listsPlanRows) PlannedRow(context.Context, tasks.RunID, string) (json.RawM
 // notYetBuilt are the scheduled kinds bookTaskLists does not carry yet, each with
 // the piece that will. An entry fails the test the moment its kind appears in the
 // lists, so the table shrinks as the builders land and nothing is silently
-// dropped. The held group-6 kinds stay here until TODO-F5-11-HOLD-RENEW.
+// dropped.
 var notYetBuilt = map[tasks.Kind]string{
 	// internal/server t7Deps builder (kinds_t7.go).
 	"books.catalog.harvest-authors":              "server t7",
@@ -325,10 +330,12 @@ var notYetBuilt = map[tasks.Kind]string{
 	// acoustid.scan is built by the acoustid list and withheld by bookTaskLists
 	// (withheldKinds), not scheduled: HEAD runs it from the UI only.
 	"books.acoustid.scan": "A6d gated dedup engine (F5-04 seam)",
-	// the two kinds below are group 6 (held for TODO-F5-11-HOLD-RENEW;
-	// orphan-book-files-cleanup is one of its 14).
-	"books.maintenance.orphan-book-files-cleanup":    "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
-	"books.maintenance.nightly-compact-activity-log": "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
+	// library-optimize enqueues acoustid.scan, so it is withheld with it.
+	"books.maintenance.library-optimize": "A6d gated dedup engine (enqueues books.acoustid.scan)",
+	// the dedup list: the real boot wires the dedup inputs (DedupEnabled) with
+	// the gated engine.
+	"books.dedup.label-refinement": "dedup inputs, wired with the gated engine (TODO-F5-18-GATED-ENGINE)",
+	"books.dedup.llm-review":       "dedup inputs, wired with the gated engine (TODO-F5-18-GATED-ENGINE)",
 }
 
 // scheduleSig is what a schedule reports through its accessors. tasks.CommonOf
@@ -378,6 +385,11 @@ func TestF5_ScheduledKindsRegistered(t *testing.T) {
 		return
 	}
 	in := listsFixture(t)
+	// The real boot leaves DedupEnabled false until the gated dedup engine
+	// lands (TODO-F5-18-GATED-ENGINE), so the fixture does too: notYetBuilt
+	// describes what the real module registers. The dedup list's own schedules
+	// are TestF5_DedupListFollowsDedupEnabled's and the dedup package's.
+	in.DedupEnabled = false
 	defs, err := bookTaskLists(in)
 	require.NoError(t, err)
 

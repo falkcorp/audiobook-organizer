@@ -1,7 +1,7 @@
 // file: internal/books/services.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -53,6 +53,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 			CollectionsRefreshPending: hooks.CollectionsRefreshPending,
 		}),
 		Maintenance: si.Maintenance,
+		Held:        si.Held,
 		Metafetch:   si.Metafetch,
 		Deluge:      si.Deluge,
 		ITunes:      itunes.BooksTaskInputs{},
@@ -63,6 +64,7 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 	in.Deluge.RelocationConsumer = relocationConsumerListed()
 	in.Maintenance.Runs = deps.TaskRows
 	in.Maintenance.StandDownKey = scanStandDownKey
+	in.Held.StandDownKey = scanStandDownKey
 	in.Scheduler.StandDownKey = scanStandDownKey
 	in.Repairs.PlanRows = deps.TaskRows
 	in.Repairs.StandDownKey = scanStandDownKey

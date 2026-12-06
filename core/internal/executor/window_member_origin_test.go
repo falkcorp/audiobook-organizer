@@ -1,7 +1,7 @@
 // file: core/internal/executor/window_member_origin_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7d21c6e8-4b93-4a50-9e07-1f58a3c0d6b2
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -72,7 +72,7 @@ func newMemberWindow(t *testing.T) *memberWindow {
 	}
 	w.h = newHarness(t, []tasks.Definition{
 		taskDef(nightly, body, readOnly(nightly), func(c *tasks.Common) {
-			c.Perms = tasks.Permissions{Start: rbac.Need(manageKey)}
+			c.Perms = tasks.Permissions{Start: rbac.Need(manageKey), Manage: rbac.Need(manageKey)}
 			c.Priority = tasks.PrioritySystem
 		}),
 		taskDef("gotham.plainparent", plainParent, func(c *tasks.Common) { c.Perms.Start = rbac.Need("gotham:run") }),
@@ -304,7 +304,7 @@ func TestWindowMembers_ChildrenOfAPersonWindowMemberAreJudgedOnStart(t *testing.
 		}
 		h = newHarness(t, []tasks.Definition{
 			taskDef(nightly, body, readOnly(nightly), func(c *tasks.Common) {
-				c.Perms = tasks.Permissions{Start: rbac.Need(manageKey)}
+				c.Perms = tasks.Permissions{Start: rbac.Need(manageKey), Manage: rbac.Need(manageKey)}
 				c.Priority = tasks.PrioritySystem
 			}),
 			taskDef(string(enqMember), member, func(c *tasks.Common) {

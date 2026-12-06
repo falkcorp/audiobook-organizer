@@ -1,7 +1,7 @@
 // file: internal/server/task_inputs_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: eb6c714b-30a6-4732-b2cc-903d60950801
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package server
 
@@ -34,7 +34,6 @@ func TestTaskInputs_OverARealServer(t *testing.T) {
 	assert.NotNil(t, in.Maintenance.Ops)
 	assert.NotNil(t, in.Maintenance.AuxStores)
 	assert.NotNil(t, in.Maintenance.G7.UserMerge, "the user-merge input is the server's")
-	assert.Nil(t, in.Maintenance.Scan, "a native kind stands the scan down through rc.StandDown, not the server's registry")
 	assert.NotNil(t, in.Metafetch.Candidates)
 	assert.NotNil(t, in.Metafetch.BuildSourceChain, "the booted server has the metadata fetch service")
 	assert.NotNil(t, in.Deluge.Source)

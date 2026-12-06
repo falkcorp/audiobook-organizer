@@ -1,7 +1,7 @@
 // file: core/internal/executor/actor_parity_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6b2d9f40-1c83-4e75-a9d6-3f0e8a7c5b12
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -125,33 +125,10 @@ func parityCtx(c parityCaller) context.Context {
 	return context.WithValue(context.Background(), callerKey{}, callerID{c.actor, g})
 }
 
-// widerUntil5077 is the commit-5 mount condition: the cells where core is wider
-// than HEAD on this base because mayCancel still has the own-run arm (the run's
-// whole actor may cancel or discard it with no scope at all). They are the
-// own-run cells, a caller of the run's own user and a live spelling that equals
-// HEAD's (session, session_delegated):
-//
-//   - cancel, the caller without library.view (HEAD's route refused it);
-//   - discard, any such caller (HEAD allows settings.manage alone).
-//
-// #5077 (cancel and discard need Perms.Manage AND the operation's permission,
-// no own-run arm) removes the arm, and every one of these cells is then equal.
-// A cell here that is not wider fails the test rather than skips, so the entry
-// cannot outlive #5077.
-func widerUntil5077(op parityOp, ownRun, viewer bool) bool {
-	switch op {
-	case opCancel:
-		return ownRun && !viewer
-	case opDiscard:
-		return ownRun
-	}
-	return false
-}
-
 // TestImportedActor_RightsAgainstHEAD is the parity table: for each HEAD
 // method, each caller, each kind and each operation, the live answer is
-// compared with HEAD's. A wider cell fails, except the widerUntil5077 ones,
-// which skip while they are wider and fail once they are not.
+// compared with HEAD's. A wider cell fails. (The own-run cells that were wider
+// until #5077 are equal now that run control needs Perms.Manage, F5-18 M1.)
 func TestImportedActor_RightsAgainstHEAD(t *testing.T) {
 	const (
 		bruce  = "bruce.wayne"
@@ -189,10 +166,8 @@ func TestImportedActor_RightsAgainstHEAD(t *testing.T) {
 					ops = []parityOp{opCancel, opDiscard, opView}
 				}
 				for _, op := range ops {
-					// The run's actor is HEAD's, verbatim; it is the caller's own when
-					// the user and the spelling both match.
+					// The run's actor is HEAD's, verbatim.
 					runActor := tasks.Actor{UserID: bruce, AuthMethod: m.head}
-					ownRun := c.actor == runActor
 					name := fmt.Sprintf("%s/%s/%s/%s", m.head, k.name, c.name, op)
 					t.Run(name, func(t *testing.T) {
 						next++
@@ -214,12 +189,6 @@ func TestImportedActor_RightsAgainstHEAD(t *testing.T) {
 						head := headAllows(op, c, bruce)
 						got := compare(head, core)
 						t.Logf("PARITY method=%s op=%s caller=%s head=%v core=%v: %v", m.head, op, c.name, head, core, got)
-						if widerUntil5077(op, ownRun, c.viewer) {
-							if got != wider {
-								t.Fatalf("%s by %q is %v relative to HEAD, no longer wider: #5077's rule (no own-run arm) is in the tree, so delete this cell from widerUntil5077", op, c.name, got)
-							}
-							t.Skipf("wider than HEAD until #5077 removes mayCancel's own-run arm: %s by %q on a run of %s imported as %s", op, c.name, k.name, m.head)
-						}
 						if got == wider {
 							t.Errorf("%s by %q: core allows, HEAD refuses (WIDER than HEAD)", op, c.name)
 						}

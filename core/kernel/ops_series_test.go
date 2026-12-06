@@ -1,7 +1,7 @@
 // file: core/kernel/ops_series_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: d3a7e591-4f08-4c26-8b1e-7a5c02f9d614
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -65,7 +65,7 @@ func TestOpsSeries_Golden(t *testing.T) {
 		r.Tasks(tasks.Task(countKind, tasks.TaskSpec[struct{}, struct{}]{
 			Title:   "Count the cells",
 			Effects: tasks.ReadOnly(),
-			Perms:   tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+			Perms:   tasks.Permissions{Start: rbac.Need("gotham:patrol"), Manage: rbac.Need("gotham:patrol")},
 			Resume:  tasks.ResumeFromZero,
 			Run: func(rc *tasks.RC, _ struct{}) (struct{}, error) {
 				unlock, err := rc.LockRefs(tasks.Res("gotham", "cave"))
@@ -80,7 +80,7 @@ func TestOpsSeries_Golden(t *testing.T) {
 		r.Tasks(tasks.Task(guardKind, tasks.TaskSpec[guardParams, struct{}]{
 			Title:   "Guard the cave",
 			Effects: tasks.Writes(tasks.Res("gotham", "cave")),
-			Perms:   tasks.Permissions{Start: rbac.Need("gotham:patrol")},
+			Perms:   tasks.Permissions{Start: rbac.Need("gotham:patrol"), Manage: rbac.Need("gotham:patrol")},
 			Resume:  tasks.ResumeFromZero,
 			Run: func(rc *tasks.RC, _ guardParams) (struct{}, error) {
 				rc.Progress().Set(3, tasks.Known(10))

@@ -1,7 +1,7 @@
 // file: core/internal/executor/fold_checked_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8f2d6b41-0c7e-4a35-9d18-5e3b7a1c42f6
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -87,7 +87,7 @@ func newFoldTree(t *testing.T, pol tasks.DedupePolicy) *foldTree {
 		taskDef(string(foAudit), okBody, readOnly(string(foAudit)), need("core:audit.view")),
 	}, func(o *Options) {
 		withPrincipal(o)
-		o.Catalog = catalogWith(t, "gotham:run")
+		o.Catalog = catalogWith(t, "gotham:run", "gotham:manage")
 		o.Manifests = []Manifest{{Module: "gotham", Enabled: true}}
 	})
 	return f
@@ -646,9 +646,9 @@ func TestFold_APersonMeetsTheScheduledRun(t *testing.T) {
 		f.finish(t, a.ID, q.ID)
 	})
 	t.Run("control: attaching changes nothing the person could do", func(t *testing.T) {
-		// Cancel reads the kind's requirements and the run's actor, never who
-		// attached, so a person who holds the parent's Start may cancel the
-		// scheduled run attached or not, and one who does not hold it may not.
+		// Cancel reads the kind's requirements, never who attached, so a person
+		// who holds the kind's Manage and the parent's Start (F5-18 M1) may cancel
+		// the scheduled run attached or not, and one who does not hold them may not.
 		// HEAD's cancel route is gated by settings.manage alone
 		// (wire_operations_routes.go:30 over Registry.Cancel, which checks no
 		// run), so a holder of it could cancel any run; the executor's rule is
@@ -665,8 +665,8 @@ func TestFold_APersonMeetsTheScheduledRun(t *testing.T) {
 			if err := f.h.x.Cancel(asUser("bruce", "core:audit.view"), s.ID); !isErr(err, ErrNotPermitted) {
 				t.Errorf("attached=%t: a person without the parent's Start canceling it = %v, want ErrNotPermitted", attach, err)
 			}
-			if err := f.h.x.Cancel(who, s.ID); err != nil {
-				t.Errorf("attached=%t: the person holding Start canceling = %v, want nil", attach, err)
+			if err := f.h.x.Cancel(asUser("selina", append(holds("gotham:manage"), holdsEvery()...)...), s.ID); err != nil {
+				t.Errorf("attached=%t: the person holding Manage and Start canceling = %v, want nil", attach, err)
 			}
 			f.h.waitState(s.ID, tasks.StateCanceled)
 		}

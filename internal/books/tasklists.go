@@ -1,7 +1,7 @@
 // file: internal/books/tasklists.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7d3a9e52-1c64-4b08-a5f7-92e0d4b6c183
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package books
 
@@ -30,10 +30,12 @@ import (
 type taskListInputs struct {
 	Schedules   func(tasks.Kind) *tasks.Schedule
 	Maintenance maintenance.BooksTaskInputs
-	Metafetch   metafetch.BooksTaskInputs
-	Deluge      deluge.BooksTaskInputs
-	ITunes      itunes.BooksTaskInputs
-	Acoustid    acoustid.BooksTaskInputs
+	// Held is the 14 group-6 kinds' inputs (maintenance.BooksHeldTaskLists).
+	Held      maintenance.HeldTaskInputs
+	Metafetch metafetch.BooksTaskInputs
+	Deluge    deluge.BooksTaskInputs
+	ITunes    itunes.BooksTaskInputs
+	Acoustid  acoustid.BooksTaskInputs
 	// DedupEnabled is whether the server has a dedup plugin at all. HEAD builds
 	// it only when the dedup engine and the embedding store both exist
 	// (dedupplugin in plugins/dedup/register.go; ScheduleHooks.HasDedupPlugin in
@@ -60,11 +62,9 @@ type taskListInputs struct {
 //
 //   - TODO-F5-18-A6-SERVER-T7: internal/server's t7Deps builder, in a new file.
 //
-// Left out on purpose: the 14 group-6 maintenance kinds. They hold a
-// library-scan stand-down for an apply's whole length and must not register
-// before core has Hold.Renew. TODO-F5-11-HOLD-RENEW (slice F5-18e):
-// once that merges, append maintenance.BooksHeldTaskLists here and delete
-// the group-6 entries from notYetBuilt in the registration test.
+// The 14 group-6 maintenance kinds are their own list (BooksHeldTaskLists):
+// they hold a library-scan stand-down for an apply's whole length over core's
+// renewing hold (Hold.Renew, slice F5-18e).
 func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 	var out []tasks.Definition
 
@@ -75,6 +75,14 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 		return nil, fmt.Errorf("books task lists: %w", err)
 	}
 	out = append(out, m...)
+
+	hi := in.Held
+	hi.Schedules = in.Schedules
+	m, err = maintenance.BooksHeldTaskLists(hi)
+	if err != nil {
+		return nil, fmt.Errorf("books task lists: %w", err)
+	}
+	out = append(out, withoutWithheld(m)...)
 
 	mf := in.Metafetch
 	mf.Schedules = in.Schedules
@@ -155,9 +163,13 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 //     database.Store and would bypass the writer gate (the F5-04 seam), so the
 //     kind waits for A6d's gated dedup engine; acoustid.BooksTaskInputs.NewEngine
 //     is that hook.
+//   - books.maintenance.library-optimize: it declares Enqueues
+//     books.acoustid.scan, and the executor refuses a kind whose Enqueues names
+//     an unregistered kind, so it waits with the scan.
 func withheldKinds() map[tasks.Kind]string {
 	return map[tasks.Kind]string{
-		"books.acoustid.scan": "needs A6d's gated dedup engine (F5-04 seam)",
+		"books.acoustid.scan":                "needs A6d's gated dedup engine (F5-04 seam)",
+		"books.maintenance.library-optimize": "enqueues books.acoustid.scan, withheld with it",
 	}
 }
 

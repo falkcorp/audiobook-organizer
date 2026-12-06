@@ -1,7 +1,7 @@
 // file: core/kernel/module_taskrows_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 9e3c5a17-2f84-4b60-a1d9-7c0b4e82f635
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -43,7 +43,7 @@ func newRowsFixture(t *testing.T) *rowsFixture {
 	robin := mod("robin", func(r *module.Registrar) error {
 		rDeps = r.Deps()
 		r.Tasks(tasks.Task(signalKind, tasks.TaskSpec[struct{}, struct{}]{
-			Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need("robin:signal")},
+			Title: "Signal", Effects: tasks.ReadOnly(), Perms: tasks.Permissions{Start: rbac.Need("robin:signal"), Manage: rbac.Need("robin:signal")},
 			Resume: tasks.ResumeFromZero, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil },
 		}))
 		return r.Err()

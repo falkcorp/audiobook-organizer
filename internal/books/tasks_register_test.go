@@ -1,7 +1,7 @@
 // file: internal/books/tasks_register_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 8d41c6e7-2a95-4f03-b7d1-6e0c9a3f5b28
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -52,7 +52,13 @@ func writeTaskLedger(t *testing.T, kinds []tasks.Kind) {
 // fixture's live-shaped inputs.
 func listKinds(t *testing.T) []tasks.Kind {
 	t.Helper()
-	defs, err := bookTaskLists(listsFixture(t))
+	in := listsFixture(t)
+	// The real boot does not wire the dedup inputs yet (taskInputsFrom leaves
+	// DedupEnabled false until the gated dedup engine lands,
+	// TODO-F5-18-GATED-ENGINE), and the kernel requires every ledger kind to be
+	// registered, so the ledger follows the real boot.
+	in.DedupEnabled = false
+	defs, err := bookTaskLists(in)
 	require.NoError(t, err)
 	var kinds []tasks.Kind
 	for _, d := range defs {

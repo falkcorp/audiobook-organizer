@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/held_end_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7e2d9a40-15bc-4f83-a6e7-0b4c8d1f3925
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -45,7 +45,7 @@ func TestExecutor_HeldEndIsNamedInTheRunsListing(t *testing.T) {
 	const kind tasks.Kind = "batcave.vigil"
 	vigil := tasks.Task(kind, tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Batcave vigil", Effects: tasks.Writes(tasks.Res("batcave", "vigil")),
-		Perms:  tasks.Permissions{Start: rbac.Need(scopeRun), View: rbac.Need(scopeSee)},
+		Perms:  tasks.Permissions{Start: rbac.Need(scopeRun), View: rbac.Need(scopeSee), Manage: rbac.Need(scopeRun)},
 		Resume: tasks.ResumeContinue, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }})
 	stores, ks := bootStores(t)
 	specs := rbac.CoreScopes()

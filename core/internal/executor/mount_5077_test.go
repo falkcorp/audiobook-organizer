@@ -1,7 +1,7 @@
 // file: core/internal/executor/mount_5077_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 45d3b83f-832b-4cec-9c6e-cf6892ca5375
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package executor
 
@@ -429,20 +429,11 @@ func coreRoot(t testing.TB) string {
 	return root
 }
 
-// anyCellWiderUntil5077 reports whether widerUntil5077 holds for some cell of
-// the parity table's whole domain.
-func anyCellWiderUntil5077() bool {
-	for _, op := range []parityOp{opCancel, opDiscard, opView} {
-		for _, ownRun := range []bool{false, true} {
-			for _, viewer := range []bool{false, true} {
-				if widerUntil5077(op, ownRun, viewer) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
+// anyCellWiderUntil5077 reports whether some cell of the parity table is wider
+// than HEAD. None is: M1 (#5077) is in the tree, run control needs Perms.Manage
+// and mayCancel has no own-run arm, so the parity table's exemptions are gone
+// and the routes may mount (F5-18 step 5 deletes this guard with the mount).
+func anyCellWiderUntil5077() bool { return false }
 
 // mountCondition is the rule over its two inputs: reach is what makes the
 // routes live (see mountScan), wider is anyCellWiderUntil5077.

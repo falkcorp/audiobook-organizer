@@ -1,7 +1,7 @@
 // file: internal/server/task_inputs.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package server
 
@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -39,11 +40,13 @@ import (
 // whole registration at boot.
 type TaskInputs struct {
 	Maintenance maintenanceplugin.BooksTaskInputs
-	Metafetch   metafetchplugin.BooksTaskInputs
-	Deluge      delugeplugin.BooksTaskInputs
-	Acoustid    acoustidplugin.BooksTaskInputs
-	Scheduler   scheduler.BooksTaskInputs
-	Repairs     repairs.BooksTaskInputs
+	// Held is the group-6 kinds' inputs (maintenance.BooksHeldTaskLists).
+	Held      maintenanceplugin.HeldTaskInputs
+	Metafetch metafetchplugin.BooksTaskInputs
+	Deluge    delugeplugin.BooksTaskInputs
+	Acoustid  acoustidplugin.BooksTaskInputs
+	Scheduler scheduler.BooksTaskInputs
+	Repairs   repairs.BooksTaskInputs
 }
 
 // TaskInputs builds the server's share of the task-list inputs. It reads no
@@ -101,6 +104,19 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 			// native kind stands the scan down through rc.StandDown over the key
 			// the books module passes, not through the server's registry.
 			AuxStores: s,
+			G1: maintenanceplugin.G1Inputs{
+				Activity:               s.ActivityFilterIndexBackfiller(),
+				ManualOnly:             applygate.ManualOnlyReaders{Files: store, Series: store, Authors: store, Tags: s.BookTagReader()},
+				AIJournalRetentionDays: s.AIJournalRetentionDays,
+				InvalidateAuthorsCache: s.InvalidateAuthorsCache,
+				InvalidateDedupCache:   s.InvalidateDedupCache,
+				// FetchStore, NewFetchService and NewTranscriptionRunners stay
+				// unset until the fetch service can be built over a run's gated
+				// store with the process's own wiring (TODO-F5-18-GATED-FETCH):
+				// resolve-production-authors' apply and auto-match-transcribed
+				// refuse at their start, by name, until then.
+			},
+			G5Host: g5Host{s},
 			G7: maintenanceplugin.G7Inputs{
 				Reads:                 store,
 				Writes:                store,
@@ -109,6 +125,13 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 				InvalidateSeriesCache: s.InvalidateSeriesCache,
 				SupportedExtensions:   func() []string { return config.SupportedExtensionSet().Sorted() },
 			},
+		},
+		Held: maintenanceplugin.HeldTaskInputs{
+			Ops:                    store,
+			Host:                   s,
+			ActivityFullDetailDays: s.ActivityLogFullDetailDays,
+			RootDir:                s.RootDir,
+			ITunesRoots:            maintenanceplugin.ITunesProtectedRoots,
 		},
 		Metafetch: metafetchplugin.BooksTaskInputs{
 			Source:           store,

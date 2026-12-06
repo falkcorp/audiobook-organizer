@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/reach_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5c1d7a93-e2b4-4f68-a0d9-3b8e6f2c1a47
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -70,7 +70,7 @@ func seedRetired(snap tasks.Definition, kinds ...tasks.Kind) func(*testing.T, st
 func retiredDef(view rbac.Requirement) tasks.Definition {
 	return tasks.Task(kindRetired, tasks.TaskSpec[struct{}, struct{}]{
 		Title: "Retired gadget", Effects: tasks.ReadOnly(tasks.Res("batcave", "gadget")),
-		Perms:  tasks.Permissions{Start: rbac.Need(scopeRun), View: view},
+		Perms:  tasks.Permissions{Start: rbac.Need(scopeRun), View: view, Manage: rbac.Need(scopeRun)},
 		Resume: tasks.ResumeContinue, Run: func(*tasks.RC, struct{}) (struct{}, error) { return struct{}{}, nil }})
 }
 

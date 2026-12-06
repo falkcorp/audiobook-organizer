@@ -1,7 +1,7 @@
 // file: core/internal/executor/start.go
-// version: 1.5.1
+// version: 1.6.0
 // guid: 89eb5ff3-93fb-4a22-9970-d55b28fbbe40
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package executor
 
@@ -531,12 +531,29 @@ func (e *executor) systemChecker(module string) rbac.Checker {
 // modules, or pause the executor. A scope of another namespace is what the start
 // needed, not a right over the runs. "core" is a reserved module ID, so no
 // module's namespace is core's.
+//
+// It also holds the Perms.Manage scopes of the module's own kinds (never of a
+// TaskStarts kind), under the same namespace and AuthRequired filters: run
+// control asks for Manage AND the operation's own requirement (F5-18 M1), and a
+// module controls the runs of its own kinds as it did before Manage existed.
 func (e *executor) opsChecker(module string) rbac.Checker {
-	var keep []rbac.Permission
-	for _, p := range e.systemPerms(module) {
-		if ns, _, _ := strings.Cut(string(p), ":"); ns == module {
-			keep = append(keep, p)
+	perms := e.systemPerms(module)
+	for _, d := range e.defs {
+		if d.module == module {
+			perms = append(perms, d.c.Perms.Manage.Permissions()...)
 		}
+	}
+	var keep []rbac.Permission
+	for _, p := range perms {
+		if ns, _, _ := strings.Cut(string(p), ":"); ns != module || slices.Contains(keep, p) {
+			continue
+		}
+		if e.opts.Catalog != nil {
+			if spec, ok := e.opts.Catalog.Lookup(p); ok && spec.AuthRequired {
+				continue
+			}
+		}
+		keep = append(keep, p)
 	}
 	return authz.ForSystem(e.opts.Catalog, keep)
 }
