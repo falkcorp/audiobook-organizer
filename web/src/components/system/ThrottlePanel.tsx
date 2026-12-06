@@ -1,7 +1,7 @@
 // file: web/src/components/system/ThrottlePanel.tsx
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7d2f4c1e-3b9a-4e68-a5c0-91f6d8b2e473
-// last-edited: 2026-10-30
+// last-edited: 2026-12-06
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -21,7 +21,7 @@ import * as api from '../../services/api';
 import { BOOKS_PERMISSIONS } from '../../generated/permissions';
 import { useHasPermission } from '../../hooks/useLibraryPermission';
 
-/** The server route behind op starts (POST /operations/v2) asks for this. */
+/** The button's gate (HEAD's start floor). Core checks core.integrations.release-holds' own Start requirement on the start. */
 export const THROTTLE_RESET_PERMISSION = BOOKS_PERMISSIONS.SCAN;
 
 /** Holds last minutes to hours, so a slow poll is enough (the ask was ~4h). */

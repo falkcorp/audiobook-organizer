@@ -1,9 +1,10 @@
 // file: web/tests/e2e/diagnostics.spec.ts
-// version: 1.2.0
+// version: 1.3.0
 // guid: f61968fd-c902-4c58-ac4d-9b9a3511fa92
-// last-edited: 2026-09-11
+// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
+import { coreRunBody, coreTaskGlob } from './utils/coreTasks';
 import {
   generateTestBooks,
   setupMockApi,
@@ -79,28 +80,19 @@ async function setupAiResultsMocks(page: Page) {
   });
 
   let pollCount = 0;
-  await page.route('**/api/v1/operations/v2/op-2', async (route) => {
+  await page.route(coreTaskGlob('/runs/op-2'), async (route) => {
     pollCount++;
     const status = pollCount >= 2 ? 'completed' : 'running';
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          operation: {
-            id: 'op-2',
-            def_id: 'diagnostics.ai-analyze',
-            status,
-            progress_current: status === 'completed' ? 5 : pollCount,
-            progress_total: 5,
-            progress_message: status === 'completed' ? 'Complete' : 'Processing...',
-            error_message: null,
-            queued_at: new Date().toISOString(),
-          },
-          logs: [],
-        },
-      }),
-    });
+    return route.fulfill(
+      coreRunBody({
+        id: 'op-2',
+        def_id: 'diagnostics.ai-analyze',
+        status,
+        progress_current: status === 'completed' ? 5 : pollCount,
+        progress_total: 5,
+        progress_message: status === 'completed' ? 'Complete' : 'Processing...',
+      })
+    );
   });
 
   await page.route('**/api/v1/diagnostics/ai-results/op-2', async (route) => {
@@ -179,35 +171,19 @@ test.describe('Diagnostics', () => {
       return route.fallback();
     });
 
-    // Mock operation polling.
-    //
-    // This has to be the v2 route and the v2 body shape. It used to mock
-    // `**/api/v1/operations/op-1`, which the client has not called since the v1
-    // routes were retired -- it polls /operations/v2/:id via getOperationV2, and
-    // that helper throws unless the row sits under `data.operation`. The mock
-    // could never match, so the poll threw, and the assertions below were loose
-    // enough to pass anyway. That is the same blindness that let the bug this
-    // whole flow exists to catch live for six days.
-    await page.route('**/api/v1/operations/v2/op-1', async (route) => {
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: {
-            operation: {
-              id: 'op-1',
-              def_id: 'diagnostics.export',
-              status: 'completed',
-              progress_current: 11,
-              progress_total: 11,
-              progress_message: 'Export complete',
-              error_message: null,
-              queued_at: new Date().toISOString(),
-            },
-            logs: [],
-          },
-        }),
-      });
+    // Mock operation polling: core's GET /tasks/runs/:id, which getOperationV2
+    // reads and maps back to the page's row.
+    await page.route(coreTaskGlob('/runs/op-1'), async (route) => {
+      return route.fulfill(
+        coreRunBody({
+          id: 'op-1',
+          def_id: 'diagnostics.export',
+          status: 'completed',
+          progress_current: 11,
+          progress_total: 11,
+          progress_message: 'Export complete',
+        })
+      );
     });
 
     // Mock download endpoint

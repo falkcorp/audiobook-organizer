@@ -1,7 +1,7 @@
 // file: web/src/components/library/LibraryToolbar.tsx
-// version: 1.8.0
+// version: 1.8.1
 // guid: b2c3d4e5-f6a7-8901-bcde-f12345678901
-// last-edited: 2026-10-26
+// last-edited: 2026-12-06
 
 import { useState } from 'react';
 import {
@@ -162,8 +162,8 @@ export const LibraryToolbar = ({
   const closePresetsMenu = () => setPresetsMenuAnchor(null);
   const { toast } = useToast();
 
-  // TASK-115: DELETE /operations/v2/:id now answers 404 (not 204) for an id
-  // the registry has already finished with or never heard of — a race any
+  // TASK-115: a cancel (now POST /api/core/v1/tasks/runs/{id}/cancel) is refused
+  // for a run that has already finished or that the server never heard of — a race any
   // user can trigger by clicking Cancel right as the progress bar completes.
   // Report it instead of letting the rejection go unhandled, mirroring the
   // try/catch + toast pattern in ITunesImport.tsx's cancel button.

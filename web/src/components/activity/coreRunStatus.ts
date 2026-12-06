@@ -1,7 +1,7 @@
 // file: web/src/components/activity/coreRunStatus.ts
-// version: 0.1.0
+// version: 0.2.0
 // guid: b9c0893d-46a9-4c9c-b58f-e275c6e82ecd
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 // Not yet bound (F9-03 prep). What a core task-run state means to the Activity
 // frame, expressed as the frame's own status vocabulary, so F9-03 can hand the
@@ -9,7 +9,7 @@
 // the frame learning core's state list.
 //
 // Equivalence rule: every answer here equals the legacy answer (utils/
-// operationPolling, over generated/ops.ts) for the legacy status the state maps
+// operationPolling, over utils/runStatus.ts) for the legacy status the state maps
 // to in seams.d/F9-05-activity.md "Legacy status to core state". The shell's
 // own shellRunStatus is used where it agrees. It differs on one state:
 // awaiting_decision is the legacy interrupted_ask, which the frame treats as
@@ -46,12 +46,9 @@ const canceled = (status: string): boolean => status === 'canceled';
 export const coreActivityStatus: CoreActivityStatusModel = {
   isTerminal: (status) => shellRunStatus.isTerminal(status) || isAwaitingDecision(status),
   isInterrupted: (status) => isInterruptedRunState(status) || isAwaitingDecision(status),
-  // Retry is offered for failed, canceled and the interrupted family; completed is not.
-  isRetryable: (status) =>
-    shellRunStatus.isFailure(status) ||
-    canceled(status) ||
-    isInterruptedRunState(status) ||
-    isAwaitingDecision(status),
+  // Retry is offered only while a run awaits a decision (Decide resume): a core
+  // run view carries no params, so nothing else can be re-run as it was.
+  isRetryable: (status) => isAwaitingDecision(status),
   isQueued: shellRunStatus.isQueued,
   isSuccess: shellRunStatus.isSuccess,
   isFailure: shellRunStatus.isFailure,
