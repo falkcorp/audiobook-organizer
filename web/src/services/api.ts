@@ -1,7 +1,7 @@
 // file: web/src/services/api.ts
-// version: 2.214.0
+// version: 2.215.0
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 // API service layer for audiobook-organizer backend
 // Provides typed functions for all backend endpoints
@@ -5950,7 +5950,11 @@ export async function getOLDumpStatus(): Promise<OLDumpStatus> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to get OL dump status');
   }
-  return response.json();
+  // The handler answers inside the {data: …} envelope (since 2026-05-01).
+  // Returning the raw body left status, uploaded_files and downloads one level
+  // down, so the panel showed every dump as "No data" over a full store.
+  const body = await response.json();
+  return body?.data ?? body;
 }
 
 export async function startOLDumpDownload(
@@ -5965,7 +5969,8 @@ export async function startOLDumpDownload(
     if (!response.ok) {
       throw await buildApiError(response, 'Failed to start OL dump download');
     }
-    return response.json();
+    const body = await response.json();
+    return body?.data ?? body;
   });
 }
 
@@ -5979,7 +5984,8 @@ export async function startOLDumpImport(
       body: JSON.stringify({ types: types || ['editions', 'authors', 'works'] }),
     });
     if (!response.ok) throw await buildApiError(response, 'Failed to start OL dump import');
-    return response.json();
+    const body = await response.json();
+    return body?.data ?? body;
   });
 }
 
@@ -6013,7 +6019,8 @@ export async function uploadOLDump(
         xhr.upload.removeEventListener('progress', progressHandler);
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve(JSON.parse(xhr.responseText));
+        const body = JSON.parse(xhr.responseText);
+        resolve(body?.data ?? body);
       } else {
         let msg = 'Failed to upload dump file';
         try {
@@ -6043,7 +6050,8 @@ export async function deleteOLDumpData(): Promise<{ message: string }> {
   if (!response.ok) {
     throw await buildApiError(response, 'Failed to delete OL dump data');
   }
-  return response.json();
+  const body = await response.json();
+  return body?.data ?? body;
 }
 
 // Update management
