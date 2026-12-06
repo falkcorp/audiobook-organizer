@@ -1,5 +1,5 @@
 // file: internal/books/tasks_person_children_test.go
-// version: 0.1.3
+// version: 0.1.4
 // guid: 7b3d9e52-1c64-4f08-a5d7-3e0b8c2f6a91
 // last-edited: 2026-12-06
 
@@ -8,6 +8,7 @@ package books
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
@@ -41,8 +43,10 @@ import (
 // records the ones they hold (RunRecord.ChildrenChecked), and a declared child on
 // that list skips the system actor's requirement. This cell pins the resulting
 // verdict for the real parents' definitions: all 11 (parent, child) pairs are
-// ADMITTED for the owner and for a settings.manage person, and a person holding
-// the atom less core:system.manage cannot start the parents at all. The
+// ADMITTED for the owner and for a settings.manage person who also holds
+// books:scan; a person holding the atom alone is refused the start by the
+// app's start co-requirement (HEAD asked scan.trigger), and one holding it
+// less core:system.manage cannot start the parents at all. The
 // executor's TestChildrenChecked_* cells carry the rule's other rows (a person who
 // lacks one child's requirement, an undeclared child or grandchild, the record's
 // readers); the cutover cell TestIdentityCutover_SettingsManagersKeepSystemManage
@@ -85,9 +89,9 @@ func pcellChild(i, j int) tasks.Kind {
 type personStarter struct {
 	name string
 	who  scopeHolder
-	// refusedStart: the starter cannot start the parent at all (its Start asks
-	// for core:system.manage), so no child is ever enqueued.
-	refusedStart bool
+	// refusedStart: why the starter cannot start the parent at all, so no child
+	// is ever enqueued ("" when it can).
+	refusedStart string
 }
 
 func personStarters() []personStarter {
@@ -99,10 +103,16 @@ func personStarters() []personStarter {
 			noSys.held[p] = true
 		}
 	}
+	scan := scopeHolder{held: maps.Clone(person.held)}
+	scan.held["books:scan"] = true
 	return []personStarter{
-		{"owner", scopeHolder{all: true}, false},
-		{"settings.manage person", person, false},
-		{"settings.manage minus system.manage", noSys, true},
+		{"owner", scopeHolder{all: true}, ""},
+		{"settings.manage + books:scan person", scan, ""},
+		// The app's start co-requirement (task_start_corequirements.go): HEAD
+		// asked scan.trigger of all five parents, so settings.manage alone was
+		// refused there and is here.
+		{"settings.manage person", person, "lacks books:scan, the parent's start co-requirement"},
+		{"settings.manage minus system.manage", noSys, "lacks core:system.manage that the parent's Start requires"},
 	}
 }
 
@@ -341,6 +351,26 @@ func (p *personRegistration) checkParentSerialisation(all map[tasks.Kind]tasks.D
 	return nil
 }
 
+// pcellStartFloors gives each stand-in the start co-requirement row of the
+// real kind it copies, so the floor is part of the measured verdict too.
+func pcellStartFloors(o *app.Options) {
+	rows := make(map[tasks.Kind]tasks.StartCoRequirement, len(o.TaskStartCoRequirements))
+	for _, r := range o.TaskStartCoRequirements {
+		rows[r.Kind] = r
+	}
+	stand := func(as, real tasks.Kind) {
+		r := rows[real]
+		r.Kind = as
+		o.TaskStartCoRequirements = append(o.TaskStartCoRequirements, r)
+	}
+	for i, pr := range personPairs {
+		stand(pcellParent(i), pr.parent)
+		for j, ck := range pr.children {
+			stand(pcellChild(i, j), ck)
+		}
+	}
+}
+
 func sameKinds(a, b []tasks.Kind) bool {
 	a, b = slices.Clone(a), slices.Clone(b)
 	slices.Sort(a)
@@ -354,7 +384,7 @@ func TestPersonStartedParents_ChildrenAreJudged(t *testing.T) {
 		return
 	}
 	reg := &personRegistration{}
-	runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, func(*database.PebbleStore) {}, nil, nil,
+	runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, func(*database.PebbleStore) {}, pcellStartFloors, nil,
 		func(m module.Module) module.Module { reg.Module = m; return reg })
 	if reg.client == nil {
 		t.Fatal("no Deps.Tasks captured")
@@ -371,13 +401,13 @@ func TestPersonStartedParents_ChildrenAreJudged(t *testing.T) {
 			_, err := reg.client.Start(ctx, pcellParent(i), tasks.StartRequest{Mode: tasks.ModeRequestLive})
 			if err != nil {
 				t.Logf("person cell [%s] %s: START REFUSED: %v", st.name, pr.parent, err)
-				if !st.refusedStart {
+				if st.refusedStart == "" {
 					t.Errorf("[%s] %s: the start was refused: %v", st.name, pr.parent, err)
 				}
 				continue
 			}
-			if st.refusedStart {
-				t.Errorf("[%s] %s: the start was admitted, but the starter lacks core:system.manage that the parent's Start requires", st.name, pr.parent)
+			if st.refusedStart != "" {
+				t.Errorf("[%s] %s: the start was admitted, but the starter %s", st.name, pr.parent, st.refusedStart)
 			}
 			select {
 			case <-reg.done:
