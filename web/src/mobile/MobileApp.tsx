@@ -1,0 +1,93 @@
+// file: web/src/mobile/MobileApp.tsx
+// version: 1.0.0
+// guid: 54220891-10fe-401a-bfe1-962fad49ae70
+// last-edited: 2026-12-06
+//
+// The phone-first admin shell mounted at /m (docs/plans/2026-12-06-mobile-admin-pwa.md).
+// It renders OUTSIDE MainLayout: no desktop drawer, a bottom tab bar instead,
+// and safe-area padding so the installed home-screen app clears the notch and
+// the home indicator. Every screen talks to the same /api/v1 endpoints the
+// desktop UI uses, through services/api.ts.
+
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { AppBar, BottomNavigation, BottomNavigationAction, Box, Paper, Toolbar, Typography } from '@mui/material';
+import HomeIcon from '@mui/icons-material/Home';
+import RateReviewIcon from '@mui/icons-material/RateReview';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import TimelineIcon from '@mui/icons-material/Timeline';
+import { MobileHome } from './screens/MobileHome';
+import { MobileReviewQueue } from './screens/MobileReviewQueue';
+import { MobileDedup } from './screens/MobileDedup';
+import { MobileOps } from './screens/MobileOps';
+import { MobileBookDetail } from './screens/MobileBookDetail';
+import { activeTab, MOBILE_BASE } from './paths';
+
+const TABS = [
+  { path: `${MOBILE_BASE}`, label: 'Home', icon: <HomeIcon /> },
+  { path: `${MOBILE_BASE}/review`, label: 'Review', icon: <RateReviewIcon /> },
+  { path: `${MOBILE_BASE}/dupes`, label: 'Dupes', icon: <ContentCopyIcon /> },
+  { path: `${MOBILE_BASE}/ops`, label: 'Tasks', icon: <TimelineIcon /> },
+] as const;
+
+export default function MobileApp() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const tab = activeTab(location.pathname);
+  const title = TABS.find((t) => t.path === tab)?.label ?? 'Admin';
+
+  return (
+    <Box
+      sx={{
+        // App.tsx's outer frame is 100vh with overflow hidden (the desktop
+        // layout scrolls inside MainLayout), so this shell is its own scroller.
+        flex: 1,
+        width: '100%',
+        height: '100dvh',
+        overflowY: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        display: 'flex',
+        flexDirection: 'column',
+        bgcolor: 'background.default',
+      }}
+    >
+      <AppBar position="sticky" elevation={0} sx={{ pt: 'env(safe-area-inset-top)' }}>
+        <Toolbar variant="dense">
+          <Typography variant="h6" component="h1" noWrap>
+            {title}
+          </Typography>
+        </Toolbar>
+      </AppBar>
+
+      <Box
+        component="main"
+        sx={{
+          flex: 1,
+          px: 1.5,
+          py: 1.5,
+          // Room for the fixed tab bar plus the home indicator.
+          pb: 'calc(72px + env(safe-area-inset-bottom))',
+        }}
+      >
+        <Routes>
+          <Route index element={<MobileHome />} />
+          <Route path="review" element={<MobileReviewQueue />} />
+          <Route path="dupes" element={<MobileDedup />} />
+          <Route path="ops" element={<MobileOps />} />
+          <Route path="book/:id" element={<MobileBookDetail />} />
+          <Route path="*" element={<Navigate to={MOBILE_BASE} replace />} />
+        </Routes>
+      </Box>
+
+      <Paper
+        elevation={8}
+        sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, pb: 'env(safe-area-inset-bottom)' }}
+      >
+        <BottomNavigation value={tab} onChange={(_, value: string) => navigate(value)} showLabels>
+          {TABS.map((t) => (
+            <BottomNavigationAction key={t.path} value={t.path} label={t.label} icon={t.icon} />
+          ))}
+        </BottomNavigation>
+      </Paper>
+    </Box>
+  );
+}
