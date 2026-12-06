@@ -1,7 +1,7 @@
 // file: web/src/stores/useReviewStore.ts
-// version: 1.4.0
+// version: 1.4.1
 // guid: 1e9d4c72-8a36-4f50-b1c7-3d2e6a9b7c81
-// last-edited: 2026-10-18
+// last-edited: 2026-12-06
 
 import { create } from 'zustand';
 import * as api from '../services/api';
@@ -45,7 +45,7 @@ interface ReviewState {
   /** True while loadItems is in flight (for the page's loading state). */
   itemsLoading: boolean;
   /** setInterval handle for the count poller — kept here so it can be cleared
-   *  on stopPolling, mirroring useOperationsStore's _sseSource. */
+   *  on stopPolling, mirroring useOperationsStore's _liveTimer. */
   _pollTimer: ReturnType<typeof setInterval> | null;
 
   /** loadCount fetches the pending count + byKind breakdown (REST). */
@@ -54,7 +54,7 @@ interface ReviewState {
   loadItems: (filter?: ReviewItemsFilter) => Promise<void>;
   /** startPolling begins the count poller. Calling it again while a poller is
    *  already running is a no-op (guards against double-start across auth
-   *  transitions), mirroring useOperationsStore.openSSE's guard. */
+   *  transitions), mirroring useOperationsStore.startLiveUpdates's guard. */
   startPolling: (intervalMs?: number) => void;
   /** stopPolling tears down the count poller. */
   stopPolling: () => void;

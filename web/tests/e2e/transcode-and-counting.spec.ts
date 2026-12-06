@@ -1,9 +1,10 @@
 // file: web/tests/e2e/transcode-and-counting.spec.ts
-// version: 1.2.0
+// version: 1.3.0
 // guid: c3d4e5f6-a7b8-9012-cdef-345678901abc
-// last-edited: 2026-08-16
+// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
+import { coreProblemBody, coreRunBody, coreStartedBody, coreTaskGlob } from './utils/coreTasks';
 import {
   generateTestBooks,
   setupMockApi,
@@ -67,54 +68,39 @@ async function setupWithTranscode(
 
   await setupMockApi(page, { books, ...extra });
 
-  // Intercept the transcode trigger. Every start now goes through the generic
-  // POST /operations/v2 with a def_id, so this matches on the body rather than
-  // on a per-operation URL, and falls back for any other def_id so the shared
-  // mock still handles scans and organizes.
+  // Intercept the transcode trigger: core's start for books.library.transcode.
+  // Any other kind falls through to the shared mock.
   //
   // The delay is load-bearing: this mock used to resolve instantly, so the
   // button's 'Converting...' state came and went before any assertion could
   // observe it.
-  await page.route('**/api/v1/operations/v2', async (route) => {
+  await page.route(coreTaskGlob('/definitions/books.library.transcode/runs'), async (route) => {
     const req = route.request();
+    if (req.method() !== 'POST') return route.fallback();
     const body = JSON.parse(req.postData() || '{}');
-    if (req.method() !== 'POST' || body.def_id !== 'library.transcode') {
-      return route.fallback();
-    }
     transcodeStarted = true;
     transcodeBookId = body.params?.book_id;
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    return route.fulfill({
-      status: 202,
-      contentType: 'application/json',
-      body: JSON.stringify({ op_id: 'op-transcode-1' }),
-    });
+    return route.fulfill(coreStartedBody('op-transcode-1', 'books.library.transcode'));
   });
 
-  // Intercept operation status polling. GET /operations/v2/:id carries the
-  // operation under `data.operation` — getOperationV2 throws on any other
-  // shape — and uses the v2 progress_* field names.
+  // Intercept operation status polling: core's GET /tasks/runs/:id.
   let pollCount = 0;
-  await page.route('**/api/v1/operations/v2/op-transcode-1*', async (route) => {
+  await page.route(coreTaskGlob('/runs/op-transcode-1'), async (route) => {
     pollCount++;
     const status = pollCount >= 3 ? 'completed' : 'running';
     const progress = pollCount >= 3 ? 5 : Math.min(pollCount, 4);
-    const operation = {
-      id: 'op-transcode-1',
-      def_id: 'library.transcode',
-      status,
-      progress_current: progress,
-      progress_total: 5,
-      progress_message:
-        status === 'completed' ? 'Complete' : `Transcoding audio (${progress * 20}%)`,
-      error_message: null,
-      queued_at: new Date().toISOString(),
-    };
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: { operation, logs: [] } }),
-    });
+    return route.fulfill(
+      coreRunBody({
+        id: 'op-transcode-1',
+        def_id: 'library.transcode',
+        status,
+        progress_current: progress,
+        progress_total: 5,
+        progress_message:
+          status === 'completed' ? 'Complete' : `Transcoding audio (${progress * 20}%)`,
+      })
+    );
   });
 
   return { transcodeStarted: () => transcodeStarted, transcodeBookId: () => transcodeBookId };
@@ -589,17 +575,9 @@ test.describe('Transcode Error Handling', () => {
     const book = mp3Book();
     await setupMockApi(page, { books: [book] });
 
-    // Mock the transcode trigger to return a server error. Matches on def_id
-    // and falls back otherwise, so unrelated triggers still reach the shared
-    // mock rather than all failing with this one's error.
-    await page.route('**/api/v1/operations/v2', async (route) => {
-      const body = JSON.parse(route.request().postData() || '{}');
-      if (body.def_id !== 'library.transcode') return route.fallback();
-      return route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'ffmpeg not found on PATH' }),
-      });
+    // Mock the transcode start (core's books.library.transcode) to return a server error.
+    await page.route(coreTaskGlob('/definitions/books.library.transcode/runs'), async (route) => {
+      return route.fulfill(coreProblemBody(500, 'ffmpeg not found on PATH'));
     });
 
     await page.goto(bookPath(book.id));
@@ -615,15 +593,9 @@ test.describe('Transcode Error Handling', () => {
     const book = mp3Book();
     await setupMockApi(page, { books: [book] });
 
-    // Mock the transcode trigger to return 404; see the def_id note above.
-    await page.route('**/api/v1/operations/v2', async (route) => {
-      const body = JSON.parse(route.request().postData() || '{}');
-      if (body.def_id !== 'library.transcode') return route.fallback();
-      return route.fulfill({
-        status: 404,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'book not found' }),
-      });
+    // Mock the transcode start to return 404.
+    await page.route(coreTaskGlob('/definitions/books.library.transcode/runs'), async (route) => {
+      return route.fulfill(coreProblemBody(404, 'book not found'));
     });
 
     await page.goto(bookPath(book.id));

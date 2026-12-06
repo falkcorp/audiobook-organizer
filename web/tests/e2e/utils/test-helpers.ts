@@ -1,10 +1,18 @@
 // file: web/tests/e2e/utils/test-helpers.ts
-// version: 2.26.0
+// version: 2.27.0
 // guid: a1b2c3d4-e5f6-7890-abcd-e1f2a3b4c5d6
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 import { expect, Page } from '@playwright/test';
 import { BOOKS_PERMISSIONS } from '../../../src/generated/permissions';
+import {
+  CORE_TASKS,
+  coreRunBody,
+  coreStartedBody,
+  coreTimelineBody,
+  defIdOfKind,
+  startedKindOf,
+} from './coreTasks';
 import { coreAuthMockInstalled } from './mockCoreAuth';
 
 // Re-export setup mode helpers for convenience
@@ -245,10 +253,10 @@ export interface MockApiOptions {
     history?: MockOperation[];
     logs?: Record<string, MockOperationLog[]>;
     /**
-     * Rows served by `GET /api/v1/operations/timeline` — the only source the
-     * Activity page's "Active Operations" section reads. These are raw
-     * OperationV2 objects (def_id / progress_current / progress_message), not
-     * the legacy v1 shape used by `active`.
+     * Rows served by core's `GET /api/core/v1/tasks/timeline` — the only
+     * source the Activity page's "Active Operations" section reads. Written as
+     * OperationV2 rows (def_id / status / progress_current / progress_message);
+     * the mock turns each into a core run (utils/coreTasks.coreRunFrom).
      */
     timeline?: Array<Record<string, unknown>>;
   };
@@ -490,7 +498,13 @@ export async function setupMockApiRoutes(
     const url = new URL(request.url());
     const pathname = url.pathname;
     const method = request.method();
-    if (pathname.startsWith('/api/core/') && coreAuthMockInstalled.has(page)) {
+    // Core's task routes stay here even with the core auth mock installed: the
+    // operation fixtures live in this mock's state.
+    if (
+      pathname.startsWith('/api/core/') &&
+      !pathname.startsWith(`${CORE_TASKS}/`) &&
+      coreAuthMockInstalled.has(page)
+    ) {
       return route.fallback();
     }
     console.log(`[Mock API] ${method} ${pathname}`);
@@ -1094,7 +1108,7 @@ export async function setupMockApiRoutes(
     const reclassifyAs = pathname.match(/\/api\/v1\/authors\/(\d+)\/reclassify-as-narrator/);
     if (reclassifyAs && method === 'POST') {
       // 202 + the queued entities.author-reclassify op, like POST /authors/merge. The
-      // lane polls GET /operations/v2/<id>, which answers an undeclared id as a
+      // lane polls core's GET /tasks/runs/<id>, which answers an undeclared id as a
       // completed op.
       return route.fulfill(jsonResponse({ id: `reclassify-op-${reclassifyAs[1]}`, type: 'entities.author-reclassify', status: 'queued' }, 202));
     }
@@ -1301,10 +1315,10 @@ export async function setupMockApiRoutes(
     // Operations v2 timeline — the ONLY source useOperationsStore reads for the
     // Activity page's "Active Operations" section. api.getOperationTimeline
     // reads `body.data.operations`.
-    if (pathname === '/api/v1/operations/timeline' && method === 'GET') {
+    if (pathname === `${CORE_TASKS}/timeline` && method === 'GET') {
       const timeline =
-        (mockState.operations as { timeline?: unknown[] }).timeline || [];
-      return route.fulfill(jsonResponse({ data: { operations: timeline } }));
+        (mockState.operations as { timeline?: Array<Record<string, unknown>> }).timeline || [];
+      return route.fulfill(coreTimelineBody(timeline));
     }
 
     // Clear stale ops: drops every terminal op from the timeline, matching the
@@ -1331,21 +1345,16 @@ export async function setupMockApiRoutes(
       return route.fulfill(jsonResponse({ cleared, data: { cleared } }));
     }
 
-    // Cancel an operation: api.cancelOperation issues
-    // DELETE /operations/v2/<id>, then the page re-fetches the timeline, so
-    // drop the row here.
-    //
-    // This used to match /operations/<id>, the legacy route, which was retired
-    // once CancelOperationV2 learned to cancel an AI scan through the pipeline
-    // manager. A one-segment pattern cannot match the two-segment v2 path, so
-    // the DELETE fell through to the unhandled-endpoint branch, the row was
-    // never removed, and 'cancels running operation' failed on the assertion
-    // that the progress text had gone.
-    const cancelOp = pathname.match(/^\/api\/v1\/operations\/v2\/([^/]+)$/);
-    if (cancelOp && method === 'DELETE') {
+    // Cancel an operation: api.cancelOperation issues core's
+    // POST /tasks/runs/<id>/cancel, then the page re-fetches the timeline, so
+    // drop the row here. Specs that track no timeline row get the same 200.
+    const cancelOp = pathname.match(/^\/api\/core\/v1\/tasks\/runs\/([^/]+)\/cancel$/);
+    if (cancelOp && method === 'POST') {
+      const opId = decodeURIComponent(cancelOp[1]);
       const ops = mockState.operations as { timeline?: Array<Record<string, unknown>> };
-      ops.timeline = (ops.timeline || []).filter((op) => op.id !== cancelOp[1]);
-      return route.fulfill(jsonResponse({ message: 'cancelled' }));
+      const row = (ops.timeline || []).find((op) => op.id === opId);
+      ops.timeline = (ops.timeline || []).filter((op) => op.id !== opId);
+      return route.fulfill(coreRunBody({ ...(row || { id: opId }), id: opId, status: 'canceled' }));
     }
 
     // Activity feed. fetchActivity reads `body.data.{entries,total}`.
@@ -1499,14 +1508,14 @@ export async function setupMockApiRoutes(
       return route.fulfill(jsonResponse({ ...op, data: op }, status));
     }
 
-    // POST /operations/v2 — the generic trigger every start now goes through.
-    // The id is echoed under three keys because three callers read three
-    // different ones: `op_id` (triggerOp), `operation_id`
-    // (startBulkMetadataFetch, which reads `body.data`), and `id`.
-    if (pathname === '/api/v1/operations/v2' && method === 'POST') {
+    // POST /tasks/definitions/{kind}/runs — core's start, which every start
+    // in the SPA goes through (services/coreTasks.startKind). The kind is
+    // books.<def id> for a books op; the answer is {id, kind}.
+    const startedKind = startedKindOf(pathname);
+    if (startedKind && method === 'POST') {
       let body: Record<string, unknown> = {};
       try { body = request.postDataJSON() || {}; } catch { /* ignore */ }
-      const defId = String(body.def_id || '');
+      const defId = defIdOfKind(startedKind);
       const params = (body.params || {}) as Record<string, unknown>;
       let op: Record<string, unknown>;
       if (defId === 'library.organize') {
@@ -1524,52 +1533,40 @@ export async function setupMockApiRoutes(
       }
       op.def_id = defId;
       opStore.minted = { ...(opStore.minted || {}), [String(op.id)]: op };
-      const opId = String(op.id);
-      return route.fulfill(jsonResponse({ op_id: opId, id: opId, operation_id: opId }, 201));
+      return route.fulfill(coreStartedBody(String(op.id), startedKind));
     }
 
-    // GET /operations/v2/:id — ONE response carries the operation and its logs.
-    // getOperationV2 (api.ts:544) reads `data.operation` and throws on any
-    // other shape; getOperationLogs (api.ts:2093) reads `data.logs` off this
-    // same body, which is why there is no separate logs route to add.
-    //
-    // Deliberately served from the SAME mockState.operations store the v1
-    // handlers read, translating the fixtures' legacy field names on the way
-    // out. A row already in v2 shape (timeline fixtures are) short-circuits
-    // every `??` and passes through untouched, so no fixture had to change.
-    const getOpV2 = pathname.match(/^\/api\/v1\/operations\/v2\/([^/]+)$/);
-    if (getOpV2 && method === 'GET') {
-      const opId = decodeURIComponent(getOpV2[1]);
+    // GET /tasks/runs/:id and /tasks/runs/:id/log — served from the SAME
+    // mockState.operations store the other handlers read, so fixtures in the
+    // v1 or v2 row shapes need no change: coreRunFrom translates them.
+    const getRun = pathname.match(/^\/api\/core\/v1\/tasks\/runs\/([^/]+)(\/log)?$/);
+    if (getRun && method === 'GET') {
+      const opId = decodeURIComponent(getRun[1]);
+      if (getRun[2]) {
+        const f = maybeFailStatus(mockState.failures.operationLogs, 'Failed to fetch operation logs'); if (f) return f;
+        const logs = ((opStore.logs || {})[opId] || []) as Array<Record<string, unknown> | string>;
+        const lines = logs.map((l) =>
+          typeof l === 'string'
+            ? { at: new Date().toISOString(), level: 'info', message: l }
+            : {
+                at: String(l.created_at ?? l.timestamp ?? new Date().toISOString()),
+                level: String(l.level ?? 'info'),
+                message: String(l.message ?? ''),
+              }
+        );
+        return route.fulfill(jsonResponse({ lines }));
+      }
       const declared = [
         ...(opStore.active || []),
         ...(opStore.history || []),
         ...(opStore.timeline || []),
       ].find((o) => o.id === opId);
       // Fixture rows win over minted ones; the synthetic completed op is the
-      // last resort, mirroring what the v1 /status handler answered for an
-      // unknown id.
+      // last resort for an id no fixture declared.
       const src: Record<string, unknown> = declared
         || (opStore.minted || {})[opId]
         || { id: opId, type: 'scan', status: 'completed', progress: 100, total: 100 };
-      const operation = {
-        ...src,
-        id: opId,
-        def_id: src.def_id ?? src.type ?? 'library.scan',
-        status: src.status ?? 'running',
-        progress_current: src.progress_current ?? src.progress ?? 0,
-        progress_total: src.progress_total ?? src.total ?? 0,
-        progress_message: src.progress_message ?? src.message ?? '',
-        error_message: src.error_message ?? null,
-      };
-      const logs = (opStore.logs || {})[opId] || [];
-      return route.fulfill(jsonResponse({ operation, logs }));
-    }
-
-    // Generic cancel fallback for specs that do not track timeline rows. Same
-    // v2 path as the handler above — see its comment for why one segment is
-    // not enough.
-    if (pathname.match(/\/api\/v1\/operations\/v2\/[^/]+$/) && method === 'DELETE') {
-      return route.fulfill(jsonResponse({ message: 'Cancelled' }));
+      return route.fulfill(coreRunBody({ ...src, id: opId }));
     }
 
     // Dashboard endpoint

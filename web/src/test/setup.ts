@@ -1,7 +1,7 @@
 // file: web/src/test/setup.ts
-// version: 1.3.0
+// version: 1.3.1
 // guid: 8f9a0b1c-2d3e-4f5a-6b7c-8d9e0f1a2b3c
-// last-edited: 2026-11-06
+// last-edited: 2026-12-06
 
 // The /vitest entry registers the matchers on Vitest's expect and augments
 // Vitest's Assertion type; the bare import only augments the jest globals,
@@ -83,9 +83,8 @@ Object.defineProperty(global, 'localStorage', {
 
 // Mock EventSource (SSE) for tests. Mirrors the native readyState numbering
 // (0 CONNECTING / 1 OPEN / 2 CLOSED) and exposes the same static constants,
-// since store code (useOperationsStore's openSSE) branches on
-// `es.readyState === EventSource.CLOSED` to distinguish a transient,
-// auto-reconnecting drop from a terminal one.
+// so code that tells a transient, auto-reconnecting drop from a terminal one by
+// `es.readyState === EventSource.CLOSED` behaves as it does in a browser.
 //
 // It also OPENS, as a live connection does: onopen fires in a microtask after
 // construction (the caller assigns its handlers synchronously right after

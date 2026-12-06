@@ -1,7 +1,7 @@
 // file: web/src/services/api.repairs.test.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: 6f2d9a58-1b74-4c3e-8a06-d7e5b2c4f913
-// last-edited: 2026-10-07
+// last-edited: 2026-12-06
 //
 // The repairs client against a stubbed fetch, asserting on the request that
 // actually leaves the browser.
@@ -23,6 +23,7 @@ import {
   startRepairOwnerApply,
   startRepairPlan,
 } from './api';
+import { coreRunResponse } from '../test/coreRuns';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -182,7 +183,7 @@ describe('pollOperationV2 with a signal', () => {
   it('stops between polls when aborted', async () => {
     vi.useFakeTimers();
     fetchMock.mockImplementation(async () =>
-      jsonResponse(200, { data: { operation: { id: 'op-1', status: 'running' } } })
+      coreRunResponse('op-1', 'running')
     );
     const ctrl = new AbortController();
     const p = pollOperationV2('op-1', undefined, 1000, { signal: ctrl.signal });
