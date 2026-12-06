@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.118.0
+// version: 2.119.0
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -71,10 +71,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
-	// opscatalog is the one list of op bundles and of service-registry
-	// plugins (it replaced internal/plugins/plugins.go, 05-PR7): importing it
-	// links the five plugin packages, whose init() registers them.
-	"github.com/falkcorp/audiobook-organizer/internal/opscatalog"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/realtime"
@@ -1193,8 +1189,8 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		ScanStandDown:        server,
 	})
 
-	// Every op registration path -- the maintenance plugin, the adapted v2
-	// registrars and the native bundles of opscatalog.All -- runs through
+	// Every op registration path -- the maintenance plugin and the adapted v2
+	// registrars -- runs through
 	// registerAll. Failures are collected, and Start() refuses to come up
 	// with any (see opRegistrationErrs).
 	server.opRegistrationErrs = append(server.opRegistrationErrs, registerAll(server, server.opRegistry)...)
@@ -1866,13 +1862,12 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 //     appending one, so new v2 ops never touch this function. Every one of
 //     the RegisterOp call sites returns its error; this loop was once the
 //     single place that threw them away.
-//  3. the native ops v3 bundles of opscatalog.All, built from the server's
-//     catalog Deps (none exist yet; each port wave adds one).
 //
 // The service-registry plugins are not here: they register from the
-// container's PostInit. The startup catalog check (opCatalogGate) reads the
-// whole registry after that, with every v2 def wrapped by registry.FromV2
-// (Registry.Catalog), so adapted and native defs are validated together.
+// container's PostInit. The native ops v3 bundle list (opscatalog.All) and
+// the startup catalog check that read it were deleted at the F5-18 flip
+// (step 4a): no bundle was ever added, and core's task registry validates
+// the native kinds.
 func registerAll(s *Server, reg *opsregistry.Registry) []error {
 	var errs []error
 	maintPlugin := maintenanceplugin.New(s)
@@ -1890,25 +1885,7 @@ func registerAll(s *Server, reg *opsregistry.Registry) []error {
 			errs = append(errs, err)
 		}
 	}
-	bundles, err := opscatalog.Build(s.catalogDeps())
-	if err != nil {
-		lifecycleLog.Error("op catalog build: %v", err)
-		return append(errs, err)
-	}
-	for _, b := range bundles {
-		if err := opsregistry.RegisterBundle(reg, b); err != nil {
-			lifecycleLog.Error("op bundle %s register: %v", b.Plugin, err)
-			errs = append(errs, fmt.Errorf("bundle %s: %w", b.Plugin, err))
-		}
-	}
 	return errs
-}
-
-// catalogDeps builds the catalog's Deps from the server. It is empty until
-// the first native bundle needs a narrow store interface or a service; each
-// port wave adds the fields its bundles use, taken from s.store here.
-func (s *Server) catalogDeps() opscatalog.Deps {
-	return opscatalog.Deps{}
 }
 
 // outcomeLedgerOptions injects the settings the outcome ledger needs: how long
