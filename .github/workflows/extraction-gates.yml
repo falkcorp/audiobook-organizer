@@ -26,6 +26,12 @@
 #                         `unit-lifecycle`'s path triggers (09 §9.2.1), and
 #                         nightly from nightly.yml. It also runs F2-15's
 #                         cutover suite on that store (the /shaped subtests)
+#   production-shaped-store-r2  the same measurement on the store the R3 upgrade
+#                         floor boots: the frozen R2 fixture grown to the P1
+#                         counts (scripts/r2corpus/shapedr2), preceded by the
+#                         generator's own cell at a tenth of them. It runs on the
+#                         same triggers as production-shaped-store, whose R0-derived
+#                         store R3-02e-1 retires; this job is what remains
 #   r2-cutover-suite      F2-15: the cutover suite and the restore drill
 #                         (TestRollbackRestoreBootsPreviousBuild) on the R0
 #                         corpus and on the corpus the pre-freeze release's
@@ -155,7 +161,7 @@ jobs:
               while IFS= read -r f; do
                 case "$f" in
                   deploy/*|cmd/*|main.go|internal/backup/*|internal/updater/*|internal/server/server_lifecycle*.go|internal/books/cutover/*|core/kernel/*|core/internal/restoreswap/*) run=true ;;
-                  .github/workflows/extraction-gates.yml|.github/workflows/nightly.yml|scripts/r2corpus/gen_production_shaped.py|scripts/r2corpus/shaped/*|scripts/ci/run_production_shaped_store.sh|scripts/tests/test_gen_production_shaped.py|internal/books/production_shaped_test.go|internal/books/shaped_generator_test.go|internal/books/testdata/r2corpus/*|internal/books/cutover_suite_test.go|internal/books/testdata/shared_families.golden) run=true ;;
+                  .github/workflows/extraction-gates.yml|.github/workflows/nightly.yml|scripts/r2corpus/gen_production_shaped.py|scripts/r2corpus/shaped/*|scripts/ci/run_production_shaped_store.sh|scripts/tests/test_gen_production_shaped.py|internal/books/production_shaped_test.go|internal/books/shaped_generator_test.go|internal/books/testdata/r2corpus/*|internal/books/cutover_suite_test.go|internal/books/testdata/shared_families.golden|scripts/r2corpus/gen_r2_shaped_store.py|scripts/r2corpus/shapedr2/*|scripts/ci/run_production_shaped_store_r2.sh|scripts/tests/test_gen_r2_shaped_store.py|internal/books/production_shaped_r2_test.go|internal/books/shaped_r2_support_test.go|internal/books/shaped_r2_scale_test.go|internal/books/shaped_r2_identity_test.go|internal/books/r2store_fixture_test.go|internal/books/testdata/r2store/*|internal/books/testdata/r2store.json) run=true ;;
                 esac
               done <<<"$files"
             else
@@ -471,6 +477,61 @@ jobs:
           path: ${{ runner.temp }}/r2-shaped-out
           if-no-files-found: warn
 
+  # The R2-shaped scale gate (R3-02e-1's survivor). production-shaped-store above
+  # boots a store derived from the R0 corpus, which the R3 upgrade floor refuses,
+  # so it is retired with the cutover steps; this job grows the frozen R2 fixture
+  # (internal/books/testdata/r2store, the store R2 leaves behind and R3 boots) to
+  # the same P1 counts (scripts/r2corpus/shapedr2) and boots the current build on
+  # it. The body is scripts/ci/run_production_shaped_store_r2.sh, shared with
+  # nightly.yml: the generator's cell first (a tenth of the counts through the
+  # scale invariants and the mutants that must break them), then the full-size
+  # store, its boot_time.json and its invariants. 30 minutes, the cap 09 §9.2.10
+  # sets for every extraction-gates job (test_ci_classifier.py enforces it): the
+  # job took 15m02s in CI and 15m56s in the nightly on 2026-11-28.
+  production-shaped-store-r2:
+    name: production-shaped-store-r2
+    needs: changes
+    if: ${{ needs.changes.outputs.shaped == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go (no built-in cache)
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: Free runner disk
+        run: scripts/ci/free_runner_disk.sh
+
+      # Restore only: nightly.yml's production-shaped-store is plain's one
+      # saver (flavour table in ci.yml's header).
+      - name: Restore Go build cache (plain)
+        id: gocache
+        uses: ./.github/actions/go-build-cache/restore
+        with:
+          flavour: plain
+          save: never
+
+      - name: Install system packages
+        run: scripts/ci/apt_install.sh libtag1-dev
+
+      - name: Generate the R2-shaped store and measure the boot
+        env:
+          R2STORE_SHAPED_OUT: ${{ runner.temp }}/r2-shaped-r2-out
+        run: scripts/ci/run_production_shaped_store_r2.sh
+
+      - name: Upload boot_time.json and the generator report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-shaped-r2-boot-time
+          path: ${{ runner.temp }}/r2-shaped-r2-out
+          if-no-files-found: warn
+
   # F2-15 (05-storage §5S.10; 09 §9.3 "restore drill"): the cutover suite and
   # the restore drill on the R0 corpus and on the corpus the pre-freeze
   # release's binary booted and wrote into (rule 10). The pre-freeze binary is
@@ -537,7 +598,7 @@ jobs:
   # success, a failed or cancelled one fails this job.
   extraction-gates:
     name: extraction-gates
-    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, production-shaped-store, r2-cutover-suite]
+    needs: [changes, check-commits-build, dashboard-reference, boot-crash-matrix-abo, production-shaped-store, production-shaped-store-r2, r2-cutover-suite]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
