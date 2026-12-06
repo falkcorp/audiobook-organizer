@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/books_tasklists_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: c84e3a91-5d27-4b06-8e1f-a70b6d92c315
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -10,8 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"

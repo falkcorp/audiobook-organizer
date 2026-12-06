@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/runitems_concurrency_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 7a3d9c15-8e42-4b60-a1f7-d5e2c8b94f03
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -233,7 +233,7 @@ func TestRunCentralization_RunsItemsConcurrently(t *testing.T) {
 			failing++
 		}
 	}
-	p := &Plugin{store: fx.store}
+	p := &headPlugin{store: fx.store}
 	rep := &recordingReporter{}
 
 	if err := p.runCentralization(context.Background(), nil, rep); err != nil {
@@ -309,7 +309,7 @@ func TestRunCentralization_RunsItemsConcurrently(t *testing.T) {
 func TestRunCentralization_IgnoresAStaleCheckpoint(t *testing.T) {
 	fx := newCentralizeFixture(t, 10, 1)
 	fx.markImported(4)
-	p := &Plugin{store: fx.store}
+	p := &headPlugin{store: fx.store}
 
 	params := json.RawMessage(`{"processed_files":4,"total_files":10,"last_book_file_id":"f03-00"}`)
 	if err := p.runCentralization(context.Background(), params, &recordingReporter{}); err != nil {
@@ -334,7 +334,7 @@ func TestRunCentralization_IgnoresAStaleCheckpoint(t *testing.T) {
 // pending list is simply ignored; all three pending rows run.
 func TestRunCentralization_StalePositionPastTheEnd(t *testing.T) {
 	fx := newCentralizeFixture(t, 3, 1)
-	p := &Plugin{store: fx.store}
+	p := &headPlugin{store: fx.store}
 	params := json.RawMessage(`{"processed_files":50,"total_files":50}`)
 
 	if err := p.runCentralization(context.Background(), params, &recordingReporter{}); err != nil {
@@ -369,7 +369,7 @@ func TestRunCentralization_StampsLivenessPerFile(t *testing.T) {
 	const files = 30
 	fx := newCentralizeFixture(t, 1, files)
 	fx.probe = newOverlapProbe(1) // one group: nothing to overlap with, do not park
-	p := &Plugin{store: fx.store}
+	p := &headPlugin{store: fx.store}
 	rep := &livenessReporter{}
 
 	if err := p.runCentralization(context.Background(), nil, rep); err != nil {
@@ -396,7 +396,7 @@ func TestRunCentralization_FilesOfOneTorrentNeverRunTogether(t *testing.T) {
 	fx.shareTorrent("aaaa000000000000000000000000000000000001", id(0, 0), id(0, 1), id(0, 2), id(1, 0), id(1, 1), id(1, 2))
 	fx.shareTorrent("bbbb000000000000000000000000000000000002", id(2, 0), id(2, 1))
 	fx.shareTorrent("cccc000000000000000000000000000000000003", id(2, 2), id(3, 0), id(3, 1), id(3, 2))
-	p := &Plugin{store: fx.store}
+	p := &headPlugin{store: fx.store}
 
 	if err := p.runCentralization(context.Background(), nil, &recordingReporter{}); err != nil {
 		t.Fatalf("runCentralization: %v", err)
