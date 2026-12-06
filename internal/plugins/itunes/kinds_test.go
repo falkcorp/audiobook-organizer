@@ -1,7 +1,7 @@
 // file: internal/plugins/itunes/kinds_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: a1fcd2d0-c62f-43f2-93fa-03255721f374
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package itunes
 
@@ -15,9 +15,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // modeHost is a taskstest.FakeRun in the mode a test chooses (FakeRun is pinned
@@ -55,56 +52,40 @@ func TestITunesKinds_Conformance(t *testing.T) {
 	taskstest.Conformance(t, (&Plugin{}).Kinds(KindDeps{}, nil)...)
 }
 
-// TestITunesKinds_MatchHEADDefs: the native kind compared with the HEAD
-// definition it came from and with literal values (rule R8). A drift of either
-// side fails.
+// TestITunesKinds_MatchHEADDefs: the native kind compared with the literal
+// values of the HEAD definition it came from (rule R8; the v2 def itself was
+// deleted at the flip).
 func TestITunesKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
-	defs := p.Kinds(KindDeps{}, nil)
-	require.Len(t, defs, 1, "itunes converts one definition; itunes.import is an excluded stub (F5-13)")
-	head := p.positionSyncDef()
-	require.Equal(t, "itunes.position-sync", head.ID)
+	defs := (&Plugin{}).Kinds(KindDeps{}, nil)
+	require.Len(t, defs, 1, "itunes converts one definition; itunes.import was an excluded stub (F5-13)")
 
 	d := defs[0]
-	require.Equal(t, tasks.Kind("books."+head.ID), d.Kind())
+	require.Equal(t, tasks.Kind("books.itunes.position-sync"), d.Kind())
 	_, err := tasks.ParseKind(string(d.Kind()))
 	require.NoError(t, err)
 	c := tasks.CommonOf(d)
 
-	require.Equal(t, "iTunes Position Sync", head.DisplayName)
-	require.Equal(t, head.DisplayName, c.Title)
-	require.Equal(t, "Sync reading positions between iTunes bookmarks and the app.", head.Description)
-	require.Equal(t, head.Description, c.Help, "Help is HEAD's Description verbatim")
-
+	require.Equal(t, "iTunes Position Sync", c.Title)
+	require.Equal(t, "Sync reading positions between iTunes bookmarks and the app.", c.Help)
 	// HEAD ResumeRequeue maps to FromZero (rule R5).
-	require.Equal(t, sdk.ResumeRequeue, head.ResumePolicy)
 	require.Equal(t, tasks.ResumeFromZero, c.Resume)
-	require.Equal(t, registry.PriorityNormal, head.DefaultPriority)
 	require.Equal(t, tasks.PriorityNormal, c.Priority)
-	require.Equal(t, 30*time.Minute, head.Timeout)
 	require.Equal(t, 30*time.Minute, c.Timeout)
 	require.Zero(t, c.ProgressTimeout)
-	require.False(t, head.NoWarmupWait)
 	require.Equal(t, []tasks.ReadySignal{"books.memdb"}, c.Ready)
-	require.Equal(t, "itunes.position-sync", head.ConcurrencyKey)
 	require.Equal(t, tasks.Key("books.itunes.position-sync"), c.ConcurrencyKey)
 	require.Empty(t, c.NotWhile)
 	require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
 
-	// HEAD declares no Writes, no Preview and no write capability, and the body
+	// HEAD declared no Writes, no Preview and no write capability, and the body
 	// writes nothing: ReadOnly, no declared reads (rule R7).
-	require.Empty(t, head.Writes)
 	require.True(t, c.Effects.IsReadOnly())
 	require.Empty(t, c.Effects.WriteSet())
 	require.Empty(t, c.Effects.ReadSet())
 	require.Empty(t, c.Effects.DeleteSet())
 
-	// HEAD has no Permissions: settings.manage (rule R6).
-	require.Empty(t, head.Permissions)
+	// HEAD had no Permissions: settings.manage (rule R6), spelled out.
 	require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
-	require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
-	// The scopes of the settings.manage atom, spelled out: the requirement above
-	// is compared with the code's own copy, which would pass a dropped scope.
 	require.Equal(t, rbac.AllOf(
 		"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",
 		"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
@@ -137,7 +118,7 @@ func TestITunesKinds_WritesThroughShell(t *testing.T) {
 	for _, d := range p.Kinds(KindDeps{}, nil) {
 		require.True(t, tasks.CommonOf(d).Effects.IsReadOnly(), "%s must declare ReadOnly", d.Kind())
 	}
-	want := p.runPositionSync(context.Background(), nil, nil)
+	want := positionSyncCore()
 	require.Error(t, want)
 	require.Equal(t, errNotImplemented("itunes.position-sync").Error(), want.Error())
 
@@ -146,7 +127,7 @@ func TestITunesKinds_WritesThroughShell(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := runNative(t, d, mode, "")
 			require.Error(t, err, "the stub must never report success")
-			require.Equal(t, want.Error(), err.Error(), "native and HEAD shells refuse with the same error")
+			require.Equal(t, want.Error(), err.Error(), "the native kind refuses with HEAD's error")
 		})
 	}
 	// HEAD ignored its params: so does the native shell, mode keys included (the
