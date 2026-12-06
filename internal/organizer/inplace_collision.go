@@ -160,7 +160,7 @@ func (r *InPlaceResolution) adopted() bool {
 // (link(2)/EEXIST) stays the backstop against writers outside organize.
 //
 // Striped rather than a map of per-path mutexes so memory stays fixed over a
-// library-scale run. This is a NEW lock, deliberately not organizeBooksOpts'
+// library-scale run. This is a NEW lock, deliberately not organizeBooksHeld'
 // pathMu, which guards the detection-only DEC-11 claim map and must not start
 // serializing file I/O.
 const inPlaceDestStripes = 256
