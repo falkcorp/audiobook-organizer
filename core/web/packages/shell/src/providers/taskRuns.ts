@@ -1,7 +1,7 @@
 // file: core/web/packages/shell/src/providers/taskRuns.ts
-// version: 0.1.0
+// version: 0.2.0
 // guid: e51fa8db-303a-4f49-b0fa-f53fbbb9e5a6
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 // The wire shape of a task run and the state helpers over it (07 §7.11, FE5-6:
 // the shell's Activity page, operations indicator and tracker get their own
@@ -86,6 +86,20 @@ export interface TaskRunWire {
    * read time, never stored, and absent for every other run.
    */
   end_held?: string;
+  /**
+   * Where the run appears: "alert" (the bell and the activity timeline) or
+   * "activity" (the timeline only), the kind's Notify resolved by the run's
+   * trigger (a kind that sets none is an alert when started by hand and quiet
+   * when the system started it). Only GET /runs and /timeline carry it; the
+   * realtime stream does not.
+   */
+  notify?: 'alert' | 'activity';
+  /**
+   * The stored error text behind `reason` for a failed, timed-out, canceled or
+   * dropped run, at most about 4 KB. Blank unless the caller holds
+   * core:users.view (the server redacts it, like `current`). REST only.
+   */
+  error?: string;
 }
 
 /**

@@ -1,5 +1,5 @@
 // file: web/src/services/coreTasks.ts
-// version: 1.0.0
+// version: 1.1.0
 // guid: 0c7e4b19-58a2-4d36-9f1e-a3b6c2d8e471
 // last-edited: 2026-12-06
 
@@ -390,6 +390,31 @@ export async function getRunLog(id: string, limit = 100): Promise<TaskLogLine[]>
     'Failed to fetch the run log'
   );
   return body?.lines ?? [];
+}
+
+/** GET /runs/{id}/log?tail=: the run's last `tail` lines (1..1000) and its total line count. */
+export async function getRunLogTail(
+  id: string,
+  tail = 100
+): Promise<{ lines: TaskLogLine[]; total: number }> {
+  const body = await settle<{ lines?: TaskLogLine[] | null; total?: number }>(
+    core().GET('/api/core/v1/tasks/runs/{id}/log', {
+      params: { path: { id } },
+      ...withQuery({ tail: Math.min(Math.max(1, Math.trunc(tail)), 1000) }),
+    }),
+    'Failed to fetch the run log'
+  );
+  const lines = body?.lines ?? [];
+  return { lines, total: body?.total ?? lines.length };
+}
+
+/**
+ * The URL of GET /runs/{id}/log/download: the whole log as a text attachment.
+ * A plain link: the browser's download manager streams it with the session
+ * cookie, so the page never holds the log.
+ */
+export function runLogDownloadUrl(id: string): string {
+  return `/api/core/v1/tasks/runs/${encodeURIComponent(id)}/log/download`;
 }
 
 /** GET /definitions. */

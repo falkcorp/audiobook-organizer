@@ -1,7 +1,7 @@
 // file: core/tasks/definition.go
-// version: 1.3.0
+// version: 1.4.0
 // guid: 91c4b2c9-bbf5-484e-b81c-2622f4951d42
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package tasks
 
@@ -169,6 +169,31 @@ const (
 	NotifyAlert    Notify = iota + 1 // the bell badge and the activity timeline
 	NotifyActivity                   // the activity timeline only
 )
+
+// For is where a run started by t appears: n itself when the definition set
+// one, otherwise the zero value's rule, NotifyAlert for a manual start and
+// NotifyActivity for every start the system made (a schedule, the window, a
+// parent, a resume, the outbox, a debounce flush).
+func (n Notify) For(t Trigger) Notify {
+	if n != 0 {
+		return n
+	}
+	if t == TriggerManual {
+		return NotifyAlert
+	}
+	return NotifyActivity
+}
+
+// String is the wire word: "alert", "activity", or "" for the zero value.
+func (n Notify) String() string {
+	switch n {
+	case NotifyAlert:
+		return "alert"
+	case NotifyActivity:
+		return "activity"
+	}
+	return ""
+}
 
 // ReadySignal is a readiness component a definition waits for before
 // dispatch (05-health §5H.3.1).

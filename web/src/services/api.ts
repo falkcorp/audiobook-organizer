@@ -1,5 +1,5 @@
 // file: web/src/services/api.ts
-// version: 2.216.0
+// version: 2.217.0
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
 // last-edited: 2026-12-06
 
@@ -677,7 +677,7 @@ export interface OperationV2 {
   display_name: string;
   status: OperationV2Status;
   priority: number;
-  /** 0 = alert (bell + activity), 1 = activity only. Core carries no level: always 0. */
+  /** 0 = alert (bell + activity), 1 = activity only: core's run notify ("alert" | "activity"). */
   notify_level: number;
   progress_current: number | null;
   progress_total: number | null;
@@ -689,7 +689,10 @@ export interface OperationV2 {
   queued_at: string;
   started_at: string | null;
   completed_at: string | null;
-  /** Core's reason token for a failed or timed-out run; the details are in its log. */
+  /**
+   * Why a failed or timed-out run ended: core's stored error text when the caller
+   * may read it (core:users.view), else core's reason token.
+   */
   error_message: string | null;
   resume_count: number;
   trace_id: string | null;
@@ -712,7 +715,7 @@ export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
     display_name: defId,
     status: coreTasks.legacyStatusOf(run.state) as OperationV2Status,
     priority: 0,
-    notify_level: 0,
+    notify_level: run.notify === 'activity' ? 1 : 0,
     progress_current: run.done ?? null,
     progress_total: run.total ?? null,
     progress_message: progress,
@@ -724,7 +727,7 @@ export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
     started_at: run.started ?? null,
     completed_at: run.finished ?? null,
     error_message:
-      run.reason && (run.state === 'failed' || run.state === 'timed_out') ? run.reason : null,
+      run.state === 'failed' || run.state === 'timed_out' ? run.error || run.reason || null : null,
     resume_count: 0,
     trace_id: null,
     span_id: null,
@@ -3154,14 +3157,13 @@ export async function optimizeDatabase(): Promise<OptimizeDatabaseResult> {
 }
 
 /**
- * getOperationLogs reads a run's log (GET /api/core/v1/tasks/runs/{id}/log) as
- * the SPA's log rows, the most recent `limit` lines. Core pages a log from its
- * start, so this reads up to the route's cap and keeps the tail.
+ * getOperationLogs reads a run's log (GET /api/core/v1/tasks/runs/{id}/log?tail=)
+ * as the SPA's log rows: the most recent `limit` lines (1..1000; 0 or less asks
+ * for the cap), however long the log is. Row ids count from the log's start.
  */
 export async function getOperationLogs(id: string, limit = 50): Promise<OperationLog[]> {
-  const lines = await coreTasks.getRunLog(id, 1000);
-  const tail = limit > 0 ? lines.slice(-limit) : lines;
-  const offset = lines.length - tail.length;
+  const { lines: tail, total } = await coreTasks.getRunLogTail(id, limit > 0 ? limit : 1000);
+  const offset = total - tail.length;
   return tail.map((l, i) => ({
     id: offset + i + 1,
     operation_id: id,
@@ -3180,6 +3182,11 @@ export async function getOperationLogsTail(id: string, tail: number): Promise<Op
 export async function cancelOperation(id: string): Promise<void> {
   await coreTasks.cancelRun(id);
 }
+/** The URL of a run's whole log as a text file (GET /api/core/v1/tasks/runs/{id}/log/download). */
+export function operationLogDownloadUrl(id: string): string {
+  return coreTasks.runLogDownloadUrl(id);
+}
+
 
 /**
  * discardOperation deletes the record of a run nothing is executing any more
