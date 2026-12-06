@@ -1,7 +1,7 @@
 // file: internal/arch/core_key_names_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: abe6650e-8365-489d-8e43-6c768e14351c
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package arch
 
@@ -180,7 +180,7 @@ func loadAppNames(t *testing.T, root string) appNames {
 			n.families = append(n.families, f.Prefix)
 		}
 	}
-	for _, l := range readListFile(t, filepath.Join(root, "internal", "server", "testdata", "op_ids.golden")) {
+	for _, l := range readListFile(t, filepath.Join(root, "internal", "books", "cutover", "kindrename", "testdata", "head_op_ids.golden")) {
 		n.exact[l] = true
 	}
 	for _, l := range reviewedAppLiterals {

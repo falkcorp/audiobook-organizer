@@ -1,7 +1,7 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.6
+// version: 1.6.7
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -269,7 +269,6 @@ var layerOf = map[string]int{
 	"internal/books/writer/writertest":    0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
 	"internal/metabatch":                  4, // computed: max of imports=4, floored at 3
 	"internal/operations/registry":        4, // table: jobs
-	"internal/opscatalog":                 4, // computed: max of imports=4 (registry, internal/plugins/*); the one list of op bundles (05-PR7)
 	"internal/plugins":                    4, // family: internal/plugins/* is jobs
 	"internal/plugins/acoustid":           4, // family: internal/plugins/* is jobs
 	"internal/plugins/dedup":              4, // family: internal/plugins/* is jobs
