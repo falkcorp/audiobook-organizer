@@ -1,7 +1,7 @@
 // file: internal/chapterreview/review.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: b47e2c90-1d6a-4f83-9e5b-72a0c8d1f354
-// last-edited: 2026-12-03
+// last-edited: 2026-12-06
 
 // Package chapterreview builds the list of books whose chapters need a human's
 // eye: the ones that only have the per-file fallback, the ones whose stored
@@ -226,7 +226,7 @@ type bookFiles struct {
 
 // Derive builds every row of the queue, unfiltered and unsorted: each book with
 // at least one reason. It is the expensive half of a request: Index caches it,
-// and Select cuts a page out of it.
+// and table.Select cuts a page out of it.
 func Derive(ctx context.Context, d Deps) ([]Row, error) {
 	if err := d.validate(); err != nil {
 		return nil, err
@@ -410,16 +410,6 @@ func lengthsMatchFiles(chapters []database.Chapter, files []database.BookFileCor
 		}
 	}
 	return true
-}
-
-// Select filters, counts, sorts and pages derived rows. It builds a fresh table
-// (table.go) of rows on every call, so it is for one-off use over rows nobody else
-// holds; a server answers from Index, which builds the table once per derivation.
-// It does not modify rows and the Rows it returns are copies of the structs; the
-// slices and Refusal inside them are shared with rows and must be treated as
-// read-only.
-func Select(rows []Row, q Query) Result {
-	return newTable(rows).Select(q)
 }
 
 // classify decides which reasons apply to one book. bf has at least one file.

@@ -1,7 +1,7 @@
 // file: internal/chapterreview/review_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5e0a7c34-d812-4b69-83f1-9c4e2a6b10d7
-// last-edited: 2026-12-03
+// last-edited: 2026-12-06
 
 package chapterreview
 
@@ -348,7 +348,7 @@ func build(ctx context.Context, d Deps, q Query) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Select(rows, q), nil
+	return newTable(rows).Select(q), nil
 }
 
 func reasonsOf(res Result) map[string][]string {
@@ -753,7 +753,7 @@ func TestSelect_DoesNotReorderOrModifyItsInput(t *testing.T) {
 		before[i] = r.BookID
 	}
 	for _, q := range []Query{{Sort: SortDuration, Desc: true}, {Sort: SortFiles}, {Reason: ReasonRefused}, {Offset: 2, Limit: 3}} {
-		Select(rows, q)
+		newTable(rows).Select(q)
 	}
 	for i, r := range rows {
 		if r.BookID != before[i] {
