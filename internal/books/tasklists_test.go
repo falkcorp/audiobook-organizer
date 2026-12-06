@@ -320,17 +320,7 @@ func (listsPlanRows) PlannedRow(context.Context, tasks.RunID, string) (json.RawM
 // the piece that will. An entry fails the test the moment its kind appears in the
 // lists, so the table shrinks as the builders land and nothing is silently
 // dropped.
-var notYetBuilt = map[tasks.Kind]string{
-	// acoustid.scan is built by the acoustid list and withheld by bookTaskLists
-	// (withheldKinds), not scheduled: HEAD runs it from the UI only.
-	"books.acoustid.scan": "A6d gated dedup engine (F5-04 seam)",
-	// library-optimize enqueues acoustid.scan, so it is withheld with it.
-	"books.maintenance.library-optimize": "A6d gated dedup engine (enqueues books.acoustid.scan)",
-	// the dedup list: the real boot wires the dedup inputs (DedupEnabled) with
-	// the gated engine.
-	"books.dedup.label-refinement": "dedup inputs, wired with the gated engine (TODO-F5-18-GATED-ENGINE)",
-	"books.dedup.llm-review":       "dedup inputs, wired with the gated engine (TODO-F5-18-GATED-ENGINE)",
-}
+var notYetBuilt = map[tasks.Kind]string{}
 
 // scheduleSig is what a schedule reports through its accessors. tasks.CommonOf
 // deep-copies the Schedule (a definition and its caller never share one), so
@@ -379,11 +369,6 @@ func TestF5_ScheduledKindsRegistered(t *testing.T) {
 		return
 	}
 	in := listsFixture(t)
-	// The real boot leaves DedupEnabled false until the gated dedup engine
-	// lands (TODO-F5-18-GATED-ENGINE), so the fixture does too: notYetBuilt
-	// describes what the real module registers. The dedup list's own schedules
-	// are TestF5_DedupListFollowsDedupEnabled's and the dedup package's.
-	in.DedupEnabled = false
 	defs, err := bookTaskLists(in)
 	require.NoError(t, err)
 

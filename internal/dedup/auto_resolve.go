@@ -1,7 +1,7 @@
 // file: internal/dedup/auto_resolve.go
-// version: 1.20.0
+// version: 1.21.0
 // guid: 6d1e9b52-4f70-4c83-a2b9-1e5c8d0f7a34
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -234,7 +234,7 @@ func (de *Engine) AutoResolveCertain(ctx context.Context, apply bool, maxMerges,
 			continue
 		}
 
-		winnerID, mergeErr := de.autoMergeCertain(c)
+		winnerID, mergeErr := de.autoMergeCertain(ctx, c)
 		if errors.Is(mergeErr, merge.ErrITunesProtected) {
 			res.RefusedITunes++
 			logger.WarnCtx(ctx, "dedup auto-resolve refused: a book has a file under the active iTunes library",
@@ -391,7 +391,7 @@ func (de *Engine) autoResolveEligible(c database.DedupCandidate, bookA, bookB *d
 // SAME journal key with the authoritative winner/loser + snapshot timestamps; a
 // patch failure is logged (the provisional entry already stands) rather than
 // unwinding a completed merge.
-func (de *Engine) autoMergeCertain(c database.DedupCandidate) (string, error) {
+func (de *Engine) autoMergeCertain(ctx context.Context, c database.DedupCandidate) (string, error) {
 	tag := "dedup:merge-survivor:auto-certain"
 
 	// The baseline capture, provisional-journal write, merge, and journal patch
@@ -399,7 +399,7 @@ func (de *Engine) autoMergeCertain(c database.DedupCandidate) (string, error) {
 	// was the only reversible merge in the system; the review lane's merge
 	// wrote no journal at all. Sharing the sequence is what makes
 	// reversibility a property of the engine instead of a habit of one caller.
-	result, _, err := de.MergeJournaled(c.ID, c.EntityAID, c.EntityBID, "", tag)
+	result, _, err := de.mergeJournaled(ctx, c.ID, c.EntityAID, c.EntityBID, "", tag)
 	if err != nil {
 		return "", err
 	}
@@ -411,13 +411,13 @@ func (de *Engine) autoMergeCertain(c database.DedupCandidate) (string, error) {
 	}
 
 	// Mark the candidate merged so it drops off the pending/review tab.
-	if err := de.embedStore.UpdateCandidateStatus(c.ID, "merged"); err != nil {
+	if err := de.updateCandidateStatus(ctx, c.ID, "merged"); err != nil {
 		slog.Error("dedup auto-resolve: mark candidate merged failed", "candidate", c.ID, "err", err)
 	}
 
 	// Tag the survivor with the auto-certain provenance suffix (distinct from
 	// the LLM-verdict :llm-auto suffix so the two tiers are filterable apart).
-	if err := database.EnsureSingletonBookTag(
+	if err := de.ensureSingletonBookTag(ctx,
 		de.bookStore, winnerID, "dedup:merge-survivor", tag, "system",
 	); err != nil {
 		slog.Error("dedup auto-resolve: tag survivor failed", "winner", winnerID, "err", err)
@@ -425,7 +425,7 @@ func (de *Engine) autoMergeCertain(c database.DedupCandidate) (string, error) {
 
 	// Clean up residual pending candidates referencing either merged-away book
 	// so they don't drift into the stale-candidate backlog.
-	de.CleanupCandidatesAfterMerge([]string{loserID})
+	de.cleanupCandidatesAfterMerge(ctx, []string{loserID})
 
 	slog.Info("dedup auto-resolve merged CERTAIN pair",
 		"candidate", c.ID, "winner", winnerID, "loser", loserID)
@@ -668,7 +668,7 @@ func (de *Engine) UnmergeAuto(journalKey string) error {
 	// failure; there is nothing a retry could revert it to.
 	if !revertFailed {
 		entry.UndoneAt = time.Now().UnixNano()
-		if _, err := de.putJournal(*entry); err != nil {
+		if _, err := de.putJournal(context.Background(), *entry); err != nil {
 			errs = append(errs, fmt.Sprintf("journal entry not marked undone (a repeat would not be refused): %v", err))
 		}
 	}

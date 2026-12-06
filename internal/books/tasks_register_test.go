@@ -52,13 +52,7 @@ func writeTaskLedger(t *testing.T, kinds []tasks.Kind) {
 // fixture's live-shaped inputs.
 func listKinds(t *testing.T) []tasks.Kind {
 	t.Helper()
-	in := listsFixture(t)
-	// The real boot does not wire the dedup inputs yet (taskInputsFrom leaves
-	// DedupEnabled false until the gated dedup engine lands,
-	// TODO-F5-18-GATED-ENGINE), and the kernel requires every ledger kind to be
-	// registered, so the ledger follows the real boot.
-	in.DedupEnabled = false
-	defs, err := bookTaskLists(in)
+	defs, err := bookTaskLists(listsFixture(t))
 	require.NoError(t, err)
 	var kinds []tasks.Kind
 	for _, d := range defs {
