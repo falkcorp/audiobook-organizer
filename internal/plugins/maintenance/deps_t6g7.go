@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g7.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 91c4e7a2-3d58-4b60-a1f9-5e08c27d6b43
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -240,6 +240,16 @@ func (s *booksT6G7Store) GetAllBooksCore(limit, offset int) ([]database.BookCore
 	return s.reads.GetAllBooksCore(limit, offset)
 }
 
+// GetAllBookFilesCoreComplete is the optional BookCompletenessReader capability
+// (reparse-file-intros), resolved as HEAD resolves it; a store without it refuses.
+func (s *booksT6G7Store) GetAllBookFilesCoreComplete() ([]database.BookFileCore, error) {
+	r, err := srcCap[database.BookCompletenessReader](s.reads, "complete book_file listing")
+	if err != nil {
+		return nil, err
+	}
+	return r.GetAllBookFilesCoreComplete()
+}
+
 func (s *booksT6G7Store) GetAllBooksCoreComplete(limit, offset int) ([]database.BookCore, error) {
 	return s.reads.GetAllBooksCoreComplete(limit, offset)
 }
@@ -407,6 +417,22 @@ func (w *booksT6G7Writer) ModifyBook(id string, fn func(*database.Book) error) (
 		return e
 	})
 	return b, err
+}
+
+// ReparseBookFileIntro is the optional BookFileIntroReparser capability
+// (reparse-file-intros); a store without it refuses at the call. The outcome is
+// the store's even when err is set: IntroReparseWrote with an error means applied
+// but not confirmed durable, which the core counts apart from a failure.
+func (w *booksT6G7Writer) ReparseBookFileIntro(bookID, fileID string, decide func(database.IntroReparseRow) (*database.IntroParse, bool)) (out database.IntroReparseOutcome, err error) {
+	err = w.gate.do(runless(), "ReparseBookFileIntro", bookRef(bookID), func(context.Context) error {
+		r, e := srcCap[database.BookFileIntroReparser](w.src, "per-file intro re-parse writer")
+		if e != nil {
+			return e
+		}
+		out, e = r.ReparseBookFileIntro(bookID, fileID, decide)
+		return e
+	})
+	return out, err
 }
 
 func (w *booksT6G7Writer) ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (f *database.BookFile, err error) {
