@@ -1,5 +1,5 @@
 // file: core/kernel/module_tasks.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: c41e7a02-93d5-4b86-a1f0-6e2d8b7c5934
 // last-edited: 2026-12-06
 
@@ -299,6 +299,20 @@ func (l *moduleTaskRows) ReplaceRows(ctx context.Context, id tasks.RunID, prefix
 		return err
 	}
 	return b.runs.ReplaceRows(ctx, id, prefix, n, at)
+}
+
+func (l *moduleTaskRows) Marks(ctx context.Context, id tasks.RunID) iter.Seq2[string, error] {
+	fail := func(err error) iter.Seq2[string, error] {
+		return func(yield func(string, error) bool) { yield("", err) }
+	}
+	b, err := l.get()
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := b.record(ctx, id); err != nil {
+		return fail(err)
+	}
+	return b.runs.Marks(ctx, id)
 }
 
 func (l *moduleTaskRows) PlanOf(ctx context.Context, applyRun tasks.RunID) (string, error) {
