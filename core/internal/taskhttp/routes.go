@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/routes.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 09a80470-a31f-483b-b8b4-790a460cd0cb
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 // Package taskhttp is the native HTTP surface of core's tasks subsystem:
 // the routes of 05-tasks 5T.3.10 under /api/core/v1/tasks, a re-implementation
@@ -164,6 +164,15 @@ func New(d Deps) (*Server, error) {
 
 // Routes returns the route table, in table order.
 func (s *Server) Routes() []Route { return append([]Route(nil), s.routes...) }
+
+// DescribedRoutes is the route table of a server that is described, not
+// served: the same methods, paths, names and permissions, for the OpenAPI
+// document (the kernel's Describe opens no store, so New cannot run). Its
+// handlers are never called.
+func DescribedRoutes() []Route {
+	s := &Server{defs: map[tasks.Kind]tasks.Definition{}, verify: DefaultVerifiedMethod, log: slog.New(slog.DiscardHandler)}
+	return s.buildRoutes()
+}
 
 // Handler serves every route under BasePath on its own ServeMux, for tests and
 // for a bare mount. A request must already carry the caller's principal
