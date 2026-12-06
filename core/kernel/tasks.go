@@ -1,7 +1,7 @@
 // file: core/kernel/tasks.go
-// version: 1.0.5
+// version: 1.1.0
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -446,6 +446,13 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	})
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: routes: %w", err)
+	}
+	// Only a boot with core identity serves them: without auth/rbac the router
+	// refuses every non-Public route (httpapi.ErrNoAuthService).
+	if k.router != nil && k.identityBootDeclared() {
+		if err := mountTaskRoutes(k.router.CoreGroup(), srv); err != nil {
+			return err
+		}
 	}
 	kt.defs, kt.exec, kt.sched, kt.server, kt.ops = defs, x, s, srv, ops
 	run := s.RunWindow

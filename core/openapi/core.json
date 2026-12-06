@@ -1733,6 +1733,530 @@
         ]
       }
     },
+    "/api/core/v1/tasks/counts": {
+      "get": {
+        "operationId": "core_getTaskCounts",
+        "summary": "Count runs by state",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.view"
+      }
+    },
+    "/api/core/v1/tasks/definitions": {
+      "get": {
+        "operationId": "core_listTaskDefinitions",
+        "summary": "List the task definitions the caller may view",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/definitions/{kind}": {
+      "get": {
+        "operationId": "core_getTaskDefinition",
+        "summary": "Read one task definition",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/definitions/{kind}/runs": {
+      "post": {
+        "operationId": "core_startTaskRun",
+        "summary": "Start a run of a definition",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/pause": {
+      "get": {
+        "operationId": "core_getTaskPause",
+        "summary": "Read the operator pause marker",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.view"
+      },
+      "post": {
+        "operationId": "core_pauseTasks",
+        "summary": "Pause the executor",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.manage"
+      }
+    },
+    "/api/core/v1/tasks/runs": {
+      "get": {
+        "operationId": "core_listTaskRuns",
+        "summary": "List runs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}": {
+      "delete": {
+        "operationId": "core_discardTaskRun",
+        "summary": "Delete a finished run and its records",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      },
+      "get": {
+        "operationId": "core_getTaskRun",
+        "summary": "Read one run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/approve": {
+      "post": {
+        "operationId": "core_approveTaskRun",
+        "summary": "Approve or reject a plan run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/cancel": {
+      "post": {
+        "operationId": "core_cancelTaskRun",
+        "summary": "Cancel a run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/decide": {
+      "post": {
+        "operationId": "core_decideTaskRun",
+        "summary": "Resume, finish or drop a run awaiting a decision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/items": {
+      "get": {
+        "operationId": "core_listTaskRunItems",
+        "summary": "List a run's failed and skipped items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/log": {
+      "get": {
+        "operationId": "core_getTaskRunLog",
+        "summary": "Read a run's log",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/runs/{id}/rows": {
+      "get": {
+        "operationId": "core_listTaskRunRows",
+        "summary": "List a plan run's rows",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "authenticated"
+      }
+    },
+    "/api/core/v1/tasks/schedules": {
+      "get": {
+        "operationId": "core_listTaskSchedules",
+        "summary": "List the schedules the caller may view",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.manage"
+      }
+    },
+    "/api/core/v1/tasks/schedules/{kind}": {
+      "patch": {
+        "operationId": "core_updateTaskSchedule",
+        "summary": "Change a kind's schedule",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.manage"
+      }
+    },
+    "/api/core/v1/tasks/timeline": {
+      "get": {
+        "operationId": "core_getTaskTimeline",
+        "summary": "Runs finished in a window, plus unfinished ones",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.view"
+      }
+    },
+    "/api/core/v1/tasks/unpause": {
+      "post": {
+        "operationId": "core_unpauseTasks",
+        "summary": "Resume the executor",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/core.Problem"
+                }
+              }
+            }
+          }
+        },
+        "x-mediacore-permission": "core:tasks.manage"
+      }
+    },
     "/api/core/v1/ui/csp-report": {
       "post": {
         "operationId": "core_reportCSPViolation",
