@@ -808,7 +808,8 @@ func (r *Row) ownRefuses() bool {
 }
 
 // refuses is the row's verdict, as config will judge it from the key the name
-// became (retired.go retiredJudge): a name with no canonical key only warns;
+// became (retired.go retiredJudge): a name with no canonical key follows the
+// app's Refuse (a passthrough secret or destination refuses, any other warns);
 // otherwise the key's own class decides, and a container's file key also
 // refuses when a key below it, under the same canonical path, does.
 func (r *Row) refuses(all []Row) bool {
@@ -863,7 +864,7 @@ func RetiredConfigNames() []config.RetiredName {
 func ConfigEnvBindings() []config.EnvName {
 	return []config.EnvName{
 		{Name: "OPENAI_API_KEY", Path: "integrations.ai.openai.api_key"},
-		{Name: "OPENAI_BASE_URL", Path: "integrations.ai.openai.base_url"},
+		{Name: "OPENAI_BASE_URL", Path: "integrations.ai.openai.url"},
 	}
 }
 
