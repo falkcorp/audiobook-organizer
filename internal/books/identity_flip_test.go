@@ -1,7 +1,7 @@
 // file: internal/books/identity_flip_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 8c2e6b40-1a97-4d53-b6e8-3f0d7a95c214
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package books
 
@@ -40,8 +40,10 @@ func TestIdentityFlip_TheManifestCarriesTheIdentityLevel(t *testing.T) {
 	if !ok {
 		t.Fatalf("no %s in the manifest", cutover.BooksIdentityLevelStepID)
 	}
-	if lvl.Version != booksLevelStepVersion+1 || lvl.RaisesLevel != cutover.BooksIdentityLevel || on.Level != cutover.BooksIdentityLevel {
-		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d", lvl, on.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel)
+	// The tasks flip (F5-18) is on for good over it, so Spec.Level is the tasks
+	// level and books.level-2 stays the identity step below it.
+	if lvl.Version != booksLevelStepVersion+1 || lvl.RaisesLevel != cutover.BooksIdentityLevel || on.Level != cutover.BooksTasksLevel {
+		t.Errorf("level-2 = %+v, Spec.Level %d; want version %d raising to %d under Spec.Level %d", lvl, on.Level, booksLevelStepVersion+1, cutover.BooksIdentityLevel, cutover.BooksTasksLevel)
 	}
 	retiredPrefix := map[string]bool{}
 	retiredKey := map[string]bool{}
@@ -75,8 +77,8 @@ func TestIdentityFlip_TheManifestCarriesTheIdentityLevel(t *testing.T) {
 func TestIdentityFlip_StandaloneOpensFollowThePredicate(t *testing.T) {
 	base := flipOn().Manifest().Storage
 	spec := StandaloneSpec(base)
-	if spec.Level != cutover.BooksIdentityLevel {
-		t.Errorf("StandaloneSpec level = %d, want %d", spec.Level, cutover.BooksIdentityLevel)
+	if spec.Level != cutover.BooksTasksLevel {
+		t.Errorf("StandaloneSpec level = %d, want the tasks level %d", spec.Level, cutover.BooksTasksLevel)
 	}
 	if !slices.ContainsFunc(spec.Migrations, func(m storage.Migration) bool { return m.Name == cutover.BooksIdentityLevelStepID }) {
 		t.Errorf("StandaloneSpec carries no %s", cutover.BooksIdentityLevelStepID)

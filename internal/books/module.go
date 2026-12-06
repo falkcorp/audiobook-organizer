@@ -1,7 +1,7 @@
 // file: internal/books/module.go
-// version: 1.3.12
+// version: 1.4.0
 // guid: 1eb7c933-3c90-4be5-a58c-52b621bd1dfe
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // Package books is ABO's audiobook module and its composition-root glue (04
 // §2.4, 06 §6.11.1 step 2): Module() is the module.Module ABO's main hands
@@ -46,6 +46,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/startprogress"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // bootLog logs books' boot (the settings boot and the store's lifecycle).
@@ -487,6 +488,11 @@ func (m *booksModule) Register(r *module.Registrar) error {
 	// would capture slog.Default(), the process logger the Activity tap feeds.
 	deps := r.Deps()
 	srvOpts := []server.ServerOption{server.WithLogger(deps.Log), server.WithStartExtender(extendStart)}
+	if tasksFlipOn() {
+		// HEAD's launch routes and subscribers still call EnqueueOp: under the
+		// flip each one starts the native kind on core (tasks_on_core.go).
+		srvOpts = append(srvOpts, server.WithTasksOnCore(startOnCore(func() tasks.Client { return r.Deps().Tasks })))
+	}
 	if m.cloudflareHTTP != nil {
 		srvOpts = append(srvOpts, server.WithCloudflareHTTPClient(m.cloudflareHTTP))
 	}

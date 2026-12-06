@@ -1,7 +1,7 @@
 // file: internal/server/server.go
-// version: 2.117.1
+// version: 2.118.0
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-11-29
+// last-edited: 2026-12-06
 
 package server
 
@@ -190,7 +190,10 @@ type Server struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList is WithAccessAllowList's value (keepGuestPolicyEmail).
 	accessAllowList func() (string, error)
-	store           database.Store
+	// tasksOnCore is WithTasksOnCore's value: set, HEAD's op registry forwards
+	// every enqueue to core's executor and HEAD's scheduler is not started.
+	tasksOnCore opsregistry.StartForward
+	store       database.Store
 	// credRoutes records every route registered through credRoute /
 	// credRouteWhen ("METHOD /full/path"), for credential_routes_test.go.
 	credRoutes map[string]credRouteKind
@@ -818,6 +821,7 @@ type serverOptions struct {
 	accessVerifier cfaccess.CFAssertionVerifier
 	// accessAllowList reads the Cloudflare Access allow-list under core identity.
 	accessAllowList func() (string, error)
+	tasksOnCore     opsregistry.StartForward
 	// cloudflareHTTP is WithCloudflareHTTPClient's client.
 	cloudflareHTTP *http.Client
 }
@@ -848,6 +852,16 @@ func WithCloudflareHTTPClient(c *http.Client) ServerOption {
 // it cannot rule out.
 func WithAccessAllowList(read func() (string, error)) ServerOption {
 	return func(o *serverOptions) { o.accessAllowList = read }
+}
+
+// WithTasksOnCore is the F5-18 tasks flip's server half: ABO's runs are core's,
+// so HEAD's op registry forwards every EnqueueOp to fwd (which starts the def's
+// native kind) instead of writing HEAD's retired op families, its dispatcher
+// does not start, and HEAD's task scheduler does not start either (core's
+// scheduler fires the native kinds' schedules; both would double every run).
+// A bridge until step 4 rewires the callers and deletes HEAD's engine.
+func WithTasksOnCore(fwd opsregistry.StartForward) ServerOption {
+	return func(o *serverOptions) { o.tasksOnCore = fwd }
 }
 
 // WithAccessVerifier is the verifier of the Cloudflare Access assertion the
@@ -1017,6 +1031,7 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		identity:               so.identity,
 		accessVerifier:         so.accessVerifier,
 		accessAllowList:        so.accessAllowList,
+		tasksOnCore:            so.tasksOnCore,
 		audiobookUpdateService: NewAudiobookUpdateService(store),
 		authorSeriesService:    audiobookspkg.NewAuthorSeriesService(store),
 		importService:          importer.NewImportService(store),

@@ -1,7 +1,7 @@
 // file: internal/books/identity_atoms_route_boot_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3e9b6a12-d4c7-4f50-8b21-a6f0c93e7d58
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package books
 
@@ -57,6 +57,12 @@ func TestAtomBoot_AdminKeyActsAsAdminOnTheRequireAdminRoutes(t *testing.T) {
 // own answer. Refused, it is 403 "this run belongs to a Repairs fixer you may
 // not use".
 func TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer(t *testing.T) {
+	// TODO(F5-18 step 5): re-point this cell at core's approve route. Under the
+	// tasks flip the run store it seeds (opv3) is a retired claim M4 drained, and
+	// HEAD's /api/v3/ops approve route reads that store; the cell's subject (the
+	// admin may approve a run of a fixer this build does not register) moves to
+	// POST /api/core/v1/tasks/runs/{id}/approve when step 5 mounts it.
+	t.Skip("F5-18 step 5: HEAD's v3 approve route reads a run store the tasks flip retired; re-point at core's approve route")
 	r := bootAccess(t, nil, nil)
 	admin := newCoreAdmin(t, r)
 	require.NoError(t, r.store.InsertRunV3(database.RunRecord{

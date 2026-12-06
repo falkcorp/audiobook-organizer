@@ -1,13 +1,39 @@
 <!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
-<!-- version: 0.1.0 -->
+<!-- version: 0.2.0 -->
 <!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
-<!-- last-edited: 2026-12-05 -->
+<!-- last-edited: 2026-12-06 -->
 
 # F5-18 steps 4 to 9: plan (for review before code)
 
 Status: PLAN. Written 2026-12-05 on `claude/project-thread-nja086` (the flip stack re-cut onto main at
 `24cb0da75`, 152 commits). The brief (`docs/agent-tasks/platform-core/F5-18-tasks-flip-engine-deleted.md`)
 gates these commits on a reviewed plan ("the plan is reviewed before code"). This plan writes no code.
+
+## Status 2026-12-06 (branch `claude/project-thread-nja086-r3`)
+
+The switch commit is on the branch: `tasksFlipOn` returns true for good, notYetBuilt is empty and all 258
+kinds register. Found and fixed on the way:
+
+- M4's Verify counted runs, not Source rows, and failed the cutover suite's count rule on the R0 corpus
+  (read 62 vs 1167 rows). It now counts rows where each fate is staged.
+- HEAD's launch routes and subscribers still called HEAD's `EnqueueOp`, which writes the opv2 rows the flip
+  retired: 19 buttons (dedup, series, diagnostics, maintenance-window run, account merge, ...) answered 500.
+  Bridge: `registry.SetTasksOnCore` + `server.WithTasksOnCore` forward each enqueue to the def's native kind
+  through the module's task client (`internal/books/tasks_on_core.go`, M4's kind mapping, dry_run/apply turned
+  into the start's mode). HEAD's dispatcher, def writes and task scheduler do not start under the flip. Step 4
+  rewires the callers and deletes the bridge with the registry.
+
+Open items this adds to step 4 (4a unless noted):
+
+- **Boot ops.** `enqueueBootOps` (8 one-time backfills and index ensures) starts from no request, so the
+  system actor's start is refused (the kinds' Start scopes are AuthRequired). They need native on-start
+  schedules (`OnStartWhen` + `ParamsFunc`, keys under `modules.books.scheduler.schedules.`, a
+  `Perms.SystemStart` reason each) and the parity test rows.
+- **HEAD run routes** (`/api/v3/ops/runs*`, v2 retry/cancel) read the retired run store and list nothing (UI
+  parity UP-1). Step 5 re-points them; `TestAtomBoot_AdminSessionMayApproveARunOfAnUnregisteredFixer` is
+  skipped until then.
+- The cutover reach harness (`internal/books/cutover` registered/reach tests) is re-pinned in step 5: its
+  discovery needs a finished run over HTTP.
 
 ## Where the flip stands
 
