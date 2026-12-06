@@ -1,7 +1,7 @@
 // file: core/tasks/client.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 2019f76f-fc51-4302-aff9-afa0fcab2225
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package tasks
 
@@ -121,6 +121,12 @@ type StartRequest struct {
 // Mode unset. Only the HTTP route and Client.Start apply the rule-2 default
 // (5T.3.7); automation always states its mode (COR2-5).
 var ErrModeUnset = errors.New("tasks: start mode not stated")
+
+// ErrNotPermitted is the executor's refusal of a start, cancel, decision or
+// pause the actor may not make (403 tasks.actor_not_permitted). A Client call
+// that is refused wraps it, so a module's own route can answer 403 rather than
+// 500 (seams.d/F2-03.md names this as the SDK seam).
+var ErrNotPermitted = errors.New("executor: actor not permitted")
 
 // RunView is the read model of one run: what Client.Get/Runs return. GET
 // /runs[/{id}], core.task.run-changed.v1 and core.task.finished.v1 serialise

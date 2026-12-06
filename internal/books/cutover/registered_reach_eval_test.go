@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_reach_eval_test.go
-// version: 0.1.1
+// version: 0.2.0
 // guid: 9d4b7e21-5a63-4c18-b0f7-2e8c1a6d3f95
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 package cutover_test
 
@@ -1018,6 +1018,25 @@ var registeredRuledNarrowings = diffTable{
 	},
 }
 
+// registeredWindowMembersRule: POST /maintenance-window/run under the tasks flip
+// starts core.window.nightly, and core admits a person's window start only when
+// the caller holds every member's start requirement (5T.3.8). A settings-only key
+// lacks books:edit (dedup.author-scan), so the handler answers 403 behind an admit
+// by stage 13. Accepted 2026-12-06 overnight under the owner's take-the-recommended
+// option instruction, and reported for review.
+var registeredWindowMembersRule = diffTable{
+	name:     "window start needs every member's requirement (F5-18)",
+	want:     1,
+	wantTwin: 1,
+	rows: []diffRow{
+		{
+			routes: []string{"POST /api/v1/maintenance-window/run"},
+			who:    []string{"key:admin:settings"}, r0: 'A', flip: 'D', status: 403, code: "FORBIDDEN", handler: true,
+			why: "core's window rule: a settings-only key does not hold books:edit, the start requirement of member dedup.author-scan",
+		},
+	},
+}
+
 // registeredRestoreOperatorOnly: the API restore while no owner is set (F4-08 S1).
 // R0 recorded the handler's own 400 for a session holding settings.manage; the flip
 // refuses every caller 403 operator_only_until_owner_set from the handler, behind an
@@ -1569,7 +1588,7 @@ func TestRegisteredReach_Oracle(t *testing.T) {
 			t.Errorf("R0 recorded %d task starts and %d approvals, the oracle pins %d and %d", len(r0.Tasks), len(r0.Approvals), registeredTasks, registeredApprovals)
 		}
 		t.Logf("compared %d cells (%d route cells pinned)", compared, registeredAuthOnCells)
-		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState}
+		tables := []diffTable{registeredFPWorkerNarrowing, registeredRuledNarrowings, registeredRestoreOperatorOnly, registeredBootstrapRefused, registeredRetiredRotate, registeredGoneUnderIdentity, registeredUpdateApplyState, registeredWindowMembersRule}
 		h.checkDiffs(t, diffs, tables)
 		h.checkR2OnlyLetters(t, r0, false)
 		hc, hcStage13 := h.checkHandlerCells(t, pass, false)

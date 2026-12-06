@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/kinds_embedding.go
-// version: 1.1.1
+// version: 1.2.0
 // guid: 6209a7e9-41c2-4ab7-bf95-030d41c7eef1
 // last-edited: 2026-11-18
 
@@ -226,6 +226,7 @@ func (p *Plugin) cleanupOrphanEmbeddingsNative(d EmbeddingKindDeps, sched func(t
 // without a fresh embedding.
 func (p *Plugin) embedScanNative(d EmbeddingKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(embedScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Embed all books"
 	c.Help = embedScanHelp
 	// Writes found: Engine.EmbedBook -> EmbedBooks -> embedStore.Upsert/Delete

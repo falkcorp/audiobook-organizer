@@ -1,5 +1,5 @@
 // file: internal/operations/registry/registry.go
-// version: 3.63.0
+// version: 3.64.0
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
 // last-edited: 2026-12-06
 
@@ -995,9 +995,6 @@ func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts
 	// sent the new ID, and the row below is written under the canonical ID.
 	r.noteAliasUse(defID, aliasEntryEnqueue)
 	defID = def.ID
-	if fwd := r.onCore.Load(); fwd != nil {
-		return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
-	}
 
 	// Marshal params. This runs FIRST — above both the batchable branch and the
 	// ConcurrencyKey dedupe — because all three need the same bytes: the batch
@@ -1033,6 +1030,13 @@ func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts
 		if err := def.StartPrecondition(ctx, *eopts); err != nil {
 			return "", err
 		}
+	}
+
+	// Under the tasks flip core runs the op: forwarded after the precondition,
+	// so a start HEAD's definition refuses (the diagnostics export with no
+	// account, AUTH-OFF-EXPORT) is refused on core too.
+	if fwd := r.onCore.Load(); fwd != nil {
+		return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
 	}
 
 	// --- M3 Batching: intercept before ConcurrencyKey dedupe ---

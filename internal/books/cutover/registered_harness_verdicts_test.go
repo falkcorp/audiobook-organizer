@@ -1,7 +1,7 @@
 // file: internal/books/cutover/registered_harness_verdicts_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: c41e7a96-3b58-4d02-9f71-e8a05d6b2c13
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package cutover_test
 
@@ -70,6 +70,8 @@ type verdictRow struct {
 }
 
 var verdictRows = []verdictRow{
+	{Method: "POST", Route: "/api/v1/maintenance-window/run", Class: classKnown, Principals: []string{"key:admin:settings"},
+		Why: "accepted 2026-12-06 overnight under the owner's take-the-recommended-option instruction (reported for review): the run starts core.window.nightly, and core admits a person's window start only when the caller holds every member's start requirement; a settings-only key lacks books:edit (dedup.author-scan), so the route answers 403 where HEAD's settings.manage gate admitted it"},
 	{Method: "POST", Route: "/api/v1/backup/restore", Class: classKnown, Principals: []string{"session:admin", "session:custom-all"},
 		Why: "F4-08 S1: the API restore is refused to every caller while no owner is set (403 operator_only_until_owner_set, from the handler); HEAD admitted a session holding settings.manage to the handler"},
 	{Method: "DELETE", Route: "/api/v1/audiobooks/:id/status", Class: classKnown, Principals: []string{"key:fp-worker:settings", "key:fp-worker:users", "key:fp-worker:view"},

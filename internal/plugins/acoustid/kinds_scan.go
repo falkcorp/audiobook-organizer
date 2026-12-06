@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/kinds_scan.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 04a8cd3a-045c-426b-9265-47a2fa73406c
 // last-edited: 2026-11-19
 
@@ -19,6 +19,7 @@ import (
 // refused (kindLiveOnly).
 func (p *Plugin) scanNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(scanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "AcoustID fingerprint scan"
 	c.Help = scanHelp
 	// Writes found by reading: Engine.AcoustIDScan upserts the dedup candidate

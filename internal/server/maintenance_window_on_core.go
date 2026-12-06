@@ -1,12 +1,15 @@
 // file: internal/server/maintenance_window_on_core.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 2f8a5d3e-7b14-4c69-9e02-6a1d4b7c8f35
 // last-edited: 2026-12-06
 
 package server
 
 import (
+	"errors"
 	"net/http"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/gin-gonic/gin"
 
@@ -30,6 +33,13 @@ func (s *Server) runMaintenanceWindowOnCore(c *gin.Context) {
 		return
 	}
 	runID, err := s.opRegistry.EnqueueOp(c.Request.Context(), scheduler.MaintenanceWindowDefID, nil)
+	if errors.Is(err, tasks.ErrNotPermitted) {
+		// Core's window rule: the caller must hold every member's start
+		// requirement (a settings-only key lacks books:edit for
+		// dedup.author-scan). HEAD's route asked settings.manage alone.
+		httputil.RespondWithForbidden(c, "this key may not start every maintenance-window task")
+		return
+	}
 	if err != nil {
 		httputil.InternalError(c, "failed to run maintenance", err)
 		return
