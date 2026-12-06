@@ -15,9 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	audiobookspkg "github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
+	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 	"github.com/falkcorp/audiobook-organizer/internal/testutil/tooltest"
 )
@@ -312,6 +314,13 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
 	svc := scanner.NewScanService(store)
 	seen := 0
+	// The files here ARE readable, and the audio gate measures a row with a
+	// failure on record again (a transient fault is not a verdict), which would
+	// release the book on the first hook run. The held state this test needs is
+	// a file that keeps failing, so the probe the gate uses keeps reporting 0 s.
+	t.Cleanup(bookfileaudio.SetProbeForTesting(func(string) (*mediainfo.MediaInfo, error) {
+		return &mediainfo.MediaInfo{}, nil
+	}))
 	// Whether a scan re-reads an unchanged file (and so refills its duration)
 	// depends on scan-cache state shared across the package's tests, so the test
 	// does not rely on it (nor on whether the scan grouped the folder as one
@@ -399,4 +408,65 @@ func TestHeldBackBookIsConsideredAgainByTheNextScan(t *testing.T) {
 	}
 	scan()
 	require.Equal(t, 1, copiesInRoot(), "once its duration is known the next scan organizes it")
+}
+
+// TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook is the end to
+// end of the gap this change closes. A book whose file read fine, but whose
+// duration probe failed once while the scan made its row (an ffprobe hiccup),
+// is on record as a ProbeFailed row. The scan skips an unchanged file and the
+// backfill is manual, so nothing used to measure it again and the hook held the
+// book until its bytes changed. The hook's own gate now does, and the book goes
+// through the pipeline; the control, whose failures reached the attempt ceiling
+// (a settled fault), is still held.
+func TestHeldBackBookWithATransientProbeFailureIsReleasedByTheHook(t *testing.T) {
+	if testing.Short() {
+		t.Skip("touches the filesystem, ffmpeg/ffprobe and the full organize pipeline")
+	}
+	store := autoOrganizeTestStore(t)
+	src, root := t.TempDir(), t.TempDir()
+	author, err := store.CreateAuthor("Some Author")
+	require.NoError(t, err)
+
+	mk := func(file, title string, failedProbes int) *database.Book {
+		p := filepath.Join(src, file)
+		tooltest.WriteSilentAudio(t, p, 3)
+		b, cerr := store.CreateBook(&database.Book{FilePath: p, Title: title, AuthorID: &author.ID})
+		require.NoError(t, cerr)
+		f := &database.BookFile{BookID: b.ID, FilePath: p, TrackNumber: 1, Format: "mp3"}
+		for range failedProbes {
+			f.RecordDurationProbeFailure("probe returned 0s")
+		}
+		require.NoError(t, store.CreateBookFile(f))
+		return b
+	}
+	transient := mk("Batman Year One.mp3", "Batman Year One", 1)
+	settled := mk("Hush.mp3", "Hush", database.DeepScanMaxAttempts)
+
+	oldCfg := config.Snapshot()
+	t.Cleanup(func() { config.ReplaceForTest(oldCfg) })
+	config.SetForTest(func(c *config.Config) {
+		c.AutoOrganize = true
+		c.RootDir = root
+		c.OrganizationStrategy = "copy"
+	})
+
+	srv := &Server{store: store, organizeService: audiobookspkg.NewOrganizeService(store)}
+	srv.autoOrganizeScannedBooks(context.Background(),
+		[]scanner.Book{{FilePath: transient.FilePath}, {FilePath: settled.FilePath}}, logger.New("test"))
+
+	got, err := store.GetBookByID(transient.ID)
+	require.NoError(t, err)
+	touched := got.FilePath != transient.FilePath || got.VersionGroupID != nil ||
+		(got.LibraryState != nil && *got.LibraryState != "" && *got.LibraryState != "imported")
+	require.True(t, touched, "the book whose probe failed once must be measured again and reach the organize pipeline")
+	files, err := store.GetBookFiles(transient.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	_, known := files[0].DurationSec()
+	require.True(t, known, "the successful re-measurement is stored on the row")
+
+	held, err := store.GetBookByID(settled.ID)
+	require.NoError(t, err)
+	require.Equal(t, settled.FilePath, held.FilePath, "a row at the attempt ceiling is a settled fault: not moved")
+	require.Nil(t, held.VersionGroupID)
 }

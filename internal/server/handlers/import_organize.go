@@ -1,7 +1,7 @@
 // file: internal/server/handlers/import_organize.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 6c1f0e52-8a4b-4d7e-9b35-2f7d1a90c4e8
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package handlers
 
@@ -85,6 +85,11 @@ func (o importOrganizer) enqueue(c *gin.Context, explicit bool, bookID string, a
 	}
 	opID, err := o.opEnqueuer.EnqueueOp(c.Request.Context(), "library.organize", libraryOrganizeParams{
 		BookIDs: []string{bookID},
+		// An omitted organize followed the auto_organize setting, so no one chose
+		// this book and the audio gate holds it if its audio is bad; an explicit
+		// organize:true is a person's request and is not gated (see
+		// server.organizeEnforcesAudioGate).
+		RequireReadableAudio: !explicit,
 	})
 	if err != nil {
 		importLog.Warn("organize enqueue failed for book %s; the book was imported but not organized: %s",
