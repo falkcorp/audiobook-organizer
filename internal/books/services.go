@@ -1,5 +1,5 @@
 // file: internal/books/services.go
-// version: 0.2.1
+// version: 0.2.2
 // guid: f7e34fd7-50ee-457e-93dc-7cc281bd2716
 // last-edited: 2026-12-06
 
@@ -32,7 +32,8 @@ import (
 //     native kind stands the scan down through rc.StandDown over StandDownKey.
 //   - ITunes: the iTunes plugin's definitions take no inputs but the schedule
 //     (they are the import-only kinds, F5-18 A6).
-//   - Acoustid.Candidates and Acoustid.NewEngine: server.TaskInputs says why.
+//   - Acoustid.Candidates and Acoustid.NewEngine, and Dedup, when the server
+//     has no dedup plugin (DedupEnabled false): server.TaskInputs says why.
 func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error) {
 	if deps.TaskRows == nil {
 		return taskListInputs{}, fmt.Errorf("books: Deps.TaskRows is not bound: the kernel's tasks switch is off")
@@ -52,15 +53,17 @@ func taskInputsFrom(deps module.Deps, srv *server.Server) (taskListInputs, error
 			IdentificationPending:     hooks.IdentificationPending,
 			CollectionsRefreshPending: hooks.CollectionsRefreshPending,
 		}),
-		Maintenance: si.Maintenance,
-		Held:        si.Held,
-		Metafetch:   si.Metafetch,
-		Deluge:      si.Deluge,
-		ITunes:      itunes.BooksTaskInputs{},
-		Acoustid:    si.Acoustid,
-		Scheduler:   si.Scheduler,
-		Repairs:     si.Repairs,
-		ServerT7:    si.T7,
+		Maintenance:  si.Maintenance,
+		Held:         si.Held,
+		Metafetch:    si.Metafetch,
+		Deluge:       si.Deluge,
+		ITunes:       itunes.BooksTaskInputs{},
+		Acoustid:     si.Acoustid,
+		DedupEnabled: si.DedupEnabled,
+		Dedup:        si.Dedup,
+		Scheduler:    si.Scheduler,
+		Repairs:      si.Repairs,
+		ServerT7:     si.T7,
 	}
 	in.Deluge.RelocationConsumer = relocationConsumerListed()
 	in.Maintenance.Runs = deps.TaskRows

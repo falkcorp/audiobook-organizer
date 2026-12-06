@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_cancellation_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 6a1d4c8e-9b32-4f71-8e05-3c9a7d2b5f16
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Regression guard for the 2026-07-05 unresponsive-cancel incident: a
 // dedup.full-scan op cancellation took 90+ seconds to take effect and
@@ -36,7 +36,7 @@ func TestRunUnifiedScoringForBook_StopsPromptlyOnCancel(t *testing.T) {
 	// runUnifiedScoringForBook has multiple candidates to iterate for this
 	// one book.
 	for id, other := range others {
-		if err := engine.upsertExactCandidate(book, other, "exact", 1.0, testExactEvidence); err != nil {
+		if err := engine.upsertExactCandidate(context.Background(), book, other, "exact", 1.0, testExactEvidence); err != nil {
 			t.Fatalf("seed candidate %s: %v", id, err)
 		}
 	}

@@ -22,7 +22,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
 )
 
 // What this cell measures (F5-18 finding 3). A person starts a parent by hand;
@@ -209,23 +208,6 @@ func (p *personRegistration) Register(r *module.Registrar) error {
 	}
 	for _, d := range p.defs {
 		all[d.Kind()] = d
-	}
-	// library-optimize is withheld from books' registration with acoustid.scan
-	// (withheldKinds), so a real boot has none. Its definition is built here,
-	// never run (the stores are absent), so the pair has a real Common to copy.
-	held, err := maintenance.BooksHeldTaskLists(maintenance.HeldTaskInputs{
-		Ops: struct{ maintenance.OpsStore }{}, Host: struct{ maintenance.G6BootHost }{},
-		ActivityFullDetailDays: func() int { return 30 }, StandDownKey: "books.library-scan",
-		RootDir: func() string { return "" }, ITunesRoots: func() ([]string, error) { return nil, nil },
-		Schedules: NewSchedules(ScheduleDeps{Config: r.Deps().Config, Log: r.Deps().Log}),
-	})
-	if err != nil {
-		return err
-	}
-	for _, d := range held {
-		if _, ok := all[d.Kind()]; !ok {
-			all[d.Kind()] = d
-		}
 	}
 	if err := p.checkParentSerialisation(all); err != nil {
 		return err

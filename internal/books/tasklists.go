@@ -1,5 +1,5 @@
 // file: internal/books/tasklists.go
-// version: 0.2.1
+// version: 0.2.2
 // guid: 7d3a9e52-1c64-4b08-a5f7-92e0d4b6c183
 // last-edited: 2026-12-06
 
@@ -164,19 +164,13 @@ func bookTaskLists(in taskListInputs) ([]tasks.Definition, error) {
 // kind that refuses every run. They are not in the manifest ledger either
 // (Manifest.TaskLedger is the kinds bookTaskLists returns). A fresh map per call.
 //
-//   - books.acoustid.scan: the scan runs the dedup engine, and the engine writes
-//     its candidates through its own stores. Building one needs the wide
-//     database.Store and would bypass the writer gate (the F5-04 seam), so the
-//     kind waits for A6d's gated dedup engine; acoustid.BooksTaskInputs.NewEngine
-//     is that hook.
-//   - books.maintenance.library-optimize: it declares Enqueues
-//     books.acoustid.scan, and the executor refuses a kind whose Enqueues names
-//     an unregistered kind, so it waits with the scan.
+// Empty since F5-18's gated dedup engine (TODO-F5-18-GATED-ENGINE):
+// books.acoustid.scan was withheld until then, because the scan runs the dedup
+// engine and the engine wrote its candidates around the run's gate. The server
+// now hands acoustid.BooksTaskInputs.NewEngine the engine behind each run's
+// gated writer (dedup.NewGatedEngine).
 func withheldKinds() map[tasks.Kind]string {
-	return map[tasks.Kind]string{
-		"books.acoustid.scan":                "needs A6d's gated dedup engine (F5-04 seam)",
-		"books.maintenance.library-optimize": "enqueues books.acoustid.scan, withheld with it",
-	}
+	return map[tasks.Kind]string{}
 }
 
 // withoutWithheld is defs less the kinds withheldKinds names.
