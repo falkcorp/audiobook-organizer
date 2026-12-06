@@ -1,7 +1,7 @@
 // file: core/kernel/restore_unapplied_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: f7a08fa0-5661-48d2-8e67-284ca3838859
-// last-edited: 2026-11-12
+// last-edited: 2026-12-06
 
 package kernel
 
@@ -657,7 +657,17 @@ func TestUnappliedQueue_AnEntryIsAppliedOnlyForTheLineTheVerifiedChainHolds(t *t
 	t.Run("another mac", func(t *testing.T) {
 		fx, sel, line := setup()
 		forged := journal.UnappliedOf(line, true)
-		forged.MAC = "00" + forged.MAC[2:]
+		// Change the first hex digit to one it is not: a fixed "00" prefix
+		// left the mac unchanged whenever the real one began with 00 (1 run in
+		// 256), and the "forged" entry was then the chain's own line.
+		flip := "0"
+		if forged.MAC[0] == '0' {
+			flip = "1"
+		}
+		forged.MAC = flip + forged.MAC[1:]
+		if forged.MAC == line.MAC {
+			t.Fatal("the forged mac equals the chain's")
+		}
 		replaceEntry(fx, forged)
 		res, _ := fx.boot(nil, nil)
 		if res.Drained != 0 || res.Unapplied != 1 || res.FailedClosed || fx.userRow(sel).Status != auth.StatusActive {

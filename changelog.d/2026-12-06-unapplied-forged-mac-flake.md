@@ -1,0 +1,1 @@
+Fixed a kernel restore test that failed about 1 run in 256. Its "another mac" case forged a journal entry by setting the mac's first two hex digits to `00`, which changed nothing when the real mac already began with `00`, so the "forged" entry was the chain's own line. The test now changes the first digit to one it is not, and fails at once if the forgery still matches.
