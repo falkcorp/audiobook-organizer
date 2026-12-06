@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
-<!-- version: 0.4.0 -->
+<!-- version: 0.5.0 -->
 <!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
 <!-- last-edited: 2026-12-06 -->
 
@@ -68,6 +68,36 @@ generator reads only its own testdata; `TestKindRenameInputs_RegistryDump` is de
 is r4 at `8bb14ce03` (HEAD as of main on 2026-12-06, including `maintenance.reparse-file-intros`), the last
 HEAD before the flip's deletions. An op added to HEAD on main after this point and before the flip merges
 needs its line added to the frozen files by hand.
+
+## Step 4a as built (2026-12-06, branch `claude/project-thread-kkhuaa`)
+
+- Deleted: `internal/opscatalog` and the op-catalog boot gate; HEAD's `operations.backfill-legacy-status`,
+  `maintenance.window` and `diagnostics.export` defs (the update check is core's `core.updater.check`).
+- **Diagnostics export** starts `core.diagnostics.export` through the module's task client; HEAD's download
+  route reads the core run and a `<run-id>.json` sidecar the interim backend writes (actor, narrowing). Core's
+  own export routes stay unmounted until F8-04 makes core-format bundles.
+- **Repairs lane** reads and starts the fixers' native kinds (`internal/server/handlers/repairs/core_lane.go`):
+  plan = Preview run; rows = the plan run's stored rows (`repairs.PlanFromRows`); apply = core's approval of
+  the plan for the picked rows (new `tasks.PlanApprover`, implemented by the module's task client; it returns
+  the apply run), then a fresh trial that queues behind the apply. Core additions: `tasks.PlanApprover`,
+  the plan-approval errors exported from `tasks`, `module.TaskRows.Marks`.
+  Behaviour changes: a trial is approved once (a second apply of the same trial answers 409
+  `REPAIR_PLAN_NEEDS_RERUN`); a dry-run apply answers 400 (the trial is the preview); the apply result per row
+  is `applied` or `changed_since_plan` (the executor keeps only the applied mark; the shell's refusal reason is
+  in the run log). **Owner apply answers 409**: the native shell never lifts the owner-only guard. Owner asked
+  2026-12-06 whether the flip may ship without it.
+- The `repairs.plan`/`repairs.apply` HEAD defs are not deleted in 4a: nothing starts them under the flip, and
+  their removal is the `internal/repairs` slice of 4b (re-signing `Fixer` without the v2 reporter).
+- **Run-id routes:** `GET /operations/:id/result`, `GET /operations/:id/undo/preflight` and
+  `POST /operations/:id/revert` read a core run when the id names no v2 row (`operations.CoreRuns`): core's view
+  rule for the run's kind decides, the result is the run record's (a Repairs apply's is rebuilt from its
+  marks), and the undo journal is already keyed by run id (the native writers journal under the run). Open:
+  (1) `/operations/:id/activity` and `/operations/activity/merged` have no rows for a core run until 4c's
+  activity subscriber writes them under the run id; (2) **the revert's write-set gate is HEAD's registry**,
+  which sees no core run: under the flip a revert is not held against a running core run that writes the same
+  tables. 4c must replace `WithRevertWriteGate` (a revert as a core run of a books kind with the reverted
+  kind's Effects is the likely shape) before the registry is deleted; (3) `clear-stale` only repairs HEAD rows,
+  which is harmless and goes with the v2 store.
 
 ## Where the flip stands
 
