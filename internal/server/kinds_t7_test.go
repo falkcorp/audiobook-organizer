@@ -1,7 +1,7 @@
 // file: internal/server/kinds_t7_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5d8c1f3e-72ab-4c0e-9b64-3a1e6f0d27c8
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package server
 
@@ -106,7 +106,7 @@ func t7TestDeps(t *testing.T) t7Deps {
 	return t7Deps{
 		Store:        t7FakeStore{},
 		StandDownKey: tasks.Key("books.library.scan"),
-		NewWriter:    func(w tasks.Writer) t7Writer { return t7FakeWriter{} },
+		NewWriter:    func(*tasks.RC) t7Writer { return t7FakeWriter{} },
 	}
 }
 
@@ -250,9 +250,9 @@ func TestT7ServerKinds_MatchHEADDefs(t *testing.T) {
 func TestT7ServerKinds_WritesThroughShell(t *testing.T) {
 	var got tasks.Writer
 	deps := t7TestDeps(t)
-	deps.NewWriter = func(w tasks.Writer) t7Writer {
-		got = w
-		panic(t7ReachedCore{w: w})
+	deps.NewWriter = func(rc *tasks.RC) t7Writer {
+		got = rc.Writer()
+		panic(t7ReachedCore{w: got})
 	}
 	defs := t7ServerDefs(t, deps)
 
@@ -311,7 +311,7 @@ func (c *t7ScanCapture) PerformScan(_ context.Context, req *scanner.ScanRequest,
 func TestT7ServerKinds_ScanFullBesideScan(t *testing.T) {
 	cap := &t7ScanCapture{}
 	deps := t7TestDeps(t)
-	deps.NewWriter = func(tasks.Writer) t7Writer { return cap }
+	deps.NewWriter = func(*tasks.RC) t7Writer { return cap }
 	defs := t7ServerDefs(t, deps)
 	scan := t7ByKind(t, defs, tasks.Kind("books."+libraryScanOpID))
 	full := t7ByKind(t, defs, t7ScanFullKind)
