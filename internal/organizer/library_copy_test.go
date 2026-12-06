@@ -310,7 +310,7 @@ func TestResolveOrganizeSubject_RetiredOnlyCopyIsATypedRefusal(t *testing.T) {
 // skip (counted under library_copy_exists), not a failure.
 func runOrganizeBooks_OwnLibraryCopyCountsAsSkipped(t *testing.T, order idOrder) {
 	f := newLibraryCopyFixture(t, "vg-1", order)
-	stats := f.svc.organizeBooksOpts(context.Background(), []database.Book{*f.original}, nil, &noopLogger{}, "", false, nil)
+	stats := f.svc.organizeBooksHeld(context.Background(), []database.Book{*f.original}, nil, &noopLogger{}, "", false, nil, nil, nil)
 	if stats.Failed != 0 || stats.Skipped != 1 {
 		t.Errorf("stats failed=%d skipped=%d; want failed=0 skipped=1", stats.Failed, stats.Skipped)
 	}
@@ -369,7 +369,7 @@ func TestOrganizeBooks_OnlyAMergedLibraryCopyMakesNoSecondCopy(t *testing.T) {
 			}
 			before := dirEntries(t, filepath.Dir(f.libCopy.FilePath))
 
-			stats := f.svc.organizeBooksOpts(context.Background(), []database.Book{*f.original}, nil, &noopLogger{}, "", false, nil)
+			stats := f.svc.organizeBooksHeld(context.Background(), []database.Book{*f.original}, nil, &noopLogger{}, "", false, nil, nil, nil)
 
 			if after := dirEntries(t, filepath.Dir(f.libCopy.FilePath)); len(after) != len(before) {
 				t.Errorf("library folder %v -> %v: the batch organize wrote a second copy beside the merged one", before, after)
