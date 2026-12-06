@@ -1,7 +1,7 @@
 // file: internal/repairs/engine.go
-// version: 1.28.0
+// version: 1.28.1
 // guid: 9b3e7f40-2d15-4a86-9c1f-6e0a4d8b7c25
-// last-edited: 2026-11-12
+// last-edited: 2026-12-06
 
 package repairs
 
@@ -132,12 +132,21 @@ func RunPlan(ctx context.Context, f Fixer, params json.RawMessage, deps PlanDeps
 		return nil, fmt.Errorf("repairs: plan %s: guard pass: %w", f.ID(), gerr)
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].RowID < rows[j].RowID })
-	res := &PlanResult{FixerID: f.ID(), Params: params, PlannedAt: time.Now().UTC(), Total: len(rows),
-		SkippedByKind: map[string]int{}, Rows: rows}
 	for i := range rows {
 		if ferr := settlePlanRow(&rows[i]); ferr != nil {
 			return nil, fmt.Errorf("repairs: plan %s: row %q: %w", f.ID(), rows[i].RowID, ferr)
 		}
+	}
+	res := tallyPlan(f.ID(), params, time.Now().UTC(), rows)
+	return res, nil
+}
+
+// tallyPlan is the summary of a plan's settled rows (RowID order): RunPlan's,
+// and PlanFromRows' for a native plan run, so both count alike.
+func tallyPlan(fixerID string, params json.RawMessage, plannedAt time.Time, rows []Row) *PlanResult {
+	res := &PlanResult{FixerID: fixerID, Params: params, PlannedAt: plannedAt, Total: len(rows),
+		SkippedByKind: map[string]int{}, Rows: rows}
+	for i := range rows {
 		if rows[i].Applicable() {
 			res.Applicable++
 		} else {
@@ -160,7 +169,7 @@ func RunPlan(ctx context.Context, f Fixer, params json.RawMessage, deps PlanDeps
 		}
 	}
 	res.normalize()
-	return res, nil
+	return res
 }
 
 // checkPlanRows is RunPlan's check of the rows a fixer planned: never nil, and
