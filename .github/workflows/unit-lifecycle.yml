@@ -1,7 +1,7 @@
 # file: .github/workflows/unit-lifecycle.yml
-# version: 1.0.1
+# version: 1.1.0
 # guid: 709037c9-f339-475b-8212-8bf6803a5e87
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # The `unit-lifecycle` required check (09 §9.2.1; R1-28). On GitHub's Ubuntu
 # runner VM, where systemd is PID 1, scripts/tests/test_unit_lifecycle.py
@@ -95,7 +95,7 @@ jobs:
     name: unit-lifecycle
     needs: changes
     if: ${{ needs.changes.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - name: Checkout

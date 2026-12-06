@@ -1,7 +1,7 @@
 # file: .github/workflows/lint-trial.yml
-# version: 1.2.0
+# version: 1.3.0
 # guid: 6b0e4f9a-2c71-4d85-b3a6-9e1f7c5d0a42
-# last-edited: 2026-12-05
+# last-edited: 2026-12-06
 
 # TRIAL, NOT REQUIRED. A GitHub-hosted twin of Woodpecker's `checks-lint`
 # (staticcheck over `.` and `core`), run beside it so the two verdicts can be
@@ -51,7 +51,7 @@ permissions:
 jobs:
   staticcheck:
     name: Lint (GitHub-hosted, trial)
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     permissions:
       contents: read
