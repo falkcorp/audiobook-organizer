@@ -1,7 +1,7 @@
 // file: core/kernel/kernel.go
-// version: 1.2.1
+// version: 1.3.0
 // guid: 2f2f54dc-093c-4cea-9ec3-7078e672dc38
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 // Package kernel is core's boot machinery (06 §6.4.6): the boot-phase runner
 // of 06 §6.5.1, the Registrar and Deps of each module, the collision checks
@@ -46,6 +46,7 @@ import (
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/ui"
 	"github.com/falkcorp/mediacore/version"
 
@@ -215,6 +216,12 @@ type Config struct {
 	// builds the same router): without auth wiring a non-empty list is
 	// refused.
 	RouteCoRequirements []httpapi.CoRequirement
+	// TaskStartCoRequirements is app.Options.TaskStartCoRequirements: one row
+	// per task kind, a floor or a reviewed None. P7 judges it
+	// (startCoRequirementProblems), completeness included, whenever a kind is
+	// registered; constructTasks hands the floors to the executor and the task
+	// routes.
+	TaskStartCoRequirements []tasks.StartCoRequirement
 	// DisplayName is the app's human name (app.Options.DisplayName), reported
 	// by GET /api/core/v1/modules. Read only when IdentityBoot is true.
 	DisplayName string

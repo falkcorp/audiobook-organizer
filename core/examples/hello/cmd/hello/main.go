@@ -1,5 +1,5 @@
 // file: core/examples/hello/cmd/hello/main.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 04a21a08-0f99-4dac-9ee2-0a0f6beac486
 // last-edited: 2026-12-06
 
@@ -57,6 +57,8 @@ func options(args []string) app.Options {
 		// hello serves core's own identity (F4-08): rbac, auth and audit over
 		// core's stores, and core's identity routes in its OpenAPI document.
 		IdentityBoot: true,
+		// One start co-requirement row per kind (P7 completeness).
+		TaskStartCoRequirements: hello.StartCoRequirements(),
 		// hello runs core's tasks (the F5 switch, F5-18): its executor,
 		// scheduler and the task routes, which its OpenAPI document carries.
 		TasksBoot: true,

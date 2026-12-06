@@ -1,7 +1,7 @@
 // file: core/app/app_test.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 2ddf8646-623f-4ba4-ac43-11b166c05e15
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 package app_test
 
@@ -20,7 +20,7 @@ import (
 // helloOptions are hello's options with a relative state directory, so any
 // write to it would land in the test's working directory.
 func helloOptions() app.Options {
-	return app.Options{AppID: "hello", EnvPrefix: "HELLO", StateDir: "hello-state", Env: []string{}}
+	return app.Options{AppID: "hello", EnvPrefix: "HELLO", StateDir: "hello-state", Env: []string{}, TaskStartCoRequirements: hello.StartCoRequirements()}
 }
 
 // TestDescribeInMemoryNoIO is 06 §6.10's row for the phases that exist:

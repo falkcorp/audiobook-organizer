@@ -1,5 +1,5 @@
 // file: core/internal/executor/start.go
-// version: 1.6.0
+// version: 1.7.0
 // guid: 89eb5ff3-93fb-4a22-9970-d55b28fbbe40
 // last-edited: 2026-12-06
 
@@ -176,7 +176,7 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if e.held(kind) {
 		return prepared{}, fmt.Errorf("%w: %s", ErrHeld, kind)
 	}
-	if err := e.permitStart(d, req.Actor, s); err != nil {
+	if err := e.permit(d, req.Actor, s); err != nil {
 		return prepared{}, err
 	}
 	windowChecked, err := e.permitWindow(d, s)
@@ -457,6 +457,14 @@ func (e *executor) permitWindow(d *def, s starter) ([]tasks.Kind, error) {
 		}
 		if !s.who.Satisfies(m.c.Perms.Start) {
 			return nil, fmt.Errorf("%w: start %s: the window runs %s, whose start requirement the caller does not hold", ErrNotPermitted, d.kind, k)
+		}
+		// Defence in depth: P7 refuses a floor on a kind with a Schedule, and a
+		// window's members are scheduled kinds, so no member carries one. A member
+		// that did is held to its floor as a direct start would be.
+		if f, ok := e.floors[k]; ok {
+			if err := judgeFloor(k, f, s.who, tasks.Actor{}, ""); err != nil {
+				return nil, err
+			}
 		}
 		checked = append(checked, k)
 	}

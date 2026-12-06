@@ -1,0 +1,105 @@
+// file: core/kernel/start_corequirements.go
+// version: 1.0.0
+// guid: 7a3f1c92-5e48-4b6d-a0c1-2d9e8f4b7a63
+// last-edited: 2026-12-06
+
+package kernel
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/falkcorp/mediacore/health/diagnostics"
+	"github.com/falkcorp/mediacore/integrations/ai"
+	"github.com/falkcorp/mediacore/integrations/providerhttp"
+	"github.com/falkcorp/mediacore/internal/executor"
+	"github.com/falkcorp/mediacore/internal/logjournal"
+	"github.com/falkcorp/mediacore/internal/storagetasks"
+	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/rbac"
+	"github.com/falkcorp/mediacore/tasks"
+)
+
+// CoreTaskKinds names every kind registerCoreKinds can register (window kinds
+// aside, which take core's built-in exemption): the F5-03 kinds and the three
+// interim late-owner kinds, each registered only when its backend is supplied.
+// An app's start co-requirement table may name any of them whether or not this
+// boot registers it, so a table written for the tasks flip passes P7 with the
+// flip off, with an interim backend absent, and under Describe (which does not
+// run registerCoreKinds). When core registers a new kind of its own, it is
+// added here and every app that boots tasks adds its row in the same change.
+func CoreTaskKinds() []tasks.Kind {
+	return []tasks.Kind{
+		storagetasks.KindCompact,
+		storagetasks.KindCensus,
+		executor.KindPrune,
+		logjournal.KindPrune,
+		providerhttp.ReleaseHoldsKind,
+		ai.BatchPollKind,
+		diagnostics.ExportKind,
+	}
+}
+
+// startCoRequirementProblems is P7's check of Config.TaskStartCoRequirements
+// (design task-start-app-corequirement 3.4, rows 1-11): every row names a known
+// kind (registered, in any manifest's TaskLedger enabled or not, or one of
+// CoreTaskKinds) that is not a window kind, once, with exactly one of Need and
+// None; a Need is AllOf over app scopes the executor catalog declares, none
+// Sensitive or Confining; a floored kind declares no Schedule; and every
+// registered kind has a row. Completeness is always armed: a nil table is an
+// empty one. Pure, so Describe runs it too.
+func (k *Kernel) startCoRequirementProblems() []module.Problem {
+	defs := k.taskDefinitions()
+	rows := k.cfg.TaskStartCoRequirements
+	if len(defs) == 0 && len(rows) == 0 {
+		return nil
+	}
+	known := make(map[tasks.Kind]bool)
+	for _, kind := range CoreTaskKinds() {
+		known[kind] = true
+	}
+	for _, e := range k.entries {
+		for _, kind := range e.man.TaskLedger {
+			known[kind] = true
+		}
+	}
+	registered := make([]tasks.Kind, 0, len(defs))
+	scheduled := make(map[tasks.Kind]bool)
+	for _, d := range defs {
+		known[d.Kind()] = true
+		registered = append(registered, d.Kind())
+		if tasks.CommonOf(d).Schedule != nil {
+			scheduled[d.Kind()] = true
+		}
+	}
+	var cat *rbac.Catalog
+	var probs []module.Problem
+	if c, err := k.executorCatalog(); err != nil {
+		probs = append(probs, module.Problem{Kind: module.ProblemStartCoRequirement,
+			Detail: fmt.Sprintf("task start co-requirements: the scope catalog does not build: %v", err)})
+	} else {
+		cat = c
+	}
+	for _, err := range tasks.CheckStartCoRequirements(rows,
+		func(kind tasks.Kind) bool { return known[kind] }, registered,
+		func(kind tasks.Kind) bool { return scheduled[kind] }, cat) {
+		probs = append(probs, module.NewProblem("", module.ProblemStartCoRequirement, err))
+	}
+	return probs
+}
+
+// startFloors is the validated table as the executor and the task routes take
+// it: the floor rows of registered kinds only, by kind. P7 has already refused a
+// malformed table, so this only filters.
+func (k *Kernel) startFloors(defs []tasks.Definition) map[tasks.Kind]rbac.Requirement {
+	out := make(map[tasks.Kind]rbac.Requirement)
+	for _, r := range k.cfg.TaskStartCoRequirements {
+		if r.Need.IsZero() {
+			continue
+		}
+		if slices.ContainsFunc(defs, func(d tasks.Definition) bool { return d.Kind() == r.Kind }) {
+			out[r.Kind] = r.Need
+		}
+	}
+	return out
+}

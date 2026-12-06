@@ -1,5 +1,5 @@
 // file: core/internal/taskhttp/routes.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 09a80470-a31f-483b-b8b4-790a460cd0cb
 // last-edited: 2026-12-06
 
@@ -93,6 +93,12 @@ type Deps struct {
 	// authenticator extensions and with API keys that name the scope
 	// explicitly (F4-05); a delegated session never verifies.
 	VerifiedMethod func(p *auth.Principal, need rbac.Requirement) bool
+	// StartCoRequirements are the app's start floors by kind
+	// (app.Options.TaskStartCoRequirements, floor rows only). The executor
+	// enforces them; the routes check them first only to shape the answer: a
+	// 403 naming the missing floor scope and a Denied record, and can_start /
+	// can_approve false. nil: no kind is floored.
+	StartCoRequirements map[tasks.Kind]rbac.Requirement
 	// Log receives internal errors; nil discards.
 	Log *slog.Logger
 }
@@ -115,6 +121,7 @@ type Server struct {
 	defs   map[tasks.Kind]tasks.Definition
 	order  []tasks.Kind // registration order, for stable listings
 	verify func(*auth.Principal, rbac.Requirement) bool
+	floors map[tasks.Kind]rbac.Requirement
 	log    *slog.Logger
 	routes []Route
 }
@@ -137,7 +144,7 @@ func New(d Deps) (*Server, error) {
 			errs = append(errs, c.err)
 		}
 	}
-	s := &Server{d: d, defs: make(map[tasks.Kind]tasks.Definition, len(d.Definitions)), verify: d.VerifiedMethod, log: d.Log}
+	s := &Server{d: d, defs: make(map[tasks.Kind]tasks.Definition, len(d.Definitions)), verify: d.VerifiedMethod, floors: d.StartCoRequirements, log: d.Log}
 	for _, def := range d.Definitions {
 		switch {
 		case def == nil:
