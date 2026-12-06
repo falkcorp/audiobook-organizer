@@ -1,11 +1,14 @@
 // file: internal/openlibrary/downloader.go
-// version: 1.1.3
+// version: 1.2.0
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-10-12
+// last-edited: 2026-12-06
 
 package openlibrary
 
 import (
+	"bufio"
+	"compress/gzip"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -114,19 +118,108 @@ func DownloadDump(dumpType string, targetDir string, tracker *DownloadTracker) e
 	return fmt.Errorf("%s", errMsg)
 }
 
+// partSuffix marks an in-progress download. The dump file itself is only ever
+// replaced by renaming a finished, verified .part over it, so a failed or
+// interrupted download can never damage the dump an import last read.
+const partSuffix = ".part"
+
+// validatorSuffix names the sidecar that records which remote file a .part
+// holds (its strong ETag, else its Last-Modified). A resume sends it as
+// If-Range, so the server returns the rest of THAT file or, if the file has
+// changed since, the whole new one.
+const validatorSuffix = ".validator"
+
+// errRestart asks downloadFromURL's caller loop to start the file from zero.
+var errRestart = errors.New("restart download from zero")
+
 func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTracker) error {
-	// Check if partial file exists for resume
+	err := downloadAttempt(dumpType, sourceURL, targetPath, tracker)
+	if errors.Is(err, errRestart) {
+		discardPart(targetPath)
+		err = downloadAttempt(dumpType, sourceURL, targetPath, tracker)
+		if errors.Is(err, errRestart) {
+			return fmt.Errorf("server would not serve a consistent copy of %s", sourceURL)
+		}
+	}
+	return err
+}
+
+func discardPart(targetPath string) {
+	_ = os.Remove(targetPath + partSuffix)
+	_ = os.Remove(targetPath + partSuffix + validatorSuffix)
+}
+
+// responseValidator is the value to resume this response's file with: a strong
+// ETag, else Last-Modified, else "" (the file cannot be resumed safely).
+func responseValidator(resp *http.Response) string {
+	if etag := resp.Header.Get("ETag"); etag != "" && !strings.HasPrefix(etag, "W/") {
+		return etag
+	}
+	return resp.Header.Get("Last-Modified")
+}
+
+// parseContentRange returns start and total from "bytes START-END/TOTAL";
+// total is -1 when the server sends "*".
+func parseContentRange(v string) (start, total int64, ok bool) {
+	rest, found := strings.CutPrefix(v, "bytes ")
+	if !found {
+		return 0, 0, false
+	}
+	rng, tot, found := strings.Cut(rest, "/")
+	if !found {
+		return 0, 0, false
+	}
+	startStr, _, found := strings.Cut(rng, "-")
+	if !found {
+		return 0, 0, false
+	}
+	start, err := strconv.ParseInt(startStr, 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	total = -1
+	if tot != "*" {
+		if total, err = strconv.ParseInt(tot, 10, 64); err != nil {
+			return 0, 0, false
+		}
+	}
+	return start, total, true
+}
+
+// downloadAttempt downloads sourceURL into targetPath+".part", resuming an
+// existing .part only when its validator proves it is the same remote file,
+// then verifies the gzip stream and renames the .part over targetPath.
+//
+// The dump file itself is never opened for writing. Until 2026-12-06 this
+// resumed by sending Range from the size of the existing dump file with no
+// If-Range: when upstream had published a newer dump, the server returned the
+// new dump's tail past the old file's length and it was appended to the old
+// file, giving a file of exactly the new size that was the old dump plus
+// garbage, reported as a complete download in seconds.
+func downloadAttempt(dumpType, sourceURL, targetPath string, tracker *DownloadTracker) error {
+	partPath := targetPath + partSuffix
+	validatorPath := partPath + validatorSuffix
+
 	var existingSize int64
-	if info, err := os.Stat(targetPath); err == nil {
+	var validator string
+	if info, err := os.Stat(partPath); err == nil {
 		existingSize = info.Size()
+		if b, err := os.ReadFile(validatorPath); err == nil {
+			validator = strings.TrimSpace(string(b))
+		}
+		if validator == "" {
+			// Nothing proves which file these bytes came from.
+			existingSize = 0
+		}
 	}
 
-	req, err := http.NewRequest("GET", sourceURL, nil)
+	req, err := http.NewRequest(http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
 	if existingSize > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existingSize))
+		req.Header.Set("If-Range", validator)
 	}
 
 	client := &http.Client{Timeout: 0} // no timeout for large downloads
@@ -136,28 +229,32 @@ func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 	}
 	defer resp.Body.Close()
 
+	var totalSize int64 = -1
 	switch resp.StatusCode {
 	case http.StatusOK:
+		// A fresh copy: either nothing to resume, or the remote file changed
+		// (If-Range did not match) and the server sent the whole new one.
 		existingSize = 0
-	case http.StatusPartialContent:
-		// resume OK
-	case http.StatusRequestedRangeNotSatisfiable:
-		if tracker != nil {
-			tracker.set(dumpType, &DownloadProgress{
-				DumpType: dumpType, Status: "complete",
-				Downloaded: existingSize, TotalSize: existingSize, Source: sourceURL,
-			})
+		if resp.ContentLength >= 0 {
+			totalSize = resp.ContentLength
 		}
-		return nil
+		if err := os.WriteFile(validatorPath, []byte(responseValidator(resp)), 0o644); err != nil {
+			return fmt.Errorf("failed to record download validator: %w", err)
+		}
+	case http.StatusPartialContent:
+		if existingSize == 0 {
+			return errRestart
+		}
+		start, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		if !ok || start != existingSize {
+			return errRestart
+		}
+		totalSize = total
+	case http.StatusRequestedRangeNotSatisfiable:
+		// The .part is not a prefix the server can continue: start over.
+		return errRestart
 	default:
 		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, sourceURL)
-	}
-
-	var totalSize int64 = -1
-	if cl := resp.Header.Get("Content-Length"); cl != "" {
-		if n, err := strconv.ParseInt(cl, 10, 64); err == nil {
-			totalSize = n + existingSize
-		}
 	}
 
 	if tracker != nil {
@@ -174,12 +271,13 @@ func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 	} else {
 		flags |= os.O_TRUNC
 	}
-	f, err := os.OpenFile(targetPath, flags, 0o644)
+	f, err := os.OpenFile(partPath, flags, 0o644)
 	if err != nil {
-		return fmt.Errorf("failed to open target file: %w", err)
+		return fmt.Errorf("failed to open download file: %w", err)
 	}
 	defer f.Close()
 
+	started := time.Now()
 	buf := make([]byte, 256*1024)
 	downloaded := existingSize
 	for {
@@ -193,7 +291,7 @@ func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 				tracker.set(dumpType, &DownloadProgress{
 					DumpType: dumpType, Status: "downloading",
 					Downloaded: downloaded, TotalSize: totalSize,
-					Source: sourceURL, StartedAt: time.Now(),
+					Source: sourceURL, StartedAt: started,
 				})
 			}
 		}
@@ -204,6 +302,26 @@ func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 			return fmt.Errorf("download interrupted: %w", readErr)
 		}
 	}
+	if totalSize >= 0 && downloaded != totalSize {
+		return fmt.Errorf("download incomplete: got %d of %d bytes", downloaded, totalSize)
+	}
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("failed to sync download: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("failed to close download: %w", err)
+	}
+
+	// Read the whole stream before it replaces the dump an import would read.
+	// A bad copy is discarded so the next attempt starts clean.
+	if err := verifyGzip(partPath); err != nil {
+		discardPart(targetPath)
+		return fmt.Errorf("downloaded %s is not a valid gzip stream: %w", dumpType, err)
+	}
+	if err := os.Rename(partPath, targetPath); err != nil {
+		return fmt.Errorf("failed to move download into place: %w", err)
+	}
+	_ = os.Remove(validatorPath)
 
 	if tracker != nil {
 		tracker.set(dumpType, &DownloadProgress{
@@ -213,4 +331,22 @@ func downloadFromURL(dumpType, sourceURL, targetPath string, tracker *DownloadTr
 	}
 
 	return nil
+}
+
+// verifyGzip reads path to the end through a (multistream) gzip reader, which
+// checks every member's CRC and length and fails on trailing bytes that are not
+// a gzip header.
+func verifyGzip(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(bufio.NewReaderSize(f, 1<<20))
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	_, err = io.Copy(io.Discard, zr)
+	return err
 }
