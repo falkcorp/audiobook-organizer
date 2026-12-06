@@ -1,11 +1,12 @@
 // file: src/services/api.test.ts
-// version: 1.10.1
+// version: 1.11.0
 // guid: 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d
-// last-edited: 2026-10-30
+// last-edited: 2026-12-06
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   getOperationTimeline,
+  importFolder,
   isOperationTerminal,
   getImportPaths,
   addImportPath,
@@ -537,5 +538,53 @@ describe('getBooksByAuthor paging', () => {
 
     await expect(getBooksByAuthor(2)).rejects.toThrow(/stopped after 100 pages/);
     expect(mockFetch).toHaveBeenCalledTimes(100);
+  });
+});
+
+describe('importFolder', () => {
+  beforeEach(() => {
+    global.fetch = mockFetch as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('posts folder_path and organize, and returns the created book', async () => {
+    const book = {
+      id: 'b1',
+      title: 'T',
+      folder_path: '/d/T',
+      file_count: 2,
+      files: [],
+      author_resolved: true,
+    };
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: book }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await expect(importFolder('/d/T', true)).resolves.toEqual(book);
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(String(url)).toContain('/import/folder');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ folder_path: '/d/T', organize: true });
+  });
+
+  it("rejects with the server's message and code on a refusal", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'folder is held', code: 'FOLDER_HELD' }), {
+        status: 409,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    await expect(importFolder('/d/T')).rejects.toMatchObject({
+      message: 'folder is held',
+      status: 409,
+      data: { code: 'FOLDER_HELD' },
+    });
   });
 });
