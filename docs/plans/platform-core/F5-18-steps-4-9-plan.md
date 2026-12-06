@@ -32,11 +32,12 @@ Open items this adds to step 4 (4a unless noted):
   each its `SystemStart` reason. `acoustid.backfill`'s schedule fires on start when
   `maintenance.acoustid_backfill` is on. HEAD's `enqueueBootOps` and the acoustid goroutine do not run under
   the flip.
-- **Other background starts, still open:** HEAD code that enqueues from no request still forwards through the
-  bridge as the module's system actor with no origin, which core refuses: the file watcher's auto-scan
-  (`library.scan`, `server_lifecycle.go`), the organize service's `ScanEnqueuer` (`server.go`) and
-  apply-when-scanned after a scan (`apply_when_scanned_op.go`). Each needs a core-native trigger (an outbox consumer, a Debounce kind or an
-  `rc.Enqueue` from the scan run) before step 4 deletes the registry.
+- **Other background starts, to verify:** HEAD code that enqueues from no request (the file watcher's
+  auto-scan in `server_lifecycle.go`, the organize service's `ScanEnqueuer` in `server.go`, apply-when-scanned
+  in `apply_when_scanned_op.go`) forwards through the bridge as books' system actor via its own module client.
+  Core admits that for a kind whose Start holds no AuthRequired scope (`library.scan` is `books:scan`,
+  apply-when-scanned is `books:edit`), so these should start; only settings.manage kinds (which carry
+  `core:system.manage`) were refused, as the boot ops were. No test exercises these paths under the flip yet.
 - **Decisions taken overnight 2026-12-06** (owner asleep, "take the recommended option"; the owner can revert):
   the dedup/acoustid button kinds and the reconcile scan start on `books:scan` (scan.trigger), as their
   buttons did; `POST /maintenance-window/run` with a settings-only key answers 403, because core admits a
