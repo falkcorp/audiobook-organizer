@@ -1,5 +1,5 @@
 // file: internal/server/registry_wire.go
-// version: 1.35.1
+// version: 1.35.2
 // guid: e2c1977d-0023-498f-81bd-76e9912eec89
 // last-edited: 2026-12-06
 
@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
-	delugeplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -118,7 +117,6 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 		importer.ServiceDefs(),
 		batch.ServiceDefs(),
 		metafetchplugin.ServiceDefs(),
-		delugeplugin.ServiceDefs(),
 		dedupplugin.ServiceDefs(),
 		acoustidplugin.ServiceDefs(),
 		batchPollerServiceDefs(),
