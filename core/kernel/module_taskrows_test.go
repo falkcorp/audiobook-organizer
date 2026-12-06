@@ -1,5 +1,5 @@
 // file: core/kernel/module_taskrows_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 9e3c5a17-2f84-4b60-a1d9-7c0b4e82f635
 // last-edited: 2026-12-06
 
@@ -157,6 +157,9 @@ func TestModuleTaskRows_RefusesAnotherModulesRuns(t *testing.T) {
 	if err := tr.ReplaceRows(ctx, f.signalRun, "sig:", 0, nil); !errors.Is(err, module.ErrTaskRowsForeign) {
 		t.Fatalf("ReplaceRows of robin's run = %v, want ErrTaskRowsForeign", err)
 	}
+	if err := firstError(tr.Marks(ctx, f.signalRun)); !errors.Is(err, module.ErrTaskRowsForeign) {
+		t.Fatalf("Marks of robin's run = %v, want ErrTaskRowsForeign", err)
+	}
 	if _, err := tr.PlanOf(ctx, f.signalRun); !errors.Is(err, module.ErrTaskRowsForeign) {
 		t.Fatalf("PlanOf robin's run = %v, want ErrTaskRowsForeign", err)
 	}
@@ -211,6 +214,27 @@ func TestModuleTaskRows_PlannedRowReadsTheApplyRunsPlan(t *testing.T) {
 	}
 	if plan, err := tr.PlanOf(ctx, f.patrolRun); err != nil || plan != "" {
 		t.Fatalf("PlanOf(a run with no plan) = %q, %v; want an empty plan", plan, err)
+	}
+}
+
+// Marks reads an own apply run's applied-row marks, in row-ID order.
+func TestModuleTaskRows_MarksReadsTheApplyRunsMarks(t *testing.T) {
+	f := newRowsFixture(t)
+	runs := f.k.tasks.stores.Runs
+	for _, id := range []string{"gordon", "alfred"} {
+		if err := f.k.commitTaskBatch(t.Context(), func(b *storage.Batch) error { return runs.MarkRow(t.Context(), b, f.apply, id) }); err != nil {
+			t.Fatalf("MarkRow %s: %v", id, err)
+		}
+	}
+	var got []string
+	for id, err := range f.gotham.TaskRows.Marks(t.Context(), f.apply) {
+		if err != nil {
+			t.Fatalf("Marks: %v", err)
+		}
+		got = append(got, id)
+	}
+	if !slices.Equal(got, []string{"alfred", "gordon"}) {
+		t.Fatalf("Marks = %v, want [alfred gordon]", got)
 	}
 }
 

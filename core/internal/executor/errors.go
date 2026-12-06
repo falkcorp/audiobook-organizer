@@ -1,5 +1,5 @@
 // file: core/internal/executor/errors.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: ee118157-68ed-4213-be77-f44028207038
 // last-edited: 2026-12-06
 
@@ -43,18 +43,18 @@ var (
 	ErrInvalidPriority = errors.New("executor: priority out of range or reserved for core kinds")
 	// ErrPlanInvalid: plan_ref does not name a succeeded Preview run of the
 	// same kind.
-	ErrPlanInvalid = errors.New("executor: plan_ref does not name a succeeded preview run of this kind")
+	ErrPlanInvalid = tasks.ErrPlanInvalid
 	// ErrPlanTooOld: the plan finished longer ago than Approval.MaxPlanAge.
-	ErrPlanTooOld = errors.New("executor: the plan is older than the kind's maximum plan age")
+	ErrPlanTooOld = tasks.ErrPlanTooOld
 	// ErrApprovalRequired: a start names a plan_ref without coming through
 	// Approve; a plan's apply run starts only there.
 	ErrApprovalRequired = errors.New("executor: a run of a plan starts only through Approve")
 	// ErrPlanRejected: Approve of a plan that was rejected, or an apply run
 	// of one.
-	ErrPlanRejected = errors.New("executor: the plan was rejected")
+	ErrPlanRejected = tasks.ErrPlanRejected
 	// ErrPlanDecided: approve or reject of a plan that was already approved.
 	// A plan is decided once (a rejected one gives ErrPlanRejected).
-	ErrPlanDecided = errors.New("executor: the plan was already approved")
+	ErrPlanDecided = tasks.ErrPlanDecided
 	// ErrNoApproval: a Live run that names a plan has no approval record of
 	// that plan, or the plan carries no approval; it applies nothing (fail
 	// closed).
@@ -63,7 +63,7 @@ var (
 	// "core." namespace.
 	ErrReservedCheckpoint = errors.New("executor: checkpoint names starting with core. are reserved")
 	// ErrRowNotInPlan: Approve names a row the plan does not hold.
-	ErrRowNotInPlan = errors.New("executor: approved row is not in the plan")
+	ErrRowNotInPlan = tasks.ErrRowNotInPlan
 	// ErrAwaitSelfBlocked: rc.Await on a queued child that can never start
 	// while the awaiting run is running, because its ConcurrencyKey equals the
 	// run's, its write set overlaps the run's, or its NotWhile names the run's
