@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6d8e2b47-1f93-4c05-a7e6-3b9d0c5f8a21
 // last-edited: 2026-12-06
 
@@ -251,6 +251,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.repair-library-state", Need: floorScan},
 	{Kind: "books.maintenance.repair-merged-user-state", Need: floorScan},
 	{Kind: "books.maintenance.repair-transcribe-status", Need: floorScan},
+	{Kind: "books.maintenance.reparse-file-intros", Need: floorScan},
 	{Kind: "books.maintenance.repoint-book-file-rows", Need: floorScan},
 	{Kind: "books.maintenance.repoint-missing-to-folder-audio", Need: floorScan},
 	{Kind: "books.maintenance.repoint-unrecorded-renames", Need: floorScan},
