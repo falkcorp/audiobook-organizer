@@ -1,7 +1,7 @@
 // file: internal/books/tasks_register.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 0b6f3d82-47c1-4e95-a2d8-9e5c1a7f4b63
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package books
 
@@ -284,6 +284,9 @@ func registerTaskLists(r *module.Registrar, srv *server.Server) error {
 	}
 	defs, err := bookTaskLists(in)
 	if err != nil {
+		return err
+	}
+	if defs, err = withRouteArms(defs); err != nil {
 		return err
 	}
 	r.Tasks(defs...)
