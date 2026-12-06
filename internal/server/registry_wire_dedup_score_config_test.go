@@ -1,5 +1,5 @@
 // file: internal/server/registry_wire_dedup_score_config_test.go
-// version: 2.1.3
+// version: 2.1.4
 // guid: a9b707f0-a8bf-408c-80ca-6476753a15ba
 // last-edited: 2026-12-06
 
@@ -111,7 +111,6 @@ var headOrderWithDatabase = []string{
 	"audiobook",
 	"batch",
 	"dashboard",
-	"delugeplugin",
 	"embeddingstore",
 	"embedclient",
 	"filesystem",
@@ -160,7 +159,6 @@ var headOrderWithoutDatabase = []string{
 	"audiobook",
 	"batch",
 	"dashboard",
-	"delugeplugin",
 	"embeddingstore",
 	"embedclient",
 	"filesystem",
