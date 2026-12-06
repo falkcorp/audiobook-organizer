@@ -1,5 +1,5 @@
 <!-- file: docs/plans/platform-core/F5-18-steps-4-9-plan.md -->
-<!-- version: 0.3.0 -->
+<!-- version: 0.4.0 -->
 <!-- guid: 3e9b7c14-5a2d-4f86-b0c1-9d4e6a8f2b73 -->
 <!-- last-edited: 2026-12-06 -->
 
@@ -49,6 +49,25 @@ Open items this adds to step 4 (4a unless noted):
   skipped until then.
 - The cutover reach oracle and verdict tests pass. `HiddenHandlerChecks`, `PinnedCells` and `CustomCoreAdmin`
   still fail ("no finished v3 run"): they are re-pinned in step 5, when a run can finish over HTTP.
+
+## Decision 2026-12-06: the kind-rename inputs are frozen, not live
+
+`internal/server`'s `TestKindRenameInputs_RegistryDump` checked the booted HEAD registry against
+`kindrename/testdata/head_registry.golden`, and M4's map is generated from that dump plus three more live
+inputs (`internal/server/testdata/op_ids.golden`, `internal/opscatalog/tombstones.go`'s `Tombstones`,
+`internal/scheduler/maintenance.go`'s `taskV2DefIDs`). Step 4 deletes HEAD defs, opscatalog and the scheduler,
+so a live check would either fail on the first deletion or have to be regenerated, which would drop the
+deleted IDs from the map M4 needs to classify rows HEAD already wrote.
+
+Chosen (recommended; alternatives were regenerating the dump per deletion, which loses rows' kinds, or keeping
+HEAD defs registered only to satisfy the check, which blocks step 4): **freeze all four inputs as the last
+HEAD's record.** The registry dump stays where it is with a FROZEN header; the ledger, the tombstone keys and the
+scheduler pairs are copied into `kindrename/testdata/head_{op_ids,tombstones,scheduler_tasks}.golden`; the
+generator reads only its own testdata; `TestKindRenameInputs_RegistryDump` is deleted.
+`TestKindRenameMap_UpToDate` still passes byte-for-byte, so the generated map did not change. The freeze point
+is r4 at `8bb14ce03` (HEAD as of main on 2026-12-06, including `maintenance.reparse-file-intros`), the last
+HEAD before the flip's deletions. An op added to HEAD on main after this point and before the flip merges
+needs its line added to the frozen files by hand.
 
 ## Where the flip stands
 
