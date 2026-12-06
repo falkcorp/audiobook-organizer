@@ -27,7 +27,6 @@ func (s *startRecorder) Start(_ context.Context, k tasks.Kind, r tasks.StartRequ
 	return tasks.RunRef{ID: "run-oracle"}, nil
 }
 
-
 // TestStartOnCore_MapsTheDefAndTheMode: the forward starts the kind M4 maps
 // the def to, turns HEAD's dry_run and apply params into the start's mode and
 // strips them (every native kind refuses them), keeps the other params, and
