@@ -1,34 +1,31 @@
 // file: web/src/utils/operationPolling.test.ts
-// version: 1.2.0
+// version: 2.0.0
 // guid: 7c2e5a19-4b83-4d06-9f71-2ae8d5c30b14
-// last-edited: 2026-10-10
+// last-edited: 2026-12-06
 
 import { describe, expect, it } from 'vitest';
 
-import { STATUS_PROPS, type OperationV2Status } from '../generated/ops';
+import { STATUS_PROPS, type OperationV2Status } from './runStatus';
 import { isInterrupted, isRetryable, isTerminal } from './operationPolling';
 
-// isRetryable is what the Activity page offers Retry for; every status it
-// accepts must be one the server's retry endpoint accepts (isRetryableV2Status)
-// — the bare legacy "interrupted" used to be offered here and 409'd there.
+// isRetryable is what the Activity page offers Retry for. On core only a run
+// awaiting a decision can be retried (Decide resume): a run view carries no
+// params, so a failed or canceled run cannot be re-run with the same ones.
 describe('isRetryable / isInterrupted', () => {
-  it.each([
-    'interrupted',
-    'interrupted_quiesced',
-    'interrupted_dropped',
-    'interrupted_restart',
-    'interrupted_ask',
-  ])('%s is interrupted and retryable (resumed in place)', (status) => {
-    expect(isInterrupted(status)).toBe(true);
-    expect(isRetryable(status)).toBe(true);
+  it('interrupted_ask is interrupted and retryable (resumed in place)', () => {
+    expect(isInterrupted('interrupted_ask')).toBe(true);
+    expect(isRetryable('interrupted_ask')).toBe(true);
   });
 
-  it.each(['failed', 'canceled'])('%s is retryable as a new run, not interrupted', (status) => {
-    expect(isRetryable(status)).toBe(true);
-    expect(isInterrupted(status)).toBe(false);
-  });
+  it.each(['interrupted', 'interrupted_quiesced', 'interrupted_dropped', 'interrupted_restart'])(
+    '%s is interrupted but not offered Retry',
+    (status) => {
+      expect(isInterrupted(status)).toBe(true);
+      expect(isRetryable(status)).toBe(false);
+    }
+  );
 
-  it.each(['completed', 'queued', 'running', 'waiting_deps', 'interruptedx'])(
+  it.each(['failed', 'canceled', 'completed', 'queued', 'running', 'waiting_deps', 'interruptedx'])(
     '%s is not offered Retry',
     (status) => {
       expect(isRetryable(status)).toBe(false);
@@ -68,9 +65,9 @@ describe('isTerminal', () => {
   });
 });
 
-// The three helpers delegate to the generated table, so every status the Go
-// side knows must answer here exactly as STATUS_PROPS says.
-describe('agreement with the generated run-status table', () => {
+// The three helpers delegate to the run-status table, so every status in it
+// must answer here exactly as STATUS_PROPS says.
+describe('agreement with the run-status table', () => {
   const statuses = Object.keys(STATUS_PROPS) as OperationV2Status[];
 
   it.each(statuses)('%s matches STATUS_PROPS', (status) => {

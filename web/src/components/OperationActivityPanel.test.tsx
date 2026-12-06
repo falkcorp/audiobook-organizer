@@ -1,7 +1,7 @@
 // file: web/src/components/OperationActivityPanel.test.tsx
-// version: 1.2.0
+// version: 1.2.1
 // guid: c2e4a7b9-5d1f-4823-9a06-7b3e8c1d4f2a
-// last-edited: 2026-08-26
+// last-edited: 2026-12-06
 
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -44,10 +44,7 @@ describe('OperationActivityPanel', () => {
       expect(screen.getByText(/No activity recorded for this operation yet/)).toBeInTheDocument();
     });
     expect(activityApi.fetchOperationActivity).toHaveBeenCalledWith('op-1', 100);
-    expect(screen.getByRole('link', { name: 'Download full log (.gz)' })).toHaveAttribute(
-      'href',
-      '/api/v1/operations/v2/op-1/logs/download'
-    );
+    expect(screen.getByRole('button', { name: 'Download log' })).toBeInTheDocument();
   });
 
   it('renders entries with level chips and message text', async () => {
