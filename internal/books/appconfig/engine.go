@@ -316,7 +316,13 @@ func (e *Engine) project(ctx context.Context) (*projection, error) {
 			return fmt.Errorf("appconfig: row %s names no field of Config", head)
 		}
 		if err := decodeHEADField(f, val); err != nil {
-			return fmt.Errorf("appconfig: row %s: %q does not fit %s: %w", head, val, f.Type(), err)
+			// Names the row, the type it needs and the JSON kind it got: never
+			// the value (a secret field's value reaches this path, and the text
+			// goes to the boot journal, config check and an Update's error), and
+			// not err's text either: a json decode error can quote the value it
+			// refused (a number literal), and a field type with its own decoder
+			// can quote anything.
+			return fmt.Errorf("appconfig: row %s: the value is a JSON %s, which does not fit %s", head, jsonKind(val), f.Type())
 		}
 		return nil
 	}
@@ -780,6 +786,28 @@ func decodeHEADField(f reflect.Value, val json.RawMessage) error {
 		return nil
 	}
 	return err
+}
+
+// jsonKind names the kind of JSON value raw holds (object, array, string,
+// number, boolean, null), for a message that must not quote the value.
+func jsonKind(raw json.RawMessage) string {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 {
+		return "value (empty)"
+	}
+	switch b[0] {
+	case '{':
+		return "object"
+	case '[':
+		return "array"
+	case '"':
+		return "string"
+	case 't', 'f':
+		return "boolean"
+	case 'n':
+		return "null"
+	}
+	return "number"
 }
 
 func scalarText(raw json.RawMessage) (string, bool) {
