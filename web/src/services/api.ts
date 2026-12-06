@@ -5955,16 +5955,18 @@ export async function getOLDumpStatus(): Promise<OLDumpStatus> {
 
 export async function startOLDumpDownload(
   types?: string[]
-): Promise<{ message: string; types: string[] }> {
-  const response = await apiFetch(`${API_BASE}/openlibrary/download`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ types: types || ['editions', 'authors', 'works'] }),
+): Promise<{ message: string; types: string[]; operation_id?: string }> {
+  return wrapTrigger('openlibrary.download', async () => {
+    const response = await apiFetch(`${API_BASE}/openlibrary/download`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ types: types || ['editions', 'authors', 'works'] }),
+    });
+    if (!response.ok) {
+      throw await buildApiError(response, 'Failed to start OL dump download');
+    }
+    return response.json();
   });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to start OL dump download');
-  }
-  return response.json();
 }
 
 export async function startOLDumpImport(
