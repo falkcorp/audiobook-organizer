@@ -1,7 +1,1 @@
-### Changed
-
-- CI: the four short race shards, the fixture race shards, Go Vet & Build and
-  vet-integration now read their runner from the `LARGE_RUNNER` repo variable,
-  falling back to `ubuntu-latest`. Set it to `ubuntu-8core` to move them to the
-  org's 8-core larger runner (fixes race shard 3 running out of memory); unset
-  it to switch back without a PR.
+The heaviest CI jobs (the race test shards, Go Vet & Build and vet-integration) can now be moved to the organization's 8-core, 32 GB runner by setting the `LARGE_RUNNER` repository variable to `ubuntu-8core`, which stops race shard 3 from running out of memory. With the variable unset they stay on the standard runner, so switching back needs no code change. This entry changes no behaviour of the program itself.
