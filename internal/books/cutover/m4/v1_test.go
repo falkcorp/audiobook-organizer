@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/v1_test.go
-// version: 1.2.0
+// version: 1.3.0
 // guid: d27b5e81-3c94-4a60-9f18-6e0a41c7b952
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4_test
 
@@ -181,7 +181,8 @@ func TestCutover_V1HistoryImported(t *testing.T) {
 		if e := get(5); e.State != tasks.StateTimedOut || string(e.Result) != `"plain text"` {
 			t.Errorf("run 5 state %q result %s", e.State, e.Result)
 		}
-		if s.Verify.Written != 8 || len(s.Verify.Failures) != 0 {
+		// Rows, not runs: the eight runs' 23 rows, all imported.
+		if s.Verify.Written != 23 || len(s.Verify.Failures) != 0 {
 			t.Errorf("verify = %+v", s.Verify)
 		}
 	})

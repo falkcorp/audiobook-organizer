@@ -131,7 +131,6 @@ func TestTasksPairRegistration_RealDedupKindsPassTheChildStartRule(t *testing.T)
 		logCells(t, out)
 		return
 	}
-	t.Cleanup(SetTasksFlipForTest(true))
 	reg := &pairRegistration{}
 	runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, func(*database.PebbleStore) {}, nil, nil,
 		func(m module.Module) module.Module { reg.Module = m; return reg })

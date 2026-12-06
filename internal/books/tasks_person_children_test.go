@@ -1,5 +1,5 @@
 // file: internal/books/tasks_person_children_test.go
-// version: 0.1.2
+// version: 0.1.3
 // guid: 7b3d9e52-1c64-4f08-a5d7-3e0b8c2f6a91
 // last-edited: 2026-12-06
 
@@ -353,7 +353,6 @@ func TestPersonStartedParents_ChildrenAreJudged(t *testing.T) {
 		logCells(t, out)
 		return
 	}
-	t.Cleanup(SetTasksFlipForTest(true))
 	reg := &personRegistration{}
 	runComposedWith(t, func(c *config.Config) { c.EnableAuth = true }, func(*database.PebbleStore) {}, nil, nil,
 		func(m module.Module) module.Module { reg.Module = m; return reg })

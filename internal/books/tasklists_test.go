@@ -421,7 +421,6 @@ func registeredByTheRealModule(t *testing.T) {
 	if parent, _ := inFreshProcess(t); parent {
 		return
 	}
-	t.Cleanup(SetTasksFlipForTest(true))
 	var rec module.Registrations
 	c := bootComposedWith(t, false, "", nil, nil, nil, func(m module.Module) module.Module {
 		return registrationTap{Module: m, rec: &rec}
@@ -854,16 +853,9 @@ func TestF5_NoOpBindStoresRefusesByName(t *testing.T) {
 // TestF5_NoHEADScheduledKindIsNotYetBuilt is the flip's own gate on notYetBuilt:
 // every kind in it is one HEAD runs today (a schedule, or an operation the UI
 // starts) that the native lists do not carry yet, so the native registration
-// cannot be the one production runs while any is left. It is skipped while the
-// predicate is off, which is every build before the F5-18 switch commit; that
-// commit turns tasksFlipOn on for good (it edits the function, it does not delete
-// it), and from then on this test fails until the table is empty. It does not
-// call SetTasksFlipForTest, which that commit deletes, and it does not set the
-// predicate: it reads the shipped value.
+// cannot be the one production runs while any is left. The F5-18 switch commit
+// turned tasksFlipOn on for good, so the table must stay empty.
 func TestF5_NoHEADScheduledKindIsNotYetBuilt(t *testing.T) {
-	if !tasksFlipOn() {
-		t.Skip("the tasks flip is off: notYetBuilt may still hold kinds; this test bites when the switch commit turns it on")
-	}
 	scheduled := map[tasks.Kind]bool{}
 	for _, k := range ScheduledKinds() {
 		scheduled[k] = true

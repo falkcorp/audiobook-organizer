@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/cutover_test.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 8e41b7d3-c960-4f25-a1e8-5d3f0b92c7a6
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4_test
 
@@ -94,7 +94,9 @@ func TestCutover_RunFamiliesImportedAndSourceEmptied(t *testing.T) {
 		if len(marks) != 4 { // 2 rowmarks + 2 marks, distinct ids
 			t.Errorf("marks = %v", marks)
 		}
-		if s.Verify.Read != 1 || s.Verify.Written != 1 || s.Verify.Quarantined != 0 || len(s.Verify.Failures) != 0 {
+		// The report counts Source rows: the run's 28 rows imported with it, and
+		// its 5 derived index and census rows deleted by rule.
+		if s.Verify.Read != 33 || s.Verify.Written != 28 || s.Verify.Quarantined != 0 || len(s.Verify.Failures) != 0 {
 			t.Errorf("verify = %+v", s.Verify)
 		}
 	})
