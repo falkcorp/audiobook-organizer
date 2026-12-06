@@ -517,7 +517,7 @@ func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 // "all" one, and a stored verdict survives the codec exactly.
 func TestDecodeRun_CancelReach(t *testing.T) {
 	old := []byte(`j{"v":1,"ID":"01BEFORECANCELREACH","Kind":"gotham.patrol","State":"canceled","Reason":"cancel","Attempt":1,"FenceEpoch":1}`)
-	got, err := decodeRun(old)
+	got, err := decodeRun("01BEFORECANCELREACH", old)
 	if err != nil {
 		t.Fatalf("decode a row written before CancelReach: %v", err)
 	}
@@ -535,7 +535,7 @@ func TestDecodeRun_CancelReach(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		again, err := decodeRun(raw)
+		again, err := decodeRun("01AFTERCANCELREACH", raw)
 		if err != nil || !reflect.DeepEqual(again.CancelReach, want) {
 			t.Fatalf("a stored verdict %+v decodes as %+v, %v", want, again.CancelReach, err)
 		}
