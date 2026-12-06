@@ -1,7 +1,7 @@
 // file: internal/server/task_inputs.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package server
 
@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -22,6 +24,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/serviceregistry"
 
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
+	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	delugeplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 )
@@ -42,8 +45,14 @@ type TaskInputs struct {
 	Metafetch   metafetchplugin.BooksTaskInputs
 	Deluge      delugeplugin.BooksTaskInputs
 	Acoustid    acoustidplugin.BooksTaskInputs
-	Scheduler   scheduler.BooksTaskInputs
-	Repairs     repairs.BooksTaskInputs
+	// DedupEnabled is HEAD's condition for the dedup plugin existing at all
+	// (the dedup engine and the embedding store both built; dedup/register.go,
+	// ScheduleHooks.HasDedupPlugin). False leaves Dedup zero, and the books
+	// module builds no dedup kinds.
+	DedupEnabled bool
+	Dedup        dedupplugin.BooksTaskInputs
+	Scheduler    scheduler.BooksTaskInputs
+	Repairs      repairs.BooksTaskInputs
 }
 
 // TaskInputs builds the server's share of the task-list inputs. It reads no
@@ -84,7 +93,38 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 		acoustid = acoustidplugin.New(nil, store, nil)
 	}
 
+	// The dedup engine behind each run's gated writer (F5-18,
+	// TODO-F5-18-GATED-ENGINE): every store write the engine makes in a native
+	// run goes through that run's gate. Built only when HEAD would have a dedup
+	// plugin; the live engine itself is never handed to a native kind.
+	var dedupIn dedupplugin.BooksTaskInputs
+	var acoustidEngine func(tasks.Writer) acoustidplugin.ScanEngine
+	var acoustidCands acoustidplugin.CandidateStore
+	dedupEnabled := s.dedupEngine != nil && s.embeddingStore != nil
+	if dedupEnabled {
+		gated, err := dedupplugin.NewGatedEngine(s.dedupEngine)
+		if err != nil {
+			return TaskInputs{}, fmt.Errorf("server: %w", err)
+		}
+		idx, ok := database.AsCapability[dedupplugin.IndexSource](store)
+		if !ok {
+			return TaskInputs{}, fmt.Errorf("server: the store %T cannot serve the dedup index kinds", store)
+		}
+		dedupIn = dedupplugin.BooksTaskInputs{
+			Source:     store,
+			Indexes:    idx,
+			Embeddings: s.embeddingStore,
+			NewEngine:  func(w tasks.Writer) dedupplugin.WriteEngine { return gated(w) },
+			Engine:     s.dedupEngine,
+			Config:     config.Get,
+		}
+		acoustidEngine = func(w tasks.Writer) acoustidplugin.ScanEngine { return gated(w) }
+		acoustidCands = s.embeddingStore
+	}
+
 	return TaskInputs{
+		DedupEnabled: dedupEnabled,
+		Dedup:        dedupIn,
 		Maintenance: maintenanceplugin.BooksTaskInputs{
 			Jobs:     store,
 			G2Source: store,
@@ -129,12 +169,13 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 		Acoustid: acoustidplugin.BooksTaskInputs{
 			Plugin: acoustid,
 			Source: store,
-			// Candidates and NewEngine stay nil: acoustid.scan refuses and the
-			// scan summary and reset pass skip their candidate step, as HEAD's did
-			// with embedding off. The engine writes candidates through its own
-			// stores, so a native run needs the gated engine the dedup builder
-			// (F5-18 A6d) hands it; passing s.dedupEngine here would write
-			// outside the run's gate.
+			// Both nil when there is no dedup plugin (embedding off): acoustid.scan
+			// then refuses and the scan summary and reset pass skip their
+			// candidate step, as HEAD's did. Otherwise the scan runs the gated
+			// engine, never s.dedupEngine itself, whose writes would go around the
+			// run's gate.
+			Candidates: acoustidCands,
+			NewEngine:  acoustidEngine,
 		},
 		Scheduler: scheduler.BooksTaskInputs{Upgrader: upgrader},
 		Repairs: repairs.BooksTaskInputs{

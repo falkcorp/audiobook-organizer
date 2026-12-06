@@ -1,5 +1,5 @@
 // file: internal/books/tasklists_test.go
-// version: 0.1.2
+// version: 0.1.3
 // guid: 5b1e8c34-d902-47a6-8f13-6e0a2c9d7b45
 // last-edited: 2026-12-06
 
@@ -321,9 +321,6 @@ var notYetBuilt = map[tasks.Kind]string{
 	"books.library.size-refresh":                 "server t7",
 	"books.metadata.candidate-fetch":             "server t7",
 	"books.reconcile.scan":                       "server t7",
-	// acoustid.scan is built by the acoustid list and withheld by bookTaskLists
-	// (withheldKinds), not scheduled: HEAD runs it from the UI only.
-	"books.acoustid.scan": "A6d gated dedup engine (F5-04 seam)",
 	// the two kinds below are group 6 (held for TODO-F5-11-HOLD-RENEW;
 	// orphan-book-files-cleanup is one of its 14).
 	"books.maintenance.orphan-book-files-cleanup":    "maintenance g6 (held, TODO-F5-11-HOLD-RENEW)",
