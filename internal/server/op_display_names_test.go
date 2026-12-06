@@ -1,7 +1,7 @@
 // file: internal/server/op_display_names_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 8d4b2f61-3e07-4a95-b1c8-52e9a7d03f14
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package server
 
@@ -12,7 +12,7 @@ import (
 )
 
 // registeredDisplayNameCollisions boots the registry the way
-// TestKindRenameInputs_RegistryDump does and returns every DisplayName that two
+// the kind-rename registry dump once did and returns every DisplayName that two
 // or more registered defs share, keyed by the name folded to lower case, with
 // the def IDs sorted. handlers.displayNameFor sends a def's DisplayName to the
 // UI as display_name, and the bell and the Activity page prefer it over their
@@ -23,7 +23,7 @@ func registeredDisplayNameCollisions(t *testing.T) map[string][]string {
 	byName := map[string][]string{}
 	for id := range registered {
 		// Probe jobs registered from test code never exist in a production
-		// build (kindRenameRegistryBody skips them for the same reason).
+		// build (the frozen kind-rename registry dump left them out too).
 		if strings.Contains(id, ".test-probe-") {
 			continue
 		}
