@@ -51,13 +51,19 @@
       "typescript": "$typescript"
     },
     "eslint": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.10"
     },
     "typescript-eslint": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.10"
     },
     "eslint-plugin-import-x": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.10"
+    },
+    "@eslint/config-array": {
+      "minimatch": "^11.0.10"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
     }
   }
 }

@@ -9,9 +9,9 @@ import * as api from '../../services/api';
 import { UserMenuFrame } from './UserMenuFrame';
 
 /**
- * The shell frame shows a failed save as `String(e)`, which for an ApiError reads "ApiError: <text>".
- * This hands it an error whose String() is the text alone (an empty name drops the prefix), so the
- * dialog shows what core said, e.g. a 422's first field message.
+ * Hands the frame an error whose message is the text alone, so the dialog shows what core said,
+ * e.g. a 422's first field message. The shell frame now shows a failed save's message (errorMessage),
+ * not `String(e)`, so this is redundant there; it stays until F9-03 deletes this file.
  */
 function messageOnly(e: unknown): Error {
   const out = new Error(e instanceof Error && e.message ? e.message : String(e));
@@ -25,6 +25,10 @@ export function UserMenu() {
   return (
     <UserMenuFrame
       auth={toShellAuth(auth)}
+      // The frame no longer assumes a minimum (core owns it, and it is
+      // configurable); this binding keeps the 8 it always checked, core's
+      // default, until F9-03 moves ABO onto the shell's UserMenu.
+      minPasswordLength={8}
       onSaveProfile={(email) =>
         api.updateMe({ email }).catch((e: unknown) => {
           throw messageOnly(e);

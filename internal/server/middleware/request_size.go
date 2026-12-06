@@ -1,7 +1,7 @@
 // file: internal/server/middleware/request_size.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: f2129ae7-cf11-4888-bd4f-ab4b578f8f18
-// last-edited: 2026-10-23
+// last-edited: 2026-12-02
 
 package middleware
 
@@ -14,6 +14,10 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/gin-gonic/gin"
 )
+
+// importFolderPath takes a one-field JSON body ({"folder_path": ...}), not an
+// upload, so it is held to the small JSON limit although its path has /import/.
+const importFolderPath = "/api/v1/import/folder"
 
 func methodHasBody(method string) bool {
 	switch method {
@@ -41,6 +45,9 @@ func selectBodyLimit(path string, jsonLimitBytes, uploadLimitBytes int64) int64 
 	}
 	if path == masterListUploadPath {
 		return uploadLimitBytes
+	}
+	if path == importFolderPath {
+		return jsonLimitBytes
 	}
 	if strings.Contains(path, "/import/") || strings.Contains(path, "/backup/") {
 		return uploadLimitBytes

@@ -1,7 +1,7 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.0
+// version: 2.65.1
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
-// last-edited: 2026-11-18
+// last-edited: 2026-12-02
 
 package server
 
@@ -22,6 +22,7 @@ import (
 	admindebug "github.com/falkcorp/audiobook-organizer/internal/server/handlers/admindebug"
 	aibackendshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/aibackends"
 	audiobookshandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/audiobooks"
+	chaptershandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/chapters"
 	deduphandler "github.com/falkcorp/audiobook-organizer/internal/server/handlers/dedup"
 	duplicates "github.com/falkcorp/audiobook-organizer/internal/server/handlers/duplicates"
 	entities "github.com/falkcorp/audiobook-organizer/internal/server/handlers/entities"
@@ -141,6 +142,15 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		return true
 	})
 	organizeH := s.newOrganizeHandler()
+	// One reading of the library root and the auto_organize setting for both
+	// import endpoints. The setting is read per request, not captured here: see
+	// FilesystemHandler.autoOrganize.
+	libraryRoot := config.AppConfig.RootDir
+	autoOrganize := func() bool { return config.Snapshot().AutoOrganize }
+	// Both import routes require scan.trigger; an explicit organize:true also
+	// needs library.organize, asked of the caller through the server's own
+	// permission semantics (auth disabled, first-run bypass).
+	organizeHolds := handlers.PermissionHolds(s.permHolds())
 	filesystemH := handlers.NewFilesystemHandler(
 		s.storeForWiring(),
 		s.filesystemService,
@@ -148,10 +158,11 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		s.importService,
 		s.opRegistry,
 		s.eventBus,
-		config.AppConfig.RootDir,
-		// Read per request, not captured here: see FilesystemHandler.autoOrganize.
-		func() bool { return config.Snapshot().AutoOrganize },
+		libraryRoot,
+		autoOrganize,
+		organizeHolds,
 	)
+	importFolderH := handlers.NewImportFolderHandler(s.importService, s.eventBus, s.opRegistry, libraryRoot, autoOrganize, organizeHolds)
 	playlistH := handlers.NewPlaylistHandler(s.storeForWiring(), s.SearchIndex)
 	// One shared handler for the routes and the scheduled refresh; see collectionHandler.
 	collectionH := s.collectionHandler()
@@ -762,13 +773,14 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	}
 
 	// ── Register protected routes via per-domain methods ─────────────────────
-	s.wireLibraryRoutes(protected, cacheH, activityH, activityCompactH, splitBookH, filesystemH, organizeH, metaCacheH, readingH, playlistH, collectionH, userH, versionsH)
+	s.wireLibraryRoutes(protected, cacheH, activityH, activityCompactH, splitBookH, filesystemH, importFolderH, organizeH, metaCacheH, readingH, playlistH, collectionH, userH, versionsH)
 	s.wireMediaRoutes(protected, itunesH, aiH, diagH, tracesH, toolsH, aiBackendsH, pluginsH)
 	s.wireEntitiesRoutes(protected, entitiesH)
 	s.wireOperationsRoutes(protected, opsV2H, operationsH, schedulerH)
 	s.wireSystemRoutes(protected, systemH)
 	s.wireDedupRoutes(protected, dedupH, duplicatesH)
 	s.wireReviewRoutes(protected, reviewH)
+	s.wireChaptersRoutes(protected, chaptershandler.New(s.storeForWiring()))
 	s.wireRepairsRoutes(protected)
 	s.wireMasterListRoutes(protected)
 	s.wireCatalogRoutes(protected)
@@ -820,7 +832,6 @@ func (s *Server) newOrganizeHandler() *handlers.OrganizeHandler {
 		organizePreviewSvc,
 		organizeSvc,
 		publisher,
-		config.AppConfig.AutoOrganize,
 	)
 	organizeH.SetLibraryCopyResolver(resolveLibraryCopy)
 	// An organize the library scan holds past the request's wait bound is

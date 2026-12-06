@@ -1,7 +1,7 @@
 // file: internal/server/legacy_manifest.go
-// version: 1.0.10
+// version: 1.0.11
 // guid: 1f86291c-166f-4f94-92a6-26ebb4bef101
-// last-edited: 2026-11-19
+// last-edited: 2026-12-02
 
 package server
 
@@ -612,6 +612,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodGet, "/api/v1/cache/stats/keys", pNeed("books:admin.view"), fRated},
 		{http.MethodGet, "/api/v1/catalog/entries", pAtom("library.view"), fRated},
 		{http.MethodGet, "/api/v1/catalog/entries/:id", pAtom("library.view"), fRated},
+		{http.MethodGet, "/api/v1/chapters/review", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/collections", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/collections", pAtom("collections.manage"), fRated},
 		{http.MethodDelete, "/api/v1/collections/:id", pAtom("collections.manage"), fRated},
@@ -694,6 +695,7 @@ func legacyManifestRows() []legacyRow {
 		{http.MethodDelete, "/api/v1/import-paths/:id", pAtom("settings.manage"), fRated},
 		{http.MethodPost, "/api/v1/import/collision-preview", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/import/file", pAtom("scan.trigger"), fRated},
+		{http.MethodPost, "/api/v1/import/folder", pAtom("scan.trigger"), fRated},
 		{http.MethodGet, "/api/v1/itunes/books", pAtom("library.view"), fRated},
 		{http.MethodPost, "/api/v1/itunes/import", pAtom("library.edit_metadata"), fRated},
 		{http.MethodGet, "/api/v1/itunes/import-status/:id", pAtom("library.view"), fRated},

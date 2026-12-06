@@ -1,7 +1,7 @@
 # file: .github/workflows/lint-trial.yml
-# version: 1.1.0
+# version: 1.2.0
 # guid: 6b0e4f9a-2c71-4d85-b3a6-9e1f7c5d0a42
-# last-edited: 2026-11-17
+# last-edited: 2026-12-05
 
 # TRIAL, NOT REQUIRED. A GitHub-hosted twin of Woodpecker's `checks-lint`
 # (staticcheck over `.` and `core`), run beside it so the two verdicts can be
@@ -22,24 +22,28 @@
 # result can never reach auto-revert.yml or auto-revert-backstop.yml.
 #
 # It deliberately has NO `push` trigger: a trial must not produce a red run on
-# main. Like ci.yml it has no `paths-ignore` (ci.yml's header says why: a
-# trigger-level filter leaves commits with no run), and it has no `Changes`
-# job either; it runs on every pull request, as `checks-lint` does.
+# main, and no merge_group trigger (see `on:`). It skips docs-only pull
+# requests: the exit criteria count only PRs that touch Go code, and ci.yml's
+# reason for having no trigger filter (auto-revert anchors on push runs) does
+# not apply to a workflow with no push trigger.
 name: Lint Trial
 
 on:
   pull_request:
     branches: [main, master]
-  # The merge queue tests a gh-readonly-queue/main/* commit. Not required, so
-  # a red result here cannot drop a queue entry.
-  merge_group:
-    types: [checks_requested]
+    # Docs-only pull requests skip this workflow (2026-12-05): nothing it checks
+    # reads these paths. Not a required check, so no check is left "expected";
+    # ci.yml's header explains why ci.yml itself keeps no trigger filter.
+    paths-ignore: ['docs/**', '**.md', 'changelog.d/**', 'todo.d/**', '.claude/**', 'agents/**', 'skills/**']
+  # No merge_group trigger (2026-12-05). The exit criteria compare the trial
+  # with Woodpecker's checks-lint on the same commit, and checks-lint runs on
+  # pull requests only, so a queue run had nothing to be compared with: it
+  # only took a runner from the required checks, once per queue entry.
   workflow_dispatch:
 
-# Same shape as ci.yml: a merge-queue run is never cancelled by a sibling run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'merge_group' && format('merge-group-{0}', github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -53,7 +57,7 @@ jobs:
       contents: read
     env:
       # What checks-lint.yaml's go_env sets, minus the host cache paths.
-      GOTOOLCHAIN: go1.27.3
+      GOTOOLCHAIN: go1.27.4
       GOFLAGS: -buildvcs=false
     steps:
       # checks-lint's clone is depth 50 with lfs off and builds nothing that
@@ -66,7 +70,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:

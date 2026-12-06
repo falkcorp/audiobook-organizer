@@ -1,5 +1,5 @@
 # file: .github/workflows/ci.yml
-# version: 3.48.1
+# version: 3.49.1
 # guid: f1a2b3c4-d5e6-f7a8-b9c0-d1e2f3a4b5c6
 # last-edited: 2026-12-05
 
@@ -23,13 +23,13 @@
 # can never become the entry. Keys carry the exact `go env GOVERSION`.
 #
 #   flavour          module  GOOS/GOARCH   cgo  tags         race  cover   GOFLAGS  toolchain
-#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
-#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.3 (setup-go)
-#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.3 (setup-go)
-#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.3 (setup-go)
-#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.3 (setup-go)
+#   plain            root    linux/amd64   on   none         no    no      unset    go1.27.4 (setup-go)
+#   darwin           both    darwin/amd64  off  none         no    no      unset    go1.27.4 (setup-go)
+#   linux-vet-build  root    linux/amd64   on   none         no    no      unset    go1.27.4 (setup-go)
+#   integration      both    linux/amd64   on   integration  no    no      unset    go1.27.4 (setup-go)
+#   race-short       root    linux/amd64   on   none         yes   atomic  unset    go1.27.4 (setup-go)
 #   race-short-core  core    linux/amd64   on   none         yes   no      unset    go -C core env GOVERSION
-#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.3 (setup-go)
+#   race-fixture     root    linux/amd64   on   none         yes   no      unset    go1.27.4 (setup-go)
 #   core-ci          core    linux/amd64   on   none         yes   atomic  unset    core/Makefile GOTOOLCHAIN pin
 #
 #   flavour          saver (events that save)                       readers, save: never (column they differ on)
@@ -91,9 +91,14 @@ on:
   pull_request:
     branches: [main, master]
   # The merge queue (repo ruleset "main merge queue", owner 2026-11-05) tests a
-  # gh-readonly-queue/main/* commit. Changes has no diff range for this event
-  # and fails open, so every job runs on the queued commit. Its checks become
-  # required in the ruleset once a queue run has reported them.
+  # gh-readonly-queue/main/* commit. Changes diffs the entry's own range,
+  # merge_group.base_sha...head_sha (2026-12-05), so a docs-only entry skips
+  # every Go and web job and a Go-only entry skips the web jobs, exactly as
+  # its pull request run did; a skipped required check reports success. Until
+  # then this event had no range and failed open, so all ~30 jobs ran for
+  # every entry, up to four entries at a time (max_entries_to_build 4), on a
+  # 20-runner pool. Missing SHAs still fail open. Its checks become required
+  # in the ruleset once a queue run has reported them.
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -146,7 +151,9 @@ jobs:
   #             (docs/, *.md, changelog.d/, todo.d/, .claude/, agents/, skills/)
   #   web=true  any changed path under web/, core/web/, .github/workflows/, or
   #             scripts/ci/build_web.sh (the one web-dependency entry point)
-  # A workflow-file change sets both. Any error reading the diff fails OPEN
+  # A workflow-file change sets both. The range is the PR's merge base, the
+  # push's before...after, or the merge-queue entry's base_sha...head_sha.
+  # Any error reading the diff, or an event with no range, fails OPEN
   # (both true): a missed skip costs minutes, a wrong skip hides a failure.
   # No Go test reads a file under a docs glob as an input (07-C2 Step 6,
   # verified 2026-10-09: the two grep hits only assert on literal path
@@ -176,12 +183,15 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           go=true; web=true; range=''
           case "$EVENT" in
             pull_request) range="origin/${BASE_REF}...HEAD" ;;
             push) [[ "$BEFORE" =~ ^0+$ ]] || range="${BEFORE}...${AFTER}" ;;
+            merge_group) [ -z "${MERGE_BASE:-}" ] || [ -z "${MERGE_HEAD:-}" ] || range="${MERGE_BASE}...${MERGE_HEAD}" ;;
           esac
           if [ -n "$range" ] && files=$(git diff --name-only "$range") && [ -n "$files" ]; then
             go=false; web=false
@@ -297,7 +307,7 @@ jobs:
     # v7.0.0, cache v6.1.0, super-linter v8.7.0).
     uses: falkcorp/github-common/.github/workflows/reusable-ci-minimal.yml@bd20b40305cb645129af0f498f46b506264d3aac # main 2026-11-07; every github-common pin uses this SHA, move them with .github/ghcommon-ref.txt
     with:
-      go-version: '1.27.3'
+      go-version: '1.27.4'
       system-packages: 'libtag1-dev'
       run-frontend: false
       # go-test-short-shards below runs the same suite in four shards and replaces the built-in Go Tests (short, race) job.
@@ -356,7 +366,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -423,7 +433,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -480,7 +490,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -525,7 +535,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -721,7 +731,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -952,7 +962,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1057,7 +1067,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1135,7 +1145,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       - name: Free runner disk
@@ -1263,7 +1273,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -1490,7 +1500,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # 07-C3's race cache, now flavours of the go-build-cache scheme (the
@@ -1561,6 +1571,20 @@ jobs:
           SHARD_RACE: ${{ needs.changes.outputs.race == 'true' && '-race' || '' }}
         run: |
           echo "n=${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+          # Memory sampler, same mechanism as the fixture shards' step. About
+          # a third of pull-request runs lose shard 4/4's hosted runner ("The
+          # runner has received a shutdown signal", exit 143) roughly 17
+          # minutes in, with no test failure printed. run_shard defaults to
+          # jobs=0 (every go test call at once) and the Makefile passes no
+          # --jobs, so memory exhaustion is the suspect, unconfirmed. This
+          # prints available memory, swap use and load every 30 s so the next
+          # lost runner shows the last reading before it died. No --jobs cap
+          # yet: that needs the measurement this provides.
+          ( while sleep 30; do
+              echo "shard-mem: $(awk '/^MemAvailable:/{a=$2} /^MemTotal:/{t=$2} /^SwapFree:/{sf=$2} /^SwapTotal:/{st=$2} END{printf "avail=%dM total=%dM swap_used=%dM", a/1024, t/1024, (st-sf)/1024}' /proc/meminfo) load=$(cut -d' ' -f1 /proc/loadavg)"
+            done ) &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
           make test-short-shard SHARD="$SHARD" SHARD_RACE="$SHARD_RACE"
 
       # The action saves only when the restore's save input allows it, so a
@@ -1637,7 +1661,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:
@@ -1764,7 +1788,7 @@ jobs:
       - name: Set up Go (no built-in cache)
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
           cache: false
 
       # Before the cache restore, in every job that restores it:

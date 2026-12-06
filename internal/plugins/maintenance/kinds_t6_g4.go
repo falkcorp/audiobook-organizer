@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4.go
-// version: 1.0.22
+// version: 1.0.23
 // guid: a6f18f0f-9e00-4b3a-a135-2ea70c56209f
-// last-edited: 2026-11-19
+// last-edited: 2026-12-05
 
 package maintenance
 
@@ -250,10 +250,11 @@ type t6g4OpQueueReads interface {
 }
 
 // t6g4DedupeRowsWrites are the file-row dedup's writes beyond UpdateBookFile: the
-// fingerprint-window carry-over, the undo-ledger row, the batched delete and the
-// aggregate recompute.
+// fingerprint-window carry-over, the sync-file repoint, the undo-ledger row, the
+// batched delete and the aggregate recompute.
 type t6g4DedupeRowsWrites interface {
 	CarryOverFingerprintWindows(from []database.FingerprintWindowRef, to database.FingerprintWindowRef) (int, error)
+	RepointSyncFile(bookID, oldFileID, newFileID string) error
 	CreateOperationChange(change *database.OperationChange) error
 	DeleteBookFilesByIDs(refs []database.BookFileRef) ([]database.BookFile, error)
 	RecomputeBookAggregates(bookID string) error
@@ -716,10 +717,7 @@ func t6g4NativeBase(rc *tasks.RC, deps t6g4Deps, needsWriter bool) (t6g4Base, er
 			if total > 0 {
 				t = tasks.Known(int64(total))
 			}
-			rc.Progress().Set(int64(done), t)
-			if msg != "" {
-				rc.Progress().Note(msg)
-			}
+			rc.Progress().Update(int64(done), t, msg)
 		},
 		SetItem:        func(label string) { rc.Progress().Note(label) },
 		Canceled:       rc.Canceled,
@@ -992,6 +990,17 @@ func (h headT6G4Writer) SetFileProvExportCursor(seq uint64) error {
 
 func (h headT6G4Writer) CarryOverFingerprintWindows(from []database.FingerprintWindowRef, to database.FingerprintWindowRef) (int, error) {
 	return h.store.CarryOverFingerprintWindows(from, to)
+}
+
+// RepointSyncFile moves the ABS sync file (the ino a phone app streams and
+// downloads by) from a row about to be deleted onto the row that keeps the
+// file. A store without the sync-file keyspace has no sync files to move.
+func (h headT6G4Writer) RepointSyncFile(bookID, oldFileID, newFileID string) error {
+	sf := database.AsSyncFileStore(h.store)
+	if sf == nil {
+		return nil
+	}
+	return sf.RepointSyncFile(bookID, oldFileID, newFileID)
 }
 
 func (h headT6G4Writer) CreateOperationChange(change *database.OperationChange) error {

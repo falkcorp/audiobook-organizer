@@ -186,6 +186,7 @@ type BookCore struct {
 	// Related objects (populated via joins, not stored in DB).
 	// Author and Series are heavy fields — omitted from BookCore.
 	Authors              []BookAuthor                       `json:"authors,omitempty" db:"-"`
+	NoDerivedCredit      bool                               `json:"-" db:"-"` // CreateBook input only; see Book
 	MetadataProvenance   map[string]MetadataProvenanceEntry `json:"metadata_provenance,omitempty" db:"-"`
 	MetadataProvenanceAt *time.Time                         `json:"metadata_provenance_at,omitempty" db:"-"`
 }
@@ -302,6 +303,7 @@ func (b *Book) Core() BookCore {
 		CoveragePercent:          b.CoveragePercent,
 		LastFingerprintedAt:      b.LastFingerprintedAt,
 		Authors:                  b.Authors,
+		NoDerivedCredit:          b.NoDerivedCredit,
 		MetadataProvenance:       b.MetadataProvenance,
 		MetadataProvenanceAt:     b.MetadataProvenanceAt,
 	}
@@ -426,6 +428,7 @@ func (c *BookCore) ToBook() Book {
 		CoveragePercent:          c.CoveragePercent,
 		LastFingerprintedAt:      c.LastFingerprintedAt,
 		Authors:                  c.Authors,
+		NoDerivedCredit:          c.NoDerivedCredit,
 		MetadataProvenance:       c.MetadataProvenance,
 		MetadataProvenanceAt:     c.MetadataProvenanceAt,
 	}

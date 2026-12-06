@@ -430,8 +430,15 @@ type Book struct {
 	CoveragePercent        int        `json:"coverage_percent,omitempty"`
 	LastFingerprintedAt    *time.Time `json:"last_fingerprinted_at,omitempty"`
 	// Related objects (populated via joins, not stored in DB)
-	Author               *Author                            `json:"author,omitempty" db:"-"`
-	Authors              []BookAuthor                       `json:"authors,omitempty" db:"-"`
+	Author  *Author      `json:"author,omitempty" db:"-"`
+	Authors []BookAuthor `json:"authors,omitempty" db:"-"`
+	// NoDerivedCredit is an input to CreateBook only, never stored and never
+	// serialised: it says CreateBook must not derive a credit row from AuthorID
+	// when Authors is empty. A book derived from another (a split version, a
+	// transcoded copy) is credited as its source is: the creator passes the
+	// source's ordered list as Authors, or sets this when the source has none.
+	// See createBookAuthorCredits.
+	NoDerivedCredit      bool                               `json:"-" db:"-"`
 	Series               *Series                            `json:"series,omitempty" db:"-"`
 	MetadataProvenance   map[string]MetadataProvenanceEntry `json:"metadata_provenance,omitempty" db:"-"`
 	MetadataProvenanceAt *time.Time                         `json:"metadata_provenance_at,omitempty" db:"-"`

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary/vptest"
 )
@@ -50,7 +51,7 @@ func TestApplyVersionGroup_ReusedGroupKeepsHealthyIncumbent(t *testing.T) {
 	a := f.Book(t, vptest.Spec{ID: "a", Group: "g", Primary: "false"})
 	b := f.Book(t, vptest.Spec{ID: "b", Primary: "true"})
 	require.NoError(t, f.S.SaveChaptersForBook(b, []database.Chapter{
-		{ID: 1, StartSec: 0, EndSec: 60, Title: "One"}, {ID: 2, StartSec: 60, EndSec: 120, Title: "Two"},
+		{ID: 1, StartSec: 0, EndSec: 60, Title: "One", Source: chaptersource.Unknown}, {ID: 2, StartSec: 60, EndSec: 120, Title: "Two", Source: chaptersource.Unknown},
 	}))
 
 	require.NoError(t, ApplyVersionGroup(f.S)(context.Background(), versionGroupItem(t, "/lib/vg", []string{a, b})))

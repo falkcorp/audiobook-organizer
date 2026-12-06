@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
@@ -46,6 +47,23 @@ var errAppendFrozenITunes = errors.New("the book's files are in the iTunes-manag
 // error's book-id text with it, and CodeQL (go/path-injection, alerts #2022 and
 // #1651) took the whole list as tainted by the time it reached hashing.
 var errFileOwnedByOtherBook = errors.New("scanned files already belong to another book")
+
+// errFileHashBlocked is what saveBookToDatabase returns, beside an
+// *ownershipSkip, when the scanned file's content hash is on the block list.
+// Until 2026-12-04 the blocked branch returned (nil, nil), which every caller
+// reads as "saved": the worker then ran its by-path follow-ups (the book_file
+// row, chapters, the scan-cache stamp and its NeedsRescan clear) against
+// whatever book the path lookups found, and a blocked file at a path another
+// book holds had that book's flag cleared and its chapters written. A blocked
+// file is not saved and nothing may run for it; callers test with isSaveSkip.
+var errFileHashBlocked = errors.New("scanned file's content hash is on the block list")
+
+// isSaveSkip reports whether err is one of saveBookToDatabase's not-saved
+// signals (errFileOwnedByOtherBook, errFileHashBlocked): the record returned
+// beside it says why, and no by-path follow-up may run for the book.
+func isSaveSkip(err error) bool {
+	return errors.Is(err, errFileOwnedByOtherBook) || errors.Is(err, errFileHashBlocked)
+}
 
 // ownershipSkip is the per-book record of an ownership skip.
 type ownershipSkip struct {
@@ -80,6 +98,17 @@ type fileOwnershipVerdict struct {
 	// saveBookToDatabase holds the folder parse against this row
 	// (lookupScanExisting).
 	sameBook string
+	// regroup is set on a skip whose scanned group spans more than one
+	// existing unit: files owned by several books, a group with files only
+	// retired rows claim, or a group laid over a book at its first file that
+	// owns none of its files. It maps every scanned file to the one book
+	// that owns it (the counting rule of step 3) or to "" when no book or
+	// more than one does. groupFilesIntoBooks hands such a group back to the
+	// existing books, one book per owner (deferGroupsToOwnership).
+	regroup map[string]string
+	// ownerPaths, set with regroup, is each owning book's stored FilePath:
+	// the lookup key a book handed back keeps when it is one of its files.
+	ownerPaths map[string]string
 }
 
 // asSkip is the record of the skip this verdict asks for; the caller returns it
@@ -183,7 +212,11 @@ const (
 //     retired file (appendTo).
 //  5. Everything else is a fragment and is skipped: files owned by a
 //     different book, owned files mixed with unowned ones in any other shape,
-//     files owned by several books.
+//     files owned by several books. When the skipped group spans more than one
+//     existing unit (several owners, a retired-only file, a book at the first
+//     file owning none of the files), the verdict also carries regroup, the
+//     owner of each file, so the grouping can be handed back to those books
+//     before any save (deferGroupsToOwnership).
 //
 // A store error is returned, never read as "unowned": the caller fails closed.
 func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
@@ -226,6 +259,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 
 	state := make(map[string]ownerState)    // bookID -> what it is
+	ownerPaths := make(map[string]string)   // bookID -> its stored FilePath
 	fileOwners := make(map[string][]string) // scanned file -> owning book IDs (live or soft-deleted)
 	retired := make(map[string][]retiredClaim)
 	anyLive := false
@@ -254,6 +288,9 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 				if err != nil {
 					return fileOwnershipVerdict{}, fmt.Errorf("owner lookup %s for %s: %w", r.BookID, f, err)
 				}
+				if b != nil {
+					ownerPaths[r.BookID] = b.FilePath
+				}
 				switch {
 				case b == nil:
 					st = ownerGone
@@ -275,6 +312,7 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 
 	if v, ok := retiredOnlyVerdict(scanned, fileOwners, retired); ok {
+		v.regroup, v.ownerPaths = ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths
 		return v, nil
 	}
 
@@ -306,7 +344,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	if len(owned) == 0 {
 		if overlays("") {
 			return fileOwnershipVerdict{skip: true, owners: []string{atPath.ID},
-				reason: "another book already sits at this group's first file; the group would overwrite it"}, nil
+				reason:  "another book already sits at this group's first file; the group would overwrite it",
+				regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths: ownerPaths}, nil
 		}
 		return fileOwnershipVerdict{}, nil
 	}
@@ -317,7 +356,8 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	slices.Sort(owners)
 
 	if len(owners) > 1 {
-		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books"}, nil
+		return fileOwnershipVerdict{skip: true, owners: owners, reason: "files are owned by several books",
+			regroup: ownerOfEachFile(scanned, fileOwners, state, anyLive), ownerPaths: ownerPaths}, nil
 	}
 
 	// One owner. It is this same book only when every one of its PRESENT rows
@@ -361,6 +401,29 @@ func checkFileOwnership(book *Book) (fileOwnershipVerdict, error) {
 	}
 	return fileOwnershipVerdict{skip: true, owners: owners,
 		reason: "some files are owned by another book and some are not"}, nil
+}
+
+// ownerOfEachFile maps every scanned file to the one book that owns it under
+// checkFileOwnership's counting rule (a soft-deleted owner does not count when
+// any scanned file has a live owner), or to "" when no book does or more than
+// one does. A file only retired rows claim has no owner here.
+func ownerOfEachFile(scanned map[string]struct{}, fileOwners map[string][]string, state map[string]ownerState, anyLive bool) map[string]string {
+	out := make(map[string]string, len(scanned))
+	for f := range scanned {
+		owner, n := "", 0
+		for _, id := range fileOwners[f] {
+			if anyLive && state[id] == ownerSoftDeleted {
+				continue
+			}
+			owner = id
+			n++
+		}
+		if n != 1 {
+			owner = ""
+		}
+		out[f] = owner
+	}
+	return out
 }
 
 // isRetiredShell reports whether bookID is a book some retired version was
@@ -599,7 +662,7 @@ func (c *OwnershipSkips) Record(scanLog logger.Logger, e *ownershipSkip) {
 	}
 	c.mu.Unlock()
 	if n <= MaxFileFailureSamples {
-		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, files belong to another book",
+		logger.LogWithAttrs(scanLog, slog.LevelWarn, "scan: book not imported, see reason (its files belong to another book, or its content is blocked or retired)",
 			slog.String("file_path", e.Path),
 			slog.String("owners", strings.Join(e.Owners, ",")),
 			slog.String("reason", e.Reason))
@@ -625,7 +688,7 @@ func (c *OwnershipSkips) ReportSummary(scanLog logger.Logger) {
 		return
 	}
 	logger.LogWithAttrs(scanLog, slog.LevelWarn,
-		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book; %d listed individually", total, listed),
+		fmt.Sprintf("scan summary: %d scanned book(s) not imported because their files already belong to another book or their content is blocked or retired; %d listed individually", total, listed),
 		slog.Int("books_skipped_owned", total),
 		slog.Int("books_listed", listed))
 }
@@ -755,7 +818,7 @@ func resynthesizeChaptersAfterAppend(ctx context.Context, bookID string, appende
 	chapters := synthesizeMultiFileChapters(ctx, files, scanLog)
 	dbChapters := make([]database.Chapter, len(chapters))
 	for i, c := range chapters {
-		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title}
+		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title, Source: chaptersource.Synthesized}
 	}
 	if err := ps.SaveChaptersForBook(bookID, dbChapters); err != nil {
 		scanLog.Warn("scan: could not rebuild chapters of book %s after appending files: %v", bookID, err)

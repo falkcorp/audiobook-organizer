@@ -20,6 +20,7 @@ import (
 	"github.com/dhowden/tag"
 	"github.com/falkcorp/audiobook-organizer/internal/audioutil"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
@@ -315,14 +316,19 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 	}
 
 	var chapters []audioutil.Chapter
+	// source is recorded on every stored chapter (internal/chaptersource): what
+	// the container carries is "embedded", the per-file build is "synthesized".
+	var source string
 	if len(files) <= 1 {
 		filePath := dbBook.FilePath
 		if len(files) == 1 && files[0].FilePath != "" {
 			filePath = files[0].FilePath
 		}
 		chapters = probeSingleFileChapters(ctx, filePath, scanLog)
+		source = chaptersource.Embedded
 	} else {
 		chapters = synthesizeMultiFileChapters(ctx, files, scanLog)
+		source = chaptersource.Synthesized
 	}
 	if len(chapters) == 0 {
 		return nil // nothing to persist
@@ -330,7 +336,7 @@ func PersistChaptersForBook(ctx context.Context, bookFilePath string, scanLog lo
 
 	dbChapters := make([]database.Chapter, len(chapters))
 	for i, c := range chapters {
-		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title}
+		dbChapters[i] = database.Chapter{ID: c.ID, StartSec: c.StartSec, EndSec: c.EndSec, Title: c.Title, Source: source}
 	}
 	if err := ps.SaveChaptersForBook(dbBook.ID, dbChapters); err != nil {
 		logChapterWarn(scanLog, "scanner.PersistChaptersForBook: SaveChaptersForBook(%s) failed: %v", dbBook.ID, err)
