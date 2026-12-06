@@ -1,7 +1,7 @@
 // file: internal/server/handlers/repairs/handler.go
-// version: 1.16.4
+// version: 1.17.0
 // guid: 1d8e4c73-5a26-4b9f-8e03-7c2b9f6a1d58
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 // Package repairs serves the Repairs lane of /review (/api/v1/repairs/*):
 // list the fixers, start a plan, page a stored plan's rows, and start an
@@ -112,6 +112,10 @@ type Handler struct {
 	// access decides whether the caller may read other users' text; nil holds
 	// nothing, so an op's error text that names a user is withheld (opRef).
 	access *opaccess.Repairs
+	// core serves the lane from core's runs under the tasks flip
+	// (core_lane.go); nil is HEAD's operations.
+	core  CoreLane
+	plans planCache
 }
 
 // PermissionCheck reports whether the request's caller holds p. It writes
@@ -336,9 +340,9 @@ func (h *Handler) ListFixers(c *gin.Context) {
 		// Only for a caller who may read the fixer's rows: the pointers name the
 		// plan op whose rows ListPlanRows serves, and their summaries count them.
 		if info.Permitted {
-			info.LastPlan = h.lastRun(c, repairs.LastPlanKey(f.ID()))
-			info.LastApply = h.lastRun(c, repairs.LastApplyKey(f.ID()))
-			info.LastCompletedPlan = h.lastRun(c, repairs.LastCompletedPlanKey(f.ID()))
+			info.LastPlan = h.lastRun(c, f.ID(), repairs.LastPlanKey(f.ID()))
+			info.LastApply = h.lastRun(c, f.ID(), repairs.LastApplyKey(f.ID()))
+			info.LastCompletedPlan = h.lastRun(c, f.ID(), repairs.LastCompletedPlanKey(f.ID()))
 		}
 		out = append(out, info)
 	}
@@ -357,9 +361,12 @@ func (h *Handler) ListFixers(c *gin.Context) {
 
 // lastRun resolves a recorded op id. Best effort: a missing setting or op
 // row leaves it unset.
-func (h *Handler) lastRun(c *gin.Context, key string) *OpRef {
+func (h *Handler) lastRun(c *gin.Context, fixerID, key string) *OpRef {
 	if h.ops == nil {
 		return nil
+	}
+	if h.core != nil {
+		return h.coreRef(c, fixerID, key)
 	}
 	st, err := h.ops.GetSetting(key)
 	if err != nil || st == nil || st.Value == "" {
@@ -429,7 +436,7 @@ func (h *Handler) StartPlan(c *gin.Context) {
 	if !h.fixerPermitted(c, f) {
 		return
 	}
-	if h.enqueuer == nil {
+	if h.core == nil && h.enqueuer == nil {
 		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
 		return
 	}
@@ -442,6 +449,10 @@ func (h *Handler) StartPlan(c *gin.Context) {
 	}
 	if len(params) > 0 && string(params) != "null" && params[0] != '{' {
 		httputil.RespondWithBadRequest(c, "body must be a JSON object of fixer params")
+		return
+	}
+	if h.core != nil {
+		h.startCorePlan(c, f, params)
 		return
 	}
 	h.enqueue(c, repairs.PlanOpID, f.ID(), repairs.LastPlanKey(f.ID()), repairs.PlanParams{FixerID: f.ID(), Params: params})
@@ -475,7 +486,12 @@ func (h *Handler) ListPlanRows(c *gin.Context) {
 		limit = MaxLimit
 	}
 	opID := c.Param("op_id")
-	plan, ok := h.loadPlan(c, opID, f.ID())
+	var plan *repairs.PlanResult
+	if h.core != nil {
+		plan, _, ok = h.loadCorePlan(c, opID, f.ID())
+	} else {
+		plan, ok = h.loadPlan(c, opID, f.ID())
+	}
 	if !ok {
 		return
 	}
@@ -527,7 +543,7 @@ func (h *Handler) StartApply(c *gin.Context) {
 		httputil.RespondWithConflict(c, planOnlyMessage(f))
 		return
 	}
-	if h.enqueuer == nil {
+	if h.core == nil && h.enqueuer == nil {
 		httputil.RespondWithServiceUnavailable(c, "operations registry not initialized")
 		return
 	}
@@ -552,6 +568,10 @@ func (h *Handler) StartApply(c *gin.Context) {
 	}
 	if len(req.RowIDs) == 0 {
 		httputil.RespondWithValidationError(c, "row_ids", "pick at least one row from the plan")
+		return
+	}
+	if h.core != nil {
+		h.startCoreApply(c, f, req)
 		return
 	}
 	// Check the plan now so a wrong id fails the request, not the op later.
@@ -581,6 +601,13 @@ func (h *Handler) OwnerApply(c *gin.Context) {
 	}
 	if repairs.IsPlanOnly(f) {
 		httputil.RespondWithConflict(c, planOnlyMessage(f))
+		return
+	}
+	if h.core != nil {
+		// The native shell never lifts the owner-only guard (GuardRowBooksFor
+		// with the owner exception off), so an owner row cannot be applied
+		// on core's executor yet.
+		httputil.RespondWithConflict(c, "owner apply is not available on the native task engine yet")
 		return
 	}
 	ctx := c.Request.Context()
