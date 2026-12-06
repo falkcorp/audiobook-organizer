@@ -1,7 +1,7 @@
 // file: internal/server/server_lifecycle.go
-// version: 4.71.0
+// version: 4.72.0
 // guid: 2f98675b-61e1-45a0-94e9-e7fdeb8f273e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package server
 
@@ -770,6 +770,15 @@ func (s *Server) startScheduler(stopping func() bool, shutdown chan struct{}, ba
 	// fails here is skipped and reported; the rest still schedule.
 	if err := ts.RegisterSchedules(s.opRegistry.Catalog()); err != nil {
 		lifecycleLog.Warn("ops.Schedule registration: %v", err)
+	}
+	if s.opRegistry != nil && s.opRegistry.TasksOnCore() {
+		// Core's scheduler fires the native kinds (WithTasksOnCore): HEAD's is
+		// built for its read routes (the Scheduled tasks page and the window
+		// status, until step 5 re-points them at core's schedules) and never
+		// started, so it fires nothing. A run-now through it reaches EnqueueOp,
+		// which forwards to core.
+		lifecycleLog.Info("HEAD's task scheduler is not started: the tasks flip runs every schedule on core")
+		return !stopping()
 	}
 	if stopping() {
 		return false

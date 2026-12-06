@@ -1,7 +1,7 @@
 // file: internal/books/identity_user_merge_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3a8f5c26-9d17-4e04-b6a2-81c0e7d49f35
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package books
 
@@ -13,12 +13,14 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/config"
+	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 	coreauth "github.com/falkcorp/mediacore/auth"
 )
@@ -161,13 +163,28 @@ func newIDMergeEnv(t *testing.T) *idMergeEnv {
 			} `json:"data"`
 		}
 		require.NoError(t, json.Unmarshal(pv.Body.Bytes(), &plan), pv.Body.String())
+		// Under the tasks flip the merge run is core's and its params are in
+		// core's task store: read them where the handler's enqueue hands them
+		// to core (the registry's forward), not from books' rows.
+		reg := c.srv.OpRegistry()
+		fwd := reg.TasksOnCoreForward()
+		require.NotNil(t, fwd, "the tasks flip installs the registry's forward")
+		var mu sync.Mutex
+		var started [][]byte
+		require.NoError(t, reg.SetTasksOnCore(func(ctx context.Context, defID string, params json.RawMessage, o opsregistry.EnqueueOptions) (string, error) {
+			mu.Lock()
+			started = append(started, bytes.Clone(params))
+			mu.Unlock()
+			return fwd(ctx, defID, params, o)
+		}))
+		defer func() { require.NoError(t, reg.SetTasksOnCore(fwd)) }()
 		ap := idDo(t, h, http.MethodPost, path+"/apply", map[string]any{"digest": plan.Digest + plan.Data.Digest}, ck)
 		require.Equal(t, http.StatusAccepted, ap.Code, ap.Body.String())
-		rows, err := c.store.ScanPrefix("")
-		require.NoError(t, err)
 		grantTok := regexp.MustCompile(`"grant":"([0-9a-f]{32})"`)
-		for _, kv := range rows {
-			if m := grantTok.FindSubmatch(kv.Value); m != nil {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, p := range started {
+			if m := grantTok.FindSubmatch(p); m != nil {
 				gr, ok := bootGrants.Take(string(m[1]))
 				require.True(t, ok, "the grant the handler minted is not in the boot-time store")
 				require.NotNil(t, gr.Principal, "the handler minted a grant without the request's principal")
