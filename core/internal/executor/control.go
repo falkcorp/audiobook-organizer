@@ -1,7 +1,7 @@
 // file: core/internal/executor/control.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-11-11
+// last-edited: 2026-12-05
 
 package executor
 
@@ -169,8 +169,9 @@ func (e *executor) UnpauseAs(by tasks.Actor) error {
 	return nil
 }
 
-// Cancel implements tasks.Client.Cancel: the run's own actor, Perms.Cancel
-// (omitted: Perms.Start) or core:tasks.manage.
+// Cancel implements tasks.Client.Cancel: the kind's Perms.Manage AND its
+// Perms.Cancel (omitted: Perms.Start), through mayControl. Neither the run's
+// own actor nor core:tasks.manage alone is enough (owner ruling 2026-11-22).
 func (e *executor) Cancel(ctx context.Context, id tasks.RunID) error {
 	actor, who := e.caller(ctx)
 	if who != nil {
@@ -178,44 +179,62 @@ func (e *executor) Cancel(ctx context.Context, id tasks.RunID) error {
 		if err != nil {
 			return err
 		}
-		if !e.mayCancel(rec, actor, who) {
+		if !e.mayCancel(rec, who) {
 			return fmt.Errorf("%w: cancel %s", ErrNotPermitted, id)
 		}
 	}
 	return e.cancel(ctx, id, actor, who)
 }
 
-// cancelsAnyKind is the kind-independent half of the rule for canceling a run:
-// the caller is the run's own actor (the whole Actor, so a session and an API key
-// of the same user are two actors), or holds core:tasks.manage. reachOf calls the
-// same helper to decide whether a caller's verdict is All, so the two cannot
-// disagree about who these arms admit. When these arms go (the access-model
-// review, #5077 M1, retires "the run's own actor may cancel it" and the manage
-// override), the All path of reachOf goes with them and every verdict is the
-// per-kind one.
-func cancelsAnyKind(runActor, caller tasks.Actor, who rbac.Checker) bool {
-	if caller != (tasks.Actor{}) && caller == runActor {
-		return true
+// mayControl is the one gate of cancel, discard, decide and approve for a
+// caller with a checker (owner ruling 2026-11-22): the kind's Perms.Manage AND
+// the operation's own requirement req, which each operation resolves for itself
+// (cancelRequirement, decideRequirement, or Perms.Approve alone for approve).
+// It fails closed on a kind with no definition, on a zero Manage (registration
+// refuses one, so this is the second line) and on a zero req. The four
+// operations share it so that none can drift from the others.
+func mayControl(who rbac.Checker, d *def, req rbac.Requirement) bool {
+	if d == nil || d.c.Perms.Manage.IsZero() || req.IsZero() {
+		return false
 	}
-	return who.Has(scopeTasksManage)
+	return who.Satisfies(d.c.Perms.Manage) && who.Satisfies(req)
 }
 
-// mayCancelKind is the kind-dependent half: the kind's Perms.Cancel (omitted:
-// Perms.Start). A kind with no definition here (its module is disabled) is out.
+// cancelRequirement is the operation requirement of cancel and discard:
+// Perms.Cancel, omitted Perms.Start.
+func cancelRequirement(p tasks.Permissions) rbac.Requirement {
+	if p.Cancel.IsZero() {
+		return p.Start
+	}
+	return p.Cancel
+}
+
+// decideRequirement is the operation requirement of decide: Perms.Approve,
+// omitted Perms.Start. Approve has no Start fallback.
+func decideRequirement(p tasks.Permissions) rbac.Requirement {
+	if p.Approve.IsZero() {
+		return p.Start
+	}
+	return p.Approve
+}
+
+// mayCancelKind is mayControl for cancel and discard of a run of kind: the
+// kind's Perms.Manage AND its Perms.Cancel (omitted: Perms.Start). A kind with no
+// definition here (its module is disabled) is out. It is the whole rule now that
+// the kind-independent arms (the run's own actor, core:tasks.manage alone) are
+// retired (owner ruling 2026-11-22), so reachOf's per-kind verdict and a direct
+// cancel cannot disagree about who is admitted.
 func (e *executor) mayCancelKind(kind tasks.Kind, who rbac.Checker) bool {
 	d := e.defs[kind]
 	if d == nil {
 		return false
 	}
-	req := d.c.Perms.Cancel
-	if req.IsZero() {
-		req = d.c.Perms.Start
-	}
-	return who.Satisfies(req)
+	return mayControl(who, d, cancelRequirement(d.c.Perms))
 }
 
-func (e *executor) mayCancel(rec tasks.RunRecord, actor tasks.Actor, who rbac.Checker) bool {
-	return cancelsAnyKind(rec.Actor, actor, who) || e.mayCancelKind(rec.Kind, who)
+// mayCancel is mayCancelKind for cancel and discard of rec.
+func (e *executor) mayCancel(rec tasks.RunRecord, who rbac.Checker) bool {
+	return e.mayCancelKind(rec.Kind, who)
 }
 
 // CancelAs cancels a run (5T.3.6). A run that is not executing in this
@@ -242,27 +261,28 @@ func (e *executor) cancel(ctx context.Context, id tasks.RunID, by tasks.Actor, w
 	if e.held(rec.Kind) {
 		return fmt.Errorf("%w: %s", ErrHeld, id)
 	}
-	return e.stop(ctx, id, by, e.reachOf(rec, by, who), reasonCancel, tasks.ErrCanceled)
+	return e.stop(ctx, id, by, e.reachOf(rec, who), reasonCancel, tasks.ErrCanceled)
 }
 
 // reachOf is the verdict a cancel records on the run it cancels, and the limit of
 // that cancel's own cascade: which kinds of descendant its caller may cancel, by
-// the rule a direct cancel of such a run applies (mayCancel). The kind-independent
-// arms (cancelsAnyKind, judged against the canceled run's own actor, the actor
-// every descendant inherits) admit every kind, held ones included, and give All; a
-// kernel-internal cancel (who nil) is limited by no checker and records All too.
-// Otherwise the kind-dependent arm is evaluated once per registered kind. A kind of
-// a disabled module has no definition to read its Perms.Cancel from, so a caller
-// with no kind-independent arm never covers it (fail closed): the dispatch guard
-// and the boot pass leave such a child alone when the module comes back.
+// the rule a direct cancel of such a run applies (mayCancelKind: the kind's
+// Perms.Manage AND its Perms.Cancel). A kernel-internal cancel (who nil) is
+// limited by no checker and records All. Otherwise the per-kind rule is evaluated
+// once per registered kind; there is no kind-independent arm that gives All to a
+// caller with a checker (the run's own actor and core:tasks.manage alone were
+// retired by the owner ruling of 2026-11-22, F5-18 M1). A kind of a disabled
+// module has no definition to read its Perms from, so a caller never covers it
+// (fail closed): the dispatch guard and the boot pass leave such a child alone
+// when the module comes back.
 //
 // The verdict is stored with the cancel, not recomputed later, because the
 // dispatch guard and the boot pass have no caller to ask. A live repeat of the
 // cancel does not inherit it: its cascade is the stored verdict narrowed by the
 // repeat caller's own (narrowReach).
-func (e *executor) reachOf(rec tasks.RunRecord, by tasks.Actor, who rbac.Checker) *tasks.CancelReach {
+func (e *executor) reachOf(rec tasks.RunRecord, who rbac.Checker) *tasks.CancelReach {
 	r := &tasks.CancelReach{Actor: rec.Actor}
-	if who == nil || cancelsAnyKind(rec.Actor, by, who) {
+	if who == nil {
 		r.All = true
 		return r
 	}
@@ -444,8 +464,9 @@ func (e *executor) attemptFor(cur tasks.RunRecord) *attempt {
 
 var errAlreadyStopping = errors.New("executor: run is already stopping")
 
-// Decide implements tasks.Client.Decide: Perms.Approve if set, else
-// Perms.Start (the verified-method half is the HTTP route's, F2-05). As
+// Decide implements tasks.Client.Decide: the kind's Perms.Manage AND its
+// Perms.Approve if set, else Perms.Start, through mayControl (the
+// verified-method half is the HTTP route's, F2-05). As
 // with Approve, a call with no caller identity (no Principal, or a context
 // it resolves to no one) is refused: a decision is always a person's.
 // Kernel-internal callers that carry the actor themselves use DecideAs.
@@ -465,11 +486,7 @@ func (e *executor) Decide(ctx context.Context, id tasks.RunID, d tasks.Decision)
 	if who == nil {
 		return fmt.Errorf("%w: decide %s: no caller identity", ErrNotPermitted, id)
 	}
-	req := def.c.Perms.Approve
-	if req.IsZero() {
-		req = def.c.Perms.Start
-	}
-	if !who.Satisfies(req) {
+	if !mayControl(who, def, decideRequirement(def.c.Perms)) {
 		return fmt.Errorf("%w: decide %s", ErrNotPermitted, id)
 	}
 	return e.DecideAs(ctx, id, d, actor)
@@ -545,8 +562,9 @@ func (e *executor) DecideAs(ctx context.Context, id tasks.RunID, d tasks.Decisio
 // plan, which must be a succeeded Preview run within MaxPlanAge.
 //
 // Approve and reject fail closed: they need a caller identity (a
-// Principal that resolves, with a checker) holding Perms.Approve, which
-// definition validation requires whenever Approval is set. A call with no
+// Principal that resolves, with a checker) holding the kind's Perms.Manage
+// AND its Perms.Approve (mayControl), which definition validation requires
+// whenever Approval is set. A call with no
 // identity is refused, never treated as kernel-internal. The apply run is
 // a start, so the approver also needs Perms.Start (permitStart).
 func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.ApproveRequest) error {
@@ -565,7 +583,7 @@ func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	if who == nil {
 		return fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
 	}
-	if need := d.c.Perms.Approve; need.IsZero() || !who.Satisfies(need) {
+	if !mayControl(who, d, d.c.Perms.Approve) {
 		return fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
 	}
 	if err := e.checkPlan(ctx, d, id); err != nil {
@@ -636,7 +654,8 @@ type approvalRecord struct {
 	Rows []string    `json:"rows"`
 }
 
-// Discard implements tasks.Client.Discard: Cancel's permission rule; a run
+// Discard implements tasks.Client.Discard: Cancel's permission rule (Manage
+// AND Cancel, mayCancel); a run
 // that is not terminal, or whose goroutine still lives here, is ErrRunActive.
 func (e *executor) Discard(ctx context.Context, id tasks.RunID) error {
 	rec, err := e.runs.Get(ctx, id)
@@ -646,7 +665,7 @@ func (e *executor) Discard(ctx context.Context, id tasks.RunID) error {
 	if e.held(rec.Kind) {
 		return fmt.Errorf("%w: %s", ErrHeld, id)
 	}
-	if actor, who := e.caller(ctx); who != nil && !e.mayCancel(rec, actor, who) {
+	if _, who := e.caller(ctx); who != nil && !e.mayCancel(rec, who) {
 		return fmt.Errorf("%w: discard %s", ErrNotPermitted, id)
 	}
 	e.mu.Lock()

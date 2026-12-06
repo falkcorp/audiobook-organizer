@@ -1,7 +1,7 @@
 // file: core/internal/executor/cascade.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3f7a91c2-5d0e-4b86-a1c4-9e2d7b6053f8
-// last-edited: 2026-11-22
+// last-edited: 2026-12-05
 
 package executor
 
@@ -50,7 +50,7 @@ import (
 // Reason "cancel" is what the dispatch guard and the boot pass read, so a child
 // canceled with its parent passes the cancel on to its own children the same way.
 
-// The cascade's reach is the canceling caller's own. Cancel evaluates mayCancel
+// The cascade's reach is the canceling caller's own. Cancel evaluates mayCancelKind
 // (the rule a direct cancel of a run applies) once per registered kind, against
 // the canceled run's actor, and stores the result on the run (tasks.CancelReach,
 // written in the same move as the cancel; All for a kernel-internal cancel). Every
@@ -123,8 +123,8 @@ const cascadeWorkers = 8
 // carries a copy of, so the guard and the boot pass judge a child that appears
 // beneath it by the cancel's authority, not by the repeat's. A descendant limit does
 // not cover, which is one the caller may not cancel by the very rule a direct cancel
-// of that run applies (mayCancel: the run's own actor, core:tasks.manage, the kind's
-// Perms.Cancel), is skipped: it keeps running, as it did before any cascade existed,
+// of that run applies (mayCancel: the kind's Perms.Manage AND its Perms.Cancel,
+// F5-18 M1), is skipped: it keeps running, as it did before any cascade existed,
 // and the runs beneath it are not walked, because the caller could not have reached
 // them through it. The skips are handed to the cancel's CancelReport (the HTTP route
 // records them in the core.task.cancel audit record) and counted in the parent's run
