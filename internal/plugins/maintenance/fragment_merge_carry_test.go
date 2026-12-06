@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_merge_carry_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 91b6d0e3-2c7a-4a58-8f14-5e3a7d9c0b27
-// last-edited: 2026-12-03
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -310,7 +310,7 @@ func TestFragmentMergeCarry_PlanFromAnySources(t *testing.T) {
 		return mk(id, func(b *database.Book) { b.AuthorID = &aid })
 	}
 	authors := carryEnv{seriesExists: env.seriesExists, dir: "lib/Gotham", realAuthor: func(b *database.Book) (*carryAuthor, error) {
-		if b.AuthorID == nil || realAuthorOf(names[*b.AuthorID], b.AuthorID, "lib/Gotham") == nil {
+		if b.AuthorID == nil || realAuthorOf(names[*b.AuthorID], b.AuthorID, "lib/Gotham", b.Title) == nil {
 			return nil, nil
 		}
 		return &carryAuthor{ID: *b.AuthorID, Name: names[*b.AuthorID]}, nil

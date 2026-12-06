@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_merge_carry.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3e8f2c4a-6b1d-4f79-a05c-9d2e7b4c1a63
-// last-edited: 2026-12-03
+// last-edited: 2026-12-06
 
 package maintenance
 
@@ -405,8 +405,9 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 		return nil
 	}
 	type candidate struct {
-		src string
-		a   carryAuthor
+		src   string
+		title string
+		a     carryAuthor
 	}
 	var cands []candidate
 	for _, s := range live {
@@ -423,7 +424,7 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 				return nil
 			}
 		}
-		cands = append(cands, candidate{src: s.ID, a: *a})
+		cands = append(cands, candidate{src: s.ID, title: s.Title, a: *a})
 	}
 	if len(cands) == 0 || env.locked(database.FieldKeyAuthorName) {
 		return nil
@@ -437,13 +438,13 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 		targets := make([][]carryCredit, len(cands))
 		lists := make([][]string, len(cands))
 		for i, c := range cands {
-			if targets[i], err = env.targetCredits(c.src, c.a, survivor.ID); err != nil {
+			if targets[i], err = env.targetCredits(c.src, c.title, c.a, survivor.ID); err != nil {
 				return err
 			}
 			lists[i] = carryCreditNames(targets[i])
 		}
 		best, ok := mostCompleteCredit(lists)
-		if slices.ContainsFunc(own, func(c carryCredit) bool { return creditIsAuthor(c.Name, c.AuthorID, env.dir) }) {
+		if slices.ContainsFunc(own, func(c carryCredit) bool { return creditIsAuthor(c.Name, c.AuthorID, env.dir, survivor.Title) }) {
 			// A real credit behind a placeholder primary: the survivor is not
 			// as bare as its primary says, and replacing the list would drop
 			// it. Left alone, with one exception: the list IS the carry's
@@ -475,9 +476,10 @@ func planAuthorCarry(survivor *database.Book, live []*database.Book, env carryEn
 // placeholder ("Unknown", "read by narrator") nor the folder's own name
 // (realAuthorOf). One predicate for the list a source is judged by and the list
 // the survivor is given (both carryTarget) and for the survivor's own credits
-// (planAuthorCarry), so they stay the same list.
-func creditIsAuthor(name string, authorID int, dir string) bool {
-	return name != "" && realAuthorOf(name, &authorID, dir) != nil
+// (planAuthorCarry), so they stay the same list. title is the title of the book
+// the credit belongs to.
+func creditIsAuthor(name string, authorID int, dir, title string) bool {
+	return name != "" && realAuthorOf(name, &authorID, dir, title) != nil
 }
 
 // carryTarget is the ordered credit list a survivor takes from a source whose
@@ -490,12 +492,12 @@ func creditIsAuthor(name string, authorID int, dir string) bool {
 // to survivorID. It is the one definition of that list: the names a source is
 // judged by (carryCreditNames), what the plan compares the survivor's own list
 // with, and what carryAuthorOnto writes are all this list, so they cannot drift.
-func carryTarget(src []carryCredit, primary carryAuthor, survivorID, dir string) []carryCredit {
+func carryTarget(src []carryCredit, primary carryAuthor, survivorID, dir, srcTitle string) []carryCredit {
 	sorted := append([]carryCredit(nil), src...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Position < sorted[j].Position })
 	list := make([]carryCredit, 0, len(sorted)+1)
 	for _, c := range sorted {
-		if creditIsAuthor(c.Name, c.AuthorID, dir) {
+		if creditIsAuthor(c.Name, c.AuthorID, dir, srcTitle) {
 			list = append(list, c)
 		}
 	}
@@ -533,12 +535,12 @@ func carryBookAuthors(cs []carryCredit) []database.BookAuthor {
 
 // targetCredits is the list survivorID takes from source src (carryTarget), read
 // through the environment's credits.
-func (e carryEnv) targetCredits(src string, primary carryAuthor, survivorID string) ([]carryCredit, error) {
+func (e carryEnv) targetCredits(src, srcTitle string, primary carryAuthor, survivorID string) ([]carryCredit, error) {
 	cr, err := e.credits(src)
 	if err != nil {
 		return nil, fmt.Errorf("credits of %s: %w", src, err)
 	}
-	return carryTarget(cr, primary, survivorID, e.dir), nil
+	return carryTarget(cr, primary, survivorID, e.dir, srcTitle), nil
 }
 
 func creditStrings(lists [][]string) []string {
@@ -979,7 +981,7 @@ func storeRealAuthor(store OpsStore, b *database.Book, dir string) (*carryAuthor
 		return nil, nil
 	}
 	id := a.ID
-	if realAuthorOf(a.Name, &id, dir) == nil {
+	if realAuthorOf(a.Name, &id, dir, b.Title) == nil {
 		return nil, nil
 	}
 	return &carryAuthor{ID: id, Name: a.Name}, nil
@@ -992,7 +994,15 @@ func carryAuthorCredits(store OpsStore, survivorID string, a *carryAuthor, dir s
 	if err != nil {
 		return nil, fmt.Errorf("read credits of %s: %w", a.From, err)
 	}
-	return carryBookAuthors(carryTarget(src, *a, survivorID, dir)), nil
+	from, err := store.GetBookByID(a.From)
+	if err != nil {
+		return nil, fmt.Errorf("read source %s: %w", a.From, err)
+	}
+	title := ""
+	if from != nil {
+		title = from.Title
+	}
+	return carryBookAuthors(carryTarget(src, *a, survivorID, dir, title)), nil
 }
 
 // carryAuthorOnto gives survivorID the author a: the credit list of the source
@@ -1044,7 +1054,7 @@ func carryAuthorOnto(store OpsStore, w *repairs.Writer, dir, survivorID string, 
 				}
 				if ca != nil {
 					id := ca.ID
-					if realAuthorOf(ca.Name, &id, dir) != nil {
+					if realAuthorOf(ca.Name, &id, dir, book.Title) != nil {
 						return repairs.UndoEntry{}, database.ErrSkipBookWrite
 					}
 				}
