@@ -54,17 +54,39 @@ func (r *Registry) TasksOnCoreForward() StartForward {
 // engine behaviour: the native kind declares its own (Debounce, Dedupe,
 // Requires), and the executor applies them.
 func (r *Registry) enqueueOnCore(ctx context.Context, fwd StartForward, defID string, params any, opts []EnqueueOption) (string, error) {
-	raw := json.RawMessage("{}")
-	if params != nil {
-		b, err := json.Marshal(params)
-		if err != nil {
-			return "", fmt.Errorf("registry: marshal params: %w", err)
-		}
-		raw = b
+	raw, err := forwardParams(params)
+	if err != nil {
+		return "", err
 	}
 	var o EnqueueOptions
 	for _, opt := range opts {
 		opt(&o)
 	}
 	return fwd(ctx, defID, raw, o)
+}
+
+// forwardParams is params as the JSON the kind decodes: "{}" for nil, the bytes
+// themselves for json.RawMessage, and for []byte too when they are JSON (a
+// caller that marshalled its params itself, the bulk write-back route:
+// json.Marshal would send them as a base64 string, which the kind's decoder
+// refuses). Anything else is marshalled.
+func forwardParams(params any) (json.RawMessage, error) {
+	switch p := params.(type) {
+	case nil:
+		return json.RawMessage("{}"), nil
+	case json.RawMessage:
+		if len(p) == 0 {
+			return json.RawMessage("{}"), nil
+		}
+		return p, nil
+	case []byte:
+		if json.Valid(p) {
+			return json.RawMessage(p), nil
+		}
+	}
+	b, err := json.Marshal(params)
+	if err != nil {
+		return nil, fmt.Errorf("registry: marshal params: %w", err)
+	}
+	return b, nil
 }

@@ -1,7 +1,7 @@
 // file: internal/server/wire_operations_routes.go
-// version: 1.8.1
+// version: 1.9.0
 // guid: f6a7b8c9-d0e1-2345-fabc-678901234567
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 package server
 
@@ -120,7 +120,11 @@ func (s *Server) wireOperationsRoutes(
 	protected.GET("/tasks", s.perm(auth.PermSettingsManage), schedulerH.ListTasks)
 	protected.POST("/tasks/:name/run", s.perm(auth.PermSettingsManage), schedulerH.RunTask)
 	protected.PUT("/tasks/:name", s.perm(auth.PermSettingsManage), schedulerH.UpdateTaskConfig)
-	protected.POST("/maintenance-window/run", s.perm(auth.PermSettingsManage), schedulerH.RunMaintenanceWindowNow)
+	runWindow := schedulerH.RunMaintenanceWindowNow
+	if s.tasksOnCore != nil {
+		runWindow = s.runMaintenanceWindowOnCore
+	}
+	protected.POST("/maintenance-window/run", s.perm(auth.PermSettingsManage), runWindow)
 	protected.GET("/maintenance-window/status", s.perm(auth.PermSettingsManage), schedulerH.GetMaintenanceWindowStatus)
 	protected.PUT("/maintenance-window/config", s.perm(auth.PermSettingsManage), schedulerH.UpdateMaintenanceWindowConfig)
 }
