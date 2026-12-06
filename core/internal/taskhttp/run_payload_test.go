@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/run_payload_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 91c4e6a8-2b57-4d03-b6f1-3a8e0d7c5429
-// last-edited: 2026-11-20
+// last-edited: 2026-12-06
 
 package taskhttp
 
@@ -24,6 +24,9 @@ import (
 // differs is blocked_by: GET /runs carries what Client.Get/Runs decided for the
 // caller (they know the blocker's kind), and the stream, which cannot ask, never
 // carries it, so the comparison drops it from REST after checking it is there.
+// notify and error are REST-only too (runDTO): notify is checked and dropped,
+// and error, the stored text behind the reason token, is checked to follow
+// current's rule (present only with core:users.view) and dropped.
 func TestGetRun_SameJSONAsTheTopicPayload(t *testing.T) {
 	for _, c := range []struct {
 		who string
@@ -41,6 +44,7 @@ func TestGetRun_SameJSONAsTheTopicPayload(t *testing.T) {
 				t.Fatalf("fixture: the run leaves %v zero, so the comparison would not cover them", z)
 			}
 			g.client.add(v)
+			g.runs.records = map[tasks.RunID]tasks.RunRecord{"run-1": {RunView: v, Error: "fixed_token: Harvey Dent's file is locked"}}
 			p := session("alfred", c.as...)
 
 			rec := g.do(req{method: "GET", path: "/runs/run-1", as: p})
@@ -62,6 +66,15 @@ func TestGetRun_SameJSONAsTheTopicPayload(t *testing.T) {
 				t.Errorf("REST blocked_by = %v, want what the client set", rest["blocked_by"])
 			}
 			delete(rest, "blocked_by")
+			if rest["notify"] != "alert" {
+				t.Errorf("REST notify = %v, want alert (a manual run of a kind with no Notify)", rest["notify"])
+			}
+			delete(rest, "notify")
+			wantErr := map[bool]any{true: "fixed_token: Harvey Dent's file is locked", false: nil}[len(c.as) == 2]
+			if rest["error"] != wantErr {
+				t.Errorf("REST error = %v, want %v", rest["error"], wantErr)
+			}
+			delete(rest, "error")
 			if _, kept := stream["blocked_by"]; kept {
 				t.Errorf("the stream carries blocked_by %v", stream["blocked_by"])
 			}

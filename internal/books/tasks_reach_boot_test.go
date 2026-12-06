@@ -1,5 +1,5 @@
 // file: internal/books/tasks_reach_boot_test.go
-// version: 0.2.0
+// version: 0.3.0
 // guid: e9d7f1df-3bcd-4046-be74-ed41c8fce038
 // last-edited: 2026-12-06
 
@@ -75,6 +75,7 @@ var tasksReachMounted = []string{
 	"GET /api/core/v1/tasks/runs/{id}",
 	"GET /api/core/v1/tasks/runs/{id}/items",
 	"GET /api/core/v1/tasks/runs/{id}/log",
+	"GET /api/core/v1/tasks/runs/{id}/log/download",
 	"GET /api/core/v1/tasks/runs/{id}/rows",
 	"GET /api/core/v1/tasks/schedules",
 	"GET /api/core/v1/tasks/timeline",
@@ -109,6 +110,8 @@ var tasksReachTable = []tasksReachCell{
 	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/rows", "", http.StatusOK, http.StatusOK},
 	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/items", "", http.StatusOK, http.StatusOK},
 	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/log", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/log?tail=5", "", http.StatusOK, http.StatusOK},
+	{"GET", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/log/download", "", http.StatusOK, http.StatusOK},
 
 	// R4: the viewer may neither cancel nor discard a run that exists.
 	{"POST", "/api/core/v1/tasks/runs/" + tasksReachRunID + "/cancel", `{}`, http.StatusForbidden, 0},

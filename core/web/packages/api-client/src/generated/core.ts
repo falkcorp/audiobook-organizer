@@ -812,6 +812,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/tasks/runs/{id}/log/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a run's whole log as text */
+        get: operations["core_downloadTaskRunLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/tasks/runs/{id}/rows": {
         parameters: {
             query?: never;
@@ -3265,6 +3282,35 @@ export interface operations {
         };
     };
     core_getTaskRunLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_downloadTaskRunLog: {
         parameters: {
             query?: never;
             header?: never;

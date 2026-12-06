@@ -63,6 +63,7 @@ export const coreOperations: readonly OperationInfo[] = [
   { method: "post", path: "/api/core/v1/tasks/runs/{id}/decide", operationId: "core_decideTaskRun", public: false },
   { method: "get", path: "/api/core/v1/tasks/runs/{id}/items", operationId: "core_listTaskRunItems", public: false },
   { method: "get", path: "/api/core/v1/tasks/runs/{id}/log", operationId: "core_getTaskRunLog", public: false },
+  { method: "get", path: "/api/core/v1/tasks/runs/{id}/log/download", operationId: "core_downloadTaskRunLog", public: false },
   { method: "get", path: "/api/core/v1/tasks/runs/{id}/rows", operationId: "core_listTaskRunRows", public: false },
   { method: "get", path: "/api/core/v1/tasks/schedules", operationId: "core_listTaskSchedules", public: false },
   { method: "patch", path: "/api/core/v1/tasks/schedules/{kind}", operationId: "core_updateTaskSchedule", public: false },

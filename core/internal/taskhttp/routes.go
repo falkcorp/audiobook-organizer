@@ -1,5 +1,5 @@
 // file: core/internal/taskhttp/routes.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 09a80470-a31f-483b-b8b4-790a460cd0cb
 // last-edited: 2026-12-06
 
@@ -205,6 +205,7 @@ func (s *Server) buildRoutes() []Route {
 		rt("GET", "/runs/{id}/rows", "listTaskRunRows", "List a plan run's rows", authed, s.listRows),
 		rt("GET", "/runs/{id}/items", "listTaskRunItems", "List a run's failed and skipped items", authed, s.listItems),
 		rt("GET", "/runs/{id}/log", "getTaskRunLog", "Read a run's log", authed, s.getLog),
+		rt("GET", "/runs/{id}/log/download", "downloadTaskRunLog", "Download a run's whole log as text", authed, s.downloadLog),
 		rt("POST", "/runs/{id}/cancel", "cancelTaskRun", "Cancel a run", authed, s.cancelRun),
 		rt("DELETE", "/runs/{id}", "discardTaskRun", "Delete a finished run and its records", authed, s.discardRun),
 		rt("POST", "/runs/{id}/approve", "approveTaskRun", "Approve or reject a plan run", authed, s.approveRun),
