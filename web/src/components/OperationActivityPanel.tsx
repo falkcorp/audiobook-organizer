@@ -1,7 +1,7 @@
 // file: web/src/components/OperationActivityPanel.tsx
-// version: 1.5.0
+// version: 1.6.0
 // guid: f7a1e2c3-9b4d-4e5a-8c6f-1d3b5a7e9c0f
-// last-edited: 2026-09-10
+// last-edited: 2026-12-06
 
 import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import {
@@ -26,6 +26,7 @@ import {
   type OperationActivityEntry,
 } from '../services/activityApi';
 import { useOperationsStore } from '../stores/useOperationsStore';
+import { getOperationLogs } from '../services/api';
 import { useToast } from './toast/ToastProvider';
 
 interface OperationActivityPanelProps {
@@ -329,6 +330,25 @@ export function OperationActivityPanel({ operationId, memberIds, limit }: Operat
     }
   }, [logsAsText, toast]);
 
+  // The run's log as a text file. Core's log route (GET /api/core/v1/tasks/runs/{id}/log)
+  // serves at most 1000 lines and has no file download, so the file is built here.
+  const handleDownload = useCallback(async () => {
+    try {
+      const lines = await getOperationLogs(operationId, 1000);
+      const text = lines
+        .map((l) => `${l.created_at} ${(l.level || '').toUpperCase()} ${l.message}`)
+        .join('\n');
+      const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `run-${operationId}.log`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast(err instanceof Error ? `Download failed: ${err.message}` : 'Download failed', 'error');
+    }
+  }, [operationId, toast]);
+
   const status = op?.status ?? inferStatusFromEntries(entries);
   const operationType = op?.displayName || op?.def_id || entries[0]?.operation_type || 'operation';
   const memberCount = isGroup ? memberIds.length : 0;
@@ -394,16 +414,10 @@ export function OperationActivityPanel({ operationId, memberIds, limit }: Operat
               </IconButton>
             </span>
           </Tooltip>
-          {/* The download is one op's log file; a group has no single file. */}
+          {/* The download is one op's log; a group has no single log. */}
           {!isGroup && (
-            <Button
-              component="a"
-              href={`/api/v1/operations/v2/${encodeURIComponent(operationId)}/logs/download`}
-              download
-              size="small"
-              sx={{ textTransform: 'none' }}
-            >
-              Download full log (.gz)
+            <Button size="small" onClick={handleDownload} sx={{ textTransform: 'none' }}>
+              Download log
             </Button>
           )}
           <Tooltip title="Refresh activity">
