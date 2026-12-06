@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/kinds_scoring.go
-// version: 1.2.3
+// version: 1.3.0
 // guid: 87767b32-a764-471a-bc6d-1b845dc5a45d
 // last-edited: 2026-11-19
 
@@ -224,6 +224,7 @@ var mergeWrites = []ops.Resource{
 // (no Writes, no Preview), so a native Preview run is refused.
 func (p *Plugin) purgeStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(purgeStaleKind, sched, true) // HEAD: NoWarmupWait
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Cleanup stale dedup candidates"
 	c.Help = "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes)."
 	// Writes found: Engine.PurgeStaleCandidates deletes candidate rows, which live
@@ -291,6 +292,7 @@ func (p *Plugin) autoResolveNative(d ScoringKindDeps, sched func(tasks.Kind) *ta
 // native Preview is refused. Resume FromZero: HEAD's ResumeRequeue.
 func (p *Plugin) fullScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(fullScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Full dedup scan"
 	c.Help = "Runs a full embedding-based dedup scan, purging stale candidates first."
 	// Writes found: Engine.PurgeStaleCandidates and FullScan emit and update
@@ -508,6 +510,7 @@ func splitWriterFor(kind tasks.Kind, d ScoringKindDeps, rc *tasks.RC) (splitBook
 // Requeue.
 func (p *Plugin) splitBookScanNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(splitBookScanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Split-book backfill scan"
 	c.Help = splitBookScanHelp
 	// Writes found: SplitBookStore.SaveAll replaces the split_book_candidate: rows

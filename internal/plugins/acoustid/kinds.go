@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/kinds.go
-// version: 1.1.1
+// version: 1.2.0
 // guid: cc290cd0-ca86-4aec-8775-d6b3559a975a
 // last-edited: 2026-11-19
 
@@ -61,6 +61,17 @@ var settingsManageScopes = []rbac.Permission{
 	"core:settings.manage", "books:settings.manage", "core:tasks.manage", "core:system.view",
 	"core:system.manage", "core:library.manage", "core:library.browse", "core:integrations.manage",
 }
+
+// scanTriggerScopes is the route requirement of HEAD's scan.trigger atom
+// (internal/books/atoms.go), copied for the same import-graph reason as
+// settingsManageScopes.
+var scanTriggerScopes = []rbac.Permission{"books:scan"}
+
+// scanButtonStart is the start requirement of the kinds behind HEAD's
+// scan.trigger buttons. Their routes let an editor start them, so the native
+// kind keeps that access under the tasks flip instead of R6's settings.manage
+// (owner decision 2026-12-06: keep today's access).
+func scanButtonStart() rbac.Requirement { return rbac.AllOf(scanTriggerScopes...) }
 
 // kindStartRequirement is rule R6 for every acoustid definition: none declares
 // Permissions at HEAD, and the registry defaults an empty list to

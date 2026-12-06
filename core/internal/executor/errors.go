@@ -1,11 +1,15 @@
 // file: core/internal/executor/errors.go
-// version: 1.3.1
+// version: 1.4.0
 // guid: ee118157-68ed-4213-be77-f44028207038
-// last-edited: 2026-11-15
+// last-edited: 2026-12-06
 
 package executor
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/falkcorp/mediacore/tasks"
+)
 
 // The executor's own refusals. They live here, not in core/tasks, until the
 // HTTP mapping (F2-05: 404 tasks.unknown_kind, 403 tasks.actor_not_permitted,
@@ -21,8 +25,10 @@ var (
 	// ErrNotPermitted: the stamped actor may not start, cancel, decide or
 	// pause; a body's child start is outside its module's reach or an option
 	// restamps the child (403; tasks.actor_not_permitted for a module system
-	// actor).
-	ErrNotPermitted = errors.New("executor: actor not permitted")
+	// actor). It is tasks.ErrNotPermitted, so a module that starts through a
+	// tasks.Client can tell a refusal from a failure (F5-18: HEAD's routes
+	// answer 403, not 500, when core refuses the start they forward).
+	ErrNotPermitted = tasks.ErrNotPermitted
 	// ErrIdempotencyConflict: a start names an idempotency key another principal
 	// (or the same actor under other grants) first used within the key's TTL. The
 	// first principal's run is never handed to this one, and nothing is started

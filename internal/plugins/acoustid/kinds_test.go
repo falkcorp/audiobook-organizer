@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/kinds_test.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 7fde7363-424f-4234-80ee-914af5f156bd
 // last-edited: 2026-11-19
 
@@ -405,9 +405,13 @@ func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
 			require.Equal(t, r.HeadKey, head.ConcurrencyKey)
 			require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
 			require.Empty(t, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), "every acoustid definition is settings.manage")
-			require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
-			require.Equal(t, rbac.AllOf(settingsManageLiteral...), c.Perms.Start, "the requirement is the literal settings.manage scope list")
+			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
+			if scanButtonDefs[r.HeadID] {
+				require.Equal(t, rbac.AllOf("books:scan"), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
+			} else {
+				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
+				require.Equal(t, rbac.AllOf(settingsManageLiteral...), c.Perms.Start, "the requirement is the literal settings.manage scope list")
+			}
 			require.Empty(t, c.Perms.StartableByViewers)
 			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
 			require.Empty(t, head.DependsOn)
@@ -687,4 +691,10 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	if msg != "" {
 		h.Note(msg)
 	}
+}
+
+// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
+// (/dedup/scan-acoustid, /reset-acoustid, /fingerprint-rescan).
+var scanButtonDefs = map[string]bool{
+	"acoustid.scan": true, "acoustid.reset-all": true, "acoustid.fingerprint-rescan": true,
 }

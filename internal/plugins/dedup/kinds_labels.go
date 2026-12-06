@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/kinds_labels.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 8f265d0b-a0d3-4ccc-8090-632ef8c21b5d
 // last-edited: 2026-11-18
 
@@ -305,6 +305,7 @@ func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind
 // review that resolve to it (04-P14b); the seams file maps them to this kind.
 func (p *Plugin) llmReviewNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(llmReviewKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "LLM review of candidates"
 	c.Help = llmReviewHelp
 	// Writes found: Engine.RunLLMReviewWithHooks submits a provider batch and

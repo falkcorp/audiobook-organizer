@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/kinds_reset.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 8a3f6d1e-7c52-4b0e-9d41-2e6f5a7b9c30
 // last-edited: 2026-11-19
 
@@ -18,6 +18,7 @@ import (
 // the op wipes state, so a native Preview is refused (kindLiveOnly).
 func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(resetAllKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Reset all AcoustID fingerprints"
 	c.Help = resetAllHelp
 	// Writes found by reading: the batched wipe (ClearAllAcoustIDFingerprints)

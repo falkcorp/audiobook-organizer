@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/kinds_rescan.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 6c4e8a20-1b7d-4f93-8e56-3a9d2c0b7f15
 // last-edited: 2026-11-19
 
@@ -20,6 +20,7 @@ import (
 // of them carries the mode.
 func (p *Plugin) fingerprintRescanNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(fingerprintRescanKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Fingerprint rescan"
 	c.Help = fingerprintRescanHelp
 	// Writes found by reading: doFingerprintFile and markFingerprintFailure write

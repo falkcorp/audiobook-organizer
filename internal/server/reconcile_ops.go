@@ -1,5 +1,5 @@
 // file: internal/server/reconcile_ops.go
-// version: 1.10.0
+// version: 1.11.0
 // guid: 5c2d8f41-a3e7-4b19-8d60-9f1e2c3a4b5d
 // last-edited: 2026-11-19
 
@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/falkcorp/mediacore/rbac"
 	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
@@ -184,6 +185,8 @@ func reconcileScanCore(ctx context.Context, env reconcileScanEnv) (json.RawMessa
 func (s *Server) reconcileScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	kind := t7KindFor(reconcileScanOpID)
 	c := t7Common(s.reconcileScanDef(), sched)
+	// HEAD's button route needs only scan.trigger; keep that access (owner decision 2026-12-06).
+	c.Perms.Start = rbac.AllOf("books:scan")
 	c.Effects = tasks.ReadOnly()
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, json.RawMessage]{
 		Common: c,

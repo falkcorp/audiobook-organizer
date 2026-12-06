@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/kinds_test.go
-// version: 1.2.2
+// version: 1.3.0
 // guid: 74d898af-e4c2-4b28-9fc7-5a2b749513d4
 // last-edited: 2026-11-19
 
@@ -203,8 +203,12 @@ func TestDedupKinds_MatchHEADDefs(t *testing.T) {
 				require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
 			}
 			require.Equal(t, r.NotWhile, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), "every dedup definition is settings.manage")
-			require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
+			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
+			if scanButtonDefs[r.HeadID] {
+				require.Equal(t, scanButtonStart(), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
+			} else {
+				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start, "every other dedup definition is settings.manage")
+			}
 			require.Equal(t, taskmanage.Requirement(), c.Perms.Manage, "every dedup definition is managed under the books task-manage requirement")
 			require.Empty(t, c.Perms.StartableByViewers)
 			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
@@ -542,4 +546,11 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	if msg != "" {
 		h.Note(msg)
 	}
+}
+
+// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
+// (/dedup/scan, /rescore, /embed, /scan-llm, /purge-stale, /split-book-scan).
+var scanButtonDefs = map[string]bool{
+	"dedup.full-scan": true, "dedup.embed-scan": true, "dedup.llm-review": true,
+	"dedup.purge-stale": true, "dedup.split-book-scan": true,
 }
