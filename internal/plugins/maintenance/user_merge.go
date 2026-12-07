@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/user_merge.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 6c2f8a14-93d7-4b50-a1e6-d0b45f7c9823
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // maintenance.user-merge runs the admin "merge user B into user A" tool
 // (internal/usermerge) as a background operation: the apply, the resume of an
@@ -29,11 +29,7 @@ import (
 	"log/slog"
 	"time"
 
-	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -67,31 +63,6 @@ const userMergeHelp = "Admin tool behind Users > Merge into. Preview by default 
 // userMergeKind is rule R3's kind for the def below.
 const userMergeKind = tasks.Kind("books.maintenance.user-merge")
 
-func (p *Plugin) userMergeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:      UserMergeOpID,
-		Preview: sdk.PreviewSpec{Params: userMergeParams{}},
-		// LivenessNone plus ProgressTimeout: the merge holds process-local locks
-		// (the merge serialization lock and per-book stripes), so the watchdog
-		// must not reap it while it runs, and it never runs isolated.
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Merge one user into another",
-		Description:     userMergeHelp,
-		// A resumed run would merge without the click that started it; an
-		// interrupted merge is resumed from the Users page.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  UserMergeOpID,
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runUserMerge,
-	}
-}
-
 // userMergeStore is the reads the run makes: the actor's admin check, the plan a
 // preview reports and the journal a resume or undo preview reports.
 type userMergeStore interface {
@@ -108,21 +79,6 @@ type userMergeWriter interface {
 	ApplyUserMerge(ctx context.Context, req usermerge.ApplyRequest, prog usermerge.Progress) (*usermerge.Journal, error)
 	ResumeUserMerge(ctx context.Context, journalID string, prog usermerge.Progress) (*usermerge.Journal, error)
 	UndoUserMerge(ctx context.Context, req usermerge.UndoRequest, prog usermerge.Progress) (*usermerge.Journal, error)
-}
-
-// userMergeHeadWriter is HEAD's writer: the user-merge service itself.
-type userMergeHeadWriter struct{ svc *usermerge.Service }
-
-func (w userMergeHeadWriter) ApplyUserMerge(ctx context.Context, req usermerge.ApplyRequest, prog usermerge.Progress) (*usermerge.Journal, error) {
-	return w.svc.Apply(ctx, req, prog)
-}
-
-func (w userMergeHeadWriter) ResumeUserMerge(ctx context.Context, id string, prog usermerge.Progress) (*usermerge.Journal, error) {
-	return w.svc.Resume(ctx, id, prog)
-}
-
-func (w userMergeHeadWriter) UndoUserMerge(ctx context.Context, req usermerge.UndoRequest, prog usermerge.Progress) (*usermerge.Journal, error) {
-	return w.svc.Undo(ctx, req, prog)
 }
 
 // userMergeOwnerRoute is the kind's Perms.OwnerRouteOnly reason: the Users
@@ -213,54 +169,6 @@ type userMergeEnv struct {
 	// Progress reports progress and refreshes liveness.
 	Progress func(done, total int, msg string)
 	Log      func(level slog.Level, msg string)
-}
-
-func (p *Plugin) runUserMerge(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params userMergeParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	svc := p.deps.UserMerge()
-	if svc == nil {
-		return errors.New("user-merge: this store cannot merge users")
-	}
-	opID := opsregistry.ReporterOpID(reporter)
-	env := userMergeEnv{
-		Store:  svc,
-		Writer: userMergeHeadWriter{svc: svc},
-		Grants: usermerge.DefaultGrants,
-		Actor: func() (string, bool, error) {
-			reader, ok := p.deps.OperationQueueStore().(interface {
-				GetOperationV2(id string) (*database.OperationV2Row, error)
-			})
-			if !ok || opID == "" {
-				return "", false, errors.New("operation store cannot read this run's row")
-			}
-			row, err := reader.GetOperationV2(opID)
-			if err != nil || row == nil || row.ActorUserID == nil {
-				return "", false, err
-			}
-			return *row.ActorUserID, row.ManualRetryCount == 0 && row.ResumeCount == 0, nil
-		},
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(reporter, v) },
-		Progress: func(done, total int, msg string) {
-			_ = reporter.UpdateProgress(done, total, msg)
-			opsregistry.TouchLiveness(reporter)
-		},
-		Log: func(level slog.Level, msg string) { _ = reporter.Log(level, msg) },
-	}
-	return runUserMerge(ctx, params, env)
-}
-
-// runUserMerge is HEAD's entry: the mode comes from the params' dry-run switch.
-func runUserMerge(ctx context.Context, params userMergeParams, env userMergeEnv) error {
-	dry, err := opmode.ResolveDryRun(UserMergeOpID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	return userMergeCore(ctx, dry, params, env)
 }
 
 // userMergeCore is the body of both shells: dry is the mode, decided by the

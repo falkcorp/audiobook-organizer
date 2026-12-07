@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/optimize.go
-// version: 1.10.6
+// version: 1.10.7
 // guid: d4e5f6a7-b8c9-0123-4567-890123456789
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,44 +23,6 @@ import (
 
 // optimizeHelp is the def's Description, which the native kind carries as its Help.
 const optimizeHelp = "Chains cleanup-stale → fingerprint-rescan(missing) → dedup-acoustid-scan → backfill into one user-triggered maintenance pass."
-
-// optimizeDef returns the OperationDef for maintenance.library-optimize
-// (registered as library.optimize until 2026-09-25).
-func (p *Plugin) optimizeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID: "maintenance.library-optimize",
-		// Renamed 2026-09-25 (naming audit class 8): a sweep of maintenance ops is a maintenance op.
-		FormerIDs:       []string{"library.optimize"},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Library optimize sweep",
-		Description:     optimizeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.library-optimize",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         36 * time.Hour,
-		// The sweep reports progress only by relaying what its running child
-		// writes (see relayChildProgress), so its own watchdog budget must be at
-		// least the longest silence a child is allowed. maintenance.temp-file-
-		// cleanup is LivenessNone and reports nothing while it walks, so its
-		// whole budget can be silence; optimizeProgressTimeout is derived from
-		// it so the two cannot drift. The acoustid children report on the
-		// 5-minute default. A hung child is still caught by its own watchdog
-		// first.
-		ProgressTimeout: optimizeProgressTimeout,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesWrite,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runOptimize,
-	}
-}
 
 // optimizeProgressTimeout is maintenance.library-optimize's watchdog budget:
 // the longest silent child budget plus a poll interval. It was a flat 25m
@@ -102,16 +63,6 @@ type childOp struct {
 	name   string
 	defID  string
 	params any
-}
-
-func (p *Plugin) runOptimize(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := optimizeEnv{
-		t6g6Env: t6g6HeadEnv(reporter, true),
-		Enqueue: p.deps.EnqueueOp,
-		Wait:    p.deps.WaitForOp,
-	}
-	env.OpID = ctxOpID(ctx)
-	return optimizeCore(ctx, env)
 }
 
 // optimizeKind is rule R3's kind for the def above.

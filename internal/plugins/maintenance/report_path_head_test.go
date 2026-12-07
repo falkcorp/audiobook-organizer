@@ -1,7 +1,7 @@
-// file: internal/plugins/maintenance/report_path.go
-// version: 1.5.3
-// guid: 5591f89d-611e-4e24-83c2-e02a887bd301
-// last-edited: 2026-11-18
+// file: internal/plugins/maintenance/report_path_head_test.go
+// version: 1.0.0
+// guid: a2e1a5bf-305d-4687-8640-1e4992e275a3
+// last-edited: 2026-12-07
 
 package maintenance
 

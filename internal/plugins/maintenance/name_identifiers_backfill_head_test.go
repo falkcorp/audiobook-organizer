@@ -1,7 +1,7 @@
-// file: internal/plugins/maintenance/name_identifiers_backfill.go
-// version: 1.0.1
-// guid: 449c6134-229e-40c6-80e3-9c1518c4b147
-// last-edited: 2026-12-02
+// file: internal/plugins/maintenance/name_identifiers_backfill_head_test.go
+// version: 1.0.0
+// guid: b6618a92-9a31-422f-8135-3b27b5a04394
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -29,60 +29,6 @@ import (
 
 // nameIdentifiersBackfillID is the op id.
 const nameIdentifiersBackfillID = "maintenance.name-identifiers-backfill"
-
-// maintenance.name-identifiers-backfill fills Book.NameIdentifiers for books
-// the scanner has not rewritten since the field existed.
-//
-// The scanner reads an ASIN and an ISBN out of a book's file and folder names
-// (internal/nameident) only when a scan rewrites the book's row, so most of
-// the library has none, and the metadata identifier stage
-// (internal/metafetch/identifier_stage.go) has nothing to read for it. This op
-// runs the same extraction over every book and stores the result.
-//
-// 🔴 What it writes: Book.NameIdentifiers, and nothing else. Never the book's
-// own ASIN, ISBN10 or ISBN13 (a name is EVIDENCE of an edition, not proof of
-// one), never a tag, never a book_file row, never a file. The field is filled
-// only when the book has none stored: a value already there is left alone
-// (counted already_set_equal / already_set_differs), so a rerun changes
-// nothing and the scanner's later rewrite is the only thing that refreshes one.
-//
-// 🔴 What it reads: the book's book_file rows (GetBookFiles), never
-// book.file_path. The scanner's own extraction also reads the book's FilePath;
-// this op deliberately does not, so a stale or folder-shaped book.file_path
-// cannot put an identifier on a book. A book with no live book_file row is
-// counted skipped_no_files and gets nothing. A row for a file that is missing
-// on disk still counts: its NAME is the evidence, and the op touches no file.
-//
-// 🔴 The gate, the same shape as metafetch.asin-backfill's:
-//
-//	preview  (the default, dry_run omitted or true) walks the library, writes
-//	         nothing, and returns every proposal (book id, values, sources)
-//	         plus sample_book_ids: 20 of them, spread evenly through the
-//	         id-sorted proposals, so the sample is not the oldest 20.
-//	live     (dry_run=false) takes EXPLICIT book_ids only and refuses a run
-//	         with none. The 20 sample ids are judged against the preview
-//	         first, then run live; the apply is the preview's proposal ids in
-//	         chunks. There is no whole-library live mode.
-//
-// Doctor Who, Big Finish, Torchwood and Battlestar Galactica books are skipped
-// by a code guard (counted skipped_manual_only), preview and live alike, and
-// the guard runs again on the fresh row immediately before a write. The first
-// three come from applygate.BookManualOnly (the whole-book check: row, series,
-// credits, tags, every file path); Battlestar Galactica has no entry in
-// internal/franchise, so this op carries its own match (nameIdentIsBSG) over
-// the title, series name, every path and the transcribed fields. A guard read
-// that fails leaves the book alone and counts skipped_guard_error: it is never
-// read as "not held".
-//
-// Concurrency: the books are processed in disjoint chunks through
-// registry.RunItems with an explicit Concurrency (runtime.NumCPU by default).
-// No two workers can touch the same book. A write is ModifyBookPreservingUpdatedAt,
-// ModifyBook that leaves UpdatedAt alone: it serialises with the scanner's own
-// write of the same book on the per-book lock and re-reads the row under it, so
-// neither can revert the other. The stamp is left alone because metadata.batch-save
-// skips a book only when UpdatedAt is not after LastWrittenAt, and no tag carries
-// NameIdentifiers: a stamped write would make the next batch-save rewrite
-// identical tags into the audio files of every book this op filled.
 
 const (
 	// nameIdentChunkSize is how many books one work item names.

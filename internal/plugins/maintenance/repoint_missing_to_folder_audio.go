@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/repoint_missing_to_folder_audio.go
-// version: 1.8.4
+// version: 1.8.5
 // guid: 5169412c-6469-4f70-9073-b544025dd08e
 // last-edited: 2026-12-07
 
@@ -108,10 +108,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -186,10 +184,6 @@ type rfParams struct {
 	Limit int `json:"limit,omitempty"`
 	// ReportPath overrides where the per-row TSV lands.
 	ReportPath string `json:"reportPath,omitempty"`
-}
-
-func (p rfParams) dryRun() (bool, error) {
-	return opmode.ResolveDryRun("maintenance.repoint-missing-to-folder-audio", p.DryRunSnake, p.DryRun)
 }
 
 // validate is the check both shells make before any store read or writer.
@@ -358,23 +352,6 @@ type rfWriter interface {
 	UpdateBookFiles(ctx context.Context, files []*database.BookFile, afterRow func(i int, applied bool)) (int, error)
 }
 
-// rfEnv is everything one HEAD run reads besides its params: what the tests and
-// HEAD's shell hand repointMissingToFolderAudio, which turns it into the core's
-// env.
-type rfEnv struct {
-	store       rfStore
-	rootDir     string
-	itunesRoots []string
-	scan        ScanController
-	queue       OpQueueReader
-	// itunesPathFor maps a library file path to the iTunes location recorded
-	// in itunes_path, or "" when no mapping covers it. nil means no mapping.
-	itunesPathFor func(string) string
-	// probeLog receives the plan-time probe's log lines. nil: durLog in a dry
-	// run, bookfileaudio's own logger otherwise. A seam for tests.
-	probeLog logger.LevelLogger
-}
-
 // rfCoreEnv is what the core takes from its shell: reads through Reads, the one
 // write through Writer, everything else through the hooks of t6g7Env.
 type rfCoreEnv struct {
@@ -448,67 +425,6 @@ const rfHelp = "For primary + organized books whose active book_file rows point 
 	"with an iTunes link gets itunes_path rewritten to the new file's mapped path (persistent ID kept) and the " +
 	"book is enqueued for iTunes write-back. Never deletes a row. Fills Duration with a header read. DRY-RUN BY DEFAULT: {\"dryRun\":false} to write; " +
 	"optional book_ids and limit."
-
-func (p *Plugin) repointMissingToFolderAudioDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repoint-missing-to-folder-audio",
-		Preview:         sdk.PreviewSpec{Params: rfParams{}},
-		DisplayName:     "Repoint missing book files to the audio in their folder",
-		Description:     rfHelp,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repoint-missing-to-folder-audio",
-		// Same write-set as missing-file-repoint: never beside another op that
-		// rewrites book_file rows (fs-regroup-xml looks a path up and then
-		// creates a row for it).
-		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeRequeue: an apply interrupted by a restart re-runs from the start.
-		// That is safe: each book is written in one UpdateBookFiles call, and a
-		// repointed row is no longer missing, so it is not selected again.
-		ResumePolicy: sdk.ResumeRequeue,
-		Cancellable:  true,
-		// The prologue (every book_file row, every book page) runs before the
-		// first RunItems tick, like missing-file-repoint's; all three phases
-		// then stamp liveness per item.
-		Liveness:     sdk.LivenessRunItems,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRepointMissingToFolderAudio,
-	}
-}
-
-func (p *Plugin) runRepointMissingToFolderAudio(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params rfParams
-	if err := decodeStrictParams(raw, &params); err != nil {
-		return fmt.Errorf("%s: decode params: %w", rfOpName, err)
-	}
-	ops := p.deps.OpsStore()
-	if ops == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	store, ok := any(ops).(rfStore)
-	if !ok {
-		return fmt.Errorf("%s: store cannot list book_file rows at a path; refusing to run", rfOpName)
-	}
-	// Fail closed like repoint-unrecorded-renames: with no resolvable iTunes
-	// roots the op cannot prove a path is outside them.
-	roots, err := itunesProtectedRoots()
-	if err != nil {
-		return fmt.Errorf("%s: resolve iTunes roots: %w", rfOpName, err)
-	}
-	reportPath, err := p.resolveReportPath(params.ReportPath, opReportFileName(reporter, rfOpName))
-	if err != nil {
-		return fmt.Errorf("%s: %w", rfOpName, err)
-	}
-	env := rfEnv{store: store, rootDir: p.deps.RootDir(), itunesRoots: roots,
-		scan: p.deps, queue: p.deps.OperationQueueStore(),
-		// The same mapping organize, path-reconcile, path-repair and
-		// recompute-itunes-paths write itunes_path with.
-		itunesPathFor: rfProductionITunesPathFor()}
-	report, runErr := repointMissingToFolderAudio(ctx, env, params, reporter)
-	if report != nil {
-		rfConclude(t6g7HeadEnv(reporter, false), reportPath, report)
-	}
-	return runErr
-}
 
 // repointMissingToFolderAudioNative is the native kind. Preview is the dry run
 // HEAD defaulted to; Live repoints. The result is the report HEAD persisted.
@@ -626,26 +542,6 @@ func (b *rfBook) missingCount() int {
 // rfNewReport is an empty report in the given mode.
 func rfNewReport(dryRun bool) *rfReport {
 	return &rfReport{DryRun: dryRun, ByDecision: map[string]int{}, ByReason: map[string]int{}, ByOutcome: map[string]int{}}
-}
-
-// repointMissingToFolderAudio is HEAD's entry to the core: the mode comes from
-// the params (dry run unless the params say otherwise), the writer and the scan
-// stand-down are built only for an apply.
-func repointMissingToFolderAudio(ctx context.Context, env rfEnv, params rfParams, reporter sdk.Reporter) (*rfReport, error) {
-	dryRun, err := params.dryRun()
-	if err != nil {
-		return rfNewReport(true), fmt.Errorf("%s: %w", rfOpName, err)
-	}
-	ce := rfCoreEnv{
-		t6g7Env: t6g7HeadEnv(reporter, !dryRun),
-		Reads:   env.store, Queue: env.queue, RootDir: env.rootDir,
-		ITunesRoots: env.itunesRoots, ITunesPathFor: env.itunesPathFor, ProbeLog: env.probeLog,
-	}
-	if !dryRun {
-		ce.Writer = env.store
-		ce.StandDown = t6g7HeadStandDown(env.scan, reporter)
-	}
-	return repointMissingToFolderAudioCore(ctx, params, ce)
 }
 
 // repointMissingToFolderAudioCore plans, and on a live run applies, the repoints.

@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/duration_backfill.go
-// version: 2.16.14
+// version: 2.16.15
 // guid: 9c2f7a14-6d83-4e51-b0a9-2f5c8e1d4b67
 // last-edited: 2026-12-07
 
@@ -88,7 +88,6 @@ import (
 	"math"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -97,7 +96,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/mediainfo"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -387,52 +385,6 @@ func recordReadFailure(res *bookProcessResult, path string, mErr error, warns *r
 // start it (the folder-books holds' "Probe these files" action) name it through
 // this one constant, so a rename cannot leave an action pointing at nothing.
 const durationBackfillOpID = "maintenance.duration-backfill"
-
-func (p *Plugin) durationBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		// The one duration op. It absorbed maintenance.duration-backfill and
-		// maintenance.purge-millisecond-durations on 2026-09-21: those two were
-		// the SAME millisecond-divide check written twice, neither of them ever
-		// filled in a missing duration, and the name "duration-backfill" on an
-		// op that only rescaled existing values is what made the library look
-		// like it had a working duration backfill when it did not.
-		//
-		// acoustid.fingerprint-duration-repair is deliberately NOT folded in: it
-		// re-runs fpcalc (a full audio DECODE) to repopulate
-		// BookFile.AcoustIDFingerprintDurationSec — a different field, a
-		// different cost class, and Macs-only under the no-decode-on-the-server
-		// rule. It is this op's UPSTREAM: the field it fills is the first source
-		// of truth the segment loop below consults.
-		ID:          durationBackfillOpID,
-		Preview:     sdk.PreviewSpec{Params: durationReextractParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Backfill book durations",
-		Description: "The single duration operation. Reads the real per-file duration already stored from fingerprinting (AcoustIDFingerprintDurationSec) first — a fast DB pass — " +
-			"and falls back to ffprobe only for never-fingerprinted files. Handles both multi-file and virtual single-file books. " +
-			"Corrects Book.Duration where the old fileSize÷bitrate estimate was wrong (PR #1555; m4b/m4a were ~2× too short). " +
-			"Never overwrites a real duration with an estimate, and skips books with any unreadable segment. " +
-			"Default dry-run previews counts (incl. fingerprint vs ffprobe split); set dryRun=false to apply. " +
-			"Workers param (default 4) controls ffprobe concurrency — higher = faster ffprobe tail. " +
-			"Set onlyMissingDuration=true to scope the run to books with no known duration. " +
-			"mode=unknownRows is the row-grain pass: it walks book_file rows in ANY book (copies and books/itunes rows included, read-only on disk) that no one has measured, " +
-			"borrows a duration from a sibling row at the same path, promotes the fingerprint duration, then ffprobes the rest (absent files are not probed; rows excluded from scanning are skipped); narrow it with fileIds / bookIds. On demand only.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  durationBackfillOpID,
-		// Declared write-set (dispatcher Gate 3b). This op rewrites book_file
-		// rows but never declared it, so nothing stopped it running beside
-		// maintenance.dedupe-book-file-rows — which deletes book_file rows and
-		// documents that it must never share the resource with another writer.
-		Writes:       []sdk.Resource{sdk.ResBookFiles},
-		Cancellable:  true,
-		Isolate:      false,
-		Timeout:      120 * time.Minute,
-		Schedule:     nil,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runDurationBackfill,
-	}
-}
 
 // bookProcessResult holds the outcome of processing one book. Returned by
 // processBookForReextractMode and consumed by the collector goroutine, which
@@ -759,23 +711,6 @@ type durationBackfillEnv struct {
 	Pool func(ctx context.Context, workers, progressTotal int, jobs <-chan database.Book, process func(ctx context.Context, book database.Book) bool) error
 }
 
-// durationPoolHEAD is HEAD's pool: workers goroutines each draining jobs, moved
-// out of the core unchanged. It reports no progress of its own and never fails.
-func durationPoolHEAD(ctx context.Context, workers, _ int, jobs <-chan database.Book, process func(context.Context, database.Book) bool) error {
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Go(func() {
-			for book := range jobs {
-				if !process(ctx, book) {
-					return
-				}
-			}
-		})
-	}
-	wg.Wait()
-	return nil
-}
-
 // durationPoolReason is what bounds the book pool, as its loop declares it.
 const durationPoolReason = "ffprobe subprocesses, bounded by the workers param (default 4, max 16)"
 
@@ -876,34 +811,6 @@ type durationBackfillResult struct {
 	Corrected          int                `json:"corrected"`
 	Summary            string             `json:"summary,omitempty"`
 	UnknownRows        *UnknownRowsResult `json:"unknown_rows,omitempty"`
-}
-
-// runDurationBackfill is the v2 shell around runDurationBackfillCore (rule R2 item 2).
-func (p *Plugin) runDurationBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := durationReextractParams{Workers: 4, SkipAgeDays: 90} // safe defaults
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	// Absent means TRUE. This op WRITES book and segment durations, so the
-	// default has to be the previewing one. Both spellings sent and
-	// disagreeing is an error, never a guess: picking one would silently write
-	// in a run the caller may have meant as a preview.
-	dryRun, err := opmode.ResolveDryRun(durationBackfillOpID, params.DryRunSnake, params.DryRun)
-	if err != nil {
-		return err
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err = p.runDurationBackfillCore(ctx, params, raw, durationBackfillEnv{
-		t6g4Base:             t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}),
-		SetUnknownRowsResult: func(res UnknownRowsResult) error { return registry.ReporterSetResult(reporter, res) },
-		Pool:                 durationPoolHEAD,
-	})
-	return err
 }
 
 // durationBackfillKindDef is the native shell (rule R2 item 3). HEAD has a

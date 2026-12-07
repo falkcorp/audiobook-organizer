@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_intro_reparse.go
-// version: 3.2.0
+// version: 3.2.1
 // guid: 7d3a5e91-c2b4-4f08-a6e7-91b0d4c8f325
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,7 +19,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
@@ -78,20 +77,6 @@ const reparseKindUnclassified = "unclassified"
 // Conflict classes reported beyond transcribe.ConflictKind: the one a repair
 // would most likely get wrong, so it is counted before the others.
 const reparseConflictFranchiseLost = "franchise_term_lost"
-
-// reparseFileIntrosParams: dry_run omitted means PREVIEW (opmode.ResolveDryRun).
-//
-// There is no resume position. A restarted live run lists the library again and
-// visits every selected file: a file whose stored parse is already current is read,
-// found current and skipped without a write (reparseDecide), so a restart costs
-// one read-only pass over the finished rows and nothing is rewritten. A stored
-// position would skip files that came to sort before it between attempts (re-homed
-// to another book, newly created), and the run would still report success; the
-// extra read pass is what rules that out, and a keyed resume would need the same
-// full pass as a closing sweep on top of the keyed one.
-type reparseFileIntrosParams struct {
-	opmode.DryRunParams
-}
 
 // identityReport is how the clip parse compares with the identity already stored,
 // over the rows where the parse is a title announcement. It is measurement only.
@@ -485,63 +470,6 @@ const reparseFileIntrosHelp = "Classifies the stored per-file intro transcripts 
 	"The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. " +
 	"Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). " +
 	"Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT recommended until something reads the field: nothing does today, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
-
-func (p *Plugin) reparseFileIntrosDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              reparseFileIntrosID,
-		Preview:         sdk.PreviewSpec{Params: reparseFileIntrosParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Re-parse stored file intro transcripts",
-		Description:     reparseFileIntrosHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  reparseFileIntrosID,
-		// NO Writes declaration, for the reason on fileIntroTranscribeDef: the op
-		// writes only the intro group of one row at a time (ReparseBookFileIntro,
-		// under the row's lock, compare-and-swap on the stored bytes), and a
-		// whole-row writer that reads under that lock cannot revert it because the
-		// shared book_file merge classes keep the group (bookFileFieldClasses). The
-		// scanner's batch upsert takes the same file stripes from its lookup to its
-		// commit, so it cannot interleave with a write here. The start gate and the
-		// wait before every chunk's writes are kept all the same: the other ops in
-		// fileIntroBusyOps (import, folder auto-scan, bulk metadata apply) and the
-		// batch paths that take no file stripe (moves, deletes) have not been checked
-		// against this field, so the op does not run alongside them.
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         6 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runReparseFileIntros,
-	}
-}
-
-func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	var params reparseFileIntrosParams
-	if len(rawParams) > 0 && string(rawParams) != "null" {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("%s: decode params: %w", reparseFileIntrosID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(reparseFileIntrosID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	env := reparseFileIntrosEnv{reads: store, queue: p.deps.OperationQueueStore(), reporter: reporter}
-	if w, ok := database.AsCapability[database.BookFileIntroReparser](store); ok {
-		env.writer = w
-	}
-	res, err := runReparseFileIntros(ctx, env, dryRun)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
-		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
-	}
-	return err
-}
 
 // reparseFileIntrosKind is rule R3's kind for the def above. The op came in from
 // main after the R3 kind sweep, so it is converted on its own, on the group 7
