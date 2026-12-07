@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_composite.go
-// version: 1.8.0
+// version: 1.8.2
 // guid: 4c2f7a91-8d3b-4e6a-9f10-5b7c2d1e8a34
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.calibrate-composite (INIT-1 T5).
 //
@@ -95,17 +95,15 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
-	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/falkcorp/mediacore/tasks"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -133,39 +131,6 @@ const (
 	// embedding op's minSampleSizeForBestPrecision).
 	minBandSampleSize = 5
 )
-
-// calibrateCompositeParams are the JSON parameters accepted by the op.
-type calibrateCompositeParams struct {
-	// TargetPrecisionCertain is the precision floor for the CERTAIN band. Default 0.98.
-	TargetPrecisionCertain float64 `json:"target_precision_certain"`
-	// TargetPrecisionHigh is the precision floor for the HIGH band. Default 0.90.
-	TargetPrecisionHigh float64 `json:"target_precision_high"`
-	// MinScoredPairs is the per-class fail-closed coverage floor. Default 500.
-	MinScoredPairs int `json:"min_scored_pairs"`
-	// Apply, when true AND every tunable band met its target under baseline
-	// confidences, persists the recommended BAND thresholds. Default false
-	// (report only). Operator-gated — never sent autonomously.
-	Apply bool `json:"apply"`
-}
-
-// calibrateCompositeDef returns the OperationDef for dedup.calibrate-composite.
-func (p *Plugin) calibrateCompositeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.calibrate-composite",
-		Preview:         sdk.PreviewSpec{Params: calibrateCompositeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate composite scorer (report; apply gated)",
-		Description:     calibrateCompositeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.calibrate-composite",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCalibrateComposite,
-	}
-}
 
 // compositePair is one labeled pair plus the primary+supporting signal set
 // recovered from its stored ScoreBreakdown. It is scored under candidate configs.
@@ -392,41 +357,6 @@ type calibrateCompositeResult struct {
 	SkippedNoBreakdown int    `json:"skipped_no_breakdown"`
 	AllTargetsMet      bool   `json:"all_targets_met"`
 	Applied            bool   `json:"applied"`
-}
-
-// headCalibrateComposite is HEAD's reads and writes for the core: the embedding
-// store, the live engine and the config Facade.
-type headCalibrateComposite struct {
-	emb    *database.EmbeddingStore
-	engine *dedupengine.Engine
-}
-
-func (h headCalibrateComposite) ListLabeledExamples(f database.LabeledExampleFilter) ([]database.LabeledExample, error) {
-	return h.emb.ListLabeledExamples(f)
-}
-func (h headCalibrateComposite) GetCandidateByID(id int64) (*database.DedupCandidate, error) {
-	return h.emb.GetCandidateByID(id)
-}
-func (h headCalibrateComposite) ScoreConfig() unified.ScoreConfig { return h.engine.ScoreConfig() }
-
-// PersistBandThresholds stores the four band mins as one write through the
-// config Facade, as the process's own actor (config.MutateChecked). Not
-// Facade.Update: Update runs the UpdateHooks, and the dedup plugin's hook
-// (dedupScoreHook) would queue a dedup.rescore op of its own; see
-// applyBandThresholdsVia.
-func (h headCalibrateComposite) PersistBandThresholds(_ context.Context, cfg unified.ScoreConfig) error {
-	return config.MutateChecked(func(c *config.Config) {
-		c.Dedup.Signals.BandCertainMin = cfg.BandCertainMin
-		c.Dedup.Signals.BandHighMin = cfg.BandHighMin
-		c.Dedup.Signals.BandMediumMin = cfg.BandMediumMin
-		c.Dedup.Signals.BandReviewMin = cfg.BandReviewMin
-	})
-}
-func (h headCalibrateComposite) PersistedScoreConfig() (unified.ScoreConfig, error) {
-	return config.Snapshot().Dedup.Signals.ScoreConfig()
-}
-func (h headCalibrateComposite) ReloadScoreConfig(ctx context.Context, cfg unified.ScoreConfig) (dedupengine.RescoreResult, error) {
-	return h.engine.ReloadScoreConfig(ctx, cfg)
 }
 
 // calibrateCompositeCore is the body of runCalibrateComposite, shared by both
@@ -739,36 +669,6 @@ func calibrateCompositeCore(ctx context.Context, env calibrateCompositeEnv, para
 	return res, nil
 }
 
-// runCalibrateComposite is the v2 shell: HEAD's Run (nil checks, params) over
-// calibrateCompositeCore. dedup.label-refinement starts it as a child.
-func (p *Plugin) runCalibrateComposite(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	// The baseline is the LIVE engine's config and apply reloads into it, so
-	// there is nothing meaningful this op can do without one. Register only
-	// registers ops when p.engine != nil, so this guards direct callers.
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available; calibrate-composite sweeps around and reloads the live engine's score config")
-	}
-
-	var params calibrateCompositeParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	h := headCalibrateComposite{emb: p.embeddingStore, engine: p.engine}
-	_, err := calibrateCompositeCore(ctx, calibrateCompositeEnv{
-		kindEnv: headEnv(reporter, params.Apply), Store: h, Baseline: h, Writer: h,
-	}, calibrateCompositeNativeParams{
-		TargetPrecisionCertain: params.TargetPrecisionCertain,
-		TargetPrecisionHigh:    params.TargetPrecisionHigh,
-		MinScoredPairs:         params.MinScoredPairs,
-	})
-	return err
-}
-
 // applyBandThresholds validates, persists and LIVE-LOADS the recommended band
 // thresholds, in that order:
 //
@@ -834,12 +734,6 @@ func applyBandThresholdsVia(ctx context.Context, w calibrateCompositeWriter, rec
 		"inspected", res.Inspected, "changed", res.Changed, "skipped_no_breakdown", res.Skipped,
 		"band_deltas", res.BandDeltas)
 	return res, nil
-}
-
-// applyBandThresholds is the v2 entry to applyBandThresholdsVia: the apply
-// over the config Facade and the plugin's live engine.
-func (p *Plugin) applyBandThresholds(ctx context.Context, recCfg, prevCfg unified.ScoreConfig, log *slog.Logger) (dedupengine.RescoreResult, error) {
-	return applyBandThresholdsVia(ctx, headCalibrateComposite{emb: p.embeddingStore, engine: p.engine}, recCfg, prevCfg, log)
 }
 
 // recOrBaselineMin returns the recommended band minimum when met, else the baseline.

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/drain_stale_test.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: 84155b4f-53cc-4c81-be5e-7575dd040725
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Tests for the dedup.drain-stale op wrapper (DEDUP-1 / CONS-16 / CONS-17).
 //
@@ -18,13 +18,14 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // buildPluginWithEngine wires a Plugin with a real engine over the given stores.

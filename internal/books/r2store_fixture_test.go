@@ -1,7 +1,7 @@
 // file: internal/books/r2store_fixture_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 91c3e5a0-27d8-4f6b-b1a9-6e04d7c2853f
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 package books
 
@@ -438,9 +438,13 @@ func r2StoreClockRows() []r2StoreClockRow {
 	}
 }
 
-// r2StoreTasksPrefix is the c/tasks/ keyspace's prefix in the store: every
-// clock row, and nothing else of the fixture's, starts with it.
-const r2StoreTasksPrefix = "c/tasks/"
+// r2StoreTasksPrefix is the c/tasks/ keyspace's prefix in the store, and
+// r2StoreClockPrefix its clock family's (sched): every clock row starts with
+// it, and nothing else does.
+const (
+	r2StoreTasksPrefix = "c/tasks/"
+	r2StoreClockPrefix = r2StoreTasksPrefix + "sched\x00"
+)
 
 // r2StoreTasksDB opens a scratch store, empty, under a temporary directory with
 // core/tasks as its only owner and the spec core registers for it (guard
@@ -488,14 +492,17 @@ func TestR2StoreFixtureHoldsSchedulerClocks(t *testing.T) {
 	}
 	require.True(t, scheduled[r2StoreUnclocked], "%s is no longer a scheduled kind, so its absence proves nothing", r2StoreUnclocked)
 
+	// The clock family only: under the tasks flip the fixture is a store M4 has
+	// run over, so c/tasks/ also holds the imported runs, their pages and marks,
+	// the definitions and the markers (M4's own tests pin those).
 	dir := copyR2Store(t)
 	var stored []string
 	for k := range r2StoreRows(t, r2StoreDB(dir)) {
-		if strings.HasPrefix(k, r2StoreTasksPrefix) {
+		if strings.HasPrefix(k, r2StoreClockPrefix) {
 			stored = append(stored, k)
 		}
 	}
-	assert.Len(t, stored, len(rows), "the fixture holds rows under %s that are not clocks, or lacks a clock: %q", r2StoreTasksPrefix, stored)
+	assert.Len(t, stored, len(rows), "the fixture holds clock rows the scenario does not name, or lacks a clock: %q", stored)
 
 	db, _ := r2StoreTasksDB(t)
 	defer func() { require.NoError(t, db.Close()) }()

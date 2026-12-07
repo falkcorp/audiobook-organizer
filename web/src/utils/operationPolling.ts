@@ -1,10 +1,10 @@
 // file: web/src/utils/operationPolling.ts
-// version: 1.6.0
+// version: 1.7.0
 // guid: 9d8c7b6a-5f4e-3d2c-1b0a-9e8d7c6b5a4f
-// last-edited: 2026-10-10
+// last-edited: 2026-12-06
 
 import * as api from '../services/api';
-import * as ops from '../generated/ops';
+import * as runStatus from './runStatus';
 
 export interface PollOptions {
   intervalMs?: number;
@@ -80,34 +80,30 @@ export function pollOperation(
 }
 
 /**
- * isTerminal reports whether a poller must stop. It is the generated isSettled
- * (web/src/generated/ops.ts, from internal/operations/state/state.go): the
- * strict terminal statuses plus every interrupted* status, matched by prefix so
- * a resume policy added later is covered the day it is minted. A poller that
- * does not recognise a settled status never stops, and the UI spins on an op
- * that finished.
+ * isTerminal reports whether a poller must stop: runStatus.isSettled, the strict
+ * terminal statuses plus every interrupted* status, matched by prefix so a
+ * resume policy added later is covered the day it is minted. A poller that does
+ * not recognise a settled status never stops, and the UI spins on an op that
+ * finished.
  */
 export function isTerminal(status: string): boolean {
-  return ops.isSettled(status);
+  return runStatus.isSettled(status);
 }
 
 /**
- * isInterrupted reports whether a status belongs to the interrupted family:
- * the legacy bare "interrupted" plus every "interrupted_*". Generated from the
- * same table as the server's registry.IsInterruptedStatus; a Retry on one of
- * these resumes the SAME operation in place rather than starting a new one.
+ * isInterrupted reports whether a status belongs to the interrupted family: the
+ * legacy bare "interrupted" plus every "interrupted_*".
  */
 export function isInterrupted(status: string): boolean {
-  return ops.isInterrupted(status);
+  return runStatus.isInterrupted(status);
 }
 
 /**
- * isRetryable reports whether the Activity page offers Retry for a status:
- * failed, canceled and the interrupted family (the table's retryable column).
- * Every status here is one the server's retry endpoint accepts
- * (isRetryableV2Status); completed is accepted there too but deliberately not
- * offered here.
+ * isRetryable reports whether the Activity page offers Retry for a status. On
+ * core only a run awaiting a decision (interrupted_ask) can be retried, by
+ * resuming it (api.retryOperation): a run view carries no params, so a failed
+ * or canceled run cannot be started again with the same ones from here.
  */
 export function isRetryable(status: string): boolean {
-  return ops.isRetryable(status);
+  return runStatus.isRetryable(status);
 }

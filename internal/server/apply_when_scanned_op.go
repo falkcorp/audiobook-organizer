@@ -1,7 +1,7 @@
 // file: internal/server/apply_when_scanned_op.go
-// version: 1.11.0
+// version: 1.11.1
 // guid: 4c1f7e2a-9b3d-4e85-a6f0-2d8c5b71e934
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package server
 
@@ -312,10 +312,6 @@ func (s *Server) applyWhenScannedNative(deps t7Deps, sched func(tasks.Kind) *tas
 
 func (s *Server) organizeWhenScannedNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	return s.whenScannedNative(deps, sched, s.organizeWhenScannedDef(), acceptsOrganizeKind)
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterApplyWhenScannedOp(reg) })
 }
 
 // opResultApplyOutcome is one book's result in batch-apply-candidates.

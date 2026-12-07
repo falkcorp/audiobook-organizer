@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shapedr2/families.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: c41f8a62-7d09-4b35-9e2c-5a6b0d3f18e7
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 
@@ -33,11 +33,12 @@ const (
 	// clone and the generator invents none. The set is pinned below; a family
 	// outside it with no row is an error.
 	dispAbsent disposition = "absent"
-	// dispCore: the family's rows moved into core's c/auth/ keyspace at R2, so the
-	// fixture holds none under the old prefix and this row writer writes none (it
-	// never writes under c/). The reason names where core holds them; the API-key
-	// family is grown there by the identity stage through core's own service, not
-	// by this program.
+	// dispCore: the family's rows moved into a core keyspace at R2 (identity into
+	// c/auth/ and c/rbac/, operations into c/tasks/), so the fixture holds none
+	// under the old prefix and the row writer writes none. The reason names where
+	// core holds them. The API-key family is grown there by the identity stage
+	// through core's own service; the operation families are grown as core runs
+	// by this program's tasks stage (tasks.go) through core's own importer.
 	dispCore disposition = "core"
 )
 
@@ -51,12 +52,15 @@ type famDef struct {
 
 // The mapping of every P1 family (internal/books/testdata/r2corpus/p1_counts.json)
 // to what this generator does with it. The R2 cutover renamed none of the
-// activity, operation and setting families, so those map to themselves: the books
-// claims record (c/storage/claims) still lists their prefixes read-write. The
-// identity families (apikey:, u:, role:, invite:, oauthid:) are the exception:
-// books.identity-cutover moved their rows into core's c/auth/ keyspace and the
-// fixture holds none under the old prefixes. The generator never writes under c/,
-// so they are pinned absent here. The step that drained config, config-cutover,
+// activity and setting families, so those map to themselves: the books claims
+// record (c/storage/claims) still lists their prefixes read-write. The identity
+// and operation families are the exception. books.identity-cutover moved the
+// identity rows (apikey:, u:, role:, invite:, oauthid:) into core's c/auth/ and
+// c/rbac/, and books.tasks-cutover (M4) imported every operation (opv2:*,
+// opv3:*) into core's c/tasks/ as a run with its pages, checkpoints and rows, so
+// the fixture holds none under the old prefixes. The row writer never writes a
+// raw row under c/, so they are dispCore here; the tasks stage grows c/tasks/ to
+// the operation families' P1 counts (taskTargets in tasks.go maps them). The step that drained config, config-cutover,
 // moved four retired named keys of setting: (openai_api_key, google_books_api_key,
 // hardcover_api_token, basic_auth_password) into c/config and c/secrets; the
 // setting: family keeps its other keys.
@@ -73,25 +77,25 @@ var famTable = []famDef{
 	{"idx:", dispKept, "indexes of owners outside the P1 families (abs_sess, ubs, upl and similar): nothing here to clone them from"},
 	{"invite:", dispCore, "moved to core as c/auth/inviteallow: the fixture holds P1's count; nothing to add"},
 	{"oauthid:", dispCore, "moved to core as c/auth/identity (record and per-user index): the fixture holds P1's count; nothing to add"},
-	{"opv2:act:", dispKept, "the fixture already holds P1's count; an open-operation index, and cloned operations are all finished"},
-	{"opv2:def:", dispKept, "the operation-definition registry: the build rewrites it from its own catalogue at every boot, and P1's extra definitions are stale ones this build never registered"},
-	{"opv2:done:", dispGrow, "finished operations; the fixture's non-terminal operations (8) are not cloned, so the count stops 7 short of P1 at scale 1"},
-	{"opv2:err:", dispGrow, ""},
-	{"opv2:log:", dispGrow, ""},
-	{"opv2:op:", dispGrow, ""},
-	{"opv2:open:", dispKept, "the fixture already holds P1's count; cloned operations are all finished"},
-	{"opv2:row:", dispGrow, ""},
-	{"opv2:rowix:", dispGrow, ""},
-	{"opv2:state:", dispGrow, ""},
-	{"opv2:strike:", dispAbsent, "written only by the registry's writeStrike when a watchdog strike fires (internal/operations/registry/registry.go); none fired in the fixture's generation run, so no R2 writer ever wrote one"},
-	{"opv3:ckpt:", dispGrow, ""},
-	{"opv3:evt:", dispGrow, "a prefix of a template operation's own event history"},
-	{"opv3:ix:def:", dispGrow, ""},
-	{"opv3:ix:done:", dispGrow, "finished operations; see opv2:done:"},
-	{"opv3:ix:state:", dispGrow, ""},
-	{"opv3:meta:", dispKept, "a derived aggregate (runs by state and by definition): re-derived from the final run set, not cloned"},
-	{"opv3:prog:", dispGrow, ""},
-	{"opv3:run:", dispGrow, ""},
+	{"opv2:act:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv2:def:", dispCore, "moved to core as c/tasks/def, the definition snapshot the build rewrites from its own catalogue at boot: nothing to grow"},
+	{"opv2:done:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv2:err:", dispCore, "moved to core as c/tasks/page log lines (level error) by M4: grown with opv2:log: by the tasks stage"},
+	{"opv2:log:", dispCore, "moved to core as c/tasks/page log lines by M4 (merged with the error lines): the tasks stage grows them to P1's log and error counts together"},
+	{"opv2:op:", dispCore, "moved to core as c/tasks/run (one run per operation, with its queue and kind, state and done indexes) by M4 (books.tasks-cutover): the tasks stage (tasks.go) grows core's runs to P1's count through core's importer"},
+	{"opv2:open:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv2:row:", dispCore, "moved to core as c/tasks/row by M4: the tasks stage grows them to P1's count"},
+	{"opv2:rowix:", dispCore, "folded into c/tasks/row by M4 (core keeps no separate row index)"},
+	{"opv2:state:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv2:strike:", dispCore, "written only by the registry's watchdog, never by M4: core keeps its own strikes, and none fired in the fixture's generation run"},
+	{"opv3:ckpt:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:evt:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:ix:def:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:ix:done:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:ix:state:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:meta:", dispCore, "a HEAD aggregate M4 does not carry: core derives run counts from its state index"},
+	{"opv3:prog:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
+	{"opv3:run:", dispCore, "moved to core by M4 (books.tasks-cutover) with the run it belongs to (indexes, events, checkpoints): the tasks stage's clones carry their templates' share"},
 	{"role:", dispCore, "moved to core as c/rbac/role: the fixture holds P1's count and more; nothing to add"},
 	{"setting:", dispKept, "named configuration keys, not entities (and the R2 config cutover drained four of them into core): a clone would be a key nothing reads; the fixture's rows stay"},
 	{"setting:repairs_last_apply_op:", dispAbsent, "written only by the repairs apply handler (internal/server/handlers/repairs/handler.go); no repair ran in the fixture's generation run, so no R2 writer ever wrote one"},
@@ -101,19 +105,14 @@ var famTable = []famDef{
 }
 
 // padFields names, per family, the one top-level string field of free text a
-// clone may grow or shrink to reach the family's byte share: a message, a summary,
-// a reason no step reads. Every other field of every other family is cloned as the
+// clone may grow or shrink to reach the family's byte share: a summary no step
+// reads. (The tasks stage pads a log line's message the same way: padLog.) Every other field of every other family is cloned as the
 // template had it, whatever the byte share: the report says how far each family
 // lands from P1 instead of forcing a typed value (a hash, an ID, a timestamp, an
 // enum, a base64 blob) to the size.
 var padFields = map[string]string{
 	"act:change:": "summary",
 	"act:debug:":  "summary",
-	"opv2:err:":   "Message",
-	"opv2:log:":   "Message",
-	"opv2:op:":    "ProgressMessage",
-	"opv2:row:":   "reason",
-	"opv3:run:":   "error",
 }
 
 // padOf is the pad field of family index f (-1: none).

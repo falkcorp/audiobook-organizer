@@ -96,6 +96,7 @@ type rigOpts struct {
 	// startRelay.
 	noRelay  bool
 	noExec   bool // no executor: staging and operator operations only
+	rawRuns  bool // bind the raw executor, not executor.OutboxRuns: the relay's nudge has no origin
 	noFreeze bool // leave registration open (registration tests)
 	inst     *outbox.Instruments
 	sweep    time.Duration
@@ -322,18 +323,50 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	x, err := executor.New(executor.Options{
 		Stores: r.stores, Keyspace: &r.taskKS, Definitions: defs, InstrumentsOff: true,
 		Catalog: catalogWith(t, "gotham:run", "wayne:run"), Logger: loggerOr(opts.log),
+		Principal: operatorPrincipal,
 		Config: executor.Config{DispatchTick: 20 * time.Millisecond, WatchdogInterval: time.Hour,
 			ProgressInterval: time.Nanosecond, MinCheckpointInterval: time.Nanosecond},
 	})
 	must(t, err)
 	r.x = x
-	ob.BindRuns(x)
+	// The kernel's binding: the handle that carries the relay nudge's own origin.
+	// The raw executor would have the nudge refused as a system actor with no origin.
+	if opts.rawRuns {
+		ob.BindRuns(x)
+	} else {
+		must(t, executor.BindOutboxTargets(x, []tasks.Kind{})) // no consumer starts a flagged kind here
+		runs, err := executor.OutboxRuns(x, outbox.RelayKind)
+		must(t, err)
+		ob.BindRuns(runs)
+	}
 	must(t, x.Run(context.Background()))
 	t.Cleanup(func() { _ = x.Shutdown(context.Background()) })
 	if !opts.noRelay {
 		r.startRelay()
 	}
 	return r
+}
+
+// operatorChecker is the caller of the rig's own starts: a signed-in test
+// operator who holds every scope. A start names who made it.
+type operatorChecker struct{}
+
+func (operatorChecker) Has(rbac.Permission) bool        { return true }
+func (operatorChecker) Satisfies(rbac.Requirement) bool { return true }
+func (operatorChecker) Confined() bool                  { return false }
+func (operatorChecker) Concrete() []rbac.Permission     { return nil }
+
+type operatorKey struct{}
+
+func operatorCtx() context.Context {
+	return context.WithValue(context.Background(), operatorKey{}, true)
+}
+
+func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
+	if ctx.Value(operatorKey{}) == nil {
+		return tasks.Actor{}, nil, false
+	}
+	return tasks.Actor{UserID: "test-operator", AuthMethod: "session"}, operatorChecker{}, true
 }
 
 func signal0(parts int) events.TopicSpec {
@@ -359,7 +392,7 @@ func (r *rig) setConfig(edit func(*outbox.Config)) {
 func (r *rig) startRelay() tasks.RunID {
 	r.t.Helper()
 	r.relayOpen.Do(func() { close(r.relayGate) })
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		r.t.Fatalf("start relay: %v", err)
 	}

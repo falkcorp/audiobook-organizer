@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_atpath_index.go
-// version: 1.7.3
+// version: 1.7.5
 // guid: 6d2a9e41-7c3b-4f85-a0d6-8b1e5c9f2a74
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -15,7 +15,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -99,52 +98,6 @@ const (
 		"one-time sentinel is not yet set."
 )
 
-func (p *Plugin) bookAtPathIndexVerifyDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.book-atpath-index-verify",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookAtPathIndexVerifyTitle,
-		Description:     t6g2BookAtPathIndexVerifyHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.book-atpath-index",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		// 🔴 READ ONLY. Never requests CapLibraryWrite, which is what makes it
-		// safe to run against production at any time, including mid-scan.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runBookAtPathIndexVerify,
-	}
-}
-
-func (p *Plugin) bookAtPathIndexBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.book-atpath-index-backfill",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookAtPathIndexBackfillTitle,
-		Description:     t6g2BookAtPathIndexBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		// Shares the verify op's key so a verify never reads a half-rebuilt index.
-		ConcurrencyKey: "maintenance.book-atpath-index",
-		Cancellable:    true,
-		Timeout:        30 * time.Minute,
-		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:            p.runBookAtPathIndexBackfill,
-	}
-}
-
-func (p *Plugin) runBookAtPathIndexVerify(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err := runBookAtPathIndexVerifyCore(ctx, t6g2NoParams{}, headT6G2Wire(headT6G2Env(p, reporter), p, store))
-	return err
-}
-
 // t6g2NoParams is the params type of a def that takes none.
 type t6g2NoParams = struct{}
 
@@ -209,21 +162,6 @@ func t6g2VerifyBookAtPathIndex(ctx context.Context, v bookAtPathVerifier, env t6
 			"and could not be checked (%s)", rep.UndecodableRows, summary)
 	}
 	return nil
-}
-
-func (p *Plugin) runBookAtPathIndexBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params bookAtPathBackfillParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("book-atpath-index-backfill: params: %w", err)
-		}
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err := runBookAtPathIndexBackfillCore(ctx, params, headT6G2Wire(headT6G2Env(p, reporter), p, store))
-	return err
 }
 
 // runBookAtPathIndexBackfillCore is the backfill body shared by HEAD's shell and
@@ -344,11 +282,12 @@ func t6g2BackfillBookAtPathIfNeeded(ctx context.Context, b bookAtPathBackfiller,
 // the books resource, as book-hash-index-repair declares for its own.
 func t6g2BookAtPathIndexVerifyMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookAtPathIndexVerify,
-		Title:    t6g2BookAtPathIndexVerifyTitle,
-		Help:     t6g2BookAtPathIndexVerifyHelp,
-		Effects:  tasks.ReadOnly(),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookAtPathIndexVerify,
+		Title:   t6g2BookAtPathIndexVerifyTitle,
+		Help:    t6g2BookAtPathIndexVerifyHelp,
+		Effects: tasks.ReadOnly(),
+		// FromZero after a restart: read-only, so a re-run is just the diff again.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  30 * time.Minute,
 		Key:      "maintenance.book-atpath-index",
@@ -357,11 +296,13 @@ func t6g2BookAtPathIndexVerifyMeta() t6g2Meta {
 
 func t6g2BookAtPathIndexBackfillMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookAtPathIndexBackfill,
-		Title:    t6g2BookAtPathIndexBackfillTitle,
-		Help:     t6g2BookAtPathIndexBackfillHelp,
-		Effects:  tasks.Writes(t6g2Res(ops.ResBooks)...),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookAtPathIndexBackfill,
+		Title:   t6g2BookAtPathIndexBackfillTitle,
+		Help:    t6g2BookAtPathIndexBackfillHelp,
+		Effects: tasks.Writes(t6g2Res(ops.ResBooks)...),
+		// FromZero after a restart: index writes are idempotent key sets and the
+		// sentinel is set only at the end, so an interrupted build is simply rebuilt.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  30 * time.Minute,
 		// Shares the verify op's key so a verify never reads a half-rebuilt index.

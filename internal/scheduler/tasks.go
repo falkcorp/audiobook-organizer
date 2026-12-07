@@ -142,13 +142,16 @@ type identDirtyPager interface {
 	IdentDirtyPage(after string, limit int) ([]database.IdentDirtyEntry, error)
 }
 
-// identDirtySetNonEmpty reports whether the identification dirty set holds
-// at least one book: one key read. A store that does not expose the set (not
-// Pebble-backed) answers true: the tick cannot tell, so it enqueues and the
-// op itself refuses with the reason, visibly in the op log, rather than the
-// tick skipping in silence forever.
-func (ts *TaskScheduler) identDirtySetNonEmpty() (bool, error) {
-	store := ts.deps.Store()
+// IdentDirtySetNonEmpty reports whether the identification dirty set of store
+// (any: the scheduler holds a narrow SchedulerStore, the server a database.Store,
+// and the capability is found by database.AsCapability on either)
+// holds at least one book: one key read. A store that does not expose the set
+// (not Pebble-backed) answers true: the tick cannot tell, so it enqueues and the
+// op itself refuses with the reason, visibly in the op log, rather than the tick
+// skipping in silence forever. No store answers false. It is the one reading
+// both the legacy tick and the books module's schedule share
+// (internal/server's identificationPending).
+func IdentDirtySetNonEmpty(store any) (bool, error) {
 	if store == nil {
 		return false, nil
 	}
@@ -161,6 +164,11 @@ func (ts *TaskScheduler) identDirtySetNonEmpty() (bool, error) {
 		return false, err
 	}
 	return len(page) > 0, nil
+}
+
+// identDirtySetNonEmpty is IdentDirtySetNonEmpty over the scheduler's own store.
+func (ts *TaskScheduler) identDirtySetNonEmpty() (bool, error) {
+	return IdentDirtySetNonEmpty(ts.deps.Store())
 }
 
 // candidateFetchInterval is scheduled.candidate_fetch.interval (minutes,

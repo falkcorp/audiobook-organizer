@@ -1,7 +1,7 @@
 # file: .golangci.yml
-# version: 1.7.1
+# version: 1.7.2
 # guid: 8d2a1f47-6c93-4b0e-a15d-7f3e28c9b604
-# last-edited: 2026-12-02
+# last-edited: 2026-12-07
 
 # Wave 0 of the silent-failure sweep.
 # See docs/audits/2026-08-11-silent-failure-error-discards.md
@@ -100,6 +100,13 @@ linters:
         - (github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk.ProgressSink).UpdateProgress
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).Log
         - (github.com/falkcorp/audiobook-organizer/internal/server.registryProgressAdapter).UpdateProgress
+        # F5-18: the reporters that replaced registry.Reporter on native runs.
+        # repairs.Reporter is the fixers' handle (taskkit.ItemsReporter plus
+        # Log); taskkit.ProgressSink is taskkit.Progress's sink. Same bucket (f).
+        - (github.com/falkcorp/audiobook-organizer/internal/repairs.Reporter).Log
+        - (github.com/falkcorp/audiobook-organizer/internal/repairs.Reporter).UpdateProgress
+        - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ItemsReporter).UpdateProgress
+        - (github.com/falkcorp/audiobook-organizer/internal/taskkit.ProgressSink).UpdateProgress
         # core/storage.LogReporter is the two-method slice of registry.Reporter the
         # compaction sampler (core/storage/compact_progress.go) needs; its Log is the
         # op-log write, same bucket-(f) shape as registry.Reporter.Log above. The

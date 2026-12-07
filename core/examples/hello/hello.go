@@ -15,6 +15,7 @@ package hello
 
 import (
 	"github.com/falkcorp/mediacore/module"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -46,7 +47,11 @@ func (m *Module) Manifest() module.Manifest {
 		// The kinds hello registers, readable while it is disabled so its
 		// stored runs are held, not unknown (05-tasks 5T.3.11).
 		TaskLedger: []tasks.Kind{"hello.count"},
-		Storage:    storageSpec(),
+		// hello.count starts under PermAdmin. SEC-9 reads the live catalog, where a
+		// scope no module declared fails closed as startable by a viewer, so the
+		// module declares it (action-class, granted to no seed role).
+		Permissions: []rbac.PermissionSpec{{Name: PermAdmin, Title: "Run hello maintenance"}},
+		Storage:     storageSpec(),
 	}
 }
 

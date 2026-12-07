@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/extract_wav_clips.go
-// version: 1.10.8
+// version: 1.10.9
 // guid: e1f2a3b4-c5d6-7890-abcd-ef1234567890
-// last-edited: 2026-11-16
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,8 +22,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/filehash"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -32,24 +31,6 @@ import (
 const extractWAVClipsKind tasks.Kind = "books.maintenance.extract-wav-clips"
 
 const extractWAVPageSize = 500 // larger pages — pure I/O, no GPU wait
-
-func (p *Plugin) extractWAVClipsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.extract-wav-clips",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Extract WAV clips for transcription cache",
-		Description:     "Extracts the first 90 seconds of each book's first audio file and saves the result in {library}/.wav-cache/{hash}.wav. Also hashes the source file with the canonical book_files.file_hash digest (internal/filehash), persists it to BookFile.FileHash only when that row has none, and creates a content-stable hardlink so the transcription cache survives organize path changes.",
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.extract-wav-clips",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapFilesWrite},
-		Run:             p.runExtractWAVClips,
-	}
-}
 
 type extractWAVParams struct {
 	SkipExisting *bool `json:"skip_existing,omitempty"` // default true
@@ -87,29 +68,6 @@ type extractWAVClipsEnv struct {
 	t6g4Base
 }
 
-// runExtractWAVClips is the v2 shell around runExtractWAVClipsCore (rule R2 item 2).
-func (p *Plugin) runExtractWAVClips(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if err := serverdecode.Check("maintenance.extract-wav-clips"); err != nil {
-		return err
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params extractWAVParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("maintenance.extract-wav-clips: decode params: %w", err)
-		}
-	}
-	_, err := p.runExtractWAVClipsCore(ctx, params, extractWAVClipsEnv{
-		t6g4Base: t6g4HeadBase(reporter, true,
-			headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}),
-	})
-	return err
-}
-
 // extractWAVClipsKind is the native shell (rule R2 item 3), and since F5-18h the
 // PARENT of the per-batch children (batch_children.go). HEAD has no preview and
 // the run writes book_files.file_hash, so it is a Live-only writer (rule R7); the
@@ -127,7 +85,9 @@ func (p *Plugin) extractWAVClipsKind(deps t6g4Deps, sched *tasks.Schedule) tasks
 		// in the children, see extractWAVBatchKind.
 		Effects:  tasks.Writes(t6g4Res(ops.ResBookFiles, ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes, ops.ResFiles)...),
 		Subjects: batchParentHolds,
-		Perms:    tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		Perms:    taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// The batch child is all the sweep enqueues (batch_sweep.go newBatchHost).
+		Enqueues: []tasks.Kind{extractWAVBatchChildKind},
 		// ResumeContinue (HEAD is ResumeRestart with no checkpoint): the parent's
 		// cursor, the child in flight and the rolled-up tallies are checkpointed
 		// (batch_sweep.go), so a restart resumes at the cursor, and the kernel

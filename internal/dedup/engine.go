@@ -1,7 +1,7 @@
 // file: internal/dedup/engine.go
-// version: 1.96.10
+// version: 1.97.0
 // guid: 8f3a1c6e-d472-4b9a-a5e1-7c2d9f0b3e84
-// last-edited: 2026-11-17
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -927,7 +927,7 @@ func (de *Engine) CheckBook(ctx context.Context, bookID string) (bool, error) {
 	}
 
 	// --- Layer 1: Exact matching ---
-	merged, err := de.checkExactFileHash(book, authorName)
+	merged, err := de.checkExactFileHash(ctx, book, authorName)
 	if err != nil {
 		logger.ErrorCtx(ctx, "dedup file hash check error for", "bookID", bookID, "err", err)
 	}
@@ -936,19 +936,19 @@ func (de *Engine) CheckBook(ctx context.Context, bookID string) (bool, error) {
 		return true, nil
 	}
 
-	if err := de.checkExactISBN(book); err != nil {
+	if err := de.checkExactISBN(ctx, book); err != nil {
 		logger.ErrorCtx(ctx, "dedup ISBN check error for", "bookID", bookID, "err", err)
 	}
 
-	if err := de.checkExactMetadataSourceHash(book); err != nil {
+	if err := de.checkExactMetadataSourceHash(ctx, book); err != nil {
 		logger.ErrorCtx(ctx, "dedup metadata-source-hash check error for", "bookID", bookID, "err", err)
 	}
 
-	if err := de.checkExactTitle(book, authorName); err != nil {
+	if err := de.checkExactTitle(ctx, book, authorName); err != nil {
 		logger.ErrorCtx(ctx, "dedup title check error for", "bookID", bookID, "err", err)
 	}
 
-	if err := de.checkDurationMatch(book, authorName); err != nil {
+	if err := de.checkDurationMatch(ctx, book, authorName); err != nil {
 		logger.ErrorCtx(ctx, "dedup duration check error for", "bookID", bookID, "err", err)
 	}
 
@@ -1074,7 +1074,7 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 	// otherwise. Passing ctx makes the scan cancellable mid-flight (#19).
 	allISBNSigs, _ := CollectISBNASIN(ctx, de.bookStore, de.isbnIndexStore, book)
 	allMetaSrcSigs, _ := CollectMetaSrcHash(de.bookStore, book)
-	allDurationSigs, _ := collectDuration(de.bookStore, de.bookStore, nil, book, durCfg)
+	allDurationSigs, _ := collectDuration(de.bookStore, de.tagger(ctx), nil, book, durCfg)
 
 	// AcoustID: collect across all bookFiles once (same hoist rationale).
 	var allExactAcoustSigs, allLSHAcoustSigs []unified.Signal
@@ -1161,7 +1161,7 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 		if identifiersConflict(book, otherBook) {
 			logger.DebugCtx(ctx, "dedup unified: identifier-conflicting pair → delete",
 				"book", book.ID, "other", candID, "cand", ref.candID)
-			if err := de.embedStore.DeleteCandidate(ref.candID); err != nil {
+			if err := de.deleteCandidate(ctx, ref.candID); err != nil {
 				logger.DebugCtx(ctx, "dedup unified: delete identifier-conflicting candidate failed",
 					"cand", ref.candID, "err", err)
 			}
@@ -1180,7 +1180,7 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 			logger.DebugCtx(ctx, "dedup unified: suppressed pair → delete",
 				"book", book.ID, "other", candID,
 				"cand", ref.candID, "suppressors", suppressors)
-			if err := de.embedStore.DeleteCandidate(ref.candID); err != nil {
+			if err := de.deleteCandidate(ctx, ref.candID); err != nil {
 				suppressedDeleteFailures++
 				logger.DebugCtx(ctx, "dedup unified: delete suppressed candidate failed",
 					"cand", ref.candID, "err", err)
@@ -1227,7 +1227,7 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 		// 4. Persist: upsert with unified fields + back-compat Layer/Similarity.
 		sim := composed.Score / 100.0
 		layer := bestLayerFromSignals(signals)
-		if err := de.upsertCandidateWithLiveLabel(database.DedupCandidate{
+		if err := de.upsertCandidateWithLiveLabel(ctx, database.DedupCandidate{
 			EntityType:     "book",
 			EntityAID:      canonicalPair[0],
 			EntityBID:      canonicalPair[1],
@@ -1286,8 +1286,8 @@ func (de *Engine) runUnifiedScoringForBook(ctx context.Context, book *database.B
 // Live-capture is best-effort: any failure building or persisting the
 // snapshot is logged and swallowed — it must never block the primary
 // candidate upsert, whose error (if any) is still returned.
-func (de *Engine) upsertCandidateWithLiveLabel(c database.DedupCandidate) error {
-	id, isNew, err := de.embedStore.UpsertCandidateNew(c)
+func (de *Engine) upsertCandidateWithLiveLabel(ctx context.Context, c database.DedupCandidate) error {
+	id, isNew, err := de.upsertCandidateRow(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -1301,14 +1301,14 @@ func (de *Engine) upsertCandidateWithLiveLabel(c database.DedupCandidate) error 
 		return nil
 	}
 	c.ID = id
-	de.captureLiveLabel(c)
+	de.captureLiveLabel(ctx, c)
 	return nil
 }
 
 // captureLiveLabel builds and persists a Classify snapshot for a
 // newly-created candidate pair. Best-effort: any failure is logged at debug
 // level and swallowed so it can never affect the caller.
-func (de *Engine) captureLiveLabel(c database.DedupCandidate) {
+func (de *Engine) captureLiveLabel(ctx context.Context, c database.DedupCandidate) {
 	ex, err := dataset.BuildExample(dataset.StoreAdapter{Store: de.bookStore}, c)
 	if err != nil {
 		slog.Debug("dedup live-capture: build example failed",
@@ -1324,7 +1324,7 @@ func (de *Engine) captureLiveLabel(c database.DedupCandidate) {
 		ex.LabelReason = reason
 		ex.DecidedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	if err := de.embedStore.UpsertLabeledExample(ex); err != nil {
+	if err := de.upsertLabeledExample(ctx, ex); err != nil {
 		slog.Debug("dedup live-capture: upsert labeled example failed",
 			"candidate_id", c.ID, "err", err)
 	}
@@ -1427,10 +1427,10 @@ func layerNameForKind(k unified.SignalKind) string {
 // pair was only ever noticed when the newer book happened to be checked
 // (round 4 of #4113). database.BooksHoldingFileHash lists them all, and fails
 // closed on a store that cannot.
-func (de *Engine) checkExactFileHash(book *database.Book, authorName string) (bool, error) {
+func (de *Engine) checkExactFileHash(ctx context.Context, book *database.Book, authorName string) (bool, error) {
 	// Check book-level file hash
 	if book.FileHash != nil && *book.FileHash != "" {
-		merged, sawOther, err := de.checkHashHolders(book, authorName, fileHashMatch{hash: *book.FileHash})
+		merged, sawOther, err := de.checkHashHolders(ctx, book, authorName, fileHashMatch{hash: *book.FileHash})
 		if err != nil {
 			return false, err
 		}
@@ -1458,7 +1458,7 @@ func (de *Engine) checkExactFileHash(book *database.Book, authorName string) (bo
 		if f.FileHash == "" {
 			continue
 		}
-		merged, _, err := de.checkHashHolders(book, authorName, fileHashMatch{hash: f.FileHash, fileID: f.ID})
+		merged, _, err := de.checkHashHolders(ctx, book, authorName, fileHashMatch{hash: f.FileHash, fileID: f.ID})
 		if err != nil {
 			if errors.Is(err, errHashHolderLookup) {
 				fileHashLookupErrs++
@@ -1486,7 +1486,7 @@ var errHashHolderLookup = errors.New("dedup: list the holders of a file hash")
 // that holds match.hash, in id order, and stops at the first merge. sawOther
 // reports whether any such book existed, merged or not; a trashed holder and a
 // member of book's own version group are not counted.
-func (de *Engine) checkHashHolders(book *database.Book, authorName string, match fileHashMatch) (merged, sawOther bool, err error) {
+func (de *Engine) checkHashHolders(ctx context.Context, book *database.Book, authorName string, match fileHashMatch) (merged, sawOther bool, err error) {
 	holders, err := database.BooksHoldingFileHash(de.bookStore, match.hash)
 	if err != nil {
 		return false, false, fmt.Errorf("%w: %w", errHashHolderLookup, err)
@@ -1504,7 +1504,7 @@ func (de *Engine) checkHashHolders(book *database.Book, authorName string, match
 			continue
 		}
 		sawOther = true
-		merged, err := de.handleFileHashMatch(book, other, authorName, match)
+		merged, err := de.handleFileHashMatch(ctx, book, other, authorName, match)
 		if err != nil {
 			return false, sawOther, err
 		}
@@ -1525,7 +1525,7 @@ func sameVersionGroup(a, b *database.Book) bool {
 // handleFileHashMatch decides whether to auto-merge or create a candidate for a file hash match.
 // match names the hash the two books share; it is recorded on the candidate
 // as the reason the pair exists.
-func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName string, match fileHashMatch) (bool, error) {
+func (de *Engine) handleFileHashMatch(ctx context.Context, book, other *database.Book, authorName string, match fileHashMatch) (bool, error) {
 	otherAuthorName := ""
 	if other.AuthorID != nil {
 		otherAuthor, err := de.bookStore.GetAuthorByID(*other.AuthorID)
@@ -1562,7 +1562,7 @@ func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName str
 	// auto-merge, even though this path is otherwise the most confident
 	// auto-merge trigger in the engine (identical file content).
 	if SamePathPair(book, other) {
-		return false, de.upsertExactCandidate(book, other, "exact", 1.0, fileHashEvidence(book, other, match))
+		return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
 	}
 
 	if sameAuthor && sameTitle && de.AutoMergeEnabled && de.mergeService != nil {
@@ -1588,7 +1588,7 @@ func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName str
 		if de.bookStore == nil {
 			slog.Warn("dedup exact-file-hash: auto-merge skipped; undo journal unavailable, queued for review",
 				"book", book.ID, "other", other.ID)
-			return false, de.upsertExactCandidate(book, other, "exact", 1.0, fileHashEvidence(book, other, match))
+			return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
 		}
 		// A pair a human pinned for review is never auto-merged, even on an
 		// exact file-hash match (automated_guard.go). A lookup error fails
@@ -1597,7 +1597,7 @@ func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName str
 			if perr != nil {
 				verdictLog.Warn("exact-file-hash auto-merge of %s and %s skipped: manual-candidate lookup failed: %v", book.ID, other.ID, perr)
 			}
-			return false, de.upsertExactCandidate(book, other, "exact", 1.0, fileHashEvidence(book, other, match))
+			return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
 		}
 		// MergeBooks serializes its own read-modify-write internally (a mutex
 		// on the singleton merge.Service), so two FullScan Layer-1 workers
@@ -1629,7 +1629,7 @@ func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName str
 	}
 
 	// Create candidate even if we don't auto-merge
-	return false, de.upsertExactCandidate(book, other, "exact", 1.0, fileHashEvidence(book, other, match))
+	return false, de.upsertExactCandidate(ctx, book, other, "exact", 1.0, fileHashEvidence(book, other, match))
 }
 
 // checkExactISBN finds all other books with a matching ISBN10, ISBN13, or ASIN
@@ -1645,7 +1645,7 @@ func (de *Engine) handleFileHashMatch(book, other *database.Book, authorName str
 //
 // Both paths apply the same guards: skip self (book.ID == other.ID), skip
 // MarkedForDeletion books, and skip books where hasPlausibleAudio is false.
-func (de *Engine) checkExactISBN(book *database.Book) error {
+func (de *Engine) checkExactISBN(ctx context.Context, book *database.Book) error {
 	bookISBN10 := derefStr(book.ISBN10)
 	bookISBN13 := derefStr(book.ISBN13)
 	bookASIN := derefStr(book.ASIN)
@@ -1659,16 +1659,16 @@ func (de *Engine) checkExactISBN(book *database.Book) error {
 
 	// Try the indexed fast path first.
 	if de.isbnIndexStore != nil && de.isbnIndexStore.IsISBNIndexBuilt() {
-		return de.checkExactISBNIndexed(book, bookISBN10, bookISBN13, bookASIN)
+		return de.checkExactISBNIndexed(ctx, book, bookISBN10, bookISBN13, bookASIN)
 	}
 
 	// Fallback: O(N) GetAllBooks scan (original behavior).
-	return de.checkExactISBNScan(book, bookISBN10, bookISBN13, bookASIN)
+	return de.checkExactISBNScan(ctx, book, bookISBN10, bookISBN13, bookASIN)
 }
 
 // checkExactISBNIndexed implements the O(matches) indexed path.
 // Only called when the isbn-index-build backfill has completed.
-func (de *Engine) checkExactISBNIndexed(book *database.Book, bookISBN10, bookISBN13, bookASIN string) error {
+func (de *Engine) checkExactISBNIndexed(ctx context.Context, book *database.Book, bookISBN10, bookISBN13, bookASIN string) error {
 	ids, err := de.isbnIndexStore.GetBookIDsByISBNASIN(bookISBN10, bookISBN13, bookASIN)
 	if err != nil {
 		return fmt.Errorf("isbn index lookup: %w", err)
@@ -1694,7 +1694,7 @@ func (de *Engine) checkExactISBNIndexed(book *database.Book, bookISBN10, bookISB
 		if !hasPlausibleAudio(other) {
 			continue // stub / unscanned shell on the other side
 		}
-		if err := de.upsertExactCandidate(book, other, "exact", 1.0, isbnASINEvidence(book, other)); err != nil {
+		if err := de.upsertExactCandidate(ctx, book, other, "exact", 1.0, isbnASINEvidence(book, other)); err != nil {
 			slog.Error("dedup upsert ISBN candidate error", "err", err)
 		}
 	}
@@ -1703,7 +1703,7 @@ func (de *Engine) checkExactISBNIndexed(book *database.Book, bookISBN10, bookISB
 
 // checkExactISBNScan implements the O(N) fallback path via GetAllBooks.
 // Used when the isbn-index-build backfill has not yet run.
-func (de *Engine) checkExactISBNScan(book *database.Book, bookISBN10, bookISBN13, bookASIN string) error {
+func (de *Engine) checkExactISBNScan(ctx context.Context, book *database.Book, bookISBN10, bookISBN13, bookASIN string) error {
 	const batchSize = 500
 	offset := 0
 	for {
@@ -1735,7 +1735,7 @@ func (de *Engine) checkExactISBNScan(book *database.Book, bookISBN10, bookISBN13
 			}
 			if matched {
 				otherBook := other.ToBook()
-				if err := de.upsertExactCandidate(book, &otherBook, "exact", 1.0, isbnASINEvidence(book, &otherBook)); err != nil {
+				if err := de.upsertExactCandidate(ctx, book, &otherBook, "exact", 1.0, isbnASINEvidence(book, &otherBook)); err != nil {
 					slog.Error("dedup upsert ISBN candidate error", "err", err)
 				}
 			}
@@ -1758,7 +1758,7 @@ func (de *Engine) checkExactISBNScan(book *database.Book, bookISBN10, bookISBN13
 // metadata-source hash is a valid duplicate signal even when one side is an
 // unscanned/incomplete file — unlike the title/ISBN emitters, this match is
 // anchored to a concrete external record, not just a name collision.
-func (de *Engine) checkExactMetadataSourceHash(book *database.Book) error {
+func (de *Engine) checkExactMetadataSourceHash(ctx context.Context, book *database.Book) error {
 	if book.MetadataSourceHash == nil || *book.MetadataSourceHash == "" {
 		return nil
 	}
@@ -1771,7 +1771,7 @@ func (de *Engine) checkExactMetadataSourceHash(book *database.Book) error {
 		if other.ID == book.ID {
 			continue
 		}
-		if err := de.upsertExactCandidate(book, other, "metadata_hash", 0.99, metadataHashEvidence(book, other)); err != nil {
+		if err := de.upsertExactCandidate(ctx, book, other, "metadata_hash", 0.99, metadataHashEvidence(book, other)); err != nil {
 			slog.Error("dedup upsert metadata-hash candidate error (book ↔ )", "book", book.ID, "other", other.ID, "err", err)
 		}
 	}
@@ -1824,7 +1824,7 @@ func booksFromCore(cores []database.BookCore) []database.Book {
 // both sides share the author by construction, so a placeholder author means
 // the title is the only evidence. See exact_provenance.go for the production
 // pairs that motivated it.
-func (de *Engine) checkExactTitle(book *database.Book, authorName string) error {
+func (de *Engine) checkExactTitle(ctx context.Context, book *database.Book, authorName string) error {
 	if book.AuthorID == nil {
 		return nil
 	}
@@ -1905,7 +1905,7 @@ func (de *Engine) checkExactTitle(book *database.Book, authorName string) error 
 		if titleEvidenceRefusal(book.Title, other.Title, authorName, authorName) != "" {
 			continue
 		}
-		if err := de.upsertExactCandidate(book, other, "exact", 1.0, titleAuthorEvidence(book, other, authorName, dist)); err != nil {
+		if err := de.upsertExactCandidate(ctx, book, other, "exact", 1.0, titleAuthorEvidence(book, other, authorName, dist)); err != nil {
 			slog.Error("dedup upsert title candidate error", "err", err)
 		}
 	}
@@ -1957,7 +1957,7 @@ const durationLevenshteinMax = 6
 // author row). The placeholder guard is the same as checkExactTitle's: a
 // placeholder title or a placeholder author name never pairs here, because
 // the title is then the only identity evidence left beside a runtime.
-func (de *Engine) checkDurationMatch(book *database.Book, authorName string) error {
+func (de *Engine) checkDurationMatch(ctx context.Context, book *database.Book, authorName string) error {
 	if book.AuthorID == nil {
 		return nil
 	}
@@ -2056,18 +2056,18 @@ func (de *Engine) checkDurationMatch(book *database.Book, authorName string) err
 		// because duration is the strong signal.
 		if pct <= durationMatchTolerance && titleDist <= durationLevenshteinMax {
 			ev := durationTitleEvidence(book, other, authorName, bookDur, otherDur, pct, titleDist)
-			if err := de.upsertExactCandidate(book, other, "exact", 1.0, ev); err != nil {
+			if err := de.upsertExactCandidate(ctx, book, other, "exact", 1.0, ev); err != nil {
 				slog.Error("dedup duration candidate upsert error", "err", err)
 				continue
 			}
 			// Tag both sides so users can filter "books the
 			// dedup engine matched on duration signal".
-			if err := database.EnsureSingletonBookTag(
+			if err := de.ensureSingletonBookTag(ctx,
 				de.bookStore, book.ID, "dedup:duration-match", "dedup:duration-match", "system",
 			); err != nil {
 				tagErrs++
 			}
-			if err := database.EnsureSingletonBookTag(
+			if err := de.ensureSingletonBookTag(ctx,
 				de.bookStore, other.ID, "dedup:duration-match", "dedup:duration-match", "system",
 			); err != nil {
 				tagErrs++
@@ -2083,12 +2083,12 @@ func (de *Engine) checkDurationMatch(book *database.Book, authorName string) err
 		// 10% because normal transcoding noise ends around 2-5%
 		// and 10% is safely above that.
 		if pct >= 0.10 && titleDist <= durationLevenshteinMax {
-			if err := database.EnsureSingletonBookTag(
+			if err := de.ensureSingletonBookTag(ctx,
 				de.bookStore, book.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system",
 			); err != nil {
 				tagErrs++
 			}
-			if err := database.EnsureSingletonBookTag(
+			if err := de.ensureSingletonBookTag(ctx,
 				de.bookStore, other.ID, "dedup:duration-abridged", "dedup:duration-abridged", "system",
 			); err != nil {
 				tagErrs++
@@ -2152,7 +2152,7 @@ func isNonPrimaryVersionCore(b *database.BookCore) bool {
 // as a provenance-only breakdown (ExactRuleBreakdown) so the review panel can
 // say why the pair exists; a call without a rule is a programming error and
 // is refused rather than written unexplained.
-func (de *Engine) upsertExactCandidate(a, b *database.Book, layer string, sim float64, ev exactEvidence) error {
+func (de *Engine) upsertExactCandidate(ctx context.Context, a, b *database.Book, layer string, sim float64, ev exactEvidence) error {
 	if ev.rule == "" {
 		return fmt.Errorf("dedup: exact candidate %s/%s (layer %s) emitted without a rule", a.ID, b.ID, layer)
 	}
@@ -2206,7 +2206,7 @@ func (de *Engine) upsertExactCandidate(a, b *database.Book, layer string, sim fl
 		// the pair — see SamePathPair.
 		ScoreBreakdown: exactBreakdownFor(a, b, ev),
 	}
-	return de.upsertCandidateWithLiveLabel(cand)
+	return de.upsertCandidateWithLiveLabel(ctx, cand)
 }
 
 // identifiersConflict reports whether a and b have a definitive, both-present
@@ -2555,7 +2555,7 @@ func (de *Engine) findSimilarBooks(ctx context.Context, bookID string) error {
 			continue
 		}
 		sim := float64(r.Similarity)
-		if err := de.upsertCandidateWithLiveLabel(database.DedupCandidate{
+		if err := de.upsertCandidateWithLiveLabel(ctx, database.DedupCandidate{
 			EntityType: "book",
 			EntityAID:  bookID,
 			EntityBID:  r.EntityID,
@@ -2619,7 +2619,7 @@ func (de *Engine) CheckAuthor(ctx context.Context, authorID int) error {
 			continue
 		}
 		sim := float64(r.Similarity)
-		if err := de.upsertCandidateWithLiveLabel(database.DedupCandidate{
+		if err := de.upsertCandidateWithLiveLabel(ctx, database.DedupCandidate{
 			EntityType: "author",
 			EntityAID:  entityID,
 			EntityBID:  r.EntityID,
@@ -2797,7 +2797,7 @@ func (de *Engine) prepBookEmbed(ctx context.Context, bookID string) (
 	// the findSimilarBooks call sites in CheckBook and FullScan.
 
 	if !hasUsableTitle(book.Title) {
-		if delErr := de.embedStore.Delete("book", bookID); delErr != nil {
+		if delErr := de.deleteEmbedding(ctx, "book", bookID); delErr != nil {
 			logger.InfoCtx(ctx, "dedup delete stale embedding for empty-title", "bookID", bookID, "delErr", delErr)
 		}
 		de.deleteBookFromChromem(ctx, bookID)
@@ -2907,7 +2907,7 @@ func (de *Engine) EmbedBooks(ctx context.Context, bookIDs []string) (map[string]
 	}
 
 	for i, p := range todo {
-		if upErr := de.embedStore.Upsert(database.Embedding{
+		if upErr := de.upsertEmbedding(ctx, database.Embedding{
 			EntityType: "book",
 			EntityID:   p.id,
 			TextHash:   p.hash,
@@ -2953,7 +2953,7 @@ func (de *Engine) mirrorBookToChromem(ctx context.Context, book *database.Book, 
 	if len(vec) == 0 {
 		return fmt.Errorf("chromem upsert book %s: empty vector", book.ID)
 	}
-	if err := de.chromemStore.Upsert(ctx, "book", book.ID, vec, bookANNMeta(book)); err != nil {
+	if err := de.upsertANN(ctx, "book", book.ID, vec, bookANNMeta(book)); err != nil {
 		lifecycleLog.Warn("vector ANN store: upsert of book %s failed: %v", book.ID, err)
 		return fmt.Errorf("chromem upsert book %s: %w", book.ID, err)
 	}
@@ -3011,7 +3011,7 @@ func (de *Engine) EmbedAuthor(ctx context.Context, authorID int) error {
 		return fmt.Errorf("embed text: %w", err)
 	}
 
-	if err := de.embedStore.Upsert(database.Embedding{
+	if err := de.upsertEmbedding(ctx, database.Embedding{
 		EntityType: "author",
 		EntityID:   entityID,
 		TextHash:   hash,
@@ -3106,7 +3106,7 @@ func (de *Engine) mirrorAuthorToChromem(ctx context.Context, authorID string, ve
 	if len(vec) == 0 {
 		return fmt.Errorf("chromem upsert author %s: empty vector", authorID)
 	}
-	if err := de.chromemStore.Upsert(ctx, "author", authorID, vec, nil); err != nil {
+	if err := de.upsertANN(ctx, "author", authorID, vec, nil); err != nil {
 		lifecycleLog.Warn("vector ANN store: upsert of author %s failed: %v", authorID, err)
 		return fmt.Errorf("chromem upsert author %s: %w", authorID, err)
 	}
@@ -3169,7 +3169,7 @@ func (de *Engine) deleteBookFromChromem(ctx context.Context, bookID string) {
 	if de.chromemStore == nil || bookID == "" {
 		return
 	}
-	if err := de.chromemStore.Delete(ctx, "book", bookID); err != nil {
+	if err := de.deleteANN(ctx, "book", bookID); err != nil {
 		lifecycleLog.Warn("vector ANN store: delete of book %s failed: %v", bookID, err)
 		de.annMirrorMissed(fmt.Errorf("chromem delete book %s: %w", bookID, err))
 	}
@@ -3337,16 +3337,16 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 
 			// Layer 1 exact checks (file hash, ISBN/ASIN, near-identical
 			// title, duration match). Cheap and synchronous, no API calls.
-			if _, err := de.checkExactFileHash(&bFull, authorName); err != nil {
+			if _, err := de.checkExactFileHash(ctx, &bFull, authorName); err != nil {
 				logger.ErrorCtx(ctx, "dedup full scan hash check error for", "book", book.ID, "err", err)
 			}
-			if err := de.checkExactISBN(&bFull); err != nil {
+			if err := de.checkExactISBN(ctx, &bFull); err != nil {
 				logger.ErrorCtx(ctx, "dedup full scan ISBN check error for", "book", book.ID, "err", err)
 			}
-			if err := de.checkExactTitle(&bFull, authorName); err != nil {
+			if err := de.checkExactTitle(ctx, &bFull, authorName); err != nil {
 				logger.ErrorCtx(ctx, "dedup full scan title check error for", "book", book.ID, "err", err)
 			}
-			if err := de.checkDurationMatch(&bFull, authorName); err != nil {
+			if err := de.checkDurationMatch(ctx, &bFull, authorName); err != nil {
 				logger.ErrorCtx(ctx, "dedup full scan duration check error for", "book", book.ID, "err", err)
 			}
 			return nil
@@ -3522,6 +3522,12 @@ func (de *Engine) FullScan(ctx context.Context, progress func(phase string, done
 // Best-effort: per-ID errors are logged, not returned. Returns total rows
 // transitioned across all IDs.
 func (de *Engine) CleanupCandidatesAfterMerge(mergedAwayBookIDs []string) int {
+	return de.cleanupCandidatesAfterMerge(context.Background(), mergedAwayBookIDs)
+}
+
+// cleanupCandidatesAfterMerge is CleanupCandidatesAfterMerge with each write
+// through ctx's gate (write_gate.go).
+func (de *Engine) cleanupCandidatesAfterMerge(ctx context.Context, mergedAwayBookIDs []string) int {
 	if de == nil || de.embedStore == nil || len(mergedAwayBookIDs) == 0 {
 		return 0
 	}
@@ -3530,7 +3536,7 @@ func (de *Engine) CleanupCandidatesAfterMerge(mergedAwayBookIDs []string) int {
 		if id == "" {
 			continue
 		}
-		n, err := de.embedStore.MarkCandidatesAsMergedForEntity("book", id)
+		n, err := de.markCandidatesMerged(ctx, "book", id)
 		if err != nil {
 			slog.Warn("dedup cleanup candidates after merge", "book_id", id, "err", err)
 			continue
@@ -3638,7 +3644,7 @@ func (de *Engine) Rescore(ctx context.Context, apply bool) (RescoreResult, error
 		if len(pending) == 0 {
 			return
 		}
-		applied, failed, err := de.rescoreStore().UpdateCandidateScores(pending)
+		applied, failed, err := de.updateCandidateScores(ctx, pending)
 		result.Written += applied
 		switch {
 		case err != nil:
@@ -3668,7 +3674,7 @@ func (de *Engine) Rescore(ctx context.Context, apply bool) (RescoreResult, error
 			// on a dishonest durability claim. Cancellation is not a reason to
 			// skip the fsync; it is a reason to do it now.
 			if apply && result.Written > 0 {
-				if syncErr := de.rescoreStore().SyncCandidateWrites(); syncErr != nil {
+				if syncErr := de.syncCandidateWrites(ctx); syncErr != nil {
 					logger.ErrorCtx(ctx, "dedup rescore: cancelled run could not sync the rows it had already written",
 						"written", result.Written, "err", syncErr)
 				}
@@ -3718,7 +3724,7 @@ func (de *Engine) Rescore(ctx context.Context, apply bool) (RescoreResult, error
 		// without this the run's writes are durable only once Pebble happens
 		// to flush its memtable. See EmbeddingStore.SyncCandidateWrites.
 		if len(candidates) > 0 {
-			if err := de.rescoreStore().SyncCandidateWrites(); err != nil {
+			if err := de.syncCandidateWrites(ctx); err != nil {
 				logger.ErrorCtx(ctx, "dedup rescore: final sync failed; re-banded rows are not yet durable", "err", err)
 				return result, fmt.Errorf("rescore: sync candidate writes: %w", err)
 			}
@@ -3751,7 +3757,7 @@ func (de *Engine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 	// stale-rule sweep below because otherwise we'd list the same pair
 	// twice (once as (A,B), once as (B,A)) and maybe delete one copy
 	// based on one rule and leave the other copy to cause confusion.
-	if rewritten, deleted, err := de.embedStore.CanonicalizeCandidates(); err != nil {
+	if rewritten, deleted, err := de.canonicalizeCandidates(ctx); err != nil {
 		logger.InfoCtx(ctx, "dedup canonicalize candidates", "err", err)
 	} else if rewritten > 0 || deleted > 0 {
 		logger.InfoCtx(ctx, "dedup canonicalized candidate pair(s), deleted duplicate(s)", "rewritten", rewritten, "deleted", deleted)
@@ -3893,7 +3899,7 @@ func (de *Engine) PurgeStaleCandidates(ctx context.Context) (int, error) {
 		if !stale {
 			continue
 		}
-		if err := de.embedStore.DeleteCandidate(c.ID); err != nil {
+		if err := de.deleteCandidate(ctx, c.ID); err != nil {
 			logger.InfoCtx(ctx, "dedup purge stale candidate", "c", c.ID, "err", err)
 			continue
 		}
@@ -4108,7 +4114,12 @@ func (de *Engine) RunLLMReviewWithHooks(ctx context.Context, hooks LLMReviewHook
 	if model == "" {
 		model = "gpt-5-mini"
 	}
-	jobID, err := ai.SubmitDedupReviewJob(ctx, deps, model, inputs, byIndexIDs)
+	// One gated write: the submit creates the ai_jobs row (and uploads the
+	// batch file it names). The books gate stamps it embeddings, the stand-in
+	// seams.d/F5-04.md records for the ai_jobs row (no ResAIJobs exists).
+	jobID, err := gatedValue(ctx, WriteSubmitReviewJob, embSubject(""), func() (string, error) {
+		return ai.SubmitDedupReviewJob(ctx, deps, model, inputs, byIndexIDs)
+	})
 	if err != nil {
 		return fmt.Errorf("submit dedup review job: %w", err)
 	}
@@ -4296,6 +4307,10 @@ func (de *Engine) loadAuthorEntity(entityID string) (ai.DedupEntity, bool) {
 //
 // Errors are logged and skipped so one bad row doesn't abort
 // the whole batch.
+//
+// Its writes are not gated (write_gate.go): it runs from the aijobs batch
+// callback, after the run that submitted the batch has ended, so there is no
+// run whose writer could admit them.
 func (de *Engine) ApplyVerdicts(verdicts []ai.DedupPairVerdict, byIndex map[int]database.DedupCandidate) ai.ApplyVerdictsResult {
 	applied := 0
 	skippedStale := 0
@@ -4948,7 +4963,7 @@ func (de *Engine) AcoustIDScan(ctx context.Context, progress func(done, total in
 		if !emitShards.mark(key) {
 			return
 		}
-		if err := de.upsertCandidateWithLiveLabel(database.DedupCandidate{
+		if err := de.upsertCandidateWithLiveLabel(ctx, database.DedupCandidate{
 			EntityType: "book",
 			EntityAID:  bookAID,
 			EntityBID:  bookBID,
@@ -5166,7 +5181,7 @@ func (de *Engine) BookSignatureScan(ctx context.Context, progress func(done, tot
 			return
 		}
 		emitted[key] = struct{}{}
-		if err := de.upsertCandidateWithLiveLabel(database.DedupCandidate{
+		if err := de.upsertCandidateWithLiveLabel(ctx, database.DedupCandidate{
 			EntityType: "book",
 			EntityAID:  bookAID,
 			EntityBID:  bookBID,

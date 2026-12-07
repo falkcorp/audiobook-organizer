@@ -1,7 +1,7 @@
 // file: internal/books/fast_exit_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 6b1e8f42-3c97-4a05-9d2e-8f7a1c4b0e63
-// last-edited: 2026-11-20
+// last-edited: 2026-12-06
 
 package books
 
@@ -27,8 +27,8 @@ func TestFastExitModule_PrintsTheFlipLevel(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &levels); err != nil {
 		t.Fatalf("output %q: %v", out.String(), err)
 	}
-	// The identity flip is on (B10g), so books' level is the identity level.
-	if levels[string(ID)] != cutover.BooksIdentityLevel {
-		t.Errorf("printed %s level %d, want the identity level %d (output %s)", ID, levels[string(ID)], cutover.BooksIdentityLevel, out.String())
+	// The tasks flip is on for good (F5-18), so books' level is the tasks level.
+	if levels[string(ID)] != cutover.BooksTasksLevel {
+		t.Errorf("printed %s level %d, want the tasks level %d (output %s)", ID, levels[string(ID)], cutover.BooksTasksLevel, out.String())
 	}
 }

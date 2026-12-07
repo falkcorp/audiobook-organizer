@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/drain_stale.go
-// version: 1.5.1
+// version: 1.5.3
 // guid: a6103a90-d68c-4db5-ace4-e2a9fb2a51e1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.drain-stale (DEDUP-1 / CONS-16 / CONS-17).
 //
@@ -27,17 +27,14 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // drainStaleDoneFlag is the versioned Settings key that prevents re-running the
@@ -60,38 +57,6 @@ const drainStaleDoneFlag = "dedup_stale_drain_v3_done"
 // scan. A constant is safe because ConcurrencyKey serialises runs, so no two
 // drain-stale runs ever checkpoint concurrently.
 const drainStaleCheckpointID = "dedup.drain-stale"
-
-type drainStaleParams struct {
-	// Apply, if true, soft-reclassifies would-purge candidates to "stale-drain".
-	// Default false (dry-run) — the op only reports counts/samples.
-	Apply bool `json:"apply"`
-}
-
-func (p *Plugin) drainStaleDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.drain-stale",
-		Preview:     sdk.PreviewSpec{Params: drainStaleParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "dedup",
-		DisplayName: "Drain stale exact candidates",
-		Description: "Re-evaluates pending exact-layer dedup candidates against today's emission " +
-			"gates (CONS-16 duration-ms, CONS-17 title-leak, and pairs resting only on a placeholder " +
-			"title such as \"Unknown Title\" or \"read by narrator\"), and reports counts/samples by " +
-			"rejection reason. Dry-run by default; pass apply=true " +
-			"to soft-reclassify would-purge rows to stale-drain. Idempotent: a versioned flag prevents " +
-			"re-running after apply.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.drain-stale",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runDrainStale,
-	}
-}
 
 // drainStaleKind is rule R3's native kind for dedup.drain-stale.
 const drainStaleKind = tasks.Kind("books.dedup.drain-stale")
@@ -218,33 +183,6 @@ func drainStaleCore(ctx context.Context, env drainStaleEnv) (drainStaleResult, e
 
 	env.Progress(1, 1, fmt.Sprintf("Complete — %d candidate(s) reclassified stale-drain. %s", result.WouldPurge, summary))
 	return out, nil
-}
-
-// runDrainStale is the v2 shell: HEAD's Run over drainStaleCore.
-func (p *Plugin) runDrainStale(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	var params drainStaleParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := drainStaleCore(ctx, drainStaleEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Engine:  p.engine,
-		Store:   headScoringReads{store: p.store, emb: p.embeddingStore},
-		Writer:  headScoringWriter{store: p.store},
-	})
-	return err
 }
 
 // formatReasonCounts renders the reason buckets in the given (sorted) order as a

@@ -1,7 +1,7 @@
 // file: internal/server/revert_write_gate_wiring_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2a7c5e91-8d36-4b04-9f1a-c60e3b8d7254
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -28,13 +28,15 @@ func TestWireHandlers_RevertWriteGateIsInstalled(t *testing.T) {
 	srv, _, admin := repairsPermServer(t, true, true)
 	require.NotNil(t, srv.opRegistry)
 
-	const defID = "maintenance.series-denumber"
+	// maintenance.series-denumber left with the maintenance plugin's HEAD defs
+	// (F5-18 step 4c); entities.series-rename declares the same series write.
+	const defID = "entities.series-rename"
 	declared := srv.opRegistry.WriteSetOfDef(defID)
-	require.Contains(t, declared, opsregistry.ResSeries, "the denumber op declares a series write")
+	require.Contains(t, declared, opsregistry.ResSeries, "the rename op declares a series write")
 
 	now := time.Now().UTC()
 	require.NoError(t, srv.storeForWiring().InsertOperationV2(database.OperationV2Row{
-		ID: "op-denumber-run", DefID: defID, Plugin: "maintenance", Status: "completed",
+		ID: "op-denumber-run", DefID: defID, Plugin: "entities", Status: "completed",
 		Params: `{}`, QueuedAt: now, CompletedAt: &now,
 	}))
 	revert := func() *httptest.ResponseRecorder {

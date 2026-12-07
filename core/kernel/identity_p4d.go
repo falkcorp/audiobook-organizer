@@ -251,7 +251,7 @@ func (k *Kernel) runIdentityP4d(ctx context.Context) error {
 	id.settings = settings
 	id.stateFiles = stateFiles{dir: k.sec.root}
 
-	stores := hookStores{Auth: id.users, Roles: id.roles, Audit: k.audit, Journal: comp, Clock: clock, Log: log}
+	stores := hookStores{Auth: id.users, Roles: id.roles, Audit: k.audit, Tasks: k.tasks, Journal: comp, Clock: clock, Log: log}
 	res, err := runP4dSteps(ctx, p4dStepsInput{
 		Reapply: reapplyInput{
 			Journal: comp, KS: bks, Keys: k.sec.store, Overrides: true, Install: install,

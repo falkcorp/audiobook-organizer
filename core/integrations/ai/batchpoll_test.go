@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,11 +94,17 @@ func TestBatchPollTask_Conformance(t *testing.T) {
 	if c.Priority != 0 {
 		t.Errorf("Priority = %v, want the default (unset)", c.Priority)
 	}
-	if c.Perms.Start.Kind() != rbac.KindAllOf || c.Perms.Start.String() != "core:integrations.manage" {
-		t.Errorf("Perms.Start = %v (kind %v), want Need(core:integrations.manage)", c.Perms.Start, c.Perms.Start.Kind())
+	// HEAD's manual poll is an operator action (the settings.manage atom), not
+	// core:integrations.manage alone, and the scheduled start needs SystemStart
+	// because core's system actor cannot hold the operator set.
+	if got, want := c.Perms.Start.Permissions(), rbac.OperatorRequirement().Permissions(); !slices.Equal(got, want) || c.Perms.Start.Kind() != rbac.KindAllOf {
+		t.Errorf("Perms.Start = %v (kind %v), want the operator requirement %v", c.Perms.Start, c.Perms.Start.Kind(), want)
+	}
+	if !strings.Contains(c.Perms.SystemStart, "batch_poller") {
+		t.Errorf("Perms.SystemStart = %q, want the reviewed reason naming HEAD's scheduled batch_poller", c.Perms.SystemStart)
 	}
 	if !c.Perms.Cancel.IsZero() || !c.Perms.Approve.IsZero() || !c.Perms.View.IsZero() || c.Perms.StartableByViewers != "" {
-		t.Errorf("only Perms.Start is declared, got %+v", c.Perms)
+		t.Errorf("only Perms.Start and SystemStart are declared, got %+v", c.Perms)
 	}
 	s := c.Schedule
 	if s == nil {

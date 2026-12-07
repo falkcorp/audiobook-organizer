@@ -6,8 +6,9 @@
 package maintenance_test
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books"
 	"github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"

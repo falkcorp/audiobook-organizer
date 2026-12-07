@@ -1,7 +1,7 @@
 // file: core/internal/storagemigrate/chunk.go
-// version: 1.0.2
+// version: 1.1.0
 // guid: a463dd58-35aa-4d88-86e3-7d8bb405b11c
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 package storagemigrate
 
@@ -34,6 +34,7 @@ type chunk struct {
 var (
 	_ datamigrate.Sink        = (*chunk)(nil)
 	_ datamigrate.CutoverSink = (*chunk)(nil)
+	_ datamigrate.FlushSink   = (*chunk)(nil)
 )
 
 // poison records err as the rule the chunk broke, unless it broke one
@@ -207,6 +208,27 @@ func (c *chunk) Batch() *storage.Batch {
 		c.poison(fmt.Errorf("%w: Batch in %s", datamigrate.ErrCutoverOnly, c.run.mg.m.ID))
 	}
 	return c.b
+}
+
+// Flush implements datamigrate.FlushSink: it commits the chunk's batch as it
+// stands, without the shard's cursor, folds the counts so far into the stats,
+// and starts a fresh batch. A chunk that broke a rule commits nothing. The
+// one-write-per-key record stays: a key the chunk wrote before the flush is
+// still written once per chunk.
+func (c *chunk) Flush(ctx context.Context) error {
+	if !c.run.mg.m.Cutover {
+		return c.fail(fmt.Errorf("%w: Flush in %s", datamigrate.ErrCutoverOnly, c.run.mg.m.ID))
+	}
+	if c.err != nil {
+		return c.err
+	}
+	if err := commit(ctx, c.b, LabelChunk); err != nil {
+		return c.fail(err)
+	}
+	c.run.mg.stats.add(c.counts)
+	c.counts = map[string]int64{}
+	c.b = c.run.newBatch()
+	return nil
 }
 
 // absolute is a source-handle key as an absolute store key.

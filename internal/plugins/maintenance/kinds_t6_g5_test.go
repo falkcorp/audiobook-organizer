@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_test.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: c0ba68fc-0752-49a5-9e51-187eca399e39
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -282,19 +282,19 @@ type t6g5Want struct {
 
 func t6g5Wants() []t6g5Want {
 	return []t6g5Want{
-		{"itunes.clone-into-library", (*Plugin).itunesCloneIntoLibraryDef, tasks.ResumeDrop, false},
-		{"itunes.playlist-import", (*Plugin).itunesPlaylistImportDef, tasks.ResumeDrop, false},
-		{"itunes.regroup", (*Plugin).itunesRegroupDef, tasks.ResumeDrop, false},
-		{"maintenance.repair-library-state", (*Plugin).repairLibraryStateDef, tasks.ResumeDrop, false},
-		{"maintenance.mark-missing-files", (*Plugin).markMissingFilesDef, tasks.ResumeDrop, false},
+		{"itunes.clone-into-library", (*Plugin).itunesCloneIntoLibraryDef, tasks.ResumeFromZero, false},
+		{"itunes.playlist-import", (*Plugin).itunesPlaylistImportDef, tasks.ResumeFromZero, false},
+		{"itunes.regroup", (*Plugin).itunesRegroupDef, tasks.ResumeFromZero, false},
+		{"maintenance.repair-library-state", (*Plugin).repairLibraryStateDef, tasks.ResumeFromZero, false},
+		{"maintenance.mark-missing-files", (*Plugin).markMissingFilesDef, tasks.ResumeFromZero, false},
 		{"maintenance.merge-same-path-dupes", (*Plugin).mergeSamePathDupesDef, tasks.ResumeDrop, false},
 		{"maintenance.metadata-refresh", (*Plugin).metadataRefreshDef, tasks.ResumeFromZero, true},
-		{"maintenance.metadata-cache-reap", (*Plugin).metadataCacheReapDef, tasks.ResumeDrop, false},
-		{"maintenance.missing-file-audit", (*Plugin).missingFileAuditDef, tasks.ResumeDrop, true},
-		{"maintenance.missing-file-repair", (*Plugin).missingFileRepairDef, tasks.ResumeDrop, true},
-		{"maintenance.missing-file-repoint", (*Plugin).missingFileRepointDef, tasks.ResumeDrop, false},
-		{"maintenance.move-book-file-rows", (*Plugin).moveBookFileRowsDef, tasks.ResumeDrop, false},
-		{"maintenance.purge-empty-narrators", (*Plugin).purgeEmptyNarratorsDef, tasks.ResumeDrop, false},
+		{"maintenance.metadata-cache-reap", (*Plugin).metadataCacheReapDef, tasks.ResumeFromZero, false},
+		{"maintenance.missing-file-audit", (*Plugin).missingFileAuditDef, tasks.ResumeFromZero, true},
+		{"maintenance.missing-file-repair", (*Plugin).missingFileRepairDef, tasks.ResumeFromZero, true},
+		{"maintenance.missing-file-repoint", (*Plugin).missingFileRepointDef, tasks.ResumeFromZero, false},
+		{"maintenance.move-book-file-rows", (*Plugin).moveBookFileRowsDef, tasks.ResumeFromZero, false},
+		{"maintenance.purge-empty-narrators", (*Plugin).purgeEmptyNarratorsDef, tasks.ResumeFromZero, false},
 		{"maintenance.split-joined-narrators", (*Plugin).splitJoinedNarratorsDef, tasks.ResumeDrop, false},
 	}
 }

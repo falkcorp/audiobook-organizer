@@ -495,6 +495,7 @@ func TestNativeStores_DeferralFieldsNeverStored(t *testing.T) {
 	deferred := func(r tasks.RunRecord) tasks.RunRecord {
 		r.Held = true
 		r.Deferred, r.BlockedBy, r.DeferredSince = "writeset", "01BLOCKERBATMOBILE", r.Created.Add(time.Minute)
+		r.EndHeld = "io"
 		return r
 	}
 	queued := deferred(runOf("01DEFERREDQUEUED", tasks.StateQueued))
@@ -505,9 +506,9 @@ func TestNativeStores_DeferralFieldsNeverStored(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.Held || got.Deferred != "" || got.BlockedBy != "" || !got.DeferredSince.IsZero() {
-			t.Errorf("%s: stored row carries read-time fields: held %v deferred %q blocked_by %q since %v",
-				when, got.Held, got.Deferred, got.BlockedBy, got.DeferredSince)
+		if got.Held || got.Deferred != "" || got.BlockedBy != "" || !got.DeferredSince.IsZero() || got.EndHeld != "" {
+			t.Errorf("%s: stored row carries read-time fields: held %v deferred %q blocked_by %q since %v end_held %q",
+				when, got.Held, got.Deferred, got.BlockedBy, got.DeferredSince, got.EndHeld)
 		}
 	}
 	assertClean("after Insert")

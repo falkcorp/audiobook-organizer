@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/cutover_test.go
-// version: 1.1.0
+// version: 1.3.0
 // guid: 8e41b7d3-c960-4f25-a1e8-5d3f0b92c7a6
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package m4_test
 
@@ -17,6 +17,8 @@ import (
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
 	"github.com/falkcorp/mediacore/tasks"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/m4"
 )
 
 func collect[T any](t *testing.T, seq func(yield func(T, error) bool)) []T {
@@ -94,7 +96,9 @@ func TestCutover_RunFamiliesImportedAndSourceEmptied(t *testing.T) {
 		if len(marks) != 4 { // 2 rowmarks + 2 marks, distinct ids
 			t.Errorf("marks = %v", marks)
 		}
-		if s.Verify.Read != 1 || s.Verify.Written != 1 || s.Verify.Quarantined != 0 || len(s.Verify.Failures) != 0 {
+		// The report counts Source rows: the run's 28 rows imported with it, and
+		// its 5 derived index and census rows deleted by rule.
+		if s.Verify.Read != 33 || s.Verify.Written != 28 || s.Verify.Quarantined != 0 || len(s.Verify.Failures) != 0 {
 			t.Errorf("verify = %+v", s.Verify)
 		}
 	})
@@ -245,16 +249,11 @@ func TestCutover_DriverReadsItsRunAfterReconcile(t *testing.T) {
 	var repaired []byte
 	r := newRig(t, withRuns(nil, runSpec{id: id, def: "library.scan", st: "queued"}), func(r *rig) {
 		r.parallelism = func(dm *datamigrate.DataMigration) { dm.Parallelism = fixedOne() }
-		r.reconcileFn = func(ctx context.Context) error {
-			// The v2 row says the op finished: reconcile rewrites the v3 record.
+		r.reconcileFn = func(ctx context.Context) (m4.Reconciled, error) {
+			// The v2 row says the op finished: reconcile rewrites the v3 record,
+			// in memory (the claims are retired: it cannot write).
 			repaired = []byte(`{"v":3,"id":"` + id + `","def_id":"library.scan","state":"failed","error":"mislabeled","queued_at":"` + epoch.Format(time.RFC3339) + `","completed_at":"` + done.Format(time.RFC3339) + `","priority":1}`)
-			return nil
-		}
-		r.view = func(key string) ([]byte, bool, error) {
-			if key == "opv3:run:"+id && repaired != nil {
-				return repaired, true, nil
-			}
-			return nil, false, nil
+			return m4.Reconciled{Rows: map[string][]byte{"opv3:run:" + id: repaired}}, nil
 		}
 	})
 	r.runObserve(t, func(ctx context.Context, s *snap) {

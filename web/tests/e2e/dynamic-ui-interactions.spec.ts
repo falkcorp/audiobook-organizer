@@ -1,7 +1,7 @@
 // file: web/tests/e2e/dynamic-ui-interactions.spec.ts
-// version: 1.5.0
+// version: 1.6.0
 // guid: 9f8e7d6c-5b4a-3210-fedc-ba9876543210
-// last-edited: 2026-08-16
+// last-edited: 2026-12-06
 
 /**
  * E2E tests for dynamic UI interactions with in-place loading states
@@ -9,64 +9,52 @@
  */
 
 import { test, expect, type Page } from '@playwright/test';
+import { coreKindOf, coreRunBody, coreStartedBody, coreTaskGlob } from './utils/coreTasks';
 import { setupMockApi, generateTestBooks } from './utils/test-helpers';
 import { bookPath, paths } from './utils/paths';
 
 /**
- * routeTrigger stubs the generic v2 trigger for ONE def_id, answering `opId`
- * after `delayMs`; every other def_id falls through to the shared mock.
+ * routeTrigger stubs core's start for ONE def id's kind, answering `opId`
+ * after `delayMs`; every other kind falls through to the shared mock.
  *
- * Every operation start moved to `POST /operations/v2 {def_id, params}`
- * (api.ts:1972), so a spec can no longer tell a scan from an organize by URL —
- * it has to read the body. Registering this twice is fine: Playwright tries
- * routes newest-first and `route.fallback()` hands off to the next one.
+ * Every operation start goes through core's
+ * `POST /api/core/v1/tasks/definitions/{kind}/runs`, so the kind is in the URL.
+ * Registering this twice is fine: Playwright tries routes newest-first and
+ * `route.fallback()` hands off to the next one.
  *
  * The delay is load-bearing. Every test in this file asserts on a transient
  * loading state, which does not exist if the trigger resolves immediately.
  */
 const routeTrigger = async (page: Page, defId: string, opId: string, delayMs: number) => {
-  await page.route('**/api/v1/operations/v2', async (route) => {
-    const body = JSON.parse(route.request().postData() || '{}');
-    if (route.request().method() !== 'POST' || body.def_id !== defId) {
-      return route.fallback();
-    }
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    await route.fulfill({
-      status: 201,
-      contentType: 'application/json',
-      body: JSON.stringify({ op_id: opId }),
+  // A full scan (force_update + include_root_dir) starts books.library.scan-full.
+  const kinds = defId === 'library.scan'
+    ? [coreKindOf(defId), 'books.library.scan-full']
+    : [coreKindOf(defId)];
+  for (const kind of kinds) {
+    await page.route(coreTaskGlob(`/definitions/${kind}/runs`), async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await route.fulfill(coreStartedBody(opId, kind));
     });
-  });
+  }
 };
 
 /**
  * routeRunningStatus keeps every polled operation reporting `running`, so a
  * spinner under test never gets cleared by a completion.
- *
- * GET /operations/v2/:id serves status AND logs from one response, and
- * getOperationV2 (api.ts:544) throws unless the row sits under `data.operation`.
  */
 const routeRunningStatus = async (page: Page) => {
-  await page.route('**/api/v1/operations/v2/*', async (route) => {
+  await page.route(coreTaskGlob('/runs/*'), async (route) => {
     const opId = new URL(route.request().url()).pathname.split('/').pop() || '';
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          operation: {
-            id: opId,
-            def_id: opId.includes('scan') ? 'library.scan' : 'library.organize',
-            status: 'running',
-            progress_current: 50,
-            progress_total: 100,
-            progress_message: '',
-            error_message: null,
-          },
-          logs: [],
-        },
-      }),
-    });
+    await route.fulfill(
+      coreRunBody({
+        id: opId,
+        def_id: opId.includes('scan') ? 'library.scan' : 'library.organize',
+        status: 'running',
+        progress_current: 50,
+        progress_total: 100,
+      })
+    );
   });
 };
 

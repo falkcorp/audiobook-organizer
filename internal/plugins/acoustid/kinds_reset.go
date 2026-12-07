@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_reset.go
-// version: 1.0.0
+// version: 1.1.1
 // guid: 8a3f6d1e-7c52-4b0e-9d41-2e6f5a7b9c30
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -18,6 +18,7 @@ import (
 // the op wipes state, so a native Preview is refused (kindLiveOnly).
 func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(resetAllKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "Reset all AcoustID fingerprints"
 	c.Help = resetAllHelp
 	// Writes found by reading: the batched wipe (ClearAllAcoustIDFingerprints)
@@ -30,8 +31,9 @@ func (p *Plugin) resetAllNative(d KindDeps, sched func(tasks.Kind) *tasks.Schedu
 	// table row (seams.d/F5-05.md). HEAD declares no Writes.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResEmbeddings,
 		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
-	// HEAD Drop: no checkpoint is kept or read; the wipe is idempotent.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): the wipe is idempotent, so a re-run
+	// clears whatever the interrupted run left.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = fingerprintKey
 	c.Timeout = 2 * time.Hour

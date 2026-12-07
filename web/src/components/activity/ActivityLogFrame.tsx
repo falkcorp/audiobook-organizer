@@ -1,7 +1,7 @@
 // file: web/src/components/activity/ActivityLogFrame.tsx
-// version: 0.1.0
+// version: 0.2.0
 // guid: c47aa7f0-c3dd-4812-be18-cf98993128e6
-// last-edited: 2026-11-22
+// last-edited: 2026-12-06
 
 // The Activity page's shell half (F9-05): the runs panel, the feed, the filters, the
 // pins, the URL state, the digests, the compact control and the undo dialog, over
@@ -12,7 +12,7 @@
 // literals ('queued', 'completed', 'failed', 'canceled', 'running', 'interrupted_ask');
 // seams.d/F9-05-activity.md lists each for the tasks flip. Moved from
 // pages/ActivityLog.tsx unchanged apart from where each dependency comes from.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import {
   Alert,
@@ -549,6 +549,35 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
     scheduleLogScroll();
   }, [latestLogEvent, expandedOpId, scheduleLogScroll]);
 
+  // Live lines of the expanded op while it runs. Core's task routes have no event
+  // stream yet (F6), so nothing pushes latestLogEvent: the log is re-read on the
+  // ops poll's cadence while the op is live and auto-refresh is on, and stops
+  // once it settles (a final read catches its last lines).
+  const expandedIsLive = useMemo(
+    () => !!expandedOpId && liveOps.some((o) => o.id === expandedOpId),
+    [expandedOpId, liveOps]
+  );
+  const wasLiveRef = useRef(false);
+  useEffect(() => {
+    if (!expandedOpId) {
+      wasLiveRef.current = false;
+      return;
+    }
+    if (!expandedIsLive) {
+      if (wasLiveRef.current) {
+        wasLiveRef.current = false;
+        loadOperationLogs(expandedOpId).catch(() => {});
+      }
+      return;
+    }
+    wasLiveRef.current = true;
+    if (!autoRefresh) return;
+    const t = window.setInterval(() => {
+      loadOperationLogs(expandedOpId).catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [expandedOpId, expandedIsLive, autoRefresh, loadOperationLogs]);
+
   // Load sources. Pass silent=true from the auto-refresh tick so it can be
   // dropped rather than stacked when the previous one has not returned.
   const loadSources = useCallback(
@@ -934,7 +963,7 @@ export function ActivityLogFrame({ bindings }: { bindings: ActivityBindings }) {
     });
   };
 
-  // Discard deletes the run's record outright (DELETE /operations/v2/:id/record)
+  // Discard deletes the run's record outright (DELETE /api/core/v1/tasks/runs/{id})
   // — not a cancel. An interrupted row is either one the server may still
   // resume on the next restart or one it has already dropped; both are
   // finished from the user's point of view, and removing the record is the

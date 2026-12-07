@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/ai_journal_prune_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 27ded651-bee8-45c3-a464-9159918a1f1f
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -121,8 +121,8 @@ func TestPruneAIJournalDef_Shape(t *testing.T) {
 	if def.ConcurrencyKey != PruneAIJournalDefID {
 		t.Errorf("ConcurrencyKey = %q", def.ConcurrencyKey)
 	}
-	if def.ResumePolicy != sdk.ResumeDrop || !def.Cancellable {
-		t.Errorf("ResumePolicy=%v Cancellable=%v; want drop + cancellable", def.ResumePolicy, def.Cancellable)
+	if def.ResumePolicy != sdk.ResumeRequeue || !def.Cancellable {
+		t.Errorf("ResumePolicy=%v Cancellable=%v; want requeue + cancellable", def.ResumePolicy, def.Cancellable)
 	}
 	reg := &capRegistry{}
 	if err := New(nil).Register(reg); err != nil {

@@ -1,11 +1,13 @@
 // file: core/internal/executor/errors.go
-// version: 1.3.1
+// version: 1.4.2
 // guid: ee118157-68ed-4213-be77-f44028207038
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package executor
 
-import "errors"
+import (
+	"errors"
+)
 
 // The executor's own refusals. They live here, not in core/tasks, until the
 // HTTP mapping (F2-05: 404 tasks.unknown_kind, 403 tasks.actor_not_permitted,
@@ -18,11 +20,11 @@ var (
 	// ErrHeld: a mutation of a run whose module is disabled (5T.3.11: 409
 	// tasks.held). Held runs are read-only while the process runs.
 	ErrHeld = errors.New("executor: the run's module is disabled; the run is held and read-only")
-	// ErrNotPermitted: the stamped actor may not start, cancel, decide or
-	// pause; a body's child start is outside its module's reach or an option
-	// restamps the child (403; tasks.actor_not_permitted for a module system
-	// actor).
-	ErrNotPermitted = errors.New("executor: actor not permitted")
+	// ErrIdempotencyConflict: a start names an idempotency key another principal
+	// (or the same actor under other grants) first used within the key's TTL. The
+	// first principal's run is never handed to this one, and nothing is started
+	// (409 tasks.idempotency_conflict).
+	ErrIdempotencyConflict = errors.New("executor: the idempotency key was first used by another principal")
 	// ErrPlanRequired: a Live start of a kind whose Approval.PlanRequired is
 	// set names no plan_ref, or a Fixer apply run names none (it applies
 	// nothing).
@@ -30,20 +32,9 @@ var (
 	// ErrInvalidPriority: a start names a priority past PrioritySystem, or
 	// PrioritySystem on a module kind (core-only, tasks.PrioritySystem).
 	ErrInvalidPriority = errors.New("executor: priority out of range or reserved for core kinds")
-	// ErrPlanInvalid: plan_ref does not name a succeeded Preview run of the
-	// same kind.
-	ErrPlanInvalid = errors.New("executor: plan_ref does not name a succeeded preview run of this kind")
-	// ErrPlanTooOld: the plan finished longer ago than Approval.MaxPlanAge.
-	ErrPlanTooOld = errors.New("executor: the plan is older than the kind's maximum plan age")
 	// ErrApprovalRequired: a start names a plan_ref without coming through
 	// Approve; a plan's apply run starts only there.
 	ErrApprovalRequired = errors.New("executor: a run of a plan starts only through Approve")
-	// ErrPlanRejected: Approve of a plan that was rejected, or an apply run
-	// of one.
-	ErrPlanRejected = errors.New("executor: the plan was rejected")
-	// ErrPlanDecided: approve or reject of a plan that was already approved.
-	// A plan is decided once (a rejected one gives ErrPlanRejected).
-	ErrPlanDecided = errors.New("executor: the plan was already approved")
 	// ErrNoApproval: a Live run that names a plan has no approval record of
 	// that plan, or the plan carries no approval; it applies nothing (fail
 	// closed).
@@ -51,8 +42,6 @@ var (
 	// ErrReservedCheckpoint: a checkpoint name in the executor's reserved
 	// "core." namespace.
 	ErrReservedCheckpoint = errors.New("executor: checkpoint names starting with core. are reserved")
-	// ErrRowNotInPlan: Approve names a row the plan does not hold.
-	ErrRowNotInPlan = errors.New("executor: approved row is not in the plan")
 	// ErrAwaitSelfBlocked: rc.Await on a queued child that can never start
 	// while the awaiting run is running, because its ConcurrencyKey equals the
 	// run's, its write set overlaps the run's, or its NotWhile names the run's

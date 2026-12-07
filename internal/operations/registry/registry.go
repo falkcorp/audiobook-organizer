@@ -1,7 +1,7 @@
 // file: internal/operations/registry/registry.go
-// version: 3.62.0
+// version: 3.64.1
 // guid: f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c
-// last-edited: 2026-12-04
+// last-edited: 2026-12-06
 
 package registry
 
@@ -126,6 +126,14 @@ type Registry struct {
 	inflightMu    sync.Mutex
 	inflightUnreg func()
 	zombieUnreg   func()
+
+	// onCore, when set (SetTasksOnCore, before Start), means ABO's runs live in
+	// core's task store (the F5-18 tasks flip): EnqueueOp starts the def's
+	// native kind through it and writes nothing, Start launches no dispatcher,
+	// resume or batch reload, and no def is written to op_definitions_v2. Every
+	// one of those writes lands in a family the flip retired. Atomic: set
+	// before Start, and a test may wrap it while the server runs.
+	onCore atomic.Pointer[StartForward]
 
 	// shuttingDown is flipped at the top of Shutdown so the abandoned-run
 	// watchdog in executeRun stops spawning replacement workers. Without
@@ -657,6 +665,10 @@ func (r *Registry) SetPluginMaxConcurrent(plugin string, max int) {
 // resumeAfterStartup is called first (synchronously in a goroutine context)
 // to re-queue or drop ops that were in-flight at the last shutdown.
 func (r *Registry) Start(ctx context.Context) {
+	if r.onCore.Load() != nil {
+		r.logger.Info("registry: runs are core's (tasks flip); HEAD's dispatcher is not started")
+		return
+	}
 	r.logger.Info("registry: starting", "workers", r.workers)
 	trackLiveRegistry(r)
 	r.registerOpsGauges()
@@ -976,6 +988,13 @@ func (r *Registry) upsertDefToDB(def OperationDef) error {
 func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts ...EnqueueOption) (string, error) {
 	def, ok := r.lookupDef(defID)
 	if !ok {
+		// Under the tasks flip step 4b deletes plugins' HEAD defs package by
+		// package, so a caller still starting one by HEAD ID (a dedup or
+		// acoustid button) reaches core through the forward, which resolves
+		// the ID with kindrename and refuses one that names no native kind.
+		if fwd := r.onCore.Load(); fwd != nil {
+			return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
+		}
 		return "", fmt.Errorf("registry: unknown defID %q", defID)
 	}
 	// Past this line only the canonical ID exists: a caller that sent a former
@@ -1018,6 +1037,13 @@ func (r *Registry) EnqueueOp(ctx context.Context, defID string, params any, opts
 		if err := def.StartPrecondition(ctx, *eopts); err != nil {
 			return "", err
 		}
+	}
+
+	// Under the tasks flip core runs the op: forwarded after the precondition,
+	// so a start HEAD's definition refuses (the diagnostics export with no
+	// account, AUTH-OFF-EXPORT) is refused on core too.
+	if fwd := r.onCore.Load(); fwd != nil {
+		return r.enqueueOnCore(ctx, *fwd, defID, params, opts)
 	}
 
 	// --- M3 Batching: intercept before ConcurrencyKey dedupe ---

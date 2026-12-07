@@ -1,7 +1,7 @@
 // file: internal/scheduler/extra_ops.go
-// version: 1.32.0
+// version: 1.32.1
 // guid: a9b8c7d6-e5f4-3210-fedc-ba9876543210
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // extra_ops registers the OperationDef for the scheduler task that previously
 // used the legacy triggerOperation / triggerOperationWithID helpers.  The def
@@ -85,9 +85,11 @@ func (r *ExtraOpsRegistrar) metadataUpgradeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "scheduler.metadata-upgrade",
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
+		// ResumeRequeue: an upgraded book is no longer eligible and the sweep persists its
+		// own cursor, so a re-run after a restart just continues the sweep.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "scheduler.metadata-upgrade",
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
 		// Audible and generic network: the search queries every metadata
 		// provider. OpenAI: the search may LLM-rerank its candidates.
 		Capabilities: []opsregistry.Capability{

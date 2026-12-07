@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/import_state_fixer.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8d3f6a21-5c47-4e90-b2a8-71e0c94d5b36
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
 )
@@ -158,7 +157,7 @@ func (f *importStateFixer) seriesNameOf(st FixerStores, b database.BookCore) (st
 
 // Plan lists every book with no library state, applicable and held alike. It
 // is the dry run: nothing is written.
-func (f *importStateFixer) Plan(ctx context.Context, _ json.RawMessage, _ registry.Reporter) ([]repairs.Row, error) {
+func (f *importStateFixer) Plan(ctx context.Context, _ json.RawMessage, _ repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil || st.OpsStore() == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -191,7 +190,7 @@ func (f *importStateFixer) Plan(ctx context.Context, _ json.RawMessage, _ regist
 // Replan reads the book again. A book that gained a state, was retired or was
 // deleted since comes back held with a different fingerprint, which the engine
 // reports as changed_since_plan.
-func (f *importStateFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *importStateFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil || st.OpsStore() == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

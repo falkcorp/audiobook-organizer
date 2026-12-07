@@ -1,7 +1,7 @@
 // file: internal/server/series_writers_writeset_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6c0d8f3e-2b71-4a95-9e4d-73a1c5f20b86
-// last-edited: 2026-10-11
+// last-edited: 2026-12-07
 
 package server
 
@@ -16,13 +16,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 )
 
 // TestSeriesWriters_WriteSetKeepsPruneAndApplyAwayFromNormalize runs the REAL
-// registered defs of repairs.apply (whose series prune fixer repoints books
-// and deletes series rows) and dedup.series-prune through a dispatcher, each
-// beside the real dedup.series-normalize: while one runs, the other must stay
+// registered def of dedup.series-prune through a dispatcher beside the real
+// dedup.series-normalize (repairs.apply's rows left with its HEAD def at F5-18
+// step 4b; its native apply kinds declare their writes as Effects): while one runs, the other must stay
 // queued, and it must run once the first ends. Only Run is swapped (a blocker
 // and a counter); everything the dispatcher's gates read -- Writes,
 // ConcurrencyKey, Plugin -- is the registered def's. The two ops have
@@ -37,9 +36,7 @@ func TestSeriesWriters_WriteSetKeepsPruneAndApplyAwayFromNormalize(t *testing.T)
 		return d
 	}
 	for _, tc := range []struct{ blocker, contender string }{
-		{repairs.ApplyOpID, "dedup.series-normalize"},
 		{"dedup.series-prune", "dedup.series-normalize"},
-		{"dedup.series-normalize", repairs.ApplyOpID},
 		{"dedup.series-normalize", "dedup.series-prune"},
 	} {
 		t.Run(tc.blocker+"_then_"+tc.contender, func(t *testing.T) {

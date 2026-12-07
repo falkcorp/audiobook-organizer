@@ -1,0 +1,3 @@
+### Fixed
+
+- F5-18 flip branch: HEAD's launch routes and event subscribers still enqueued through HEAD's op registry, which writes the operation rows the tasks flip retired, so 19 buttons (dedup, series, diagnostics, the maintenance window's run, account merge and unmerge, and others) answered 500. Under the flip the registry now forwards each enqueue to the operation's native kind on core's executor (HEAD's dry_run and apply params become the run's mode), and HEAD's dispatcher, its definition writes and its task scheduler's timers no longer start. The bridge goes away when step 4 rewires the callers.

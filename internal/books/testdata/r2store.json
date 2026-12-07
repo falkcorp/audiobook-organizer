@@ -1,10 +1,8 @@
 {
   "command": "go test -count=1 -tags regen_r2fixture -run TestRegenerateR2Fixture ./internal/books/",
   "build_dir": "/tmp/r2store-generator",
-  "books_version": 70,
+  "books_version": 71,
   "topped_up": [
-    "books.tasks-cutover",
-    "books.log-cutover",
     "books.integrations-cutover"
   ],
   "files": [
@@ -14,19 +12,19 @@
     },
     {
       "path": "db/audiobooks.pebble.storage-levels",
-      "sha256": "5fdf9eb3c462a63fc96c465788cbfcdc0237de93462f55d58d8b7d11bfcac0e0"
+      "sha256": "fb7c962fecd9ded9519105bd062c6ca0eb51abe7daa0520c166abb4f79a2657b"
     },
     {
       "path": "db/audiobooks.pebble/000016.sst",
-      "sha256": "6c39da872352d702493c97cb00c94d88d535dcc484e592fe7248ca83d6324480"
+      "sha256": "a2a34167caf591d4a1dc63d8e285cd33a1d11ffa433022bf594b1eccd22ce86a"
     },
     {
       "path": "db/audiobooks.pebble/000018.sst",
-      "sha256": "050d2003a4a2584ff75ec2de5013df14b0262a08474cacdc3734158b015c9d1e"
+      "sha256": "4607fd73b4a51848b6a8fda530c508ad758c1c8ddc74f2f55da65917630c30e3"
     },
     {
       "path": "db/audiobooks.pebble/000020.log",
-      "sha256": "9c4bd75941c8943617460b4114042bd6a650d553398736069138847289317a8e"
+      "sha256": "911fb8c36b10015a3e1bd5fa5c8bfcc11f56c5c8177ac1719ef6280a654db291"
     },
     {
       "path": "db/audiobooks.pebble/LOCK",
@@ -34,15 +32,15 @@
     },
     {
       "path": "db/audiobooks.pebble/MANIFEST-000013",
-      "sha256": "80aacaed356942aeb01393e71085577dbc85d80b6b974790a6c59038eb083fca"
+      "sha256": "3422c8c9d87f8f1e4c5bb75252d35d5a245db5c5c0cdd14a2cf3df45b71d59a6"
     },
     {
       "path": "db/audiobooks.pebble/MANIFEST-000019",
-      "sha256": "5ef47f6227a2f0a4ec7a7a1dafc008d2778e577b76527c098884933c4536cd9a"
+      "sha256": "25a86f3809ad6842eae4e3f3ec4d6521228f97fae8938a0758a1881dd1078247"
     },
     {
       "path": "db/audiobooks.pebble/OPTIONS-000021",
-      "sha256": "364080126840e12ddef25b215a5db69bc1d6909772f7484637d7a81c967fbb35"
+      "sha256": "96e4737fba483d5d1d554bf4028d742e9a6c1037ee6a6c72911865ea5ea95e0f"
     },
     {
       "path": "db/audiobooks.pebble/marker.format-version.000012.024",
@@ -82,7 +80,7 @@
     },
     {
       "path": "state/secrets.keyring",
-      "sha256": "06395c3a48d266155f123791f93bedbfcfd6a4efc4f594d8ee8a819214919398"
+      "sha256": "35e561b9c35c1068e698dc83d23060e390eb465f76d0d139a39351c976ee7e57"
     }
   ]
 }

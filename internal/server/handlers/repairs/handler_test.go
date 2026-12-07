@@ -1,7 +1,7 @@
 // file: internal/server/handlers/repairs/handler_test.go
-// version: 1.10.3
+// version: 1.10.4
 // guid: 8e3f6b21-7c94-4a0d-9b52-2d1a8e5c7f36
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -47,10 +47,10 @@ func (f stubFixer) Description() string { return "stub fixer" }
 func (f stubFixer) Meta() repairs.Meta {
 	return repairs.Meta{Group: f.group, Rank: f.rank, Summary: "Stub summary of " + f.id, APIOnly: f.apiOnly}
 }
-func (f stubFixer) Plan(context.Context, json.RawMessage, opsregistry.Reporter) ([]repairs.Row, error) {
+func (f stubFixer) Plan(context.Context, json.RawMessage, repairs.Reporter) ([]repairs.Row, error) {
 	return nil, nil
 }
-func (f stubFixer) Replan(_ context.Context, _ json.RawMessage, r repairs.Row, _ opsregistry.Reporter) (repairs.Row, error) {
+func (f stubFixer) Replan(_ context.Context, _ json.RawMessage, r repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	return r, nil
 }
 func (f stubFixer) Apply(context.Context, *repairs.Writer, repairs.Row) error { return nil }

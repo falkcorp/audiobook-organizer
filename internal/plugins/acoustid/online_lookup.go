@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/online_lookup.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 6e7f8091-a2b3-c4d5-e6f7-08192a3b4c5d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -18,7 +18,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // onlineLookupKind is rule R3's native kind for acoustid.lookup-online.
@@ -121,48 +120,11 @@ type OnlineLookupParams struct {
 	Limit int `json:"limit,omitempty"`
 }
 
-func (p *Plugin) onlineLookupDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.lookup-online",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "Look up fingerprints on AcoustID.org",
-		Description:     onlineLookupHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.online",
-		Cancellable:     true,
-		Timeout:         24 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runOnlineLookup,
-	}
-}
-
 // onlineLookupPrintUsable reports whether f's stored whole-file print may be
 // sent to AcoustID: only prints written under the current encoding
 // (fingerprint.PrintEncodingVersion). Legacy rows hold misdecoded bytes.
 func onlineLookupPrintUsable(f *database.BookFileCore) bool {
 	return f.HasCurrentPrint()
-}
-
-func (p *Plugin) runOnlineLookup(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
-	_, err := onlineLookupCore(ctx, params, p.headOnlineLookupEnv(reporter))
-	return err
-}
-
-// headOnlineLookupEnv is HEAD's env: the plugin's store for reads and the write,
-// and HEAD's own config and client. A plugin with no store hands the core a nil
-// Store, which it refuses with HEAD's message.
-func (p *Plugin) headOnlineLookupEnv(reporter sdk.Reporter) onlineLookupEnv {
-	env := onlineLookupEnv{kindEnv: headEnv(reporter, true), Lookup: LookupDeps{}.hooks()}
-	if p.store != nil {
-		env.Store = p.store
-		env.Writer = headKindWriter{store: p.store}
-	}
-	return env
 }
 
 // onlineLookupCore is the body of runOnlineLookup, shared by both shells. params

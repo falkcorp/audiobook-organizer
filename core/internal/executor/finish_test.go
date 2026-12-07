@@ -1,7 +1,7 @@
 // file: core/internal/executor/finish_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: c41f8d27-6a0b-4e93-b5d8-0f3a7e92c614
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package executor
 
@@ -614,8 +614,8 @@ func TestFinishOnly_KeepsTheDecidePermissionGate(t *testing.T) {
 		withPrincipal(o)
 	}
 	h, id := interruptedArchive(t, edit, second)
-	if err := h.x.Decide(asUser("joker", "arkham:run"), id, tasks.DecideFinish); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("decide finish without the scope: %v, want ErrNotPermitted", err)
+	if err := h.x.Decide(asUser("joker", "arkham:run"), id, tasks.DecideFinish); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("decide finish without the scope: %v, want tasks.ErrNotPermitted", err)
 	}
 	if r := h.get(id); r.State != tasks.StateAwaitingDecision || r.FinishOnly {
 		t.Fatalf("a refused decision left the run %s (finish-only %v)", r.State, r.FinishOnly)
@@ -667,7 +667,7 @@ func TestFinishOnly_IsNotAFoldTarget(t *testing.T) {
 	for _, state := range []tasks.RunState{tasks.StateQueued, tasks.StateRunning} {
 		t.Run(string(state), func(t *testing.T) {
 			h, id := foldRigFinishOnly(t, state)
-			ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+			ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -685,7 +685,7 @@ func TestFinishOnly_IsNotAFoldTarget(t *testing.T) {
 		}, nil); err != nil {
 			t.Fatal(err)
 		}
-		ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+		ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil || !ref.Existing || ref.ID != id {
 			t.Fatalf("start beside a plain queued run: %+v, %v, want it folded into %s", ref, err, id)
 		}

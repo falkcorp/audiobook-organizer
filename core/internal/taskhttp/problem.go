@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/problem.go
-// version: 1.0.0
+// version: 1.1.2
 // guid: ccb2b806-3a12-47fa-8b5a-a89f4b2a7884
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -73,6 +73,17 @@ func forbidden(need rbac.Requirement) problem {
 	return p
 }
 
+// floorProblem is the answer to a start refused for the app's floor: 403
+// permission_denied naming the missing floor scope, or, for the auth-disabled
+// principal, 403 interactive_required with no scope (W6's AuthOffRefusal).
+func floorProblem(missing rbac.Permission, authOff bool) problem {
+	if authOff {
+		return problem{Status: http.StatusForbidden, Code: "interactive_required", Detail: "turn authentication on to start this task"}
+	}
+	return problem{Status: http.StatusForbidden, Code: "permission_denied", Required: string(missing),
+		Detail: "the app requires this scope to start the task, on top of the task's own start requirement"}
+}
+
 func invalid(fields ...fieldError) problem {
 	return problem{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Errors: fields}
 }
@@ -100,6 +111,12 @@ func mapError(err error) (problem, bool) {
 		syntax *json.SyntaxError
 		typed  *json.UnmarshalTypeError
 	)
+	if floor, ok := errors.AsType[*tasks.StartCoRequirementError](err); ok {
+		// Before ErrNotPermitted, which it unwraps to: a floor refused by the
+		// executor (a path the handler did not pre-check, or one that drifted)
+		// still names the missing scope.
+		return floorProblem(floor.Missing, floor.AuthOff), true
+	}
 	switch {
 	case errors.Is(err, executor.ErrUnknownKind):
 		return problem{Status: 404, Code: "tasks.unknown_kind", Detail: detail}, true
@@ -107,27 +124,29 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 404, Code: "tasks.run_not_found", Detail: detail}, true
 	case errors.Is(err, executor.ErrHeld):
 		return problem{Status: 409, Code: "tasks.held", Detail: detail}, true
-	case errors.Is(err, executor.ErrNotPermitted):
+	case errors.Is(err, tasks.ErrNotPermitted):
 		return problem{Status: 403, Code: "tasks.actor_not_permitted", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunActive):
 		return problem{Status: 409, Code: "tasks.run_active", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunConflict):
 		return problem{Status: 409, Code: "tasks.run_changed", Detail: detail}, true
+	case errors.Is(err, executor.ErrIdempotencyConflict):
+		return problem{Status: 409, Code: "tasks.idempotency_conflict", Detail: detail}, true
 	case errors.Is(err, executor.ErrInvalidPriority):
 		return problem{Status: 422, Code: "tasks.invalid_priority", Detail: detail}, true
 	case errors.Is(err, executor.ErrPlanRequired):
 		return problem{Status: 422, Code: "tasks.plan_required", Detail: detail}, true
 	case errors.Is(err, executor.ErrApprovalRequired):
 		return problem{Status: 422, Code: "tasks.approval_required", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanInvalid):
+	case errors.Is(err, tasks.ErrPlanInvalid):
 		return problem{Status: 422, Code: "tasks.plan_invalid", Detail: detail}, true
-	case errors.Is(err, executor.ErrRowNotInPlan):
+	case errors.Is(err, tasks.ErrRowNotInPlan):
 		return problem{Status: 422, Code: "tasks.row_not_in_plan", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanTooOld):
+	case errors.Is(err, tasks.ErrPlanTooOld):
 		return problem{Status: 409, Code: "tasks.plan_too_old", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanRejected):
+	case errors.Is(err, tasks.ErrPlanRejected):
 		return problem{Status: 409, Code: "tasks.plan_rejected", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanDecided):
+	case errors.Is(err, tasks.ErrPlanDecided):
 		return problem{Status: 409, Code: "tasks.plan_decided", Detail: detail}, true
 	case errors.Is(err, executor.ErrNoApproval):
 		return problem{Status: 409, Code: "tasks.no_approval", Detail: detail}, true
@@ -139,6 +158,10 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 503, Code: "unavailable", Detail: detail}, true
 	case errors.Is(err, tasks.ErrModeUnset):
 		return problem{Status: 400, Code: "tasks.mode_unset", Detail: detail}, true
+	case errors.Is(err, tasks.ErrDebounceLiveOnly):
+		return problem{Status: 422, Code: "tasks.debounce_live_only", Detail: detail}, true
+	case errors.Is(err, tasks.ErrDebounceParams):
+		return problem{Status: 422, Code: "tasks.invalid_params", Detail: detail}, true
 	case errors.Is(err, config.ErrLocked):
 		return problem{Status: 409, Code: "tasks.schedule_locked", Detail: detail}, true
 	case errors.Is(err, config.ErrInvalid):

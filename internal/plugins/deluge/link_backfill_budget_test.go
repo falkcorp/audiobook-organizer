@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/link_backfill_budget_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 6b1e9d34-0c7a-4f52-a8d3-5e72c9b04f81
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -74,7 +74,7 @@ func TestLinkBackfill_HashBudgetStopsHashing(t *testing.T) {
 	_, client := newFakeDelugeClient(t, ts...)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"limit":1,"max_hashed_files":3}`)
+	res, err := runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"limit":1,"max_hashed_files":3}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestLinkBackfill_HashBudgetRotationReachesLaterTorrents(t *testing.T) {
 
 	run := func(params string) (linkBackfillResult, string) {
 		hc := &hashCounter{}
-		res, err := runLink(t, &Plugin{client: client, store: store, linkHash: hc.hash}, params)
+		res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: hc.hash}, params)
 		if err != nil {
 			t.Fatalf("run %s: %v", params, err)
 		}
@@ -147,7 +147,7 @@ func TestLinkBackfill_StartAfterWrapsAndExhausts(t *testing.T) {
 	_, client := newFakeDelugeClient(t, ts...)
 
 	hc := &hashCounter{}
-	res, err := runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash},
+	res, err := runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash},
 		`{"dry_run":false,"limit":1,"max_hashed_files":3,"start_after":"`+strings.ToUpper(linkTorrentID(4))+`"}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
@@ -157,7 +157,7 @@ func TestLinkBackfill_StartAfterWrapsAndExhausts(t *testing.T) {
 	}
 
 	hc = &hashCounter{}
-	res, err = runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"limit":1,"max_hashed_files":6}`)
+	res, err = runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"limit":1,"max_hashed_files":6}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestLinkBackfill_StartAfterMustBeATorrentHash(t *testing.T) {
 	ts := unmatchedTorrents(t, f, 2)
 	fd, client := newFakeDelugeClient(t, ts...)
 	hc := &hashCounter{}
-	_, err := runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"start_after":"not-a-hash"}`)
+	_, err := runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"start_after":"not-a-hash"}`)
 	if err == nil || !strings.Contains(err.Error(), "nothing was written") {
 		t.Fatalf("err = %v, want a refusal that says nothing was written", err)
 	}
@@ -194,7 +194,7 @@ func TestLinkBackfill_HashBudgetChargesCrossSeedCheck(t *testing.T) {
 	_, client := newFakeDelugeClient(t, a, b, c)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":2}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":2}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -221,7 +221,7 @@ func TestLinkBackfill_HashBudgetAlwaysExaminesFirstTorrent(t *testing.T) {
 	_, client := newFakeDelugeClient(t, big, next)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":2}`)
+	res, err := runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":2}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestLinkBackfill_HashBudgetStopsAtFirstThatDoesNotFit(t *testing.T) {
 	_, client := newFakeDelugeClient(t, small, big, cheap)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":3}`)
+	res, err := runLink(t, &headPlugin{client: client, store: newLinkMock(), linkHash: hc.hash}, `{"dry_run":false,"max_hashed_files":3}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestLinkBackfill_NextStartAfterIgnoresLinkedTorrents(t *testing.T) {
 	row.DelugeHash = linkTorrentID(1)
 	_, client := newFakeDelugeClient(t, linked, pending)
 
-	res, err := runLink(t, &Plugin{client: client, store: newLinkMock(row)}, `{"dry_run":false,"limit":1,"max_hashed_files":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: newLinkMock(row)}, `{"dry_run":false,"limit":1,"max_hashed_files":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestLinkBackfill_LimitStillNamesItsOwnDeferral(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-a", "a.mp3", ca), f.libraryRow("bf-b", "b.mp3", cb))
 	_, client := newFakeDelugeClient(t, a, b)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -325,7 +325,7 @@ func (c *fakeLinkClock) hash(path string) (string, error) {
 	return filehash.BookFileHash(path)
 }
 
-func runLinkCtx(t *testing.T, ctx context.Context, p *Plugin, params string) (linkBackfillResult, error) {
+func runLinkCtx(t *testing.T, ctx context.Context, p *headPlugin, params string) (linkBackfillResult, error) {
 	t.Helper()
 	r := &linkTestReporter{}
 	err := p.runLinkBackfill(ctx, json.RawMessage(params), r)
@@ -362,7 +362,7 @@ func TestLinkBackfill_DeadlineStopsAdmittingAndWrites(t *testing.T) {
 		clock.now.Store(start.UnixNano())
 		ctx, cancel := context.WithDeadline(context.Background(), start.Add(time.Hour))
 		defer cancel()
-		res, err := runLinkCtx(t, ctx, &Plugin{client: client, store: store, linkHash: clock.hash, linkNow: clock.Now, linkRoundFiles: 1}, params)
+		res, err := runLinkCtx(t, ctx, &headPlugin{client: client, store: store, linkHash: clock.hash, linkNow: clock.Now, linkRoundFiles: 1}, params)
 		if err != nil {
 			t.Fatalf("run %s: %v", params, err)
 		}
@@ -412,7 +412,7 @@ func TestLinkBackfill_RoundsCoverWholeListing(t *testing.T) {
 	_, client := newFakeDelugeClient(t, ts...)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: store, linkHash: hc.hash, linkRoundFiles: 2}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: hc.hash, linkRoundFiles: 2}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -433,7 +433,7 @@ func TestLinkBackfill_LimitAndBudgetTogetherDeferByLimit(t *testing.T) {
 	store := newLinkMock(rows...)
 	_, client := newFakeDelugeClient(t, ts...)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"limit":1,"max_hashed_files":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"limit":1,"max_hashed_files":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestLinkBackfill_NoTorrentsSkipsLibraryScan(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

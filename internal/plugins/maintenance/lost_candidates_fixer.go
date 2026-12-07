@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/lost_candidates_fixer.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 0583655e-5bf4-4704-8046-c880bf7522b6
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,8 +19,8 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // lostCandidatesFixerID is the Repairs-lane id of the lost-candidates fixer.
@@ -121,7 +121,7 @@ type lostCandidateInput struct {
 
 // Plan lists every live, unapplied book whose latest fetch matched and whose
 // candidate cache is empty now.
-func (f *lostCandidatesFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *lostCandidatesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store, cache := st.OpsStore(), st.MetadataCacheStore()
 	if store == nil || cache == nil {
@@ -150,7 +150,7 @@ func (f *lostCandidatesFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 	keep := make([]bool, len(cands))
 	var done atomic.Int64
 	// Each worker writes only rows[i] and keep[i] for its own i.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		in := cands[i]
 		entry, gerr := cache.GetMetadataCache(in.book.ID)
@@ -170,9 +170,9 @@ func (f *lostCandidatesFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 		}
 		rows[i], keep[i] = r, true
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Lost candidates %d/%d", done.Load(), total) },
 	})
 	if runErr != nil && ctx.Err() != nil {
@@ -190,7 +190,7 @@ func (f *lostCandidatesFixer) Plan(ctx context.Context, _ json.RawMessage, rep r
 // Replan re-reads the book, its latest outcome and its cache row. A book that
 // was applied, refetched or deleted since comes back skipped with a different
 // fingerprint (changed_since_plan).
-func (f *lostCandidatesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *lostCandidatesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store, cache := st.OpsStore(), st.MetadataCacheStore()
 	if store == nil || cache == nil {

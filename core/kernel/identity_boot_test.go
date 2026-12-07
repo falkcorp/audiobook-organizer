@@ -55,7 +55,7 @@ func identityHost(t *testing.T) (*swapHost, Config) {
 func TestIdentityBoot_SwitchOnClaimsTheIdentityOwners(t *testing.T) {
 	h, c := identityHost(t)
 	k := h.mustBoot(c)
-	want := []storage.Owner{"core/audit", "core/tasks", configOwnerSpec().Owner, secretsOwnerID, authstore.Owner, rbacstore.Owner, journal.Owner, "alfred"}
+	want := []storage.Owner{"core/audit", "core/tasks", logOwnerSpec().Owner, configOwnerSpec().Owner, secretsOwnerID, authstore.Owner, rbacstore.Owner, journal.Owner, "alfred"}
 	if got := ownerIDs(k); !slices.Equal(got, want) {
 		t.Fatalf("storageOwners = %v, want %v", got, want)
 	}
@@ -89,7 +89,7 @@ func TestIdentityBoot_SwitchOffBuildsNone(t *testing.T) {
 	if k.ident != nil {
 		t.Errorf("the switch-off boot built identity state: %+v", k.ident)
 	}
-	imp := k.importers().values()
+	imp := k.importers().valuesFor("alfred")
 	if err := imp.Auth.ImportInviteAllow(nil, "x@gotham.example.test"); !errors.Is(err, module.ErrImporterNotBound) {
 		t.Errorf("Importers.Auth on a switch-off boot = %v, want ErrImporterNotBound", err)
 	}
@@ -108,7 +108,7 @@ func TestIdentityBoot_NoSecretStoreFailsTheBoot(t *testing.T) {
 // identity importer, Audit included, refuses with ErrImporterNotBound and
 // stages nothing.
 func TestLateImporters_IdentityRefusesBeforeBind(t *testing.T) {
-	imp := (&lateImporters{}).values()
+	imp := (&lateImporters{}).valuesFor("alfred")
 	ctx := context.Background()
 	calls := map[string]error{
 		"ImportUser":        imp.Auth.ImportUser(nil, &auth.User{}, ""),
@@ -146,7 +146,7 @@ func TestIdentityBoot_ImportersForwardToTheServiceStores(t *testing.T) {
 func importersForwardToTheServiceStores(t *testing.T, k *Kernel) {
 	t.Helper()
 	ctx := t.Context()
-	imp := k.importers().values()
+	imp := k.importers().valuesFor("alfred")
 	if u, r, _ := k.importers().identity(); u != k.ident.users || r != k.ident.roles {
 		t.Fatalf("the bound importers are not the identity boot's store instances: %v, %v", u, r)
 	}

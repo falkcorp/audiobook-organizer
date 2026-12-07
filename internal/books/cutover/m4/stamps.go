@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/stamps.go
-// version: 1.0.1
+// version: 1.1.0
 // guid: 3c8e51b7-0d94-4f62-a1e3-9b27d5c40f18
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4
 
@@ -194,7 +194,7 @@ func (m *Migration) stepSubjectStamps(ctx context.Context, kv storage.KV, w *dat
 			// exactly a requirement that is not met.
 			w.Count(OutcomeStampStale)
 			m.dropped.Add(1)
-			if err := w.Delete(row.Key); err != nil {
+			if err := m.droppedRow(w, row.Key); err != nil {
 				return err
 			}
 			continue
@@ -204,7 +204,7 @@ func (m *Migration) stepSubjectStamps(ctx context.Context, kv storage.KV, w *dat
 			stamped[t] = true
 			order = append(order, t)
 		}
-		if err := w.Delete(row.Key); err != nil {
+		if err := m.importedRow(w, row.Key); err != nil {
 			return err
 		}
 	}
@@ -216,7 +216,12 @@ func (m *Migration) stepSubjectStamps(ctx context.Context, kv storage.KV, w *dat
 		w.Count(OutcomeStamp)
 	}
 	if found {
-		return w.Delete(depKey)
+		// The deprecation row is read to judge the completions: it is carried
+		// by the stamps when there are any, deleted by rule when there are none.
+		if len(order) > 0 {
+			return m.importedRow(w, depKey)
+		}
+		return m.droppedRow(w, depKey)
 	}
 	return nil
 }
@@ -283,5 +288,5 @@ func (m *Migration) stepDeprev(ctx context.Context, kv storage.KV, w *datamigrat
 	}
 	m.dropped.Add(1)
 	w.Count(OutcomeStampStale)
-	return w.Delete(kv.Key)
+	return m.droppedRow(w, kv.Key)
 }

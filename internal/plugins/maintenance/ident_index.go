@@ -1,20 +1,19 @@
 // file: internal/plugins/maintenance/ident_index.go
-// version: 1.3.3
+// version: 1.3.5
 // guid: 90d81b9d-7102-4e21-a4ac-e55a95d3922c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -51,30 +50,6 @@ type identIndexRebuilder interface {
 	RebuildIdentIndex(ctx context.Context) (database.IdentRebuildStats, error)
 }
 
-func (p *Plugin) identIndexRebuildDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          database.IdentIndexRebuildOpID,
-		Preview:     sdk.PreviewSpec{Params: opmode.DryRunParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Identification index rebuild",
-		Description: "Manual rebuild of the book identification index (ident:state: and ident:by: rows and " +
-			"their in-memory counts) that the Library's ident: filter and the review summary's ident_counts " +
-			"read. Every boot already builds or reconciles it and retries a failure, so this is the manual " +
-			"handle for the same repair. Preview by default: reports the books whose state is wrong, the " +
-			"orphan rows and keys, and the counter drift, writes nothing. With dry_run=false it rebuilds; " +
-			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
-			"book or metadata cache rows.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.ident-index",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runIdentIndexRebuild,
-	}
-}
-
 // identIndexEnv is what the core needs from its engine (rules R2 and R10).
 type identIndexEnv struct {
 	t6g4Base
@@ -86,34 +61,6 @@ type identIndexEnv struct {
 type t6g4IdentIndexView struct {
 	t6g4IdentReads
 	t6g4IdentWrites
-}
-
-// runIdentIndexRebuild is the v2 shell around runIdentIndexRebuildCore (rule R2
-// item 2).
-func (p *Plugin) runIdentIndexRebuild(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params opmode.DryRunParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("decode params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(database.IdentIndexRebuildOpID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	r, ok := database.AsCapability[identIndexRebuilder](store)
-	if !ok {
-		return fmt.Errorf("cannot run: store is %T, which has no identification index "+
-			"(and no store in its decorator chain does)", store)
-	}
-	_, err = p.runIdentIndexRebuildCore(ctx, struct{}{}, identIndexEnv{
-		t6g4Base: t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: store, deps: p.deps, ident: r}, headT6G4Writer{store: store, ident: r}),
-	})
-	return err
 }
 
 // identIndexNativeParams is the native run's params: none of its own, and the
@@ -136,9 +83,11 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
 			"book or metadata cache rows.",
 		// HEAD declares books; the rebuild writes ident: index rows (indexes).
-		Effects:        tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero after a restart: the rebuild is idempotent (a row already correct is
+		// not rewritten), and boot reconciles the index anyway.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.ident-index"),
 		Timeout:        30 * time.Minute,

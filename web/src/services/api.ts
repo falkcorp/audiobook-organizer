@@ -1,7 +1,7 @@
 // file: web/src/services/api.ts
-// version: 2.216.0
+// version: 2.217.2
 // guid: a0b1c2d3-e4f5-6789-abcd-ef0123456789
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // API service layer for audiobook-organizer backend
 // Provides typed functions for all backend endpoints
@@ -20,8 +20,8 @@ import {
   type SecretStatus,
   type SecretWrites,
 } from './configView';
-import { isSettled } from '../generated/ops';
-import type { OperationV2Status } from '../generated/ops';
+import { isSettled, type OperationV2Status } from '../utils/runStatus';
+import { ApiTimeoutError } from '@mediacore/api-client';
 import type {
   ApplyResult as RepairApplyResult,
   Row as RepairRow,
@@ -32,6 +32,7 @@ import type {
 
 import { ApiError } from './apiError';
 import * as coreIdentity from './coreIdentity';
+import * as coreTasks from './coreTasks';
 
 export { ApiError };
 
@@ -637,42 +638,46 @@ export interface OperationLog {
 }
 
 /**
- * OperationV2Status (every status the v2 registry can write to an operation
- * row, plus the legacy spellings accepted on read) is generated from the Go
- * run-status table in internal/operations/state/state.go. Never hand-edit the
- * union here: a status added on the Go side only reaches the web by
- * regenerating web/src/generated/ops.ts (`make generate-ops`), and `make ci`
- * fails while that file is stale.
+ * OperationV2Status is the SPA's run-status vocabulary (utils/runStatus.ts).
+ * Every run now comes from core's task routes; services/coreTasks maps core's
+ * run state to one of these names at the boundary (legacyStatusOf), so the
+ * pages keep the literals they always compared against.
  */
-export type { OperationV2Status } from '../generated/ops';
+export type { OperationV2Status } from '../utils/runStatus';
 
 /**
- * isOperationTerminal reports whether a poller must stop: the generated
- * isSettled, i.e. the strict terminal statuses plus every interrupted* status.
- * A deploy-quiesced scan is settled (it will not move again in this session)
- * even though the boot sweep may resume it later, so a poller that waited for
- * it would spin until the next deploy.
+ * isOperationTerminal reports whether a poller must stop: isSettled, i.e. the
+ * strict terminal statuses plus every interrupted* status. A deploy-quiesced
+ * scan is settled (it will not move again in this session) even though core may
+ * re-queue it later, so a poller that waited for it would spin until then.
  *
  * Kept as a named function rather than a bare re-export so the callers and the
  * tests that vi.mock this module keep one stable seam.
- *
- * Takes a plain string rather than OperationV2Status because the legacy
- * Operation shape types status as string, and getOperationStatus casts a v2
- * record into it.
  */
 export function isOperationTerminal(status: string): boolean {
   return isSettled(status);
 }
 
-// Operations V2 (UOS-05: new timeline endpoint)
+/**
+ * One run as the SPA's operation row. Built from core's run view by
+ * operationFromRun; the field names are the ones the pages were written
+ * against when runs came from HEAD's v2 registry.
+ */
 export interface OperationV2 {
   id: string;
+  /** The HEAD def id the run's kind maps back to (coreTasks.defIdForRun). */
   def_id: string;
+  /** The core kind the run carries. */
+  kind?: string;
+  /** "preview" or "live". */
+  mode?: string;
+  /** The kind's module segment ("books", "core"). */
   plugin: string;
+  /** The def id: operationDisplayName turns it into the curated label. */
   display_name: string;
   status: OperationV2Status;
   priority: number;
-  /** 0 = alert (bell + activity), 1 = activity only */
+  /** 0 = alert (bell + activity), 1 = activity only: core's run notify ("alert" | "activity"). */
   notify_level: number;
   progress_current: number | null;
   progress_total: number | null;
@@ -684,137 +689,116 @@ export interface OperationV2 {
   queued_at: string;
   started_at: string | null;
   completed_at: string | null;
+  /**
+   * Why a failed or timed-out run ended: core's stored error text when the caller
+   * may read it (core:users.view), else core's reason token.
+   */
   error_message: string | null;
   resume_count: number;
   trace_id: string | null;
   span_id: string | null;
-  /** True on an interrupted_ask row whose definition can take the third
-   *  decision, "Finish without resuming" (finishOperation). The server computes
-   *  it so the button and the refusal agree; absent means false. */
+  /** True while the run awaits a decision: "Finish without resuming" is offered. */
   can_finish?: boolean;
 }
 
-export interface OperationTimelineResponse {
-  operations: OperationV2[];
+/** One core run as the SPA's operation row. */
+export function operationFromRun(run: coreTasks.TaskRunWire): OperationV2 {
+  const defId = coreTasks.defIdForRun(run.kind, run.mode);
+  const dot = run.kind.indexOf('.');
+  const progress = run.current || null;
+  return {
+    id: run.id,
+    def_id: defId,
+    kind: run.kind,
+    mode: run.mode,
+    plugin: dot > 0 ? run.kind.slice(0, dot) : run.kind,
+    display_name: defId,
+    status: coreTasks.legacyStatusOf(run.state) as OperationV2Status,
+    priority: 0,
+    notify_level: run.notify === 'activity' ? 1 : 0,
+    progress_current: run.done ?? null,
+    progress_total: run.total ?? null,
+    progress_message: progress,
+    current_phase: null,
+    current_item: run.current ? run.current : null,
+    actor_user_id: run.actor?.user_id ?? null,
+    parent_id: run.parent ? run.parent : null,
+    queued_at: run.created,
+    started_at: run.started ?? null,
+    completed_at: run.finished ?? null,
+    error_message:
+      run.state === 'failed' || run.state === 'timed_out' ? run.error || run.reason || null : null,
+    resume_count: 0,
+    trace_id: null,
+    span_id: null,
+    can_finish: run.state === 'awaiting_decision',
+  };
 }
 
 /** One day of operation history, in minutes. See getOperationTimeline. */
 export const OPERATION_TIMELINE_WINDOW_MINUTES = 24 * 60;
 
 /**
- * How many operations to ask for. The server clamps at 1000 and defaults to 200
- * when no limit is sent, and 200 is not enough for a full day on a busy library
- * (a 72h window on production matched 574). Asking for the maximum is what keeps
- * a day's history from being silently trimmed to its newest 200 entries.
+ * How many runs to ask for: core's timeline caps a page at 1000 and defaults to
+ * 100, which is not enough for a full day on a busy library (a 72h window on
+ * production matched 574 under HEAD). Asking for the maximum keeps a day's
+ * history from being silently trimmed to its newest 100.
  */
 export const OPERATION_TIMELINE_LIMIT = 1000;
 
 /**
- * Fetch recent operations, defaulting to the last 24 hours.
+ * Fetch recent runs (GET /api/core/v1/tasks/timeline): every run finished in the
+ * last `sinceMinutes` plus every unfinished one, defaulting to 24 hours.
  *
  * The window used to be 15 minutes, which made the operations list look EMPTY
- * after every restart: nothing had completed in the previous quarter hour, so a
- * fully populated history rendered as "no operations". The records were never
- * lost — they are durable in Pebble under `opv2:op:` — they were simply outside
- * a window nobody had a reason to expect.
+ * after every restart: nothing had completed in the previous quarter hour.
  *
- * `truncated` is logged rather than swallowed. A silently short list is the
- * failure this endpoint has produced twice now, and it always looks like data
- * loss rather than a cap.
- *
- * A failed request THROWS — an ApiError for a non-2xx status, the fetch's own
- * error (ApiTimeoutError, TypeError) for a network failure. Until 2026-09-11
- * both were caught here and returned as `[]`, so a server that was down
- * rendered in the bell and on the Activity page as "no operations", the same
- * thing a genuinely idle server shows. Callers that want to keep showing the
- * last list they had must catch and decide that themselves; this layer no
- * longer decides it for them (WEB-05).
+ * A failed request THROWS (an ApiError for a non-2xx, the fetch's own error for a
+ * network failure). A server that is down must not render as "no operations",
+ * the same thing an idle server shows (WEB-05). A full page is logged: a silently
+ * short list always looks like data loss rather than a cap.
  */
 export async function getOperationTimeline(
   sinceMinutes = OPERATION_TIMELINE_WINDOW_MINUTES
 ): Promise<OperationV2[]> {
-  const response = await apiFetch(
-    `${API_BASE}/operations/timeline?since=${sinceMinutes}m&limit=${OPERATION_TIMELINE_LIMIT}`
-  );
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch operation timeline');
-  }
-  const body = await response.json();
-  if (body?.data?.truncated) {
+  const from = new Date(Date.now() - sinceMinutes * 60_000).toISOString();
+  const runs = await coreTasks.getTimeline({ from, limit: OPERATION_TIMELINE_LIMIT });
+  if (runs.length >= OPERATION_TIMELINE_LIMIT) {
     console.warn(
-      `Operation timeline truncated: showing ${body.data.limit} of ${body.data.matched} ` +
-        `operations in the last ${sinceMinutes}m.`
+      `Operation timeline truncated: showing the first ${OPERATION_TIMELINE_LIMIT} runs of the last ${sinceMinutes}m.`
     );
   }
-  return body?.data?.operations ?? [];
+  return runs.map(operationFromRun);
 }
 
+/** One run (GET /api/core/v1/tasks/runs/{id}) as the SPA's operation row. */
 export async function getOperationV2(
   id: string,
   // Optional: a poller that can be abandoned (a lane switched away, a
   // component unmounted) passes its signal, and a per-request deadline so one
-  // hung read cannot stall the loop forever. Omitted, behaviour is unchanged.
+  // hung read cannot stall the loop forever.
   opts?: { signal?: AbortSignal; timeoutMs?: number }
 ): Promise<OperationV2> {
-  const response = await apiFetch(`${API_BASE}/operations/v2/${encodeURIComponent(id)}`, {
-    signal: opts?.signal,
-    timeoutMs: opts?.timeoutMs,
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch operation');
+  let signal = opts?.signal;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onOuterAbort: (() => void) | undefined;
+  if (opts?.timeoutMs && opts.timeoutMs > 0) {
+    const ctl = new AbortController();
+    timer = setTimeout(() => ctl.abort(new ApiTimeoutError(id, opts.timeoutMs!)), opts.timeoutMs);
+    onOuterAbort = () => ctl.abort(opts.signal?.reason);
+    opts.signal?.addEventListener('abort', onOuterAbort);
+    signal = ctl.signal;
   }
-  const body = await response.json();
-  const op = body?.data?.operation ?? body?.operation;
-  if (!op) throw new Error(`Unexpected response shape from GET /api/v1/operations/v2/${id}`);
-  return op as OperationV2;
-}
-
-// SSE event types emitted by the operations EventHub (UOS-06).
-export type OperationSSEEventName =
-  'op.created' | 'op.updated' | 'op.log' | 'op.terminal' | 'op.current_item';
-
-export interface OperationSSEHandler {
-  onEvent: (name: OperationSSEEventName, payload: unknown) => void;
-  onError?: (err: Event) => void;
-}
-
-/**
- * openOperationsSSE opens a Server-Sent Events connection to the operations
- * event stream. Returns an EventSource that the caller should close when
- * the component unmounts.
- *
- * The returned EventSource reconnects automatically on transient drops
- * (browser EventSource standard behaviour).
- */
-export function openOperationsSSE(handler: OperationSSEHandler): EventSource {
-  const url = `${API_BASE}/operations/events`;
-  const es = new EventSource(url);
-
-  const eventNames: OperationSSEEventName[] = [
-    'op.created',
-    'op.updated',
-    'op.log',
-    'op.terminal',
-    'op.current_item',
-  ];
-  for (const name of eventNames) {
-    es.addEventListener(name, (e: MessageEvent) => {
-      try {
-        const payload = JSON.parse(e.data);
-        handler.onEvent(name, payload);
-      } catch {
-        handler.onEvent(name, e.data);
-      }
-    });
+  try {
+    return operationFromRun(await coreTasks.getRun(id, { signal }));
+  } catch (err) {
+    if (signal?.aborted && signal.reason instanceof ApiTimeoutError) throw signal.reason;
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (onOuterAbort) opts?.signal?.removeEventListener('abort', onOuterAbort);
   }
-
-  if (handler.onError) {
-    es.onerror = handler.onError;
-  }
-
-  return es;
 }
-
 export interface SystemStatus {
   status: string;
   version?: string;
@@ -3014,72 +2998,36 @@ export async function startBulkMetadataFetch(
   options?: { prefer_audible?: boolean; skip_cached?: boolean }
 ): Promise<{ operation_id: string }> {
   return wrapTrigger('library.bulk-metadata-fetch', async () => {
-    const response = await apiFetch(`${API_BASE}/operations/v2`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        def_id: 'library.bulk-metadata-fetch',
-        params: { selection, ...options },
-      }),
-    });
-    if (!response.ok) throw await buildApiError(response, 'Failed to start bulk metadata fetch');
-    const body = await response.json();
-    return body?.data ?? { operation_id: '' };
+    const started = await coreTasks.startDef(
+      'library.bulk-metadata-fetch',
+      { selection, ...options },
+      'Failed to start bulk metadata fetch'
+    );
+    return { operation_id: started.id };
   });
 }
 
 export async function startLibraryImport(path: string): Promise<{ operation_id: string }> {
   return wrapTrigger('library.import', async () => {
-    const response = await apiFetch(`${API_BASE}/operations/v2`, {
-      method: 'POST',
-      body: JSON.stringify({
-        def_id: 'library.import',
-        params: { path },
-      }),
-    });
-    if (!response.ok) throw await buildApiError(response, 'Failed to start manual import');
-    const body = await response.json();
-    const operationID = body?.op_id ?? body?.data?.op_id ?? body?.data?.operation_id ?? '';
-    return { operation_id: operationID };
+    const started = await coreTasks.startDef('library.import', { path }, 'Failed to start manual import');
+    return { operation_id: started.id };
   });
 }
 
 // Operations
 
 /**
- * triggerOp enqueues a v2 operation and returns its id.
- *
- * Every trigger below used to POST to a dedicated legacy route
- * (/operations/scan, /operations/organize, ...). Those routes were pure shims:
- * the Go handler did nothing but forward to the same registry EnqueueOp this
- * calls directly, so the only thing they added was a second response shape to
- * get wrong — which is exactly what happened.
- *
- * The legacy routes answer `202 {"op_id":..., "id":...}` UNWRAPPED, while the
- * callers read `.data.id`. `.data` is undefined on that shape, so `op.id` threw
- * a TypeError, the caller's catch swallowed it, and the UI reported "Failed to
- * start scan" — while the scan was in fact running. A start that succeeds and
- * reports failure is worse than one that fails outright: the user starts it
- * again.
- *
- * Returning `{ id }` is what every call site actually consumes.
+ * triggerOp starts the core kind a HEAD def id maps to (coreTasks.startDef) and
+ * returns the run's id. params' dry_run/apply become the start's mode. A
+ * debounced start made no run yet and answers id ''.
  */
 async function triggerOp(
   defId: string,
   params: Record<string, unknown>,
   failureMessage: string
 ): Promise<{ id: string }> {
-  const response = await apiFetch(`${API_BASE}/operations/v2`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ def_id: defId, params }),
-  });
-  if (!response.ok) throw await buildApiError(response, failureMessage);
-  const body = await response.json();
-  // The trigger answers `{"op_id": "..."}`; tolerate a `data`-wrapped form so a
-  // future change to the envelope does not silently reintroduce the bug above.
-  const id = body?.op_id ?? body?.id ?? body?.data?.op_id ?? body?.data?.id ?? '';
-  return { id };
+  const started = await coreTasks.startDef(defId, params, failureMessage);
+  return { id: started.id };
 }
 
 export async function startScan(
@@ -3124,7 +3072,8 @@ export async function startTranscode(
 }
 
 /**
- * getOperationStatus reads a single operation from the v2 store.
+ * getOperationStatus reads a single run from core's task routes (getOperationV2)
+ * in the SPA's legacy Operation shape.
  *
  * Was GET /operations/:id/status, which tried v2 first and FELL BACK to the
  * legacy `operations` table. That fallback is the reason this had to move rather
@@ -3211,93 +3160,82 @@ export async function optimizeDatabase(): Promise<OptimizeDatabaseResult> {
 }
 
 /**
- * getOperationLogs reads an operation's log lines from the v2 endpoint.
- *
- * Was GET /operations/:id/logs, which — like the status route — fell back to the
- * legacy `operations` table when v2 had no row. GET /operations/v2/:id returns
- * the operation AND its logs in one response, so this needs no separate route.
+ * getOperationLogs reads a run's log (GET /api/core/v1/tasks/runs/{id}/log?tail=)
+ * as the SPA's log rows: the most recent `limit` lines (1..1000; 0 or less asks
+ * for the cap), however long the log is. Row ids count from the log's start.
  */
 export async function getOperationLogs(id: string, limit = 50): Promise<OperationLog[]> {
-  const response = await apiFetch(
-    `${API_BASE}/operations/v2/${encodeURIComponent(id)}?limit=${limit}`
-  );
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch operation logs');
-  }
-  const body = await response.json();
-  return (body?.data?.logs ?? body?.logs ?? []) as OperationLog[];
+  const { lines: tail, total } = await coreTasks.getRunLogTail(id, limit > 0 ? limit : 1000);
+  const offset = total - tail.length;
+  return tail.map((l, i) => ({
+    id: offset + i + 1,
+    operation_id: id,
+    level: l.level,
+    message: l.message,
+    attrs: l.fields,
+    created_at: l.at,
+  }));
 }
 
 export async function getOperationLogsTail(id: string, tail: number): Promise<OperationLog[]> {
-  // `tail` becomes the v2 `limit`: both mean "the most recent N lines".
   return getOperationLogs(id, tail);
 }
 
+/** Cancels a run (POST /api/core/v1/tasks/runs/{id}/cancel), and the runs it enqueued that the caller may cancel. */
 export async function cancelOperation(id: string): Promise<void> {
-  // v2. The legacy DELETE /operations/:id was retired once CancelOperationV2
-  // learned to cancel an AI scan through the pipeline manager, which until then
-  // only the legacy route knew how to do.
-  const response = await apiFetch(`${API_BASE}/operations/v2/${id}`, {
-    method: 'DELETE',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to cancel operation');
-  }
+  await coreTasks.cancelRun(id);
+}
+/** The URL of a run's whole log as a text file (GET /api/core/v1/tasks/runs/{id}/log/download). */
+export function operationLogDownloadUrl(id: string): string {
+  return coreTasks.runLogDownloadUrl(id);
 }
 
+
 /**
- * discardOperation deletes the persisted record of a run nothing is executing
- * any more — row, logs, checkpoint — so it leaves the Activity page and the
- * startup resume sweep for good. This is what the Discard button calls.
- *
- * It used to call cancelOperation. For a row that had already finished
- * (interrupted_dropped after a restart) the server has nothing to cancel and
- * answers 404, which the page swallowed, so the button did nothing visible.
- * The server answers 409 for a row that is still queued or running: cancel
- * it first, then discard.
+ * discardOperation deletes the record of a run nothing is executing any more
+ * (DELETE /api/core/v1/tasks/runs/{id}): row, log and checkpoint, so it leaves the
+ * Activity page for good. This is what the Discard button calls. The server
+ * answers 409 for a run that is still queued or running: cancel it first.
  */
 export async function discardOperation(id: string): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/operations/v2/${encodeURIComponent(id)}/record`, {
-    method: 'DELETE',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to discard operation');
-  }
+  await coreTasks.discardRun(id);
 }
 
 /**
- * RetryResult is the 202 body of POST /operations/v2/:id/retry.
- * - mode 'resumed_in_place': an interrupted operation was re-queued as the SAME
- *   row; `id` is the id that was retried and its logs continue there.
- * - mode 'requeued_new': a failed / canceled operation got a NEW run with the
- *   same definition and parameters; `id` is the new run (empty for a batchable
- *   def, which is assigned an id when its batch flushes). The original row is
- *   left as it was, so the history still shows what happened the first time.
+ * RetryResult: the run a Retry continued. Core retries only a run awaiting a
+ * decision, by resuming it in place (Decide resume), so `id` is the retried run.
  */
 export interface RetryResult {
   id: string;
   def_id?: string;
   status?: string;
-  mode?: 'resumed_in_place' | 'requeued_new';
-}
-
-/** retryOperation retries a finished operation; see RetryResult for the two outcomes. */
-export async function retryOperation(id: string): Promise<RetryResult> {
-  const response = await apiFetch(`${API_BASE}/operations/v2/${encodeURIComponent(id)}/retry`, {
-    method: 'POST',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to retry operation');
-  }
-  const body = await response.json();
-  return body.data;
+  mode?: 'resumed_in_place';
 }
 
 /**
- * FinishResult is the 202 body of POST /operations/v2/:id/finish: the same row,
- * re-queued (mode 'finish_only') to run only its Finish over the rows it
- * already applied.
+ * retryOperation resumes a run that awaits a decision. Core keeps no params on a
+ * run view, so a failed or canceled run cannot be started again with the same
+ * params from here: that is refused with a 409 before any request, rather than
+ * starting the kind with different (default) params.
  */
+export async function retryOperation(id: string): Promise<RetryResult> {
+  const op = await getOperationV2(id);
+  if (op.status !== 'interrupted_ask') {
+    throw new ApiError(
+      'Only a run waiting for a decision can be retried; start the task again from its page.',
+      409
+    );
+  }
+  const run = await coreTasks.decideRun(id, 'resume');
+  return {
+    id,
+    def_id: op.def_id,
+    status: run ? coreTasks.legacyStatusOf(run.state) : undefined,
+    mode: 'resumed_in_place',
+  };
+}
+
+/** FinishResult: the run, re-queued to run only its Finish over the rows it already applied. */
 export interface FinishResult {
   id: string;
   def_id?: string;
@@ -3306,22 +3244,19 @@ export interface FinishResult {
 }
 
 /**
- * finishOperation is the third decision on an interrupted operation that is
- * waiting for one (status interrupted_ask), next to Retry and Discard: run the
- * operation's follow-up step over the rows it already applied, without
- * resuming the rest. Discard would throw that record away and Retry would apply
- * the remaining rows. The server answers 409 for a row that is not waiting for
- * a decision or whose definition has no follow-up step to run.
+ * finishOperation is the third decision on a run that awaits one, next to Retry
+ * (resume) and Discard: run the kind's follow-up step over the rows it already
+ * applied, without resuming the rest (Decide finish). The server answers 409 for
+ * a run that is not waiting for a decision.
  */
 export async function finishOperation(id: string): Promise<FinishResult> {
-  const response = await apiFetch(`${API_BASE}/operations/v2/${encodeURIComponent(id)}/finish`, {
-    method: 'POST',
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to finish operation');
-  }
-  const body = await response.json();
-  return body.data;
+  const run = await coreTasks.decideRun(id, 'finish');
+  return {
+    id,
+    def_id: run ? coreTasks.defIdForRun(run.kind, run.mode) : undefined,
+    status: run ? coreTasks.legacyStatusOf(run.state) : undefined,
+    mode: 'finish_only',
+  };
 }
 
 export async function clearStaleOperations(): Promise<{ cleared: number }> {
@@ -6206,84 +6141,147 @@ export async function reclassifyAuthorAsNarrator(authorId: number): Promise<Oper
   return body.data;
 }
 
-// --- Unified Task/Scheduler API ---
+// --- Task schedules (core's task routes) ---
 
+/**
+ * One schedulable kind as the Maintenance tab lists it, built from core's
+ * GET /api/core/v1/tasks/schedules and the recent runs of each kind. `name` is
+ * the kind. HEAD's per-task "run on startup" flag has no core counterpart (a
+ * kind's on-start schedule is declared in code), so it is not listed.
+ */
 export interface TaskInfo {
+  /** The kind ("books.library.scan"). */
   name: string;
   description: string;
-  category: string;
+  category: 'library' | 'sync' | 'maintenance';
   enabled: boolean;
+  /** The schedule's `every` in whole minutes; 0 when the kind has no interval. */
   interval_minutes: number;
-  /** "HH:MM" in the server's local zone; set for tasks that run at a fixed time each day. */
+  /** "HH:MM" in core.tasks.timezone; set for a kind that runs at a fixed time each day. */
   daily_at?: string;
-  run_on_startup: boolean;
   run_in_maintenance_window: boolean;
+  /** RFC 3339: when the newest finished run in the last week ended. */
   last_run?: string;
   is_running: boolean;
+  /** Set when config pins the schedule: who or what holds it, and the controls are read-only. */
+  locked_by?: string;
 }
+
+/** The nightly window's name in a ScheduleConfig.window (core.window.nightly). */
+export const NIGHTLY_WINDOW = 'nightly';
+/** The kind the nightly maintenance window runs as. */
+export const NIGHTLY_WINDOW_KIND = 'core.window.nightly';
+
+/** A Go duration string ("24h0m0s", "90m", "1h30m") in whole minutes; 0 when absent or unreadable. */
+export function goDurationMinutes(d: string | undefined): number {
+  if (!d) return 0;
+  const re = /(\d+(?:\.\d+)?)(h|ms|m|s|us|µs|ns)/g;
+  let total = 0;
+  let matched = '';
+  for (let m = re.exec(d); m; m = re.exec(d)) {
+    matched += m[0];
+    const n = Number(m[1]);
+    const unit = m[2];
+    total += unit === 'h' ? n * 60 : unit === 'm' ? n : unit === 's' ? n / 60 : 0;
+  }
+  return matched === d ? Math.round(total) : 0;
+}
+
+function categoryOfKind(kind: string): TaskInfo['category'] {
+  if (kind.startsWith('books.library.')) return 'library';
+  if (/^books\.(itunes|deluge|abs|audible)\./.test(kind)) return 'sync';
+  return 'maintenance';
+}
+
+const LAST_RUN_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function getRegisteredTasks(): Promise<TaskInfo[]> {
-  const response = await apiFetch(`${API_BASE}/tasks`);
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to fetch tasks');
+  const [schedules, runs] = await Promise.all([
+    coreTasks.listSchedules(),
+    coreTasks.getTimeline({
+      from: new Date(Date.now() - LAST_RUN_LOOKBACK_MS).toISOString(),
+      limit: OPERATION_TIMELINE_LIMIT,
+    }),
+  ]);
+  const lastRun = new Map<string, string>();
+  const running = new Set<string>();
+  for (const r of runs) {
+    if (r.finished) {
+      const prev = lastRun.get(r.kind);
+      if (!prev || Date.parse(r.finished) > Date.parse(prev)) lastRun.set(r.kind, r.finished);
+    } else if (r.state === 'running' || r.state === 'stopping' || r.state === 'queued') {
+      running.add(r.kind);
+    }
   }
-  const body = await response.json();
-  return Array.isArray(body) ? body : (body?.data ?? []);
+  return schedules
+    .filter((s) => s.kind !== NIGHTLY_WINDOW_KIND)
+    .map((s) => ({
+      name: s.kind,
+      description: s.title || s.kind,
+      category: categoryOfKind(s.kind),
+      enabled: s.schedule.enabled,
+      interval_minutes: goDurationMinutes(s.schedule.every),
+      daily_at: s.schedule.daily_at || undefined,
+      run_in_maintenance_window: s.schedule.window === NIGHTLY_WINDOW,
+      last_run: lastRun.get(s.kind),
+      is_running: running.has(s.kind),
+      locked_by: s.locked_by || undefined,
+    }));
 }
 
-export async function runTask(name: string): Promise<Operation | { message: string }> {
-  const response = await apiFetch(`${API_BASE}/tasks/${name}/run`, { method: 'POST' });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to run task');
-  }
-  return response.json();
-}
-
-export interface RunMaintenanceWindowResult {
-  message: string;
-  /** True when a maintenance run was already queued or running, so none was started (the response's `folded`). */
-  folded: boolean;
-  /** The new run's id, or the active run's id when folded. */
-  runId: string;
-}
-
-export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
-  const response = await apiFetch(`${API_BASE}/maintenance-window/run`, { method: 'POST' });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to run maintenance window');
-  }
-  const body = await response.json().catch(() => null);
-  const data = body?.data ?? body ?? {};
+/** Starts a run of the kind now (POST /api/core/v1/tasks/definitions/{kind}/runs). */
+export async function runTask(name: string): Promise<{ id: string; type: string; message: string }> {
+  const started = await coreTasks.startKind(name, {}, 'Failed to run task');
   return {
-    message: typeof data.message === 'string' ? data.message : 'Maintenance window triggered',
-    folded: data.folded === true,
-    runId: typeof data.run_id === 'string' ? data.run_id : '',
+    id: started.id,
+    type: coreTasks.defIdForRun(name),
+    message: started.existing ? 'already queued' : started.debounced ? 'held' : 'started',
   };
 }
 
+/** Changes a kind's schedule (PATCH /api/core/v1/tasks/schedules/{kind}); only the fields given change. */
 export async function updateTaskConfig(
   name: string,
   updates: {
     enabled?: boolean;
     interval_minutes?: number;
-    run_on_startup?: boolean;
     run_in_maintenance_window?: boolean;
   }
 ): Promise<void> {
-  const response = await apiFetch(`${API_BASE}/tasks/${name}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
-  });
-  if (!response.ok) {
-    throw await buildApiError(response, 'Failed to update task config');
+  const patch: Record<string, unknown> = {};
+  if (updates.enabled !== undefined) patch.enabled = updates.enabled;
+  if (updates.interval_minutes !== undefined) patch.every = `${updates.interval_minutes}m`;
+  if (updates.run_in_maintenance_window !== undefined) {
+    patch.window = updates.run_in_maintenance_window ? NIGHTLY_WINDOW : null;
   }
+  await coreTasks.updateSchedule(name, patch);
+}
+
+export interface RunMaintenanceWindowResult {
+  message: string;
+  /** True when a maintenance run was already queued, so none was started. */
+  folded: boolean;
+  /** The new run's id, or the queued run's id when folded. */
+  runId: string;
+}
+
+/** Starts the nightly window's kind now (core.window.nightly), outside its hours. */
+export async function runMaintenanceWindow(): Promise<RunMaintenanceWindowResult> {
+  const started = await coreTasks.startKind(NIGHTLY_WINDOW_KIND, {}, 'Failed to run maintenance window');
+  return {
+    message: started.existing
+      ? 'Maintenance is already queued'
+      : 'Maintenance window triggered',
+    folded: started.existing,
+    runId: started.id,
+  };
 }
 
 export interface MaintenanceWindowStatus {
   enabled: boolean;
   window_start: number;
   window_end: number;
+  /** RFC 3339 end of the last finished window run, or '' for none in the last week. */
   last_run_date: string;
   next_run_estimate: string;
   currently_running: boolean;
@@ -6295,17 +6293,40 @@ export interface MaintenanceWindowConfig {
   window_end: number;
 }
 
+/** The next local time at startHour:00, RFC 3339 (the server's calculateNextWindowRun, in the browser's zone). */
+export function nextWindowRun(startHour: number, now = new Date()): string {
+  const next = new Date(now);
+  next.setHours(startHour, 0, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  return next.toISOString();
+}
+
+/**
+ * The window's settings (GET /api/v1/config, `maintenance`) and its runs
+ * (core.window.nightly on core's task routes). HEAD's GET
+ * /maintenance-window/status is deleted by the tasks flip.
+ */
 export async function getMaintenanceWindowStatus(): Promise<MaintenanceWindowStatus> {
-  const response = await apiFetch(`${API_BASE}/maintenance-window/status`);
-  if (!response.ok)
-    throw await buildApiError(response, 'Failed to fetch maintenance window status');
-  // The route answers the standard {"data": {...}} envelope. Returning
-  // response.json() raw handed the envelope itself to callers, so every
-  // MaintenanceWindowStatus field (enabled, window_start, window_end,
-  // next_run_estimate) read as undefined -- blanks and "Invalid Date" on the
-  // Maintenance tab. Unwrap one level, as getBookFileHashStats does.
-  const body = await response.json();
-  return body.data ?? body;
+  const [cfg, page] = await Promise.all([
+    getConfig(),
+    coreTasks.listRuns({ kinds: [NIGHTLY_WINDOW_KIND], limit: 20 }),
+  ]);
+  const m = cfg.maintenance;
+  const start = m?.window_start ?? 0;
+  const live = page.runs.some((r) => !r.finished && (r.state === 'running' || r.state === 'stopping' || r.state === 'queued'));
+  const last = page.runs
+    .map((r) => r.finished)
+    .filter((f): f is string => !!f)
+    .sort()
+    .at(-1);
+  return {
+    enabled: m?.enabled ?? false,
+    window_start: start,
+    window_end: m?.window_end ?? 0,
+    last_run_date: last ?? '',
+    next_run_estimate: nextWindowRun(start),
+    currently_running: live,
+  };
 }
 
 export async function updateMaintenanceWindowConfig(cfg: MaintenanceWindowConfig): Promise<void> {
@@ -7614,21 +7635,19 @@ export async function triggerDedupScan(): Promise<Operation> {
 
 // startDedupRunAll enqueues dedup.run-all: the Review page's one-button
 // "Find all duplicates" run, executed server-side as one resumable operation
-// (internal/plugins/dedup/run_all.go). Goes through the generic
-// POST /operations/v2, which never refuses because a library scan is running.
+// (internal/plugins/dedup/run_all.go). Starts books.dedup.run-all on core's task
+// routes, which never refuse because a library scan is running.
 // The op previews unless told otherwise (owner rule 2026-09-25): dryRun=true
 // runs only the read-only score check and lists the steps a live run would
 // start; dryRun=false runs every step for real. The mode is always sent.
 export async function startDedupRunAll(dryRun: boolean): Promise<Operation> {
   return wrapTrigger('dedup.run-all', async () => {
-    const response = await apiFetch(`${API_BASE}/operations/v2`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ def_id: 'dedup.run-all', params: { dry_run: dryRun } }),
-    });
-    if (!response.ok) throw await buildApiError(response, 'Failed to start the duplicate check');
-    const body = await response.json();
-    return normalizeOpIdResponse(body?.data ?? body);
+    const started = await coreTasks.startDef(
+      'dedup.run-all',
+      { dry_run: dryRun },
+      'Failed to start the duplicate check'
+    );
+    return normalizeOpIdResponse({ id: started.id, type: 'dedup.run-all' });
   });
 }
 
@@ -7660,23 +7679,18 @@ export async function triggerDedupAcoustID(): Promise<Operation> {
   });
 }
 
-// Triggers the acoustid.lookup-online op via the generic /operations/v2
-// endpoint. Sends every BookFile's whole-file chromaprint to
+// Starts books.acoustid.lookup-online on core's task routes. Sends every BookFile's whole-file chromaprint to
 // acoustid.org's /v2/lookup and stores the top MusicBrainz recording
 // match (score ≥ 0.85). Requires the server-side ACOUSTID_API_KEY env
 // var; otherwise the op fails fast with a clear message.
 export async function triggerAcoustIDOnlineLookup(force = false): Promise<Operation> {
   return wrapTrigger('acoustid.lookup-online', async () => {
-    const response = await apiFetch(`${API_BASE}/operations/v2`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ def_id: 'acoustid.lookup-online', params: { force } }),
-    });
-    if (!response.ok)
-      throw await buildApiError(response, 'Failed to trigger AcoustID online lookup');
-    const raw = await response.json();
-    const opID = raw.op_id ?? raw.data?.op_id ?? raw.data?.id ?? '';
-    return { id: opID, type: 'acoustid.lookup-online' } as Operation;
+    const started = await coreTasks.startDef(
+      'acoustid.lookup-online',
+      { force },
+      'Failed to trigger AcoustID online lookup'
+    );
+    return { id: started.id, type: 'acoustid.lookup-online' } as Operation;
   });
 }
 

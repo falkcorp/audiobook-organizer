@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_op.go
-// version: 1.5.0
+// version: 1.5.2
 // guid: 5c1a9f38-7b62-4d0e-9a15-6e3b8c07d24f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // dedup.rescore — re-band every pending dedup candidate under the CURRENT
 // score ladder, and the config-PUT sink that queues it.
@@ -36,7 +36,6 @@ import (
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // RescoreParams is the op's payload. Apply=false is a dry run: bands are
@@ -113,34 +112,21 @@ func ladderFingerprint(cfg unified.ScoreConfig) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func (p *Plugin) rescoreDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.rescore",
-		Preview:         sdk.PreviewSpec{Params: RescoreParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Re-band dedup candidates",
-		Description:     "Recomputes every pending dedup candidate's band from its stored signals under the current score ladder. Queued automatically when dedup.signals changes; also runnable directly (equivalent to POST /api/v1/dedup/rescore {\"apply\":true}).",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityHigh,
-		// Deliberately the SCAN's key, not a key of its own: dedup.full-scan
-		// writes the same candidate rows this re-bands, and a scan that lands
-		// mid-re-band bands its rows under whichever ladder it snapshotted at
-		// its start. Sharing the key serializes them.
-		ConcurrencyKey: "dedup.full-scan",
-		Cancellable:    true,
-		Isolate:        false,
-		Timeout:        60 * time.Minute,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runRescore,
-	}
-}
-
 // rescoreKind is rule R3's native kind for dedup.rescore.
 const rescoreKind = tasks.Kind("books.dedup.rescore")
+
+// RescoreKind is the native re-band kind a dedup.signals save starts live.
+const RescoreKind = rescoreKind
+
+// RescoreRunParams are the params of the live books.dedup.rescore run a
+// dedup.signals save starts: the audit reason and the ladder's fingerprint.
+func RescoreRunParams(reason, ladderFingerprint string) json.RawMessage {
+	b, err := json.Marshal(rescoreNativeParams{Reason: reason, LadderFingerprint: ladderFingerprint})
+	if err != nil {
+		panic(fmt.Sprintf("dedup: marshal rescore params: %v", err)) // two strings cannot fail
+	}
+	return b
+}
 
 // rescoreEngine is the one engine call the core makes.
 type rescoreEngine interface {
@@ -204,24 +190,6 @@ func rescoreCore(ctx context.Context, env rescoreEnv) (rescoreResult, error) {
 	return out, nil
 }
 
-// runRescore is the v2 shell: HEAD's Run over rescoreCore.
-func (p *Plugin) runRescore(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	// No pre-fill: an omitted apply previews. This used to start from
-	// RescoreParams{Apply: true}, so `{}`, `null` and a requeue's empty params
-	// re-banded every pending candidate live.
-	var params RescoreParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("dedup.rescore: parse params: %w", err)
-		}
-	}
-	_, err := rescoreCore(ctx, rescoreEnv{kindEnv: headEnv(reporter, params.Apply), Engine: p.engine, Reason: params.Reason})
-	return err
-}
-
 // dedupRescoreOpKey is the UpdateResult.Ops key dedupScoreHook reports the
 // queued re-band under; the settings handler copies it into the PUT response.
 const dedupRescoreOpKey = "dedup_rescore_op_id"
@@ -271,14 +239,10 @@ func (p *Plugin) dedupScoreSink(ctx context.Context, cfg unified.ScoreConfig) (s
 		// before persisting. Reported rather than assumed away.
 		return "", fmt.Errorf("live engine refused the score ladder: %w", err)
 	}
-	if p.registry == nil {
-		return "", fmt.Errorf("operation registry not available; the new ladder is live but stored candidates keep their current band until you %s", dedupengine.RescoreRemedy)
+	if p.rescoreStart == nil {
+		return "", fmt.Errorf("task runner not available; the new ladder is live but stored candidates keep their current band until you %s", dedupengine.RescoreRemedy)
 	}
-	opID, err := p.registry.EnqueueOp(ctx, "dedup.rescore", RescoreParams{
-		Apply:             true,
-		Reason:            "dedup.signals changed via PUT /api/v1/config",
-		LadderFingerprint: ladderFingerprint(cfg),
-	})
+	opID, err := p.rescoreStart(ctx, RescoreRunParams("dedup.signals changed via PUT /api/v1/config", ladderFingerprint(cfg)))
 	if err != nil {
 		return "", fmt.Errorf("queueing the candidate re-band failed: %w; the new ladder is live but stored candidates keep their current band until you %s", err, dedupengine.RescoreRemedy)
 	}

@@ -1,7 +1,7 @@
 // file: internal/repairs/owner_test.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 9d4e2b71-6c38-4a05-8f1e-3b7a5c0d2e96
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -50,11 +49,11 @@ func (f *ownerFixer) row(id string) Row {
 	return r
 }
 
-func (f *ownerFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (f *ownerFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return []Row{f.row("own"), f.row("manual"), f.row("fix")}, nil
 }
 
-func (f *ownerFixer) Replan(ctx context.Context, _ json.RawMessage, planned Row, _ registry.Reporter) (Row, error) {
+func (f *ownerFixer) Replan(ctx context.Context, _ json.RawMessage, planned Row, _ Reporter) (Row, error) {
 	f.note(ctx, planned.RowID, "replan")
 	return f.row(planned.RowID), nil
 }

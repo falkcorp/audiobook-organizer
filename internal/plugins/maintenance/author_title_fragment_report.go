@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_title_fragment_report.go
-// version: 1.1.1
+// version: 1.1.3
 // guid: 13220b5a-7a38-4977-b0f3-257781a67fe3
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -164,37 +163,6 @@ const authorTitleFragmentHelp = "REPORT ONLY — changes nothing. Walks every au
 	"non-primary versions and junction-only co-author credits, so '0 books' here does NOT mean " +
 	"the author is safe to delete."
 
-func (p *Plugin) authorTitleFragmentScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-title-fragment-scan",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Author title-fragment scan",
-		Description: authorTitleFragmentHelp,
-		// ResumeDrop: a read-only report is cheap to re-trigger, and a resumed run
-		// would only repeat the same reads.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-title-fragment-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runAuthorTitleFragmentScan,
-	}
-}
-
-func (p *Plugin) runAuthorTitleFragmentScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := authorTitleFragmentEnv{t6g1Env: t6g1HeadEnv(reporter, true)}
-	// A nil OpsStore stays a nil interface in env.Store, which the core reports
-	// as "database not initialized".
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-	}
-	return authorTitleFragmentScanCore(ctx, env)
-}
-
 // authorTitleFragmentKind is rule R3's kind for the def above.
 const authorTitleFragmentKind = tasks.Kind("books.maintenance.author-title-fragment-scan")
 
@@ -264,7 +232,8 @@ func (p *Plugin) authorTitleFragmentNative(deps t6g1Deps, sched func(tasks.Kind)
 	c.Title = "Author title-fragment scan"
 	c.Help = authorTitleFragmentHelp
 	c.Effects = tasks.ReadOnly(tasks.Res("books", string(ops.ResAuthors)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run only repeats the same reads.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-title-fragment-scan")
 	c.Timeout = 10 * time.Minute

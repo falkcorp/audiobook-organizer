@@ -1,7 +1,7 @@
 // file: core/internal/executor/manage_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5c0b6f7e-2d41-4c8a-9e53-7a1f0d9b4e26
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package executor
 
@@ -62,11 +62,11 @@ func withManageCatalog(t testing.TB) func(*Options) {
 	}
 }
 
-// refused fails unless err is ErrNotPermitted.
+// refused fails unless err is tasks.ErrNotPermitted.
 func refused(t *testing.T, op string, err error) {
 	t.Helper()
-	if !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("%s: %v, want ErrNotPermitted", op, err)
+	if !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("%s: %v, want tasks.ErrNotPermitted", op, err)
 	}
 }
 

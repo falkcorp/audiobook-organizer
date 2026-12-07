@@ -1,7 +1,7 @@
 // file: internal/dedup/collectors_window_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 2d6f9a43-b8e1-4c07-9f52-1a3e7b0c5d96
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -324,7 +324,7 @@ func TestWindowSignal_ReachesUnifiedScan(t *testing.T) {
 			// re-scored by the upsert, and the exact emitters' own gates are
 			// not what this test is about.
 			sim := 0.9
-			require.NoError(t, eng.upsertCandidateWithLiveLabel(database.DedupCandidate{
+			require.NoError(t, eng.upsertCandidateWithLiveLabel(context.Background(), database.DedupCandidate{
 				EntityType: "book", EntityAID: a.ID, EntityBID: b.ID,
 				Layer: "embedding", Similarity: &sim, Status: "pending",
 			}))
