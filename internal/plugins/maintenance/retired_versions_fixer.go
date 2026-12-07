@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/retired_versions_fixer.go
-// version: 1.10.3
+// version: 1.11.0
 // guid: b1bac43f-5852-47a1-abc2-fe00e90a031a
 // last-edited: 2026-12-07
 
@@ -25,11 +25,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/decisions"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -231,13 +231,13 @@ var retiredStatsAbandoned atomic.Int64
 // registered when the fixer is built at server start (newRetiredVersionsFixer),
 // so the series reads 0 until a stat is abandoned. Not from init(): see
 // repairs.registerAbandonedGaugeOnce (the meter's instrumentation version is
-// read when opsmetrics.Default() first runs, and package init is before
+// read when abandonedcalls.Default() first runs, and package init is before
 // telemetry.SetVersion).
 var retiredAbandonedGaugeOnce sync.Once
 
-// registerAbandonedGauge puts retiredStatsAbandoned on rec's ops.abandoned_calls.
-func registerAbandonedGauge(rec *opsmetrics.Recorder) {
-	rec.RegisterAbandoned(opsmetrics.SourceRetiredVersionsStat, &retiredStatsAbandoned)
+// registerAbandonedGauge puts retiredStatsAbandoned on g's ops.abandoned_calls.
+func registerAbandonedGauge(g *abandonedcalls.Gauge) {
+	g.Register(abandonedcalls.SourceRetiredVersionsStat, &retiredStatsAbandoned)
 }
 
 // errRetiredUndoRead fails a plan whose combine journals cannot be read: which
@@ -307,7 +307,7 @@ type retiredVersionsFixer struct {
 }
 
 func newRetiredVersionsFixer(p *Plugin) *retiredVersionsFixer {
-	retiredAbandonedGaugeOnce.Do(func() { registerAbandonedGauge(opsmetrics.Default()) })
+	retiredAbandonedGaugeOnce.Do(func() { registerAbandonedGauge(abandonedcalls.Default()) })
 	f := &retiredVersionsFixer{p: p, now: time.Now, statTimeout: 15 * time.Second, stat: os.Stat,
 		applyEnabled: config.RetireVersionsApplyEnabled}
 	f.retireWriterFor = f.newJournaledRetireWriter
