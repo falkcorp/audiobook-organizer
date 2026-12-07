@@ -1,13 +1,14 @@
 // file: internal/books/cutover/m4/convert.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: c41d9e07-5a3b-48f2-b6c8-0d7e2f91a354
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package m4
 
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strconv"
 	"strings"
@@ -82,6 +83,9 @@ const (
 	// record: the v3 record is the run's truth, and the v1 row's own fields
 	// (message, folder, result text) ride along unread.
 	CheckpointV1Operation = "head-v1-operation"
+	// CheckpointV1Type is a v1 operation's type text, as a JSON string, when
+	// its kind was read from v1TypeName's spelling of it.
+	CheckpointV1Type = "head-v1-type"
 )
 
 // V1Unfinished is the reason a v1 operation that never finished is imported
@@ -131,6 +135,10 @@ type converted struct {
 	// exportCutShort: the run is a diagnostics export that had not finished and
 	// was imported canceled (ExportRestartReason).
 	exportCutShort bool
+	// logKeys[i] is the legacy row the i-th log page (PageLog, in the order
+	// logs appended them) was made from: a run too large for one batch imports
+	// its log lines in portions, each with the deletes of exactly its rows.
+	logKeys [][]byte
 }
 
 // convert builds the importer's record and data for a run, or the reason the
@@ -405,6 +413,7 @@ func (c *converted) items(rr *runRows) string {
 
 // logEntry is one log line of any family, before the run's lines are numbered.
 type logEntry struct {
+	key  []byte // the legacy row
 	line tasks.LogLine
 	rank int    // family: v2 log, v3, v2 error, v1
 	src  uint64 // the family's own sequence number
@@ -426,7 +435,7 @@ func (c *converted) logs(rr *runRows) string {
 	var all []logEntry
 	add := func(at time.Time, rank int, key []byte, line tasks.LogLine) {
 		line.At = at.UTC()
-		all = append(all, logEntry{line: line, rank: rank, src: logSeq(string(key)), n: len(all)})
+		all = append(all, logEntry{key: key, line: line, rank: rank, src: logSeq(string(key)), n: len(all)})
 	}
 	for _, kv := range rr.log {
 		var l logRow
@@ -483,6 +492,7 @@ func (c *converted) logs(rr *runRows) string {
 	})
 	for i, e := range all {
 		c.data.Pages = append(c.data.Pages, tasks.PageEntry{Page: tasks.PageLog, Seq: uint64(i + 1), Log: e.line})
+		c.logKeys = append(c.logKeys, e.key)
 	}
 	return ""
 }
@@ -700,7 +710,7 @@ func convertV1(rr *runRows) (*converted, string) {
 	if rr.op1 == nil || json.Unmarshal(rr.op1.Value, &op) != nil || op.ID != rr.id || op.Type == "" || op.CreatedAt.IsZero() {
 		return nil, reasonV1Op
 	}
-	kind, err := v1Kind(op.Type)
+	kind, renamed, err := v1Kind(op.Type)
 	if err != nil {
 		return nil, reasonKind
 	}
@@ -760,6 +770,13 @@ func convertV1(rr *runRows) (*converted, string) {
 		return nil, reason
 	}
 	out.v1Extras(rr)
+	if renamed {
+		raw, err := json.Marshal(op.Type)
+		if err != nil {
+			return nil, reasonV1Op
+		}
+		out.data.Checkpoints[CheckpointV1Type] = raw
+	}
 	if len(out.data.Checkpoints) == 0 {
 		out.data.Checkpoints = nil
 	}
@@ -789,7 +806,27 @@ func convertV1(rr *runRows) (*converted, string) {
 // answer when the text is a def ID it knows, else the retired kind (history
 // only). A def ID whose kind needs a run's params (the repairs defs) cannot be
 // a v1 operation's type and keeps the retired kind too.
-func v1Kind(typ string) (tasks.Kind, error) {
+//
+// v1 types were free text, and many are not def IDs: snake case
+// (cleanup_activity_log, itunes_sync) and HEAD's plugin:op form
+// (maintenance:fix-file-modes). The 2026-12-07 rehearsal found 414 such rows
+// on the production copy, every one quarantined for the kind grammar. A type
+// that fails it is read again as v1TypeName spells it; renamed reports that,
+// so the original text is kept with the run (CheckpointV1Type).
+func v1Kind(typ string) (k tasks.Kind, renamed bool, err error) {
+	k, err = v1KindOf(typ)
+	if err == nil || !errors.Is(err, kindrename.ErrInvalidKind) {
+		return k, false, err
+	}
+	name := v1TypeName(typ)
+	if name == typ {
+		return "", false, err
+	}
+	k, err = v1KindOf(name)
+	return k, err == nil, err
+}
+
+func v1KindOf(typ string) (tasks.Kind, error) {
 	tg, err := kindrename.Resolve(typ)
 	if err != nil {
 		return "", err
@@ -798,6 +835,14 @@ func v1Kind(typ string) (tasks.Kind, error) {
 		return rt.Kind, nil
 	}
 	return kindrename.RetiredKind(typ)
+}
+
+// v1TypeName is a v1 type in the def ID grammar: lower case, HEAD's
+// plugin:op separator as a dot (maintenance:fix-file-modes is the def
+// maintenance.fix-file-modes), and an underscore as a hyphen
+// (itunes_sync is itunes-sync).
+func v1TypeName(typ string) string {
+	return strings.NewReplacer(":", ".", "_", "-").Replace(strings.ToLower(typ))
 }
 
 // jsonOrString is a v1 text field as a JSON value: itself when it is valid

@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.9.0
+// version: 1.10.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
 // last-edited: 2026-12-07
 
@@ -88,6 +88,10 @@ type Config struct {
 	// Logger receives one line per quarantined run (its ID and a fixed class,
 	// never a value). nil discards.
 	Logger *slog.Logger
+	// RunBatchBytes bounds one batch of a run's import: a run whose rows come
+	// to more is imported over several batches, its log lines in portions of
+	// about this size (bigrun.go). 0 is DefaultRunBatchBytes.
+	RunBatchBytes int
 }
 
 // Migration is the step's state: the importer and the step's own accounting. It
@@ -101,16 +105,17 @@ type Migration struct {
 	rec    *reconciled
 	logger *slog.Logger
 
-	views   *viewStamper
-	scanKey tasks.Key
-	loc     *time.Location
-	stampAt time.Time
+	views    *viewStamper
+	scanKey  tasks.Key
+	loc      *time.Location
+	stampAt  time.Time
+	runBatch int
 
 	reconMu   sync.Mutex
 	reconDone bool
 
-	runs, runsQuarantined, rowsQuarantined, derived, deferred, orphans atomic.Int64
-	clocks, markers, buckets, stamps, dropped                          atomic.Int64
+	runs, runsQuarantined, rowsQuarantined, derived, deferred, orphans, bigRuns atomic.Int64
+	clocks, markers, buckets, stamps, dropped                                   atomic.Int64
 
 	// The Verify report's numbers are Source rows (05-storage §5S.3.13's
 	// count rule, read = imported + quarantined + deleted), counted where each
@@ -206,7 +211,10 @@ func New(cfg Config, id string, raisesLevel int, after []storage.StepRef) (datam
 	if err != nil {
 		return datamigrate.DataMigration{}, err
 	}
-	m := &Migration{views: views, imp: cfg.Importer, legacy: cfg.Legacy, base: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC()}
+	m := &Migration{views: views, imp: cfg.Importer, legacy: cfg.Legacy, base: cfg.Legacy, recon: cfg.Reconcile, logger: cfg.Logger, scanKey: cfg.ScanStandDownKey, loc: cfg.Location, stampAt: cfg.StampAt.UTC(), runBatch: cfg.RunBatchBytes}
+	if m.runBatch <= 0 {
+		m.runBatch = DefaultRunBatchBytes
+	}
 	if m.logger == nil {
 		m.logger = slog.New(slog.DiscardHandler)
 	}
@@ -424,9 +432,19 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 	if err != nil {
 		return err
 	}
+	if prior, begun, err := m.importedRun(ctx, w.Batch(), id); err != nil {
+		return err
+	} else if begun {
+		// Only a big run's import commits before its driver row is deleted:
+		// an earlier boot stopped part way through it.
+		return m.resumeBigRun(ctx, rr, prior, w)
+	}
 	c, reason := convert(rr)
 	if reason != "" {
 		return m.quarantineRun(rr, w, reason)
+	}
+	if rr.size() > m.runBatch {
+		return m.stepBigRun(ctx, rr, c, w, false)
 	}
 	b := w.Batch()
 	if err := m.imp.Run(ctx, b, c.rec); err != nil {
@@ -438,6 +456,13 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 	if err := m.views.stage(ctx, b, w, c.rec.Kind); err != nil {
 		return err
 	}
+	m.noteConverted(c, w, id)
+	return m.finishRun(rr, w, nil)
+}
+
+// noteConverted counts and logs what the conversion of run id carried beyond
+// its rows.
+func (m *Migration) noteConverted(c *converted, w *datamigrate.StepWriter, id string) {
 	if c.superseded > 0 {
 		// Counted as an outcome of its own, once per outcome carried, so the report
 		// says how many items had two outcomes.
@@ -450,7 +475,16 @@ func (m *Migration) stepRun(ctx context.Context, kv storage.KV, w *datamigrate.S
 		w.Count(OutcomeExportCanceled)
 		m.logger.Info("m4: an unfinished diagnostics export is imported canceled", "run", id)
 	}
+}
+
+// finishRun deletes (or sets aside) every row of an imported run but those in
+// done, which went with an earlier batch of the run's import, and counts the
+// run.
+func (m *Migration) finishRun(rr *runRows, w *datamigrate.StepWriter, done map[string]bool) error {
 	for _, row := range rr.all() {
+		if done[string(row.Key)] {
+			continue // imported, and deleted, with its log portion
+		}
 		if strings.HasPrefix(string(row.Key), prefixOpState1) && strings.HasSuffix(string(row.Key), ":params") {
 			// The chunk journal of a running backfill is live state (HEAD's
 			// keyfamilies.go says so) that nothing here consumes: set aside

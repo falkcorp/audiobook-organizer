@@ -1,7 +1,7 @@
 // file: core/tasks/importer.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: f56c7a6a-86cb-4b03-9df0-0366ab0a8b04
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 package tasks
 
@@ -55,6 +55,15 @@ type Importer interface {
 	// owner's calls it chunk by chunk (05-storage §5S.3.6); there is no alias
 	// (D10).
 	RenameKind(ctx context.Context, b *storage.Batch, from, to Kind, cursor string, limit int) (next string, err error)
+}
+
+// ImportedRunReader is an Importer that reads back a run it staged: through
+// b, so a run staged earlier in b and one an earlier batch committed are both
+// found. A cutover step that imports one run over several batches
+// (datamigrate.StepWriter.Flush) uses it to find, after a crash, the run it
+// had begun, and carry on from it rather than import it again.
+type ImportedRunReader interface {
+	ImportedRun(ctx context.Context, b *storage.Batch, id RunID) (RunRecord, bool, error)
 }
 
 // RunData is one portion of an imported run's records (Importer.RunData).
@@ -112,6 +121,19 @@ func (im *nativeImporter) Run(ctx context.Context, b *storage.Batch, r RunRecord
 		r.State = StateInterrupted
 	}
 	return insertRun(ctx, im.st, b, r)
+}
+
+// ImportedRun implements ImportedRunReader.
+func (im *nativeImporter) ImportedRun(ctx context.Context, b *storage.Batch, id RunID) (RunRecord, bool, error) {
+	v, found, err := readForUpdate(ctx, im.st, b, taskstore.RunKey(string(id)))
+	if err != nil || !found {
+		return RunRecord{}, false, err
+	}
+	r, err := decodeRun(string(id), v)
+	if err != nil {
+		return RunRecord{}, false, err
+	}
+	return r, true, nil
 }
 
 // RunData implements Importer.RunData: it records the guard precondition of
