@@ -1,5 +1,5 @@
 // file: internal/server/core_run_rows.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4d373345-ea89-4cee-8714-df58c66b7bab
 // last-edited: 2026-12-07
 
@@ -8,12 +8,12 @@ package server
 import (
 	"context"
 	"errors"
-	"log/slog"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/cutover/kindrename"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/corerun"
 )
 
@@ -107,7 +107,7 @@ func (s *Server) coreRecentRuns(ctx context.Context, limit int) []database.Opera
 	var out []database.Operation
 	for v, err := range c.Runs(ctx, tasks.RunQuery{RunFilter: tasks.RunFilter{Limit: limit}}) {
 		if err != nil {
-			slog.Warn("recent operations: reading core runs failed", "error", err)
+			coreRunsLog.Warn("recent operations: reading core runs failed: %s", logger.SanitizeLogValue(err.Error()))
 			return nil
 		}
 		out = append(out, *coreRunAsOperation(v, string(v.Kind)))
@@ -122,3 +122,6 @@ func (s *Server) coreRecentRunsHook() func(ctx context.Context, limit int) []dat
 	}
 	return s.coreRecentRuns
 }
+
+// coreRunsLog logs the core-run fallbacks the HEAD routes read under the tasks flip.
+var coreRunsLog = logger.New("server.core-runs")

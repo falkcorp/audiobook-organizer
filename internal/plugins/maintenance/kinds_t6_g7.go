@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
 // last-edited: 2026-12-07
 
@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	applog "github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
@@ -251,7 +252,7 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 // (a plan is a dry run), and the run's logger and id are the reporter's when
 // it can name them.
 func t6g7RepairsEnv(ctx context.Context, rep repairs.Reporter, live bool) t6g7Env {
-	logger := slog.Default()
+	logger := applog.FromContext(ctx)
 	if l, ok := rep.(interface{ Logger() *slog.Logger }); ok {
 		logger = l.Logger()
 	}
