@@ -1,7 +1,7 @@
 // file: internal/server/reconcile.go
-// version: 3.13.0
+// version: 3.13.1
 // guid: e7f8a9b0-c1d2-3e4f-5a6b-7c8d9e0f1a2b
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 // HTTP adapters — all logic in internal/reconcile
 
 package server
@@ -124,11 +124,12 @@ func (s *Server) latestReconcileScan(c *gin.Context) {
 		return
 	}
 
-	// Find the most recent reconcile scans, newest first. Only the v2 keyspace is
-	// read: nothing has minted a v1 row since the minter was retired. Rows are
-	// matched on the registry's canonical def id so the nightly runs recorded
-	// under the id this scan absorbed (04-P14c) still appear.
-	ops := recentReconcileScans(store, 200, s.canonicalDefIDFunc())
+	// Find the most recent reconcile scans, newest first: core's runs under the
+	// tasks flip and the v2 rows (reconcileScans). No v1 row is read: nothing has
+	// minted one since the minter was retired. v2 rows are matched on the
+	// registry's canonical def id so the nightly runs recorded under the id this
+	// scan absorbed (04-P14c) still appear.
+	ops := s.reconcileScans(store, 200)
 
 	scan, preview, attempt := pickLatestReconcileScan(ops)
 	if scan == nil {
@@ -158,7 +159,7 @@ func (s *Server) LatestReconcileScan() (maintenanceplugin.ReconcileScan, error) 
 	if store == nil {
 		return maintenanceplugin.ReconcileScan{}, errors.New("database not initialized")
 	}
-	scan, preview, attempt := pickLatestReconcileScan(recentReconcileScans(store, 200, s.canonicalDefIDFunc()))
+	scan, preview, attempt := pickLatestReconcileScan(s.reconcileScans(store, 200))
 	var out maintenanceplugin.ReconcileScan
 	if scan == nil || preview == nil {
 		// No usable scan. scan, when set, is the newest run (in flight, or
@@ -211,7 +212,12 @@ func (s *Server) startReconcile(c *gin.Context) {
 		httputil.InternalError(c, "failed to enqueue operation", err)
 		return
 	}
-	op := s.opTextFor(c, reconcileOperationView(store, opID, "reconcile"))
+	view := reconcileOperationView(store, opID, reconcileApplyLegacyType)
+	if view == nil && s.tasksOnCore != nil {
+		// Under the tasks flip the run is core's, as in startReconcileScan.
+		view = &database.Operation{ID: opID, Type: reconcileApplyLegacyType, Status: "queued", CreatedAt: time.Now().UTC()}
+	}
+	op := s.opTextFor(c, view)
 	if op == nil {
 		httputil.InternalError(c, "failed to load enqueued operation",
 			fmt.Errorf("reconcile.apply %s not readable after enqueue", opID))
