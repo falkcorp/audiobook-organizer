@@ -1,7 +1,7 @@
 // file: core/internal/executor/dispatch.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 159fa4ea-e5b1-45c1-abd9-61611bd6e318
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package executor
 
@@ -420,6 +420,7 @@ func (e *executor) claim(ctx context.Context, c candidate, ws []entity.Ref) {
 		next := cur
 		next.State, next.Reason = tasks.StateRunning, ""
 		next.Attempt, next.FenceEpoch = cur.Attempt+1, cur.FenceEpoch+1
+		next.ClaimDone = cur.Done // the restart guard's progress baseline (resume.go)
 		if next.Started.IsZero() {
 			next.Started = now
 		}
