@@ -1,7 +1,7 @@
 // file: internal/server/op_twin_merge_test.go
-// version: 1.15.3
+// version: 1.15.4
 // guid: 7e3c9a15-2b84-4d61-9f0a-c5d8e1b36a72
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -42,21 +42,9 @@ var twinMergeRows = []struct {
 }{
 	{"maintenance.series-prune", "dedup.series-prune", []auth.Permission{auth.PermLibraryEditMetadata}, 2 * time.Hour},
 	{"maintenance.series-normalize", "dedup.series-normalize", []auth.Permission{auth.PermLibraryEditMetadata, auth.PermLibraryOrganize}, 4 * time.Hour},
-	// 04-P4a: the four scheduler.* twins merged into their maintenance.* survivors.
-	{"scheduler.temp-file-cleanup", "maintenance.temp-file-cleanup", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
-	{"scheduler.trash-cleanup", "maintenance.trash-cleanup", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
-	{"scheduler.tombstone-cleanup", "maintenance.tombstone-cleanup", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
-	{"scheduler.db-optimize", "maintenance.db-optimize", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
-	// 04-P4b: scheduler.purge-deleted merged into maintenance.purge-deleted.
-	{"scheduler.purge-deleted", "maintenance.purge-deleted", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
-	// 04-P4c: scheduler.metadata-refresh merged into maintenance.metadata-refresh.
-	{"scheduler.metadata-refresh", "maintenance.metadata-refresh", []auth.Permission{auth.PermSettingsManage}, 4 * time.Hour},
-	// 04-P4d: scheduler.resolve-production-authors merged into maintenance.resolve-production-authors.
-	{"scheduler.resolve-production-authors", "maintenance.resolve-production-authors", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
-	// 04-P4e: scheduler.author-split-scan merged into maintenance.author-split-scan.
-	{"scheduler.author-split-scan", "maintenance.author-split-scan", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
-	// 04-P4f: scheduler.cleanup-old-backups merged into maintenance.cleanup-old-backups.
-	{"scheduler.cleanup-old-backups", "maintenance.cleanup-old-backups", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
+	// 04-P4a..f (the nine scheduler.* twins merged into maintenance.* survivors)
+	// left with the maintenance plugin's HEAD defs in F5-18 step 4c; kindrename
+	// resolves each alias to its books.maintenance.* kind on core.
 	// 04-P14b (scheduler.dedup-llm-review into dedup.llm-review) left with the
 	// dedup plugin's HEAD defs in F5-18 step 4b; kindrename resolves the alias
 	// to books.dedup.llm-review on core.
@@ -124,27 +112,10 @@ var retiredMerges = []struct {
 	// the survivor did not already have them). Empty skips the check.
 	caps []opsregistry.Capability
 }{
-	// 04-P3b: the manual cleanup-backups job deleted *.backup / *.bak files with
-	// no age test; the survivor deletes only fileops-written .bak-<unix>[-N]
-	// names past retention.
-	{"maintenance.cleanup-backups", "maintenance.cleanup-old-backups", []auth.Permission{auth.PermSettingsManage}, 0, nil},
-	// 04-P14d: the manual fix-book-file-paths job only set Missing=true and had the
-	// maintenance.DefaultPolicy 4h budget and settings.manage gate; the survivor
-	// sets and clears the flag, takes {apply} not {dry_run}, and previously
-	// declared neither a permission nor a timeout (so 120 minutes).
-	{"maintenance.fix-book-file-paths", "maintenance.mark-missing-files", []auth.Permission{auth.PermSettingsManage},
-		4 * time.Hour, []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite}},
-	// 04-P14e: the manual repair-missing-files job (settings.manage) retired in
-	// favour of two ops, so there is no alias (an alias names one target). Both
-	// survivors declare settings.manage explicitly; that changes no effective
-	// access (defPermissionsHeld already treats an empty list as settings.manage).
-	// The job's 4h DefaultPolicy budget carries over to both: LivenessRunItems is a
-	// stall watchdog, not a run-length bound, so without a declared Timeout the
-	// 120-minute registry default would apply.
-	{"maintenance.repair-missing-files", "maintenance.missing-file-repoint", []auth.Permission{auth.PermSettingsManage},
-		4 * time.Hour, []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite}},
-	{"maintenance.repair-missing-files", "maintenance.recover-missing-files", []auth.Permission{auth.PermSettingsManage},
-		4 * time.Hour, []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite}},
+	// 04-P3b, 04-P14d and 04-P14e (survivors maintenance.cleanup-old-backups,
+	// mark-missing-files, missing-file-repoint, recover-missing-files) left with
+	// the maintenance plugin's HEAD defs in F5-18 step 4c: their survivors are
+	// native kinds on core, whose gates the cutover oracle pins.
 	// 04-P14f: the manual bulk-fetch-metadata job (library.edit_metadata via
 	// PermissionAware, 4h DefaultPolicy budget) retired in favour of two ops, so
 	// there is no alias. Both survivors already declared library.edit_metadata and

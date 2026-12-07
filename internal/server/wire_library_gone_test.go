@@ -1,5 +1,5 @@
 // file: internal/server/wire_library_gone_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 4a4124a6-9e47-439e-bf24-3e5da4f68289
 // last-edited: 2026-12-07
 
@@ -109,8 +109,14 @@ func TestRetiredLibraryRoutes_ReplacementAndKeptNeighbours(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), `"error":"gone"`)
 	assert.Contains(t, w.Body.String(), `"cache":"`+name+`"`)
 
+	// The compaction handler answers, not the stub. This fixture boots HEAD's
+	// registry without core, and maintenance.compact-activity-log has no HEAD
+	// def since F5-18 step 4c, so its enqueue fails inside the handler; under
+	// the flip the registry forwards it to core's native kind (the registry's
+	// TestTasksOnCore_UnregisteredDefReachesTheForward pins that leg).
 	w = f.do(t, f.sessionToken, http.MethodPost, "/api/v1/activity/compact",
 		map[string]any{"older_than_days": 3650})
-	assert.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.NotEqual(t, http.StatusGone, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "activity compaction", "the compaction handler answered")
 	assert.NotContains(t, w.Body.String(), `"error":"gone"`)
 }

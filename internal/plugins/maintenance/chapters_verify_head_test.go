@@ -1,7 +1,7 @@
-// file: internal/plugins/maintenance/chapters_verify.go
+// file: internal/plugins/maintenance/chapters_verify_head_test.go
 // version: 1.0.0
-// guid: 5e8a3c71-0b42-4d96-9f17-c2a6d8e40b53
-// last-edited: 2026-12-04
+// guid: 2ca0e4d8-34ae-41d3-b2e0-6ccd7fecfa66
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -26,31 +26,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-// maintenance.chapters-verify is step C2 of the chapters plan
-// (docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md, section 8a):
-// it checks a book's proposed chapter boundaries against what the narrator says
-// there. Each boundary gets a short window of audio, starting a few seconds
-// before it, transcribed by the whisper pool; a chapter set passes when enough
-// of its boundaries are announced (chapterverify.Judge). The verdict, with the
-// numbers behind it, is recorded in the op's result.
-//
-// It WRITES NO CHAPTER. Deciding what to store is step C3, which acts on a
-// verdict; this op only produces one. The one thing it writes is the whisper
-// result journal, so that a repeat run over the same files asks the pool for
-// nothing it has already been told: a window the worker reported as silent is
-// journalled too (internal/transcribe completePath), so a silent stretch is not
-// asked again either.
-//
-// What it transcribes is a window of a file the WORKER reads itself, by path
-// (transcribe.TranscribeByPathBatch): the server decodes no audio, and with no
-// worker that can take timed path jobs the run stops before it starts rather
-// than falling back to a local decode.
-//
-// The proposed set is, for now, the one already stored for the book
-// (chapters:<id>, the embedded markers chapters-backfill reads from the
-// container). A set from the other rungs of the source ladder (a provider's, a
-// detected one) enters through the same chapterverify.Book.
 
 const chaptersVerifyID = "maintenance.chapters-verify"
 

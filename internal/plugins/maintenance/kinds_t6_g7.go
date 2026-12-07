@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
 // last-edited: 2026-12-07
 
@@ -225,27 +225,6 @@ func t6g7NativeItems(rc *tasks.RC) t6g7ItemsFunc {
 	}
 }
 
-// t6g7HeadEnv fills the env from HEAD's Reporter.
-func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
-	return t6g7Env{
-		Live: live,
-		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
-			_ = rep.Log(level, msg, attrs...)
-		},
-		Progress: func(current, total int, msg string) {
-			_ = rep.UpdateProgress(current, total, msg)
-		},
-		Canceled:  rep.IsCanceled,
-		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
-		Items:     t6g7HeadItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
-		SetItem:   rep.SetCurrentItem,
-		Touch:     func() { opsregistry.TouchLiveness(rep) },
-		Reporter:  rep,
-	}
-}
-
 // t6g7RepairsEnv fills the env from a repairs fixer's Reporter, for a fixer
 // whose Plan runs a group 7 core (version-group-primary's). Its loop is HEAD's
 // pool over that reporter; it has no result document, checkpoint or stand-down
@@ -359,18 +338,6 @@ type t6g7Held struct {
 // t6g7HoldFunc takes the scan stand-down for the whole run.
 type t6g7HoldFunc func(ctx context.Context, reason string) (t6g7Held, error)
 
-// t6g7HeadHold is HEAD's hold (registry.HoldScanStandDown over the plugin's
-// scan controller).
-func (p *Plugin) t6g7HeadHold(reporter sdk.Reporter) t6g7HoldFunc {
-	return func(ctx context.Context, reason string) (t6g7Held, error) {
-		h, err := opsregistry.HoldScanStandDown(ctx, p.deps, reporter, reason)
-		if err != nil {
-			return t6g7Held{}, err
-		}
-		return t6g7Held{Ctx: h.Context(), Progress: newOpsAdapter(h.Reporter()), Finish: h.Finish}, nil
-	}
-}
-
 // t6g7NativeHold is the native hold: rc.StandDown over key. An empty key refuses,
 // so a live apply never runs without the interlock. The kernel fences the run's
 // writer if the lease is lost, so Finish only releases.
@@ -421,21 +388,6 @@ func (r t6g7OpsProgress) Log(level, message string, details *string) error {
 }
 
 func (r t6g7OpsProgress) IsCanceled() bool { return r.env.Canceled != nil && r.env.Canceled() }
-
-// t6g7HeadStandDown is HEAD's stand-down (acquireScanStandDownForApply over the
-// plugin's scan controller).
-func t6g7HeadStandDown(scan ScanController, rep sdk.Reporter) func(ctx context.Context, reason string) (t6g7Hold, error) {
-	return func(ctx context.Context, reason string) (t6g7Hold, error) {
-		holderID, held, release, err := acquireScanStandDownForApply(ctx, scan, rep, reason)
-		if err != nil {
-			return t6g7Hold{}, err
-		}
-		return t6g7Hold{
-			Lost:    func() bool { return scanStandDownLostForApply(scan, holderID, held) },
-			Release: release,
-		}, nil
-	}
-}
 
 // t6g7KindFor is the kind name rule R3 gives a HEAD def ID.
 func t6g7KindFor(headID string) tasks.Kind { return tasks.Kind(t6g7KindPrefix + headID) }

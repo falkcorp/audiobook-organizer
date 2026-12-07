@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_purge_empty.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 6a2f9c31-84d7-4e05-b1a3-7f92c60d8e54
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -170,55 +170,6 @@ const purgeEmptyAuthorsHelp = "Deletes author rows attached to zero books — im
 	"apply=true to delete. By default refuses any author with a non-zero file count, " +
 	"since zero books plus files present is more likely a broken junction link than an " +
 	"empty author; pass require_zero_files=false to override. Idempotent."
-
-func (p *Plugin) purgeEmptyAuthorsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.purge-empty-authors",
-		Preview:     sdk.PreviewSpec{Params: purgeEmptyAuthorsParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Purge empty authors",
-		Description: purgeEmptyAuthorsHelp,
-		// ResumeDrop, not Requeue: this is a deletion, and a half-finished run that
-		// silently resumes after a restart is harder to reason about than one that
-		// stops and is re-triggered deliberately. Re-running is cheap and idempotent.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.purge-empty-authors",
-		Cancellable:     true,
-		Isolate:         false,
-		// 2h, not 30m. Each delete sweeps the whole book_authors junction (see
-		// the loop below), measured on production on 2026-09-12 at about one
-		// delete per second; a 3,958-author apply hit a 30m timeout after 1,742
-		// deletes. Every delete is journaled first and the loop checks ctx
-		// between items, so a timeout leaves consistent state -- but it strands
-		// the rest of the run. Use `limit` to size a run below this bound.
-		Timeout:      2 * time.Hour,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runPurgeEmptyAuthors,
-	}
-}
-
-func (p *Plugin) runPurgeEmptyAuthors(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params purgeEmptyAuthorsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	env := purgeEmptyAuthorsEnv{
-		t6g1Env:          t6g1HeadEnv(reporter, params.Apply),
-		Store:            t6g1HeadStore{store},
-		Writer:           t6g1HeadWriter{store},
-		AcquireStandDown: p.t6g1HeadStandDown(reporter),
-	}
-	return purgeEmptyAuthorsCore(ctx, params, env)
-}
 
 // purgeEmptyAuthorsKind is rule R3's kind for the def above.
 const purgeEmptyAuthorsKind = tasks.Kind("books.maintenance.purge-empty-authors")

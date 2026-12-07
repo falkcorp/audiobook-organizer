@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/booksig_recovery_audit.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 5f2a7c14-9b3e-4d6a-8e1f-2c0d5a9b7e34
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -14,8 +14,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -44,16 +42,6 @@ import (
 // prod dry-run audited 44,929 books and found 397 books with a recoverable
 // Description (0 BookSigV1 wipes). The BookSigV1 restore path shares the same
 // code but is exercised by tests only until real wipe damage appears.
-
-// bookSigRecoveryAuditParams controls the audit/restore. DryRun defaults to
-// true (safe default); callers must explicitly pass dryRun=false to write.
-type bookSigRecoveryAuditParams struct {
-	// DryRun defaults to TRUE when omitted (opmode.ResolveDryRun): a request
-	// that states no mode is a preview. dry_run is accepted as an alias, and
-	// sending both with different values is refused rather than guessed.
-	DryRun      *bool `json:"dryRun,omitempty"`
-	DryRunSnake *bool `json:"dry_run,omitempty"`
-}
 
 // auditExample is one concrete finding surfaced in the report.
 type auditExample struct {
@@ -91,29 +79,6 @@ const (
 		"that is no longer empty at write time. It never prunes snapshots."
 )
 
-func (p *Plugin) bookSigRecoveryAuditDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              t6g2BookSigRecoveryAuditID,
-		Preview:         sdk.PreviewSpec{Params: bookSigRecoveryAuditParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookSigRecoveryAuditTitle,
-		Description:     t6g2BookSigRecoveryAuditHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  t6g2BookSigRecoveryAuditID,
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         60 * time.Minute,
-		Schedule:        nil,
-		// Apply mode (dryRun=false) writes recovered fields back, so this op
-		// needs both read and write capabilities; the dry-run path itself
-		// never writes.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runBookSigRecoveryAudit,
-	}
-}
-
 // newestSnapshotBookWithField scans snapshots (already newest-first) and
 // returns the parsed Book of the newest snapshot whose Book has the named
 // field non-nil, along with its timestamp, or (nil, nil) if no snapshot
@@ -140,22 +105,6 @@ func newestSnapshotBookWithField(snaps []database.BookSnapshot, field string) (*
 		}
 	}
 	return nil, nil
-}
-
-func (p *Plugin) runBookSigRecoveryAudit(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params bookSigRecoveryAuditParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(t6g2BookSigRecoveryAuditID, params.DryRunSnake, params.DryRun)
-	if err != nil {
-		return err
-	}
-	env := headT6G2Wire(headT6G2Env(p, reporter), p, p.deps.OpsStore())
-	_, err = runBookSigRecoveryAuditCore(ctx, dryRun, env)
-	return err
 }
 
 // runBookSigRecoveryAuditCore is the body shared by HEAD's shell and the native

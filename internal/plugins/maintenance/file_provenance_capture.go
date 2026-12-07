@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_provenance_capture.go
-// version: 1.3.5
+// version: 1.3.6
 // guid: 4f8e1a67-05b3-4d29-9c7e-3a6b2d80f514
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -96,32 +95,6 @@ type fileProvSample struct {
 	Outcome   string `json:"outcome"`
 }
 
-func (p *Plugin) fileProvenanceCaptureDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.file-provenance-capture",
-		Preview:     sdk.PreviewSpec{Params: fileProvCaptureParams{}},
-		DisplayName: "Capture provenance for files outside the library",
-		Description: "Walks the given roots, digests each audio file, and records an " +
-			"append-only provenance event so the pristine hash exists before anything " +
-			"copies, moves, or retags the file. Events are orphans until the file is " +
-			"imported, then adopted into its book_file chain. Roots are required; " +
-			"default dry-run, pass {\"apply\": true} to write events.",
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.file-provenance-capture",
-		// ResumeDrop: this op writes. Re-running is safe and idempotent — an
-		// already-recorded observation is detected and skipped — so dropping a
-		// half-finished sweep costs progress, not correctness.
-		ResumePolicy: sdk.ResumeDrop,
-		Liveness:     sdk.LivenessRunItems,
-		// CapLibraryWrite: no library row is touched, but this appends durable
-		// records and a writing op must not claim read-only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runFileProvenanceCapture(ctx, raw, reporter)
-		},
-	}
-}
-
 // fileProvCaptureEnv is what the core needs from its engine (rules R2 and R10).
 type fileProvCaptureEnv struct {
 	t6g4Base
@@ -136,24 +109,6 @@ type fileProvCaptureNativeParams struct {
 	Max        int      `json:"max"`
 	Extensions []string `json:"extensions"`
 	t6g4ModeKeys
-}
-
-// fileProvenanceCaptureHeadEnv builds the env HEAD's shells give the core: the
-// provenance store resolved off the deps (nil when no layer implements it).
-func (p *Plugin) fileProvenanceCaptureHeadEnv(reporter sdk.Reporter, apply bool) fileProvCaptureEnv {
-	prov := p.deps.FileProvenanceStore()
-	return fileProvCaptureEnv{t6g4Base: t6g4HeadBase(reporter, apply,
-		headT6G4Store{deps: p.deps, prov: prov}, headT6G4Writer{prov: prov})}
-}
-
-// runFileProvenanceCapture is the v2 shell around runFileProvenanceCaptureCore (rule R2 item 2).
-func (p *Plugin) runFileProvenanceCapture(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	params, err := decodeFileProvCaptureParams(rawParams)
-	if err != nil {
-		return err
-	}
-	_, err = p.runFileProvenanceCaptureCore(ctx, params, p.fileProvenanceCaptureHeadEnv(reporter, params.Apply))
-	return err
 }
 
 // fileProvenanceCaptureKind is the native shell (rule R2 item 3). HEAD has a
@@ -192,17 +147,6 @@ func (p *Plugin) fileProvenanceCaptureKind(deps t6g4Deps, sched *tasks.Schedule)
 			}, fileProvCaptureEnv{t6g4Base: base})
 		},
 	})
-}
-
-// decodeFileProvCaptureParams is the params decode both HEAD entry points share.
-func decodeFileProvCaptureParams(rawParams json.RawMessage) (fileProvCaptureParams, error) {
-	var params fileProvCaptureParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fileProvCaptureParams{}, fmt.Errorf("file-provenance-capture: decode params: %w", err)
-		}
-	}
-	return params, nil
 }
 
 // runFileProvenanceCaptureCore is HEAD's run body (rule R2 item 1): the sweep and

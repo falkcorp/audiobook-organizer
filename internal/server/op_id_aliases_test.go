@@ -1,5 +1,5 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.21.0
+// version: 1.21.1
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
 // last-edited: 2026-12-07
 
@@ -98,24 +98,12 @@ func TestOpIDs_AliasesNeverShadowRegisteredIDs(t *testing.T) {
 // renamedOpIDs are the 2026-09-25 renames (naming audit class 8). Pinned here
 // so the aliases cannot be dropped as "unused" without this test noticing.
 // The two dedup.llm-review aliases left with the dedup plugin's HEAD defs
-// (F5-18 step 4b); kindrename's map still resolves them to the native kind.
+// (F5-18 step 4b), and the four itunes.*, library.optimize and nine scheduler.*
+// aliases with the maintenance plugin's (step 4c); kindrename's map still
+// resolves each to its native kind.
 var renamedOpIDs = map[string]string{
-	"maintenance.itunes-regroup":            "itunes.regroup",
-	"maintenance.itunes-playlist-import":    "itunes.playlist-import",
-	"maintenance.itunes-heal":               "itunes.heal",
-	"maintenance.itunes-clone-into-library": "itunes.clone-into-library",
-	"library.optimize":                      "maintenance.library-optimize",
-	"maintenance.series-prune":              "dedup.series-prune",
-	"maintenance.series-normalize":          "dedup.series-normalize",
-	"scheduler.temp-file-cleanup":           "maintenance.temp-file-cleanup",
-	"scheduler.trash-cleanup":               "maintenance.trash-cleanup",
-	"scheduler.tombstone-cleanup":           "maintenance.tombstone-cleanup",
-	"scheduler.db-optimize":                 "maintenance.db-optimize",
-	"scheduler.purge-deleted":               "maintenance.purge-deleted",
-	"scheduler.metadata-refresh":            "maintenance.metadata-refresh",
-	"scheduler.resolve-production-authors":  "maintenance.resolve-production-authors",
-	"scheduler.author-split-scan":           "maintenance.author-split-scan",
-	"scheduler.cleanup-old-backups":         "maintenance.cleanup-old-backups",
+	"maintenance.series-prune":     "dedup.series-prune",
+	"maintenance.series-normalize": "dedup.series-normalize",
 }
 
 func TestOpIDs_EveryAliasResolves(t *testing.T) {
