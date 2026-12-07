@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_core_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: af313943-69ef-47d0-b04c-a436ae653f5e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -20,8 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -274,7 +275,7 @@ func backfillFixture(t *testing.T, n int) *pagedFixture {
 	return newPagedFixture(n, 1, eligibleFiles(t))
 }
 
-func headBackfillEnvFor(p *Plugin, rep *coreReporter) backfillEnv {
+func headBackfillEnvFor(p *headPlugin, rep *coreReporter) backfillEnv {
 	env := p.headBackfillEnv(rep)
 	env.HasEngine = true
 	env.Host = fakeFingerprintDeps().hooks()
@@ -288,7 +289,7 @@ func TestAcoustidCore_BackfillMatchesHEAD(t *testing.T) {
 	hf := backfillFixture(t, n)
 	var hl writeLog
 	recordWrites(hf.store, &hl)
-	hres, err := backfillCore(context.Background(), nil, headBackfillEnvFor(&Plugin{store: hf.store}, &coreReporter{}))
+	hres, err := backfillCore(context.Background(), nil, headBackfillEnvFor(&headPlugin{store: hf.store}, &coreReporter{}))
 	require.NoError(t, err)
 
 	// Native: the same fixture shape, writes through the writer only.
@@ -310,18 +311,18 @@ func TestAcoustidCore_BackfillMatchesHEAD(t *testing.T) {
 func TestAcoustidCore_BackfillRefusalsMatchHEAD(t *testing.T) {
 	// The engine gate comes first, then the fingerprint backend, then the store.
 	fx := backfillFixture(t, 1)
-	env := headBackfillEnvFor(&Plugin{store: fx.store}, &coreReporter{})
+	env := headBackfillEnvFor(&headPlugin{store: fx.store}, &coreReporter{})
 	env.HasEngine = false
 	_, err := backfillCore(context.Background(), nil, env)
 	require.EqualError(t, err, "dedup engine not available")
 
-	env = headBackfillEnvFor(&Plugin{store: fx.store}, &coreReporter{})
+	env = headBackfillEnvFor(&headPlugin{store: fx.store}, &coreReporter{})
 	env.Host.FingerprintAvailable = func() bool { return false }
 	res, err := backfillCore(context.Background(), nil, env)
 	require.NoError(t, err)
 	requireResult(t, backfillResult{}, res, "no fpcalc/ffmpeg is a logged skip, not a failure")
 
-	env = headBackfillEnvFor(&Plugin{}, &coreReporter{})
+	env = headBackfillEnvFor(&headPlugin{}, &coreReporter{})
 	_, err = backfillCore(context.Background(), nil, env)
 	require.EqualError(t, err, "database store not available")
 
@@ -369,7 +370,7 @@ func TestAcoustidCore_BackfillRestoresHEADCheckpointBytes(t *testing.T) {
 		var hl writeLog
 		recordWrites(hf.store, &hl)
 		rep := &coreReporter{}
-		_, err := backfillCore(context.Background(), headBytes, headBackfillEnvFor(&Plugin{store: hf.store}, rep))
+		_, err := backfillCore(context.Background(), headBytes, headBackfillEnvFor(&headPlugin{store: hf.store}, rep))
 		require.NoError(t, err)
 
 		nf := backfillFixture(t, n)
@@ -400,7 +401,7 @@ func TestAcoustidCore_BackfillRestoresHEADCheckpointBytes(t *testing.T) {
 
 		hf := backfillFixture(t, n)
 		hrep := &coreReporter{}
-		_, err := backfillCore(context.Background(), garbled, headBackfillEnvFor(&Plugin{store: hf.store}, hrep))
+		_, err := backfillCore(context.Background(), garbled, headBackfillEnvFor(&headPlugin{store: hf.store}, hrep))
 		require.NoError(t, err)
 		require.Contains(t, hrep.logs.String(), "failed to unmarshal checkpoint")
 
@@ -460,7 +461,7 @@ func TestAcoustidCore_RescanMatchesHEAD(t *testing.T) {
 	hs := rescanFixture(t)
 	var hl writeLog
 	recordWrites(hs, &hl)
-	henv := (&Plugin{store: hs}).headFingerprintRescanEnv(&coreReporter{})
+	henv := (&headPlugin{store: hs}).headFingerprintRescanEnv(&coreReporter{})
 	henv.Host = hooks.hooks()
 	hres, err := fingerprintRescanCore(context.Background(), json.RawMessage(params), henv)
 	require.NoError(t, err)
@@ -501,7 +502,7 @@ func TestAcoustidCore_RescanScopeRefusalsMatchHEAD(t *testing.T) {
 		{`{"scope":"nonsense"}`, `scope must be one of: missing, all, books`},
 	} {
 		t.Run(tc.params, func(t *testing.T) {
-			henv := (&Plugin{store: guardedStore(t)}).headFingerprintRescanEnv(&coreReporter{})
+			henv := (&headPlugin{store: guardedStore(t)}).headFingerprintRescanEnv(&coreReporter{})
 			henv.Host = fakeFingerprintDeps().hooks()
 			_, herr := fingerprintRescanCore(context.Background(), json.RawMessage(tc.params), henv)
 			require.EqualError(t, herr, tc.want)
@@ -521,7 +522,7 @@ func TestAcoustidCore_RescanScopeRefusalsMatchHEAD(t *testing.T) {
 
 	t.Run("malformed params: HEAD is lenient, native refuses", func(t *testing.T) {
 		empty := newPagedFixture(0, 0, nil).store
-		henv := (&Plugin{store: empty}).headFingerprintRescanEnv(&coreReporter{})
+		henv := (&headPlugin{store: empty}).headFingerprintRescanEnv(&coreReporter{})
 		henv.Host = fakeFingerprintDeps().hooks()
 		_, herr := fingerprintRescanCore(context.Background(), json.RawMessage(`{"scope":5}`), henv)
 		require.NoError(t, herr, "HEAD logs it and runs the default scope")
@@ -597,7 +598,7 @@ func TestAcoustidCore_ResetSlowPathMatchesHEAD(t *testing.T) {
 	var hl writeLog
 	hs := resetFixture()
 	recordWrites(hs, &hl)
-	henv := (&Plugin{store: hs, resetCandidates: resetCands(&hl)}).headResetAllEnv(&coreReporter{})
+	henv := (&headPlugin{store: hs, resetCandidates: resetCands(&hl)}).headResetAllEnv(&coreReporter{})
 	hres, err := resetAllCore(context.Background(), henv)
 	require.NoError(t, err)
 
@@ -661,7 +662,7 @@ func TestAcoustidCore_LSHMatchesHEAD(t *testing.T) {
 	hs := lshFixture()
 	recordWrites(hs, &hl)
 	rep := &coreReporter{}
-	hres, err := lshBackfillCore(context.Background(), (&Plugin{store: hs}).headLSHBackfillEnv(rep))
+	hres, err := lshBackfillCore(context.Background(), (&headPlugin{store: hs}).headLSHBackfillEnv(rep))
 	require.NoError(t, err)
 
 	k := newKit()
@@ -790,7 +791,7 @@ func onlineStore(t *testing.T, log *writeLog) *database.MockStore {
 func TestAcoustidCore_OnlineLookupMatchesHEAD(t *testing.T) {
 	var hl writeLog
 	rep := &coreReporter{}
-	henv := (&Plugin{store: onlineStore(t, &hl)}).headOnlineLookupEnv(rep)
+	henv := (&headPlugin{store: onlineStore(t, &hl)}).headOnlineLookupEnv(rep)
 	henv.Lookup = newKit().deps(nil).Lookup.hooks()
 	hres, err := onlineLookupCore(context.Background(), nil, henv)
 	require.NoError(t, err)
@@ -879,7 +880,7 @@ func TestAcoustidCore_DurationRepairLiveInversion(t *testing.T) {
 			if tc.headParams != "" {
 				raw = json.RawMessage(tc.headParams)
 			}
-			p := &Plugin{store: hs}
+			p := &headPlugin{store: hs}
 			require.NoError(t, p.runDurationBackfill(context.Background(), raw, &coreReporter{}))
 			require.Equal(t, tc.writes, hl.sorted())
 
@@ -1073,7 +1074,7 @@ func TestAcoustidCore_WindowRestoresHEADCheckpointBytes(t *testing.T) {
 }
 
 func TestAcoustidCore_WindowHooksFillHEADDefaults(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	h := p.windowHooks(WindowKindDeps{})
 	require.NotNil(t, h.Hub)
 	require.NotNil(t, h.Probe)

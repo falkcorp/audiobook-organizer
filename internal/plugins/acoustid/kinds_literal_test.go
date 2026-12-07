@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_literal_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 4b3f0c1e-9d52-4a6e-8f17-2c5e7a90d3b4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
@@ -153,7 +154,7 @@ func TestAcoustidCore_WindowNativeRunPassesConcurrencyToTheHook(t *testing.T) {
 }
 
 func TestAcoustidCore_WindowHooksDefaultToHEADsWorkerSizing(t *testing.T) {
-	h := (&Plugin{}).windowHooks(WindowKindDeps{})
+	h := (&headPlugin{}).windowHooks(WindowKindDeps{})
 	require.Equal(t, windowWorkers(5), h.Workers(5))
 	require.Equal(t, 5, h.Workers(5))
 }
@@ -281,7 +282,7 @@ func TestAcoustidCore_BackfillStartsFreshWhenRestoreCannotAnswer(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fx := backfillFixture(t, 4)
 			fx.store.UpdateBookFileFunc = func(string, *database.BookFile) error { return nil }
-			env := headBackfillEnvFor(&Plugin{store: fx.store}, &coreReporter{})
+			env := headBackfillEnvFor(&headPlugin{store: fx.store}, &coreReporter{})
 			env.Restore = restore
 			_, err := backfillCore(context.Background(), nil, env)
 			require.NoError(t, err)

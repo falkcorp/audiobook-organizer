@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 7fde7363-424f-4234-80ee-914af5f156bd
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -20,11 +20,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/acoustid"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -371,7 +372,7 @@ func TestAcoustidKinds_Conformance(t *testing.T) {
 // definition it came from with the same literal row; the rows and the list are
 // the same set (rule R8).
 func TestAcoustidKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
 	heads := map[string]sdk.OperationDef{}
 	for _, h := range p.OperationDefs() {
@@ -565,9 +566,9 @@ type writeProbe struct {
 func writeProbes(t *testing.T) []writeProbe {
 	t.Helper()
 	stubFingerprint(t)
-	p := &Plugin{}
+	p := &headPlugin{}
 	var out []writeProbe
-	add := func(k *kit, store kindStore, plug *Plugin, kind tasks.Kind, params, want string) {
+	add := func(k *kit, store kindStore, plug *headPlugin, kind tasks.Kind, params, want string) {
 		defs := plug.Kinds(k.deps(store), nil)
 		out = append(out, writeProbe{Kind: kind, Def: byKind(t, defs, kind), Params: params, Kit: k, Want: want})
 	}

@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/lsh_backfill_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 3d5e7f91-4c6b-5a0d-ac2e-8f9a1b3c5d7e
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -138,7 +138,7 @@ func TestLSHBackfill_FiltersAndUpdates(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -196,7 +196,7 @@ func TestLSHBackfill_IdempotentWithHasLSHIndex(t *testing.T) {
 		indexed:   map[string]bool{"f1": true, "f2": true, "f3": true},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -253,7 +253,7 @@ func TestLSHBackfill_PartialIndex(t *testing.T) {
 		indexed:   map[string]bool{"f1": true}, // only f1 already indexed
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -318,7 +318,7 @@ func TestLSHBackfill_CancelMidRun(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	err := p.runLSHBackfill(ctx, nil, r)
@@ -363,7 +363,7 @@ func TestLSHBackfill_AlreadyCancelledWritesNothing(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	if err := p.runLSHBackfill(ctx, nil, &lshTestReporter{}); err != context.Canceled {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
@@ -402,7 +402,7 @@ func TestLSHBackfill_MemdbSlimRowStillTriggersUpdate(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -425,7 +425,7 @@ func TestLSHBackfill_EmptyStore(t *testing.T) {
 			return nil, nil
 		},
 	}
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -445,7 +445,7 @@ func TestLSHBackfill_EmptyStore(t *testing.T) {
 // plugin's op list via Register.
 func TestLSHBackfill_RegistersWithPlugin(t *testing.T) {
 	// Direct check: lshBackfillDef returns the expected ID + capabilities.
-	p := &Plugin{}
+	p := &headPlugin{}
 	def := p.lshBackfillDef()
 	if def.ID != "acoustid.lsh-backfill" {
 		t.Errorf("ID = %q, want acoustid.lsh-backfill", def.ID)
@@ -510,7 +510,7 @@ func TestLSHBackfill_HasLSHIndexThroughDecorator(t *testing.T) {
 			},
 		}
 		inner := &indexableMockStore{MockStore: mock, indexed: indexed}
-		p := &Plugin{store: &unwrappingStore{pluginStore: inner, inner: inner}}
+		p := &headPlugin{store: &unwrappingStore{pluginStore: inner, inner: inner}}
 		if err := p.runLSHBackfill(context.Background(), nil, &lshTestReporter{}); err != nil {
 			t.Fatalf("runLSHBackfill: %v", err)
 		}
