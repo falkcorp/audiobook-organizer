@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.5
+// version: 2.119.6
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -1369,6 +1369,11 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
 			acoustidPlug.SetToolRegistry(server.toolRegistry)
 		}
+	}
+
+	// A dedup.signals save starts its re-band on core (F5-18 step 4b).
+	if dedupPlug, ok := serviceregistry.TryGet[*dedupplugin.Plugin](regContainer, "dedupplugin"); ok && dedupPlug != nil {
+		server.wireDedupRescoreStarter(dedupPlug)
 	}
 
 	// The metafetch ASIN backfill queue starts core runs (F5-18 step 4b).

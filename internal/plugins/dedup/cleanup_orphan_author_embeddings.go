@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/cleanup_orphan_author_embeddings.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 5e6f7a8b-9c0d-1e2f-3a4b-5c6d7e8f9a0b
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.cleanup-orphan-author-embeddings.
 //
@@ -45,15 +45,12 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // cleanupOrphanAuthorSampleLimit bounds how many orphaned entity IDs are
@@ -104,26 +101,6 @@ const cleanupOrphanAuthorEmbeddingsHelp = "Author-side counterpart to dedup.clea
 	"pass apply=true to delete only the confirmed-orphaned rows. Idempotent: re-running " +
 	"apply after a clean pass finds nothing left to delete."
 
-// cleanupOrphanAuthorEmbeddingsDef returns the OperationDef for
-// dedup.cleanup-orphan-author-embeddings.
-func (p *Plugin) cleanupOrphanAuthorEmbeddingsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.cleanup-orphan-author-embeddings",
-		Preview:         sdk.PreviewSpec{Params: cleanupOrphanAuthorEmbeddingsParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Clean up orphaned author embeddings",
-		Description:     cleanupOrphanAuthorEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.cleanup-orphan-author-embeddings",
-		Cancellable:     true,
-		Timeout:         10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCleanupOrphanAuthorEmbeddings,
-	}
-}
-
 // cleanupOrphanAuthorEmbeddingsStore is the reads the core takes (rule R10): the
 // author embeddings and the literal-key author enumeration. Neither writes.
 type cleanupOrphanAuthorEmbeddingsStore interface {
@@ -154,30 +131,6 @@ type cleanupOrphanAuthorEmbeddingsResult struct {
 	Live       int `json:"live"`
 	Deleted    int `json:"deleted"`
 	DeleteErrs int `json:"delete_errors"`
-}
-
-// runCleanupOrphanAuthorEmbeddings is the v2 shell: HEAD's nil checks and params
-// over cleanupOrphanAuthorEmbeddingsCore.
-func (p *Plugin) runCleanupOrphanAuthorEmbeddings(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	var params cleanupOrphanAuthorEmbeddingsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := cleanupOrphanAuthorEmbeddingsCore(ctx, cleanupOrphanAuthorEmbeddingsEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Store:   headEmbeddingReads{emb: p.embeddingStore, books: p.store},
-		Writer:  headEmbeddingWriter{emb: p.embeddingStore},
-	})
-	return err
 }
 
 // cleanupOrphanAuthorEmbeddingsCore is the body of

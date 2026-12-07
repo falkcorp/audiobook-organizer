@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/deps_books_test.go
-// version: 0.1.2
+// version: 0.1.3
 // guid: 2f8d4b61-a7c3-4e90-9d15-6b0c3e7a1f48
 // last-edited: 2026-12-06
 
@@ -12,8 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
@@ -45,7 +46,7 @@ func (e *booksEngine) FullScan(context.Context, func(phase string, done, total i
 	return nil
 }
 func (e *booksEngine) PurgeStaleCandidates(context.Context) (int, error) { return 0, nil }
-func (e *booksEngine) CheckBook(context.Context, string) (bool, error) { return false, nil }
+func (e *booksEngine) CheckBook(context.Context, string) (bool, error)   { return false, nil }
 func (e *booksEngine) Rescore(_ context.Context, apply bool) (dedupengine.RescoreResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

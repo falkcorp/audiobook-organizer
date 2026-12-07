@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/label_refinement.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: 4b8e2d7a-91c3-4f05-b6a8-3d0e5c7f1a92
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // dedup.label-refinement is the parent op behind the scheduled label_refinement
 // task. It runs dedup.rebuild-gold-labels and then dedup.calibrate-composite as
@@ -31,12 +31,9 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -91,30 +88,6 @@ type LabelRefinementResult struct {
 	CalibrateOp string `json:"calibrate_op"`
 }
 
-func (p *Plugin) labelRefinementDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:             LabelRefinementDefID,
-		Liveness:       sdk.LivenessManual,
-		Plugin:         "dedup",
-		DisplayName:    "Label refinement (report only)",
-		Description:    labelRefinementHelp,
-		ResumePolicy:   sdk.ResumeDrop,
-		ConcurrencyKey: LabelRefinementDefID,
-		Cancellable:    true,
-		// The old scheduler chain's bound: it exceeds the sum of the children's
-		// own timeouts (rebuild-gold-labels 60m + calibrate-composite 30m) plus
-		// slack for queueing behind other work on their concurrency keys.
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 15 * time.Minute,
-		// Same gate the generic operations endpoint falls back to for dedup ops
-		// that declare none; explicit so it cannot drift.
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		// Read-only: the children are dry-run and declare their own capabilities.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runLabelRefinement,
-	}
-}
-
 // labelRefinementEnv is what the label-refinement core takes from its shell.
 type labelRefinementEnv struct {
 	kindEnv
@@ -125,19 +98,6 @@ type labelRefinementEnv struct {
 	// the child's own queued or running frame at base+1), so HEAD's shell leaves
 	// it false and its output stays what it was.
 	StepFrame bool
-}
-
-// runLabelRefinement is HEAD's v2 shell over labelRefinementCore.
-func (p *Plugin) runLabelRefinement(ctx context.Context, _ json.RawMessage, rep sdk.Reporter) error {
-	if p.registry == nil {
-		return fmt.Errorf("%s: operation registry not available", LabelRefinementDefID)
-	}
-	if p.opStatus == nil {
-		return fmt.Errorf("%s: operation store not available; cannot follow child operations", LabelRefinementDefID)
-	}
-	env := headEnv(rep, true)
-	_, err := labelRefinementCore(ctx, labelRefinementEnv{kindEnv: env, Children: p.headChildDriver(env.OpID), Phase: headOuterPhase(rep, env)})
-	return err
 }
 
 // headOuterPhase is HEAD's label-refinement phase wrapper: Reporter.RunPhase for

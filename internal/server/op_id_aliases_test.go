@@ -1,5 +1,5 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.20.4
+// version: 1.20.5
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
 // last-edited: 2026-12-06
 
@@ -29,19 +29,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
 )
-
-// staticPluginDefs is the service-registry plugins' dependency-free
-// OperationDefs lists (opscatalog.StaticPluginDefs until step 4a deleted it).
-func staticPluginDefs() [][]opsregistry.OperationDef {
-	return [][]opsregistry.OperationDef{
-		(&dedupplugin.Plugin{}).OperationDefs(),
-	}
-}
 
 // bootServerForOpIDs boots a server the way TestNewServer_RegistersOpsWithEmptyRootDir
 // does: a mock store and no plugin dependencies, so the service-registry
@@ -71,29 +61,11 @@ func bootServerForOpIDs(t *testing.T) *Server {
 	return srv
 }
 
-// bootRegisteredOpIDs boots a server with bootServerForOpIDs, registers the
-// plugins' static op lists, and returns its registry's canonical IDs and alias
-// table.
+// bootRegisteredOpIDs boots a server with bootServerForOpIDs and returns its
+// registry's canonical IDs and alias table.
 func bootRegisteredOpIDs(t *testing.T) (*Server, map[string]bool, map[string]string) {
 	t.Helper()
 	srv := bootServerForOpIDs(t)
-
-	// The sdk plugins register from serviceregistry PostInit and only when
-	// their dependencies are wired (a dedup engine, a Deluge client, an enabled
-	// iTunes service), none of which this boot has. Their OperationDefs() lists
-	// are dependency-free, so register them here: that both enumerates their
-	// IDs for the ledger and proves their FormerIDs do not collide with
-	// anything the server registered.
-	for _, defs := range staticPluginDefs() {
-		for _, d := range defs {
-			if got, ok := srv.opRegistry.Def(d.ID); ok && got.ID == d.ID {
-				continue // ungated plugin (metafetch) already registered at boot
-			}
-			if err := srv.opRegistry.RegisterOp(d); err != nil {
-				t.Fatalf("registering plugin op %s alongside the server's ops: %v", d.ID, err)
-			}
-		}
-	}
 
 	registered := map[string]bool{}
 	for _, d := range srv.opRegistry.ActiveDefs() {
@@ -125,13 +97,14 @@ func TestOpIDs_AliasesNeverShadowRegisteredIDs(t *testing.T) {
 
 // renamedOpIDs are the 2026-09-25 renames (naming audit class 8). Pinned here
 // so the aliases cannot be dropped as "unused" without this test noticing.
+// The two dedup.llm-review aliases left with the dedup plugin's HEAD defs
+// (F5-18 step 4b); kindrename's map still resolves them to the native kind.
 var renamedOpIDs = map[string]string{
 	"maintenance.itunes-regroup":            "itunes.regroup",
 	"maintenance.itunes-playlist-import":    "itunes.playlist-import",
 	"maintenance.itunes-heal":               "itunes.heal",
 	"maintenance.itunes-clone-into-library": "itunes.clone-into-library",
 	"library.optimize":                      "maintenance.library-optimize",
-	"maintenance.dedup-llm-review":          "dedup.llm-review",
 	"maintenance.series-prune":              "dedup.series-prune",
 	"maintenance.series-normalize":          "dedup.series-normalize",
 	"scheduler.temp-file-cleanup":           "maintenance.temp-file-cleanup",
@@ -143,7 +116,6 @@ var renamedOpIDs = map[string]string{
 	"scheduler.resolve-production-authors":  "maintenance.resolve-production-authors",
 	"scheduler.author-split-scan":           "maintenance.author-split-scan",
 	"scheduler.cleanup-old-backups":         "maintenance.cleanup-old-backups",
-	"scheduler.dedup-llm-review":            "dedup.llm-review",
 }
 
 func TestOpIDs_EveryAliasResolves(t *testing.T) {

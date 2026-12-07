@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_op_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 6b3d90e7-4c21-4a58-8f07-1d92e5cb37a0
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -33,6 +33,16 @@ func (f *fakeOpRegistry) RegisterOp(def sdk.OperationDef) error {
 	return nil
 }
 
+// startRescore is the fake's rescore starter (Plugin.SetRescoreStarter): it
+// records the start as an enqueue of dedup.rescore with the run's params.
+func (f *fakeOpRegistry) startRescore(ctx context.Context, raw json.RawMessage) (string, error) {
+	var params rescoreNativeParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return "", err
+	}
+	return f.EnqueueOp(ctx, "dedup.rescore", params)
+}
+
 func (f *fakeOpRegistry) EnqueueOp(_ context.Context, defID string, params any, _ ...sdk.EnqueueOption) (string, error) {
 	f.enqueued = append(f.enqueued, defID)
 	f.params = append(f.params, params)
@@ -54,7 +64,7 @@ func TestDedupScoreSink_SwapsLadderAndQueuesRescore(t *testing.T) {
 	es := database.NewEmbeddingStore(pebble.DB())
 	p := newCalibratePlugin(t, pebble, es)
 	reg := &fakeOpRegistry{enqueueID: "01JRESCOREOP"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 
 	cfg := unified.DefaultScoreConfig()
 	cfg.BandCertainMin = 93
@@ -72,9 +82,11 @@ func TestDedupScoreSink_SwapsLadderAndQueuesRescore(t *testing.T) {
 	if len(reg.enqueued) != 1 || reg.enqueued[0] != "dedup.rescore" {
 		t.Fatalf("expected exactly one dedup.rescore enqueue, got %v", reg.enqueued)
 	}
-	params, ok := reg.params[0].(RescoreParams)
-	if !ok || !params.Apply {
-		t.Errorf("the queued re-band must have apply=true (a dry run changes no band); params = %+v", reg.params[0])
+	// The starter starts the run live (server: asin/rescore starters pass
+	// tasks.ModeRequestLive); the params carry the audit reason.
+	params, ok := reg.params[0].(rescoreNativeParams)
+	if !ok || params.Reason == "" || params.LadderFingerprint == "" {
+		t.Errorf("the re-band's params must carry the reason and the ladder fingerprint; params = %+v", reg.params[0])
 	}
 }
 
@@ -86,7 +98,7 @@ func TestDedupScoreSink_EnqueueFailureNamesTheRemedy(t *testing.T) {
 	pebble := newPebbleForISBNIndexTest(t)
 	es := database.NewEmbeddingStore(pebble.DB())
 	p := newCalibratePlugin(t, pebble, es)
-	p.registry = &fakeOpRegistry{enqueueEr: errors.New("queue closed")}
+	p.SetRescoreStarter((&fakeOpRegistry{enqueueEr: errors.New("queue closed")}).startRescore)
 
 	_, err := p.dedupScoreSink(context.Background(), unified.DefaultScoreConfig())
 	if err == nil {
@@ -136,24 +148,6 @@ func TestLLMReviewDef_SerializesAgainstItself(t *testing.T) {
 	}
 }
 
-// TestRescoreOp_RegisteredWithPlugin: the op has to be in the plugin's
-// registration list, or the sink enqueues a defID the registry does not know.
-func TestRescoreOp_RegisteredWithPlugin(t *testing.T) {
-	pebble := newPebbleForISBNIndexTest(t)
-	es := database.NewEmbeddingStore(pebble.DB())
-	p := newCalibratePlugin(t, pebble, es)
-	reg := &fakeOpRegistry{}
-	if err := p.Register(reg); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-	for _, d := range reg.defs {
-		if d.ID == "dedup.rescore" {
-			return
-		}
-	}
-	t.Fatalf("dedup.rescore is not registered; the config sink would enqueue an unknown defID")
-}
-
 // TestDedupScoreSink_DistinctLaddersQueueDistinctRebands guards the dispatcher
 // dedupe hazard. Registry.EnqueueOp collapses an enqueue onto an already-active
 // op with the same ConcurrencyKey and BYTE-EQUAL params. Before the
@@ -170,7 +164,7 @@ func TestDedupScoreSink_DistinctLaddersQueueDistinctRebands(t *testing.T) {
 	es := database.NewEmbeddingStore(pebble.DB())
 	p := newCalibratePlugin(t, pebble, es)
 	reg := &fakeOpRegistry{enqueueID: "01JRESCOREOP"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 
 	first := unified.DefaultScoreConfig()
 	first.BandCertainMin = 93
@@ -208,7 +202,7 @@ func TestDedupScoreSink_SameLadderDedupesOnPurpose(t *testing.T) {
 	es := database.NewEmbeddingStore(pebble.DB())
 	p := newCalibratePlugin(t, pebble, es)
 	reg := &fakeOpRegistry{enqueueID: "01JRESCOREOP"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 
 	cfg := unified.DefaultScoreConfig()
 	cfg.BandCertainMin = 93

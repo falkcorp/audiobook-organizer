@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 74d898af-e4c2-4b28-9fc7-5a2b749513d4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"log/slog"
 	"slices"
 	"sort"
@@ -19,11 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"

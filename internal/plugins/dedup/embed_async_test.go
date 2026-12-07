@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/embed_async_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: c1d2e3f4-a5b6-7890-cdef-012345678901
-// last-edited: 2026-07-03
+// last-edited: 2026-12-06
 
 // Tests for the dedup.embed-async op retirement.
 //
@@ -16,9 +16,10 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/audiobook-organizer/internal/config"
 )
 
 func TestEmbedAsyncDef_ScheduleIsNil(t *testing.T) {

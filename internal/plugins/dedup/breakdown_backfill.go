@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/breakdown_backfill.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: ec0f5e9d-2f6d-485d-9f24-ad3d917d1834
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.breakdown-backfill.
 //
@@ -90,14 +90,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // breakdownBackfillCandidateLimit mirrors internal/dedup's (unexported)
@@ -263,25 +261,6 @@ const breakdownBackfillHelp = "Recomputes the unified signal set + composed scor
 	"ScoreBreakdown/Band/FormulaVersion — never status, layer, or similarity. " +
 	"Dry-run by default; apply=true writes."
 
-// breakdownBackfillDef returns the OperationDef for dedup.breakdown-backfill.
-func (p *Plugin) breakdownBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.breakdown-backfill",
-		Preview:         sdk.PreviewSpec{Params: breakdownBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
-		Description:     breakdownBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.breakdown-backfill",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runBreakdownBackfill,
-	}
-}
-
 // breakdownBackfillEnv is what the core takes from its shell (rules R2 and R10).
 // Live is HEAD's apply=true; a dry run never calls Writer, which may then be nil.
 type breakdownBackfillEnv struct {
@@ -294,18 +273,6 @@ type breakdownBackfillEnv struct {
 // breakdownBackfillParallelism is the group pool (rule R4): HEAD's
 // runtime.NumCPU() workers over disjoint A-groups.
 func breakdownBackfillParallelism() tasks.Parallelism { return tasks.CPU() }
-
-// runBreakdownBackfill wires the plugin's engine + store into the testable
-// runner.
-func (p *Plugin) runBreakdownBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available")
-	}
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	return runBreakdownBackfillWith(ctx, p.engine, p.embeddingStore, rawParams, reporter)
-}
 
 // backfillRef is one nil-breakdown candidate to score, grouped under its
 // EntityAID.
@@ -323,30 +290,6 @@ type backfillRef struct {
 type backfillGroup struct {
 	aID  string
 	refs []backfillRef
-}
-
-// runBreakdownBackfillWith is the v2 shell around breakdownBackfillCore: params
-// over the given scorer and store (the testable seam).
-func runBreakdownBackfillWith(
-	ctx context.Context,
-	scorer pairScorer,
-	store candidateBackfillStore,
-	rawParams json.RawMessage,
-	reporter sdk.Reporter,
-) error {
-	var params breakdownBackfillParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := breakdownBackfillCore(ctx, breakdownBackfillEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Scorer:  scorer,
-		Store:   store,
-		Writer:  store,
-	})
-	return err
 }
 
 // breakdownBackfillCore is the body: it lists pending candidates, keeps the

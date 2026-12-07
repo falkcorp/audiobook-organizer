@@ -1,7 +1,7 @@
 // file: internal/server/op_twin_merge_test.go
-// version: 1.15.2
+// version: 1.15.3
 // guid: 7e3c9a15-2b84-4d61-9f0a-c5d8e1b36a72
-// last-edited: 2026-10-31
+// last-edited: 2026-12-06
 
 package server
 
@@ -57,13 +57,9 @@ var twinMergeRows = []struct {
 	{"scheduler.author-split-scan", "maintenance.author-split-scan", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
 	// 04-P4f: scheduler.cleanup-old-backups merged into maintenance.cleanup-old-backups.
 	{"scheduler.cleanup-old-backups", "maintenance.cleanup-old-backups", []auth.Permission{auth.PermSettingsManage}, 1 * time.Hour},
-	// 04-P14b: scheduler.dedup-llm-review (settings.manage) merged into dedup.llm-review (D54).
-	// The survivor declared no Permissions and fell back to settings.manage, so
-	// through the generic operations endpoint (what this test drives) the alias
-	// neither widens nor narrows the gate; the explicit declaration only pins it.
-	// POST /dedup/scan-llm (scan.trigger) enqueues the survivor directly and is
-	// outside this table. Timeout stays 2h (120m equals the loser's 2h).
-	{"scheduler.dedup-llm-review", "dedup.llm-review", []auth.Permission{auth.PermSettingsManage}, 2 * time.Hour},
+	// 04-P14b (scheduler.dedup-llm-review into dedup.llm-review) left with the
+	// dedup plugin's HEAD defs in F5-18 step 4b; kindrename resolves the alias
+	// to books.dedup.llm-review on core.
 	// 04-P14a (maintenance.author-dedup-scan) and 04-P14c (maintenance.reconcile-scan)
 	// rows were removed 2026-10-31 with their aliases, after the soak.
 }
