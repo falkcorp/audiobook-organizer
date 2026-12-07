@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/dataset_backfill.go
-// version: 1.7.1
+// version: 1.7.2
 // guid: 2d6f8a13-7c40-4e92-8b15-9a3e5c7d2f64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.dataset-backfill (spec C4 backfill).
 //
@@ -25,7 +25,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -35,7 +34,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // datasetBackfillParams are the JSON parameters accepted by the op.
@@ -53,25 +51,6 @@ const datasetBackfillKind = tasks.Kind("books.dedup.dataset-backfill")
 const datasetBackfillHelp = "Builds a labeled example per pending candidate, runs deterministic catchers, " +
 	"and (apply=true) suppresses rule-labeled not_dup candidates (status → dismissed). " +
 	"Dry-run by default."
-
-// datasetBackfillDef returns the OperationDef for dedup.dataset-backfill.
-func (p *Plugin) datasetBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.dataset-backfill",
-		Preview:         sdk.PreviewSpec{Params: datasetBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Backfill dedup tuning dataset",
-		Description:     datasetBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.dataset-backfill",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runDatasetBackfill,
-	}
-}
 
 // bookLookupResult is a memoized GetBook outcome (both the book and any error
 // are cached, so a candidate row referencing a not-found/errored book isn't
@@ -217,41 +196,6 @@ func (b datasetBookAdapter) GetBook(id string) (*database.Book, error) {
 }
 func (b datasetBookAdapter) GetBookFiles(id string) ([]database.BookFile, error) {
 	return b.store.GetBookFiles(id)
-}
-
-// runDatasetBackfill implements the dedup.dataset-backfill op.
-func (p *Plugin) runDatasetBackfill(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-	return runDatasetBackfillWith(ctx, p.embeddingStore, p.store, rawParams, reporter)
-}
-
-// runDatasetBackfillWith is the v2 shell around datasetBackfillCore: params over
-// the given embStore and mainStore (the testable seam).
-func runDatasetBackfillWith(
-	ctx context.Context,
-	embStore datasetBackfillEmbeddingStore,
-	mainStore pluginStore,
-	rawParams json.RawMessage,
-	reporter sdk.Reporter,
-) error {
-	// --- Parse params ---
-	var params datasetBackfillParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := datasetBackfillCore(ctx, datasetBackfillEnv{
-		kindEnv: headEnv(reporter, params.Apply),
-		Store:   headDatasetReads{emb: embStore, books: mainStore},
-		Writer:  embStore,
-	})
-	return err
 }
 
 // datasetBackfillCore is the body: it lists pending candidates, classifies each

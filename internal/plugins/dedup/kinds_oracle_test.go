@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_oracle_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1000e5e8-d012-4005-8c6e-bbe124464ed6
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/run_all.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 428d4a76-207e-4f6e-8b0a-5f4d939690f2
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // dedup.run-all is the Review page's one-button "Find all duplicates" run: every
 // duplicate check, in order, as ONE server-side operation. Until 2026-09-28 the
@@ -110,7 +110,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -120,10 +119,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/childop"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -253,37 +249,6 @@ func runAllPlan() (plan, skipped []string) {
 	return plan, skipped
 }
 
-func (p *Plugin) runAllDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:           RunAllDefID,
-		Preview:      sdk.PreviewSpec{Params: runAllState{}},
-		Liveness:     sdk.LivenessManual,
-		Plugin:       "dedup",
-		DisplayName:  "Find all duplicates",
-		Description:  runAllHelp,
-		ResumePolicy: sdk.ResumeRestart,
-		// One run at a time. No DedupeQueuedRuns: see DEDUPE in the file comment.
-		ConcurrencyKey:  RunAllDefID,
-		DefaultPriority: sdk.PriorityLow,
-		Cancellable:     true,
-		Isolate:         false,
-		// Sum of the children's own timeouts (2h + 6h + 2h + 2h) plus time
-		// queued behind other work on their concurrency keys.
-		Timeout:         24 * time.Hour,
-		ProgressTimeout: 15 * time.Minute,
-		// Writes through its children; see MODE in the file comment.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runRunAll,
-	}
-}
-
-func (p *Plugin) runAllPoll() time.Duration {
-	if p.runAllPollInterval > 0 {
-		return p.runAllPollInterval
-	}
-	return defaultRunAllPollInterval
-}
-
 func (p *Plugin) operationsPaused() bool {
 	if p.operationsPausedFn != nil {
 		return p.operationsPausedFn()
@@ -316,37 +281,6 @@ type runAllEnv struct {
 	// (HEAD: opmode.ResolveDryRun over dry_run/dryRun). It runs after the plan is
 	// validated, as HEAD's did.
 	ResolveLive func(st runAllState) (bool, error)
-}
-
-// runRunAll is HEAD's v2 shell: decode the params and hand runAllCore the run's
-// reporter, the registry-backed child driver and the rescore preview.
-func (p *Plugin) runRunAll(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	if p.registry == nil {
-		return fmt.Errorf("%s: operation registry not available", RunAllDefID)
-	}
-	if p.opStatus == nil {
-		return fmt.Errorf("%s: operation store not available; cannot follow child operations", RunAllDefID)
-	}
-
-	var st runAllState
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &st); err != nil {
-			return fmt.Errorf("%s: decode params: %w", RunAllDefID, err)
-		}
-	}
-	env := headEnv(reporter, true)
-	env.Checkpoint = reporter.Checkpoint
-	_, err := runAllCore(ctx, runAllEnv{
-		kindEnv:  env,
-		Children: p.headChildDriver(env.OpID),
-		Phase:    headPhase(reporter),
-		Rescore:  p.rescorePreview,
-		ResolveLive: func(st runAllState) (bool, error) {
-			dryRun, err := opmode.ResolveDryRun(RunAllDefID, st.DryRun, st.DryRunCamel)
-			return !dryRun, err
-		},
-	}, st, len(st.Plan) > 0)
-	return err
 }
 
 // runAllCore is the run-all body, shared by HEAD's v2 shell and the native kind
@@ -535,67 +469,6 @@ func validateRunAllPlan(st runAllState) error {
 	return nil
 }
 
-// headChildDriver is HEAD's child driver: a child is started with
-// registry.EnqueueOp under the run's operation (lineage only: children show under
-// it in Operations) and followed by polling its operation row with
-// childop.Follow. See LIVENESS in this file's comment: Follow reports a running
-// child only when its row changed, and a queued or operator-paused child on every
-// poll, so this op's watchdog sees exactly what the child shows and a wedged
-// child leaves this op silent too.
-func (p *Plugin) headChildDriver(parentID string) childDriver {
-	return childDriver{
-		NoID: "the registry returned no operation id",
-		Start: func(ctx context.Context, defID string, mode childMode) (string, error) {
-			var opts []sdk.EnqueueOption
-			if parentID != "" {
-				opts = append(opts, sdk.WithParent(parentID))
-			}
-			// Live, explicitly, for run-all (see MODE in the file comment); the
-			// report-only chain enqueues with empty params, which each child reads
-			// as its own dry-run default.
-			var params any = labelRefinementChildParams{}
-			if mode == childLive {
-				params = opmode.DryRunParams{DryRun: opmode.Live()}
-			}
-			return p.registry.EnqueueOp(ctx, defID, params, opts...)
-		},
-		Wait: func(ctx context.Context, id string, reattach bool, observe func(childObservation)) (childEnd, error) {
-			if reattach {
-				row, err := p.opStatus.GetOperationV2(id)
-				if err != nil || row == nil {
-					return childEnd{}, childGoneError{cause: err}
-				}
-				switch {
-				case row.Status == "completed" || row.Status == "failed" || row.Status == "canceled":
-					return headChildEnd(row, false), nil
-				case state.IsInterrupted(row.Status):
-					return headChildEnd(row, true), nil
-				}
-			}
-			row, err := childop.Follow(ctx, p.opStatus, id, childop.Options{
-				Interval: p.runAllPoll(),
-				Paused:   p.operationsPaused,
-				OnObserve: func(o childop.Observation) {
-					switch o.Event {
-					case childop.EventQueued:
-						observe(childObservation{Event: childQueued})
-					case childop.EventPaused:
-						observe(childObservation{Event: childPaused})
-					default:
-						observe(childObservation{Event: childRunning, Current: o.Row.ProgressCurrent, Total: o.Row.ProgressTotal, Message: o.Row.ProgressMessage})
-					}
-				},
-			})
-			if err != nil {
-				return childEnd{}, err
-			}
-			// A child that was alive and then ends interrupted is the registry
-			// force-dropping it, not a restart: this op would have been stopped too.
-			return headChildEnd(row, false), nil
-		},
-	}
-}
-
 // headChildEnd reads how a child's operation row ended.
 func headChildEnd(row *database.OperationV2Row, interrupted bool) childEnd {
 	why := ""
@@ -603,16 +476,4 @@ func headChildEnd(row *database.OperationV2Row, interrupted bool) childEnd {
 		why = *row.ErrorMessage
 	}
 	return childEnd{Status: row.Status, Why: why, Completed: row.Status == "completed", Interrupted: interrupted}
-}
-
-// headPhase is HEAD's phase wrapper: Reporter.RunPhase, so the Operations page
-// shows which step is running, with the env over that phase's reporter.
-func headPhase(reporter sdk.Reporter) phaseFunc {
-	return func(ctx context.Context, id string, fn func(ctx context.Context, env kindEnv) error) error {
-		return reporter.RunPhase(ctx, id, func(ctx context.Context, rep opsregistry.Reporter) error {
-			env := headEnv(rep, true)
-			env.Checkpoint = rep.Checkpoint
-			return fn(ctx, env)
-		})
-	}
 }

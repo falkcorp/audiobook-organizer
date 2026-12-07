@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_labels_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 0aabdd46-6c86-4f1e-a2cd-6dc9ff6f2e64
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"

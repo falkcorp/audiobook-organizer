@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/calibrate_composite.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 4c2f7a91-8d3b-4e6a-9f10-5b7c2d1e8a34
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 // Package dedup — op dedup.calibrate-composite (INIT-1 T5).
 //
@@ -95,17 +95,16 @@ import (
 	"log/slog"
 	"runtime"
 	"slices"
-	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/falkcorp/mediacore/tasks"
-	"golang.org/x/sync/errgroup"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/unified"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 const (
@@ -146,25 +145,6 @@ type calibrateCompositeParams struct {
 	// confidences, persists the recommended BAND thresholds. Default false
 	// (report only). Operator-gated — never sent autonomously.
 	Apply bool `json:"apply"`
-}
-
-// calibrateCompositeDef returns the OperationDef for dedup.calibrate-composite.
-func (p *Plugin) calibrateCompositeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.calibrate-composite",
-		Preview:         sdk.PreviewSpec{Params: calibrateCompositeParams{}},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "dedup",
-		DisplayName:     "Calibrate composite scorer (report; apply gated)",
-		Description:     calibrateCompositeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.calibrate-composite",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runCalibrateComposite,
-	}
 }
 
 // compositePair is one labeled pair plus the primary+supporting signal set
@@ -737,36 +717,6 @@ func calibrateCompositeCore(ctx context.Context, env calibrateCompositeEnv, para
 		rescore.Inspected, rescore.Changed, rescore.Skipped, summary))
 	res.Status, res.Applied = "applied", true
 	return res, nil
-}
-
-// runCalibrateComposite is the v2 shell: HEAD's Run (nil checks, params) over
-// calibrateCompositeCore. dedup.label-refinement starts it as a child.
-func (p *Plugin) runCalibrateComposite(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	// The baseline is the LIVE engine's config and apply reloads into it, so
-	// there is nothing meaningful this op can do without one. Register only
-	// registers ops when p.engine != nil, so this guards direct callers.
-	if p.engine == nil {
-		return fmt.Errorf("dedup engine not available; calibrate-composite sweeps around and reloads the live engine's score config")
-	}
-
-	var params calibrateCompositeParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	h := headCalibrateComposite{emb: p.embeddingStore, engine: p.engine}
-	_, err := calibrateCompositeCore(ctx, calibrateCompositeEnv{
-		kindEnv: headEnv(reporter, params.Apply), Store: h, Baseline: h, Writer: h,
-	}, calibrateCompositeNativeParams{
-		TargetPrecisionCertain: params.TargetPrecisionCertain,
-		TargetPrecisionHigh:    params.TargetPrecisionHigh,
-		MinScoredPairs:         params.MinScoredPairs,
-	})
-	return err
 }
 
 // applyBandThresholds validates, persists and LIVE-LOADS the recommended band

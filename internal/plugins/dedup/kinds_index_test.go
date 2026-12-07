@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_index_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 37db46af-5d7a-4d7a-9acd-1cd87ae9dd07
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
