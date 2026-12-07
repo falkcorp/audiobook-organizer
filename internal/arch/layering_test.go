@@ -1,7 +1,7 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.9
+// version: 1.6.10
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -348,7 +348,6 @@ var allowed = map[edge]string{
 	{"internal/plugins/maintenance", "internal/itunes/service"}: "itunes/service imports realtime (transport), so it computes to layer 5",
 	{"internal/reconcile", "internal/operations/registry"}:      "domain package registers operations itself",
 	{"internal/reconcile", "pkg/plugin/sdk"}:                    "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
-	{"internal/repairs", "internal/operations/registry"}:        "domain package imports the operations registry",
 }
 
 // repoRoot walks up from the working directory to the directory holding go.mod.
