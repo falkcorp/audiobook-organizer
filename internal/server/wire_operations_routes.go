@@ -1,11 +1,13 @@
 // file: internal/server/wire_operations_routes.go
-// version: 1.8.1
+// version: 1.10.0
 // guid: f6a7b8c9-d0e1-2345-fabc-678901234567
-// last-edited: 2026-11-07
+// last-edited: 2026-12-06
 
 package server
 
 import (
+	"net/http"
+
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers"
 	operations "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
@@ -20,34 +22,41 @@ func (s *Server) wireOperationsRoutes(
 	operationsH *operations.Handler,
 	schedulerH *handlers.SchedulerHandler,
 ) {
+	// reg registers a route unless the tasks flip deleted it: core's task
+	// routes (/api/core/v1/tasks) replace it (routesDeletedAtTheTasksFlip).
+	reg := func(method, path string, h ...gin.HandlerFunc) {
+		if !s.deletedAtTheFlip(method, "/api/v1"+path) {
+			protected.Handle(method, path, h...)
+		}
+	}
 	// Operations v2 (UOS-06)
-	protected.GET("/operations/timeline", s.perm(auth.PermLibraryView), opsV2H.GetOperationTimeline)
+	reg(http.MethodGet, "/operations/timeline", s.perm(auth.PermLibraryView), opsV2H.GetOperationTimeline)
 	// The stream ends when the stop closes the event streams, before the
 	// listener drains (endStreamsOnShutdown, R1-15).
-	protected.GET("/operations/events", s.endStreamsOnShutdown(), s.perm(auth.PermLibraryView), opsV2H.OperationsSSE)
-	protected.GET("/operations/v2/:id/logs/download", s.perm(auth.PermLibraryView), opsV2H.DownloadOperationLogs)
-	protected.GET("/operations/v2/:id", s.perm(auth.PermLibraryView), opsV2H.GetOperationV2)
-	protected.DELETE("/operations/v2/:id", s.perm(auth.PermSettingsManage), opsV2H.CancelOperationV2)
+	reg(http.MethodGet, "/operations/events", s.endStreamsOnShutdown(), s.perm(auth.PermLibraryView), opsV2H.OperationsSSE)
+	reg(http.MethodGet, "/operations/v2/:id/logs/download", s.perm(auth.PermLibraryView), opsV2H.DownloadOperationLogs)
+	reg(http.MethodGet, "/operations/v2/:id", s.perm(auth.PermLibraryView), opsV2H.GetOperationV2)
+	reg(http.MethodDelete, "/operations/v2/:id", s.perm(auth.PermSettingsManage), opsV2H.CancelOperationV2)
 	// Same guard as cancel: re-running a finished op is an operator action on
 	// an existing run, not a fresh scan trigger.
-	protected.POST("/operations/v2/:id/retry", s.perm(auth.PermSettingsManage), opsV2H.RetryOperationV2)
+	reg(http.MethodPost, "/operations/v2/:id/retry", s.perm(auth.PermSettingsManage), opsV2H.RetryOperationV2)
 	// Finish without resuming = the third decision on an interrupted_ask run:
 	// run its Finish over the rows already applied, leasing no more work.
-	protected.POST("/operations/v2/:id/finish", s.perm(auth.PermSettingsManage), opsV2H.FinishOperationV2)
+	reg(http.MethodPost, "/operations/v2/:id/finish", s.perm(auth.PermSettingsManage), opsV2H.FinishOperationV2)
 	// Discard = delete the persisted record of a run nothing is executing.
 	// DELETE /operations/v2/:id stays "cancel"; this removes the row itself.
-	protected.DELETE("/operations/v2/:id/record", s.perm(auth.PermSettingsManage), opsV2H.DiscardOperationV2)
-	protected.POST("/operations/v2", s.perm(auth.PermScanTrigger), opsV2H.TriggerOperationV2)
+	reg(http.MethodDelete, "/operations/v2/:id/record", s.perm(auth.PermSettingsManage), opsV2H.DiscardOperationV2)
+	reg(http.MethodPost, "/operations/v2", s.perm(auth.PermScanTrigger), opsV2H.TriggerOperationV2)
 
 	// Operator pause: drain in-flight items, hold before dispatching new ones.
 	// PermSettingsManage, the same guard as cancel and retry — acting on runs
 	// that already exist rather than triggering new work. GET is view-level so
 	// the UI banner can render for anyone who can see the operations list.
-	protected.POST("/operations/pause", s.perm(auth.PermSettingsManage), operationsH.PauseOperations)
-	protected.POST("/operations/resume", s.perm(auth.PermSettingsManage), operationsH.ResumeOperations)
-	protected.GET("/operations/pause", s.perm(auth.PermLibraryView), operationsH.GetPauseState)
-	protected.GET("/op-defs", s.perm(auth.PermLibraryView), opsV2H.ListOpDefs)
-	protected.GET("/op-defs/:id", s.perm(auth.PermLibraryView), opsV2H.GetOpDef)
+	reg(http.MethodPost, "/operations/pause", s.perm(auth.PermSettingsManage), operationsH.PauseOperations)
+	reg(http.MethodPost, "/operations/resume", s.perm(auth.PermSettingsManage), operationsH.ResumeOperations)
+	reg(http.MethodGet, "/operations/pause", s.perm(auth.PermLibraryView), operationsH.GetPauseState)
+	reg(http.MethodGet, "/op-defs", s.perm(auth.PermLibraryView), opsV2H.ListOpDefs)
+	reg(http.MethodGet, "/op-defs/:id", s.perm(auth.PermLibraryView), opsV2H.GetOpDef)
 
 	// Operations domain (migrated from server_lifecycle.go). Paths + permission
 	// guards copied verbatim. These share the /operations path prefix with the
@@ -117,10 +126,10 @@ func (s *Server) wireOperationsRoutes(
 	// control, not v1 operation records, so they live on their own
 	// SchedulerHandler (TODO.md scheduler-config item) rather than operationsH.
 	// Paths, methods, and permission guards are unchanged from before the move.
-	protected.GET("/tasks", s.perm(auth.PermSettingsManage), schedulerH.ListTasks)
-	protected.POST("/tasks/:name/run", s.perm(auth.PermSettingsManage), schedulerH.RunTask)
-	protected.PUT("/tasks/:name", s.perm(auth.PermSettingsManage), schedulerH.UpdateTaskConfig)
-	protected.POST("/maintenance-window/run", s.perm(auth.PermSettingsManage), schedulerH.RunMaintenanceWindowNow)
-	protected.GET("/maintenance-window/status", s.perm(auth.PermSettingsManage), schedulerH.GetMaintenanceWindowStatus)
+	reg(http.MethodGet, "/tasks", s.perm(auth.PermSettingsManage), schedulerH.ListTasks)
+	reg(http.MethodPost, "/tasks/:name/run", s.perm(auth.PermSettingsManage), schedulerH.RunTask)
+	reg(http.MethodPut, "/tasks/:name", s.perm(auth.PermSettingsManage), schedulerH.UpdateTaskConfig)
+	reg(http.MethodPost, "/maintenance-window/run", s.perm(auth.PermSettingsManage), schedulerH.RunMaintenanceWindowNow)
+	reg(http.MethodGet, "/maintenance-window/status", s.perm(auth.PermSettingsManage), schedulerH.GetMaintenanceWindowStatus)
 	protected.PUT("/maintenance-window/config", s.perm(auth.PermSettingsManage), schedulerH.UpdateMaintenanceWindowConfig)
 }

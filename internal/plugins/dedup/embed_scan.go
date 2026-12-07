@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/embed_scan.go
-// version: 2.6.1
+// version: 2.6.2
 // guid: e2f3a4b5-c6d7-8901-bcde-f12345678901
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 // T018: embed_scan.go is the canonical implementation for both
 // dedup.embed-scan (sync) and dedup.embed-async (async/batch API).
@@ -17,18 +17,15 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // embedScanConcurrency bounds the number of concurrent EmbedBook calls made
@@ -56,23 +53,6 @@ type EmbedScanParams struct {
 	// of embedding them synchronously. Results arrive within 24 hours and are
 	// ingested automatically by the batch poller. Default: false.
 	Async bool `json:"async"`
-}
-
-func (p *Plugin) embedScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.embed-scan",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Embed all books",
-		Description:     embedScanHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "dedup.embed-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		Run:             p.runEmbedScan,
-	}
 }
 
 // embedScanStore is the one read the synchronous path takes (rule R10): the
@@ -126,38 +106,6 @@ type embedScanResult struct {
 // CPU.
 func embedScanParallelism(workers int) tasks.Parallelism {
 	return tasks.Fixed(workers, "network-bound against rate-limited embedding endpoints; sized from the routed pool (Engine.EmbedConcurrency), default 4")
-}
-
-func (p *Plugin) runEmbedScan(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params EmbedScanParams
-	if len(raw) > 0 {
-		// Unmarshal errors are non-fatal: unknown keys are ignored and missing
-		// fields default to zero-values (async=false).
-		_ = json.Unmarshal(raw, &params)
-	}
-	return p.runEmbedScanMode(ctx, params.Async, reporter)
-}
-
-// runEmbedScanMode is the v2 shell shared by dedup.embed-scan and
-// dedup.embed-async: HEAD's nil-engine refusal over embedScanCore.
-func (p *Plugin) runEmbedScanMode(ctx context.Context, async bool, reporter sdk.Reporter) error {
-	_, err := embedScanCore(ctx, p.headEmbedScanEnv(async, reporter))
-	return err
-}
-
-// headEmbedScanEnv is HEAD's env for both embed shells. A plugin with no engine
-// hands the core a nil Engine (not a typed-nil *Engine in the interface), which
-// the core refuses with HEAD's message.
-func (p *Plugin) headEmbedScanEnv(async bool, reporter sdk.Reporter) embedScanEnv {
-	env := embedScanEnv{
-		kindEnv: headEnv(reporter, true),
-		Async:   async,
-		Store:   headEmbeddingReads{emb: p.embeddingStore, books: p.store},
-	}
-	if p.engine != nil {
-		env.Engine = p.engine
-	}
-	return env
 }
 
 // embedScanCore is the body of runEmbedScanMode, shared by both shells and by

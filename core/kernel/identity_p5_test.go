@@ -170,7 +170,7 @@ func TestIdentityP5_ImportersRefuseAfterFreeze(t *testing.T) {
 	b := k.ident.roles.NewBatch()
 	defer func() { _ = b.Close() }()
 	late := &rbac.Role{Name: "custom.robin", Origin: rbac.OriginCustom, Added: []rbac.Permission{"alfred:signal"}}
-	if err := k.importers().values().Roles.ImportRole(b, late); err == nil {
+	if err := k.importers().valuesFor("alfred").Roles.ImportRole(b, late); err == nil {
 		t.Fatal("a role import after Freeze was accepted")
 	}
 }

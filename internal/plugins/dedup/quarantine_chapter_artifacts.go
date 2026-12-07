@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/quarantine_chapter_artifacts.go
-// version: 1.8.0
+// version: 1.8.2
 // guid: 1d7a4f92-3c60-4e85-9b21-6a5e8c0d3f47
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.quarantine-chapter-artifacts.
 //
@@ -36,7 +36,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -50,38 +49,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-type quarantineChapterParams struct {
-	Apply              bool `json:"apply"`
-	MinTitleCollisions int  `json:"min_title_collisions,omitempty"` // default 5 (scanned short books)
-	MaxDurationSec     int  `json:"max_duration_sec,omitempty"`     // default 1200 (20 min)
-	// MinTitleCollisionsUnscanned is the (higher) collision bar for UNSCANNED
-	// single-file books (duration unknown). Most chapter idents/credits are
-	// unscanned mp3 segments, so they MUST be reachable — but a higher bar avoids
-	// quarantining a few unscanned copies of a genuine book. Default 10.
-	MinTitleCollisionsUnscanned int `json:"min_title_collisions_unscanned,omitempty"`
-}
-
-func (p *Plugin) quarantineChapterArtifactsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "dedup.quarantine-chapter-artifacts",
-		Preview:     sdk.PreviewSpec{Params: quarantineChapterParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "dedup",
-		DisplayName: "Quarantine chapter-file artifacts",
-		Description: "Soft-deletes single short books whose generic title collides with many others " +
-			"(idents/credits/intros the scanner imported as standalone books). Dry-run by default.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.quarantine-chapter-artifacts",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runQuarantineChapterArtifacts,
-	}
-}
 
 // quarantineChapterArtifactsKind is rule R3's native kind for
 // dedup.quarantine-chapter-artifacts.
@@ -447,27 +415,6 @@ func quarantineChapterArtifactsCore(ctx context.Context, env quarantineChapterAr
 			fmt.Errorf("%d soft-delete(s) failed and %d book(s) could not be read: %s", failed, readErrors, summary))
 	}
 	return out, nil
-}
-
-// runQuarantineChapterArtifacts is the v2 shell: HEAD's Run over
-// quarantineChapterArtifactsCore.
-func (p *Plugin) runQuarantineChapterArtifacts(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-	params := quarantineChapterParams{MinTitleCollisions: 5, MaxDurationSec: 1200, MinTitleCollisionsUnscanned: 10}
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	_, err := quarantineChapterArtifactsCore(ctx, quarantineChapterArtifactsEnv{
-		kindEnv:  headEnv(reporter, params.Apply),
-		Store:    headScoringReads{store: p.store},
-		Writer:   headScoringWriter{store: p.store},
-		Settings: normalizeQuarantineSettings(params.MinTitleCollisions, params.MaxDurationSec, params.MinTitleCollisionsUnscanned),
-	})
-	return err
 }
 
 // errQuarantineIncomplete is returned when any book could not be read or

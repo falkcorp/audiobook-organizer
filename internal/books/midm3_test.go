@@ -1,7 +1,7 @@
 // file: internal/books/midm3_test.go
-// version: 1.0.0
+// version: 1.0.2
 // guid: ce4981b5-6fb3-4679-ae0c-381198b68a0e
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package books
 
@@ -459,8 +459,8 @@ func midM3Violations(t *testing.T, st *aboFlipState, before midM3Records) []stri
 	for i, pv := range before.idents {
 		one("OAuth identity "+pv[1], before.identRows[i], coreIdentityKey(pv[0], pv[1]))
 	}
-	if got := st.stamps["books"]; got != cutover.BooksIdentityLevel {
-		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (books.level-2 runs before M3)", got, cutover.BooksIdentityLevel))
+	if got := st.stamps["books"]; got != cutover.BooksTasksLevel {
+		out = append(out, fmt.Sprintf("books' stamp is %d with M3 under way, want %d (every level step, books.level-3 included, runs before the first data step)", got, cutover.BooksTasksLevel))
 	}
 	for o, l := range st.stamps {
 		if st.levels == nil || st.levels[o] < l {
@@ -546,27 +546,6 @@ func midM3Config(fx *flipFixture) func(*config.Config) {
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"
 		c.ABSAuthModes = "jwt"
 	}
-}
-
-// midM3IdentityBootWrite reports a key core's identity boot adds on any boot
-// (auth's boot writes and rbac's seed commit): the bootstrap token, core's
-// system user and its name index, the rbac generation and the seed roles.
-func midM3IdentityBootWrite(key string) bool {
-	switch key {
-	case coreUserKey(string(coreauth.SystemUserID)),
-		coreAuthKeyspace + string(keys.Join(keys.Str("user"), keys.Str("name"), keys.Str(string(coreauth.SystemUserID)))),
-		coreRBACKeyspace + string(keys.Join(keys.Str("generation"))):
-		return true
-	}
-	if strings.HasPrefix(key, coreAuthKeyspace+string(keys.Prefix(keys.Str("onetime"), keys.Str("bootstrap")))) {
-		return true
-	}
-	for _, r := range []string{"admin", "editor", "viewer", "fp-worker"} {
-		if key == coreRoleKey(r) {
-			return true
-		}
-	}
-	return false
 }
 
 // m3Dropped is books with M3 gone from its cutover list and everything else as
@@ -751,39 +730,23 @@ func TestMidM3_HalfStoreIsNeverServed(t *testing.T) {
 			require.False(t, out.registered, "books' Register ran over the %s store", s.name)
 			require.Empty(t, imageDiff(ids, identityRows(rawKVs(t, fx.dbPath))), "the refused boot changed identity rows")
 		})
-		// M3 gone from the manifest entirely: the kernel has nothing to refuse,
-		// the boot reaches Register over the half store, and Attach
-		// (identityStoreReady) is what keeps serve from Running it. HEAD's
-		// identity rows are untouched.
-		//
-		// FINDING (F4-08 fix-forward, reported to the coordinator, NOT accepted):
-		// the refusal comes after the kernel's identity boot writes (P4d/P5:
-		// core's system user and its name index when core holds none, the seed
-		// roles, the rbac generation, a fresh bootstrap token). On the
-		// killed-planned store that seeds core's user/_system beside HEAD's
-		// u: _system row, and the next boot of the correct build then stops in
-		// M3 with one cutover blocker (HEAD's _system collides with the seeded
-		// one) until an operator repairs it; between Register and Attach the
-		// store's ListUsers answers core's lone system user while HEAD's
-		// accounts are still u: rows. The shipped manifest cannot get here (the
-		// lost-m3-dag-refused cell and TestManifest_FlipDeclaresM2M7M8). The
-		// additions below are what the boot writes today, pinned so a change
-		// shows; the fix is the coordinator's call (refuse before P4d).
-		t.Run(s.name+"/lost-m3-attach-refused", func(t *testing.T) {
+		// M3 gone from the manifest entirely. Before the tasks flip the kernel
+		// had nothing to refuse: the boot reached Register over the half store,
+		// Attach (identityStoreReady) kept serve from Running it, and the
+		// kernel's identity boot writes (P4d/P5: core's system user, the seed
+		// roles, the rbac generation, a bootstrap token) had already landed
+		// (the F4-08 fix-forward finding). Under the tasks flip M4 and the
+		// activity rewrite run After M3, so a manifest without M3 names an
+		// unknown step and the kernel refuses it at P2, before any of those
+		// writes: Register never runs and no identity row changes.
+		t.Run(s.name+"/lost-m3-whole-dag-refused", func(t *testing.T) {
 			restoreAboFlip(t, s.clone, f)
 			ids := identityRows(rawKVs(t, fx.dbPath))
 			out := midM3Boot(t, fx, func(m module.Module) module.Module { return m3Dropped{Module: m, whole: true} })
-			require.NoError(t, out.newErr, "the kernel refused the boot whose manifest lost M3 entirely: Attach is not what this cell reaches")
-			require.ErrorIs(t, out.attachErr, errStoreNotAtIdentityLevel, "a boot whose manifest lost M3 passed Attach over the %s store: serve would Run it", s.name)
-			after := identityRows(rawKVs(t, fx.dbPath))
-			var unexpected []string
-			for _, d := range imageDiff(ids, after) {
-				key, added := strings.CutPrefix(d, "added ")
-				if !added || !midM3IdentityBootWrite(key) {
-					unexpected = append(unexpected, d)
-				}
-			}
-			require.Empty(t, unexpected, "the lost-M3 boot changed identity rows beyond core's own boot writes")
+			require.Error(t, out.newErr, "a boot whose manifest lost M3 entirely booted over the %s store", s.name)
+			require.Contains(t, out.newErr.Error(), cutover.IdentityCutoverID)
+			require.False(t, out.registered, "books' Register ran over the %s store", s.name)
+			require.Empty(t, imageDiff(ids, identityRows(rawKVs(t, fx.dbPath))), "the refused boot changed identity rows")
 		})
 	}
 	for _, s := range states {

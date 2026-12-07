@@ -1,7 +1,7 @@
 // file: internal/server/series_rename_ops.go
-// version: 1.9.0
+// version: 1.9.2
 // guid: f9b6a9b0-62cc-40eb-8c93-e281b6dce050
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // series_rename_ops registers entities.series-rename, the queued operation
 // behind PUT /series/:id/name and PATCH /series/:id. Both endpoints used to
@@ -333,11 +333,11 @@ func (s *Server) seriesRenameDef() opsregistry.OperationDef {
 		// Interactive: a person clicked this and a single write is all it does, so it
 		// does not wait out the post-restart startup warmup (see NoWarmupWait).
 		NoWarmupWait: true,
-		// ResumeDrop: the journal row is written before the rename, so a re-run
-		// after a crash between the two could add a second row under the same op
-		// id. The rename is one write; an interrupted one surfaces as
-		// interrupted_dropped for the user to re-issue.
-		ResumePolicy:   opsregistry.ResumeDrop,
+		// ResumeRequeue: the journal row is written before the rename, so a re-run
+		// after a crash between the two adds a second, identical row under the same
+		// op id, and reverting both restores the same name (idempotent). A re-run
+		// after the rename sees name == target and is a no-op.
+		ResumePolicy:   opsregistry.ResumeRequeue,
 		ConcurrencyKey: seriesRenameOpID,
 		// Writes: the dispatcher's write-set gate keeps this op from starting
 		// while another series writer (dedup.series-merge, series-normalize)
@@ -385,8 +385,4 @@ func (s *Server) seriesRenameNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 			return struct{}{}, seriesRenameCore(p, seriesRenameEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterSeriesRenameOp(reg) })
 }

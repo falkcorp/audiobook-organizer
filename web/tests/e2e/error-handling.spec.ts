@@ -1,7 +1,7 @@
 // file: web/tests/e2e/error-handling.spec.ts
-// version: 1.6.0
+// version: 1.7.0
 // guid: 2f4f5afa-c734-4a00-8a72-d288bcea714f
-// last-edited: 2026-08-09
+// last-edited: 2026-12-06
 
 import { test, expect, type Page } from '@playwright/test';
 import {
@@ -123,11 +123,10 @@ test.describe('Error Handling', () => {
     // Arrange
     await openLibrary(page);
 
-    // The page opens TWO EventSources: the global status stream owned by
-    // eventSourceManager ('/api/events') and the operations stream
-    // ('/api/v1/operations/events') owned by useOperationsStore. Only the
-    // former drives the TopBar connection chip and the Library toasts, so
-    // target it by URL rather than by instance index.
+    // The global status stream owned by eventSourceManager ('/api/events')
+    // drives the TopBar connection chip and the Library toasts. The operations
+    // store polls core's task routes instead of streaming, so target the
+    // stream by URL rather than by instance index.
     // Act
     await page.waitForFunction(() => {
       const mock = (window as unknown as { __mockEventSource?: {

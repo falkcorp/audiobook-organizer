@@ -1,7 +1,7 @@
 // file: internal/server/batch_apply_refusal_reset_op.go
-// version: 1.1.0
+// version: 1.1.3
 // guid: 23baacd9-d09b-44cf-a9e7-791961ada5b1
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // metadata.batch-apply-refusals-reset forgets the structural refusals that
 // metadata.batch-apply-cached remembers (batch_apply_refusal.go), so the next
@@ -53,12 +53,6 @@ type batchApplyRefusalsResetStore interface {
 // batchApplyRefusalsResetWriter is the one write the reset makes.
 type batchApplyRefusalsResetWriter interface {
 	DeleteRawBatch(keys []string) error
-}
-
-// resetApplyRefusals counts, and unless dryRun deletes, the refusal records of
-// bookIDs (all of them when empty). It returns how many records matched.
-func resetApplyRefusals(ctx context.Context, kv database.RawKVStore, bookIDs []string, dryRun bool) (int, error) {
-	return resetApplyRefusalsVia(ctx, kv, kv, bookIDs, dryRun)
 }
 
 // resetApplyRefusalsVia is resetApplyRefusals with its reads and its one write
@@ -170,11 +164,12 @@ func (s *Server) batchApplyRefusalsResetDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         30 * time.Minute,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  batchApplyRefusalsResetOpID,
-		Preview:         opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryWrite},
+		// ResumeRequeue: a delete-only pass; a re-run pages the keys that are left.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: batchApplyRefusalsResetOpID,
+		Preview:        opsregistry.PreviewSpec{Params: batchApplyRefusalsResetParams{}},
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, raw json.RawMessage, reporter opsregistry.Reporter) error {
 			var p batchApplyRefusalsResetParams
 			if len(raw) > 0 {
@@ -235,8 +230,4 @@ func (s *Server) batchApplyRefusalsResetNative(deps t7Deps, sched func(tasks.Kin
 			return struct{}{}, batchApplyRefusalsResetCore(rc.Context(), np, env)
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBatchApplyRefusalsResetOp(reg) })
 }

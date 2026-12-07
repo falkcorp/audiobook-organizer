@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/pcache_sweep_test.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 04ccc271-b21f-4dfa-b788-6ab9e21ca3ca
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -70,7 +70,7 @@ func putEntry(t *testing.T, s *database.PebbleStore, key, provider string, empty
 }
 
 type sweepFixture struct {
-	plugin *Plugin
+	plugin *headPlugin
 	store  *database.PebbleStore
 	wrap   *sweepStore
 	keep   []string // rows the sweep must leave
@@ -84,7 +84,7 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 	now := time.Now()
 	day := 24 * time.Hour
 	f := &sweepFixture{store: s, wrap: &sweepStore{PebbleStore: s}}
-	f.plugin = &Plugin{store: f.wrap}
+	f.plugin = &headPlugin{Plugin: Plugin{store: f.wrap}}
 
 	keep := func(k, provider string, empty bool, age time.Duration) {
 		putEntry(t, s, k, provider, empty, now.Add(-age))
@@ -149,7 +149,7 @@ func (f *sweepFixture) present(t *testing.T, key string) bool {
 	return v != nil
 }
 
-func runSweep(t *testing.T, p *Plugin, params string) pcacheSweepResult {
+func runSweep(t *testing.T, p *headPlugin, params string) pcacheSweepResult {
 	t.Helper()
 	rep := &asinTestReporter{}
 	if err := p.runPCacheSweep(context.Background(), json.RawMessage(params), rep); err != nil {
@@ -272,7 +272,7 @@ func TestPCacheSweep_DeadMatchesTheReadPath(t *testing.T) {
 }
 
 func TestPCacheSweep_DefIsAPreviewWriteOp(t *testing.T) {
-	def := (&Plugin{}).pcacheSweepDef()
+	def := (&headPlugin{}).pcacheSweepDef()
 	if def.ID != pcacheSweepOpID || def.Run == nil {
 		t.Fatalf("def = %+v", def)
 	}
@@ -284,7 +284,7 @@ func TestPCacheSweep_DefIsAPreviewWriteOp(t *testing.T) {
 		t.Fatalf("the sweep deletes rows and must declare library.write: %v", def.Capabilities)
 	}
 	found := false
-	for _, d := range (&Plugin{}).OperationDefs() {
+	for _, d := range (&headPlugin{}).OperationDefs() {
 		if d.ID == pcacheSweepOpID {
 			found = true
 		}

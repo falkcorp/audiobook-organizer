@@ -1,7 +1,7 @@
 // file: internal/operations/registry/pause_gate.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 5e81c3f7-92a4-4d16-8b0e-6c7f2a91d340
-// last-edited: 2026-09-20
+// last-edited: 2026-12-06
 
 package registry
 
@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"sync"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // Operator pause: drain in-flight items, hold before dispatching new ones.
@@ -145,7 +147,7 @@ const pauseLivenessInterval = 30 * time.Second
 //
 // rep may be nil (tests); when present, Wait stamps liveness and labels the op
 // so the UI shows a deliberate hold rather than a stall.
-func (g *pauseGate) Wait(ctx context.Context, rep Reporter, label string) error {
+func (g *pauseGate) Wait(ctx context.Context, rep taskkit.ItemsReporter, label string) error {
 	g.mu.Lock()
 	ch := g.ch
 	g.mu.Unlock()
@@ -164,7 +166,7 @@ func (g *pauseGate) Wait(ctx context.Context, rep Reporter, label string) error 
 
 	if rep != nil {
 		rep.SetCurrentItem("paused — holding before " + label)
-		TouchLiveness(rep)
+		touchItemsLiveness(rep)
 	}
 
 	tick := time.NewTicker(pauseLivenessInterval)
@@ -179,7 +181,7 @@ func (g *pauseGate) Wait(ctx context.Context, rep Reporter, label string) error 
 			// The whole reason this loop exists. Without it the watchdog reaps
 			// the op as stuck and the pause becomes a delayed cancel.
 			if rep != nil {
-				TouchLiveness(rep)
+				touchItemsLiveness(rep)
 			}
 			// Re-read: a Resume followed by a new Pause swaps the channel, and
 			// a waiter parked on the old closed one would spin.
@@ -287,4 +289,11 @@ func RestorePauseState(ss standDownPersister) (bool, error) {
 	}
 	globalPauseGate.mu.Unlock()
 	return true, nil
+}
+
+// touchItemsLiveness is TouchLiveness for RunItems' narrower reporter.
+func touchItemsLiveness(rep taskkit.ItemsReporter) {
+	if t, ok := rep.(LivenessToucher); ok {
+		t.TouchLiveness()
+	}
 }

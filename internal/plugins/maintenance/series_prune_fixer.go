@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/series_prune_fixer.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: 3aa1a5a7-404c-42f9-9a8d-b6213e7b09f2
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,8 +22,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // seriesPruneFixerID is the Repairs-lane id of the series prune fixer. It is
@@ -225,7 +225,7 @@ func spMembers(store OpsStore, cands []dedup.SeriesPruneCandidate) (database.Ser
 }
 
 // Plan lists every candidate and decides each with evaluate.
-func (f *seriesPruneFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *seriesPruneFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store, cands, refs, err := f.spLoadVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return nil, err
@@ -241,7 +241,7 @@ func (f *seriesPruneFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 	// without writing it (evaluate copies what it keeps). Every series is in
 	// at most one candidate (dedup.PlanSeriesPrune), so no two workers decide
 	// the same series.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(ictx context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(ictx context.Context, i int) error {
 		defer done.Add(1)
 		row, err := f.evaluate(ictx, in, cands[i])
 		if err != nil {
@@ -249,9 +249,9 @@ func (f *seriesPruneFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 		}
 		rows[i] = row
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Series prune candidates %d/%d", done.Load(), total) },
 	})
@@ -280,7 +280,7 @@ func (f *seriesPruneFixer) Plan(ctx context.Context, _ json.RawMessage, rep regi
 // Replan re-reads the library and decides the planned candidate with the
 // same evaluate. A candidate the fresh plan no longer has comes back as a
 // resolved row (a different fingerprint: changed_since_plan).
-func (f *seriesPruneFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *seriesPruneFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	var st spState
 	if err := json.Unmarshal(planned.State, &st); err != nil {
 		return repairs.Row{}, fmt.Errorf("%s: row %s: unreadable plan state: %w", seriesPruneFixerID, planned.RowID, err)

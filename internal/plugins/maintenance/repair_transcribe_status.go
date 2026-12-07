@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repair_transcribe_status.go
-// version: 1.5.5
+// version: 1.5.6
 // guid: a5e3c81f-7204-4b96-9d3a-1f68b05e2c47
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -17,9 +17,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -196,51 +194,6 @@ func classifyStatusRepair(b database.Book) repairVerdict {
 // repairTranscribeStatusHelp is the def's Description, which the native kind
 // carries as its Help.
 const repairTranscribeStatusHelp = "Fixes transcribe_status rows that record a TRANSPORT failure (the Whisper endpoint was unreachable) rather than a transcription failure. A day-long outage on 2026-07-01 marked ~77% of the library whisper_error while their transcripts, dated four days earlier, survived intact. This recomputes the status from the stored text (credits -> ok, else unparsed), or clears it back to never-attempted where there is no text. Never calls Whisper, never touches transcript text, and leaves genuine failures and the [SILENCE] sentinel alone. Defaults to dry_run=true."
-
-func (p *Plugin) repairTranscribeStatusDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repair-transcribe-status",
-		Preview:         sdk.PreviewSpec{Params: repairStatusParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair transcribe status after a transport outage",
-		Description:     repairTranscribeStatusHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repair-transcribe-status",
-		// GetBookByID→mutate→UpdateBook whole-row write-back on Book rows.
-		Writes:          []sdk.Resource{sdk.ResBooks},
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		ProgressTimeout: 5 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepairTranscribeStatus,
-	}
-}
-
-func (p *Plugin) runRepairTranscribeStatus(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params repairStatusParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("maintenance.repair-transcribe-status: decode params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun("maintenance.repair-transcribe-status", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	return repairTranscribeStatusCore(ctx, params.LastBookID, dryRun, repairTranscribeStatusEnv{
-		t6g6Env: t6g6HeadEnv(reporter, !dryRun),
-		Store:   store,
-		Writer:  store,
-	})
-}
 
 // repairTranscribeStatusKind is rule R3's kind for the def above.
 const repairTranscribeStatusKind = tasks.Kind("books.maintenance.repair-transcribe-status")

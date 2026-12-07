@@ -1,7 +1,7 @@
 // file: core/kernel/cutover_importers.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 6f2b8d41-a903-4c7e-b5d8-1e9a07c3f562
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -9,15 +9,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
+	"time"
 
 	"github.com/falkcorp/mediacore/audit"
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/config"
+	"github.com/falkcorp/mediacore/entity"
+	"github.com/falkcorp/mediacore/log"
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/secrets"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // lateImporters are the importers Manifest.Cutover receives (06 §6.4.2).
@@ -47,13 +52,26 @@ type lateImporters struct {
 	usr   auth.Importer
 	roles rbac.Importer
 	aud   audit.Logger
+	// taskImp, taskRuns and logImp back Importers.Tasks and Log (F5-18): the
+	// native task store's importer and run reader over c/tasks/, and the journal's
+	// importer over c/log/, bound by bindNative at the start of P4b; nil = unbound.
+	taskImp  tasks.Importer
+	taskRuns runGetter
+	logImp   log.Importer
 }
 
-// values are the importers a Cutover func is handed.
-func (l *lateImporters) values() module.Importers {
+// valuesFor are the importers module id's Cutover func is handed: the
+// forwarding values, with Importers.Tasks scoped to id (lateTasks.StampView).
+// An empty id is the importers with no module behind them: every StampView
+// refuses. Nothing in the boot passes one (a test does, to pin the refusal).
+// Every call site that builds a migration list goes through manifestMigrations,
+// which takes the lateImporters and not a built value, so none can hand a
+// Cutover func an importer scoped to a different module, or to none.
+func (l *lateImporters) valuesFor(id module.ID) module.Importers {
 	return module.Importers{
 		Config: lateConfig{l}, Secrets: lateSecrets{l},
 		Auth: lateAuth{l}, Roles: lateRoles{l}, Audit: lateAudit{l},
+		Tasks: lateTasks{l: l, owner: id}, Log: lateLog{l},
 		Legacy: l.legacyReader, AllowKeyRegen: l.allowKeyRegen,
 		OperatorSet: l.operatorSet,
 	}
@@ -320,4 +338,191 @@ func (a lateAudit) Emit(ctx context.Context, e audit.Event) {
 	if lg, err := a.get(); err == nil {
 		lg.Emit(ctx, e)
 	}
+}
+
+// runGetter is the read of one stored run: tasks.RunStore.Get.
+type runGetter interface {
+	Get(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error)
+}
+
+// bindNative points Importers.Tasks at the native task store's importer, with
+// the run reader the importer's Get answers from, and Importers.Log at the
+// journal's importer (F5-18; 05-tasks 5T.8.3, 05-logging §5). A nil argument
+// leaves that importer unbound. Binding twice replaces the first binding.
+func (l *lateImporters) bindNative(ti tasks.Importer, runs runGetter, li log.Importer) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.taskImp, l.taskRuns, l.logImp = ti, runs, li
+}
+
+func (l *lateImporters) native() (tasks.Importer, runGetter, log.Importer) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.taskImp, l.taskRuns, l.logImp
+}
+
+// lateTasks forwards to the native task importer and refuses with
+// module.ErrImporterNotBound until bindNative ran.
+//
+// owner is the module whose Cutover func holds this value (valuesFor): the
+// kind-bearing calls it scopes are StampView and RenameKind, below.
+type lateTasks struct {
+	l     *lateImporters
+	owner module.ID
+}
+
+// ErrStampNotOwned is lateTasks.StampView's refusal of a kind the stamping
+// module does not own.
+var ErrStampNotOwned = errors.New("kernel: a module may stamp only its own kinds' View rules")
+
+// ErrRenameNotOwned is lateTasks.RenameKind's refusal of a rename where the
+// renaming module owns neither or only one of the two kinds.
+var ErrRenameNotOwned = errors.New("kernel: a module may rename only its own kinds, both from and to")
+
+func (t lateTasks) get() (tasks.Importer, error) {
+	if imp, _, _ := t.l.native(); imp != nil {
+		return imp, nil
+	}
+	return nil, module.ErrImporterNotBound
+}
+
+func (t lateTasks) Run(ctx context.Context, b *storage.Batch, r tasks.RunRecord) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.Run(ctx, b, r)
+}
+
+func (t lateTasks) RunData(ctx context.Context, b *storage.Batch, id tasks.RunID, d tasks.RunData) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.RunData(ctx, b, id, d)
+}
+
+// ImportedRun forwards tasks.ImportedRunReader. The native importer is one;
+// an importer that is not has imported nothing a step could read back.
+func (t lateTasks) ImportedRun(ctx context.Context, b *storage.Batch, id tasks.RunID) (tasks.RunRecord, bool, error) {
+	imp, err := t.get()
+	if err != nil {
+		return tasks.RunRecord{}, false, err
+	}
+	rd, ok := imp.(tasks.ImportedRunReader)
+	if !ok {
+		return tasks.RunRecord{}, false, nil
+	}
+	return rd.ImportedRun(ctx, b, id)
+}
+
+func (t lateTasks) Clock(ctx context.Context, b *storage.Batch, k tasks.Kind, c tasks.Clock) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.Clock(ctx, b, k, c)
+}
+
+func (t lateTasks) Pause(ctx context.Context, b *storage.Batch, p tasks.Pause) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.Pause(ctx, b, p)
+}
+
+func (t lateTasks) StandDown(ctx context.Context, b *storage.Batch, s tasks.StandDown) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.StandDown(ctx, b, s)
+}
+
+func (t lateTasks) Debounce(ctx context.Context, b *storage.Batch, d tasks.DebounceBucket) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.Debounce(ctx, b, d)
+}
+
+func (t lateTasks) Stamp(ctx context.Context, b *storage.Batch, subject entity.Ref, k tasks.Kind, at time.Time) error {
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	return imp.Stamp(ctx, b, subject, k, at)
+}
+
+// RenameKind forwards the move of a kind's runs and snapshot from one kind name
+// to another, and only when BOTH names are the owner's own kinds. The rename
+// carries from's definition snapshot, and with it the View rule that decides who
+// may read every run, onto to (renameSingle), so a module that could name a
+// foreign kind on either side could move its own runs under another module's
+// kind (read there by that kind's rule) or take another module's runs and rule
+// as its own. core.* is refused for the reason StampView refuses it: no
+// manifest's ID is "core". The same owner as StampView's, and refused before
+// anything is staged and before the unbound check.
+func (t lateTasks) RenameKind(ctx context.Context, b *storage.Batch, from, to tasks.Kind, cursor string, limit int) (string, error) {
+	if t.owner == "" || from.Module() != string(t.owner) || to.Module() != string(t.owner) {
+		return "", fmt.Errorf("%w: module %q renamed %s to %s", ErrRenameNotOwned, t.owner, from, to)
+	}
+	imp, err := t.get()
+	if err != nil {
+		return "", err
+	}
+	return imp.RenameKind(ctx, b, from, to, cursor, limit)
+}
+
+// StampView forwards tasks.ViewStamper (m4 finds it by type assertion, as it
+// finds Get): the native importer records the View rule of an imported kind in
+// its definition snapshot. It refuses with module.ErrImporterNotBound until
+// bindNative ran, and when the bound importer cannot stamp.
+func (t lateTasks) StampView(ctx context.Context, b *storage.Batch, k tasks.Kind, v tasks.KindView) error {
+	// A snapshot decides who may read every run of its kind, so a module's
+	// cutover may stamp only the kinds in its own namespace (Kind.Module() is the
+	// text before the first '.'; the registration rule is the same,
+	// ProblemTaskKindNamespace). The owner is the compiled manifest entry's ID,
+	// enabled or not: a disabled module's cutover still runs (core_level.go), and
+	// books' stamps books.retired.* and books.repairs.* as books. "core" is no
+	// manifest's ID, so a core.* kind is refused here too, and so is every stamp
+	// through an importer scoped to no module. Refused before anything is staged.
+	if t.owner == "" || k.Module() != string(t.owner) {
+		return fmt.Errorf("%w: module %q stamped %s", ErrStampNotOwned, t.owner, k)
+	}
+	imp, err := t.get()
+	if err != nil {
+		return err
+	}
+	st, ok := imp.(tasks.ViewStamper)
+	if !ok {
+		return fmt.Errorf("kernel: the bound tasks importer %T cannot record a kind's View rule", imp)
+	}
+	return st.StampView(ctx, b, k, v)
+}
+
+// Get reads a run the native store holds, committed by an earlier chunk of the
+// tasks step (books' activity rewrite asks for a repairs row's run through a type
+// assertion on Importers.Tasks: m4.RunReader). It refuses with
+// module.ErrImporterNotBound until bindNative ran.
+func (t lateTasks) Get(ctx context.Context, id tasks.RunID) (tasks.RunRecord, error) {
+	_, runs, _ := t.l.native()
+	if runs == nil {
+		return tasks.RunRecord{}, module.ErrImporterNotBound
+	}
+	return runs.Get(ctx, id)
+}
+
+// lateLog forwards to the journal importer and refuses with
+// module.ErrImporterNotBound until bindNative ran.
+type lateLog struct{ l *lateImporters }
+
+func (g lateLog) Import(ctx context.Context, recs []log.ImportedRecord) error {
+	_, _, imp := g.l.native()
+	if imp == nil {
+		return module.ErrImporterNotBound
+	}
+	return imp.Import(ctx, recs)
 }

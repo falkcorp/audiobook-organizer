@@ -73,6 +73,7 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 		return nil, err
 	}
 	k.configStoreSeen = bootConfigStoreSeen(ctx)
+	k.stageSvcs = bootStageServices(ctx)
 	if err := k.phase(phaseP1, func() error { return k.catalog(describe) }); err != nil {
 		return nil, err
 	}
@@ -159,7 +160,15 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 	// The checkpoint sweeper (05-storage §5S.4 step 15): registered on the
 	// open store once its gauge exists; Run starts it after readiness.
 	k.newSweeper()
-	if err := k.phase(phaseP6, func() error { return k.register(ctx) }); err != nil {
+	if err := k.phase(phaseP6, func() error {
+		if err := k.register(ctx); err != nil {
+			return err
+		}
+		if describe {
+			return nil
+		}
+		return k.registerCoreKinds(ctx)
+	}); err != nil {
 		return nil, err
 	}
 	// P7: the registrations are consumed and checked (problems of every kind
@@ -177,6 +186,9 @@ func boot(ctx context.Context, c Config, describe bool) (_ *Kernel, err error) {
 			if err := k.identityConsume(ctx); err != nil {
 				return err
 			}
+		}
+		if err := k.bindModuleHealth(); err != nil {
+			return err
 		}
 		return k.buildTasks(ctx)
 	}); err != nil {

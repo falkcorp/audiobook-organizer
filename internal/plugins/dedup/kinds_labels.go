@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_labels.go
-// version: 1.1.0
+// version: 1.2.1
 // guid: 8f265d0b-a0d3-4ccc-8090-632ef8c21b5d
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -13,6 +13,7 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -146,8 +147,9 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 	// in the embedding store's keyspace (embeddings). Reads: the candidates'
 	// books and files through the memo adapter (GetBookByID, GetBookFiles).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles)...)
-	// HEAD Drop: no checkpoint; the upserts are idempotent, a re-run mines again.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): no checkpoint; the upserts are
+	// idempotent, so a re-run simply mines again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.mine-gold-labels")
 	c.Timeout = 60 * time.Minute
@@ -178,6 +180,9 @@ func (p *Plugin) mineGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *t
 // and reinserts the fresh set. label-refinement starts it as a child.
 func (p *Plugin) rebuildGoldLabelsNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(rebuildGoldLabelsKind, sched, false)
+	// label-refinement (scheduled) starts this kind as a child: the grant core's P7
+	// requires for a child whose Start the system actor cannot hold.
+	taskkit.SetEnqueuedBy(&c, labelRefinementKind, sched)
 	c.Title = "Rebuild mechanically-derived gold labels"
 	c.Help = rebuildGoldLabelsHelp
 	// Writes found: EmbeddingStore.DeleteLabeledExamplesBySource and
@@ -220,7 +225,9 @@ func (p *Plugin) rescoreLabeledExamplesNative(d LabelKindDeps, sched func(tasks.
 	// embeddings). Reads: Engine.ScorePairsForBook reads the pair's books, files
 	// and authors (GetBookByID, GetBookFiles, GetAuthorByID) and the ISBN index.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...).AlsoReads(res(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResIndexes)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a deterministic recompute written with
+	// set-style upserts, so a re-run writes the same breakdowns.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.rescore-labeled-examples")
 	c.Timeout = 60 * time.Minute
@@ -255,6 +262,9 @@ func (p *Plugin) rescoreLabeledExamplesNative(d LabelKindDeps, sched func(tasks.
 // starts this kind in Preview with no apply key.
 func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(calibrateCompositeKind, sched, false)
+	// label-refinement (scheduled) starts this kind as a child: the grant core's P7
+	// requires for a child whose Start the system actor cannot hold.
+	taskkit.SetEnqueuedBy(&c, labelRefinementKind, sched)
 	c.Title = "Calibrate composite scorer (report; apply gated)"
 	c.Help = calibrateCompositeHelp
 	// Writes found (apply only): PersistBandThresholds writes the
@@ -262,7 +272,9 @@ func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind
 	// stored candidate (embeddings). Reads: the labeled examples and candidates
 	// are in the same embeddings keyspace.
 	c.Effects = tasks.Writes(res(ops.ResSettings, ops.ResEmbeddings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): a deterministic recompute; persisting
+	// the thresholds and re-banding are set-style, so a re-run lands the same state.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key("books.dedup.calibrate-composite")
 	c.Timeout = 30 * time.Minute
@@ -298,6 +310,7 @@ func (p *Plugin) calibrateCompositeNative(d LabelKindDeps, sched func(tasks.Kind
 // review that resolve to it (04-P14b); the seams file maps them to this kind.
 func (p *Plugin) llmReviewNative(d LabelKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(llmReviewKind, sched, false)
+	c.Perms.Start = scanButtonStart()
 	c.Title = "LLM review of candidates"
 	c.Help = llmReviewHelp
 	// Writes found: Engine.RunLLMReviewWithHooks submits a provider batch and

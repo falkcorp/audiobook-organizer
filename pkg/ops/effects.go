@@ -1,7 +1,7 @@
 // file: pkg/ops/effects.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 56bbb3ad-7cb3-4962-a476-26ea63bdc9ba
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package ops
 
@@ -119,6 +119,45 @@ const (
 	// Audiobookshelf: the user merge revokes the merged-away account's.
 	ResAuthSessions Resource = "auth_sessions"
 )
+
+// Resources is every Resource above, in declaration order: the whole resource
+// vocabulary books declares (Registrar.Resources) and the write set of a task
+// that may write anything (books.operations.revert). A fresh slice every call.
+func Resources() []Resource {
+	return []Resource{
+		ResBooks,
+		ResBookFiles,
+		ResAuthors,
+		ResSeries,
+		ResReviewItems,
+		ResEmbeddings,
+		ResOperations,
+		ResCatalog,
+		ResFingerprintIndex,
+		ResSettings,
+		ResActivity,
+		ResFiles,
+		ResExternalIDs,
+		ResUserState,
+		ResMetadataCache,
+		ResFieldStates,
+		ResIndexes,
+		ResAIJournal,
+		ResAuthorityLists,
+		ResSyncIdentity,
+		ResMetrics,
+		ResCoverText,
+		ResFileProvenance,
+		ResAuxStores,
+		ResAIScans,
+		ResCollections,
+		ResSplitBookCandidates,
+		ResASINMisses,
+		ResUsers,
+		ResAuthCredentials,
+		ResAuthSessions,
+	}
+}
 
 // deletePrefix marks a Resource built by Deletes.
 const deletePrefix = "delete:"

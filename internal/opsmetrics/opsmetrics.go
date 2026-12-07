@@ -1,7 +1,7 @@
 // file: internal/opsmetrics/opsmetrics.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 0b6e9c35-18d4-4f7a-b2c1-6a93e5d07f48
-// last-edited: 2026-11-07
+// last-edited: 2026-12-07
 
 // Package opsmetrics holds the OTel instruments for operation runs (spec 11
 // §3.5 and §3.7). One meter, telemetry.Meter("operations"); every instrument
@@ -16,7 +16,6 @@
 //	audiobook_organizer.ops.progress_age  obs. gauge {def_id, plugin}    -> audiobook_organizer_ops_progress_age_seconds
 //	audiobook_organizer.ops.progress_timeout obs. gauge {def_id, plugin} -> audiobook_organizer_ops_progress_timeout_seconds
 //	audiobook_organizer.ops.zombies       obs. gauge (no attributes)  -> audiobook_organizer_ops_zombies
-//	audiobook_organizer.ops.abandoned_calls obs. gauge {source}       -> audiobook_organizer_ops_abandoned_calls
 //
 // ops.inflight counts runs holding a worker slot. That includes a run the
 // dispatcher has claimed (its stub handle is in the registry's running map)
@@ -33,12 +32,8 @@
 //
 // ops.zombies is the number of runs whose goroutine outlived the abandon
 // grace and has not returned (the registry's ZombieCount), summed over every
-// source registered with RegisterZombies.
-//
-// ops.abandoned_calls is the number of uncancellable calls (a stat on a stuck
-// mount, a tag parse) that boundedcall.Call gave up on and whose goroutine has
-// not returned, one point per source name registered with RegisterAbandoned.
-// A value that stays above zero is a dead mount holding OS threads.
+// source registered with RegisterZombies. ops.abandoned_calls moved to
+// books (internal/abandonedcalls) at the tasks flip.
 //
 // runs outcomes: started, completed, failed, canceled, timed_out, dropped.
 // started is counted when an attempt begins executing (Started); the other
@@ -66,6 +61,7 @@ package opsmetrics
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,6 +70,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/audiobook-organizer/internal/telemetry"
@@ -187,7 +184,6 @@ type Recorder struct {
 	progAge   metric.Float64ObservableGauge
 	progTO    metric.Float64ObservableGauge
 	zombies   metric.Int64ObservableGauge
-	abandoned metric.Int64ObservableGauge
 	schedLag  metric.Float64Histogram
 	schedMiss metric.Int64Counter
 
@@ -197,18 +193,6 @@ type Recorder struct {
 	zombieMu   sync.Mutex
 	zombieSrc  map[uint64]func() int64
 	zombieNext uint64
-
-	// abandonedMu guards abandonedSrc, the RegisterAbandoned counters the one
-	// ops.abandoned_calls callback reads.
-	abandonedMu   sync.Mutex
-	abandonedSrc  map[uint64]abandonedSource
-	abandonedNext uint64
-}
-
-// abandonedSource is one counter behind ops.abandoned_calls.
-type abandonedSource struct {
-	name  string
-	count *atomic.Int64
 }
 
 // New creates the instruments on mp. The metric API returns a no-op instrument
@@ -238,9 +222,6 @@ func New(mp metric.MeterProvider) *Recorder {
 	r.zombies, _ = m.Int64ObservableGauge("audiobook_organizer.ops.zombies",
 		metric.WithUnit("{run}"),
 		metric.WithDescription("Operation runs whose goroutine outlived the abandon grace after being stopped and has not returned yet. They hold their concurrency key and write set until it does."))
-	r.abandoned, _ = m.Int64ObservableGauge("audiobook_organizer.ops.abandoned_calls",
-		metric.WithUnit("{call}"),
-		metric.WithDescription("Uncancellable calls (file stats on a stuck mount, tag parses) abandoned after their time bound whose goroutine has not returned yet, by source. Each holds an OS thread until the mount answers; a value that stays above zero is a dead mount."))
 	r.schedLag, _ = m.Float64Histogram("audiobook_organizer.ops.schedule_lag",
 		metric.WithUnit("s"),
 		metric.WithExplicitBucketBoundaries(telemetry.HistogramBuckets()["audiobook_organizer.ops.schedule_lag"]...),
@@ -249,8 +230,6 @@ func New(mp metric.MeterProvider) *Recorder {
 		metric.WithUnit("{run}"),
 		metric.WithDescription("Scheduled fires that came due while the process was down or busy and were folded into one catch-up run, by def_id."))
 	r.zombieSrc = map[uint64]func() int64{}
-	r.abandonedSrc = map[uint64]abandonedSource{}
-	_, _ = m.RegisterCallback(r.observeAbandoned, r.abandoned)
 	// One callback for the recorder's lifetime, summing the registered
 	// sources: several registries on one provider (tests create many) then
 	// add up instead of racing for the single attribute-less point. The
@@ -275,30 +254,65 @@ func (r *Recorder) observeZombies(_ context.Context, o metric.Observer) error {
 	return nil
 }
 
-// observeAbandoned reports each registered source's counter, summing sources
-// that share a name (several resolvers or tests on one provider).
-func (r *Recorder) observeAbandoned(_ context.Context, o metric.Observer) error {
-	r.abandonedMu.Lock()
-	sums := map[string]int64{}
-	for _, src := range r.abandonedSrc {
-		sums[src.name] += src.count.Load()
+var (
+	// defaultMu guards the three below. Default creates the process's one
+	// recorder on first use; Retire decides, before that first use, whether it
+	// is a live one or an inert one.
+	defaultMu      sync.Mutex
+	defaultRec     *Recorder
+	defaultRetired bool
+)
+
+// ErrRetireTooLate is Retire's refusal after Default has already created a live
+// recorder: its instruments are claimed on the global provider and cannot be
+// taken back.
+var ErrRetireTooLate = errors.New("opsmetrics: Retire after Default: the live recorder already claimed the ops families")
+
+// Default is the recorder on the global meter provider, created on first use;
+// after Retire it is built on a no-op provider, so it claims no family.
+func Default() *Recorder {
+	defaultMu.Lock()
+	defer defaultMu.Unlock()
+	if defaultRec == nil {
+		if defaultRetired {
+			defaultRec = New(noop.NewMeterProvider())
+		} else {
+			defaultRec = New(otel.GetMeterProvider())
+		}
 	}
-	r.abandonedMu.Unlock()
-	for name, n := range sums {
-		o.ObserveInt64(r.abandoned, n, metric.WithAttributes(telemetry.Source.String(name)))
+	return defaultRec
+}
+
+// Retire makes Default's recorder inert for the life of the process: the tasks
+// flip (F5-18) moves every run into core's task store and core's executor
+// serves the same audiobook_organizer_ops_* families under the <ns>.ops scope,
+// and a Prometheus family has one owner, so HEAD's recorder must not claim them
+// (the boot would refuse with metrics_family_taken). It must run before the
+// first Default; after it Retire cannot undo a claim and returns
+// ErrRetireTooLate, which the caller turns into a boot error rather than serving
+// with the families half-owned. Calling it again once retired is a no-op.
+//
+// A bridge inside the F5-18 flip: commit 4 deletes it together with HEAD's
+// engine and this package.
+func Retire() error {
+	defaultMu.Lock()
+	defer defaultMu.Unlock()
+	if defaultRetired {
+		return nil
 	}
+	if defaultRec != nil {
+		return ErrRetireTooLate
+	}
+	defaultRetired = true
 	return nil
 }
 
-var (
-	defaultOnce sync.Once
-	defaultRec  *Recorder
-)
-
-// Default is the recorder on the global meter provider, created on first use.
-func Default() *Recorder {
-	defaultOnce.Do(func() { defaultRec = New(otel.GetMeterProvider()) })
-	return defaultRec
+// resetDefaultForTest puts Default back to unset and un-retired, for tests of
+// the pair above.
+func resetDefaultForTest() {
+	defaultMu.Lock()
+	defer defaultMu.Unlock()
+	defaultRec, defaultRetired = nil, false
 }
 
 // Started counts a run attempt that began executing.
@@ -364,34 +378,6 @@ func (r *Recorder) Items(defID, outcome string, n int64) {
 	}
 	r.items.Add(context.Background(), n, metric.WithAttributes(
 		telemetry.DefID.String(labelFor(defID)), telemetry.Outcome.String(outcome)))
-}
-
-// Source names for RegisterAbandoned. The set is closed: each is a call site
-// that owns a process-wide abandoned counter.
-const (
-	SourceRepairsResolver     = "repairs_resolver"
-	SourceRetiredVersionsStat = "retired_versions_stat"
-)
-
-// RegisterAbandoned adds count, the counter a boundedcall.Call feeds with its
-// abandoned-goroutine total, to ops.abandoned_calls under the closed source
-// name, and returns the function that removes it (idempotent). The series
-// exists at 0 from registration. name must come from a small fixed set (a
-// call site, never a path or a run id): it becomes a metric attribute.
-func (r *Recorder) RegisterAbandoned(name string, count *atomic.Int64) (unregister func()) {
-	r.abandonedMu.Lock()
-	r.abandonedNext++
-	id := r.abandonedNext
-	r.abandonedSrc[id] = abandonedSource{name: name, count: count}
-	r.abandonedMu.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			r.abandonedMu.Lock()
-			delete(r.abandonedSrc, id)
-			r.abandonedMu.Unlock()
-		})
-	}
 }
 
 var activeCallbacks atomic.Int64

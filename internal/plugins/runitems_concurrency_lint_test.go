@@ -1,7 +1,7 @@
 // file: internal/plugins/runitems_concurrency_lint_test.go
-// version: 2.1.0
+// version: 2.2.0
 // guid: 6b0f7a3e-2c9d-4d58-8e41-a7c5d9f1b2e3
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package plugins
 
@@ -29,8 +29,15 @@ import (
 const modulePath = "github.com/falkcorp/audiobook-organizer"
 
 const (
-	// runItemsImportPath is the package that owns RunItems.
+	// runItemsImportPath is HEAD's registry, whose RunItems wraps the loop with
+	// the operator pause gate and the scan stand-down hold. Its RunItemsOptions
+	// is an alias of taskkit.ItemsOptions.
 	runItemsImportPath = modulePath + "/internal/operations/registry"
+
+	// taskkitImportPath owns the loop itself since the tasks flip (F5-18 step
+	// 4b): taskkit.RunItems and its ItemsOptions. Native kinds and the repairs
+	// fixers call it directly, without the registry.
+	taskkitImportPath = modulePath + "/internal/taskkit"
 
 	// sequentialMarker, on a RunItems call's line or in the comment block
 	// directly above it, records that the call is deliberately not a worker
@@ -40,8 +47,10 @@ const (
 	sequentialMarker = "runitems:sequential"
 )
 
-// TestRunItemsCallsDeclareConcurrency fails when a registry.RunItems call's
-// options are not PROVABLY a RunItemsOptions with a non-zero Concurrency,
+// TestRunItemsCallsDeclareConcurrency fails when a registry.RunItems or
+// taskkit.RunItems call's options are not PROVABLY a RunItemsOptions
+// (taskkit.ItemsOptions; the registry's name is an alias) with a non-zero
+// Concurrency,
 // unless a `// runitems:sequential <reason>` comment covers the call.
 //
 // WHY: RunItemsOptions.Concurrency defaults to zero and RunItems clamps
@@ -74,6 +83,10 @@ const (
 //   - any use of RunItems that is not a direct call (a function value would
 //     hide the call from this lint).
 //
+// registry.RunItems' own body forwards its caller's options to
+// taskkit.RunItems; it is skipped as a pass-through (see isRunItemsFunc's use
+// in lintRunItems), because every call to it is checked at its call site.
+//
 // A call that is correct but not traceable (options built in a way the walk
 // cannot follow) says so with the marker and a reason, or builds its options
 // through a helper that returns a literal.
@@ -84,7 +97,7 @@ func TestRunItemsCallsDeclareConcurrency(t *testing.T) {
 	pkgs := loadRunItemsPackages(t, root)
 	offenders := lintRunItems(t, pkgs, root, os.ReadFile)
 
-	t.Logf("type-checked %d packages that import the registry in %s", len(pkgs), time.Since(start).Round(time.Millisecond))
+	t.Logf("type-checked %d packages that import the registry or taskkit in %s", len(pkgs), time.Since(start).Round(time.Millisecond))
 	sort.Strings(offenders)
 	for _, o := range offenders {
 		t.Errorf("%s\n\t  set RunItemsOptions.Concurrency to a non-zero value in a literal the lint can trace "+
@@ -108,7 +121,8 @@ func moduleRootDir(t *testing.T) string {
 }
 
 // loadRunItemsPackages type-checks the non-test packages under internal/ and
-// pkg/ that import the registry (the only ones that can call RunItems). Two
+// pkg/ that import the registry or taskkit (the only ones that can call either
+// RunItems or name their options). Two
 // loads: a cheap import-graph listing to find them, then a typed load of just
 // those, with their dependencies read from export data rather than re-checked.
 func loadRunItemsPackages(t *testing.T, root string) []*packages.Package {
@@ -122,15 +136,17 @@ func loadRunItemsPackages(t *testing.T, root string) []*packages.Package {
 	}
 	var paths []string
 	for _, p := range list {
-		if p.PkgPath == runItemsImportPath || strings.Contains(p.PkgPath, "/mocks") {
-			continue // the package that defines RunItems, and generated mocks
+		if p.PkgPath == taskkitImportPath || strings.Contains(p.PkgPath, "/mocks") {
+			continue // the package that defines the loop, and generated mocks
 		}
-		if _, ok := p.Imports[runItemsImportPath]; ok {
+		_, viaRegistry := p.Imports[runItemsImportPath]
+		_, viaTaskkit := p.Imports[taskkitImportPath]
+		if viaRegistry || viaTaskkit {
 			paths = append(paths, p.PkgPath)
 		}
 	}
 	if len(paths) == 0 {
-		t.Fatal("found no package that imports the registry: the package listing is broken")
+		t.Fatal("found no package that imports the registry or taskkit: the package listing is broken")
 	}
 	return loadTyped(t, root, nil, paths)
 }
@@ -244,6 +260,26 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 			callIdents := map[*ast.Ident]bool{}
 			ownerLine := map[*ast.CompositeLit]int{}
 
+			// A RunItems that forwards to another (registry.RunItems ->
+			// taskkit.RunItems) hands on its caller's options, which the
+			// caller's own call site is checked for. Its body is the one place
+			// an options parameter is correct, so it is not walked. Matching
+			// is by object, so only the real wrapper qualifies.
+			var wrapperBodies []*ast.BlockStmt
+			for _, d := range f.Decls {
+				if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil && isRunItemsFunc(info.Defs[fd.Name]) {
+					wrapperBodies = append(wrapperBodies, fd.Body)
+				}
+			}
+			inWrapper := func(pos token.Pos) bool {
+				for _, b := range wrapperBodies {
+					if b.Pos() <= pos && pos < b.End() {
+						return true
+					}
+				}
+				return false
+			}
+
 			// Pass 1: calls, so pass 2 can tell a call from any other use.
 			ast.Inspect(f, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -251,7 +287,7 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 					return true
 				}
 				id := runItemsCallee(info, call.Fun)
-				if id == nil {
+				if id == nil || inWrapper(call.Pos()) {
 					return true
 				}
 				callIdents[id] = true
@@ -311,7 +347,7 @@ func lintRunItems(t *testing.T, pkgs []*packages.Package, root string, read func
 			// Pass 3: any other use of RunItems hides the call from this lint.
 			ast.Inspect(f, func(n ast.Node) bool {
 				id, ok := n.(*ast.Ident)
-				if !ok || callIdents[id] || !isRunItemsFunc(info.Uses[id]) {
+				if !ok || callIdents[id] || !isRunItemsFunc(info.Uses[id]) || inWrapper(id.Pos()) {
 					return true
 				}
 				if !covered(fset.Position(id.Pos()).Line) {
@@ -340,12 +376,21 @@ func validMarker(comment string) bool {
 	return ok && rest != "" && (rest[0] == ' ' || rest[0] == '\t') && strings.TrimSpace(rest) != ""
 }
 
+// isRunItemsFunc reports whether obj is registry.RunItems or taskkit.RunItems.
 func isRunItemsFunc(obj types.Object) bool {
 	fn, ok := obj.(*types.Func)
-	return ok && fn.Pkg() != nil && fn.Pkg().Path() == runItemsImportPath && fn.Name() == "RunItems"
+	if !ok || fn.Pkg() == nil || fn.Name() != "RunItems" {
+		return false
+	}
+	switch fn.Pkg().Path() {
+	case runItemsImportPath, taskkitImportPath:
+		return true
+	}
+	return false
 }
 
-// runItemsCallee returns the identifier naming registry.RunItems when fun is a
+// runItemsCallee returns the identifier naming registry.RunItems or
+// taskkit.RunItems when fun is a
 // (possibly instantiated) reference to it, whatever the import alias.
 func runItemsCallee(info *types.Info, fun ast.Expr) *ast.Ident {
 	switch x := ast.Unparen(fun).(type) {
@@ -365,8 +410,10 @@ func runItemsCallee(info *types.Info, fun ast.Expr) *ast.Ident {
 	return nil
 }
 
-// isOptionsType reports whether t is registry.RunItemsOptions or a pointer to
-// it, seeing through aliases.
+// isOptionsType reports whether t is the RunItems options type or a pointer to
+// it, seeing through aliases: taskkit.ItemsOptions, which registry.RunItemsOptions
+// aliases. A registry.RunItemsOptions that is a defined type again (were the
+// alias ever undone) is matched too, so the lint cannot go blind either way.
 func isOptionsType(t types.Type) bool {
 	if t == nil {
 		return false
@@ -376,8 +423,16 @@ func isOptionsType(t types.Type) bool {
 		t = types.Unalias(ptr.Elem())
 	}
 	named, ok := t.(*types.Named)
-	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == runItemsImportPath &&
-		named.Obj().Name() == "RunItemsOptions"
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
+	case path == taskkitImportPath && name == "ItemsOptions":
+		return true
+	case path == runItemsImportPath && name == "RunItemsOptions":
+		return true
+	}
+	return false
 }
 
 // t7OptionsTypeName is the shared cores' options type (internal/server and
@@ -600,6 +655,26 @@ func (S) RunItems() {}
 var _ = RunItemsOptions{Concurrency: 1}
 
 `
+	// The loop itself, called without the registry (native kinds, fixers).
+	const tkHeader = `package x
+
+import (
+	"context"
+
+	tk "` + taskkitImportPath + `"
+)
+
+var (
+	ctx   context.Context
+	r     tk.ItemsReporter
+	items []int
+)
+
+func fn(context.Context, int) error { return nil }
+
+func okOpts() tk.ItemsOptions { return tk.ItemsOptions{Concurrency: 4} }
+
+`
 	cases := []struct {
 		name   string
 		header string
@@ -644,6 +719,23 @@ var _ = RunItemsOptions{Concurrency: 1}
 		{"t7 options key from a variable", header, "type t7ItemsOptions struct{ Concurrency int }\nfunc f(n int) t7ItemsOptions { return t7ItemsOptions{Concurrency: n} }", 0},
 		{"t7 options with marker", header, "type t7ItemsOptions struct{ Concurrency int }\n// runitems:sequential one book at a time\nvar o = t7ItemsOptions{}", 0},
 		{"an unrelated options type", header, "type t7Other struct{ Concurrency int }\nvar o = t7Other{}", 0},
+
+		// taskkit.RunItems and ItemsOptions: the same rules, without the registry.
+		{"taskkit omitted key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{ErrMode: 1}) }", 1},
+		{"taskkit no options", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn) }", 1},
+		{"taskkit explicit key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{Concurrency: 4}) }", 0},
+		{"taskkit explicit zero", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, tk.ItemsOptions{Concurrency: 0}) }", 1},
+		{"taskkit helper with key", tkHeader, "func f() { tk.RunItems(ctx, r, items, fn, okOpts()) }", 0},
+		{"taskkit function parameter", tkHeader, "func f(o tk.ItemsOptions) { tk.RunItems(ctx, r, items, fn, o) }", 1},
+		{"taskkit spread", tkHeader, "func f(o ...tk.ItemsOptions) { tk.RunItems(ctx, r, items, fn, o...) }", 1},
+		{"taskkit standalone literal missing key", tkHeader, "var o = []tk.ItemsOptions{{ErrMode: 1}}", 1},
+		{"taskkit function value", tkHeader, "var run = tk.RunItems[int]", 1},
+		{"taskkit marker", tkHeader, "func f() {\n// runitems:sequential reason\ntk.RunItems(ctx, r, items, fn, tk.ItemsOptions{}) }", 0},
+		{"registry name for the taskkit call", header, "func f(o rg.RunItemsOptions) { _ = o }\nvar o = rg.RunItemsOptions{ErrMode: 1}", 1},
+
+		// A wrapper named RunItems outside the registry is not exempt: only the
+		// real registry.RunItems body is a pass-through.
+		{"local RunItems wrapper is linted", tkHeader, "func RunItems(o tk.ItemsOptions) error { return tk.RunItems(ctx, r, items, fn, o) }", 1},
 
 		// RunItems used other than as a call hides the call.
 		{"function value", header, "var run = rg.RunItems[int]", 1},

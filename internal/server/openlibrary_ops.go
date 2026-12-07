@@ -1,7 +1,7 @@
 // file: internal/server/openlibrary_ops.go
-// version: 1.4.0
+// version: 1.4.2
 // guid: 3c7e9a21-f4b5-4d68-8e2f-1a6c0b9d7f43
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -128,10 +128,12 @@ func (s *Server) olDownloadDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         8 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  olDownloadOpID,
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapNetworkOpenLibrary, opsregistry.CapFilesWrite},
+		// ResumeRequeue: a re-run overwrites the same target file and the downloader resumes
+		// the bytes with a Range request.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: olDownloadOpID,
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapNetworkOpenLibrary, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p olDownloadOpParams
 			if len(rawParams) > 0 {
@@ -165,10 +167,12 @@ func (s *Server) olImportDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         12 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  olImportOpID,
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
+		// ResumeRequeue: ImportDump skips lines already processed and upserts, so a re-run
+		// continues the import.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: olImportOpID,
+		Permissions:    []auth.Permission{auth.PermSettingsManage},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesRead},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p olImportOpParams
 			if len(rawParams) > 0 {
@@ -240,9 +244,4 @@ func (s *Server) olImportNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sched
 			return struct{}{}, olImportCore(rc.Context(), p, olImportEnv{t7Env: t7NativeEnv(rc), Writer: w})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterOLDownloadOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterOLImportOp(reg) })
 }

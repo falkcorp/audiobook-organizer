@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/tag_franchise_fixer.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 8c8a3b12-5d98-45d2-9751-c25bf96df34e
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -21,8 +21,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // tagFranchiseFixerID is the Repairs-lane id of the franchise tagger.
@@ -245,7 +245,7 @@ func (f *tagFranchiseFixer) readerVia(st FixerStores) (tfReader, error) {
 
 // Plan evaluates every live book. A row is emitted for each book with any
 // signal; books with none produce no row.
-func (f *tagFranchiseFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *tagFranchiseFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store, err := f.readerVia(st)
 	if err != nil {
@@ -285,7 +285,7 @@ func (f *tagFranchiseFixer) Plan(ctx context.Context, _ json.RawMessage, rep reg
 	rows := make([]*repairs.Row, len(live))
 	var done atomic.Int64
 	// Each worker writes only rows[i] for its own i.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(live)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(live)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		b := live[i]
 		weak := ix.weakFor(b, byBook[b.ID])
@@ -300,9 +300,9 @@ func (f *tagFranchiseFixer) Plan(ctx context.Context, _ json.RawMessage, rep reg
 			rows[i] = &r
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Franchise tags %d/%d", done.Load(), total) },
 	})
@@ -322,7 +322,7 @@ func (f *tagFranchiseFixer) Plan(ctx context.Context, _ json.RawMessage, rep reg
 // plan stored (Row.State): they come from a library-wide index a single row
 // cannot rebuild. A book that is gone, or that lost every signal, comes back
 // skipped with a different fingerprint (changed_since_plan).
-func (f *tagFranchiseFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *tagFranchiseFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store, err := f.readerVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return repairs.Row{}, err

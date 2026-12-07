@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/env.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 64bede01-c260-409b-9b20-f7e73920ae55
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -89,39 +89,6 @@ type kindItemsOptions struct {
 // parallelism par (the core's own, rule R4).
 type kindItemsFunc func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error
 
-// headItems is HEAD's pool: registry.RunItems over the indexes with the worker
-// count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
-// parallelism is the plain loop it was).
-func headItems(rep sdk.Reporter) kindItemsFunc {
-	return func(ctx context.Context, par tasks.Parallelism, n int, o kindItemsOptions, fn func(ctx context.Context, i int) error) error {
-		idx := make([]int, n)
-		for i := range idx {
-			idx[i] = i
-		}
-		mode := opsregistry.ErrModeFail
-		if o.Collect {
-			mode = opsregistry.ErrModeCollect
-		}
-		lbl := o.Label
-		if lbl == nil {
-			lbl = o.PureLabel
-		}
-		workers := par.Workers()
-		if o.HeadWorkers > 0 {
-			workers = o.HeadWorkers
-		}
-		return opsregistry.RunItems(ctx, rep, idx, func(ctx context.Context, i int) error {
-			return fn(ctx, i)
-		}, opsregistry.RunItemsOptions{
-			Concurrency:    workers,
-			ErrMode:        mode,
-			ProgressOffset: o.ProgressBase,
-			ProgressTotal:  o.ProgressTotal,
-			Label:          lbl,
-		})
-	}
-}
-
 // nativeItems is the native pool: tasks.RunItems over the indexes. A failed
 // item's own error comes back, as at HEAD (the first one, or every one joined
 // in Collect mode), not the ItemsError around it. A counter Label is dropped
@@ -158,23 +125,6 @@ func nativeItems(rc *tasks.RC) kindItemsFunc {
 			}
 		}
 		return err
-	}
-}
-
-// headEnv fills the env from HEAD's Reporter.
-func headEnv(rep opsregistry.Reporter, live bool) kindEnv {
-	return kindEnv{
-		Live: live,
-		Progress: func(current, total int, msg string) {
-			_ = rep.UpdateProgress(current, total, msg)
-		},
-		Log:       func(level slog.Level, msg string) { _ = rep.Log(level, msg) },
-		Canceled:  rep.IsCanceled,
-		Logger:    rep.Logger(),
-		OpID:      opsregistry.ReporterOpID(rep),
-		Items:     headItems(rep),
-		SetResult: func(v any) error { return opsregistry.ReporterSetResult(rep, v) },
-		Reporter:  rep,
 	}
 }
 

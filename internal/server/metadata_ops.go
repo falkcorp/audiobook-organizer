@@ -1,7 +1,7 @@
 // file: internal/server/metadata_ops.go
-// version: 1.45.0
+// version: 1.46.1
 // guid: fba55738-5898-4950-8e79-3ee008ad0c70
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // Async-operation machinery for the metadata domain, relocated verbatim from
 // metadata_handlers.go (ADR-003 Phase 4) when the 19 metadata HTTP handlers
@@ -967,6 +967,8 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 	c := t7Common(s.bulkMetadataFetchDef(nil), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, false)
 	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
+	// A chain's next link is a run of this same kind (EnqueueContinuation).
+	c.Enqueues = []tasks.Kind{kind}
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, struct{}]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (struct{}, error) {
@@ -992,10 +994,6 @@ func (s *Server) bulkMetadataFetchNative(deps t7Deps, sched func(tasks.Kind) *ta
 			})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBulkMetadataFetchOp(reg) })
 }
 
 // runBulkMetadataFetchForBookIDs fetches and caches metadata for a specific set

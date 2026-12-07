@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_shape_report.go
-// version: 1.3.4
+// version: 1.3.6
 // guid: 3f0c5a71-8d4e-4a92-9b16-2c7e5d40ab31
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -22,7 +22,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptershape"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -356,44 +355,6 @@ const (
 		"(concatenated absolutes, collision-suffix explosions), and names a recommended treatment for " +
 		"each. REPORT-ONLY: there is no apply mode; the only output is a TSV under {root}/.reports/."
 )
-
-func (p *Plugin) bookShapeReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.book-shape-report",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BookShapeReportTitle,
-		Description:     t6g2BookShapeReportHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.book-shape-report",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         2 * time.Hour,
-		// 🔴 READ ONLY. CapLibraryWrite is never requested, so a write cannot be
-		// authorized even if a future edit tried to make one.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runBookShapeReport,
-	}
-}
-
-func (p *Plugin) runBookShapeReport(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params bookShapeReportParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	env := headT6G2Wire(headT6G2Env(p, reporter), p, store)
-	env.Items = headT6G2Items(reporter, bookShapeConcurrency(params.Concurrency))
-	_, err := runBookShapeReportCore(ctx, params, env)
-	return err
-}
 
 // runBookShapeReportCore is the body shared by HEAD's shell and the native kind.
 // It reads through env.Store; its one output is the TSV at env.ReportPath.
@@ -1209,11 +1170,12 @@ func (p *t6g2StageProgress) Done(msg string) { p.progress(p.total, p.total, p.fo
 // the seams note), so the kind is ReadOnly as the def is.
 func t6g2BookShapeReportMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookShapeReport,
-		Title:    t6g2BookShapeReportTitle,
-		Help:     t6g2BookShapeReportHelp,
-		Effects:  tasks.ReadOnly(),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookShapeReport,
+		Title:   t6g2BookShapeReportTitle,
+		Help:    t6g2BookShapeReportHelp,
+		Effects: tasks.ReadOnly(),
+		// FromZero after a restart: report-only, and the TSV is rewritten whole.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  2 * time.Hour,
 		Key:      "maintenance.book-shape-report",

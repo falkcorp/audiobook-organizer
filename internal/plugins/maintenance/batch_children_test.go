@@ -92,6 +92,20 @@ func overlapsAny(a, b []entity.Ref) bool {
 // the resources a batch's book list cannot name: metadata_cache and indexes (the
 // ModifyBook writes, batchCacheRefs) and, for the wav child, files (the clips and
 // links it writes on disk). Nothing else is held kind-wide.
+// A batch parent declares its child in Enqueues: a child of a run the system
+// started (under any system origin, a child of such a run included) is refused
+// unless the parent names it. A person's start of the sweep is not limited.
+func TestBatchParents_DeclareTheirChild(t *testing.T) {
+	defs := batchDefs(t)
+	for _, k := range batchChildKinds {
+		t.Run(string(k.parent), func(t *testing.T) {
+			if got := tasks.CommonOf(defs[k.parent]).Enqueues; !slices.Equal(got, []tasks.Kind{k.child}) {
+				t.Fatalf("Enqueues = %v, want [%s]", got, k.child)
+			}
+		})
+	}
+}
+
 func TestBatchChildren_SubjectsAreOnlyTheBatch(t *testing.T) {
 	defs := batchDefs(t)
 	raw := scopeJSON(t, "bk-alfred", "bk-barbara")

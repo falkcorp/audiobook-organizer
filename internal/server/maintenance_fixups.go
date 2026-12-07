@@ -1,11 +1,12 @@
 // file: internal/server/maintenance_fixups.go
-// version: 2.24.1
+// version: 2.24.2
 // guid: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,6 +103,8 @@ var errMaintenanceOpWrongJob = errors.New("operation belongs to a different job"
 // to the caller, so every id an operator can have obtained since the retirement
 // resolves on the first lookup.
 //
+// UNDER THE TASKS FLIP a run is core's (coreRunRow), read next.
+//
 // THE V1 FALLBACK IS NOT VESTIGIAL. These are operator-facing curl surfaces with
 // no frontend consumer, reached by pasting an operation id from a past run, and
 // the v1 rows for those runs are neither migrated nor deleted by the retirement
@@ -111,7 +114,7 @@ var errMaintenanceOpWrongJob = errors.New("operation belongs to a different job"
 // legacyTypes are the v1 Type values that identify this job. There is more than
 // one because the v1 dispatcher renamed them once already: the pre-ASYNC-CLEAN-1
 // name, and the "maintenance:<job>" name the job dispatcher wrote afterwards.
-func (s *Server) lookupMaintenanceResultOp(opID, jobID string, legacyTypes ...string) (maintenanceResultOp, error) {
+func (s *Server) lookupMaintenanceResultOp(ctx context.Context, opID, jobID string, legacyTypes ...string) (maintenanceResultOp, error) {
 	store := s.Ops()
 	if store == nil {
 		return maintenanceResultOp{}, fmt.Errorf("database not initialized")
@@ -138,6 +141,16 @@ func (s *Server) lookupMaintenanceResultOp(opID, jobID string, legacyTypes ...st
 			Progress: row.ProgressCurrent,
 			Total:    row.ProgressTotal,
 		}, nil
+	}
+
+	// Under the tasks flip a run is core's, and its results are stored under
+	// its run id (CreateOperationResult) as a v2 run's were under its op id.
+	core, err := s.coreRunRow(ctx, opID, maintenanceOpID(jobID))
+	if err != nil {
+		return maintenanceResultOp{}, fmt.Errorf("reading run %s: %w", opID, err)
+	}
+	if core != nil {
+		return maintenanceResultOp{Status: core.Status, Progress: core.ProgressCurrent, Total: core.ProgressTotal}, nil
 	}
 
 	op, err := store.GetOperationByID(opID)
@@ -168,7 +181,7 @@ func (s *Server) handleGetComposerScanResults(c *gin.Context) {
 		return
 	}
 
-	op, err := s.lookupMaintenanceResultOp(opID, "scan-composer-tags",
+	op, err := s.lookupMaintenanceResultOp(c.Request.Context(), opID, "scan-composer-tags",
 		"composer_tag_scan", "maintenance:scan-composer-tags")
 	switch {
 	case errors.Is(err, errMaintenanceOpWrongJob):

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/folder_books_fixer.go
-// version: 2.30.0
+// version: 2.30.1
 // guid: 3b8e5d17-9c2a-4f60-8e41-6a7d2c9f0b35
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 // Repairs-lane fixer "folder-books": retire book rows that are really whole
 // author, series or library folders, and give each file only such a row held a
@@ -214,9 +214,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 )
@@ -1714,7 +1714,7 @@ func (p *fbPlan) link(key string) *fbLink {
 
 // Plan evaluates every candidate on a bounded pool and builds one row per
 // set of folder-books sharing a file set, also on a bounded pool.
-func (f *folderBooksFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *folderBooksFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	params, err := decodeFBParams(raw)
 	if err != nil {
@@ -1738,13 +1738,13 @@ func (f *folderBooksFixer) Plan(ctx context.Context, raw json.RawMessage, rep re
 	evals := make([]fbEval, len(ids))
 	var done atomic.Int64
 	// Each worker writes only evals[i]; lib is read-only here.
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		evals[i] = lib.evaluate(ids[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Folder-book candidates %d/%d", done.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: candidates: %w", fbFixerID, err)
@@ -1772,7 +1772,7 @@ func (f *folderBooksFixer) Plan(ctx context.Context, raw json.RawMessage, rep re
 	var built atomic.Int64
 	// Each worker writes only rows[i]; lib and ev are read-only, and
 	// buildRow's own reads (external ids, listening progress) are point reads.
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(groups)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(groups)), func(_ context.Context, i int) error {
 		defer built.Add(1)
 		rows[i] = f.buildRowVia(st, lib, store, ev, groups[i], nil)
 		if rows[i].Skipped == fbSkipCutOffLive {
@@ -1788,9 +1788,9 @@ func (f *folderBooksFixer) Plan(ctx context.Context, raw json.RawMessage, rep re
 			}
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Folder-book rows %d/%d", built.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: rows: %w", fbFixerID, err)
@@ -2904,7 +2904,7 @@ func fbEvaluateAll(ctx context.Context, lib *fbLib) (map[string]fbEval, error) {
 }
 
 // Replan re-reads only the row's neighbourhood (loadPartial) and rebuilds it.
-func (f *folderBooksFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *folderBooksFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	var st fbState
 	if err := json.Unmarshal(planned.State, &st); err != nil || len(st.Members) == 0 {
 		return repairs.Row{}, fmt.Errorf("%s: row %s carries no members", fbFixerID, planned.RowID)

@@ -155,6 +155,7 @@ type Common struct {
 	Debounce        *Debounce      // v2 Batchable/BatchWindow/BatchMaxWait
 	Yields          bool           // may be quiesced by a stand-down (requires ResumeContinue), 5T.3.7
 	Notify          Notify
+	Enqueues        []Kind         // the kinds a run of this kind may rc.Enqueue when the system started it (5T.3.10); nil = none
 	// There is no alias field (D10): a Kind is the one name its runs, clocks
 	// and Requires stamps are stored and labelled under. A rename is a data
 	// migration of the owner's that rewrites the stored kind (5T.8.3).
@@ -467,6 +468,7 @@ func (rc *RC) Log() *slog.Logger // run_id, kind attached (05-logging child logg
 func (rc *RC) Progress() *Progress
 func (rc *RC) Phase(name string) (end func())
 func (rc *RC) Writer() Writer // nil for ReadOnly defs; intent-recording in Preview
+func (rc *RC) ResultLimit() (int, bool) // bytes of Result and Error the run's end can store (optional host capability, tasks.ResultLimiter); false = the host cannot tell (5T.11 "A refused end")
 func (rc *RC) Checkpoint(v any) error
 func (rc *RC) Restore(v any) (bool, error)
 func (rc *RC) Resumed() bool
@@ -680,7 +682,7 @@ type Approval struct {
 
 | Action | Who | Fail mode |
 |---|---|---|
-| list/get defs and runs | `Perms.View` per def; rows/results of runs the caller may not view are omitted (current per-viewer filter, `internal/diagnostics/service.go:138-150`, `sysinfo` `OperationReadCheck`) | closed |
+| list/get defs and runs | `Perms.View` per def; rows/results of runs the caller may not view are omitted (current per-viewer filter, `internal/diagnostics/service.go:138-150`, `sysinfo` `OperationReadCheck`). **A run of a kind with no live definition** (retired, or a module not registered by this build, or an imported `books.repairs.<fixer>` run before its registration) follows the `View` rule recorded in the kind's definition snapshot `c/tasks/def/<kind>` (snapshot value version 2: `view` is `default`, `all_of`/`any_of` with the scopes, `public`, `authenticated`, or `unsatisfiable`). `default` means the rule of a definition that omits `View`: `core:tasks.view`. A snapshot that is missing, unreadable, version 1 (written before `view` existed), or whose `view` is absent or not understood **hides the run from every signed-in caller** (404, as a run the caller may not view), the administrator included: the executor does not guess a rule it was not told. Each read that hides a kind for this reason logs it once per kind per read at Debug (`task runs of a kind are hidden from every caller`, fields `kind` and `reason`, never a run id or a param) and counts it on `ops.hidden_kind_reads{reason}`, so an empty list has an explanation in the log and on the dashboard (a read can be one of thousands, so the line is not INFO). The reason is one of four: `no view snapshot` (no snapshot is stored, or the executor has no keyspace), `snapshot predates view` (version 1), `snapshot undecodable` (the value does not decode, or its `view` is absent or not understood) and `snapshot unreadable` (the store read failed; the line also carries `err`). A snapshot that cannot be read or decoded also counts on `undecodable_records{family="definition_snapshot"}`, except that a read cut short by the request's own context (canceled, or past its deadline) says nothing about the snapshot and does not count there (the kind is still hidden, and the read still counts on `ops.hidden_kind_reads{reason="snapshot unreadable"}`); an absent one and a version-1 one are ordinary states of a retired kind and do not. The same rule serves list, detail, rows, items, log, timeline and counts, and a kernel-internal call (no principal) is never filtered. A live definition always wins over its stored snapshot | closed |
 | start | `Perms.Start`, plus the route floor `rbac.AnyAuthenticated` as 05-rbac defines it (a non-`Confining` scope; a confined credential reaches a definition only when `Perms.Start` names its scope explicitly, SEC-3). `Perms.Start` may not be satisfiable by a view-class scope unless the definition sets `StartableByViewers` (SEC-9: today's `scan.trigger` floor exists because a viewer could otherwise start a `library.view`-only def, `opsv3/handler.go:236-246`; `bulk-apply-preview` is one, 4 h timeout, `internal/server/bulk_apply_preview.go:269,278`). A converted ABO kind's `Perms.Start` is the native scope requirement that 05-rbac's atom table (§6) maps HEAD's def permission to, so the identity cutover's reach oracle (allow and deny before = after, 05-rbac §12) covers op starts too; the auth-disabled principal is decided by 05-rbac §4.11. A HEAD def that declares only `library.view` converts to `rbac.AllOf(books:scan, books:view)`, which keeps the scan floor | closed |
 | cancel, discard | `Perms.Manage` **and** `Perms.Cancel` (omitted: `Perms.Start`). Neither the run's own actor nor a holder of `core:tasks.manage` alone passes without `Perms.Manage` (owner ruling 2026-11-22: HEAD's operations control routes sat behind `settings.manage`, and `Manage` is the per-kind equivalent). A run whose kind has no definition is refused to any caller with a checker. A caller with no identity is the kernel's own (no `Principal`) and is not checked | closed |
 | approve / decide (`awaiting_decision`) | `Perms.Manage` **and** `Perms.Approve` (decide on a run interrupted under ResumeAsk: `Perms.Approve` if set, else `Perms.Start`) **and** a verified method, the same rule as 05-rbac §4.10 (SEC-24): an interactive session, a sign-in through an app-level authenticator extension whose `MethodSpec.Interactive` is true (only `app.Options.Authenticators` may set it, 06 §6.4.5, SEC2-16; ABO's Cloudflare Access is one; a module's `Registrar.AuthMethod` never is), or an API key whose scopes **name** the required scope explicitly (not via `core:admin` or another implying scope; the identity cutover gives a migrated all-atom or admin key each such scope explicitly, so its HEAD approval reach is kept, 05-rbac §6). Refused: a delegated session (`MethodSessionDelegated`) and a forwarded header, which is never identity (current rule, `opsv3/runs.go:395-410`) | closed |
@@ -1156,6 +1158,43 @@ func (s RunState) Terminal() bool
 // any other kind, or of a listed kind whose Perms.Start needs an excluded
 // scope, is refused with 403 tasks.actor_not_permitted.
 
+// Enqueues: what a system-started run may start (F5-18). A run the system
+// started (recorded origin schedule or outbox, or a child of such a run) takes
+// the module system actor's authority, and so do the children it rc.Enqueues.
+// That authority is limited by the definition and not by the body: a child of
+// a system-started run is refused unless its kind is listed in the parent
+// definition's Common.Enqueues, and a kind with no Enqueues enqueues nothing
+// under the system's authority (the refusal names the field). The limit
+// applies to every child of such a run, whether or not the child relies on
+// Perms.SystemStart. A run a person or an API key started is not limited by it:
+// its children are judged as before. The limit follows the chain, because a
+// child of a system-started run is itself system-started.
+//
+// Registration checks the declaration. A target must be registered, or held
+// (its module disabled, so its definition is absent this boot), and must be a
+// kind of the declaring module or one the declaring module lists in
+// Manifest.TaskStarts. A declaration the executor could not honour fails the
+// boot (executor.New) and not the first run. Enabling a held module is a new
+// boot, so its declarations are checked again against what is then registered.
+//
+// P7 (06 §6.5.1) evaluates the real start rule for every (parent, target) pair
+// where the parent can be system-started: a kind with a Schedule, an outbox
+// consumer's target, a kind a core service stages, or, transitively, a kind
+// such a parent declares in Enqueues. A pair the parent's module system actor
+// cannot start (a Perms.Start it cannot hold and no Perms.SystemStart, or a
+// foreign kind the module does not list) fails the boot and names the pair.
+//
+// The Perms.SystemStart grant. SystemStart is necessary and never sufficient:
+// it lifts the requirement that the module's system actor hold a kind's
+// Perms.Start only for a start whose origin the executor itself established,
+// by the module that owns the kind. A kind may carry it when one of these
+// declares it: its own Schedule, a ConsumeIntoTask consumer of its own module,
+// a core service that stages it, or a system-started run of ITS OWN module
+// that lists it in Enqueues (a listed foreign kind never takes the exemption,
+// so a flag there is an unused grant). Any other flag is refused at P7 as an
+// unused grant. A person's or an API key's start of a flagged kind is judged on
+// Perms.Start alone.
+
 // Stager is the kernel-provided handle a core service gets when it must start
 // a module kind built for it (05-ai's batch poll starting
 // <module>.ai.batch-apply.<name>, acquire starting <module>.acquire.import;
@@ -1227,8 +1266,8 @@ type Executor interface {
 | `DELETE /runs/{id}` (`Client.Discard`) | `DELETE /api/v1/operations/v2/:id/record` | `Manage` AND `Cancel` (omitted: `Start`); 409 while active |
 | `POST /runs/{id}/approve` | v3 approve | `Manage` AND `Approve` + verified method |
 | `POST /runs/{id}/decide` `{resume\|finish\|drop}` | `POST /api/v1/operations/v2/:id/retry` and `…/finish` (`raw/08` §7 finish-without-resuming) | `Manage` AND (`Approve`, omitted: `Start`) + verified method |
-| `GET /counts`, `GET /timeline` | v3 counts/timeline; `GET /api/v1/operations/timeline` | `core:tasks.view` |
-| `GET /schedules`, `PATCH /schedules/{kind}` | `/api/v1/tasks`, `PUT /tasks/:name`; `GET /api/v1/maintenance-window/status` (the `core.window.nightly` row) | view / `core:tasks.manage`; PATCH writes the kind's `ScheduleConfig` key through `config` (DB override layer; a key locked by an operator-set layer is refused with 409). The window's hours are the `core.tasks.windows.nightly.*` keys, written through 05-config's settings routes (they replace `PUT /api/v1/maintenance-window/config`) |
+| `GET /counts`, `GET /timeline` | v3 counts/timeline; `GET /api/v1/operations/timeline` | `core:tasks.view`. `/counts` counts only the runs the caller may view, by the rule of the "list/get defs and runs" row, decided once per kind (`RunStore.CountsByKind`: the kind and state indexes, no run read) and never per run; a caller who may not view a run sees neither the run nor its place in the census |
+| `GET /schedules`, `PATCH /schedules/{kind}` | `/api/v1/tasks`, `PUT /tasks/:name`; `GET /api/v1/maintenance-window/status` (the `core.window.nightly` row) | `core:tasks.manage` for both (GET's floor is HEAD's: `GET /api/v1/tasks` needs `settings.manage`, which is the only atom row carrying `core:tasks.manage`; a `library.view` holder gets 403); PATCH writes the kind's `ScheduleConfig` key through `config` (DB override layer; a key locked by an operator-set layer is refused with 409). The window's hours are the `core.tasks.windows.nightly.*` keys, written through 05-config's settings routes (they replace `PUT /api/v1/maintenance-window/config`) |
 | `GET /pause`, `POST /pause`, `POST /unpause` | `GET\|POST /api/v1/operations/pause`, `POST /api/v1/operations/resume` | `core:tasks.view` (GET) / `core:tasks.manage` |
 | (no tasks route: events) | `GET /api/v3/ops/events`, `GET /api/v1/operations/events` | not routes of `/api/core/v1/tasks` (FE2-18): the bus topics `core.task.run-changed.v1` and `core.task.log-appended.v1` are streamed by the one realtime endpoint `/api/core/v1/events` ([05-events](05-events.md) 5E.3.2, [05-realtime](05-realtime.md)); topic permission `AnyAuthenticated`, per-envelope visibility = the definition's `View` (COR-20), payload through `RedactRunView` |
 
@@ -2254,7 +2293,9 @@ tasks flip PR (5T.8.2) updates every dashboard panel and rule that reads them (`
 | `<ns>.ops.yields` | counter | `def_id` | new |
 | `<ns>.ops.schedule_errors` | counter | `def_id` | new |
 | `<ns>.ops.undecodable_records` | counter | `family` (a closed set the native store declares) | new |
+| `<ns>.ops.hidden_kind_reads` | counter | `reason` (`no view snapshot`, `snapshot predates view`, `snapshot undecodable`, `snapshot unreadable`) | new (F5-18 reach R3): a read hid a kind's runs from every caller because its definition snapshot gave no View rule; once per kind per read |
 | `<ns>.ops.dispatch_wait` | gauge (s) | `def_id`, `reason` (as `dispatch_deferred`), `trigger` (the run's trigger: `manual`, `schedule`, ...) | new (F5-18i) |
+| `<ns>.ops.held_subjects` | gauge | `def_id` | new (F5-18 Requires/Batchable): the subjects a `Debounce` kind holds (waiting out its window or its requirement), one sample per registered `Debounce` kind and 0 when nothing is held; read from the store at each collection, so it is right after a restart or a restore |
 
 Prometheus series follow 05-metrics' rule (`<ns>_ops_runs_total`, `<ns>_ops_run_duration_seconds`, …).
 
@@ -2274,6 +2315,24 @@ candidate is no longer counted or recorded by that pass (the counter used to cou
 The two histograms default to HEAD's bucket lists (`0.1 … 86400`, `views.go:42`; `1 … 86400`,
 `views.go:58`), declared as plain numbers through `Scope.View`, so `le` values do not change;
 `ref_lock_wait` takes 05-metrics' default for a core histogram.
+
+**A refused end is stored smaller, then held, and is visible (F5-18 D-c).** An attempt's terminal commit that storage
+refuses (a Result past `core.storage.max_batch_bytes`, a failing, full or read-only disk) must not leave the stored
+row `running` for the next boot: the dedupe fold, the scheduler's start and a parent's `Await` all read that row as a
+live run. `finish` therefore tries three records, each built from the stored row after the first. (1) The record as the
+body decided it. (2) The same state with no Result and the Error bound to 64 KiB, naming what storage refused, how many
+Result bytes were dropped and the body's own error; a success becomes `failed` with the reason `end_not_stored`, a
+cancel stays `canceled`. (3) A fixed Error naming only the fault class (`too_large`, `no_space`, `io`, `read_only`, from
+`storage.FaultKind`). A conflict ends the ladder at any rung, as everywhere. If the third is refused too, the executor
+holds the decided end in memory: a stored `running` or `stopping` row in that map is not folded into by a start, is not
+a live child to an `Await` (no liveness is relayed, so the awaiting run's own watchdog judges it), is retried by every
+dispatch pass (a size refusal is not: it cannot change) and ends `canceled`, with the held Error, when cancelled. It
+logs exactly one ERROR line carrying the run ID when it is first held, and the run view names it: `RunView.EndHeld`
+and the `RunPayload` key `end_held` carry the fault class, computed at read time and never stored (`putRun` blanks it),
+shown only to a caller who may already view the run (`Get` and `Runs`' own rule; the stream applies the topic's
+redaction). The hold is not durable: a restart loses it and the resume sweep decides the row, as it does when the
+process dies between the refusal and the hold. A `stopping` row that nothing in the process executes (its attempt ended,
+and its own end was refused) is ended by a cancel instead of answering "already stopping".
 
 **One owner per family.** The executor owns the run families and core's scheduler both schedule
 families. **From F2 until F5 the dark executor and scheduler create no `<ns>.ops` instrument in ABO's App**

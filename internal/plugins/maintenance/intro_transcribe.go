@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/intro_transcribe.go
-// version: 3.47.6
+// version: 3.47.7
 // guid: c3d4e5f6-a7b8-9012-cdef-123456789012
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -31,9 +30,9 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/serverdecode"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -196,41 +195,9 @@ type introTranscribeParams struct {
 // native kind share: everything but the sentence about the run's mode.
 const introTranscribeHelpBody = "Transcribes the first 90 seconds of each book's first audio file with Whisper. Where the clip is cut depends on remote_extract: by default, when this server may not decode audio (production) and a Whisper worker advertises path_pipeline, the server sends the worker the file's path and the worker cuts the clip from its own NFS mount (no server decode, no clip cache; a worker with a lost mount defers the page instead of failing books); otherwise ffmpeg runs on this host, which needs ALLOW_SERVER_DECODE. Stores the result in TranscribedTitle/Author/Narrator (separate from curated metadata) for disambiguation and dedup cross-checks. Works in pages of 200 books sent as batches. 90s captures past Audible jingles/music intros that caused 30s clips to return only 'This is Audible.' By default (only_missing) it skips books whose last attempt failed for a durable reason (source file gone, no audio, ffmpeg could not decode; a path_unmapped book, whose worker could not read the share, is never durable and is simply retried) and auto-retries them once their source file is back on disk, so it stops re-running the same broken books every pass; retry_failed=true forces those back in. Param reparse_only=true re-runs the parser over already-stored transcripts and rewrites the parsed fields with no ffmpeg/Whisper — use it to apply a parser fix to existing books cheaply."
 
-// introTranscribeHelp is the definition's description, shared by HEAD's v2 def only.
-const introTranscribeHelp = introTranscribeHelpBody + " dry_run defaults to true for every mode (full transcribe, extract_only and reparse_only): a run that states no mode only selects the work and reports how many books it would process, writing nothing and decoding nothing. Pass dry_run=false (or dryRun=false) to transcribe, extract or reparse for real."
-
 // introTranscribeNativeHelp is the native kind's Help: the same text with the mode
 // sentence of a run whose mode is the start request's (a dry_run param is refused).
 const introTranscribeNativeHelp = introTranscribeHelpBody + " A run started in preview mode (the default) only selects the work and reports how many books it would process, writing nothing and decoding nothing; start it in live mode to transcribe, extract or reparse for real."
-
-func (p *Plugin) introTranscribeDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.transcribe-book-intros",
-		Preview:         sdk.PreviewSpec{Params: introTranscribeParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Transcribe book intros",
-		Description:     introTranscribeHelp,
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.transcribe-book-intros",
-		// GetBookByID→mutate→UpdateBook whole-row write-back on Book rows.
-		Writes:      []sdk.Resource{sdk.ResBooks},
-		Cancellable: true,
-		Isolate:     false,
-		Timeout:     10 * time.Hour,
-		// A page of 200 books sent to the (remote GPU or local) Whisper backend
-		// can take several minutes to return. The default 5-minute no-progress
-		// watchdog would cancel the op mid-batch — which it did, repeatedly,
-		// cutting off in-flight requests to the remote GPU. Per-book progress
-		// (see TranscribeBatch onProgress) normally ticks every ~1-2s on the
-		// remote path; this generous timeout is the backstop for the local
-		// single-subprocess fallback, which is silent until it completes.
-		ProgressTimeout: 30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},
-		Run:             p.runIntroTranscribe,
-	}
-}
 
 // introTranscribeKind is the native kind of maintenance.transcribe-book-intros (rule R3).
 const introTranscribeKind tasks.Kind = "books." + introTranscribeOpID
@@ -264,33 +231,6 @@ type introTranscribeResult struct {
 	Stats     *database.TranscribeStats `json:"stats,omitempty"`
 }
 
-// runIntroTranscribe is the v2 shell around runIntroTranscribeCore (rule R2 item 2).
-func (p *Plugin) runIntroTranscribe(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-
-	var params introTranscribeParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("maintenance.intro-transcribe: decode params: %w", err)
-		}
-	}
-	// One mode for every path in the core; omitted = preview.
-	dryRun, err := opmode.ResolveDryRun("maintenance.transcribe-book-intros", params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	// No SaveCheckpoint: HEAD's CheckpointFn was never called at the page
-	// concurrency (see the note after the page loop), so the def restarts from
-	// zero and says so in internal/arch's restartWithoutCheckpoint.
-	_, err = p.runIntroTranscribeCore(ctx, params, introTranscribeEnv{
-		t6g4Base: t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}).withStats(headT6G4Stats{store: store}),
-	})
-	return err
-}
-
 // introTranscribeNativeKind is the native shell (rule R2 item 3). HEAD has a
 // preview, so a preview run selects and counts and writes nothing.
 func (p *Plugin) introTranscribeNativeKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
@@ -304,7 +244,7 @@ func (p *Plugin) introTranscribeNativeKind(deps t6g4Deps, sched *tasks.Schedule)
 		// stats:transcribe key) has no pkg/ops resource and is written outside the
 		// gated writer on purpose: see t6g4StatsSink.
 		Effects: tasks.Writes(t6g4Res(t6g4IntroTranscribeWrites...)...),
-		Perms:   tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		// HEAD is ResumeRestart with no checkpoint (a restartWithoutCheckpoint entry in
 		// internal/arch: only_missing re-selects every book still without a transcript), so the 05-tasks mapping is
 		// ResumeFromZero, not Continue (a resumed run re-enters Run from the top).

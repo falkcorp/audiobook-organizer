@@ -1,5 +1,5 @@
 // file: internal/server/library_core_ops.go
-// version: 1.17.0
+// version: 1.17.2
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
 // last-edited: 2026-12-07
 
@@ -27,6 +27,7 @@ import (
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcode"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	logging "github.com/falkcorp/mediacore/log"
@@ -331,6 +332,18 @@ func libraryScanEffects() tasks.Effects {
 	return t7Writes(ops.ResBooks, ops.ResBookFiles, ops.ResAuthors, ops.ResSeries, ops.ResFiles, ops.ResActivity, ops.ResEmbeddings)
 }
 
+// libraryScanYields: both scan kinds may be quiesced by a stand-down (core's
+// Yields). A metadata, author or maintenance apply stands the scan down with
+// rc.StandDown over the scan's key; without Yields core only keeps new scans
+// queued and leaves a RUNNING scan writing beside the apply, where HEAD's
+// AcquireScanStandDown parked it. With it, the running scan is stopped
+// (interrupted_quiesced) and re-queued when the hold is released, and continues
+// from its checkpoint (ResumeContinue, which Yields requires). An apply whose
+// write set overlaps the scan's never ran beside it anyway (core's write-set
+// gate serializes them); this closes the gap for the applies that do not
+// overlap it (bulk-metadata-fetch writes only the cache and its ledger).
+const libraryScanYields = true
+
 // libraryScanRun is the native shells' shared Run: restore the scan's
 // checkpoint into the params as HEAD's registry merged it, then run the shared
 // core. A scan has no preview (HEAD's def has none and writes), so Preview is
@@ -363,6 +376,7 @@ func (s *Server) libraryScanNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 	c := t7Common(s.libraryScanDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = libraryScanEffects()
+	c.Yields = libraryScanYields
 	return tasks.Task(kind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
@@ -390,9 +404,8 @@ func (s *Server) libraryScanFullNative(deps t7Deps, sched func(tasks.Kind) *task
 	c.Help = "Scan the whole library root and every import path, re-hashing every file: the periodic full sweep. Never runs beside a regular library scan."
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = libraryScanEffects()
-	if sched != nil {
-		c.Schedule = sched(libraryScanFullKind)
-	}
+	c.Yields = libraryScanYields
+	taskkit.SetSchedule(&c, libraryScanFullKind, sched)
 	return tasks.Task(libraryScanFullKind, tasks.TaskSpec[json.RawMessage, map[string]any]{
 		Common: c,
 		Run: func(rc *tasks.RC, raw json.RawMessage) (map[string]any, error) {
@@ -443,10 +456,12 @@ func (s *Server) libraryImportDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "library.import",
-		Permissions:     []auth.Permission{auth.PermScanTrigger},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
+		// ResumeRequeue: PerformScan skips cached and known files and links instead of
+		// duplicating, so a re-run after a restart is safe.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "library.import",
+		Permissions:    []auth.Permission{auth.PermScanTrigger},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite, opsregistry.CapFilesWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p libraryImportParams
 			if len(rawParams) > 0 {
@@ -565,8 +580,10 @@ func (s *Server) libraryOrganizeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         4 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "library.organize",
+		// ResumeRequeue: books already in place are filtered out, and a destination that
+		// already exists is adopted rather than copied twice.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "library.organize",
 		// library.organize moves and renames files library-wide, so it takes
 		// library.organize on top of scan.trigger: the permission the other
 		// file-moving routes (organize one book, relocate, restore, revert)
@@ -943,11 +960,4 @@ func (s *Server) libraryTranscodeNative(deps t7Deps, sched func(tasks.Kind) *tas
 			return struct{}{}, libraryTranscodeCore(rc.Context(), p, libraryTranscodeEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryScanOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryImportOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryOrganizeOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryTranscodeOp(reg) })
 }

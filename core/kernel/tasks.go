@@ -1,7 +1,7 @@
 // file: core/kernel/tasks.go
-// version: 1.0.5
+// version: 1.2.1
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -13,15 +13,19 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/events"
+	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/internal/scheduler"
 	"github.com/falkcorp/mediacore/internal/taskhttp"
 	"github.com/falkcorp/mediacore/internal/taskstore"
 	"github.com/falkcorp/mediacore/metrics"
+	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -34,9 +38,6 @@ const phaseP4c = "P4c"
 // upsert, the one durable write the tasks wiring adds to the boot
 // (crashmatrix.Rows: P7, "tasks").
 const labelDefUpsert = "tasks.def.upsert"
-
-// defSnapshotVersion is the version of a definition snapshot's value.
-const defSnapshotVersion = 1
 
 // taskOwnerSpec is the storage claim of core's task keyspace c/tasks/
 // (05-tasks 5T.6.1): the run, debounce, schedule and idempotency guard
@@ -75,6 +76,11 @@ type kernelTasks struct {
 	sched  taskScheduler
 	server *taskhttp.Server
 	ops    *metrics.Scope
+	// runWindow is the body of every core.window.<name> kind: the scheduler's
+	// RunWindow, set once constructTasks built the scheduler (the scheduler's
+	// Starter is the executor that registered the window kinds, so it exists
+	// second). nil until then.
+	runWindow atomic.Pointer[func(*tasks.RC) error]
 
 	mu       sync.Mutex
 	started  bool
@@ -189,18 +195,12 @@ func (k *Kernel) buildTasks(ctx context.Context) error {
 }
 
 // snapshotOf is a definition's stored snapshot, def/<kind> (5T.3.11): what a
-// disabled module's runs can be described by without its code. The kind is
+// disabled module's runs can be described by without its code, and the View
+// rule the executor applies to runs of a kind that has no live definition
+// (executor.EncodeDefSnapshot says how it is encoded and read). The kind is
 // the key only, never in the value, because Importer.RenameKind moves the
 // snapshot as bytes (taskstore.DefKey).
-func snapshotOf(d tasks.Definition) ([]byte, error) {
-	c := tasks.CommonOf(d)
-	return json.Marshal(struct {
-		V     int    `json:"v"`
-		Shape string `json:"shape"`
-		Title string `json:"title"`
-		Help  string `json:"help,omitempty"`
-	}{V: defSnapshotVersion, Shape: d.Shape().String(), Title: c.Title, Help: c.Help})
-}
+func snapshotOf(d tasks.Definition) ([]byte, error) { return executor.EncodeDefSnapshot(d) }
 
 // upsertDefinitions writes def/<kind> for each registered definition, one
 // batch per registration, only when the stored snapshot differs: a boot over
@@ -232,13 +232,101 @@ func (k *Kernel) upsertDefinitions(ctx context.Context, defs []tasks.Definition)
 
 // executorManifests is every manifest as the executor reads it: whether the
 // module is enabled (a disabled module's, and a module storage holds, runs are
-// held, 5T.3.11) and the kinds its ledger lists. TaskStarts is F5's.
+// held, 5T.3.11), the kinds its ledger lists and the kinds its system actor
+// may start besides its own (TaskStarts, SEC2-15).
 func (k *Kernel) executorManifests() []executor.Manifest {
 	out := make([]executor.Manifest, 0, len(k.entries))
 	for _, e := range k.entries {
-		out = append(out, executor.Manifest{Module: string(e.man.ID), Enabled: e.enabled, TaskLedger: slices.Clone(e.man.TaskLedger)})
+		out = append(out, executor.Manifest{Module: string(e.man.ID), Enabled: e.enabled,
+			TaskLedger: slices.Clone(e.man.TaskLedger), TaskStarts: slices.Clone(e.man.TaskStarts)})
 	}
 	return out
+}
+
+// executorCatalog is the scope catalog the executor builds a module system
+// actor's checker from (authz.ForSystem): core's scopes and every scope an enabled
+// module declares in Manifest.Permissions. It is not k.rbacCat, which holds core's
+// scopes alone: ForSystem drops a scope its catalog does not declare ("held by
+// no one"), so over k.rbacCat a module's system actor, which the scheduler starts
+// every scheduled kind as and Deps.Tasks acts as outside a request, would hold
+// none of the module's own scopes and every start of its own kind would be refused.
+// It is the catalog the identity boot's role importer checks against (earlyCatalog),
+// built for any app that runs the executor.
+func (k *Kernel) executorCatalog() (*rbac.Catalog, error) {
+	return earlyCatalog(k.identityModules())
+}
+
+// moduleLanes are the lanes every enabled module registered, and moduleSinks
+// the change journals, by module ID: the executor's Lanes and ChangeSinks.
+func (k *Kernel) moduleLanes() []tasks.Lane {
+	var out []tasks.Lane
+	for _, e := range k.entries {
+		if e.enabled {
+			out = append(out, e.rec.Lanes...)
+		}
+	}
+	return out
+}
+
+func (k *Kernel) moduleSinks() map[string]tasks.ChangeSink {
+	out := make(map[string]tasks.ChangeSink)
+	for _, e := range k.entries {
+		if e.enabled && e.rec.ChangeSink != nil {
+			out[string(e.man.ID)] = e.rec.ChangeSink
+		}
+	}
+	return out
+}
+
+// bindModuleTasks hands each enabled module its Deps.Tasks: the executor's
+// ModuleClient for that module, so a call outside a request acts as the
+// module's system actor and inside one as the request's principal.
+func (k *Kernel) bindModuleTasks(x tasks.Executor) error {
+	for _, e := range k.entries {
+		if !e.enabled || e.tasksDep == nil {
+			continue
+		}
+		c, err := executor.ModuleClient(x, string(e.man.ID))
+		if err != nil {
+			return fmt.Errorf("kernel: tasks: client of module %s: %w", e.man.ID, err)
+		}
+		e.tasksDep.bind(c)
+		if e.rowsDep != nil {
+			kinds := make([]tasks.Kind, 0, len(e.rec.Tasks))
+			for _, d := range e.rec.Tasks {
+				kinds = append(kinds, d.Kind())
+			}
+			e.rowsDep.bind(k.tasks.stores.Runs, kinds)
+		}
+	}
+	return nil
+}
+
+// bindModuleHealth is P7's Registrar.Health step: each enabled module's
+// components are registered with the health registry and the module's
+// Deps.Health bound to their reporters. A module that declared a component in
+// an app with no registry (no store is open: the registry is built with it, P4c)
+// fails the boot, as a module that registers task kinds with no store does: a
+// component nothing can report would silently read as never-up.
+func (k *Kernel) bindModuleHealth() error {
+	for _, e := range k.entries {
+		if !e.enabled || e.healthDep == nil {
+			continue
+		}
+		if len(e.rec.Health) > 0 && k.healthReg == nil {
+			return fmt.Errorf("kernel: module %s registers health components and no store is open (core.storage.path is not set: kernel.Config.StoragePath)", e.man.ID)
+		}
+		reporters := make(map[health.ComponentID]health.Reporter, len(e.rec.Health))
+		for _, c := range e.rec.Health {
+			rep, err := k.healthReg.Register(c)
+			if err != nil {
+				return fmt.Errorf("kernel: module %s: register health component %s: %w", e.man.ID, c.ID, err)
+			}
+			reporters[c.ID] = rep
+		}
+		e.healthDep.bind(reporters)
+	}
+	return nil
 }
 
 // heldKinds reports a kind of a disabled module: the scheduler does not poll
@@ -274,15 +362,23 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		return fmt.Errorf("kernel: tasks: ops metrics scope: %w", err)
 	}
 	manifests := k.executorManifests()
+	cat, err := k.executorCatalog()
+	if err != nil {
+		return err
+	}
+	floors := k.startFloors(defs)
 	x, err := executor.New(executor.Options{
-		Config:      cfg.executorConfig(),
-		Stores:      kt.stores,
-		NewBatch:    kt.st.NewBatch,
-		Keyspace:    &kt.ks,
-		Definitions: defs,
-		Manifests:   manifests,
-		Catalog:     k.rbacCat,
-		Principal:   taskhttp.Principal,
+		StartCoRequirements: floors,
+		Config:              cfg.executorConfig(),
+		Stores:              kt.stores,
+		NewBatch:            kt.st.NewBatch,
+		Keyspace:            &kt.ks,
+		Definitions:         defs,
+		Manifests:           manifests,
+		Lanes:               k.moduleLanes(),
+		ChangeSinks:         k.moduleSinks(),
+		Catalog:             cat,
+		Principal:           taskhttp.Principal,
 		WindowMembers: func(window string) []tasks.Kind {
 			if kt.sched == nil {
 				return nil
@@ -291,11 +387,32 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		},
 		Health:  k.healthReg,
 		Metrics: ops,
+		Events:  k.taskEvents(),
 		Logger:  k.coreLog("tasks"),
 		Now:     bootClock(ctx),
 	})
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: executor: %w", err)
+	}
+	targets := k.outboxTaskTargets()
+	if probs := systemStartRuleProblems(x, defs, targets, k.stageServices()); len(probs) > 0 {
+		return joined(probs)
+	}
+	// The set the check above just read is the set the outbox origin admits: a
+	// ConsumeIntoTask handler may name any registered kind through
+	// (*outbox.Tx).StartRun, so the executor takes a kind's SystemStart from the
+	// outbox only for a declared target. Bound once, here, before anything can mint
+	// the relay's handle (executor.OutboxRuns refuses until it is).
+	if err := executor.BindOutboxTargets(x, outboxTargetKinds(targets)); err != nil {
+		return fmt.Errorf("kernel: tasks: outbox targets: %w", err)
+	}
+	// The scheduler starts through the handle that carries the schedule origin
+	// (executor.ScheduleStager), the one thing that lets a scheduled kind's
+	// Permissions.SystemStart apply; every other holder of the executor starts
+	// with no origin.
+	starter, err := executor.ScheduleStager(x)
+	if err != nil {
+		return fmt.Errorf("kernel: tasks: scheduler starter: %w", err)
 	}
 	loc, err := cfg.location()
 	if err != nil {
@@ -303,7 +420,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 	}
 	s, err := scheduler.New(scheduler.Options{
 		Stores:      kt.stores,
-		Starter:     x,
+		Starter:     starter,
 		NewBatch:    kt.st.NewBatch,
 		Definitions: defs,
 		Config:      schedulerConfig{c: cfg},
@@ -321,6 +438,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		Client:      x,
 		Approver:    x,
 		Runs:        kt.stores.Runs,
+		Counts:      executor.VisibleCounts(x),
 		Definitions: defs,
 		Config:      cfg.store,
 		Audit:       k.audit,
@@ -328,13 +446,23 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		// nil (the default rule: an interactive session only) unless the app
 		// declared identity, then the kernel's, which also admits a key whose
 		// own scopes name the requirement.
-		VerifiedMethod: k.verifiedMethod(),
+		VerifiedMethod:      k.verifiedMethod(),
+		StartCoRequirements: floors,
 	})
 	if err != nil {
 		return fmt.Errorf("kernel: tasks: routes: %w", err)
 	}
+	// Only a boot with core identity serves them: without auth/rbac the router
+	// refuses every non-Public route (httpapi.ErrNoAuthService).
+	if k.router != nil && k.identityBootDeclared() {
+		if err := mountTaskRoutes(k.router.CoreGroup(), srv); err != nil {
+			return err
+		}
+	}
 	kt.defs, kt.exec, kt.sched, kt.server, kt.ops = defs, x, s, srv, ops
-	return nil
+	run := s.RunWindow
+	kt.runWindow.Store(&run)
+	return k.bindModuleTasks(x)
 }
 
 // startTasks is Run steps (5) and (6) (06 §6.5.2): the executor's resume
@@ -566,4 +694,16 @@ func (k *Kernel) TaskRecord(ctx context.Context, id tasks.RunID) (tasks.RunRecor
 		return tasks.RunRecord{}, errors.New("kernel: no task store is open")
 	}
 	return k.tasks.stores.Runs.Get(ctx, id)
+}
+
+// taskEvents is where the executor publishes core.task.run-changed.v1,
+// core.task.log-appended.v1 and core.task.finished.v1 (05-events §5E.13,
+// F5-18): the bus scoped to core, which declares the three topics
+// (coreTopics). Nil when the bus is not wired: the executor then publishes
+// nothing. Books' Activity Log mirror subscribes to log-appended.
+func (k *Kernel) taskEvents() events.Publisher {
+	if k.events == nil {
+		return nil
+	}
+	return k.events.bus.Scope("core")
 }

@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/duration_backfill_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: f6a7b8c9-d0e1-4f2a-9b3c-4d5e6f7a8b9c
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -35,7 +35,7 @@ func TestDurationBackfill_DryRunDoesNotWrite(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runDurationBackfill(context.Background(), nil, r); err != nil {
@@ -63,7 +63,7 @@ func TestDurationBackfill_NoAffectedFiles(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runDurationBackfill(context.Background(), nil, r); err != nil {
@@ -90,7 +90,7 @@ func TestDurationBackfill_LiveRunSkipsMissingFiles(t *testing.T) {
 		},
 	}
 
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	params, err := json.Marshal(DurationBackfillParams{Live: true})

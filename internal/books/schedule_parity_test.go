@@ -1,7 +1,7 @@
 // file: internal/books/schedule_parity_test.go
-// version: 0.1.0
+// version: 0.3.0
 // guid: bfc405a0-e9cc-4059-9d45-f314ebecb1b9
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 package books
 
@@ -38,6 +38,7 @@ import (
 	dbmocks "github.com/falkcorp/audiobook-organizer/internal/books/store/mocks"
 	hconfig "github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/remux"
 	"github.com/falkcorp/audiobook-organizer/internal/scheduler"
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/kernel"
@@ -251,6 +252,15 @@ func coreViewOf(t testing.TB, head hconfig.Config) coreView {
 		}
 		v.schedules[scheduleKeyPrefix+d.key] = sc
 	}
+	// The boot ops' keys have no HEAD setting (HEAD enqueued them from its
+	// boot, not its scheduler): each takes its default, which fires on start only.
+	for _, d := range bootScheduleDecls {
+		sc, ok := defaults[d.key]
+		if !ok {
+			t.Fatalf("boot schedule key %s: no schedulerDefaults() entry", d.key)
+		}
+		v.schedules[scheduleKeyPrefix+d.key] = sc
+	}
 	for _, p := range scheduleGateInputs {
 		if _, ok := v.inputs[p]; !ok {
 			t.Fatalf("gate input %s: no rename-table row converts a HEAD value into it", p)
@@ -294,7 +304,8 @@ func (f *fakeReads) Lookup(p config.Path) (config.KeyState, bool) {
 
 // headRecord is one thing HEAD's scheduler did at a step.
 type headRecord struct {
-	task    string // the task a TriggerFn ran for ("" for a window)
+	task    string     // the task a TriggerFn ran for ("" for a window or a boot enqueue)
+	kind    tasks.Kind // a boot enqueue's kind (startBackfills; task is "")
 	trigger tasks.Trigger
 	members []string // a window's eligible tasks, in maintenance order
 	params  json.RawMessage
@@ -487,6 +498,51 @@ func (r *headRig) boot(at time.Time) {
 		defer r.mu.Unlock()
 		return len(r.timers) == timers && len(r.booting) == 0
 	})
+	r.startBackfills(cfg)
+}
+
+// headTranscodeDoneKeys are the done flags HEAD's boot checked before it
+// enqueued the transcode (server bootOps' skipWhenAllSet: remux.TranscodeKey
+// and the server's quarantineKnownBadKey).
+var headTranscodeDoneKeys = []string{remux.TranscodeKey, "quarantine_known_bad_v1_done"}
+
+// bootStarts is HEAD's enqueueBootOps decision for one boot op over the rig's
+// settings rows: every op is enqueued at every boot but the transcode once
+// both of its done flags are set. Its other skip, a run awaiting an operator
+// (interrupted_ask), never holds here: the mock store lists no operation.
+func (r *headRig) bootStarts(defID string) bool {
+	if defID != "maintenance.malformed-m4b-transcode" {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, k := range headTranscodeDoneKeys {
+		if r.settings[k] != "true" {
+			return true
+		}
+	}
+	return false
+}
+
+// startBackfills records what HEAD's server boot enqueued besides its
+// scheduler (server.startBackfills): each boot op enqueueBootOps started, in
+// its order, and acoustid.backfill when maintenance.acoustid_backfill was on.
+// Under the tasks flip both are books on-start schedules (bootScheduleDecls,
+// the acoustid_backfill row's OnStartWhen), so the rig's TaskScheduler alone
+// would show core starting kinds HEAD never did.
+func (r *headRig) startBackfills(cfg hconfig.Config) {
+	var recs []headRecord
+	for _, decl := range bootScheduleDecls {
+		if r.bootStarts(decl.defID) {
+			recs = append(recs, headRecord{kind: decl.kind, trigger: tasks.TriggerOnStart})
+		}
+	}
+	if cfg.Maintenance.AcoustIDBackfill {
+		recs = append(recs, headRecord{kind: "books.acoustid.backfill", trigger: tasks.TriggerOnStart})
+	}
+	r.mu.Lock()
+	r.records = append(r.records, recs...)
+	r.mu.Unlock()
 }
 
 func (r *headRig) waitFor(what string, done func() bool) {
@@ -579,6 +635,10 @@ func headLines(recs []headRecord) []string {
 				}
 			}
 			out = append(out, "window ["+strings.Join(ms, " ")+"]")
+			continue
+		}
+		if rec.kind != "" {
+			out = append(out, fmt.Sprintf("enqueue %s %s", rec.kind, rec.trigger))
 			continue
 		}
 		if k, ok := taskKind(rec.task); ok {
@@ -692,8 +752,30 @@ func setHeadConfig(t *testing.T, cfg hconfig.Config) {
 	hconfig.Mutate(func(c *hconfig.Config) { *c = cfg })
 }
 
+// parityRequiredEnv is set by `make test-schedparity` (the one target that
+// passes -tags schedparity). With it set, a test run that lacks the tag FAILS
+// instead of skipping, so a recipe that loses the tag cannot stay green: the
+// skip is for a plain `go test`, where the oracle is somebody else's target.
+const parityRequiredEnv = "AO_SCHEDPARITY_REQUIRED"
+
+// skipWithoutParityStarter skips the calling test when this build has no kernel
+// schedule stager (no schedparity tag), or fails it when the run says the oracle
+// is required.
+func skipWithoutParityStarter(t *testing.T) {
+	t.Helper()
+	if parityStarter != nil {
+		return
+	}
+	const msg = "the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`"
+	if os.Getenv(parityRequiredEnv) == "1" {
+		t.Fatalf("%s is set but this build has no schedule stager (the schedparity tag is missing from the test command): %s", parityRequiredEnv, msg)
+	}
+	t.Skip(msg)
+}
+
 // runParity plays sc on both sides and reports every step where they differ.
 func runParity(t *testing.T, sc parityScenario) parityResult {
+	skipWithoutParityStarter(t)
 	t.Helper()
 	saved := hconfig.Snapshot()
 	t.Cleanup(func() { setHeadConfig(t, saved) })
@@ -703,20 +785,24 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 	view := coreViewOf(t, head)
 	reads := &fakeReads{}
 	reads.set(view.inputs)
+	rig := newHeadRig(t, sc.setup)
+	defer rig.stop()
+	maps.Copy(rig.settings, sc.settings)
 	deps := ScheduleDeps{
 		Config: reads, Log: slog.New(slog.DiscardHandler),
 		HasDedupPlugin: sc.setup.has(sc.setup.dedup), HasActivitySvc: sc.setup.has(sc.setup.activity),
 		HasMetadataFetchSvc:   sc.setup.has(sc.setup.metadata),
 		IdentificationPending: sc.setup.identPending(), CollectionsRefreshPending: sc.setup.collections,
+		// The server's bootStart answers from the same settings rows HEAD's
+		// boot read (the rig's), and no run awaits a decision.
+		BootStart:        func(defID string) (map[string]any, bool) { return nil, rig.bootStarts(defID) },
+		AwaitingDecision: func(tasks.Kind) (bool, error) { return false, nil },
 	}
 	defs := stubDefs(deps)
 	finish := slices.Clone(ScheduledKinds())
 	finish = append(finish, tasks.WindowKind("nightly"))
 
 	res := parityResult{headParams: map[tasks.Kind][]json.RawMessage{}, known: map[string]int{}, headTasks: map[string]int{}, defs: defs, sched: NewSchedules(deps)}
-	rig := newHeadRig(t, sc.setup)
-	defer rig.stop()
-	maps.Copy(rig.settings, sc.settings)
 	coreClock := map[tasks.Kind]time.Time{}
 	if len(sc.pre) > 0 {
 		rig.boot(sc.pre[0])
@@ -782,6 +868,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		Windows:   map[string]schedule.Window{"nightly": view.window},
 		Poll:      time.Minute,
 		Zone:      parityZone,
+		Starter:   parityStarter,
 	}, steps)
 	byStep := make([][]schedule.Event, len(sc.steps))
 	for _, e := range evs {
@@ -998,11 +1085,16 @@ func withoutDryRun(t testing.TB, raw json.RawMessage) string {
 // off; catalog_harvest disabled and re-enabled by an edit; each idle gate
 // empty, non-empty and failing; and purge with a zero retention.
 func TestScheduleParity_AllDefinitions(t *testing.T) {
+	// Every row below runs through runParity, which skips without the kernel's
+	// schedule stager; the aggregate checks after the rows would then fail on
+	// rows that never ran. Skip the whole test the same way (`make test-schedparity`).
+	skipWithoutParityStarter(t)
 	type row struct {
-		name  string
-		set   map[string]any
-		setup paritySetup
-		steps []parityStep
+		name     string
+		set      map[string]any
+		settings map[string]string // HEAD's settings rows before its first boot
+		setup    paritySetup
+		steps    []parityStep
 	}
 	all := paritySetup{dedup: true, activity: true, metadata: true}
 	nonEmpty := func() ([]database.IdentDirtyEntry, error) { return []database.IdentDirtyEntry{{}}, nil }
@@ -1057,6 +1149,13 @@ func TestScheduleParity_AllDefinitions(t *testing.T) {
 		s.collections = g.fn
 		rows = append(rows, row{name: "collections " + g.name, setup: s, steps: hourly(6)})
 	}
+	// HEAD's boot skipped the transcode once both its done flags were set; the
+	// server's bootStart does the same for core's on-start schedule. A restart
+	// shows it at a second boot too.
+	transcodeDone := hourly(4)
+	transcodeDone[2].boot = true
+	rows = append(rows, row{name: "boot ops transcode done", setup: all, steps: transcodeDone,
+		settings: map[string]string{headTranscodeDoneKeys[0]: "true", headTranscodeDoneKeys[1]: "true"}})
 	rows = append(rows, row{name: "purge retention 0", setup: all, steps: hourly(30),
 		set: map[string]any{"purge_soft_deleted_after_days": 0}})
 	// Each window toggle alone: everything on but one task's
@@ -1085,7 +1184,7 @@ func TestScheduleParity_AllDefinitions(t *testing.T) {
 			if rw.set != nil {
 				head = withHead(t, head, rw.set)
 			}
-			res := runParity(t, parityScenario{head: head, setup: rw.setup, steps: rw.steps, sweepLag: true})
+			res := runParity(t, parityScenario{head: head, setup: rw.setup, steps: rw.steps, sweepLag: true, settings: rw.settings})
 			for _, d := range res.diffs {
 				t.Error(d)
 			}
@@ -1208,6 +1307,22 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 				t.Errorf("%s: key %s segment %q breaks [a-z][a-z0-9_]{0,47}", d.kind, key, s)
 			}
 		}
+		if got := sched(d.kind); got == nil || got.ConfigKey() != key {
+			t.Errorf("%s: NewSchedules gives %v, want a schedule over %s", d.kind, got, key)
+		}
+		if _, ok := b.keys[config.Path(key)]; !ok {
+			t.Errorf("%s: key %s is not declared in booksSettings()", d.kind, key)
+		}
+		if ft := fieldType[d.key]; ft != reflect.TypeFor[tasks.ScheduleConfig]() {
+			t.Errorf("%s: key %s is declared with type %v, want tasks.ScheduleConfig", d.kind, key, ft)
+		}
+		if other, dup := byKey[key]; dup {
+			t.Errorf("key %s is on %s and %s: one key, one kind", key, other, d.kind)
+		}
+		byKey[key] = d.kind
+	}
+	for _, d := range bootScheduleDecls {
+		key := scheduleKeyPrefix + d.key
 		if got := sched(d.kind); got == nil || got.ConfigKey() != key {
 			t.Errorf("%s: NewSchedules gives %v, want a schedule over %s", d.kind, got, key)
 		}
@@ -1415,14 +1530,22 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.library.scan",
 	"books.library.scan-full",
 	"books.library.size-refresh",
+	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
 	"books.maintenance.aux-store-compact",
+	"books.maintenance.book-atpath-index-backfill",
+	"books.maintenance.book-hash-index-repair",
 	"books.maintenance.cleanup-activity-log",
 	"books.maintenance.cleanup-old-backups",
+	"books.maintenance.external-id-backfill",
 	"books.maintenance.file-integrity-check",
+	"books.maintenance.malformed-m4b-remux",
+	"books.maintenance.malformed-m4b-transcode",
 	"books.maintenance.metadata-refresh",
+	"books.maintenance.movement-atom-cleanup",
 	"books.maintenance.nightly-compact-activity-log",
+	"books.maintenance.opchange-book-index-rebuild",
 	"books.maintenance.orphan-book-files-cleanup",
 	"books.maintenance.prune-ai-journal",
 	"books.maintenance.purge-deleted",
@@ -1595,6 +1718,10 @@ func kindDeclarations(t *testing.T, root string, dirs ...string) map[tasks.Kind]
 // the store opens (M4's Config takes the importer before).
 type lateImporter struct{ tasks.Importer }
 
+func (l *lateImporter) StampView(ctx context.Context, b *storage.Batch, k tasks.Kind, v tasks.KindView) error {
+	return l.Importer.(tasks.ViewStamper).StampView(ctx, b, k, v)
+}
+
 // m4Import cuts a books store holding HEAD's settings rows over with M4 alone
 // (books' storage spec raised to its cutover level behind its level step, M4's
 // families retired, the kernel's data-migration runner and preflight, the way
@@ -1678,7 +1805,8 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 	dm, err := m4.New(m4.Config{
 		Importer: imp, Legacy: func() storage.Reader { return legacy },
 		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
-		Reconcile: func(context.Context) error { return nil }, Logger: discard,
+		Reconcile: func(context.Context) (m4.Reconciled, error) { return m4.Reconciled{}, nil }, Logger: discard,
+		ViewOf: func(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, true, nil },
 	}, cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(level)})
 	if err != nil {
 		t.Fatal(err)
@@ -1793,12 +1921,17 @@ func TestCutover_NoCatchUpStorm(t *testing.T) {
 		}
 	}
 
-	// First boot: only the on-start kinds.
+	// First boot: only the on-start kinds, and HEAD's boot ops (startBackfills
+	// enqueued each at every boot; they are not a catch-up).
 	wantBoot := []string{
 		"enqueue books.maintenance.purge-deleted on_start",
 		"enqueue books.maintenance.temp-file-cleanup on_start",
 		"enqueue books.maintenance.transcode-temp-cleanup on_start",
 	}
+	for _, d := range bootScheduleDecls {
+		wantBoot = append(wantBoot, fmt.Sprintf("enqueue %s on_start", d.kind))
+	}
+	slices.Sort(wantBoot)
 	if !slices.Equal(res.core[0], wantBoot) || !slices.Equal(res.head[0], wantBoot) {
 		t.Errorf("first boot at %s: core %v, HEAD %v, want only %v", cut.Format(time.RFC3339), res.core[0], res.head[0], wantBoot)
 	}

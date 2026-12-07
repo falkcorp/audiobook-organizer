@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_test.go
-// version: 1.2.2
+// version: 1.3.1
 // guid: 74d898af-e4c2-4b28-9fc7-5a2b749513d4
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"log/slog"
 	"slices"
 	"sort"
@@ -19,11 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -157,8 +159,8 @@ func TestDedupKinds_Conformance(t *testing.T) {
 
 // TestDedupKinds_MatchHEADDefs: every row compares one native kind and the HEAD
 // definition it came from with the same literal row; the rows and the list are
-// the same set (rule R8). The full 32 of the brief are 31 here: dedup.check-book
-// needs core's Requires, which core/tasks does not have at this base (seams.d).
+// the same set (rule R8): all 32 of the brief (dedup.check-book is native on core's
+// Debounce.Requires, F5-18).
 func TestDedupKinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
@@ -203,8 +205,12 @@ func TestDedupKinds_MatchHEADDefs(t *testing.T) {
 				require.Equal(t, tasks.Key("books."+r.HeadKey), c.ConcurrencyKey)
 			}
 			require.Equal(t, r.NotWhile, c.NotWhile)
-			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind(), "every dedup definition is settings.manage")
-			require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start)
+			require.Equal(t, rbac.KindAllOf, c.Perms.Start.Kind())
+			if scanButtonDefs[r.HeadID] {
+				require.Equal(t, scanButtonStart(), c.Perms.Start, "a scan.trigger button's kind keeps the button's access")
+			} else {
+				require.Equal(t, rbac.Requirement(kindStartRequirement()), c.Perms.Start, "every other dedup definition is settings.manage")
+			}
 			require.Equal(t, taskmanage.Requirement(), c.Perms.Manage, "every dedup definition is managed under the books task-manage requirement")
 			require.Empty(t, c.Perms.StartableByViewers)
 			require.Nil(t, c.Schedule, "sched is nil in the test; no conversion declares a schedule itself")
@@ -542,4 +548,11 @@ func (h *kindHost) ReportUpdate(done int64, total tasks.Total, msg string) {
 	if msg != "" {
 		h.Note(msg)
 	}
+}
+
+// scanButtonDefs are the definitions HEAD's scan.trigger routes enqueue
+// (/dedup/scan, /rescore, /embed, /scan-llm, /purge-stale, /split-book-scan).
+var scanButtonDefs = map[string]bool{
+	"dedup.full-scan": true, "dedup.embed-scan": true, "dedup.llm-review": true,
+	"dedup.purge-stale": true, "dedup.split-book-scan": true,
 }

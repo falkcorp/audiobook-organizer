@@ -1,7 +1,7 @@
 // file: internal/repairs/fixer.go
-// version: 1.11.2
+// version: 1.11.3
 // guid: 3e8b1c52-7a4d-4f19-9c06-5d2e8a7f1b34
-// last-edited: 2026-11-05
+// last-edited: 2026-12-07
 
 // Package repairs is the shared framework behind the Repairs lane of /review:
 // one contract every library fixer implements, and one engine that plans,
@@ -29,9 +29,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // Risk values of a Row.
@@ -90,14 +91,24 @@ type Fixer interface {
 	// Plan returns every row of the whole-library plan, applicable and
 	// skipped alike, with no cap: the rows endpoint pages them. params are
 	// the fixer's own (the plan op passes them through).
-	Plan(ctx context.Context, params json.RawMessage, reporter registry.Reporter) ([]Row, error)
+	Plan(ctx context.Context, params json.RawMessage, reporter Reporter) ([]Row, error)
 	// Replan re-reads the state of one planned row and returns the row as a
 	// plan made now would produce it (same RowID). An error fails that row,
 	// not the run.
-	Replan(ctx context.Context, params json.RawMessage, planned Row, reporter registry.Reporter) (Row, error)
+	Replan(ctx context.Context, params json.RawMessage, planned Row, reporter Reporter) (Row, error)
 	// Apply writes one fresh row, through w only. Returning
 	// ErrChangedSincePlan (wrapped or not) marks the row changed_since_plan.
 	Apply(ctx context.Context, w *Writer, fresh Row) error
+}
+
+// Reporter is what a fixer's Plan and Replan report to: the run's progress, the
+// label of the item being started (both what taskkit.RunItems needs) and log
+// lines. It replaced HEAD's registry.Reporter at the tasks flip (F5-18 step 4b):
+// a native run hands the fixer its own reporter (rcReporter), and HEAD's
+// reporter still satisfies it for the fixtures step 4c converts.
+type Reporter interface {
+	taskkit.ItemsReporter
+	Log(level slog.Level, message string, attrs ...slog.Attr) error
 }
 
 // Meta is how the Repairs lane lists a fixer: the group header it sits under,

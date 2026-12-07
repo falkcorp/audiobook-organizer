@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/link_backfill_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 5df77016-851d-46b8-b842-bfe9014b4e37
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -371,7 +371,7 @@ func (r *linkTestReporter) SetResult(v any) error {
 	return nil
 }
 
-func runLink(t *testing.T, p *Plugin, params string) (linkBackfillResult, error) {
+func runLink(t *testing.T, p *headPlugin, params string) (linkBackfillResult, error) {
 	t.Helper()
 	r := &linkTestReporter{}
 	err := p.runLinkBackfill(context.Background(), json.RawMessage(params), r)
@@ -413,7 +413,7 @@ func TestLinkBackfill_PreviewWritesNothing(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -444,7 +444,7 @@ func TestLinkBackfill_LiveSetsOnlyDelugeHash(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -468,7 +468,7 @@ func TestLinkBackfill_UnverifiedNotWritten(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestLinkBackfill_LegacyOriginalHashNotAccepted(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -503,7 +503,7 @@ func TestLinkBackfill_LegacyOriginalHashNotAccepted(t *testing.T) {
 	// The same digest recorded as sampled is the pristine original: accepted.
 	row.OriginalFileHashKind = database.FileHashKindSampled
 	store = newLinkMock(row)
-	res, err = runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err = runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -520,7 +520,7 @@ func TestLinkBackfill_AmbiguousCrossSeed(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, a, b)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -547,7 +547,7 @@ func TestLinkBackfill_AmbiguousCrossSeedWithFailedTorrent(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, a, b)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -562,7 +562,7 @@ func TestLinkBackfill_AmbiguousCrossSeedWithFailedTorrent(t *testing.T) {
 	// counted again beyond the error.
 	_, client = newFakeDelugeClient(t, b)
 	store = newLinkMock(row)
-	res, err = runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err = runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -580,7 +580,7 @@ func TestLinkBackfill_ConflictKept(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -594,7 +594,7 @@ func TestLinkBackfill_ConflictKept(t *testing.T) {
 	// Re-running against a row already holding this torrent's hash is a no-op.
 	row.DelugeHash = linkTorrentID(1)
 	store = newLinkMock(row)
-	res, err = runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err = runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -639,7 +639,7 @@ func TestLinkBackfill_RecheckSkips(t *testing.T) {
 			store.beforeFn = tc.mutate
 			_, client := newFakeDelugeClient(t, tor)
 
-			res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+			res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
@@ -668,7 +668,7 @@ func TestLinkBackfill_NoDeleteNoMove(t *testing.T) {
 	store := newLinkMock(linked, conflict)
 	fd, client := newFakeDelugeClient(t, t1, t2)
 
-	if _, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`); err != nil {
+	if _, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	for _, m := range fd.methods() {
@@ -697,7 +697,7 @@ func TestLinkBackfill_OutsideLibraryNotLinked(t *testing.T) {
 	store := newLinkMock(seeding)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -739,7 +739,7 @@ func TestLinkBackfill_ProvenanceUnavailable(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t, ta, tb, td)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run must succeed without provenance: %v", err)
 	}
@@ -787,7 +787,7 @@ func TestLinkBackfill_ProvenanceRuleLinks(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -804,7 +804,7 @@ func TestLinkBackfill_ProvenanceRuleLinks(t *testing.T) {
 	// An earliest event of another size does not verify.
 	store.history["bf-1"][0].Digest.SizeBytes++
 	store.linkMock = newLinkMock(row)
-	res, err = runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err = runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -819,7 +819,7 @@ func TestLinkBackfill_DryRunDisagree(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"dryRun":true}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"dryRun":true}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -835,7 +835,7 @@ func TestLinkBackfill_DelugeUnavailableFails(t *testing.T) {
 	f := newLinkFixture(t)
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 
-	if _, err := runLink(t, &Plugin{store: store}, `{"dry_run":false}`); err == nil {
+	if _, err := runLink(t, &headPlugin{store: store}, `{"dry_run":false}`); err == nil {
 		t.Error("nil client: want an error")
 	}
 
@@ -846,7 +846,7 @@ func TestLinkBackfill_DelugeUnavailableFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`); err == nil {
+	if _, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`); err == nil {
 		t.Error("unreachable deluge: want an error")
 	}
 	if store.modifyCalls.Load() != 0 {
@@ -892,7 +892,7 @@ func TestLinkedRowBecomesBulkImportCandidate(t *testing.T) {
 
 	tor := f.torrent(t, 1, f.downloads, tfile{"Example Book/01.mp3", exampleAudio})
 	_, client := newFakeDelugeClient(t, tor)
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -918,7 +918,7 @@ func TestLinkedRowBecomesBulkImportCandidate(t *testing.T) {
 
 	// deluge.centralize on the linked row: nothing copied, the row marked
 	// imported in place and off the list, its path and hashes unchanged.
-	if err := (&Plugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
+	if err := (&headPlugin{store: store}).runCentralization(context.Background(), nil, &centralizationTestReporter{}); err != nil {
 		t.Fatalf("centralize: %v", err)
 	}
 	left, err := store.GetBookFilesNeedingDelugeImportCore()
@@ -962,7 +962,7 @@ func TestLinkBackfill_Race(t *testing.T) {
 	store := newLinkMock(rows...)
 	_, client := newFakeDelugeClient(t, torrents...)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"workers":4}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"workers":4}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1012,7 +1012,7 @@ func TestLinkBackfill_MemDBNotServingFailsClosed(t *testing.T) {
 
 	tor := f.torrent(t, 1, f.downloads, tfile{"Example Book/01.mp3", exampleAudio})
 	_, client := newFakeDelugeClient(t, tor)
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1060,7 +1060,7 @@ func TestLinkBackfill_PreviewSandboxPebble(t *testing.T) {
 	}
 
 	_, client := newFakeDelugeClient(t, tor)
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1112,7 +1112,7 @@ func TestLinkBackfill_ZeroByteFileSkipped(t *testing.T) {
 	store := newLinkMock(own, other1, other2)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1144,7 +1144,7 @@ func TestLinkBackfill_FileSpanningBooksAmbiguous(t *testing.T) {
 	store := newLinkMock(a, b, own, dup)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1181,7 +1181,7 @@ func TestLinkBackfill_DeletedBookRowsDropped(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1205,7 +1205,7 @@ func TestLinkBackfill_LimitAfterCrossSeedCheck(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 	_, client := newFakeDelugeClient(t, a, b)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1231,7 +1231,7 @@ func TestLinkBackfill_LimitCapsWrites(t *testing.T) {
 	store := newLinkMock(rows...)
 	_, client := newFakeDelugeClient(t, torrents...)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"limit":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1257,7 +1257,7 @@ func TestLinkBackfill_LabelParam(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio), f.libraryRow("bf-2", "02.mp3", other))
 	_, client := newFakeDelugeClient(t, def, custom)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"label":" example-custom "}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"label":" example-custom "}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1300,7 +1300,7 @@ func TestLinkBackfill_WorkersParamReachesPool(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t, a, b)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"workers":2}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"workers":2}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1321,7 +1321,7 @@ func TestLinkBackfill_AlreadyLinkedCaseInsensitive(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1345,7 +1345,7 @@ func TestLinkBackfill_RuleAOutsideLibraryRefused(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1364,7 +1364,7 @@ func TestLinkBackfill_DotDotNamedLibraryDirLinked(t *testing.T) {
 	store := newLinkMock(row)
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1388,7 +1388,7 @@ func TestLinkBackfill_RecheckHashes(t *testing.T) {
 			store.beforeFn = mutate
 			_, client := newFakeDelugeClient(t, tor)
 
-			res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+			res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 			if err != nil {
 				t.Fatalf("run: %v", err)
 			}
@@ -1442,7 +1442,7 @@ func TestLinkBackfill_DeselectedFileSkipped(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1460,7 +1460,7 @@ func TestLinkBackfill_PathViewsDifferNote(t *testing.T) {
 	store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1471,7 +1471,7 @@ func TestLinkBackfill_PathViewsDifferNote(t *testing.T) {
 	// One file found is enough to drop the note.
 	ok := f.torrent(t, 2, filepath.Join(f.downloads, "b"), tfile{"Example Book/02.mp3", []byte("example found audio")})
 	_, client = newFakeDelugeClient(t, tor, ok)
-	res, err = runLink(t, &Plugin{client: client, store: newLinkMock()}, `{}`)
+	res, err = runLink(t, &headPlugin{client: client, store: newLinkMock()}, `{}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1499,7 +1499,7 @@ func TestLinkBackfill_PathMappingResolvesContainerSavePath(t *testing.T) {
 		}
 		store := newLinkMock(f.libraryRow("bf-1", "01.mp3", exampleAudio))
 		_, client := newFakeDelugeClient(t, tor)
-		res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+		res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 		if err != nil {
 			t.Fatalf("run: %v", err)
 		}
@@ -1587,7 +1587,7 @@ func TestLinkBackfill_RelinkHoldBack(t *testing.T) {
 
 			for _, dry := range []bool{true, false} {
 				store := newStore()
-				res, err := runLink(t, &Plugin{client: client, store: store}, fmt.Sprintf(`{"dry_run":%v}`, dry))
+				res, err := runLink(t, &headPlugin{client: client, store: store}, fmt.Sprintf(`{"dry_run":%v}`, dry))
 				if err != nil {
 					t.Fatalf("dry_run=%v: run: %v", dry, err)
 				}
@@ -1608,7 +1608,7 @@ func TestLinkBackfill_RelinkHoldBack(t *testing.T) {
 			}
 
 			store := newStore()
-			res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"include_unsettled_relink":true}`)
+			res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"include_unsettled_relink":true}`)
 			if err != nil {
 				t.Fatalf("override: run: %v", err)
 			}
@@ -1646,7 +1646,7 @@ func TestLinkBackfill_RelinkHoldsAmbiguousBook(t *testing.T) {
 		return m
 	}
 
-	preview, err := runLink(t, &Plugin{client: client, store: newStore()}, `{}`)
+	preview, err := runLink(t, &headPlugin{client: client, store: newStore()}, `{}`)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -1655,7 +1655,7 @@ func TestLinkBackfill_RelinkHoldsAmbiguousBook(t *testing.T) {
 	}
 
 	store := newStore()
-	live, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	live, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("live: %v", err)
 	}
@@ -1665,7 +1665,7 @@ func TestLinkBackfill_RelinkHoldsAmbiguousBook(t *testing.T) {
 	}
 
 	store = newStore()
-	over, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false,"include_unsettled_relink":true}`)
+	over, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false,"include_unsettled_relink":true}`)
 	if err != nil {
 		t.Fatalf("override: %v", err)
 	}
@@ -1695,7 +1695,7 @@ func TestLinkBackfill_LimitCountsAfterHoldBack(t *testing.T) {
 	// window grows to torrent 2. Its first file (same size as torrent 1's)
 	// was already hashed in round 1 for the cross-seed check and is not
 	// hashed again; its second (no size match) is hashed only in round 2.
-	res, err := runLink(t, &Plugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"limit":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1719,11 +1719,11 @@ func TestLinkBackfill_PreviewCountsRowsLikeLive(t *testing.T) {
 	rows[1].BookID = rows[0].BookID
 	_, client := newFakeDelugeClient(t, tor)
 
-	preview, err := runLink(t, &Plugin{client: client, store: newLinkMock(rows...)}, `{}`)
+	preview, err := runLink(t, &headPlugin{client: client, store: newLinkMock(rows...)}, `{}`)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
-	live, err := runLink(t, &Plugin{client: client, store: newLinkMock(rows...)}, `{"dry_run":false}`)
+	live, err := runLink(t, &headPlugin{client: client, store: newLinkMock(rows...)}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("live: %v", err)
 	}
@@ -1784,7 +1784,7 @@ func TestLinkBackfill_LimitBoundsHashing(t *testing.T) {
 	_, client := newFakeDelugeClient(t, a, b, c, d, e)
 	hc := &hashCounter{}
 
-	res, err := runLink(t, &Plugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: hc.hash}, `{"dry_run":false,"limit":1}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -1824,14 +1824,14 @@ func TestLinkBackfill_LimitNextRunReachesNewTorrents(t *testing.T) {
 	_, client := newFakeDelugeClient(t, a, b)
 
 	first := &hashCounter{}
-	if res, err := runLink(t, &Plugin{client: client, store: store, linkHash: first.hash}, `{"dry_run":false,"limit":1}`); err != nil || linkedCount(t, res) != 1 {
+	if res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: first.hash}, `{"dry_run":false,"limit":1}`); err != nil || linkedCount(t, res) != 1 {
 		t.Fatalf("first run: linked=%d err=%v, want 1", linkedCount(t, res), err)
 	}
 	if store.row("bf-a").DelugeHash != linkTorrentID(1) || first.hashed(d1(b)) != 0 {
 		t.Fatalf("first run: want torrent 1 linked and torrent 2 unhashed")
 	}
 	second := &hashCounter{}
-	res, err := runLink(t, &Plugin{client: client, store: store, linkHash: second.hash}, `{"dry_run":false,"limit":1}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store, linkHash: second.hash}, `{"dry_run":false,"limit":1}`)
 	if err != nil || linkedCount(t, res) != 1 || store.row("bf-b").DelugeHash != linkTorrentID(2) {
 		t.Fatalf("second run: linked=%d err=%v, want torrent 2 linked", linkedCount(t, res), err)
 	}
@@ -1855,7 +1855,7 @@ func TestLinkBackfill_RelinkHoldsOnlyUnversionedRows(t *testing.T) {
 	}
 	_, client := newFakeDelugeClient(t, tor)
 
-	res, err := runLink(t, &Plugin{client: client, store: store}, `{"dry_run":false}`)
+	res, err := runLink(t, &headPlugin{client: client, store: store}, `{"dry_run":false}`)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

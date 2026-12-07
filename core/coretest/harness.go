@@ -1,7 +1,7 @@
 // file: core/coretest/harness.go
-// version: 1.0.6
+// version: 1.1.0
 // guid: a95c80b7-1b2c-4c57-aa24-2ea9397da171
-// last-edited: 2026-12-02
+// last-edited: 2026-12-06
 
 // Package coretest is core's public test kit (06 §6.4.8): an in-process App
 // harness that boots core through app.New, a client that sends requests to
@@ -33,6 +33,7 @@ import (
 	"github.com/falkcorp/mediacore/module"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // harnessAppID is the AppID every harness boots with.
@@ -77,9 +78,11 @@ type settings struct {
 	disabled []module.ID
 	config   map[string]any
 	users    map[string][]rbac.Permission
-	runs     []bootseam.TaskRunSeed  // WithRuns
-	coReqs   []httpapi.CoRequirement // WithRouteCoRequirements
-	authOff  bool                    // WithAuthDisabled
+	runs     []bootseam.TaskRunSeed     // WithRuns
+	coReqs   []httpapi.CoRequirement    // WithRouteCoRequirements
+	startCo  []tasks.StartCoRequirement // WithTaskStartCoRequirements; nil: the default table
+	startSet bool
+	authOff  bool // WithAuthDisabled
 }
 
 // env is the operator environment layer the options ask for: non-nil and empty
@@ -120,6 +123,41 @@ func WithConfig(kv map[string]any) Option {
 		}
 		maps.Copy(s.config, kv)
 	}
+}
+
+// WithTaskStartCoRequirements is app.Options.TaskStartCoRequirements: the
+// app's task-start floors. Without it the harness declares its default table,
+// a None row for every kind any module's TaskLedger names and for every kind
+// core can register (kernel.CoreTaskKinds): the harness app floors nothing, and
+// P7's completeness check (always armed while tasks boot) passes.
+func WithTaskStartCoRequirements(rows []tasks.StartCoRequirement) Option {
+	return func(s *settings) { s.startCo, s.startSet = rows, true }
+}
+
+// defaultStartCoRequirements is the harness's default table (Option above).
+func defaultStartCoRequirements(mods []module.Module) []tasks.StartCoRequirement {
+	const reason = "coretest default: the harness app floors no kind"
+	seen := map[tasks.Kind]bool{}
+	var rows []tasks.StartCoRequirement
+	add := func(k tasks.Kind) {
+		if _, win := tasks.WindowName(k); win || seen[k] {
+			return
+		}
+		seen[k] = true
+		rows = append(rows, tasks.StartCoRequirement{Kind: k, None: reason})
+	}
+	for _, k := range kernel.CoreTaskKinds() {
+		add(k)
+	}
+	for _, m := range mods {
+		if m == nil {
+			continue // app.New refuses a nil module; the table need not
+		}
+		for _, k := range m.Manifest().TaskLedger {
+			add(k)
+		}
+	}
+	return rows
 }
 
 // WithRouteCoRequirements is app.Options.RouteCoRequirements: requirements the
@@ -280,6 +318,10 @@ func boot(t testing.TB, fs *storage.FS, stateDir string, opts []Option) (*Harnes
 		// storage-less modules gets the in-memory store too.
 		IdentityBoot:        true,
 		RouteCoRequirements: s.coReqs,
+	}
+	appOpts.TaskStartCoRequirements = s.startCo
+	if !s.startSet {
+		appOpts.TaskStartCoRequirements = defaultStartCoRequirements(mods)
 	}
 	// TaskRuns (WithRuns): the kernel inserts them at P4c, before the tasks
 	// start rule looks for stored runs. Built hands the harness the kernel,

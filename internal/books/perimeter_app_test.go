@@ -1,7 +1,7 @@
 // file: internal/books/perimeter_app_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: d50ddd31-9468-4c34-9994-a64e31f28a71
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package books
 
@@ -203,9 +203,10 @@ func readableBody(h http.Header, b []byte) string {
 // stream holds its connection busy, so the listener's graceful drain would
 // wait on it until core.shutdown.http_drain (10s) ran out. The stop ends the
 // streams first (R1Listener.Shutdown's pre-drain step: endStreamsOnShutdown
-// for /api/events and the v2 operations stream, closeOpsV3Streams for v3).
-// With the App running as serve runs it, each open stream must reach EOF
-// well inside the drain once Run is cancelled.
+// for /api/events). With the App running as serve runs it, each open stream
+// must reach EOF well inside the drain once Run is cancelled. The tasks flip
+// (F5-18 step 5) deleted the v2 operations stream and the v3 ops stream, and
+// core's task routes serve no stream, so /api/events is the one left.
 func TestStop_EventStreamsEndBeforeTheDrain(t *testing.T) {
 	r := runComposed(t)
 	const drain = 10 * time.Second // core.shutdown.http_drain's default
@@ -217,7 +218,7 @@ func TestStop_EventStreamsEndBeforeTheDrain(t *testing.T) {
 		at   time.Time
 		err  error
 	}
-	paths := []string{"/api/events", "/api/v1/operations/events", "/api/v3/ops/events"}
+	paths := []string{"/api/events"}
 	done := make(chan ended, len(paths))
 	for _, p := range paths {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*drain)

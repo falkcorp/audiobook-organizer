@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/runitems_concurrency_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 0e8c4a72-5b1d-4f39-9a6e-c2d7b3f81a45
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -97,7 +97,7 @@ func TestLSHBackfill_RunsItemsConcurrently(t *testing.T) {
 			return nil
 		},
 	}
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &lshTestReporter{}
 
 	if err := p.runLSHBackfill(context.Background(), nil, r); err != nil {
@@ -144,7 +144,7 @@ func TestResetAll_SlowPathRunsItemsConcurrently(t *testing.T) {
 			return nil
 		},
 	}
-	p := &Plugin{store: store}
+	p := &headPlugin{store: store}
 	r := &resetAllTestReporter{}
 
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {
@@ -196,7 +196,7 @@ func TestResetAll_CandidatePassDropsInBatches(t *testing.T) {
 	store := &database.MockStore{
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) { return nil, nil },
 	}
-	p := &Plugin{store: store, embeddingStore: emb}
+	p := &headPlugin{store: store, embeddingStore: emb}
 	r := &resetAllTestReporter{}
 
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {
@@ -248,7 +248,7 @@ func TestResetAll_FailedCandidateBatchIsReported(t *testing.T) {
 		GetAllBookFilesCoreFunc: func() ([]database.BookFileCore, error) { return nil, nil },
 	}
 	cands := &failingCandidateStore{n: 1100} // three chunks of 500, 500, 100
-	p := &Plugin{store: store, resetCandidates: cands}
+	p := &headPlugin{store: store, resetCandidates: cands}
 	r := &resetAllTestReporter{}
 
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {

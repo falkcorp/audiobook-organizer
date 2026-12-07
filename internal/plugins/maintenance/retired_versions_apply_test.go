@@ -19,7 +19,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
@@ -475,7 +474,7 @@ func (p *holderProbe) leave(holder string) {
 	p.mu.Unlock()
 }
 
-func (p *holderProbe) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (p *holderProbe) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	p.enter(planned.Current["target_book_id"])
 	return p.Fixer.Replan(ctx, params, planned, rep)
 }

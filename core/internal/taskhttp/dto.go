@@ -1,18 +1,20 @@
 // file: core/internal/taskhttp/dto.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: d00aab43-8e26-4627-a86e-420e13e05e71
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package taskhttp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/falkcorp/mediacore/auth"
 	"github.com/falkcorp/mediacore/tasks"
@@ -35,21 +37,76 @@ type actorDTO = tasks.ActorPayload
 func actorView(a tasks.Actor) actorDTO { return tasks.NewActorPayload(a) }
 
 // runDTO is the JSON of a tasks.RunView (which has no tags of its own): the
-// same type core.task.run-changed.v1 and core.task.finished.v1 carry, so a run
-// reads the same over REST and over the stream.
-type runDTO = tasks.RunPayload
+// RunPayload core.task.run-changed.v1 and core.task.finished.v1 carry,
+// embedded, so a run reads the same over REST and over the stream, plus two
+// REST-only fields the Operations page needs and the stream does not carry:
+//
+//   - notify: where the run appears, "alert" (the bell and the activity
+//     timeline) or "activity" (the timeline only): the definition's Notify
+//     resolved against the run's trigger (tasks.Notify.For). A run of a kind
+//     with no live definition resolves the zero value by its trigger.
+//   - error: the stored error text of a failed, timed-out or canceled run
+//     (RunRecord.Error), through tasks.RedactRunError, so it is blank unless
+//     the caller holds core:users.view, like current. reason stays the fixed
+//     token; error is the text behind it, capped at maxErrorText bytes.
+type runDTO struct {
+	tasks.RunPayload
+	Notify string `json:"notify"`
+	Error  string `json:"error,omitempty"`
+}
+
+// maxErrorText caps the error text one run serves: a wrapped error chain can
+// be long, and a page of runs carries one per failed run.
+const maxErrorText = 4096
 
 // runView is the ONLY way a RunView leaves this package: it passes through
 // tasks.RedactRunView with the caller's checker (COR2-2), so Current is blank
-// unless the caller holds core:users.view.
-func runView(p *auth.Principal, v tasks.RunView) runDTO {
-	return tasks.NewRunPayload(tasks.RedactRunView(p.Perms, v))
+// unless the caller holds core:users.view. Every caller has already read v
+// through the Client, which applied the definition's View rule, so the store
+// read of the error text names only a run the caller may view.
+func (s *Server) runView(ctx context.Context, p *auth.Principal, v tasks.RunView) runDTO {
+	d := runDTO{RunPayload: tasks.NewRunPayload(tasks.RedactRunView(p.Perms, v))}
+	var n tasks.Notify
+	if def := s.defs[v.Kind]; def != nil {
+		n = tasks.CommonOf(def).Notify
+	}
+	d.Notify = n.For(v.Trigger).String()
+	if hasErrorText(v.State) && s.d.Runs != nil {
+		switch rec, err := s.d.Runs.Get(ctx, v.ID); {
+		case err == nil:
+			d.Error = capText(tasks.RedactRunError(p.Perms, rec.Error), maxErrorText)
+		case !errors.Is(err, tasks.ErrRunNotFound):
+			s.log.Warn("taskhttp: read of a run's error text", "run", v.ID, "err", err)
+		}
+	}
+	return d
 }
 
-func runViews(p *auth.Principal, vs []tasks.RunView) []runDTO {
+// hasErrorText: the states whose run can carry error text.
+func hasErrorText(st tasks.RunState) bool {
+	switch st {
+	case tasks.StateFailed, tasks.StateTimedOut, tasks.StateCanceled, tasks.StateInterruptedDropped:
+		return true
+	}
+	return false
+}
+
+// capText cuts text to at most n bytes on a rune boundary, marking the cut.
+func capText(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…"
+}
+
+func (s *Server) runViews(ctx context.Context, p *auth.Principal, vs []tasks.RunView) []runDTO {
 	out := make([]runDTO, len(vs))
 	for i, v := range vs {
-		out[i] = runView(p, v)
+		out[i] = s.runView(ctx, p, v)
 	}
 	return out
 }

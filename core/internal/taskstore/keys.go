@@ -71,6 +71,9 @@ const (
 	famReqRev    = "req-rev"
 	famDef       = "def"
 	famIdem      = "idem"
+	// famRestoreTally is the restore sweep's tally (executor.SweepRestoredRuns): what
+	// the sweep did, written in the batch that did it, under the restore run's key.
+	famRestoreTally = "restoretally"
 
 	ixKind  = "kind"
 	ixState = "state"
@@ -235,6 +238,34 @@ func SchedKey(kind string) []byte { return keys.Join(keys.Str(famSched), keys.St
 // PauseKey is pause, the executor's pause marker.
 func PauseKey() []byte { return keys.Join(keys.Str(famPause)) }
 
+// RestoreTallyRunKey is restoretally/<run key>/run/<id>: what the restore sweep did to
+// run id, staged in the batch that did it. runKey is the restore run's key
+// (kernel.hookRunKey), minted on the live host and never in a store, so an archive
+// cannot carry a record under the key of a restore it has not seen; the key is
+// opaque here.
+func RestoreTallyRunKey(runKey, id string) []byte {
+	return keys.Join(keys.Str(famRestoreTally), keys.Str(runKey), keys.Str("run"), keys.Str(id))
+}
+
+// RestoreTallyIndexKey is restoretally/<run key>/idx/<n>: the index reconcile's
+// n-th commit's counts.
+func RestoreTallyIndexKey(runKey string, n uint64) []byte {
+	return keys.Join(keys.Str(famRestoreTally), keys.Str(runKey), keys.Str("idx"), keys.U64(n))
+}
+
+// RestoreTallyPrefix is restoretally/<run key>/, or restoretally/ for an empty key.
+func RestoreTallyPrefix(runKey string) []byte {
+	if runKey == "" {
+		return keys.Prefix(keys.Str(famRestoreTally))
+	}
+	return keys.Prefix(keys.Str(famRestoreTally), keys.Str(runKey))
+}
+
+// RestoreTallyIndexPrefix is restoretally/<run key>/idx/.
+func RestoreTallyIndexPrefix(runKey string) []byte {
+	return keys.Prefix(keys.Str(famRestoreTally), keys.Str(runKey), keys.Str("idx"))
+}
+
 // StandDownKey is standdown/<key>.
 func StandDownKey(key string) []byte { return keys.Join(keys.Str(famStandDown), keys.Str(key)) }
 
@@ -301,6 +332,15 @@ func parse(key []byte, n int, fam, sub string) ([]keys.Seg, error) {
 		return nil, fmt.Errorf("%w: %q is not a %s/%s key", ErrMalformedKey, key, fam, sub)
 	}
 	return segs, nil
+}
+
+// ParseRunKey is RunKey's inverse: the run ID a run/ key names.
+func ParseRunKey(key []byte) (string, error) {
+	segs, err := parse(key, 2, famRun, "")
+	if err != nil {
+		return "", err
+	}
+	return string(segs[1]), nil
 }
 
 // ParseKindIndexKey is KindIndexKey's inverse.

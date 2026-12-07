@@ -1,7 +1,7 @@
 // file: internal/books/firstboot_test.go
-// version: 1.0.2
+// version: 1.1.0
 // guid: 2f7c9e14-8b3a-4d61-a5e2-0c6d1b9f4a73
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package books
 
@@ -22,7 +22,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/state"
 	"github.com/falkcorp/mediacore/app"
 	"github.com/falkcorp/mediacore/storage"
 )
@@ -277,10 +276,10 @@ func TestProjectionKeepsRecordIDOnABOsBoot(t *testing.T) {
 	require.NotNil(t, dvAfter.Value)
 	var version database.DatabaseVersion
 	require.NoError(t, json.Unmarshal([]byte(*dvAfter.Value), &version))
-	// The flip's level steps are the two versions after HEAD's last
-	// (books.level-1, then books.level-2 with the identity flip on since B10g).
-	assert.Equal(t, booksLevelStepVersion+1, version.Version)
-	assert.Equal(t, database.LatestMigrationVersion()+2, version.Version)
+	// The flip's level steps are the three versions after HEAD's last
+	// (books.level-1, books.level-2 for identity, books.level-3 for tasks).
+	assert.Equal(t, booksLevelStepVersion+2, version.Version)
+	assert.Equal(t, database.LatestMigrationVersion()+3, version.Version)
 	// The level step rewrites the stamp's value (version 2, asserted above) but
 	// never takes a new row ID for either bookkeeping row.
 	for _, k := range []string{"preference:storage_format", "preference:storage_migration"} {
@@ -356,50 +355,10 @@ func TestFirstBootRefusesForeignKeys(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "a refused first boot wrote a checkpoint pointer: %v", err)
 }
 
-// TestR1BootRepairsOpsAndEmails (05-storage §5S.10, §5S.9.3; COR5-7): on
-// books' boot of a store holding an opv3 record an older binary left stale,
-// books' repairs start hook repairs it before books serves: app.New (books'
-// constructor) leaves it as it was, and when Run opens the listener the record
-// matches its opv2 row. The store is the frozen one R2 leaves
-// (testdata/r2store), which the row is written into.
-//
-// The cell's other half, a HEAD user row written without an email source and
-// stamped by the start hook (XFILE-10), cannot be set up on this store: M3 has
-// drained the u: family and retired its claim, so the seed's write is refused
-// ("in a retired claim of"), as every writer's is once identity is core's. What
-// becomes of such a row is M3's mapping, and it is pinned there: a row with no
-// source imports unproven (cutover/m3 TestMapUser, case "no source"), and
-// through a real flipped boot two HEAD rows seeded with no email_source are
-// core accounts with EmailVerified false (TestIdentityAccessSameEmail_Boot,
-// edward.nygma and riddler).
-func TestR1BootRepairsOpsAndEmails(t *testing.T) {
-	work := copyR2Store(t)
-	const runID = "01JBATCAVE0000000000000001"
-	r2StoreSeed(t, work, func(s *database.PebbleStore) {
-		now := time.Now().UTC().Truncate(time.Second)
-		require.NoError(t, s.InsertOperationV2(database.OperationV2Row{ID: runID, DefID: "test.rollback", Plugin: "test", Status: "queued", QueuedAt: now, Params: `{}`}))
-		// An older binary ran it to completed with no opv3 write.
-		row, err := s.GetOperationV2(runID)
-		require.NoError(t, err)
-		done := now.Add(time.Minute)
-		row.Status, row.StartedAt, row.CompletedAt = "completed", &now, &done
-		raw, err := json.Marshal(row)
-		require.NoError(t, err)
-		require.NoError(t, s.DB().Set([]byte("opv2:op:"+runID), raw, pebble.Sync))
-	})
-
-	stale := func(c *composed) {
-		rec, err := c.store.GetRunV3(runID)
-		require.NoError(t, err)
-		require.NotNil(t, rec)
-		assert.NotEqual(t, state.V3Succeeded, rec.State, "the opv3 record was repaired before the start hooks")
-	}
-	edit, boot := r2StoreBootConfig(t, work)
-	r := runComposedIn(t, r2StoreState(work), edit, nil, boot, stale)
-
-	rec, err := r.store.GetRunV3(runID)
-	require.NoError(t, err)
-	require.NotNil(t, rec)
-	assert.Equal(t, state.V3Succeeded, rec.State, "books' start hook left the opv3 record stale")
-	require.NoError(t, r.stop())
-}
+// TestR1BootRepairsOpsAndEmails was deleted by the F5-18 switch commit. Both of
+// its halves seeded a family the flips have retired on this store: the email
+// half HEAD's u: rows (M3 drains them; pinned by cutover/m3 TestMapUser "no
+// source" and TestIdentityAccessSameEmail_Boot), and the ops half an opv2 row
+// beside a stale opv3 record (M4 drains both, after running HEAD's
+// ReconcileOpsV3WithV2 before the first row moves, Config.Reconcile). A write
+// into either family is refused ("in a retired claim of"), as every writer's is.

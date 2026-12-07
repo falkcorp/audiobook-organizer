@@ -1,7 +1,7 @@
 // file: internal/server/handlers/activity_repairs_access_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: c7d2f9a1-3b84-4e60-91a5-0d6e8f2b4c37
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package handlers
 
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/falkcorp/mediacore/tasks"
 	"github.com/gin-gonic/gin"
 
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -296,5 +297,48 @@ func TestActivityRepairsAccess_SourcesCountsMatchWhatTheCallerMayRead(t *testing
 		if got := sum(perms); got != 3 {
 			t.Fatalf("%s: /activity/sources counts %d entries, want the 3 /activity lists", perms, got)
 		}
+	}
+}
+
+// coreVisible is ActivityCoreRuns over one run id, viewable only by a caller
+// who may manage users, as core's view rule for a fixer kind would answer.
+type coreVisible struct{ id string }
+
+func (v coreVisible) Visible(ctx context.Context, id string) error {
+	if id != v.id {
+		return tasks.ErrRunNotFound
+	}
+	if !auth.Can(ctx, auth.PermUsersManage) {
+		return tasks.ErrNotPermitted
+	}
+	return nil
+}
+
+const coreRunMarker = "CORE-RUN-LINE"
+
+// Under the tasks flip an id that names neither record is asked of core: its
+// view rule decides the run's mirrored entries like a record's would.
+func TestActivityRepairsAccess_CoreRunDecidesWhenNeitherRecordExists(t *testing.T) {
+	r := activityRouterFor(func(log *fakeActivityLog) *ActivityHandler {
+		log.entries = append(log.entries, database.ActivityEntry{
+			Summary: coreRunMarker, Type: "books.repairs.needs.users", OperationID: "corerun", Tags: []string{"def:books.repairs.needs.users"},
+		})
+		rows := v2Rows{}
+		return NewActivityHandler(log, nil, WithActivityRepairsAccess(
+			opaccess.NewRepairs(activityFixers{"needs.users": activityFixer{}}, rows, func(c *gin.Context, p auth.Permission) bool {
+				return auth.Can(c.Request.Context(), p)
+			}), rows, v3Runs{}), WithActivityCoreRuns(coreVisible{id: "corerun"}))
+	})
+	if w := activityGet(r, http.MethodGet, "/operations/corerun/activity", viewerPerms, ""); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer reading a core run it may not view = %d %s, want 403", w.Code, w.Body.String())
+	}
+	if w := activityGet(r, http.MethodGet, "/activity", viewerPerms, ""); strings.Contains(w.Body.String(), coreRunMarker) {
+		t.Fatalf("viewer's /activity shows the core run's entries: %s", w.Body.String())
+	}
+	if w := activityGet(r, http.MethodGet, "/operations/corerun/activity", adminPerms, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), coreRunMarker) {
+		t.Fatalf("permitted caller = %d %s, want the entries", w.Code, w.Body.String())
+	}
+	if w := activityGet(r, http.MethodGet, "/operations/gone/activity", viewerPerms, ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), plainMarker) {
+		t.Fatalf("an id core does not know stays judged by its entries: %d %s", w.Code, w.Body.String())
 	}
 }

@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/mine_gold_labels.go
-// version: 1.3.0
+// version: 1.3.2
 // guid: 8f4c2a16-5d70-4e93-bc28-1a6e9d3b7c52
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // Package dedup — op dedup.mine-gold-labels (dedup tuning dataset, positive miner).
 //
@@ -23,7 +23,6 @@ package dedup
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -32,31 +31,7 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/dedup/dataset"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
-
-type mineGoldLabelsParams struct {
-	// Apply, if true, writes the mined true_dup labels. Default false (dry-run).
-	Apply bool `json:"apply"`
-}
-
-func (p *Plugin) mineGoldLabelsDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "dedup.mine-gold-labels",
-		Preview:         sdk.PreviewSpec{Params: mineGoldLabelsParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "dedup",
-		DisplayName:     "Mine high-confidence dedup labels",
-		Description:     mineGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "dedup.mine-gold-labels",
-		Cancellable:     true,
-		Timeout:         60 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runMineGoldLabels,
-	}
-}
 
 // mineGoldLabelsKind is rule R3's native kind for dedup.mine-gold-labels.
 const mineGoldLabelsKind = tasks.Kind("books.dedup.mine-gold-labels")
@@ -91,26 +66,6 @@ type mineGoldLabelsResult struct {
 	Mined    int `json:"mined"`
 	Written  int `json:"written"`
 	Errors   int `json:"errors"`
-}
-
-// headMineGoldLabels is HEAD's reads and writes for the core: the main store for
-// candidates' books and the embedding store for the candidates and the upsert.
-type headMineGoldLabels struct {
-	emb   *database.EmbeddingStore
-	store pluginStore
-}
-
-func (h headMineGoldLabels) ListCandidates(f database.CandidateFilter) ([]database.DedupCandidate, int, error) {
-	return h.emb.ListCandidates(f)
-}
-func (h headMineGoldLabels) GetBookByID(id string) (*database.Book, error) {
-	return h.store.GetBookByID(id)
-}
-func (h headMineGoldLabels) GetBookFiles(id string) ([]database.BookFile, error) {
-	return h.store.GetBookFiles(id)
-}
-func (h headMineGoldLabels) UpsertLabeledExample(ex database.LabeledExample) error {
-	return h.emb.UpsertLabeledExample(ex)
 }
 
 // mineGoldLabelsCore is the body of runMineGoldLabels, shared by both shells.
@@ -215,25 +170,4 @@ func mineGoldLabelsCore(ctx context.Context, env mineGoldLabelsEnv) (mineGoldLab
 		env.Progress(2, 2, fmt.Sprintf("Complete — wrote %d true_dup labels. %s", written, summary))
 	}
 	return mineGoldLabelsResult{Examined: examined, Mined: mined, Written: written, Errors: errs}, nil
-}
-
-// runMineGoldLabels is the v2 shell: HEAD's Run (nil checks, params) over
-// mineGoldLabelsCore.
-func (p *Plugin) runMineGoldLabels(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	if p.embeddingStore == nil {
-		return fmt.Errorf("embedding store not available")
-	}
-	if p.store == nil {
-		return fmt.Errorf("main store not available")
-	}
-
-	var params mineGoldLabelsParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	h := headMineGoldLabels{emb: p.embeddingStore, store: p.store}
-	_, err := mineGoldLabelsCore(ctx, mineGoldLabelsEnv{kindEnv: headEnv(reporter, params.Apply), Store: h, Writer: h})
-	return err
 }

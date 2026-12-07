@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_atoms_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 4b9e0d7a-52c3-4f18-8a6d-1e7c3b95a0f2
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance_test
 
@@ -31,11 +31,11 @@ func TestT6G4StartRequirement_MatchesSettingsManageAtom(t *testing.T) {
 		t.Fatal("AtomTable has no settings.manage row")
 	}
 	starts := maintenance.T6G4KindStarts(t)
-	// 14 kinds that mirror a HEAD operation, plus the three per-batch children of
+	// 15 kinds that mirror a HEAD operation, plus the three per-batch children of
 	// the batch parents (F5-18h): a child is started by its parent as the parent's
 	// actor and states the same Start requirement.
-	if len(starts) != 17 {
-		t.Fatalf("group 4 has %d native kinds, want 17", len(starts))
+	if len(starts) != 18 {
+		t.Fatalf("group 4 has %d native kinds, want 18", len(starts))
 	}
 	// Every kind, not just the shared constructor's value: each one's declared
 	// Start requirement must be the settings.manage atom.

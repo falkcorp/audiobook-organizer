@@ -1,7 +1,7 @@
 // file: internal/server/library_writeback_op.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: 7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -249,8 +249,4 @@ func (s *Server) bulkWriteBackNative(deps t7Deps, sched func(tasks.Kind) *tasks.
 			})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBulkWriteBackOp(reg) })
 }

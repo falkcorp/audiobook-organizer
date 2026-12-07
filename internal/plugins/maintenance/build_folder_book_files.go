@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/build_folder_book_files.go
-// version: 1.5.3
+// version: 1.5.4
 // guid: 92622b6c-f340-42c4-b6b1-2fdba32b770f
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.build-folder-book-files.
 //
@@ -50,12 +50,10 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -65,10 +63,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/audiobook-organizer/internal/util"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -201,71 +197,11 @@ const (
 		"DRY RUN unless {\"apply\": true}."
 )
 
-func (p *Plugin) buildFolderBookFilesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              t6g2BuildFolderBookFilesID,
-		Preview:         sdk.PreviewSpec{Params: folderBuildParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     t6g2BuildFolderBookFilesTitle,
-		Description:     t6g2BuildFolderBookFilesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityNormal,
-		// Shares relink's key: relink, probe-directory-books and this op all
-		// create rows for rowless books, and two of them at once would each
-		// see the other's half-built state.
-		ConcurrencyKey: "maintenance.relink-unlinked-books",
-		Cancellable:    true,
-		Isolate:        false,
-		Timeout:        240 * time.Minute,
-		Capabilities:   []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:            p.runBuildFolderBookFiles,
-	}
-}
-
-func (p *Plugin) runBuildFolderBookFiles(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := folderBuildParams{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	if params.Limit < 0 {
-		return fmt.Errorf("invalid params: limit must be >= 0")
-	}
-	ops := p.deps.OpsStore()
-	if ops == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	store, ok := any(ops).(folderBuildStore)
-	if !ok {
-		// Without the path lookups the ownership check cannot run, and
-		// building without it could claim another book's files.
-		return fmt.Errorf("store %T cannot list book_file rows by path; refusing to build without the ownership check", ops)
-	}
-	report, err := buildFolderBookFiles(ctx, store, params, reporter)
-	if report != nil {
-		if serr := registry.ReporterSetResult(reporter, report); serr != nil {
-			return errors.Join(err, fmt.Errorf("persist result: %w", serr))
-		}
-	}
-	return err
-}
-
 // fbCandidate is one in-scope book headed for the build pass.
 type fbCandidate struct {
 	book   *database.Book
 	folder string
 	result folderBuildBook
-}
-
-// buildFolderBookFiles is the op body, separated from the plugin wiring so
-// tests can hand it a store directly. The store is both the read side and the
-// row creator; the pool is HEAD's, one worker per CPU.
-func buildFolderBookFiles(ctx context.Context, store folderBuildStore, params folderBuildParams, reporter sdk.Reporter) (*folderBuildReport, error) {
-	env := headT6G2Env(nil, reporter)
-	env.Items = headT6G2Items(reporter, runtime.NumCPU())
-	return buildFolderBookFilesCore(ctx, store, store, params, env)
 }
 
 // t6g2FolderReads is every read the build makes: env.Store satisfies it.

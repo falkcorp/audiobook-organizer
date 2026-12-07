@@ -93,7 +93,7 @@ func (fx *rxFx) runAuditHook(env hookEnv) error {
 	if err != nil {
 		fx.t.Fatal(err)
 	}
-	_, err = hooks[2](context.Background(), journal.RestoreContext{Kind: journal.KindArchive})
+	_, err = hooks[3](context.Background(), journal.RestoreContext{Kind: journal.KindArchive})
 	return err
 }
 

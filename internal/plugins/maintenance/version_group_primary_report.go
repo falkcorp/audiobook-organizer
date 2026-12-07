@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/version_group_primary_report.go
-// version: 1.1.0
+// version: 1.1.2
 // guid: 3f8b1d64-9c2e-4a57-b0d3-6e41a9c8f215
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -15,7 +14,6 @@ import (
 	"time"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -166,34 +164,6 @@ const versionGroupPrimaryReportHelp = "REPORT ONLY — changes nothing. Counts v
 	"plus groups with no primary at all. Logs up to 200 double-primary groups with each " +
 	"member's stored flag. Sizes the VG-DOUBLE-PRIMARY repair."
 
-func (p *Plugin) versionGroupPrimaryReportDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.version-group-primary-report",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Version-group primary report",
-		Description:     versionGroupPrimaryReportHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.version-group-primary-report",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runVersionGroupPrimaryReport,
-	}
-}
-
-func (p *Plugin) runVersionGroupPrimaryReport(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err := versionGroupPrimaryReportCore(ctx, versionGroupPrimaryReportEnv{t6g7Env: t6g7HeadEnv(reporter, false), Store: store})
-	return err
-}
-
 // versionGroupPrimaryReportKind is rule R3's kind for the def above.
 const versionGroupPrimaryReportKind = tasks.Kind("books.maintenance.version-group-primary-report")
 
@@ -218,7 +188,8 @@ func (p *Plugin) versionGroupPrimaryReportNative(deps t6g7Deps, sched func(tasks
 	c.Title = "Version-group primary report"
 	c.Help = versionGroupPrimaryReportHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run is just the count again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.version-group-primary-report")
 	c.Timeout = 10 * time.Minute
