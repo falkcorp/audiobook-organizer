@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/scan_title_revert_fixer.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: beeafd36-1bf8-48f8-b62c-bd5e1be4135c
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -19,8 +19,8 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // scanTitleRevertFixerID is the Repairs-lane id of the scan title revert.
@@ -178,7 +178,7 @@ func parseSTRParams(raw json.RawMessage) (strParams, error) {
 }
 
 // Plan builds one row per listed book.
-func (f *scanTitleRevertFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *scanTitleRevertFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil || st.OpsStore() == nil {
 		return nil, fmt.Errorf("database not initialized")
@@ -190,13 +190,13 @@ func (f *scanTitleRevertFixer) Plan(ctx context.Context, raw json.RawMessage, re
 	rows := make([]repairs.Row, len(params.ids))
 	var done atomic.Int64
 	// Each worker writes only rows[i] for its own i; the ids are unique.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(params.ids)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(params.ids)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		rows[i] = f.rowOrErrorVia(st, params.ids[i], params)
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Scan title revert %d/%d", done.Load(), total) },
 	})
@@ -221,7 +221,7 @@ func (f *scanTitleRevertFixer) rowOrErrorVia(st FixerStores, id string, params s
 }
 
 // Replan re-reads the book and its snapshots with the plan's own params.
-func (f *scanTitleRevertFixer) Replan(ctx context.Context, raw json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *scanTitleRevertFixer) Replan(ctx context.Context, raw json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	if st == nil || st.OpsStore() == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

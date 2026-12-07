@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fragment_consolidation_fixer.go
-// version: 1.56.2
+// version: 1.56.3
 // guid: 5c9e1a47-2b8d-4f63-a0e7-8d3b6f1c4e92
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Repairs-lane fixer "fragment-consolidation": fold chapter and disc files
 // that an old scan imported as their own books ("fragments") back into the
@@ -235,8 +235,8 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"golang.org/x/text/unicode/norm"
@@ -1631,7 +1631,7 @@ func (lib *fragLibrary) moveRow(id, from, to string) bool {
 // not finish (continueInterrupted), evaluates every fragment candidate on
 // a bounded pool, and builds one row per parent-and-class, per held fragment
 // and per no-parent folder group.
-func (f *fragmentFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *fragmentFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	fp, err := decodeFragParams(raw)
 	if err != nil {
 		return nil, err
@@ -1699,7 +1699,7 @@ func (f *fragmentFixer) Plan(ctx context.Context, raw json.RawMessage, rep regis
 	var done atomic.Int64
 	// Each worker writes only cands[i], noHashC[i] and noHashM[i] for its own
 	// i; ix is complete before the pool starts and only read inside it.
-	if err := registry.RunItems(ctx, rep, idx, func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, idx, func(_ context.Context, i int) error {
 		defer done.Add(1)
 		c, nh, cerr := f.candidateOrHashCopy(singles[i].b, singles[i].file, hist, ix)
 		if cerr != nil {
@@ -1711,9 +1711,9 @@ func (f *fragmentFixer) Plan(ctx context.Context, raw json.RawMessage, rep regis
 			cands[i] = c
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Fragment candidates %d/%d", done.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: candidates: %w", fragFixerID, err)
@@ -1804,7 +1804,7 @@ func whatIf(rows []repairs.Row) {
 // parent of a fragment that matches two or more parent books is an iTunes
 // copy (lib.itunes) or cannot be told (lib.itunesDoubt). Only those parents
 // are read: the iTunes-parent rule needs nothing else.
-func (f *fragmentFixer) resolveITunesParents(ctx context.Context, rep registry.Reporter, store OpsStore, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
+func (f *fragmentFixer) resolveITunesParents(ctx context.Context, rep repairs.Reporter, store OpsStore, lib *fragLibrary, ix *fragIndex, cands []*fragCandidate) error {
 	want := map[string]bool{}
 	for _, c := range cands {
 		ms := ix.match(c)
@@ -1834,14 +1834,14 @@ func (f *fragmentFixer) resolveITunesParents(ctx context.Context, rep registry.R
 	var done atomic.Int64
 	// Each worker writes only out[i]; the PathResolver is safe for
 	// concurrent use, the snapshot is read-only here.
-	if err := registry.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
+	if err := taskkit.RunItems(ctx, rep, fbIndexes(len(ids)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		why, doubt := lib.itunesParentWhy(store, ids[i])
 		out[i] = verdict{why: why, doubt: doubt}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: runtime.NumCPU(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("iTunes parents %d/%d", done.Load(), total) },
 	}); err != nil {
 		return fmt.Errorf("%s: iTunes parents: %w", fragFixerID, err)
@@ -6525,7 +6525,7 @@ func fragFingerprint(parts ...string) string {
 // Replan rebuilds one row from its own books only (no library scan): the
 // parent's rows form the match index, and each fragment is re-evaluated,
 // including one a partial apply already retired.
-func (f *fragmentFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *fragmentFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	return f.replan(ctx, planned, nil)
 }
 

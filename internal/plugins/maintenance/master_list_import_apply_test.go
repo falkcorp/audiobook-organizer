@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/master_list_import_apply_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 2f6a9c13-d874-4e05-b1a7-83c5e0d94f68
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -21,7 +21,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
@@ -689,7 +688,7 @@ type actingFixer struct {
 	after func()
 }
 
-func (a *actingFixer) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, rep registry.Reporter) (repairs.Row, error) {
+func (a *actingFixer) Replan(ctx context.Context, params json.RawMessage, planned repairs.Row, rep repairs.Reporter) (repairs.Row, error) {
 	row, err := a.masterListImportFixer.Replan(ctx, params, planned, rep)
 	a.after()
 	return row, err

@@ -1,7 +1,7 @@
 // file: internal/repairs/standdown_beats_test.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 9d3f6b21-7a4e-4c58-b1d0-2e8f5c7a3b96
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // memFiles is a book_file store: rows by id, each on one book.
@@ -119,11 +118,11 @@ func (f *fileGroupFixer) row() Row {
 		Risk: RiskLow, Fingerprint: "fp:g"}
 }
 
-func (f *fileGroupFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (f *fileGroupFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return []Row{f.row()}, nil
 }
 
-func (f *fileGroupFixer) Replan(context.Context, json.RawMessage, Row, registry.Reporter) (Row, error) {
+func (f *fileGroupFixer) Replan(context.Context, json.RawMessage, Row, Reporter) (Row, error) {
 	return f.row(), nil
 }
 

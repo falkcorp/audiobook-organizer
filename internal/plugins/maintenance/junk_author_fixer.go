@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/junk_author_fixer.go
-// version: 1.27.0
+// version: 1.27.1
 // guid: 7a5912c0-2834-48bf-9378-8daadf7755fa
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -33,9 +33,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -2045,7 +2045,7 @@ type junkAuthorCandidate struct {
 // Plan classifies every author row, reads the evidence of every live book a
 // junk row credits (bounded worker pool), confirms weak verdicts against
 // that evidence, and returns one row per (junk author, book).
-func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	jp, err := decodeJunkAuthorParams(raw)
 	if err != nil {
 		return nil, err
@@ -2091,7 +2091,7 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep reg
 	// Credits of every candidate row: junction and legacy AuthorID, trash
 	// included (the trash is filtered below).
 	var done atomic.Int64
-	if err := registry.RunItems(ctx, rep, cands, func(_ context.Context, c *junkAuthorCandidate) error {
+	if err := taskkit.RunItems(ctx, rep, cands, func(_ context.Context, c *junkAuthorCandidate) error {
 		defer done.Add(1)
 		books, err := store.GetBooksByAuthorIDForRelinkCore(c.author.ID)
 		if err != nil {
@@ -2100,8 +2100,8 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep reg
 		}
 		c.books = books
 		return nil
-	}, registry.RunItemsOptions{
-		Concurrency: runtime.NumCPU(), ErrMode: registry.ErrModeCollect,
+	}, taskkit.ItemsOptions{
+		Concurrency: runtime.NumCPU(), ErrMode: taskkit.ErrModeCollect,
 		Label: func(_, total int) string { return fmt.Sprintf("Reading credits %d/%d", done.Load(), total) },
 	}); err != nil {
 		return nil, fmt.Errorf("%s: read credits: %w", junkAuthorFixerID, err)
@@ -2124,12 +2124,12 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep reg
 	// only its own pair: no shared mutable state.
 	decideAll := func(label string, list []*pair, isJunk func(int) bool) error {
 		done.Store(0)
-		return registry.RunItems(ctx, rep, list, func(_ context.Context, pr *pair) error {
+		return taskkit.RunItems(ctx, rep, list, func(_ context.Context, pr *pair) error {
 			defer done.Add(1)
 			pr.out = decideBook(store, idx, pr.c.author, pr.c.verdict, pr.b, isJunk)
 			return nil
-		}, registry.RunItemsOptions{
-			Concurrency: runtime.NumCPU(), ErrMode: registry.ErrModeCollect,
+		}, taskkit.ItemsOptions{
+			Concurrency: runtime.NumCPU(), ErrMode: taskkit.ErrModeCollect,
 			Label: func(_, total int) string { return fmt.Sprintf("%s %d/%d", label, done.Load(), total) },
 		})
 	}
@@ -2210,7 +2210,7 @@ func (f *junkAuthorFixer) Plan(ctx context.Context, raw json.RawMessage, rep reg
 // index. The author's class comes from the name again (strong) or from the
 // stored row (weak: its library evidence was confirmed over every book of
 // the row at plan time and is not re-derived per row).
-func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *junkAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	store := f.p.fixerStores(ctx).OpsStore()
 	if store == nil {
 		return repairs.Row{}, fmt.Errorf("database not initialized")

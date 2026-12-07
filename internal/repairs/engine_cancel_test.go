@@ -1,7 +1,7 @@
 // file: internal/repairs/engine_cancel_test.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: e2567da4-edf5-4121-ae72-9a5d4d295154
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -16,7 +16,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // partitionFixer plans n rows that all share one book, so partitionRows puts
@@ -40,7 +39,7 @@ func (f *partitionFixer) row(i int) Row {
 		Risk: RiskLow, Fingerprint: "fp:" + id}
 }
 
-func (f *partitionFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (f *partitionFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	rows := make([]Row, f.n)
 	for i := range rows {
 		rows[i] = f.row(i)
@@ -48,7 +47,7 @@ func (f *partitionFixer) Plan(context.Context, json.RawMessage, registry.Reporte
 	return rows, nil
 }
 
-func (f *partitionFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ registry.Reporter) (Row, error) {
+func (f *partitionFixer) Replan(_ context.Context, _ json.RawMessage, planned Row, _ Reporter) (Row, error) {
 	var i int
 	_, _ = fmt.Sscanf(planned.RowID, "r%02d", &i)
 	return f.row(i), nil

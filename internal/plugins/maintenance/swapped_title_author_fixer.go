@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/swapped_title_author_fixer.go
-// version: 1.10.0
+// version: 1.10.1
 // guid: a80ddfb1-95dc-402f-941a-142b9388bcf0
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -25,9 +25,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/dedup"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metastate"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -230,7 +230,7 @@ func (idx *swapAuthorIndex) variants(name string, exclude int) []database.Author
 // still that same title (the author-only shape the junk-title fixer leaves
 // when it writes the title first): applicable when the provider also
 // recorded a usable author, held otherwise.
-func (f *swappedTitleAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *swappedTitleAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	idx, cands, all, err := f.junk.buildJunkIndexSnapshotVia(st)
 	if err != nil {
@@ -256,7 +256,7 @@ func (f *swappedTitleAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, r
 	// which authorName locks. journal is this plan's memo of operation
 	// journals (the continuation fallback), locked internally.
 	journal := newSwapOpJournalMemo()
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(cands)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		r, swapped, err := f.evaluateVia(st, idx, aidx, journal, cands[i])
 		if err != nil {
@@ -267,9 +267,9 @@ func (f *swappedTitleAuthorFixer) Plan(ctx context.Context, _ json.RawMessage, r
 		}
 		rows[i], keep[i] = r, swapped
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Swapped titles %d/%d", done.Load(), total) },
 	})
 	if runErr != nil && ctx.Err() != nil {
@@ -331,7 +331,7 @@ func swapAuthorOnlyCandidates(all []database.BookCore, aidx *swapAuthorIndex) []
 // skipped row whose fingerprint differs, so the engine reports
 // changed_since_plan, and a re-run of an interrupted apply passes over the
 // rows it already wrote.
-func (f *swappedTitleAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *swappedTitleAuthorFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {
