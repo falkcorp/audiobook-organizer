@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/integrity_check.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: 7f4a2b3c-9d1e-4f6a-8b5c-2e0d1f3a4b5c
 // last-edited: 2026-12-07
 
@@ -7,12 +7,10 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
@@ -22,33 +20,6 @@ import (
 
 // integrityCheckKind is rule R3: the native kind of maintenance.file-integrity-check.
 const integrityCheckKind tasks.Kind = "books.maintenance.file-integrity-check"
-
-// integrityCheckDef registers the maintenance.file-integrity-check
-// OperationDef. It runs nightly during the maintenance window (02:30 daily),
-// between orphan-book-files-cleanup (02:15) and purge-deleted (03:00), without
-// competing for the same minute.
-func (p *Plugin) integrityCheckDef() sdk.OperationDef {
-	sched := "30 2 * * *" // 02:30 daily — nightly maintenance window
-	return sdk.OperationDef{
-		ID:              "maintenance.file-integrity-check",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "File integrity check",
-		Description:     "Flags book_file rows where file_hash differs from original_file_hash with no AO tag-write on record (post_metadata_hash empty) — a candidate for external modification or bit-rot. Report-only; takes no action.",
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.file-integrity-check",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		Schedule:        &sched,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		// Explicit so the def does not rely on the empty-means-settings.manage
-		// default (08-X2); the scheduler now enqueues it nightly.
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		Run:         p.runIntegrityCheck,
-	}
-}
 
 // integrityCheckResult is the counts HEAD logs on completion (rule R2 item 1:
 // the core returns what HEAD's body only logged).
@@ -60,18 +31,6 @@ type integrityCheckResult struct {
 // integrityCheckEnv is what the core needs from its engine (rules R2 and R10).
 type integrityCheckEnv struct {
 	t6g4Base
-}
-
-// runIntegrityCheck is the v2 shell around runIntegrityCheckCore (rule R2 item 2).
-func (p *Plugin) runIntegrityCheck(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	_, err := p.runIntegrityCheckCore(ctx, struct{}{}, integrityCheckEnv{
-		t6g4Base: t6g4HeadBase(reporter, true, headT6G4Store{OpsStore: store, deps: p.deps}, headT6G4Writer{store: store}),
-	})
-	return err
 }
 
 // integrityCheckKind is the native shell (rule R2 item 3): a Task whose Run fills

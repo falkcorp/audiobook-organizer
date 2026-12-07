@@ -1,7 +1,7 @@
 // file: internal/server/server_op_registration_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 7f2a4c81-9d63-4e05-b8a7-1c30e95d6f24
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // Regression test for the RootDir op-registration gate.
 //
@@ -67,8 +67,10 @@ func TestNewServer_RegistersOpsWithEmptyRootDir(t *testing.T) {
 	}
 
 	// A named def, so a registry that somehow registers only stubs still fails.
-	if _, ok := srv.opRegistry.Def("maintenance.purge-deleted"); !ok {
-		t.Errorf("maintenance.purge-deleted not registered with RootDir unset (defs by plugin: %v)", byPlugin)
+	// maintenance.purge-deleted left with the maintenance plugin's HEAD defs
+	// (F5-18 step 4c); a maintenance job def stands in.
+	if _, ok := srv.opRegistry.Def("maintenance.cleanup-empty-folders"); !ok {
+		t.Errorf("maintenance.cleanup-empty-folders not registered with RootDir unset (defs by plugin: %v)", byPlugin)
 	}
 
 	t.Logf("registered %d op defs with RootDir unset: %v", len(defs), byPlugin)

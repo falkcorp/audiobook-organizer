@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/tag_backfill.go
-// version: 2.10.1
+// version: 2.10.2
 // guid: 1f6b3d28-9a47-4c50-8e21-7b0c4a9d6e35
 // last-edited: 2026-12-07
 
@@ -41,8 +41,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/library"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -199,44 +197,6 @@ const tagBackfillHelp = "Reads each BookFile's audio tags and backfills the loss
 
 // tagBackfillKind is rule R3's kind for the def below.
 const tagBackfillKind = tasks.Kind("books.maintenance.tag-backfill")
-
-func (p *Plugin) tagBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.tag-backfill",
-		Preview:         sdk.PreviewSpec{Params: tagBackfillParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Backfill lossless file tags (RawTags + track/disc)",
-		Description:     tagBackfillHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.tag-backfill",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runTagBackfill,
-	}
-}
-
-func (p *Plugin) runTagBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params tagBackfillParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun("maintenance.tag-backfill", params.DryRunSnake, params.DryRun)
-	if err != nil {
-		return err
-	}
-	env := tagBackfillEnv{t6g7Env: t6g7HeadEnv(reporter, !dryRun)}
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-		env.Writer = store
-	}
-	return tagBackfillCore(ctx, dryRun, params, env)
-}
 
 // tagBackfillStore is the reads the pass makes.
 type tagBackfillStore interface {
