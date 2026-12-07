@@ -1,7 +1,7 @@
 // file: internal/server/handlers/activity_compact.go
-// version: 1.4.1
+// version: 1.4.2
 // guid: b5d2e8a4-7c19-4f6b-a3e0-1d8f4c7b9e26
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package handlers
 
@@ -43,8 +43,8 @@ type ActiveOperationsLister interface {
 // was still going. It now enqueues maintenance.compact-activity-log and answers
 // 202 with the op id; the op appears in the operations list with a live log,
 // which is where the counters are read. (POST /admin/recompact-digests, its
-// sibling, was retired in 01-P81g; the digest recompaction op is started with
-// POST /api/v1/operations/v2.)
+// sibling, was retired in 01-P81g; the digest recompaction op is started by
+// core's start route as its native kind since the tasks flip.)
 type ActivityCompactHandler struct {
 	enqueuer CompactionEnqueuer     // nil when the registry is not initialised
 	active   ActiveOperationsLister // nil when the store does not expose ops v2
