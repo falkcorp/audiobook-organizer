@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shaped/generate.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 0dfd5445-1325-46a8-a3ee-523b2c83868f
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped
 
@@ -94,6 +94,9 @@ type plan struct {
 	sizedBefore []int64
 	sized       int64
 	suffixWidth int // fewest characters of a generated key suffix, its lead "z" included
+	// owners are the run IDs an owned family's clones are keyed under (row i
+	// under owners[i%len(owners)]): the store's v3 runs (rowShape.owned).
+	owners []string
 	// Bytes the writers have written, for the report.
 	keyBytes, valBytes atomic.Int64
 }
@@ -168,6 +171,9 @@ func generate(storePath, templatesPath string, fams []family, scale float64, wor
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", storePath, err)
+	}
+	if err := assignOwners(db, plans); err != nil {
+		return nil, errors.Join(err, db.Close())
 	}
 	if err := checkSuffixSpace(db, plans); err != nil {
 		return nil, errors.Join(err, db.Close())
@@ -411,12 +417,63 @@ func inRange(key []byte, r storage.Range) bool {
 	return bytes.Compare(key, r.Start) >= 0 && (len(r.End) == 0 || bytes.Compare(key, r.End) < 0)
 }
 
-// checkSuffixSpace refuses when the store already holds a key under any
-// plan's prefix+suffixLead: a generated key could overwrite it. One seek per
-// family.
-func checkSuffixSpace(db *pebble.DB, plans []*plan) error {
+// runPrefix is HEAD's v3 run records: the runs an owned family's clones
+// belong to.
+const runPrefix = "opv3:run:"
+
+// assignOwners gives every owned family's plan the store's run IDs, read
+// before any row is written, so the owners are stage 1's runs (and the
+// overlay's), never a generated run whose clone is still being written. A
+// store with no run leaves the family unowned, with a note.
+func assignOwners(db *pebble.DB, plans []*plan) error {
+	var owners []string
+	read := false
 	for _, pl := range plans {
-		lo := []byte(pl.rep.Prefix + suffixLead)
+		if !rowShapes[pl.rep.Prefix].owned {
+			continue
+		}
+		if !read {
+			it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(runPrefix), UpperBound: []byte("opv3:run;")})
+			if err != nil {
+				return err
+			}
+			for it.First(); it.Valid(); it.Next() {
+				if id := strings.TrimPrefix(string(it.Key()), runPrefix); id != "" && !strings.Contains(id, ":") {
+					owners = append(owners, id)
+				}
+			}
+			if err := it.Close(); err != nil {
+				return err
+			}
+			read = true
+		}
+		if len(owners) == 0 {
+			pl.rep.Notes = append(pl.rep.Notes, "no run record to key the clones under: they are keyed under fresh IDs, rows of no run")
+			continue
+		}
+		pl.owners = owners
+		pl.rep.Notes = append(pl.rep.Notes, fmt.Sprintf("clones are keyed under the store's %d runs, %s<run ID>:%s...", len(owners), pl.rep.Prefix, suffixLead))
+	}
+	return nil
+}
+
+// keyAt is generated row i's key suffix (after the family prefix): the
+// suffix, under its owner run for an owned family.
+func (pl *plan) keyAt(i int64) string {
+	width := pl.keyLen(i) - len(pl.rep.Prefix)
+	if len(pl.owners) == 0 {
+		return suffixFor(i, width)
+	}
+	owner := pl.owners[i%int64(len(pl.owners))]
+	return owner + ":" + suffixFor(i, max(pl.suffixWidth, width-len(owner)-1))
+}
+
+// checkSuffixSpace refuses when the store already holds a key under any
+// plan's prefix+suffixLead (for an owned family, under any owner's
+// prefix+owner+":"+suffixLead): a generated key could overwrite it. One seek
+// per family, or per owner.
+func checkSuffixSpace(db *pebble.DB, plans []*plan) error {
+	seek := func(lo []byte) error {
 		it, err := db.NewIter(&pebble.IterOptions{LowerBound: lo})
 		if err != nil {
 			return err
@@ -431,6 +488,20 @@ func checkSuffixSpace(db *pebble.DB, plans []*plan) error {
 		}
 		if found {
 			return fmt.Errorf("stage 1 already holds %q, under the generated keys' prefix %q: a generated key could overwrite it", key, lo)
+		}
+		return nil
+	}
+	for _, pl := range plans {
+		if len(pl.owners) == 0 {
+			if err := seek([]byte(pl.rep.Prefix + suffixLead)); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, o := range pl.owners {
+			if err := seek([]byte(pl.rep.Prefix + o + ":" + suffixLead)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -463,7 +534,7 @@ func (pl *plan) writeRange(db *pebble.DB, from, to int64) error {
 	var key, val []byte
 	var keyBytes, valBytes int64
 	for i := from; i < to; i++ {
-		sfx := suffixFor(i, pl.keyLen(i)-len(pl.rep.Prefix))
+		sfx := pl.keyAt(i)
 		key = append(append(key[:0], pl.rep.Prefix...), sfx...)
 		val = val[:0]
 		if !pl.empty {
