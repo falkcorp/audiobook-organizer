@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/window_yield_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 0b7d6e2a-84c1-4c7e-b1a3-5e3c2f9d7a46
 // last-edited: 2026-12-06
 
@@ -522,7 +522,7 @@ func TestWindowBackfill_ScanParkedAtTheMarginYields(t *testing.T) {
 	slices.Sort(ids)
 	var polls atomic.Int64
 	// The first file runs; the scan then starts and never ends.
-	e.plugin.setScanProbe(funcScanProbe(func() bool {
+	e.plugin.SetLibraryScanProbe(funcScanProbe(func() bool {
 		if len(e.invoked()) >= 1 {
 			polls.Add(1)
 			return true
