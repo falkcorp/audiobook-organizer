@@ -1,5 +1,5 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.4
+// version: 2.65.5
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
 // last-edited: 2026-12-07
 
@@ -91,6 +91,11 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 		activityRuns = runs
 	}
 	activityOpts = append(activityOpts, handlers.WithActivityRepairsAccess(s.repairsOpAccess(), s.storeForWiring(), activityRuns))
+	// Under the tasks flip a run is core's: its Activity Log mirror entries carry
+	// a run id neither record holds, so core's view rule judges it.
+	if core := s.operationsCoreRuns(); core != nil {
+		activityOpts = append(activityOpts, handlers.WithActivityCoreRuns(core))
+	}
 	activityH := handlers.NewActivityHandler(s.activityService, s.storeForWiring(), activityOpts...)
 	// Typed-nil guard, as for mcFileIOPool below: s.opRegistry is a concrete
 	// pointer and a nil one boxed into the interface would pass the handler's
