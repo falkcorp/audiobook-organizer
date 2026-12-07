@@ -606,6 +606,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/core/v1/system/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query the system log journal, newest first
+         * @description Filters: level (debug, info, warn or error: that level and above; default debug), module, since and until (RFC 3339; since is inclusive, until exclusive; since after until is 422), q (a case-insensitive substring of the message). cursor is the next_cursor of a previous page; a cursor the journal did not issue is 400 invalid_cursor. limit defaults to 50 and is clamped to 1 to 1000. A caller without core:users.view is not served a record a module flags as naming another user's data, and sees user_id blank on the records it is served. With authentication disabled the route answers 403 interactive_required.
+         */
+        get: operations["core_listSystemLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/core/v1/tasks/counts": {
         parameters: {
             query?: never;
@@ -1282,6 +1302,22 @@ export type components = {
                 /** Format: date-time */
                 time: string;
                 trace_id: string;
+            }[];
+            next_cursor?: string;
+        };
+        "core.CursorPage_RecordView": {
+            items: null | {
+                attrs: {
+                    [key: string]: string;
+                };
+                level: string;
+                message: string;
+                module: string;
+                span_id?: string;
+                subsystem: string;
+                /** Format: date-time */
+                time: string;
+                trace_id?: string;
             }[];
             next_cursor?: string;
         };
@@ -2901,6 +2937,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["core.FactoryResetResponse"];
+                };
+            };
+            /** @description Problem */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["core.Problem"];
+                };
+            };
+        };
+    };
+    core_listSystemLogs: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                level?: string;
+                limit?: number;
+                module?: string;
+                q?: string;
+                since?: string;
+                until?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["core.CursorPage_RecordView"];
                 };
             };
             /** @description Problem */
