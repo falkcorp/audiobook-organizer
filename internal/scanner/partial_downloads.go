@@ -1,7 +1,7 @@
 // file: internal/scanner/partial_downloads.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3e7c91a4-5b20-4d68-8f13-a09c4d27b5e6
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 package scanner
 
@@ -580,10 +580,8 @@ func (d *scanDeferrals) noteUnreadable(path string) {
 
 // skipFolder reports whether folder belongs to an unfinished torrent and, when
 // it does, counts it as deferred. The caller `continue`s past it INSIDE its
-// folder loop and leaves the folder list itself intact: the resume checkpoint
-// (ScanRequest.ResumeFolderIdx / Checkpoint) is an index into that list, so
-// removing entries from it would make a resumed run's index point at a
-// different folder.
+// folder loop and records the folder as done for resume purposes, since the
+// next run looks at it again anyway.
 //
 // This is by content path, never by a torrent's save_path: a save_path is
 // shared with every finished torrent saved beside it.

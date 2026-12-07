@@ -1,7 +1,7 @@
 // file: internal/scanner/op_params.go
-// version: 1.2.0
+// version: 1.3.0
 // guid: b46c14ae-5979-4407-8149-e85b7a04dc2b
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package scanner
 
@@ -40,26 +40,20 @@ type LibraryScanParams struct {
 	// re-hash of it; these are now separable.
 	IncludeRootDir *bool `json:"include_root_dir,omitempty"`
 
-	// ResumeFolderIdx / ResumeItemOffset are written by the scan's own
+	// ResumeFolderPath / ResumeItemOffset are written by the scan's own
 	// Checkpoint calls and merged back into params by resumeRestart() before
 	// Run is re-invoked. They are not part of the public trigger payload -- a
 	// caller may set them, but normally they arrive only from a checkpoint.
-	ResumeFolderIdx  int `json:"resume_folder_idx,omitempty"`
-	ResumeItemOffset int `json:"resume_item_offset,omitempty"`
-
-	// ResumeFoldersFingerprint identifies the folder list ResumeFolderIdx was
-	// counted against; the scan discards a position whose fingerprint does not
-	// match the list it builds (scan_resume.go). Empty on a checkpoint written
-	// before it existed, which is discarded for the same reason.
-	ResumeFoldersFingerprint string `json:"resume_folders_fingerprint,omitempty"`
+	// The position is a folder path in the scan's sorted folder list, not an
+	// index into it (scanner.ScanCheckpoint says why).
+	ResumeFolderPath string `json:"resume_folder_path,omitempty"`
+	ResumeItemOffset int    `json:"resume_item_offset,omitempty"`
 }
 
 // LibraryScanCheckpoint is the state blob persisted mid-scan. Its JSON field
 // names must match LibraryScanParams exactly: resumeRestart() merges the blob
 // into the params object, so a mismatch silently resumes from zero.
 type LibraryScanCheckpoint struct {
-	ResumeFolderIdx  int `json:"resume_folder_idx"`
-	ResumeItemOffset int `json:"resume_item_offset"`
-
-	ResumeFoldersFingerprint string `json:"resume_folders_fingerprint"`
+	ResumeFolderPath string `json:"resume_folder_path"`
+	ResumeItemOffset int    `json:"resume_item_offset"`
 }
