@@ -1,7 +1,7 @@
 // file: internal/server/library_scan_probe_on_core_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 6e1a4c97-3d28-4f5b-9a70-b8c2e5d1f346
-// last-edited: 2026-12-07
+// last-edited: 2026-12-06
 
 package server
 
@@ -42,7 +42,7 @@ func TestCoreLibraryScanProbe_AsksForARunningScan(t *testing.T) {
 	c := &scanRunsClient{}
 	p := coreLibraryScanProbe{client: func() tasks.Client { return c }}
 	require.False(t, p.LibraryScanRunning())
-	require.Equal(t, []tasks.Kind{"books.library.scan"}, c.q.Kinds)
+	require.Equal(t, []tasks.Kind{"books.library.scan", "books.library.scan-full"}, c.q.Kinds, "the full sweep is a library scan too")
 	require.Equal(t, []tasks.RunState{tasks.StateRunning, tasks.StateStopping}, c.q.States)
 	require.Equal(t, 1, c.q.Limit)
 
