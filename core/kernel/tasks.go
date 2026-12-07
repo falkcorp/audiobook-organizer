@@ -1,7 +1,7 @@
 // file: core/kernel/tasks.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: c41f7a09-5d2e-4e83-b6a1-9a0d3f8e7c25
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/falkcorp/mediacore/audit"
+	"github.com/falkcorp/mediacore/events"
 	"github.com/falkcorp/mediacore/health"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
@@ -386,6 +387,7 @@ func (k *Kernel) constructTasks(ctx context.Context, defs []tasks.Definition) er
 		},
 		Health:  k.healthReg,
 		Metrics: ops,
+		Events:  k.taskEvents(),
 		Logger:  k.coreLog("tasks"),
 		Now:     bootClock(ctx),
 	})
@@ -692,4 +694,16 @@ func (k *Kernel) TaskRecord(ctx context.Context, id tasks.RunID) (tasks.RunRecor
 		return tasks.RunRecord{}, errors.New("kernel: no task store is open")
 	}
 	return k.tasks.stores.Runs.Get(ctx, id)
+}
+
+// taskEvents is where the executor publishes core.task.run-changed.v1,
+// core.task.log-appended.v1 and core.task.finished.v1 (05-events §5E.13,
+// F5-18): the bus scoped to core, which declares the three topics
+// (coreTopics). Nil when the bus is not wired: the executor then publishes
+// nothing. Books' Activity Log mirror subscribes to log-appended.
+func (k *Kernel) taskEvents() events.Publisher {
+	if k.events == nil {
+		return nil
+	}
+	return k.events.bus.Scope("core")
 }
