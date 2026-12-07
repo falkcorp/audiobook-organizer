@@ -1,7 +1,7 @@
 // file: core/kernel/dryrun.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: f63ab3a5-e55e-4498-a2d2-ffd73ac392be
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -486,6 +486,10 @@ func (s *recordingSink) Quarantine(key, raw []byte, reason string) error {
 }
 
 func (s *recordingSink) Batch() *storage.Batch { return s.w.Batch() }
+
+// Flush forwards to the run's own writer, so a step that flushes in a dry run
+// commits into the scratch copy as it would in the boot.
+func (s *recordingSink) Flush(ctx context.Context) error { return s.w.Flush(ctx) }
 
 // discardSink is --estimate's StepWriter: it counts and discards.
 type discardSink struct {

@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/rig_test.go
-// version: 1.7.0
+// version: 1.8.0
 // guid: d82c4a15-9e63-4f07-b1a9-7035e8c6f241
 // last-edited: 2026-12-07
 
@@ -107,6 +107,10 @@ type lazyImporter struct {
 	clocks map[tasks.Kind]int
 	// stamps counts the StampView calls per kind.
 	stamps map[tasks.Kind]int
+	// runData counts the RunData calls; onRunData, when set, runs before each
+	// and can fail it (a crash between a big run's batches).
+	runData   int
+	onRunData func(tasks.RunID, tasks.RunData) error
 }
 
 func (l *lazyImporter) bind(ks storage.Keyspace) {
@@ -138,7 +142,21 @@ func (l *lazyImporter) Run(ctx context.Context, b *storage.Batch, r tasks.RunRec
 }
 
 func (l *lazyImporter) RunData(ctx context.Context, b *storage.Batch, id tasks.RunID, d tasks.RunData) error {
+	l.mu.Lock()
+	l.runData++
+	hook := l.onRunData
+	l.mu.Unlock()
+	if hook != nil {
+		if err := hook(id, d); err != nil {
+			return err
+		}
+	}
 	return l.get().RunData(ctx, b, id, d)
+}
+
+// ImportedRun forwards tasks.ImportedRunReader, as the kernel's importer does.
+func (l *lazyImporter) ImportedRun(ctx context.Context, b *storage.Batch, id tasks.RunID) (tasks.RunRecord, bool, error) {
+	return l.get().(tasks.ImportedRunReader).ImportedRun(ctx, b, id)
 }
 
 func (l *lazyImporter) clockCalls(k tasks.Kind) int {
@@ -223,6 +241,8 @@ type rig struct {
 	parallelism func(*datamigrate.DataMigration)
 	imp         *lazyImporter
 	logs        *lockedBuffer
+	// runBatch is Config.RunBatchBytes (0: the default).
+	runBatch int
 	// legacy is books' legacy range of the booted store, bound between Prepare
 	// and Migrate (Config.Legacy).
 	legacy   atomic.Pointer[storage.LegacyRange]
@@ -403,6 +423,7 @@ func (r *rig) config() m4.Config {
 		},
 		ViewOf:           r.viewOfOrDefault(),
 		ScanStandDownKey: scanKey,
+		RunBatchBytes:    r.runBatch,
 		StampAt:          stampAt,
 		Location:         cmp.Or(r.zone, gotham),
 		Reconcile: func(ctx context.Context) (m4.Reconciled, error) {

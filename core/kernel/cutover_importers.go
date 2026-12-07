@@ -1,7 +1,7 @@
 // file: core/kernel/cutover_importers.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 6f2b8d41-a903-4c7e-b5d8-1e9a07c3f562
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -400,6 +400,20 @@ func (t lateTasks) RunData(ctx context.Context, b *storage.Batch, id tasks.RunID
 		return err
 	}
 	return imp.RunData(ctx, b, id, d)
+}
+
+// ImportedRun forwards tasks.ImportedRunReader. The native importer is one;
+// an importer that is not has imported nothing a step could read back.
+func (t lateTasks) ImportedRun(ctx context.Context, b *storage.Batch, id tasks.RunID) (tasks.RunRecord, bool, error) {
+	imp, err := t.get()
+	if err != nil {
+		return tasks.RunRecord{}, false, err
+	}
+	rd, ok := imp.(tasks.ImportedRunReader)
+	if !ok {
+		return tasks.RunRecord{}, false, nil
+	}
+	return rd.ImportedRun(ctx, b, id)
 }
 
 func (t lateTasks) Clock(ctx context.Context, b *storage.Batch, k tasks.Kind, c tasks.Clock) error {
