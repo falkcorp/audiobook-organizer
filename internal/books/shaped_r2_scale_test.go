@@ -1,5 +1,5 @@
 // file: internal/books/shaped_r2_scale_test.go
-// version: 0.2.2
+// version: 0.2.3
 // guid: 2e6a40b9-7d13-4c85-b9f0-d58c14a7e362
 // last-edited: 2026-12-07
 
@@ -85,6 +85,7 @@ var shapedR2BootWritten = map[string]shapedR2BootMay{
 	"c/tasks/ix/state":  {Removed: shapedR2InFlightRuns, Why: "the state index row of each run the resume sweep moves"},
 	"c/tasks/def":       {Changed: shapedR2Unbounded, Why: "the kernel rewrites a kind's definition snapshot whose stored bytes differ from the build's (core/kernel tasks.go upsertDefinitions)"},
 	"c/tasks/standdown": {Removed: 1, Why: "the stand-down marker the fixture holds, consulted and cleared by the resume sweep"},
+	"c/tasks/debounce":  {Removed: shapedR2Unbounded, Why: "debounceReload flushes the held arrivals the store carries (core/internal/executor/debounce.go): the flush deletes each kind's rows in the batch that inserts its run; which rows a boot gets to flush before it stops depends on the window and the wall clock"},
 	"c/tasks/sched":     {Changed: shapedR2Unbounded, Why: "the scheduler advances the clock of each kind that falls due during the boot (core/tasks native.go nativeClocks.Advance); which kinds are due depends on the wall clock"},
 }
 
