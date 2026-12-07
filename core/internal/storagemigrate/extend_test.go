@@ -1,7 +1,7 @@
 // file: core/internal/storagemigrate/extend_test.go
-// version: 1.0.0
+// version: 1.1.0
 // guid: 2c7a41d8-95b3-4e0f-8d61-0b9f3e5a7c14
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package storagemigrate_test
 
@@ -310,5 +310,59 @@ func TestChunkLoopThatStallsStopsExtending(t *testing.T) {
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("boot error = %v, want the start budget's deadline", err)
+	}
+}
+
+// TestStepExtendsPerProgressUnit: a Step is handed a context whose
+// startprogress.Report asks for start time, from whichever goroutine raises
+// it, never two at once. A Step that scales with the library before it
+// writes (M4's first Step runs HEAD's whole-store reconcile on page-walk
+// workers) is otherwise silent until its chunk commits.
+func TestStepExtendsPerProgressUnit(t *testing.T) {
+	e := newEnv(t, 8)
+	x := &extensions{t: t}
+	m := recount(sequential())
+	inner := m.Step
+	var first atomic.Bool
+	m.Step = func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+		if first.CompareAndSwap(false, true) {
+			var wg sync.WaitGroup
+			for range 4 {
+				wg.Go(func() {
+					for range 5 {
+						startprogress.Report(ctx)
+					}
+				})
+			}
+			wg.Wait()
+		}
+		return inner(ctx, kv, w)
+	}
+	e.mustBoot(e.runner(storagemigrate.Options{ExtendStart: x.call}, m))
+	if got := x.count(" step"); got != 20 {
+		t.Fatalf("20 units raised by one Step on 4 goroutines: %d step requests, want 20: %q", got, x.steps)
+	}
+}
+
+// TestFlushExtends: each StepWriter.Flush a cutover Step commits asks for
+// start time, so a Step that writes one source row's data in many portions
+// (M4's big run) is never silent for longer than one portion.
+func TestFlushExtends(t *testing.T) {
+	cut := gothamCutover()
+	cut.Rows = 12
+	e := &env{t: t, fs: newMem(), owners: cutoverOwners(cut)}
+	cut.Seed(t, e.fs)
+	x := &extensions{t: t}
+	m := datamigrate.DataMigration{ID: "gotham.cutover", Owner: "gotham", Source: []storage.Range{keyRange("case:", "case;")},
+		Parallelism: sequential(), Mode: datamigrate.BootBlocking, Compat: storage.Breaking, Cutover: true,
+		Step: func(ctx context.Context, kv storage.KV, w *datamigrate.StepWriter) error {
+			if err := w.Delete(kv.Key); err != nil {
+				return err
+			}
+			return w.Flush(ctx)
+		}}
+	e.mustBoot(e.runner(storagemigrate.Options{ExtendStart: x.call}, m))
+	if got := x.count(" flush"); got != 12 {
+		t.Fatalf("12 flushes: %d flush requests, want 12: %q", got, x.steps)
 	}
 }
