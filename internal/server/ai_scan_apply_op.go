@@ -1,7 +1,7 @@
 // file: internal/server/ai_scan_apply_op.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 2d9f4b80-7a13-4c65-8e0b-5f31a6c92d74
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // ai_scan_apply_op registers ai.author-scan-apply: the op behind "Apply selected"
 // in the Authors & series lane's AI scans sub-view. Until 2026-10-13 that button
@@ -688,10 +688,6 @@ func (s *Server) aiScanApplyNative(deps t7Deps, sched func(tasks.Kind) *tasks.Sc
 			return *report, err
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAIScanApplyOp(reg) })
 }
 
 // journalAppliedResult writes the ledger note that ties an applied scan result to

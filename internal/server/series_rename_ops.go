@@ -1,7 +1,7 @@
 // file: internal/server/series_rename_ops.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: f9b6a9b0-62cc-40eb-8c93-e281b6dce050
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // series_rename_ops registers entities.series-rename, the queued operation
 // behind PUT /series/:id/name and PATCH /series/:id. Both endpoints used to
@@ -385,8 +385,4 @@ func (s *Server) seriesRenameNative(deps t7Deps, sched func(tasks.Kind) *tasks.S
 			return struct{}{}, seriesRenameCore(p, seriesRenameEnv{t7Env: t7NativeEnv(rc), Store: deps.Store, Writer: w})
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterSeriesRenameOp(reg) })
 }

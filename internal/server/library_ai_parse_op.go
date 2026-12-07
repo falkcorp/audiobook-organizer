@@ -1,7 +1,7 @@
 // file: internal/server/library_ai_parse_op.go
-// version: 1.5.0
+// version: 1.5.1
 // guid: 60e01771-b827-4cf4-b3db-0b4b00bc9389
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package server
 
@@ -279,8 +279,4 @@ func (s *Server) RegisterLibraryAIParseOp(reg *opsregistry.Registry) error {
 		return nil
 	})
 	return nil
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibraryAIParseOp(reg) })
 }

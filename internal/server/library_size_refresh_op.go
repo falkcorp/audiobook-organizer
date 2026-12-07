@@ -1,7 +1,7 @@
 // file: internal/server/library_size_refresh_op.go
-// version: 1.2.0
+// version: 1.2.1
 // guid: 9f1c2d3e-4b5a-6c7d-8e9f-0a1b2c3d4e5f
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // library.size-refresh: walks the library root + import-path trees to
 // recompute physical on-disk sizes. Runs nightly via the maintenance
@@ -127,8 +127,4 @@ func (s *Server) librarySizeRefreshNative(deps t7Deps, sched func(tasks.Kind) *t
 			return struct{}{}, librarySizeRefreshCore(rc.Context(), env)
 		},
 	})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterLibrarySizeRefreshOp(reg) })
 }

@@ -1,12 +1,12 @@
 // file: internal/server/entities_ops.go
-// version: 1.19.0
+// version: 1.19.1
 // guid: 3f7e2a91-b4c6-4d85-9e13-7a2f10c84d32
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // entities_ops registers the UOS-02 OperationDefs for author entity
-// operations: author-merge and resolve-production-author. Each def is
-// registered via addOpRegistrar in init(), so no edits to server.go are
-// required.
+// operations: author-merge and resolve-production-author. Production stopped
+// registering them at the tasks flip (F5-18 step 4b); only this package's
+// HEAD-mode test fixtures do (head_op_registrars_test.go).
 
 package server
 
@@ -1053,11 +1053,6 @@ func assignResolvedAuthorPreservingRecord(store authorAssignStore, bookID string
 		slog.Warn("resolve-production-author: failed to rewrite book_authors join", "book", bookID, "err", passErr)
 	}
 	return nil
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAuthorMergeOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterResolveProductionAuthorOp(reg) })
 }
 
 // replaceAuthorCredit returns credits with every credit of fromID removed and
