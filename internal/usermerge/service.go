@@ -1,7 +1,7 @@
 // file: internal/usermerge/service.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: 7b3e91d4-2c58-4a07-b6f1-0e94d5a8c3b2
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 // Package usermerge is the admin "merge user B into user A" tool: it plans a
 // merge of one account's per-user data into another (a read-only preview with a
@@ -128,7 +128,28 @@ type Service struct {
 	// identityFlipped reports whether the store is at or past books' identity
 	// level (F4-08 A9); nil is HEAD's answer, false.
 	identityFlipped func() bool
+	activeRuns      func() ([]ActiveRun, error)
 	log             logger.Logger
+}
+
+// ActiveRun is one queued, waiting or running core task run, as the merge's
+// active-work refusal reads it (WithActiveRuns).
+type ActiveRun struct {
+	ID          string
+	Kind        string
+	ActorUserID string
+	Params      string
+}
+
+// RunKind is the core task kind a merge runs as (rule R3 of OpDefID): the merge's
+// own run is exempt from the active-work refusal.
+const RunKind = "books." + OpDefID
+
+// WithActiveRuns sets the reader of core's live task runs. Under the tasks flip
+// every new run is core's and HEAD's operation index holds none of them, so the
+// refusal for work queued or running for the absorbed account reads both.
+func WithActiveRuns(f func() ([]ActiveRun, error)) Option {
+	return func(s *Service) { s.activeRuns = f }
 }
 
 // Option configures a Service.
