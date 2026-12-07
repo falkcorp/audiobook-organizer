@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/gated_engine.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9e41c7b3-5a28-4d06-8f1e-6b2d3c90a7e5
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -38,6 +38,12 @@ import (
 // GateableEngine is the live engine's calls a GatedEngine forwards: every
 // WriteEngine method and AcoustID's scan. *dedup.Engine satisfies it.
 type GateableEngine interface {
+	GateableScans
+	GateableEmbeds
+}
+
+// GateableScans is the engine's scan, rescore, resolve and drain calls.
+type GateableScans interface {
 	PurgeStaleCandidates(ctx context.Context) (int, error)
 	AutoResolveCertain(ctx context.Context, apply bool, maxMerges, sampleCap int) (dedupengine.AutoResolveResult, error)
 	FullScan(ctx context.Context, progress func(phase string, done, total int)) error
@@ -45,6 +51,11 @@ type GateableEngine interface {
 	BookSignatureScan(ctx context.Context, progress func(done, total int)) error
 	DrainStaleCandidates(ctx context.Context, opID string, apply bool, progress dedupengine.DrainStaleProgressFunc) (*dedupengine.DrainStaleResult, error)
 	CheckBook(ctx context.Context, bookID string) (bool, error)
+	AcoustIDScan(ctx context.Context, progress func(done, total int)) error
+}
+
+// GateableEmbeds is the engine's embedding and LLM review calls.
+type GateableEmbeds interface {
 	EmbedBook(ctx context.Context, bookID string) (dedupengine.EmbedStatus, error)
 	EmbedBooksAsync(ctx context.Context) (batchID string, count int, err error)
 	EmbedConcurrency(fallback int) int
@@ -53,7 +64,6 @@ type GateableEngine interface {
 	ScorePairsForBook(ctx context.Context, aID string, inputs []dedupengine.RescorePairInput) ([]dedupengine.RescorePairResult, error)
 	LLMReviewConfigured() bool
 	RunLLMReviewWithHooks(ctx context.Context, hooks dedupengine.LLMReviewHooks) error
-	AcoustIDScan(ctx context.Context, progress func(done, total int)) error
 }
 
 var _ GateableEngine = (*dedupengine.Engine)(nil)
