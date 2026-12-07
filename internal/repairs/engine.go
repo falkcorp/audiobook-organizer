@@ -1,7 +1,7 @@
 // file: internal/repairs/engine.go
-// version: 1.28.1
+// version: 1.28.2
 // guid: 9b3e7f40-2d15-4a86-9c1f-6e0a4d8b7c25
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -23,7 +23,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/metrics"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opswriter"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -81,7 +81,7 @@ type PlanDeps struct {
 // (reading each row's books and files; a read failure marks the row
 // SkipGuardUnreadable), sorts the rows by id and tallies them. Read-only:
 // it takes no stand-down and runs during a library.scan.
-func RunPlan(ctx context.Context, f Fixer, params json.RawMessage, deps PlanDeps, reporter registry.Reporter) (*PlanResult, error) {
+func RunPlan(ctx context.Context, f Fixer, params json.RawMessage, deps PlanDeps, reporter Reporter) (*PlanResult, error) {
 	// Per-fixer wall time. operation_duration_seconds{type="repairs.plan"} pools
 	// every fixer under one label; this is the series that tells them apart.
 	defer func(start time.Time) {
@@ -118,13 +118,13 @@ func RunPlan(ctx context.Context, f Fixer, params json.RawMessage, deps PlanDeps
 	paths := NewPathResolver()
 	// Each worker writes only rows[i] for its own i: no two workers share a
 	// row, so the slice needs no lock.
-	gerr := registry.RunItems(ctx, reporter, idx, func(_ context.Context, i int) error {
+	gerr := taskkit.RunItems(ctx, reporter, idx, func(_ context.Context, i int) error {
 		defer done.Add(1)
 		guardPlanRow(f, deps.Guard, deps.Tags, deps.Series, paths, &rows[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: conc,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("Guarding rows %d/%d", done.Load(), total) },
 	})
@@ -559,7 +559,7 @@ const defaultApplyConcurrency = 4
 // aborted_standdown_lost) and ErrStandDownLost is returned with it; the
 // caller persists the result before returning the error.
 func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, rowIDs []string,
-	dryRun bool, deps ApplyDeps, reporter registry.Reporter) (*ApplyResult, error) {
+	dryRun bool, deps ApplyDeps, reporter Reporter) (*ApplyResult, error) {
 	defer func(start time.Time) {
 		metrics.ObserveFixerDuration(f.ID(), metrics.FixerPhaseApply, time.Since(start))
 	}(time.Now())
@@ -762,7 +762,7 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 	if conc <= 0 {
 		conc = defaultApplyConcurrency
 	}
-	runErr := registry.RunItems(ctx, reporter, parts, func(pctx context.Context, part []Row) error {
+	runErr := taskkit.RunItems(ctx, reporter, parts, func(pctx context.Context, part []Row) error {
 		for _, planned := range part {
 			// Cancel is checked before EVERY row, not only between partitions:
 			// a partition can be hundreds of rows, and the 2026-10-01 apply
@@ -778,9 +778,9 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 			done.Add(1)
 		}
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: conc,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, _ int) string {
 			return fmt.Sprintf("Rows %d/%d (%d settled before a restart)", done.Load(), len(selected), len(resumed))
@@ -838,7 +838,7 @@ func RunApply(ctx context.Context, f Fixer, plan *PlanResult, planOpID string, r
 }
 
 func applyOne(ctx context.Context, f Fixer, params json.RawMessage, planned Row, owner, dryRun bool,
-	deps ApplyDeps, holder string, held bool, lost *atomic.Bool, reporter registry.Reporter) RowResult {
+	deps ApplyDeps, holder string, held bool, lost *atomic.Bool, reporter Reporter) RowResult {
 	out := RowResult{RowID: planned.RowID}
 	if owner {
 		out.OwnerUserID = deps.Owner.UserID
@@ -1004,7 +1004,7 @@ type AfterApplier interface {
 
 // runAfterApply hands an AfterApplier fixer the books of the applied rows. A
 // failure is recorded on the result and logged; it fails no row.
-func runAfterApply(ctx context.Context, f Fixer, byID map[string]*Row, results []RowResult, res *ApplyResult, reporter registry.Reporter) {
+func runAfterApply(ctx context.Context, f Fixer, byID map[string]*Row, results []RowResult, res *ApplyResult, reporter Reporter) {
 	aa, ok := f.(AfterApplier)
 	if !ok {
 		return

@@ -1,7 +1,7 @@
 # file: internal/plugins/maintenance/testdata/fixer_stores_allowlist.txt
-# version: 1.4.1
+# version: 1.4.2
 # guid: 6a3e8d21-9c47-4f15-b2e0-1d7c5a9f3b68
-# last-edited: 2026-12-05
+# last-edited: 2026-12-07
 #
 # Reviewed exceptions for TestFixerStores_NoFixerReachesAStoreExceptThroughTheShell
 # (fixer_stores_guard_test.go; the pass is tools/fixerstores).
@@ -57,6 +57,6 @@ unresolved (*duplicateCopiesFixer).detailVia -> (github.com/falkcorp/audiobook-o
 unresolved (*fragmentFixer).retire -> github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.retireIntoITunesDatabaseOnly [field fragmentFixer.now] # f.now, the clock: time.Now from newFragmentFixer
 unresolved (*fragmentFixer).hashCopyGate -> github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.fileSig [field fragmentFixer.statFn] # f.statFn: os.Stat from newFragmentFixer
 unresolved (*retiredRun).ownerManual -> github.com/falkcorp/audiobook-organizer/internal/repairs.GuardOwnerManualBooks [field retiredRun.series] # r.series: the series-name lookup retiredShared builds with repairs.SeriesNamesFrom over a series listing read when the run's shared state is built
-unresolved (*vgPrimaryFixer).Plan -> (*github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.Plugin).versionGroupPrimaryRepair [result of (*vgPrimaryFixer).prober] # f.prober(...): f.probe when a test set one, else versionprimary.FFprobeChapterCounter, an ffprobe counter that reads no store
+unresolved (*vgPrimaryFixer).Plan -> github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.versionGroupPrimaryRepairIn [result of (*vgPrimaryFixer).prober] # f.prober(...): f.probe when a test set one, else versionprimary.FFprobeChapterCounter, an ffprobe counter that reads no store
 unresolved (*vgPrimaryFixer).Replan -> (*github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.vgApplier).planGroup [load of versionprimary.Loader] # a Loader literal whose Probe is f.prober(...): f.probe when a test set one, else the ffprobe counter, which reads no store
 unresolved titleRepairCore$2 -> github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance.decideTitleRepair [field titleRepairEnv.AgreedTitle] # env.AgreedTitle: the CONS-17b all-chapters-agree tag read (metadata.AgreedChapterTitle), a read of the files in one directory that touches no store; HEAD sets it to that reader and the native shell takes it from t6g7Deps.AgreedChapterTitle

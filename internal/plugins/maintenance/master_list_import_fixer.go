@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/master_list_import_fixer.go
-// version: 1.6.0
+// version: 1.6.1
 // guid: 4b0c5f4a-6d0a-4f0e-9d8e-3f1f7a9a52c1
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -24,8 +24,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/masterlist"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -343,7 +343,7 @@ func (f *masterListImportFixer) elsewhereFor(ctx context.Context) *mlElsewhereIn
 
 // Plan matches every list row against the library, then decides each matched
 // or unmatched-for-good row against the target user's state. Read-only.
-func (f *masterListImportFixer) Plan(ctx context.Context, raw json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *masterListImportFixer) Plan(ctx context.Context, raw json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	store, us, lists, ext, err := f.depsVia(f.p.fixerStores(ctx))
 	if err != nil {
 		return nil, err
@@ -373,13 +373,13 @@ func (f *masterListImportFixer) Plan(ctx context.Context, raw json.RawMessage, r
 	// Each worker writes only outcomes[i] for its own i; the library, the
 	// merge journals and the store are read-only. Groups are disjoint sets of
 	// input rows, so no two workers ever plan the same row.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(groups)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(groups)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		outcomes[i] = m.outcome(groups[i].Row)
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: arsPlanWorkers,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		// Label runs inside the workers: it reads only the atomic.
 		Label: func(_, total int) string { return fmt.Sprintf("List rows %d/%d", done.Load(), total) },
 	})
@@ -411,13 +411,13 @@ func (f *masterListImportFixer) Plan(ctx context.Context, raw json.RawMessage, r
 		}
 	}
 	var decided atomic.Int64
-	runErr = registry.RunItems(ctx, rep, decide, func(_ context.Context, i int) error {
+	runErr = taskkit.RunItems(ctx, rep, decide, func(_ context.Context, i int) error {
 		defer decided.Add(1)
 		rows[i] = d.decide(rows[i], states[i])
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: arsPlanWorkers,
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Deciding %d/%d", decided.Load(), total) },
 	})
 	if runErr != nil {
@@ -446,7 +446,7 @@ var mlGlobalFlags = []string{mlFlagDuplicateTgt, mlFlagPossibleDup}
 // change in any of it changes the fingerprint (changed_since_plan). The list
 // itself is not re-read: the row stored the list row it was planned from, so a
 // list deleted or pruned since cannot break a pending apply.
-func (f *masterListImportFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *masterListImportFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	if planned.Skipped != "" {
 		return planned, nil // not applicable: nothing to re-check
 	}

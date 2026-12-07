@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g7.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 8e3a5d17-2c94-4b60-a1f8-6d07c9e4b352
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/repairs"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 
@@ -155,7 +156,7 @@ type t6g7ItemsFunc func(ctx context.Context, par tasks.Parallelism, n int, o t6g
 // worker count the parallelism names, or the loop's own HeadWorkers when set
 // (RunItems clamps below 1 up to 1, so a Sequential parallelism is the plain
 // loop it was).
-func t6g7HeadItems(rep sdk.Reporter) t6g7ItemsFunc {
+func t6g7HeadItems(rep taskkit.ItemsReporter) t6g7ItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, o t6g7ItemsOptions, fn func(ctx context.Context, i int) error) error {
 		idx := make([]int, n)
 		for i := range idx {
@@ -242,6 +243,50 @@ func t6g7HeadEnv(rep opsregistry.Reporter, live bool) t6g7Env {
 		Touch:     func() { opsregistry.TouchLiveness(rep) },
 		Reporter:  rep,
 	}
+}
+
+// t6g7RepairsEnv fills the env from a repairs fixer's Reporter, for a fixer
+// whose Plan runs a group 7 core (version-group-primary's). Its loop is HEAD's
+// pool over that reporter; it has no result document, checkpoint or stand-down
+// (a plan is a dry run), and the run's logger and id are the reporter's when
+// it can name them.
+func t6g7RepairsEnv(ctx context.Context, rep repairs.Reporter, live bool) t6g7Env {
+	logger := slog.Default()
+	if l, ok := rep.(interface{ Logger() *slog.Logger }); ok {
+		logger = l.Logger()
+	}
+	opID := ""
+	if o, ok := rep.(interface{ OpID() string }); ok {
+		opID = o.OpID()
+	}
+	touch := func() {
+		if t, ok := rep.(interface{ TouchLiveness() }); ok {
+			t.TouchLiveness()
+		}
+	}
+	e := t6g7Env{
+		Live: live,
+		Log: func(level slog.Level, msg string, attrs ...slog.Attr) {
+			_ = rep.Log(level, msg, attrs...)
+		},
+		Progress: func(current, total int, msg string) {
+			_ = rep.UpdateProgress(current, total, msg)
+		},
+		Canceled: func() bool { return ctx.Err() != nil },
+		Logger:   logger,
+		OpID:     opID,
+		Items:    t6g7HeadItems(rep),
+		SetItem:  rep.SetCurrentItem,
+		Touch:    touch,
+	}
+	e.Reporter = t6g7ReporterSink{
+		progress: e.Progress,
+		touch:    touch,
+		log:      e.Log,
+		logger:   e.Logger,
+		canceled: e.Canceled,
+	}
+	return e
 }
 
 // t6g7NativeEnv fills the env from the native run.
