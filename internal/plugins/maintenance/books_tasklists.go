@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/books_tasklists.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 44996765-6630-4d30-9d92-103b7d071370
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -183,7 +183,9 @@ func BooksTaskLists(in BooksTaskInputs) ([]tasks.Definition, error) {
 	out = append(out, p.t6g2Kinds(newT6G2Deps(in.G2Source, in.G2Host, in.RootDir), in.Schedules)...)
 	out = append(out, p.t6g3Kinds(newT6G3Deps(in.G3Source, in.G3Host, in.GuardTags, in.StandDownKey, in.Runs), in.Schedules)...)
 
-	g4, err := t6g4Kinds(newT6G4Deps(in.Ops, in.G4Host, in.StandDownKey), in.Schedules)
+	g4deps := newT6G4Deps(in.Ops, in.G4Host, in.StandDownKey)
+	g4deps.GuardTags = in.GuardTags
+	g4, err := t6g4Kinds(g4deps, in.Schedules)
 	if err != nil {
 		return nil, fmt.Errorf("maintenance group 4: %w", err)
 	}

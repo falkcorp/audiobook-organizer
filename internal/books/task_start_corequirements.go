@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements.go
-// version: 1.0.4
+// version: 1.0.5
 // guid: 6d8e2b47-1f93-4c05-a7e6-3b9d0c5f8a21
 // last-edited: 2026-12-07
 
@@ -182,6 +182,7 @@ var booksStartCoRequirements = []tasks.StartCoRequirement{
 	{Kind: "books.maintenance.bulk-deluge-import", Need: floorScan},
 	{Kind: "books.maintenance.bulk-write-back", Need: floorScan},
 	{Kind: "books.maintenance.chapters-backfill", Need: floorScan},
+	{Kind: "books.maintenance.chapters-verify", Need: floorScan},
 	{Kind: "books.maintenance.cleanup-activity-log", None: reasonSettingsRoute},
 	{Kind: "books.maintenance.cleanup-empty-folders", Need: floorScan},
 	{Kind: "books.maintenance.cleanup-old-backups", None: reasonSettingsRoute},

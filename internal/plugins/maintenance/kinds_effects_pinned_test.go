@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_effects_pinned_test.go
-// version: 1.1.15
+// version: 1.1.16
 // guid: bbc0869b-3caf-4c34-96f7-b5383fa30423
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -129,6 +129,7 @@ var t6KindEffectsPinned = map[tasks.Kind]t6EffectsPin{
 	"books.maintenance.temp-file-cleanup":                  {writes: "activity files", reads: "", deletes: ""},
 	"books.maintenance.tombstone-cleanup":                  {writes: "authors", reads: "", deletes: ""},
 	"books.maintenance.transcode-temp-cleanup":             {writes: "files", reads: "", deletes: ""},
+	"books.maintenance.chapters-verify":                    {writes: "ai_journal", reads: "", deletes: ""},
 	"books.maintenance.transcribe-book-intros":             {writes: "ai_journal book_files books files indexes metadata_cache", reads: "", deletes: ""},
 	"books.maintenance.transcribe-file-intros":             {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""}, // F5-18h: a parent; HEAD's declaration, it HOLDS nothing (Subjects), see batchParentHolds
 	"books.maintenance.transcribe-file-intros.batch":       {writes: "book_files books indexes metadata_cache", reads: "", deletes: ""},

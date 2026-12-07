@@ -1,5 +1,5 @@
 // file: internal/books/task_start_corequirements_test.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 8f4a2c61-3b7e-4d19-a5c8-2e6f0d9b7a34
 // last-edited: 2026-12-07
 
@@ -73,6 +73,7 @@ var escalatedEnqueuePairs = []string{
 // count as HEAD-started. The oracle cannot be re-recorded: the maintenance
 // plugin's HEAD defs left production at F5-18 step 4c.
 var headDefsAfterR0 = map[string][]string{
+	"maintenance.chapters-verify":           {"settings.manage"},
 	"maintenance.name-identifiers-backfill": {"settings.manage"},
 }
 
