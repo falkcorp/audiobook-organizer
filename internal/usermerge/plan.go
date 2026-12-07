@@ -1,7 +1,7 @@
 // file: internal/usermerge/plan.go
-// version: 1.2.4
+// version: 1.2.5
 // guid: c4a82f17-5d93-4e60-9b2a-71f3d0e86a45
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 package usermerge
 
@@ -450,7 +450,9 @@ func summarize(u *database.User) AccountSummary {
 
 // refuseForActiveOps refuses while a queued or running operation names the
 // absorbed account (in its params or as its actor): it would write under an id
-// the merge is about to retire. The merge's own operation is exempt.
+// the merge is about to retire. The merge's own operation is exempt. Both HEAD's
+// active index and core's live runs (WithActiveRuns) are read; a failed read of
+// either is an error, never "nothing is running".
 func (s *Service) refuseForActiveOps(p *Plan, absorbedID string) error {
 	rows, err := s.store.ListActiveOperationsV2()
 	if err != nil {
@@ -462,6 +464,21 @@ func (s *Service) refuseForActiveOps(p *Plan, absorbedID string) error {
 		}
 		if (r.ActorUserID != nil && *r.ActorUserID == absorbedID) || strings.Contains(r.Params, absorbedID) {
 			p.Refusals = append(p.Refusals, fmt.Sprintf("operation %s (%s) is queued or running for the account to merge away; wait for it or cancel it", r.ID, r.DefID))
+		}
+	}
+	if s.activeRuns == nil {
+		return nil
+	}
+	runs, err := s.activeRuns()
+	if err != nil {
+		return fmt.Errorf("list active task runs: %w", err)
+	}
+	for _, r := range runs {
+		if r.Kind == RunKind {
+			continue
+		}
+		if r.ActorUserID == absorbedID || strings.Contains(r.Params, absorbedID) {
+			p.Refusals = append(p.Refusals, fmt.Sprintf("operation %s (%s) is queued or running for the account to merge away; wait for it or cancel it", r.ID, r.Kind))
 		}
 	}
 	return nil
