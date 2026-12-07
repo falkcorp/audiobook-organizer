@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/fingerprint_resetter_capability_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 3a7f5e91-8b26-4c04-97d1-5e8a2b4f6c73
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -64,7 +64,7 @@ func (busyResetStore) ClearAllAcoustIDFingerprints(context.Context, int, func(in
 // reset again, and does not claim the rescan was withheld: the reset endpoint
 // queues the rescan behind the reset either way.
 func TestResetAll_BusyRowsAreReportedNotFatal(t *testing.T) {
-	p := &Plugin{store: busyResetStore{}}
+	p := &headPlugin{store: busyResetStore{}}
 	r := &resetAllTestReporter{}
 	if err := p.runResetAll(context.Background(), nil, r); err != nil {
 		t.Fatalf("runResetAll = %v, want nil: busy rows are reported, not fatal", err)

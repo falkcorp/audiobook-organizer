@@ -1,20 +1,17 @@
 // file: internal/plugins/acoustid/scan.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: e5f6a7b8-c9d0-1234-def0-123456789abc
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // scanKind is rule R3's native kind for acoustid.scan.
@@ -44,47 +41,6 @@ type scanEnv struct {
 // scan left. HEAD stored no result, so its shell drops it.
 type scanResult struct {
 	PendingCandidates int `json:"pending_candidates"`
-}
-
-func (p *Plugin) scanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.scan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "AcoustID fingerprint scan",
-		Description:     scanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout:         6 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runAcoustIDScan,
-	}
-}
-
-func (p *Plugin) runAcoustIDScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := scanCore(ctx, p.headScanEnv(reporter))
-	return err
-}
-
-// headScanEnv is HEAD's env for the scan. A plugin with no engine or no
-// embedding store hands the core a nil interface (not a typed-nil pointer in
-// one), which the core refuses (engine) or skips (candidates) as HEAD did.
-func (p *Plugin) headScanEnv(reporter sdk.Reporter) scanEnv {
-	env := scanEnv{kindEnv: headEnv(reporter, true)}
-	if p.engine != nil {
-		env.Engine = p.engine
-	}
-	if p.embeddingStore != nil {
-		env.Candidates = p.embeddingStore
-	}
-	return env
 }
 
 // scanCore is the body of runAcoustIDScan, shared by both shells.

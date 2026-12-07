@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_env_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 30b2d5b5-74f3-4f62-9d7f-9a4f741e03c1
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -9,17 +9,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/falkcorp/mediacore/tasks"
-	"github.com/falkcorp/mediacore/tasks/taskstest"
 	"github.com/stretchr/testify/require"
 
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/tasks"
+	"github.com/falkcorp/mediacore/tasks/taskstest"
 )
 
 // envRC is a native run on a kindHost with the given mode.
@@ -271,7 +269,6 @@ func TestAcoustidEnv_HeadEnvNilReporterIsHookless(t *testing.T) {
 	require.True(t, e.Live)
 	require.Nil(t, e.Progress)
 	require.Nil(t, e.Items)
-	require.Nil(t, e.Reporter)
 	require.False(t, headEnv(nil, false).Live)
 }
 
@@ -307,51 +304,6 @@ func TestAcoustidEnv_NativeItemProgressIsANoteOnly(t *testing.T) {
 	e.ItemProgress(8, 9, "")
 	require.Empty(t, h.bars(), "no bar frame")
 	require.Equal(t, []string{"fixed=7 failed=0"}, h.allNotes())
-}
-
-func TestAcoustidEnv_ReporterSinkOptionalHooks(t *testing.T) {
-	var s reporterSink
-
-	require.NoError(t, s.UpdateProgress(1, 2, "no hook set is not an error"))
-	require.NotNil(t, s.Logger(), "a sink with no logger discards")
-	s.Logger().Info("goes nowhere")
-	require.NoError(t, s.Log(slog.LevelInfo, "also nowhere", slog.String("k", "v")))
-	require.False(t, s.IsCanceled())
-	require.ErrorContains(t, s.Checkpoint(struct{}{}), "checkpoint is not available")
-	require.ErrorContains(t, s.Trigger(context.Background(), "event", nil), "not available in this run")
-	s.SetCurrentItem("ignored")
-	s.TouchLiveness()
-
-	var ranPhase bool
-	require.NoError(t, s.RunPhase(context.Background(), "phase", func(_ context.Context, _ sdk.Reporter) error {
-		ranPhase = true
-		return nil
-	}))
-	require.True(t, ranPhase)
-}
-
-func TestAcoustidEnv_ReporterSinkDelegatesToItsHooks(t *testing.T) {
-	var got []string
-	var touched, saved atomic.Int64
-	var canceled atomic.Bool
-	logger := slog.New(slog.DiscardHandler)
-	s := reporterSink{
-		progress:   func(c, tot int, msg string) { got = append(got, fmt.Sprintf("%d/%d %s", c, tot, msg)) },
-		touch:      func() { touched.Add(1) },
-		logger:     logger,
-		canceled:   canceled.Load,
-		checkpoint: func(any) error { saved.Add(1); return errors.New("saved") },
-	}
-	require.NoError(t, s.UpdateProgress(2, 4, "half"))
-	require.Equal(t, []string{"2/4 half"}, got)
-	require.Same(t, logger, s.Logger())
-	s.TouchLiveness()
-	require.EqualValues(t, 1, touched.Load())
-	require.False(t, s.IsCanceled())
-	canceled.Store(true)
-	require.True(t, s.IsCanceled())
-	require.ErrorContains(t, s.Checkpoint(1), "saved")
-	require.EqualValues(t, 1, saved.Load())
 }
 
 func TestAcoustidEnv_ErrNeedMessages(t *testing.T) {
