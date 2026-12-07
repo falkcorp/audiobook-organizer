@@ -1,5 +1,5 @@
 // file: internal/server/kinds_t7.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
 // last-edited: 2026-12-07
 
@@ -407,13 +407,18 @@ func t7NativeStandDown(rc *tasks.RC, key tasks.Key) t7StandDown {
 			return t7Hold{}, fmt.Errorf("%s: the library scan did not stand down: %w", reason, err)
 		}
 		return t7Hold{
+			// Check and Renew extend the lease, as HEAD's hold.Beat did: core
+			// renews it on Writer.Do, item starts and progress reports, but a
+			// body may go longer than the lease between those (an engine that
+			// renews per group through RenewScanStandDown, a slow fetch before
+			// the next write), and a lapsed lease cancels the run.
 			Check: func(c context.Context) error {
 				if c.Err() != nil {
 					return context.Cause(c)
 				}
-				return nil
+				return h.Renew()
 			},
-			Renew:  func() bool { return ctx.Err() == nil },
+			Renew:  func() bool { return ctx.Err() == nil && h.Renew() == nil },
 			Finish: func(runErr error) error { h.Release(); return runErr },
 		}, nil
 	}
