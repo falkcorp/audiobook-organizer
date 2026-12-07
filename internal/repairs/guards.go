@@ -1,7 +1,7 @@
 // file: internal/repairs/guards.go
-// version: 1.15.2
+// version: 1.16.0
 // guid: 5a2c9e14-6f3b-4d87-b0e1-9c7d4a8f2e56
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -19,11 +19,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/falkcorp/audiobook-organizer/internal/abandonedcalls"
 	"github.com/falkcorp/audiobook-organizer/internal/applygate"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
 	"github.com/falkcorp/audiobook-organizer/internal/handsoff"
-	"github.com/falkcorp/audiobook-organizer/internal/opsmetrics"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
 	"github.com/falkcorp/mediacore/library"
 )
@@ -194,21 +194,20 @@ var resolverAbandoned atomic.Int64
 // at the first NewPathResolver, so the series reads 0 from boot and an alert on
 // it never waits for the first plan.
 //
-// Not from init(): opsmetrics.Default() creates the "operations" meter, and
+// Not from init(): abandonedcalls.Default() creates the "books" meter, and
 // the meter's instrumentation version is read from telemetry.Version() at that
 // moment. Package init runs before main hands the link-time version to
-// telemetry.SetVersion, so an init-time registration would stamp every
-// operations instrument "unknown". (TestAbandonedGaugeIsRegisteredLazily
-// holds this.)
+// telemetry.SetVersion, so an init-time registration would stamp the gauge's
+// scope "unknown". (TestAbandonedGaugeIsRegisteredLazily holds this.)
 var abandonedGaugeOnce sync.Once
 
 func registerAbandonedGaugeOnce() {
-	abandonedGaugeOnce.Do(func() { registerAbandonedGauge(opsmetrics.Default()) })
+	abandonedGaugeOnce.Do(func() { registerAbandonedGauge(abandonedcalls.Default()) })
 }
 
-// registerAbandonedGauge puts resolverAbandoned on rec's ops.abandoned_calls.
-func registerAbandonedGauge(rec *opsmetrics.Recorder) {
-	rec.RegisterAbandoned(opsmetrics.SourceRepairsResolver, &resolverAbandoned)
+// registerAbandonedGauge puts resolverAbandoned on g's ops.abandoned_calls.
+func registerAbandonedGauge(g *abandonedcalls.Gauge) {
+	g.Register(abandonedcalls.SourceRepairsResolver, &resolverAbandoned)
 }
 
 type resolvedDir struct {
