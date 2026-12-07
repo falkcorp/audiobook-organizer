@@ -1,7 +1,7 @@
 // file: internal/server/server.go
-// version: 2.119.6
+// version: 2.119.7
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -1902,20 +1902,14 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 	return true, nil
 }
 
-// registerAll registers every operation the server owns, in the order that
-// existed before 05-PR7, and returns every failure (never just the first):
-//
-//  1. the maintenance plugin (UOS-12). Registration is UNCONDITIONAL. It
-//     used to be gated on config.AppConfig.RootDir != "" purely for test
-//     convenience (the mock store had no UpsertOpDefinitionV2 expectations),
-//     which made an unset RootDir silently drop the maintenance plugin AND
-//     every registrar in opRegistrars -- a server with no operations at all,
-//     still reporting healthy. The tests set up the expectation instead; see
-//     expectOpDefinitionUpserts in the server test helpers.
-//  2. the adapted v2 registrars (op_registrars.go), each file's init()
-//     appending one, so new v2 ops never touch this function. Every one of
-//     the RegisterOp call sites returns its error; this loop was once the
-//     single place that threw them away.
+// registerAll registers every operation the server owns and returns every
+// failure (never just the first): the adapted v2 registrars (op_registrars.go),
+// each file's init() appending one, so new v2 ops never touch this function.
+// Every one of the RegisterOp call sites returns its error; this loop was once
+// the single place that threw them away. The maintenance plugin (UOS-12) used
+// to register here first; its HEAD defs left production at the tasks flip
+// (F5-18 step 4b), and only this package's HEAD-mode test fixtures register
+// them (maintenance_plugin_head_test.go).
 //
 // The service-registry plugins are not here: they register from the
 // container's PostInit. The native ops v3 bundle list (opscatalog.All) and
@@ -1924,15 +1918,10 @@ func (server *Server) ensureSingleFileBookFile(book *database.Book) (bool, error
 // the native kinds.
 func registerAll(s *Server, reg *opsregistry.Registry) []error {
 	var errs []error
-	maintPlugin := maintenanceplugin.New(s)
-	// The Repairs lane's fixers live in the maintenance plugin; the
-	// /api/v1/repairs handlers read the same registry the repairs.plan /
-	// repairs.apply ops run.
-	s.repairFixers = maintPlugin.Repairs()
-	if err := maintPlugin.Register(reg); err != nil {
-		slog.Error("maintenance plugin register", "err", err)
-		errs = append(errs, fmt.Errorf("maintenance plugin register: %w", err))
-	}
+	// The Repairs lane's fixers live in the maintenance plugin. Its HEAD op
+	// defs are not registered: under the tasks flip core runs their native
+	// kinds (F5-18 step 4b).
+	s.repairFixers = maintenanceplugin.New(s).Repairs()
 	for _, r := range opRegistrars {
 		if err := r(s, reg); err != nil {
 			slog.Error("op registrar", "err", err)
