@@ -1,7 +1,7 @@
 // file: internal/books/store/pebble_store_ops_v2_timeline_test.go
-// version: 1.10.6
+// version: 1.10.7
 // guid: bf8efde3-0111-470c-a4c5-473eea3696e9
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package store
 
@@ -996,10 +996,7 @@ var opv2OpKeyAllowlist = map[string]string{
 	"internal/books/store/keyfamilies.go:var keyFamilies":                                               "read",       // the db census registry's family prefix; declares the prefix, never writes a row
 	"scripts/r2corpus/shaped/rows.go:var rowShapes":                                                     "corpus-gen", // the R0 shaped-corpus generator (build tag r2corpus_shaped) names the family to choose the free-text field a clone pads
 	"scripts/r2corpus/shapedr2/families.go:var famTable":                                                "corpus-gen", // the R2-shaped generator (build tag r2corpus_shaped_r2) gives the family its disposition: grown by cloning fixture operations
-	"scripts/r2corpus/shapedr2/families.go:var padFields":                                               "corpus-gen", // names ProgressMessage as the one free-text field a cloned op row may grow
-	"scripts/r2corpus/shapedr2/generate.go:newGen":                                                      "corpus-gen", // reads the family's planned clone count, which sets how many operations are cloned
-	"scripts/r2corpus/shapedr2/generate.go:var famOpV2":                                                 "corpus-gen", // the family's table index, so a clone's op row is hashed for its run record's v2_row_hash
-	"scripts/r2corpus/shapedr2/units.go:(*seedUnits).buildOps":                                          "corpus-gen", // groups the fixture's op rows (and their run, index and event rows) by operation id into clone templates
+	"scripts/r2corpus/shapedr2/tasks.go:var taskTargets":                                                "corpus-gen", // maps the c/tasks/ run family the shaped-R2 tasks stage grows back to the opv2:op: family it stands for; it names the prefix, it writes no row
 	"internal/books/cutover/m4/head.go:const prefixOp2":                                                 "read",       // M4's frozen copy of the prefix (F5-16): names the family the tasks cutover imports and deletes in one batch with the run; nothing in m4 stages the timeline index because the cutover retires the whole index family with it
 	"internal/books/store/pebble_store_ops_v2_timeline.go:(*PebbleStore).commitOpV2Row":                 "stage",
 	"internal/books/store/pebble_store_ops_v2.go:(*PebbleStore).updateOperationV2Status":                "stage", // body of UpdateOperationV2Status and UpdateOperationV2StatusIf
