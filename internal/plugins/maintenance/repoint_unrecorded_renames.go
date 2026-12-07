@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_unrecorded_renames.go
-// version: 1.8.0
+// version: 1.8.2
 // guid: 5a0e7c38-2d94-4b1f-8e63-c4f9b2a17d05
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Repoints rows whose file a rename MOVED ON DISK but whose new path the
 // rename could not write to the database, even after retrying.
@@ -45,7 +45,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/maintenance/resources"
 	"github.com/falkcorp/audiobook-organizer/internal/organizer"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -53,11 +52,6 @@ import (
 // failed after a disk move), and each unit is a few stats plus one row write
 // per record.
 const repointUnrecordedRenamesConcurrency = 4
-
-type repointUnrecordedRenamesParams struct {
-	// Apply must be explicitly true to write. Default false = report only.
-	Apply bool `json:"apply"`
-}
 
 // Outcomes, one per record.
 const (
@@ -105,85 +99,10 @@ const repointUnrecordedRenamesHelp = "Repairs rows whose file a rename moved on 
 // repointUnrecordedRenamesKind is rule R3's kind for the def below.
 const repointUnrecordedRenamesKind = tasks.Kind("books.maintenance.repoint-unrecorded-renames")
 
-func (p *Plugin) repointUnrecordedRenamesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.repoint-unrecorded-renames",
-		Preview:         sdk.PreviewSpec{Params: repointUnrecordedRenamesParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		ProgressTimeout: 10 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Repoint unrecorded renames",
-		Description:     repointUnrecordedRenamesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.repoint-unrecorded-renames",
-		Cancellable:     true,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepointUnrecordedRenames,
-	}
-}
-
 type repointRecord struct {
 	key string
 	rec organizer.RenamePathWriteFailure
 	err error
-}
-
-func (p *Plugin) runRepointUnrecordedRenames(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params repointUnrecordedRenamesParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("repoint-unrecorded-renames: no store")
-	}
-	env := repointUnrecordedRenamesEnv{
-		t6g7Env: t6g7HeadEnv(reporter, params.Apply),
-		Store:   repointUnrecordedRenamesHeadStore{store},
-		Writer:  store,
-	}
-	res, runErr := repointUnrecordedRenamesCore(ctx, params.Apply, env)
-	if res.Outcomes != nil {
-		if err := env.SetResult(res); err != nil {
-			env.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", err))
-		}
-	}
-	return runErr
-}
-
-// repointUnrecordedRenamesHeadStore is HEAD's reads: the retired-aware list of
-// book_file rows resolves through the store's capability (it fails closed).
-type repointUnrecordedRenamesHeadStore struct {
-	repointHeadReads
-}
-
-// repointHeadReads is the calls HEAD's store answers directly.
-type repointHeadReads interface {
-	GetAllPreferencesForUser(userID string) ([]database.UserPreferenceKV, error)
-	LiveBookIDsAtPath(path string) ([]string, error)
-	GetBookByID(id string) (*database.Book, error)
-	ModifyBookFile(bookID, fileID string, fn func(*database.BookFile) error) (*database.BookFile, error)
-}
-
-// GetBookFileByID reads the row the way HEAD's dry run always did: through the
-// row's own compare-and-write with a callback that skips the write, so the row
-// is read under its stripe and nothing is written.
-func (s repointUnrecordedRenamesHeadStore) GetBookFileByID(bookID, fileID string) (*database.BookFile, error) {
-	var got *database.BookFile
-	_, err := s.ModifyBookFile(bookID, fileID, func(bf *database.BookFile) error {
-		c := *bf
-		got = &c
-		return database.ErrSkipBookFileWrite
-	})
-	return got, err
-}
-
-func (s repointUnrecordedRenamesHeadStore) GetAllBookFilesCoreIncludingRetired() ([]database.BookFileCore, error) {
-	return database.AllBookFilesCoreIncludingRetired(s.repointHeadReads)
 }
 
 // unrecordedRenameBase is the reads the core takes.
@@ -212,7 +131,9 @@ func (p *Plugin) repointUnrecordedRenamesNative(deps t6g7Deps, sched func(tasks.
 	c.Help = repointUnrecordedRenamesHelp
 	c.Effects = tasks.Writes(t6g7Res(resources.Union(t6WriterResources["ModifyBookFile"],
 		t6WriterResources["ModifyBook"], t6WriterResources["SetUserPreferenceForUser"])...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: the write is a compare-and-write, and a record whose row
+	// already holds new_path is only blanked, so a re-run writes nothing twice.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.repoint-unrecorded-renames")
 	c.Timeout = 30 * time.Minute

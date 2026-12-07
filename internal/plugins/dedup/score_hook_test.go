@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/score_hook_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 961e993d-4ea6-4eb6-b84a-6011897b3b27
-// last-edited: 2026-11-20
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -78,7 +78,7 @@ func TestDedupScoreHook_ChangedLadderReachesEngineAndQueuesRescore(t *testing.T)
 	pebble := newPebbleForISBNIndexTest(t)
 	p := newCalibratePlugin(t, pebble, database.NewEmbeddingStore(pebble.DB()))
 	reg := &fakeOpRegistry{enqueueID: "01JHOOKRESCORE"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 
 	ops, err := p.dedupScoreHook(context.Background(), signals(97, 90, 75, 60), signals(98.5, 91, 76, 61))
 	if err != nil {
@@ -105,7 +105,7 @@ func TestDedupScoreHook_UnchangedLadderDoesNothing(t *testing.T) {
 	pebble := newPebbleForISBNIndexTest(t)
 	p := newCalibratePlugin(t, pebble, database.NewEmbeddingStore(pebble.DB()))
 	reg := &fakeOpRegistry{enqueueID: "01JNEVER"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 
 	before, after := signals(97, 90, 75, 60), signals(97, 90, 75, 60)
 	after.ConcurrentScans = before.ConcurrentScans + 1
@@ -125,7 +125,7 @@ func TestDedupScoreHook_InvalidLadderIsReportedWithTheRemedy(t *testing.T) {
 	pebble := newPebbleForISBNIndexTest(t)
 	p := newCalibratePlugin(t, pebble, database.NewEmbeddingStore(pebble.DB()))
 	reg := &fakeOpRegistry{enqueueID: "01JNEVER"}
-	p.registry = reg
+	p.SetRescoreStarter(reg.startRescore)
 	startCertain := p.engine.ScoreConfig().BandCertainMin
 
 	_, err := p.dedupScoreHook(context.Background(), signals(97, 90, 75, 60), signals(1, 90, 75, 60))

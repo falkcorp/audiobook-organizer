@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/chapters_verify_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9d4b7e20-3a15-4c68-b0f9-6e2a8c1d5f37
-// last-edited: 2026-12-04
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -20,6 +20,7 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chapterverify"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
+	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/stretchr/testify/require"
@@ -226,15 +227,23 @@ func newCVEnv(s *cvStore, w *cvWorker, rep *resultReporter) chaptersVerifyEnv {
 		Reads: s, Chapters: s.chaptersOf, Tags: s,
 		Transcribe: w.fn, Preflight: func(context.Context) error { return nil },
 		Resolves: func(string) bool { return true },
-		Slots:    func() int { return 4 }, Reporter: rep,
+		Slots:    func() int { return 4 },
+		// The engine part: HEAD's reporter in preview mode; runCV sets the mode
+		// the params ask for.
+		t6g4Base: t6g4HeadBase(rep, false, nil, nil),
 	}
 }
 
 func runCV(t *testing.T, env chaptersVerifyEnv, params string) (chaptersVerifyResult, error) {
 	t.Helper()
-	var p chaptersVerifyParams
+	var p chaptersVerifyHeadParams
 	require.NoError(t, json.Unmarshal([]byte(params), &p))
-	return runChaptersVerifyCore(context.Background(), p, env)
+	dryRun, err := opmode.ResolveDryRun(chaptersVerifyID, p.DryRun, p.DryRunCamel)
+	if err != nil {
+		return chaptersVerifyResult{}, err
+	}
+	env.Live = !dryRun
+	return runChaptersVerifyCore(context.Background(), p.chaptersVerifyParams, env)
 }
 
 func cvRowOf(t *testing.T, res chaptersVerifyResult, id string) chaptersVerifyRow {
@@ -478,7 +487,7 @@ func TestChaptersVerify_ABookWaitingOnTheWorkerKeepsTheRunAlive(t *testing.T) {
 	w := &cvWorker{hold: func() { time.Sleep(120 * time.Millisecond) }}
 	rep := &liveRep{} // the registry's reporter stamps liveness; the test fakes do not
 	env := newCVEnv(s, w, &resultReporter{})
-	env.Reporter = rep
+	env.t6g4Base = t6g4HeadBase(rep, false, nil, nil)
 	_, err := runCV(t, env, `{"dry_run":false}`)
 	require.NoError(t, err)
 	require.GreaterOrEqual(t, rep.touches.Load(), int64(3), "a 120ms wait with a 5ms interval stamped liveness only %d time(s)", rep.touches.Load())
@@ -747,6 +756,6 @@ func TestChaptersVerify_DefDeclaration(t *testing.T) {
 	require.NotNil(t, def.Run)
 	require.Contains(t, def.Description, "dry_run defaults to true")
 	require.Contains(t, def.Description, "WRITES NO CHAPTER")
-	require.Equal(t, sdk.ResumeDrop, def.ResumePolicy)
+	require.Equal(t, sdk.ResumeRequeue, def.ResumePolicy)
 	var _ chapterverify.Transcriber = transcribe.TranscribeByPathBatch
 }

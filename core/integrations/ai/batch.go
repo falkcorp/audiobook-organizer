@@ -449,6 +449,13 @@ type BatchApplyResult struct {
 	JobState string `json:"job_state"` // the job's state when the run ended
 }
 
+// applySystemStartReason is the Permissions.SystemStart of every apply kind: the
+// batch poll, a run of core, stages it through the kernel's service stager as the
+// owning module's system actor, for a job whose apply kind that module registered
+// (Router.HasApplyKind is the declaration the kernel checks at boot). The flag
+// answers that origin only; a person's start of the kind is judged on Start.
+const applySystemStartReason = "staged by core's AI batch poll as the owning module's system actor, for a job whose apply kind the module registered (Router.HasApplyKind)"
+
 // applyTimeout bounds one apply run attempt.
 func applyTimeout() time.Duration { return 30 * time.Minute }
 
@@ -502,7 +509,7 @@ func BatchApplyTask(c Capability, h BatchHandler, effects tasks.Effects, manage 
 		Title:   "Apply AI batch results",
 		Help:    "Applies the finished provider batch of one job through the module's handler and marks the job completed.",
 		Effects: effects,
-		Perms:   tasks.Permissions{Start: rbac.Need("core:integrations.manage"), Manage: manage},
+		Perms:   tasks.Permissions{Start: rbac.Need("core:integrations.manage"), SystemStart: applySystemStartReason, Manage: manage},
 		Resume:  tasks.ResumeFromZero,
 		Timeout: applyTimeout(),
 		// A poll that finds the job still Applying stages another run; a

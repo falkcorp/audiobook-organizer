@@ -1,7 +1,7 @@
 // file: internal/maintenance/jobs/kinds_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 95f5ec58-0c87-4403-b2aa-b306523e06bd
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package jobs
 
@@ -559,7 +559,7 @@ func TestKindShell_ResumeMapping(t *testing.T) {
 		"refetch-missing-authors": tasks.ResumeFromZero,
 		"retention-and-hygiene":   tasks.ResumeFromZero,
 		"scan-composer-tags":      tasks.ResumeFromZero,
-		"dedup-books":             tasks.ResumeDrop, // HEAD ResumeDrop
+		"dedup-books":             tasks.ResumeFromZero, // HEAD ResumeRequeue (DefaultPolicy; ResumeDrop until 2026-12-07)
 	} {
 		if got := tasks.CommonOf(mustKindFor(t, realJob(t, id), KindDeps{}, nil)).Resume; got != want {
 			t.Errorf("%s resume = %v, want %v", id, got, want)

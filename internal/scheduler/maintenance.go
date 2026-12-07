@@ -1,7 +1,7 @@
 // file: internal/scheduler/maintenance.go
-// version: 1.25.2
+// version: 1.25.3
 // guid: 7d2e8f4a-c3b1-4a09-8e5f-2d6c0b9a3e71
-// last-edited: 2026-10-30
+// last-edited: 2026-12-07
 
 package scheduler
 
@@ -44,11 +44,6 @@ func IsInMaintenanceWindowAt(hour int) bool {
 	}
 	// Midnight spanning: e.g., start=23, end=2 → 23,0,1 are in window
 	return hour >= start || hour < end
-}
-
-// IsInMaintenanceWindow checks if the current time falls within the configured window.
-func IsInMaintenanceWindow() bool {
-	return IsInMaintenanceWindowAt(time.Now().Hour())
 }
 
 const (

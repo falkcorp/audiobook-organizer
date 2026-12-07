@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_jobs_capabilities_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 2e9c6a41-7b3d-4f85-a0c2-d18f5e4b7a93
-// last-edited: 2026-11-20
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -118,7 +118,6 @@ var jobCapabilityRows = map[string]capRow{
 	"assert deluge.protectionClassifier":         {capNoStore, "asserted on the path checker"},
 	"assert jobs.checkpointer":                   {capNoStore, "a context value"},
 	"assert maintenance.ProgressSeeder":          {capNoStore, "asserted on the progress reporter"},
-	"assert registry.LivenessToucher":            {capNoStore, "asserted on the progress reporter"},
 	"assert tagger.LoadReporter":                 {capNoStore, "asserted on the path checker"},
 }
 

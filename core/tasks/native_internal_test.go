@@ -314,9 +314,10 @@ func TestNativeRefusals(t *testing.T) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	for name, err := range map[string]error{
-		"Get":    func() error { _, err := e.runs.Get(cancelled, run.ID); return err }(),
-		"Counts": func() error { _, err := e.runs.Counts(cancelled); return err }(),
-		"Prune":  func() error { _, err := e.runs.Prune(cancelled, time.Now(), 1); return err }(),
+		"Get":          func() error { _, err := e.runs.Get(cancelled, run.ID); return err }(),
+		"Counts":       func() error { _, err := e.runs.Counts(cancelled); return err }(),
+		"CountsByKind": func() error { _, err := e.runs.CountsByKind(cancelled); return err }(),
+		"Prune":        func() error { _, err := e.runs.Prune(cancelled, time.Now(), 1); return err }(),
 		"Stamped": func() error {
 			_, _, err := e.runs.Stamped(cancelled, entity.Ref{Module: "gotham", Kind: "villains"}, "gotham.patrol")
 			return err
@@ -492,7 +493,7 @@ func TestRenameKind_EdgeCases(t *testing.T) {
 // existed decodes with it false, with no migration of stored runs.
 func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 	old := []byte(`j{"v":1,"ID":"01BEFOREFINISHONLY","Kind":"gotham.patrol","State":"awaiting_decision","Attempt":2,"FenceEpoch":2,"Yields":1}`)
-	got, err := decodeRun(old)
+	got, err := decodeRun("01BEFOREFINISHONLY", old)
 	if err != nil {
 		t.Fatalf("decode a row written before FinishOnly: %v", err)
 	}
@@ -505,7 +506,7 @@ func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := decodeRun(raw); err != nil || !again.FinishOnly {
+	if again, err := decodeRun("01AFTERFINISHONLY", raw); err != nil || !again.FinishOnly {
 		t.Fatalf("a marked row decodes as %+v, %v", again, err)
 	}
 }
@@ -516,7 +517,7 @@ func TestDecodeRun_RowWithoutFinishOnly(t *testing.T) {
 // "all" one, and a stored verdict survives the codec exactly.
 func TestDecodeRun_CancelReach(t *testing.T) {
 	old := []byte(`j{"v":1,"ID":"01BEFORECANCELREACH","Kind":"gotham.patrol","State":"canceled","Reason":"cancel","Attempt":1,"FenceEpoch":1}`)
-	got, err := decodeRun(old)
+	got, err := decodeRun("01BEFORECANCELREACH", old)
 	if err != nil {
 		t.Fatalf("decode a row written before CancelReach: %v", err)
 	}
@@ -534,9 +535,88 @@ func TestDecodeRun_CancelReach(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		again, err := decodeRun(raw)
+		again, err := decodeRun("01AFTERCANCELREACH", raw)
 		if err != nil || !reflect.DeepEqual(again.CancelReach, want) {
 			t.Fatalf("a stored verdict %+v decodes as %+v, %v", want, again.CancelReach, err)
+		}
+	}
+}
+
+// TestDebounceLegacyRevisionZero: a bucket stored before revisions existed (or
+// imported without one) has Rev 0 on disk and reads as 1. A flush that read it
+// names 1; a merge that lands after the read must make the revision something
+// else, so the flush is told the bucket changed and the arrival survives. A merge
+// that bumped the raw stored 0 to 1 would leave the effective revision at 1, the
+// compare would match and the flush would delete a row holding an arrival it never
+// ran. Mutant: the merge bumps the raw stored revision.
+func TestDebounceLegacyRevisionZero(t *testing.T) {
+	e := newNativeEnv(t)
+	ctx := t.Context()
+	at := time.Date(2026, 3, 14, 21, 0, 0, 0, time.UTC)
+	joker, penguin := entity.Ref{Module: "gotham", Kind: "villain", ID: "joker"}, entity.Ref{Module: "gotham", Kind: "villain", ID: "penguin"}
+	// What an older binary left: the row, with no revision.
+	legacy := DebounceBucket{Kind: "gotham.patrol", Bucket: "east", Subjects: []entity.Ref{joker}, First: at, Last: at}
+	if err := e.commit(t, func(b *storage.Batch) error {
+		key := taskstore.DebounceKey("gotham.patrol", "east")
+		if _, _, err := readForUpdate(ctx, e.runs.st, b, key); err != nil {
+			return err
+		}
+		return putValue(e.runs.st, b, key, legacy)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var read DebounceBucket
+	for bk, err := range e.runs.DebounceBuckets(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		read = bk
+	}
+	if read.Rev != 1 {
+		t.Fatalf("a legacy row reads with Rev %d, want 1", read.Rev)
+	}
+	// A second arrival lands after the flush read the row.
+	if err := e.commit(t, func(b *storage.Batch) error {
+		return e.runs.Debounce(ctx, b, DebounceBucket{Kind: "gotham.patrol", Bucket: "east", Subjects: []entity.Ref{penguin}, First: at, Last: at})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := e.commit(t, func(b *storage.Batch) error {
+		return e.runs.Debounce(ctx, b, DebounceBucket{Kind: "gotham.patrol", Bucket: "east", FlushIfRev: read.Rev})
+	})
+	if !errors.Is(err, ErrDebounceChanged) {
+		t.Fatalf("the flush of a legacy row merged into since the read: %v, want ErrDebounceChanged", err)
+	}
+	var left []DebounceBucket
+	for bk, err := range e.runs.DebounceBuckets(ctx) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, bk)
+	}
+	if len(left) != 1 || len(left[0].Subjects) != 2 || left[0].Rev != 2 {
+		t.Fatalf("buckets after the refused flush: %+v, want the row with both arrivals at Rev 2", left)
+	}
+}
+
+// TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed: the key is what the run
+// guard and every index agree on, so a record under it that names a different
+// run is refused by name by every reader (decodeRun is the only one), and so
+// is a row that does not decode. A row at its own key is served.
+func TestDecodeRun_ARowUnderAnotherRunsKeyIsMalformed(t *testing.T) {
+	raw, err := encodeValue(batRun("01ROBIN", StateSucceeded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeRun("01ROBIN", raw); err != nil {
+		t.Fatalf("a row at its own key: %v", err)
+	}
+	for name, c := range map[string]struct {
+		id string
+		v  []byte
+	}{"another run's key": {"01BATWING", raw}, "no run at all": {"01BATWING", []byte("not a run record")}} {
+		if _, err := decodeRun(c.id, c.v); !errors.Is(err, ErrRunMalformed) {
+			t.Errorf("%s: decodeRun = %v, want ErrRunMalformed", name, err)
 		}
 	}
 }

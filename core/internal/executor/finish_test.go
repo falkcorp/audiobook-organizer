@@ -667,7 +667,7 @@ func TestFinishOnly_IsNotAFoldTarget(t *testing.T) {
 	for _, state := range []tasks.RunState{tasks.StateQueued, tasks.StateRunning} {
 		t.Run(string(state), func(t *testing.T) {
 			h, id := foldRigFinishOnly(t, state)
-			ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+			ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -685,7 +685,7 @@ func TestFinishOnly_IsNotAFoldTarget(t *testing.T) {
 		}, nil); err != nil {
 			t.Fatal(err)
 		}
-		ref, err := h.x.Start(context.Background(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
+		ref, err := h.x.Start(asAll(), "gotham.archive", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil || !ref.Existing || ref.ID != id {
 			t.Fatalf("start beside a plain queued run: %+v, %v, want it folded into %s", ref, err, id)
 		}

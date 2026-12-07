@@ -1,5 +1,5 @@
 // file: web/src/App.tsx
-// version: 1.35.0
+// version: 1.36.0
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
 // last-edited: 2026-12-06
 import { useState, useEffect, useCallback, lazy, Suspense, useRef } from 'react';
@@ -123,14 +123,15 @@ function App() {
     };
   }, [auth.initialized, auth.isAuthenticated, auth.requiresAuth]);
 
-  // Open the operations SSE connection and load recent ops once the user is
-  // authenticated. This ensures the bell stays populated across page reloads.
+  // Load recent ops and keep polling the task timeline once the user is
+  // authenticated (no event stream until F6). This keeps the bell populated
+  // across page reloads and current while runs move.
   useEffect(() => {
     if (!auth.initialized || (auth.requiresAuth && !auth.isAuthenticated)) return;
     const store = useOperationsStore.getState();
-    store.openSSE();
+    store.startLiveUpdates();
     void store.loadFromServer();
-    return () => store.closeSSE();
+    return () => store.stopLiveUpdates();
   }, [auth.initialized, auth.isAuthenticated, auth.requiresAuth]);
 
   // Poll the review-queue count once the user is authenticated so the banner +

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/compact_activity_log.go
-// version: 2.1.5
+// version: 2.1.6
 // guid: 3c8f5a92-6d1b-4e7a-9f04-8b2d6c1e5a37
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -98,7 +98,9 @@ func (p *Plugin) compactActivityLogDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Compact activity log",
 		Description:     "Collapses activity entries older than the chosen cutoff into daily digests.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: each chunk folds and deletes its entries in one batch, so a re-run
+		// continues from the data (its cutoff moves later by the restart gap).
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     true,

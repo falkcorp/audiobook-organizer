@@ -27,14 +27,19 @@ const ProbeKind tasks.Kind = "gotham.parity-probe"
 // probeYield is the probe's kind that yields once (the yields counter).
 const probeYield tasks.Kind = "gotham.parity-yield"
 
+// probeDebounce is the probe's Debounce kind (the held_subjects gauge, which
+// reports a registered Debounce kind at 0 when it holds nothing).
+const probeDebounce tasks.Kind = "gotham.parity-debounce"
+
 // ExerciseInstruments is the executor cell of 05-metrics §12 (F2-03): it
 // boots a standalone executor over a fresh in-memory store with its
 // instruments on, in p's core ops scope (Provider.Core("ops",
 // executor.Attributes()...), the scope the kernel builds at F5), and drives
-// it until each of the 19 instruments has a sample: a run in flight that
+// it until each of the 21 instruments has a sample: a run in flight that
 // reports progress, takes a ref lock and runs items; a second run of its
 // concurrency key, queued and deferred; a run that yields once; a held run
-// of a disabled module; an undecodable stored record; a declared lane; and
+// of a disabled module; an undecodable stored record; a signed-in read of a
+// finished run whose kind has no definition and no snapshot; a declared lane; and
 // the three schedule instruments through executor.Schedules. It fails t
 // unless p's gather returns no error and has a family for every instrument,
 // and returns the names of the ops families p gathered.
@@ -45,7 +50,8 @@ func ExerciseInstruments(t *testing.T, p *metrics.Provider) []string {
 		t.Fatalf("core ops scope: %v", err)
 	}
 	k := NewKit(t)
-	k.Plant("joker.heist", tasks.StateQueued) // held: module joker is disabled
+	k.Plant("joker.heist", tasks.StateQueued)              // held: module joker is disabled
+	k.Plant("gotham.parity-retired", tasks.StateSucceeded) // no definition, no snapshot: hidden from a signed-in read
 	bad := k.Plant(ProbeKind, tasks.StateQueued)
 	if err := k.write(func(b *storage.Batch) error {
 		key := taskstore.RunKey(string(bad))
@@ -86,8 +92,10 @@ func ExerciseInstruments(t *testing.T, p *metrics.Provider) []string {
 		}
 		return "", tasks.ErrContinueInPlace
 	})
-	x := k.Boot(Defs(main.Def(Key("gotham.parity-probe"), ProgressTimeout(time.Hour)), yield.Def()), func(o *executor.Options) {
+	debounced := k.Probe(string(probeDebounce))
+	x := k.Boot(Defs(main.Def(Key("gotham.parity-probe"), ProgressTimeout(time.Hour)), yield.Def(), debounced.Def(Debounced())), func(o *executor.Options) {
 		o.Metrics, o.InstrumentsOff = sc, false
+		WithPrincipal()(o)
 		o.Manifests = []executor.Manifest{{Module: "joker", Enabled: false}}
 		o.Lanes = []tasks.Lane{{ID: "gotham.batmobile", Title: "Batmobile", Capacity: func() int { return 1 }}}
 	})
@@ -100,6 +108,9 @@ func ExerciseInstruments(t *testing.T, p *metrics.Provider) []string {
 	sm.ScheduleMissed(ProbeKind, 1)
 	sm.ScheduleError(ProbeKind)
 	k.Quiet(500 * time.Millisecond) // dispatch passes see second deferred
+	for run, err := range x.Runs(AsUser("robin"), tasks.RunQuery{Kinds: []tasks.Kind{"gotham.parity-retired"}}) {
+		t.Fatalf("a signed-in read listed %v, err %v: a kind with no definition or snapshot is hidden", run.ID, err)
+	}
 
 	names := gatherOps(t, p, sc.Prefix())
 	base := strings.ReplaceAll(sc.Prefix(), ".", "_") + "_"

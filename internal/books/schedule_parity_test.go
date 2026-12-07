@@ -1,7 +1,7 @@
 // file: internal/books/schedule_parity_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: bfc405a0-e9cc-4059-9d45-f314ebecb1b9
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package books
 
@@ -692,8 +692,30 @@ func setHeadConfig(t *testing.T, cfg hconfig.Config) {
 	hconfig.Mutate(func(c *hconfig.Config) { *c = cfg })
 }
 
+// parityRequiredEnv is set by `make test-schedparity` (the one target that
+// passes -tags schedparity). With it set, a test run that lacks the tag FAILS
+// instead of skipping, so a recipe that loses the tag cannot stay green: the
+// skip is for a plain `go test`, where the oracle is somebody else's target.
+const parityRequiredEnv = "AO_SCHEDPARITY_REQUIRED"
+
+// skipWithoutParityStarter skips the calling test when this build has no kernel
+// schedule stager (no schedparity tag), or fails it when the run says the oracle
+// is required.
+func skipWithoutParityStarter(t *testing.T) {
+	t.Helper()
+	if parityStarter != nil {
+		return
+	}
+	const msg = "the schedule parity run starts through the kernel's schedule stager, built only with -tags schedparity: run `make test-schedparity`"
+	if os.Getenv(parityRequiredEnv) == "1" {
+		t.Fatalf("%s is set but this build has no schedule stager (the schedparity tag is missing from the test command): %s", parityRequiredEnv, msg)
+	}
+	t.Skip(msg)
+}
+
 // runParity plays sc on both sides and reports every step where they differ.
 func runParity(t *testing.T, sc parityScenario) parityResult {
+	skipWithoutParityStarter(t)
 	t.Helper()
 	saved := hconfig.Snapshot()
 	t.Cleanup(func() { setHeadConfig(t, saved) })
@@ -782,6 +804,7 @@ func runParity(t *testing.T, sc parityScenario) parityResult {
 		Windows:   map[string]schedule.Window{"nightly": view.window},
 		Poll:      time.Minute,
 		Zone:      parityZone,
+		Starter:   parityStarter,
 	}, steps)
 	byStep := make([][]schedule.Event, len(sc.steps))
 	for _, e := range evs {
@@ -998,6 +1021,10 @@ func withoutDryRun(t testing.TB, raw json.RawMessage) string {
 // off; catalog_harvest disabled and re-enabled by an edit; each idle gate
 // empty, non-empty and failing; and purge with a zero retention.
 func TestScheduleParity_AllDefinitions(t *testing.T) {
+	// Every row below runs through runParity, which skips without the kernel's
+	// schedule stager; the aggregate checks after the rows would then fail on
+	// rows that never ran. Skip the whole test the same way (`make test-schedparity`).
+	skipWithoutParityStarter(t)
 	type row struct {
 		name  string
 		set   map[string]any
@@ -1222,6 +1249,22 @@ func TestScheduleFor_KeysDeclaredAndValid(t *testing.T) {
 		}
 		byKey[key] = d.kind
 	}
+	for _, d := range bootScheduleDecls {
+		key := scheduleKeyPrefix + d.key
+		if got := sched(d.kind); got == nil || got.ConfigKey() != key {
+			t.Errorf("%s: NewSchedules gives %v, want a schedule over %s", d.kind, got, key)
+		}
+		if _, ok := b.keys[config.Path(key)]; !ok {
+			t.Errorf("%s: key %s is not declared in booksSettings()", d.kind, key)
+		}
+		if ft := fieldType[d.key]; ft != reflect.TypeFor[tasks.ScheduleConfig]() {
+			t.Errorf("%s: key %s is declared with type %v, want tasks.ScheduleConfig", d.kind, key, ft)
+		}
+		if other, dup := byKey[key]; dup {
+			t.Errorf("key %s is on %s and %s: one key, one kind", key, other, d.kind)
+		}
+		byKey[key] = d.kind
+	}
 	for p := range b.keys {
 		if strings.HasPrefix(string(p), scheduleKeyPrefix) {
 			if _, used := byKey[string(p)]; !used {
@@ -1415,14 +1458,22 @@ var scheduledKindsGolden = []tasks.Kind{
 	"books.library.scan",
 	"books.library.scan-full",
 	"books.library.size-refresh",
+	"books.maintenance.activity-filter-index-backfill",
 	"books.maintenance.ai-dedup-batch",
 	"books.maintenance.author-split-scan",
 	"books.maintenance.aux-store-compact",
+	"books.maintenance.book-atpath-index-backfill",
+	"books.maintenance.book-hash-index-repair",
 	"books.maintenance.cleanup-activity-log",
 	"books.maintenance.cleanup-old-backups",
+	"books.maintenance.external-id-backfill",
 	"books.maintenance.file-integrity-check",
+	"books.maintenance.malformed-m4b-remux",
+	"books.maintenance.malformed-m4b-transcode",
 	"books.maintenance.metadata-refresh",
+	"books.maintenance.movement-atom-cleanup",
 	"books.maintenance.nightly-compact-activity-log",
+	"books.maintenance.opchange-book-index-rebuild",
 	"books.maintenance.orphan-book-files-cleanup",
 	"books.maintenance.prune-ai-journal",
 	"books.maintenance.purge-deleted",
@@ -1595,6 +1646,10 @@ func kindDeclarations(t *testing.T, root string, dirs ...string) map[tasks.Kind]
 // the store opens (M4's Config takes the importer before).
 type lateImporter struct{ tasks.Importer }
 
+func (l *lateImporter) StampView(ctx context.Context, b *storage.Batch, k tasks.Kind, v tasks.KindView) error {
+	return l.Importer.(tasks.ViewStamper).StampView(ctx, b, k, v)
+}
+
 // m4Import cuts a books store holding HEAD's settings rows over with M4 alone
 // (books' storage spec raised to its cutover level behind its level step, M4's
 // families retired, the kernel's data-migration runner and preflight, the way
@@ -1679,6 +1734,7 @@ func m4Import(t *testing.T, settings map[string]string, zone *time.Location) map
 		Importer: imp, Legacy: func() storage.Reader { return legacy },
 		ScanStandDownKey: "books.library.scan", StampAt: time.Date(2030, 3, 1, 0, 0, 0, 0, time.UTC), Location: zone,
 		Reconcile: func(context.Context) error { return nil }, Logger: discard,
+		ViewOf: func(tasks.Kind) (tasks.KindView, bool, error) { return tasks.KindView{}, true, nil },
 	}, cutover.TasksCutoverID, cutover.BooksCutoverLevel, []storage.StepRef{cutover.BooksLevelStepRef(level)})
 	if err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 // file: internal/repairs/franchise_guard_test.go
-// version: 1.1.4
+// version: 1.1.5
 // guid: 2b7d4e19-6a3c-4f05-8e91-c4d7a2b6f3e0
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 )
 
@@ -87,10 +86,10 @@ func (testFixer) ID() string          { return "t" }
 func (testFixer) Title() string       { return "t" }
 func (testFixer) Description() string { return "t" }
 func (testFixer) Meta() Meta          { return Meta{} }
-func (testFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (testFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return nil, nil
 }
-func (testFixer) Replan(_ context.Context, _ json.RawMessage, r Row, _ registry.Reporter) (Row, error) {
+func (testFixer) Replan(_ context.Context, _ json.RawMessage, r Row, _ Reporter) (Row, error) {
 	return r, nil
 }
 func (testFixer) Apply(context.Context, *Writer, Row) error { return nil }

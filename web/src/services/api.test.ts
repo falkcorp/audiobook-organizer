@@ -5,6 +5,12 @@
 
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
+  coreJsonResponse,
+  coreProblemResponse,
+  coreRun,
+  requestUrl,
+} from '../test/coreRuns';
+import {
   getOperationTimeline,
   importFolder,
   isOperationTerminal,
@@ -15,6 +21,8 @@ import {
   batchWriteBackMetadata,
   batchFetchCandidates,
   getMaintenanceWindowStatus,
+  getRegisteredTasks,
+  goDurationMinutes,
   getBooksByAuthor,
   AUTHOR_BOOKS_PAGE_SIZE,
 } from './api';
@@ -315,11 +323,29 @@ describe('batchFetchCandidates envelope unwrapping', () => {
   });
 });
 
-// GET /maintenance-window/status answers the standard {"data": {...}} envelope,
-// but the client returned response.json() raw -- so callers got the envelope
-// and every field read as undefined. The Maintenance tab rendered blanks and
-// "Invalid Date" without ever throwing, which is why it went unnoticed.
-describe('getMaintenanceWindowStatus envelope', () => {
+// The window's status is assembled from two reads now that the tasks flip
+// deleted GET /maintenance-window/status: its settings from GET /api/v1/config
+// (`maintenance`) and its runs from core's task routes (core.window.nightly).
+describe('getMaintenanceWindowStatus', () => {
+  function route(runs: unknown[], maintenance: unknown) {
+    mockFetch.mockImplementation(async (input: unknown) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/core/v1/tasks/runs')) return coreJsonResponse({ runs });
+      if (url.includes('/api/v1/config'))
+        return coreJsonResponse({
+          data: {
+            generation: 1,
+            keys: Object.entries(maintenance as Record<string, unknown>).map(([k, v]) => ({
+              name: `maintenance.${k}`,
+              class: 'k',
+              value: v,
+            })),
+          },
+        });
+      return coreJsonResponse({}, 404);
+    });
+  }
+
   beforeEach(() => {
     global.fetch = mockFetch as unknown as typeof fetch;
   });
@@ -328,63 +354,131 @@ describe('getMaintenanceWindowStatus envelope', () => {
     mockFetch.mockReset();
   });
 
-  it('unwraps the data envelope so the fields land at the top level', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          data: {
-            enabled: true,
-            window_start: 2,
-            window_end: 5,
-            last_run_date: '2026-09-09',
-            next_run_estimate: '2026-09-11T02:00:00Z',
-            currently_running: false,
-          },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
+  it('reads the hours from config and the last run from core', async () => {
+    route(
+      [
+        coreRun('w2', 'completed', { kind: 'core.window.nightly', finished: '2026-12-05T03:10:00Z' }),
+        coreRun('w1', 'completed', { kind: 'core.window.nightly', finished: '2026-12-04T03:00:00Z' }),
+      ],
+      { enabled: true, window_start: 2, window_end: 5 }
     );
 
     const status = await getMaintenanceWindowStatus();
 
-    expect(status.enabled).toBe(true);
-    expect(status.window_start).toBe(2);
-    expect(status.window_end).toBe(5);
-    expect(status.next_run_estimate).toBe('2026-09-11T02:00:00Z');
-    expect(status.currently_running).toBe(false);
-    // The envelope must not survive into the returned object.
-    expect((status as unknown as { data?: unknown }).data).toBeUndefined();
+    expect(status).toMatchObject({
+      enabled: true,
+      window_start: 2,
+      window_end: 5,
+      last_run_date: '2026-12-05T03:10:00Z',
+      currently_running: false,
+    });
+    expect(new Date(status.next_run_estimate).getMinutes()).toBe(0);
+    const runsCall = mockFetch.mock.calls
+      .map((c) => requestUrl(c[0]))
+      .find((u) => u.includes('/tasks/runs'))!;
+    expect(new URL(runsCall).searchParams.getAll('kind')).toEqual(['core.window.nightly']);
   });
 
-  // `body.data ?? body`, matching getBookFileHashStats: an unwrapped response
-  // still yields usable fields rather than a page full of undefined.
-  it('falls back to the body when a response arrives unwrapped', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          enabled: false,
-          window_start: 1,
-          window_end: 4,
-          last_run_date: '',
-          next_run_estimate: '',
-          currently_running: false,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    );
+  it('reports a queued or running window as running', async () => {
+    route([coreRun('w3', 'running', { kind: 'core.window.nightly' })], {
+      enabled: false,
+      window_start: 1,
+      window_end: 4,
+    });
 
     const status = await getMaintenanceWindowStatus();
 
     expect(status.enabled).toBe(false);
-    expect(status.window_start).toBe(1);
-    expect(status.window_end).toBe(4);
+    expect(status.currently_running).toBe(true);
+    expect(status.last_run_date).toBe('');
+  });
+});
+
+// The Maintenance tab's task list is core's schedules plus the last week's runs.
+describe('getRegisteredTasks', () => {
+  beforeEach(() => {
+    global.fetch = mockFetch as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it('lists each schedule with its interval, window membership and runs', async () => {
+    mockFetch.mockImplementation(async (input: unknown) => {
+      const url = requestUrl(input);
+      if (url.includes('/tasks/schedules'))
+        return coreJsonResponse({
+          schedules: [
+            {
+              kind: 'books.library.scan',
+              title: 'Library scan',
+              config_key: 'k1',
+              schedule: { enabled: true, every: '1h30m0s', window: 'nightly' },
+            },
+            {
+              kind: 'books.itunes.sync-check',
+              title: 'iTunes check',
+              config_key: 'k2',
+              schedule: { enabled: false, daily_at: '03:00' },
+              locked_by: 'env ABO_X',
+            },
+            { kind: 'core.window.nightly', title: 'Nightly', config_key: 'k3', schedule: { enabled: true } },
+          ],
+        });
+      if (url.includes('/tasks/timeline'))
+        return coreJsonResponse({
+          runs: [
+            coreRun('a', 'completed', { finished: '2026-12-05T01:00:00Z' }),
+            coreRun('b', 'completed', { finished: '2026-12-06T01:00:00Z' }),
+            coreRun('c', 'running', { kind: 'books.itunes.sync-check' }),
+          ],
+        });
+      return coreJsonResponse({}, 404);
+    });
+
+    const tasks = await getRegisteredTasks();
+
+    expect(tasks).toEqual([
+      {
+        name: 'books.library.scan',
+        description: 'Library scan',
+        category: 'library',
+        enabled: true,
+        interval_minutes: 90,
+        daily_at: undefined,
+        run_in_maintenance_window: true,
+        last_run: '2026-12-06T01:00:00Z',
+        is_running: false,
+        locked_by: undefined,
+      },
+      {
+        name: 'books.itunes.sync-check',
+        description: 'iTunes check',
+        category: 'sync',
+        enabled: false,
+        interval_minutes: 0,
+        daily_at: '03:00',
+        run_in_maintenance_window: false,
+        last_run: undefined,
+        is_running: true,
+        locked_by: 'env ABO_X',
+      },
+    ]);
+  });
+
+  it('goDurationMinutes reads Go durations and refuses anything else', () => {
+    expect(goDurationMinutes('24h0m0s')).toBe(1440);
+    expect(goDurationMinutes('90m')).toBe(90);
+    expect(goDurationMinutes('1h30m')).toBe(90);
+    expect(goDurationMinutes('')).toBe(0);
+    expect(goDurationMinutes('soon')).toBe(0);
   });
 });
 
 // getOperationTimeline used to catch everything and return [] — a 500 and a
 // dead network both resolved to the same value as "no operations in the
 // window", so every consumer rendered a down server as an idle one (WEB-05).
-// These pin the fetch to the buildApiError convention the rest of api.ts uses.
 describe('getOperationTimeline failure handling', () => {
   beforeEach(() => {
     global.fetch = mockFetch as unknown as typeof fetch;
@@ -395,12 +489,7 @@ describe('getOperationTimeline failure handling', () => {
   });
 
   it('rejects on a non-2xx response instead of resolving to an empty list', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: 'timeline store unavailable' }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(coreProblemResponse(500, 'timeline store unavailable', 'internal'));
 
     await expect(getOperationTimeline()).rejects.toMatchObject({
       message: 'timeline store unavailable',
@@ -415,14 +504,10 @@ describe('getOperationTimeline failure handling', () => {
   });
 
   it('still resolves the operations list on a 2xx', async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ data: { operations: [{ id: 'op-1' }], matched: 1 } }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(coreJsonResponse({ runs: [coreRun('op-1', 'completed')] }));
 
-    await expect(getOperationTimeline()).resolves.toEqual([{ id: 'op-1' }]);
+    const ops = await getOperationTimeline();
+    expect(ops.map((o) => o.id)).toEqual(['op-1']);
   });
 });
 

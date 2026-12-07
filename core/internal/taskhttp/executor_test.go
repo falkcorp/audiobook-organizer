@@ -74,16 +74,30 @@ func nightlyDef() tasks.Definition {
 }
 
 // realRig is a Server over a real executor.
-func realRig(t *testing.T) *rig {
+func realRig(t *testing.T) *rig { return realRigSeeded(t, nil) }
+
+// realRigSeeded is realRig over stores seed has filled before the executor
+// opens them (runs imported, definition snapshots written).
+func realRigSeeded(t *testing.T, seed func(t *testing.T, ks storage.Keyspace)) *rig {
 	t.Helper()
-	return realRigWith(t, append(defs(), nightlyDef()))
+	return realRigSeededWith(t, seed, append(defs(), nightlyDef()))
 }
 
 // realRigWith is realRig over the given definitions, with extra scopes the
 // fixtures declare in the catalog.
 func realRigWith(t *testing.T, all []tasks.Definition, extra ...rbac.Permission) *rig {
 	t.Helper()
+	return realRigSeededWith(t, nil, all, extra...)
+}
+
+// realRigSeededWith is realRigWith over stores seed (nil for none) has filled
+// before the executor opens them.
+func realRigSeededWith(t *testing.T, seed func(t *testing.T, ks storage.Keyspace), all []tasks.Definition, extra ...rbac.Permission) *rig {
+	t.Helper()
 	stores, ks := bootStores(t)
+	if seed != nil {
+		seed(t, ks)
+	}
 	specs := rbac.CoreScopes()
 	for _, p := range append([]rbac.Permission{scopeRun, scopeSee, scopeApprove}, extra...) {
 		specs = append(specs, rbac.PermissionSpec{Name: p, Title: string(p), Description: "Fixture scope " + string(p)})
@@ -106,7 +120,9 @@ func realRigWith(t *testing.T, all []tasks.Definition, extra ...rbac.Permission)
 	if err := x.Run(context.Background()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	g := newRig(t, func(d *Deps) { d.Client, d.Approver, d.Runs, d.Definitions = x, x, stores.Runs, all })
+	g := newRig(t, func(d *Deps) {
+		d.Client, d.Approver, d.Runs, d.Definitions, d.Counts = x, x, stores.Runs, all, executor.VisibleCounts(x)
+	})
 	return g
 }
 

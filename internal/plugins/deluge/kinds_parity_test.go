@@ -1,7 +1,7 @@
 // file: internal/plugins/deluge/kinds_parity_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1b722993-2dfa-4f07-990a-6f812ee14726
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package deluge
 
@@ -20,8 +20,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -192,7 +193,7 @@ func TestDelugeCores_ProtectedPathsSyncParity(t *testing.T) {
 	require.NoError(t, err)
 	realCache := delugeclient.NewProtectedPathCache(client, nil)
 	hr := &parityReporter{}
-	require.NoError(t, (&Plugin{client: client, cache: realCache}).runProtectedPathsSync(context.Background(), nil, hr))
+	require.NoError(t, (&headPlugin{client: client, cache: realCache}).runProtectedPathsSync(context.Background(), nil, hr))
 	require.Equal(t, int64(1), fake.fetches.Load(), "HEAD's shell refreshed once")
 
 	// Native.
@@ -225,7 +226,7 @@ func TestDelugeCores_ProtectedPathsSyncParity(t *testing.T) {
 func TestDelugeCores_ProtectedPathsSyncRefreshErrorParity(t *testing.T) {
 	boom := errors.New("deluge is down")
 	hr := &parityReporter{}
-	headErr := (&Plugin{cache: delugeclient.NewProtectedPathCache(downClient(t), nil)}).runProtectedPathsSync(context.Background(), nil, hr)
+	headErr := (&headPlugin{cache: delugeclient.NewProtectedPathCache(downClient(t), nil)}).runProtectedPathsSync(context.Background(), nil, hr)
 	require.Error(t, headErr)
 
 	nc := &fakeCache{err: boom}
@@ -252,7 +253,7 @@ func downClient(t *testing.T) *delugeclient.Client {
 // shell leaves the env's cache an untyped nil for a plugin with none, and the
 // native kind for deps with none.
 func TestDelugeCores_ProtectedPathsSyncNoCache(t *testing.T) {
-	err := (&Plugin{}).runProtectedPathsSync(context.Background(), nil, &parityReporter{})
+	err := (&headPlugin{}).runProtectedPathsSync(context.Background(), nil, &parityReporter{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cache is not configured")
 
@@ -384,7 +385,7 @@ type pathUpdateOutcome struct {
 func runPathUpdateHEAD(t *testing.T, f *puFixture, client bool, moveEnabled bool, dryRun bool, bookID string, failing map[string]bool) pathUpdateOutcome {
 	t.Helper()
 	setGlobals(t, "/lib", "lbl", moveEnabled, nil)
-	p := &Plugin{store: f.store()}
+	p := &headPlugin{store: f.store()}
 	d := &recordingDeluge{fail: failing}
 	if client {
 		srv := httptest.NewServer(d)
@@ -513,7 +514,7 @@ func TestDelugeCores_PathUpdateTypedNilClient(t *testing.T) {
 	f := newPUFixture()
 	rep := &parityReporter{}
 	var nilClient *delugeclient.Client
-	err := (&Plugin{client: nilClient, store: f.store()}).runPathUpdate(context.Background(), json.RawMessage(`{"book_id":"b1","dry_run":false}`), rep)
+	err := (&headPlugin{client: nilClient, store: f.store()}).runPathUpdate(context.Background(), json.RawMessage(`{"book_id":"b1","dry_run":false}`), rep)
 	require.NoError(t, err)
 	require.Equal(t, "APPLY: 0 move_storage planned, 0 updated (100%)", rep.lastMsg())
 }
@@ -522,11 +523,11 @@ func TestDelugeCores_PathUpdateTypedNilClient(t *testing.T) {
 func TestDelugeCores_PathUpdateHEADModeConflict(t *testing.T) {
 	setGlobals(t, "/lib", "lbl", true, nil)
 	rep := &parityReporter{}
-	err := (&Plugin{store: newPUFixture().store()}).runPathUpdate(context.Background(),
+	err := (&headPlugin{store: newPUFixture().store()}).runPathUpdate(context.Background(),
 		json.RawMessage(`{"book_id":"b1","dry_run":true,"dryRun":false}`), rep)
 	require.Error(t, err)
 	require.Empty(t, rep.frameList(), "nothing ran")
-	err = (&Plugin{}).runPathUpdate(context.Background(), json.RawMessage(`{`), rep)
+	err = (&headPlugin{}).runPathUpdate(context.Background(), json.RawMessage(`{`), rep)
 	require.ErrorContains(t, err, "unmarshal params")
 }
 

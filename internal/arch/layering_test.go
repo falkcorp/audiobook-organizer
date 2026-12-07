@@ -1,7 +1,7 @@
 // file: internal/arch/layering_test.go
-// version: 1.6.6
+// version: 1.6.11
 // guid: 752fb2b9-4a13-4baf-9fb2-0fd2ac6f3ad5
-// last-edited: 2026-12-02
+// last-edited: 2026-12-07
 
 // Package arch holds architecture guard tests. It has no non-test code.
 //
@@ -147,6 +147,8 @@ var layerOf = map[string]int{
 	"internal/startup":                 0, // computed: imports no module package
 	"internal/syncapi/conformance":     0, // computed: imports no module package
 	"internal/syncapi/progress":        0, // computed: imports no module package
+	"internal/taskkit":                 0, // computed: imports no module package (core's tasks only; every books task constructor's SetSchedule helper)
+	"internal/taskkit/enqtest":         0, // computed: imports no module package (core's tasks and taskstest only; the kit cell that runs every Enqueues parent's body)
 	"internal/telemetry":               0, // computed: imports no module package
 	"internal/telemetrypolicy":         0, // computed: imports no module package (test-only; was internal/telemetry/contract)
 	"internal/testutil/durtest":        0, // computed: imports no module package
@@ -175,6 +177,7 @@ var layerOf = map[string]int{
 	"internal/books/searchindex/searchindextest": 3, // computed: max of imports=3 (searchindex), floored at 3
 
 	"internal/books/appconfig":          3, // computed: the config Facade's projection engine; imports internal/config (1), the layer-0 cutover table and logger, and core only; internal/books wires it
+	"internal/abandonedcalls":           3, // computed: max of imports=0 (telemetry), floored at 3 (books' ops.abandoned_calls gauge, off opsmetrics at F5-18 4c)
 	"internal/activity":                 3, // computed: max of imports=3, floored at 3
 	"internal/ai":                       3, // computed: max of imports=3, floored at 3
 	"internal/ai/aijobs":                3, // computed: max of imports=2, floored at 3
@@ -267,7 +270,6 @@ var layerOf = map[string]int{
 	"internal/books/writer/writertest":    0, // computed: imports no module package; the Effects-enforcing writer double (F5-18b)
 	"internal/metabatch":                  4, // computed: max of imports=4, floored at 3
 	"internal/operations/registry":        4, // table: jobs
-	"internal/opscatalog":                 4, // computed: max of imports=4 (registry, internal/plugins/*); the one list of op bundles (05-PR7)
 	"internal/plugins":                    4, // family: internal/plugins/* is jobs
 	"internal/plugins/acoustid":           4, // family: internal/plugins/* is jobs
 	"internal/plugins/dedup":              4, // family: internal/plugins/* is jobs
@@ -303,6 +305,7 @@ var layerOf = map[string]int{
 	"internal/server/handlers/metadata":         5, // family: internal/server/** is transport
 	"internal/server/handlers/metadata/mocks":   5, // family: internal/server/** is transport
 	"internal/server/handlers/mocks":            5, // family: internal/server/** is transport
+	"internal/server/handlers/corerun":          5, // family: internal/server/** is transport
 	"internal/server/handlers/opaccess":         5, // family: internal/server/** is transport
 	"internal/server/handlers/operations":       5, // family: internal/server/** is transport
 	"internal/server/handlers/operations/mocks": 5, // family: internal/server/** is transport
@@ -343,11 +346,9 @@ var allowed = map[edge]string{
 	{"internal/config", "internal/backup"}:                      "config reaches a package that floors at domain; 07-M1",
 	{"internal/dedup", "internal/operations/registry"}:          "domain package registers operations itself; move registration into plugins/dedup",
 	{"internal/metadata", "internal/operations/registry"}:       "provider clients import the operations registry; 07-M4",
-	{"internal/plugins/itunes", "internal/itunes/service"}:      "itunes/service imports realtime (transport), so it computes to layer 5",
 	{"internal/plugins/maintenance", "internal/itunes/service"}: "itunes/service imports realtime (transport), so it computes to layer 5",
 	{"internal/reconcile", "internal/operations/registry"}:      "domain package registers operations itself",
 	{"internal/reconcile", "pkg/plugin/sdk"}:                    "pkg/plugin/sdk imports the operations registry, so it computes to layer 4",
-	{"internal/repairs", "internal/operations/registry"}:        "domain package imports the operations registry",
 }
 
 // repoRoot walks up from the working directory to the directory holding go.mod.

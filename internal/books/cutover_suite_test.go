@@ -1,7 +1,7 @@
 // file: internal/books/cutover_suite_test.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: 6a1f3c8e-2d47-4b95-8e0a-7c5d9b2f4e16
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package books
 
@@ -348,6 +348,12 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 	var data []datamigrate.DataMigration
 	if man.Cutover != nil {
 		for _, d := range man.Cutover(shapeImporters()) {
+			if !d.Cutover && d.ID == cutover.TasksActivityRewriteID {
+				// M4's activity rewrite registers with the data steps but is no
+				// cutover step (cutover.Flip.InPlace): an in-place rewrite of rows
+				// that stay books' read-write claim, outside the count rule.
+				continue
+			}
 			if !d.Cutover {
 				return nil, fmt.Errorf("Manifest.Cutover returns %s, whose Cutover flag is unset: the count rule assumes a cutover step's contract (§5S.3.13)", d.ID)
 			}
@@ -384,11 +390,20 @@ func manifestSteps(man module.Manifest) ([]cutoverStep, error) {
 
 // otherDataMigrations are the IDs of man's data migrations that are not
 // cutover steps: their records may appear in a boot too (completionProblems).
+// That includes the in-place steps Manifest.Cutover returns beside the cutover
+// ones (M4's activity rewrite, which manifestSteps leaves out).
 func otherDataMigrations(man module.Manifest) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range man.DataMigrations {
 		if !d.Cutover {
 			out[d.ID] = true
+		}
+	}
+	if man.Cutover != nil {
+		for _, d := range man.Cutover(shapeImporters()) {
+			if !d.Cutover {
+				out[d.ID] = true
+			}
 		}
 	}
 	return out

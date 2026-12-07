@@ -334,13 +334,17 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 	r.stores = stores
 	x, err := executor.New(executor.Options{
 		Stores: stores, Keyspace: &r.taskKS, Definitions: []tasks.Definition{ob.RelayDefinition()}, InstrumentsOff: true,
-		Catalog: catalogWith(t), Logger: quietLogger(),
+		Catalog: catalogWith(t), Logger: quietLogger(), Principal: operatorPrincipal,
 		Config: executor.Config{DispatchTick: 20 * time.Millisecond, WatchdogInterval: time.Hour,
 			ProgressInterval: time.Nanosecond, MinCheckpointInterval: time.Nanosecond},
 	})
 	must(t, err)
 	r.x = x
-	ob.BindRuns(x)
+	// The kernel's binding: the handle that carries the relay nudge's own origin.
+	must(t, executor.BindOutboxTargets(x, []tasks.Kind{})) // no consumer starts a flagged kind here
+	runs, err := executor.OutboxRuns(x, outbox.RelayKind)
+	must(t, err)
+	ob.BindRuns(runs)
 	must(t, x.Run(ctx))
 	t.Cleanup(func() { _ = x.Shutdown(context.Background()) })
 	if !opts.noRelay {
@@ -352,7 +356,7 @@ func newRig(t testing.TB, opts rigOpts) *rig {
 // startRelay starts a Live relay run and waits until it is in its loop.
 func (r *rig) startRelay() {
 	r.t.Helper()
-	ref, err := r.x.Start(context.Background(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
+	ref, err := r.x.Start(operatorCtx(), outbox.RelayKind, tasks.StartRequest{Mode: tasks.ModeRequestLive})
 	if err != nil {
 		r.t.Fatalf("start relay: %v", err)
 	}
@@ -493,4 +497,26 @@ func sample(t testing.TB, p *metrics.Provider, family string, labels map[string]
 		}
 	}
 	return 0
+}
+
+// operatorChecker is the caller of the harness's own relay start: a signed-in
+// test operator who holds every scope. A start names who made it.
+type operatorChecker struct{}
+
+func (operatorChecker) Has(rbac.Permission) bool        { return true }
+func (operatorChecker) Satisfies(rbac.Requirement) bool { return true }
+func (operatorChecker) Confined() bool                  { return false }
+func (operatorChecker) Concrete() []rbac.Permission     { return nil }
+
+type operatorKey struct{}
+
+func operatorCtx() context.Context {
+	return context.WithValue(context.Background(), operatorKey{}, true)
+}
+
+func operatorPrincipal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
+	if ctx.Value(operatorKey{}) == nil {
+		return tasks.Actor{}, nil, false
+	}
+	return tasks.Actor{UserID: "test-operator", AuthMethod: "session"}, operatorChecker{}, true
 }

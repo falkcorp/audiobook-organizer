@@ -21,6 +21,7 @@ import (
 	"github.com/falkcorp/mediacore/config"
 	"github.com/falkcorp/mediacore/internal/bootseam"
 	"github.com/falkcorp/mediacore/internal/executor"
+	"github.com/falkcorp/mediacore/internal/logjournal"
 	"github.com/falkcorp/mediacore/internal/scheduler"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -51,6 +52,8 @@ type coreConfig struct {
 	// reads (the listener, the perimeter and the stop budget).
 	http     *config.Handle[httpSettings]
 	shutdown *config.Handle[shutdownSettings]
+	// journal is core.log.journal, which core.log.journal.prune reads each pass.
+	journal *config.Handle[logjournal.Settings]
 	// leaves is every key of the core sections (and, with the config boot on,
 	// of the enabled modules' sections) by dotted path, for the
 	// schedule-key declaration check (ValidateSchedules' declared function).
@@ -68,12 +71,14 @@ type cfgLeaf struct {
 
 // coreConfig is the core config, built on the first call and kept: the layered
 // store the config boot built, else (Describe) the defaults-only one. Boot
-// calls it at P7, which is single-threaded, from the two places
-// that read it: taskProblems when a definition exists (the schedule keys it
-// declares) and constructTasks when the start rule held (the executor's and
-// the scheduler's settings). A boot that registers no kind and finds no run
-// never calls it, so ABO's boot skips the build entirely; closeCore closes
-// the store only when it was built.
+// calls it from the three places that read it, all single-threaded:
+// registerCoreKinds at P6 when the tasks switch is on (the retention and journal
+// settings core's own kinds read, and core.tasks.windows), taskProblems at P7
+// when a definition exists (the schedule keys it declares) and constructTasks
+// when the start rule held (the executor's and the scheduler's settings). A
+// boot with the switch off that registers no kind and finds no run never calls
+// it, so ABO's boot skips the build entirely; closeCore closes the store only
+// when it was built.
 func (k *Kernel) coreConfig() (*coreConfig, error) {
 	if k.coreCfg == nil {
 		var c *coreConfig
@@ -135,11 +140,13 @@ func coreConfigOver(st *config.Store, handles []any) (*coreConfig, error) {
 			c.http = th
 		case *config.Handle[shutdownSettings]:
 			c.shutdown = th
+		case *config.Handle[logjournal.Settings]:
+			c.journal = th
 		}
 		cfgWalkLeaves(c.leaves, h)
 	}
-	if c.tasks == nil || c.http == nil || c.shutdown == nil {
-		return nil, fmt.Errorf("kernel: core config: coreSections lacks core.tasks, core.http or core.shutdown")
+	if c.tasks == nil || c.http == nil || c.shutdown == nil || c.journal == nil {
+		return nil, fmt.Errorf("kernel: core config: coreSections lacks core.tasks, core.http, core.shutdown or core.log.journal")
 	}
 	return c, nil
 }

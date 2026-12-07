@@ -1,10 +1,10 @@
 // file: web/src/stores/useOperationsStore.test.ts
-// version: 2.8.0
+// version: 3.0.0
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-10-30
+// last-edited: 2026-12-06
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { useOperationsStore } from './useOperationsStore';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { IDLE_POLL_MS, LIVE_POLL_MS, useOperationsStore } from './useOperationsStore';
 import * as api from '../services/api';
 
 // Mock the api module
@@ -237,131 +237,74 @@ describe('useOperationsStore', () => {
     expect(ops[0].type).toBe('scan');
   });
 
-  it('op.log SSE event updates latestLogEvent', () => {
-    useOperationsStore.setState({ latestLogEvent: null, _sseSource: null } as Parameters<typeof useOperationsStore.setState>[0]);
+  describe('live updates (timeline polling: no event stream until F6)', () => {
+    const live = (id: string): api.OperationV2 =>
+      ({ id, def_id: 'library.scan', plugin: 'books', status: 'running' }) as api.OperationV2;
 
-    let capturedOnEvent: ((name: api.OperationSSEEventName, payload: unknown) => void) | null = null;
-    vi.mocked(api.openOperationsSSE).mockImplementation(({ onEvent }) => {
-      capturedOnEvent = onEvent;
-      return {} as EventSource;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      useOperationsStore.getState().stopLiveUpdates();
+      useOperationsStore.setState({ liveOperations: [] });
+      vi.mocked(api.getOperationTimeline).mockReset();
     });
 
-    useOperationsStore.getState().openSSE();
-    expect(capturedOnEvent).not.toBeNull();
-
-    capturedOnEvent!('op.log', {
-      op_id: 'test-op-log',
-      message: 'Processing file 1',
-      level: 'info',
-      created_at: '2026-06-01T12:00:00Z',
+    afterEach(() => {
+      useOperationsStore.getState().stopLiveUpdates();
+      vi.useRealTimers();
     });
 
-    const { latestLogEvent } = useOperationsStore.getState();
-    expect(latestLogEvent).not.toBeNull();
-    expect(latestLogEvent?.op_id).toBe('test-op-log');
-    expect(latestLogEvent?.message).toBe('Processing file 1');
-    expect(latestLogEvent?.level).toBe('info');
-  });
+    it('polls at the live cadence while an operation is live', async () => {
+      vi.mocked(api.getOperationTimeline).mockResolvedValue([live('r1')]);
+      await useOperationsStore.getState().loadFromServer();
+      vi.mocked(api.getOperationTimeline).mockClear();
 
-  it('op.log SSE event with empty message is ignored', () => {
-    useOperationsStore.setState({ latestLogEvent: null, _sseSource: null } as Parameters<typeof useOperationsStore.setState>[0]);
+      useOperationsStore.getState().startLiveUpdates();
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 3);
 
-    let capturedOnEvent: ((name: api.OperationSSEEventName, payload: unknown) => void) | null = null;
-    vi.mocked(api.openOperationsSSE).mockImplementation(({ onEvent }) => {
-      capturedOnEvent = onEvent;
-      return {} as EventSource;
+      expect(api.getOperationTimeline).toHaveBeenCalledTimes(3);
     });
 
-    useOperationsStore.getState().openSSE();
+    it('polls at the idle cadence while nothing is live', async () => {
+      vi.mocked(api.getOperationTimeline).mockResolvedValue([]);
+      useOperationsStore.getState().startLiveUpdates();
 
-    capturedOnEvent!('op.log', {
-      op_id: 'test-op-log',
-      message: '',
-      level: 'info',
-      created_at: '2026-06-01T12:00:00Z',
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS - 1);
+      expect(api.getOperationTimeline).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(api.getOperationTimeline).toHaveBeenCalledTimes(1);
     });
 
-    expect(useOperationsStore.getState().latestLogEvent).toBeNull();
-  });
+    it('a second start is a no-op and stop ends the polling', async () => {
+      vi.mocked(api.getOperationTimeline).mockResolvedValue([live('r1')]);
+      await useOperationsStore.getState().loadFromServer();
+      vi.mocked(api.getOperationTimeline).mockClear();
 
-  it('onError leaves a transiently-erroring (still auto-reconnecting) EventSource alone', () => {
-    vi.useFakeTimers();
-    useOperationsStore.setState({ _sseSource: null } as Parameters<typeof useOperationsStore.setState>[0]);
-    vi.mocked(api.getOperationTimeline).mockResolvedValue([]);
+      useOperationsStore.getState().startLiveUpdates();
+      useOperationsStore.getState().startLiveUpdates();
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(api.getOperationTimeline).toHaveBeenCalledTimes(1);
 
-    const closeSpy = vi.fn();
-    // readyState CONNECTING (0): the browser is auto-reconnecting this exact
-    // source on its own — matches a transient drop / server restart.
-    const fakeSource = { close: closeSpy, readyState: EventSource.CONNECTING } as unknown as EventSource;
-    let capturedOnError: ((err: Event) => void) | null = null;
-    vi.mocked(api.openOperationsSSE).mockImplementation(({ onError }) => {
-      capturedOnError = onError ?? null;
-      return fakeSource;
+      useOperationsStore.getState().stopLiveUpdates();
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 5);
+      expect(api.getOperationTimeline).toHaveBeenCalledTimes(1);
     });
 
-    useOperationsStore.getState().openSSE();
-    expect(useOperationsStore.getState()._sseSource).toBe(fakeSource);
+    it('keeps polling after a failed load, keeping the list it had', async () => {
+      vi.mocked(api.getOperationTimeline).mockResolvedValue([live('r1')]);
+      await useOperationsStore.getState().loadFromServer();
+      vi.mocked(api.getOperationTimeline).mockReset();
+      vi.mocked(api.getOperationTimeline)
+        .mockRejectedValueOnce(new Error('down'))
+        .mockResolvedValue([live('r1')]);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    capturedOnError!(new Event('error'));
-
-    // Must NOT close or null the ref — openSSE() is only ever called once
-    // per login (see App.tsx), so nulling here with nothing to re-open it
-    // would kill live reconnect on the first blip. Leaving the ref intact
-    // also means closeSSE() (e.g. on logout) can still reach and close this
-    // same source, so there's no orphan.
-    expect(closeSpy).not.toHaveBeenCalled();
-    expect(useOperationsStore.getState()._sseSource).toBe(fakeSource);
-
-    vi.useRealTimers();
-  });
-
-  it('onError closes and clears _sseSource once the EventSource has permanently given up (no orphaned reconnecting source)', () => {
-    vi.useFakeTimers();
-    useOperationsStore.setState({ _sseSource: null } as Parameters<typeof useOperationsStore.setState>[0]);
-    vi.mocked(api.getOperationTimeline).mockResolvedValue([]);
-
-    const closeSpy = vi.fn();
-    // readyState CLOSED (2): the browser has given up for good — this is the
-    // only case that should tear down and null the ref.
-    const fakeSource = { close: closeSpy, readyState: EventSource.CLOSED } as unknown as EventSource;
-    let capturedOnError: ((err: Event) => void) | null = null;
-    vi.mocked(api.openOperationsSSE).mockImplementation(({ onError }) => {
-      capturedOnError = onError ?? null;
-      return fakeSource;
+      useOperationsStore.getState().startLiveUpdates();
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(useOperationsStore.getState().loadError).toBe('down');
+      expect(useOperationsStore.getState().activeOperations.map((o) => o.id)).toEqual(['r1']);
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+      expect(api.getOperationTimeline).toHaveBeenCalledTimes(2);
+      expect(useOperationsStore.getState().loadError).toBeNull();
     });
-
-    useOperationsStore.getState().openSSE();
-    expect(useOperationsStore.getState()._sseSource).toBe(fakeSource);
-    expect(capturedOnError).not.toBeNull();
-
-    capturedOnError!(new Event('error'));
-
-    expect(closeSpy).toHaveBeenCalledTimes(1);
-    expect(useOperationsStore.getState()._sseSource).toBeNull();
-
-    vi.useRealTimers();
-  });
-
-  it('a subsequent openSSE after a terminal error creates exactly one new EventSource', () => {
-    useOperationsStore.setState({ _sseSource: null } as Parameters<typeof useOperationsStore.setState>[0]);
-    vi.mocked(api.getOperationTimeline).mockResolvedValue([]);
-    vi.mocked(api.openOperationsSSE).mockClear();
-
-    let capturedOnError: ((err: Event) => void) | null = null;
-    const firstSource = { close: vi.fn(), readyState: EventSource.CLOSED } as unknown as EventSource;
-    const secondSource = { close: vi.fn(), readyState: EventSource.OPEN } as unknown as EventSource;
-    vi.mocked(api.openOperationsSSE)
-      .mockImplementationOnce(({ onError }) => {
-        capturedOnError = onError ?? null;
-        return firstSource;
-      })
-      .mockImplementationOnce(() => secondSource);
-
-    useOperationsStore.getState().openSSE();
-    capturedOnError!(new Event('error'));
-    useOperationsStore.getState().openSSE();
-
-    expect(api.openOperationsSSE).toHaveBeenCalledTimes(2);
-    expect(useOperationsStore.getState()._sseSource).toBe(secondSource);
   });
 });

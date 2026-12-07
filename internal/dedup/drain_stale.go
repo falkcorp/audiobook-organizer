@@ -1,7 +1,7 @@
 // file: internal/dedup/drain_stale.go
-// version: 1.6.4
+// version: 1.7.0
 // guid: 60d982e2-6836-4327-9ddf-9b55375f39ea
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Package dedup — DrainStaleCandidates (DEDUP-1 / CONS-16 / CONS-17).
 //
@@ -321,7 +321,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 		if checkpoint {
 			// PhaseIndex carries the keyset cursor (last scanned candidate
 			// ID), not a row count; drainStaleCheckpointPhase marks that.
-			if serr := operations.SaveCheckpoint(de.bookStore, opID, "dedup:drain-stale", drainStaleCheckpointPhase, int(cursor), totalPendingExact); serr != nil {
+			if serr := de.saveCheckpoint(ctx, opID, "dedup:drain-stale", drainStaleCheckpointPhase, int(cursor), totalPendingExact); serr != nil {
 				logger.WarnCtx(ctx, "drain-stale: checkpoint save failed", "op_id", opID, "after_candidate_id", cursor, "error", serr)
 			}
 		}
@@ -361,7 +361,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 				return result, ctx.Err()
 			default:
 			}
-			uerr := de.embedStore.ReclassifyCandidate(id, "pending", staleDrainStatus)
+			uerr := de.reclassifyCandidate(ctx, id, "pending", staleDrainStatus)
 			switch {
 			case uerr == nil:
 			case errors.Is(uerr, database.ErrManualCandidateProtected), errors.Is(uerr, database.ErrCandidateStatusChanged):
@@ -378,7 +378,7 @@ func (de *Engine) DrainStaleCandidates(ctx context.Context, opID string, apply b
 
 	// Clean completion — drop the checkpoint so the next run starts fresh.
 	if checkpoint {
-		if cerr := operations.ClearState(de.bookStore, opID); cerr != nil {
+		if cerr := de.clearCheckpoint(ctx, opID); cerr != nil {
 			logger.WarnCtx(ctx, "drain-stale: clear checkpoint failed", "op_id", opID, "error", cerr)
 		}
 	}

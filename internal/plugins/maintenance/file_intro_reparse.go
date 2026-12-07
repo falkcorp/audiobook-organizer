@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/file_intro_reparse.go
-// version: 3.1.0
+// version: 3.2.1
 // guid: 7d3a5e91-c2b4-4f08-a6e7-91b0d4c8f325
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -20,10 +19,10 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/franchise"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // reparseFileIntrosID is the op id.
@@ -78,20 +77,6 @@ const reparseKindUnclassified = "unclassified"
 // Conflict classes reported beyond transcribe.ConflictKind: the one a repair
 // would most likely get wrong, so it is counted before the others.
 const reparseConflictFranchiseLost = "franchise_term_lost"
-
-// reparseFileIntrosParams: dry_run omitted means PREVIEW (opmode.ResolveDryRun).
-//
-// There is no resume position. A restarted live run lists the library again and
-// visits every selected file: a file whose stored parse is already current is read,
-// found current and skipped without a write (reparseDecide), so a restart costs
-// one read-only pass over the finished rows and nothing is rewritten. A stored
-// position would skip files that came to sort before it between attempts (re-homed
-// to another book, newly created), and the run would still report success; the
-// extra read pass is what rules that out, and a keyed resume would need the same
-// full pass as a closing sweep on top of the keyed one.
-type reparseFileIntrosParams struct {
-	opmode.DryRunParams
-}
 
 // identityReport is how the clip parse compares with the identity already stored,
 // over the rows where the parse is a title announcement. It is measurement only.
@@ -450,7 +435,11 @@ type reparseFileIntrosEnv struct {
 	writer   database.BookFileIntroReparser // nil when the store cannot write
 	queue    OpQueueReader
 	reporter sdk.Reporter
-	// workers is the pool size; 0 means runtime.NumCPU().
+	// items is the pool a pass runs its chunks on: the native run's tasks.RunItems
+	// (reparseNativeItems). Nil is HEAD's registry.RunItems over reporter
+	// (reparseHeadItems), which is what the HEAD shell and the tests use.
+	items reparsePool
+	// workers is the pool size; 0 means runtime.NumCPU() (tasks.CPU()).
 	workers int
 	// now is the clock a preview uses for the timestamp it assumes a write would
 	// stamp when it sizes a row; nil means time.Now. Tests pin it.
@@ -475,64 +464,82 @@ type reparseFileIntrosReads interface {
 	GetBookFileByID(bookID, fileID string) (*database.BookFile, error)
 }
 
-func (p *Plugin) reparseFileIntrosDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          reparseFileIntrosID,
-		Preview:     sdk.PreviewSpec{Params: reparseFileIntrosParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Re-parse stored file intro transcripts",
-		Description: "Classifies the stored per-file intro transcripts (title announcement, credits, chapter marker, part marker, front/back matter, narration, music or silence, garbage) and reads the fields in it (chapter and part number, chapter title, publisher, \"books N through M\", title, author, narrator) from the stored text, with no Whisper call and no change to which files get transcribed. " +
-			"The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. " +
-			"Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). " +
-			"Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT recommended until something reads the field: nothing does today, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing.",
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  reparseFileIntrosID,
-		// NO Writes declaration, for the reason on fileIntroTranscribeDef: the op
-		// writes only the intro group of one row at a time (ReparseBookFileIntro,
-		// under the row's lock, compare-and-swap on the stored bytes), and a
-		// whole-row writer that reads under that lock cannot revert it because the
-		// shared book_file merge classes keep the group (bookFileFieldClasses). The
-		// scanner's batch upsert takes the same file stripes from its lookup to its
-		// commit, so it cannot interleave with a write here. The start gate and the
-		// wait before every chunk's writes are kept all the same: the other ops in
-		// fileIntroBusyOps (import, folder auto-scan, bulk metadata apply) and the
-		// batch paths that take no file stripe (moves, deletes) have not been checked
-		// against this field, so the op does not run alongside them.
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         6 * time.Hour,
-		ProgressTimeout: 10 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runReparseFileIntros,
-	}
+// reparseFileIntrosHelp is the def's Description, which the native kind carries
+// as its Help.
+const reparseFileIntrosHelp = "Classifies the stored per-file intro transcripts (title announcement, credits, chapter marker, part marker, front/back matter, narration, music or silence, garbage) and reads the fields in it (chapter and part number, chapter title, publisher, \"books N through M\", title, author, narrator) from the stored text, with no Whisper call and no change to which files get transcribed. " +
+	"The classification is stored on the file as one new additive field (IntroParse) and NOTHING else is written: the status, the title, author, narrator, translator and cover artist columns, the transcript and its provenance keep exactly the values the transcription run stored, so no guard, search query or apply gate sees a different value. " +
+	"Reports before and after counts per kind, and a disagreement report that changes nothing: for rows whose clip is a title announcement, how many agree with the stored identity, how many would fill an empty field and how many conflict (publisher prefix, truncation, different title, franchise term lost, another field), plus the stored titles the grammar itself rejects, with up to 10 sample file ids per class (file ids only). " +
+	"Rows with no transcript cannot be re-parsed and are counted by class. dry_run defaults to true and reports the number of rows a live run would rewrite and their total size in bytes, within 10 bytes per row (every write re-encodes the whole stored row, fingerprint included). A live run is NOT recommended until something reads the field: nothing does today, so a live run only spends that write volume. A restart begins again from the first file, reads the rows already done and rewrites none of them, and a repeat run changes nothing."
+
+// reparseFileIntrosKind is rule R3's kind for the def above. The op came in from
+// main after the R3 kind sweep, so it is converted on its own, on the group 7
+// pattern (title_backfill.go).
+const reparseFileIntrosKind = tasks.Kind("books." + reparseFileIntrosID)
+
+// reparseFileIntrosNativeReads is what the native shell reads: the op's own reads
+// and the legacy operation queue the live run's start gate and per-chunk wait
+// consult (HEAD reads the same queue through the plugin's deps).
+type reparseFileIntrosNativeReads interface {
+	reparseFileIntrosReads
+	OpQueueReader
 }
 
-func (p *Plugin) runReparseFileIntros(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	var params reparseFileIntrosParams
-	if len(rawParams) > 0 && string(rawParams) != "null" {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("%s: decode params: %w", reparseFileIntrosID, err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun(reparseFileIntrosID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return err
-	}
-	env := reparseFileIntrosEnv{reads: store, queue: p.deps.OperationQueueStore(), reporter: reporter}
-	if w, ok := database.AsCapability[database.BookFileIntroReparser](store); ok {
-		env.writer = w
-	}
-	res, err := runReparseFileIntros(ctx, env, dryRun)
-	if serr := registry.ReporterSetResult(reporter, res); serr != nil {
-		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
-	}
-	return err
+// reparseFileIntrosWriter is the op's one write, through the run's gated writer
+// natively: the intro parse of one book_file row (ReparseBookFileIntro).
+type reparseFileIntrosWriter interface {
+	database.BookFileIntroReparser
+}
+
+// reparseFileIntrosNative is the native kind. Preview is HEAD's dry run (its
+// default); Live writes the parse through the run's gated writer.
+//
+// The pass pool is tasks.CPU() over disjoint chunks of files, HEAD's NumCPU
+// (reparseNativeItems). The chunk label reads running counters, so the native
+// pool drops it, as group 7's other counter labels are (t6g7ItemsOptions.Label).
+//
+// NotWhile holds a start at dispatch while a native scan, import, folder
+// auto-scan or bulk metadata apply runs (fileIntroNativeNotWhile, the native
+// kinds of HEAD's fileIntroBusyOps), and the core's own start gate and per-chunk
+// wait still read the legacy queue, as the native transcribe-file-intros
+// children do.
+func (p *Plugin) reparseFileIntrosNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
+	c := t6g7Common(reparseFileIntrosKind, sched)
+	c.Title = "Re-parse stored file intro transcripts"
+	c.Help = reparseFileIntrosHelp
+	// ReparseBookFileIntro writes only the intro group of one book_file row,
+	// under the row's lock (kinds_resources.go).
+	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["ReparseBookFileIntro"]...)...)
+	// No checkpoint: an interrupted run starts again from the first file, reads
+	// the rows already current and rewrites none of them (HEAD's ResumeRestart).
+	c.Resume = tasks.ResumeFromZero
+	c.Priority = tasks.PriorityLow
+	c.ConcurrencyKey = tasks.Key("books." + reparseFileIntrosID)
+	c.Timeout = 6 * time.Hour
+	c.ProgressTimeout = 10 * time.Minute
+	c.NotWhile = fileIntroNativeNotWhile()
+	return tasks.Task(reparseFileIntrosKind, tasks.TaskSpec[json.RawMessage, reparseFileIntrosResult]{
+		Common: c,
+		Run: func(rc *tasks.RC, raw json.RawMessage) (reparseFileIntrosResult, error) {
+			// HEAD's only params are the dry-run switches, which the run's mode decides.
+			if err := t6g7RefuseModeKeys(reparseFileIntrosKind, raw); err != nil {
+				return reparseFileIntrosResult{}, err
+			}
+			if err := t6g7NeedDep(reparseFileIntrosKind, "Store", deps.Store != nil); err != nil {
+				return reparseFileIntrosResult{}, err
+			}
+			live := rc.Mode() == tasks.ModeLive
+			ne := t6g7NativeEnv(rc)
+			env := reparseFileIntrosEnv{reads: deps.Store, queue: deps.Store, reporter: ne.Reporter, items: reparseNativeItems(rc)}
+			if live {
+				w, err := t6g7NewWriter(reparseFileIntrosKind, deps, rc)
+				if err != nil {
+					return reparseFileIntrosResult{}, err
+				}
+				env.writer = w
+			}
+			return runReparseFileIntros(rc.Context(), env, !live)
+		},
+	})
 }
 
 type reparseRef struct{ bookID, fileID string }
@@ -746,23 +753,28 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 	}
 	var chunksDone atomic.Int64
 
-	workers := env.workers
-	if workers < 1 {
-		workers = runtime.NumCPU()
+	// CPU-bound (a parse per row) with one small row write each, over disjoint
+	// chunks: the pool is sized to the CPUs, as HEAD's was.
+	par := tasks.CPU()
+	if env.workers > 0 {
+		par = tasks.Fixed(env.workers, "a test pins the re-parse pool size")
 	}
-	opts := registry.RunItemsOptions{
-		Concurrency: workers,
+	items := env.items
+	if items == nil {
+		items = reparseHeadItems(reporter)
+	}
+	opts := t6g7ItemsOptions{
 		// One failed chunk must not stop the others: every chunk that can be
 		// written is, and the failures are reported together.
-		ErrMode:       registry.ErrModeCollect,
+		Collect:       true,
 		ProgressTotal: len(chunks),
-		// Label runs inside the worker goroutines (registry.RunItems), so it reads
-		// only atomics.
+		// Label runs inside the worker goroutines, so it reads only atomics. It
+		// reads running counters, so the native pool drops it (t6g7ItemsOptions.Label).
 		Label: func(i, total int) string {
 			return mark + fmt.Sprintf("Re-parsing — chunk %d/%d, %d files processed, %d parse writes", i+1, total, tally.processed.Load(), tally.changed.Load())
 		},
 	}
-	return registry.RunItems(ctx, reporter, chunks, func(ctx context.Context, refs []reparseRef) error {
+	return items(ctx, par, chunks, opts, func(ctx context.Context, refs []reparseRef) error {
 		local := newReparseResult(dryRun)
 		defer func() { tally.add(&local) }()
 		if live {
@@ -791,7 +803,58 @@ func runReparsePass(ctx context.Context, env reparseFileIntrosEnv, refs []repars
 		}
 		chunksDone.Add(1)
 		return nil
-	}, opts)
+	})
+}
+
+// reparsePool runs fn over the chunks of one pass with the parallelism par. It is
+// the op's own type, over its own chunk type, rather than group 7's shared
+// index pool (t6g7ItemsFunc): the fixer-stores call-graph pass
+// (fixer_stores_guard_test.go) merges every function value that flows through a
+// shared pool or a shared env field, so a chunk body handed to t6g7HeadItems or
+// t6g7Env.Items made every group 7 fixer appear to reach the operation queue
+// through waitWhileScanBusy.
+type reparsePool func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error
+
+// reparseHeadItems is HEAD's pool: registry.RunItems over the chunks, as HEAD
+// always ran it.
+func reparseHeadItems(rep sdk.Reporter) reparsePool {
+	return func(ctx context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error {
+		mode := registry.ErrModeFail
+		if o.Collect {
+			mode = registry.ErrModeCollect
+		}
+		return registry.RunItems(ctx, rep, chunks, fn, registry.RunItemsOptions{
+			Concurrency:   par.Workers(),
+			ErrMode:       mode,
+			ProgressTotal: o.ProgressTotal,
+			Label:         o.Label,
+		})
+	}
+}
+
+// reparseNativeItems is the native pool: tasks.RunItems over the chunks. The
+// counter label is dropped (tasks.ItemsOptions.Label is pure). A failed chunk's
+// own error comes back, as at HEAD (every one joined in Collect mode, else the
+// first), not the ItemsError around it, as t6g7NativeItems does.
+func reparseNativeItems(rc *tasks.RC) reparsePool {
+	return func(_ context.Context, par tasks.Parallelism, chunks [][]reparseRef, o t6g7ItemsOptions, fn func(ctx context.Context, refs []reparseRef) error) error {
+		mode := tasks.FailFast
+		if o.Collect {
+			mode = tasks.Collect
+		}
+		_, err := tasks.RunItems(rc, par, chunks, func(ic *tasks.ItemRC, refs []reparseRef) error {
+			return fn(ic.Context(), refs)
+		}, tasks.ItemsOptions[[]reparseRef]{OnError: mode, ProgressTotal: o.ProgressTotal})
+		if ie, ok := errors.AsType[*tasks.ItemsError](err); ok {
+			if o.Collect && len(ie.Errs) > 0 {
+				return errors.Join(ie.Errs...)
+			}
+			if ie.First != nil {
+				return ie.First
+			}
+		}
+		return err
+	}
 }
 
 // reparseOne re-parses one file and folds the outcome into local. A file that

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/chapters_verify.go
-// version: 1.0.0
+// version: 1.1.1
 // guid: 5e8a3c71-0b42-4d96-9f17-c2a6d8e40b53
-// last-edited: 2026-12-04
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -10,47 +10,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/falkcorp/audiobook-organizer/internal/ai/resultjournal"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
 	"github.com/falkcorp/audiobook-organizer/internal/chapterverify"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/transcribe"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
+	"github.com/falkcorp/audiobook-organizer/pkg/ops"
+	"github.com/falkcorp/mediacore/tasks"
 )
-
-// maintenance.chapters-verify is step C2 of the chapters plan
-// (docs/plans/2026-12-01-single-m4b-chapters-and-disk-reclaim.md, section 8a):
-// it checks a book's proposed chapter boundaries against what the narrator says
-// there. Each boundary gets a short window of audio, starting a few seconds
-// before it, transcribed by the whisper pool; a chapter set passes when enough
-// of its boundaries are announced (chapterverify.Judge). The verdict, with the
-// numbers behind it, is recorded in the op's result.
-//
-// It WRITES NO CHAPTER. Deciding what to store is step C3, which acts on a
-// verdict; this op only produces one. The one thing it writes is the whisper
-// result journal, so that a repeat run over the same files asks the pool for
-// nothing it has already been told: a window the worker reported as silent is
-// journalled too (internal/transcribe completePath), so a silent stretch is not
-// asked again either.
-//
-// What it transcribes is a window of a file the WORKER reads itself, by path
-// (transcribe.TranscribeByPathBatch): the server decodes no audio, and with no
-// worker that can take timed path jobs the run stops before it starts rather
-// than falling back to a local decode.
-//
-// The proposed set is, for now, the one already stored for the book
-// (chapters:<id>, the embedded markers chapters-backfill reads from the
-// container). A set from the other rungs of the source ladder (a provider's, a
-// detected one) enters through the same chapterverify.Book.
 
 const chaptersVerifyID = "maintenance.chapters-verify"
 
@@ -99,7 +73,6 @@ const (
 )
 
 type chaptersVerifyParams struct {
-	opmode.DryRunParams
 	// Limit is how many books are checked, taken in book-id order from the
 	// eligible ones of the whole library (0 = the default of 20, at most 200).
 	// The choice is by id so that two runs name the same cohort and a repeat run
@@ -187,12 +160,6 @@ type chaptersVerifyReads interface {
 	GetAllSeries() ([]database.Series, error)
 }
 
-// chapterReader is the read half of chapterPersister. Resolve it with
-// database.AsCapability, never a bare assertion (see chapterPersister).
-type chapterReader interface {
-	GetChaptersForBook(bookID string) ([]database.Chapter, error)
-}
-
 // chaptersVerifyEnv is everything the op body reaches outside itself through,
 // so a test runs it against fakes with no process-global seam.
 type chaptersVerifyEnv struct {
@@ -212,8 +179,10 @@ type chaptersVerifyEnv struct {
 	Preflight func(ctx context.Context) error
 	// Slots is how many books may be in flight, the whisper pool's own size.
 	Slots func() int
-	// Reporter receives progress, logs and the result.
-	Reporter sdk.Reporter
+	// t6g4Base is the engine around the core: the run's mode (Live), its log,
+	// progress, item note and liveness, and the loop runner (Each). HEAD's shell
+	// fills it from the reporter, the native shell from rc.
+	t6g4Base
 }
 
 // checkChaptersVerifyCohort refuses a cohort the result cannot carry or a pair of
@@ -232,110 +201,6 @@ func checkChaptersVerifyCohort(limit int, bookIDs []string) error {
 		return fmt.Errorf("%s: name either limit or book_ids, not both: an explicit list is checked in full and is never cut to a limit", chaptersVerifyID)
 	}
 	return nil
-}
-
-// chaptersVerifyStartCheck refuses at start (an HTTP 400) the cohorts
-// checkChaptersVerifyCohort refuses in the run.
-func chaptersVerifyStartCheck(params map[string]json.RawMessage, _ bool) error {
-	var limit int
-	var ids []string
-	if raw, ok := params["limit"]; ok {
-		if err := json.Unmarshal(raw, &limit); err != nil {
-			return fmt.Errorf("limit must be a whole number")
-		}
-	}
-	if raw, ok := params["book_ids"]; ok {
-		if err := json.Unmarshal(raw, &ids); err != nil {
-			return fmt.Errorf("book_ids must be a list of book ids")
-		}
-	}
-	return checkChaptersVerifyCohort(limit, ids)
-}
-
-func (p *Plugin) chaptersVerifyDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          chaptersVerifyID,
-		Preview:     sdk.PreviewSpec{Params: chaptersVerifyParams{}, StartCheck: chaptersVerifyStartCheck},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: "Check chapter boundaries against the narration",
-		Description: "Checks a single-file book's stored chapter set against what the narrator says at each boundary: " +
-			"a window of audio starting 5 seconds before every boundary goes to the whisper worker, which reads the " +
-			"file itself (the server decodes nothing), and the set passes when enough boundaries are announced. " +
-			"Records a verdict per book in the result: pass, shift_suggested (the set is right but consistently " +
-			"off by one amount), fail (the narrator announces chapters and the set does not line up with them, with " +
-			"the per-boundary numbers), unannounced (the narrator does not announce chapters, so the set is neither " +
-			"confirmed nor refuted: no evidence about it) or incomplete (with the reason: the worker did not " +
-			"answer, the file is missing or its stored duration does not match, a window came back unusable, or no " +
-			"speech was recognised at most boundaries). An incomplete book is never evidence about its chapters and " +
-			"is asked again by a later run. Each row also counts the chapter headings the narrator speaks that no " +
-			"boundary of the set reaches (unmatched_headings), the signal that a set skips chapters. " +
-			"WRITES NO CHAPTER; it only produces a verdict. Checks the first `limit` eligible books of the library " +
-			"in id order (default 20, at most 200), or every eligible book of an explicit book_ids list (at most " +
-			"200, never cut to a limit; naming both is refused, as is a request over a cap); skips multi-file " +
-			"books and the franchises held for manual handling (Doctor Who, Big Finish, Torchwood, Battlestar " +
-			"Galactica). dry_run defaults to true: a run that states no mode plans the windows and reports their " +
-			"cost, and calls no worker. A live run refuses to start while no worker can take timed path jobs.",
-		// Drop, not Restart: a verdict lives only in this run's result, so a
-		// restart redoes the cohort. That is cheap: every window already
-		// transcribed is in the whisper journal, so the repeat asks the pool
-		// for only what is left.
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  chaptersVerifyID,
-		// NO Writes declaration, on purpose, as on fileIntroTranscribeDef: the op
-		// writes no book, file or chapter row, only whisper journal entries, so
-		// the dispatcher's write-set gate has nothing to hold it behind.
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         6 * time.Hour,
-		ProgressTimeout: 30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead},
-		Run:             p.runChaptersVerify,
-	}
-}
-
-func (p *Plugin) runChaptersVerify(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params chaptersVerifyParams
-	if len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("%s: decode params: %w", chaptersVerifyID, err)
-		}
-	}
-	store := p.deps.OpsStore()
-	if store == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	env := chaptersVerifyEnv{
-		Reads:      store,
-		Tags:       repairsGuardTags(p.deps),
-		Transcribe: transcribe.TranscribeByPathBatch,
-		Resolves:   chaptersBackfillResolves,
-		Preflight:  chaptersVerifyPreflight,
-		Slots:      fileIntroSlots,
-		Reporter:   reporter,
-	}
-	if r, ok := database.AsCapability[chapterReader](store); ok {
-		env.Chapters = r.GetChaptersForBook
-	}
-	// The journal is opened only by a run that will use it: a preview calls no
-	// worker and must not touch the journal keyspace.
-	if dryRun, err := opmode.ResolveDryRun(chaptersVerifyID, params.DryRun, params.DryRunCamel); err == nil && !dryRun {
-		if kv, ok := database.AsCapability[resultjournal.KVStore](store); ok {
-			if j, jerr := resultjournal.New(kv, whisperJournalKind); jerr == nil {
-				env.Journal = j
-			} else {
-				_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("%s: whisper journal not opened, every window will be sent: %v", chaptersVerifyID, jerr))
-			}
-		} else {
-			_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("%s: the store keeps no result journal, every window will be sent", chaptersVerifyID))
-		}
-	}
-	res, err := runChaptersVerifyCore(ctx, params, env)
-	if serr := opsregistry.ReporterSetResult(reporter, res); serr != nil {
-		_ = reporter.Log(slog.LevelWarn, fmt.Sprintf("could not persist result data: %v", serr))
-	}
-	return err
 }
 
 // chaptersVerifyPreflight is the worker check of a live run: some configured
@@ -359,18 +224,16 @@ type cvSelection struct {
 }
 
 func (env chaptersVerifyEnv) log(level slog.Level, msg string) {
-	if env.Reporter != nil {
-		_ = env.Reporter.Log(level, msg)
+	if env.Log != nil {
+		env.Log(level, msg)
 	}
 }
 
 func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env chaptersVerifyEnv) (chaptersVerifyResult, error) {
 	res := chaptersVerifyResult{Skipped: map[string]int{}, Outcomes: map[string]int{}, Rows: []chaptersVerifyRow{}}
-	dryRun, err := opmode.ResolveDryRun(chaptersVerifyID, params.DryRun, params.DryRunCamel)
-	if err != nil {
-		return res, err
-	}
+	dryRun := !env.Live
 	res.DryRun = dryRun
+	var err error
 	if err := checkChaptersVerifyCohort(params.Limit, params.BookIDs); err != nil {
 		return res, err
 	}
@@ -437,10 +300,16 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 	verifier := chapterverify.Verifier{Transcribe: env.Transcribe, Journal: env.Journal, Cfg: chapterverify.DefaultConfig()}
 	rows := make([]chaptersVerifyRow, len(cohort))
 	var done, windows, audio, unreachable, errLogs atomic.Int64
-	workers := slots
+	// A live run checks as many books at once as the whisper pool has slots; a
+	// preview plans in memory, one worker per core, no whisper pool involved.
+	each := t6g4EachOpts{Concurrency: max(slots, 1), Reason: "the whisper pool's size (its slots)"}
 	if dryRun {
-		// A preview plans in memory: one worker per core, no whisper pool involved.
-		workers = runtime.NumCPU()
+		each = t6g4EachOpts{Concurrency: t6g4CPU}
+	}
+	// HEAD's label reads running counters; the native runner drops a counter
+	// label (t6g4EachOpts.Label says why) and shows its own item count.
+	each.Label = func(i, total int) string {
+		return fmt.Sprintf("Books %d/%d (checked=%d windows=%d)", i+1, total, done.Load(), windows.Load())
 	}
 	// CONCURRENCY (CLAUDE.md): one book per worker, and the pool is sized to the
 	// whisper pool (fileIntroSlots), since each worker spends its time waiting on
@@ -448,11 +317,7 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 	// Every worker writes only rows[i] for its own i and the shared tallies are
 	// atomics, so the pool needs no lock. Label runs inside the workers too, so it
 	// reads only atomics.
-	idx := make([]int, len(cohort))
-	for i := range idx {
-		idx[i] = i
-	}
-	runErr := opsregistry.RunItems(ctx, env.Reporter, idx, func(ctx context.Context, i int) error {
+	runErr := env.Each(ctx, len(cohort), each, func(ctx context.Context, i int) error {
 		row, werr := cohort[i].check(ctx, env, verifier, dryRun, &errLogs)
 		if werr != nil {
 			return werr
@@ -465,11 +330,6 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 		}
 		done.Add(1)
 		return nil
-	}, opsregistry.RunItemsOptions{
-		Concurrency: max(workers, 1),
-		Label: func(i, total int) string {
-			return fmt.Sprintf("Books %d/%d (checked=%d windows=%d)", i+1, total, done.Load(), windows.Load())
-		},
 	})
 	// Rows are filled for the books that finished; a cancelled run reports those.
 	for i := range rows {
@@ -490,8 +350,8 @@ func runChaptersVerifyCore(ctx context.Context, params chaptersVerifyParams, env
 		len(res.Rows), res.Selected, map[bool]string{true: "planned", false: "checked"}[dryRun],
 		formatCounts(res.Outcomes), res.Windows, res.AudioSec)
 	env.log(slog.LevelInfo, summary)
-	if env.Reporter != nil {
-		_ = env.Reporter.UpdateProgress(len(res.Rows), res.Selected, summary)
+	if env.Progress != nil {
+		env.Progress(len(res.Rows), res.Selected, summary)
 	}
 	if runErr != nil {
 		return res, runErr
@@ -636,8 +496,11 @@ func (j *cvSilentJournal) forget() error {
 // heartbeat tells the registry watchdog the run is alive while a request is
 // outstanding (see bookIntroHeartbeat for why a timer-driven touch is acceptable).
 func (env chaptersVerifyEnv) heartbeat(msg string) {
-	if env.Reporter != nil {
-		bookIntroHeartbeat(env.Reporter)(msg)
+	if env.Touch != nil {
+		env.Touch()
+	}
+	if env.SetItem != nil {
+		env.SetItem(msg)
 	}
 }
 
@@ -691,7 +554,14 @@ func selectChaptersVerifyCohort(ctx context.Context, env chaptersVerifyEnv, ids 
 		sel.skipped[reason]++
 		mu.Unlock()
 	}
-	err = opsregistry.RunItems(ctx, env.Reporter, ids, func(ctx context.Context, id string) error {
+	err = env.Each(ctx, len(ids), t6g4EachOpts{
+		Concurrency: t6g4CPU,
+		// An id whose book cannot be read is a store fault, not a skip; collect so
+		// the other books are still classified, and the run reports every fault.
+		Collect:   true,
+		PureLabel: func(i, total int) string { return fmt.Sprintf("Selecting books %d/%d", i+1, total) },
+	}, func(ctx context.Context, i int) error {
+		id := ids[i]
 		book, reason, cerr := env.candidate(id, names, resolver)
 		switch {
 		case cerr != nil:
@@ -704,12 +574,6 @@ func selectChaptersVerifyCohort(ctx context.Context, env chaptersVerifyEnv, ids 
 			mu.Unlock()
 		}
 		return nil
-	}, opsregistry.RunItemsOptions{
-		Concurrency: runtime.NumCPU(),
-		// An id whose book cannot be read is a store fault, not a skip; collect so
-		// the other books are still classified, and the run reports every fault.
-		ErrMode: opsregistry.ErrModeCollect,
-		Label:   func(i, total int) string { return fmt.Sprintf("Selecting books %d/%d", i+1, total) },
 	})
 	if err != nil {
 		return cvSelection{}, err
@@ -813,4 +677,102 @@ func formatCounts(m map[string]int) string {
 		parts[i] = fmt.Sprintf("%s=%d", k, m[k])
 	}
 	return strings.Join(parts, " ")
+}
+
+// chaptersVerifyHelpBody is the help HEAD's description and the native kind's
+// Help share: everything but the sentence about the run's mode.
+const chaptersVerifyHelpBody = "Checks a single-file book's stored chapter set against what the narrator says at each boundary: " +
+	"a window of audio starting 5 seconds before every boundary goes to the whisper worker, which reads the " +
+	"file itself (the server decodes nothing), and the set passes when enough boundaries are announced. " +
+	"Records a verdict per book in the result: pass, shift_suggested (the set is right but consistently " +
+	"off by one amount), fail (the narrator announces chapters and the set does not line up with them, with " +
+	"the per-boundary numbers), unannounced (the narrator does not announce chapters, so the set is neither " +
+	"confirmed nor refuted: no evidence about it) or incomplete (with the reason: the worker did not " +
+	"answer, the file is missing or its stored duration does not match, a window came back unusable, or no " +
+	"speech was recognised at most boundaries). An incomplete book is never evidence about its chapters and " +
+	"is asked again by a later run. Each row also counts the chapter headings the narrator speaks that no " +
+	"boundary of the set reaches (unmatched_headings), the signal that a set skips chapters. " +
+	"WRITES NO CHAPTER; it only produces a verdict. Checks the first `limit` eligible books of the library " +
+	"in id order (default 20, at most 200), or every eligible book of an explicit book_ids list (at most " +
+	"200, never cut to a limit; naming both is refused, as is a request over a cap); skips multi-file " +
+	"books and the franchises held for manual handling (Doctor Who, Big Finish, Torchwood, Battlestar " +
+	"Galactica)."
+
+// chaptersVerifyNativeHelp is the native kind's Help: the body with the mode
+// sentence of a run whose mode is the start request's (a dry_run param is refused).
+const chaptersVerifyNativeHelp = chaptersVerifyHelpBody + " A run started in preview mode (the default) plans " +
+	"the windows and reports their cost, and calls no worker; start it in live mode to check for real. " +
+	"A live run refuses to start while no worker can take timed path jobs."
+
+// chaptersVerifyKind is the native kind of maintenance.chapters-verify.
+const chaptersVerifyKind tasks.Kind = "books." + chaptersVerifyID
+
+// chaptersVerifyNativeParams is chaptersVerifyParams for the native run: the mode
+// comes from the start request, so dry_run, dryRun and apply are accepted only
+// to be refused.
+type chaptersVerifyNativeParams struct {
+	chaptersVerifyParams
+	t6g4ModeKeys
+}
+
+// chaptersVerifyNativeKind is the native shell. It runs HEAD's core with the
+// group 4 engine: the cohort is read through deps.Store, the franchise tags
+// through deps.GuardTags, and a live run's whisper journal is opened through the
+// gated writer (OpenWhisperJournal), which is the run's only write.
+func (p *Plugin) chaptersVerifyNativeKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
+	return tasks.Task(chaptersVerifyKind, tasks.TaskSpec[chaptersVerifyNativeParams, chaptersVerifyResult]{
+		Title: "Check chapter boundaries against the narration",
+		Help:  chaptersVerifyNativeHelp,
+		// HEAD declared no Writes (it writes no book, file or chapter row). The
+		// whisper journal entries it appends and forgets are a write of
+		// ops.ResAIJournal, and the gated writer refuses an undeclared one.
+		Effects: tasks.Writes(t6g4Res(ops.ResAIJournal)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero: a verdict lives only in the run's result and nothing else is
+		// written but journal entries, so a run cut off by a restart re-runs the
+		// same cohort (chosen by id) from the start. Every window already
+		// transcribed is served from the journal, so the repeat asks the pool only
+		// for what is left.
+		Resume:          tasks.ResumeFromZero,
+		Priority:        tasks.PriorityLow,
+		ConcurrencyKey:  tasks.Key("books." + chaptersVerifyID),
+		Timeout:         6 * time.Hour,
+		ProgressTimeout: 30 * time.Minute,
+		Schedule:        sched,
+		Ready:           []tasks.ReadySignal{t6g4SignalMemDB},
+		Run: func(rc *tasks.RC, in chaptersVerifyNativeParams) (chaptersVerifyResult, error) {
+			if err := t6g4RefuseModeKeys(rc.Kind(), in.t6g4ModeKeys); err != nil {
+				return chaptersVerifyResult{}, err
+			}
+			base, err := t6g4NativeBase(rc, deps, true)
+			if err != nil {
+				return chaptersVerifyResult{}, err
+			}
+			return runChaptersVerifyCore(rc.Context(), in.chaptersVerifyParams, chaptersVerifyNativeEnv(base, deps.GuardTags))
+		},
+	})
+}
+
+// chaptersVerifyNativeEnv is the env of a native run. A live run opens the
+// whisper journal; a preview calls no worker and must not touch the journal
+// keyspace (the gated writer refuses a preview's open anyway).
+func chaptersVerifyNativeEnv(base t6g4Base, tags repairs.GuardTagReader) chaptersVerifyEnv {
+	env := chaptersVerifyEnv{
+		t6g4Base:   base,
+		Reads:      base.Store,
+		Chapters:   base.Store.GetChaptersForBook,
+		Tags:       tags,
+		Transcribe: transcribe.TranscribeByPathBatch,
+		Resolves:   chaptersBackfillResolves,
+		Preflight:  chaptersVerifyPreflight,
+		Slots:      fileIntroSlots,
+	}
+	if base.Live && base.Writer != nil {
+		if j, err := base.Writer.OpenWhisperJournal(); err == nil {
+			env.Journal = j
+		} else {
+			env.log(slog.LevelWarn, fmt.Sprintf("%s: whisper journal not opened, every window will be sent: %v", chaptersVerifyID, err))
+		}
+	}
+	return env
 }

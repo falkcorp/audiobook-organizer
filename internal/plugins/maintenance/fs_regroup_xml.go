@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fs_regroup_xml.go
-// version: 2.24.0
+// version: 2.24.1
 // guid: 7d2a9c14-3e86-4b50-9f71-2c8e0a6d4b95
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.fs-regroup-xml.
 //
@@ -40,7 +40,6 @@ package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -65,9 +64,9 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/itunesguard"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/internal/undo"
 	"github.com/falkcorp/audiobook-organizer/internal/versionprimary"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
@@ -180,37 +179,6 @@ var (
 	_ fsRepairStore = database.Store(nil)
 )
 
-func (p *Plugin) fsRegroupXMLDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.fs-regroup-xml",
-		Preview:     sdk.PreviewSpec{Params: fsRegroupParams{}},
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Repair chapter-per-folder books (fragments, duplicates, layout)",
-		Description: "Finds books laid out one chapter per folder (<Book>/<Book> - N/<file>) and sorts them into " +
-			"fragments (one book row per chapter: merged onto one survivor, shells soft-deleted), duplicates " +
-			"(rows whose files another book already owns: shells soft-deleted, owner untouched) and " +
-			"chapter_folder_layout (one book whose files sit in per-chapter folders: reported only). Never " +
-			"deletes a book_file row, skips the iTunes tree and protected paths, journals every change. " +
-			"Default dry-run reports the per-group plan; set dryRun=false to apply.",
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.fs-regroup-xml",
-		// Declared write-set (dispatcher Gate 3b): this op never runs beside another
-		// op that declares books or book_files -- missing-file-repoint,
-		// recover-missing-files, merge-same-path-dupes and dedupe-book-file-rows
-		// among them -- so no repoint can land between this op's path lookup and
-		// its row create, and no other declared writer interleaves a whole-row
-		// book write with its UpdateBook calls.
-		Writes:       []sdk.Resource{sdk.ResBooks, sdk.ResBookFiles},
-		Cancellable:  true,
-		Isolate:      false,
-		Timeout:      120 * time.Minute,
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:          p.runFSRegroupXML,
-	}
-}
-
 // fsRegroupKind is the native kind of maintenance.fs-regroup-xml (rule R3).
 const fsRegroupKind tasks.Kind = "books.maintenance.fs-regroup-xml"
 
@@ -278,36 +246,6 @@ func (t6g4FSRegroupView) ReassignExternalIDs(string, string) error {
 
 var _ fsRepairStore = t6g4FSRegroupView{}
 
-// runFSRegroupXML is the v2 shell around runFSRegroupXMLCore (rule R2 item 2).
-func (p *Plugin) runFSRegroupXML(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params fsRegroupParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	dryRun, err := opmode.ResolveDryRun("maintenance.fs-regroup-xml", params.DryRunSnake, params.DryRun)
-	if err != nil {
-		return err
-	}
-	if _, err := params.categorySet(); err != nil {
-		return err
-	}
-	opsStore := p.deps.OpsStore()
-	if opsStore == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	var anyStore any = opsStore
-	if _, ok := anyStore.(fsRepairStore); !ok {
-		return fmt.Errorf("fs-regroup-xml: store lacks the ledger or field-lock methods; refusing to run")
-	}
-	_, err = p.runFSRegroupXMLCore(ctx, params, fsRegroupEnv{
-		t6g4Base: t6g4HeadBase(reporter, !dryRun, headT6G4Store{OpsStore: opsStore, deps: p.deps}, headT6G4Writer{store: opsStore}),
-		Scan:     p.deps,
-	})
-	return err
-}
-
 // fsRegroupXMLKind is the native shell (rule R2 item 3). HEAD has a preview, so
 // a preview run plans and reports and writes nothing.
 func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Definition {
@@ -330,7 +268,7 @@ func (p *Plugin) fsRegroupXMLKind(deps t6g4Deps, sched *tasks.Schedule) tasks.De
 		// change and stages the ident: rows (metadata_cache, indexes: the shared
 		// ModifyBook row, kinds_resources.go).
 		Effects:        tasks.Writes(t6g4Res(ops.ResBooks, ops.ResBookFiles, ops.ResExternalIDs, ops.ResOperations, ops.ResMetadataCache, ops.ResIndexes)...),
-		Perms:          tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()},
+		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
 		Resume:         tasks.ResumeDrop,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.fs-regroup-xml"),

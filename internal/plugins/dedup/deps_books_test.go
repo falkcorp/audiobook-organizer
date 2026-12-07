@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/deps_books_test.go
-// version: 0.1.1
+// version: 0.1.3
 // guid: 2f8d4b61-a7c3-4e90-9d15-6b0c3e7a1f48
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -12,8 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/books/writer/writertest"
@@ -45,6 +46,7 @@ func (e *booksEngine) FullScan(context.Context, func(phase string, done, total i
 	return nil
 }
 func (e *booksEngine) PurgeStaleCandidates(context.Context) (int, error) { return 0, nil }
+func (e *booksEngine) CheckBook(context.Context, string) (bool, error)   { return false, nil }
 func (e *booksEngine) Rescore(_ context.Context, apply bool) (dedupengine.RescoreResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -244,13 +246,13 @@ func TestBooksTaskLists_BuildsEveryKindWithItsSchedule(t *testing.T) {
 	f := newBooksFix(t)
 	defs, err := BooksTaskLists(f.in)
 	require.NoError(t, err)
-	require.Len(t, defs, 31)
+	require.Len(t, defs, 32)
 	seen := map[tasks.Kind]bool{}
 	for _, d := range defs {
 		require.False(t, seen[d.Kind()], "two definitions of %s", d.Kind())
 		seen[d.Kind()] = true
 	}
-	require.Len(t, f.sched, 31, "every kind takes the schedule hook")
+	require.Len(t, f.sched, 33, "every kind but debounce-driven check-book takes the schedule hook (label-refinement asks three times)")
 	for _, k := range []tasks.Kind{labelRefinementKind, llmReviewKind} {
 		require.True(t, seen[k], "%s", k)
 	}

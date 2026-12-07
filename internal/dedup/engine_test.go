@@ -1,7 +1,7 @@
 // file: internal/dedup/engine_test.go
-// version: 2.12.2
+// version: 2.12.3
 // guid: 2a7e4d91-c538-4f06-b1d3-9e8c5a6f0d72
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -1306,7 +1306,7 @@ func TestEngine_ExactISBN_RejectsStubFile(t *testing.T) {
 		return nil, nil
 	}
 
-	if err := engine.checkExactISBN(real); err != nil {
+	if err := engine.checkExactISBN(context.Background(), real); err != nil {
 		t.Fatalf("checkExactISBN: %v", err)
 	}
 	cands, _, _ := es.ListCandidates(database.CandidateFilter{Limit: 100})
@@ -1326,7 +1326,7 @@ func TestEngine_ExactTitle_RejectsStubFile(t *testing.T) {
 		return []database.BookCore{real.Core(), stub.Core()}, nil
 	}
 
-	if err := engine.checkExactTitle(real, "Joshua Dalzelle"); err != nil {
+	if err := engine.checkExactTitle(context.Background(), real, "Joshua Dalzelle"); err != nil {
 		t.Fatalf("checkExactTitle: %v", err)
 	}
 
@@ -1351,7 +1351,7 @@ func TestEngine_ExactTitle_KeepsGenuineLargePair(t *testing.T) {
 		return []database.BookCore{a.Core(), b.Core()}, nil
 	}
 
-	if err := engine.checkExactTitle(a, "Jae"); err != nil {
+	if err := engine.checkExactTitle(context.Background(), a, "Jae"); err != nil {
 		t.Fatalf("checkExactTitle: %v", err)
 	}
 
@@ -1586,7 +1586,7 @@ func TestUpsertCandidateWithLiveLabel_NewPairCreatesLabeledExample(t *testing.T)
 	}
 
 	sim := 0.9
-	if err := engine.upsertCandidateWithLiveLabel(database.DedupCandidate{
+	if err := engine.upsertCandidateWithLiveLabel(context.Background(), database.DedupCandidate{
 		EntityType: "book",
 		EntityAID:  "LIVE_A",
 		EntityBID:  "LIVE_B",
@@ -1652,7 +1652,7 @@ func TestUpsertCandidateWithLiveLabel_UpdateDoesNotDuplicate(t *testing.T) {
 		Similarity: &sim,
 		Status:     "pending",
 	}
-	if err := engine.upsertCandidateWithLiveLabel(cand); err != nil {
+	if err := engine.upsertCandidateWithLiveLabel(context.Background(), cand); err != nil {
 		t.Fatalf("first upsertCandidateWithLiveLabel: %v", err)
 	}
 
@@ -1667,7 +1667,7 @@ func TestUpsertCandidateWithLiveLabel_UpdateDoesNotDuplicate(t *testing.T) {
 	// Second call for the identical pair — this is an update, not a new pair.
 	sim2 := 0.95
 	cand.Similarity = &sim2
-	if err := engine.upsertCandidateWithLiveLabel(cand); err != nil {
+	if err := engine.upsertCandidateWithLiveLabel(context.Background(), cand); err != nil {
 		t.Fatalf("second upsertCandidateWithLiveLabel: %v", err)
 	}
 

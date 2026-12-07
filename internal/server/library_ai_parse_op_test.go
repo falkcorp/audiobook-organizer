@@ -1,7 +1,7 @@
 // file: internal/server/library_ai_parse_op_test.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 32147e60-f02b-47a1-8b05-cf56ca320f50
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package server
 
@@ -99,10 +99,12 @@ func TestLibraryAIParseOpQueuesRatherThanSerializingWithTheScan(t *testing.T) {
 	require.False(t, def.DedupeQueuedRuns,
 		"batches would collapse into the first active op instead of queueing behind it")
 
-	// ResumeDrop: a dropped batch costs nothing permanent, because the books
-	// keep their empty fields and the next scan re-nominates them. A restart
-	// would re-send LLM requests for books the batch already finished.
-	require.Equal(t, opsregistry.ResumeDrop, def.ResumePolicy)
+	// ResumeRequeue (ResumeDrop until 2026-12-07): an interrupted batch re-runs
+	// from the start with the same candidates. Its writes only fill empty fields,
+	// so the re-run is idempotent; the cost is repeat LLM requests for the books
+	// the cut-off batch already finished. Dropping lost work: a book organize has
+	// titled since closes the nomination gate and would not come back.
+	require.Equal(t, opsregistry.ResumeRequeue, def.ResumePolicy)
 }
 
 // TestLibraryAIParseOpAcceptsAnEmptyBatchWithoutFailing covers the batch that

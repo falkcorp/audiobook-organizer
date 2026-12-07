@@ -1,7 +1,7 @@
 // file: internal/books/crash_matrix_test.go
-// version: 1.0.10
+// version: 1.0.11
 // guid: 1a6f3d82-9c4e-4b17-8e25-7d0b5c9a2f61
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package books
 
@@ -748,8 +748,9 @@ func aboFlipFinalViolations(fsys vfs.FS, f crashmatrix.Fixture, st, base *aboFli
 		out = append(out, aboFlipConfigKey+" was not staged")
 	}
 	// Core's half of M7 raises core to level 1; books' level steps raise books to
-	// BooksIdentityLevel, since the identity flip is on (B10g).
-	for owner, want := range map[string]int{"core": cutover.BooksCutoverLevel, "books": cutover.BooksIdentityLevel} {
+	// BooksTasksLevel, since the identity flip (B10g) and the tasks flip (the
+	// F5-18 switch) are both on.
+	for owner, want := range map[string]int{"core": cutover.BooksCutoverLevel, "books": cutover.BooksTasksLevel} {
 		if st.stamps[owner] != want || st.levels[owner] != st.stamps[owner] {
 			out = append(out, fmt.Sprintf("%s: stamp %d, .storage-levels %d, want both %d", owner, st.stamps[owner], st.levels[owner], want))
 		}
@@ -906,17 +907,17 @@ func aboFlipCells() []aboFlipCell {
 			return st.stamps["books"] == 0 && st.levels["books"] == 1 && st.format == 2
 		})})
 	// M2: its plan, its one chunk (the four rows drained, the blob rewritten,
-	// one batch) and its state records. books.level-2 runs before M2 on a store
-	// that meets both flips at once (cutover.NewFlipShape), so books is already
-	// stamped at BooksIdentityLevel when M2 starts.
+	// one batch) and its state records. books.level-2 and books.level-3 run before
+	// M2 on a store that meets the flips at once (cutover.NewFlipShape), so books
+	// is already stamped at BooksTasksLevel when M2 starts.
 	cells = append(cells,
 		aboFlipCell{"m2-plan", "storage.dm.plan", 0,
 			before("M2 not yet run", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksIdentityLevel
+				return legacyRows(st) && st.stamps["books"] == cutover.BooksTasksLevel
 			})},
 		aboFlipCell{"m2-chunk", "storage.dm.chunk", 0,
 			before("M2's chunk not yet applied", func(st *aboFlipState, _ bool) bool {
-				return legacyRows(st) && st.stamps["books"] == cutover.BooksIdentityLevel
+				return legacyRows(st) && st.stamps["books"] == cutover.BooksTasksLevel
 			})},
 		aboFlipCell{"m2-state-0", "storage.dm.state", 0,
 			before("M2's chunk applied, its record not", func(st *aboFlipState, _ bool) bool { return !legacyRows(st) })},

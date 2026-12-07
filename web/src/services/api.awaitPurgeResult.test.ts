@@ -1,7 +1,7 @@
 // file: web/src/services/api.awaitPurgeResult.test.ts
-// version: 1.0.0
+// version: 1.1.0
 // guid: 8f3c1b57-4a92-4d06-b5e8-0c7a9d2e6f13
-// last-edited: 2026-10-26
+// last-edited: 2026-12-06
 
 // awaitPurgeResult against a stubbed fetch: a purge that ended cancelled,
 // failed or timed out still has a stored result (exact counts for the books
@@ -11,6 +11,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { awaitPurgeResult } from './api';
+import { coreRunResponse, requestUrl } from '../test/coreRuns';
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify({ data }), {
@@ -20,9 +21,9 @@ const json = (data: unknown, status = 200) =>
 
 function stub(status: string, resultResponse: () => Response, errorMessage?: string) {
   global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
+    const url = requestUrl(input);
     if (url.endsWith('/result')) return resultResponse();
-    return json({ operation: { id: 'op-1', status, error_message: errorMessage } });
+    return coreRunResponse('op-1', status, { reason: errorMessage });
   }) as unknown as typeof fetch;
 }
 
@@ -90,11 +91,11 @@ describe('awaitPurgeResult', () => {
     try {
       let polls = 0;
       global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = requestUrl(input);
         if (url.endsWith('/result')) return json({ result_data: stored });
         polls += 1;
         if (polls <= 2) throw new TypeError('network down');
-        return json({ operation: { id: 'op-1', status: 'completed' } });
+        return coreRunResponse('op-1', 'completed');
       }) as unknown as typeof fetch;
       const onTrouble = vi.fn();
       const pending = awaitPurgeResult('op-1', undefined, { intervalMs: 0, onTrouble });

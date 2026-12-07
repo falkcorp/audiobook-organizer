@@ -1,7 +1,7 @@
 // file: core/internal/executor/options.go
-// version: 1.1.0
+// version: 1.2.1
 // guid: 0e70fc5b-cdb1-48ee-bd63-a7f133df6d3b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -51,7 +51,7 @@ type Config struct {
 	DispatchTick     time.Duration // 100ms
 	WatchdogInterval time.Duration // 30s
 	ProgressInterval time.Duration // 1s: the per-run writer's progress-tick throttle
-	MaxAttempts      int           // 10: the infinite-restart guard (HEAD worker.go's)
+	MaxAttempts      int           // 10: consecutive restarts without progress before restart_loop (resume.go)
 }
 
 // withDefaults returns c with every zero field set to its default.
@@ -141,6 +141,13 @@ type Options struct {
 	// start (fail closed); a start with no caller (the scheduler's StartIn)
 	// is not checked. The kernel closes over Scheduler.Members (F2-16).
 	WindowMembers func(window string) []tasks.Kind
+	// StartCoRequirements are the app's start floors by kind
+	// (app.Options.TaskStartCoRequirements, floor rows of registered kinds
+	// only; P7 validated them): a fresh start of a floored kind must also
+	// satisfy its floor, judged on its own after Perms.Start (floor.go). New
+	// refuses an entry that is not AllOf over at least one scope or that names
+	// no definition.
+	StartCoRequirements map[tasks.Kind]rbac.Requirement
 
 	// Health is the readiness registry dispatch waits on (Common.Ready);
 	// nil: every signal counts as ready.
@@ -167,6 +174,12 @@ type Options struct {
 	// (the executor package's tests read each emission with its run, kind and
 	// event sequence). It is called from the drainer goroutine only.
 	sink func(emission)
+
+	// flushStart is the debounce flush's start seam (flushStarter in
+	// debounce.go): who the run a flush enqueues is. Nil: flushRunStart, the
+	// executor's own flush origin. A test seam like sink: a cell holds a flush
+	// mid-start or reads what it was asked.
+	flushStart flushStarter
 
 	// Metrics is the core ops scope (<ns>.ops); InstrumentsOff creates no
 	// instrument (ABO before F5, 05-tasks §5T.11). A nil scope with

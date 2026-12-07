@@ -1,13 +1,14 @@
 // file: web/tests/e2e/operation-monitoring.spec.ts
-// version: 3.3.0
+// version: 3.4.0
 // guid: 9845a5f8-e3e4-472f-ae99-2723b6163aae
-// last-edited: 2026-10-15
+// last-edited: 2026-12-06
 
 // The standalone Operations page this spec was written against was deleted in
 // afe18e8f ("unified Activity page with pinned ops, compound filters, source
 // dropdown; remove Operations page"). /operations now redirects to /activity,
 // which renders ActivityLog: an "Active Operations" section fed exclusively by
-// GET /api/v1/operations/timeline (OperationV2 rows, via useOperationsStore),
+// core's GET /api/core/v1/tasks/timeline (runs the client maps to OperationV2
+// rows, via useOperationsStore; fixtures are written as OperationV2 rows),
 // plus an activity feed fed by GET /api/v1/activity.
 //
 // Every assertion below is written against that page. Tests covering
@@ -21,6 +22,7 @@
 //     feature and is named accordingly.
 
 import { test, expect, type Page } from '@playwright/test';
+import { coreTaskGlob, coreTimelineBody } from './utils/coreTasks';
 import { setupMockApi } from './utils/test-helpers';
 import { paths, reviewLanePath } from './utils/paths';
 
@@ -180,25 +182,19 @@ test.describe('Operation Monitoring', () => {
     await expect(page.getByText('20 / 100 (20.00%)')).toBeVisible();
 
     // Serve an advanced progress value on the next timeline fetch.
-    await page.route('**/api/v1/operations/timeline*', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: {
-            operations: [
-              timelineOp({
-                id: 'scan-1',
-                def_id: 'library.scan',
-                status: 'running',
-                progress_current: 25,
-                progress_total: 100,
-                progress_message: 'Scanning',
-              }),
-            ],
-          },
-        }),
-      });
+    await page.route(coreTaskGlob('/timeline*'), async (route) => {
+      await route.fulfill(
+        coreTimelineBody([
+          timelineOp({
+            id: 'scan-1',
+            def_id: 'library.scan',
+            status: 'running',
+            progress_current: 25,
+            progress_total: 100,
+            progress_message: 'Scanning',
+          }),
+        ])
+      );
     });
 
     // Act — the page-level Refresh button is the first one; each op card also
@@ -268,7 +264,7 @@ test.describe('Operation Monitoring', () => {
     await openActivity(page, { timeline: [runningScan] });
     await expect(page.getByText('20 / 100 (20.00%)')).toBeVisible();
 
-    // Act — Cancel DELETEs the op, then the page re-fetches the timeline.
+    // Act — Cancel POSTs core's /runs/:id/cancel, then the page re-fetches the timeline.
     // There is no confirmation toast; the row simply goes away.
     await page.getByRole('button', { name: 'Cancel' }).click();
 

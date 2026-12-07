@@ -107,17 +107,22 @@ func TestStart_WindowGuardSparesSchedulerAndOtherKinds(t *testing.T) {
 	called := 0
 	h := windowHarness(t, func(string) []tasks.Kind { called++; return twoMembers("nightly") })
 
-	// The scheduler: StartIn has no caller; the window kind's own system
-	// actor (module core) may start it.
+	// The scheduler: its handle carries the schedule origin, so the window kind's
+	// own system actor (module core) may start it with no caller to check.
 	b := h.ks.NewIndexedBatch()
-	if _, err := h.x.StartIn(context.Background(), b, nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}); err != nil {
+	if _, err := kitStager(t, h.x).StartIn(context.Background(), b, nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}); err != nil {
 		t.Fatalf("scheduled window StartIn: %v", err)
+	}
+	// The same start through the plain executor has no origin and no caller.
+	if _, err := h.x.StartIn(context.Background(), b, nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}); !isErr(err, ErrNotPermitted) {
+		t.Errorf("plain StartIn of a window: %v, want ErrNotPermitted", err)
 	}
 	_ = b.Close()
 
-	// A kernel-internal Start with no identity in ctx is not a caller either.
-	if err := startWindow(h, context.Background(), tasks.TriggerWindow); err != nil {
-		t.Fatalf("Start with no identity: %v", err)
+	// A kernel-internal Start with no identity in ctx is not a caller: a window
+	// that names no member's requirement to check starts only from the schedule.
+	if err := startWindow(h, context.Background(), tasks.TriggerWindow); !isErr(err, ErrNotPermitted) {
+		t.Errorf("Start with no identity: %v, want ErrNotPermitted", err)
 	}
 
 	// A member started directly asks only its own scope.

@@ -1,7 +1,7 @@
 // file: internal/books/schedules.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: b14a5be4-450b-41ad-a920-68a02040f179
-// last-edited: 2026-11-21
+// last-edited: 2026-12-06
 
 package books
 
@@ -57,6 +57,13 @@ type ScheduleDeps struct {
 	// collection exists and the search index is open. nil is "pending", as
 	// HEAD did no check when its dep was nil.
 	CollectionsRefreshPending func() (bool, error)
+	// BootStart is server.ScheduleHooks.BootStart: whether this boot starts
+	// one of HEAD's boot ops and with which params. nil starts none.
+	BootStart func(defID string) (params map[string]any, start bool)
+	// AwaitingDecision reports whether a run of kind is awaiting an
+	// operator's decision (an interrupted ResumeAsk run). nil, or an error,
+	// reads as "awaiting": the boot start is skipped, as it cannot tell.
+	AwaitingDecision func(kind tasks.Kind) (bool, error)
 }
 
 // scheduleConfigReads is the part of module.ConfigReads the gates use.
@@ -91,6 +98,7 @@ const (
 	gateMaintPurgeDeleted     config.Path = "modules.books.maintenance.purge_deleted"
 	gateMaintTombstoneCleanup config.Path = "modules.books.maintenance.tombstone_cleanup"
 	gateMaintReconcile        config.Path = "modules.books.maintenance.reconcile"
+	gateMaintAcoustIDBackfill config.Path = "modules.books.maintenance.acoustid_backfill"
 )
 
 // scheduleGateInputs lists every gate input, for the declaration test.
@@ -100,6 +108,7 @@ var scheduleGateInputs = []config.Path{
 	gateMaintLibraryScan, gateMaintLibraryOrganize, gateMaintLibrarySize, gateMaintDedupRefresh,
 	gateMaintSeriesPrune, gateMaintAuthorSplit, gateMaintDBOptimize, gateMaintAcoustIDOnline,
 	gateMaintAcoustIDLimit, gateMaintPurgeDeleted, gateMaintTombstoneCleanup, gateMaintReconcile,
+	gateMaintAcoustIDBackfill,
 }
 
 // scheduleMode is the run mode a scheduled start takes. HEAD's TriggerFn
@@ -181,7 +190,13 @@ var scheduleDecls = []scheduleDecl{
 		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
 			return enabledBy(s, d.flag(gateCatalogEnabled))
 		}},
-	{task: "acoustid_backfill", kind: "books.acoustid.backfill", key: "acoustid_backfill", mode: modeLive},
+	// acoustid_backfill: HEAD's boot also enqueued it once when
+	// maintenance.acoustid_backfill was on (startBackfills, default off since
+	// 2026-08-11); under the tasks flip that start is this schedule's.
+	{task: "acoustid_backfill", kind: "books.acoustid.backfill", key: "acoustid_backfill", mode: modeLive,
+		gates: func(d ScheduleDeps, s *tasks.Schedule) *tasks.Schedule {
+			return s.OnStartWhen(d.flag(gateMaintAcoustIDBackfill))
+		}},
 	{task: "temp_file_cleanup", kind: "books.maintenance.temp-file-cleanup", key: "temp_file_cleanup", mode: modeLive,
 		gates: onStart},
 	{task: "transcode_temp_cleanup", kind: "books.maintenance.transcode-temp-cleanup", key: "transcode_temp_cleanup", mode: modeLive,
@@ -251,6 +266,72 @@ var scheduleDecls = []scheduleDecl{
 		}},
 }
 
+// bootScheduleDecl is one of HEAD's boot ops (server.BootOpDefIDs, the ops
+// startBackfills enqueued on every boot), as a books schedule that fires once
+// on start (F5-18 step 4a). Its key is disabled with no timing: only the start
+// trigger fires, on a gate that asks the server whether this boot starts the
+// op (its done flags) and, for the ResumeAsk transcode, whether a run of it
+// is awaiting an operator's decision. The params are the ones the server
+// picks for this boot. Every boot op ran Live.
+type bootScheduleDecl struct {
+	defID        string     // HEAD's def ID
+	kind         tasks.Kind // its native kind (kindrename rule R3)
+	key          string     // under modules.books.scheduler.schedules
+	skipWhileAsk bool       // HEAD's skipWhileAsk
+}
+
+// bootScheduleDecls is every boot op, in HEAD's order (server.BootOpDefIDs;
+// TestBootSchedules_MatchServerBootOps).
+var bootScheduleDecls = []bootScheduleDecl{
+	{defID: "maintenance.external-id-backfill", kind: "books.maintenance.external-id-backfill", key: "boot_external_id_backfill"},
+	{defID: "maintenance.movement-atom-cleanup", kind: "books.maintenance.movement-atom-cleanup", key: "boot_movement_atom_cleanup"},
+	{defID: "maintenance.malformed-m4b-remux", kind: "books.maintenance.malformed-m4b-remux", key: "boot_malformed_m4b_remux"},
+	{defID: "maintenance.malformed-m4b-transcode", kind: "books.maintenance.malformed-m4b-transcode", key: "boot_malformed_m4b_transcode", skipWhileAsk: true},
+	{defID: "maintenance.opchange-book-index-rebuild", kind: "books.maintenance.opchange-book-index-rebuild", key: "boot_opchange_book_index_rebuild"},
+	{defID: "maintenance.book-atpath-index-backfill", kind: "books.maintenance.book-atpath-index-backfill", key: "boot_book_atpath_index_backfill"},
+	{defID: "maintenance.book-hash-index-repair", kind: "books.maintenance.book-hash-index-repair", key: "boot_book_hash_index_repair"},
+	{defID: "maintenance.activity-filter-index-backfill", kind: "books.maintenance.activity-filter-index-backfill", key: "boot_activity_filter_index_backfill"},
+}
+
+// schedule builds decl's on-start schedule over d.
+func (decl bootScheduleDecl) schedule(d ScheduleDeps) *tasks.Schedule {
+	gate := func() bool {
+		if d.BootStart == nil {
+			return false
+		}
+		if _, start := d.BootStart(decl.defID); !start {
+			return false
+		}
+		if decl.skipWhileAsk {
+			if d.AwaitingDecision == nil {
+				d.logger().Warn("boot start skipped: no run store to check for a run awaiting a decision", "kind", string(decl.kind))
+				return false
+			}
+			waiting, err := d.AwaitingDecision(decl.kind)
+			if err != nil {
+				d.logger().Warn("boot start skipped: could not check for a run awaiting a decision", "kind", string(decl.kind), "err", err)
+				return false
+			}
+			if waiting {
+				d.logger().Info("boot start skipped: an interrupted run is waiting for an operator to confirm or dismiss it", "kind", string(decl.kind))
+				return false
+			}
+		}
+		return true
+	}
+	params := func() any {
+		if d.BootStart == nil {
+			return map[string]any{}
+		}
+		p, _ := d.BootStart(decl.defID)
+		if p == nil {
+			return map[string]any{}
+		}
+		return p
+	}
+	return tasks.ScheduleFromConfig(scheduleKeyPrefix + decl.key).Live().OnStartWhen(gate).ParamsFunc(params)
+}
+
 // candidateFetchSchedParams is HEAD's candidateFetchTaskParams: the scheduled
 // fetch takes only unfetched books, and while identification_advance_enabled
 // is on it marks them for identification.advance instead of fetching.
@@ -270,8 +351,11 @@ type acoustIDLookupSchedParams struct {
 // function: the schedule of a books kind, or nil (every core.* kind, and every
 // books kind HEAD did not schedule).
 func NewSchedules(d ScheduleDeps) func(tasks.Kind) *tasks.Schedule {
-	byKind := make(map[tasks.Kind]*tasks.Schedule, len(scheduleDecls))
+	byKind := make(map[tasks.Kind]*tasks.Schedule, len(scheduleDecls)+len(bootScheduleDecls))
 	for _, decl := range scheduleDecls {
+		byKind[decl.kind] = decl.schedule(d)
+	}
+	for _, decl := range bootScheduleDecls {
 		byKind[decl.kind] = decl.schedule(d)
 	}
 	return func(k tasks.Kind) *tasks.Schedule { return byKind[k] }
@@ -295,8 +379,11 @@ func (decl scheduleDecl) schedule(d ScheduleDeps) *tasks.Schedule {
 // ScheduledKinds lists, sorted, every books kind NewSchedules returns a
 // schedule for. It reads no dependency.
 func ScheduledKinds() []tasks.Kind {
-	out := make([]tasks.Kind, 0, len(scheduleDecls))
+	out := make([]tasks.Kind, 0, len(scheduleDecls)+len(bootScheduleDecls))
 	for _, decl := range scheduleDecls {
+		out = append(out, decl.kind)
+	}
+	for _, decl := range bootScheduleDecls {
 		out = append(out, decl.kind)
 	}
 	slices.Sort(out)

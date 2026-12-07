@@ -33,12 +33,21 @@ const storePath = "/batcave/main.pebble"
 // bootStores opens storePath on fs with core/tasks registered.
 func bootStores(t testing.TB, fs *vfs.MemFS) (tasks.Stores, storage.Keyspace) {
 	t.Helper()
+	return bootStoresLimit(t, fs, 0)
+}
+
+// bootStoresLimit is bootStores with the store's batch limit lowered to
+// maxBatch bytes (0 keeps storage's default): a run's end that carries a
+// Result past it is refused by the store itself, not by a test double.
+func bootStoresLimit(t testing.TB, fs *vfs.MemFS, maxBatch int64) (tasks.Stores, storage.Keyspace) {
+	t.Helper()
 	ctx := context.Background()
 	o, err := storage.Open(ctx, storage.OpenOptions{
 		Path:            storePath,
 		Owners:          []storage.OwnerSpec{{Owner: taskstore.Owner, Spec: taskstore.StorageSpec(), Enabled: true}},
 		Build:           "coretest+fixture",
 		FreeSpaceMargin: 1,
+		MaxBatchBytes:   maxBatch,
 		FS:              storage.FSOf(fs),
 	})
 	if err != nil {
@@ -95,6 +104,7 @@ func newHarness(t testing.TB, defs []tasks.Definition, edit func(*Options)) *har
 func onStores(t testing.TB, fs *vfs.MemFS, stores tasks.Stores, ks storage.Keyspace, defs []tasks.Definition, edit func(*Options), run bool) *harness {
 	t.Helper()
 	o := Options{Stores: stores, Keyspace: &ks, Definitions: defs, InstrumentsOff: true, Config: testConfig(), Logger: quietLogger()}
+	withPrincipal(&o) // every harness reads callers from asUser/asAll contexts: a start names who made it
 	if edit != nil {
 		edit(&o)
 	}
@@ -134,7 +144,7 @@ func (h *harness) start(kind string, req tasks.StartRequest) tasks.RunID {
 	if req.Mode == tasks.ModeRequestUnset {
 		req.Mode = tasks.ModeRequestLive
 	}
-	ref, err := h.x.Start(context.Background(), tasks.Kind(kind), req)
+	ref, err := h.x.Start(asAll(), tasks.Kind(kind), req)
 	if err != nil {
 		h.t.Fatalf("start %s: %v", kind, err)
 	}

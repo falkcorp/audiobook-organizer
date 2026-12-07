@@ -41,6 +41,10 @@ type archiveSource struct {
 	// intentInstall is the install ID the stager read from the store it replaced
 	// ("" = a host loss).
 	intentInstall string
+	// extract, when set, is the archive file backup.Svc.Create wrote: the staged
+	// store is what backup.ExtractStore reads out of it, not a copy of the live
+	// directory.
+	extract string
 }
 
 func newArchiveSource() archiveSource {
@@ -60,7 +64,18 @@ func newArchiveSource() archiveSource {
 func stageArchive(t *testing.T, h *swapHost, k *Kernel, id string, src archiveSource) restorejournal.Intent {
 	t.Helper()
 	install := k.store.db.Admin().InstallID()
-	staged := h.stagedCopy(id, "robin")
+	var staged string
+	if src.extract != "" {
+		staged = filepath.Join(restorejournal.StagingDir(h.db, id), "main.pebble")
+		if err := os.MkdirAll(staged, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.ExtractStore(h.ctx, src.extract, staged); err != nil {
+			t.Fatalf("extract the archive: %v", err)
+		}
+	} else {
+		staged = h.stagedCopy(id, "robin")
+	}
 	staging := restorejournal.StagingDir(h.db, id)
 	m := *src.manifest
 	m.InstallID = install

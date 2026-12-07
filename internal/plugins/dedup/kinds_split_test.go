@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_split_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 5d2c8e41-7b09-4f36-a8d5-3e91c0b7f264
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package dedup
 
@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/falkcorp/mediacore/tasks"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	dedupengine "github.com/falkcorp/audiobook-organizer/internal/dedup"

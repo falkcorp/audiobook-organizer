@@ -1,7 +1,7 @@
 // file: internal/server/registry_wire.go
-// version: 1.34.0
+// version: 1.35.2
 // guid: e2c1977d-0023-498f-81bd-76e9912eec89
-// last-edited: 2026-12-04
+// last-edited: 2026-12-06
 
 package server
 
@@ -31,8 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/plugin"
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
-	delugeplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/deluge"
-	itunesplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/itunes"
 	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/scanner"
@@ -119,8 +117,6 @@ func serviceDefs(databasePathSet bool) []serviceregistry.ServiceDef {
 		importer.ServiceDefs(),
 		batch.ServiceDefs(),
 		metafetchplugin.ServiceDefs(),
-		itunesplugin.ServiceDefs(),
-		delugeplugin.ServiceDefs(),
 		dedupplugin.ServiceDefs(),
 		acoustidplugin.ServiceDefs(),
 		batchPollerServiceDefs(),
@@ -485,6 +481,11 @@ func wireServerFromContainer(s *Server, c *serviceregistry.Container) {
 	// callers use the embedded *opsregistry.Registry. Always present.
 	if wrapper, ok := serviceregistry.TryGet[*opsregistry.RegistryWrapper](c, "opregistry"); ok && wrapper != nil {
 		s.opRegistry = wrapper.Registry
+		if s.tasksOnCore != nil {
+			// Before the container starts the registry (WithTasksOnCore).
+			// SetTasksOnCore refuses only a nil forward, which this branch excludes.
+			_ = s.opRegistry.SetTasksOnCore(s.tasksOnCore)
+		}
 		if s.activityService != nil {
 			s.opRegistry.SetActivityRecorder(s.activityService)
 		}

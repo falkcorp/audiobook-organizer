@@ -1,7 +1,7 @@
 // file: internal/books/cutover/m4/parallel_test.go
-// version: 1.2.0
+// version: 1.3.0
 // guid: 52c8d0f6-3a17-4e94-b8d5-0f61e9a2c384
-// last-edited: 2026-11-18
+// last-edited: 2026-12-06
 
 package m4_test
 
@@ -108,7 +108,9 @@ func TestM4_ShardsDisjoint(t *testing.T) {
 				if len(s.Quarantine) != 22 {
 					t.Errorf("%d rows quarantined, want 22 (orphans and journals): %+v", len(s.Quarantine), s.Quarantine)
 				}
-				if s.Verify.Written != runs+v1Only || len(s.Verify.Failures) != 0 {
+				// The report counts Source rows (the rig checks Read against its own
+				// scan); its quarantined rows are the 22 above.
+				if s.Verify.Quarantined != 22 || len(s.Verify.Failures) != 0 {
 					t.Errorf("verify = %+v", s.Verify)
 				}
 			})

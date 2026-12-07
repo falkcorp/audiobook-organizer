@@ -1,7 +1,7 @@
 // file: internal/server/kinds_t7.go
-// version: 1.1.0
+// version: 1.2.2
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
-// last-edited: 2026-12-04
+// last-edited: 2026-12-07
 
 package server
 
@@ -27,6 +27,7 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/errhandling"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
 
@@ -663,10 +664,13 @@ type t7Deps struct {
 	// a native live write holds with rc.StandDown. Empty refuses a live write that
 	// needs the interlock.
 	StandDownKey tasks.Key
-	// NewWriter builds the write side over the run's gated writer. Per run: the
-	// writer it wraps belongs to that run's executor, which is why this is a
-	// constructor and not a field of the store.
-	NewWriter func(tasks.Writer) t7Writer
+	// NewWriter builds the write side over the run's gated writer, rc.Writer().
+	// Per run: the writer it wraps belongs to that run's executor, which is why
+	// this is a constructor and not a field of the store. It takes the run, not
+	// only its writer, because three calls need more of it: the gate rows are the
+	// run's kind's (rc.Kind), the bulk fetch's continuation is a child run
+	// (rc.Enqueue), and the harvester reports to the run.
+	NewWriter func(rc *tasks.RC) t7Writer
 }
 
 // t7NewWriter builds the run's writer over its kernel-gated tasks.Writer,
@@ -676,7 +680,7 @@ func t7NewWriter(kind tasks.Kind, deps t7Deps, rc *tasks.RC) (t7Writer, error) {
 	if deps.NewWriter == nil {
 		return nil, fmt.Errorf("%s: t7Deps.NewWriter is not set", kind)
 	}
-	w := deps.NewWriter(rc.Writer())
+	w := deps.NewWriter(rc)
 	if w == nil {
 		return nil, fmt.Errorf("%s: t7Deps.NewWriter returned no writer", kind)
 	}
@@ -786,7 +790,7 @@ func t7StartRequirement(perms []auth.Permission) rbac.Requirement {
 // it would start them without library.organize. The v1 metadata routes, POST
 // /operations/v2 and /api/v3/ops start them under opaccess.FileMoveStartPermissions,
 // which judges the params.
-const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes, POST /api/v1/operations/v2 and /api/v3/ops check"
+const t7FileMoveOwnerRoute = "the start must be judged against its params: organizing or renaming files needs library.organize, which only the metadata routes check (the tasks flip deleted HEAD's generic start routes)"
 
 // t7GuardFileMoves is what every native kind of t7FileMoveOwnerRoute's list
 // declares: the generic start is refused (OwnerRouteOnly), and a decision that
@@ -875,9 +879,7 @@ func t7Common(head opsregistry.OperationDef, sched func(tasks.Kind) *tasks.Sched
 	if !head.NoWarmupWait {
 		c.Ready = []tasks.ReadySignal{t7SignalMemDB}
 	}
-	if sched != nil {
-		c.Schedule = sched(kind)
-	}
+	taskkit.SetSchedule(&c, kind, sched)
 	return c
 }
 
@@ -971,6 +973,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.batchApplyNative(deps, sched),
 		s.authorMergeNative(deps, sched),
 		s.resolveProductionAuthorNative(deps, sched),
+		s.operationRevertNative(),
 		s.identificationAdvanceNative(deps, sched),
 		s.bulkMetadataFetchNative(deps, sched),
 		s.catalogHarvestNative(deps, sched),

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_playlist_import.go
-// version: 1.6.3
+// version: 1.6.4
 // guid: 7c4e91a3-58bd-42f6-9e0a-1d6b3f8c25e4
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -85,12 +85,13 @@ func (p *Plugin) itunesPlaylistImportDef() sdk.OperationDef {
 		ID:      "itunes.playlist-import",
 		Preview: sdk.PreviewSpec{Params: itunesPlaylistImportParams{}},
 		// Renamed 2026-09-25 (naming audit class 8): every iTunes op lives in itunes.*, whichever Go package implements it.
-		FormerIDs:       []string{"maintenance.itunes-playlist-import"},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Import iTunes smart (dynamic) playlists",
-		Description:     "Reads smart playlists from an iTunes Library.xml export (preferred) or a binary .itl, translates each Smart Criteria blob into our query DSL, and creates a matching smart UserPlaylist. Read-only with respect to iTunes — writes only to our own store. Idempotent: playlists already imported are skipped by iTunes persistent ID. Default dry-run reports what would be imported; set dryRun=false to apply.",
-		ResumePolicy:    sdk.ResumeDrop,
+		FormerIDs:   []string{"maintenance.itunes-playlist-import"},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Import iTunes smart (dynamic) playlists",
+		Description: "Reads smart playlists from an iTunes Library.xml export (preferred) or a binary .itl, translates each Smart Criteria blob into our query DSL, and creates a matching smart UserPlaylist. Read-only with respect to iTunes — writes only to our own store. Idempotent: playlists already imported are skipped by iTunes persistent ID. Default dry-run reports what would be imported; set dryRun=false to apply.",
+		// ResumeRequeue: playlists already imported are skipped by iTunes persistent ID.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "itunes.playlist-import",
 		Cancellable:     true,

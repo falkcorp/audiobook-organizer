@@ -1,7 +1,7 @@
 // file: web/src/hooks/useImportFolderHandlers.ts
-// version: 1.2.0
+// version: 1.2.1
 // guid: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-// last-edited: 2026-09-12
+// last-edited: 2026-12-06
 
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import * as api from '../services/api';
@@ -204,7 +204,7 @@ export function useImportFolderHandlers(
 
     // The trigger answers an operation id and nothing else: starting a scan is
     // asynchronous. Progress, the terminal status and the per-file failures are
-    // read back off the operation itself -- GET /operations/v2/:id for the row,
+    // read back off the operation itself -- the core run (GET /api/core/v1/tasks/runs/{id}) for the row,
     // and its log for the failures, which the scanner writes as warn lines
     // carrying file_path / reason attrs (a bounded sample plus a summary line
     // with the total; see internal/scanner/scan_failures.go).

@@ -1,7 +1,7 @@
 // file: core/internal/executor/control.go
-// version: 1.4.1
+// version: 1.5.1
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-12-05
+// last-edited: 2026-12-06
 
 package executor
 
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/storage"
@@ -24,27 +25,13 @@ const (
 	scopeTasksManage rbac.Permission = "core:tasks.manage"
 )
 
-// caller resolves Options.Principal for a Client call.
+// caller resolves the caller of a Client call (principal).
 func (e *executor) caller(ctx context.Context) (tasks.Actor, rbac.Checker) {
-	if e.opts.Principal == nil {
-		return tasks.Actor{}, nil
-	}
-	a, who, ok := e.opts.Principal(ctx)
+	a, who, ok := e.principal(ctx)
 	if !ok {
 		return tasks.Actor{}, nil
 	}
 	return a, who
-}
-
-// mayView applies a definition's View requirement (omitted: core:tasks.view).
-func (e *executor) mayView(who rbac.Checker, kind tasks.Kind) bool {
-	if who == nil {
-		return true
-	}
-	if d := e.defs[kind]; d != nil && !d.c.Perms.View.IsZero() {
-		return who.Satisfies(d.c.Perms.View)
-	}
-	return who.Has(scopeTasksView)
 }
 
 // Get implements tasks.Client.Get; a run the caller may not view is not
@@ -55,25 +42,31 @@ func (e *executor) Get(ctx context.Context, id tasks.RunID) (tasks.RunView, erro
 		return tasks.RunView{}, err
 	}
 	_, who := e.caller(ctx)
-	if !e.mayView(who, rec.Kind) {
+	v := e.viewer(ctx, who)
+	if !v.may(rec.Kind) {
 		return tasks.RunView{}, fmt.Errorf("%w: %s", tasks.ErrRunNotFound, id)
 	}
-	return e.viewAs(who, rec), nil
+	return e.viewAs(v, rec), nil
 }
 
 // Runs implements tasks.Client.Runs, omitting runs the caller may not view.
 func (e *executor) Runs(ctx context.Context, q tasks.RunQuery) iter.Seq2[tasks.RunView, error] {
 	_, who := e.caller(ctx)
 	return func(yield func(tasks.RunView, error) bool) {
+		// One rule per kind for the whole iteration. The viewer's memo is a plain
+		// map and is never shared between reads, and an iter.Seq2 may be ranged
+		// more than once, and from more than one goroutine, so the viewer is
+		// built per range here and not once per call to Runs.
+		v := e.viewer(ctx, who)
 		for rec, err := range e.runs.List(ctx, q) {
 			if err != nil {
 				e.ins.undecodable("run")
 				continue // hidden (5T.5)
 			}
-			if !e.mayView(who, rec.Kind) {
+			if !v.may(rec.Kind) {
 				continue
 			}
-			if !yield(e.viewAs(who, rec), nil) {
+			if !yield(e.viewAs(v, rec), nil) {
 				return
 			}
 		}
@@ -118,6 +111,56 @@ func (e *executor) Log(ctx context.Context, id tasks.RunID, q tasks.PageQuery) i
 			}
 		}
 	}
+}
+
+// ErrKindCountsUnsupported is VisibleCounts' refusal when the executor's RunStore
+// does not implement tasks.KindCounter.
+var ErrKindCountsUnsupported = errors.New("executor: the run store has no per-kind census (tasks.KindCounter), so the census cannot be limited to the runs the caller may view")
+
+// VisibleCounts returns x's run census as a caller sees it: the runs in each
+// state that the caller may view, so the counts never name a run that Get,
+// Runs and Timeline hide (a View-gated kind's runs, a kind with no usable
+// snapshot). It is a func because tasks.Client has no counts method and is not
+// widened for one: the kernel hands it to taskhttp.Deps.Counts, as it hands
+// Schedules(x) to the scheduler. For an x this package did not build the func
+// refuses (closed).
+//
+// Visibility is decided once per kind, from the store's per-kind census, never
+// once per run: a table of any size costs one pass over two keys-only indexes
+// and one permission check for each kind that has a run.
+func VisibleCounts(x tasks.Executor) func(ctx context.Context) (map[tasks.RunState]int64, error) {
+	e, ok := x.(*executor)
+	if !ok {
+		return func(context.Context) (map[tasks.RunState]int64, error) {
+			return nil, errors.New("executor: VisibleCounts of an executor this package did not build")
+		}
+	}
+	return e.visibleCounts
+}
+
+func (e *executor) visibleCounts(ctx context.Context) (map[tasks.RunState]int64, error) {
+	_, who := e.caller(ctx)
+	kc, ok := e.runs.(tasks.KindCounter)
+	if !ok {
+		// Fail closed: without a per-kind census the only answer is the raw
+		// total, which counts runs the caller may not view.
+		return nil, ErrKindCountsUnsupported
+	}
+	byKind, err := kc.CountsByKind(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v := e.viewer(ctx, who)
+	out := map[tasks.RunState]int64{}
+	for kind, byState := range byKind {
+		if !v.may(kind) {
+			continue
+		}
+		for st, n := range byState {
+			out[st] += n
+		}
+	}
+	return out, nil
 }
 
 // PauseState implements tasks.Client.PauseState.
@@ -179,7 +222,7 @@ func (e *executor) Cancel(ctx context.Context, id tasks.RunID) error {
 		if err != nil {
 			return err
 		}
-		if !e.mayCancel(rec, who) {
+		if !e.moduleMayAct(who, rec, actor) || !e.mayCancel(rec, who) {
 			return fmt.Errorf("%w: cancel %s", ErrNotPermitted, id)
 		}
 	}
@@ -393,6 +436,15 @@ func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, 
 			next.CancelReach = reach
 		}
 		ev := tasks.RunEvent{Event: "cancel", Reason: reason, Actor: actor}
+		if cur.State == tasks.StateStopping && reason == reasonCancel && e.noAttempt(cur.ID) {
+			// A stopping row nothing in this process is executing (its attempt
+			// ended and its own end was refused, or the row was left so): no
+			// attempt will ever finish it, so a cancel ends it here. Answering
+			// errAlreadyStopping would leave the row stopping until the next boot.
+			next.State, next.Reason, next.Finished = tasks.StateCanceled, reasonCancel, e.now()
+			next.Error = e.heldText(cur.ID)
+			return next, ev, nil
+		}
 		if cur.State == tasks.StateStopping {
 			// A cancel is final: it overrides a stop that would resume the
 			// run later. Any other stop already ends the run.
@@ -408,6 +460,7 @@ func (e *executor) stopOne(ctx context.Context, id tasks.RunID, by tasks.Actor, 
 			return next, ev, nil
 		}
 		next.State, next.Reason, next.Finished = tasks.StateCanceled, reason, e.now()
+		next.Error = e.heldText(cur.ID) // a held end's text, so the cancel keeps what the run could not store
 		return next, ev, nil
 	}, nil)
 	if errors.Is(err, errAlreadyStopping) {
@@ -462,6 +515,15 @@ func (e *executor) attemptFor(cur tasks.RunRecord) *attempt {
 	return nil
 }
 
+// noAttempt reports that no attempt of id is registered in this process, not
+// even a zombie (an abandoned attempt stays registered until its goroutine
+// returns, and its row is its own abandon's to end).
+func (e *executor) noAttempt(id tasks.RunID) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running[id] == nil
+}
+
 var errAlreadyStopping = errors.New("executor: run is already stopping")
 
 // Decide implements tasks.Client.Decide: the kind's Perms.Manage AND its
@@ -486,12 +548,20 @@ func (e *executor) Decide(ctx context.Context, id tasks.RunID, d tasks.Decision)
 	if who == nil {
 		return fmt.Errorf("%w: decide %s: no caller identity", ErrNotPermitted, id)
 	}
-	if !mayControl(who, def, decideRequirement(def.c.Perms)) {
+	if !e.moduleMayAct(who, rec, actor) || !mayControl(who, def, decideRequirement(def.c.Perms)) {
 		return fmt.Errorf("%w: decide %s", ErrNotPermitted, id)
 	}
 	return e.DecideAs(ctx, id, d, actor)
 }
 
+// A decision continues the original starter's authority; the decider grants
+// nothing. The run goes back to queued (or ends) with the Actor, Origin, Grants
+// and checked lists it was started with, and the decider's own part is the check
+// Decide makes above, against the kind's Approve else Start at decision time (a
+// principal who held it when the run paused and has lost it since is refused).
+// The restored case, a run carried through a restore, is not this rule's and is
+// left to the restore sweep (todo.d RESTORE-SWEEP-CHECKED-LISTS).
+//
 // DecideAs answers a run awaiting a decision (ResumeAsk): Resume re-queues
 // it to continue from its checkpoint (a full attempt), Finish re-queues it
 // to run only its Finish (Batch) or AfterApply (Fixer) over the stored
@@ -568,26 +638,33 @@ func (e *executor) DecideAs(ctx context.Context, id tasks.RunID, d tasks.Decisio
 // identity is refused, never treated as kernel-internal. The apply run is
 // a start, so the approver also needs Perms.Start (permitStart).
 func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.ApproveRequest) error {
+	_, err := e.approve(ctx, id, req)
+	return err
+}
+
+// approve is Approve, returning the apply run an approval started (zero for
+// a rejection).
+func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.ApproveRequest) (tasks.RunRef, error) {
 	plan, err := e.runs.Get(ctx, id)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	if e.held(plan.Kind) {
-		return fmt.Errorf("%w: %s", ErrHeld, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrHeld, id)
 	}
 	d := e.defs[plan.Kind]
 	if d == nil || d.c.Approval == nil {
-		return fmt.Errorf("%w: %s's kind takes no approval", ErrPlanInvalid, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: %s's kind takes no approval", ErrPlanInvalid, id)
 	}
 	actor, who := e.caller(ctx)
 	if who == nil {
-		return fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
 	}
 	if !mayControl(who, d, d.c.Perms.Approve) {
-		return fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
 	}
 	if err := e.checkPlan(ctx, d, id); err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	var by *tasks.Actor
 	if actor != (tasks.Actor{}) {
@@ -603,33 +680,41 @@ func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	}
 	if req.Reject {
 		_, err := e.move(ctx, id, decide(eventReject), nil)
-		return err
+		return tasks.RunRef{}, err
+	}
+	if strings.HasPrefix(plan.Origin, recordedRoute) {
+		// Defence in depth (design task-start-app-corequirement 6.4): P7 makes
+		// RouteStarts and Approval exclusive, so no route-started plan should
+		// exist. One that does (a seeded or stale row) is never applied on the
+		// planner's grants, the arm's Req, or Start plus the floor.
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: the plan was started through route arm %q, and a route-started plan is never applied", ErrNotPermitted, id, strings.TrimPrefix(plan.Origin, recordedRoute))
 	}
 	inPlan, err := e.planRows(ctx, id)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	rows := slices.Clone(req.Rows)
 	slices.Sort(rows)
 	rows = slices.Compact(rows)
 	for _, r := range rows {
 		if _, ok := inPlan[r]; !ok {
-			return fmt.Errorf("%w: %s", ErrRowNotInPlan, r)
+			return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrRowNotInPlan, r)
 		}
 	}
 	start := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: plan.Params, PlanRef: id, Actor: actor, Trigger: tasks.TriggerManual}
 	prep, err := e.prepare(ctx, plan.Kind, start, starter{who: who}, modeApprove)
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	raw, err := json.Marshal(approvalRecord{Plan: id, Rows: rows})
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
 	env, err := json.Marshal(ckptEnvelope{A: 1, V: raw})
 	if err != nil {
-		return err
+		return tasks.RunRef{}, err
 	}
+	var applied tasks.RunRef
 	_, err = e.move(ctx, id, decide(eventApprove), func(ctx context.Context, b *storage.Batch, _ tasks.RunRecord) error {
 		ref, err := e.stageStart(ctx, b, prep)
 		if err != nil {
@@ -638,12 +723,14 @@ func (e *executor) Approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 		if ref.Existing {
 			return fmt.Errorf("executor: approve of %s reached existing run %s; an apply run is always new", id, ref.ID)
 		}
+		applied = ref
 		return e.runs.SaveCheckpoint(ctx, b, ref.ID, ckptApproved, env)
 	})
-	if err == nil {
-		e.wakeDispatcher()
+	if err != nil {
+		return tasks.RunRef{}, err
 	}
-	return err
+	e.wakeDispatcher()
+	return applied, nil
 }
 
 // approvalRecord is an apply run's core.approved value: the plan it
@@ -665,7 +752,7 @@ func (e *executor) Discard(ctx context.Context, id tasks.RunID) error {
 	if e.held(rec.Kind) {
 		return fmt.Errorf("%w: %s", ErrHeld, id)
 	}
-	if _, who := e.caller(ctx); who != nil && !e.mayCancel(rec, who) {
+	if actor, who := e.caller(ctx); who != nil && (!e.moduleMayAct(who, rec, actor) || !e.mayCancel(rec, who)) {
 		return fmt.Errorf("%w: discard %s", ErrNotPermitted, id)
 	}
 	e.mu.Lock()

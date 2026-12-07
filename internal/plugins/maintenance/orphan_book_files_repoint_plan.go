@@ -1,13 +1,12 @@
 // file: internal/plugins/maintenance/orphan_book_files_repoint_plan.go
-// version: 1.4.1
+// version: 1.4.3
 // guid: 458004fb-a5f3-4cb8-a25f-741cd3f75b74
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // maintenance.orphan-book-files-repoint-plan is the DRY-RUN-ONLY census and
@@ -126,43 +124,6 @@ type OrphanRepointPlan struct {
 // carries as its Help.
 const orphanBookFilesRepointPlanHelp = "Read-only: finds book_file rows whose book no longer exists and plans which book each should be repointed to. Never writes."
 
-func (p *Plugin) orphanBookFilesRepointPlanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.orphan-book-files-repoint-plan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Orphan book_file repoint plan (dry run)",
-		Description:     orphanBookFilesRepointPlanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.orphan-book-files-repoint-plan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead},
-		Run:             p.runOrphanBookFilesRepointPlan,
-	}
-}
-
-func (p *Plugin) runOrphanBookFilesRepointPlan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	ops := p.deps.OpsStore()
-	if ops == nil {
-		return fmt.Errorf("database not initialized")
-	}
-	planStore, ok := any(ops).(orphanRepointPlanStore)
-	if !ok {
-		return fmt.Errorf("store %T lacks the lookups the repoint plan needs", ops)
-	}
-	env := orphanBookFilesRepointPlanEnv{
-		t6g6Env: t6g6HeadEnv(reporter, false),
-		Store:   t6g6HeadOrphanRepointPlanStore{t6g6HeadStore: t6g6HeadStore{OpsStore: ops}, plan: planStore},
-	}
-	// HEAD's planner runs its own errgroup, not the registry's RunItems.
-	env.Items = t6g6ErrgroupItems
-	_, err := orphanBookFilesRepointPlanCore(ctx, env)
-	return err
-}
-
 // orphanBookFilesRepointPlanKind is rule R3's kind for the def above.
 const orphanBookFilesRepointPlanKind = tasks.Kind("books.maintenance.orphan-book-files-repoint-plan")
 
@@ -171,33 +132,6 @@ const orphanBookFilesRepointPlanKind = tasks.Kind("books.maintenance.orphan-book
 type orphanBookFilesRepointPlanStore interface {
 	orphanBookFilesCleanupStore
 	orphanRepointPlanStore
-}
-
-// t6g6HeadOrphanRepointPlanStore is HEAD's store for the plan: the ops
-// store for the scan, and the asserted view of the same store for the lookups
-// OpsStore does not carry.
-type t6g6HeadOrphanRepointPlanStore struct {
-	t6g6HeadStore
-	plan orphanRepointPlanStore
-}
-
-func (s t6g6HeadOrphanRepointPlanStore) GetBookByID(id string) (*database.Book, error) {
-	return s.plan.GetBookByID(id)
-}
-func (s t6g6HeadOrphanRepointPlanStore) BookFilesAtPath(path string) ([]database.BookFile, error) {
-	return s.plan.BookFilesAtPath(path)
-}
-func (s t6g6HeadOrphanRepointPlanStore) LiveBookIDsAtPath(path string) ([]string, error) {
-	return s.plan.LiveBookIDsAtPath(path)
-}
-func (s t6g6HeadOrphanRepointPlanStore) BookAtPathIndexBuilt() (bool, error) {
-	return s.plan.BookAtPathIndexBuilt()
-}
-func (s t6g6HeadOrphanRepointPlanStore) GetBookTombstone(id string) (*database.Book, error) {
-	return s.plan.GetBookTombstone(id)
-}
-func (s t6g6HeadOrphanRepointPlanStore) GetBooksByVersionGroup(groupID string) ([]database.Book, error) {
-	return s.plan.GetBooksByVersionGroup(groupID)
 }
 
 // orphanBookFilesRepointPlanEnv is what the core takes from its shell.
@@ -218,7 +152,8 @@ func (p *Plugin) orphanBookFilesRepointPlanNative(deps t6g6Deps, sched func(task
 	c.Title = "Orphan book_file repoint plan (dry run)"
 	c.Help = orphanBookFilesRepointPlanHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: it only plans and never writes, so a re-run is safe.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.orphan-book-files-repoint-plan")
 	c.Timeout = 30 * time.Minute

@@ -1,7 +1,7 @@
 // file: internal/dedup/exact_provenance_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 29b011fa-6878-4516-b7f1-e680f303d4ea
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Tests for the placeholder-title guard and exact-rule provenance
 // (exact_provenance.go). The fixtures mirror the production pairs of
@@ -123,7 +123,7 @@ func TestExactTitle_NeverPairsPlaceholderTitles(t *testing.T) {
 			a := sizedBook("book-a", tc.title, 57768)
 			b := sizedBook("book-b", tc.title, 57768)
 			wireAuthorBooks(mock, tc.author, a, b)
-			if err := engine.checkExactTitle(a, tc.author); err != nil {
+			if err := engine.checkExactTitle(context.Background(), a, tc.author); err != nil {
 				t.Fatal(err)
 			}
 			if n := countCandidates(t, es); n != 0 {
@@ -138,7 +138,7 @@ func TestExactTitle_NeverPairsUnderPlaceholderAuthor(t *testing.T) {
 	a := sizedBook("book-a", "Dragon Heart", 7)
 	b := sizedBook("book-b", "Dragon Heart", 7)
 	wireAuthorBooks(mock, "Unknown Author", a, b)
-	if err := engine.checkExactTitle(a, "Unknown Author"); err != nil {
+	if err := engine.checkExactTitle(context.Background(), a, "Unknown Author"); err != nil {
 		t.Fatal(err)
 	}
 	if n := countCandidates(t, es); n != 0 {
@@ -151,7 +151,7 @@ func TestExactTitle_RealPairStillEmittedWithRule(t *testing.T) {
 	a := sizedBook("book-a", "Departure from the Script", 2)
 	b := sizedBook("book-b", "Departure from the Script", 2)
 	wireAuthorBooks(mock, "Jae", a, b)
-	if err := engine.checkExactTitle(a, "Jae"); err != nil {
+	if err := engine.checkExactTitle(context.Background(), a, "Jae"); err != nil {
 		t.Fatal(err)
 	}
 	c := onlyCandidate(t, es)
@@ -193,7 +193,7 @@ func TestDurationMatch_NeverPairsPlaceholders(t *testing.T) {
 	} {
 		t.Run(tc.title+"/"+tc.author, func(t *testing.T) {
 			engine, es, a := durationPairFixture(t, tc.title, tc.author, 3515, 3503)
-			if err := engine.checkDurationMatch(a, tc.author); err != nil {
+			if err := engine.checkDurationMatch(context.Background(), a, tc.author); err != nil {
 				t.Fatal(err)
 			}
 			if n := countCandidates(t, es); n != 0 {
@@ -205,7 +205,7 @@ func TestDurationMatch_NeverPairsPlaceholders(t *testing.T) {
 
 func TestDurationMatch_RealPairRecordsRule(t *testing.T) {
 	engine, es, a := durationPairFixture(t, "Splashdown", "Blaine L. Pardoe", 40665, 40600)
-	if err := engine.checkDurationMatch(a, "Blaine L. Pardoe"); err != nil {
+	if err := engine.checkDurationMatch(context.Background(), a, "Blaine L. Pardoe"); err != nil {
 		t.Fatal(err)
 	}
 	s := ruleSignal(t, onlyCandidate(t, es))
@@ -228,7 +228,7 @@ func TestFileHash_PlaceholderPairStillEmittedWithRule(t *testing.T) {
 	b := sizedBook("book-b", "read by narrator", 1)
 	wireAuthorBooks(mock, "read by narrator", a, b)
 	h := "4d0fb53d88268abda448a2eff507cd36ca9ed409fb86c2b67419b30cc0ed7aaf"
-	if _, err := engine.handleFileHashMatch(a, b, "read by narrator", fileHashMatch{hash: h, fileID: "file-1"}); err != nil {
+	if _, err := engine.handleFileHashMatch(context.Background(), a, b, "read by narrator", fileHashMatch{hash: h, fileID: "file-1"}); err != nil {
 		t.Fatal(err)
 	}
 	s := ruleSignal(t, onlyCandidate(t, es))
@@ -254,7 +254,7 @@ func TestISBN_RecordsSharedIdentifier(t *testing.T) {
 		}
 		return nil, nil
 	}
-	if err := engine.checkExactISBN(a); err != nil {
+	if err := engine.checkExactISBN(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
 	s := ruleSignal(t, onlyCandidate(t, es))
@@ -272,7 +272,7 @@ func TestMetadataHash_RecordsRule(t *testing.T) {
 	mock.GetBooksByMetadataSourceHashFunc = func(string) ([]database.Book, error) {
 		return []database.Book{*a, *b}, nil
 	}
-	if err := engine.checkExactMetadataSourceHash(a); err != nil {
+	if err := engine.checkExactMetadataSourceHash(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
 	if s := ruleSignal(t, onlyCandidate(t, es)); s.Rule != ExactRuleMetadataHash {
@@ -286,7 +286,7 @@ func TestUpsertExactCandidate_RefusesMissingRule(t *testing.T) {
 	engine, _, es := setupTestEngine(t)
 	a := sizedBook("book-a", "X Y Z", 1)
 	b := sizedBook("book-b", "X Y Z", 1)
-	if err := engine.upsertExactCandidate(a, b, "exact", 1.0, exactEvidence{}); err == nil {
+	if err := engine.upsertExactCandidate(context.Background(), a, b, "exact", 1.0, exactEvidence{}); err == nil {
 		t.Fatal("want an error for a rule-less exact candidate")
 	}
 	if n := countCandidates(t, es); n != 0 {

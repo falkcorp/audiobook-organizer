@@ -673,7 +673,7 @@ func TestSchedule_StartFailureAdvancesAlone(t *testing.T) {
 func TestSchedule_RefusalClassification(t *testing.T) {
 	for _, refusal := range []error{
 		executor.ErrUnknownKind, executor.ErrHeld, executor.ErrNotPermitted, executor.ErrPlanRequired,
-		executor.ErrInvalidPriority, executor.ErrApprovalRequired, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
+		executor.ErrInvalidPriority, executor.ErrApprovalRequired, executor.ErrIdempotencyConflict, tasks.ErrModeUnset, tasks.ErrOutsideEffects,
 	} {
 		if !refused(fmt.Errorf("start: %w", refusal)) {
 			t.Errorf("%v is not classified as a refusal", refusal)
@@ -751,7 +751,7 @@ func TestSchedule_FoldIsTheExecutors(t *testing.T) {
 	// DedupePolicy needs identical params), so the scheduled fire adds its
 	// own run beside it.
 	f.finish(patrol, tasks.StateSucceeded)
-	if _, err := f.x.Start(context.Background(), patrol, tasks.StartRequest{
+	if _, err := f.x.Start(operatorCtx(), patrol, tasks.StartRequest{
 		Mode: tasks.ModeRequestLive, Params: []byte(`{}`),
 	}); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
 // file: internal/dedup/merge_journaled_paths_test.go
-// version: 1.1.3
+// version: 1.1.4
 // guid: 8a4b1b59-2071-4042-bc11-03f0520916dd
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 // Regression tests for DA-02: the two UNATTENDED auto-merge triggers inside the
 // engine (exact-file-hash auto-merge on the FullScan Layer-1 pass, and
@@ -15,6 +15,7 @@
 package dedup
 
 import (
+	"context"
 	"testing"
 
 	"github.com/falkcorp/audiobook-organizer/internal/ai"
@@ -40,7 +41,7 @@ func TestHandleFileHashMatch_AutoMergeWritesJournalEntry(t *testing.T) {
 		t.Fatalf("CreateBook b: %v", err)
 	}
 
-	merged, err := engine.handleFileHashMatch(a, b, "", fileHashMatch{hash: "test-hash"})
+	merged, err := engine.handleFileHashMatch(context.Background(), a, b, "", fileHashMatch{hash: "test-hash"})
 	if err != nil {
 		t.Fatalf("handleFileHashMatch: %v", err)
 	}
@@ -184,7 +185,7 @@ func TestHandleFileHashMatch_SkipsAutoMergeWithoutJournalStore(t *testing.T) {
 		}
 	}
 
-	merged, err := engine.handleFileHashMatch(a, b, "", fileHashMatch{hash: "test-hash"})
+	merged, err := engine.handleFileHashMatch(context.Background(), a, b, "", fileHashMatch{hash: "test-hash"})
 	if err != nil {
 		t.Fatalf("a missing undo journal must not abort the scan, got err: %v", err)
 	}

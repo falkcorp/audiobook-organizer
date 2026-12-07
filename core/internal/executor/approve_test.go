@@ -1,7 +1,7 @@
 // file: core/internal/executor/approve_test.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: a500492e-f488-4dcd-aaeb-3ffe778b43c1
-// last-edited: 2026-11-11
+// last-edited: 2026-12-06
 
 package executor
 
@@ -79,6 +79,45 @@ func principal(ctx context.Context) (tasks.Actor, rbac.Checker, bool) {
 }
 
 func withPrincipal(o *Options) { o.Principal = principal }
+
+// holdsAll is the checker of a caller who holds every scope: the test kit's
+// stand-in for "someone the executor can name who may start anything", so a
+// start that is not about permissions still has the caller the executor demands.
+type holdsAll struct{}
+
+func (holdsAll) Has(rbac.Permission) bool        { return true }
+func (holdsAll) Satisfies(rbac.Requirement) bool { return true }
+func (holdsAll) Confined() bool                  { return false }
+func (holdsAll) Concrete() []rbac.Permission     { return nil }
+
+// kitActor is the person behind asAll's contexts.
+var kitActor = tasks.Actor{UserID: "kit-operator", AuthMethod: "session"}
+
+// kitStager is the stager a test uses to stage a start into its own batch when
+// the cell is about what the batch does (fold, publish), not about who may start:
+// the scheduler's handle, the one production stager that needs no run to stage
+// from. A plain Executor.StartIn carries no origin and is refused for a system
+// actor.
+func kitStager(t testing.TB, x tasks.Executor) tasks.Stager {
+	t.Helper()
+	st, err := ScheduleStager(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// asKit is a request context of the given person holding every scope: a start
+// whose cell is about the actor it records (dedupe's SameActorOnly), not about
+// what the actor may do.
+func asKit(actor tasks.Actor) context.Context {
+	return context.WithValue(context.Background(), callerKey{}, callerID{actor, holdsAll{}})
+}
+
+// asAll is a request context of a signed-in user who holds every scope.
+func asAll() context.Context {
+	return context.WithValue(context.Background(), callerKey{}, callerID{kitActor, holdsAll{}})
+}
 
 // catalogWith is core's scopes plus perms (fixture module scopes).
 func catalogWith(t testing.TB, perms ...rbac.Permission) *rbac.Catalog {
@@ -253,13 +292,15 @@ func TestApprove_RefusesCallerWithoutApprovePermission(t *testing.T) {
 	for _, c := range cells {
 		t.Run(c.name, func(t *testing.T) {
 			log := &applyLog{}
-			edit := withPrincipal
-			if c.noPrincipal {
-				edit = nil
-			}
-			h := newHarness(t, []tasks.Definition{fixerDef(log)}, edit)
+			h := newHarness(t, []tasks.Definition{fixerDef(log)}, withPrincipal)
 
-			plan := h.plan()
+			plan, other := h.plan(), h.plan()
+			if c.noPrincipal {
+				// The plan needed a caller to start it (a start with none is refused);
+				// from here the executor resolves no Principal, as one built without
+				// Options.Principal would.
+				h.e.opts.Principal = nil
+			}
 			err := h.x.Approve(c.ctx, plan, tasks.ApproveRequest{Rows: []string{"joker"}})
 			if c.approveErr != nil {
 				if !isErr(err, c.approveErr) {
@@ -282,7 +323,6 @@ func TestApprove_RefusesCallerWithoutApprovePermission(t *testing.T) {
 				}
 			}
 
-			other := h.plan()
 			err = h.x.Approve(c.ctx, other, tasks.ApproveRequest{Reject: true, Reason: "not tonight"})
 			ev, rejected := h.rejectEvent(other)
 			if c.rejectErr != nil {
@@ -334,11 +374,17 @@ func TestStart_PlanRefOnlyThroughApprove(t *testing.T) {
 			t.Errorf("Start %v naming the plan: %v, want ErrApprovalRequired", mode, err)
 		}
 	}
+	// A stager that carries an origin (the scheduler's): the plain StartIn has none
+	// and is refused as a system actor with no origin before plan_ref is looked at.
+	sched, err := ScheduleStager(h.x)
+	if err != nil {
+		t.Fatal(err)
+	}
 	b := h.ks.NewIndexedBatch()
-	if _, err := h.x.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestPreview}); err != nil {
+	if _, err := sched.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestPreview}); err != nil {
 		t.Fatalf("StartIn of a plan (the system actor may start the kind): %v", err)
 	}
-	if _, err := h.x.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestLive, PlanRef: plan}); !isErr(err, ErrApprovalRequired) {
+	if _, err := sched.StartIn(context.Background(), b, relocate, tasks.StartRequest{Mode: tasks.ModeRequestLive, PlanRef: plan}); !isErr(err, ErrApprovalRequired) {
 		t.Errorf("StartIn naming the plan: %v, want ErrApprovalRequired", err)
 	}
 	_ = b.Close()
@@ -536,10 +582,14 @@ func TestFixer_PlanRefAgeAndRowsOnly(t *testing.T) {
 	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"bane"}}); !isErr(err, ErrRowNotInPlan) {
 		t.Fatalf("approve a row the plan lacks: %v, want ErrRowNotInPlan", err)
 	}
-	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}}); err != nil {
+	ref, err := h.x.(*executor).approve(gordon, plan, tasks.ApproveRequest{Rows: []string{"riddler", "joker", "joker"}})
+	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	apply := h.onlyApplyRun(plan)
+	if ref.ID != apply.ID || ref.Existing {
+		t.Fatalf("approve returned %+v, want the apply run %s", ref, apply.ID)
+	}
 	r := h.waitState(apply.ID, tasks.StateSucceeded, tasks.StateFailed)
 	if got := log.got(); !slices.Equal(got, []string{"joker", "riddler"}) {
 		t.Fatalf("applied %v, want exactly the approved [joker riddler]", got)
@@ -876,19 +926,21 @@ func TestDecide_NeedsACallerWhoMayDecide(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			started := make(chan tasks.RunID, 1)
 			defs := []tasks.Definition{taskDef("gotham.stakeout", blockUntilCtx(started), withResume(tasks.ResumeAsk))}
-			edit := func(o *Options) {
-				o.Catalog = catalogWith(t, "gotham:run", "arkham:run")
-				if c.principal {
-					withPrincipal(o)
-				}
-			}
+			edit := func(o *Options) { o.Catalog = catalogWith(t, "gotham:run", "arkham:run") }
 			h := newHarness(t, defs, edit)
 			id := h.start("gotham.stakeout", tasks.StartRequest{})
 			<-started
 			if err := h.x.Shutdown(context.Background()); err != nil {
 				t.Fatal(err)
 			}
-			h = h.reboot(defs, edit)
+			// The first boot had a caller to start the run (a start with none is
+			// refused); the cell is the second boot's, with or without a Principal.
+			h = h.reboot(defs, func(o *Options) {
+				edit(o)
+				if !c.principal {
+					o.Principal = nil
+				}
+			})
 			h.waitState(id, tasks.StateAwaitingDecision)
 			err := h.x.Decide(c.ctx, id, tasks.DecideDrop)
 			if c.allowed {

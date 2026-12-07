@@ -1,7 +1,7 @@
 // file: core/tasks/stores.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: e87dda23-11e8-4a65-9769-3ac16d0b3c05
-// last-edited: 2026-11-10
+// last-edited: 2026-12-07
 
 package tasks
 
@@ -41,6 +41,16 @@ type RunRecord struct {
 	Attempt    int
 	FenceEpoch uint64
 	Yields     int
+	// ClaimDone is Done as it stood when the current attempt was claimed, and
+	// Stalls counts the consecutive restarts that interrupted an attempt which
+	// moved Done no further than that: the restart guard's inputs (resume.go).
+	// A restart that interrupts a run which made progress is not a crash loop,
+	// so it resets Stalls; only Stalls reaching core.tasks.max_attempts fails
+	// the run restart_loop. A queued run is never claimed, so restarts while it
+	// waits touch neither. Both decode zero on a record written before they
+	// existed (codec.JSON, version 1).
+	ClaimDone int `json:",omitempty"`
+	Stalls    int `json:",omitempty"`
 	// FinishOnly marks a run whose next attempt leases no work and runs only
 	// its definition's Finish (a Batch) or AfterApply (a Fixer) over the
 	// stored ledger and marks: the third decision on an awaiting_decision run,
@@ -61,6 +71,68 @@ type RunRecord struct {
 	// without a live caller to ask.
 	CancelReach *CancelReach
 	Seq         RunSeqs // per-run numbering of events, intents and log lines (DATA-19)
+	// Origin records which executor-established origin staged the run, for audit
+	// and for a child's start rule: "schedule", "outbox" or "child:<parent run>"
+	// (empty: a person's, an API key's or a module client's start, or a run
+	// written before the field existed). The executor alone sets it, inside the
+	// start's own batch; no StartRequest field reaches it. It is stored with the
+	// rest of the record (codec.JSON, version 1) and decodes empty on an older row.
+	// The importer refuses a record that names one, but a restored store carries
+	// its rows as they were, so the executor never reads it as a grant by itself: a child of the run takes the SystemStart
+	// exemption only when the run's Origin is a system origin AND the run's actor
+	// is the system actor of the kind's own module AND the kind carries the flag
+	// (permitStart). Origin is a record and one input to that rule, not authority.
+	Origin string
+	// WindowChecked is, for a window run (WindowKind) that a caller with a checker
+	// started, the member kinds permitWindow checked that caller's own grants
+	// against at the window's start: the members the person may start. The
+	// scheduler's own start of a window records none (its members take the
+	// schedule's origin). A member started from the window run takes its kind's
+	// Perms.SystemStart only when it is listed here, so a flagged member the person
+	// was not checked for (one that joined after the start) is judged on Start like
+	// any system start without an origin, and a record written before the field
+	// existed decodes it empty: its members FAIL CLOSED. The executor alone sets
+	// it, inside the start's own batch; no StartRequest field reaches it. It is
+	// stored with the rest of the record (codec.JSON, version 1), and the importer
+	// refuses a record that names one. Like Origin it is a record and one input to
+	// the start rule, not authority by itself: the run's actor must also be the
+	// system actor of the kind's own module and the kind must carry the flag and a
+	// Schedule (admitsSystemStart).
+	WindowChecked []Kind `json:",omitempty"`
+	// ChildrenChecked is, for a run a person (or an API key) started, the kinds in
+	// the transitive closure of the run's Enqueues whose Start requirement that
+	// starter's own checker held at the start, and the executor trusts it for one
+	// thing only: letting permitStart skip the module system actor's start
+	// requirement for exactly those kinds when the run or a descendant of it
+	// rc.Enqueues them. A run enqueued from such a run inherits its parent's list
+	// unchanged; a run no person started, and a record written before the field
+	// existed, has none, so nothing is skipped (fail closed). The executor alone
+	// writes it, in stageStart (computed at a person's start, inherited at a
+	// child's), and no StartRequest field or API reaches it; the importer refuses a
+	// record that names one. A restored store carries its rows as they were. The restore
+	// sweep that would drop or set aside every non-terminal run before the
+	// dispatcher starts does not exist yet (it is built separately, tracked by the
+	// todo.d entry "RESTORE-SWEEP-CHECKED-LISTS"), so until it lands a stored list on
+	// a restored non-terminal run would act as it was recorded. Only startAttempt
+	// reads the stored field (into the run's context); childReach (inheritance) and
+	// permitStart (the rule) read that context copy. Every site is pinned by the
+	// executor's TestChildrenChecked_ReadersArePinned.
+	//
+	// A member of a person-started window run is started by the window run as the
+	// module's system actor, so it carries no list of its own (childReach is empty
+	// for a system actor) and its declared children are judged by the module reach
+	// rule alone. No books kind is in that position today.
+	ChildrenChecked []Kind `json:",omitempty"`
+	// Grants is a digest of the permission set the run was started under: the
+	// starter's checker's concrete scopes at the start, sorted and hashed ("" when
+	// the start carried no checker, which is a system, outbox or schedule start
+	// and a record written before the field existed). A child of a run inherits its
+	// parent's. The executor alone writes it, in stageStart, and the only reader is
+	// the fold rule (stageFold), which compares it so that DedupePolicy.SameActorOnly
+	// means what its doc says: the same actor AND the same permission set (HEAD's
+	// sameActorAndPermissions). It is never read as authority, only compared; the
+	// importer refuses a record that names one.
+	Grants string `json:",omitempty"`
 }
 
 // CancelReach is which runs a cancel may take down with the run it canceled: the
@@ -118,7 +190,7 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	// Runs, queue, census, history.
 	NewID(ctx context.Context) (RunID, error)
 	Insert(ctx context.Context, b *storage.Batch, r RunRecord) error // record + queue entry + indexes
-	Get(ctx context.Context, id RunID) (RunRecord, error)            // ErrRunNotFound
+	Get(ctx context.Context, id RunID) (RunRecord, error)            // ErrRunNotFound, ErrRunMalformed
 	// Transition: ErrRunConflict at staging when its read no longer matches
 	// want. A commit conflict while want still matches is retried by
 	// WriteRuns, which re-stages the whole batch (5T.7, R7-3, COR8-7).
@@ -160,6 +232,8 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	Marks(ctx context.Context, id RunID) iter.Seq2[string, error]
 
 	// Debounce buckets and watchdog strikes.
+	// A d with a zero First deletes the bucket (a flush), unless it names
+	// FlushIfRev, which makes the delete conditional (ErrDebounceChanged).
 	Debounce(ctx context.Context, b *storage.Batch, d DebounceBucket) error
 	DebounceBuckets(ctx context.Context) iter.Seq2[DebounceBucket, error]
 	Strike(ctx context.Context, b *storage.Batch, id RunID, s Strike) error
@@ -179,6 +253,18 @@ type RunStore interface { //nolint:interfacebloat // spec-mandated SDK interface
 	// Maintenance: commits its own batches (above); a row is deleted only as
 	// read, terminal (an Expect on the row). Called by core.tasks.prune (5T.10).
 	Prune(ctx context.Context, before time.Time, limit int) (deleted int, err error) // terminal runs only, chunked
+}
+
+// KindCounter is an optional capability of a RunStore: Counts split by kind,
+// the runs of each kind in each state, derived from the kind and state
+// indexes. It is its own interface, found by type assertion, so a RunStore
+// outside this module keeps compiling; NativeStores implements it. A reader
+// that must count only the runs a caller may view (the executor's census,
+// F5-18 reach R2) decides visibility once per kind from it, and refuses when
+// the store has none, never falling back to the raw Counts. A run created
+// while it scans may be left out.
+type KindCounter interface {
+	CountsByKind(ctx context.Context) (map[Kind]map[RunState]int64, error)
 }
 
 // Clock is one scheduled kind's durable clock (5T.3.8).
@@ -310,6 +396,23 @@ type DebounceBucket struct {
 	Params   json.RawMessage
 	First    time.Time // first arrival: MaxWait counts from here
 	Last     time.Time // latest arrival: Window counts from here
+
+	// Rev is the bucket's revision: 1 when it is first stored, and one more on
+	// every merge into it, whatever the merge carries (an arrival with the same
+	// Last as the stored one still changes it). The store owns it: a bucket
+	// staged by a caller has its Rev set by the store, and a bucket stored
+	// without one (before revisions existed) reads as 1. Reads return it so a
+	// flush can name what it read.
+	Rev uint64
+
+	// FlushIfRev, on a flush (a zero First), makes the delete conditional: the
+	// bucket is deleted only if its stored Rev is still this, else nothing is
+	// deleted and the call returns ErrDebounceChanged. The comparison is read
+	// through the batch under the guard that fails the commit if the bucket
+	// changes afterwards, so a bucket merged into after the caller read it is
+	// never deleted by what the caller decided from that read. Zero (and a
+	// non-flush) means unconditional. Not stored.
+	FlushIfRev uint64
 }
 
 // Strike is one watchdog strike (v2 op_strikes). Fields coined by F2-01.
@@ -320,7 +423,14 @@ type Strike struct {
 }
 
 var (
-	ErrRunNotFound   = errors.New("tasks: run not found")
+	ErrRunNotFound = errors.New("tasks: run not found")
+	// ErrRunMalformed: a stored run row, or a record about to be stored, is
+	// not a usable run: the row does not decode, the record under a run's key
+	// names another run's ID, a page entry does not decode, or a record fails
+	// the store's validation (no kind, an unknown state, a terminal run
+	// without a finish time). It is a fact about the data, not a storage
+	// failure: a caller that walks many runs counts such a row and goes on.
+	ErrRunMalformed  = errors.New("tasks: run row is malformed")
 	ErrRunConflict   = errors.New("tasks: run changed since read")
 	ErrClockConflict = errors.New("tasks: schedule clock changed since read")
 	// ErrRunActive: Discard of a run that is not terminal or that a live
