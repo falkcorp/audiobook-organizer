@@ -1,7 +1,7 @@
 // file: internal/server/library_scan_probe_on_core.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 2b6d8f41-9a3c-4e57-b1d0-7c4e5a9f2d83
-// last-edited: 2026-12-07
+// last-edited: 2026-12-06
 
 package server
 
@@ -13,16 +13,19 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 )
 
-// libraryScanKind is the native library.scan (kinds_t7.go).
-const libraryScanKind = tasks.Kind("books.library.scan")
+// libraryScanKinds are the native library.scan and its full sweep, which
+// shares the scan's body and key (kinds_t7.go; the maintenance plugin's
+// nativeScanNotWhile names the same two). HEAD ran both as library.scan, so
+// HEAD's probe saw either.
+var libraryScanKinds = []tasks.Kind{"books.library.scan", "books.library.scan-full"}
 
 // libraryScanProbeTimeout bounds one probe read: the window backfill asks
 // between batches and the worker hub on each lease call, so a slow store
 // must not stall either.
 const libraryScanProbeTimeout = 5 * time.Second
 
-// coreLibraryScanProbe reports whether a books.library.scan run is running
-// or still stopping (F5-18): acoustid.window-backfill and its worker hub
+// coreLibraryScanProbe reports whether a library scan run (either kind) is
+// running or still stopping (F5-18): acoustid.window-backfill and its worker hub
 // yield to it, as they yielded to HEAD's registry.LibraryScanRunning before
 // the tasks flip moved the scan onto core. A read error answers "not
 // running", as HEAD's probe could not fail: the scan's own stand-down
@@ -39,7 +42,7 @@ func (p coreLibraryScanProbe) LibraryScanRunning() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), libraryScanProbeTimeout)
 	defer cancel()
 	for _, err := range c.Runs(ctx, tasks.RunQuery{
-		Kinds:     []tasks.Kind{libraryScanKind},
+		Kinds:     libraryScanKinds,
 		RunFilter: tasks.RunFilter{States: []tasks.RunState{tasks.StateRunning, tasks.StateStopping}, Limit: 1},
 	}) {
 		if err != nil {
