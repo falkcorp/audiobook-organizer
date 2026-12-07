@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/author_title_fragment_report.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 13220b5a-7a38-4977-b0f3-257781a67fe3
 // last-edited: 2026-12-07
 
@@ -17,7 +17,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/personname"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -163,37 +162,6 @@ const authorTitleFragmentHelp = "REPORT ONLY — changes nothing. Walks every au
 	"name, book count). The book count is the DISPLAY counter: it omits trashed books, " +
 	"non-primary versions and junction-only co-author credits, so '0 books' here does NOT mean " +
 	"the author is safe to delete."
-
-func (p *Plugin) authorTitleFragmentScanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          "maintenance.author-title-fragment-scan",
-		Liveness:    sdk.LivenessManual,
-		Plugin:      "maintenance",
-		DisplayName: "Author title-fragment scan",
-		Description: authorTitleFragmentHelp,
-		// ResumeRequeue: a read-only report, so a re-run after a restart only
-		// repeats the same reads.
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "maintenance.author-title-fragment-scan",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         10 * time.Minute,
-		// No Schedule: manual trigger only.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead},
-		Run:          p.runAuthorTitleFragmentScan,
-	}
-}
-
-func (p *Plugin) runAuthorTitleFragmentScan(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	env := authorTitleFragmentEnv{t6g1Env: t6g1HeadEnv(reporter, true)}
-	// A nil OpsStore stays a nil interface in env.Store, which the core reports
-	// as "database not initialized".
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-	}
-	return authorTitleFragmentScanCore(ctx, env)
-}
 
 // authorTitleFragmentKind is rule R3's kind for the def above.
 const authorTitleFragmentKind = tasks.Kind("books.maintenance.author-title-fragment-scan")

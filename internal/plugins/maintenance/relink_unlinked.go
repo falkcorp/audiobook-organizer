@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/relink_unlinked.go
-// version: 1.8.5
+// version: 1.8.6
 // guid: c17b493a-8d02-4f65-b9e1-604a8f2371cd
 // last-edited: 2026-12-07
 
@@ -49,7 +49,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/bookfileaudio"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/linkintegrity"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -75,42 +74,6 @@ const relinkUnlinkedBooksHelp = "Finds Book rows that own ZERO book_file rows bu
 	"and creates the missing book_file row. These books are unlinked, not orphaned — they are unplayable " +
 	"and invisible to every duration-dependent check until relinked. reconcile.scan cannot see them because " +
 	"it only flags books whose path FAILS to stat. DRY RUN unless {\"apply\": true}."
-
-func (p *Plugin) relinkUnlinkedBooksDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.relink-unlinked-books",
-		Preview:         sdk.PreviewSpec{Params: relinkParams{}},
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "maintenance",
-		DisplayName:     "Relink unlinked books (detect · repair)",
-		Description:     relinkUnlinkedBooksHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.relink-unlinked-books",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         120 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapFilesRead, sdk.CapLibraryWrite},
-		Run:             p.runRelinkUnlinkedBooks,
-	}
-}
-
-func (p *Plugin) runRelinkUnlinkedBooks(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := relinkParams{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	env := relinkUnlinkedBooksEnv{t6g6Env: t6g6HeadEnv(reporter, params.Apply)}
-	// A nil OpsStore leaves the env's store and writer nil (a typed-nil adapter
-	// would hide it), so the core's "database not initialized" check still fires.
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = store
-		env.Writer = store
-	}
-	return relinkUnlinkedBooksCore(ctx, params, env)
-}
 
 // relinkUnlinkedBooksKind is rule R3's kind for the def above.
 const relinkUnlinkedBooksKind = tasks.Kind("books.maintenance.relink-unlinked-books")
