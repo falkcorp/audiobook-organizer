@@ -1,7 +1,7 @@
 // file: internal/server/ai_ops.go
-// version: 1.12.0
+// version: 1.12.1
 // guid: b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 // ai_ops registers the ai.author-review and ai.author-merge-apply
 // OperationDefs that previously went through the legacy BridgeQueue.
@@ -437,9 +437,4 @@ func aiMergeDelete(store ServerOpsStore, opID string, mergeID, keepID int, suffi
 		out = append(out, fmt.Sprintf("author %d: %s%s", mergeID, p, suffix))
 	}
 	return out
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAIAuthorReviewOp(reg) })
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterAIAuthorMergeApplyOp(reg) })
 }

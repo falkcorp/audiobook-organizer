@@ -1,7 +1,7 @@
 // file: internal/server/metadata_candidate_op.go
-// version: 3.24.2
+// version: 3.24.3
 // guid: 3f7e2c91-b4a0-4d8e-9c5f-1a6b7d8e0f23
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 //
 // Registers the metadata.candidate-fetch v2 OperationDef. Pure params
 // type moved to internal/metabatch.FetchOpParams.
@@ -633,12 +633,6 @@ func markCandidateSafetyNet(env candidateFetchEnv, ids []string) error {
 // (internal/logger, printf-style); the per-book lines go to the op log through
 // the reporter.
 var candidateFetchLog = logger.New("metadata-candidate-fetch")
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error {
-		return s.RegisterMetadataCandidateFetchOp(reg)
-	})
-}
 
 // candidateFetchFallbackRPS is the op's gate when no enabled source reports a
 // budget (none configured): the old fixed figure.

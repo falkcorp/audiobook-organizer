@@ -1,7 +1,7 @@
 // file: internal/server/bulk_apply_preview.go
-// version: 1.17.0
+// version: 1.17.1
 // guid: 6a2e9c15-4f70-4b3d-8e21-d5c7a0f9b384
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 //
 // The bulk-apply DRY RUN: "metadata.bulk-apply-preview".
 //
@@ -593,8 +593,4 @@ func (s *Server) enqueueBulkApplyPreview(c *gin.Context, p bulkApplyPreviewParam
 		"dry_run": true,
 		"note":    "dry run: nothing was applied. The summary is the finished operation's message (GET /api/v1/operations/v2/:id). Send dry_run:false to apply.",
 	}})
-}
-
-func init() {
-	addOpRegistrar(func(s *Server, reg *opsregistry.Registry) error { return s.RegisterBulkApplyPreviewOp(reg) })
 }
