@@ -1,5 +1,5 @@
 // file: web/src/services/coreTasks.ts
-// version: 1.1.0
+// version: 1.1.1
 // guid: 0c7e4b19-58a2-4d36-9f1e-a3b6c2d8e471
 // last-edited: 2026-12-06
 
@@ -23,6 +23,7 @@
 //
 // No event stream yet (F6): callers poll.
 
+import { ALIAS_KIND_OF_DEF } from './coreTaskAliases';
 import {
   createCoreClient,
   readPageBuildId,
@@ -169,29 +170,6 @@ export const CORE_KIND_OF_DEF: Readonly<Record<string, string>> = {
   'maintenance.throttle-reset': 'core.integrations.release-holds',
   'diagnostics.export': 'core.diagnostics.export',
   'maintenance.window': 'core.window.nightly',
-};
-
-/** The rule-3 aliases of map_gen.go: a former def id and the kind its canonical id maps to. */
-export const ALIAS_KIND_OF_DEF: Readonly<Record<string, string>> = {
-  'library.optimize': 'books.maintenance.library-optimize',
-  'maintenance.dedup-llm-review': 'books.dedup.llm-review',
-  'maintenance.itunes-clone-into-library': 'books.itunes.clone-into-library',
-  'maintenance.itunes-heal': 'books.itunes.heal',
-  'maintenance.itunes-playlist-import': 'books.itunes.playlist-import',
-  'maintenance.itunes-regroup': 'books.itunes.regroup',
-  'maintenance.metadata-upgrade': 'books.scheduler.metadata-upgrade',
-  'maintenance.series-normalize': 'books.dedup.series-normalize',
-  'maintenance.series-prune': 'books.dedup.series-prune',
-  'scheduler.author-split-scan': 'books.maintenance.author-split-scan',
-  'scheduler.cleanup-old-backups': 'books.maintenance.cleanup-old-backups',
-  'scheduler.db-optimize': 'core.storage.compact',
-  'scheduler.dedup-llm-review': 'books.dedup.llm-review',
-  'scheduler.metadata-refresh': 'books.maintenance.metadata-refresh',
-  'scheduler.purge-deleted': 'books.maintenance.purge-deleted',
-  'scheduler.resolve-production-authors': 'books.maintenance.resolve-production-authors',
-  'scheduler.temp-file-cleanup': 'books.maintenance.temp-file-cleanup',
-  'scheduler.tombstone-cleanup': 'books.maintenance.tombstone-cleanup',
-  'scheduler.trash-cleanup': 'books.maintenance.trash-cleanup',
 };
 
 const REPAIRS_PLAN = 'repairs.plan';
