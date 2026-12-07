@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations/core_runs_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3c9e7a14-6b20-4f58-a1d3-8e5f2b7c0d96
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package operations_test
 
@@ -9,15 +9,20 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
+	"github.com/falkcorp/audiobook-organizer/internal/auth"
+	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/opaccess"
 	"github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations"
 	operationsmocks "github.com/falkcorp/audiobook-organizer/internal/server/handlers/operations/mocks"
+	"github.com/falkcorp/audiobook-organizer/internal/usermerge"
 )
 
 // fakeCoreRuns answers for the core run ids it holds; a refused id is one the
@@ -25,6 +30,7 @@ import (
 type fakeCoreRuns struct {
 	results map[string]json.RawMessage
 	refused map[string]bool
+	defs    map[string]string // run id -> HEAD def id; "" when absent
 }
 
 func (f fakeCoreRuns) Visible(_ context.Context, id string) error {
@@ -37,11 +43,11 @@ func (f fakeCoreRuns) Visible(_ context.Context, id string) error {
 	return nil
 }
 
-func (f fakeCoreRuns) Result(ctx context.Context, id string) (json.RawMessage, error) {
+func (f fakeCoreRuns) Result(ctx context.Context, id string) (json.RawMessage, string, error) {
 	if err := f.Visible(ctx, id); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return f.results[id], nil
+	return f.results[id], f.defs[id], nil
 }
 
 var _ operations.CoreRuns = fakeCoreRuns{}
@@ -82,4 +88,36 @@ func TestRevertOperation_RefusesACoreRunTheCallerMayNotView(t *testing.T) {
 		}).WithCoreRuns(fakeCoreRuns{refused: map[string]bool{"op-1": true}})
 	w := postRevert(h)
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+}
+
+// A core run's result is served under its HEAD definition's rules: a result
+// that names users (opaccess.ResultUserDataDefs) only with users.manage.
+func TestGetOperationResult_CoreRunUnderItsDefinitionsRules(t *testing.T) {
+	for name, tc := range map[string]struct {
+		perms []string
+		want  int
+	}{
+		"viewer": {[]string{auth.PermLibraryView}, http.StatusForbidden},
+		"admin":  {[]string{auth.PermLibraryView, auth.PermUsersManage}, http.StatusOK},
+	} {
+		holds := func(_ *gin.Context, p auth.Permission) bool { return slices.Contains(tc.perms, p) }
+		store := operationsmocks.NewMockOperationsStore(t)
+		store.EXPECT().GetOperationV2("merge-run").Return(nil, nil)
+		h := operations.New(store, nil, nil, nil, nil, nil, nil, nil, nil).
+			WithRepairsOpAccess(opaccess.NewRepairs(noFixers{}, opRowsByID{}, holds)).
+			WithCoreRuns(fakeCoreRuns{
+				results: map[string]json.RawMessage{"merge-run": json.RawMessage(`{"absorbed_user_id":"u2"}`)},
+				defs:    map[string]string{"merge-run": usermerge.OpDefID},
+			})
+		w := getResult(t, h, "merge-run")
+		if tc.want == http.StatusOK {
+			require.Equal(t, http.StatusOK, w.Code, "%s: %s", name, w.Body.String())
+			require.Contains(t, w.Body.String(), "u2", name)
+			continue
+		}
+		// RespondPermissionDenied, as for a v2 row (RequireResult): 401 in this
+		// bare test context, which carries no authenticated caller.
+		require.Contains(t, []int{http.StatusUnauthorized, http.StatusForbidden}, w.Code, "%s: %s", name, w.Body.String())
+		require.NotContains(t, w.Body.String(), "u2", name)
+	}
 }
