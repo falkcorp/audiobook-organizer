@@ -1,5 +1,5 @@
 // file: core/internal/taskhttp/problem.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: ccb2b806-3a12-47fa-8b5a-a89f4b2a7884
 // last-edited: 2026-12-07
 
@@ -111,8 +111,7 @@ func mapError(err error) (problem, bool) {
 		syntax *json.SyntaxError
 		typed  *json.UnmarshalTypeError
 	)
-	var floor *tasks.StartCoRequirementError
-	if errors.As(err, &floor) {
+	if floor, ok := errors.AsType[*tasks.StartCoRequirementError](err); ok {
 		// Before ErrNotPermitted, which it unwraps to: a floor refused by the
 		// executor (a path the handler did not pre-check, or one that drifted)
 		// still names the missing scope.
