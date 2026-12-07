@@ -1,7 +1,7 @@
 // file: internal/server/candidate_fetch_in_flight.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8a4c2e17-5b93-4d6f-a1e0-3f7b9d5c2e48
-// last-edited: 2026-12-07
+// last-edited: 2026-12-06
 
 package server
 
@@ -15,9 +15,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/metabatch"
 )
-
-// candidateFetchKind is the native metadata.candidate-fetch.
-var candidateFetchKind = t7KindFor(candidateFetchOpID)
 
 // candidateFetchRunBooks holds the books each running native candidate fetch in
 // this process is fetching: its explicit or resumed list, or the books an

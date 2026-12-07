@@ -1,5 +1,5 @@
 // file: internal/server/metadata_candidate_op.go
-// version: 3.24.1
+// version: 3.24.2
 // guid: 3f7e2c91-b4a0-4d8e-9c5f-1a6b7d8e0f23
 // last-edited: 2026-12-06
 //
@@ -553,6 +553,9 @@ func (h headCandidateFetch) FetchCandidate(ctx context.Context, limiter *rate.Li
 	return h.s.fetchCandidateForBook(ctx, h.s.metadataFetchService, h.s.storeForWiring(), limiter, opID, bookID, force, googleCapped, memo, interactive)
 }
 
+// candidateFetchKind is the native metadata.candidate-fetch.
+var candidateFetchKind = t7KindFor(candidateFetchOpID)
+
 // candidateFetchNative is the native books.metadata.candidate-fetch kind.
 //
 // HEAD's resume overlays the checkpoint's keys onto the row's params; the native
@@ -560,7 +563,7 @@ func (h headCandidateFetch) FetchCandidate(ctx context.Context, limiter *rate.Li
 // and the capped list replace the params', and Unfetched is false so a resumed run
 // never re-selects (candidateFetchOverlay).
 func (s *Server) candidateFetchNative(deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
-	kind := t7KindFor(candidateFetchOpID)
+	kind := candidateFetchKind
 	c := t7Common(s.candidateFetchDef(), sched)
 	c.Resume = t7Resume(opsregistry.ResumeRestart, true)
 	c.Effects = t7Writes(ops.ResOperations, ops.ResMetadataCache)
