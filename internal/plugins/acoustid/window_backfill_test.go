@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/window_backfill_test.go
-// version: 1.4.3
+// version: 1.4.4
 // guid: 28adbfaa-a61f-4e34-ae2b-516e70cf775f
 // last-edited: 2026-12-06
 
@@ -699,7 +699,7 @@ func TestWindowBackfill_PausesWhileLibraryScanRuns(t *testing.T) {
 	_, id := e.addFile("", "a/x.m4b", true, 300)
 	probe := &fakeScanProbe{}
 	probe.busy.Store(3) // "running" for the first three checks
-	e.plugin.setScanProbe(probe)
+	e.plugin.SetLibraryScanProbe(probe)
 	_, err := e.run(context.Background(), nil, WindowBackfillParams{Live: true})
 	require.NoError(t, err)
 	require.Less(t, probe.busy.Load(), int64(0), "the probe was not polled until the scan ended")

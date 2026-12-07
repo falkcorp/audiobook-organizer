@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.3
+// version: 2.119.4
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -1378,6 +1378,10 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 	// worker route 503s) when the plugin is not registered.
 	if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
 		server.fpWorkerHub = acoustidPlug.WorkerHub()
+		// The window backfill and the hub yield to a running library.scan.
+		if probe := server.libraryScanProbe(); probe != nil {
+			acoustidPlug.SetLibraryScanProbe(probe)
+		}
 	}
 
 	// Start embedding backfill if dedup engine is ready. Tracked via
