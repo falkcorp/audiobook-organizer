@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.8.0
+// version: 1.9.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
 // last-edited: 2026-12-07
 
@@ -353,10 +353,21 @@ func (m *Migration) Step(ctx context.Context, kv storage.KV, w *datamigrate.Step
 	} else if gone != nil {
 		return gone
 	}
-	m.logger.Warn("m4: a run-owned row of no run record is quarantined", "key", key)
-	m.orphans.Add(1)
+	// One line per orphan is one line per row: a production-shaped store has
+	// millions (opv2:log: rows of runs HEAD's retention removed), so only the
+	// first few are named and Verify logs the total.
+	if n := m.orphans.Add(1); n <= OrphanLogLimit {
+		m.logger.Warn("m4: a run-owned row of no run record is quarantined", "key", key)
+		if n == OrphanLogLimit {
+			m.logger.Warn("m4: further run-owned rows of no run record are quarantined without a line each; the step's verify logs the total", "named", OrphanLogLimit)
+		}
+	}
 	return m.setAside(w, kv.Key, kv.Value, reasonOrphan)
 }
+
+// OrphanLogLimit is how many orphan rows the step names in the log, one line
+// each, before it only counts them.
+const OrphanLogLimit = 20
 
 // The row that drives a run's import.
 const (
@@ -575,6 +586,9 @@ func (m *Migration) Verify(ctx context.Context, r storage.Reader) (datamigrate.V
 		Read:        m.rowsImported.Load() + m.rowsDropped.Load() + m.rowsSetAside.Load(),
 		Written:     m.rowsImported.Load(),
 		Quarantined: m.rowsSetAside.Load(),
+	}
+	if n := m.orphans.Load(); n > 0 {
+		m.logger.Warn("m4: run-owned rows of no run record were quarantined", "rows", n)
 	}
 	for _, rg := range SourceRanges() {
 		// One probe per family is enough: any key in the range is a row the
