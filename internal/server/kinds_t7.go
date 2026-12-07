@@ -1,7 +1,7 @@
 // file: internal/server/kinds_t7.go
-// version: 1.2.1
+// version: 1.2.2
 // guid: ba45c850-618b-4422-bad7-ac5f79b66d47
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -973,6 +973,7 @@ func t7KindList(s *Server, deps t7Deps, sched func(tasks.Kind) *tasks.Schedule) 
 		s.batchApplyNative(deps, sched),
 		s.authorMergeNative(deps, sched),
 		s.resolveProductionAuthorNative(deps, sched),
+		s.operationRevertNative(),
 		s.identificationAdvanceNative(deps, sched),
 		s.bulkMetadataFetchNative(deps, sched),
 		s.catalogHarvestNative(deps, sched),

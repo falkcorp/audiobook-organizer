@@ -1,7 +1,7 @@
 // file: internal/server/handlers/operations/handler.go
-// version: 1.27.6
+// version: 1.27.7
 // guid: 1b7fbd86-cdda-4921-b2d0-786f5cadb438
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Package operations hosts the background-operation HTTP handlers extracted
 // from the server package: the long-running scan / organize / optimize /
@@ -35,12 +35,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/falkcorp/audiobook-organizer/internal/util"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/util"
 
 	"github.com/falkcorp/audiobook-organizer/internal/audiobooks"
 	"github.com/falkcorp/audiobook-organizer/internal/auth"
@@ -116,6 +117,11 @@ type Handler struct {
 	// revert runs under the same exclusion the dispatcher gives the operation
 	// itself (see WithRevertWriteGate). Nil means a revert is not gated.
 	revertGate RevertWriteGate
+
+	// revertRunner runs a revert as a core task run under the tasks flip (see
+	// WithRevertRunner). When set it replaces revertGate and revert: the run
+	// declares its writes, so core's executor keeps writers off it.
+	revertRunner RevertRunner
 
 	// tombstoneGuard resolves, at request time, the guard that lets
 	// SweepTombstones unlink a file (see WithTombstoneSweepGuard). Nil, or a
@@ -196,6 +202,53 @@ type RevertWriteGate interface {
 // (registry/scan_standdown_hold.go).
 func (h *Handler) WithRevertWriteGate(g RevertWriteGate) *Handler {
 	h.revertGate = g
+	return h
+}
+
+// RevertRunner runs the revert of an operation as a core task run
+// (books.operations.revert) under the tasks flip, where HEAD's registry and
+// its write-set gate no longer run anything. The run declares the writes, so
+// core's executor defers every writer while it runs and defers the run while
+// a writer runs.
+type RevertRunner interface {
+	// RevertOperation starts the revert of operation id as the request's
+	// caller and waits for it within a bound.
+	RevertOperation(ctx context.Context, id string) (RevertRun, error)
+}
+
+// RevertRun is how a revert run ended, or why it did not run.
+type RevertRun struct {
+	// RunID is the revert run's ID ("" when no run was started).
+	RunID string
+	// Blocked names the writer the run was deferred behind (a run of a kind
+	// that writes the same tables, or another revert); the runner canceled the
+	// run, and nothing was changed.
+	Blocked string
+	// Pending is true when the run had not finished within the wait: it goes on,
+	// and its result is the run's (GET /operations/:id/result on RunID).
+	Pending bool
+	// Result is the revert's report; nil when the run ended without one.
+	Result *audiobooks.RevertResult
+	// Refusal is the refusal the revert answered before changing anything
+	// (RevertRefusalNotRestorable or RevertRefusalRetireBlocked), with Message.
+	Refusal string
+	// Message is the refusal's text, or the run's error when it failed.
+	Message string
+	// Failed is true when the run failed or was stopped.
+	Failed bool
+}
+
+// The refusals a revert run reports in RevertRun.Refusal, answered 409.
+const (
+	RevertRefusalNotRestorable = "not_restorable"
+	RevertRefusalRetireBlocked = "retire_blocked"
+)
+
+// WithRevertRunner runs each revert as a core task run (the tasks flip). The
+// pre-checks (the caller's read and undo permissions) stay in the handler, so
+// their answers do not change.
+func (h *Handler) WithRevertRunner(r RevertRunner) *Handler {
+	h.revertRunner = r
 	return h
 }
 
@@ -844,6 +897,14 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 	if !h.mayUndoChanges(c, r, changes) {
 		return
 	}
+	// An operation with no journal rows has nothing to write back, so there is
+	// nothing to gate against core's writers: it is answered in the request as
+	// HEAD answered it (an empty report), not by a run that would wait behind
+	// every writer to do nothing.
+	if h.revertRunner != nil && len(changes) > 0 {
+		h.revertAsRun(c, r, id)
+		return
+	}
 	release, ok := h.holdRevertWriteSet(c, id)
 	if !ok {
 		return
@@ -880,6 +941,46 @@ func (h *Handler) RevertOperation(c *gin.Context) {
 		return
 	}
 	httputil.RespondWithOK(c, revertResponse{Message: result.Summary(), Partial: result.Partial(), RevertResult: result})
+}
+
+// revertAsRun is RevertOperation's tail under the tasks flip: the revert runs
+// as a core run and its end maps onto the same answers the in-process revert
+// gives, plus 409 while a writer of the same tables runs and 202 when the run
+// outlasts the wait.
+func (h *Handler) revertAsRun(c *gin.Context, r *opaccess.Reader, id string) {
+	run, err := h.revertRunner.RevertOperation(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, tasks.ErrNotPermitted) {
+			httputil.RespondWithForbidden(c, "permission denied: you may not revert this operation")
+			return
+		}
+		httputil.InternalError(c, "failed to start the revert", err)
+		return
+	}
+	result := run.Result
+	if result != nil && !r.MayReadUserData() {
+		result = result.WithoutUserData()
+	}
+	switch {
+	case run.Blocked != "":
+		httputil.RespondWithConflict(c, "this operation cannot be reverted right now: "+run.Blocked+
+			" is running and writes what the revert writes. Try again when that finishes.")
+	case run.Pending:
+		c.JSON(http.StatusAccepted, gin.H{"message": "the revert is still running", "run_id": run.RunID})
+	case run.Refusal != "":
+		httputil.RespondWithConflict(c, run.Message)
+	case run.Failed && result != nil:
+		slog.Error("operation revert partially failed", "operation", logger.SanitizeLogValue(id),
+			"run", run.RunID, "summary", result.Summary())
+		httputil.RespondWithError(c, http.StatusInternalServerError,
+			"failed to revert operation: "+result.Summary(), "REVERT_PARTIAL_FAILURE")
+	case run.Failed:
+		httputil.InternalError(c, "failed to revert operation", errors.New(run.Message))
+	case result == nil:
+		httputil.InternalError(c, "failed to revert operation", errors.New("revert returned no result"))
+	default:
+		httputil.RespondWithOK(c, revertResponse{Message: result.Summary(), Partial: result.Partial(), RevertResult: result})
+	}
 }
 
 // requestRevertActor is the signed-in user of the request, from the verified
