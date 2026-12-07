@@ -1,7 +1,7 @@
 // file: core/internal/executor/resume.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 4cd3dc83-a564-4bfd-90d7-fa6113583f62
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -203,11 +203,24 @@ func (e *executor) resumeOne(ctx context.Context, rec tasks.RunRecord) error {
 			return e.requeue(ctx, rec, tasks.StateStopping, false)
 		}
 	}
-	// running, stopping{shutdown} and interrupted: the policy decides.
-	if rec.Attempt >= e.config().MaxAttempts+rec.Yields && rec.Attempt > 0 {
-		e.log.Warn("run restarted too often; failed by the restart guard", "run", string(rec.ID), "attempts", rec.Attempt)
+	// running, stopping{shutdown} and interrupted: the policy decides, after
+	// the restart guard. The guard fails a crash loop, not a long run: a
+	// restart that interrupted an attempt which moved Done past where it was
+	// claimed (ClaimDone) resets the count, and only MaxAttempts consecutive
+	// restarts without progress fail the run. Counting claims instead (until
+	// 2026-12-07) failed a healthy whole-library run that a tenth deploy
+	// happened to interrupt. A run that was never claimed (queued) never gets
+	// here.
+	stalls := rec.Stalls + 1
+	if rec.Done > rec.ClaimDone {
+		stalls = 0
+	}
+	if rec.Attempt > 0 && stalls >= e.config().MaxAttempts {
+		e.log.Warn("run restarted too often without progress; failed by the restart guard",
+			"run", string(rec.ID), "attempts", rec.Attempt, "restarts_without_progress", stalls)
 		return e.fail(ctx, rec, "restart_loop")
 	}
+	rec.Stalls = stalls
 	if rec.FinishOnly {
 		// A restart in the middle of a finish-only attempt (HEAD
 		// registry/batch_runner.go:282-288): the run returns to
@@ -252,6 +265,7 @@ func (e *executor) requeue(ctx context.Context, rec tasks.RunRecord, from tasks.
 		next := cur
 		next.State, next.Reason = tasks.StateQueued, ""
 		next.Trigger = tasks.TriggerResume
+		next.Stalls = rec.Stalls
 		if fromZero {
 			next.Done, next.Total, next.Current = 0, 0, ""
 		}
@@ -267,6 +281,7 @@ func (e *executor) toState(ctx context.Context, rec tasks.RunRecord, state tasks
 		}
 		next := cur
 		next.State, next.Reason = state, reason
+		next.Stalls = rec.Stalls
 		if state.Terminal() {
 			next.Finished = e.now()
 		}

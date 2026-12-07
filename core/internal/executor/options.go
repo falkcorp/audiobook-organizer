@@ -1,7 +1,7 @@
 // file: core/internal/executor/options.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 0e70fc5b-cdb1-48ee-bd63-a7f133df6d3b
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -51,7 +51,7 @@ type Config struct {
 	DispatchTick     time.Duration // 100ms
 	WatchdogInterval time.Duration // 30s
 	ProgressInterval time.Duration // 1s: the per-run writer's progress-tick throttle
-	MaxAttempts      int           // 10: the infinite-restart guard (HEAD worker.go's)
+	MaxAttempts      int           // 10: consecutive restarts without progress before restart_loop (resume.go)
 }
 
 // withDefaults returns c with every zero field set to its default.
