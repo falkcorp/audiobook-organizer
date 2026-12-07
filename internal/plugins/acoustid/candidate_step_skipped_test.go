@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/candidate_step_skipped_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: f156c537-4bc5-4eff-919b-d5902c6d619d
-// last-edited: 2026-11-28
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -46,7 +46,7 @@ func TestResetAllCore_SaysItSkippedTheCandidateDrop(t *testing.T) {
 	var wl writeLog
 	hs := resetFixture()
 	recordWrites(hs, &wl)
-	env := (&Plugin{store: hs}).headResetAllEnv(&coreReporter{})
+	env := (&headPlugin{store: hs}).headResetAllEnv(&coreReporter{})
 	lg, buf := capturedLogger()
 	env.Logger = lg
 	res, err := resetAllCore(context.Background(), env)
@@ -55,7 +55,7 @@ func TestResetAllCore_SaysItSkippedTheCandidateDrop(t *testing.T) {
 	require.Contains(t, buf.String(), "dedup candidates not dropped, no candidate store")
 
 	wl = writeLog{}
-	env = (&Plugin{store: hs, resetCandidates: resetCands(&wl)}).headResetAllEnv(&coreReporter{})
+	env = (&headPlugin{store: hs, resetCandidates: resetCands(&wl)}).headResetAllEnv(&coreReporter{})
 	lg, buf = capturedLogger()
 	env.Logger = lg
 	_, err = resetAllCore(context.Background(), env)

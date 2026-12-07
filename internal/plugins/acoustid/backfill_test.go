@@ -1,16 +1,17 @@
 // file: internal/plugins/acoustid/backfill_test.go
-// version: 1.6.1
+// version: 1.6.2
 // guid: f7a8b9c0-d1e2-4f3a-4b5c-6d7e8f9a0123
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/falkcorp/audiobook-organizer/internal/fingerprint"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 )

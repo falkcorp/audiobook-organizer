@@ -1,5 +1,5 @@
 // file: internal/server/task_inputs.go
-// version: 0.6.1
+// version: 0.6.2
 // guid: 1153bb7f-1c57-4218-941a-2c5541fd7d83
 // last-edited: 2026-12-06
 
@@ -97,7 +97,7 @@ func (s *Server) TaskInputs() (TaskInputs, error) {
 	// as they did.
 	acoustid, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](s.container, "acoustidplugin")
 	if !ok || acoustid == nil {
-		acoustid = acoustidplugin.New(nil, store, nil)
+		acoustid = acoustidplugin.New()
 	}
 
 	// The dedup engine behind each run's gated writer (F5-18,

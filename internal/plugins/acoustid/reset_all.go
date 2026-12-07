@@ -1,13 +1,12 @@
 // file: internal/plugins/acoustid/reset_all.go
-// version: 1.13.0
+// version: 1.13.1
 // guid: f3b1e8c4-2d7a-4d62-aabb-1f1d6e2c4a01
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -16,7 +15,6 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // resetAllKind is rule R3's native kind for acoustid.reset-all.
@@ -56,66 +54,6 @@ func resetAllSlowParallelism() tasks.Parallelism { return tasks.CPU() }
 // Concurrency (one batch at a time under the store-wide candidate lock).
 func resetAllChunkParallelism() tasks.Parallelism {
 	return tasks.Sequential("each chunk is one batch under the store-wide candidate lock; a pool would only queue on it")
-}
-
-// resetAllDef registers acoustid.reset-all — the "nuke everything and start
-// over" admin op for AcoustID fingerprint state. Use when stored fingerprints
-// are suspected bad (e.g. sentinel "AQAAAA" pollution that pairs every book
-// with a single anchor at similarity 1.0).
-//
-// The op:
-//  1. Clears AcoustIDSeg0..6 on every BookFile (also drops the
-//     book_file_acoustid: secondary index entries via UpdateBookFile).
-//  2. Deletes all pending dedup candidates on the "acoustid" layer.
-//  3. Enqueues a forced acoustid.fingerprint-rescan so the library
-//     recomputes from scratch with the new write-time guards in place.
-func (p *Plugin) resetAllDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.reset-all",
-		Liveness:        sdk.LivenessRunItems,
-		Plugin:          "acoustid",
-		DisplayName:     "Reset all AcoustID fingerprints",
-		Description:     resetAllHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityHigh,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Cancellable:     true,
-		Timeout:         2 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-		},
-		Run: p.runResetAll,
-	}
-}
-
-func (p *Plugin) runResetAll(ctx context.Context, _ json.RawMessage, reporter sdk.Reporter) error {
-	_, err := resetAllCore(ctx, p.headResetAllEnv(reporter))
-	return err
-}
-
-// headResetAllEnv is HEAD's env: the plugin's store for reads, and a writer over
-// the same store whose candidate deletes go to the reset candidate store (or,
-// failing that, the embedding store), as HEAD chose. A plugin with no store
-// hands the core a nil Store, which it refuses with HEAD's message.
-func (p *Plugin) headResetAllEnv(reporter sdk.Reporter) resetAllEnv {
-	env := resetAllEnv{kindEnv: headEnv(reporter, true)}
-	if p.store == nil {
-		return env
-	}
-	var candidates resetCandidateStore
-	switch {
-	case p.resetCandidates != nil:
-		candidates = p.resetCandidates
-	case p.embeddingStore != nil:
-		candidates = p.embeddingStore
-	}
-	env.Store = p.store
-	env.Writer = headKindWriter{store: p.store, cands: candidates}
-	if candidates != nil {
-		env.Candidates = candidates
-	}
-	return env
 }
 
 // resetAllCore is the body of runResetAll, shared by both shells.

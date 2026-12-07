@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/fingerprint_rescan.go
-// version: 1.10.0
+// version: 1.10.1
 // guid: a7b8c9d0-e1f2-3456-def0-123456789abc
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -21,7 +21,6 @@ import (
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // fingerprintRescanKind is rule R3's native kind for acoustid.fingerprint-rescan.
@@ -83,47 +82,6 @@ type ineligibleEntry struct {
 	BookTitle string `json:"book_title"`
 	FilePath  string `json:"file_path"`
 	Reason    string `json:"reason"`
-}
-
-func (p *Plugin) fingerprintRescanDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "acoustid.fingerprint-rescan",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "acoustid",
-		DisplayName:     "Fingerprint rescan",
-		Description:     fingerprintRescanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  "acoustid.fingerprint",
-		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
-		Timeout:         12 * time.Hour,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runFingerprintRescan,
-	}
-}
-
-func (p *Plugin) runFingerprintRescan(ctx context.Context, params json.RawMessage, reporter sdk.Reporter) error {
-	_, err := fingerprintRescanCore(ctx, params, p.headFingerprintRescanEnv(reporter))
-	return err
-}
-
-// headFingerprintRescanEnv is HEAD's env: the plugin's store for reads and
-// writes and HEAD's own process hooks and hand-rolled pool. A plugin with no
-// store hands the core a nil Store, which it refuses with HEAD's message (after
-// the server-decode refusal, as HEAD ordered them).
-func (p *Plugin) headFingerprintRescanEnv(reporter sdk.Reporter) fingerprintRescanEnv {
-	env := fingerprintRescanEnv{kindEnv: headEnv(reporter, true), Host: headHostHooks()}
-	if p.store != nil {
-		env.Store = p.store
-		env.Writer = headKindWriter{store: p.store}
-	}
-	return env
 }
 
 // fingerprintRescanCore is the body of runFingerprintRescan, shared by both

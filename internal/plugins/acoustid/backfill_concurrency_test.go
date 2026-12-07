@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/backfill_concurrency_test.go
-// version: 2.3.2
+// version: 2.3.3
 // guid: 4b1c7e92-6d05-4a38-9f71-2c8ab6d34e50
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package acoustid
 
@@ -207,7 +207,7 @@ func setWorkers(t *testing.T, n int) {
 func TestBackfillPages_LoadsInPages(t *testing.T) {
 	const n = 2*backfillPageSize + 234
 	fx := newPagedFixture(n, 1, doneFile)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	rep := &captureReporter{}
 	var tally backfillTally
 
@@ -244,7 +244,7 @@ func TestBackfillPages_LoadsInPages(t *testing.T) {
 
 func TestBackfillPages_ResumesAfterCursor(t *testing.T) {
 	fx := newPagedFixture(1200, 1, doneFile)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 	state := BackfillParams{AfterBookID: fx.books[599].ID}
 
@@ -268,7 +268,7 @@ func TestBackfillPages_ResumesAfterCursor(t *testing.T) {
 // nothing and only the restart reaches the books.
 func TestBackfillPages_StaleCursorRestartsFromTheTop(t *testing.T) {
 	fx := newPagedFixture(30, 1, doneFile)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if err := p.backfillPages(context.Background(), &captureReporter{}, BackfillParams{AfterBookID: "book-deleted"}, &tally); err != nil {
@@ -286,7 +286,7 @@ func TestBackfillPages_StaleCursorRestartsFromTheTop(t *testing.T) {
 // re-list and re-check the whole library.
 func TestBackfillPages_ResumeAtLastBookFinishesWithoutRestart(t *testing.T) {
 	fx := newPagedFixture(30, 1, doneFile)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if err := p.backfillPages(context.Background(), &captureReporter{}, BackfillParams{AfterBookID: fx.books[29].ID}, &tally); err != nil {
@@ -318,7 +318,7 @@ func TestBackfillPages_CursorBookDeletedMidRun(t *testing.T) {
 		}
 	}
 	all := slices.Clone(fx.books)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if err := p.backfillPages(context.Background(), &captureReporter{}, BackfillParams{}, &tally); err != nil {
@@ -342,7 +342,7 @@ func TestBackfillPages_ShortPageMidTableDoesNotEndRun(t *testing.T) {
 		}
 		return n
 	}
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if err := p.backfillPages(context.Background(), &captureReporter{}, BackfillParams{}, &tally); err != nil {
@@ -382,7 +382,7 @@ func TestResumeCursor_ReadsEveryCheckpointFormat(t *testing.T) {
 func TestBackfillBook_FansOutFilesOfOneBook(t *testing.T) {
 	peak := inFlightFake(t)
 	fx := newPagedFixture(1, 16, eligibleFiles(t))
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 	sem := make(chan struct{}, 8)
 
@@ -406,7 +406,7 @@ func TestBackfillPages_SharedSemaphoreBoundsTheWholeRun(t *testing.T) {
 	setWorkers(t, 3)
 	peak := inFlightFake(t)
 	fx := newPagedFixture(6, 6, eligibleFiles(t))
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if err := p.backfillPages(context.Background(), &captureReporter{}, BackfillParams{}, &tally); err != nil {
@@ -425,7 +425,7 @@ func TestBackfillPages_SharedSemaphoreBoundsTheWholeRun(t *testing.T) {
 func TestBackfillTally_IsExactUnderConcurrency(t *testing.T) {
 	const nBooks, filesPerBook = 240, 3
 	fx := newPagedFixture(nBooks, filesPerBook, doneFile)
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 
 	if opts := backfillRunOptions(0, nBooks, &tally); opts.Concurrency < 2 {
@@ -454,7 +454,7 @@ func TestBackfillTally_RecordsIneligibleReasons(t *testing.T) {
 		}
 		return f
 	})
-	p := New(nil, fx.store, nil)
+	p := newHeadPlugin(nil, fx.store, nil)
 	var tally backfillTally
 	if err := p.backfillBook(context.Background(), fx.books[0], &tally, make(chan struct{}, 2), slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
@@ -502,7 +502,7 @@ func TestFingerprintLengthSec_DefaultReproducesStoredPrints(t *testing.T) {
 // fix (d): the def no longer carries the cron string nothing read, but keeps
 // the one effect it had — EnqueueOp deduping a second request on def id.
 func TestBackfillDef_NoDeadScheduleNoSilentDedupe(t *testing.T) {
-	def := (&Plugin{}).backfillDef()
+	def := (&headPlugin{}).backfillDef()
 	if def.Schedule != nil {
 		t.Errorf("Schedule = %q; OperationDef.Schedule is never evaluated — schedule via the TaskScheduler", *def.Schedule)
 	}
