@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/repoint_book_file_rows.go
-// version: 1.5.7
+// version: 1.5.8
 // guid: 9f2c4e71-3b8a-4d06-a5e2-7c1d8b6f0a39
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.repoint-book-file-rows.
 //
@@ -275,7 +275,7 @@ func (p *Plugin) repointBookFileRowsDef() sdk.OperationDef {
 		Writes:          []sdk.Resource{sdk.ResBookFiles},
 		// A re-run is safe: a repointed row's file is present, so it is refused
 		// at the old-path-missing gate.
-		ResumePolicy: sdk.ResumeDrop,
+		ResumePolicy: sdk.ResumeRequeue,
 		Cancellable:  true,
 		Liveness:     sdk.LivenessManual,
 		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
@@ -405,7 +405,7 @@ func (p *Plugin) repointBookFileRowsNative(deps t6g6Deps, sched func(tasks.Kind)
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResBookFiles)), tasks.Res("books", string(ops.ResBooks)), tasks.Res("books", string(ops.ResOperations)), tasks.Res("books", string(ops.ResMetadataCache)), tasks.Res("books", string(ops.ResIndexes)))
 	// A re-run is safe: a repointed row's file is present, so it is refused at
 	// the old-path-missing gate.
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + rbfOpID)
 	return tasks.Task(rbfKind, tasks.TaskSpec[json.RawMessage, rbfReport]{

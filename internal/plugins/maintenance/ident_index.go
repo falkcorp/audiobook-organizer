@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/ident_index.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 90d81b9d-7102-4e21-a4ac-e55a95d3922c
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -66,7 +66,7 @@ func (p *Plugin) identIndexRebuildDef() sdk.OperationDef {
 			"orphan rows and keys, and the counter drift, writes nothing. With dry_run=false it rebuilds; " +
 			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
 			"book or metadata cache rows.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.ident-index",
 		Cancellable:     true,
@@ -137,9 +137,11 @@ func (p *Plugin) identIndexKind(deps t6g4Deps, sched *tasks.Schedule) tasks.Defi
 			"ident: queries answer 503 while a from-scratch rebuild runs. Writes ident: rows only, never " +
 			"book or metadata cache rows.",
 		// HEAD declares books; the rebuild writes ident: index rows (indexes).
-		Effects:        tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...),
-		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(ops.ResBooks, ops.ResIndexes)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero after a restart: the rebuild is idempotent (a row already correct is
+		// not rewritten), and boot reconciles the index anyway.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.ident-index"),
 		Timeout:        30 * time.Minute,

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/authority_build.go
-// version: 1.3.3
+// version: 1.3.4
 // guid: 7b057b54-4781-486b-b075-fe627504dcf1
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -158,8 +158,10 @@ func (p *Plugin) authorityBuildDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Authority lists: build",
 		Description: authorityBuildHelp,
-		// ResumeDrop: a rebuild is idempotent and cheap to re-trigger.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: a preview rebuild is idempotent and cheap. A live apply cut
+		// off part-way is refused on re-run by the plan digest (it hashes each key's
+		// prior value), so it fails cleanly and needs a fresh preview, never a double write.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  authorityBuildOpID,
 		Cancellable:     true,
@@ -289,7 +291,9 @@ func (p *Plugin) authorityBuildNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	c.Title = "Authority lists: build"
 	c.Help = strings.Replace(strings.Replace(authorityBuildHelp, "DRY RUN BY DEFAULT:", "PREVIEW BY DEFAULT:", 1), "dry_run=false needs plan_op_id (a reviewed dry run)", "a live run needs plan_op_id (a reviewed preview run)", 1)
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAuthorityLists)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: see the def (preview is idempotent; a half-applied
+	// live run is refused by the plan digest).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + authorityBuildOpID)
 	c.Timeout = 2 * time.Hour

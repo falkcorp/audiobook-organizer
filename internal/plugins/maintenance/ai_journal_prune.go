@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/ai_journal_prune.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: d906856e-dcfc-4b03-a4ad-ca561f540095
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -69,7 +69,7 @@ func (p *Plugin) pruneAIJournalDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Prune AI result journal",
 		Description:     "Deletes journalled whisper transcription results older than ai_journal_retention_days (default 30; 0 keeps them forever). Transcripts on books are not touched.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  PruneAIJournalDefID,
 		Cancellable:     true,
@@ -216,7 +216,9 @@ func (p *Plugin) pruneAIJournalNative(deps t6g1Deps, sched func(tasks.Kind) *tas
 	c.Title = "Prune AI result journal"
 	c.Help = "Deletes journalled whisper transcription results older than ai_journal_retention_days (default 30; 0 keeps them forever). Transcripts on books are not touched."
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResAIJournal)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: a time-based delete is idempotent; a re-run deletes
+	// whatever is still past the retention window.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books." + PruneAIJournalDefID)
 	c.Timeout = time.Hour

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/book_shape_report.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 3f0c5a71-8d4e-4a92-9b16-2c7e5d40ab31
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -364,7 +364,7 @@ func (p *Plugin) bookShapeReportDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2BookShapeReportTitle,
 		Description:     t6g2BookShapeReportHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.book-shape-report",
 		Cancellable:     true,
@@ -1209,11 +1209,12 @@ func (p *t6g2StageProgress) Done(msg string) { p.progress(p.total, p.total, p.fo
 // the seams note), so the kind is ReadOnly as the def is.
 func t6g2BookShapeReportMeta() t6g2Meta {
 	return t6g2Meta{
-		Kind:     t6g2KindBookShapeReport,
-		Title:    t6g2BookShapeReportTitle,
-		Help:     t6g2BookShapeReportHelp,
-		Effects:  tasks.ReadOnly(),
-		Resume:   tasks.ResumeDrop,
+		Kind:    t6g2KindBookShapeReport,
+		Title:   t6g2BookShapeReportTitle,
+		Help:    t6g2BookShapeReportHelp,
+		Effects: tasks.ReadOnly(),
+		// FromZero after a restart: report-only, and the TSV is rewritten whole.
+		Resume:   tasks.ResumeFromZero,
 		Priority: tasks.PriorityLow,
 		Timeout:  2 * time.Hour,
 		Key:      "maintenance.book-shape-report",

@@ -1,5 +1,5 @@
 // file: internal/plugins/dedup/head_shells_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1a7c3e95-8b24-4f6d-9e01-c5b2d8f4a637
 // last-edited: 2026-12-07
 
@@ -122,7 +122,7 @@ func (p *Plugin) bookfileSegDropDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Drop AcoustID segment fields from BookFile values",
 		Description:     bookfileSegDropHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.bookfile-seg-drop",
 		Cancellable:     true,
@@ -171,7 +171,7 @@ func (p *Plugin) breakdownBackfillDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Backfill ScoreBreakdowns onto pre-T015 pending candidates",
 		Description:     breakdownBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.breakdown-backfill",
 		Cancellable:     true,
@@ -240,7 +240,7 @@ func (p *Plugin) buildISBNIndexDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Build ISBN/ASIN secondary index",
 		Description:     buildISBNIndexHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "dedup.build-isbn-index",
 		Cancellable:     true,
@@ -297,7 +297,7 @@ func (p *Plugin) calibrateCompositeDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Calibrate composite scorer (report; apply gated)",
 		Description:     calibrateCompositeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.calibrate-composite",
 		Cancellable:     true,
@@ -346,7 +346,7 @@ func (p *Plugin) calibrateEmbeddingThresholdsDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Calibrate embedding thresholds (report only)",
 		Description:     calibrateEmbeddingThresholdsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.calibrate-embedding-thresholds",
 		Cancellable:     true,
@@ -449,7 +449,7 @@ func (p *Plugin) cleanupOrphanAuthorEmbeddingsDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Clean up orphaned author embeddings",
 		Description:     cleanupOrphanAuthorEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.cleanup-orphan-author-embeddings",
 		Cancellable:     true,
@@ -493,7 +493,7 @@ func (p *Plugin) cleanupOrphanEmbeddingsDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Clean up orphaned book embeddings",
 		Description:     cleanupOrphanEmbeddingsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.cleanup-orphan-embeddings",
 		Cancellable:     true,
@@ -536,7 +536,7 @@ func (p *Plugin) datasetBackfillDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Backfill dedup tuning dataset",
 		Description:     datasetBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.dataset-backfill",
 		Cancellable:     true,
@@ -570,7 +570,7 @@ func (p *Plugin) drainStaleDef() sdk.OperationDef {
 			"rejection reason. Dry-run by default; pass apply=true " +
 			"to soft-reclassify would-purge rows to stale-drain. Idempotent: a versioned flag prevents " +
 			"re-running after apply.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.drain-stale",
 		Cancellable:     true,
@@ -619,7 +619,7 @@ func (p *Plugin) embReencodeDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Re-encode embeddings to float16+zstd (T021)",
 		Description:     embReencodeHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow, // background maintenance
 		ConcurrencyKey:  "dedup.emb-reencode",
 		Cancellable:     true,
@@ -777,7 +777,7 @@ func (p *Plugin) labelRefinementDef() sdk.OperationDef {
 		Plugin:         "dedup",
 		DisplayName:    "Label refinement (report only)",
 		Description:    labelRefinementHelp,
-		ResumePolicy:   sdk.ResumeDrop,
+		ResumePolicy:   sdk.ResumeRequeue,
 		ConcurrencyKey: LabelRefinementDefID,
 		Cancellable:    true,
 		// The old scheduler chain's bound: it exceeds the sum of the children's
@@ -932,7 +932,7 @@ func (p *Plugin) mineGoldLabelsDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Mine high-confidence dedup labels",
 		Description:     mineGoldLabelsHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.mine-gold-labels",
 		Cancellable:     true,
@@ -972,7 +972,7 @@ func (p *Plugin) purgeLegacyFPDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Purge legacy fingerprint candidates",
 		Description:     purgeLegacyFPHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh, // user-triggered, runs fast
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-legacy-fp-candidates",
@@ -1032,7 +1032,7 @@ func (p *Plugin) purgeStaleDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Cleanup stale dedup candidates",
 		Description:     "Deletes pending dedup candidates that are no longer valid (chapter files in same folder, same version-group, distinct series volumes).",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh, // user-triggered, finishes in seconds
 		NoWarmupWait:    true,             // so it does not wait out the post-restart warmup
 		ConcurrencyKey:  "dedup.purge-stale",
@@ -1065,7 +1065,7 @@ func (p *Plugin) quarantineChapterArtifactsDef() sdk.OperationDef {
 		DisplayName: "Quarantine chapter-file artifacts",
 		Description: "Soft-deletes single short books whose generic title collides with many others " +
 			"(idents/credits/intros the scanner imported as standalone books). Dry-run by default.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.quarantine-chapter-artifacts",
 		Cancellable:     true,
@@ -1203,7 +1203,7 @@ func (p *Plugin) rescoreLabeledExamplesDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Rescore labeled examples (populate ScoreBreakdowns for calibration)",
 		Description:     rescoreLabeledExamplesHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "dedup.rescore-labeled-examples",
 		Cancellable:     true,
@@ -1400,7 +1400,7 @@ func (p *Plugin) splitBookBulkMergeDef() sdk.OperationDef {
 		Plugin:          "dedup",
 		DisplayName:     "Merge reviewed split-book candidates",
 		Description:     splitBookBulkMergeHelp,
-		ResumePolicy:    sdk.ResumeAsk,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "dedup.split-book-merge",
 		Cancellable:     true,

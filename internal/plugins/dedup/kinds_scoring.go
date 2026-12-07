@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_scoring.go
-// version: 1.3.0
+// version: 1.3.1
 // guid: 87767b32-a764-471a-bc6d-1b845dc5a45d
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -230,7 +230,9 @@ func (p *Plugin) purgeStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	// Writes found: Engine.PurgeStaleCandidates deletes candidate rows, which live
 	// in the embedding store's keyspace (embeddings).
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): it deletes only pending candidates
+	// that fail a fixed rule, so a re-run converges.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityHigh
 	c.ConcurrencyKey = tasks.Key("books.dedup.purge-stale")
 	c.Timeout = 10 * time.Minute
@@ -393,8 +395,9 @@ func (p *Plugin) bookSignatureScanNative(d ScoringKindDeps, sched func(tasks.Kin
 }
 
 // drainStaleNative is the native dedup.drain-stale kind. Preview is HEAD's
-// apply=false. Resume Drop: HEAD's ResumeDrop (the engine's own apply checkpoint
-// is keyed by drainStaleCheckpointID, not the run).
+// apply=false. Resume FromZero (HEAD was Drop): apply is a soft reclassify behind
+// a done flag, and the engine's own apply checkpoint is keyed by
+// drainStaleCheckpointID, not the run, so a re-run picks the apply up at its cursor.
 func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(drainStaleKind, sched, false)
 	c.Title = "Drain stale exact candidates"
@@ -410,7 +413,7 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 	// authors and book files for the gate chain.
 	c.Effects = tasks.Writes(res(ops.ResEmbeddings, ops.ResOperations, ops.ResSettings)...).
 		AlsoReads(res(ops.ResBooks, ops.ResAuthors, ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(drainStaleKind))
 	c.Timeout = 60 * time.Minute
@@ -440,7 +443,9 @@ func (p *Plugin) drainStaleNative(d ScoringKindDeps, sched func(tasks.Kind) *tas
 }
 
 // quarantineChapterArtifactsNative is the native dedup.quarantine-chapter-artifacts
-// kind. Preview is HEAD's apply=false. Resume Drop: HEAD's ResumeDrop.
+// kind. Preview is HEAD's apply=false. Resume FromZero (HEAD was Drop): ModifyBook
+// skips books already soft-deleted, and those leave the collision counts, so a
+// re-run can only quarantine fewer.
 func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(quarantineChapterArtifactsKind, sched, false)
 	c.Title = "Quarantine chapter-file artifacts"
@@ -453,7 +458,7 @@ func (p *Plugin) quarantineChapterArtifactsNative(d ScoringKindDeps, sched func(
 	// (book_files).
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResMetadataCache, ops.ResIndexes)...).
 		AlsoReads(res(ops.ResBookFiles)...)
-	c.Resume = tasks.ResumeDrop
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityNormal
 	c.ConcurrencyKey = tasks.Key(string(quarantineChapterArtifactsKind))
 	c.Timeout = 60 * time.Minute
@@ -549,7 +554,9 @@ func (p *Plugin) splitBookScanNative(d ScoringKindDeps, sched func(tasks.Kind) *
 }
 
 // splitBookBulkMergeNative is the native dedup.split-book-bulk-merge kind.
-// Preview is HEAD's dry_run (recheck only). Resume Ask: HEAD's ResumeAsk.
+// Preview is HEAD's dry_run (recheck only). Resume FromZero (HEAD was Ask): every
+// merge re-reads its members under the merge lock and refuses a cluster already
+// merged, so a re-run cannot apply a merge twice.
 func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Kind) *tasks.Schedule) tasks.Definition {
 	c := kindCommon(splitBookBulkMergeKind, sched, false)
 	c.Title = "Merge reviewed split-book candidates"
@@ -570,7 +577,7 @@ func (p *Plugin) splitBookBulkMergeNative(d ScoringKindDeps, sched func(tasks.Ki
 	c.Effects = tasks.Writes(res(ops.ResBooks, ops.ResBookFiles, ops.ResMetadataCache,
 		ops.ResIndexes, ops.ResExternalIDs, ops.ResUserState, ops.ResSyncIdentity, ops.ResOperations,
 		ops.ResSplitBookCandidates)...)
-	c.Resume = tasks.ResumeAsk
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.dedup.split-book-merge")
 	c.Timeout = 60 * time.Minute

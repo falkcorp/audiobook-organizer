@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/review_status_index_repair.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 9e2b7c41-3f8d-4a65-b1c9-7d0e5f2a8b36
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -67,10 +67,10 @@ func (p *Plugin) reviewStatusIndexRepairDef() sdk.OperationDef {
 		Description:     reviewStatusIndexRepairHelp,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.review-status-index-repair",
-		// ResumeDrop: the whole scan-and-write is one synced batch under the
-		// store's review mutex, so a dropped run left nothing half-written and
+		// ResumeRequeue: the whole scan-and-write is one synced batch under the
+		// store's review mutex, so an interrupted run left nothing half-written and
 		// re-running from scratch is the correct resume.
-		ResumePolicy: sdk.ResumeDrop,
+		ResumePolicy: sdk.ResumeRequeue,
 		Liveness:     sdk.LivenessManual,
 		Cancellable:  true,
 		Timeout:      30 * time.Minute,
@@ -153,7 +153,9 @@ func (p *Plugin) reviewStatusIndexRepairNative(deps t6g7Deps, sched func(tasks.K
 	c.Title = "Repair review-queue status index"
 	c.Help = reviewStatusIndexRepairHelp
 	c.Effects = tasks.Writes(tasks.Res("books", string(ops.ResReviewItems)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: the rebuild is one synced batch and idempotent, so a
+	// re-run from scratch is the correct resume.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.review-status-index-repair")
 	c.Timeout = 30 * time.Minute

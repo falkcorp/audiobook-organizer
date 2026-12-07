@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/version_group_primary_report.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 3f8b1d64-9c2e-4a57-b0d3-6e41a9c8f215
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -173,7 +173,7 @@ func (p *Plugin) versionGroupPrimaryReportDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Version-group primary report",
 		Description:     versionGroupPrimaryReportHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.version-group-primary-report",
 		Cancellable:     true,
@@ -218,7 +218,8 @@ func (p *Plugin) versionGroupPrimaryReportNative(deps t6g7Deps, sched func(tasks
 	c.Title = "Version-group primary report"
 	c.Help = versionGroupPrimaryReportHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run is just the count again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.version-group-primary-report")
 	c.Timeout = 10 * time.Minute

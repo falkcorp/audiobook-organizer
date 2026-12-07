@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/tag_backfill.go
-// version: 2.10.0
+// version: 2.10.1
 // guid: 1f6b3d28-9a47-4c50-8e21-7b0c4a9d6e35
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.tag-backfill.
 //
@@ -208,7 +208,7 @@ func (p *Plugin) tagBackfillDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Backfill lossless file tags (RawTags + track/disc)",
 		Description:     tagBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.tag-backfill",
 		Cancellable:     true,
@@ -278,7 +278,9 @@ func (p *Plugin) tagBackfillNative(deps t6g7Deps, sched func(tasks.Kind) *tasks.
 	c.Title = "Backfill lossless file tags (RawTags + track/disc)"
 	c.Help = tagBackfillHelp
 	c.Effects = tasks.Writes(t6g7Res(t6WriterResources["BatchUpsertBookFiles"]...)...)
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: rows that already have RawTags are skipped (unless
+	// force), and the writes are set-values, so a re-run pays only for undone files.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.tag-backfill")
 	c.Timeout = 120 * time.Minute

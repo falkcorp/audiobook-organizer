@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/backfill.go
-// version: 1.10.8
+// version: 1.10.9
 // guid: f2a3b4c5-d6e7-8901-5678-123456789012
-// last-edited: 2026-11-17
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -32,9 +32,10 @@ import (
 // .Resume, merged back into params on a restart) AND yield before their
 // deadline (opsregistry.ErrContinueInPlace), which re-queues the SAME operation
 // with a fresh Timeout and the checkpoint merged in. The Timeouts are
-// unchanged. The transcode stays ResumeAsk (it re-encodes audio in place; the
-// owner confirms an interrupted run): it checkpoints too, so the operator's
-// Retry continues from the cursor, but it never yields by itself.
+// unchanged. The transcode is ResumeRequeue: an interrupted run re-runs from the
+// start, which is safe because a file is re-encoded only while taglib still
+// cannot read it and is replaced by an atomic rename. It checkpoints too, so an
+// operator's Retry continues from the cursor, but it never yields by itself.
 //
 // Each waits for the store's startup warmup before it runs: the registry's
 // dispatcher holds every def without NoWarmupWait (D44, warmup_gate.go).
@@ -93,7 +94,7 @@ const (
 	t6g2MalformedM4BRemuxHelp  = "Remuxes M4B files with broken container structure without re-encoding audio."
 
 	t6g2MalformedM4BTranscodeTitle = "Transcode malformed M4B files"
-	t6g2MalformedM4BTranscodeHelp  = "Full re-encode of M4B files that cannot be remuxed. Interrupted runs surface in UI for operator confirmation."
+	t6g2MalformedM4BTranscodeHelp  = "Full re-encode of M4B files that cannot be remuxed. A run interrupted by a restart starts again from the beginning; files already fixed are skipped."
 )
 
 // The four native kinds of this file (F5-07, rule R3: "books." + the def's ID).
@@ -356,7 +357,9 @@ func runMalformedM4BRemuxCore(ctx context.Context, params bootBackfillParams, en
 	return t6g2NoResult{}, nil
 }
 
-// Hard rule: transcode = ResumeAsk (destructive; operator must confirm).
+// Transcode = ResumeRequeue (it was ResumeAsk until 2026-12-07): a re-run from the
+// start re-encodes only files taglib still cannot read (a fixed file is skipped as
+// clean), and each file goes to a temp file then an atomic rename.
 
 func (p *Plugin) malformedM4BTranscodeDef() sdk.OperationDef {
 	return sdk.OperationDef{
@@ -365,7 +368,7 @@ func (p *Plugin) malformedM4BTranscodeDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     t6g2MalformedM4BTranscodeTitle,
 		Description:     t6g2MalformedM4BTranscodeHelp,
-		ResumePolicy:    sdk.ResumeAsk,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.malformed-m4b-transcode",
 		Cancellable:     true,
@@ -401,8 +404,8 @@ func (p *Plugin) runMalformedM4BTranscode(ctx context.Context, raw json.RawMessa
 
 func runMalformedM4BTranscodeCore(ctx context.Context, params bootBackfillParams, env t6g2Env) (t6g2NoResult, error) {
 	env.Log(slog.LevelDebug, "Starting malformed M4B transcode", slog.Bool("quarantine_after", params.QuarantineAfter))
-	// canYield is false: the transcode is ResumeAsk, and the registry honours a
-	// continue-in-place yield only for ResumeRestart, so it would be a failure.
+	// canYield is false: the transcode is not ResumeRestart, and the registry honours
+	// a continue-in-place yield only for ResumeRestart, so it would be a failure.
 	// The checkpoint is what an operator's Retry of an interrupted run uses.
 	alreadyDone, transcodeErr := env.Writer.TranscodeMalformedM4BFiles(ctx, env.Progress, t6g2BootWalkRun(ctx, env, params, false))
 	if transcodeErr != nil {
@@ -526,7 +529,9 @@ func t6g2MalformedM4BTranscodeMeta() t6g2Meta {
 		// rows of t6WriterResources (kinds_resources.go), not a retyped list.
 		Effects: tasks.Writes(t6g2Res(resources.Union(t6WriterResources["TranscodeMalformedM4BFiles"],
 			t6WriterResources["QuarantineKnownBadFiles"])...)...),
-		Resume:          tasks.ResumeAsk,
+		// FromZero after a restart (was Ask): only files taglib still cannot read are
+		// re-encoded, each by temp file and atomic rename, so a re-run skips fixed ones.
+		Resume:          tasks.ResumeFromZero,
 		Priority:        tasks.PriorityLow,
 		Timeout:         6 * time.Hour,
 		ProgressTimeout: 30 * time.Minute,

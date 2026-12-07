@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/dedup_triage.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 3a4b5c6d-7e8f-9012-abcd-ef1234567890
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -408,7 +408,7 @@ func (p *Plugin) dedupExactTriageDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Dedup exact-pending triage (dry-run / apply)",
 		Description:     "Classifies all pending exact-layer dedup candidates into 5 populations (genuine/stub/fragment/title_leak/unknown) and reports counts. Dry-run by default — no candidates are deleted. With apply=true, dismisses every purgeable candidate (stub/title_leak) via a status update; genuine/fragment/unknown candidates are never touched.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.dedup-exact-triage",
 		Cancellable:     true,
@@ -456,9 +456,11 @@ func (p *Plugin) dedupExactTriageKind(deps t6g4Deps, sched *tasks.Schedule) task
 		Help:  "Classifies all pending exact-layer dedup candidates into 5 populations (genuine/stub/fragment/title_leak/unknown) and reports counts. A preview (the default) deletes nothing. Started in live mode, it dismisses every purgeable candidate (stub/title_leak) via a status update; genuine/fragment/unknown candidates are never touched.",
 		// Dismissing a candidate is a status update on a dedup candidate row,
 		// which lives in the embedding store.
-		Effects:        tasks.Writes(t6g4Res(ops.ResEmbeddings)...),
-		Perms:          taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
-		Resume:         tasks.ResumeDrop,
+		Effects: tasks.Writes(t6g4Res(ops.ResEmbeddings)...),
+		Perms:   taskkit.Scheduled(tasks.Permissions{Start: t6g4StartRequirement(), Manage: taskmanage.Requirement()}, sched),
+		// FromZero after a restart: apply only sets pending candidates to dismissed, so a
+		// re-run skips the ones already dismissed.
+		Resume:         tasks.ResumeFromZero,
 		Priority:       tasks.PriorityLow,
 		ConcurrencyKey: tasks.Key("books.maintenance.dedup-exact-triage"),
 		Timeout:        30 * time.Minute,

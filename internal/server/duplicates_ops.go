@@ -1,5 +1,5 @@
 // file: internal/server/duplicates_ops.go
-// version: 2.33.3
+// version: 2.33.4
 // guid: 8b3e1f92-d4c7-4a6e-b5f0-2a7c9d1e3f45
 // last-edited: 2026-12-07
 
@@ -263,10 +263,11 @@ func (s *Server) bookDedupScanDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.book-scan",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead},
+		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.book-scan",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.BookDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
@@ -371,10 +372,12 @@ func (s *Server) bookMergeDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.book-merge",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
+		// ResumeRequeue: built for replay; a loser already trashed into this merge's group is
+		// admitted untouched, so a re-run never merges twice.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.book-merge",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.BookMergeParams
 			// Empty params are legitimate (four of these ops take none at
@@ -571,10 +574,13 @@ func (s *Server) bookCombineDef() opsregistry.OperationDef {
 		Cancellable:     false,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.book-merge",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
+		// ResumeRequeue: a re-run after a partial combine is refused before any write
+		// (SoftDeletedInputError), so it fails cleanly, never moves files twice, and the
+		// pending journal stays revertible.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.book-merge",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.BookCombineParams
 			if len(rawParams) > 0 {
@@ -1026,10 +1032,11 @@ func (s *Server) authorDedupScanDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.author-scan",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead},
+		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.author-scan",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.AuthorDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
@@ -1162,10 +1169,11 @@ func (s *Server) seriesDedupScanDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         1 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-scan",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead},
+		// ResumeRequeue: read-only, so a re-run after a restart is just the scan again.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.series-scan",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.SeriesDedupScanParams
 			// Empty params are legitimate (four of these ops take none at
@@ -1286,10 +1294,12 @@ func (s *Server) seriesDedupDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-dedup",
-		Permissions:     []auth.Permission{auth.PermLibraryEditMetadata},
-		Capabilities:    []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
+		// ResumeRequeue: groups are recomputed each run, so series already merged no longer
+		// group and a half-finished group is regrouped and finished.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.series-dedup",
+		Permissions:    []auth.Permission{auth.PermLibraryEditMetadata},
+		Capabilities:   []opsregistry.Capability{opsregistry.CapLibraryRead, opsregistry.CapLibraryWrite},
 		Run: func(ctx context.Context, rawParams json.RawMessage, reporter opsregistry.Reporter) error {
 			var p dedup.SeriesDedupParams
 			// Empty params are legitimate (four of these ops take none at
@@ -1513,8 +1523,10 @@ func (s *Server) seriesPruneDef() opsregistry.OperationDef {
 		Cancellable:     true,
 		Isolate:         false,
 		Timeout:         2 * time.Hour,
-		ResumePolicy:    opsregistry.ResumeDrop,
-		ConcurrencyKey:  "dedup.series-prune",
+		// ResumeRequeue: groups and orphans are recomputed from current rows each run, so a
+		// re-run never merges or repoints the same series twice.
+		ResumePolicy:   opsregistry.ResumeRequeue,
+		ConcurrencyKey: "dedup.series-prune",
 		// Writes: repoints books between series and deletes series rows, so
 		// the write-set gate serializes it against the other series writers
 		// (series-normalize, series-merge, entities.series-rename) and

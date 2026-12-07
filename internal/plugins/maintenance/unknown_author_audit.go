@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/unknown_author_audit.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 730dab79-4f62-426a-9ab9-ac727bf31a58
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -114,7 +114,7 @@ func (p *Plugin) unknownAuthorAuditDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Unknown Author path census",
 		Description:     unknownAuthorAuditHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.unknown-author-audit",
 		Cancellable:     true,
@@ -165,7 +165,8 @@ func (p *Plugin) unknownAuthorAuditNative(deps t6g7Deps, sched func(tasks.Kind) 
 	c.Title = "Unknown Author path census"
 	c.Help = unknownAuthorAuditHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run is just the census again.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.unknown-author-audit")
 	c.Timeout = 30 * time.Minute

@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/kinds_rescan.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 6c4e8a20-1b7d-4f93-8e56-3a9d2c0b7f15
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -31,8 +31,10 @@ func (p *Plugin) fingerprintRescanNative(d KindDeps, sched func(tasks.Kind) *tas
 	// report of ineligible files is bytes on disk (files). HEAD declares no Writes.
 	c.Effects = tasks.Writes(res(ops.ResAuthors, ops.ResBookFiles, ops.ResBooks, ops.ResFiles,
 		ops.ResFingerprintIndex, ops.ResIndexes, ops.ResMetadataCache)...)
-	// HEAD Drop: no checkpoint is kept or read.
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): without force, files already
+	// fingerprinted are skipped; with force a re-run recomputes all of them, which
+	// costs time but writes the same values (plus one extra ineligible report).
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = fingerprintKey
 	c.Timeout = 12 * time.Hour

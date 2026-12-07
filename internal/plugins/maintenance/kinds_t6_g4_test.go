@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g4_test.go
-// version: 1.2.16
+// version: 1.2.17
 // guid: 952f6abf-08d2-41bd-aec8-95b8a3f39bd9
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -878,27 +878,27 @@ var t6g4Expected = t6g4DeriveWrites([]t6g4Want{
 	{kind: aiDedupBatchKind, head: func(p *Plugin) sdk.OperationDef { return p.aiDedupBatchDef() },
 		resume: tasks.ResumeContinue, headCheckpoints: true, calls: []string{"SubmitAuthorDedupJob"}, liveOnly: true},
 	{kind: dedupExactTriageKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupExactTriageDef() },
-		resume: tasks.ResumeDrop, calls: []string{"DedupTriageApply"}, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"DedupTriageApply"}, helpReworded: true},
 	{kind: dedupeBookFileRowsKind, head: func(p *Plugin) sdk.OperationDef { return p.dedupeBookFileRowsDef() },
 		resume: tasks.ResumeFromZero, calls: []string{"CarryOverFingerprintWindows", "CreateOperationChange", "DeleteBookFilesByIDs", "RecomputeBookAggregates", "RepointSyncFile", "UpdateBookFile"}, outside: []ops.Resource{ops.ResFiles}, hasDependsOn: true, helpReworded: true},
 	{kind: durationBackfillKind, head: func(p *Plugin) sdk.OperationDef { return p.durationBackfillDef() },
-		resume: tasks.ResumeDrop, calls: []string{"ModifyBook", "ModifyBookFileDeferAggregates", "ModifyBookFileReportingRecompute", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"ModifyBook", "ModifyBookFileDeferAggregates", "ModifyBookFileReportingRecompute", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: extractWAVClipsKind, head: func(p *Plugin) sdk.OperationDef { return p.extractWAVClipsDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileHash"}, outside: []ops.Resource{ops.ResFiles}, liveOnly: true},
 	{kind: fileIntroKind, head: func(p *Plugin) sdk.OperationDef { return p.fileIntroTranscribeDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"SetBookFileIntro", "ClearBookFileIntro", "RecordIntroTimeout", "ClearIntroTimeouts", "ModifyBook"}, helpReworded: true},
 	{kind: fileProvenanceCaptureKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceCaptureDef() },
-		resume: tasks.ResumeDrop, calls: []string{"AppendFileEvent"}, timeout: 120 * time.Minute, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"AppendFileEvent"}, timeout: 120 * time.Minute, helpReworded: true},
 	{kind: fileProvenanceExportKind, head: func(p *Plugin) sdk.OperationDef { return p.fileProvenanceExportDef() },
-		resume: tasks.ResumeDrop, calls: []string{"SetFileProvExportCursor"}, outside: []ops.Resource{ops.ResFiles}, timeout: 120 * time.Minute, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"SetFileProvExportCursor"}, outside: []ops.Resource{ops.ResFiles}, timeout: 120 * time.Minute, helpReworded: true},
 	{kind: filePathCollisionReportKind, head: func(p *Plugin) sdk.OperationDef { return p.filePathCollisionReportDef() },
-		resume: tasks.ResumeDrop, readOnly: true},
+		resume: tasks.ResumeFromZero, readOnly: true},
 	{kind: fsRegroupKind, head: func(p *Plugin) sdk.OperationDef { return p.fsRegroupXMLDef() },
 		resume: tasks.ResumeDrop, calls: []string{"CreateBookFile", "MarkOperationChangesReverted", "ModifyBook", "MoveBookFilesToBookBulk", "ReassignExternalID", "RecomputeBookAggregates", "UpdateBookFiles"}, helpReworded: true},
 	{kind: identIndexKind, head: func(p *Plugin) sdk.OperationDef { return p.identIndexRebuildDef() },
-		resume: tasks.ResumeDrop, calls: []string{"RebuildIdentIndex"}, outside: []ops.Resource{ops.ResBooks}, helpReworded: true},
+		resume: tasks.ResumeFromZero, calls: []string{"RebuildIdentIndex"}, outside: []ops.Resource{ops.ResBooks}, helpReworded: true},
 	{kind: integrityCheckKind, head: func(p *Plugin) sdk.OperationDef { return p.integrityCheckDef() },
-		resume: tasks.ResumeDrop, readOnly: true},
+		resume: tasks.ResumeFromZero, readOnly: true},
 	{kind: introMigrateSingleFileKind, head: func(p *Plugin) sdk.OperationDef { return p.introMigrateSingleFileDef() },
 		resume: tasks.ResumeContinue, yieldsNatively: true, batchParent: true, calls: []string{"UpdateBookFile"}, helpReworded: true},
 	{kind: introTranscribeKind, head: func(p *Plugin) sdk.OperationDef { return p.introTranscribeDef() },

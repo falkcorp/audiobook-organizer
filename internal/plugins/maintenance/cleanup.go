@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/cleanup.go
-// version: 1.35.7
+// version: 1.35.8
 // guid: c3d4e5f6-a7b8-9012-cdef-234567890123
-// last-edited: 2026-11-21
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -41,14 +41,16 @@ import (
 func (p *Plugin) purgeDeletedDef() sdk.OperationDef {
 	sched := "0 3 * * *" // 03:00 daily
 	return sdk.OperationDef{
-		ID:              "maintenance.purge-deleted",
-		FormerIDs:       []string{"scheduler.purge-deleted"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Purge soft-deleted books past retention",
-		Description:     "Permanently removes soft-deleted books that have exceeded the retention period.",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "maintenance.purge-deleted",
+		FormerIDs:   []string{"scheduler.purge-deleted"},
+		Permissions: []auth.Permission{auth.PermSettingsManage},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Purge soft-deleted books past retention",
+		Description: "Permanently removes soft-deleted books that have exceeded the retention period.",
+		// ResumeRequeue: each book's carry and delete happen in one merge-lock hold and a
+		// file removal is journaled with the row delete, so a re-run picks up what is left.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.purge-deleted",
 		Cancellable:     false,
@@ -136,14 +138,15 @@ func (p *Plugin) purgeDeletedKind(deps t6g3Deps, sched func(tasks.Kind) *tasks.S
 func (p *Plugin) tombstoneCleanupDef() sdk.OperationDef {
 	sched := "0 4 * * *" // 04:00 daily
 	return sdk.OperationDef{
-		ID:              "maintenance.tombstone-cleanup",
-		FormerIDs:       []string{"scheduler.tombstone-cleanup"},
-		Permissions:     []auth.Permission{auth.PermSettingsManage},
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Resolve author tombstone chains",
-		Description:     "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
-		ResumePolicy:    sdk.ResumeDrop,
+		ID:          "maintenance.tombstone-cleanup",
+		FormerIDs:   []string{"scheduler.tombstone-cleanup"},
+		Permissions: []auth.Permission{auth.PermSettingsManage},
+		Liveness:    sdk.LivenessManual,
+		Plugin:      "maintenance",
+		DisplayName: "Resolve author tombstone chains",
+		Description: "Flattens multi-hop author tombstone chains (A→B→C becomes A→C).",
+		// ResumeRequeue: flattening tombstone chains is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.tombstone-cleanup",
 		Cancellable:     false,
@@ -233,7 +236,8 @@ func (p *Plugin) tempFileCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean orphaned temp files",
 		Description:     "Removes orphaned *.tmp.m4b / *.tmp.m4a files left by crashed ffmpeg operations.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: deleting orphaned temp files is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.temp-file-cleanup",
 		Cancellable:     false,
@@ -330,7 +334,8 @@ func (p *Plugin) transcodeTempCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean stale transcode temp files",
 		Description:     "Removes transcode temp files older than 2 hours under every import path. Previews (counts only) unless dry_run is false.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: an age-guarded delete of temp files is idempotent.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.temp-file-cleanup",
 		Cancellable:     false,
@@ -450,7 +455,9 @@ func (p *Plugin) cleanupActivityLogDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Clean activity log",
 		Description:     "Compacts old change entries into daily digests, prunes old debug entries, and removes orphaned activity index entries.",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: compaction commits each chunk exactly once and prune/repair are
+		// idempotent; the worst a re-run can do is write one extra summary row.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.cleanup-activity-log",
 		Cancellable:     false,
@@ -774,7 +781,9 @@ func (p *Plugin) trashCleanupDef() sdk.OperationDef {
 		Plugin:          "maintenance",
 		DisplayName:     "Purge trashed book versions",
 		Description:     "Purges trashed book file versions past their 14-day TTL, then sweeps the files those purges left in place because another row or book named them (report-only until kept_sweep_apply_enabled is on; a file it cannot settle for 3 nights in a row moves its version to purge_failed).",
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: purge states (purging/purge_failed) make a re-run finish a
+		// cut-off purge, and the night counter grows at most once per calendar day.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.trash-cleanup",
 		Cancellable:     false,

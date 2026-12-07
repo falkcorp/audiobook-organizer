@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/head_shells_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9c2f4e81-6a37-4d15-b8e0-2f7a1d3c5e96
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package metafetch
 
@@ -133,9 +133,10 @@ func (p *headPlugin) pcacheSweepDef() sdk.OperationDef {
 		Description:     pcacheSweepHelp,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  pcacheSweepOpID,
-		// ResumeDrop: a delete pass interrupted midway is not picked back up;
-		// re-running is idempotent (a deleted row is not found again).
-		ResumePolicy: sdk.ResumeDrop,
+		// ResumeRequeue (it was ResumeDrop until 2026-12-07): a delete pass
+		// interrupted midway runs again from the start after a restart; re-running
+		// is idempotent (a deleted row is not found again).
+		ResumePolicy: sdk.ResumeRequeue,
 		// LivenessManual: the walk reports progress once per page.
 		Liveness:    sdk.LivenessManual,
 		Cancellable: true,
@@ -184,7 +185,7 @@ func (p *headPlugin) calibrateScoringDef() sdk.OperationDef {
 		Plugin:          "metafetch",
 		DisplayName:     "Calibrate metadata scoring (report only)",
 		Description:     calibrateScoringHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityNormal,
 		ConcurrencyKey:  "metafetch.calibrate-scoring",
 		Cancellable:     true,

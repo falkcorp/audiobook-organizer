@@ -1,7 +1,7 @@
 // file: internal/plugins/acoustid/head_shells_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 3e9a6d17-4c52-4b8e-a0f3-7d1c5b82e946
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package acoustid
 
@@ -136,7 +136,7 @@ func (p *headPlugin) durationBackfillDef() sdk.OperationDef {
 		Plugin:          "acoustid",
 		DisplayName:     "Repair fingerprint duration (re-runs fpcalc)",
 		Description:     durationRepairHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Isolate:         false,
@@ -191,7 +191,7 @@ func (p *headPlugin) fingerprintRescanDef() sdk.OperationDef {
 		Plugin:          "acoustid",
 		DisplayName:     "Fingerprint rescan",
 		Description:     fingerprintRescanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.
@@ -297,7 +297,7 @@ func (p *headPlugin) lshBackfillDef() sdk.OperationDef {
 		Plugin:          "acoustid",
 		DisplayName:     "Backfill LSH fingerprint index",
 		Description:     lshBackfillHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Cancellable:     true,
@@ -345,7 +345,7 @@ func (p *headPlugin) resetAllDef() sdk.OperationDef {
 		Plugin:          "acoustid",
 		DisplayName:     "Reset all AcoustID fingerprints",
 		Description:     resetAllHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityHigh,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Cancellable:     true,
@@ -394,7 +394,7 @@ func (p *headPlugin) scanDef() sdk.OperationDef {
 		Plugin:          "acoustid",
 		DisplayName:     "AcoustID fingerprint scan",
 		Description:     scanHelp,
-		ResumePolicy:    sdk.ResumeDrop,
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "acoustid.fingerprint",
 		Isolate:         false, // DISABLED 2026-05-29: PR #1172 child-mode wire-up cannot work because Pebble is single-writer; child re-open fails. See MAYDEPLOY-A revisit.

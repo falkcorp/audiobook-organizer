@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_title_fragment_report.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 13220b5a-7a38-4977-b0f3-257781a67fe3
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -171,9 +171,9 @@ func (p *Plugin) authorTitleFragmentScanDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Author title-fragment scan",
 		Description: authorTitleFragmentHelp,
-		// ResumeDrop: a read-only report is cheap to re-trigger, and a resumed run
-		// would only repeat the same reads.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: a read-only report, so a re-run after a restart only
+		// repeats the same reads.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-title-fragment-scan",
 		Cancellable:     true,
@@ -264,7 +264,8 @@ func (p *Plugin) authorTitleFragmentNative(deps t6g1Deps, sched func(tasks.Kind)
 	c.Title = "Author title-fragment scan"
 	c.Help = authorTitleFragmentHelp
 	c.Effects = tasks.ReadOnly(tasks.Res("books", string(ops.ResAuthors)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run only repeats the same reads.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-title-fragment-scan")
 	c.Timeout = 10 * time.Minute

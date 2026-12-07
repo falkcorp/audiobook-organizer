@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_whitespace_collision_report.go
-// version: 1.1.1
+// version: 1.1.2
 // guid: 6a5d0c32-4fbc-47b6-ab12-2cfbbff82249
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -182,8 +182,8 @@ func (p *Plugin) authorWhitespaceCollisionReportDef() sdk.OperationDef {
 		Plugin:      "maintenance",
 		DisplayName: "Author whitespace-collision report",
 		Description: authorWhitespaceCollisionHelp,
-		// ResumeDrop: a read-only report is cheap to re-trigger.
-		ResumePolicy:    sdk.ResumeDrop,
+		// ResumeRequeue: a read-only report, so a re-run after a restart is cheap and safe.
+		ResumePolicy:    sdk.ResumeRequeue,
 		DefaultPriority: sdk.PriorityLow,
 		ConcurrencyKey:  "maintenance.author-whitespace-collision-report",
 		Cancellable:     true,
@@ -298,7 +298,8 @@ func (p *Plugin) authorWhitespaceCollisionNative(deps t6g1Deps, sched func(tasks
 	c.Title = "Author whitespace-collision report"
 	c.Help = authorWhitespaceCollisionHelp
 	c.Effects = tasks.ReadOnly(tasks.Res("books", string(ops.ResAuthors)))
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart: read-only, so a re-run is cheap and safe.
+	c.Resume = tasks.ResumeFromZero
 	c.Priority = tasks.PriorityLow
 	c.ConcurrencyKey = tasks.Key("books.maintenance.author-whitespace-collision-report")
 	c.Timeout = 10 * time.Minute

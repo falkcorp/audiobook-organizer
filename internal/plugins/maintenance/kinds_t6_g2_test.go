@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g2_test.go
-// version: 1.4.2
+// version: 1.4.3
 // guid: 7d3c1e58-2b94-4a6f-9e07-c5a18f2d4b63
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -657,20 +657,20 @@ func t6g2Rows() []t6g2Row {
 			liveOnly: true, params: `{}`, wantLive: []string{"RemuxMalformedM4BFiles"},
 		},
 		{
-			def: (*Plugin).malformedM4BTranscodeDef, kind: t6g2KindMalformedM4BTranscode, resume: tasks.ResumeAsk,
+			def: (*Plugin).malformedM4BTranscodeDef, kind: t6g2KindMalformedM4BTranscode, resume: tasks.ResumeFromZero,
 			calls: []string{"TranscodeMalformedM4BFiles", "QuarantineKnownBadFiles"}, workers: bootTranscodeWorkers, parPrefix: "fixed(2)",
 			liveOnly: true, params: `{"quarantine_after":true}`,
 			wantLive: []string{"TranscodeMalformedM4BFiles", "QuarantineKnownBadFiles"},
 		},
 		{
-			def: (*Plugin).bookAtPathIndexVerifyDef, kind: t6g2KindBookAtPathIndexVerify, resume: tasks.ResumeDrop,
+			def: (*Plugin).bookAtPathIndexVerifyDef, kind: t6g2KindBookAtPathIndexVerify, resume: tasks.ResumeFromZero,
 			params: `{}`,
 			arrange: func(t *testing.T, f *t6g2Fakes) {
 				f.store.verify = database.BookAtPathIndexReport{SentinelSet: true, BooksScanned: 3, IndexKeysScanned: 3}
 			},
 		},
 		{
-			def: (*Plugin).bookAtPathIndexBackfillDef, kind: t6g2KindBookAtPathIndexBackfill, resume: tasks.ResumeDrop,
+			def: (*Plugin).bookAtPathIndexBackfillDef, kind: t6g2KindBookAtPathIndexBackfill, resume: tasks.ResumeFromZero,
 			calls: []string{"RebuildBookAtPathIndex", "BackfillBookAtPathIndex"}, liveOnly: true, params: `{}`,
 			wantLive:   []string{"RebuildBookAtPathIndex"},
 			bootParams: `{"if_needed":true}`, wantBoot: []string{"BackfillBookAtPathIndex"},
@@ -681,7 +681,7 @@ func t6g2Rows() []t6g2Row {
 			wantLive: []string{"RepairBookHashIndex"},
 		},
 		{
-			def: (*Plugin).bookShapeReportDef, kind: t6g2KindBookShapeReport, resume: tasks.ResumeDrop,
+			def: (*Plugin).bookShapeReportDef, kind: t6g2KindBookShapeReport, resume: tasks.ResumeFromZero,
 			workers: runtime.NumCPU(), parPrefix: "cpu", params: `{"oversizedThreshold":1}`,
 			arrange: func(t *testing.T, f *t6g2Fakes) { t6g2ShapeFixture(t, f) },
 		},
@@ -696,7 +696,7 @@ func t6g2Rows() []t6g2Row {
 			wantLive: []string{"DeleteOrphanBookFileAcoustIDEntries:1"},
 		},
 		{
-			def: (*Plugin).bookSigRecoveryAuditDef, kind: t6g2KindBookSigRecoveryAudit, resume: tasks.ResumeDrop,
+			def: (*Plugin).bookSigRecoveryAuditDef, kind: t6g2KindBookSigRecoveryAudit, resume: tasks.ResumeFromZero,
 			calls: []string{"ModifyBook"}, params: `{}`,
 			arrange: func(t *testing.T, f *t6g2Fakes) {
 				desc := "A Bat out of Gotham"
@@ -711,7 +711,7 @@ func t6g2Rows() []t6g2Row {
 			wantLive: []string{"ModifyBook:bat-1:written"},
 		},
 		{
-			def: (*Plugin).bookSigSidecarMigrateDef, kind: t6g2KindBookSigSidecarMigrate, resume: tasks.ResumeDrop,
+			def: (*Plugin).bookSigSidecarMigrateDef, kind: t6g2KindBookSigSidecarMigrate, resume: tasks.ResumeFromZero,
 			calls: []string{"MigrateBookSigToSidecar"}, workers: runtime.NumCPU(), parPrefix: "cpu", params: `{}`,
 			arrange:        func(t *testing.T, f *t6g2Fakes) { f.store.ids = []string{"bat-1", "bat-2"} },
 			wantLive:       []string{"MigrateBookSigToSidecar:bat-1", "MigrateBookSigToSidecar:bat-2"},
@@ -884,9 +884,13 @@ func TestT6G2Kinds_MatchHEADDefs(t *testing.T) {
 			if c.Resume != r.resume {
 				t.Errorf("Resume = %v, want %v", c.Resume, r.resume)
 			}
-			// Rule R5: Drop and Ask map to themselves; Restart becomes Continue,
-			// or FromZero where the body never checkpoints.
+			// Rule R5: Drop and Ask map to themselves; Requeue becomes FromZero;
+			// Restart becomes Continue, or FromZero where the body never checkpoints.
 			switch r.head.ResumePolicy {
+			case sdk.ResumeRequeue:
+				if r.resume != tasks.ResumeFromZero {
+					t.Errorf("HEAD ResumeRequeue must map to FromZero, row says %v", r.resume)
+				}
 			case sdk.ResumeDrop:
 				if r.resume != tasks.ResumeDrop {
 					t.Errorf("HEAD ResumeDrop must stay Drop, row says %v", r.resume)

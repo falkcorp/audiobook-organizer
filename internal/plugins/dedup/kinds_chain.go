@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/kinds_chain.go
-// version: 1.2.3
+// version: 1.2.4
 // guid: ca58ea3e-cc42-4a27-b1be-b532eb5a7b6e
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package dedup
 
@@ -222,7 +222,9 @@ func (p *Plugin) labelRefinementNative(_ ChainKindDeps, sched func(tasks.Kind) *
 	c.Title = "Label refinement (report only)"
 	c.Help = labelRefinementHelp
 	c.Effects = tasks.ReadOnly()
-	c.Resume = tasks.ResumeDrop
+	// FromZero after a restart (HEAD was Drop): report-only; a re-run just starts
+	// both Preview children again.
+	c.Resume = tasks.ResumeFromZero
 	// HEAD sets no DefaultPriority, and the registry's zero value is Low.
 	c.Enqueues = labelRefinementChildKinds()
 	c.Priority = tasks.PriorityLow
