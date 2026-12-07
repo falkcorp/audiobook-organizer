@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/problem.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: ccb2b806-3a12-47fa-8b5a-a89f4b2a7884
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -125,7 +125,7 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 404, Code: "tasks.run_not_found", Detail: detail}, true
 	case errors.Is(err, executor.ErrHeld):
 		return problem{Status: 409, Code: "tasks.held", Detail: detail}, true
-	case errors.Is(err, executor.ErrNotPermitted):
+	case errors.Is(err, tasks.ErrNotPermitted):
 		return problem{Status: 403, Code: "tasks.actor_not_permitted", Detail: detail}, true
 	case errors.Is(err, tasks.ErrRunActive):
 		return problem{Status: 409, Code: "tasks.run_active", Detail: detail}, true
@@ -139,15 +139,15 @@ func mapError(err error) (problem, bool) {
 		return problem{Status: 422, Code: "tasks.plan_required", Detail: detail}, true
 	case errors.Is(err, executor.ErrApprovalRequired):
 		return problem{Status: 422, Code: "tasks.approval_required", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanInvalid):
+	case errors.Is(err, tasks.ErrPlanInvalid):
 		return problem{Status: 422, Code: "tasks.plan_invalid", Detail: detail}, true
-	case errors.Is(err, executor.ErrRowNotInPlan):
+	case errors.Is(err, tasks.ErrRowNotInPlan):
 		return problem{Status: 422, Code: "tasks.row_not_in_plan", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanTooOld):
+	case errors.Is(err, tasks.ErrPlanTooOld):
 		return problem{Status: 409, Code: "tasks.plan_too_old", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanRejected):
+	case errors.Is(err, tasks.ErrPlanRejected):
 		return problem{Status: 409, Code: "tasks.plan_rejected", Detail: detail}, true
-	case errors.Is(err, executor.ErrPlanDecided):
+	case errors.Is(err, tasks.ErrPlanDecided):
 		return problem{Status: 409, Code: "tasks.plan_decided", Detail: detail}, true
 	case errors.Is(err, executor.ErrNoApproval):
 		return problem{Status: 409, Code: "tasks.no_approval", Detail: detail}, true

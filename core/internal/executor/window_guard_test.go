@@ -1,7 +1,7 @@
 // file: core/internal/executor/window_guard_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: a9f75ef9-99a0-4970-a150-0407885c4bc3
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package executor
 
@@ -65,17 +65,17 @@ func TestStart_WindowRefusedUnlessCallerHoldsEveryMemberScope(t *testing.T) {
 		trigger tasks.Trigger
 		want    error
 	}{
-		{name: "manage only, members need more", ctx: asUser("gordon", manageKey), members: twoMembers, want: ErrNotPermitted},
-		{name: "manage and one of two member scopes", ctx: asUser("gordon", manageKey, scopeArk), members: twoMembers, want: ErrNotPermitted},
+		{name: "manage only, members need more", ctx: asUser("gordon", manageKey), members: twoMembers, want: tasks.ErrNotPermitted},
+		{name: "manage and one of two member scopes", ctx: asUser("gordon", manageKey, scopeArk), members: twoMembers, want: tasks.ErrNotPermitted},
 		{name: "manage and every member scope", ctx: asUser("gordon", manageKey, scopeArk, "gotham:run"), members: twoMembers},
 		{name: "members without scope are not members of another window", ctx: asUser("gordon", manageKey),
 			members: func(string) []tasks.Kind { return nil }},
 		{name: "a client-claimed window trigger skips nothing", ctx: asUser("gordon", manageKey), members: twoMembers,
-			trigger: tasks.TriggerWindow, want: ErrNotPermitted},
-		{name: "no member list refuses (fail closed)", ctx: asUser("gordon", manageKey, scopeArk, "gotham:run"), members: nil, want: ErrNotPermitted},
+			trigger: tasks.TriggerWindow, want: tasks.ErrNotPermitted},
+		{name: "no member list refuses (fail closed)", ctx: asUser("gordon", manageKey, scopeArk, "gotham:run"), members: nil, want: tasks.ErrNotPermitted},
 		{name: "member with no definition refuses", ctx: asUser("gordon", manageKey, scopeArk, "gotham:run"),
-			members: func(string) []tasks.Kind { return []tasks.Kind{"gotham.missing"} }, want: ErrNotPermitted},
-		{name: "no manage scope refuses regardless", ctx: asUser("gordon", scopeArk, "gotham:run"), members: twoMembers, want: ErrNotPermitted},
+			members: func(string) []tasks.Kind { return []tasks.Kind{"gotham.missing"} }, want: tasks.ErrNotPermitted},
+		{name: "no manage scope refuses regardless", ctx: asUser("gordon", scopeArk, "gotham:run"), members: twoMembers, want: tasks.ErrNotPermitted},
 	}
 	for _, c := range cells {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,15 +114,15 @@ func TestStart_WindowGuardSparesSchedulerAndOtherKinds(t *testing.T) {
 		t.Fatalf("scheduled window StartIn: %v", err)
 	}
 	// The same start through the plain executor has no origin and no caller.
-	if _, err := h.x.StartIn(context.Background(), b, nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}); !isErr(err, ErrNotPermitted) {
-		t.Errorf("plain StartIn of a window: %v, want ErrNotPermitted", err)
+	if _, err := h.x.StartIn(context.Background(), b, nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerWindow}); !isErr(err, tasks.ErrNotPermitted) {
+		t.Errorf("plain StartIn of a window: %v, want tasks.ErrNotPermitted", err)
 	}
 	_ = b.Close()
 
 	// A kernel-internal Start with no identity in ctx is not a caller: a window
 	// that names no member's requirement to check starts only from the schedule.
-	if err := startWindow(h, context.Background(), tasks.TriggerWindow); !isErr(err, ErrNotPermitted) {
-		t.Errorf("Start with no identity: %v, want ErrNotPermitted", err)
+	if err := startWindow(h, context.Background(), tasks.TriggerWindow); !isErr(err, tasks.ErrNotPermitted) {
+		t.Errorf("Start with no identity: %v, want tasks.ErrNotPermitted", err)
 	}
 
 	// A member started directly asks only its own scope.

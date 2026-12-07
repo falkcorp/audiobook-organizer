@@ -1,7 +1,7 @@
 // file: core/internal/executor/service_origin_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8e3b6d20-4f97-4c15-a2d8-5b1c9e7a0f46
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -160,8 +160,8 @@ func TestServiceStage_EachConditionIsNeeded(t *testing.T) {
 		res, _ := r.runHook(t, "core.poll", func(rc *tasks.RC) (tasks.RunRef, error) {
 			return r.stageInto(rc.Context(), st, c.kind)
 		})
-		if !errors.Is(res.err, ErrNotPermitted) {
-			t.Errorf("%s: %v, want ErrNotPermitted", c.name, res.err)
+		if !errors.Is(res.err, tasks.ErrNotPermitted) {
+			t.Errorf("%s: %v, want tasks.ErrNotPermitted", c.name, res.err)
 		}
 	}
 }
@@ -173,20 +173,20 @@ func TestServiceStage_EachConditionIsNeeded(t *testing.T) {
 func TestServiceStage_NeedsACoreRun(t *testing.T) {
 	r := newServiceRig(t)
 	st := r.stager(t, aiService, declaresApply)
-	if _, err := r.stageInto(context.Background(), st, "gotham.ai.apply"); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("a stage made outside any run: %v, want ErrNotPermitted", err)
+	if _, err := r.stageInto(context.Background(), st, "gotham.ai.apply"); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("a stage made outside any run: %v, want tasks.ErrNotPermitted", err)
 	}
 	res, _ := r.runHook(t, "gotham.runner", func(rc *tasks.RC) (tasks.RunRef, error) {
 		return r.stageInto(rc.Context(), st, "gotham.ai.apply")
 	})
-	if !errors.Is(res.err, ErrNotPermitted) {
-		t.Errorf("a stage made from a run of gotham: %v, want ErrNotPermitted", res.err)
+	if !errors.Is(res.err, tasks.ErrNotPermitted) {
+		t.Errorf("a stage made from a run of gotham: %v, want tasks.ErrNotPermitted", res.err)
 	}
 	// A kind the system actor holds is refused from there too: the service's
 	// origin is not claimed where it does not apply, and a system actor with no
 	// origin is not started (the start rule, not the kind's flag, refuses it).
-	if _, err := r.stageInto(context.Background(), st, "gotham.runner"); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("a holdable kind staged outside any run: %v, want ErrNotPermitted (system actor with no origin)", err)
+	if _, err := r.stageInto(context.Background(), st, "gotham.runner"); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("a holdable kind staged outside any run: %v, want tasks.ErrNotPermitted (system actor with no origin)", err)
 	}
 }
 
@@ -197,26 +197,26 @@ func TestServiceStage_OtherPathsGetNoOrigin(t *testing.T) {
 	r := newServiceRig(t)
 	kind := tasks.Kind("gotham.ai.apply")
 	for _, trig := range []tasks.Trigger{tasks.TriggerSchedule, tasks.TriggerOutbox, tasks.TriggerParent, tasks.TriggerManual, ""} {
-		if _, err := r.stageInto(context.Background(), r.x, kind); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("Executor.StartIn naming trigger %q: %v, want ErrNotPermitted", trig, err)
+		if _, err := r.stageInto(context.Background(), r.x, kind); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("Executor.StartIn naming trigger %q: %v, want tasks.ErrNotPermitted", trig, err)
 		}
 	}
 	mc, err := ModuleClient(r.x, "gotham")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mc.Start(context.Background(), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the module client's start: %v, want ErrNotPermitted", err)
+	if _, err := mc.Start(context.Background(), kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the module client's start: %v, want tasks.ErrNotPermitted", err)
 	}
 	claim := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerParent, Actor: gothamSystem}
-	if _, err := r.x.Start(context.Background(), kind, claim); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("Client.Start claiming the system actor: %v, want ErrNotPermitted", err)
+	if _, err := r.x.Start(context.Background(), kind, claim); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("Client.Start claiming the system actor: %v, want tasks.ErrNotPermitted", err)
 	}
 	for _, method := range []string{"session", "token"} {
 		who := tasks.Actor{UserID: "gordon", AuthMethod: method}
 		ctx := context.WithValue(context.Background(), callerKey{}, callerID{who, grants{"gotham:run": true}})
-		if _, err := r.x.Start(ctx, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("a %s start lacking Start: %v, want ErrNotPermitted", method, err)
+		if _, err := r.x.Start(ctx, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("a %s start lacking Start: %v, want tasks.ErrNotPermitted", method, err)
 		}
 	}
 }
@@ -241,8 +241,8 @@ func TestServiceStage_ChildOfAStagedRunGetsNoExemption(t *testing.T) {
 	// The same shape, with the apply body enqueueing: drive it through the rule.
 	d := r.e.defs["gotham.relocate"]
 	parent := &def{module: "gotham"}
-	if err := r.e.permitStart(d, gothamSystem, starter{parent: parent, parentOrigin: r.get(applyRun).Origin, parentRun: applyRun}); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("an enqueue by a service-staged run: %v, want ErrNotPermitted", err)
+	if err := r.e.permitStart(d, gothamSystem, starter{parent: parent, parentOrigin: r.get(applyRun).Origin, parentRun: applyRun}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("an enqueue by a service-staged run: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -286,8 +286,8 @@ func TestCheckServiceStart(t *testing.T) {
 		want error
 	}{
 		{"declared and flagged", "gotham.ai.apply", nil},
-		{"declared with no flag", "gotham.ai.noflag", ErrNotPermitted},
-		{"flagged but not declared", "gotham.ai.other", ErrNotPermitted},
+		{"declared with no flag", "gotham.ai.noflag", tasks.ErrNotPermitted},
+		{"flagged but not declared", "gotham.ai.other", tasks.ErrNotPermitted},
 		{"unregistered", "gotham.missing", ErrUnknownKind},
 	} {
 		err := CheckServiceStart(r.x, aiService, declaresApply, c.kind)
@@ -331,13 +331,13 @@ func TestForgedSystemActorIsJudgedOnStartAlone(t *testing.T) {
 	for _, kind := range []tasks.Kind{"gotham.ai.apply", "gotham.ai.other", "gotham.relocate"} {
 		for _, trig := range []tasks.Trigger{tasks.TriggerSchedule, tasks.TriggerWindow, tasks.TriggerOutbox, tasks.TriggerParent, tasks.TriggerManual, ""} {
 			req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: trig, Actor: gothamSystem}
-			if _, err := r.x.Start(context.Background(), kind, req); !errors.Is(err, ErrNotPermitted) {
-				t.Errorf("Client.Start of flagged %s naming the system actor and Trigger %q: %v, want ErrNotPermitted", kind, trig, err)
+			if _, err := r.x.Start(context.Background(), kind, req); !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Errorf("Client.Start of flagged %s naming the system actor and Trigger %q: %v, want tasks.ErrNotPermitted", kind, trig, err)
 			}
 		}
 	}
 	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerSchedule, Actor: gothamSystem}
-	if _, err := r.x.Start(context.Background(), "gotham.runner", req); !errors.Is(err, ErrNotPermitted) || !strings.Contains(err.Error(), "no origin") {
-		t.Errorf("Client.Start of a kind the system actor holds, naming it: %v, want ErrNotPermitted (system actor with no origin)", err)
+	if _, err := r.x.Start(context.Background(), "gotham.runner", req); !errors.Is(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), "no origin") {
+		t.Errorf("Client.Start of a kind the system actor holds, naming it: %v, want tasks.ErrNotPermitted (system actor with no origin)", err)
 	}
 }

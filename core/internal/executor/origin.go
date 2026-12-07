@@ -1,7 +1,7 @@
 // file: core/internal/executor/origin.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: b2e6c9f4-1d37-4a85-9c0e-7f3a5d8b6e12
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -230,7 +230,7 @@ func (h stagerHandle) StartIn(ctx context.Context, b *storage.Batch, kind tasks.
 			// system's. A caller that holds this handle and names a parent it is
 			// not running inside is refused instead.
 			return tasks.RunRef{}, fmt.Errorf("%w: start %s: names parent run %q but the context names %s: a window member is started from inside its window run",
-				ErrNotPermitted, kind, req.Parent, runLabel(p, inRun))
+				tasks.ErrNotPermitted, kind, req.Parent, runLabel(p, inRun))
 		}
 		if inRun {
 			if _, isWindow := tasks.WindowName(p.kind); !isWindow || p.origin != recordedSchedule {
@@ -310,7 +310,7 @@ func (h runsHandle) Start(ctx context.Context, kind tasks.Kind, req tasks.StartR
 	// is never read as a system parent and takes no Perms.SystemStart. The handle
 	// starts only the relay kind it was minted for.
 	if kind != h.relay {
-		return tasks.RunRef{}, fmt.Errorf("%w: start %s: the outbox handle starts only %s", ErrNotPermitted, kind, h.relay)
+		return tasks.RunRef{}, fmt.Errorf("%w: start %s: the outbox handle starts only %s", tasks.ErrNotPermitted, kind, h.relay)
 	}
 	req.Actor = tasks.Actor{AuthMethod: systemMethod, System: kind.Module()}
 	return h.e.startAs(ctx, kind, req, starter{origin: startOrigin{kind: originRelayNudge}})
@@ -421,7 +421,7 @@ func (c CheckOrigin) String() string {
 // the origin, the question the kernel asks at P7 of every declared target: nil
 // when the executor's real start rule (permitStart, the one StartIn and
 // rc.Enqueue apply) would pass, else the refusal it would return (wrapping
-// ErrUnknownKind for an unregistered kind, ErrNotPermitted for a refused start).
+// ErrUnknownKind for an unregistered kind, tasks.ErrNotPermitted for a refused start).
 // x not built by this package is an error, never a pass.
 func CheckSystemStart(x tasks.Executor, module string, kind tasks.Kind, from CheckOrigin) error {
 	e, err := executorOf(x)

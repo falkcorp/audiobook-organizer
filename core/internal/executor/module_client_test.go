@@ -1,7 +1,7 @@
 // file: core/internal/executor/module_client_test.go
-// version: 1.0.2
+// version: 1.0.3
 // guid: 3f8a2d61-95b7-4e0c-a4d3-6c1e7b905a28
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -64,8 +64,8 @@ func TestModuleClient_StartsAsTheModulesSystemActor(t *testing.T) {
 			switch {
 			case c.allowed && err != nil:
 				t.Fatalf("start %s: %v, want allowed", c.kind, err)
-			case !c.allowed && !errors.Is(err, ErrNotPermitted):
-				t.Fatalf("start %s: %v, want ErrNotPermitted", c.kind, err)
+			case !c.allowed && !errors.Is(err, tasks.ErrNotPermitted):
+				t.Fatalf("start %s: %v, want tasks.ErrNotPermitted", c.kind, err)
 			case c.allowed:
 				if got := h.get(ref.ID).Actor; got != (tasks.Actor{AuthMethod: systemMethod, System: "gotham"}) {
 					t.Fatalf("the run's actor = %+v, want gotham's system actor", got)
@@ -89,8 +89,8 @@ func TestModuleClient_RequestPrincipalWins(t *testing.T) {
 		t.Fatalf("the run's actor = %q, want gordon", got)
 	}
 	// And without the scope the user is refused, whatever gotham's reach.
-	if _, err := mc.Start(asUser("robin", "gotham:run"), "arkham.cleanup", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("a user without arkham:run: %v, want ErrNotPermitted", err)
+	if _, err := mc.Start(asUser("robin", "gotham:run"), "arkham.cleanup", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("a user without arkham:run: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -109,8 +109,8 @@ func TestModuleClient_ControlAsTheSystemActor(t *testing.T) {
 	if _, err := mc.Get(ctx, own.ID); err != nil {
 		t.Fatalf("the module reading its own run: %v", err)
 	}
-	if err := mc.Pause(ctx, "the module may not"); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("Pause as a module system actor: %v, want ErrNotPermitted", err)
+	if err := mc.Pause(ctx, "the module may not"); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("Pause as a module system actor: %v, want tasks.ErrNotPermitted", err)
 	}
 	// A run of another module's kind, started by a user, is neither readable
 	// nor cancellable by gotham: its system actor holds neither core:tasks.view
@@ -187,8 +187,8 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 			t.Fatalf("start arkham.shared: %v", err)
 		}
 		h.waitState(foreign.ID, tasks.StateRunning)
-		if err := mc.Cancel(ctx, foreign.ID); !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("gotham canceling arkham's run of a kind it neither owns nor lists: %v, want ErrNotPermitted", err)
+		if err := mc.Cancel(ctx, foreign.ID); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham canceling arkham's run of a kind it neither owns nor lists: %v, want tasks.ErrNotPermitted", err)
 		}
 		own, err := mc.Start(ctx, "gotham.dispatch", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
@@ -216,8 +216,8 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 			t.Fatalf("start listed arkham.shared: %v", err)
 		}
 		h.waitState(own.ID, tasks.StateRunning)
-		if err := mc.Cancel(ctx, own.ID); !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("gotham canceling the listed-kind run it started: %v, want ErrNotPermitted", err)
+		if err := mc.Cancel(ctx, own.ID); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham canceling the listed-kind run it started: %v, want tasks.ErrNotPermitted", err)
 		}
 		if err := h.x.Cancel(gordon, own.ID); err != nil {
 			t.Fatalf("cleanup cancel: %v", err)
@@ -234,8 +234,8 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 			t.Fatalf("start arkham.cleanup: %v", err)
 		}
 		h.waitState(foreign.ID, tasks.StateSucceeded)
-		if err := mc.Discard(ctx, foreign.ID); !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("gotham discarding a listed kind's run it did not start: %v, want ErrNotPermitted", err)
+		if err := mc.Discard(ctx, foreign.ID); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham discarding a listed kind's run it did not start: %v, want tasks.ErrNotPermitted", err)
 		}
 	})
 
@@ -246,15 +246,15 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 			t.Fatalf("start arkham.shared-done: %v", err)
 		}
 		h.waitState(foreign.ID, tasks.StateSucceeded)
-		if err := mc.Discard(ctx, foreign.ID); !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("gotham discarding arkham's run: %v, want ErrNotPermitted", err)
+		if err := mc.Discard(ctx, foreign.ID); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham discarding arkham's run: %v, want tasks.ErrNotPermitted", err)
 		}
 		own, err := mc.Start(ctx, "gotham.signal", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
 			t.Fatalf("start gotham.signal: %v", err)
 		}
 		h.waitState(own.ID, tasks.StateSucceeded)
-		if err := mc.Discard(ctx, own.ID); errors.Is(err, ErrNotPermitted) {
+		if err := mc.Discard(ctx, own.ID); errors.Is(err, tasks.ErrNotPermitted) {
 			t.Fatalf("gotham discarding its own kind's run: %v, want it past the permission gate", err)
 		}
 	})
@@ -268,8 +268,8 @@ func TestModuleClient_OperationsGatedByKind(t *testing.T) {
 		h.waitState(foreign.ID, tasks.StateSucceeded)
 		// The gate answers before the state is read: a foreign run is refused
 		// whatever its state, and the module's own run reaches the state check.
-		if err := mc.Decide(ctx, foreign.ID, tasks.DecideResume); !errors.Is(err, ErrNotPermitted) {
-			t.Fatalf("gotham deciding arkham's run: %v, want ErrNotPermitted", err)
+		if err := mc.Decide(ctx, foreign.ID, tasks.DecideResume); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham deciding arkham's run: %v, want tasks.ErrNotPermitted", err)
 		}
 		own, err := mc.Start(ctx, "gotham.signal", tasks.StartRequest{Mode: tasks.ModeRequestLive})
 		if err != nil {
@@ -302,17 +302,17 @@ func TestModuleClient_NoManagementThroughTaskStarts(t *testing.T) {
 		t.Fatalf("start arkham.cleanup: %v", err)
 	}
 	h.waitState(foreign.ID, tasks.StateSucceeded)
-	if err := mc.Pause(ctx, "gotham may not"); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("Pause through a core:tasks.manage TaskStart: %v, want ErrNotPermitted", err)
+	if err := mc.Pause(ctx, "gotham may not"); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("Pause through a core:tasks.manage TaskStart: %v, want tasks.ErrNotPermitted", err)
 	}
-	if err := mc.Unpause(ctx); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("Unpause through a core:tasks.manage TaskStart: %v, want ErrNotPermitted", err)
+	if err := mc.Unpause(ctx); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("Unpause through a core:tasks.manage TaskStart: %v, want tasks.ErrNotPermitted", err)
 	}
 	if _, err := mc.Get(ctx, foreign.ID); !errors.Is(err, tasks.ErrRunNotFound) {
 		t.Fatalf("viewing another module's run through a core:tasks.manage TaskStart: %v, want ErrRunNotFound", err)
 	}
-	if err := mc.Cancel(ctx, foreign.ID); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("canceling another module's run through a core:tasks.manage TaskStart: %v, want ErrNotPermitted", err)
+	if err := mc.Cancel(ctx, foreign.ID); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("canceling another module's run through a core:tasks.manage TaskStart: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -326,11 +326,11 @@ func TestModuleClient_ApprovesOnlyForARequest(t *testing.T) {
 	if !ok {
 		t.Fatal("a module's client is not a tasks.PlanApprover")
 	}
-	if _, err := ap.ApprovePlan(context.Background(), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}}); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("the system actor's approve: %v, want ErrNotPermitted", err)
+	if _, err := ap.ApprovePlan(context.Background(), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("the system actor's approve: %v, want tasks.ErrNotPermitted", err)
 	}
 	_, err := ap.ApprovePlan(asUser("gordon", "gotham:run"), "run-none", tasks.ApproveRequest{Rows: []string{"r1"}})
-	if errors.Is(err, ErrNotPermitted) || !errors.Is(err, tasks.ErrRunNotFound) {
+	if errors.Is(err, tasks.ErrNotPermitted) || !errors.Is(err, tasks.ErrRunNotFound) {
 		t.Fatalf("a person's approve of a missing run: %v, want ErrRunNotFound", err)
 	}
 }

@@ -1,7 +1,7 @@
 // file: core/internal/executor/outbox_start_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 7d2c4e19-3a85-4b60-9f1e-c58a0b6d2e73
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -174,11 +174,11 @@ func TestSystemStart_ScheduleOrigin(t *testing.T) {
 	if rec.Actor != gothamSystem || rec.Origin != recordedSchedule {
 		t.Fatalf("run = actor %+v origin %q, want gotham's system actor and %q", rec.Actor, rec.Origin, recordedSchedule)
 	}
-	if _, err := r.stageVia(r.scheduleHandle(t), "gotham.relocate", tasks.TriggerSchedule); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the scheduler's start of a flagged kind that declares no Schedule: %v, want ErrNotPermitted", err)
+	if _, err := r.stageVia(r.scheduleHandle(t), "gotham.relocate", tasks.TriggerSchedule); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the scheduler's start of a flagged kind that declares no Schedule: %v, want tasks.ErrNotPermitted", err)
 	}
-	if _, err := r.stageVia(r.scheduleHandle(t), "gotham.schedplain", tasks.TriggerSchedule); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the scheduler's start of a scheduled kind with no flag: %v, want ErrNotPermitted", err)
+	if _, err := r.stageVia(r.scheduleHandle(t), "gotham.schedplain", tasks.TriggerSchedule); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the scheduler's start of a scheduled kind with no flag: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -195,8 +195,8 @@ func TestSystemStart_OutboxOrigin(t *testing.T) {
 	if rec.Actor != gothamSystem || rec.Origin != recordedOutbox {
 		t.Fatalf("run = actor %+v origin %q, want gotham's system actor and %q", rec.Actor, rec.Origin, recordedOutbox)
 	}
-	if _, err := r.stageVia(r.outboxHandle(t), "gotham.plain", tasks.TriggerOutbox); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the relay's start of an unflagged kind: %v, want ErrNotPermitted", err)
+	if _, err := r.stageVia(r.outboxHandle(t), "gotham.plain", tasks.TriggerOutbox); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the relay's start of an unflagged kind: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -209,8 +209,8 @@ func TestSystemStart_NoOriginWithoutAMintedHandle(t *testing.T) {
 	r := newSystemStartRig(t, false)
 	for _, kind := range []tasks.Kind{"gotham.sched", "gotham.relocate"} {
 		for _, trig := range []tasks.Trigger{tasks.TriggerSchedule, tasks.TriggerWindow, tasks.TriggerOutbox, tasks.TriggerManual, tasks.TriggerParent, ""} {
-			if _, err := r.stageVia(r.x, kind, trig); !errors.Is(err, ErrNotPermitted) {
-				t.Errorf("Executor.StartIn of %s naming trigger %q: %v, want ErrNotPermitted", kind, trig, err)
+			if _, err := r.stageVia(r.x, kind, trig); !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Errorf("Executor.StartIn of %s naming trigger %q: %v, want tasks.ErrNotPermitted", kind, trig, err)
 			}
 		}
 		mc, err := ModuleClient(r.x, "gotham")
@@ -218,20 +218,20 @@ func TestSystemStart_NoOriginWithoutAMintedHandle(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerOutbox}
-		if _, err := mc.Start(context.Background(), kind, req); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("the module client's start of %s naming Trigger outbox: %v, want ErrNotPermitted", kind, err)
+		if _, err := mc.Start(context.Background(), kind, req); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("the module client's start of %s naming Trigger outbox: %v, want tasks.ErrNotPermitted", kind, err)
 		}
 		// A request that claims the system actor in its Actor field, with no
 		// principal in the context, is still a start with no origin.
 		claim := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerSchedule, Actor: gothamSystem}
-		if _, err := r.x.Start(context.Background(), kind, claim); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("Client.Start of %s claiming the system actor: %v, want ErrNotPermitted", kind, err)
+		if _, err := r.x.Start(context.Background(), kind, claim); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("Client.Start of %s claiming the system actor: %v, want tasks.ErrNotPermitted", kind, err)
 		}
 		// A person, and an API key (a token principal), without Start.
 		for _, who := range []tasks.Actor{{UserID: "gordon", AuthMethod: "session"}, {UserID: "gordon", AuthMethod: "token"}} {
 			ctx := context.WithValue(context.Background(), callerKey{}, callerID{who, grants{"gotham:run": true}})
-			if _, err := r.x.Start(ctx, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
-				t.Errorf("a %s start of %s lacking Start: %v, want ErrNotPermitted", who.AuthMethod, kind, err)
+			if _, err := r.x.Start(ctx, kind, tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Errorf("a %s start of %s lacking Start: %v, want tasks.ErrNotPermitted", who.AuthMethod, kind, err)
 			}
 		}
 		holder := asUser("barbara", "core:tasks.manage", "core:system.manage", "gotham:run")
@@ -253,8 +253,8 @@ func TestSystemStart_OtherModulesActorIsRefused(t *testing.T) {
 		// the module rule's and not the target set's.
 		declared := map[tasks.Kind]struct{}{"arkham.relocate": {}}
 		for _, o := range []startOrigin{{kind: originSchedule}, {kind: originOutbox, targets: declared}} {
-			if err := r.e.permitStart(d, gothamSystem, starter{origin: o}); !errors.Is(err, ErrNotPermitted) {
-				t.Errorf("TaskStarts listed=%v origin %v: gotham's actor for arkham's kind: %v, want ErrNotPermitted", listed, o.kind, err)
+			if err := r.e.permitStart(d, gothamSystem, starter{origin: o}); !errors.Is(err, tasks.ErrNotPermitted) {
+				t.Errorf("TaskStarts listed=%v origin %v: gotham's actor for arkham's kind: %v, want tasks.ErrNotPermitted", listed, o.kind, err)
 			}
 		}
 		arkham := tasks.Actor{AuthMethod: systemMethod, System: "arkham"}
@@ -282,8 +282,8 @@ func TestSystemStart_ChildOfUserStartedParent(t *testing.T) {
 		t.Fatalf("a person's run records origin %q, want none", parent.Origin)
 	}
 	res := r.results()
-	if len(res) != 1 || !errors.Is(res[0].err, ErrNotPermitted) {
-		t.Fatalf("a user-started parent's enqueue of a flagged kind: %+v, want ErrNotPermitted", res)
+	if len(res) != 1 || !errors.Is(res[0].err, tasks.ErrNotPermitted) {
+		t.Fatalf("a user-started parent's enqueue of a flagged kind: %+v, want tasks.ErrNotPermitted", res)
 	}
 
 	r.enqueueFrom(func(rc *tasks.RC) (tasks.RunRef, error) { return rc.Enqueue("gotham.child", noParams{}) })
@@ -329,8 +329,8 @@ func TestSystemStart_ChildOfSystemStartedParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitState(ref.ID, tasks.StateSucceeded)
-	if res := r.results(); len(res) != 1 || !errors.Is(res[0].err, ErrNotPermitted) {
-		t.Fatalf("a system-started parent's enqueue of another module's flagged kind: %+v, want ErrNotPermitted", res)
+	if res := r.results(); len(res) != 1 || !errors.Is(res[0].err, tasks.ErrNotPermitted) {
+		t.Fatalf("a system-started parent's enqueue of another module's flagged kind: %+v, want tasks.ErrNotPermitted", res)
 	}
 }
 
@@ -352,8 +352,8 @@ func TestSystemStart_ModuleClientParentIsNoSystemOrigin(t *testing.T) {
 	if got := r.waitState(ref.ID, tasks.StateSucceeded); got.Actor != gothamSystem || got.Origin != "" {
 		t.Fatalf("parent = actor %+v origin %q, want the system actor and no origin", got.Actor, got.Origin)
 	}
-	if res := r.results(); len(res) != 1 || !errors.Is(res[0].err, ErrNotPermitted) {
-		t.Fatalf("the module-client-started parent's enqueue of a flagged kind: %+v, want ErrNotPermitted", res)
+	if res := r.results(); len(res) != 1 || !errors.Is(res[0].err, tasks.ErrNotPermitted) {
+		t.Fatalf("the module-client-started parent's enqueue of a flagged kind: %+v, want tasks.ErrNotPermitted", res)
 	}
 }
 
@@ -369,15 +369,15 @@ func TestSystemStart_RowOriginAloneGrantsNothing(t *testing.T) {
 	arkham := tasks.Actor{AuthMethod: systemMethod, System: "arkham"}
 	for _, a := range []tasks.Actor{person, arkham} {
 		s := starter{parent: parent, parentOrigin: recordedSchedule, parentRun: "r1"}
-		if err := r.e.permitStart(d, a, s); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("actor %+v, parent row naming a system origin: %v, want ErrNotPermitted", a, err)
+		if err := r.e.permitStart(d, a, s); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("actor %+v, parent row naming a system origin: %v, want tasks.ErrNotPermitted", a, err)
 		}
 	}
 	if err := r.e.permitStart(d, gothamSystem, starter{parent: parent, parentOrigin: recordedSchedule, parentRun: "r1"}); err != nil {
 		t.Errorf("gotham's system actor, a same-module parent with a system origin: %v, want permitted", err)
 	}
-	if err := r.e.permitStart(d, gothamSystem, starter{parent: parent, parentOrigin: "", parentRun: "r1"}); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("gotham's system actor, a parent with no origin: %v, want ErrNotPermitted", err)
+	if err := r.e.permitStart(d, gothamSystem, starter{parent: parent, parentOrigin: "", parentRun: "r1"}); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("gotham's system actor, a parent with no origin: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 
@@ -395,18 +395,18 @@ func TestCheckSystemStart(t *testing.T) {
 		want   error
 	}{
 		{"schedule: flagged scheduled kind", CheckSchedule, "gotham", "gotham.sched", nil},
-		{"schedule: flagged kind with no Schedule", CheckSchedule, "gotham", "gotham.relocate", ErrNotPermitted},
-		{"schedule: scheduled kind with no flag", CheckSchedule, "gotham", "gotham.schedplain", ErrNotPermitted},
+		{"schedule: flagged kind with no Schedule", CheckSchedule, "gotham", "gotham.relocate", tasks.ErrNotPermitted},
+		{"schedule: scheduled kind with no flag", CheckSchedule, "gotham", "gotham.schedplain", tasks.ErrNotPermitted},
 		{"schedule: unregistered kind", CheckSchedule, "gotham", "gotham.missing", ErrUnknownKind},
 		{"outbox: flagged own kind", CheckOutbox, "gotham", "gotham.relocate", nil},
-		{"outbox: unflagged own kind", CheckOutbox, "gotham", "gotham.plain", ErrNotPermitted},
+		{"outbox: unflagged own kind", CheckOutbox, "gotham", "gotham.plain", tasks.ErrNotPermitted},
 		{"outbox: unregistered kind", CheckOutbox, "gotham", "gotham.missing", ErrUnknownKind},
-		{"outbox: another module's kind, listed in TaskStarts", CheckOutbox, "gotham", "arkham.relocate", ErrNotPermitted},
+		{"outbox: another module's kind, listed in TaskStarts", CheckOutbox, "gotham", "arkham.relocate", tasks.ErrNotPermitted},
 		{"outbox: the owner of the other module's kind", CheckOutbox, "arkham", "arkham.relocate", nil},
 		{"enqueue: flagged own kind", CheckEnqueue, "gotham", "gotham.relocate", nil},
-		{"enqueue: unflagged own kind", CheckEnqueue, "gotham", "gotham.plain", ErrNotPermitted},
+		{"enqueue: unflagged own kind", CheckEnqueue, "gotham", "gotham.plain", tasks.ErrNotPermitted},
 		{"enqueue: unregistered kind", CheckEnqueue, "gotham", "gotham.missing", ErrUnknownKind},
-		{"enqueue: another module's kind", CheckEnqueue, "gotham", "arkham.relocate", ErrNotPermitted},
+		{"enqueue: another module's kind", CheckEnqueue, "gotham", "arkham.relocate", tasks.ErrNotPermitted},
 	}
 	for _, c := range cells {
 		err := CheckSystemStart(r.x, c.module, c.kind, c.from)
@@ -500,8 +500,8 @@ func TestSystemStart_OperatorRequirementIsAdmittedPerOrigin(t *testing.T) {
 	}
 	for i := range all {
 		fewer := append(append([]rbac.Permission{}, all[:i]...), all[i+1:]...)
-		if _, err := r.x.Start(asUser("barbara", fewer...), "gotham.operator", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("a person lacking %s: %v, want ErrNotPermitted", all[i], err)
+		if _, err := r.x.Start(asUser("barbara", fewer...), "gotham.operator", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("a person lacking %s: %v, want tasks.ErrNotPermitted", all[i], err)
 		}
 	}
 }

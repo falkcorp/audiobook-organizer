@@ -1,7 +1,7 @@
 // file: core/internal/executor/debounce_origin_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 5d2b7e94-1c68-4a3f-9e07-b83a6f4c1d25
-// last-edited: 2026-11-29
+// last-edited: 2026-12-07
 
 package executor
 
@@ -104,8 +104,8 @@ func TestDebounceFlush_AuthorityIsTheExecutorsAndReachesNoFurther(t *testing.T) 
 	synctest.Test(t, func(t *testing.T) {
 		r := newDebounceRig(t)
 		asSelina := asUser("selina", "gotham:run")
-		if _, err := r.x.Start(asSelina, "gotham.clues", r.params("glove")); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a person without Start adding a subject: %v, want ErrNotPermitted", err)
+		if _, err := r.x.Start(asSelina, "gotham.clues", r.params("glove")); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a person without Start adding a subject: %v, want tasks.ErrNotPermitted", err)
 		}
 		if rows := r.heldRowsOf("gotham.clues"); len(rows) != 0 {
 			t.Fatalf("%d rows held after a refused arrival", len(rows))
@@ -135,8 +135,8 @@ func TestDebounceFlush_AuthorityIsTheExecutorsAndReachesNoFurther(t *testing.T) 
 		}
 		select {
 		case err := <-r.enq:
-			if !isErr(err, ErrNotPermitted) {
-				t.Fatalf("the flush run's rc.Enqueue of a child that needs SystemStart: %v, want ErrNotPermitted (debounce is not a system origin)", err)
+			if !isErr(err, tasks.ErrNotPermitted) {
+				t.Fatalf("the flush run's rc.Enqueue of a child that needs SystemStart: %v, want tasks.ErrNotPermitted (debounce is not a system origin)", err)
 			}
 		default:
 			t.Fatal("the flush run never reached its rc.Enqueue")
@@ -200,27 +200,27 @@ func TestDebounceArrival_NoPersonOrKeyReachesSystemStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		bg := context.Background()
-		if _, err := mc.Start(bg, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("gotham's ModuleClient starting its flagged kind without Debounce: %v, want ErrNotPermitted", err)
+		if _, err := mc.Start(bg, "gotham.relocate", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham's ModuleClient starting its flagged kind without Debounce: %v, want tasks.ErrNotPermitted", err)
 		}
-		if _, err := mc.Start(bg, "arkham.clues", r.params("glove")); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("gotham's ModuleClient adding to arkham's Debounce kind: %v, want ErrNotPermitted", err)
+		if _, err := mc.Start(bg, "arkham.clues", r.params("glove")); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("gotham's ModuleClient adding to arkham's Debounce kind: %v, want tasks.ErrNotPermitted", err)
 		}
 		forged := r.params("glove")
 		forged.Actor = gothamSystem
-		if _, err := r.x.Start(bg, "gotham.clues", forged); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a request stating gotham's system actor with no principal: %v, want ErrNotPermitted", err)
+		if _, err := r.x.Start(bg, "gotham.clues", forged); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a request stating gotham's system actor with no principal: %v, want tasks.ErrNotPermitted", err)
 		}
-		if _, err := r.x.Start(asUser("selina", "gotham:run"), "gotham.clues", forged); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a person without Start stating gotham's system actor: %v, want ErrNotPermitted", err)
+		if _, err := r.x.Start(asUser("selina", "gotham:run"), "gotham.clues", forged); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a person without Start stating gotham's system actor: %v, want tasks.ErrNotPermitted", err)
 		}
 		plain := r.x.(tasks.Stager)
 		err = r.e.write(bg, func(ctx context.Context, b *storage.Batch) error {
 			_, err := plain.StartIn(ctx, b, "gotham.clues", r.params("glove"))
 			return err
 		})
-		if !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a plain StartIn of a Debounce kind: %v, want ErrNotPermitted", err)
+		if !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a plain StartIn of a Debounce kind: %v, want tasks.ErrNotPermitted", err)
 		}
 		if rows := r.heldRowsOf("gotham.clues"); len(rows) != 0 {
 			t.Fatalf("%d rows held after the refused starts", len(rows))

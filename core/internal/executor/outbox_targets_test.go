@@ -1,7 +1,7 @@
 // file: core/internal/executor/outbox_targets_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 8e1b6d30-5a27-4c94-b3f8-2d7c9a0e4b61
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -48,8 +48,8 @@ func TestOutboxTargets_AdmitOnlyTheDeclaredSet(t *testing.T) {
 	// the module's system actor holds outright, so only the declaration refuses it.
 	for _, kind := range []tasks.Kind{"gotham.sched", "gotham.operator", "gotham.parent"} {
 		_, err := r.stageVia(h, kind, tasks.TriggerOutbox)
-		if !errors.Is(err, ErrNotPermitted) || !strings.Contains(err.Error(), string(kind)) || !strings.Contains(err.Error(), "no consumer declares") {
-			t.Errorf("flagged non-target %s: %v, want ErrNotPermitted naming the kind and the missing declaration", kind, err)
+		if !errors.Is(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), string(kind)) || !strings.Contains(err.Error(), "no consumer declares") {
+			t.Errorf("flagged non-target %s: %v, want tasks.ErrNotPermitted naming the kind and the missing declaration", kind, err)
 		}
 	}
 }
@@ -79,16 +79,16 @@ func TestOutboxTargets_FixedAtBoot(t *testing.T) {
 	if _, err := r.stageVia(h, "gotham.relocate", tasks.TriggerOutbox); err != nil {
 		t.Errorf("the kind bound at boot: %v, want started", err)
 	}
-	if _, err := r.stageVia(h, "gotham.sched", tasks.TriggerOutbox); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the kind the caller wrote into its slice afterwards: %v, want ErrNotPermitted", err)
+	if _, err := r.stageVia(h, "gotham.sched", tasks.TriggerOutbox); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the kind the caller wrote into its slice afterwards: %v, want tasks.ErrNotPermitted", err)
 	}
 
 	empty := newSystemStartRig(t, false)
 	if err := BindOutboxTargets(empty.x, []tasks.Kind{}); err != nil {
 		t.Fatalf("an empty non-nil set: %v, want accepted", err)
 	}
-	if _, err := empty.stageVia(empty.outboxHandle(t), "gotham.relocate", tasks.TriggerOutbox); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("a start under an empty target set: %v, want ErrNotPermitted", err)
+	if _, err := empty.stageVia(empty.outboxHandle(t), "gotham.relocate", tasks.TriggerOutbox); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("a start under an empty target set: %v, want tasks.ErrNotPermitted", err)
 	}
 }
 

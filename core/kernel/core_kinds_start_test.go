@@ -1,7 +1,7 @@
 // file: core/kernel/core_kinds_start_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3d84b7e1-6a29-4c05-9be8-5f1c7a20d946
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -17,7 +17,6 @@ import (
 	"github.com/falkcorp/mediacore/health/diagnostics"
 	"github.com/falkcorp/mediacore/integrations/ai"
 	"github.com/falkcorp/mediacore/integrations/providerhttp"
-	"github.com/falkcorp/mediacore/internal/executor"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 )
@@ -101,7 +100,7 @@ func TestReleaseHolds_StartIsTheOperatorRequirement(t *testing.T) {
 	refused := func(name string, held ...rbac.Permission) {
 		t.Helper()
 		err := startAs(t, cl, asHolding(t.Context(), held...), providerhttp.ReleaseHoldsKind, "")
-		if !errors.Is(err, executor.ErrNotPermitted) {
+		if !errors.Is(err, tasks.ErrNotPermitted) {
 			t.Errorf("%s: Start = %v, want ErrNotPermitted", name, err)
 		}
 	}
@@ -138,7 +137,7 @@ func TestReleaseHolds_StartIsTheOperatorRequirement(t *testing.T) {
 func TestExportKind_StartStaysOnSystemManage(t *testing.T) {
 	cl, rec := bootCoreKinds(t)
 	rest := slices.DeleteFunc(slices.Clone(operatorScopes()), func(p rbac.Permission) bool { return p == "core:system.manage" })
-	if err := startAs(t, cl, asHolding(t.Context(), rest...), diagnostics.ExportKind, ""); !errors.Is(err, executor.ErrNotPermitted) {
+	if err := startAs(t, cl, asHolding(t.Context(), rest...), diagnostics.ExportKind, ""); !errors.Is(err, tasks.ErrNotPermitted) {
 		t.Errorf("the operator set without core:system.manage: Start = %v, want ErrNotPermitted", err)
 	}
 	rec.mu.Lock()
@@ -162,7 +161,7 @@ func TestBatchPoll_StartIsTheOperatorRequirementAndTheScheduleBoots(t *testing.T
 	cl, rec := bootCoreKinds(t)
 	refused := func(name string, held ...rbac.Permission) {
 		t.Helper()
-		if err := startAs(t, cl, asHolding(t.Context(), held...), ai.BatchPollKind, ""); !errors.Is(err, executor.ErrNotPermitted) {
+		if err := startAs(t, cl, asHolding(t.Context(), held...), ai.BatchPollKind, ""); !errors.Is(err, tasks.ErrNotPermitted) {
 			t.Errorf("%s: Start = %v, want ErrNotPermitted", name, err)
 		}
 	}
