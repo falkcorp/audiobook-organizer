@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/bigrun.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 5c8e2a17-4d93-4b60-9f1e-73a6d0b2c845
 // last-edited: 2026-12-07
 
@@ -7,7 +7,9 @@ package m4
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/falkcorp/mediacore/storage"
 	"github.com/falkcorp/mediacore/storage/datamigrate"
@@ -48,7 +50,9 @@ func (m *Migration) importedRun(ctx context.Context, b *storage.Batch, id string
 // (StepWriter.Flush), in an order a crash at any point can resume from:
 //
 //  1. the record (unless resumed: an earlier boot committed it), the view
-//     stamp and every record of the run but its log lines; its rows stay;
+//     stamp and every record of the run but its log lines, in parts of about
+//     RunBatchBytes (a v1 operation's per-book results came to 467 MB in
+//     the 2026-12-07 rehearsal); its rows stay;
 //  2. the log lines in portions of about RunBatchBytes, in page order, each
 //     with the deletes of exactly the rows it was made from;
 //  3. in the chunk's own batch, with the shard's cursor, the deletes of every
@@ -65,23 +69,31 @@ func (m *Migration) stepBigRun(ctx context.Context, rr *runRows, c *converted, w
 	if len(logs) != len(c.logKeys) {
 		return fmt.Errorf("m4: run %q: %d log pages from %d rows", id, len(logs), len(c.logKeys))
 	}
+	if del := deleteBytes(rr, c.logKeys); del > MaxRunDeleteBytes {
+		// Step 3 is one batch, so a run whose other rows alone would make it
+		// too big stops here, before anything of it is written.
+		return fmt.Errorf("m4: run %q: deleting its rows besides its %d log lines takes one batch of about %d bytes, over %d", id, len(logs), del, MaxRunDeleteBytes)
+	}
 	b := w.Batch()
 	if !resumed {
 		if err := m.imp.Run(ctx, b, c.rec); err != nil {
 			return fmt.Errorf("m4: import run %q: %w", id, err)
 		}
 	}
-	data := c.data
-	data.Pages = rest
-	if err := m.imp.RunData(ctx, b, id, data); err != nil {
-		return fmt.Errorf("m4: import the data of run %q: %w", id, err)
-	}
 	if err := m.views.stage(ctx, b, w, c.rec.Kind); err != nil {
 		return err
 	}
 	m.noteConverted(c, w, string(id))
-	if err := w.Flush(ctx); err != nil {
-		return fmt.Errorf("m4: commit run %q before its log lines: %w", id, err)
+	data := c.data
+	data.Pages = rest
+	parts := splitRunData(data, m.runBatch)
+	for i, part := range parts {
+		if err := m.imp.RunData(ctx, w.Batch(), id, part); err != nil {
+			return fmt.Errorf("m4: import part %d of %d of the data of run %q: %w", i+1, len(parts), id, err)
+		}
+		if err := w.Flush(ctx); err != nil {
+			return fmt.Errorf("m4: commit part %d of %d of run %q before its log lines: %w", i+1, len(parts), id, err)
+		}
 	}
 	done := make(map[string]bool, len(c.logKeys))
 	for start := 0; start < len(logs); {
@@ -105,7 +117,7 @@ func (m *Migration) stepBigRun(ctx context.Context, rr *runRows, c *converted, w
 		start = end
 	}
 	m.bigRuns.Add(1)
-	m.logger.Info("m4: a run too large for one batch is imported in portions", "run", string(id), "log_lines", len(logs), "resumed", resumed)
+	m.logger.Info("m4: a run too large for one batch is imported in portions", "run", string(id), "data_parts", len(parts), "log_lines", len(logs), "resumed", resumed)
 	return m.finishRun(rr, w, done)
 }
 
@@ -154,4 +166,82 @@ func logPageSize(p tasks.PageEntry) int {
 		n += len(k) + len(v) + 6
 	}
 	return n
+}
+
+// MaxRunDeleteBytes bounds the last batch of a big run's import: the deletes
+// of every row of the run but its log lines (which go with their portions),
+// well under the store's batch limit.
+const MaxRunDeleteBytes = 128 << 20
+
+// deleteBytes is about the bytes the deletes of rr's rows but logKeys stage.
+func deleteBytes(rr *runRows, logKeys [][]byte) int {
+	logs := make(map[string]bool, len(logKeys))
+	for _, k := range logKeys {
+		logs[string(k)] = true
+	}
+	n := 0
+	for _, kv := range rr.all() {
+		if !logs[string(kv.Key)] {
+			n += len(kv.Key) + 16
+		}
+	}
+	return n
+}
+
+// splitRunData cuts d into parts of about limit bytes each, one or more, in
+// d's own order. Every record RunData stages has a key of its own (a page's
+// cursor, a checkpoint's name, a chunk's number, a row's ID), so the parts
+// import what d does whichever batches carry them, and a part staged again
+// (a resumed import) writes the same values under the same keys.
+func splitRunData(d tasks.RunData, limit int) []tasks.RunData {
+	var parts []tasks.RunData
+	cur, size := tasks.RunData{}, 0
+	empty := true
+	next := func(n int) {
+		if !empty && size+n > limit {
+			parts = append(parts, cur)
+			cur, size = tasks.RunData{}, 0
+		}
+		size += n
+		empty = false
+	}
+	for _, p := range d.Pages {
+		next(jsonSize(p))
+		cur.Pages = append(cur.Pages, p)
+	}
+	names := make([]string, 0, len(d.Checkpoints))
+	for name := range d.Checkpoints {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		v := d.Checkpoints[name]
+		next(len(name) + len(v) + 64)
+		if cur.Checkpoints == nil {
+			cur.Checkpoints = map[string][]byte{}
+		}
+		cur.Checkpoints[name] = v
+	}
+	for _, ch := range d.Chunks {
+		next(jsonSize(ch))
+		cur.Chunks = append(cur.Chunks, ch)
+	}
+	for _, r := range d.Rows {
+		next(len(r.ID) + len(r.Class) + len(r.State) + 64)
+		cur.Rows = append(cur.Rows, r)
+	}
+	for _, mk := range d.Marks {
+		next(len(mk) + 48)
+		cur.Marks = append(cur.Marks, mk)
+	}
+	return append(parts, cur)
+}
+
+// jsonSize is about the bytes v stages: its JSON and a key.
+func jsonSize(v any) int {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return 1024
+	}
+	return len(raw) + 64
 }
