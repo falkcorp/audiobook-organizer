@@ -1,7 +1,7 @@
 // file: internal/operations/registry/resume_shutdown_roundtrip_test.go
-// version: 1.3.4
+// version: 1.3.5
 // guid: 0b5c4a19-7e2d-4f83-9a61-3c8d5e7f012a
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package registry_test
 
@@ -402,15 +402,19 @@ func TestResume_QueuedAtShutdownIsRestartedNotDropped(t *testing.T) {
 	case <-ran:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the queued ResumeRestart op did not run after restart; " +
-			"under ResumeDrop it would have been marked interrupted_dropped instead")
+			"a queued row must stay queued across a restart whatever its policy")
 	}
 
 	row, err := store.GetOperationV2(targetID)
 	if err != nil || row == nil {
 		t.Fatalf("target row not found after resume: %v", err)
 	}
-	if row.ResumeCount != 1 {
-		t.Errorf("resume_count=%d after one restart, want 1", row.ResumeCount)
+	// The row was queued, never started, when r1 stopped: the restart
+	// interrupted nothing, so it must not count toward the infinite-restart
+	// guard (2026-12-07; it used to count, and three restarts while an op
+	// waited force-dropped it before it ever ran).
+	if row.ResumeCount != 0 {
+		t.Errorf("resume_count=%d after a restart that found it queued, want 0", row.ResumeCount)
 	}
 }
 
