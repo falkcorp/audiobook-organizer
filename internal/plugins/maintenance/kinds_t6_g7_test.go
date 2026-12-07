@@ -305,6 +305,11 @@ func (r *t6g7Recorder) ModifyBookFile(bookID, fileID string, fn func(*database.B
 	return &cur, nil
 }
 
+func (r *t6g7Recorder) ModifyBookPreservingUpdatedAt(id string, _ func(*database.Book) error) (*database.Book, error) {
+	r.rec("ModifyBookPreservingUpdatedAt " + id)
+	return nil, nil
+}
+
 func (r *t6g7Recorder) ReparseBookFileIntro(bookID, fileID string, _ func(database.IntroReparseRow) (*database.IntroParse, bool)) (database.IntroReparseOutcome, error) {
 	r.rec("ReparseBookFileIntro " + bookID + "/" + fileID)
 	return database.IntroReparseSkipped, nil
@@ -688,6 +693,7 @@ func t6g7KindWritersBuild() map[tasks.Kind]t6g7KindWrite {
 	add(p.titleRepairDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleRepairWriter]()}})
 	add(p.titleBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[titleBackfillWriter]()}})
 	add(p.reparseFileIntrosDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[reparseFileIntrosWriter]()}})
+	add(p.nameIdentifiersBackfillDef(), t6g7KindWrite{writers: []reflect.Type{reflect.TypeFor[nameIdentNativeWriter]()}})
 	// reports-prune os.Remove-s report files and writes no row: files only.
 	add(p.reportsPruneDef(), t6g7KindWrite{outside: []ops.Resource{ops.ResFiles}})
 	return m
@@ -751,7 +757,7 @@ func TestT6G7Resources_TableCoversEveryWriterMethod(t *testing.T) {
 func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 	p := &Plugin{}
 	defs := p.t6g7Kinds(fakeT6G7Deps(t), nil)
-	require.Len(t, defs, 16, "every definition of the group")
+	require.Len(t, defs, 17, "every definition of the group")
 
 	// Every expected value below is written out by hand from the HEAD def and
 	// the coordinator's rulings, never derived from the code under test.
@@ -769,6 +775,9 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 			par     tasks.Parallelism
 			wantPar string
 		}
+		// reworded: HEAD's Description names a mode param the native kind
+		// refuses, so the native Help words the run mode instead.
+		reworded bool
 	}
 	titleRepairPar := titleRepairParallelism()
 	tagBackfillPar := tagBackfillParallelism()
@@ -819,6 +828,10 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		// HEAD ran ResumeRestart and reads no checkpoint on restart: from zero. Its
 		// pool is NumCPU workers over disjoint chunks of files.
 		{head: p.reparseFileIntrosDef(), resume: tasks.ResumeFromZero, timeout: 6 * time.Hour},
+		// HEAD dropped it; re-running the same ids changes nothing written, so the
+		// kind restarts from zero. HEAD's Description names dry_run, which the
+		// native params refuse, so the native Help words the run mode instead.
+		{head: p.nameIdentifiersBackfillDef(), resume: tasks.ResumeFromZero, timeout: 2 * time.Hour, reworded: true},
 	}
 
 	seen := map[tasks.Kind]bool{}
@@ -830,7 +843,12 @@ func TestT6G7Kinds_MatchHEADDefs(t *testing.T) {
 		c := tasks.CommonOf(def)
 
 		require.Equal(t, r.head.DisplayName, c.Title, "%s title", id)
-		require.Equal(t, r.head.Description, c.Help, "%s help", id)
+		if r.reworded {
+			require.True(t, t6g4NamesModeKey(r.head.Description), "%s: reworded, but HEAD's Description names no mode param", id)
+			require.False(t, t6g4NamesModeKey(c.Help), "%s: native Help still names a mode param: %q", id, c.Help)
+		} else {
+			require.Equal(t, r.head.Description, c.Help, "%s help", id)
+		}
 		wantPrio := tasks.PriorityNormal
 		switch r.head.DefaultPriority {
 		case sdk.PriorityLow:

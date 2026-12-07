@@ -1,5 +1,5 @@
 // file: internal/books/task_ledger_kinds.go
-// version: 0.1.5
+// version: 0.1.6
 // guid: 2f8b6d41-9c07-4a53-b1e6-7d3a5c9e0f14
 // last-edited: 2026-12-07
 
@@ -171,6 +171,7 @@ var taskLedgerKinds = []tasks.Kind{
 	"books.maintenance.missing-file-repoint",
 	"books.maintenance.move-book-file-rows",
 	"books.maintenance.movement-atom-cleanup",
+	"books.maintenance.name-identifiers-backfill",
 	"books.maintenance.nightly-compact-activity-log",
 	"books.maintenance.normalize-primary-flags",
 	"books.maintenance.opchange-book-index-rebuild",

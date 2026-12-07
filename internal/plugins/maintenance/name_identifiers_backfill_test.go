@@ -84,7 +84,7 @@ func nidMake(t *testing.T, s *database.PebbleStore, nb nidBook) *database.Book {
 }
 
 func nidEnv(s nameIdentReads, w nameIdentWriter, workers int) nameIdentEnv {
-	env := nameIdentEnv{reads: s, tags: nidNoTags{}, writer: w, reporter: &fakeReporter{}, workers: workers}
+	env := nameIdentEnv{reads: s, tags: nidNoTags{}, writer: w, items: nameIdentHeadItems(&fakeReporter{}), workers: workers}
 	return env
 }
 
@@ -873,7 +873,7 @@ func TestNameIdentifiersBackfill_HeldBetweenReadAndWriteIsSkipped(t *testing.T) 
 			b := nidMake(t, s, nidBook{title: "Batman: Hush", folder: "Hush", files: []string{"Hush " + nidASIN1 + ".m4b"}})
 			tags := &nidSwitchTags{held: map[string]bool{}}
 			sw := &nidSwitch{PebbleStore: s, calls: map[string]int{}, hook: c.arm(t, s, tags)}
-			env := nameIdentEnv{reads: sw, tags: tags, writer: s, reporter: &fakeReporter{}, workers: 1}
+			env := nameIdentEnv{reads: sw, tags: tags, writer: s, items: nameIdentHeadItems(&fakeReporter{}), workers: 1}
 
 			// Control: before the hook fires the book is not held, so the run reaches the recheck.
 			if held, err := nameIdentGuard(env, nidBookOf(t, s, b.ID), nidFilesOf(t, s, b.ID)); err != nil || held {
