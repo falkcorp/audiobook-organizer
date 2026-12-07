@@ -1,7 +1,7 @@
 // file: core/internal/executor/start.go
-// version: 1.8.0
+// version: 1.8.1
 // guid: 89eb5ff3-93fb-4a22-9970-d55b28fbbe40
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -82,14 +82,14 @@ func (e *executor) Start(ctx context.Context, kind tasks.Kind, req tasks.StartRe
 // without it, which widens nothing. Any other caller naming an arm is refused.
 func routeOrigin(ctx context.Context, kind tasks.Kind, req *tasks.StartRequest, who rbac.Checker) (startOrigin, error) {
 	if m, _ := ctx.Value(moduleKey{}).(string); m == "" || m != kind.Module() {
-		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q named outside module %s's own client", ErrNotPermitted, kind, req.Route, kind.Module())
+		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q named outside module %s's own client", tasks.ErrNotPermitted, kind, req.Route, kind.Module())
 	}
 	if _, system := who.(moduleChecker); system {
 		req.Route = ""
 		return startOrigin{}, nil
 	}
 	if who == nil {
-		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q with no caller identity", ErrNotPermitted, kind, req.Route)
+		return startOrigin{}, fmt.Errorf("%w: start %s: route arm %q with no caller identity", tasks.ErrNotPermitted, kind, req.Route)
 	}
 	return startOrigin{kind: originRoute, route: req.Route}, nil
 }
@@ -207,7 +207,7 @@ func (e *executor) prepare(ctx context.Context, kind tasks.Kind, req tasks.Start
 	if req.Route != "" && (s.origin.kind != originRoute || s.origin.route != req.Route) {
 		// Only Client.Start mints a route origin (routeOrigin); StartIn, the
 		// relay, an outbox handler, Approve and rc.Enqueue never take an arm.
-		return prepared{}, fmt.Errorf("%w: start %s: route arm %q named on a path that takes none", ErrNotPermitted, kind, req.Route)
+		return prepared{}, fmt.Errorf("%w: start %s: route arm %q named on a path that takes none", tasks.ErrNotPermitted, kind, req.Route)
 	}
 	if err := e.permit(d, req.Actor, s); err != nil {
 		return prepared{}, err
@@ -335,14 +335,14 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		// definition's to say (Common.Enqueues), not the body's.
 		if systemOrigin(s.parentOrigin) && !slices.Contains(p.c.Enqueues, d.kind) {
 			return fmt.Errorf("%w: %s enqueued by %s: a run the system started may enqueue only the kinds its definition declares in Enqueues, and %s does not declare %s",
-				ErrNotPermitted, d.kind, p.kind, p.kind, d.kind)
+				tasks.ErrNotPermitted, d.kind, p.kind, p.kind, d.kind)
 		}
 	}
 	if actor.AuthMethod == systemMethod && actor.System != "" {
 		// A system actor is a claim the request cannot be trusted to make: the
 		// executor admits it only where it itself vouches for it.
 		if !s.vouchesFor(actor) {
-			return fmt.Errorf("%w: start %s: system actor with no origin", ErrNotPermitted, d.kind)
+			return fmt.Errorf("%w: start %s: system actor with no origin", tasks.ErrNotPermitted, d.kind)
 		}
 		if _, declared := s.origin.targets[d.kind]; s.origin.kind == originOutbox && d.c.Perms.SystemStart != "" && d.module == actor.System && !declared {
 			// A flagged kind of the actor's own module that no ConsumeIntoTask
@@ -350,7 +350,7 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 			// (*outbox.Tx).StartRun. Refused here, not left to the reach rule, which
 			// would admit it whenever the module's system actor holds its Start
 			// outright, and said apart because the cause is the declaration.
-			return fmt.Errorf("%w: start %s: an outbox start takes a kind's SystemStart only for a declared ConsumeIntoTask target, and no consumer declares %s", ErrNotPermitted, d.kind, d.kind)
+			return fmt.Errorf("%w: start %s: an outbox start takes a kind's SystemStart only for a declared ConsumeIntoTask target, and no consumer declares %s", tasks.ErrNotPermitted, d.kind, d.kind)
 		}
 		return e.moduleReach(actor.System, d, s.admitsSystemStart(d, actor))
 	}
@@ -360,7 +360,7 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		// run's context carries no request principal). Every other start with no
 		// principal is a kernel-internal call that names no one, and is refused.
 		if s.parent == nil {
-			return fmt.Errorf("%w: start %s: no caller identity", ErrNotPermitted, d.kind)
+			return fmt.Errorf("%w: start %s: no caller identity", tasks.ErrNotPermitted, d.kind)
 		}
 		return nil
 	}
@@ -370,15 +370,15 @@ func (e *executor) permitStart(d *def, actor tasks.Actor, s starter) error {
 		// refused, never judged on Start instead.
 		arm, ok := d.c.Perms.RouteStarts[s.origin.route]
 		if !ok {
-			return fmt.Errorf("%w: start %s: route arm %q is not declared by the kind", ErrNotPermitted, d.kind, s.origin.route)
+			return fmt.Errorf("%w: start %s: route arm %q is not declared by the kind", tasks.ErrNotPermitted, d.kind, s.origin.route)
 		}
 		if !s.who.Satisfies(arm.Req) {
-			return fmt.Errorf("%w: start %s through route arm %q", ErrNotPermitted, d.kind, s.origin.route)
+			return fmt.Errorf("%w: start %s through route arm %q", tasks.ErrNotPermitted, d.kind, s.origin.route)
 		}
 		return nil
 	}
 	if !s.who.Satisfies(d.c.Perms.Start) {
-		return fmt.Errorf("%w: start %s", ErrNotPermitted, d.kind)
+		return fmt.Errorf("%w: start %s", tasks.ErrNotPermitted, d.kind)
 	}
 	return nil
 }
@@ -487,22 +487,22 @@ func (e *executor) permitWindow(d *def, s starter) ([]tasks.Kind, error) {
 		// window start, which carries the schedule origin, is admitted. Keyed on the
 		// origin, never on the absence of a checker.
 		if s.origin.kind != originSchedule {
-			return nil, fmt.Errorf("%w: start %s: a window starts only from the schedule or from a caller who holds its members' start requirements", ErrNotPermitted, d.kind)
+			return nil, fmt.Errorf("%w: start %s: a window starts only from the schedule or from a caller who holds its members' start requirements", tasks.ErrNotPermitted, d.kind)
 		}
 		return nil, nil
 	}
 	if e.opts.WindowMembers == nil {
-		return nil, fmt.Errorf("%w: start %s: the executor was built without a window member list", ErrNotPermitted, d.kind)
+		return nil, fmt.Errorf("%w: start %s: the executor was built without a window member list", tasks.ErrNotPermitted, d.kind)
 	}
 	members := e.opts.WindowMembers(name)
 	checked := make([]tasks.Kind, 0, len(members))
 	for _, k := range members {
 		m, ok := e.defs[k]
 		if !ok {
-			return nil, fmt.Errorf("%w: start %s: member %s has no definition to check", ErrNotPermitted, d.kind, k)
+			return nil, fmt.Errorf("%w: start %s: member %s has no definition to check", tasks.ErrNotPermitted, d.kind, k)
 		}
 		if !s.who.Satisfies(m.c.Perms.Start) {
-			return nil, fmt.Errorf("%w: start %s: the window runs %s, whose start requirement the caller does not hold", ErrNotPermitted, d.kind, k)
+			return nil, fmt.Errorf("%w: start %s: the window runs %s, whose start requirement the caller does not hold", tasks.ErrNotPermitted, d.kind, k)
 		}
 		// Defence in depth: P7 refuses a floor on a kind with a Schedule, and a
 		// window's members are scheduled kinds, so no member carries one. A member
@@ -525,13 +525,13 @@ func (e *executor) permitWindow(d *def, s starter) ([]tasks.Kind, error) {
 // kind never takes it.
 func (e *executor) moduleReach(module string, d *def, exempt bool) error {
 	if d.module != module && !slices.Contains(e.starts[module], d.kind) {
-		return fmt.Errorf("%w: module %s may not start %s (not its kind, not in TaskStarts)", ErrNotPermitted, module, d.kind)
+		return fmt.Errorf("%w: module %s may not start %s (not its kind, not in TaskStarts)", tasks.ErrNotPermitted, module, d.kind)
 	}
 	if exempt && d.module == module {
 		return nil
 	}
 	if !e.systemChecker(module).Satisfies(d.c.Perms.Start) {
-		return fmt.Errorf("%w: module %s's system actor does not hold %s's start requirement", ErrNotPermitted, module, d.kind)
+		return fmt.Errorf("%w: module %s's system actor does not hold %s's start requirement", tasks.ErrNotPermitted, module, d.kind)
 	}
 	return nil
 }
@@ -645,15 +645,15 @@ func (e *executor) checkPlan(ctx context.Context, d *def, ref tasks.RunID) error
 	}
 	plan, err := e.runs.Get(ctx, ref)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrPlanInvalid, err)
+		return fmt.Errorf("%w: %v", tasks.ErrPlanInvalid, err)
 	}
 	if plan.ID != ref {
 		// The reader refuses a row under another run's key (tasks.ErrRunMalformed);
 		// a RunStore that does not is not trusted to have.
-		return fmt.Errorf("%w: the record read for %s names run %s", ErrPlanInvalid, ref, plan.ID)
+		return fmt.Errorf("%w: the record read for %s names run %s", tasks.ErrPlanInvalid, ref, plan.ID)
 	}
 	if plan.Kind != d.kind || plan.Mode != tasks.ModePreview || plan.State != tasks.StateSucceeded {
-		return fmt.Errorf("%w: %s is a %s %s run, %s", ErrPlanInvalid, ref, plan.Mode, plan.Kind, plan.State)
+		return fmt.Errorf("%w: %s is a %s %s run, %s", tasks.ErrPlanInvalid, ref, plan.Mode, plan.Kind, plan.State)
 	}
 	maxAge := tasks.DefaultMaxPlanAge
 	if a != nil && a.MaxPlanAge > 0 {
@@ -663,10 +663,10 @@ func (e *executor) checkPlan(ctx context.Context, d *def, ref tasks.RunID) error
 	if age < 0 {
 		// A plan cannot finish in the future: a record that says so was not written
 		// by this executor's clock, and a negative age would pass the limit below.
-		return fmt.Errorf("%w: %s claims to have finished %s from now", ErrPlanInvalid, ref, (-age).Round(time.Second))
+		return fmt.Errorf("%w: %s claims to have finished %s from now", tasks.ErrPlanInvalid, ref, (-age).Round(time.Second))
 	}
 	if age > maxAge {
-		return fmt.Errorf("%w: %s finished %s ago (max %s)", ErrPlanTooOld, ref, age.Round(time.Second), maxAge)
+		return fmt.Errorf("%w: %s finished %s ago (max %s)", tasks.ErrPlanTooOld, ref, age.Round(time.Second), maxAge)
 	}
 	return e.undecided(ctx, ref)
 }
@@ -707,20 +707,20 @@ func (e *executor) planDecision(ctx context.Context, id tasks.RunID) (string, er
 }
 
 // undecided refuses a plan that already carries its decision: a rejected
-// plan with ErrPlanRejected (naming the rejection's reason when it has one,
+// plan with tasks.ErrPlanRejected (naming the rejection's reason when it has one,
 // which is how a plan a restore ended says why), an approved one with
-// ErrPlanDecided.
+// tasks.ErrPlanDecided.
 func (e *executor) undecided(ctx context.Context, id tasks.RunID) error {
 	ev, _, err := planVerdict(ctx, e.runs, id)
 	switch {
 	case err != nil:
 		return err
 	case ev.Event == eventReject && ev.Reason != "":
-		return fmt.Errorf("%w: %s: %s", ErrPlanRejected, id, ev.Reason)
+		return fmt.Errorf("%w: %s: %s", tasks.ErrPlanRejected, id, ev.Reason)
 	case ev.Event == eventReject:
-		return fmt.Errorf("%w: %s", ErrPlanRejected, id)
+		return fmt.Errorf("%w: %s", tasks.ErrPlanRejected, id)
 	case ev.Event == eventApprove:
-		return fmt.Errorf("%w: %s", ErrPlanDecided, id)
+		return fmt.Errorf("%w: %s", tasks.ErrPlanDecided, id)
 	}
 	return nil
 }

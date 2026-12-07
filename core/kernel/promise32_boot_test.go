@@ -1,7 +1,7 @@
 // file: core/kernel/promise32_boot_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: c3a85e17-4b9d-4f20-8e61-72d0b9f4a5c8
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -474,7 +474,7 @@ func TestPromise32_ARestoredAwaitingDecisionRunIsNotApprovable(t *testing.T) {
 
 	who := asHolding(t.Context(), p32Start, p32Approve)
 	err := k.tasks.exec.Approve(who, planID, tasks.ApproveRequest{})
-	if !errors.Is(err, executor.ErrPlanInvalid) || !strings.Contains(err.Error(), string(tasks.StateInterruptedDropped)) {
+	if !errors.Is(err, tasks.ErrPlanInvalid) || !strings.Contains(err.Error(), string(tasks.StateInterruptedDropped)) {
 		t.Errorf("Approve of the restored plan = %v, want ErrPlanInvalid naming %s", err, tasks.StateInterruptedDropped)
 	}
 	for _, d := range []tasks.Decision{tasks.DecideResume, tasks.DecideFinish} {

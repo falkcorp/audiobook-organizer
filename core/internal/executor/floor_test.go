@@ -1,7 +1,7 @@
 // file: core/internal/executor/floor_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 1c7e4a93-8d25-4b6f-9e30-5a2f8c1d7b46
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -46,8 +46,8 @@ func asFloorErr(t *testing.T, err error) *tasks.StartCoRequirementError {
 	if !errors.As(err, &fe) {
 		t.Fatalf("err = %v, want a *tasks.StartCoRequirementError", err)
 	}
-	if !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("the floor refusal does not unwrap to ErrNotPermitted: %v", err)
+	if !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("the floor refusal does not unwrap to tasks.ErrNotPermitted: %v", err)
 	}
 	return fe
 }

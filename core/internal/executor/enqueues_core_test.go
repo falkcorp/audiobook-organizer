@@ -1,7 +1,7 @@
 // file: core/internal/executor/enqueues_core_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7d3a9e02-5b68-4c41-a0f7-2e1b8c6d4f93
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -42,8 +42,8 @@ func TestEnqueues_CoreSystemKindsReachNoSiblingFlaggedKind(t *testing.T) {
 			for _, origin := range []string{recordedSchedule, recordedOutbox, recordedChild + "r0"} {
 				s := starter{parent: c.parent, parentOrigin: origin, parentRun: "r1"}
 				err := h.e.permitStart(c.target, system, s)
-				if !isErr(err, ErrNotPermitted) || !strings.Contains(err.Error(), "Enqueues") {
-					t.Errorf("origin %q: %v, want ErrNotPermitted naming Enqueues", origin, err)
+				if !isErr(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), "Enqueues") {
+					t.Errorf("origin %q: %v, want tasks.ErrNotPermitted naming Enqueues", origin, err)
 				}
 			}
 			// The same start with the target declared passes every other check, so

@@ -1,7 +1,7 @@
 // file: core/internal/executor/restore_sweep_refusals_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 9e4b1d7a-3c6f-4a82-b5d0-71f8e2a4c963
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -96,8 +96,8 @@ func TestApprove_ARowPlantedUnderAnotherKeyIsNotApprovable(t *testing.T) {
 	if err := h2.x.Approve(gordon, planted, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrRunMalformed) {
 		t.Fatalf("approve through the planted key: %v, want ErrRunMalformed", err)
 	}
-	if err := h2.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanRejected) {
-		t.Fatalf("approve through the real key: %v, want ErrPlanRejected", err)
+	if err := h2.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrPlanRejected) {
+		t.Fatalf("approve through the real key: %v, want tasks.ErrPlanRejected", err)
 	}
 	// The listing yields the planted row as an error (as it does an undecodable one)
 	// and goes on; no run names either plan.
@@ -143,8 +143,8 @@ func TestCheckPlan_ARecordThatNamesAnotherRunIsRefused(t *testing.T) {
 		o.Stores.Runs = lyingRuns{RunStore: o.Stores.Runs, rec: rec}
 	})
 	err := h2.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), "01SOMEOTHERRUN00000000000", tasks.ApproveRequest{Rows: inmates})
-	if !isErr(err, ErrPlanInvalid) || !strings.Contains(err.Error(), "names run") {
-		t.Fatalf("approve through a store that lies about the ID: %v, want ErrPlanInvalid naming the mismatch", err)
+	if !isErr(err, tasks.ErrPlanInvalid) || !strings.Contains(err.Error(), "names run") {
+		t.Fatalf("approve through a store that lies about the ID: %v, want tasks.ErrPlanInvalid naming the mismatch", err)
 	}
 }
 
@@ -244,7 +244,7 @@ func TestSweepRestoredRuns_AZeroFinishPlanIsRetiredByItsEventAlone(t *testing.T)
 // TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject (b,
 // refined): the same fallback on a plan the age checks would let through (its
 // finish time is now), so the approval's refusal can only come from the reject
-// event: ErrPlanRejected naming the restore's reason, through an executor
+// event: tasks.ErrPlanRejected naming the restore's reason, through an executor
 // restarted over the store.
 func TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject(t *testing.T) {
 	h, f, plan := planFx(t)
@@ -256,8 +256,8 @@ func TestSweepRestoredRuns_ARefusedRowWriteLeavesTheApprovalRefusedByTheReject(t
 	}
 	h2 := h.reboot([]tasks.Definition{fixerDef(&applyLog{})}, withPrincipal)
 	err = h2.x.Approve(asUser("gordon", scopeApprov, scopeRun, scopeArkManage), plan, tasks.ApproveRequest{Rows: inmates})
-	if !isErr(err, ErrPlanRejected) || !strings.Contains(err.Error(), ReasonRestorePlanDropped) {
-		t.Fatalf("approve of the plan whose row was refused: %v, want ErrPlanRejected with the restore's reason", err)
+	if !isErr(err, tasks.ErrPlanRejected) || !strings.Contains(err.Error(), ReasonRestorePlanDropped) {
+		t.Fatalf("approve of the plan whose row was refused: %v, want tasks.ErrPlanRejected with the restore's reason", err)
 	}
 }
 

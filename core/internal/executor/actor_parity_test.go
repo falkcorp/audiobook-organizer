@@ -1,7 +1,7 @@
 // file: core/internal/executor/actor_parity_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 6b2d9f40-1c83-4e75-a9d6-3f0e8a7c5b12
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -179,9 +179,9 @@ func TestImportedActor_RightsAgainstHEAD(t *testing.T) {
 						var core bool
 						switch op {
 						case opCancel:
-							core = !isErr(h.x.Cancel(ctx, tasks.RunID(id)), ErrNotPermitted)
+							core = !isErr(h.x.Cancel(ctx, tasks.RunID(id)), tasks.ErrNotPermitted)
 						case opDiscard:
-							core = !isErr(h.x.Discard(ctx, tasks.RunID(id)), ErrNotPermitted)
+							core = !isErr(h.x.Discard(ctx, tasks.RunID(id)), tasks.ErrNotPermitted)
 						case opView:
 							_, err := h.x.Get(ctx, tasks.RunID(id))
 							core = err == nil

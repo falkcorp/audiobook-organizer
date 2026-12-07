@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/start_test.go
-// version: 1.1.0
+// version: 1.1.1
 // guid: 99faaab6-513a-4a2b-b858-934b54651a82
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -280,7 +280,7 @@ func TestStart_RefusesAndMaps(t *testing.T) {
 			status int
 			code   string
 		}{
-			{executor.ErrNotPermitted, 403, "tasks.actor_not_permitted"},
+			{tasks.ErrNotPermitted, 403, "tasks.actor_not_permitted"},
 			{executor.ErrInvalidPriority, 422, "tasks.invalid_priority"},
 			{executor.ErrPlanRequired, 422, "tasks.plan_required"},
 			{executor.ErrApprovalRequired, 422, "tasks.approval_required"},

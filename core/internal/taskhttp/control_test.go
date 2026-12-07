@@ -1,7 +1,7 @@
 // file: core/internal/taskhttp/control_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 3b59f28b-7bb8-4285-b43e-2e7ed3a77861
-// last-edited: 2026-12-05
+// last-edited: 2026-12-07
 
 package taskhttp
 
@@ -157,9 +157,9 @@ func TestApprove_RejectAndBody(t *testing.T) {
 			code   string
 		}{
 			{executor.ErrHeld, 409, "tasks.held"},
-			{executor.ErrPlanTooOld, 409, "tasks.plan_too_old"},
-			{executor.ErrPlanDecided, 409, "tasks.plan_decided"},
-			{executor.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
+			{tasks.ErrPlanTooOld, 409, "tasks.plan_too_old"},
+			{tasks.ErrPlanDecided, 409, "tasks.plan_decided"},
+			{tasks.ErrRowNotInPlan, 422, "tasks.row_not_in_plan"},
 		} {
 			g := newRig(t)
 			planRun(g, "run-plan")
@@ -355,7 +355,7 @@ func TestCancel(t *testing.T) {
 	t.Run("executor refusal", func(t *testing.T) {
 		g := newRig(t)
 		g.client.add(view("run-1", kindSweep, tasks.StateRunning, "bruce"))
-		g.client.failWith("Cancel", executor.ErrNotPermitted)
+		g.client.failWith("Cancel", tasks.ErrNotPermitted)
 		wantProblem(t, g.do(cancel("run-1", session("vicki", scopeSee))), 403, "tasks.actor_not_permitted")
 		if len(g.aud.recorded) != 0 {
 			t.Fatal("a refused cancel was recorded as a success")

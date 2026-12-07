@@ -1,7 +1,7 @@
 // file: core/internal/executor/finish_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: c41f8d27-6a0b-4e93-b5d8-0f3a7e92c614
-// last-edited: 2026-11-22
+// last-edited: 2026-12-07
 
 package executor
 
@@ -614,8 +614,8 @@ func TestFinishOnly_KeepsTheDecidePermissionGate(t *testing.T) {
 		withPrincipal(o)
 	}
 	h, id := interruptedArchive(t, edit, second)
-	if err := h.x.Decide(asUser("joker", "arkham:run"), id, tasks.DecideFinish); !errors.Is(err, ErrNotPermitted) {
-		t.Fatalf("decide finish without the scope: %v, want ErrNotPermitted", err)
+	if err := h.x.Decide(asUser("joker", "arkham:run"), id, tasks.DecideFinish); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Fatalf("decide finish without the scope: %v, want tasks.ErrNotPermitted", err)
 	}
 	if r := h.get(id); r.State != tasks.StateAwaitingDecision || r.FinishOnly {
 		t.Fatalf("a refused decision left the run %s (finish-only %v)", r.State, r.FinishOnly)
