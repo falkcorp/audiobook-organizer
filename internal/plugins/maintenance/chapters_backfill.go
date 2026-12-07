@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/chapters_backfill.go
-// version: 1.9.3
+// version: 1.9.4
 // guid: 5d3b7e14-9c62-4a8f-b0d7-2e6194af8c35
-// last-edited: 2026-11-14
+// last-edited: 2026-12-07
 
 // Package maintenance — op maintenance.chapters-backfill.
 //
@@ -69,7 +69,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -80,7 +79,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/chaptersource"
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
 )
 
@@ -251,58 +249,6 @@ const (
 		"book_ids cohort — a stored timeline can be wrong, and every reader here tests only that it exists."
 )
 
-func (p *Plugin) chaptersBackfillDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:          t6g2ChaptersBackfillID,
-		Preview:     sdk.PreviewSpec{Params: chaptersBackfillParams{}},
-		Liveness:    sdk.LivenessRunItems,
-		Plugin:      "maintenance",
-		DisplayName: t6g2ChaptersBackfillTitle,
-		Description: t6g2ChaptersBackfillHelp,
-		// ResumeRestart, not Drop. This op has the longest Timeout in the
-		// codebase (24h) and re-enumerates the whole library, so an interrupted
-		// run used to throw away a day of ffprobe work. Every item is
-		// self-contained — it probes and persists inside the item function and
-		// accumulates nothing that a later phase consumes — and it is
-		// explicitly idempotent, skipping any book that already has stored
-		// chapters. Those two properties are what make a watermark safe here;
-		// they are exactly what maintenance.duration-backfill lacks, which is
-		// why that op stays on Drop.
-		//
-		// The overwrite parameter removes the skip, so re-reading this comment
-		// literally it no longer holds for such a run. The watermark is still
-		// safe there for a different reason: a re-probe of the same container
-		// yields the same markers, so a book re-processed after a restart is
-		// written the identical timeline it was written before. Idempotency is
-		// the property that matters, and overwrite preserves it; the skip was
-		// only ever the cheap way of achieving it. Overwrite is additionally
-		// confined to an explicit book_ids cohort, which bounds any re-work to
-		// the size of that list.
-		ResumePolicy:    sdk.ResumeRestart,
-		DefaultPriority: sdk.PriorityLow,
-		// This key serialises chapters-backfill with itself only: no other op
-		// declares it (probe-directory-books' own key is
-		// maintenance.relink-unlinked-books), so it shares no lane with the
-		// other whole-library probe op despite the name.
-		ConcurrencyKey: "maintenance.probe-directory-books",
-		Cancellable:    true,
-		Isolate:        false,
-		Timeout:        24 * time.Hour,
-		// No Writes resources declared: this op writes only the chapters:
-		// keyspace, never a Book or BookFile row, so the dispatcher's write-set
-		// gate has nothing to serialize it against. Declaring ResBooks here
-		// would misdescribe it and needlessly block it behind every book writer.
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead,
-			sdk.CapLibraryWrite,
-			sdk.CapFilesRead,
-			sdk.CapFilesExecute,
-			sdk.CapSubprocessSpawn,
-		},
-		Run: p.runChaptersBackfill,
-	}
-}
-
 // chaptersBackfillCounters is the run tally. Every field is touched from
 // multiple RunItems workers, so all of them are atomic rather than
 // mutex-guarded — there is no invariant spanning two counters that would need
@@ -368,20 +314,6 @@ func (c *chaptersBackfillCounters) summary(apply bool) string {
 		c.noChapters.Load(), c.probeFailed.Load(), c.persistFailed.Load(),
 		c.recoveredViaBook.Load(),
 	)
-}
-
-func (p *Plugin) runChaptersBackfill(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	params := chaptersBackfillParams{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	env := headT6G2Wire(headT6G2Env(p, reporter), p, p.deps.OpsStore())
-	env.Checkpoint = reporter.Checkpoint
-	env.Items = headT6G2Items(reporter, runtime.NumCPU())
-	_, err := runChaptersBackfillCore(ctx, params, env)
-	return err
 }
 
 // runChaptersBackfillCore is the body shared by HEAD's shell and the native

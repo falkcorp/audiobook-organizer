@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/write_back.go
-// version: 1.3.1
+// version: 1.3.2
 // guid: d0e1f2a3-b4c5-6789-3456-901234567890
 // last-edited: 2026-12-07
 
@@ -8,7 +8,6 @@ package maintenance
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -16,8 +15,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/operations"
 	"github.com/falkcorp/audiobook-organizer/internal/tagger"
-
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 )
 
 // bulk-write-back = ResumeRequeue (it was ResumeAsk until 2026-12-07): write-back
@@ -43,40 +40,6 @@ const bulkWriteBackKind = tasks.Kind("books.maintenance.bulk-write-back")
 // row is in the shared table).
 type bulkWriteBackWriter interface {
 	RunBulkWriteBack(ctx context.Context, opID string, bookIDs []string, doRename bool, startIdx int, progress operations.ProgressReporter) error
-}
-
-func (p *Plugin) bulkWriteBackDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.bulk-write-back",
-		Liveness:        sdk.LivenessManual,
-		Plugin:          "maintenance",
-		DisplayName:     "Bulk write-back",
-		Description:     bulkWriteBackHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityNormal,
-		ConcurrencyKey:  "maintenance.bulk-write-back",
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         240 * time.Minute,
-		Schedule:        nil,
-		Capabilities: []sdk.Capability{
-			sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead, sdk.CapFilesWrite,
-		},
-		Run: p.runBulkWriteBack,
-	}
-}
-
-func (p *Plugin) runBulkWriteBack(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-	var params BulkWriteBackParams
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &params); err != nil {
-			return fmt.Errorf("invalid params: %w", err)
-		}
-	}
-	env := bulkWriteBackEnv{t6g7Env: t6g7HeadEnv(reporter, true), Writer: p.deps, Hold: p.t6g7HeadHold(reporter)}
-	// HEAD hands the server the id the run's context carries, not the reporter's.
-	env.OpID = ctxOpID(ctx)
-	return bulkWriteBackCore(ctx, params, env)
 }
 
 // bulkWriteBackEnv is what the core takes from its shell.

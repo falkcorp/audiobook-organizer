@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/recover_missing_files.go
-// version: 1.15.6
+// version: 1.15.7
 // guid: 4e8b1d27-9a3c-4f60-bb15-7c2e9d84a013
 // last-edited: 2026-12-07
 
@@ -71,11 +71,9 @@ import (
 	"github.com/falkcorp/mediacore/tasks"
 
 	"github.com/falkcorp/audiobook-organizer/internal/appdirs"
-	"github.com/falkcorp/audiobook-organizer/internal/auth"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/fileops"
 	"github.com/falkcorp/audiobook-organizer/internal/pathutil"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 	"github.com/falkcorp/mediacore/library"
@@ -236,77 +234,6 @@ const recoverMissingFilesHelp = "For book_file rows whose bytes are gone and who
 	"missing-file-repoint FIRST. Default dry-run; pass {\"apply\": true} to write. On apply it " +
 	"cooperatively stands the library scanner down for the write phase (PR #3080) and re-stats each " +
 	"candidate before writing, so a concurrent scan can no longer clobber the rewrite."
-
-func (p *Plugin) recoverMissingFilesDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              "maintenance.recover-missing-files",
-		Preview:         sdk.PreviewSpec{Params: recoverMissingParams{}},
-		DisplayName:     "Recover missing book files by size match",
-		Description:     recoverMissingFilesHelp,
-		DefaultPriority: sdk.PriorityLow,
-		// Its OWN ConcurrencyKey, like every maintenance op. Its Writes (below) do not
-		// gate library.scan, which declares none (Gate 3b is Writes∩Writes); the
-		// scan/apply interlock is the runtime scan stand-down — see the SCAN INTERLOCK
-		// note up top.
-		ConcurrencyKey: "maintenance.recover-missing-files",
-		// Declared write-set (dispatcher Gate 3b): never runs beside another op
-		// that rewrites book_file rows, e.g. maintenance.fs-regroup-xml, which
-		// looks a path up and then creates a row for it.
-		Writes: []sdk.Resource{sdk.ResBookFiles},
-		// ResumeRequeue, matching the other missing-file ops: an apply interrupted by a
-		// restart re-runs from the start. That is safe (a repointed row is no longer
-		// missing, so it is simply not selected again); the cost is the inventory walk.
-		ResumePolicy: sdk.ResumeRequeue,
-		// LivenessRunItems: the stat sweep and the write phase both go through
-		// registry.RunItems, which stamps progress per item. The inventory walk BETWEEN
-		// them is not a RunItems phase, so it emits reporter.UpdateProgress itself every
-		// recoverWalkProgressEvery files — the watchdog reads lastProgressAt regardless of
-		// which phase stamped it, so that keeps a heavy walk from tripping never_reported.
-		Liveness: sdk.LivenessRunItems,
-		// CapFilesRead/Write are for the opt-in reflinkOutside (Branch B) path, which reads a
-		// source file and clones it back into the tree. Branch A (in-tree repoint) writes only
-		// the DB, but the capability set is static per def, so both are declared regardless.
-		Capabilities: []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite, sdk.CapFilesRead, sdk.CapFilesWrite},
-		// Declared explicitly, not left to the default: the retired
-		// repair-missing-files job (04-P14e) was gated on settings.manage, and the
-		// generic operations endpoint already holds a def with no Permissions to
-		// settings.manage (defPermissionsHeld), so declaring it changes no effective
-		// access; it just states the gate on the def itself.
-		Permissions: []auth.Permission{auth.PermSettingsManage},
-		// 4h, the retired job's budget (maintenance.DefaultPolicy). The undeclared
-		// default is 120 minutes, which would be a regression for the job's callers on
-		// a full-library pass over a NAS. LivenessRunItems is a stall watchdog, not a
-		// run-length bound, so it does not substitute for this.
-		Timeout: 4 * time.Hour,
-		Run: func(ctx context.Context, raw json.RawMessage, reporter sdk.Reporter) error {
-			return p.runRecoverMissingFiles(ctx, raw, reporter)
-		},
-	}
-}
-
-func (p *Plugin) runRecoverMissingFiles(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params recoverMissingParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("recover-missing-files: decode params: %w", err)
-		}
-	}
-	env := recoverMissingFilesEnv{
-		t6g6Env: t6g6HeadEnv(reporter, params.Apply),
-		RootDir: p.deps.RootDir,
-		ResolveReport: func(explicit string) (string, error) {
-			return p.resolveReportPath(explicit, opReportFileName(reporter, "recover-missing-files"))
-		},
-	}
-	env.StandDown = t6g6HeadStandDown(p.deps, reporter)
-	// A nil OpsStore leaves the env's store and writer nil (a typed-nil adapter
-	// would hide it), so the core's "database not initialized" check still fires.
-	if store := p.deps.OpsStore(); store != nil {
-		env.Store = t6g6HeadStore{OpsStore: store}
-		env.Writer = store
-	}
-	return recoverMissingFilesCore(ctx, params, env)
-}
 
 // recoverMissingFilesKind is rule R3's kind for the def above.
 const recoverMissingFilesKind = tasks.Kind("books.maintenance.recover-missing-files")

@@ -1,5 +1,5 @@
 // file: internal/plugins/maintenance/repair_merged_user_state.go
-// version: 1.1.8
+// version: 1.1.9
 // guid: 8d4b2f67-1a9e-4c35-b7d0-9e6f3a2c1b58
 // last-edited: 2026-12-07
 
@@ -43,7 +43,6 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
 	"github.com/falkcorp/audiobook-organizer/internal/syncapi/progress"
-	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 
 	"github.com/falkcorp/audiobook-organizer/pkg/ops"
 )
@@ -58,48 +57,6 @@ type repairMergedUserStateParams struct {
 // repairMergedUserStateHelp is the def's Description, which the native kind
 // carries as its Help.
 const repairMergedUserStateHelp = "Finds listening state (position, finished, progress, last played, hide flag, bookmarks) still stored under merged-away or deleted books whose surviving book is known, and moves it onto the survivor with the merge conflict rule (finished sticky, newest position wins, last played = max, hide kept). Also completes the pending-repair records a failed merge left. Preview by default; apply=true moves. pending_only=true limits it to those records."
-
-func (p *Plugin) repairMergedUserStateDef() sdk.OperationDef {
-	return sdk.OperationDef{
-		ID:              merge.UserStateRepairOpID,
-		Preview:         sdk.PreviewSpec{Params: repairMergedUserStateParams{}},
-		Liveness:        sdk.LivenessNone,
-		ProgressTimeout: 30 * time.Minute,
-		Plugin:          "maintenance",
-		DisplayName:     "Repair user state stranded by merges",
-		Description:     repairMergedUserStateHelp,
-		ResumePolicy:    sdk.ResumeRequeue,
-		DefaultPriority: sdk.PriorityLow,
-		ConcurrencyKey:  merge.UserStateRepairOpID,
-		Cancellable:     true,
-		Isolate:         false,
-		Timeout:         30 * time.Minute,
-		Capabilities:    []sdk.Capability{sdk.CapLibraryRead, sdk.CapLibraryWrite},
-		Run:             p.runRepairMergedUserState,
-	}
-}
-
-func (p *Plugin) runRepairMergedUserState(ctx context.Context, rawParams json.RawMessage, reporter sdk.Reporter) error {
-	var params repairMergedUserStateParams
-	if len(rawParams) > 0 {
-		if err := json.Unmarshal(rawParams, &params); err != nil {
-			return fmt.Errorf("parse params: %w", err)
-		}
-	}
-	return p.repairMergedUserState(ctx, params, reporter)
-}
-
-func (p *Plugin) repairMergedUserState(ctx context.Context, params repairMergedUserStateParams, reporter sdk.Reporter) error {
-	env := repairMergedUserStateEnv{t6g6Env: t6g6HeadEnv(reporter, params.Apply)}
-	// A nil store leaves the env's halves nil (a typed-nil adapter would hide it),
-	// so the core's "no store" check still fires.
-	if store := p.deps.MergeUserStateStore(); store != nil {
-		h := t6g6HeadUserState{UserStateRepairStore: store}
-		env.Store, env.Writer = h, h
-	}
-	_, err := repairMergedUserStateCore(ctx, params, env)
-	return err
-}
 
 // repairMergedUserStateKind is rule R3's kind for the def above.
 const repairMergedUserStateKind = tasks.Kind("books." + merge.UserStateRepairOpID)
@@ -317,35 +274,6 @@ func t6g6ComposeUserState(r repairMergedUserStateReads, w repairMergedUserStateW
 		return t6g6UsStamp{base, tw}
 	}
 	return base
-}
-
-// t6g6HeadUserState is HEAD's store for the pass: the plugin's one
-// merge.UserStateRepairStore, which is both halves. Its capability getters are
-// the merge package's own probes, which look through a store decorator.
-type t6g6HeadUserState struct{ merge.UserStateRepairStore }
-
-func (h t6g6HeadUserState) UserStateSyncReads() (t6g6SyncReads, bool) {
-	s := database.AsSyncIdentityStore(h.UserStateRepairStore)
-	return s, s != nil
-}
-
-func (h t6g6HeadUserState) UserStateBookmarkReads() (t6g6BookmarkReads, bool) {
-	s := database.AsBookmarkStore(h.UserStateRepairStore)
-	return s, s != nil
-}
-
-func (h t6g6HeadUserState) UserStateSyncWrites() (t6g6SyncWrites, bool) {
-	s := database.AsSyncIdentityStore(h.UserStateRepairStore)
-	return s, s != nil
-}
-
-func (h t6g6HeadUserState) UserStateBookmarkWrites() (t6g6BookmarkWrites, bool) {
-	s := database.AsBookmarkCopier(h.UserStateRepairStore)
-	return s, s != nil
-}
-
-func (h t6g6HeadUserState) UserStateTimestampWriter() (database.UserPositionTimestampWriter, bool) {
-	return database.AsCapability[database.UserPositionTimestampWriter](h.UserStateRepairStore)
 }
 
 // repairMergedUserStateEnv is what the core takes from its shell.

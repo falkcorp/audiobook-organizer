@@ -6,10 +6,11 @@
 package maintenance_test
 
 import (
-	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
-	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 	"slices"
 	"testing"
+
+	"github.com/falkcorp/audiobook-organizer/internal/books/taskmanage"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 
 	"github.com/stretchr/testify/require"
 
