@@ -1,7 +1,7 @@
 // file: internal/scanner/partial_downloads_resume_test.go
-// version: 1.0.0
+// version: 2.0.0
 // guid: 4a7d1e92-b603-4c85-9d2f-8e51c0a3f764
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 package scanner
 
@@ -30,17 +30,12 @@ func (s *dirtyFoldersStore) GetDirtyBookFoldersContext(context.Context) ([]strin
 	return s.dirty, nil
 }
 
-// The resume checkpoint is an index into the folder list, vouched for by a
-// fingerprint of the folders up to it (ScanCheckpoint). A folder that is an
-// unfinished torrent's content is skipped inside the loop, not removed from the
-// list, so the index and the fingerprint keep describing the same folders.
+// A folder that is an unfinished torrent's content is skipped inside the loop
+// and checkpointed as done. Resuming at a cursor past it scans the later folder
+// and never walks the torrent folder.
 //
-// List here: [import path, torrent folder (unfinished), later folder]. Resuming
-// at index 2 with the fingerprint of that list must scan the later folder; with
-// the torrent folder removed from the list the list would have 2 entries and
-// index 2 would run past the end (or, with the fingerprint recomputed over the
-// shorter list, be discarded and restart from the first folder).
-func TestPerformScan_ResumeIndexSurvivesAnUnfinishedFolderInTheList(t *testing.T) {
+// List here (sorted): [import path, torrent folder (unfinished), later folder].
+func TestPerformScan_ResumeCursorPastAnUnfinishedFolder(t *testing.T) {
 	st, root := installDirtyFoldersStore(t, "Hush", "Knightfall")
 	unfinished, later := filepath.Join(root, "Hush"), filepath.Join(root, "Knightfall")
 	touch(t, unfinished, "01.mp3")
@@ -50,13 +45,11 @@ func TestPerformScan_ResumeIndexSurvivesAnUnfinishedFolderInTheList(t *testing.T
 	installUnfinished(t, func(context.Context) ([]string, error) { return []string{unfinished}, nil })
 	ss := NewScanService(st)
 
-	list := []string{root, unfinished, later}
 	var mu sync.Mutex
 	var checkpoints []ScanCheckpoint
 	rec := newLevelRecorder()
 	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
-		ResumeFolderIdx:          2,
-		ResumeFoldersFingerprint: fingerprintAt(folderPrefixFingerprints(list), 2),
+		ResumeFolderPath: later,
 		Checkpoint: func(c ScanCheckpoint) {
 			mu.Lock()
 			checkpoints = append(checkpoints, c)
@@ -64,23 +57,19 @@ func TestPerformScan_ResumeIndexSurvivesAnUnfinishedFolderInTheList(t *testing.T
 		},
 	}, rec))
 
-	assert.False(t, anyContains(rec.infoLines(), "Discarding scan checkpoint"),
-		"the fingerprint of the intact list must be accepted: %v", rec.infoLines())
 	assert.True(t, anyContains(rec.infoLines(), "Scanning folder: "+later),
-		"the folder at the resume index must be scanned; log: %v", rec.infoLines())
+		"the folder at the cursor must be scanned; log: %v", rec.infoLines())
 	assert.False(t, anyContains(rec.infoLines(), "Scanning folder: "+unfinished), "the unfinished torrent's folder is not walked")
-	assert.True(t, anyContains(rec.infoLines(), "skipping folder 1/3"), "the list still has 3 entries: %v", rec.infoLines())
+	assert.True(t, anyContains(rec.infoLines(), "skipped 2 finished folders"), "%v", rec.infoLines())
 	mu.Lock()
 	defer mu.Unlock()
 	require.NotEmpty(t, checkpoints)
-	last := checkpoints[len(checkpoints)-1]
-	assert.Equal(t, 3, last.FolderIdx, "the last folder finished at its own index")
-	assert.Equal(t, fingerprintAt(folderPrefixFingerprints(list), 3), last.FoldersFingerprint)
+	assert.Equal(t, ScanCheckpoint{FolderPath: doneCursor(later)}, checkpoints[len(checkpoints)-1], "the last folder finished")
 }
 
-// A skipped folder is recorded as completed, with the fingerprint of the
-// unmodified list, and that checkpoint is accepted by a later resume: a restart
-// after a deploy neither waits on the folder nor discards the position.
+// A skipped folder is recorded as completed, and that checkpoint is accepted by
+// a later resume: a restart after a deploy neither waits on the folder nor
+// discards the position.
 func TestPerformScan_SkippedFolderAdvancesTheCheckpointAndItRoundTrips(t *testing.T) {
 	st, root := installDirtyFoldersStore(t, "Hush")
 	unfinished := filepath.Join(root, "Hush")
@@ -93,18 +82,16 @@ func TestPerformScan_SkippedFolderAdvancesTheCheckpointAndItRoundTrips(t *testin
 	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
 		Checkpoint: func(c ScanCheckpoint) { got = append(got, c) },
 	}, rec))
-	list := []string{root, unfinished}
-	want := ScanCheckpoint{FolderIdx: 2, FoldersFingerprint: fingerprintAt(folderPrefixFingerprints(list), 2)}
-	assert.Contains(t, got, want, "folder index 1 (the torrent folder) is checkpointed as done: %v", got)
+	want := ScanCheckpoint{FolderPath: doneCursor(unfinished)}
+	assert.Contains(t, got, want, "the torrent folder is checkpointed as done: %v", got)
 	assert.False(t, anyContains(rec.infoLines(), "Scanning folder: "+unfinished),
 		"the torrent's folder is skipped before any walk of it starts: %v", rec.infoLines())
 
-	// Feed that checkpoint back: it describes this run's list, so it is kept.
+	// Feed that checkpoint back: it is kept, and everything up to it is skipped.
 	rec2 := newLevelRecorder()
-	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{
-		ResumeFolderIdx: want.FolderIdx, ResumeFoldersFingerprint: want.FoldersFingerprint,
-	}, rec2))
+	require.NoError(t, ss.PerformScan(context.Background(), &ScanRequest{ResumeFolderPath: want.FolderPath}, rec2))
 	assert.False(t, anyContains(rec2.infoLines(), "Discarding scan checkpoint"), "%v", rec2.infoLines())
+	assert.False(t, anyContains(rec2.infoLines(), "Scanning folder: "), "every folder is already done: %v", rec2.infoLines())
 }
 
 // installDirtyFoldersStore installs the startup-only stub with an import path

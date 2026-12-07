@@ -1,7 +1,7 @@
 // file: internal/server/library_core_ops.go
-// version: 1.16.3
+// version: 1.17.0
 // guid: 3c4d5e6f-7a8b-9c0d-1e2f-3a4b5c6d7e8f
-// last-edited: 2026-12-03
+// last-edited: 2026-12-07
 
 // library_core_ops registers the scan, organize, and transcode OperationDefs
 // that previously went through the legacy BridgeQueue.
@@ -120,11 +120,13 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		//
 		// This now genuinely continues mid-scan. resumeRestart() merges the saved
 		// checkpoint blob into params; scanner.LibraryScanParams carries matching
-		// resume_folder_idx / resume_item_offset / resume_folders_fingerprint
-		// fields (the fingerprint is what lets the scan refuse an index that was
-		// counted against a different folder list), and the scan path calls
+		// resume_folder_path / resume_item_offset fields, and the scan path calls
 		// Checkpoint() after every completed chunk of books and every completed
-		// folder.
+		// folder. The position is a folder PATH in the sorted folder list, not an
+		// index: until 2026-12-07 it was an index guarded by a folder-list hash,
+		// and because the list changes on every production run (organize moves
+		// books, dirty folders come and go) the guard discarded nearly every
+		// checkpoint and the scan restarted from the first folder.
 		//
 		// Until 2026-08-17 this comment read "⚠️ THIS RE-RUNS THE SCAN FROM THE
 		// START" — accurate at the time, because nothing in the scan path called
@@ -141,7 +143,7 @@ func (s *Server) libraryScanDef() opsregistry.OperationDef {
 		// being QUEUED behind the first, and the enqueue-time dedupe that would
 		// have caught it compares params BYTE-FOR-BYTE. That comparison cannot
 		// hold for this def: ResumeRestart above merges the saved checkpoint
-		// (resume_folder_idx / resume_item_offset) into the row's params, so the
+		// (resume_folder_path / resume_item_offset) into the row's params, so the
 		// moment a scan has resumed even once its params no longer match a fresh
 		// enqueue's. Every subsequent trigger logs "params differ — queueing a
 		// second run" and stacks a duplicate. Observed on prod 2026-09-08: one
@@ -216,9 +218,9 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 	}
 	logger.InfoCtx(ctx, "library scan starting", "folder_path", folderPath)
 
-	if p.ResumeFolderIdx > 0 || p.ResumeItemOffset > 0 {
+	if p.ResumeFolderPath != "" || p.ResumeItemOffset > 0 {
 		logger.InfoCtx(ctx, "library scan resuming from checkpoint",
-			"folder_idx", p.ResumeFolderIdx, "item_offset", p.ResumeItemOffset)
+			"folder_path", p.ResumeFolderPath, "item_offset", p.ResumeItemOffset)
 	}
 
 	// SetResult REPLACES the result payload and two callbacks below write
@@ -237,12 +239,11 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 	}
 
 	scanReq := &scanner.ScanRequest{
-		FolderPath:               p.FolderPath,
-		ForceUpdate:              p.ForceUpdate,
-		IncludeRootDir:           p.IncludeRootDir,
-		ResumeFolderIdx:          p.ResumeFolderIdx,
-		ResumeItemOffset:         p.ResumeItemOffset,
-		ResumeFoldersFingerprint: p.ResumeFoldersFingerprint,
+		FolderPath:       p.FolderPath,
+		ForceUpdate:      p.ForceUpdate,
+		IncludeRootDir:   p.IncludeRootDir,
+		ResumeFolderPath: p.ResumeFolderPath,
+		ResumeItemOffset: p.ResumeItemOffset,
 		Checkpoint: func(cp scanner.ScanCheckpoint) {
 			// Errors are deliberately swallowed: a checkpoint is an
 			// optimisation for the NEXT run, and failing the scan
@@ -250,9 +251,8 @@ func libraryScanCore(ctx context.Context, p scanner.LibraryScanParams, env libra
 			// working scan for a lost one.
 			if env.Checkpoint != nil {
 				_ = env.Checkpoint(scanner.LibraryScanCheckpoint{
-					ResumeFolderIdx:          cp.FolderIdx,
-					ResumeItemOffset:         cp.ItemOffset,
-					ResumeFoldersFingerprint: cp.FoldersFingerprint,
+					ResumeFolderPath: cp.FolderPath,
+					ResumeItemOffset: cp.ItemOffset,
 				})
 			}
 		},
@@ -346,7 +346,7 @@ func libraryScanRun(rc *tasks.RC, kind tasks.Kind, deps t7Deps, p scanner.Librar
 	if ok, rerr := rc.Restore(&ck); rerr != nil {
 		return nil, fmt.Errorf("%s: restore checkpoint: %w", kind, rerr)
 	} else if ok {
-		p.ResumeFolderIdx, p.ResumeItemOffset, p.ResumeFoldersFingerprint = ck.ResumeFolderIdx, ck.ResumeItemOffset, ck.ResumeFoldersFingerprint
+		p.ResumeFolderPath, p.ResumeItemOffset = ck.ResumeFolderPath, ck.ResumeItemOffset
 	}
 	w, err := t7NewWriter(kind, deps, rc)
 	if err != nil {
