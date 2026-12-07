@@ -1,7 +1,7 @@
 // file: core/internal/executor/fold_checked_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 8f2d6b41-0c7e-4a35-9d18-5e3b7a1c42f6
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -124,7 +124,7 @@ func (f *foldTree) finish(t *testing.T, ids ...tasks.RunID) {
 }
 
 // judged asserts which of the two children the run's own body got admitted: the
-// rc.Enqueue error of the admitted ones is nil, the others carry ErrNotPermitted.
+// rc.Enqueue error of the admitted ones is nil, the others carry tasks.ErrNotPermitted.
 func (f *foldTree) judged(t *testing.T, id tasks.RunID, who string, admitted ...tasks.Kind) {
 	t.Helper()
 	f.mu.Lock()
@@ -141,8 +141,8 @@ func (f *foldTree) judged(t *testing.T, id tasks.RunID, who string, admitted ...
 		switch err := errs[k]; {
 		case want && err != nil:
 			t.Errorf("%s: run %s: enqueue of %s = %v, want admitted", who, id, k, err)
-		case !want && !isErr(err, ErrNotPermitted):
-			t.Errorf("%s: run %s: enqueue of %s = %v, want ErrNotPermitted", who, id, k, err)
+		case !want && !isErr(err, tasks.ErrNotPermitted):
+			t.Errorf("%s: run %s: enqueue of %s = %v, want tasks.ErrNotPermitted", who, id, k, err)
 		}
 	}
 }
@@ -621,8 +621,8 @@ func TestFold_APersonMeetsTheScheduledRun(t *testing.T) {
 		f := newFoldTree(t, tasks.DedupePolicy{})
 		s := f.runningTick(t)
 		_, err := f.h.x.Start(asUser("selina", "core:system.manage", "core:audit.view"), foParent, tasks.StartRequest{Mode: tasks.ModeRequestLive})
-		if !isErr(err, ErrNotPermitted) {
-			t.Fatalf("start without the parent's Start scope = %v, want ErrNotPermitted", err)
+		if !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("start without the parent's Start scope = %v, want tasks.ErrNotPermitted", err)
 		}
 		if got := f.attaches(t, s.ID); len(got) != 0 {
 			t.Errorf("attach events = %+v, want none", got)
@@ -662,8 +662,8 @@ func TestFold_APersonMeetsTheScheduledRun(t *testing.T) {
 					t.Fatalf("attach = %+v, want %s", r, s.ID)
 				}
 			}
-			if err := f.h.x.Cancel(asUser("bruce", "core:audit.view"), s.ID); !isErr(err, ErrNotPermitted) {
-				t.Errorf("attached=%t: a person without the parent's Start canceling it = %v, want ErrNotPermitted", attach, err)
+			if err := f.h.x.Cancel(asUser("bruce", "core:audit.view"), s.ID); !isErr(err, tasks.ErrNotPermitted) {
+				t.Errorf("attached=%t: a person without the parent's Start canceling it = %v, want tasks.ErrNotPermitted", attach, err)
 			}
 			if err := f.h.x.Cancel(asUser("selina", append(holds("gotham:manage"), holdsEvery()...)...), s.ID); err != nil {
 				t.Errorf("attached=%t: the person holding Manage and Start canceling = %v, want nil", attach, err)

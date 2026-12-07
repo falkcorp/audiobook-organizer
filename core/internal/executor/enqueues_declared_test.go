@@ -1,7 +1,7 @@
 // file: core/internal/executor/enqueues_declared_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 2e8b5f13-9c47-4a60-b1d2-7f04a6c93e58
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -49,8 +49,8 @@ func TestEnqueues_SystemStartedRunEnqueuesOnlyWhatItDeclares(t *testing.T) {
 		enqueue(r, "gotham.sibling")
 		scheduledParent(t, r)
 		res := r.results()
-		if len(res) != 1 || !isErr(res[0].err, ErrNotPermitted) {
-			t.Fatalf("a system-started parent's enqueue of an undeclared kind: %+v, want ErrNotPermitted", res)
+		if len(res) != 1 || !isErr(res[0].err, tasks.ErrNotPermitted) {
+			t.Fatalf("a system-started parent's enqueue of an undeclared kind: %+v, want tasks.ErrNotPermitted", res)
 		}
 		if msg := res[0].err.Error(); !strings.Contains(msg, "Enqueues") || !strings.Contains(msg, "gotham.sibling") {
 			t.Errorf("the refusal reads %q, want it to name Enqueues and gotham.sibling", msg)
@@ -85,8 +85,8 @@ func TestEnqueues_SystemStartedRunEnqueuesOnlyWhatItDeclares(t *testing.T) {
 		r.mu.Lock()
 		got := r.chainErr
 		r.mu.Unlock()
-		if !isErr(got, ErrNotPermitted) || !strings.Contains(got.Error(), "Enqueues") {
-			t.Fatalf("a child of a system-started run enqueuing an undeclared kind: %v, want ErrNotPermitted naming Enqueues", got)
+		if !isErr(got, tasks.ErrNotPermitted) || !strings.Contains(got.Error(), "Enqueues") {
+			t.Fatalf("a child of a system-started run enqueuing an undeclared kind: %v, want tasks.ErrNotPermitted naming Enqueues", got)
 		}
 	})
 }

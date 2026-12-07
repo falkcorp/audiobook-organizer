@@ -1,7 +1,7 @@
 // file: core/internal/executor/batchpoll_start_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: b4e07c9a-52d1-4f38-8a6e-1d93c70f25b8
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -56,13 +56,13 @@ func TestBatchPollKind_StartRuleOverTheRealDefinition(t *testing.T) {
 	if err := start(all...); err != nil {
 		t.Errorf("a person holding the operator requirement: %v, want started", err)
 	}
-	if err := start("core:integrations.manage"); !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("core:integrations.manage alone: %v, want ErrNotPermitted", err)
+	if err := start("core:integrations.manage"); !errors.Is(err, tasks.ErrNotPermitted) {
+		t.Errorf("core:integrations.manage alone: %v, want tasks.ErrNotPermitted", err)
 	}
 	for _, drop := range all {
 		fewer := slices.DeleteFunc(slices.Clone(all), func(p rbac.Permission) bool { return p == drop })
-		if err := start(fewer...); !errors.Is(err, ErrNotPermitted) {
-			t.Errorf("the operator requirement without %s: %v, want ErrNotPermitted", drop, err)
+		if err := start(fewer...); !errors.Is(err, tasks.ErrNotPermitted) {
+			t.Errorf("the operator requirement without %s: %v, want tasks.ErrNotPermitted", drop, err)
 		}
 	}
 }

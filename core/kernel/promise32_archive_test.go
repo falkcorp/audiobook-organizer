@@ -1,7 +1,7 @@
 // file: core/kernel/promise32_archive_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 6d2f9a14-b3e7-4851-9c0a-17e5d8b4f392
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package kernel
 
@@ -157,7 +157,7 @@ func TestPromise32_AnArchivedPlanIsNotApprovableAfterARestore(t *testing.T) {
 	}
 	who := asHolding(t.Context(), p32Start, p32Approve)
 	err := rk.tasks.exec.Approve(who, planID, tasks.ApproveRequest{Rows: []string{"harley"}})
-	if !errors.Is(err, executor.ErrPlanRejected) || !strings.Contains(err.Error(), literal) {
+	if !errors.Is(err, tasks.ErrPlanRejected) || !strings.Contains(err.Error(), literal) {
 		t.Fatalf("Approve of the restored plan = %v, want ErrPlanRejected naming %q", err, literal)
 	}
 	for r, lerr := range rk.tasks.stores.Runs.List(t.Context(), tasks.RunQuery{}) {

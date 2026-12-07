@@ -1,7 +1,7 @@
 // file: core/internal/executor/restore_sweep_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: a47c13e9-5b82-4d06-8f1a-d96e0b3c7254
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -557,8 +557,8 @@ func TestApprove_APlanTheRestoreSweptIsRefusedWithItsReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := h.x.Approve(gordon, before, tasks.ApproveRequest{Rows: inmates})
-	if !isErr(err, ErrPlanRejected) || !strings.Contains(err.Error(), "dropped by a restore; run the preview again") {
-		t.Fatalf("approve of a plan from before the restore: %v, want ErrPlanRejected naming the restore", err)
+	if !isErr(err, tasks.ErrPlanRejected) || !strings.Contains(err.Error(), "dropped by a restore; run the preview again") {
+		t.Fatalf("approve of a plan from before the restore: %v, want tasks.ErrPlanRejected naming the restore", err)
 	}
 	if got, gerr := h.stores.Runs.Get(context.Background(), before); gerr != nil || got.Reason != "dropped by a restore; run the preview again" {
 		t.Errorf("the plan's listing reason = %q, %v", got.Reason, gerr)
@@ -585,8 +585,8 @@ func TestCheckPlan_ARecordFinishedInTheFutureIsRefused(t *testing.T) {
 	gordon := asUser("gordon", scopeApprov, scopeRun, scopeArkManage)
 	plan := h.plan()
 	skew.Store(int64(-time.Hour)) // the clock now reads an hour before the plan finished
-	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, ErrPlanInvalid) {
-		t.Fatalf("approve of a plan that finished an hour from now: %v, want ErrPlanInvalid", err)
+	if err := h.x.Approve(gordon, plan, tasks.ApproveRequest{Rows: inmates}); !isErr(err, tasks.ErrPlanInvalid) {
+		t.Fatalf("approve of a plan that finished an hour from now: %v, want tasks.ErrPlanInvalid", err)
 	}
 	if n := len(h.applyRuns(plan)); n != 0 {
 		t.Fatalf("%d apply runs of a plan from the future", n)

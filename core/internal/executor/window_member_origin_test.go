@@ -1,7 +1,7 @@
 // file: core/internal/executor/window_member_origin_test.go
-// version: 0.1.1
+// version: 0.1.2
 // guid: 7d21c6e8-4b93-4a50-9e07-1f58a3c0d6b2
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -156,8 +156,8 @@ func TestWindowMembers_OriginFollowsTheWindowRun(t *testing.T) {
 		}
 		// A kind the window starts that the person was NOT checked for (it joined
 		// after the start) is refused, flag or not.
-		if got := w.result("gotham.late"); !isErr(got.err, ErrNotPermitted) {
-			t.Errorf("a flagged member the person was not checked for: %v, want ErrNotPermitted", got.err)
+		if got := w.result("gotham.late"); !isErr(got.err, tasks.ErrNotPermitted) {
+			t.Errorf("a flagged member the person was not checked for: %v, want tasks.ErrNotPermitted", got.err)
 		}
 	})
 
@@ -166,8 +166,8 @@ func TestWindowMembers_OriginFollowsTheWindowRun(t *testing.T) {
 		// Holds the window's own requirement (core:tasks.manage) and gotham:run, not
 		// the flagged member's core:system.manage.
 		_, err := w.h.x.Start(asUser("harvey.dent", manageKey, "gotham:run"), nightly, tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerManual})
-		if !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a person without the flagged member's requirement starting the window: %v, want ErrNotPermitted", err)
+		if !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a person without the flagged member's requirement starting the window: %v, want tasks.ErrNotPermitted", err)
 		}
 	})
 
@@ -198,8 +198,8 @@ func TestWindowMembers_OriginFollowsTheWindowRun(t *testing.T) {
 			t.Errorf("a plain member of the older window run: %v, want started (it needs no exemption)", s.err)
 		}
 		for _, k := range []tasks.Kind{"gotham.flagged", "gotham.late"} {
-			if s := w.result(k); !isErr(s.err, ErrNotPermitted) {
-				t.Errorf("%s from a window record with no WindowChecked: %v, want ErrNotPermitted (fail closed)", k, s.err)
+			if s := w.result(k); !isErr(s.err, tasks.ErrNotPermitted) {
+				t.Errorf("%s from a window record with no WindowChecked: %v, want tasks.ErrNotPermitted (fail closed)", k, s.err)
 			}
 		}
 	})
@@ -220,8 +220,8 @@ func TestWindowMembers_OriginFollowsTheWindowRun(t *testing.T) {
 			t.Fatalf("the parent records origin %q, want %q (the cell needs a schedule-origin run that is no window)", got, recordedSchedule)
 		}
 		s := w.result("gotham.flagged")
-		if !isErr(s.err, ErrNotPermitted) {
-			t.Fatalf("a flagged kind started from inside a schedule-origin run that is no window: %v, want ErrNotPermitted", s.err)
+		if !isErr(s.err, tasks.ErrNotPermitted) {
+			t.Fatalf("a flagged kind started from inside a schedule-origin run that is no window: %v, want tasks.ErrNotPermitted", s.err)
 		}
 		if s.ref.ID != "" {
 			t.Errorf("the refused start still returned run %q", s.ref.ID)
@@ -249,8 +249,8 @@ func TestScheduleStager_NamingAParentFailsClosed(t *testing.T) {
 	}
 	t.Run("no run in the context", func(t *testing.T) {
 		ref, err := startNaming(context.Background(), "01GOTHAMWINDOWRUN")
-		if !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a start naming a parent from outside any run: %v, want ErrNotPermitted", err)
+		if !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a start naming a parent from outside any run: %v, want tasks.ErrNotPermitted", err)
 		}
 		if ref.ID != "" {
 			t.Errorf("the refused start returned run %q", ref.ID)
@@ -259,8 +259,8 @@ func TestScheduleStager_NamingAParentFailsClosed(t *testing.T) {
 	t.Run("the context names another run", func(t *testing.T) {
 		ctx := context.WithValue(context.Background(), runKey{}, runInfo{id: "01GOTHAMOTHERRUN", kind: nightly, origin: recordedSchedule})
 		_, err := startNaming(ctx, "01GOTHAMWINDOWRUN")
-		if !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a start naming a parent from inside a different run: %v, want ErrNotPermitted", err)
+		if !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a start naming a parent from inside a different run: %v, want tasks.ErrNotPermitted", err)
 		}
 	})
 	t.Run("the scheduler's own poll names no parent and is unchanged", func(t *testing.T) {
@@ -359,8 +359,8 @@ func TestWindowMembers_ChildrenOfAPersonWindowMemberAreJudgedOnStart(t *testing.
 		if got := h.get(win.ID).WindowChecked; !slices.Equal(got, []tasks.Kind{enqMember}) {
 			t.Fatalf("the window record's WindowChecked is %v, want the one member", got)
 		}
-		if err := enqueued(); !isErr(err, ErrNotPermitted) {
-			t.Fatalf("a member of a person-started window enqueueing a flagged kind: %v, want ErrNotPermitted", err)
+		if err := enqueued(); !isErr(err, tasks.ErrNotPermitted) {
+			t.Fatalf("a member of a person-started window enqueueing a flagged kind: %v, want tasks.ErrNotPermitted", err)
 		}
 	})
 }

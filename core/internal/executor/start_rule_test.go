@@ -1,7 +1,7 @@
 // file: core/internal/executor/start_rule_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 3b8e5d27-91c4-4f60-a2d8-7e1c0f94b6a5
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package executor
 
@@ -25,11 +25,11 @@ import (
 //   - a window starts with no caller only under the schedule origin.
 
 func isNoIdentity(err error) bool {
-	return isErr(err, ErrNotPermitted) && strings.Contains(err.Error(), "no caller identity")
+	return isErr(err, tasks.ErrNotPermitted) && strings.Contains(err.Error(), "no caller identity")
 }
 
 func isNoOrigin(err error) bool {
-	return isErr(err, ErrNotPermitted) && strings.Contains(err.Error(), "system actor with no origin")
+	return isErr(err, tasks.ErrNotPermitted) && strings.Contains(err.Error(), "system actor with no origin")
 }
 
 // TestStartRule_NoCallerIdentityIsRefused (R1): Client.Start with nothing that
@@ -47,7 +47,7 @@ func TestStartRule_NoCallerIdentityIsRefused(t *testing.T) {
 		{Mode: live, Actor: tasks.Actor{UserID: "selina", AuthMethod: "apikey"}},
 	} {
 		if _, err := h.x.Start(context.Background(), "gotham.watch", req); !isNoIdentity(err) {
-			t.Errorf("Start with no principal and Actor %+v: %v, want ErrNotPermitted (no caller identity)", req.Actor, err)
+			t.Errorf("Start with no principal and Actor %+v: %v, want tasks.ErrNotPermitted (no caller identity)", req.Actor, err)
 		}
 	}
 	if _, err := h.x.Start(asUser("bruce", "gotham:run"), "gotham.watch", tasks.StartRequest{Mode: live}); err != nil {
@@ -56,7 +56,7 @@ func TestStartRule_NoCallerIdentityIsRefused(t *testing.T) {
 
 	bare := newHarness(t, []tasks.Definition{taskDef("gotham.watch", okBody)}, func(o *Options) { o.Principal = nil })
 	if _, err := bare.x.Start(asAll(), "gotham.watch", tasks.StartRequest{Mode: live}); !isNoIdentity(err) {
-		t.Errorf("Start on an executor with no Principal resolver: %v, want ErrNotPermitted (no caller identity)", err)
+		t.Errorf("Start on an executor with no Principal resolver: %v, want tasks.ErrNotPermitted (no caller identity)", err)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestStartRule_SystemActorNeedsTheExecutorsVoucher(t *testing.T) {
 		for _, trig := range []tasks.Trigger{"", tasks.TriggerManual, tasks.TriggerSchedule, tasks.TriggerWindow, tasks.TriggerOutbox, tasks.TriggerParent} {
 			_, err := r.x.Start(context.Background(), "gotham.child", tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: trig, Actor: gothamSystem})
 			if !isNoOrigin(err) {
-				t.Errorf("Start naming gotham's system actor and Trigger %q: %v, want ErrNotPermitted (system actor with no origin)", trig, err)
+				t.Errorf("Start naming gotham's system actor and Trigger %q: %v, want tasks.ErrNotPermitted (system actor with no origin)", trig, err)
 			}
 		}
 	})
@@ -93,7 +93,7 @@ func TestStartRule_SystemActorNeedsTheExecutorsVoucher(t *testing.T) {
 		d := r.e.defs["gotham.child"]
 		other := starter{who: moduleChecker{Checker: holdsAll{}, module: "arkham"}}
 		if err := r.e.permitStart(d, gothamSystem, other); !isNoOrigin(err) {
-			t.Errorf("arkham's checker vouching for gotham's system actor: %v, want ErrNotPermitted (system actor with no origin)", err)
+			t.Errorf("arkham's checker vouching for gotham's system actor: %v, want tasks.ErrNotPermitted (system actor with no origin)", err)
 		}
 		own := starter{who: moduleChecker{Checker: holdsAll{}, module: "gotham"}}
 		if err := r.e.permitStart(d, gothamSystem, own); err != nil {
@@ -112,7 +112,7 @@ func TestStartRule_SystemActorNeedsTheExecutorsVoucher(t *testing.T) {
 			t.Errorf("origin %q, want %q", got, recordedSchedule)
 		}
 		if _, err := r.stageVia(r.x.(tasks.Stager), "gotham.child", tasks.TriggerSchedule); !isNoOrigin(err) {
-			t.Errorf("the plain executor staging as gotham's system actor: %v, want ErrNotPermitted (system actor with no origin)", err)
+			t.Errorf("the plain executor staging as gotham's system actor: %v, want tasks.ErrNotPermitted (system actor with no origin)", err)
 		}
 	})
 	t.Run("(c) an rc.Enqueue by a run is vouched for", func(t *testing.T) {
@@ -153,7 +153,7 @@ func TestStartRule_BooksKindForgedActor(t *testing.T) {
 	for _, trig := range []tasks.Trigger{"", tasks.TriggerManual, tasks.TriggerSchedule, tasks.TriggerOutbox} {
 		_, err := h.x.Start(context.Background(), "books.scan", tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: trig, Actor: booksSystem})
 		if !isNoOrigin(err) {
-			t.Errorf("a forged books system actor starting books.scan with Trigger %q: %v, want ErrNotPermitted (system actor with no origin)", trig, err)
+			t.Errorf("a forged books system actor starting books.scan with Trigger %q: %v, want tasks.ErrNotPermitted (system actor with no origin)", trig, err)
 		}
 	}
 	mc, err := ModuleClient(h.x, "books")
@@ -163,8 +163,8 @@ func TestStartRule_BooksKindForgedActor(t *testing.T) {
 	if _, err := mc.Start(context.Background(), "books.scan", tasks.StartRequest{Mode: tasks.ModeRequestLive}); err != nil {
 		t.Errorf("books' own ModuleClient starting books.scan: %v, want started", err)
 	}
-	if _, err := h.x.Start(asUser("selina", "core:tasks.view"), "books.scan", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !isErr(err, ErrNotPermitted) {
-		t.Errorf("a person without books:scan starting books.scan: %v, want ErrNotPermitted", err)
+	if _, err := h.x.Start(asUser("selina", "core:tasks.view"), "books.scan", tasks.StartRequest{Mode: tasks.ModeRequestLive}); !isErr(err, tasks.ErrNotPermitted) {
+		t.Errorf("a person without books:scan starting books.scan: %v, want tasks.ErrNotPermitted", err)
 	}
 	if _, err := h.x.Start(asUser("bruce", "books:scan"), "books.scan", tasks.StartRequest{Mode: tasks.ModeRequestLive}); err != nil {
 		t.Errorf("a person with books:scan starting books.scan: %v, want started", err)
@@ -186,8 +186,8 @@ func TestStartRule_WindowWithNoCallerNeedsTheScheduleOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := outbox.StartIn(context.Background(), b, nightly, req); !isErr(err, ErrNotPermitted) || !strings.Contains(err.Error(), "a window starts only from the schedule") {
-		t.Errorf("the outbox handle staging a window: %v, want the window rule's ErrNotPermitted", err)
+	if _, err := outbox.StartIn(context.Background(), b, nightly, req); !isErr(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), "a window starts only from the schedule") {
+		t.Errorf("the outbox handle staging a window: %v, want the window rule's tasks.ErrNotPermitted", err)
 	}
 	if _, err := kitStager(t, h.x).StartIn(context.Background(), b, nightly, req); err != nil {
 		t.Errorf("the schedule handle staging a window: %v, want started", err)
@@ -223,11 +223,11 @@ func TestStartRule_RelayNudgeHasItsOwnOrigin(t *testing.T) {
 	if systemOrigin(recordedRelayNudge) {
 		t.Error("the relay-nudge origin reads as a system origin: its run's children would take SystemStart")
 	}
-	if _, err := flagged.Start(context.Background(), "gotham.relocate", req); !isErr(err, ErrNotPermitted) {
-		t.Errorf("the nudge of a SystemStart-flagged kind: %v, want ErrNotPermitted (the nudge is not the outbox origin)", err)
+	if _, err := flagged.Start(context.Background(), "gotham.relocate", req); !isErr(err, tasks.ErrNotPermitted) {
+		t.Errorf("the nudge of a SystemStart-flagged kind: %v, want tasks.ErrNotPermitted (the nudge is not the outbox origin)", err)
 	}
 	if _, err := r.x.Start(context.Background(), "gotham.child", req); !isNoOrigin(err) {
-		t.Errorf("the same nudge through the raw executor: %v, want ErrNotPermitted (system actor with no origin)", err)
+		t.Errorf("the same nudge through the raw executor: %v, want tasks.ErrNotPermitted (system actor with no origin)", err)
 	}
 }
 
@@ -246,8 +246,8 @@ func TestStartRule_RelayHandleStartsOnlyItsKind(t *testing.T) {
 	}
 	req := tasks.StartRequest{Mode: tasks.ModeRequestLive, Trigger: tasks.TriggerOutbox}
 	_, err = runs.Start(context.Background(), "gotham.parent", req)
-	if !isErr(err, ErrNotPermitted) || !strings.Contains(err.Error(), "the outbox handle starts only gotham.child") {
-		t.Errorf("a handle bound to gotham.child starting gotham.parent: %v, want the handle's own ErrNotPermitted naming gotham.child", err)
+	if !isErr(err, tasks.ErrNotPermitted) || !strings.Contains(err.Error(), "the outbox handle starts only gotham.child") {
+		t.Errorf("a handle bound to gotham.child starting gotham.parent: %v, want the handle's own tasks.ErrNotPermitted naming gotham.child", err)
 	}
 	if _, err := OutboxRuns(r.x, ""); err == nil {
 		t.Error("OutboxRuns with no relay kind: want an error")

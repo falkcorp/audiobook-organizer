@@ -1,7 +1,7 @@
 // file: core/internal/executor/control.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: e0da087e-cd1b-40dd-8ed9-97f8b015517f
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package executor
 
@@ -172,7 +172,7 @@ func (e *executor) PauseState(ctx context.Context) (tasks.Pause, bool, error) {
 func (e *executor) Pause(ctx context.Context, reason string) error {
 	actor, who := e.caller(ctx)
 	if who != nil && !who.Has(scopeTasksManage) {
-		return fmt.Errorf("%w: pause", ErrNotPermitted)
+		return fmt.Errorf("%w: pause", tasks.ErrNotPermitted)
 	}
 	return e.PauseAs(reason, actor)
 }
@@ -181,7 +181,7 @@ func (e *executor) Pause(ctx context.Context, reason string) error {
 func (e *executor) Unpause(ctx context.Context) error {
 	actor, who := e.caller(ctx)
 	if who != nil && !who.Has(scopeTasksManage) {
-		return fmt.Errorf("%w: unpause", ErrNotPermitted)
+		return fmt.Errorf("%w: unpause", tasks.ErrNotPermitted)
 	}
 	return e.UnpauseAs(actor)
 }
@@ -223,7 +223,7 @@ func (e *executor) Cancel(ctx context.Context, id tasks.RunID) error {
 			return err
 		}
 		if !e.moduleMayAct(who, rec, actor) || !e.mayCancel(rec, who) {
-			return fmt.Errorf("%w: cancel %s", ErrNotPermitted, id)
+			return fmt.Errorf("%w: cancel %s", tasks.ErrNotPermitted, id)
 		}
 	}
 	return e.cancel(ctx, id, actor, who)
@@ -546,10 +546,10 @@ func (e *executor) Decide(ctx context.Context, id tasks.RunID, d tasks.Decision)
 	}
 	actor, who := e.caller(ctx)
 	if who == nil {
-		return fmt.Errorf("%w: decide %s: no caller identity", ErrNotPermitted, id)
+		return fmt.Errorf("%w: decide %s: no caller identity", tasks.ErrNotPermitted, id)
 	}
 	if !e.moduleMayAct(who, rec, actor) || !mayControl(who, def, decideRequirement(def.c.Perms)) {
-		return fmt.Errorf("%w: decide %s", ErrNotPermitted, id)
+		return fmt.Errorf("%w: decide %s", tasks.ErrNotPermitted, id)
 	}
 	return e.DecideAs(ctx, id, d, actor)
 }
@@ -623,7 +623,7 @@ func (e *executor) DecideAs(ctx context.Context, id tasks.RunID, d tasks.Decisio
 // Approve answers a Fixer plan (5T.3.7). A plan is decided once: the
 // decision is a move on the plan run (an approve or reject event), so two
 // answers to one plan serialise on the plan's record and the second is
-// refused (ErrPlanDecided, or ErrPlanRejected for a rejected plan). An
+// refused (tasks.ErrPlanDecided, or tasks.ErrPlanRejected for a rejected plan). An
 // approval starts the Live apply run of the same kind with the plan's
 // params, PlanRef set and an approval record naming the plan and the
 // approved row IDs, in the same batch as the decision. The apply run is
@@ -654,14 +654,14 @@ func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	}
 	d := e.defs[plan.Kind]
 	if d == nil || d.c.Approval == nil {
-		return tasks.RunRef{}, fmt.Errorf("%w: %s's kind takes no approval", ErrPlanInvalid, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: %s's kind takes no approval", tasks.ErrPlanInvalid, id)
 	}
 	actor, who := e.caller(ctx)
 	if who == nil {
-		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no caller identity", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: no caller identity", tasks.ErrNotPermitted, id)
 	}
 	if !mayControl(who, d, d.c.Perms.Approve) {
-		return tasks.RunRef{}, fmt.Errorf("%w: approve %s", ErrNotPermitted, id)
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s", tasks.ErrNotPermitted, id)
 	}
 	if err := e.checkPlan(ctx, d, id); err != nil {
 		return tasks.RunRef{}, err
@@ -687,7 +687,7 @@ func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 		// RouteStarts and Approval exclusive, so no route-started plan should
 		// exist. One that does (a seeded or stale row) is never applied on the
 		// planner's grants, the arm's Req, or Start plus the floor.
-		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: the plan was started through route arm %q, and a route-started plan is never applied", ErrNotPermitted, id, strings.TrimPrefix(plan.Origin, recordedRoute))
+		return tasks.RunRef{}, fmt.Errorf("%w: approve %s: the plan was started through route arm %q, and a route-started plan is never applied", tasks.ErrNotPermitted, id, strings.TrimPrefix(plan.Origin, recordedRoute))
 	}
 	inPlan, err := e.planRows(ctx, id)
 	if err != nil {
@@ -698,7 +698,7 @@ func (e *executor) approve(ctx context.Context, id tasks.RunID, req tasks.Approv
 	rows = slices.Compact(rows)
 	for _, r := range rows {
 		if _, ok := inPlan[r]; !ok {
-			return tasks.RunRef{}, fmt.Errorf("%w: %s", ErrRowNotInPlan, r)
+			return tasks.RunRef{}, fmt.Errorf("%w: %s", tasks.ErrRowNotInPlan, r)
 		}
 	}
 	start := tasks.StartRequest{Mode: tasks.ModeRequestLive, Params: plan.Params, PlanRef: id, Actor: actor, Trigger: tasks.TriggerManual}
@@ -753,7 +753,7 @@ func (e *executor) Discard(ctx context.Context, id tasks.RunID) error {
 		return fmt.Errorf("%w: %s", ErrHeld, id)
 	}
 	if actor, who := e.caller(ctx); who != nil && (!e.moduleMayAct(who, rec, actor) || !e.mayCancel(rec, who)) {
-		return fmt.Errorf("%w: discard %s", ErrNotPermitted, id)
+		return fmt.Errorf("%w: discard %s", tasks.ErrNotPermitted, id)
 	}
 	e.mu.Lock()
 	_, live := e.running[id]
