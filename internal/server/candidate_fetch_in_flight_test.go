@@ -1,5 +1,5 @@
 // file: internal/server/candidate_fetch_in_flight_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3c9e5a72-1d48-4b6f-8e20-a7f4c1d9b563
 // last-edited: 2026-12-07
 
@@ -42,8 +42,10 @@ func (f *fetchRows) List(_ context.Context, q tasks.RunQuery) iter.Seq2[tasks.Ru
 
 func flipServerWithRows(rows TaskRows) *Server {
 	return &Server{
-		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) { return "", nil },
-		taskRows:    func() TaskRows { return rows },
+		tasksOnCore: func(context.Context, string, json.RawMessage, opsregistry.EnqueueOptions) (string, error) {
+			return "", nil
+		},
+		taskRows: func() TaskRows { return rows },
 	}
 }
 
