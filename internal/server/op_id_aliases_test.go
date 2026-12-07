@@ -1,7 +1,7 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.20.5
+// version: 1.21.0
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // Guard tests for operation-ID renames.
 //
@@ -146,6 +146,10 @@ func TestOpIDs_EveryAliasResolves(t *testing.T) {
 // is input from outside the build, which is exactly what this test allows
 // aliases for. Emitting FormerIDs on each generated line instead would make that
 // escape hatch mean something it does not.
+//
+// The SPA's copy of that map, web/src/services/coreTaskAliases.ts (F5-18 step
+// 6: the Operations page resolves a former def id to its core kind), is exempt
+// for the same reason, by its own path and nothing else in web/src.
 func TestOpIDs_CodeNeverNamesAnAlias(t *testing.T) {
 	_, _, aliases := bootRegisteredOpIDs(t)
 	root := filepath.Join("..", "..")
@@ -169,6 +173,9 @@ func TestOpIDs_CodeNeverNamesAnAlias(t *testing.T) {
 					return filepath.SkipDir // the kind-rename map names every alias on purpose (see above)
 				}
 				return nil
+			}
+			if strings.HasSuffix(filepath.ToSlash(path), "web/src/services/coreTaskAliases.ts") {
+				return nil // the SPA's copy of the same rule-3 map (see above)
 			}
 			name := e.Name()
 			if !exts[filepath.Ext(name)] || strings.HasSuffix(name, "_test.go") ||
