@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g3_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 8e2c5b47-3a91-4d06-9f58-b7140ce6a3d2
-// last-edited: 2026-11-20
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -63,7 +63,7 @@ func (h *g3HostSpy) InvalidateAuthorsCache() { h.calls.Add(1) }
 // g3SpySrc is a real store that counts the marker write, so a run that reaches
 // ReplaceOpRowsPrefix is seen even though the method's row is empty.
 type g3SpySrc struct {
-	*database.PebbleStore
+	pebbleAPI
 	// replaced counts the judged-marker writes (prefix cbSwept); classLists counts
 	// every other ReplaceOpRowsPrefix, which is the class-list result rows that
 	// SaveClassLists keeps through the same row store.
@@ -76,13 +76,13 @@ func (s *g3SpySrc) ReplaceOpRowsPrefix(opID, prefix string, n int, at func(int) 
 	} else {
 		s.classLists.Add(1)
 	}
-	return s.PebbleStore.ReplaceOpRowsPrefix(opID, prefix, n, at)
+	return s.pebbleAPI.ReplaceOpRowsPrefix(opID, prefix, n, at)
 }
 
 func g3Fixture(t *testing.T) (*g3SpySrc, *g3HostSpy, string) {
 	t.Helper()
 	s, id := g2Fixture(t)
-	src := &g3SpySrc{PebbleStore: s}
+	src := &g3SpySrc{pebbleAPI: s}
 	return src, &g3HostSpy{queue: src}, id
 }
 

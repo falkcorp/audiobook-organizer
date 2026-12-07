@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/fs_regroup_xml_test.go
-// version: 2.8.3
+// version: 2.8.4
 // guid: 2a7c5e91-8d34-4b6f-a012-9f3e7c1d56ab
-// last-edited: 2026-11-15
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -55,7 +55,7 @@ func (q fsQueue) ListActiveOperationsV2() ([]database.OperationV2Row, error) { r
 // fsGuardStore counts hard deletes and can fail path lookups. The op must
 // never hard-delete a book; the store slice it uses has no book_file delete.
 type fsGuardStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	hardDeletes atomic.Int64
 	lookupErr   error
 	// atPathRowsErr, when set, is BookFilesAtPath's answer: the gap check reads
@@ -75,12 +75,12 @@ func (s *fsGuardStore) LiveBookIDsAtPath(p string) ([]string, error) {
 	if s.atPathIDs != nil {
 		return s.atPathIDs, nil
 	}
-	return s.PebbleStore.LiveBookIDsAtPath(p)
+	return s.pebbleAPI.LiveBookIDsAtPath(p)
 }
 
 func (s *fsGuardStore) DeleteBook(id string) error {
 	s.hardDeletes.Add(1)
-	return s.PebbleStore.DeleteBook(id)
+	return s.pebbleAPI.DeleteBook(id)
 }
 
 func (s *fsGuardStore) BookFilesAtPath(p string) ([]database.BookFile, error) {
@@ -90,14 +90,14 @@ func (s *fsGuardStore) BookFilesAtPath(p string) ([]database.BookFile, error) {
 	if s.lookupErr != nil {
 		return nil, s.lookupErr
 	}
-	return s.PebbleStore.BookFilesAtPath(p)
+	return s.pebbleAPI.BookFilesAtPath(p)
 }
 
 func (s *fsGuardStore) GetBookFileByPath(p string) (*database.BookFile, error) {
 	if s.lookupErr != nil {
 		return nil, s.lookupErr
 	}
-	return s.PebbleStore.GetBookFileByPath(p)
+	return s.pebbleAPI.GetBookFileByPath(p)
 }
 
 func fsSeedBook(t *testing.T, s *database.PebbleStore, title, path string) string {
@@ -274,7 +274,7 @@ func TestFsRegroupFragments_ApplyMergesSoftDeletesAndJournals(t *testing.T) {
 		t.Fatalf("seed ext-id: %v", err)
 	}
 	before := fsRowCount(t, s)
-	g := &fsGuardStore{PebbleStore: s}
+	g := &fsGuardStore{pebbleAPI: s}
 	plan := fsPlan(t, g)
 	frag := fsGroupsOf(plan, fsCatFragments)
 	if len(frag) != 1 {
@@ -383,7 +383,7 @@ func TestFsRegroupDuplicates_DryRunAndApplyRetireShellsOnly(t *testing.T) {
 		t.Errorf("no duplicates plan line in %v", rep.logs)
 	}
 
-	g := &fsGuardStore{PebbleStore: s}
+	g := &fsGuardStore{pebbleAPI: s}
 	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-dup"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -553,7 +553,7 @@ func TestFsRegroupApply_LookupErrorSkipsGroupAndOpIDRequired(t *testing.T) {
 	s := regroupStore(t)
 	ids := seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 	before := fsRowCount(t, s)
-	g := &fsGuardStore{PebbleStore: s, lookupErr: errors.New("transient")}
+	g := &fsGuardStore{pebbleAPI: s, lookupErr: errors.New("transient")}
 	plan := fsPlan(t, g)
 
 	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &fakeReporter{}); err == nil ||
@@ -1325,7 +1325,7 @@ func TestFsRegroupApply_BookFolderLookupErrorFailsGroup(t *testing.T) {
 	ids := seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 	plan, _ := fsOneFragmentsGroup(t, s)
 	before := fsRowCount(t, s)
-	g := &fsGuardStore{PebbleStore: s, atPathErr: errors.New("book_atpath read failed")}
+	g := &fsGuardStore{pebbleAPI: s, atPathErr: errors.New("book_atpath read failed")}
 	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-err"})
 	if err == nil || res.Errors != 1 || res.Groups != 0 || res.Skipped != 0 {
 		t.Fatalf("apply err=%v res=%s, want an error, errors=1 and no group applied", err, res)
@@ -1344,7 +1344,7 @@ func TestFsRegroupApply_OtherLiveBookAtFolderRefusesGroup(t *testing.T) {
 	ids := seedFragments(t, s, fsFragBase(t), "Knightfall", 3)
 	plan, grp := fsOneFragmentsGroup(t, s)
 	before := fsRowCount(t, s)
-	g := &fsGuardStore{PebbleStore: s, atPathIDs: []string{grp.SurvivorID, "other-live-book"}}
+	g := &fsGuardStore{pebbleAPI: s, atPathIDs: []string{grp.SurvivorID, "other-live-book"}}
 	res, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-atpath-other"})
 	if err != nil || res.Skipped != 1 || res.Groups != 0 || res.Errors != 0 {
 		t.Fatalf("apply err=%v res=%s, want the group skipped and nothing applied", err, res)
@@ -1373,7 +1373,7 @@ func TestFsRegroupDuplicates_ShellStaysLiveWhenItsSoftDeleteCannotBeJournaled(t 
 	s := regroupStore(t)
 	_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 	plan := fsPlan(t, s)
-	g := &opJournalFailStore{fsGuardStore: &fsGuardStore{PebbleStore: s}, failType: fsChangeSoftDelete}
+	g := &opJournalFailStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}, failType: fsChangeSoftDelete}
 	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-nojournal"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 		t.Fatalf("apply err = %v, want the step failures reported", err)
 	}
@@ -1393,7 +1393,7 @@ func TestFsRegroupDuplicates_FailedSoftDeleteVoidsItsJournaledRow(t *testing.T) 
 	s := regroupStore(t)
 	_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 	plan := fsPlan(t, s)
-	g := &softDeleteFailStore{fsGuardStore: &fsGuardStore{PebbleStore: s}}
+	g := &softDeleteFailStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}}
 	if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: "op-sdfail"}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 		t.Fatalf("apply err = %v, want the step failures reported", err)
 	}
@@ -1482,7 +1482,7 @@ func TestFsRegroupDuplicates_SoftDeleteErrorKeepsItsJournalRowUnlessTheShellRead
 			s := regroupStore(t)
 			_, shells := seedDuplicates(t, s, "/lib/Kevin J. Anderson/Metal Swarm")
 			plan := fsPlan(t, s)
-			g := &softDeleteLandsThenFailsStore{fsGuardStore: &fsGuardStore{PebbleStore: s}, landed: tc.landed, failReread: tc.failReread}
+			g := &softDeleteLandsThenFailsStore{fsGuardStore: &fsGuardStore{pebbleAPI: s}, landed: tc.landed, failReread: tc.failReread}
 			opID := "op-sdkept-" + tc.name
 			if _, err := fsApplyPlan(context.Background(), g, nil, fsQueue{}, plan, fsRegroupParams{}, &opIDReporter{id: opID}); err == nil || !strings.Contains(err.Error(), "errors during fs-regroup apply") {
 				t.Fatalf("apply err = %v, want the step failures reported", err)

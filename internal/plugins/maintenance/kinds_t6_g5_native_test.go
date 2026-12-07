@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/kinds_t6_g5_native_test.go
-// version: 1.5.4
+// version: 1.5.5
 // guid: 6c1f0b7e-3a52-4d8c-9f40-b8e2a7d15c63
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -1083,7 +1083,7 @@ func TestT6G5Native_CloneRollbackFailureCarriesStateBackBetweenLiveBooks(t *test
 	rec.SourcePriorState = "imported"
 	require.NoError(t, runner.saveRecord(rec))
 
-	fs := &icStepFailStore{PebbleStore: f.s, step: "delete_book", sourceID: "T", cloneID: cloneID}
+	fs := &icStepFailStore{pebbleAPI: f.s, step: "delete_book", sourceID: "T", cloneID: cloneID}
 	p := New(icTestDeps{fakeDeps: fakeDeps{store: fs, root: f.root}, s: f.s, root: f.root})
 	r, d := t6g5RunNativeDiff(t, f.s, p, tasks.ModeLive, "itunes.clone-into-library", t6g5ScanKey,
 		`{"rollback":true,"group_ids":["vg-t"]}`)

@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/regroup_apply_nothing_written_test.go
-// version: 1.2.2
+// version: 1.2.3
 // guid: 0b7f3e52-9a14-4d68-b3c1-6e2a85d9f470
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -129,7 +129,7 @@ func TestApplyDuplicateOf_NothingWrittenClassification(t *testing.T) {
 // reports the failure (a write whose outcome the caller cannot know); otherwise it
 // fails without running fn or writing.
 type failingModifyStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	calls          int
 	failAfter      int
 	commitThenFail bool
@@ -140,13 +140,13 @@ func (s *failingModifyStore) ModifyBook(id string, fn func(*database.Book) error
 	s.calls++
 	if s.armed && s.calls == s.failAfter+1 {
 		if s.commitThenFail {
-			if _, err := s.PebbleStore.ModifyBook(id, fn); err != nil {
+			if _, err := s.pebbleAPI.ModifyBook(id, fn); err != nil {
 				return nil, err
 			}
 		}
 		return nil, errors.New("synthetic store failure")
 	}
-	return s.PebbleStore.ModifyBook(id, fn)
+	return s.pebbleAPI.ModifyBook(id, fn)
 }
 
 func newPebbleForApply(t *testing.T) *database.PebbleStore {
@@ -181,7 +181,7 @@ func TestApplyVersionGroup_NothingWrittenClassification(t *testing.T) {
 	t.Run("the first member's link failing before its write is nothing written", func(t *testing.T) {
 		real := newPebbleForApply(t)
 		ids := mkApplyBooks(t, real, "/lib/nw-vg1", 2)
-		store := &failingModifyStore{PebbleStore: real, failAfter: 0, armed: true}
+		store := &failingModifyStore{pebbleAPI: real, failAfter: 0, armed: true}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-vg1", ids))
 		require.Error(t, err)
 		assert.True(t, database.IsNothingWritten(err), "no member was written: %v", err)
@@ -194,7 +194,7 @@ func TestApplyVersionGroup_NothingWrittenClassification(t *testing.T) {
 	t.Run("a later member's link failing after the first was written may have written", func(t *testing.T) {
 		real := newPebbleForApply(t)
 		ids := mkApplyBooks(t, real, "/lib/nw-vg2", 3)
-		store := &failingModifyStore{PebbleStore: real, failAfter: 1, armed: true}
+		store := &failingModifyStore{pebbleAPI: real, failAfter: 1, armed: true}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-vg2", ids))
 		require.Error(t, err)
 		assert.False(t, database.IsNothingWritten(err), "the first member is already linked: %v", err)
@@ -211,7 +211,7 @@ func TestApplyVersionGroup_NothingWrittenClassification(t *testing.T) {
 	t.Run("a link whose write committed but reported failure may have written", func(t *testing.T) {
 		real := newPebbleForApply(t)
 		ids := mkApplyBooks(t, real, "/lib/nw-vg3", 2)
-		store := &failingModifyStore{PebbleStore: real, failAfter: 0, commitThenFail: true, armed: true}
+		store := &failingModifyStore{pebbleAPI: real, failAfter: 0, commitThenFail: true, armed: true}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-vg3", ids))
 		require.Error(t, err)
 		assert.False(t, database.IsNothingWritten(err), "an attempted write is held whatever it reported: %v", err)
@@ -223,7 +223,7 @@ func TestApplyVersionGroup_NothingWrittenClassification(t *testing.T) {
 // store. It models the group changing between the pre-link iTunes check and the
 // hand-off, which the hand-off's own MayWrite call under the group lock exists for.
 type markITunesAfterStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	t          *testing.T
 	calls      int
 	afterCalls int
@@ -231,12 +231,12 @@ type markITunesAfterStore struct {
 }
 
 func (s *markITunesAfterStore) ModifyBook(id string, fn func(*database.Book) error) (*database.Book, error) {
-	out, err := s.PebbleStore.ModifyBook(id, fn)
+	out, err := s.pebbleAPI.ModifyBook(id, fn)
 	s.calls++
 	if s.calls == s.afterCalls {
 		for _, m := range s.marks {
 			pid := "PID-" + m
-			_, merr := s.PebbleStore.ModifyBook(m, func(b *database.Book) error { b.ITunesPersistentID = &pid; return nil })
+			_, merr := s.pebbleAPI.ModifyBook(m, func(b *database.Book) error { b.ITunesPersistentID = &pid; return nil })
 			require.NoError(s.t, merr)
 		}
 	}
@@ -261,7 +261,7 @@ func TestApplyVersionGroup_HandOffClassification(t *testing.T) {
 	t.Run("a demote that committed then failed is held although no link write ran", func(t *testing.T) {
 		f, ids := seed(t)
 		// Calls 1 and 2 are the link loop's skips; call 3 is the demote.
-		store := &failingModifyStore{PebbleStore: f.S, failAfter: len(ids), commitThenFail: true, armed: true}
+		store := &failingModifyStore{pebbleAPI: f.S, failAfter: len(ids), commitThenFail: true, armed: true}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-ho", ids))
 		require.Error(t, err)
 		require.Equal(t, len(ids)+1, store.calls, "the failure must land on the hand-off's first write, after the link-loop skips")
@@ -270,7 +270,7 @@ func TestApplyVersionGroup_HandOffClassification(t *testing.T) {
 	})
 	t.Run("a hand-off refused before any write is nothing written", func(t *testing.T) {
 		f, ids := seed(t)
-		store := &markITunesAfterStore{PebbleStore: f.S, t: t, afterCalls: len(ids), marks: ids}
+		store := &markITunesAfterStore{pebbleAPI: f.S, t: t, afterCalls: len(ids), marks: ids}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-ho", ids))
 		require.ErrorIs(t, err, versionprimary.ErrWriteRefused)
 		assert.True(t, database.IsNothingWritten(err), "the guard refused before the demote wrote: %v", err)
@@ -296,7 +296,7 @@ func TestApplyVersionGroup_HeldGroupCrownClassification(t *testing.T) {
 	t.Run("a crown that committed then failed is held although no link write ran", func(t *testing.T) {
 		f, ids := seed(t)
 		// Calls 1 and 2 are the link loop's skips; call 3 is the crown.
-		store := &failingModifyStore{PebbleStore: f.S, failAfter: len(ids), commitThenFail: true, armed: true}
+		store := &failingModifyStore{pebbleAPI: f.S, failAfter: len(ids), commitThenFail: true, armed: true}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-hc", ids))
 		require.Error(t, err)
 		require.Equal(t, len(ids)+1, store.calls, "the failure must land on the crown's write, after the link-loop skips")
@@ -305,7 +305,7 @@ func TestApplyVersionGroup_HeldGroupCrownClassification(t *testing.T) {
 	})
 	t.Run("a crown refused before any write is nothing written", func(t *testing.T) {
 		f, ids := seed(t)
-		store := &markITunesAfterStore{PebbleStore: f.S, t: t, afterCalls: len(ids), marks: ids}
+		store := &markITunesAfterStore{pebbleAPI: f.S, t: t, afterCalls: len(ids), marks: ids}
 		err := ApplyVersionGroup(store)(context.Background(), versionGroupItem(t, "/lib/nw-hc", ids))
 		require.ErrorIs(t, err, versionprimary.ErrWriteRefused)
 		assert.Contains(t, err.Error(), "crown the primary of held group")
@@ -352,7 +352,7 @@ func TestApplyVersionGroup_FailureAfterLinkIsHeldAndReapproveRetries(t *testing.
 	})
 	require.NoError(t, err)
 
-	flaky := &failingModifyStore{PebbleStore: real, failAfter: 1, armed: true}
+	flaky := &failingModifyStore{pebbleAPI: real, failAfter: 1, armed: true}
 	h := reviewhandler.New(real, func() bool { return true }, nil)
 	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, ApplyVersionGroup(flaky))
 	approve := func(body any) *httptest.ResponseRecorder {
@@ -405,7 +405,7 @@ func TestApplyVersionGroup_FailureBeforeAnyWriteIsReleased(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	flaky := &failingModifyStore{PebbleStore: real, failAfter: 0, armed: true}
+	flaky := &failingModifyStore{pebbleAPI: real, failAfter: 0, armed: true}
 	h := reviewhandler.New(real, func() bool { return true }, nil)
 	h.RegisterApplyHandler(itunesservice.ActionVersionGroup, ApplyVersionGroup(flaky))
 	w := reviewReq(t, h.ApproveReviewItem, http.MethodPost, "/review/items/"+item.ID+"/approve",

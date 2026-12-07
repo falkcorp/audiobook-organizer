@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/deps_t6g5_spy_test.go
-// version: 0.1.0
+// version: 0.1.1
 // guid: 7e3b1d94-5a60-4c28-8f17-d2a9c4e06b35
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -164,13 +164,13 @@ func TestBooksT6G5Writer_EveryDirectCallReachesTheStoreMethodOfTheSameName(t *te
 // does not. Both carry the same state, so a writer method that ran the other
 // merge function does the same moves and only this call tells them apart.
 type g5ClearSpy struct {
-	*database.PebbleStore
+	pebbleAPI
 	clears *[][2]string
 }
 
 func (s g5ClearSpy) ClearSyncMerge(loser, winner string) error {
 	*s.clears = append(*s.clears, [2]string{loser, winner})
-	return s.PebbleStore.ClearSyncMerge(loser, winner)
+	return s.pebbleAPI.ClearSyncMerge(loser, winner)
 }
 
 var _ merge.UserStateRepairStore = g5ClearSpy{}
@@ -183,7 +183,7 @@ func TestBooksT6G5Writer_TheCarryMethodsRunTheirOwnMergeFunction(t *testing.T) {
 	other, err := s.CreateBook(&database.Book{Title: "Year One", FilePath: "/lib/Year One/part1.m4b"})
 	require.NoError(t, err)
 	var clears [][2]string
-	h.us = g5ClearSpy{PebbleStore: s, clears: &clears}
+	h.us = g5ClearSpy{pebbleAPI: s, clears: &clears}
 	w := g5Deps(t, s, h).NewWriter(&booksGateRecorder{})
 
 	require.NoError(t, w.CarryStateBeforeHardDelete(keep, other.ID))

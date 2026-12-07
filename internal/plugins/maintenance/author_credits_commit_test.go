@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/author_credits_commit_test.go
-// version: 1.1.2
+// version: 1.1.3
 // guid: 8d2f6a40-1b73-4c95-a6e8-35f0c9b24d71
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -34,7 +34,7 @@ import (
 // the instant a user's lock or edit lands after every check the caller made and
 // before the commit takes the book's write lock.
 type commitHookDB struct {
-	*database.PebbleStore
+	pebbleAPI
 	beforeCommit func(bookID string)
 }
 
@@ -42,7 +42,7 @@ func (d commitHookDB) ModifyBookCredits(id string, fn func(*database.Book, *data
 	if d.beforeCommit != nil {
 		d.beforeCommit(id)
 	}
-	return d.PebbleStore.ModifyBookCredits(id, fn)
+	return d.pebbleAPI.ModifyBookCredits(id, fn)
 }
 
 // noCreditsStore is a store whose book credits and row cannot be written as one
@@ -121,7 +121,7 @@ func TestUnlink_WritesCreditsAndPrimaryTogether(t *testing.T) {
 // reported as held, and there is nothing to put back.
 func TestUnlink_ALockSavedBeforeTheCommitHoldsTheBook(t *testing.T) {
 	s, junk, keep, _, book := unlinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) { lockBookAuthor(t, s, id) }}
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) { lockBookAuthor(t, s, id) }}
 
 	n, _, lockHeld, err := runUnlink(t, db, junk)
 
@@ -142,7 +142,7 @@ func TestUnlink_AUserCreditEditBeforeTheCommitSurvives(t *testing.T) {
 		{BookID: book, AuthorID: junk.ID, Role: "author", Position: 0},
 		{BookID: book, AuthorID: other.ID, Role: "author", Position: 1},
 	}
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		require.NoError(t, s.SetBookAuthors(id, edited))
 	}}
 
@@ -160,7 +160,7 @@ func TestUnlink_AUserCreditEditBeforeTheCommitSurvives(t *testing.T) {
 // refuse: promoting the co-author over that primary would undo their change.
 func TestUnlink_APrimaryRepointedBeforeTheCommitIsNotOverwritten(t *testing.T) {
 	s, junk, keep, other, book := unlinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		_, err := s.ModifyBook(id, func(cur *database.Book) error {
 			id := other.ID
 			cur.AuthorID = &id
@@ -184,7 +184,7 @@ func TestUnlink_APrimaryRepointedBeforeTheCommitIsNotOverwritten(t *testing.T) {
 // edit stands (the compare refuses before the lock decision matters).
 func TestUnlink_ALockAndAnEditTogetherWriteNothing(t *testing.T) {
 	s, junk, _, other, book := unlinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		lockBookAuthor(t, s, id)
 		require.NoError(t, s.SetBookAuthors(id, []database.BookAuthor{
 			{BookID: id, AuthorID: junk.ID, Role: "author", Position: 0},
@@ -218,7 +218,7 @@ func TestUnlink_APrimaryClearedBeforeTheCommitIsNotLeftAuthorless(t *testing.T) 
 		return nil
 	})
 	require.NoError(t, err)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		_, merr := s.ModifyBook(id, func(b *database.Book) error {
 			b.AuthorID = nil
 			b.Author = nil
@@ -271,7 +271,7 @@ func TestUnlink_AThirdAuthorPrimaryIsKeptWhenNothingChanged(t *testing.T) {
 // unlink: the commit hydrates the row it finds, it does not write a stale copy.
 func TestUnlink_AnEditToAnotherFieldBeforeTheCommitSurvives(t *testing.T) {
 	s, junk, keep, _, book := unlinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		b, err := s.GetBookByID(id)
 		require.NoError(t, err)
 		b.Title = "Year One (Annotated)"
@@ -293,7 +293,7 @@ func TestUnlink_AnEditToAnotherFieldBeforeTheCommitSurvives(t *testing.T) {
 // error, not a hold.
 func TestUnlink_UnreadableLocksInsideTheCommitWriteNothing(t *testing.T) {
 	s, junk, keep, _, book := unlinkWorld(t)
-	db := unreadableLocksDB{PebbleStore: s, reads: map[string]int{}}
+	db := unreadableLocksDB{pebbleAPI: s, reads: map[string]int{}}
 
 	n, _, lockHeld, err := runUnlink(t, db, junk)
 
@@ -308,7 +308,7 @@ func TestUnlink_UnreadableLocksInsideTheCommitWriteNothing(t *testing.T) {
 // unreadableLocksDB fails every field-state read after the first, per book: the
 // caller's own check passes and the read inside the commit fails.
 type unreadableLocksDB struct {
-	*database.PebbleStore
+	pebbleAPI
 	reads map[string]int
 }
 
@@ -317,7 +317,7 @@ func (d unreadableLocksDB) GetMetadataFieldStates(id string) ([]database.Metadat
 	if d.reads[id] > 1 {
 		return nil, errors.New("field states: store closed")
 	}
-	return d.PebbleStore.GetMetadataFieldStates(id)
+	return d.pebbleAPI.GetMetadataFieldStates(id)
 }
 
 // A store that cannot write credits and row as one commit is refused: there is no
@@ -375,7 +375,7 @@ func TestRelinkBookCredit_MovesCreditAndPrimaryTogether(t *testing.T) {
 // move: held, with credits and primary exactly as they were.
 func TestRelinkBookCredit_ALockSavedBeforeTheCommitHoldsTheBook(t *testing.T) {
 	s, junk, into, co, book := relinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) { lockBookAuthor(t, s, id) }}
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) { lockBookAuthor(t, s, id) }}
 
 	held, err := relinkBookCredit(db, book, junk, into)
 
@@ -392,7 +392,7 @@ func TestRelinkBookCredit_ACreditAddedBeforeTheCommitSurvives(t *testing.T) {
 	s, junk, into, co, book := relinkWorld(t)
 	added, err := s.CreateAuthor("Oracle")
 	require.NoError(t, err)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		require.NoError(t, s.SetBookAuthors(id, []database.BookAuthor{
 			{BookID: id, AuthorID: junk.ID, Role: "author", Position: 0},
 			{BookID: id, AuthorID: co.ID, Role: "author", Position: 1},
@@ -411,7 +411,7 @@ func TestRelinkBookCredit_ACreditAddedBeforeTheCommitSurvives(t *testing.T) {
 // the credit moves, the primary does not follow a stale read.
 func TestRelinkBookCredit_APrimaryMovedMeanwhileIsNotRepointed(t *testing.T) {
 	s, junk, into, co, book := relinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		b, err := s.GetBookByID(id)
 		require.NoError(t, err)
 		b.AuthorID = &co.ID
@@ -442,7 +442,7 @@ func TestRelinkBookCredit_AStoreWithoutTheCreditsCommitIsRefused(t *testing.T) {
 // writer's credits stand.
 func TestRelinkBookCredit_ABookThatLeftTheJunkRowIsRefused(t *testing.T) {
 	s, junk, into, co, book := relinkWorld(t)
-	db := commitHookDB{PebbleStore: s, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: s, beforeCommit: func(id string) {
 		require.NoError(t, s.SetBookAuthors(id, []database.BookAuthor{{BookID: id, AuthorID: co.ID, Role: "author", Position: 0}}))
 		_, merr := s.ModifyBook(id, func(b *database.Book) error {
 			b.AuthorID = &co.ID
@@ -523,7 +523,7 @@ func TestMergeAuthorInto_ACreditEditBeforeTheCommitSurvivesAndVoidsItsRow(t *tes
 	require.NoError(t, err)
 	var edited string
 	var want []database.BookAuthor
-	db := commitHookDB{PebbleStore: w.st, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: w.st, beforeCommit: func(id string) {
 		if edited != "" {
 			return
 		}
@@ -644,7 +644,7 @@ func lockAtSecondCommit(t *testing.T, st *database.PebbleStore) (commitHookDB, f
 		commits int
 		held    string
 	)
-	db := commitHookDB{PebbleStore: st, beforeCommit: func(id string) {
+	db := commitHookDB{pebbleAPI: st, beforeCommit: func(id string) {
 		mu.Lock()
 		defer mu.Unlock()
 		commits++
@@ -991,7 +991,7 @@ func TestUnlink_ABookWithNoPrimaryUnlinksAndStaysWithoutOne(t *testing.T) {
 func TestAuthorStripMerge_PreviewCountsAnUnreadableLockAsFailedNotHeld(t *testing.T) {
 	w := newHeldMergeWorld(t, "001-147 Selina Kyle", "Selina Kyle", 1)
 
-	summary := runStripMergePreview(t, splitLockStore{PebbleStore: w.st, unreadable: map[string]bool{w.locked: true}})
+	summary := runStripMergePreview(t, splitLockStore{pebbleAPI: w.st, unreadable: map[string]bool{w.locked: true}})
 
 	wantSummary(t, summary, "failed=1 ", "merges-held-user-locked=0 ", "merged=0 ", "books-touched=0 ")
 	w.requireBookAsItWas(t, w.open)

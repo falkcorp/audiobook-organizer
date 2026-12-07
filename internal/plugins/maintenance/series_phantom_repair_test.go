@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/series_phantom_repair_test.go
-// version: 1.4.7
+// version: 1.4.8
 // guid: baa66b78-fd15-4fb8-87c8-2892d296df6e
-// last-edited: 2026-11-19
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -296,7 +296,7 @@ func TestSeriesPhantomRepair_NullApplyUndoIsRefused(t *testing.T) {
 // hide GetAllSeriesBookRefCounts (a capability, not a Store method) and the op
 // would refuse before ever reaching the ledger — a different, earlier guard.
 type phantomJournalFailStore struct {
-	*database.PebbleStore
+	pebbleAPI
 }
 
 func (phantomJournalFailStore) CreateOperationChange(*database.OperationChange) error {
@@ -306,7 +306,7 @@ func (phantomJournalFailStore) CreateOperationChange(*database.OperationChange) 
 func TestSeriesPhantomRepair_JournalFailureLeavesTheBookIntact(t *testing.T) {
 	s := newSeriesPhantomStore(t)
 	fx := seedSeriesPhantomFixture(t, s)
-	p := &Plugin{deps: fakeDeps{store: phantomJournalFailStore{PebbleStore: s}}}
+	p := &Plugin{deps: fakeDeps{store: phantomJournalFailStore{pebbleAPI: s}}}
 
 	res, err := runSeriesPhantom(t, p, seriesPhantomRepairParams{Mode: seriesPhantomModeNull, DryRun: new(false)})
 	require.NoError(t, err, "a per-book failure degrades the run, it does not abort it")
@@ -460,7 +460,7 @@ func (r *phantomCaptureRegistry) EnqueueOp(context.Context, string, any, ...sdk.
 // the op's outer read still sees the phantom while the stored row has already
 // moved to a real series (a concurrent writer landed between read and write).
 type phantomStaleReadStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	staleID string
 	stale   *database.Book
 }
@@ -470,7 +470,7 @@ func (s phantomStaleReadStore) GetBookByID(id string) (*database.Book, error) {
 		cp := *s.stale
 		return &cp, nil
 	}
-	return s.PebbleStore.GetBookByID(id)
+	return s.pebbleAPI.GetBookByID(id)
 }
 
 // A holder that left the phantom series between the repoint's read and its
@@ -493,7 +493,7 @@ func TestSeriesPhantomRepair_ChangedUnderneathWritesNoLedgerRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, moved)
 
-	store := phantomStaleReadStore{PebbleStore: s, staleID: fx.live777[0], stale: stale}
+	store := phantomStaleReadStore{pebbleAPI: s, staleID: fx.live777[0], stale: stale}
 	h := seriesPhantomHolder{SeriesID: phantomA, BookID: fx.live777[0], Title: stale.Title, AuthorID: stale.AuthorID}
 	skip, err := seriesPhantomRepointOne(store, store, "op-345", h, nil)
 	require.NoError(t, err)

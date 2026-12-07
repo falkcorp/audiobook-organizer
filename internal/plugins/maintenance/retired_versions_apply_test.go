@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/retired_versions_apply_test.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 0c4f7b92-6d18-4a35-b8e1-3f95a27d4c60
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -727,13 +727,13 @@ func TestRetiredApply_SetMergedIntoThatSkipsIsNotAWrite(t *testing.T) {
 type runReads struct{ series, users, journals atomic.Int32 }
 
 type countingOpsStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	c *runReads
 }
 
 func (o countingOpsStore) GetAllSeries() ([]database.Series, error) {
 	o.c.series.Add(1)
-	return o.PebbleStore.GetAllSeries()
+	return o.pebbleAPI.GetAllSeries()
 }
 
 type countingUserStore struct {
@@ -784,7 +784,7 @@ func TestRetiredApply_ReadsTheLibraryWideStateOncePerRun(t *testing.T) {
 	c := &runReads{}
 	base := fakeDeps{store: rf.st}
 	deps := runReadsDeps{fakeDeps: base,
-		ops:   countingOpsStore{PebbleStore: rf.st, c: c},
+		ops:   countingOpsStore{pebbleAPI: rf.st, c: c},
 		users: countingUserStore{UserStateRepairStore: base.MergeUserStateStore(), c: c},
 		jr:    countingJournals{CombineJournalScanner: base.CombineJournals(), c: c}}
 	f := newRetiredVersionsFixer(&Plugin{deps: deps})

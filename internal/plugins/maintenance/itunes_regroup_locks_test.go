@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/itunes_regroup_locks_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 9d0e4b71-2c35-4f86-a1b9-5e7c3d8a6f20
-// last-edited: 2026-11-18
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -18,7 +18,7 @@ import (
 // regroupLockStore wraps a real store so a test can make the lock read fail
 // for chosen books while every other call goes straight through.
 type regroupLockStore struct {
-	*database.PebbleStore
+	pebbleAPI
 	unreadable map[string]bool
 }
 
@@ -26,7 +26,7 @@ func (s regroupLockStore) GetMetadataFieldStates(id string) ([]database.Metadata
 	if s.unreadable[id] {
 		return nil, fmt.Errorf("field states for %s: store closed", id)
 	}
-	return s.PebbleStore.GetMetadataFieldStates(id)
+	return s.pebbleAPI.GetMetadataFieldStates(id)
 }
 
 // applyRegroupRetitle seeds an iTunes-only book whose files already form the
@@ -57,7 +57,7 @@ func applyRegroupRetitle(t *testing.T, lockTitle, unreadable bool) (title, appli
 	if a := plan.Groups[0]; a.Target != b.ID || a.KeepTitle {
 		t.Fatalf("plan = %+v, want an already-correct group on %s that is allowed to retitle", a, b.ID)
 	}
-	st := regroupLockStore{PebbleStore: s, unreadable: map[string]bool{b.ID: unreadable}}
+	st := regroupLockStore{pebbleAPI: s, unreadable: map[string]bool{b.ID: unreadable}}
 	_, err = t6g5ApplyRegroupPlan(context.Background(), st, plan, rgRoot, t6g5RgReporter(context.Background(), rep), (&Plugin{}).t6g5RegroupUserStateFor)
 	after, gerr := s.GetBookByID(b.ID)
 	if gerr != nil || after == nil {
