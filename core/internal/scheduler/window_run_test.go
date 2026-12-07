@@ -1,7 +1,7 @@
 // file: core/internal/scheduler/window_run_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 3f5b8f0e-8a7d-4c1e-b6f2-9d0a4e7c2b13
-// last-edited: 2026-11-11
+// last-edited: 2026-12-07
 
 package scheduler
 
@@ -34,7 +34,10 @@ type fakeHost struct {
 	outcomes map[tasks.Kind]tasks.Outcome
 	awaitErr error
 	onAwait  func(k tasks.Kind)
-	awaited  []tasks.Kind
+	// before runs in the body, before runWindow: a change made here lands
+	// between the run's fire and its run, whenever the executor dispatches it.
+	before  func()
+	awaited []tasks.Kind
 }
 
 func (h *fakeHost) Context() context.Context { return h.ctx }
@@ -88,6 +91,9 @@ type windowHooks struct {
 	outcomes map[tasks.Kind]tasks.Outcome
 	awaitErr error
 	onAwait  func(k tasks.Kind)
+	// before runs in the body, before runWindow: a change made here lands
+	// between the run's fire and its run, whenever the executor dispatches it.
+	before func()
 
 	mu      sync.Mutex
 	awaited []tasks.Kind
@@ -135,6 +141,9 @@ func (f *fixture) windowBody(rc *tasks.RC) error {
 	if hk == nil {
 		return f.scheduler().RunWindow(rc)
 	}
+	if hk.before != nil {
+		hk.before()
+	}
 	err := f.scheduler().runWindow(hookedHost{RC: rc, hk: hk, st: f.st})
 	hk.mu.Lock()
 	hk.err = err
@@ -150,9 +159,26 @@ func (f *fixture) windowBody(rc *tasks.RC) error {
 // the scheduler's queued window run be the one that dispatches.
 func (f *fixture) runWindowOnce(hk *windowHooks, start func() (tasks.RunRef, error)) error {
 	f.t.Helper()
+	f.armWindow(hk)
+	return f.awaitWindow(hk, start)
+}
+
+// armWindow installs hk for the next run of the window kind the executor
+// dispatches. Once the executor is running it dispatches a run as soon as it
+// is queued, so a test that queues one with f.poll arms first: hooks installed
+// after the poll can lose that race, and the run then goes through the real
+// RunWindow instead.
+func (f *fixture) armWindow(hk *windowHooks) {
 	f.hookMu.Lock()
 	f.hooks = hk
 	f.hookMu.Unlock()
+}
+
+// awaitWindow is runWindowOnce after armWindow: it starts the executor if it
+// is not running yet, starts the window run when start is set, and waits for
+// the run to end.
+func (f *fixture) awaitWindow(hk *windowHooks, start func() (tasks.RunRef, error)) error {
+	f.t.Helper()
 	if !f.running {
 		if err := f.x.Run(context.Background()); err != nil {
 			f.t.Fatalf("executor Run: %v", err)
@@ -318,11 +344,12 @@ func TestRunWindow_OrderSkipsAndFailures(t *testing.T) {
 		gate = false
 		f.wrap = func(o *Options) { o.Starter = pickyStarter{Stager: o.Starter, refuse: bravo} }
 		f.boot(day(3, 1, 0))
-		f.poll(day(3, 1, 0)) // the window opens again: a new window run
-		f.rec.take()
 		h = newWindowHooks()
 		h.outcomes = map[tasks.Kind]tasks.Outcome{delta: {State: tasks.StateFailed, Err: "joker"}}
-		err := f.runWindowOnce(h, nil)
+		f.armWindow(h)       // before the poll: the running executor dispatches its run at once
+		f.poll(day(3, 1, 0)) // the window opens again: a new window run
+		f.rec.take()
+		err := f.awaitWindow(h, nil)
 		if err == nil || !strings.Contains(err.Error(), "2 of 4 members did not succeed: gotham.bravo, gotham.delta") {
 			t.Fatalf("runWindow = %v", err)
 		}
@@ -370,10 +397,11 @@ func TestRunWindow_ClosesMidRun(t *testing.T) {
 		for _, k := range []tasks.Kind{alpha, bravo, charlie, delta} {
 			f.finish(k, tasks.StateSucceeded)
 		}
-		f.poll(day(3, 2, 0)) // the next opening fires: a queued window run
-		f.cfg.setWindow("nightly", WindowConfig{Start: 1, End: 4})
 		h = newWindowHooks()
-		if err := f.runWindowOnce(h, nil); err != nil || len(h.awaited) != 0 {
+		h.before = func() { f.cfg.setWindow("nightly", WindowConfig{Start: 1, End: 4}) }
+		f.armWindow(h)       // before the poll: the running executor dispatches its run at once
+		f.poll(day(3, 2, 0)) // the next opening fires: a queued window run
+		if err := f.awaitWindow(h, nil); err != nil || len(h.awaited) != 0 {
 			t.Fatalf("disabled window: %v, awaited %v", err, h.awaited)
 		}
 	})
