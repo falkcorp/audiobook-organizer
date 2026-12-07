@@ -1,7 +1,7 @@
 // file: internal/server/books_t7_deps.go
-// version: 0.2.0
+// version: 0.2.1
 // guid: f50ae704-71b3-4d63-8677-81f0471a2912
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -179,12 +179,22 @@ type booksT7Parts struct {
 // interfaces their consumers declare and the reads the parts make directly.
 // The server's store satisfies it; nothing here needs the whole store.
 type t7PartsStore interface {
+	t7PartsRoleStores
+	t7PartsDirectReads
+}
+
+// t7PartsRoleStores is the role interfaces the t7 parts' consumers declare.
+type t7PartsRoleStores interface {
 	claimBookReader
 	seriesRenameStore
 	authorReclassifyStoreWrites
 	headHarvestStore
 	database.RawKVStore
 	database.OperationChangeCreator
+}
+
+// t7PartsDirectReads is the reads the t7 parts make directly.
+type t7PartsDirectReads interface {
 	GetBookByID(id string) (*database.Book, error)
 	GetSeriesByID(id int) (*database.Series, error)
 	GetAuthorAliases(authorID int) ([]database.AuthorAlias, error)
