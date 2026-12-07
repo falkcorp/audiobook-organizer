@@ -1,5 +1,5 @@
 // file: internal/server/wire_handlers.go
-// version: 2.65.5
+// version: 2.65.6
 // guid: f7a8b9c0-d1e2-3456-7890-abcdef012345
 // last-edited: 2026-12-07
 
@@ -104,7 +104,9 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	if s.opRegistry != nil {
 		compactEnqueuer = s.opRegistry
 	}
-	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.storeForWiring())
+	// The 409 for a compaction already queued or running reads the def's active
+	// runs: core's under the tasks flip (activeOpsLister).
+	activityCompactH := handlers.NewActivityCompactHandler(compactEnqueuer, s.activeOpsLister(maintenanceplugin.CompactActivityLogDefID))
 	readingH := handlers.NewReadingHandler(s.storeForWiring())
 	splitBookH := handlers.NewSplitBookHandler(s.opRegistry, splitBookCands, s.storeForWiring())
 	// The metadata-cache handler needs the SAME file-I/O pool the single-book
@@ -125,8 +127,8 @@ func (s *Server) wireHandlers(api *gin.RouterGroup, authMiddleware gin.HandlerFu
 	// nil database.Store would panic at evaluation. A nil func omits the
 	// attribute.
 	var mcScanActive func() bool
-	if st := s.storeForWiring(); st != nil {
-		mcScanActive = func() bool { return handlers.LibraryScanActive(st.ListActiveOperationsV2) }
+	if l := s.activeOpsLister("library.scan"); l != nil {
+		mcScanActive = func() bool { return handlers.LibraryScanActive(l.ListActiveOperationsV2) }
 	}
 	metaCacheH := handlers.NewMetadataCacheHandler(s.storeForWiring(), s.metadataFetchService, mcFileIOPool, s.opRegistry, mcScanActive)
 	if s.outcomeLedger != nil {
