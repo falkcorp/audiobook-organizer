@@ -1,5 +1,5 @@
 // file: internal/server/op_id_aliases_test.go
-// version: 1.20.3
+// version: 1.20.4
 // guid: 2a7c5e93-1d4b-4f60-8e2a-b9c3d7f15e48
 // last-edited: 2026-12-06
 
@@ -31,7 +31,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/config"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
-	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/mock"
 )
@@ -41,7 +40,6 @@ import (
 func staticPluginDefs() [][]opsregistry.OperationDef {
 	return [][]opsregistry.OperationDef{
 		(&dedupplugin.Plugin{}).OperationDefs(),
-		(&metafetchplugin.Plugin{}).OperationDefs(),
 	}
 }
 
