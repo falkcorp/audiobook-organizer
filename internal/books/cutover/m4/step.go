@@ -1,5 +1,5 @@
 // file: internal/books/cutover/m4/step.go
-// version: 1.10.0
+// version: 1.11.0
 // guid: a9d5f13e-7c02-4b68-8e41-35b0c6d7e2f8
 // last-edited: 2026-12-07
 
@@ -113,6 +113,10 @@ type Migration struct {
 
 	reconMu   sync.Mutex
 	reconDone bool
+	// drivers are the runs that had a driver row when this boot's step began
+	// (driverRun or driverOp1, by run ID), read once by range scans: see
+	// loadDrivers.
+	drivers map[string]uint8
 
 	runs, runsQuarantined, rowsQuarantined, derived, deferred, orphans, bigRuns atomic.Int64
 	clocks, markers, buckets, stamps, dropped                                   atomic.Int64
@@ -171,7 +175,7 @@ func (m *Migration) setAside(w *datamigrate.StepWriter, key, value []byte, reaso
 // Parallelism is CPU(): the work is decoding and one batch per chunk, and the
 // partition is disjoint by construction. A run's rows are written by exactly
 // one worker, the one that steps the run's driver row (opv3:run:<id>, or
-// operation:<id> for a v1 operation with no v3 record; see driverOf): the
+// operation:<id> for a v1 operation with no v3 record; see the driver rows' comment): the
 // driver reads every row the run owns, imports them and stages their deletes in
 // its own chunk's batch. Another worker that reaches one of those rows first
 // finds the run's record still present and leaves the row alone (the driver
@@ -291,8 +295,47 @@ func (m *Migration) reconcile(ctx context.Context) error {
 		m.legacy = func() storage.Reader { return reconciledReader{base: m.base(), r: rec} }
 		m.logger.Warn("m4: v3 run records disagree with their v2 rows; imported as HEAD's reconcile would leave them", "rows", len(rc.Rows), "hidden_ranges", len(rc.Hidden))
 	}
+	drivers, err := loadDrivers(ctx, m.legacy())
+	if err != nil {
+		return fmt.Errorf("m4: read the runs' driver rows: %w", err)
+	}
+	m.drivers = drivers
 	m.reconDone = true
 	return nil
+}
+
+// loadDrivers reads, by two keys-only range scans, which runs have a driver row
+// (see the driver row's comment) as the step begins in this boot.
+//
+// The answer only ever shrinks while the step runs, and only in one way: no
+// row of a run is a driver row unless it was one before the first Step (a
+// driver row is a HEAD row, never written by the step), and a driver row
+// leaves the range only in its own run's batch, which takes every row the run
+// owns with it. So a run-owned row of a run in the set is its driver's to pull
+// (deferred), and one of a run not in the set has no driver now or later (an
+// orphan): what a Get of the driver rows, and of the row itself, would say at
+// any later moment, without either. The per-row Gets were most of M4's time on
+// a production-shaped store (tens of millions of run-owned rows).
+func loadDrivers(ctx context.Context, r storage.Reader) (map[string]uint8, error) {
+	drivers := map[string]uint8{}
+	for _, c := range []struct {
+		prefix string
+		kind   uint8
+	}{{prefixRun, driverRun}, {prefixOp1, driverOp1}} {
+		for kv, err := range r.Scan(ctx, storage.ScanOptions{Start: []byte(c.prefix), End: prefixEnd(c.prefix), KeysOnly: true}) {
+			if err != nil {
+				return nil, err
+			}
+			id := strings.TrimPrefix(string(kv.Key), c.prefix)
+			if id == "" || strings.Contains(id, ":") {
+				continue // not a driver key: a driver row is <prefix><id> exactly
+			}
+			if _, seen := drivers[id]; !seen {
+				drivers[id] = c.kind // driverRun wins: it is scanned first
+			}
+		}
+	}
+	return drivers, nil
 }
 
 // Step handles one source row.
@@ -337,30 +380,20 @@ func (m *Migration) Step(ctx context.Context, kv storage.KV, w *datamigrate.Step
 		return m.stepDeprev(ctx, kv, w)
 	}
 	// A row a run owns, visited before (or without) its run's driver.
-	driver, err := m.driverOf(ctx, id)
-	if err != nil {
-		return err
-	}
+	driver := m.drivers[id]
 	if family == prefixOp1 && driver == driverOp1 {
 		return m.stepRun(ctx, kv, w, id)
 	}
 	switch driver {
 	case driverRun, driverOp1:
+		// Deferred whether or not the driver has run yet: when it has, its
+		// batch took this row too, and the runner handed over a row its
+		// snapshot still held.
 		m.deferred.Add(1)
 		w.Count(OutcomeDeferred)
 		return nil // the run's driver pulls it
 	}
-	// No driver now. Either the row is an orphan, or its driver's chunk
-	// committed after the runner handed this row over and took it with the run
-	// (the runner iterates a snapshot): that is told apart by the row's own
-	// key, which the driver's batch deleted.
-	if _, gone := m.legacy().Get(ctx, kv.Key); errors.Is(gone, storage.ErrNotFound) {
-		m.deferred.Add(1)
-		w.Count(OutcomeDeferred)
-		return nil
-	} else if gone != nil {
-		return gone
-	}
+	// No driver when the step began, so none ever: an orphan (loadDrivers).
 	// One line per orphan is one line per row: a production-shaped store has
 	// millions (opv2:log: rows of runs HEAD's retention removed), so only the
 	// first few are named and Verify logs the total.
@@ -379,42 +412,26 @@ const OrphanLogLimit = 20
 
 // The row that drives a run's import.
 const (
-	driverNone = iota
-	driverRun  // opv3:run:<id>
-	driverOp1  // operation:<id>, for a v1 operation no v3 record covers
+	driverNone uint8 = iota
+	driverRun        // opv3:run:<id>
+	driverOp1        // operation:<id>, for a v1 operation no v3 record covers
 )
 
-// driverOf says which row decides the fate of every row of run id: its v3
+// The driver row of run id decides the fate of every row of the run: its v3
 // record, or, with no v3 record, the v1 operation row. Nothing else.
 //
 // The step's shards run in parallel and commit in no fixed order, so the
 // answer must not hang on a row that another shard's worker can move in the
-// meantime. Every row it reads is one that only the run's own driver ever
-// writes: the v3 record, and the v1 operation row, which another worker
-// either defers to (it is the driver) or, when the run has a v3 record,
-// leaves alone. A row an orphan path can quarantine on its own, such as the
-// v2 operation row, never takes part: it once did (a v2 operation row of no
-// v3 record made the v1 row an orphan), and then a v1 operation was imported
-// or set aside depending on which shard committed first. A v2 operation row
-// beside a v1 operation with no v3 record is now the v1 driver's to read,
-// and convertV1 sets the whole operation aside for it. A v2 operation row
-// with neither is an orphan, quarantined when visited.
-func (m *Migration) driverOf(ctx context.Context, id string) (int, error) {
-	r := m.legacy()
-	for _, c := range []struct {
-		key  string
-		want int
-	}{{prefixRun + id, driverRun}, {prefixOp1 + id, driverOp1}} {
-		_, err := r.Get(ctx, []byte(c.key))
-		switch {
-		case err == nil:
-			return c.want, nil
-		case !errors.Is(err, storage.ErrNotFound):
-			return driverNone, err
-		}
-	}
-	return driverNone, nil
-}
+// meantime. Only the run's own driver ever writes a driver row: the v3
+// record, and the v1 operation row, which another worker either defers to (it
+// is the driver) or, when the run has a v3 record, leaves alone. A row an
+// orphan path can quarantine on its own, such as the v2 operation row, never
+// takes part: it once did (a v2 operation row of no v3 record made the v1 row
+// an orphan), and then a v1 operation was imported or set aside depending on
+// which shard committed first. A v2 operation row beside a v1 operation with
+// no v3 record is now the v1 driver's to read, and convertV1 sets the whole
+// operation aside for it. A v2 operation row with neither is an orphan,
+// quarantined when visited. loadDrivers reads the driver rows once.
 
 // stepRun imports one run: the run record, then every row the run owns, in one
 // batch, with the deletes of exactly those rows.
