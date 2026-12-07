@@ -1,7 +1,7 @@
 // file: internal/server/op_schedule_driver_test.go
-// version: 1.9.0
+// version: 1.9.1
 // guid: c47e92b1-5d08-4a3f-9e61-1b2f8d0a7c34
-// last-edited: 2026-10-17
+// last-edited: 2026-12-06
 
 package server
 
@@ -17,9 +17,10 @@ import (
 // declared cron is documentation until a task enqueues the op. Each PR that
 // wires, merges or retires one of these removes its own row here; the checks
 // below fail if a row outlives its reason.
-var scheduleDriverAllowList = map[string]string{
-	"deluge.protected-paths-sync": "protected list loads at boot and on Deluge changes; a half-hourly op row adds noise (revisit with D52)",
-}
+//
+// Empty since F5-18 step 4b deleted deluge.protected-paths-sync's HEAD def, its
+// last row.
+var scheduleDriverAllowList = map[string]string{}
 
 // TestScheduledOpsHaveADriver fails any op that declares a cron Schedule with
 // neither a scheduler task that enqueues it nor an explicit allow-list row. Two

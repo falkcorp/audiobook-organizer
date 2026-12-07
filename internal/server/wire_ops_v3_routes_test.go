@@ -1,5 +1,5 @@
 // file: internal/server/wire_ops_v3_routes_test.go
-// version: 1.8.5
+// version: 1.8.6
 // guid: f0aca62d-8230-49ce-ab21-61cbd082ce99
 // last-edited: 2026-12-06
 
@@ -181,7 +181,9 @@ func TestOpsV3_PreviewDeclarationsMatchTheOpsParams(t *testing.T) {
 	for id := range multiModeKeyFamilies {
 		require.True(t, usedMulti[id], "multiModeKeyFamilies lists %s, which no longer declares two mode-key families; delete the entry", id)
 	}
-	for _, k := range []string{"dry_run", "apply", "live"} {
+	// "live" left with the acoustid and deluge plugins' HEAD defs (F5-18 step
+	// 4b); no registered op decodes it now.
+	for _, k := range []string{"dry_run", "apply"} {
 		require.Positive(t, declared[k], "no registered op declares %s; the check did not run", k)
 	}
 	require.Positive(t, oneOf, "no registered op declares LiveOneOf; the check did not run")
@@ -315,7 +317,6 @@ var readOnlyByDeclaration = map[string]string{
 	"maintenance.unknown-author-audit":               "reads; reports",
 	"maintenance.version-group-primary-report":       "reads; reports",
 	"metadata.bulk-apply-preview":                    "its own result rows only",
-	"metafetch.calibrate-scoring":                    "reads; reports",
 	"reconcile.scan":                                 "reads and hashes; the writes are reconcile.apply's",
 	"repairs.plan":                                   "fixers' Plan only; writes are in Apply",
 }
@@ -343,7 +344,7 @@ func TestOpsV3_ReadOnlyOpsAreListed(t *testing.T) {
 // whose op has since declared writes or a preview of its own is refused, so
 // the list is deleted from rather than left to shadow the declaration.
 func TestOpsV3_WritesWithoutPreviewAreLiveOnly(t *testing.T) {
-	require.Len(t, writesWithoutPreview, 5, "the list changed; update this count with the owner decision it carries")
+	require.Len(t, writesWithoutPreview, 4, "the list changed; update this count with the owner decision it carries")
 	srv, _, _ := bootRegisteredOpIDs(t)
 	defs := map[string]opsv3.DefInfo{}
 	for _, d := range (&opsV3Defs{reg: srv.opRegistry}).ListDefs() {
