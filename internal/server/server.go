@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.4
+// version: 2.119.5
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -369,6 +369,9 @@ type Server struct {
 	// shares (candidate_refetch.go), built once from the enabled sources'
 	// budgets like the candidate-fetch op's own.
 	candidateRefetchGate candidateRefetchGate
+	// candidateFetchRuns are the books each running native candidate fetch
+	// owns (candidate_fetch_in_flight.go).
+	candidateFetchRuns candidateFetchRunBooks
 	// candidateFetchClaims serialises per-book candidate fetches: the
 	// metadata.candidate-fetch op's workers and the lost-candidates refetch
 	// claim a book before fetching it (candidate_refetch.go).
