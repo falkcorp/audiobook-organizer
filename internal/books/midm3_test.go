@@ -1,7 +1,7 @@
 // file: internal/books/midm3_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: ce4981b5-6fb3-4679-ae0c-381198b68a0e
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package books
 
@@ -546,27 +546,6 @@ func midM3Config(fx *flipFixture) func(*config.Config) {
 		c.ABSJWTSecret = "synthetic-composed-app-secret-0123456789abcdef"
 		c.ABSAuthModes = "jwt"
 	}
-}
-
-// midM3IdentityBootWrite reports a key core's identity boot adds on any boot
-// (auth's boot writes and rbac's seed commit): the bootstrap token, core's
-// system user and its name index, the rbac generation and the seed roles.
-func midM3IdentityBootWrite(key string) bool {
-	switch key {
-	case coreUserKey(string(coreauth.SystemUserID)),
-		coreAuthKeyspace + string(keys.Join(keys.Str("user"), keys.Str("name"), keys.Str(string(coreauth.SystemUserID)))),
-		coreRBACKeyspace + string(keys.Join(keys.Str("generation"))):
-		return true
-	}
-	if strings.HasPrefix(key, coreAuthKeyspace+string(keys.Prefix(keys.Str("onetime"), keys.Str("bootstrap")))) {
-		return true
-	}
-	for _, r := range []string{"admin", "editor", "viewer", "fp-worker"} {
-		if key == coreRoleKey(r) {
-			return true
-		}
-	}
-	return false
 }
 
 // m3Dropped is books with M3 gone from its cutover list and everything else as
