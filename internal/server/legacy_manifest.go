@@ -1,7 +1,7 @@
 // file: internal/server/legacy_manifest.go
-// version: 1.1.0
+// version: 1.2.0
 // guid: 1f86291c-166f-4f94-92a6-26ebb4bef101
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package server
 
@@ -195,7 +195,8 @@ var routesDeletedAtTheFlip = []string{
 // deletes (F5-18 step 5; spec 05-tasks route table): core's
 // /api/core/v1/tasks routes replace the v3 ops API, the v2 operations records,
 // the op-def catalog, the operator pause, the scheduler task list and the
-// maintenance-window run and status. Under the flip gin does not register them
+// maintenance-window run and status, and the system log (core's
+// /api/core/v1/system/logs reads the log journal). Under the flip gin does not register them
 // and the mount's manifest leaves them out, so a request answers 404.
 // PUT /api/v1/maintenance-window/config stays: it edits settings, not runs.
 var routesDeletedAtTheTasksFlip = []string{
@@ -230,6 +231,7 @@ var routesDeletedAtTheTasksFlip = []string{
 	"PUT /api/v1/tasks/:name",
 	"POST /api/v1/maintenance-window/run",
 	"GET /api/v1/maintenance-window/status",
+	"GET /api/v1/system/logs",
 }
 
 // deletedAtTheFlip reports whether method and ginPath are a route a flip
