@@ -1,7 +1,7 @@
 // file: core/tasks/definition.go
-// version: 1.5.0
+// version: 1.6.0
 // guid: 91c4b2c9-bbf5-484e-b81c-2622f4951d42
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 package tasks
 
@@ -452,6 +452,30 @@ func WithRouteStarts(d Definition, arms map[string]RouteStart) Definition {
 	out.routeStartProblems(arms)
 	if !had {
 		out.routeStartShapeProblems()
+	}
+	return out
+}
+
+// WithNotify returns d with its Notify set to n, for an app that decides where
+// its runs appear for all of its kinds at once rather than where each kind is
+// built (F5-18: books keeps HEAD's bell, which rang for system-started runs
+// too). d is not changed. A d that already declares a different Notify, or an
+// n that is not a level, is recorded as a problem on the result (Problems), so
+// registration refuses it like any constructor problem.
+func WithNotify(d Definition, n Notify) Definition {
+	if d == nil {
+		return nil
+	}
+	src := d.spec()
+	out := &spec{kind: src.kind, shape: src.shape, common: src.common.clone(), par: src.par,
+		problems: slices.Clone(src.problems), run: src.run}
+	switch {
+	case n == 0 || n > NotifyActivity:
+		out.problem("WithNotify: unknown Notify %d", n)
+	case out.common.Notify != 0 && out.common.Notify != n:
+		out.problem("WithNotify: the kind already declares Notify %s, not %s", out.common.Notify, n)
+	default:
+		out.common.Notify = n
 	}
 	return out
 }
