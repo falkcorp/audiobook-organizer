@@ -472,14 +472,15 @@ func registeredByTheRealModule(t *testing.T) {
 	require.NotEmpty(t, settings)
 	require.ElementsMatch(t, settings, puc.Perms.Start.Permissions(), "path-update starts under HEAD's settings.manage atom")
 
-	// HEAD-parity row (path_update.go:33-63 and the deluge kinds table): the
-	// event is not carried so a restart drops the run, normal priority, a one
+	// HEAD-parity row (path_update.go:33-63 and the deluge kinds table), except
+	// Resume: a restart re-runs it from the start with the run's own params
+	// (FromZero since 2026-12-07; the move is idempotent), normal priority, a one
 	// minute attempt. Start is the whole settings.manage atom (every scope
 	// required, which is how the atom spells "holds settings.manage"), and no
 	// viewer reaches it: core:settings.manage is action-class, outside what the
 	// kernel's SEC-9 check lets a viewer hold, and the kind carries no
 	// StartableByViewers reason.
-	require.Equal(t, tasks.ResumeDrop, puc.Resume, "HEAD Drop: the body keeps no checkpoint and its event is not carried")
+	require.Equal(t, tasks.ResumeFromZero, puc.Resume, "a restart re-runs the path update from the start with its own params")
 	require.Equal(t, tasks.PriorityNormal, puc.Priority)
 	require.Equal(t, time.Minute, puc.Timeout)
 	require.Equal(t, rbac.KindAllOf, puc.Perms.Start.Kind(), "settings.manage is the atom, every scope of it")
