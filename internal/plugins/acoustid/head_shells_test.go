@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/head_shells_test.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: 3e9a6d17-4c52-4b8e-a0f3-7d1c5b82e946
 // last-edited: 2026-12-06
 
@@ -622,13 +622,4 @@ func (w headKindWriter) DeleteCandidates(ids []int64) (int, error) {
 // HEAD used (resolveFingerprintResetter), nil on a backend without it.
 func (w headKindWriter) FingerprintResetter() fingerprintResetter {
 	return resolveFingerprintResetter(w.store)
-}
-
-// setScanProbe wires a scan probe so the op yields to a library.scan. HEAD's
-// PostInit wired the registry here; under the tasks flip nothing does (the
-// scan runs on core), so only tests set it.
-func (p *Plugin) setScanProbe(sp libraryScanProbe) {
-	p.toolsMu.Lock()
-	defer p.toolsMu.Unlock()
-	p.scanProbe = sp
 }

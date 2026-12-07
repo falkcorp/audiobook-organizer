@@ -1,5 +1,5 @@
 // file: internal/plugins/acoustid/window_backfill.go
-// version: 1.6.2
+// version: 1.6.3
 // guid: bd9433cb-2459-4d4f-b9cf-4989dfb527de
 // last-edited: 2026-12-06
 
@@ -1303,8 +1303,8 @@ const (
 	windowLogEvery = 100
 )
 
-// libraryScanProbe reports whether a library.scan is running.
-// *registry.Registry satisfies it (LibraryScanRunning).
+// libraryScanProbe reports whether a library.scan is running (the server's
+// probe over core's runs).
 type libraryScanProbe interface {
 	LibraryScanRunning() bool
 }
@@ -1808,4 +1808,14 @@ func windowFailReason(err error) string {
 		return "too_few_frames"
 	}
 	return "other"
+}
+
+// SetLibraryScanProbe wires the probe the window kind and the worker hub
+// yield to while a library.scan runs. HEAD's PostInit wired HEAD's registry
+// here; under the tasks flip the server wires a probe over core's runs
+// (internal/server, coreLibraryScanProbe). Nil: never yields.
+func (p *Plugin) SetLibraryScanProbe(sp interface{ LibraryScanRunning() bool }) {
+	p.toolsMu.Lock()
+	defer p.toolsMu.Unlock()
+	p.scanProbe = sp
 }
