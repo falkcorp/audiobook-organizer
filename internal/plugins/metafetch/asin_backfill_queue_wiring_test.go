@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/asin_backfill_queue_wiring_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b1e8c37-2f04-4d9a-8e6b-c03a71f2d945
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -105,7 +105,7 @@ func TestASINBackfill_BookIDsLoadErrorSkipsOnlyThatBook(t *testing.T) {
 	_, s := newASINTestPlugin(t, fa)
 	aid := mkAuthor(t, s, "Pierce Brown")
 	b := mkBook(t, s, &database.Book{Title: "Red Rising", AuthorID: &aid, ISBN13: new(isbnRR)})
-	p := New(failingBookStore{PebbleStore: s, failID: "broken"}, nil)
+	p := newHeadPlugin(failingBookStore{PebbleStore: s, failID: "broken"}, nil)
 	p.newAudible = func() audibleIdentitySearcher { return fa }
 
 	params := fmt.Sprintf(`{"dry_run":false,"book_ids":["broken",%q]}`, b.ID)
@@ -128,4 +128,11 @@ func TestPluginStop_NilSafe(t *testing.T) {
 	if err := (&Plugin{}).Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Wiring the queue is a no-op without a plugin or a metafetch service.
+func TestWireASINBackfillQueue_NilSafe(t *testing.T) {
+	var p *Plugin
+	p.WireASINBackfillQueue(nil, nil)
+	(&Plugin{}).WireASINBackfillQueue(nil, nil)
 }

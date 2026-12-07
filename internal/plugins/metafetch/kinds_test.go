@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/kinds_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 5b1d7e92-0c4a-4f68-a3d1-8e27c9f40b15
-// last-edited: 2026-11-19
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -16,11 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/falkcorp/mediacore/entity"
 	"github.com/falkcorp/mediacore/rbac"
 	"github.com/falkcorp/mediacore/tasks"
 	"github.com/falkcorp/mediacore/tasks/taskstest"
-	"github.com/stretchr/testify/require"
 
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/config"
@@ -425,7 +426,7 @@ func TestMetafetchKinds_Conformance(t *testing.T) {
 // HEAD definition it came from with the same literal row; the rows and the list
 // are the same set (rule R8).
 func TestMetafetchKinds_MatchHEADDefs(t *testing.T) {
-	p := &Plugin{}
+	p := &headPlugin{}
 	defs := p.Kinds(fakeKindDeps(t), nil)
 	heads := map[string]sdk.OperationDef{}
 	for _, h := range p.OperationDefs() {

@@ -1,5 +1,5 @@
 // file: internal/server/server.go
-// version: 2.119.2
+// version: 2.119.3
 // guid: 4c5d6e7f-8a9b-0c1d-2e3f-4a5b6c7d8e9f
 // last-edited: 2026-12-06
 
@@ -74,6 +74,7 @@ import (
 	acoustidplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/acoustid"
 	dedupplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/dedup"
 	maintenanceplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/maintenance"
+	metafetchplugin "github.com/falkcorp/audiobook-organizer/internal/plugins/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/quarantine"
 	"github.com/falkcorp/audiobook-organizer/internal/realtime"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
@@ -1365,6 +1366,11 @@ func NewServer(store database.Store, opts ...ServerOption) (*Server, error) {
 		if acoustidPlug, ok := serviceregistry.TryGet[*acoustidplugin.Plugin](regContainer, "acoustidplugin"); ok && acoustidPlug != nil {
 			acoustidPlug.SetToolRegistry(server.toolRegistry)
 		}
+	}
+
+	// The metafetch ASIN backfill queue starts core runs (F5-18 step 4b).
+	if mfPlug, ok := serviceregistry.TryGet[*metafetchplugin.Plugin](regContainer, "metafetchplugin"); ok && mfPlug != nil {
+		server.wireASINBackfillQueue(mfPlug)
 	}
 
 	// Remote fingerprint worker API (windowed-fingerprint PR 6): its routes

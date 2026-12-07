@@ -1,7 +1,7 @@
 // file: internal/plugins/metafetch/asin_backfill_test.go
-// version: 1.5.2
+// version: 1.5.3
 // guid: 2b8f4c71-6e05-4d39-a1c7-9e3d0f5a8b26
-// last-edited: 2026-11-09
+// last-edited: 2026-12-06
 
 package metafetch
 
@@ -112,14 +112,14 @@ func (f *fakeAudible) SearchIdentities(ctx context.Context, q metadata.AudibleId
 	return f.byTitle[strings.ToLower(q.Title)], nil
 }
 
-func newASINTestPlugin(t *testing.T, fa *fakeAudible) (*Plugin, *database.PebbleStore) {
+func newASINTestPlugin(t *testing.T, fa *fakeAudible) (*headPlugin, *database.PebbleStore) {
 	t.Helper()
 	store, err := database.NewPebbleStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	p := New(store, nil)
+	p := newHeadPlugin(store, nil)
 	p.newAudible = func() audibleIdentitySearcher { return fa }
 	return p, store
 }
@@ -142,7 +142,7 @@ func mkBook(t *testing.T, s *database.PebbleStore, b *database.Book) *database.B
 	return got
 }
 
-func runASIN(t *testing.T, p *Plugin, params string) *asinTestReporter {
+func runASIN(t *testing.T, p *headPlugin, params string) *asinTestReporter {
 	t.Helper()
 	rep := &asinTestReporter{}
 	if err := p.runASINBackfill(context.Background(), json.RawMessage(params), rep); err != nil {
@@ -441,7 +441,7 @@ func TestASINBackfill_ITunesBookFileUntouched(t *testing.T) {
 
 func TestASINBackfill_DefRegistered(t *testing.T) {
 	var found bool
-	for _, d := range (&Plugin{}).OperationDefs() {
+	for _, d := range (&headPlugin{}).OperationDefs() {
 		if d.ID != asinBackfillOpID {
 			continue
 		}
@@ -811,7 +811,7 @@ func TestASINBackfill_ProposalCapIsPerKind(t *testing.T) {
 // The dry run is a faithful preview: on the same fixture it reports exactly
 // what the live run then writes (counts and the proposal list).
 func TestASINBackfill_DryRunMatchesLive(t *testing.T) {
-	build := func() (*Plugin, *database.PebbleStore) {
+	build := func() (*headPlugin, *database.PebbleStore) {
 		prod := rrProduct()
 		prod.Series = []metadata.AudibleSeriesRef{{Title: "Red Rising", Sequence: "1"}}
 		fa := &fakeAudible{
