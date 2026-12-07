@@ -1,7 +1,7 @@
 // file: internal/plugins/maintenance/reparse_folder_names_fixer.go
-// version: 1.4.0
+// version: 1.4.1
 // guid: ac1c25d1-3594-43f6-9254-90bf2ab0b284
-// last-edited: 2026-11-12
+// last-edited: 2026-12-07
 
 package maintenance
 
@@ -21,8 +21,8 @@ import (
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
 	"github.com/falkcorp/audiobook-organizer/internal/foldernames"
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/internal/repairs"
+	"github.com/falkcorp/audiobook-organizer/internal/taskkit"
 )
 
 // reparseFolderNamesFixerID is the Repairs-lane id of the folder re-parse
@@ -154,7 +154,7 @@ type reparseDecision struct {
 }
 
 // Plan lists every field row over every live book.
-func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, rep registry.Reporter) ([]repairs.Row, error) {
+func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, rep repairs.Reporter) ([]repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {
@@ -177,7 +177,7 @@ func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, r
 	}
 	var done atomic.Int64
 	// Each worker writes only perBook[i] for its own i; names is locked.
-	runErr := registry.RunItems(ctx, rep, indexesOf(len(books)), func(_ context.Context, i int) error {
+	runErr := taskkit.RunItems(ctx, rep, indexesOf(len(books)), func(_ context.Context, i int) error {
 		defer done.Add(1)
 		rows, err := f.evaluateVia(st, books[i], names)
 		if err != nil {
@@ -188,9 +188,9 @@ func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, r
 		}
 		perBook[i] = rows
 		return nil
-	}, registry.RunItemsOptions{
+	}, taskkit.ItemsOptions{
 		Concurrency: titleRepairWorkers(),
-		ErrMode:     registry.ErrModeCollect,
+		ErrMode:     taskkit.ErrModeCollect,
 		Label:       func(_, total int) string { return fmt.Sprintf("Folder re-parse %d/%d", done.Load(), total) },
 	})
 	if runErr != nil && ctx.Err() != nil {
@@ -205,7 +205,7 @@ func (f *reparseFolderNamesFixer) Plan(ctx context.Context, _ json.RawMessage, r
 
 // Replan re-reads the book and returns the row with the same id as a plan
 // made now would, or a skipped row when the field no longer qualifies.
-func (f *reparseFolderNamesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ registry.Reporter) (repairs.Row, error) {
+func (f *reparseFolderNamesFixer) Replan(ctx context.Context, _ json.RawMessage, planned repairs.Row, _ repairs.Reporter) (repairs.Row, error) {
 	st := f.p.fixerStores(ctx)
 	store := st.OpsStore()
 	if store == nil {

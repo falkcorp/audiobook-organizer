@@ -1,7 +1,7 @@
 // file: internal/repairs/registry_order_test.go
-// version: 1.0.3
+// version: 1.0.4
 // guid: 4b7d2e91-3c58-4a06-9f1e-8d5a0c6b7e23
-// last-edited: 2026-11-05
+// last-edited: 2026-12-07
 
 package repairs
 
@@ -11,8 +11,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 )
 
 // metaFixer is a fixer that only reports an id and a Meta.
@@ -25,10 +23,10 @@ func (f metaFixer) ID() string          { return f.id }
 func (f metaFixer) Title() string       { return "Title of " + f.id }
 func (f metaFixer) Description() string { return "Description of " + f.id }
 func (f metaFixer) Meta() Meta          { return f.meta }
-func (f metaFixer) Plan(context.Context, json.RawMessage, registry.Reporter) ([]Row, error) {
+func (f metaFixer) Plan(context.Context, json.RawMessage, Reporter) ([]Row, error) {
 	return nil, nil
 }
-func (f metaFixer) Replan(_ context.Context, _ json.RawMessage, r Row, _ registry.Reporter) (Row, error) {
+func (f metaFixer) Replan(_ context.Context, _ json.RawMessage, r Row, _ Reporter) (Row, error) {
 	return r, nil
 }
 func (f metaFixer) Apply(context.Context, *Writer, Row) error { return nil }
