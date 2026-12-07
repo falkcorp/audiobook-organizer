@@ -1,7 +1,7 @@
 // file: internal/server/handlers/dedup/handler.go
-// version: 1.34.1
+// version: 1.35.0
 // guid: d1b9e024-d28c-4d62-8f90-96d7064559c4
-// last-edited: 2026-11-09
+// last-edited: 2026-12-07
 
 // Package deduphandler hosts the dedup-domain HTTP handlers extracted from the
 // server package: dedup candidate / cluster / series listing, link / reject /
@@ -46,7 +46,6 @@ import (
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
-	"github.com/falkcorp/audiobook-organizer/internal/config"
 	"github.com/falkcorp/audiobook-organizer/internal/httputil"
 	"github.com/falkcorp/audiobook-organizer/internal/logger"
 	"github.com/falkcorp/audiobook-organizer/internal/merge"
@@ -120,6 +119,21 @@ type Handler struct {
 	// reject's per-pair read, held as a field only so a test can make a read
 	// fail (export_test.go). nil = the store's own method.
 	getCandidate func(id int64) (*database.DedupCandidate, error)
+
+	// bulkApplyMax reads the configured bulk-apply cap at request time, so a
+	// config change takes effect without re-wiring. Nil means applycap's default.
+	bulkApplyMax func() int
+}
+
+// SetBulkApplyMax injects the bulk-apply cap accessor (BulkApplyMaxItems).
+func (h *Handler) SetBulkApplyMax(f func() int) { h.bulkApplyMax = f }
+
+// bulkApplyCap is the configured cap, or 0 (applycap's default) when unset.
+func (h *Handler) bulkApplyCap() int {
+	if h.bulkApplyMax == nil {
+		return 0
+	}
+	return h.bulkApplyMax()
 }
 
 // readCandidate is the named-pair reject's per-pair read.
@@ -1336,7 +1350,7 @@ func (h *Handler) BulkLinkDedupCandidates(c *gin.Context) {
 	// exact "filter matched everything" shape the cap exists for, and the
 	// hardest write in the system to undo. Gate on what the filter actually
 	// resolved, after the list and before the first merge.
-	if ex := applycap.Refuse("dedup/bulk-merge", len(candidates), config.AppConfig.BulkApplyMaxItems); ex != nil {
+	if ex := applycap.Refuse("dedup/bulk-merge", len(candidates), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return
 	}
@@ -1777,7 +1791,7 @@ func (h *Handler) BulkRejectDedupCandidates(c *gin.Context) {
 	if refuseIfFilterMoved(c, req, total) {
 		return
 	}
-	if ex := applycap.Refuse("dedup/bulk-reject", len(candidates), config.AppConfig.BulkApplyMaxItems); ex != nil {
+	if ex := applycap.Refuse("dedup/bulk-reject", len(candidates), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return
 	}
@@ -1893,7 +1907,7 @@ func (h *Handler) RevertBulkRejectDedupCandidates(c *gin.Context) {
 		httputil.RespondWithBadRequest(c, "candidate_ids is required")
 		return
 	}
-	if ex := applycap.Refuse("dedup/bulk-reject-revert", len(body.CandidateIDs), config.AppConfig.BulkApplyMaxItems); ex != nil {
+	if ex := applycap.Refuse("dedup/bulk-reject-revert", len(body.CandidateIDs), h.bulkApplyCap()); ex != nil {
 		httputil.RespondWithApplyCapExceeded(c, ex)
 		return
 	}
