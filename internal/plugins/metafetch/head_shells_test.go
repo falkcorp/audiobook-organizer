@@ -1,5 +1,5 @@
 // file: internal/plugins/metafetch/head_shells_test.go
-// version: 1.0.1
+// version: 1.0.2
 // guid: 9c2f4e81-6a37-4d15-b8e0-2f7a1d3c5e96
 // last-edited: 2026-12-07
 
@@ -25,7 +25,6 @@ import (
 	"github.com/falkcorp/audiobook-organizer/internal/metadata"
 	"github.com/falkcorp/audiobook-organizer/internal/metafetch"
 	"github.com/falkcorp/audiobook-organizer/internal/operations/opmode"
-	"github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	opsregistry "github.com/falkcorp/audiobook-organizer/internal/operations/registry"
 	"github.com/falkcorp/audiobook-organizer/pkg/plugin/sdk"
 	"github.com/falkcorp/mediacore/tasks"
@@ -118,7 +117,7 @@ func (p *headPlugin) runASINBackfill(ctx context.Context, raw json.RawMessage, r
 	res, runErr := asinBackfillCore(ctx, params, asinBackfillEnv{
 		kindEnv: headEnv(reporter, !dry), Store: store, Writer: headASINBackfillWriter{store: store}, NewClient: newClient,
 	})
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
+	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
 		logger.New("asin-backfill").Warn("persisting the result failed: %s", logger.SanitizeLogValue(err.Error()))
 	}
 	return runErr
@@ -165,13 +164,13 @@ func (p *headPlugin) runPCacheSweep(ctx context.Context, raw json.RawMessage, re
 		return fmt.Errorf("%s: store does not support the shared cache sweep", pcacheSweepOpID)
 	}
 	env := pcacheSweepEnv{kindEnv: headEnv(reporter, !dry), Store: store, Writer: headPCacheSweepWriter{store: store}}
-	// HEAD's pointer pages ran on a plain errgroup, not registry.RunItems.
+	// HEAD's pointer pages ran on a plain errgroup, not opsregistry.RunItems.
 	env.Items = headErrgroupItems()
 	res, err := pcacheSweepCore(ctx, env)
 	if err != nil {
 		return err
 	}
-	if err := registry.ReporterSetResult(reporter, res); err != nil {
+	if err := opsregistry.ReporterSetResult(reporter, res); err != nil {
 		logger.New("pcache-sweep").Warn("%s: persisting the result failed: %v", pcacheSweepOpID, err)
 	}
 	return nil
@@ -220,7 +219,7 @@ func (p *headPlugin) runCalibrateScoring(ctx context.Context, rawParams json.Raw
 	return err
 }
 
-// headItems is HEAD's pool: registry.RunItems over the indexes with the worker
+// headItems is HEAD's pool: opsregistry.RunItems over the indexes with the worker
 // count the parallelism names (RunItems clamps below 1 up to 1, so a Sequential
 // parallelism is the plain loop it was).
 func headItems(rep sdk.Reporter) kindItemsFunc {
@@ -246,7 +245,7 @@ func headItems(rep sdk.Reporter) kindItemsFunc {
 
 // headErrgroupItems is the plain errgroup pool pcache-sweep's pointer pages ran
 // on at HEAD: a bounded, silent set of goroutines that reports no progress
-// (registry.RunItems would add frames HEAD never emitted). The group's context
+// (opsregistry.RunItems would add frames HEAD never emitted). The group's context
 // is not handed to fn, as at HEAD.
 func headErrgroupItems() kindItemsFunc {
 	return func(ctx context.Context, par tasks.Parallelism, n int, _ kindItemsOptions, fn func(ctx context.Context, i int) error) error {
