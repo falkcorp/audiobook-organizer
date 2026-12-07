@@ -1,7 +1,7 @@
 // file: internal/plugins/dedup/rescore_op.go
-// version: 1.5.1
+// version: 1.5.2
 // guid: 5c1a9f38-7b62-4d0e-9a15-6e3b8c07d24f
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // dedup.rescore — re-band every pending dedup candidate under the CURRENT
 // score ladder, and the config-PUT sink that queues it.
@@ -121,7 +121,10 @@ const RescoreKind = rescoreKind
 // RescoreRunParams are the params of the live books.dedup.rescore run a
 // dedup.signals save starts: the audit reason and the ladder's fingerprint.
 func RescoreRunParams(reason, ladderFingerprint string) json.RawMessage {
-	b, _ := json.Marshal(rescoreNativeParams{Reason: reason, LadderFingerprint: ladderFingerprint})
+	b, err := json.Marshal(rescoreNativeParams{Reason: reason, LadderFingerprint: ladderFingerprint})
+	if err != nil {
+		panic(fmt.Sprintf("dedup: marshal rescore params: %v", err)) // two strings cannot fail
+	}
 	return b
 }
 
