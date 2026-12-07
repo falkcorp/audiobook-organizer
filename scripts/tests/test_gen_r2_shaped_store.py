@@ -1,7 +1,7 @@
 # file: scripts/tests/test_gen_r2_shaped_store.py
-# version: 0.1.0
+# version: 0.2.0
 # guid: b3e60d92-7a4f-4c18-8d25-9f1c0e7a3b64
-# last-edited: 2026-11-28
+# last-edited: 2026-12-07
 """Tests for the R2-shaped scale gate: the driver, the job's script and its triggers.
 
 Covers scripts/r2corpus/gen_r2_shaped_store.py (the fixture check, the skipped-family
@@ -151,25 +151,25 @@ class StripLine(unittest.TestCase):
 
 class RecordInvalidJSON(unittest.TestCase):
     @staticmethod
-    def scan(run, evt):
-        return {"families": [
-            {"prefix": "opv3:run:", "keys": 9, "invalid_json": run},
-            {"prefix": "opv3:evt:", "keys": 9, "invalid_json": evt},
-        ]}
+    def scan(entry, run):
+        return {
+            "families": [{"prefix": "act:change:", "keys": 9, "invalid_json": entry}],
+            "tasks": [{"prefix": "c/tasks/run", "keys": 9, "invalid_json": run}],
+        }
 
-    def test_the_fixtures_own_torn_row_is_no_problem(self):
+    def test_a_torn_row_the_fixture_holds_is_no_problem(self):
         rep = {}
-        self.assertEqual(gen.record_invalid_json(rep, self.scan(1, 0), self.scan(1, 0)), [])
+        self.assertEqual(gen.record_invalid_json(rep, self.scan(0, 1), self.scan(0, 1)), [])
         self.assertEqual(rep["invalid_json"], {
             "fixture": 1, "store": 1,
-            "families": [{"prefix": "opv3:run:", "fixture": 1, "store": 1}],
+            "families": [{"prefix": "c/tasks/run", "fixture": 1, "store": 1}],
         })
 
     def test_a_cloned_torn_row_is_a_problem(self):
         rep = {}
-        problems = gen.record_invalid_json(rep, self.scan(1, 0), self.scan(5, 1))
-        self.assertEqual(problems, ["opv3:run: holds 5 torn values, the fixture 1",
-                                    "opv3:evt: holds 1 torn values, the fixture 0"])
+        problems = gen.record_invalid_json(rep, self.scan(0, 1), self.scan(1, 5))
+        self.assertEqual(problems, ["act:change: holds 1 torn values, the fixture 0",
+                                    "c/tasks/run holds 5 torn values, the fixture 1"])
         self.assertEqual((rep["invalid_json"]["fixture"], rep["invalid_json"]["store"]), (1, 6))
 
     def test_the_driver_scans_the_fixture_before_the_row_writer(self):
@@ -181,13 +181,22 @@ class RecordInvalidJSON(unittest.TestCase):
 
 class FoldStageCounts(unittest.TestCase):
     def report(self):
-        return {"families": [
-            {"prefix": "act:debug:", "keys": 23, "target_keys": 23, "deviation": 0},
-            {"prefix": "opv2:op:", "keys": 5, "target_keys": 5, "deviation": 0},
-        ]}
+        return {
+            "families": [
+                {"prefix": "act:debug:", "keys": 23, "target_keys": 23, "deviation": 0},
+                {"prefix": "opv2:op:", "keys": 0, "target_keys": 5, "deviation": 5},
+            ],
+            "tasks_stage": {"families": [
+                {"family": "c/tasks/run", "p1": ["opv2:op:"], "target_keys": 5, "keys": 5, "deviation": 0},
+                {"family": "c/tasks/ckpt", "keys": 7},
+            ]},
+        }
 
-    def scan(self, debug, op):
-        return {"families": [{"prefix": "act:debug:", "keys": debug}, {"prefix": "opv2:op:", "keys": op}]}
+    def scan(self, debug, runs, ckpts=7, op=0):
+        return {
+            "families": [{"prefix": "act:debug:", "keys": debug}, {"prefix": "opv2:op:", "keys": op}],
+            "tasks": [{"prefix": "c/tasks/run", "keys": runs}, {"prefix": "c/tasks/ckpt", "keys": ckpts}],
+        }
 
     def test_a_stage_that_adds_an_activity_entry_is_folded_in(self):
         rep = self.report()
@@ -201,15 +210,31 @@ class FoldStageCounts(unittest.TestCase):
         rep = self.report()
         self.assertEqual(gen.fold_stage_counts(rep, self.scan(24, 5)), [])
         self.assertEqual(rep["families"][0]["deviation"], -1, "one over the target after the stage's entry")
-        self.assertEqual(rep["families"][1]["deviation"], 0)
+        self.assertEqual(rep["families"][1]["deviation"], 5, "a family core holds: its whole target")
 
     def test_a_stage_that_loses_keys_is_a_problem(self):
         self.assertEqual(len(gen.fold_stage_counts(self.report(), self.scan(22, 5))), 1)
 
-    def test_a_stage_that_adds_operation_rows_is_a_problem(self):
+    def test_a_stage_that_adds_a_run_is_a_problem(self):
         problems = gen.fold_stage_counts(self.report(), self.scan(23, 6))
         self.assertEqual(len(problems), 1)
+        self.assertIn("c/tasks/run", problems[0])
+
+    def test_a_stage_that_writes_a_raw_operation_row_is_a_problem(self):
+        problems = gen.fold_stage_counts(self.report(), self.scan(23, 5, op=1))
+        self.assertEqual(len(problems), 1)
         self.assertIn("opv2:op:", problems[0])
+
+    def test_a_stage_that_loses_a_run_record_is_a_problem(self):
+        problems = gen.fold_stage_counts(self.report(), self.scan(23, 5, ckpts=6))
+        self.assertEqual(problems, ["c/tasks/ckpt lost 1 keys in the identity stage"])
+
+    def test_the_tasks_counts_are_folded_in(self):
+        rep = self.report()
+        self.assertEqual(gen.fold_stage_counts(rep, self.scan(23, 5)), [])
+        run = rep["tasks_stage"]["families"][0]
+        self.assertEqual((run["keys"], run["keys_generated"], run["stage_added_keys"], run["deviation"]), (5, 5, 0, 0))
+        self.assertNotIn("deviation", rep["tasks_stage"]["families"][1], "an unplanned family has no deviation")
 
     def test_a_stage_that_adds_many_activity_entries_is_a_problem(self):
         self.assertEqual(len(gen.fold_stage_counts(self.report(), self.scan(23 + 101, 5))), 1)
