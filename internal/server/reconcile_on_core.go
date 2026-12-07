@@ -1,5 +1,5 @@
 // file: internal/server/reconcile_on_core.go
-// version: 1.0.0
+// version: 1.0.1
 // guid: a5f341d4-8fce-4762-bf78-3dbd808930ad
 // last-edited: 2026-12-07
 
@@ -84,27 +84,10 @@ func mergeReconcileScans(a, b []*database.Operation, limit int) []*database.Oper
 }
 
 // reconcileRunAsOperation is a core run as the v1 Operation shape the reconcile
-// routes answer with: the HEAD status word (corerun.Status), the run's result
-// as result_data and its error text as error_message.
+// routes answer with: coreRunAsOperation plus the run's result as result_data
+// and its error text as error_message.
 func reconcileRunAsOperation(rec tasks.RunRecord, legacyType string) *database.Operation {
-	op := &database.Operation{
-		ID:        string(rec.ID),
-		UserID:    rec.Actor.UserID,
-		Type:      legacyType,
-		Status:    corerun.Status(rec.State),
-		Progress:  rec.Done,
-		Total:     rec.Total,
-		Message:   rec.Current,
-		CreatedAt: rec.Created,
-	}
-	if !rec.Started.IsZero() {
-		t := rec.Started
-		op.StartedAt = &t
-	}
-	if !rec.Finished.IsZero() {
-		t := rec.Finished
-		op.CompletedAt = &t
-	}
+	op := coreRunAsOperation(rec.RunView, legacyType)
 	if len(rec.Result) > 0 {
 		r := string(rec.Result)
 		op.ResultData = &r
@@ -112,6 +95,31 @@ func reconcileRunAsOperation(rec tasks.RunRecord, legacyType string) *database.O
 	if rec.Error != "" {
 		e := rec.Error
 		op.ErrorMessage = &e
+	}
+	return op
+}
+
+// coreRunAsOperation is a core run's view as a v1 Operation of type typ: the
+// HEAD status word (corerun.Status), progress, the current item as the message
+// and the run's times.
+func coreRunAsOperation(v tasks.RunView, typ string) *database.Operation {
+	op := &database.Operation{
+		ID:        string(v.ID),
+		UserID:    v.Actor.UserID,
+		Type:      typ,
+		Status:    corerun.Status(v.State),
+		Progress:  v.Done,
+		Total:     v.Total,
+		Message:   v.Current,
+		CreatedAt: v.Created,
+	}
+	if !v.Started.IsZero() {
+		t := v.Started
+		op.StartedAt = &t
+	}
+	if !v.Finished.IsZero() {
+		t := v.Finished
+		op.CompletedAt = &t
 	}
 	return op
 }

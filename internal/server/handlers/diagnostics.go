@@ -1,7 +1,7 @@
 // file: internal/server/handlers/diagnostics.go
-// version: 1.32.0
+// version: 1.32.1
 // guid: 14e70c44-73ca-456a-bc67-8dc6ba6e5736
-// last-edited: 2026-12-06
+// last-edited: 2026-12-07
 
 // DiagnosticsHandler hosts the diagnostics HTTP endpoints extracted from the
 // server package: ZIP export start/download, AI batch submit + results, applying
@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 	"log/slog"
 	"os"
 	"runtime/debug"
@@ -29,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	servermiddleware "github.com/falkcorp/audiobook-organizer/internal/server/middleware"
 
 	"github.com/falkcorp/audiobook-organizer/internal/applycap"
 	database "github.com/falkcorp/audiobook-organizer/internal/books/store"
@@ -266,6 +267,28 @@ type DiagnosticsHandler struct {
 	// HEAD's registry and op rows. nil keeps HEAD's.
 	exportStarter ExportStarter
 	exportRuns    ExportRuns
+
+	// coreRun reads an AI analysis run that is core's under the tasks flip
+	// (WithCoreRuns). Nil: v2 rows only.
+	coreRun CoreRunRow
+}
+
+// WithCoreRuns lets the AI results and apply routes answer for a core
+// diagnostics.ai-analyze run, whose id names no v2 row under the tasks flip.
+func (h *DiagnosticsHandler) WithCoreRuns(f CoreRunRow) *DiagnosticsHandler {
+	h.coreRun = f
+	return h
+}
+
+// aiRun is the AI analysis run opID: its v2 row, else under the tasks flip its
+// core run. A run of another definition is returned as is, for the caller's
+// DefID check.
+func (h *DiagnosticsHandler) aiRun(ctx context.Context, opID string) (*database.OperationV2Row, error) {
+	op, err := h.store.GetOperationV2(opID)
+	if err != nil || op != nil || h.coreRun == nil {
+		return op, err
+	}
+	return h.coreRun(ctx, opID, DiagnosticsAIDefID)
 }
 
 // ExportStarter starts the diagnostics export and returns the run's id.
@@ -554,7 +577,7 @@ func (h *DiagnosticsHandler) GetAIResults(c *gin.Context) {
 		return
 	}
 
-	op, err := store.GetOperationV2(opID)
+	op, err := h.aiRun(c.Request.Context(), opID)
 	if err != nil {
 		// A store failure is not "no such analysis": reporting it as a 404 tells
 		// the caller their analysis never existed and logs nothing.
@@ -629,7 +652,7 @@ func (h *DiagnosticsHandler) ApplySuggestions(c *gin.Context) {
 		return
 	}
 
-	op, err := store.GetOperationV2(req.OperationID)
+	op, err := h.aiRun(c.Request.Context(), req.OperationID)
 	if err != nil {
 		httputil.InternalError(c, "failed to load analysis operation", err)
 		return
