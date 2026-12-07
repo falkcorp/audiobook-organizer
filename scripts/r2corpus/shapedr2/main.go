@@ -1,7 +1,7 @@
 // file: scripts/r2corpus/shapedr2/main.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: 8c3f6d12-a9e5-4b70-86d4-0e2b71c5a39f
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 
@@ -13,11 +13,13 @@
 // It replaces the R0 generator (scripts/r2corpus/shaped), which grew R0's stage-1
 // corpus. This one starts from the store an R2 build leaves, so the rows it adds
 // are rows an R2 store holds: it clones whole entity groups (an activity entry with
-// its index rows; an operation with its indexes, events and children; an API key
-// with its indexes) under fresh ids and a shifted clock, so every index, reference
-// and owner is as consistent as the fixture's own. Floor state (everything under c/,
-// the sidecars) is never written. Families the fixture holds no row of are pinned
-// in families.go and reported, never invented.
+// its index rows) under fresh ids and a shifted clock, so every index, reference
+// and owner is as consistent as the fixture's own. HEAD's operations are core runs
+// in an R2 store (M4 imported them into c/tasks/), and its tasks stage (tasks.go)
+// grows those through core's own importer; nothing else under c/, and no
+// sidecar, is written (the API keys are the identity stage's, in internal/books).
+// Families the fixture holds no row of are pinned in families.go and reported,
+// never invented.
 //
 // scripts/r2corpus/gen_r2_shaped_store.py drives it: it copies and verifies the
 // fixture, runs this program, and hashes the result into store_manifest.json.

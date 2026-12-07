@@ -1,13 +1,14 @@
 // file: scripts/r2corpus/shapedr2/generate_test.go
-// version: 0.1.0
+// version: 0.2.0
 // guid: c8f31a56-0e92-4d7b-a4c3-6b15e9d02f78
-// last-edited: 2026-11-28
+// last-edited: 2026-12-07
 
 //go:build r2corpus_shaped_r2
 
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -18,6 +19,8 @@ import (
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/falkcorp/mediacore/tasks"
 )
 
 // The row writer's own rules, which the job's cell cannot reach from internal/books
@@ -85,13 +88,13 @@ func TestNamespace_GeneratedIDsAreRecognisedAndFixtureIDsAreNot(t *testing.T) {
 
 func TestNamespace_ASourceHoldingGeneratedIDsIsRefused(t *testing.T) {
 	gen := ulid(1794310390546, rOp, 3)
-	s := &seedUnits{ops: []*unit{{id: gen, slots: []slot{{lit: gen, kind: kRole, role: rOp}}}}}
+	s := &seedUnits{entries: []*unit{{slots: []slot{{lit: gen, kind: kRole, role: rOp}}}}}
 	err := s.checkNamespace()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already holds")
 	assert.Contains(t, err.Error(), gen)
 
-	clean := &seedUnits{ops: []*unit{{id: "x", slots: []slot{{lit: "01M72KQH0F5807X9C134F6NXN8", kind: kRole, role: rOp}}}}}
+	clean := &seedUnits{entries: []*unit{{slots: []slot{{lit: "01M72KQH0F5807X9C134F6NXN8", kind: kRole, role: rOp}}}}}
 	assert.NoError(t, clean.checkNamespace())
 }
 
@@ -140,109 +143,184 @@ func copyFixture(t *testing.T) string {
 	return filepath.Join(dst, "db", "audiobooks.pebble")
 }
 
-// runHashMismatches returns the ids of operations whose opv3:prog record names a
-// v2_row_hash other than the hash of the stored opv2:op row, and the number of
-// operations checked.
-func runHashMismatches(t *testing.T, path string) (bad []string, checked int) {
+// taskCensus is a raw scan of the store's c/tasks/ keyspace: keys per family,
+// the run IDs, the per-run keys whose run does not exist, and the torn values.
+type taskCensus struct {
+	families map[string]int64
+	runs     map[string]bool
+	orphans  []string
+	torn     int64
+}
+
+func censusTasks(t *testing.T, path string) taskCensus {
 	t.Helper()
 	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
 	require.NoError(t, err)
 	defer db.Close()
-	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv2:op:"), UpperBound: []byte("opv2:op:\xff")})
+	c := taskCensus{families: map[string]int64{}, runs: map[string]bool{}}
+	var owned [][2]string
+	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(tasksPrefix), UpperBound: []byte("c/tasks0")})
 	require.NoError(t, err)
-	defer it.Close()
 	for ok := it.First(); ok; ok = it.Next() {
-		id := strings.TrimPrefix(string(it.Key()), "opv2:op:")
-		raw, closer, err := db.Get([]byte("opv3:prog:" + id))
-		require.NoError(t, err, id)
-		var run struct {
-			Hash string `json:"v2_row_hash"`
+		f := taskFamily(it.Key())
+		require.NotEmpty(t, f, "%q", it.Key())
+		c.families[f]++
+		if tornCore(it.Value()) {
+			c.torn++
 		}
-		require.NoError(t, json.Unmarshal(raw, &run))
-		_ = closer.Close()
-		checked++
-		if run.Hash != opsV3RowHash(it.Value()) {
-			bad = append(bad, id)
+		if id := taskRunOf(it.Key()); id != "" {
+			if f == tasksPrefix+"run" {
+				c.runs[id] = true
+			}
+			owned = append(owned, [2]string{string(it.Key()), id})
 		}
 	}
 	require.NoError(t, it.Error())
-	return bad, checked
+	require.NoError(t, it.Close())
+	for _, o := range owned {
+		if !c.runs[o[1]] {
+			c.orphans = append(c.orphans, o[0])
+		}
+	}
+	return c
 }
 
-func TestRunHash_FixtureRunsNameTheirRows(t *testing.T) {
-	bad, checked := runHashMismatches(t, copyFixture(t))
-	require.Equal(t, 57, checked, "the fixture's operations")
-	assert.Empty(t, bad, "the fixture's own runs disagree with opsV3RowHash, so the derivation here is wrong")
-}
-
-func TestRunHash_EveryCloneNamesItsOwnRow(t *testing.T) {
+func TestTasks_FixtureRunsAreTemplates(t *testing.T) {
 	path := copyFixture(t)
-	_, err := generate(path, p1CountsPath, 0.01, 2, true)
+	seed, err := loadTasksSeed(context.Background(), path)
 	require.NoError(t, err)
-	bad, checked := runHashMismatches(t, path)
-	assert.Greater(t, checked, 200, "the clones were generated")
-	assert.Empty(t, bad, "a clone whose prog record names another row is rewritten by every boot")
+	c := censusTasks(t, path)
+	require.Len(t, seed.kindOf, len(c.runs), "every fixture run is read through core")
+	assert.NotEmpty(t, seed.runs)
+	assert.Less(t, len(seed.runs), len(c.runs), "the fixture's in-flight runs are no templates")
+	for _, r := range seed.runs {
+		assert.Truef(t, r.rec.State.Terminal(), "run %s (%s) is a template", r.rec.ID, r.rec.State)
+	}
+	assert.Empty(t, seed.skipped, "the fixture's runs hold no torn row (M4 quarantined the planted one)")
+	assert.Empty(t, c.orphans, "the fixture holds per-run rows of no run")
+	assert.NotEmpty(t, seed.logPool)
+	assert.NotEmpty(t, seed.rowPool)
+}
+
+func TestTasks_EveryCloneIsACoreRun(t *testing.T) {
+	path := copyFixture(t)
+	before := censusTasks(t, path)
+	rep, err := generate(path, p1CountsPath, 0.01, 2, true)
+	require.NoError(t, err)
+	after := censusTasks(t, path)
+	assert.Empty(t, after.orphans, "a clone's row names a run that does not exist")
+	assert.Zero(t, after.torn)
+	assert.Greater(t, len(after.runs), len(before.runs)+100, "the clones were generated")
+
+	// Every run reads back through core, a clone with the log lines and plan
+	// rows its plan gave it.
+	ctx := context.Background()
+	sc, err := openScratch(ctx, false)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, sc.close()) }()
+	ro, err := sc.db.Admin().OpenReadOnly(ctx, path)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, ro.Close()) }()
+	ks, err := ro.Keyspace(tasksOwner)
+	require.NoError(t, err)
+	runs := tasks.NativeStores(ks).Runs
+	var logs, rows int64
+	for id := range after.runs {
+		rec, err := runs.Get(ctx, tasks.RunID(id))
+		require.NoError(t, err, id)
+		if before.runs[id] {
+			continue
+		}
+		require.True(t, isGeneratedID(id), "%s is no generated ID", id)
+		require.True(t, rec.State.Terminal(), "clone %s is %s", id, rec.State)
+		var n uint64
+		for cur, more := "", true; more; {
+			more = false
+			for e, err := range runs.Pages(ctx, rec.ID, tasks.PageQuery{Page: tasks.PageLog, After: cur, Limit: 1000}) {
+				require.NoError(t, err)
+				n++
+				require.Equal(t, n, e.Seq, "clone %s log numbering", id)
+				cur, more = e.Key, true
+			}
+		}
+		require.Equal(t, rec.Seq.Log, n, "clone %s: Seq.Log names the lines it holds", id)
+		logs += int64(n)
+		for _, err := range runs.Rows(ctx, rec.ID) {
+			require.NoError(t, err)
+			rows++
+		}
+	}
+	got := map[string]taskFamilyReport{}
+	for _, f := range rep.Tasks.Families {
+		got[f.Family] = f
+	}
+	assert.Equal(t, logs, got[tasksPrefix+"page/log"].Generated)
+	assert.Equal(t, rows, got[tasksPrefix+"row"].Generated)
+	for _, f := range []string{tasksPrefix + "run", tasksPrefix + "page/log", tasksPrefix + "row"} {
+		assert.Zero(t, got[f].Deviation, "%s lands on its target", f)
+	}
 }
 
 // planInputs is the committed fixture's seed and the P1 counts, for newGen.
-func planInputs(t *testing.T) (*fixture, *seedUnits, []p1Family) {
+func planInputs(t *testing.T) (*fixture, *seedUnits, *tasksSeed, []p1Family) {
 	t.Helper()
-	fx, err := loadFixture(copyFixture(t), newClassifier())
+	path := copyFixture(t)
+	fx, err := loadFixture(path, newClassifier())
 	require.NoError(t, err)
-	seed, err := buildSeed(fx)
+	ts, err := loadTasksSeed(context.Background(), path)
+	require.NoError(t, err)
+	seed, err := buildSeed(fx, ts.kindOf)
 	require.NoError(t, err)
 	p1, err := loadCounts(p1CountsPath)
 	require.NoError(t, err)
-	return fx, seed, p1
+	return fx, seed, ts, p1
 }
 
 func TestPlan_AChildFamilyBeyondItsParentIsRefused(t *testing.T) {
-	fx, seed, p1 := planInputs(t)
-	_, err := newGen(fx, seed, p1, 1)
+	fx, seed, ts, p1 := planInputs(t)
+	_, err := newGen(fx, seed, ts, p1, 1)
 	require.NoError(t, err, "the P1 counts themselves")
 
-	// Each of these takes at most one row per parent clone (quota(...) == 1): a
-	// count above the parent's would be dropped silently, so the plan is refused.
+	// act:op: takes at most one row per entry clone (quota(...) == 1): a count
+	// above the entries' would be dropped silently, so the plan is refused.
 	// (act:debug: is one of its own parents, the m entries, so it cannot exceed
 	// them.)
-	for child, parents := range map[string][]string{
-		"opv2:state:": {"opv2:op:"},
-		"opv3:ckpt:":  {"opv2:op:"},
-		"act:op:":     {"act:change:", "act:debug:"},
-	} {
-		counts := append([]p1Family(nil), p1...)
-		var parent int64
-		for _, p := range parents {
-			parent += counts[famOf(p)].Keys
-		}
-		counts[famOf(child)].Keys = parent + 100
-		_, err := newGen(fx, seed, counts, 1)
-		if assert.Errorf(t, err, "%s above its parent was accepted", child) {
-			assert.Contains(t, err.Error(), child)
-			assert.Contains(t, err.Error(), "dropped")
-		}
+	counts := append([]p1Family(nil), p1...)
+	parent := counts[famOf("act:change:")].Keys + counts[famOf("act:debug:")].Keys
+	counts[famOf("act:op:")].Keys = parent + 100
+	_, err = newGen(fx, seed, ts, counts, 1)
+	if assert.Error(t, err, "act:op: above its parent was accepted") {
+		assert.Contains(t, err.Error(), "act:op:")
+		assert.Contains(t, err.Error(), "dropped")
 	}
 }
 
 func TestPlan_AShortfallIsAnError(t *testing.T) {
-	fx, seed, p1 := planInputs(t)
-	g, err := newGen(fx, seed, p1, 0.01)
+	fx, seed, ts, p1 := planInputs(t)
+	g, err := newGen(fx, seed, ts, p1, 0.01)
 	require.NoError(t, err)
-	// Nothing written: every grown family with no reason is short of its plan.
+	// Nothing written: every grown family with no reason, and every planned
+	// c/tasks/ family, is short of its plan.
 	err = g.shortfall(g.report())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "opv2:log:")
+	assert.Contains(t, err.Error(), "act:change:")
 	assert.Contains(t, err.Error(), "gives no reason")
+	assert.Contains(t, err.Error(), tasksPrefix+"page/log")
 
-	// Every family on its plan, but events asked of templates with fewer.
+	// Every family on its plan.
 	for i := range g.plans {
 		g.keys[i].Store(g.plans[i].clones)
 	}
+	g.tcount[tasksPrefix+"run"] = &[3]int64{g.tp.nRuns}
+	g.tcount[tasksPrefix+"page/log"] = &[3]int64{g.tp.nLogs}
+	g.tcount[tasksPrefix+"row"] = &[3]int64{g.tp.nRows}
 	require.NoError(t, g.shortfall(g.report()), "a run on its plan")
-	g.evtShort.Store(4)
+
+	// One run short.
+	g.tcount[tasksPrefix+"run"] = &[3]int64{g.tp.nRuns - 1}
 	err = g.shortfall(g.report())
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "event_shortfall")
+	assert.Contains(t, err.Error(), tasksPrefix+"run")
 }
 
 // invalidByFamily is a scan's torn-value count per family prefix.
@@ -260,50 +338,44 @@ func invalidByFamily(t *testing.T, path string) map[string]int64 {
 }
 
 func TestTorn_ATornTemplateIsNeverCloned(t *testing.T) {
-	// The committed fixture plants one torn opv3:run: value (the overlay's corrupt
-	// case) on an operation that is otherwise a template. Tear one row more in
-	// every other pool (an operation row and an event of two other template
-	// operations, an activity entry, a log, an error, a plan row), so the test
-	// does not rest on the plant.
-	pristine, err := loadFixture(copyFixture(t), newClassifier())
+	// Tear one row in each pool: an activity entry, and a run's record and
+	// another run's page (log or event) and checkpoint, so neither run is a
+	// template and no clone copies the corruption.
+	pristine := copyFixture(t)
+	ts, err := loadTasksSeed(context.Background(), pristine)
 	require.NoError(t, err)
-	seed, err := buildSeed(pristine)
-	require.NoError(t, err)
-	require.Len(t, seed.skipped, 1, "the fixture's planted torn row")
-	assert.True(t, strings.HasPrefix(seed.skipped[0], "opv3:run:"), seed.skipped[0])
+	require.Empty(t, ts.skipped)
 	cloneable := map[string]bool{}
-	for _, u := range seed.ops {
-		cloneable[u.id] = true
-		assert.NotContains(t, seed.skipped[0], u.id, "the planted torn operation is a template")
+	for _, r := range ts.runs {
+		cloneable[string(r.rec.ID)] = true
 	}
 
 	path := copyFixture(t)
 	db, err := pebble.Open(path, &pebble.Options{})
 	require.NoError(t, err)
 	// pick is the first row under prefix whose value parses and that ok accepts.
-	pick := func(prefix string, ok func(parts []string) bool) (string, []byte) {
+	pick := func(prefix string, ok func(k []byte) bool) string {
 		it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte(prefix), UpperBound: []byte(prefix + "\xff")})
 		require.NoError(t, err)
 		defer func() { require.NoError(t, it.Close()) }()
 		for more := it.First(); more; more = it.Next() {
-			if json.Valid(it.Value()) && ok(strings.Split(string(it.Key()), ":")) {
-				return string(it.Key()), append([]byte(nil), it.Value()...)
+			if !tornCore(it.Value()) && ok(it.Key()) {
+				return string(it.Key())
 			}
 		}
 		t.Fatalf("no row under %s to tear", prefix)
-		return "", nil
+		return ""
 	}
-	any := func([]string) bool { return true }
-	opKey, _ := pick("opv2:op:", func(p []string) bool { return cloneable[p[2]] })
-	tornOps := map[string]bool{strings.Split(opKey, ":")[2]: true}
-	evtKey, _ := pick("opv3:evt:", func(p []string) bool { return cloneable[p[2]] && !tornOps[p[2]] })
-	tornOps[strings.Split(evtKey, ":")[2]] = true
-	torn := []string{opKey, evtKey}
-	for _, prefix := range []string{"act:change:", "opv2:log:", "opv2:err:", "opv2:row:"} {
-		k, _ := pick(prefix, any)
+	tornRuns := map[string]bool{}
+	ofCloneable := func(k []byte) bool { id := taskRunOf(k); return cloneable[id] && !tornRuns[id] }
+	var torn []string
+	for _, prefix := range []string{tasksPrefix + "run", tasksPrefix + "page", tasksPrefix + "ckpt"} {
+		k := pick(prefix, ofCloneable)
+		tornRuns[taskRunOf([]byte(k))] = true
 		torn = append(torn, k)
 	}
-	for _, k := range torn {
+	entry := pick("act:change:", func([]byte) bool { return true })
+	for _, k := range append(append([]string(nil), torn...), entry) {
 		v, closer, err := db.Get([]byte(k))
 		require.NoError(t, err)
 		half := append([]byte(nil), v[:len(v)/2]...)
@@ -312,51 +384,44 @@ func TestTorn_ATornTemplateIsNeverCloned(t *testing.T) {
 	}
 	require.NoError(t, db.Close())
 
+	ts, err = loadTasksSeed(context.Background(), path)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, torn, ts.skipped)
+	for _, r := range ts.runs {
+		assert.Falsef(t, tornRuns[string(r.rec.ID)], "run %s with a torn row is still a template", r.rec.ID)
+	}
 	fx, err := loadFixture(path, newClassifier())
 	require.NoError(t, err)
-	seed, err = buildSeed(fx)
+	seed, err := buildSeed(fx, ts.kindOf)
 	require.NoError(t, err)
-	for _, k := range torn {
-		assert.Contains(t, seed.skipped, k)
-	}
-	assert.Len(t, seed.skipped, len(torn)+1, "the torn rows and the plant")
-	for _, u := range seed.ops {
-		assert.Falsef(t, tornOps[u.id], "operation %s with a torn row is still a template", u.id)
-	}
+	assert.Equal(t, []string{entry}, seed.skipped)
 
-	before := invalidByFamily(t, path)
-	want := map[string]int64{"opv3:run:": 1}
-	cl := newClassifier()
-	for _, k := range torn {
-		want[famTable[cl.of([]byte(k))].prefix]++
-	}
-	require.Equal(t, want, before)
+	beforeRows := invalidByFamily(t, path)
+	require.Equal(t, map[string]int64{"act:change:": 1}, beforeRows)
+	beforeTasks := censusTasks(t, path).torn
+	require.EqualValues(t, len(torn), beforeTasks)
 	rep, err := generate(path, p1CountsPath, 0.01, 2, true)
 	require.NoError(t, err)
-	assert.EqualValues(t, len(torn)+1, rep.SkippedTemplates)
-	assert.Equal(t, before, invalidByFamily(t, path), "a torn row was cloned")
+	assert.EqualValues(t, 1, rep.SkippedTemplates)
+	assert.EqualValues(t, len(torn), rep.Tasks.SkippedTemplates)
+	assert.Equal(t, beforeRows, invalidByFamily(t, path), "a torn entry was cloned")
+	assert.Equal(t, beforeTasks, censusTasks(t, path).torn, "a torn run row was cloned")
 }
 
-func TestReport_MetaValueBytesAreTheRewrittenValue(t *testing.T) {
+func TestReport_TasksCountsAreTheStore(t *testing.T) {
 	path := copyFixture(t)
 	rep, err := generate(path, p1CountsPath, 0.01, 2, true)
 	require.NoError(t, err)
-	db, err := pebble.Open(path, &pebble.Options{ReadOnly: true})
-	require.NoError(t, err)
-	defer db.Close()
-	it, err := db.NewIter(&pebble.IterOptions{LowerBound: []byte("opv3:meta:"), UpperBound: []byte("opv3:meta:\xff")})
-	require.NoError(t, err)
-	var stored int64
-	for ok := it.First(); ok; ok = it.Next() {
-		stored += int64(len(it.Value()))
+	c := censusTasks(t, path)
+	got := map[string]int64{}
+	for _, f := range rep.Tasks.Families {
+		got[f.Family] = f.Keys
+		assert.Equal(t, f.FixtureKeys+f.Generated, f.Keys, f.Family)
 	}
-	require.NoError(t, it.Close())
-	require.Positive(t, stored)
+	assert.Equal(t, c.families, got, "the report's c/tasks/ counts are not the store's")
 	for _, f := range rep.Families {
-		if f.Prefix == "opv3:meta:" {
-			assert.Equal(t, stored, f.RawValBytes, "the report's opv3:meta: value bytes")
-			return
+		if f.Disposition == dispCore {
+			assert.Zero(t, f.Keys, "%s: the row writer wrote a raw row of a family core holds", f.Prefix)
 		}
 	}
-	t.Fatal("the report has no opv3:meta: family")
 }
